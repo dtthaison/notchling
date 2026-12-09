@@ -23,7 +23,7 @@ impl ChatTool for ShellJob {
         match action {
             CopyId | Close | CloseAll => Ok(()),
             Reload | Chrome | Stop | Interrupt | Resume | Remove | OpenFolder | Reveal | Rename
-            | Fork => Err(t::chat::session_shell_action()),
+            | Fork | Continue => Err(t::chat::session_shell_action()),
         }
     }
 

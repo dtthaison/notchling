@@ -21,6 +21,7 @@ impl ClaudeProvider {
         Capability::SessionChrome,
         Capability::SessionRename,
         Capability::SessionFork,
+        Capability::SessionContinue,
         Capability::SubagentList,
         Capability::SubagentStatus,
         Capability::SubagentGlance,

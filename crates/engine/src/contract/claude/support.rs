@@ -24,6 +24,9 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionChrome => Support::native("Restart a background session with Chrome"),
         Capability::SessionRename => Support::native("Claude Code /rename for a background job"),
         Capability::SessionFork => Support::native("claude --bg --resume --fork-session"),
+        Capability::SessionContinue => {
+            Support::native("Resume on another account or model, or start from a handoff")
+        }
         Capability::FolderTrust => Support::native("Trust Folder"),
         Capability::ConversationRead => Support::native("The session's transcript"),
         Capability::ConversationFollow => Support::native("File watch on the transcript"),

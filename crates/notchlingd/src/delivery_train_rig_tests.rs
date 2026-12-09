@@ -5,7 +5,7 @@ use notchling_engine::delivery::model::{MergedPull, Run};
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::{CheckRun, CheckState};
 use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved, Reran};
-use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull};
+use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use notchling_engine::github::{Error, Repo};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -87,6 +87,8 @@ impl Source for FakeSource {
     }
 }
 
+pub(crate) type Change = Box<dyn FnOnce(&mut Script) + Send>;
+
 #[derive(Default)]
 pub(crate) struct Script {
     pub(crate) main: String,
@@ -104,6 +106,11 @@ pub(crate) struct Script {
     pub(crate) calls: u32,
     pub(crate) fail_rerun: bool,
     pub(crate) nothing_to_rerun: bool,
+    pub(crate) vetoed: BTreeSet<u64>,
+    pub(crate) mergeless: BTreeSet<u64>,
+    pub(crate) rechecks: u32,
+    pub(crate) recheck_down: bool,
+    pub(crate) before_land: Option<Change>,
 }
 
 pub(crate) struct FakeHost {
@@ -189,6 +196,41 @@ impl Host for FakeHost {
                 ejected,
             }
         }))
+    }
+
+    fn recheck(
+        &self,
+        _: &Repo,
+        _: &Config,
+        members: &[Member],
+    ) -> Result<Vec<Standing>, HostError> {
+        self.with(|s| {
+            s.rechecks += 1;
+            if s.recheck_down {
+                return Err(HostError::Unavailable("gh is down".into()));
+            }
+            if let Some(change) = s.before_land.take() {
+                change(s);
+            }
+            Ok(members
+                .iter()
+                .map(|m| {
+                    let found = s.ready.iter().find(|p| p.number == m.number);
+                    Standing {
+                        number: m.number,
+                        open: found.is_some(),
+                        head: found.map(|p| p.head.clone()).unwrap_or_default(),
+                        approved_at_head: found.is_some_and(|p| p.approved_at_head),
+                        changes_requested: s.vetoed.contains(&m.number),
+                        mergeable: if s.mergeless.contains(&m.number) {
+                            Some(false)
+                        } else {
+                            Some(true)
+                        },
+                    }
+                })
+                .collect())
+        })
     }
 
     fn checks(&self, _: &Repo, sha: &str) -> Result<Vec<CheckRun>, HostError> {

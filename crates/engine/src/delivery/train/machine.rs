@@ -1,6 +1,6 @@
 use super::checks::Checks;
 use super::queue::{queue, select, Holds, Sizing};
-use super::types::{Eject, Flaky, Member, ReadyPull};
+use super::types::{Eject, Flaky, Member, ReadyPull, Refusal};
 use crate::delivery::config::Train;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -91,6 +91,9 @@ pub enum Observation {
     },
     Landed,
     MainMoved,
+    Refused {
+        refusals: Vec<Refusal>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -246,6 +249,9 @@ impl State {
             (Phase::Landing(_), Observation::MainMoved) => {
                 self.last = Some("main moved".to_string());
                 idle("main moved")
+            }
+            (Phase::Landing(landing), Observation::Refused { refusals }) => {
+                self.on_refused(landing, &refusals)
             }
             (phase, _) => {
                 self.phase = phase;
@@ -421,6 +427,23 @@ impl State {
         let short: String = landing.sha.chars().take(7).collect();
         self.last = Some(format!("landed {} at {short}", list.join(" ")));
         cmds.extend(idle("landed"));
+        cmds
+    }
+
+    fn on_refused(&mut self, landing: Landing, refusals: &[Refusal]) -> Vec<Command> {
+        let list: Vec<Eject> = refusals.iter().map(|r| r.eject.clone()).collect();
+        let mut cmds = self.record_ejects(&list);
+        for r in refusals.iter().filter(|r| r.approval) {
+            self.ejected.remove(&r.eject.number);
+        }
+        cmds.extend(self.record_ejects(&landing.then));
+        let why: Vec<String> = list
+            .iter()
+            .map(|e| format!("#{}: {}", e.number, e.reason))
+            .collect();
+        let note = format!("not landed, {}", why.join("; "));
+        self.last = Some(note.clone());
+        cmds.extend(idle(&note));
         cmds
     }
 

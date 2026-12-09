@@ -2,9 +2,12 @@ use crate::vault_ops::{was_denied, ReleaseFor, VaultOps};
 use notchling_engine::delivery::config::{self, State};
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::CheckRun;
+use notchling_engine::delivery::train::gates::{
+    Changes, GatePost, GatePull, Gates, Open, Standings,
+};
 use notchling_engine::delivery::train::github::{GithubHost, Jwt};
 use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved, Reran};
-use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull};
+use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use notchling_engine::github::write::{AppClient, WriteTransport};
 use notchling_engine::github::Repo;
 use notchling_local_api::ApiError;
@@ -209,6 +212,15 @@ impl Host for ConfiguredHost {
         self.pick(repo)?.build(repo, branch, n, base, members)
     }
 
+    fn recheck(
+        &self,
+        repo: &Repo,
+        config: &config::Config,
+        members: &[Member],
+    ) -> Result<Vec<Standing>, HostError> {
+        self.pick(repo)?.recheck(repo, config, members)
+    }
+
     fn checks(&self, repo: &Repo, sha: &str) -> Result<Vec<CheckRun>, HostError> {
         self.pick(repo)?.checks(repo, sha)
     }
@@ -243,6 +255,30 @@ impl Host for ConfiguredHost {
         now: u64,
     ) -> Result<u64, HostError> {
         self.pick(repo)?.quarantine(repo, config, flaky, now)
+    }
+}
+
+impl Gates for ConfiguredHost {
+    fn open(&self, repo: &Repo, config: &config::Config) -> Result<Open, HostError> {
+        self.pick(repo)?.open(repo, config)
+    }
+
+    fn standing(
+        &self,
+        repo: &Repo,
+        config: &config::Config,
+        main: &str,
+        pulls: &[GatePull],
+    ) -> Result<Standings, HostError> {
+        self.pick(repo)?.standing(repo, config, main, pulls)
+    }
+
+    fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError> {
+        self.pick(repo)?.changes(repo, number)
+    }
+
+    fn post(&self, repo: &Repo, post: &GatePost) -> Result<(), HostError> {
+        self.pick(repo)?.post(repo, post)
     }
 }
 

@@ -1,5 +1,5 @@
 use super::checks::CheckRun;
-use super::types::{Eject, Flaky, Member, ReadyPull};
+use super::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use crate::delivery::config::Config;
 use crate::github::Repo;
 use std::fmt;
@@ -81,6 +81,13 @@ pub trait Host: Send + Sync {
         members: &[Member],
     ) -> Result<Built, HostError>;
 
+    fn recheck(
+        &self,
+        repo: &Repo,
+        config: &Config,
+        members: &[Member],
+    ) -> Result<Vec<Standing>, HostError>;
+
     fn checks(&self, repo: &Repo, sha: &str) -> Result<Vec<CheckRun>, HostError>;
 
     fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError>;
@@ -121,6 +128,10 @@ impl Host for NotSetUp {
     }
 
     fn build(&self, _: &Repo, _: &str, _: u64, _: &str, _: &[Member]) -> Result<Built, HostError> {
+        Err(HostError::NotSetUp(WHY.into()))
+    }
+
+    fn recheck(&self, _: &Repo, _: &Config, _: &[Member]) -> Result<Vec<Standing>, HostError> {
         Err(HostError::NotSetUp(WHY.into()))
     }
 

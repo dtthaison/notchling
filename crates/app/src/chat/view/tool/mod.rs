@@ -37,6 +37,7 @@ pub(super) fn session_defaults(action: SessionAction) -> Result<(), &'static str
         Chrome => t::chat::session_chrome_unavailable(),
         Rename => t::chat::session_rename_unavailable(),
         Fork => t::chat::session_fork_unavailable(),
+        Continue => t::chat::continue_unavailable(),
         CopyId | Close | CloseAll | Stop | Interrupt | Resume | Remove | OpenFolder | Reveal => {
             return Ok(());
         }

@@ -225,7 +225,10 @@ fn settings(job: &SdWorkerSettings, a: Appearance) -> Div {
             .clone()
             .unwrap_or_else(|| format!("~/src/{name}"));
         column = column.child(label(
-            &format!("{} → {path}", repo.github),
+            &format!(
+                "{} → {path}",
+                repo.remote_display().as_deref().unwrap_or(&repo.github)
+            ),
             TypeRole::Meta,
             Ink::Text,
             a,
