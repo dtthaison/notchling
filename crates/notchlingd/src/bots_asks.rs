@@ -207,7 +207,6 @@ impl BotsOps {
         let opened = self.consent.open(caller, opening)?;
         Ok(shown(&self.consent, opened.row()))
     }
-
 }
 
 pub(crate) fn take_card(

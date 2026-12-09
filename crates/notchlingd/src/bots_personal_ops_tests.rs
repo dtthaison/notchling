@@ -182,7 +182,7 @@ fn a_changed_bot_toml_refuses_say() {
     let r = root();
     let (spawn, _) = held();
     let ops = installed(&r.0, spawn);
-    let path = r.0.join("bots/homes/Personal/assistant/bot.toml");
+    let path = r.0.join("bots/homes/personal/assistant/bot.toml");
     let text = std::fs::read_to_string(&path).expect("read");
     std::fs::write(&path, text.replace("week_share = 10", "week_share = 90")).expect("write");
     let e = ops
@@ -311,7 +311,7 @@ fn a_fact_deleted_on_disk_comes_back_at_the_next_turn() {
         &json!({"bot": "assistant", "text": "Lives in Hanoi", "core": "user"}),
     )
     .expect("apply");
-    let path = r.0.join("bots/homes/Personal/assistant/memory/USER.md");
+    let path = r.0.join("bots/homes/personal/assistant/memory/USER.md");
     std::fs::write(&path, "").expect("wipe");
     ops.call(
         &app(),
@@ -365,7 +365,10 @@ fn allow(
     consent: &crate::consent_ops::ConsentOps,
     opened: &Value,
 ) -> Result<Value, ApiError> {
-    let id = opened["request"]["id"].as_str().expect("card id").to_string();
+    let id = opened["request"]["id"]
+        .as_str()
+        .expect("card id")
+        .to_string();
     let row = consent.get_row(&id).expect("row");
     assert_eq!(row.kind, BOT_CHANGE);
     let op = row.change["apply"]["op"].as_str().expect("op").to_string();
@@ -404,7 +407,9 @@ fn an_agents_say_waits_for_a_card_and_the_turn_records_the_agent() {
     assert_eq!(jobs.lock().expect("jobs").len(), 1);
     let path = notchling_engine::bots::personal::turns::conversation_path(
         &r.0,
-        &personal::load(&r.0, PERSONAL_ID, "assistant").expect("load").0,
+        &personal::load(&r.0, PERSONAL_ID, "assistant")
+            .expect("load")
+            .0,
     );
     let log = std::fs::read_to_string(path).expect("log");
     assert!(log.contains("\"initiator\":\"agent\""));
@@ -499,7 +504,7 @@ fn a_foreign_line_stays_listed_after_say_until_the_owner_clears_it() {
     let r = root();
     let (spawn, _) = held();
     let ops = installed(&r.0, spawn);
-    let path = r.0.join("bots/homes/Personal/assistant/memory/MEMORY.md");
+    let path = r.0.join("bots/homes/personal/assistant/memory/MEMORY.md");
     std::fs::write(&path, "- Planted (from: owner)\n").expect("plant");
     ops.call(
         &app(),

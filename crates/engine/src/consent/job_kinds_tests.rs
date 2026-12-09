@@ -253,3 +253,15 @@ fn account_titles_name_the_tool_and_never_the_email() {
         assert_eq!(ids, vec![ActionId::Deny, ActionId::Open]);
     }
 }
+
+#[test]
+fn bot_change_titles_follow_the_action() {
+    for (action, words) in [
+        ("say", "asks to message your bot"),
+        ("remember", "asks your bot to remember a note"),
+        ("install", "asks to set up a bot"),
+    ] {
+        let row = row_of(BOT_CHANGE, AnswerOn::Mac, json!({"action": action}));
+        assert_eq!(title_of(&row), format!("Claude Code {words}"), "{action}");
+    }
+}

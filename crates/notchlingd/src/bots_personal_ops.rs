@@ -19,8 +19,8 @@ use crate::bots_asks::{apply_card, KEY_REUSED};
 use crate::bots_ops::{bad, refuse, text_of, Clock};
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
-use crate::setup_cards::{fact, session_of, shown};
 use crate::op_group::OpGroup;
+use crate::setup_cards::{fact, session_of, shown};
 use crate::switches::SwitchFlag;
 
 const SAY_USAGE: &str =
@@ -202,12 +202,7 @@ impl PersonalOps {
         let opening = Opening {
             parts: None,
             kind: BOT_CHANGE,
-            target: format!(
-                "{}:{}/{}",
-                action.line(),
-                home.organization(),
-                home.bot()
-            ),
+            target: format!("{}:{}/{}", action.line(), home.organization(), home.bot()),
             request,
             change: json!({"action": action, "apply": apply}),
             facts: json!([fact(
@@ -359,8 +354,7 @@ impl PersonalOps {
         let pins = {
             let lock = self.lock_of(&home)?;
             let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-            let pins =
-                personal::check_run(&home, &st, &model, &effort).map_err(|e| refused(&e))?;
+            let pins = personal::check_run(&home, &st, &model, &effort).map_err(|e| refused(&e))?;
             self.memory_of(&home)?
                 .reconcile()
                 .map_err(|e| mem_refused(&e))?;

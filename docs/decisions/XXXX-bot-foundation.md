@@ -36,6 +36,8 @@ This record keeps only what is hard to change later: layers, formats, wire field
 
 **Permission ceilings (decisions 37 to 39).** A child run never exceeds its parent's grant, and a pending grant change never travels. A run started by an event, a terminal, a remote machine or an agent runs at the floor: reads and drafts only. Upkeep runs in `tool-free` or `read-only`, enforced in code. A move to another brain never widens a grant or loosens a sandbox. Approving a send is the user's alone. New and imported bots start with no grants and every trigger off.
 
+**Store layout.** A bot home is `<data>/bots/homes/<organization>/<bot>/`, not `<data>/bots/<organization>/<bot>/` as the design's section 2 drew it: `<data>/bots/` already holds `clones`, `replays`, `publish` and `git-home`, and an Organization could carry one of those names. Organization names are compared in lower case, so one bot has one home on a case-insensitive disk. What a run must not change lives outside the home: the memory store, its change log and the conversation's turns in `<data>/bot-history/<organization>/<bot>/` (`core.json`, `changes.jsonl`, `turns.jsonl`), and the installed hash, soul versions and the paused flag in the bot store.
+
 ## Consequences
 
 - `docs/goals.md` gains one In-scope line for bots.

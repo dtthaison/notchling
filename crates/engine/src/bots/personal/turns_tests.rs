@@ -264,7 +264,12 @@ fn text_events_stay_in_memory_and_the_log_is_outside_the_home() {
     c.feed("t1", BrainEvent::Accepted { session: None }, 2)
         .expect("accept");
     c.feed("t1", BrainEvent::Text("a".into()), 3).expect("text");
-    let lines = || std::fs::read_to_string(&path).expect("read").lines().count();
+    let lines = || {
+        std::fs::read_to_string(&path)
+            .expect("read")
+            .lines()
+            .count()
+    };
     let after_first = lines();
     for _ in 0..5 {
         c.feed("t1", BrainEvent::Text("b".into()), 4).expect("text");
