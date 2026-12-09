@@ -58,6 +58,36 @@ fn a_dispatch_says_the_machine_the_model_and_the_secrets() {
 }
 
 #[test]
+fn a_dispatch_that_sends_code_says_the_remote_or_the_bundle() {
+    let facts = |line: &str, args: Value| {
+        json!([
+            {"line": "consent-job-dispatch", "args": {"tool": "claude", "machine": "build", "folder": "/work/a"}},
+            {"line": line, "args": args},
+        ])
+    };
+    let card = |facts: Value| {
+        let view = job(
+            "dispatch",
+            "mac",
+            json!({"action": "dispatch", "tool": "claude", "machine": "build"}),
+            facts,
+        );
+        ConsentCard::build(&view, &env()).expect("card").facts
+    };
+    let bundle = card(facts(
+        "consent-job-code-bundle",
+        json!({"folder": "/work/a"}),
+    ));
+    assert_eq!(bundle[1], t::consent::card_fact_job_code_bundle("/work/a"));
+    assert!(bundle[1].contains("bundle"));
+    let remote = card(facts(
+        "consent-job-code-remote",
+        json!({"folder": "/work/a", "remote": "git@github.com:me/app.git"}),
+    ));
+    assert!(remote[1].contains("git@github.com:me/app.git"));
+}
+
+#[test]
 fn an_offline_machine_says_the_job_waits() {
     let view = job(
         "dispatch",

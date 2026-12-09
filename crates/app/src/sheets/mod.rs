@@ -19,6 +19,8 @@ mod client_model_check_tests;
 mod client_model_tests;
 #[cfg(target_os = "macos")]
 pub mod client_view;
+#[cfg(target_os = "macos")]
+pub mod continue_view;
 pub mod delegate_rows;
 #[cfg(target_os = "macos")]
 pub mod delegate_rows_view;
@@ -48,6 +50,7 @@ mod new_session_surface_tests;
 pub mod reload_view;
 pub mod renders;
 pub mod run_on;
+pub mod run_on_source;
 #[cfg(target_os = "macos")]
 pub mod run_on_view;
 pub mod search_rows;

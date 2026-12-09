@@ -285,6 +285,12 @@ cluster-code-title = Code
 cluster-code-send = Send This Repository
 # Under Send This Repository; $node is the machine's name.
 cluster-code-send-detail = Copies this repository to { $node }
+# Under the chosen repository when its git remote is on GitHub.
+cluster-code-source-github = The machine gets it from GitHub
+# Under the chosen repository when its git remote is on another git host; $host is the host's name.
+cluster-code-source-git = The machine gets it from { $host }
+# Under the chosen repository when it has no git remote, so its commits are sent along.
+cluster-code-source-bundle = No git remote: sent as a bundle
 cluster-code-folder = Use a Folder There
 # Under Use a Folder There; $node is the machine's name.
 cluster-code-folder-detail = A folder that is already on { $node }

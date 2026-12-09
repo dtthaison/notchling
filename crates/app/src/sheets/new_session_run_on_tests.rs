@@ -350,3 +350,51 @@ fn the_account_picked_on_this_mac_decides_which_nodes_can_be_picked() {
     sheet.pick_remote(Remote::Agy);
     assert!(!sheet.remote_ready(), "the picked node now refuses it");
 }
+
+#[test]
+fn the_sent_project_names_where_the_machine_gets_it() {
+    let mut sheet = sheet(&status());
+    assert!(sheet.source_request().is_none(), "nothing runs on this Mac");
+    sheet.pick_node(STANDBY);
+    assert!(
+        sheet.source_request().is_none(),
+        "a folder there sends no code"
+    );
+    sheet.pick_code(Code::Send);
+    sheet.pick_folder(0);
+    let request = sheet.source_request().expect("a read of the remote");
+    assert_eq!(request.op, "machines.remote");
+    assert_eq!(request.args["folder"], FOLDER);
+    assert!(sheet.source_line().is_none());
+
+    sheet.set_source(FOLDER, &json!({"flow": "github", "host": "github.com"}));
+    assert_eq!(
+        sheet.source_line().as_deref(),
+        Some("The machine gets it from GitHub")
+    );
+    assert!(sheet.source_request().is_none(), "it is read once");
+
+    sheet.set_source(FOLDER, &json!({"flow": "git", "host": "git.example.org"}));
+    assert_eq!(
+        sheet.source_line().as_deref(),
+        Some("The machine gets it from git.example.org")
+    );
+    sheet.set_source(FOLDER, &json!({"flow": "bundle"}));
+    assert_eq!(
+        sheet.source_line().as_deref(),
+        Some("No git remote: sent as a bundle")
+    );
+    sheet.set_source(
+        FOLDER,
+        &json!({"flow": null, "why": "That repository has no commits yet"}),
+    );
+    assert_eq!(
+        sheet.source_line().as_deref(),
+        Some("That repository has no commits yet")
+    );
+    sheet.pick_code(Code::Folder);
+    assert!(
+        sheet.source_line().is_none(),
+        "a folder there has no source"
+    );
+}

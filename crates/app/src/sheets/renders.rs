@@ -19,7 +19,7 @@ use crate::accounts::menu::targets;
 use crate::accounts::renders::{snapshot, Shown as AccountsShown};
 use crate::cluster::model::ClusterModel;
 
-pub const VIEWS: [ViewSpec; 30] = [
+pub const VIEWS: [ViewSpec; 32] = [
     ViewSpec {
         name: "banner",
         size: (620.0, 260.0),
@@ -166,6 +166,16 @@ pub const VIEWS: [ViewSpec; 30] = [
         about: "the Reload Session card for a terminal session the user owns: the instructions, the command and Copy Command (made-up data)",
     },
     ViewSpec {
+        name: "continue-on",
+        size: (560.0, 280.0),
+        about: "the Continue On sheet for a Claude Code session: account, model and tool choices, Codex and Antigravity held as not yet, the hint and Continue (made-up data)",
+    },
+    ViewSpec {
+        name: "continue-on-codex",
+        size: (560.0, 280.0),
+        about: "the Continue On sheet for a Codex session with a lane picked and the same tool: the plain refusal and Continue held (made-up data)",
+    },
+    ViewSpec {
         name: "settings-agents-client-update",
         size: (620.0, 900.0),
         about: "the Client part with a newer version out: Latest, Update (Install off, so disabled with its note) and the Partly Checked line",
@@ -204,6 +214,8 @@ pub enum Shown {
     ReloadCard,
     ReloadWaiting,
     ReloadTerminal,
+    ContinueOn,
+    ContinueOnCodex,
 }
 
 pub fn shown(name: &str) -> Option<Shown> {
@@ -238,6 +250,8 @@ pub fn shown(name: &str) -> Option<Shown> {
         "reload-card" => Shown::ReloadCard,
         "reload-waiting" => Shown::ReloadWaiting,
         "reload-terminal" => Shown::ReloadTerminal,
+        "continue-on" => Shown::ContinueOn,
+        "continue-on-codex" => Shown::ContinueOnCodex,
         _ => return None,
     })
 }
@@ -273,7 +287,9 @@ pub fn acting(shown: Shown) -> Acting {
         | Shown::ChromeNotConnected
         | Shown::ReloadCard
         | Shown::ReloadWaiting
-        | Shown::ReloadTerminal => Acting::Off,
+        | Shown::ReloadTerminal
+        | Shown::ContinueOn
+        | Shown::ContinueOnCodex => Acting::Off,
     }
 }
 
@@ -291,6 +307,31 @@ pub fn chrome_sheet(shown: Shown) -> Option<crate::chat::chrome::Sheet> {
         wanted_on: true,
         need,
     })
+}
+
+pub fn continue_card(shown: Shown) -> Option<crate::chat::session_continue::Card> {
+    use crate::chat::session_continue::{models_of, Account, Card, MAIN};
+    use notchling_engine::catalog::{Catalog, Tool as CatalogTool};
+    use notchling_engine::sessions::continue_on::Tool;
+    let from = match shown {
+        Shown::ContinueOn => Tool::Claude,
+        Shown::ContinueOnCodex => Tool::Codex,
+        _ => return None,
+    };
+    let accounts = vec![
+        Account {
+            label: "me@example.com".to_owned(),
+            value: MAIN.to_owned(),
+        },
+        Account {
+            label: "work@example.com".to_owned(),
+            value: "work".to_owned(),
+        },
+    ];
+    let models = models_of(&Catalog::built_in().models(CatalogTool::Claude, &[]));
+    let mut card = Card::open("fix-the-bug", "Fix the Bug", from, accounts, models);
+    card.pick_account(Some(1));
+    Some(card)
 }
 
 pub fn reload_card(shown: Shown) -> Option<crate::chat::session_reload::Card> {

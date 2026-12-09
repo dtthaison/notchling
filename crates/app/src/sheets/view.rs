@@ -272,6 +272,30 @@ impl NewSessionView {
         cx.notify();
     }
 
+    pub(super) fn detect_source(&mut self, cx: &mut Context<Self>) {
+        let Some(request) = self.model.source_request() else {
+            return;
+        };
+        let Some(folder) = request.args["folder"].as_str().map(str::to_owned) else {
+            return;
+        };
+        let actions = self.acts.actions.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { actions.send(&request) })
+                .await;
+            this.update(cx, |view, cx| {
+                if let Ok(reply) = &result {
+                    view.model.set_source(&folder, reply);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn start(&mut self, cx: &mut Context<Self>) {
         if matches!(self.model.stage, Stage::Sent(_)) {
             cx.emit(Dismiss);
@@ -411,6 +435,7 @@ impl NewSessionView {
                     let path = path.to_string_lossy().into_owned();
                     this.update(cx, |view, cx| {
                         view.model.add_folder(&path);
+                        view.detect_source(cx);
                         cx.notify();
                     })
                     .ok();
@@ -496,6 +521,7 @@ impl NewSessionView {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.model.pick_folder(i);
+                    this.detect_source(cx);
                     cx.notify();
                 }))
                 .into_any_element()
@@ -772,6 +798,11 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
         Shown::ReloadCard | Shown::ReloadWaiting | Shown::ReloadTerminal => {
             let card = super::renders::reload_card(which)?;
             cx.new(|_| super::reload_view::ReloadView::new(card)).into()
+        }
+        Shown::ContinueOn | Shown::ContinueOnCodex => {
+            let card = super::renders::continue_card(which)?;
+            cx.new(|_| super::continue_view::ContinueView::new(card, acts))
+                .into()
         }
         Shown::NewSession
         | Shown::NewSessionWorker

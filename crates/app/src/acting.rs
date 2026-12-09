@@ -18,6 +18,7 @@ pub mod ops {
     pub const SESSION_STOP: &str = "session.stop";
     pub const SESSION_REMOVE: &str = "session.remove";
     pub const SESSION_RESUME: &str = "session.resume";
+    pub const SESSION_CONTINUE: &str = "session.continue";
     pub const SESSION_TAKE_BACK: &str = "session.take_back";
     pub const SESSION_NEW: &str = "session.new";
     pub const FOLDER_TRUST: &str = "folder.trust";
@@ -32,6 +33,7 @@ pub mod ops {
     pub const SESSION_RELOAD: &str = "session.reload";
     pub const SESSION_RELOAD_STATE: &str = "session.reload.state";
     pub const CLUSTER_DISPATCH: &str = "cluster.dispatch";
+    pub const MACHINES_REMOTE: &str = "machines.remote";
     pub const CLUSTER_FOLLOW: &str = "cluster.follow";
     pub const CLUSTER_RETURN: &str = "cluster.return";
     pub const SHELL_STOP: &str = "shell.stop";
@@ -370,6 +372,21 @@ impl Request {
         Request::new(ops::SESSION_RESUME, json!({ "id": id }))
     }
 
+    pub fn continue_on(
+        id: &str,
+        account: Option<&str>,
+        model: Option<&str>,
+        tool: Option<&str>,
+    ) -> Request {
+        let mut args = json!({ "id": id });
+        for (key, value) in [("account", account), ("model", model), ("tool", tool)] {
+            if let Some(value) = value {
+                args[key] = json!(value);
+            }
+        }
+        Request::new(ops::SESSION_CONTINUE, args)
+    }
+
     pub fn take_back(id: &str) -> Request {
         Request::new(ops::SESSION_TAKE_BACK, json!({ "id": id }))
     }
@@ -422,6 +439,10 @@ impl Request {
             ops::SESSION_MOVE,
             json!({ "id": id, "to_config_dir": to_config_dir }),
         )
+    }
+
+    pub fn machines_remote(folder: &str) -> Request {
+        Request::new(ops::MACHINES_REMOTE, json!({ "folder": folder }))
     }
 
     pub fn cluster_follow(id: &str) -> Request {

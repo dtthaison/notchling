@@ -8,6 +8,7 @@ use crate::op_group::OpGroup;
 use crate::shell_jobs::ShellJobs;
 use notchling_engine::bridge::net::crypto::base64_decode;
 use notchling_engine::cluster::NodeId;
+use notchling_engine::code_host::Detection;
 use notchling_engine::machines::registry::{RegistryFiles, RegistryState};
 use notchling_engine::organizations::{Kind, Organizations, PERSONAL_ID};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode, Tier};
@@ -196,6 +197,10 @@ impl Hands for LiveHands {
             .upgrade()
             .ok_or_else(|| failed("Notchling is stopping."))?;
         dispatch.call(&the_app(), ops::CLUSTER_DISPATCH, args)
+    }
+
+    fn detect(&self, folder: &str) -> Result<Detection, ApiError> {
+        self.returns.detect(folder)
     }
 
     fn tail(&self, job: &JobRow, from: u64) -> Result<Value, ApiError> {

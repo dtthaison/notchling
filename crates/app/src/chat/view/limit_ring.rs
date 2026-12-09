@@ -4,6 +4,7 @@ use gpui::{
     canvas, div, fill, point, prelude::*, px, size, Bounds, Context, Div, PathBuilder, Pixels,
     Stateful, Window,
 };
+use notchling_engine::contract::SessionAction;
 use notchling_kit::labels::Corner;
 use notchling_kit::metric::{CONTROL, METER_BAR, OFFLINE_OPACITY, RADIUS_SM};
 use notchling_kit::part::{ButtonKind, PartState};
@@ -14,6 +15,7 @@ use notchling_locale as t;
 use super::ChatView;
 use crate::accounts::limits::Zone;
 use crate::chat::limit_ring::{self as rules, Arc, Hover, Kind, Pool, Wait, GRACE_MS, OPEN_MS};
+use crate::chat::session_continue::limit_offered;
 
 pub const LIMITS_ENV: &str = "NOTCHLING_RENDER_LIMITS";
 
@@ -228,9 +230,35 @@ fn row(r: &rules::Row, a: Appearance) -> Div {
         )
 }
 
+fn continue_row(session: String, a: Appearance, cx: &mut Context<ChatView>) -> Div {
+    let go = button_with(
+        "limit-continue",
+        label(t::chat::continue_menu(), TypeRole::Label, Ink::Text, a),
+        ButtonKind::Secondary,
+        PartState::Rest,
+        a,
+    )
+    .flex_shrink_0()
+    .on_click(cx.listener(move |this, _, _, cx| {
+        this.limit_ring.hover = Hover::default();
+        this.run_session_action(&session, SessionAction::Continue, cx);
+    }));
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .child(
+            label(t::chat::continue_limit(), TypeRole::Meta, Ink::Text, a)
+                .flex_1()
+                .min_w(px(0.0)),
+        )
+        .child(go)
+}
+
 fn popover(
     card: &rules::Card,
     provider: &'static str,
+    offer: Option<String>,
     a: Appearance,
     cx: &mut Context<ChatView>,
 ) -> Stateful<Div> {
@@ -265,7 +293,8 @@ fn popover(
                 .iter()
                 .map(|text| label(text, TypeRole::Meta, Ink::TextMuted, a)),
         )
-        .children(card.rows.iter().map(|r| row(r, a)));
+        .children(card.rows.iter().map(|r| row(r, a)))
+        .children(offer.map(|session| continue_row(session, a, cx)));
     div()
         .id("limit-popover")
         .absolute()
@@ -294,6 +323,10 @@ pub(super) fn ring(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -
             )
         })
         .flatten();
+    let offer = view
+        .selected
+        .clone()
+        .filter(|id| limit_offered(arc.fraction) && view.continue_offered(id));
     let button = button_with(
         "limit-ring",
         ring_mark(arc, a),
@@ -316,6 +349,6 @@ pub(super) fn ring(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -
             .relative()
             .flex_shrink_0()
             .child(button)
-            .children(card.map(|c| popover(&c, shown.provider, a, cx))),
+            .children(card.map(|c| popover(&c, shown.provider, offer, a, cx))),
     )
 }

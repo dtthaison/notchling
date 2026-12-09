@@ -26,6 +26,9 @@ pub fn support(c: Capability) -> Support {
         }
         Capability::SessionRename => Support::native("Codex app-server thread/name/set"),
         Capability::SessionFork => Support::native("Codex app-server thread/fork"),
+        Capability::SessionContinue => {
+            Support::native("A Claude Code session that starts from a handoff")
+        }
         Capability::FolderTrust => Support::not_applicable(
             "codex exec asks no trust question; the sandbox is set per turn",
         ),

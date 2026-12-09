@@ -87,6 +87,12 @@ chat-continue-done = Continued { $name }.
 chat-continue-limit = This session hit a limit. Continue it on another account or model.
 # Shown when a session can't be continued because it is not a Claude Code or Codex session.
 chat-continue-unavailable = Only Claude Code and Codex sessions can continue elsewhere.
+# A tool choice in the Continue On sheet that can't be used yet. { $tool } is the tool's name.
+chat-continue-tool-not-yet = { $tool } (not yet)
+# Tooltip of a tool choice in the Continue On sheet that can't be used yet.
+chat-continue-tool-not-yet-tip = Continuing on this tool isn't built yet.
+# Shown in the Continue On sheet when no model list is known for the chosen tool.
+chat-continue-no-models = No model list for this tool yet.
 chat-session-remove-running = Stop this session before removing it.
 chat-session-agy-desktop-stop = Stop this session in the Antigravity app.
 chat-session-agy-desktop-resume = Resume this session in the Antigravity app.
