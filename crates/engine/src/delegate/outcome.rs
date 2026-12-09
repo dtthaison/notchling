@@ -22,6 +22,7 @@ pub struct Outcome {
     pub retried_on: Option<String>,
     pub tried_accounts: Vec<String>,
     pub account: Option<String>,
+    pub reason: Option<String>,
     pub cost_usd: Option<f64>,
     pub wrapped_up: bool,
     pub resumed: bool,
@@ -47,6 +48,7 @@ impl Outcome {
             retried_on: None,
             tried_accounts: Vec::new(),
             account: None,
+            reason: None,
             cost_usd: None,
             wrapped_up: false,
             resumed: false,
@@ -95,6 +97,9 @@ pub fn render(o: &Outcome) -> String {
     }
     if let Some(account) = &o.account {
         lines.push(format!("Account: {account}"));
+    }
+    if let Some(reason) = &o.reason {
+        lines.push(format!("Why: {reason}"));
     }
     if let Some(s) = &o.session {
         lines.push(format!("Session: {s}"));
@@ -166,6 +171,9 @@ pub fn to_json(o: &Outcome) -> String {
     }
     if let Some(account) = &o.account {
         d.insert("account", json!(account));
+    }
+    if let Some(reason) = &o.reason {
+        d.insert("reason", json!(reason));
     }
     if let Some(cost) = o.cost_usd {
         d.insert("costUsd", json!(cost));

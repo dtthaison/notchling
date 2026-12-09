@@ -398,3 +398,20 @@ fn pid_alive_knows_this_process_and_not_a_dead_one() {
     assert!(!pid_alive(pid));
     assert!(!pid_alive(0));
 }
+
+#[test]
+fn the_reason_is_stored_and_a_followup_keeps_the_newest() {
+    let dir = scratch("record-reason");
+    let mut first = started(Tool::Agy, 10.0, 1);
+    first.reason = Some("a: 5h 0%".into());
+    first.session = Some("s1".into());
+    write(&dir, &first).unwrap();
+    let back = read_all(&dir);
+    assert_eq!(back[0].reason.as_deref(), Some("a: 5h 0%"));
+    let mut follow = started(Tool::Agy, 20.0, 2);
+    follow.followup_of = Some("s1".into());
+    follow.session = Some("s2".into());
+    follow.reason = Some("b: 5h 1%".into());
+    let folded = fold_followups(&[first, follow]);
+    assert_eq!(folded[0].reason.as_deref(), Some("b: 5h 1%"));
+}

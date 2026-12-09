@@ -12,6 +12,7 @@ fn account(id: &str, session: Option<f64>, week: Option<f64>) -> PoolAccount {
         session,
         week,
         hits: Vec::new(),
+        ..PoolAccount::default()
     }
 }
 
@@ -134,4 +135,92 @@ fn nothing_having_room_keeps_a_signed_out_verdict() {
     let mut a = account("a", Some(0.0), None);
     a.signed_out = true;
     assert_eq!(seat(&[a], Verdict::SignedOut), (Verdict::SignedOut, None));
+}
+
+fn busy(id: &str, used: f64, jobs: u32) -> PoolAccount {
+    let mut a = account(id, Some(used), None);
+    a.jobs = jobs;
+    a.gemini_jobs = jobs;
+    a
+}
+
+fn agy(accounts: &[PoolAccount]) -> (Verdict, Option<Seat>) {
+    settle(Tool::Agy, "gemini-4-carbon", accounts, Verdict::Room, NOW)
+}
+
+#[test]
+fn an_antigravity_account_with_two_gemini_jobs_is_skipped_with_a_reason() {
+    let (verdict, seat) = agy(&[busy("a", 5.0, 2), busy("b", 40.0, 0)]);
+    let seat = seat.unwrap();
+    assert_eq!(verdict, Verdict::Room);
+    assert_eq!(seat.id, "b");
+    assert_eq!(seat.skipped.len(), 1);
+    assert!(seat.skipped[0].starts_with("a@example.invalid: 2 Gemini jobs"));
+}
+
+#[test]
+fn one_gemini_job_still_leaves_room_on_an_account() {
+    let (_, seat) = agy(&[busy("a", 5.0, 1)]);
+    assert_eq!(seat.unwrap().id, "a");
+}
+
+#[test]
+fn the_gemini_cap_does_not_hold_other_tools_or_models() {
+    let accounts = [busy("a", 5.0, 3)];
+    let claude = settle(Tool::Claude, "opus", &accounts, Verdict::Room, NOW);
+    assert_eq!(claude.1.unwrap().id, "a");
+    let other = settle(Tool::Agy, "claude-sonnet", &accounts, Verdict::Room, NOW);
+    assert_eq!(other.1.unwrap().id, "a");
+}
+
+#[test]
+fn past_seventy_percent_one_job_is_the_most_and_past_eighty_five_none() {
+    let (_, seat) = settle(
+        Tool::Claude,
+        "opus",
+        &[busy("a", 72.0, 1), busy("b", 80.0, 0)],
+        Verdict::Room,
+        NOW,
+    );
+    let seat = seat.unwrap();
+    assert_eq!(seat.id, "b");
+    assert!(seat.skipped[0].contains("72% used with 1 running"));
+    let (verdict, none) = settle(
+        Tool::Claude,
+        "opus",
+        &[busy("a", 72.0, 1)],
+        Verdict::Room,
+        NOW,
+    );
+    assert!(none.is_none());
+    assert!(
+        matches!(verdict, Verdict::Out(out) if out.what == "every account with room is at its job limit")
+    );
+}
+
+#[test]
+fn live_jobs_spread_work_to_the_next_account() {
+    let accounts = [busy("a", 10.0, 1), busy("b", 15.0, 0)];
+    assert_eq!(seat(&accounts, Verdict::Room).1, Some("b".into()));
+}
+
+#[test]
+fn a_sooner_reset_wins_when_the_room_is_alike() {
+    let mut a = account("a", Some(21.0), None);
+    a.resets_at = Some(NOW + 7200.0);
+    let mut b = account("b", Some(28.0), None);
+    b.resets_at = Some(NOW + 600.0);
+    assert_eq!(seat(&[a, b], Verdict::Room).1, Some("b".into()));
+}
+
+#[test]
+fn the_caller_is_left_out_unless_it_is_the_only_one() {
+    let accounts = [
+        account("a", Some(1.0), None),
+        account("b", Some(50.0), None),
+    ];
+    let one = rank(Tool::Claude, "", &accounts, Some("a"), true, NOW);
+    assert_eq!(one.best.unwrap().id, "b");
+    let only = rank(Tool::Claude, "", &accounts[..1], Some("a"), true, NOW);
+    assert_eq!(only.best.unwrap().id, "a");
 }

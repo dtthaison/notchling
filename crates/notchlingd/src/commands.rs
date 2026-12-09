@@ -187,7 +187,7 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "delegate",
-        "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --json] -- <prompt>",
+        "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --reason <text> --json] -- <prompt>",
         "hand a job to another tool and retry once after a quota switch (read-only unless --write); claude runs on a Claude account turned on in Settings, Delegation",
         &[
             acts("delegate.begin"),

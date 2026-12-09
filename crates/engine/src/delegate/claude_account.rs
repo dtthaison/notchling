@@ -1,3 +1,5 @@
+use super::options::Tool;
+use super::pool::{self, PoolAccount};
 use crate::settings::keys::DELEGATE_CLAUDE_ACCOUNTS;
 use crate::settings::Settings;
 use serde::{Deserialize, Serialize};
@@ -35,6 +37,7 @@ pub enum Refusal {
     NoneOn,
     NoneOnMore,
     AllOut { earliest: Option<f64>, more: bool },
+    Busy { more: bool },
     Off(Account),
     Unknown(String),
     SignedOut(Account),
@@ -44,7 +47,7 @@ impl Refusal {
     pub fn code(&self) -> &'static str {
         match self {
             Refusal::NoneOn | Refusal::NoneOnMore | Refusal::Off(_) => "switch_off",
-            Refusal::AllOut { .. } => "limit_reached",
+            Refusal::AllOut { .. } | Refusal::Busy { .. } => "limit_reached",
             Refusal::Unknown(_) => "unknown_account",
             Refusal::SignedOut(_) => "signed_out",
         }
@@ -55,7 +58,9 @@ impl Refusal {
             Refusal::NoneOn | Refusal::NoneOnMore | Refusal::Unknown(_) => {
                 notchling_locale::delegate::claude_none_on_ask().to_string()
             }
-            Refusal::AllOut { .. } => notchling_locale::delegate::claude_all_out_ask().to_string(),
+            Refusal::AllOut { .. } | Refusal::Busy { .. } => {
+                notchling_locale::delegate::claude_all_out_ask().to_string()
+            }
             Refusal::Off(a) => notchling_locale::delegate::claude_account_ask(&a.email),
             Refusal::SignedOut(a) => {
                 notchling_locale::delegate::claude_account_signed_out_ask(&a.email)
@@ -82,6 +87,14 @@ impl Refusal {
                     }
                     None => notchling_locale::delegate::claude_all_out().to_string(),
                 };
+                if *more {
+                    format!("{base} {}", notchling_locale::delegate::claude_more())
+                } else {
+                    base
+                }
+            }
+            Refusal::Busy { more } => {
+                let base = notchling_locale::delegate::pool_all_busy().to_string();
                 if *more {
                     format!("{base} {}", notchling_locale::delegate::claude_more())
                 } else {
@@ -117,8 +130,23 @@ fn find<'a>(accounts: &'a [Account], name: &str) -> Option<&'a Account> {
         .or_else(|| accounts.iter().find(|a| a.email.eq_ignore_ascii_case(name)))
 }
 
-fn rank(a: &Account) -> f64 {
-    a.used.unwrap_or(f64::MAX)
+fn seat_of(account: &Account, pool: &[PoolAccount]) -> PoolAccount {
+    pool.iter()
+        .find(|seat| seat.id == account.id)
+        .cloned()
+        .map_or_else(
+            || PoolAccount {
+                id: account.id.clone(),
+                label: account.email.clone(),
+                reachable: true,
+                session: account.used,
+                ..PoolAccount::default()
+            },
+            |seat| PoolAccount {
+                reachable: true,
+                ..seat
+            },
+        )
 }
 
 pub fn pick(
@@ -128,6 +156,22 @@ pub fn pick(
     caller: Option<&str>,
     out: &[(String, Option<f64>)],
 ) -> Result<Account, Refusal> {
+    pick_in(request, accounts, enabled, caller, out, &[], now_secs()).map(|(account, _)| account)
+}
+
+fn now_secs() -> f64 {
+    crate::transcript::util::now_secs()
+}
+
+pub fn pick_in(
+    request: &Request,
+    accounts: &[Account],
+    enabled: &[String],
+    caller: Option<&str>,
+    out: &[(String, Option<f64>)],
+    pool: &[PoolAccount],
+    now: f64,
+) -> Result<(Account, String), Refusal> {
     let is_out = |id: &str| out.iter().any(|(held, _)| held == id);
     match request {
         Request::Named(name) => {
@@ -138,10 +182,10 @@ pub fn pick(
             if account.needs_login {
                 return Err(Refusal::SignedOut(account.clone()));
             }
-            Ok(account.clone())
+            Ok((account.clone(), seat_of(account, pool).usage_text()))
         }
         Request::Auto => {
-            let mut on: Vec<(usize, &Account)> = enabled
+            let on: Vec<(usize, &Account)> = enabled
                 .iter()
                 .enumerate()
                 .filter_map(|(order, id)| {
@@ -174,22 +218,27 @@ pub fn pick(
                     .min_by(f64::total_cmp);
                 return Err(Refusal::AllOut { earliest, more });
             }
-            on = ready;
-            let others: Vec<(usize, &Account)> = on
+            let seats: Vec<PoolAccount> = ready
                 .iter()
-                .filter(|(_, a)| Some(a.id.as_str()) != caller)
-                .copied()
+                .map(|(_, account)| seat_of(account, pool))
                 .collect();
-            if !others.is_empty() {
-                on = others;
+            let ranking = pool::rank(Tool::Claude, "", &seats, caller, true, now);
+            match ranking.best {
+                Some(best) => {
+                    let account = ready
+                        .iter()
+                        .map(|(_, account)| *account)
+                        .find(|account| account.id == best.id)
+                        .cloned()
+                        .ok_or(Refusal::Busy { more })?;
+                    Ok((account, best.reason))
+                }
+                None if ranking.capped => Err(Refusal::Busy { more }),
+                None => Err(Refusal::AllOut {
+                    earliest: None,
+                    more,
+                }),
             }
-            on.sort_by(|(oa, a), (ob, b)| {
-                rank(a)
-                    .partial_cmp(&rank(b))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then(oa.cmp(ob))
-            });
-            Ok(on[0].1.clone())
         }
     }
 }

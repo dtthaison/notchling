@@ -55,6 +55,8 @@ pub struct Delegation {
     pub followups: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_started: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -95,6 +97,7 @@ impl Delegation {
             followup_of: options.session.clone().filter(|s| plain_id(s)),
             followups: 0,
             last_started: None,
+            reason: None,
         }
     }
 
@@ -207,6 +210,9 @@ pub fn fold_followups(records: &[Delegation]) -> Vec<Delegation> {
         if r.account.is_some() {
             target.account = r.account.clone();
         }
+        if r.reason.is_some() {
+            target.reason = r.reason.clone();
+        }
         if !r.parent_cwd.is_empty() {
             target.parent_cwd = r.parent_cwd.clone();
         }
@@ -262,8 +268,8 @@ pub fn pid_alive(pid: u32) -> bool {
 }
 
 #[cfg(not(unix))]
-pub fn pid_alive(_pid: u32) -> bool {
-    true
+pub fn pid_alive(pid: u32) -> bool {
+    pid != 0
 }
 
 pub struct Recorder {

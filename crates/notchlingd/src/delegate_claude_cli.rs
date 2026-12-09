@@ -95,6 +95,7 @@ pub(crate) fn target_of(reply: &Value) -> Option<ClaudeTarget> {
         email: text("email")?,
         config_dir: text("configDir"),
         job: text("job")?,
+        reason: text("reason"),
     })
 }
 

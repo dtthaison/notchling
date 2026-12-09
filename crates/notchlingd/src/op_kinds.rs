@@ -274,6 +274,8 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::DELIVERY_TRAIN_RUN, Home::Called),
     (ops::DELIVERY_TRAIN_HOLD, Home::Called),
     (ops::DELIVERY_TRAIN_RESUME, Home::Called),
+    (ops::DELIVERY_TRAIN_ASK, Home::Kind("agent.consent")),
+    (ops::DELIVERY_TRAIN_LOG, Home::Quiet),
     (ops::DELIVERY_GATE_STATUS, Home::Quiet),
     (ops::BOTS_VERDICTS, Home::Quiet),
     (ops::PROJECTS_LIST, Home::Quiet),

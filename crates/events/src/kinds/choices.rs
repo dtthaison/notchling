@@ -197,6 +197,7 @@ log_choice! {
         Endpoint = "endpoint",
         AgentMcp = "agent_mcp",
         ClaudeMcp = "claude_mcp",
+        DeliveryTrain = "delivery_train",
     }
 }
 
@@ -241,6 +242,8 @@ log_choice! {
         ClaudeMcpAdd = "claude_mcp_add",
         ClaudeMcpRemove = "claude_mcp_remove",
         ClaudeMcpLogin = "claude_mcp_login",
+        DeliveryTrainOn = "delivery_train_on",
+        DeliveryTrainResume = "delivery_train_resume",
     }
 }
 

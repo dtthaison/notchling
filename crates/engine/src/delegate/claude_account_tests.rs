@@ -209,3 +209,77 @@ fn the_enabled_list_is_read_from_the_settings_in_order() {
     assert_eq!(enabled(Some(&file)), ids(&["z", "a"]));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn seat(id: &str, used: f64, jobs: u32) -> PoolAccount {
+    PoolAccount {
+        id: id.into(),
+        label: format!("{id}@example.com"),
+        reachable: true,
+        session: Some(used),
+        jobs,
+        ..PoolAccount::default()
+    }
+}
+
+#[test]
+fn auto_spreads_over_the_accounts_by_their_live_jobs_and_says_why() {
+    let accounts = vec![account("a", Some(10.0)), account("b", Some(14.0))];
+    let pool = vec![seat("a", 10.0, 1), seat("b", 14.0, 0)];
+    let (picked, reason) = pick_in(
+        &Request::Auto,
+        &accounts,
+        &ids(&["a", "b"]),
+        None,
+        &[],
+        &pool,
+        1.0,
+    )
+    .unwrap();
+    assert_eq!(picked.id, "b");
+    assert_eq!(reason, "b@example.com: 5h 14%");
+}
+
+#[test]
+fn auto_refuses_when_every_account_is_at_its_job_limit() {
+    let accounts = vec![account("a", Some(75.0))];
+    let pool = vec![seat("a", 75.0, 1)];
+    let err = pick_in(
+        &Request::Auto,
+        &accounts,
+        &ids(&["a"]),
+        None,
+        &[],
+        &pool,
+        1.0,
+    )
+    .unwrap_err();
+    assert_eq!(err, Refusal::Busy { more: false });
+    assert_eq!(err.code(), "limit_reached");
+}
+
+#[test]
+fn auto_and_the_pool_pick_the_same_account() {
+    let accounts = all();
+    let pool: Vec<PoolAccount> = accounts
+        .iter()
+        .map(|a| seat(&a.id, a.used.unwrap(), 0))
+        .collect();
+    let (picked, _) = pick_in(
+        &Request::Auto,
+        &accounts,
+        &ids(&["a", "b", "c"]),
+        None,
+        &[],
+        &pool,
+        1.0,
+    )
+    .unwrap();
+    let (_, best) = pool::settle(
+        Tool::Claude,
+        "",
+        &pool,
+        crate::delegate::quota::Verdict::Room,
+        1.0,
+    );
+    assert_eq!(best.unwrap().id, picked.id);
+}

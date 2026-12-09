@@ -1,7 +1,9 @@
 use crate::delegate_claude_ops::{ClaudeDelegate, SETTINGS_FILE};
+use crate::delegate_quota_ops::QuotaOps;
 use crate::limits_ops::LIMITS_SET_MODE;
 use crate::limits_ops_tests::{rig, TempDir, NOW};
 use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::record;
 use notchling_engine::limits::report::{Bar, BarKind, Group, UsageReport};
 use notchling_engine::limits::sources::{
     AccountInfo, ClaudeSource, LaneInfo, ProviderAccountInfo, ProviderSource,
@@ -206,4 +208,66 @@ fn the_claude_pool_marks_the_accounts_turned_on_for_delegated_work() {
         ]
     );
     assert_eq!(Tool::Claude.raw(), "claude");
+}
+
+fn record_of(tool: &str, model: &str, account: &str, ended: bool, pid: u32) -> record::Delegation {
+    record::Delegation {
+        version: record::Delegation::VERSION,
+        parent_session: "p".into(),
+        parent_cwd: "/w".into(),
+        tool: tool.into(),
+        session: None,
+        model: Some(model.into()),
+        effort: None,
+        description: "job".into(),
+        started: NOW - 60.0,
+        ended: ended.then_some(NOW - 30.0),
+        outcome: None,
+        pid,
+        account: Some(account.into()),
+        folder: None,
+        write: false,
+        commands: Vec::new(),
+        followup_of: None,
+        followups: 0,
+        last_started: None,
+        reason: None,
+    }
+}
+
+#[test]
+fn live_delegated_jobs_are_counted_per_tool_and_account() {
+    let tmp = TempDir::new("pool-jobs");
+    let dir = tmp.path("data");
+    let folder = dir.join(record::FOLDER);
+    let me = std::process::id();
+    for (i, (tool, model, account, ended)) in [
+        ("agy", "gemini-4-carbon", "first", false),
+        ("agy", "gemini-3.8-flash", "first", false),
+        ("agy", "gemini-4-carbon", "first", true),
+        ("agy", "claude-sonnet", "second", false),
+        ("codex", "gpt-6.2-sol", "first", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut one = record_of(tool, model, account, ended, me);
+        one.session = Some(format!("s{i}"));
+        record::write(&folder, &one).unwrap();
+    }
+    let mut gone = record_of("agy", "gemini-4-carbon", "first", false, 0);
+    gone.session = Some("gone".into());
+    record::write(&folder, &gone).unwrap();
+    let ops = QuotaOps::open(dir, &tmp.path("codex"));
+    let mut live = ops.live_jobs(Tool::Agy, NOW);
+    live.sort();
+    assert_eq!(
+        live,
+        vec![
+            ("first".to_string(), true),
+            ("first".to_string(), true),
+            ("second".to_string(), false)
+        ]
+    );
+    assert_eq!(ops.live_jobs(Tool::Codex, NOW).len(), 1);
 }
