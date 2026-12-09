@@ -60,11 +60,6 @@ fn swift_folder(data: &Path) {
     std::fs::write(bridge.join("access.json"), access.to_string()).unwrap();
 }
 
-fn closed_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
-}
-
 fn ports_of(status: &Value) -> (u16, u16) {
     let port = |key: &str| u16::try_from(status[key].as_u64().unwrap()).unwrap();
     (port("port"), port("tunnelPort"))
@@ -164,9 +159,9 @@ fn off_at_the_start_binds_no_port_and_writes_nothing() {
     let dir = scratch("off");
     swift_folder(&dir.0.join("AgentConsole"));
     let before = snapshot(&dir.0);
-    let gone = closed_port();
     let (ops, _) = bridge_ops(&dir.0, 0, 0);
     assert!(!ops.is_on());
+    assert_eq!(ops.open_listeners(), 0);
     assert_eq!(
         ops.call(ops::BRIDGE_STATUS, &json!({})).unwrap()["state"],
         "off"
@@ -183,7 +178,7 @@ fn off_at_the_start_binds_no_port_and_writes_nothing() {
         ops.call(ops::BRIDGE_REVOKE, &revoke).is_err(),
         "revoking writes"
     );
-    assert!(!listening(gone), "nothing listens while off");
+    assert_eq!(ops.open_listeners(), 0, "nothing listens while off");
     assert_eq!(snapshot(&dir.0), before, "nothing written while off");
 }
 
@@ -202,6 +197,7 @@ fn on_listens_on_both_ports_pairs_and_off_closes_them() {
     assert!(lan != 0 && tunnel != 0 && lan != tunnel);
     assert_eq!(status["fingerprint"].as_str().map(str::len), Some(64));
     assert_eq!(room.named(topics::BRIDGE_CHANGED).len(), 1);
+    assert_eq!(ops.open_listeners(), 2);
     assert!(listening(lan) && listening(tunnel));
     let pairing = ops.call(ops::BRIDGE_PAIR_BEGIN, &json!({})).unwrap();
     assert_eq!(pairing["code"].as_str().map(str::len), Some(8));
@@ -211,8 +207,9 @@ fn on_listens_on_both_ports_pairs_and_off_closes_them() {
         .contains(&format!("\"port\":{lan}")));
     ops.close();
     assert!(!ops.is_on());
-    assert!(
-        !listening(lan) && !listening(tunnel),
+    assert_eq!(
+        ops.open_listeners(),
+        0,
         "closing the daemon closes the ports"
     );
 }
@@ -661,6 +658,28 @@ fn the_served_probe_reads_a_cache_set_when_the_bridge_starts_or_stops() {
     assert_eq!(again.fingerprint, on.fingerprint);
     ops.close();
     assert_eq!(ops.served(), off);
+}
+
+#[test]
+fn a_bridge_that_never_started_serves_the_configured_port() {
+    const FIXED: u16 = 47_123;
+    let dir = scratch("served-fixed");
+    swift_folder(&dir.0.join("AgentConsole"));
+    let (ops, _) = bridge_ops(&dir.0, FIXED, FIXED + 1);
+    let idle = ops.served();
+    assert_eq!((idle.port, idle.fingerprint.clone()), (FIXED, None));
+    ops.call(ops::BRIDGE_SET, &json!({"on": false})).unwrap();
+    assert_eq!(ops.served(), idle);
+    ops.close();
+    assert_eq!(ops.served(), idle);
+    assert_eq!(ops.open_listeners(), 0);
+
+    let empty = scratch("served-fixed-failed");
+    let (failing, _) = bridge_ops(&empty.0, FIXED, FIXED + 1);
+    let status = failing.call(ops::BRIDGE_SET, &json!({"on": true})).unwrap();
+    assert_eq!(status["state"], "failed", "{status}");
+    assert_eq!(failing.served(), idle);
+    assert_eq!(failing.open_listeners(), 0);
 }
 
 #[test]

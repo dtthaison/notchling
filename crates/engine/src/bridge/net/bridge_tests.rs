@@ -57,9 +57,10 @@ fn off_binds_no_port_and_on_binds_both() {
     let bridge = bridge(dir.path("AgentConsole"), 0, 0);
     assert_eq!(bridge.status()["state"], "off");
     assert_eq!(bridge.ports(), None);
+    assert_eq!(bridge.open_listeners(), 0, "nothing listens while off");
     let _ = bridge.devices();
     let _ = bridge.tunnel_status();
-    assert_eq!(bridge.ports(), None, "asking for state binds nothing");
+    assert_eq!(bridge.open_listeners(), 0, "asking for state binds nothing");
 
     let status = bridge.set(true);
     assert_eq!(status["state"], "on", "{status}");
@@ -69,10 +70,11 @@ fn off_binds_no_port_and_on_binds_both() {
     assert_ne!(lan, tunnel);
     assert_eq!(status["port"], lan);
     assert_eq!(status["tunnelPort"], tunnel);
+    assert_eq!(bridge.open_listeners(), 2);
     assert!(!refused(lan) && !refused(tunnel));
 
     assert_eq!(bridge.set(false)["state"], "off");
-    assert!(refused(lan) && refused(tunnel), "off closes both");
+    assert_eq!(bridge.open_listeners(), 0, "off closes both");
 }
 
 #[cfg(unix)]
@@ -100,6 +102,7 @@ fn nothing_under_the_data_folder_is_written_while_off() {
         "revoking writes, so not while off"
     );
     bridge.set(false);
+    assert_eq!(bridge.open_listeners(), 0);
     assert_eq!(snapshot(&data), before);
 
     let empty = TempDir::new("bridge-empty");
@@ -112,7 +115,7 @@ fn nothing_under_the_data_folder_is_written_while_off() {
         "{status}"
     );
     assert!(!data.exists(), "no certificate is generated");
-    assert_eq!(bridge.ports(), None);
+    assert_eq!(bridge.open_listeners(), 0);
 }
 
 #[test]
@@ -128,7 +131,23 @@ fn a_busy_port_is_an_error_not_another_port() {
         .as_str()
         .unwrap()
         .contains(&port.to_string()));
-    assert_eq!(bridge.ports(), None, "nothing is left open either");
+    assert_eq!(bridge.open_listeners(), 0, "nothing is left open either");
+}
+
+#[test]
+fn a_busy_tunnel_port_leaves_the_lan_port_closed() {
+    let dir = TempDir::new("bridge-busy-tunnel");
+    swift_folder(&dir);
+    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = busy.local_addr().unwrap().port();
+    let bridge = bridge(dir.path("AgentConsole"), 0, port);
+    let status = bridge.set(true);
+    assert_eq!(status["state"], "failed");
+    assert!(status["error"]
+        .as_str()
+        .unwrap()
+        .contains(&port.to_string()));
+    assert_eq!(bridge.open_listeners(), 0, "the lan port isn't left open");
 }
 
 #[test]
