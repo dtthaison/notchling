@@ -123,3 +123,74 @@ fn counts_are_the_rows_of_a_page() {
     assert!(count(&all, Page::Notch).is_some_and(|n| n >= 7));
     assert_eq!(count(&all, Page::Organizations), None);
 }
+
+#[test]
+fn a_key_with_no_default_resets_to_none_and_is_changed_only_when_set() {
+    let blank = |key: &str| (key == "agentDefaultEndpoint").then(|| json!(""));
+    let named = |key: &str| (key == "agentDefaultEndpoint").then(|| json!("work"));
+    let all = every(&named);
+    let row = all
+        .iter()
+        .flat_map(|(_, s)| s.rows.iter())
+        .find(|r| r.key == "agentDefaultEndpoint")
+        .expect("the endpoint row")
+        .clone();
+    assert!(!changed(&row, &blank));
+    assert!(changed(&row, &named));
+    assert_eq!(reset_value("agentDefaultEndpoint"), Some(json!("")));
+    assert_eq!(reset_value("showPet"), Some(json!(true)));
+}
+
+#[test]
+fn every_key_the_daemon_opens_lands_on_a_page() {
+    let all = every(&none);
+    assert_eq!(target(&all, "semanticPaused"), Some(Page::Search));
+    assert_eq!(target(&all, "searchCategoryOrder"), Some(Page::Search));
+    assert_eq!(target(&all, "costPreset"), Some(Page::Costs));
+    assert_eq!(target(&all, "clusterFailover"), Some(Page::Permissions));
+    assert_eq!(target(&all, "limitSwitchAt"), Some(Page::Limits));
+    assert_eq!(target(&all, "delegateAgy"), Some(Page::Delegation));
+    assert_eq!(target(&all, "limits"), Some(Page::Limits));
+    assert_eq!(target(&all, "chatWindowFrame"), None);
+    for (page, keys) in notchling_engine::settings::pages::PAGES {
+        assert!(Page::from_id(page).is_some(), "{page}");
+        for key in *keys {
+            assert!(target(&all, key).is_some(), "{key}");
+        }
+    }
+}
+
+#[test]
+fn every_row_sits_on_the_page_the_engine_names_for_its_key() {
+    let on = |_: &str| Some(json!("notifyAndSwitch"));
+    for (page, section) in every(&on) {
+        for row in section.rows.iter().filter(|r| !r.key.is_empty()) {
+            assert_eq!(
+                notchling_engine::settings::page_of(row.key),
+                Some(page.id()),
+                "{}",
+                row.key
+            );
+        }
+    }
+}
+
+#[test]
+fn reveal_moves_a_hidden_row_to_the_top_and_leaves_a_shown_one() {
+    assert_eq!(
+        reveal_offset(0.0, (100.0, 500.0), (150.0, 200.0), 2000.0),
+        None
+    );
+    assert_eq!(
+        reveal_offset(0.0, (100.0, 500.0), (900.0, 950.0), 2000.0),
+        Some(-788.0)
+    );
+    assert_eq!(
+        reveal_offset(-800.0, (100.0, 500.0), (40.0, 80.0), 2000.0),
+        Some(-728.0)
+    );
+    assert_eq!(
+        reveal_offset(0.0, (100.0, 500.0), (900.0, 950.0), 300.0),
+        Some(-300.0)
+    );
+}

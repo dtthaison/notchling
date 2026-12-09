@@ -1,4 +1,4 @@
-use notchling_engine::settings::spec;
+use notchling_engine::settings::{spec, Kind};
 use notchling_locale::{self as t, lookup};
 use serde_json::Value;
 
@@ -113,10 +113,33 @@ pub fn changed(row: &Row, read: &dyn Fn(&str) -> Option<Value>) -> bool {
     let Some(stored) = read(row.key) else {
         return false;
     };
-    match spec(row.key).and_then(|s| s.default_value()) {
-        Some(default) => stored != default,
-        None => true,
+    reset_value(row.key).is_some_and(|reset| stored != reset)
+}
+
+pub fn reset_value(key: &str) -> Option<Value> {
+    let spec = spec(key)?;
+    match spec.default_value() {
+        Some(value) => Some(value),
+        None => (spec.kind == Kind::String).then(|| Value::String(String::new())),
     }
+}
+
+pub fn target(all: &[(Page, Section)], key: &str) -> Option<Page> {
+    Page::from_id(key)
+        .or_else(|| page_of(all, key))
+        .or_else(|| notchling_engine::settings::page_of(key).and_then(Page::from_id))
+}
+
+pub const REVEAL_GAP: f32 = 12.0;
+
+pub fn reveal_offset(offset: f32, view: (f32, f32), row: (f32, f32), max: f32) -> Option<f32> {
+    let (top, height) = view;
+    let (row_top, row_bottom) = row;
+    if row_top >= top && row_bottom <= top + height {
+        return None;
+    }
+    let wanted = offset - (row_top - (top + REVEAL_GAP));
+    Some(wanted.clamp(-max.max(0.0), 0.0))
 }
 
 pub fn found(

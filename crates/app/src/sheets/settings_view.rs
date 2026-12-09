@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -26,7 +27,7 @@ use super::header::sheet_header;
 use super::hook_rows::HooksShown;
 use super::models_rows::ModelsShown;
 use super::settings::{change, sections, Daemon, Field, Press, Row, Section, Unit};
-use super::settings_pages::{about, extras, paged};
+use super::settings_pages::{about, extras, paged, reset_value};
 use super::skills_rows::SkillsShown;
 use super::view::{Acts, Dismiss};
 use crate::activity::view::ActivityView;
@@ -83,7 +84,8 @@ pub struct SettingsView {
     search: Option<(Entity<TextEditor>, Subscription)>,
     highlight: Option<String>,
     scroll: ScrollHandle,
-    reveal: bool,
+    reveal: Rc<Cell<bool>>,
+    pages_open: bool,
 }
 
 pub struct SettingChanged {
@@ -146,7 +148,8 @@ impl SettingsView {
             search: None,
             highlight: None,
             scroll: ScrollHandle::new(),
-            reveal: false,
+            reveal: Rc::new(Cell::new(false)),
+            pages_open: false,
         }
     }
 
@@ -453,8 +456,7 @@ impl SettingsView {
     }
 
     fn reset(&mut self, key: &'static str, cx: &mut Context<Self>) {
-        let Some(value) = notchling_engine::settings::spec(key).and_then(|s| s.default_value())
-        else {
+        let Some(value) = reset_value(key) else {
             return;
         };
         self.write(key, value, cx);
@@ -559,7 +561,7 @@ impl SettingsView {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.reset(key, cx)))
             });
-            let marked = !row.key.is_empty() && self.highlight.as_deref() == Some(row.key);
+            let marked = self.marks(row.key);
             let title = if !self.query.trim().is_empty() && !row.key.is_empty() {
                 let key = row.key;
                 div().flex_1().child(
@@ -575,8 +577,11 @@ impl SettingsView {
             rows = rows.child(
                 div()
                     .when(marked, |r| {
-                        r.rounded(px(RADIUS_MD)).fill(Ink::AccentWash, a)
+                        r.rounded(px(RADIUS_MD))
+                            .fill(Ink::AccentWash, a)
+                            .child(self.reveal_probe())
                     })
+                    .relative()
                     .px(px(14.0))
                     .py(px(8.0))
                     .flex()
@@ -775,9 +780,12 @@ impl Render for SettingsView {
             .sidebar
             .map(|width| SheetPart {
                 width,
-                body: self.sidebar_body(&all, &read, a, window, cx),
+                body: self.sidebar_body(&all, &read, true, a, window, cx),
             });
-        let main = self.page_body(shown, all, &read, a, cx);
+        let main = match sidebar {
+            Some(_) => self.page_body(shown, all, &read, a, cx),
+            None => self.narrow_body(shown, all, &read, a, window, cx),
+        };
         let body = sheet_columns(sidebar, main, None, a);
         div()
             .relative()
@@ -872,3 +880,7 @@ impl Render for BannersView {
             .children(rows)
     }
 }
+
+#[cfg(test)]
+#[path = "settings_marks_tests.rs"]
+mod marks_tests;
