@@ -2,8 +2,8 @@ use super::check_run;
 use super::home_tests::{installed, load, store, temp_dir};
 use super::skills::{
     builtin, from_files, index, install, load_rows, origin_changed, read_folder, read_installed,
-    remove, set_enabled, stage, take_staged, Origin, Row, SkillError, INDEX_LINE, INDEX_TOTAL,
-    MAX_SKILLS, SKILL_FILE,
+    remove, rows_path, set_enabled, stage, take_staged, Origin, Row, SkillError, INDEX_LINE,
+    INDEX_TOTAL, MAX_SKILLS, SKILL_FILE,
 };
 use super::PersonalError;
 use std::path::Path;
@@ -156,6 +156,65 @@ fn a_changed_skill_file_refuses_the_run() {
     assert_eq!(check_run(&home, &st, "m", "e"), Err(PersonalError::Changed));
     let rows = load_rows(&data, &home).expect("rows");
     assert_eq!(read_installed(&home, &rows[0]), Err(SkillError::Changed));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_save_puts_the_old_skill_folder_and_rows_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let data = temp_dir();
+    installed(&data);
+    let (home, mut st) = load(&data, "personal", "assistant").expect("load");
+    let store = store(&data);
+    let first = from_files(one("tidy", "First.")).expect("first");
+    install(
+        &store,
+        &data,
+        (&home, &mut st),
+        &first,
+        &origin("folder", "/src/tidy"),
+    )
+    .expect("first install");
+    let rows_before = load_rows(&data, &home).expect("rows");
+    let hash_before = st.installed_hash.clone();
+    let rows_dir = rows_path(&data, &home)
+        .parent()
+        .expect("rows dir")
+        .to_path_buf();
+    let set = |mode: u32| {
+        std::fs::set_permissions(&rows_dir, std::fs::Permissions::from_mode(mode)).expect("mode")
+    };
+    set(0o555);
+    let probe = rows_dir.join(".probe");
+    if std::fs::write(&probe, b"x").is_ok() {
+        let _ = std::fs::remove_file(&probe);
+        set(0o755);
+        return;
+    }
+    let second = from_files(one("tidy", "Second.")).expect("second");
+    let got = install(
+        &store,
+        &data,
+        (&home, &mut st),
+        &second,
+        &origin("folder", "/src/tidy"),
+    );
+    set(0o755);
+    assert!(got.is_err(), "{got:?}");
+    let text = std::fs::read_to_string(home.root().join("skills/tidy").join(SKILL_FILE))
+        .expect("old skill back");
+    assert_eq!(text, skill("tidy", "First."));
+    assert_eq!(load_rows(&data, &home).expect("rows"), rows_before);
+    assert_eq!(st.installed_hash, hash_before);
+    let leftovers: Vec<String> = std::fs::read_dir(home.root())
+        .expect("home")
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".skill-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+    let (home, st) = load(&data, "personal", "assistant").expect("reload");
+    assert!(check_run(&home, &st, "m", "e").is_ok());
 }
 
 #[test]
