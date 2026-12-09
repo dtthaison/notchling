@@ -59,7 +59,11 @@ const fn path(stack: Option<Stack>, pattern: &'static str) -> Rule {
     }
 }
 
-const fn text(stack: Option<Stack>, pattern: &'static str, needles: &'static [&'static str]) -> Rule {
+const fn text(
+    stack: Option<Stack>,
+    pattern: &'static str,
+    needles: &'static [&'static str],
+) -> Rule {
     Rule {
         stack,
         src: Src::Text(pattern, needles),

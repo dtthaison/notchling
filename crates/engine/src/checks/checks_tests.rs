@@ -86,7 +86,8 @@ fn the_scan_is_pure() {
 
 #[test]
 fn the_scan_never_spawns_a_process() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/checks/monorepo/repo");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/checks/monorepo/repo");
     let found = scan("mono", &DiskFiles::new(&root), &PanicSpawner);
     assert!(!found.packages.is_empty());
 }
@@ -165,7 +166,8 @@ fn assertions_skip_test_files() {
 
 #[test]
 fn disk_reads_refuse_paths_that_leave_the_root() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/checks/rust/repo");
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/checks/rust/repo");
     let files = DiskFiles::new(&root);
     assert!(files.read("../../../../../Cargo.toml", 100).is_none());
     assert!(files.read("Cargo.toml", 9).is_some_and(|t| t.len() == 9));

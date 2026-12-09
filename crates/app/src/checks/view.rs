@@ -66,11 +66,12 @@ fn layer_card(row: &LayerRow, a: Appearance) -> Div {
         }
         let mut block = div().flex().flex_col().gap(px(2.0)).child(line);
         for e in &item.evidence {
-            block = block.child(
-                div()
-                    .pl(px(14.0))
-                    .child(label(e, TypeRole::Meta, Ink::TextFaint, a)),
-            );
+            block = block.child(div().pl(px(14.0)).child(label(
+                e,
+                TypeRole::Meta,
+                Ink::TextFaint,
+                a,
+            )));
         }
         section = section.child(block);
     }
@@ -234,7 +235,12 @@ impl Render for ChecksView {
             ));
         }
         if card.files_cut {
-            head = head.child(label(t::settings::checks_cut(), TypeRole::Meta, Ink::Needs, a));
+            head = head.child(label(
+                t::settings::checks_cut(),
+                TypeRole::Meta,
+                Ink::Needs,
+                a,
+            ));
         }
         page = page.child(
             div()

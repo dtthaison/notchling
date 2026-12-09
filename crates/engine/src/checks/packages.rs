@@ -22,7 +22,10 @@ pub fn base(path: &str) -> &str {
 }
 
 pub fn under(path: &str, dir: &str) -> bool {
-    dir.is_empty() || path.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/'))
+    dir.is_empty()
+        || path
+            .strip_prefix(dir)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 fn marker_stack(path: &str, files: &dyn Files) -> Option<(String, Stack)> {

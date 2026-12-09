@@ -73,10 +73,7 @@ fn this_repository_read_in_place() {
         .packages
         .iter()
         .any(|p| p.path == "crates/engine" && p.stack == Stack::Rust));
-    assert!(!found
-        .packages
-        .iter()
-        .any(|p| p.path.contains("fixtures")));
+    assert!(!found.packages.iter().any(|p| p.path.contains("fixtures")));
     assert!(matches!(
         state(&found, "lockfile"),
         Some(ItemState::Present | ItemState::Partial)

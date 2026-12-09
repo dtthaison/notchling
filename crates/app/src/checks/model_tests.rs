@@ -55,7 +55,12 @@ fn a_rescan_replaces_the_kept_card_and_keeps_the_choice() {
     assert!(!model.scanning);
     assert_eq!(model.cards.len(), 1);
     assert_eq!(model.card().map(|c| c.summary.good), Some(7));
-    assert_eq!(summary(model.card().unwrap_or_else(|| panic!("card"))).split(' ').next(), Some("7"));
+    assert_eq!(
+        summary(model.card().unwrap_or_else(|| panic!("card")))
+            .split(' ')
+            .next(),
+        Some("7")
+    );
 }
 
 #[test]

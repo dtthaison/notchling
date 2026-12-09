@@ -122,9 +122,15 @@ fn card_text(card: &Value, out: &mut String) {
                 "  {} {}{}",
                 mark(state),
                 item["item"].as_str().unwrap_or("?"),
-                if item["core"] == json!(true) { "" } else { " (optional)" }
+                if item["core"] == json!(true) {
+                    ""
+                } else {
+                    " (optional)"
+                }
             );
-            if let (Some(with), Some(of)) = (item["packagesWith"].as_u64(), item["packagesOf"].as_u64()) {
+            if let (Some(with), Some(of)) =
+                (item["packagesWith"].as_u64(), item["packagesOf"].as_u64())
+            {
                 line.push_str(&format!("  {with} of {of} packages"));
             }
             if let Some(first) = item["evidence"].get(0) {
@@ -143,7 +149,10 @@ pub fn text(reply: &Value) -> String {
     let mut out = String::new();
     let cards: Vec<&Value> = match reply.get("scorecard") {
         Some(card) => vec![card],
-        None => reply["scorecards"].as_array().map(|a| a.iter().collect()).unwrap_or_default(),
+        None => reply["scorecards"]
+            .as_array()
+            .map(|a| a.iter().collect())
+            .unwrap_or_default(),
     };
     if cards.is_empty() {
         return "No scorecards yet. Run: notchling checks scan <path>".to_string();

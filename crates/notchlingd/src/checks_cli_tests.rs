@@ -33,7 +33,12 @@ fn a_relative_path_is_made_absolute() {
 
 #[test]
 fn unknown_words_and_flags_are_usage_errors() {
-    for list in [vec![], vec!["run"], vec!["scan", "--fast"], vec!["scan", "a", "b"]] {
+    for list in [
+        vec![],
+        vec!["run"],
+        vec!["scan", "--fast"],
+        vec!["scan", "a", "b"],
+    ] {
         assert!(parse(&words(&list), Path::new("/w")).is_err(), "{list:?}");
     }
 }

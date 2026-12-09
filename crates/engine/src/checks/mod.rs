@@ -43,7 +43,7 @@ pub fn scan(project: &str, files: &dyn Files, _spawner: &dyn Spawner) -> Scoreca
     let ci: Vec<String> = paths.iter().filter(|p| is_ci(p)).cloned().collect();
     let found = packages::find(&paths, files);
     let dirs: Vec<&str> = found.iter().map(|p| p.dir.as_str()).collect();
-    let mut per_package: Vec<(&Package, Vec<(&ItemDef, ItemState, Vec<Evidence>)>)> = Vec::new();
+    let mut per_package: PackageResults = Vec::new();
     for package in &found {
         let scope = package_scope(package, &paths, &dirs, &ci);
         let results = CATALOGUE
@@ -93,7 +93,10 @@ pub fn scan(project: &str, files: &dyn Files, _spawner: &dyn Spawner) -> Scoreca
     stacks.sort();
     stacks.dedup();
     let summary = Summary {
-        good: layers.iter().filter(|l| l.state == LayerState::Good).count() as u32,
+        good: layers
+            .iter()
+            .filter(|l| l.state == LayerState::Good)
+            .count() as u32,
         partial: layers
             .iter()
             .filter(|l| l.state == LayerState::Partial)
@@ -131,7 +134,8 @@ pub fn scan(project: &str, files: &dyn Files, _spawner: &dyn Spawner) -> Scoreca
     }
 }
 
-type PackageResults<'a> = Vec<(&'a Package, Vec<(&'a ItemDef, ItemState, Vec<Evidence>)>)>;
+type ItemResult<'a> = (&'a ItemDef, ItemState, Vec<Evidence>);
+type PackageResults<'a> = Vec<(&'a Package, Vec<ItemResult<'a>>)>;
 
 fn combine(def: &ItemDef, per_package: &PackageResults) -> ItemCard {
     let mut with = 0u32;

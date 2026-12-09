@@ -91,7 +91,9 @@ fn find_text<'p>(
 }
 
 fn hit(rule: &Rule, scope: &Scope, files: &dyn Files) -> Option<Evidence> {
-    let wanted = |(path, rel): &&(&str, String)| !(rule.skip_tests && looks_like_test(path)) && !rel.is_empty();
+    let wanted = |(path, rel): &&(&str, String)| {
+        !(rule.skip_tests && looks_like_test(path)) && !rel.is_empty()
+    };
     match rule.src {
         Src::Path(patterns) => scope
             .entries

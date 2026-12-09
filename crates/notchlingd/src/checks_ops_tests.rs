@@ -58,7 +58,11 @@ fn scan_returns_and_keeps_the_scorecard() {
 fn scorecard_scans_a_project_it_has_not_seen() {
     let checks = ops_at(0);
     let reply = checks
-        .call(&agent(), ops::CHECKS_SCORECARD, &json!({"path": fixture("go")}))
+        .call(
+            &agent(),
+            ops::CHECKS_SCORECARD,
+            &json!({"path": fixture("go")}),
+        )
         .unwrap_or_default();
     assert_eq!(reply["scorecards"][0]["stacks"], json!(["go"]));
 }
@@ -72,7 +76,10 @@ fn a_relative_or_missing_path_is_refused() {
         json!({"path": "/no/such/folder/for/checks"}),
         json!({"path": 3}),
     ] {
-        let code = checks.call(&agent(), ops::CHECKS_SCAN, &args).err().map(|e| e.code);
+        let code = checks
+            .call(&agent(), ops::CHECKS_SCAN, &args)
+            .err()
+            .map(|e| e.code);
         assert_eq!(code, Some(ErrorCode::BadRequest), "{args}");
     }
 }
@@ -81,7 +88,11 @@ fn a_relative_or_missing_path_is_refused() {
 fn the_same_folder_scans_the_same_way_twice() {
     let checks = ops_at(5);
     let args = json!({"path": fixture("monorepo")});
-    let a = checks.call(&agent(), ops::CHECKS_SCAN, &args).unwrap_or_default();
-    let b = checks.call(&agent(), ops::CHECKS_SCAN, &args).unwrap_or_default();
+    let a = checks
+        .call(&agent(), ops::CHECKS_SCAN, &args)
+        .unwrap_or_default();
+    let b = checks
+        .call(&agent(), ops::CHECKS_SCAN, &args)
+        .unwrap_or_default();
     assert_eq!(a, b);
 }
