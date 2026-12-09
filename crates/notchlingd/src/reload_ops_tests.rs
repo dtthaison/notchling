@@ -994,5 +994,7 @@ fn the_full_read_names_the_daemon_run_so_the_app_can_tell_a_restart() {
     );
 }
 
+#[path = "reload_blocked_tests.rs"]
+mod blocked;
 #[path = "reload_continued_tests.rs"]
 mod continued;
