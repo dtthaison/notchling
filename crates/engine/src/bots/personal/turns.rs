@@ -62,6 +62,8 @@ pub struct Turn {
     pub reset_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initiator: Option<String>,
 }
 
 impl Turn {
@@ -144,8 +146,8 @@ pub struct Conversation {
     turns: Vec<Turn>,
 }
 
-pub fn conversation_path(home: &BotHome) -> PathBuf {
-    home.root().join("conversations").join("chat.jsonl")
+pub fn conversation_path(data: &Path, home: &BotHome) -> PathBuf {
+    super::memory::history_dir(data, home).join("turns.jsonl")
 }
 
 impl Conversation {
@@ -216,11 +218,15 @@ impl Conversation {
 
     fn save(&mut self, t: Turn) -> Result<(), TurnError> {
         self.append(&t)?;
+        self.keep(t);
+        Ok(())
+    }
+
+    fn keep(&mut self, t: Turn) {
         match self.turns.iter_mut().find(|x| x.id == t.id) {
             Some(slot) => *slot = t,
             None => self.turns.push(t),
         }
-        Ok(())
     }
 
     pub fn begin(
@@ -229,6 +235,17 @@ impl Conversation {
         text: &str,
         pins: &Pins,
         now: i64,
+    ) -> Result<Turn, TurnError> {
+        self.begin_as(id, text, pins, now, None)
+    }
+
+    pub fn begin_as(
+        &mut self,
+        id: &str,
+        text: &str,
+        pins: &Pins,
+        now: i64,
+        initiator: Option<&str>,
     ) -> Result<Turn, TurnError> {
         if self.running().is_some() {
             return Err(TurnError::Busy);
@@ -258,6 +275,7 @@ impl Conversation {
             soul_version: pins.soul_version,
             reset_at: None,
             reason: None,
+            initiator: initiator.map(str::to_string),
         };
         self.save(t.clone())?;
         Ok(t)
@@ -268,6 +286,7 @@ impl Conversation {
         if t.state != TurnState::Running {
             return Ok(t);
         }
+        let before = (t.phase, t.state, t.active, t.session.clone());
         match event {
             BrainEvent::Accepted { session } => {
                 t.phase = Phase::AfterAccept;
@@ -323,8 +342,10 @@ impl Conversation {
                 t.ended = Some(now);
             }
         }
-        if t.state == TurnState::Running || t.ended.is_some() {
+        if before != (t.phase, t.state, t.active, t.session.clone()) || t.ended.is_some() {
             self.save(t.clone())?;
+        } else {
+            self.keep(t.clone());
         }
         Ok(t)
     }

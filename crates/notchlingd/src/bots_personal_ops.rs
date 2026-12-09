@@ -9,11 +9,17 @@ use notchling_engine::bots::personal::turns::{
     conversation_path, Conversation, NoBrain, Spawner, Turn, TurnError, TurnRequest, TurnState,
 };
 use notchling_engine::bots::personal::{self as personal, BotHome, Install, PersonalError};
+use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 
-use crate::bots_ops::{bad, text_of, Clock};
+use crate::bots_asks::{apply_card, KEY_REUSED};
+use crate::bots_ops::{bad, refuse, text_of, Clock};
+use crate::cited::Cited;
+use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
+use crate::setup_cards::{fact, session_of, shown};
 use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
 
@@ -23,6 +29,9 @@ const BOT_USAGE: &str = "this op takes {\"bot\": text, \"organization\": text?}"
 const SOUL_USAGE: &str = "bots.soul.apply takes {\"bot\": text, \"text\": text?, \"to\": number?, \"organization\": text?}";
 const MAX_SAY_CHARS: usize = 20_000;
 const DAY_MS: i64 = 86_400_000;
+pub const CARDS_PER_DAY: u32 = 20;
+const CARD_TEXT_CHARS: usize = 200;
+const NEEDS_OWNER: &str = "This needs the owner's approval in Notchling.";
 
 pub type Who = Arc<dyn Fn(&Caller) -> Option<String> + Send + Sync>;
 
@@ -37,7 +46,10 @@ pub struct PersonalOps {
     spawn: Spawn,
     spawner: OnceLock<Arc<dyn Spawner>>,
     who: OnceLock<Who>,
+    consent: OnceLock<Arc<ConsentOps>>,
     conversations: Mutex<HashMap<String, Shared>>,
+    locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    quotas: Mutex<HashMap<String, u32>>,
     reserved: Mutex<Vec<String>>,
 }
 
@@ -117,7 +129,10 @@ impl PersonalOps {
             spawn,
             spawner: OnceLock::new(),
             who: OnceLock::new(),
+            consent: OnceLock::new(),
             conversations: Mutex::new(HashMap::new()),
+            locks: Mutex::new(HashMap::new()),
+            quotas: Mutex::new(HashMap::new()),
             reserved: Mutex::new(Vec::new()),
         })
     }
@@ -128,6 +143,79 @@ impl PersonalOps {
 
     pub fn bind_who(&self, who: Who) {
         let _ = self.who.set(who);
+    }
+
+    pub fn bind_consent(&self, consent: Arc<ConsentOps>) {
+        let _ = self.consent.set(consent);
+    }
+
+    fn consent(&self) -> Result<&Arc<ConsentOps>, ApiError> {
+        self.consent
+            .get()
+            .ok_or_else(|| refuse(NEEDS_OWNER, "needs_consent"))
+    }
+
+    fn lock_of(&self, home: &BotHome) -> Result<Arc<Mutex<()>>, ApiError> {
+        let key = format!("{}/{}", home.organization(), home.bot());
+        let mut map = self.locks.lock().map_err(|_| ApiError::internal("lock"))?;
+        Ok(map.entry(key).or_default().clone())
+    }
+
+    fn take_quota(&self, session: &str, action: BotChangeAction) -> Result<(), ApiError> {
+        let today = format!(":{}", (self.now)().div_euclid(DAY_MS));
+        let mut q = self.quotas.lock().map_err(|_| ApiError::internal("lock"))?;
+        q.retain(|k, _| k.ends_with(&today));
+        let n = q.entry(format!("{session}:{action:?}{today}")).or_insert(0);
+        if *n >= CARDS_PER_DAY {
+            return Err(
+                refuse("That is enough requests to this bot for today.", "cap")
+                    .with_field("capPerDay", json!(CARDS_PER_DAY)),
+            );
+        }
+        *n += 1;
+        Ok(())
+    }
+
+    fn card(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        action: BotChangeAction,
+        home: &BotHome,
+        apply: Value,
+        text: &str,
+    ) -> Result<Value, ApiError> {
+        let consent = self.consent()?;
+        let session = session_of(&consent.who(caller))?;
+        let digest = sha256_hex(apply.to_string().as_bytes());
+        let request = json!({"op": apply["op"], "action": action, "digest": digest});
+        let (reason, expires_in_ms, key) = options(args);
+        if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
+            match consent.earlier(caller, BOT_CHANGE, key)? {
+                Some(first) if first.request == request => return Ok(shown(consent, &first)),
+                Some(_) => return Err(bad(KEY_REUSED).with_reason("key_reused")),
+                None => {}
+            }
+        }
+        self.take_quota(&session, action)?;
+        let short: String = text.chars().take(CARD_TEXT_CHARS).collect();
+        let opening = Opening {
+            parts: None,
+            kind: BOT_CHANGE,
+            target: format!("{}/{}", home.organization(), home.bot()),
+            request,
+            change: json!({"action": action, "apply": apply}),
+            facts: json!([fact(
+                action.line(),
+                json!({"bot": home.bot(), "text": short})
+            )]),
+            reason,
+            expires_in_ms,
+            key,
+            retry_of: retry_of(args),
+        };
+        let opened = consent.open(caller, opening)?;
+        Ok(shown(consent, opened.row()))
     }
 
     pub fn set_reserved(&self, names: Vec<String>) {
@@ -152,10 +240,12 @@ impl PersonalOps {
         if caller.tier == Tier::App {
             return Ok(named.unwrap_or_else(|| PERSONAL_ID.to_string()));
         }
-        let own = self
-            .who
-            .get()
-            .and_then(|w| w(caller))
+        let own = match (self.who.get(), self.consent.get()) {
+            (Some(w), _) => w(caller),
+            (None, Some(c)) => c.who(caller).organization,
+            (None, None) => None,
+        };
+        let own = own
             .map(|o| personal::canonical_org(&o))
             .unwrap_or_else(|| PERSONAL_ID.to_string());
         match named {
@@ -183,7 +273,7 @@ impl PersonalOps {
         if let Some(c) = map.get(&key) {
             return Ok(c.clone());
         }
-        let c = Conversation::open(conversation_path(home), (self.now)())
+        let c = Conversation::open(conversation_path(&self.data, home), (self.now)())
             .map_err(|e| turn_refused(&e))?;
         let shared = Arc::new(Mutex::new(c));
         map.insert(key, shared.clone());
@@ -253,12 +343,24 @@ impl PersonalOps {
             return Err(bad("That message is too long.").with_reason("too_long"));
         }
         let (home, st) = self.open(caller, args)?;
+        if caller.tier != Tier::App {
+            let apply = json!({"op": ops::BOTS_SAY, "args": {
+                "bot": home.bot(), "organization": home.organization(), "text": text}});
+            return self.card(caller, args, BotChangeAction::Say, &home, apply, text);
+        }
+        let initiator = text_of(args, "cardId").map(|_| "agent");
         let def = personal::definition(&home).map_err(|e| refused(&e))?;
         let (model, effort) = pick_of(&def);
-        let pins = personal::check_run(&home, &st, &model, &effort).map_err(|e| refused(&e))?;
-        self.memory_of(&home)?
-            .reconcile()
-            .map_err(|e| mem_refused(&e))?;
+        let pins = {
+            let lock = self.lock_of(&home)?;
+            let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
+            let pins =
+                personal::check_run(&home, &st, &model, &effort).map_err(|e| refused(&e))?;
+            self.memory_of(&home)?
+                .reconcile()
+                .map_err(|e| mem_refused(&e))?;
+            pins
+        };
         let conv = self.conversation(&home)?;
         let now = (self.now)();
         let id = format!("t{now}-{}", st.soul_version());
@@ -277,7 +379,7 @@ impl PersonalOps {
             } else {
                 id
             };
-            c.begin(&id, text, &pins, now)
+            c.begin_as(&id, text, &pins, now, initiator)
                 .map_err(|e| turn_refused(&e))?
         };
         let spawner = self.spawner();
@@ -329,8 +431,16 @@ impl PersonalOps {
     }
 
     fn pause(&self, caller: &Caller, args: &Value, paused: bool) -> Result<Value, ApiError> {
-        let (home, mut st) = self.open(caller, args)?;
-        personal::set_paused(&self.data, &home, &mut st, paused).map_err(|e| refused(&e))?;
+        let (home, _) = self.open(caller, args)?;
+        let st = {
+            let lock = self.lock_of(&home)?;
+            let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
+            let mut st = personal::load(&self.data, home.organization(), home.bot())
+                .map_err(|e| refused(&e))?
+                .1;
+            personal::set_paused(&self.data, &home, &mut st, paused).map_err(|e| refused(&e))?;
+            st
+        };
         let stopped = if paused {
             self.stop_active(&home)?
         } else {
@@ -367,7 +477,11 @@ impl PersonalOps {
     }
 
     fn soul_apply(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let (home, mut st) = self.open(caller, args)?;
+        let (home, _) = self.open(caller, args)?;
+        let lock = self.lock_of(&home)?;
+        let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
+        let (home, mut st) =
+            personal::load(&self.data, home.organization(), home.bot()).map_err(|e| refused(&e))?;
         let now = (self.now)();
         let n = match (
             text_of(args, "text"),
@@ -393,6 +507,8 @@ impl PersonalOps {
 
     fn memory_get(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (home, _) = self.open(caller, args)?;
+        let lock = self.lock_of(&home)?;
+        let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
         let mut mem = self.memory_of(&home)?;
         let foreign = mem.reconcile().map_err(|e| mem_refused(&e))?;
         let entries: Vec<Value> = mem
@@ -415,7 +531,16 @@ impl PersonalOps {
     }
 
     fn memory_write(&self, caller: &Caller, args: &Value, owner: bool) -> Result<Value, ApiError> {
+        if !owner {
+            self.switch.check()?;
+        }
         let (home, _) = self.open(caller, args)?;
+        let agent = caller.tier != Tier::App;
+        if agent {
+            self.consent()?;
+        }
+        let lock = self.lock_of(&home)?;
+        let held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
         let mut mem = self.memory_of(&home)?;
         let now = (self.now)();
         let written = if let (true, Some(entry)) = (owner, text_of(args, "approve")) {
@@ -435,6 +560,28 @@ impl PersonalOps {
             mem.write(core, text, from, tainted || !owner, now)
         }
         .map_err(|e| mem_refused(&e))?;
+        drop(held);
+        if let (true, Written::Staged { entry }) = (agent, &written) {
+            let text = mem
+                .store
+                .staged
+                .iter()
+                .find(|e| &e.id == entry)
+                .map(|e| e.text.clone())
+                .unwrap_or_default();
+            let apply = json!({"op": ops::BOTS_MEMORY_APPLY, "args": {
+                "bot": home.bot(), "organization": home.organization(), "approve": entry}});
+            return match self.card(caller, args, BotChangeAction::Remember, &home, apply, &text) {
+                Ok(card) => Ok(json!({"applied": false, "staged": entry, "card": card})),
+                Err(e) => {
+                    let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
+                    self.memory_of(&home)?
+                        .drop_staged(entry)
+                        .map_err(|e| mem_refused(&e))?;
+                    Err(e)
+                }
+            };
+        }
         Ok(match written {
             Written::Applied {
                 entry,
@@ -449,8 +596,14 @@ impl PersonalOps {
 
     fn memory_undo(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (home, _) = self.open(caller, args)?;
+        let lock = self.lock_of(&home)?;
+        let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
         let mut mem = self.memory_of(&home)?;
         let now = (self.now)();
+        if args.get("clearForeign").and_then(Value::as_bool) == Some(true) {
+            let n = mem.clear_foreign().map_err(|e| mem_refused(&e))?;
+            return Ok(json!({"cleared": n}));
+        }
         let change = match (text_of(args, "change"), text_of(args, "forget")) {
             (Some(c), None) => mem.undo(c, now),
             (None, Some(e)) => mem.forget(e, now),
@@ -462,8 +615,7 @@ impl PersonalOps {
 }
 
 const MEMORY_USAGE: &str = "takes {\"bot\": text, \"text\": text, \"core\": \"user\"|\"memory\"?, \"tainted\": bool?} or, from the app, {\"bot\": text, \"approve\": entry}";
-const UNDO_USAGE: &str =
-    "bots.memory.undo takes {\"bot\": text, \"change\": id} or {\"bot\": text, \"forget\": entry}";
+const UNDO_USAGE: &str = "bots.memory.undo takes {\"bot\": text, \"change\": id}, {\"bot\": text, \"forget\": entry} or {\"bot\": text, \"clearForeign\": true}";
 
 fn mem_refused(e: &MemError) -> ApiError {
     match e {
@@ -615,6 +767,23 @@ impl OpGroup for PersonalOps {
         } else {
             masked(out)
         })
+    }
+}
+
+impl Cited for PersonalOps {
+    fn claims(&self, op: &str, args: &Value) -> bool {
+        (op == ops::BOTS_SAY || op == ops::BOTS_MEMORY_APPLY)
+            && args.get("consentId").is_some_and(|id| !id.is_null())
+    }
+
+    fn apply(
+        &self,
+        caller: &Caller,
+        op: &str,
+        args: &Value,
+        run: &dyn Fn(&Value) -> Result<Value, ApiError>,
+    ) -> Result<Value, ApiError> {
+        apply_card(self.consent()?, caller, op, args, run)
     }
 }
 

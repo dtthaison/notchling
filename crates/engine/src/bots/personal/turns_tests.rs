@@ -19,7 +19,7 @@ fn clock() -> i64 {
 
 #[test]
 fn a_turn_answers_and_resumes_its_session_next_time() {
-    let (_, home, pins) = rig();
+    let (data, home, pins) = rig();
     let fake = FakeSpawner::new(vec![
         vec![
             BrainEvent::Accepted {
@@ -37,7 +37,7 @@ fn a_turn_answers_and_resumes_its_session_next_time() {
             BrainEvent::Done,
         ],
     ]);
-    let mut c = Conversation::open(conversation_path(&home), 1).expect("open");
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
     let t = c.begin("t1", "hi", &pins, 1).expect("begin");
     let t = c
         .drive(&fake, &home, "assistant", &t, &clock)
@@ -54,8 +54,8 @@ fn a_turn_answers_and_resumes_its_session_next_time() {
 
 #[test]
 fn a_restart_mid_turn_ends_interrupted_and_is_never_resent() {
-    let (_, home, pins) = rig();
-    let path = conversation_path(&home);
+    let (data, home, pins) = rig();
+    let path = conversation_path(&data, &home);
     {
         let mut c = Conversation::open(path.clone(), 1).expect("open");
         c.begin("t1", "book the table", &pins, 1).expect("begin");
@@ -91,12 +91,12 @@ fn a_restart_mid_turn_ends_interrupted_and_is_never_resent() {
 
 #[test]
 fn an_accepted_prompt_is_never_sent_twice_over_a_fake_driver() {
-    let (_, home, pins) = rig();
+    let (data, home, pins) = rig();
     let fake = FakeSpawner::new(vec![vec![
         BrainEvent::Accepted { session: None },
         BrainEvent::Limit { reset_at: Some(9) },
     ]]);
-    let mut c = Conversation::open(conversation_path(&home), 1).expect("open");
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
     let t = c.begin("t1", "send it", &pins, 1).expect("begin");
     let t = c
         .drive(&fake, &home, "assistant", &t, &clock)
@@ -113,12 +113,12 @@ fn an_accepted_prompt_is_never_sent_twice_over_a_fake_driver() {
 
 #[test]
 fn an_unknown_state_is_not_replayed() {
-    let (_, home, pins) = rig();
+    let (data, home, pins) = rig();
     let fake = FakeSpawner::new(vec![vec![
         BrainEvent::Activity,
         BrainEvent::Limit { reset_at: None },
     ]]);
-    let mut c = Conversation::open(conversation_path(&home), 1).expect("open");
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
     let t = c.begin("t1", "x", &pins, 1).expect("begin");
     let t = c
         .drive(&fake, &home, "assistant", &t, &clock)
@@ -133,7 +133,7 @@ fn an_unknown_state_is_not_replayed() {
 
 #[test]
 fn a_refusal_before_activity_shows_nothing_and_may_start_again() {
-    let (_, home, pins) = rig();
+    let (data, home, pins) = rig();
     let fake = FakeSpawner::new(vec![
         vec![BrainEvent::Refused {
             reason: "no_credential".into(),
@@ -144,7 +144,7 @@ fn a_refusal_before_activity_shows_nothing_and_may_start_again() {
             BrainEvent::Done,
         ],
     ]);
-    let mut c = Conversation::open(conversation_path(&home), 1).expect("open");
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
     let t = c.begin("t1", "x", &pins, 1).expect("begin");
     let t = c
         .drive(&fake, &home, "assistant", &t, &clock)
@@ -162,8 +162,8 @@ fn a_refusal_before_activity_shows_nothing_and_may_start_again() {
 
 #[test]
 fn events_are_held_until_the_first_activity() {
-    let (_, home, pins) = rig();
-    let mut c = Conversation::open(conversation_path(&home), 1).expect("open");
+    let (data, home, pins) = rig();
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
     c.begin("t1", "x", &pins, 1).expect("begin");
     let t = c
         .feed("t1", BrainEvent::Accepted { session: None }, 2)
@@ -193,7 +193,7 @@ fn a_soul_change_rebuilds_the_session() {
             BrainEvent::Done,
         ],
     ]);
-    let mut c = Conversation::open(conversation_path(&home), 1).expect("open");
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
     let t = c.begin("t1", "x", &pins, 1).expect("begin");
     c.drive(&fake, &home, "assistant", &t, &clock)
         .expect("drive");
@@ -209,8 +209,8 @@ fn a_soul_change_rebuilds_the_session() {
 
 #[test]
 fn one_turn_at_a_time_and_stop_interrupts() {
-    let (_, home, pins) = rig();
-    let mut c = Conversation::open(conversation_path(&home), 1).expect("open");
+    let (data, home, pins) = rig();
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
     c.begin("t1", "x", &pins, 1).expect("begin");
     assert_eq!(c.begin("t2", "y", &pins, 2).err(), Some(TurnError::Busy));
     let t = c.stop("t1", 3).expect("stop");
@@ -220,9 +220,9 @@ fn one_turn_at_a_time_and_stop_interrupts() {
 
 #[test]
 fn a_brain_that_exits_without_done_fails_the_turn() {
-    let (_, home, pins) = rig();
+    let (data, home, pins) = rig();
     let fake = FakeSpawner::new(vec![vec![BrainEvent::Accepted { session: None }]]);
-    let mut c = Conversation::open(conversation_path(&home), 1).expect("open");
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
     let t = c.begin("t1", "x", &pins, 1).expect("begin");
     let t = c
         .drive(&fake, &home, "assistant", &t, &clock)
@@ -232,8 +232,8 @@ fn a_brain_that_exits_without_done_fails_the_turn() {
 
 #[test]
 fn a_stop_sends_no_restart_line_and_a_lost_session_is_not_resumed() {
-    let (_, home, pins) = rig();
-    let mut c = Conversation::open(conversation_path(&home), 1).expect("open");
+    let (data, home, pins) = rig();
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
     c.begin("t1", "a", &pins, 1).expect("begin");
     c.feed(
         "t1",
@@ -250,4 +250,30 @@ fn a_stop_sends_no_restart_line_and_a_lost_session_is_not_resumed() {
     c.feed("t2", BrainEvent::Lost, 5).expect("lost");
     let t3 = c.begin("t3", "c", &pins, 6).expect("begin");
     assert_eq!(c.resume_for(&t3), None);
+}
+
+#[test]
+fn text_events_stay_in_memory_and_the_log_is_outside_the_home() {
+    let (data, home, pins) = rig();
+    let path = conversation_path(&data, &home);
+    assert!(!path.starts_with(home.root()));
+    assert!(path.ends_with("turns.jsonl"));
+    let mut c = Conversation::open(path.clone(), 1).expect("open");
+    c.begin_as("t1", "hi", &pins, 1, Some("agent"))
+        .expect("begin");
+    c.feed("t1", BrainEvent::Accepted { session: None }, 2)
+        .expect("accept");
+    c.feed("t1", BrainEvent::Text("a".into()), 3).expect("text");
+    let lines = || std::fs::read_to_string(&path).expect("read").lines().count();
+    let after_first = lines();
+    for _ in 0..5 {
+        c.feed("t1", BrainEvent::Text("b".into()), 4).expect("text");
+    }
+    assert_eq!(lines(), after_first);
+    assert_eq!(c.get("t1").map(|t| t.reply.as_str()), Some("abbbbb"));
+    c.feed("t1", BrainEvent::Done, 5).expect("done");
+    let again = Conversation::open(path.clone(), 6).expect("reopen");
+    let t = again.get("t1").expect("turn");
+    assert_eq!(t.reply, "abbbbb");
+    assert_eq!(t.initiator.as_deref(), Some("agent"));
 }

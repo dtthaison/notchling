@@ -360,6 +360,201 @@ fn a_turn_past_the_days_cap_is_refused() {
     assert_eq!(reason(&e), Some("cap_chat_turns"));
 }
 
+fn allow(
+    ops: &Arc<PersonalOps>,
+    consent: &crate::consent_ops::ConsentOps,
+    opened: &Value,
+) -> Result<Value, ApiError> {
+    let id = opened["request"]["id"].as_str().expect("card id").to_string();
+    let row = consent.get_row(&id).expect("row");
+    assert_eq!(row.kind, BOT_CHANGE);
+    let op = row.change["apply"]["op"].as_str().expect("op").to_string();
+    let mut args = row.change["apply"]["args"].clone();
+    args["consentId"] = json!(id);
+    assert!(ops.claims(&op, &args));
+    let inner = ops.clone();
+    let run_op = op.clone();
+    let the_app = crate::consent_testkit::app_caller();
+    ops.apply(&the_app, &op, &args, &move |a| {
+        inner.call(&crate::consent_testkit::app_caller(), &run_op, a)
+    })
+}
+
+#[test]
+fn an_agents_say_waits_for_a_card_and_the_turn_records_the_agent() {
+    let r = root();
+    let cards = crate::setup_testkit::cards("personal-say");
+    let (spawn, jobs) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SAY,
+            &json!({"bot": "assistant", "text": "Plan my week"}),
+        )
+        .expect("card");
+    assert_eq!(opened["state"], "waiting");
+    let turns = ops
+        .call(&app(), ops::BOTS_TURNS, &json!({"bot": "assistant"}))
+        .expect("turns");
+    assert_eq!(turns["turns"].as_array().map(Vec::len), Some(0));
+    let done = allow(&ops, &cards.consent, &opened).expect("allowed");
+    assert_eq!(done["turn"]["text"], "Plan my week");
+    assert_eq!(jobs.lock().expect("jobs").len(), 1);
+    let path = notchling_engine::bots::personal::turns::conversation_path(
+        &r.0,
+        &personal::load(&r.0, PERSONAL_ID, "assistant").expect("load").0,
+    );
+    let log = std::fs::read_to_string(path).expect("log");
+    assert!(log.contains("\"initiator\":\"agent\""));
+    let again = allow(&ops, &cards.consent, &opened);
+    assert!(again.is_err());
+}
+
+#[test]
+fn an_agent_needs_the_consent_service_to_say_or_remember() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    for op in [ops::BOTS_SAY, ops::BOTS_MEMORY_PROPOSE] {
+        let e = ops
+            .call(
+                &agent(),
+                op,
+                &json!({"bot": "assistant", "text": "Likes tea"}),
+            )
+            .expect_err(op);
+        assert_eq!(reason(&e), Some("needs_consent"), "{op}");
+    }
+}
+
+#[test]
+fn an_agents_memory_proposal_raises_a_card_needs_the_switch_and_is_bounded() {
+    let r = root();
+    let cards = crate::setup_testkit::cards("personal-remember");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_MEMORY_PROPOSE,
+            &json!({"bot": "assistant", "text": "The owner likes green tea"}),
+        )
+        .expect("propose");
+    assert_eq!(opened["applied"], false);
+    assert_eq!(opened["card"]["state"], "waiting");
+    let done = allow(&ops, &cards.consent, &opened["card"]).expect("allowed");
+    assert_eq!(done["applied"], true);
+    let got = ops
+        .call(&app(), ops::BOTS_MEMORY_GET, &json!({"bot": "assistant"}))
+        .expect("get");
+    assert_eq!(got["entries"][0]["text"], "The owner likes green tea");
+    assert_eq!(got["entries"][0]["from"], "bot");
+    assert_eq!(got["staged"].as_array().map(Vec::len), Some(0));
+    let mut opened = 0;
+    let refusal = (1..=CARDS_PER_DAY + 1)
+        .find_map(|i| {
+            match ops.call(
+                &agent(),
+                ops::BOTS_MEMORY_PROPOSE,
+                &json!({"bot": "assistant", "text": format!("Fact {i}")}),
+            ) {
+                Ok(_) => {
+                    opened += 1;
+                    None
+                }
+                Err(e) => Some(e),
+            }
+        })
+        .expect("bounded");
+    assert!(matches!(reason(&refusal), Some("cap") | Some("busy")));
+    let got = ops
+        .call(&app(), ops::BOTS_MEMORY_GET, &json!({"bot": "assistant"}))
+        .expect("get");
+    assert_eq!(got["staged"].as_array().map(Vec::len), Some(opened));
+    for _ in 0..CARDS_PER_DAY {
+        ops.take_quota("parent", BotChangeAction::Say)
+            .expect("within the quota");
+    }
+    let e = ops
+        .take_quota("parent", BotChangeAction::Say)
+        .expect_err("quota");
+    assert_eq!(reason(&e), Some("cap"));
+    let off = ops_on(&r.0, false, held().0);
+    off.bind_consent(cards.consent.clone());
+    let e = off
+        .call(
+            &agent(),
+            ops::BOTS_MEMORY_PROPOSE,
+            &json!({"bot": "assistant", "text": "Likes coffee"}),
+        )
+        .expect_err("off");
+    assert_ne!(reason(&e), Some("needs_consent"));
+}
+
+#[test]
+fn a_foreign_line_stays_listed_after_say_until_the_owner_clears_it() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let path = r.0.join("bots/homes/Personal/assistant/memory/MEMORY.md");
+    std::fs::write(&path, "- Planted (from: owner)\n").expect("plant");
+    ops.call(
+        &app(),
+        ops::BOTS_SAY,
+        &json!({"bot": "assistant", "text": "hi"}),
+    )
+    .expect("say");
+    let got = ops
+        .call(&app(), ops::BOTS_MEMORY_GET, &json!({"bot": "assistant"}))
+        .expect("get");
+    assert_eq!(got["foreign"], json!(["- Planted (from: owner)"]));
+    ops.call(
+        &app(),
+        ops::BOTS_MEMORY_UNDO,
+        &json!({"bot": "assistant", "clearForeign": true}),
+    )
+    .expect("clear");
+    let got = ops
+        .call(&app(), ops::BOTS_MEMORY_GET, &json!({"bot": "assistant"}))
+        .expect("get");
+    assert_eq!(got["foreign"], json!([]));
+}
+
+#[test]
+fn concurrent_memory_writes_keep_every_entry() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let threads: Vec<_> = (0..8)
+        .map(|i| {
+            let ops = ops.clone();
+            std::thread::spawn(move || {
+                ops.call(
+                    &app(),
+                    ops::BOTS_MEMORY_PROPOSE,
+                    &json!({"bot": "assistant", "text": format!("Fact number {i}")}),
+                )
+                .expect("propose");
+            })
+        })
+        .collect();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    for t in threads {
+        while !t.is_finished() {
+            assert!(std::time::Instant::now() < deadline, "writes hung");
+            std::thread::yield_now();
+        }
+        t.join().expect("join");
+    }
+    let got = ops
+        .call(&app(), ops::BOTS_MEMORY_GET, &json!({"bot": "assistant"}))
+        .expect("get");
+    assert_eq!(got["staged"].as_array().map(Vec::len), Some(8));
+}
+
 #[test]
 fn an_agent_sees_only_its_own_organization_and_masked_text() {
     let r = root();

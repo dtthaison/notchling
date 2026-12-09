@@ -208,30 +208,34 @@ impl BotsOps {
         Ok(shown(&self.consent, opened.row()))
     }
 
-    fn take(&self, caller: &Caller, op: &str, args: &Value) -> Result<(String, Value), ApiError> {
-        ConsentOps::app_only(caller)?;
-        let id = text_of(args, "consentId")
-            .ok_or_else(|| bad("consentId is the card's id"))?
-            .to_string();
-        let mut given = args.clone();
-        if let Some(map) = given.as_object_mut() {
-            map.remove("consentId");
-        }
-        let stored = self
-            .consent
-            .get_row(&id)
-            .map_err(|_| forbidden("That request is gone.", "needs_consent"))?;
-        if stored.kind != BOT_CHANGE || stored.change["apply"] != json!({"op": op, "args": given}) {
-            return Err(forbidden(
-                "That request is for something else.",
-                "needs_consent",
-            ));
-        }
-        self.consent
-            .take_for_app(caller, &id, BOT_CHANGE, Some(&stored.target))?;
-        given["cardId"] = json!(id);
-        Ok((id, given))
+}
+
+pub(crate) fn take_card(
+    consent: &ConsentOps,
+    caller: &Caller,
+    op: &str,
+    args: &Value,
+) -> Result<(String, Value), ApiError> {
+    ConsentOps::app_only(caller)?;
+    let id = text_of(args, "consentId")
+        .ok_or_else(|| bad("consentId is the card's id"))?
+        .to_string();
+    let mut given = args.clone();
+    if let Some(map) = given.as_object_mut() {
+        map.remove("consentId");
     }
+    let stored = consent
+        .get_row(&id)
+        .map_err(|_| forbidden("That request is gone.", "needs_consent"))?;
+    if stored.kind != BOT_CHANGE || stored.change["apply"] != json!({"op": op, "args": given}) {
+        return Err(forbidden(
+            "That request is for something else.",
+            "needs_consent",
+        ));
+    }
+    consent.take_for_app(caller, &id, BOT_CHANGE, Some(&stored.target))?;
+    given["cardId"] = json!(id);
+    Ok((id, given))
 }
 
 impl Cited for BotsOps {
@@ -251,20 +255,30 @@ impl Cited for BotsOps {
         args: &Value,
         run: &dyn Fn(&Value) -> Result<Value, ApiError>,
     ) -> Result<Value, ApiError> {
-        let (id, given) = self.take(caller, op, args)?;
-        let row = self.consent.get_row(&id)?;
-        match run(&given) {
-            Ok(result) => {
-                self.consent.finish_use(
-                    &row,
-                    Ok(json!({"action": row.change["action"], "done": true, "result": result})),
-                );
-                Ok(result)
-            }
-            Err(e) => {
-                self.consent.finish_use(&row, Err(e.message.clone()));
-                Err(e)
-            }
+        apply_card(&self.consent, caller, op, args, run)
+    }
+}
+
+pub(crate) fn apply_card(
+    consent: &ConsentOps,
+    caller: &Caller,
+    op: &str,
+    args: &Value,
+    run: &dyn Fn(&Value) -> Result<Value, ApiError>,
+) -> Result<Value, ApiError> {
+    let (id, given) = take_card(consent, caller, op, args)?;
+    let row = consent.get_row(&id)?;
+    match run(&given) {
+        Ok(result) => {
+            consent.finish_use(
+                &row,
+                Ok(json!({"action": row.change["action"], "done": true, "result": result})),
+            );
+            Ok(result)
+        }
+        Err(e) => {
+            consent.finish_use(&row, Err(e.message.clone()));
+            Err(e)
         }
     }
 }
