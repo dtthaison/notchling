@@ -306,6 +306,7 @@ pub mod ops {
     pub const BOTS_SKILL_REQUEST: &str = "bots.skill.request";
     pub const BOTS_SKILL_INSTALL: &str = "bots.skill.install";
     pub const BOTS_SKILL_REMOVE: &str = "bots.skill.remove";
+    pub const BOTS_SKILL_OFF: &str = "bots.skill.off";
     pub const BOTS_SOUL_PROPOSE: &str = "bots.soul.propose";
     pub const BOTS_SOUL_REVERT_REQUEST: &str = "bots.soul.revert.request";
     pub const BOTS_PERSONAL_INSTALL_REQUEST: &str = "bots.personal.install.request";

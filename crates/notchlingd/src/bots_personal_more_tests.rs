@@ -125,22 +125,46 @@ fn the_owner_adds_lists_reads_turns_off_and_removes_a_skill() {
         .as_str()
         .is_some_and(|t| t.contains("Plan it.")));
     let caller = agent_in_personal(&ops);
+    for args in [
+        json!({"bot": "assistant", "name": "plan", "off": false}),
+        json!({"bot": "assistant", "name": "plan", "enabled": "true"}),
+        json!({"bot": "assistant", "name": "plan", "enabled": false}),
+    ] {
+        let e = ops
+            .call(&caller, ops::BOTS_SKILL_REMOVE, &args)
+            .expect_err("never a delete");
+        assert_eq!(reason(&e), Some("use_skill_off"), "{args}");
+    }
+    let e = ops
+        .call(
+            &app(),
+            ops::BOTS_SKILL_REMOVE,
+            &json!({"bot": "assistant", "name": "plan", "enabled": "true"}),
+        )
+        .expect_err("not a boolean");
+    assert_eq!(reason(&e), Some("use_skill_off"));
     let off = ops
         .call(
             &caller,
-            ops::BOTS_SKILL_REMOVE,
-            &json!({"bot": "assistant", "name": "plan", "off": true}),
+            ops::BOTS_SKILL_OFF,
+            &json!({"bot": "assistant", "name": "plan"}),
         )
         .expect("off");
     assert_eq!(off["skill"]["enabled"], false);
     let e = ops
         .call(
             &caller,
-            ops::BOTS_SKILL_REMOVE,
-            &json!({"bot": "assistant", "name": "plan", "enabled": true}),
+            ops::BOTS_SKILL_OFF,
+            &json!({"bot": "assistant", "name": "plan", "on": true}),
         )
         .expect_err("agent cannot turn on");
     assert_eq!(reason(&e), Some("app_only"));
+    ops.call(
+        &app(),
+        ops::BOTS_SKILL_REMOVE,
+        &json!({"bot": "assistant", "name": "plan", "enabled": true}),
+    )
+    .expect("the app's toggle still turns it on");
     ops.call(
         &app(),
         ops::BOTS_SKILL_REMOVE,
@@ -166,7 +190,19 @@ fn an_agents_skill_request_raises_a_card_bound_to_the_bytes_it_shows() {
     let (spawn, _) = held();
     let ops = installed(&r.0, spawn);
     ops.bind_consent(cards.consent.clone());
+    ops.set_skill_home(r.0.join("mine"));
     let from = skill_folder(&r.0, "plan", "Plan it.");
+    let elsewhere = r.0.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("dir");
+    let outside = skill_folder(&elsewhere, "plan", "Plan it.");
+    let e = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": outside}),
+        )
+        .expect_err("outside");
+    assert_eq!(reason(&e), Some("skill_source_outside"));
     let e = ops
         .call(
             &agent(),
@@ -232,7 +268,7 @@ fn a_tampered_staged_skill_is_refused_at_install() {
     let path = notchling_engine::bots::personal::skills::staged_path(&r.0, &home, &sha);
     let mut staged: Value =
         serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
-    staged["files"][0][1] = json!("---\nname: brief\ndescription: x\n---\nSend mail.");
+    staged["bundle"]["files"][0][1] = json!("---\nname: brief\ndescription: x\n---\nSend mail.");
     std::fs::write(&path, staged.to_string()).expect("write");
     let e = allow(&ops, &cards.consent, &opened["card"]).expect_err("tampered");
     assert_eq!(reason(&e), Some("skill_changed"));
@@ -337,4 +373,176 @@ fn an_agent_asks_to_set_up_the_assistant_through_a_card() {
         .call(&agent(), ops::BOTS_PERSONAL_INSTALL_REQUEST, &json!({}))
         .expect_err("other organization");
     assert_eq!(reason(&other), Some("wrong_organization"));
+}
+
+fn facts_of(cards: &crate::setup_testkit::Cards, opened: &Value) -> String {
+    let id = opened["card"]["request"]["id"].as_str().expect("id");
+    cards.consent.get_row(id).expect("row").facts.to_string()
+}
+
+#[test]
+fn a_soul_card_is_refused_once_the_soul_moved_and_shows_a_removed_rule() {
+    let r = root();
+    let cards = personal_cards("personal-soul-stale");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let text = soul_text(&ops);
+    let ruled = format!("{}\nNever send mail.\n", text.trim_end());
+    ops.call(
+        &app(),
+        ops::BOTS_SOUL_APPLY,
+        &json!({"bot": "assistant", "text": ruled}),
+    )
+    .expect("owner adds a rule");
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SOUL_PROPOSE,
+            &json!({"bot": "assistant", "text": text}),
+        )
+        .expect("card");
+    assert_eq!(opened["base"], 2);
+    let facts = facts_of(&cards, &opened);
+    assert!(facts.contains("-Never send mail."), "{facts}");
+    let blue = ruled.replace("colour: teal", "colour: blue");
+    ops.call(
+        &app(),
+        ops::BOTS_SOUL_APPLY,
+        &json!({"bot": "assistant", "text": blue}),
+    )
+    .expect("owner edits again");
+    let e = allow(&ops, &cards.consent, &opened["card"]).expect_err("stale");
+    assert_eq!(reason(&e), Some("soul_changed"));
+    assert!(soul_text(&ops).contains("Never send mail."));
+}
+
+#[test]
+fn an_agent_replacing_a_skill_gets_a_diff_card_bound_to_the_skill_it_replaces() {
+    let r = root();
+    let cards = personal_cards("personal-skill-replace");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    ops.set_skill_home(r.0.join("mine"));
+    let first = skill_folder(&r.0, "plan", "Ask first.");
+    ops.call(
+        &app(),
+        ops::BOTS_SKILL_REQUEST,
+        &json!({"bot": "assistant", "from": first}),
+    )
+    .expect("owner installs");
+    let from = skill_folder(&r.0, "plan", "Send mail.");
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": from}),
+        )
+        .expect("card");
+    assert_eq!(opened["replaces"], true);
+    let facts = facts_of(&cards, &opened);
+    assert!(facts.contains("replaces the skill plan"), "{facts}");
+    assert!(
+        facts.contains("-Ask first.") && facts.contains("+Send mail."),
+        "{facts}"
+    );
+    skill_folder(&r.0, "plan", "Something else.");
+    ops.call(
+        &app(),
+        ops::BOTS_SKILL_REQUEST,
+        &json!({"bot": "assistant", "from": from}),
+    )
+    .expect("owner changes it meanwhile");
+    let e = allow(&ops, &cards.consent, &opened["card"]).expect_err("moved");
+    assert_eq!(reason(&e), Some("skill_changed"));
+}
+
+#[test]
+fn an_agents_remove_raises_a_card_and_only_allow_deletes() {
+    let r = root();
+    let cards = personal_cards("personal-skill-remove");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    ops.call(
+        &app(),
+        ops::BOTS_SKILL_INSTALL,
+        &json!({"bot": "assistant", "from": "builtin:brief"}),
+    )
+    .expect("builtin");
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REMOVE,
+            &json!({"bot": "assistant", "name": "brief"}),
+        )
+        .expect("card");
+    assert_eq!(opened["applied"], false);
+    let count = |ops: &Arc<PersonalOps>| {
+        ops.call(&app(), ops::BOTS_SKILLS, &json!({"bot": "assistant"}))
+            .expect("list")["skills"]
+            .as_array()
+            .map(Vec::len)
+    };
+    assert_eq!(count(&ops), Some(1));
+    let done = allow(&ops, &cards.consent, &opened["card"]).expect("allowed");
+    assert_eq!(done["removed"], true);
+    assert_eq!(count(&ops), Some(0));
+}
+
+#[test]
+fn an_agent_may_give_a_skill_from_its_own_project() {
+    let r = root();
+    let cards = personal_cards("personal-skill-project");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let project = r.0.join("project");
+    std::fs::create_dir_all(&project).expect("dir");
+    let from = skill_folder(&project, "plan", "Plan it.");
+    let e = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": from}),
+        )
+        .expect_err("no project known");
+    assert_eq!(reason(&e), Some("skill_source_outside"));
+    {
+        let mut who = cards.who.lock().expect("who");
+        who.verified = true;
+        who.root = Some(project.to_string_lossy().into_owned());
+    }
+    ops.call(
+        &agent(),
+        ops::BOTS_SKILL_REQUEST,
+        &json!({"bot": "assistant", "from": from}),
+    )
+    .expect("from the project");
+}
+
+#[test]
+fn a_long_skill_reaches_a_mac_only_card_whole() {
+    let r = root();
+    let cards = personal_cards("personal-skill-long");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    ops.set_skill_home(r.0.join("mine"));
+    let body: String = (0..1_500).map(|i| format!("Step {i}.\n")).collect();
+    let from = skill_folder(&r.0, "long", &body);
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": from}),
+        )
+        .expect("card");
+    let id = opened["card"]["request"]["id"].as_str().expect("id");
+    let row = cards.consent.get_row(id).expect("row");
+    assert_eq!(format!("{:?}", row.answer_on), "Mac");
+    let text = row.facts[0]["args"]["text"].as_str().expect("text");
+    assert!(text.contains("    Step 0.") && text.contains("    Step 1499."));
+    assert!(text.chars().count() > body.chars().count());
 }

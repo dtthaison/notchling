@@ -347,29 +347,18 @@ pub fn journal(v: &Value) -> Vec<String> {
 pub fn fetch(
     read: &dyn Fn(&Request) -> Result<Value, String>,
 ) -> Result<(Personal, Option<Page>), String> {
-    let list = personal(&read(&list_request())?);
+    let get = |r: Request| read(&r).map_err(|e| format!("{}: {e}", r.op));
+    let list = personal(&get(list_request())?);
     let Some(bot) = assistant(&list).cloned() else {
         return Ok((list, None));
     };
     let page = Page {
-        turns: read(&turns_request(&bot))
-            .map(|v| turns(&v))
-            .unwrap_or_default(),
-        soul_text: read(&soul_request(&bot))
-            .map(|v| text(&v, "text"))
-            .unwrap_or_default(),
-        soul_versions: read(&soul_history_request(&bot))
-            .map(|v| soul_versions(&v))
-            .unwrap_or_default(),
-        memory: read(&memory_request(&bot))
-            .map(|v| memory(&v))
-            .unwrap_or_default(),
-        skills: read(&skills_request(&bot))
-            .map(|v| skills(&v))
-            .unwrap_or_default(),
-        journal: read(&journal_request(&bot, None))
-            .map(|v| journal(&v))
-            .unwrap_or_default(),
+        turns: turns(&get(turns_request(&bot))?),
+        soul_text: text(&get(soul_request(&bot))?, "text"),
+        soul_versions: soul_versions(&get(soul_history_request(&bot))?),
+        memory: memory(&get(memory_request(&bot))?),
+        skills: skills(&get(skills_request(&bot))?),
+        journal: journal(&get(journal_request(&bot, None))?),
         bot,
     };
     Ok((list, Some(page)))

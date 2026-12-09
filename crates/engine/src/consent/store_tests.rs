@@ -188,7 +188,7 @@ fn a_database_from_before_the_table_gets_it_and_an_older_build_reads_the_newer_o
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 21);
+    assert_eq!(version, 22);
     assert_eq!(store::meta(&db, "kept").unwrap().as_deref(), Some("yes"));
     drop(db);
     let reopened = ConsentStore::open(&dir).unwrap();
@@ -397,7 +397,7 @@ fn a_version_nine_database_opens_as_ten_and_keeps_every_row() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 21);
+    assert_eq!(version, 22);
     for table in [
         "meta", "settings", "drafts", "docs", "inbox", "outbox", "consents",
     ] {

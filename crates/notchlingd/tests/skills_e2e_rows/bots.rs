@@ -72,9 +72,11 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("<folder>|builtin:<name>", "builtin:brief")
             .setup(Setup::SwitchOn("bots"))
             .setup(Setup::Deny),
-        personal(ex(GENERAL, "bot skill remove <bot> <name> [--off] [--org <organization>] [--json] [--socket <path>]"))
+        personal(ex(GENERAL, "bot skill remove <bot> <name> [--org <organization>] [--json] [--socket <path>]"))
             .sub("<name>", "brief")
-            .sub("[--off]", "--off")
+            .parse_only(SKILL),
+        personal(ex(GENERAL, "bot skill off <bot> <name> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<name>", "brief")
             .parse_only(SKILL),
         ex(GENERAL, "bot remove <bot> [--org <organization>] [--json] [--socket <path>]")
             .sub("<bot>", "assistant")

@@ -1,11 +1,13 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use notchling_engine::bots::personal::skills::{self, Bundle, Origin, Row, SkillError};
 use notchling_engine::bots::personal::soul::{self, ASSISTANT_DEF};
+use notchling_engine::bots::personal::state::BotState;
 use notchling_engine::bots::personal::{self as personal, journal, PersonalError};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_locale::consent as words;
 use serde_json::{json, Value};
 
 use super::{refused, PersonalOps};
@@ -14,6 +16,8 @@ use crate::setup_cards::shown;
 
 const JOURNAL_USAGE: &str = "bots.journal takes {\"bot\": text, \"organization\": text?, \"day\": \"YYYY-MM-DD\"?, \"run\": text?}";
 const SKILL_USAGE: &str = "takes {\"bot\": text, \"name\": text, \"organization\": text?}";
+const OFF_USAGE: &str = "bots.skill.off takes {\"bot\": text, \"name\": text, \"on\": true or false?, \"organization\": text?}";
+const REMOVE_USAGE: &str = "bots.skill.remove takes {\"bot\": text, \"name\": text, \"organization\": text?}; bots.skill.off turns a skill off";
 const PROPOSE_USAGE: &str =
     "bots.soul.propose takes {\"bot\": text, \"text\": the new SOUL.md, \"organization\": text?}";
 const REVERT_USAGE: &str =
@@ -25,6 +29,7 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         ops::BOTS_JOURNAL | ops::BOTS_SKILLS | ops::BOTS_SKILL_GET => Some(OpSpec::AGENT_READ),
         ops::BOTS_SKILL_REQUEST
         | ops::BOTS_SKILL_REMOVE
+        | ops::BOTS_SKILL_OFF
         | ops::BOTS_SOUL_PROPOSE
         | ops::BOTS_SOUL_REVERT_REQUEST
         | ops::BOTS_PERSONAL_INSTALL_REQUEST => Some(OpSpec::AGENT_ACTS),
@@ -33,11 +38,24 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
     }
 }
 
+pub(super) fn check_base(args: &Value, st: &BotState) -> Result<(), ApiError> {
+    match args.get("base").and_then(Value::as_u64) {
+        Some(base) if base != u64::from(st.soul_version()) => Err(bad(
+            "The soul changed after this card was opened. Ask again.",
+        )
+        .with_reason("soul_changed")),
+        _ => Ok(()),
+    }
+}
+
 fn skill_refused(e: &SkillError) -> ApiError {
     match e {
         SkillError::Io(m) => ApiError::internal(m.clone()),
         _ => {
-            let file = e.file().map(|f| format!(" ({f})")).unwrap_or_default();
+            let file = e
+                .file()
+                .map(|f| format!(" ({})", skills::shown_name(f)))
+                .unwrap_or_default();
             bad(&format!("That skill can't be used: {}{file}.", e.code())).with_reason(e.code())
         }
     }
@@ -71,6 +89,13 @@ fn source_of(from: &str) -> Result<(Bundle, &'static str, String), ApiError> {
     Ok((b, "own", from.to_string()))
 }
 
+fn within(path: &Path, root: &Path) -> bool {
+    match (path.canonicalize(), root.canonicalize()) {
+        (Ok(p), Ok(r)) => p.starts_with(&r) && p != r,
+        _ => false,
+    }
+}
+
 fn unchanged() -> ApiError {
     bad("That is the soul the bot has now.").with_reason("soul_unchanged")
 }
@@ -81,26 +106,20 @@ fn changes_of(old: &soul::Soul, new: &soul::Soul) -> (Vec<Value>, String) {
     for (field, from, to) in soul::diff(old, new) {
         rows.push(json!({"field": field, "from": from, "to": to}));
         if field == "body" {
-            lines.push("body: changed".to_string());
+            lines.push(words::bots_soul_body().to_string());
+            let diff = notchling_engine::cost_profile::diff::unified("SOUL.md", &from, &to);
+            for line in diff.lines() {
+                lines.push(format!("    {}", skills::shown_name(line)));
+            }
         } else {
-            lines.push(format!("{field}: {from} → {to}"));
+            lines.push(words::bots_soul_field(
+                field,
+                &skills::shown_name(&from),
+                &skills::shown_name(&to),
+            ));
         }
     }
     (rows, lines.join("\n"))
-}
-
-fn card_text(b: &Bundle) -> String {
-    let mut text = b.skill_md().to_string();
-    for (name, body) in b.files.iter().filter(|(n, _)| n != skills::SKILL_FILE) {
-        text.push_str(&format!("\n\n--- {name} ---\n{body}"));
-    }
-    if !b.dropped.is_empty() {
-        text.push_str(&format!(
-            "\n\nLeft out, since a bot runs no script or binary: {}",
-            b.dropped.join(", ")
-        ));
-    }
-    text
 }
 
 impl PersonalOps {
@@ -117,11 +136,48 @@ impl PersonalOps {
             ops::BOTS_SKILL_REQUEST => self.skill_request(caller, args),
             ops::BOTS_SKILL_INSTALL => self.skill_install(caller, args),
             ops::BOTS_SKILL_REMOVE => self.skill_remove(caller, args),
+            ops::BOTS_SKILL_OFF => self.skill_off(caller, args),
             ops::BOTS_SOUL_PROPOSE => self.soul_propose(caller, args),
             ops::BOTS_SOUL_REVERT_REQUEST => self.soul_revert_request(caller, args),
             ops::BOTS_PERSONAL_INSTALL_REQUEST => self.install_request(caller, args),
             _ => Err(bad("unknown op")),
         }
+    }
+
+    pub fn set_skill_home(&self, path: PathBuf) {
+        let _ = self.skill_home.set(path);
+    }
+
+    fn agent_may_read(&self, caller: &Caller, from: &str) -> Result<(), ApiError> {
+        if from.starts_with("builtin:") {
+            return Ok(());
+        }
+        let path = Path::new(from);
+        if !path.is_absolute() || from.contains(':') {
+            return Err(bad(FROM_USAGE).with_reason("skill_source"));
+        }
+        let own = self.skill_home.get().is_some_and(|home| {
+            let parent = path
+                .canonicalize()
+                .ok()
+                .and_then(|p| p.parent().map(Path::to_path_buf));
+            parent.is_some() && parent == home.canonicalize().ok()
+        });
+        let project = self.consent.get().is_some_and(|c| {
+            let who = c.who(caller);
+            who.verified
+                && who
+                    .root
+                    .as_deref()
+                    .is_some_and(|root| within(path, Path::new(root)))
+        });
+        if own || project {
+            return Ok(());
+        }
+        Err(bad(
+            "An agent may give a skill only from the owner's skills folder or its own project.",
+        )
+        .with_reason("skill_source_outside"))
     }
 
     fn journal(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -147,9 +203,23 @@ impl PersonalOps {
         }))
     }
 
+    fn sweep_skills(&self, home: &personal::BotHome) -> Result<(), ApiError> {
+        let Some(consent) = self.consent.get() else {
+            return Ok(());
+        };
+        skills::sweep_staged(&self.data, home, |card| {
+            consent
+                .find_row(card)
+                .map(|row| row.is_some_and(|row| !row.state.closed()))
+                .unwrap_or(true)
+        })
+        .map_err(|e| skill_refused(&e))?;
+        Ok(())
+    }
+
     fn skills(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (home, _) = self.open(caller, args)?;
-        let rows = skills::load_rows(&self.data, &home).map_err(|e| skill_refused(&e))?;
+        let rows = skills::load_rows(&self.store, &home).map_err(|e| skill_refused(&e))?;
         let builtin: Vec<&str> = skills::BUILTIN.iter().map(|(n, _)| *n).collect();
         Ok(json!({
             "bot": home.bot(),
@@ -163,7 +233,7 @@ impl PersonalOps {
     fn skill_get(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (home, _) = self.open(caller, args)?;
         let name = text_of(args, "name").ok_or_else(|| bad(SKILL_USAGE))?;
-        let rows = skills::load_rows(&self.data, &home).map_err(|e| skill_refused(&e))?;
+        let rows = skills::load_rows(&self.store, &home).map_err(|e| skill_refused(&e))?;
         let row = rows
             .iter()
             .find(|r| r.name == name)
@@ -186,6 +256,9 @@ impl PersonalOps {
         self.switch.check()?;
         let from = text_of(args, "from").ok_or_else(|| bad(FROM_USAGE))?;
         let (home, _) = self.open(caller, args)?;
+        if caller.tier != Tier::App {
+            self.agent_may_read(caller, from)?;
+        }
         let (bundle, source, origin) = source_of(from)?;
         if caller.tier == Tier::App {
             let mut inner = args.clone();
@@ -193,16 +266,29 @@ impl PersonalOps {
             return self.skill_install(caller, &inner);
         }
         self.consent()?;
+        let rows = skills::load_rows(&self.store, &home).map_err(|e| skill_refused(&e))?;
+        let now = rows.iter().find(|r| r.name == bundle.name);
+        if now.is_some_and(|r| r.sha256 == bundle.sha256()) {
+            return Err(bad("The bot has this skill already.").with_reason("skill_unchanged"));
+        }
+        let replaced = now.and_then(|r| skills::read_installed(&home, r).ok());
+        let base = now.map(|r| r.sha256.clone()).unwrap_or_default();
         let sha = {
             let lock = self.lock_of(&home)?;
             let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-            skills::stage(&self.data, &home, &bundle).map_err(|e| skill_refused(&e))?
+            self.sweep_skills(&home)?;
+            if skills::staged_count(&self.data, &home) >= skills::MAX_STAGED {
+                return Err(bad("Too many skill cards are waiting. Answer some first.")
+                    .with_reason("skills_staged_full"));
+            }
+            skills::stage(&self.data, &home, &bundle, None).map_err(|e| skill_refused(&e))?
         };
         let stable = json!({"op": ops::BOTS_SKILL_REQUEST, "bot": home.bot(),
-            "organization": home.organization(), "sha256": sha});
+            "organization": home.organization(), "sha256": sha, "base": base});
         let apply = json!({"op": ops::BOTS_SKILL_INSTALL, "args": {
             "bot": home.bot(), "organization": home.organization(), "staged": sha,
-            "source": source, "origin": origin}});
+            "source": source, "origin": origin, "base": base}});
+        let text = skills::card_text(home.bot(), &bundle, replaced.as_ref());
         let row = self.card(
             caller,
             args,
@@ -210,12 +296,14 @@ impl PersonalOps {
             (home.organization(), home.bot()),
             stable,
             apply,
-            &card_text(&bundle),
+            &text,
         )?;
+        skills::stage(&self.data, &home, &bundle, Some(&row.id)).map_err(|e| skill_refused(&e))?;
         Ok(json!({
             "applied": false,
             "name": bundle.name,
             "sha256": sha,
+            "replaces": replaced.is_some(),
             "dropped": bundle.dropped,
             "warnings": bundle.warnings,
             "card": shown(self.consent()?, &row),
@@ -256,10 +344,20 @@ impl PersonalOps {
                 return Err(skill_refused(&SkillError::Changed));
             }
         }
+        if let Some(base) = text_of(args, "base") {
+            let rows = skills::load_rows(&self.store, &home).map_err(|e| skill_refused(&e))?;
+            let now = rows
+                .iter()
+                .find(|r| r.name == bundle.name)
+                .map(|r| r.sha256.as_str())
+                .unwrap_or("");
+            if now != base {
+                return Err(skill_refused(&SkillError::Changed));
+            }
+        }
         let card = text_of(args, "consentId");
         let row = skills::install(
             &self.store,
-            &self.data,
             (&home, &mut st),
             &bundle,
             &Origin {
@@ -280,25 +378,71 @@ impl PersonalOps {
         )
     }
 
-    fn skill_remove(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let (home, _) = self.open(caller, args)?;
-        let name = text_of(args, "name").ok_or_else(|| bad(SKILL_USAGE))?;
-        let lock = self.lock_of(&home)?;
-        let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-        let enable = args.get("enabled").and_then(Value::as_bool);
-        if args.get("off").and_then(Value::as_bool) == Some(true) || enable == Some(false) {
-            let row = skills::set_enabled(&self.data, &home, name, false)
-                .map_err(|e| skill_refused(&e))?;
-            return Ok(json!({"bot": home.bot(), "skill": row_json(&row), "removed": false}));
-        }
-        if enable == Some(true) {
-            if caller.tier != Tier::App {
+    fn skill_off(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let on = match args.get("on") {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(bad(OFF_USAGE)),
+        };
+        self.set_skill(caller, args, on)
+    }
+
+    fn set_skill(&self, caller: &Caller, args: &Value, on: bool) -> Result<Value, ApiError> {
+        let name = text_of(args, "name").ok_or_else(|| bad(OFF_USAGE))?;
+        if caller.tier != Tier::App {
+            self.switch.check()?;
+            if on {
                 return Err(bad("Only the owner turns a skill back on.").with_reason("app_only"));
             }
-            let row = skills::set_enabled(&self.data, &home, name, true)
-                .map_err(|e| skill_refused(&e))?;
-            return Ok(json!({"bot": home.bot(), "skill": row_json(&row), "removed": false}));
         }
+        let (home, _) = self.open(caller, args)?;
+        let lock = self.lock_of(&home)?;
+        let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
+        let row =
+            skills::set_enabled(&self.store, &home, name, on).map_err(|e| skill_refused(&e))?;
+        Ok(json!({"bot": home.bot(), "skill": row_json(&row), "removed": false}))
+    }
+
+    fn skill_remove(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let name = text_of(args, "name").ok_or_else(|| bad(REMOVE_USAGE))?;
+        if args.get("off").is_some() {
+            return Err(bad(REMOVE_USAGE).with_reason("use_skill_off"));
+        }
+        if let Some(enabled) = args.get("enabled") {
+            return match (caller.tier, enabled) {
+                (Tier::App, Value::Bool(on)) => self.set_skill(caller, args, *on),
+                _ => Err(bad(REMOVE_USAGE).with_reason("use_skill_off")),
+            };
+        }
+        let (home, _) = self.open(caller, args)?;
+        let rows = skills::load_rows(&self.store, &home).map_err(|e| skill_refused(&e))?;
+        let row = rows
+            .iter()
+            .find(|r| r.name == name)
+            .ok_or_else(|| skill_refused(&SkillError::NotFound))?;
+        if caller.tier != Tier::App {
+            self.switch.check()?;
+            let stable = json!({"op": ops::BOTS_SKILL_REMOVE, "bot": home.bot(),
+                "organization": home.organization(), "name": name, "sha256": row.sha256});
+            let apply = json!({"op": ops::BOTS_SKILL_REMOVE, "args": {
+                "bot": home.bot(), "organization": home.organization(), "name": name,
+                "sha256": row.sha256}});
+            let card = self.card(
+                caller,
+                args,
+                BotChangeAction::SkillRemove,
+                (home.organization(), home.bot()),
+                stable,
+                apply,
+                &skills::shown_name(name),
+            )?;
+            return Ok(json!({"applied": false, "card": shown(self.consent()?, &card)}));
+        }
+        if text_of(args, "sha256").is_some_and(|sha| sha != row.sha256) {
+            return Err(skill_refused(&SkillError::Changed));
+        }
+        let lock = self.lock_of(&home)?;
+        let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
         let (home, mut st) = notchling_engine::bots::personal::load(
             &self.store,
             &self.data,
@@ -306,15 +450,15 @@ impl PersonalOps {
             home.bot(),
         )
         .map_err(|e| refused(&e))?;
-        let row = skills::remove(&self.store, &self.data, (&home, &mut st), name)
-            .map_err(|e| skill_refused(&e))?;
+        let row =
+            skills::remove(&self.store, (&home, &mut st), name).map_err(|e| skill_refused(&e))?;
         Ok(json!({"bot": home.bot(), "skill": row_json(&row), "removed": true}))
     }
 
     fn soul_propose(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         self.switch.check()?;
         let text = text_of(args, "text").ok_or_else(|| bad(PROPOSE_USAGE))?;
-        let (home, _) = self.open(caller, args)?;
+        let (home, st) = self.open(caller, args)?;
         let new =
             soul::parse(text, &self.reserved()).map_err(|e| refused(&PersonalError::Soul(e)))?;
         let old = personal::current_soul(&home).map_err(|e| refused(&e))?;
@@ -325,11 +469,18 @@ impl PersonalOps {
         if caller.tier == Tier::App {
             return self.soul_apply(caller, args);
         }
+        let base = st.soul_version();
         let stable = json!({"op": ops::BOTS_SOUL_PROPOSE, "bot": home.bot(),
-            "organization": home.organization(), "sha256": sha256_hex(text.as_bytes())});
+            "organization": home.organization(), "sha256": sha256_hex(text.as_bytes()),
+            "base": base});
         let apply = json!({"op": ops::BOTS_SOUL_APPLY, "args": {
-            "bot": home.bot(), "organization": home.organization(), "text": text}});
-        let shown_text = format!("{lines}\n\n{}\n\n{text}", soul::CARD_LINE);
+            "bot": home.bot(), "organization": home.organization(), "text": text,
+            "base": base}});
+        let shown_text = format!(
+            "{}\n{lines}\n\n{}",
+            words::bots_soul_base(&base.to_string()),
+            words::bots_soul_grants_nothing()
+        );
         let row = self.card(
             caller,
             args,
@@ -339,7 +490,9 @@ impl PersonalOps {
             apply,
             &shown_text,
         )?;
-        Ok(json!({"applied": false, "changes": changes, "card": shown(self.consent()?, &row)}))
+        Ok(
+            json!({"applied": false, "base": base, "changes": changes, "card": shown(self.consent()?, &row)}),
+        )
     }
 
     fn soul_revert_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -361,14 +514,16 @@ impl PersonalOps {
         let old = personal::current_soul(&home).map_err(|e| refused(&e))?;
         let new = soul::parse(&version.text, &[]).map_err(|e| refused(&PersonalError::Soul(e)))?;
         let (changes, lines) = changes_of(&old, &new);
+        let base = st.soul_version();
         let stable = json!({"op": ops::BOTS_SOUL_REVERT_REQUEST, "bot": home.bot(),
-            "organization": home.organization(), "to": to});
+            "organization": home.organization(), "to": to, "base": base});
         let apply = json!({"op": ops::BOTS_SOUL_APPLY, "args": {
-            "bot": home.bot(), "organization": home.organization(), "to": to}});
+            "bot": home.bot(), "organization": home.organization(), "to": to, "base": base}});
         let shown_text = format!(
-            "Go back to version {to}.\n{lines}\n\n{}\n\n{}",
-            soul::CARD_LINE,
-            version.text
+            "{}\n{}\n{lines}\n\n{}",
+            words::bots_soul_back(&to.to_string()),
+            words::bots_soul_base(&base.to_string()),
+            words::bots_soul_grants_nothing()
         );
         let row = self.card(
             caller,
@@ -380,7 +535,7 @@ impl PersonalOps {
             &shown_text,
         )?;
         Ok(
-            json!({"applied": false, "to": to, "changes": changes, "card": shown(self.consent()?, &row)}),
+            json!({"applied": false, "to": to, "base": base, "changes": changes, "card": shown(self.consent()?, &row)}),
         )
     }
 
@@ -413,7 +568,7 @@ impl PersonalOps {
             (&org, &def.name),
             stable,
             apply,
-            "the built-in Assistant, with no grants and no triggers",
+            words::bots_personal_what(),
         )?;
         Ok(json!({"applied": false, "card": shown(self.consent()?, &row)}))
     }

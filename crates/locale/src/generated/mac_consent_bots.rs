@@ -35,82 +35,132 @@ pub mod words {
             crate::format(Text(42804, 6), &[Arg::Str(bot), Arg::Str(text)])
         }
 
+        pub const BOTS_PERSONAL_WHAT: Text = Text(42804, 7);
+
+        pub fn bots_personal_what() -> &'static str {
+            BOTS_PERSONAL_WHAT.get()
+        }
+
         pub fn bots_plan(issue: &str, project: &str) -> String {
-            crate::format(Text(42804, 7), &[Arg::Str(issue), Arg::Str(project)])
+            crate::format(Text(42804, 8), &[Arg::Str(issue), Arg::Str(project)])
         }
 
         pub fn bots_project(project: &str) -> String {
-            crate::format(Text(42804, 8), &[Arg::Str(project)])
+            crate::format(Text(42804, 9), &[Arg::Str(project)])
         }
 
         pub fn bots_remember(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 9), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 10), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_remove(bot: &str) -> String {
-            crate::format(Text(42804, 10), &[Arg::Str(bot)])
+            crate::format(Text(42804, 11), &[Arg::Str(bot)])
         }
 
-        pub const BOTS_REPLAY: Text = Text(42804, 11);
+        pub const BOTS_REPLAY: Text = Text(42804, 12);
 
         pub fn bots_replay() -> &'static str {
             BOTS_REPLAY.get()
         }
 
         pub fn bots_repository(repo: &str) -> String {
-            crate::format(Text(42804, 12), &[Arg::Str(repo)])
+            crate::format(Text(42804, 13), &[Arg::Str(repo)])
         }
 
         pub fn bots_root(root: &str) -> String {
-            crate::format(Text(42804, 13), &[Arg::Str(root)])
+            crate::format(Text(42804, 14), &[Arg::Str(root)])
         }
 
         pub fn bots_say(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 14), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 15), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_schedule(schedule: &str, zone: &str) -> String {
-            crate::format(Text(42804, 15), &[Arg::Str(schedule), Arg::Str(zone)])
+            crate::format(Text(42804, 16), &[Arg::Str(schedule), Arg::Str(zone)])
         }
 
         pub fn bots_shortcut(project: &str) -> String {
-            crate::format(Text(42804, 16), &[Arg::Str(project)])
-        }
-
-        pub fn bots_shortcut_off(project: &str) -> String {
             crate::format(Text(42804, 17), &[Arg::Str(project)])
         }
 
-        pub fn bots_shortcut_on(project: &str) -> String {
+        pub fn bots_shortcut_off(project: &str) -> String {
             crate::format(Text(42804, 18), &[Arg::Str(project)])
         }
 
-        pub fn bots_skill(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 19), &[Arg::Str(bot), Arg::Str(text)])
+        pub fn bots_shortcut_on(project: &str) -> String {
+            crate::format(Text(42804, 19), &[Arg::Str(project)])
         }
 
-        pub fn bots_soul(bot: &str, text: &str) -> String {
+        pub fn bots_skill(bot: &str, text: &str) -> String {
             crate::format(Text(42804, 20), &[Arg::Str(bot), Arg::Str(text)])
         }
 
+        pub fn bots_skill_file(name: &str) -> String {
+            crate::format(Text(42804, 21), &[Arg::Str(name)])
+        }
+
+        pub fn bots_skill_left_out(names: &str) -> String {
+            crate::format(Text(42804, 22), &[Arg::Str(names)])
+        }
+
+        pub fn bots_skill_remove(bot: &str, text: &str) -> String {
+            crate::format(Text(42804, 23), &[Arg::Str(bot), Arg::Str(text)])
+        }
+
+        pub fn bots_skill_replaces(name: &str, bot: &str) -> String {
+            crate::format(Text(42804, 24), &[Arg::Str(name), Arg::Str(bot)])
+        }
+
+        pub fn bots_skill_sha(sha: &str) -> String {
+            crate::format(Text(42804, 25), &[Arg::Str(sha)])
+        }
+
+        pub fn bots_soul(bot: &str, text: &str) -> String {
+            crate::format(Text(42804, 26), &[Arg::Str(bot), Arg::Str(text)])
+        }
+
+        pub fn bots_soul_back(version: &str) -> String {
+            crate::format(Text(42804, 27), &[Arg::Str(version)])
+        }
+
+        pub fn bots_soul_base(version: &str) -> String {
+            crate::format(Text(42804, 28), &[Arg::Str(version)])
+        }
+
+        pub const BOTS_SOUL_BODY: Text = Text(42804, 29);
+
+        pub fn bots_soul_body() -> &'static str {
+            BOTS_SOUL_BODY.get()
+        }
+
+        pub fn bots_soul_field(field: &str, old: &str, new: &str) -> String {
+            crate::format(Text(42804, 30), &[Arg::Str(field), Arg::Str(old), Arg::Str(new)])
+        }
+
+        pub const BOTS_SOUL_GRANTS_NOTHING: Text = Text(42804, 31);
+
+        pub fn bots_soul_grants_nothing() -> &'static str {
+            BOTS_SOUL_GRANTS_NOTHING.get()
+        }
+
         pub fn bots_work_approve(project: &str) -> String {
-            crate::format(Text(42804, 21), &[Arg::Str(project)])
+            crate::format(Text(42804, 32), &[Arg::Str(project)])
         }
 
         pub fn bots_work_priority(project: &str) -> String {
-            crate::format(Text(42804, 22), &[Arg::Str(project)])
+            crate::format(Text(42804, 33), &[Arg::Str(project)])
         }
 
         pub fn bots_work_reject(project: &str) -> String {
-            crate::format(Text(42804, 23), &[Arg::Str(project)])
+            crate::format(Text(42804, 34), &[Arg::Str(project)])
         }
 
         pub fn bots_work_retry(project: &str) -> String {
-            crate::format(Text(42804, 24), &[Arg::Str(project)])
+            crate::format(Text(42804, 35), &[Arg::Str(project)])
         }
 
         pub fn bots_work_steer(project: &str) -> String {
-            crate::format(Text(42804, 25), &[Arg::Str(project)])
+            crate::format(Text(42804, 36), &[Arg::Str(project)])
         }
     }
 }
@@ -125,6 +175,7 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-install",
         "consent-bots-mark",
         "consent-bots-personal",
+        "consent-bots-personal-what",
         "consent-bots-plan",
         "consent-bots-project",
         "consent-bots-remember",
@@ -138,7 +189,17 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-shortcut-off",
         "consent-bots-shortcut-on",
         "consent-bots-skill",
+        "consent-bots-skill-file",
+        "consent-bots-skill-left-out",
+        "consent-bots-skill-remove",
+        "consent-bots-skill-replaces",
+        "consent-bots-skill-sha",
         "consent-bots-soul",
+        "consent-bots-soul-back",
+        "consent-bots-soul-base",
+        "consent-bots-soul-body",
+        "consent-bots-soul-field",
+        "consent-bots-soul-grants-nothing",
         "consent-bots-work-approve",
         "consent-bots-work-priority",
         "consent-bots-work-reject",
@@ -154,6 +215,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plural(0, &[(Cat::One, &[Part::Lit("Sets up "), Part::Int(0), Part::Lit(" bot from the "), Part::Str(1), Part::Lit(" template")]), (Cat::Other, &[Part::Lit("Sets up "), Part::Int(0), Part::Lit(" bots from the "), Part::Str(1), Part::Lit(" template")])]),
             Body::Plain("Change what work this machine can take"),
             Body::Parts(&[Part::Lit("Set up "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
+            Body::Plain("the built-in Assistant, with no grants and no triggers"),
             Body::Parts(&[Part::Lit("A plan for issue #"), Part::Str(0), Part::Lit(" in "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("For the project "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Let "), Part::Str(0), Part::Lit(" remember: "), Part::Str(1)]),
@@ -167,7 +229,17 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Ask for approval of every plan in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Let small plans in "), Part::Str(0), Part::Lit(" skip approval when they stay in the merge zone")]),
             Body::Parts(&[Part::Lit("Give "), Part::Str(0), Part::Lit(" this skill. A skill says how, never what it may do: "), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("File "), Part::Str(0), Part::Lit(":")]),
+            Body::Parts(&[Part::Lit("Left out, not copied: "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("Remove this skill from "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("This replaces the skill "), Part::Str(0), Part::Lit(" that "), Part::Str(1), Part::Lit(" has now. The changes:")]),
+            Body::Parts(&[Part::Lit("SHA-256 of what Allow installs: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Change how "), Part::Str(0), Part::Lit(" talks: "), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("Go back to version "), Part::Str(0), Part::Lit(".")]),
+            Body::Parts(&[Part::Lit("Made from version "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("The text changes:"),
+            Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(" → "), Part::Str(2)]),
+            Body::Plain("This changes how the bot talks. It does not change what it may do."),
             Body::Parts(&[Part::Lit("Lets the bots start a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Raises the priority of a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Closes a work item in "), Part::Str(0)]),

@@ -46,10 +46,17 @@ fn personal_bot_words_map_to_their_ops() {
         )
     );
     assert_eq!(
-        call(&["skill", "remove", "assistant", "brief", "--off"]),
+        call(&["skill", "off", "assistant", "brief"]),
+        (
+            ops::BOTS_SKILL_OFF,
+            json!({"bot": "assistant", "name": "brief"})
+        )
+    );
+    assert_eq!(
+        call(&["skill", "remove", "assistant", "brief"]),
         (
             ops::BOTS_SKILL_REMOVE,
-            json!({"bot": "assistant", "name": "brief", "off": true})
+            json!({"bot": "assistant", "name": "brief"})
         )
     );
     assert_eq!(

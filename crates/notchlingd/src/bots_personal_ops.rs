@@ -55,6 +55,7 @@ pub struct PersonalOps {
     reserved: Mutex<Vec<String>>,
     unreconciled: Mutex<Option<String>>,
     sweep_errors: Mutex<Vec<String>>,
+    skill_home: OnceLock<PathBuf>,
 }
 
 fn refused(e: &PersonalError) -> ApiError {
@@ -153,6 +154,7 @@ impl PersonalOps {
             reserved: Mutex::new(Vec::new()),
             unreconciled: Mutex::new(None),
             sweep_errors: Mutex::new(Vec::new()),
+            skill_home: OnceLock::new(),
         })
     }
 
@@ -624,6 +626,7 @@ impl PersonalOps {
         let (home, mut st) =
             personal::load(&self.store, &self.data, home.organization(), home.bot())
                 .map_err(|e| refused(&e))?;
+        more::check_base(args, &st)?;
         let now = (self.now)();
         let n = match (
             text_of(args, "text"),
@@ -951,6 +954,7 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_MEMORY_APPLY
             || op == ops::BOTS_PERSONAL_REMOVE
             || op == ops::BOTS_SKILL_INSTALL
+            || op == ops::BOTS_SKILL_REMOVE
             || op == ops::BOTS_SOUL_APPLY
             || op == ops::BOTS_PERSONAL_INSTALL)
             && args.get("consentId").is_some_and(|id| !id.is_null())

@@ -222,8 +222,6 @@ pub fn sha256(text: &str, avatar: Option<&[u8]>) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub const CARD_LINE: &str = "This changes how the bot talks. It does not change what it may do.";
-
 pub fn diff(old: &Soul, new: &Soul) -> Vec<(&'static str, String, String)> {
     let fields = |s: &Soul| {
         [

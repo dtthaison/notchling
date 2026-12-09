@@ -83,3 +83,23 @@ fn the_schedule_line_shows_the_time_zone_it_is_read_in() {
         "Runs on the schedule 0 9 * * 1-5 in the time zone UTC"
     );
 }
+
+#[test]
+fn a_skill_card_shows_the_whole_skill_text_uncut() {
+    let body: String = (0..2_000).map(|i| format!("line {i}\n")).collect();
+    let view = family(
+        "bot_change",
+        json!({"action": "skill", "apply": {"op": "bots.skill.install",
+                "args": {"bot": "assistant", "staged": "ab"}}}),
+        json!([{"line": "consent-bots-skill", "args": {"bot": "assistant", "text": body}}]),
+        Value::Null,
+    );
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    let shown = card
+        .facts
+        .iter()
+        .find(|f| f.contains("line 0"))
+        .expect("the skill text");
+    assert!(shown.ends_with("line 1999\n"), "cut");
+    assert!(shown.chars().count() > body.chars().count());
+}

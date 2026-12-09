@@ -96,7 +96,7 @@ fn fetch_reads_the_page_only_when_the_assistant_is_installed() {
             ops::BOTS_PERSONAL_LIST => listed(),
             ops::BOTS_SOUL_GET => json!({"text": "---\nname: Mai\n---\nHi"}),
             ops::BOTS_TURNS => json!({"turns": [{"id": "t1"}]}),
-            _ => return Err("not here".into()),
+            _ => json!({}),
         })
     })
     .expect("fetch");
@@ -104,4 +104,20 @@ fn fetch_reads_the_page_only_when_the_assistant_is_installed() {
     assert_eq!(page.turns.len(), 1);
     assert!(page.soul_text.ends_with("Hi"));
     assert!(page.skills.is_empty());
+}
+
+#[test]
+fn a_failed_read_is_an_error_not_an_empty_page() {
+    let got = fetch(&|r| {
+        Ok(match r.op {
+            ops::BOTS_PERSONAL_LIST => listed(),
+            ops::BOTS_SKILLS => return Err("daemon gone".into()),
+            _ => json!({}),
+        })
+    });
+    let e = got.map(|_| ()).expect_err("a failed read");
+    assert!(
+        e.contains(ops::BOTS_SKILLS) && e.contains("daemon gone"),
+        "{e}"
+    );
 }

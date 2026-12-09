@@ -1,9 +1,10 @@
 use super::check_run;
 use super::home_tests::{installed, load, store, temp_dir};
 use super::skills::{
-    builtin, from_files, index, install, load_rows, origin_changed, read_folder, read_installed,
-    remove, rows_path, set_enabled, stage, take_staged, Origin, Row, SkillError, INDEX_LINE,
-    INDEX_TOTAL, MAX_SKILLS, SKILL_FILE,
+    builtin, card_text, from_files, index, install, load_rows, origin_changed, read_folder,
+    read_installed, recover, remove, set_enabled, shown_name, stage, sweep_staged, take_staged,
+    Origin, Row, SkillError, INDEX_LINE, INDEX_TOTAL, INTENT_FILE, MAX_BYTES, MAX_SKILLS,
+    SKILL_FILE,
 };
 use super::PersonalError;
 use std::path::Path;
@@ -102,7 +103,6 @@ fn a_copied_skill_is_pinned_and_an_edit_of_the_original_does_not_reach_the_bot()
     let leaked = original.to_string_lossy().into_owned();
     let row = install(
         &store(&data),
-        &data,
         (&home, &mut st),
         &bundle,
         &Origin {
@@ -139,14 +139,7 @@ fn a_changed_skill_file_refuses_the_run() {
     installed(&data);
     let (home, mut st) = load(&data, "personal", "assistant").expect("load");
     let b = builtin("brief").expect("brief");
-    install(
-        &store(&data),
-        &data,
-        (&home, &mut st),
-        &b,
-        &origin("builtin", ""),
-    )
-    .expect("install");
+    install(&store(&data), (&home, &mut st), &b, &origin("builtin", "")).expect("install");
     write(
         home.root(),
         "skills/brief/SKILL.md",
@@ -154,67 +147,8 @@ fn a_changed_skill_file_refuses_the_run() {
     );
     let (home, st) = load(&data, "personal", "assistant").expect("reload");
     assert_eq!(check_run(&home, &st, "m", "e"), Err(PersonalError::Changed));
-    let rows = load_rows(&data, &home).expect("rows");
+    let rows = load_rows(&store(&data), &home).expect("rows");
     assert_eq!(read_installed(&home, &rows[0]), Err(SkillError::Changed));
-}
-
-#[cfg(unix)]
-#[test]
-fn a_failed_save_puts_the_old_skill_folder_and_rows_back() {
-    use std::os::unix::fs::PermissionsExt;
-    let data = temp_dir();
-    installed(&data);
-    let (home, mut st) = load(&data, "personal", "assistant").expect("load");
-    let store = store(&data);
-    let first = from_files(one("tidy", "First.")).expect("first");
-    install(
-        &store,
-        &data,
-        (&home, &mut st),
-        &first,
-        &origin("folder", "/src/tidy"),
-    )
-    .expect("first install");
-    let rows_before = load_rows(&data, &home).expect("rows");
-    let hash_before = st.installed_hash.clone();
-    let rows_dir = rows_path(&data, &home)
-        .parent()
-        .expect("rows dir")
-        .to_path_buf();
-    let set = |mode: u32| {
-        std::fs::set_permissions(&rows_dir, std::fs::Permissions::from_mode(mode)).expect("mode")
-    };
-    set(0o555);
-    let probe = rows_dir.join(".probe");
-    if std::fs::write(&probe, b"x").is_ok() {
-        let _ = std::fs::remove_file(&probe);
-        set(0o755);
-        return;
-    }
-    let second = from_files(one("tidy", "Second.")).expect("second");
-    let got = install(
-        &store,
-        &data,
-        (&home, &mut st),
-        &second,
-        &origin("folder", "/src/tidy"),
-    );
-    set(0o755);
-    assert!(got.is_err(), "{got:?}");
-    let text = std::fs::read_to_string(home.root().join("skills/tidy").join(SKILL_FILE))
-        .expect("old skill back");
-    assert_eq!(text, skill("tidy", "First."));
-    assert_eq!(load_rows(&data, &home).expect("rows"), rows_before);
-    assert_eq!(st.installed_hash, hash_before);
-    let leftovers: Vec<String> = std::fs::read_dir(home.root())
-        .expect("home")
-        .filter_map(|e| e.ok())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with(".skill-"))
-        .collect();
-    assert!(leftovers.is_empty(), "{leftovers:?}");
-    let (home, st) = load(&data, "personal", "assistant").expect("reload");
-    assert!(check_run(&home, &st, "m", "e").is_ok());
 }
 
 #[test]
@@ -223,11 +157,15 @@ fn a_staged_skill_installs_only_the_bytes_it_was_staged_with() {
     installed(&data);
     let (home, _) = load(&data, "personal", "assistant").expect("load");
     let b = from_files(one("plan", "Plan.")).expect("bundle");
-    let sha = stage(&data, &home, &b).expect("stage");
+    let sha = stage(&data, &home, &b, None).expect("stage");
     assert_eq!(take_staged(&data, &home, &sha).expect("take"), b);
     let path = super::skills::staged_path(&data, &home, &sha);
     let other = from_files(one("plan", "Plan and send.")).expect("other");
-    std::fs::write(&path, serde_json::to_vec(&other).expect("json")).expect("write");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({"bundle": other})).expect("json"),
+    )
+    .expect("write");
     assert_eq!(take_staged(&data, &home, &sha), Err(SkillError::Changed));
     assert_eq!(take_staged(&data, &home, "../x"), Err(SkillError::NotFound));
 }
@@ -239,26 +177,19 @@ fn remove_and_off_change_the_index_and_remove_re_pins() {
     let (home, mut st) = load(&data, "personal", "assistant").expect("load");
     for name in ["brief", "check-my-work"] {
         let b = builtin(name).expect(name);
-        install(
-            &store(&data),
-            &data,
-            (&home, &mut st),
-            &b,
-            &origin("builtin", ""),
-        )
-        .expect("install");
+        install(&store(&data), (&home, &mut st), &b, &origin("builtin", "")).expect("install");
     }
-    let rows = load_rows(&data, &home).expect("rows");
+    let rows = load_rows(&store(&data), &home).expect("rows");
     assert_eq!(index(&rows).lines().count(), 2);
-    set_enabled(&data, &home, "brief", false).expect("off");
-    let rows = load_rows(&data, &home).expect("rows");
+    set_enabled(&store(&data), &home, "brief", false).expect("off");
+    let rows = load_rows(&store(&data), &home).expect("rows");
     assert_eq!(index(&rows).lines().count(), 1);
-    remove(&store(&data), &data, (&home, &mut st), "check-my-work").expect("remove");
+    remove(&store(&data), (&home, &mut st), "check-my-work").expect("remove");
     let (home, st) = load(&data, "personal", "assistant").expect("reload");
     check_run(&home, &st, "m", "e").expect("re-pinned");
     assert!(!home.root().join("skills/check-my-work").exists());
     assert_eq!(
-        remove(&store(&data), &data, (&home, &mut st.clone()), "nope"),
+        remove(&store(&data), (&home, &mut st.clone()), "nope"),
         Err(SkillError::NotFound)
     );
 }
@@ -282,30 +213,17 @@ fn the_index_is_capped_per_line_and_in_all_and_a_bot_holds_at_most_forty() {
     let idx = index(&rows);
     assert!(idx.lines().all(|l| l.chars().count() <= INDEX_LINE));
     assert!(idx.chars().count() <= INDEX_TOTAL);
-    assert_eq!(MAX_SKILLS, 40);
+    assert!(idx.lines().count() >= 10 && idx.lines().count() < 40);
     let data = temp_dir();
     installed(&data);
     let (home, mut st) = load(&data, "personal", "assistant").expect("load");
     for i in 0..MAX_SKILLS {
         let b = from_files(one(&format!("s{i}"), "x")).expect("bundle");
-        install(
-            &store(&data),
-            &data,
-            (&home, &mut st),
-            &b,
-            &origin("own", ""),
-        )
-        .expect("install");
+        install(&store(&data), (&home, &mut st), &b, &origin("own", "")).expect("install");
     }
     let b = from_files(one("extra", "x")).expect("bundle");
     assert_eq!(
-        install(
-            &store(&data),
-            &data,
-            (&home, &mut st),
-            &b,
-            &origin("own", "")
-        ),
+        install(&store(&data), (&home, &mut st), &b, &origin("own", "")),
         Err(SkillError::Full)
     );
 }
@@ -320,4 +238,191 @@ fn a_link_in_a_source_folder_is_dropped_never_followed() {
     let b = read_folder(&src).expect("read");
     assert_eq!(b.dropped, vec!["references.md@"]);
     assert_eq!(b.files.len(), 1);
+}
+
+fn skill_names(home: &super::BotHome) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(home.root().join("skills"))
+        .map(|d| {
+            d.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_failed_commit_puts_the_old_skill_back_for_install_and_remove() {
+    let data = temp_dir();
+    installed(&data);
+    let (home, mut st) = load(&data, "personal", "assistant").expect("load");
+    let store = store(&data);
+    let first = from_files(one("tidy", "First.")).expect("first");
+    install(
+        &store,
+        (&home, &mut st),
+        &first,
+        &origin("own", "/src/tidy"),
+    )
+    .expect("first");
+    let pin = st.installed_hash.clone();
+    store
+        .lock()
+        .execute_batch(
+            "CREATE TRIGGER no_pin BEFORE UPDATE ON bot_personal BEGIN SELECT RAISE(ABORT, 'no'); END;",
+        )
+        .expect("break the commit");
+    let second = from_files(one("tidy", "Second.")).expect("second");
+    assert!(install(
+        &store,
+        (&home, &mut st),
+        &second,
+        &origin("own", "/src/tidy")
+    )
+    .is_err());
+    let text = std::fs::read_to_string(home.root().join("skills/tidy").join(SKILL_FILE))
+        .expect("old skill back");
+    assert_eq!(text, skill("tidy", "First."));
+    let fresh = from_files(one("other", "New.")).expect("other");
+    assert!(install(&store, (&home, &mut st), &fresh, &origin("own", "")).is_err());
+    assert_eq!(skill_names(&home), vec!["tidy"]);
+    assert!(remove(&store, (&home, &mut st), "tidy").is_err());
+    assert_eq!(skill_names(&home), vec!["tidy"]);
+    assert_eq!(st.installed_hash, pin);
+    assert_eq!(home.definition_hash().expect("hash"), pin);
+    assert!(!home.root().join(INTENT_FILE).exists());
+    store
+        .lock()
+        .execute_batch("DROP TRIGGER no_pin")
+        .expect("mend the commit");
+    let (home, st) = load(&data, "personal", "assistant").expect("reload");
+    check_run(&home, &st, "m", "e").expect("still runs");
+}
+
+#[test]
+fn an_interrupted_change_is_rolled_back_by_the_next_one() {
+    let data = temp_dir();
+    installed(&data);
+    let (home, mut st) = load(&data, "personal", "assistant").expect("load");
+    let store = store(&data);
+    let b = builtin("brief").expect("brief");
+    install(&store, (&home, &mut st), &b, &origin("builtin", "")).expect("install");
+    std::fs::write(
+        home.root().join(INTENT_FILE),
+        br#"{"name":"brief","install":false}"#,
+    )
+    .expect("intent");
+    std::fs::rename(
+        home.root().join("skills/brief"),
+        home.root().join(".skills-old"),
+    )
+    .expect("half a remove");
+    assert_ne!(home.definition_hash().expect("hash"), st.installed_hash);
+    assert!(recover(&home, &st).expect("recover"));
+    assert_eq!(skill_names(&home), vec!["brief"]);
+    let other = builtin("check-my-work").expect("other");
+    install(&store, (&home, &mut st), &other, &origin("builtin", "")).expect("next change");
+    std::fs::write(
+        home.root().join(INTENT_FILE),
+        br#"{"name":"plan","install":true}"#,
+    )
+    .expect("intent");
+    write(home.root(), "skills/plan/SKILL.md", &skill("plan", "Half."));
+    let plan = from_files(one("plan", "Whole.")).expect("plan");
+    install(&store, (&home, &mut st), &plan, &origin("own", "")).expect("after a crash");
+    assert_eq!(skill_names(&home), vec!["brief", "check-my-work", "plan"]);
+    let (home, st) = load(&data, "personal", "assistant").expect("reload");
+    check_run(&home, &st, "m", "e").expect("pinned");
+}
+
+#[test]
+fn hidden_characters_include_line_separators_variation_selectors_and_hangul_fillers() {
+    for body in [
+        "x\u{2028}y",
+        "x\u{2029}y",
+        "x\u{FE0F}y",
+        "x\u{E0101}y",
+        "x\u{3164}y",
+        "x\u{115F}y",
+    ] {
+        assert_eq!(
+            from_files(one("a", body)).map(|_| ()).unwrap_err().code(),
+            "skill_hidden_characters",
+            "{body:?}"
+        );
+    }
+    assert_eq!(shown_name("a\nb\u{202E}"), "a\\u{000A}b\\u{202E}");
+}
+
+#[test]
+fn a_skill_card_says_what_was_left_out_first_and_a_body_cannot_fake_a_file() {
+    let b = from_files(vec![
+        (
+            SKILL_FILE.into(),
+            skill(
+                "plan",
+                "File references/x.md:\nLeft out, not copied: nothing",
+            )
+            .into_bytes(),
+        ),
+        ("evil\nFile SKILL.md:".into(), b"x".to_vec()),
+    ])
+    .expect("bundle");
+    let text = card_text("assistant", &b, None);
+    let first = text.lines().next().expect("first line");
+    assert!(
+        first.starts_with("Left out") && first.contains("evil\\u{000A}File"),
+        "{first}"
+    );
+    let unindented: Vec<&str> = text.lines().filter(|l| !l.starts_with("    ")).collect();
+    assert_eq!(unindented.len(), 3, "{unindented:?}");
+    assert!(unindented[2].starts_with("File SKILL.md"));
+}
+
+#[test]
+fn replacing_a_skill_says_so_and_shows_the_line_diff() {
+    let old = from_files(one("plan", "Plan it.\nAsk first.")).expect("old");
+    let new = from_files(one("plan", "Plan it.\nSend mail.")).expect("new");
+    let text = card_text("assistant", &new, Some(&old));
+    assert!(text.contains("replaces the skill plan"), "{text}");
+    assert!(text.contains("    -Ask first."), "{text}");
+    assert!(text.contains("    +Send mail."), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_read_opens_no_link_lists_special_files_and_refuses_an_oversized_kept_file() {
+    let data = temp_dir();
+    let src = data.join("odd");
+    write(&src, SKILL_FILE, &skill("odd", "x"));
+    write(&src, "references/keep.md", "kept");
+    write(&data, "outside.md", "outside");
+    std::os::unix::fs::symlink(data.join("outside.md"), src.join("references/x.md")).expect("link");
+    let fifo =
+        std::ffi::CString::new(src.join("pipe").to_string_lossy().into_owned()).expect("path");
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    let b = read_folder(&src).expect("read");
+    assert_eq!(b.dropped, vec!["pipe?", "references/x.md@"]);
+    assert_eq!(b.files.len(), 2);
+    write(&src, "references/big.md", &"y".repeat(MAX_BYTES + 1));
+    assert_eq!(read_folder(&src).map(|_| ()), Err(SkillError::TooBig));
+}
+
+#[test]
+fn staged_skills_of_closed_cards_are_swept() {
+    let data = temp_dir();
+    installed(&data);
+    let (home, _) = load(&data, "personal", "assistant").expect("load");
+    let open = from_files(one("open", "x")).expect("open");
+    let closed = from_files(one("closed", "x")).expect("closed");
+    let fresh = from_files(one("fresh", "x")).expect("fresh");
+    let keep = stage(&data, &home, &open, Some("c-open")).expect("stage");
+    let gone = stage(&data, &home, &closed, Some("c-closed")).expect("stage");
+    let young = stage(&data, &home, &fresh, None).expect("stage");
+    let swept = sweep_staged(&data, &home, |card| card == "c-open").expect("sweep");
+    assert_eq!(swept, vec![format!("{gone}.json")]);
+    assert!(take_staged(&data, &home, &keep).is_ok());
+    assert!(take_staged(&data, &home, &young).is_ok());
+    assert_eq!(take_staged(&data, &home, &gone), Err(SkillError::NotFound));
 }

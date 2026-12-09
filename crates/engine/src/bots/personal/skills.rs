@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use super::def::valid_slug;
 use super::home::{self, hex, BotHome};
 use super::memory::history_dir;
-use super::state::{self, BotState};
+use super::state::BotState;
 use super::PersonalError;
 use crate::bots::store::BotStore;
 
@@ -165,21 +165,46 @@ fn sha_of(files: &[(String, String)]) -> String {
     hex(&h.finalize())
 }
 
+pub fn invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'
+            | '\u{1160}'
+            | '\u{17B4}'
+            | '\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{3164}'
+            | '\u{FFA0}'
+            | '\u{E0000}'..='\u{E007F}'
+            | '\u{E0100}'..='\u{E01EF}')
+}
+
 fn hidden(c: char) -> bool {
     if c == '\n' || c == '\t' || c == '\r' {
         return false;
     }
-    c.is_control()
-        || matches!(c,
-            '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{00AD}'
-            | '\u{061C}'
-            | '\u{180E}'
-            | '\u{E0000}'..='\u{E007F}')
+    invisible(c)
+}
+
+pub fn shown_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if invisible(c) {
+                format!("\\u{{{:04X}}}", c as u32)
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
 }
 
 pub fn front_matter(text: &str) -> Result<(String, String), SkillError> {
@@ -204,6 +229,9 @@ pub fn front_matter(text: &str) -> Result<(String, String), SkillError> {
 }
 
 fn kept(name: &str) -> bool {
+    if name.chars().any(invisible) {
+        return false;
+    }
     name == SKILL_FILE
         || name
             .strip_prefix("references/")
@@ -282,12 +310,58 @@ pub fn builtin(name: &str) -> Option<Bundle> {
         })
 }
 
-fn walk(
-    root: &Path,
-    dir: &Path,
-    out: &mut Vec<(String, Vec<u8>)>,
-    seen: &mut usize,
-) -> io::Result<()> {
+#[cfg(unix)]
+fn open_plain(path: &Path) -> io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn open_plain(path: &Path) -> io::Result<std::fs::File> {
+    std::fs::File::open(path)
+}
+
+#[cfg(unix)]
+fn is_link_error(e: &io::Error) -> bool {
+    e.raw_os_error() == Some(libc::ELOOP)
+}
+
+#[cfg(not(unix))]
+fn is_link_error(_e: &io::Error) -> bool {
+    false
+}
+
+enum Read {
+    Text(Vec<u8>),
+    Link,
+    Special,
+}
+
+fn read_capped(path: &Path, cap: usize) -> io::Result<Read> {
+    use std::io::Read as _;
+    let file = match open_plain(path) {
+        Ok(f) => f,
+        Err(e) if is_link_error(&e) => return Ok(Read::Link),
+        Err(e) => return Err(e),
+    };
+    if !file.metadata()?.is_file() {
+        return Ok(Read::Special);
+    }
+    let mut out = Vec::new();
+    file.take(cap as u64 + 1).read_to_end(&mut out)?;
+    Ok(Read::Text(out))
+}
+
+struct Walk {
+    kept: Vec<(String, Vec<u8>)>,
+    dropped: Vec<String>,
+    seen: usize,
+}
+
+fn walk(root: &Path, dir: &Path, out: &mut Walk) -> Result<(), SkillError> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let kind = entry.file_type()?;
@@ -296,20 +370,24 @@ fn walk(
             .strip_prefix(root)
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
-        *seen += 1;
-        if *seen > 200 {
-            return Err(io::Error::other("too many files"));
+        out.seen += 1;
+        if out.seen > 200 {
+            return Err(SkillError::TooManyFiles);
         }
         if kind.is_symlink() {
-            out.push((format!("{rel}@"), Vec::new()));
+            out.dropped.push(format!("{rel}@"));
         } else if kind.is_dir() {
-            walk(root, &entry.path(), out, seen)?;
-        } else if kind.is_file() {
-            let len = entry.metadata()?.len() as usize;
-            if kept(&rel) && len <= MAX_BYTES {
-                out.push((rel, std::fs::read(entry.path())?));
-            } else {
-                out.push((rel, vec![0xff]));
+            walk(root, &entry.path(), out)?;
+        } else if !kind.is_file() {
+            out.dropped.push(format!("{rel}?"));
+        } else if !kept(&rel) {
+            out.dropped.push(rel);
+        } else {
+            match read_capped(&entry.path(), MAX_BYTES)? {
+                Read::Text(bytes) if bytes.len() > MAX_BYTES => return Err(SkillError::TooBig),
+                Read::Text(bytes) => out.kept.push((rel, bytes)),
+                Read::Link => out.dropped.push(format!("{rel}@")),
+                Read::Special => out.dropped.push(format!("{rel}?")),
             }
         }
     }
@@ -321,52 +399,102 @@ pub fn read_folder(path: &Path) -> Result<Bundle, SkillError> {
     if !meta.is_dir() {
         return Err(SkillError::BadSource);
     }
-    let mut raw = Vec::new();
-    let mut seen = 0;
-    walk(path, path, &mut raw, &mut seen).map_err(|e| match e.kind() {
-        io::ErrorKind::Other => SkillError::TooManyFiles,
-        _ => SkillError::Io(e.to_string()),
-    })?;
-    from_files(raw)
+    let mut found = Walk {
+        kept: Vec::new(),
+        dropped: Vec::new(),
+        seen: 0,
+    };
+    walk(path, path, &mut found)?;
+    let mut bundle = from_files(found.kept)?;
+    bundle.dropped.extend(found.dropped);
+    bundle.dropped.sort();
+    Ok(bundle)
 }
 
-pub fn rows_path(data: &Path, home: &BotHome) -> PathBuf {
-    history_dir(data, home).join("skills.json")
+pub fn staged_dir(data: &Path, home: &BotHome) -> PathBuf {
+    history_dir(data, home).join("skills-staged")
 }
 
 pub fn staged_path(data: &Path, home: &BotHome, sha: &str) -> PathBuf {
-    history_dir(data, home)
-        .join("skills-staged")
-        .join(format!("{sha}.json"))
+    staged_dir(data, home).join(format!("{sha}.json"))
 }
 
-pub fn load_rows(data: &Path, home: &BotHome) -> Result<Vec<Row>, SkillError> {
-    match std::fs::read(rows_path(data, home)) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| SkillError::Io(e.to_string())),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(e.into()),
-    }
+pub const MAX_STAGED: usize = 20;
+pub const STAGED_ORPHAN_MS: u128 = 60 * 60 * 1000;
+
+#[derive(Serialize, Deserialize)]
+struct Staged {
+    #[serde(default)]
+    card: Option<String>,
+    bundle: Bundle,
 }
 
-fn save_rows(data: &Path, home: &BotHome, rows: &[Row]) -> Result<(), SkillError> {
-    let path = rows_path(data, home);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let bytes = serde_json::to_vec_pretty(rows).map_err(|e| SkillError::Io(e.to_string()))?;
-    home::write_atomic(&path, &bytes)?;
-    Ok(())
+pub fn load_rows(store: &BotStore, home: &BotHome) -> Result<Vec<Row>, SkillError> {
+    store
+        .load_skills(home.organization(), home.bot())
+        .map_err(|e| SkillError::Io(e.to_string()))
 }
 
-pub fn stage(data: &Path, home: &BotHome, bundle: &Bundle) -> Result<String, SkillError> {
+pub fn stage(
+    data: &Path,
+    home: &BotHome,
+    bundle: &Bundle,
+    card: Option<&str>,
+) -> Result<String, SkillError> {
     let sha = bundle.sha256();
     let path = staged_path(data, home, &sha);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let bytes = serde_json::to_vec(bundle).map_err(|e| SkillError::Io(e.to_string()))?;
+    let staged = Staged {
+        card: card.map(str::to_string),
+        bundle: bundle.clone(),
+    };
+    let bytes = serde_json::to_vec(&staged).map_err(|e| SkillError::Io(e.to_string()))?;
     home::write_atomic(&path, &bytes)?;
     Ok(sha)
+}
+
+pub fn staged_count(data: &Path, home: &BotHome) -> usize {
+    std::fs::read_dir(staged_dir(data, home))
+        .map(|d| d.filter_map(Result::ok).count())
+        .unwrap_or(0)
+}
+
+pub fn sweep_staged(
+    data: &Path,
+    home: &BotHome,
+    live: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, SkillError> {
+    let dir = staged_dir(data, home);
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(d) => d,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut gone = Vec::new();
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        let parsed = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Staged>(&b).ok());
+        let keep = match parsed.as_ref().map(|s| s.card.as_deref()) {
+            Some(Some(card)) => live(card),
+            Some(None) => entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age.as_millis() < STAGED_ORPHAN_MS),
+            None => false,
+        };
+        if !keep {
+            std::fs::remove_file(&path)?;
+            gone.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    gone.sort();
+    Ok(gone)
 }
 
 pub fn take_staged(data: &Path, home: &BotHome, sha: &str) -> Result<Bundle, SkillError> {
@@ -374,14 +502,15 @@ pub fn take_staged(data: &Path, home: &BotHome, sha: &str) -> Result<Bundle, Ski
         return Err(SkillError::NotFound);
     }
     let bytes = std::fs::read(staged_path(data, home, sha)).map_err(|_| SkillError::NotFound)?;
-    let bundle: Bundle = serde_json::from_slice(&bytes).map_err(|_| SkillError::Changed)?;
-    let raw = bundle
+    let staged: Staged = serde_json::from_slice(&bytes).map_err(|_| SkillError::Changed)?;
+    let raw = staged
+        .bundle
         .files
         .iter()
         .map(|(n, t)| (n.clone(), t.as_bytes().to_vec()))
         .collect();
     let mut checked = from_files(raw)?;
-    checked.dropped = bundle.dropped;
+    checked.dropped = staged.bundle.dropped;
     if checked.sha256() != sha {
         return Err(SkillError::Changed);
     }
@@ -404,53 +533,111 @@ fn write_dir(dir: &Path, bundle: &Bundle) -> io::Result<()> {
     Ok(())
 }
 
-fn repin(store: &BotStore, home: &BotHome, st: &mut BotState) -> Result<(), SkillError> {
-    let mut next = st.clone();
-    next.installed_hash = home.definition_hash()?;
-    state::save(store, home, &next)?;
-    *st = next;
+pub const INTENT_FILE: &str = ".skills-intent.json";
+const FRESH: &str = ".skills-fresh";
+const OLD: &str = ".skills-old";
+
+#[derive(Serialize, Deserialize)]
+struct Intent {
+    name: String,
+    install: bool,
+}
+
+struct Paths {
+    intent: PathBuf,
+    fresh: PathBuf,
+    old: PathBuf,
+}
+
+fn paths(home: &BotHome) -> Paths {
+    Paths {
+        intent: home.root().join(INTENT_FILE),
+        fresh: home.root().join(FRESH),
+        old: home.root().join(OLD),
+    }
+}
+
+fn clear(p: &Paths) {
+    let _ = std::fs::remove_dir_all(&p.fresh);
+    let _ = std::fs::remove_dir_all(&p.old);
+    let _ = std::fs::remove_file(&p.intent);
+}
+
+fn roll_back(home: &BotHome, p: &Paths, intent: &Intent) {
+    let dir = skill_dir(home, &intent.name);
+    if intent.install && !p.fresh.exists() && dir.exists() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    if p.old.exists() {
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::rename(&p.old, &dir);
+    }
+    clear(p);
+}
+
+pub fn recover(home: &BotHome, st: &BotState) -> Result<bool, SkillError> {
+    let p = paths(home);
+    let intent = std::fs::read(&p.intent)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Intent>(&b).ok())
+        .filter(|i| valid_slug(&i.name, MAX_NAME));
+    let Some(intent) = intent else {
+        clear(&p);
+        return Ok(false);
+    };
+    if home.definition_hash()? == st.installed_hash {
+        clear(&p);
+        return Ok(false);
+    }
+    roll_back(home, &p, &intent);
+    Ok(true)
+}
+
+fn begin(home: &BotHome, st: &BotState, name: &str, install: bool) -> Result<Paths, SkillError> {
+    recover(home, st)?;
+    if home.definition_hash()? != st.installed_hash {
+        return Err(SkillError::Changed);
+    }
+    let p = paths(home);
+    let intent = serde_json::to_vec(&Intent {
+        name: name.to_string(),
+        install,
+    })
+    .map_err(|e| SkillError::Io(e.to_string()))?;
+    home::write_atomic(&p.intent, &intent)?;
+    Ok(p)
+}
+
+fn commit(
+    store: &BotStore,
+    home: &BotHome,
+    st: &mut BotState,
+    rows: &[Row],
+) -> Result<(), SkillError> {
+    let hash = home.definition_hash()?;
+    store
+        .commit_skills(home.organization(), home.bot(), rows, &hash)
+        .map_err(|e| SkillError::Io(e.to_string()))?;
+    st.installed_hash = hash;
     Ok(())
 }
 
 pub fn install(
     store: &BotStore,
-    data: &Path,
     (home, st): (&BotHome, &mut BotState),
     bundle: &Bundle,
     origin: &Origin<'_>,
 ) -> Result<Row, SkillError> {
-    if home.definition_hash()? != st.installed_hash {
-        return Err(SkillError::Changed);
-    }
-    let mut rows = load_rows(data, home)?;
+    let mut rows = load_rows(store, home)?;
     let replacing = rows.iter().any(|r| r.name == bundle.name);
     if !replacing && rows.len() >= MAX_SKILLS {
         return Err(SkillError::Full);
     }
-    let dir = skill_dir(home, &bundle.name);
-    let fresh = home.root().join(format!(
-        ".skill-{}{}{}",
-        bundle.name,
-        home::STAGING_MARK,
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&fresh);
-    write_dir(&fresh, bundle)?;
-    let old = home
-        .root()
-        .join(format!(".skill-{}.old-{}", bundle.name, std::process::id()));
-    let _ = std::fs::remove_dir_all(&old);
-    std::fs::create_dir_all(home.root().join("skills"))?;
-    if dir.exists() {
-        std::fs::rename(&dir, &old)?;
-    }
-    if let Err(e) = std::fs::rename(&fresh, &dir) {
-        if old.exists() {
-            let _ = std::fs::rename(&old, &dir);
-        }
-        let _ = std::fs::remove_dir_all(&fresh);
-        return Err(e.into());
-    }
+    let p = begin(home, st, &bundle.name, true)?;
+    let intent = Intent {
+        name: bundle.name.clone(),
+        install: true,
+    };
     let row = Row {
         name: bundle.name.clone(),
         description: bundle.description.clone(),
@@ -463,62 +650,82 @@ pub fn install(
         card: origin.card.map(str::to_string),
         enabled: true,
     };
-    let before = rows.clone();
     rows.retain(|r| r.name != row.name);
     rows.push(row.clone());
     rows.sort_by(|a, b| a.name.cmp(&b.name));
-    let saved = save_rows(data, home, &rows).and_then(|()| repin(store, home, st));
-    if let Err(e) = saved {
-        let _ = std::fs::remove_dir_all(&dir);
-        if old.exists() {
-            let _ = std::fs::rename(&old, &dir);
+    let dir = skill_dir(home, &bundle.name);
+    let done = (|| -> Result<(), SkillError> {
+        write_dir(&p.fresh, bundle)?;
+        std::fs::create_dir_all(home.root().join("skills"))?;
+        if dir.exists() {
+            std::fs::rename(&dir, &p.old)?;
         }
-        let _ = save_rows(data, home, &before);
-        return Err(e);
+        std::fs::rename(&p.fresh, &dir)?;
+        commit(store, home, st, &rows)
+    })();
+    match done {
+        Ok(()) => {
+            clear(&p);
+            Ok(row)
+        }
+        Err(e) => {
+            roll_back(home, &p, &intent);
+            Err(e)
+        }
     }
-    let _ = std::fs::remove_dir_all(&old);
-    Ok(row)
 }
 
 pub fn remove(
     store: &BotStore,
-    data: &Path,
     (home, st): (&BotHome, &mut BotState),
     name: &str,
 ) -> Result<Row, SkillError> {
-    if home.definition_hash()? != st.installed_hash {
-        return Err(SkillError::Changed);
-    }
-    let mut rows = load_rows(data, home)?;
+    let mut rows = load_rows(store, home)?;
     let at = rows
         .iter()
         .position(|r| r.name == name)
         .ok_or(SkillError::NotFound)?;
     let row = rows.remove(at);
+    let p = begin(home, st, name, false)?;
+    let intent = Intent {
+        name: name.to_string(),
+        install: false,
+    };
     let dir = skill_dir(home, name);
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
+    let done = (|| -> Result<(), SkillError> {
+        if dir.exists() {
+            std::fs::rename(&dir, &p.old)?;
+        }
+        commit(store, home, st, &rows)
+    })();
+    match done {
+        Ok(()) => {
+            clear(&p);
+            Ok(row)
+        }
+        Err(e) => {
+            roll_back(home, &p, &intent);
+            Err(e)
+        }
     }
-    save_rows(data, home, &rows)?;
-    repin(store, home, st)?;
-    Ok(row)
 }
 
 pub fn set_enabled(
-    data: &Path,
+    store: &BotStore,
     home: &BotHome,
     name: &str,
     enabled: bool,
 ) -> Result<Row, SkillError> {
-    let mut rows = load_rows(data, home)?;
-    let row = rows
-        .iter_mut()
+    let found = store
+        .set_skill_enabled(home.organization(), home.bot(), name, enabled)
+        .map_err(|e| SkillError::Io(e.to_string()))?;
+    if !found {
+        return Err(SkillError::NotFound);
+    }
+    load_rows(store, home)?
+        .into_iter()
         .find(|r| r.name == name)
-        .ok_or(SkillError::NotFound)?;
-    row.enabled = enabled;
-    let out = row.clone();
-    save_rows(data, home, &rows)?;
-    Ok(out)
+        .ok_or(SkillError::NotFound)
 }
 
 pub fn read_installed(home: &BotHome, row: &Row) -> Result<Bundle, SkillError> {
@@ -555,4 +762,59 @@ pub fn origin_changed(row: &Row) -> bool {
         "builtin" => builtin(&row.name).is_none_or(|b| b.sha256() != row.sha256),
         _ => false,
     }
+}
+
+fn indented(text: &str) -> String {
+    text.lines()
+        .map(|l| format!("    {l}\n"))
+        .collect::<String>()
+}
+
+pub fn card_text(bot: &str, bundle: &Bundle, replaced: Option<&Bundle>) -> String {
+    use notchling_locale::consent as words;
+    let mut out = String::new();
+    if !bundle.dropped.is_empty() {
+        let names: Vec<String> = bundle.dropped.iter().map(|n| shown_name(n)).collect();
+        out.push_str(&words::bots_skill_left_out(&names.join(", ")));
+        out.push('\n');
+    }
+    out.push_str(&words::bots_skill_sha(&bundle.sha256()));
+    out.push('\n');
+    match replaced {
+        Some(old) => {
+            out.push_str(&words::bots_skill_replaces(&shown_name(&bundle.name), bot));
+            out.push('\n');
+            let mut names: Vec<&String> = bundle
+                .files
+                .iter()
+                .chain(old.files.iter())
+                .map(|(n, _)| n)
+                .collect();
+            names.sort();
+            names.dedup();
+            for name in names {
+                let text_of = |b: &Bundle| {
+                    b.files
+                        .iter()
+                        .find(|(n, _)| n == name)
+                        .map(|(_, t)| t.clone())
+                        .unwrap_or_default()
+                };
+                let diff = crate::cost_profile::diff::unified(
+                    &shown_name(name),
+                    &text_of(old),
+                    &text_of(bundle),
+                );
+                out.push_str(&indented(&diff));
+            }
+        }
+        None => {
+            for (name, text) in &bundle.files {
+                out.push_str(&words::bots_skill_file(&shown_name(name)));
+                out.push('\n');
+                out.push_str(&indented(text));
+            }
+        }
+    }
+    out
 }

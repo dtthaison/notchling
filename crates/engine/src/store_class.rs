@@ -16,6 +16,7 @@ pub fn table_class(name: &str) -> Option<Class> {
         | "bot_instances"
         | "bot_personal"
         | "bot_souls"
+        | "bot_skills"
         | "bot_grants"
         | "bot_triggers"
         | "bot_runs"

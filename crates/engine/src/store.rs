@@ -8,7 +8,7 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 21;
+const SCHEMA: i64 = 22;
 
 #[path = "store_repair.rs"]
 mod repair;
@@ -245,6 +245,8 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              sha256 TEXT NOT NULL, by TEXT NOT NULL, at_ms INTEGER NOT NULL,
              text TEXT NOT NULL, avatar TEXT,
              PRIMARY KEY (organization, bot, n));
+         CREATE TABLE IF NOT EXISTS bot_skills (organization TEXT NOT NULL, bot TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, source TEXT NOT NULL, origin TEXT NOT NULL,
+             sha256 TEXT NOT NULL, size INTEGER NOT NULL, at_ms INTEGER NOT NULL, by TEXT NOT NULL, card TEXT, enabled INTEGER NOT NULL, PRIMARY KEY (organization, bot, name));
          CREATE TABLE IF NOT EXISTS bot_grants (
              bot TEXT NOT NULL,
              project TEXT NOT NULL,
@@ -789,7 +791,6 @@ pub fn import_file(
 #[cfg(test)]
 #[path = "store_v16_tests.rs"]
 mod store_v16_tests;
-
 #[cfg(test)]
 #[path = "store_v17_tests.rs"]
 mod store_v17_tests;
@@ -983,15 +984,15 @@ mod tests {
 #[cfg(test)]
 #[path = "store_v18_tests.rs"]
 mod store_v18_tests;
-
 #[cfg(test)]
 #[path = "store_v19_tests.rs"]
 mod store_v19_tests;
-
 #[cfg(test)]
 #[path = "store_v20_tests.rs"]
 mod store_v20_tests;
-
 #[cfg(test)]
 #[path = "store_v21_tests.rs"]
 mod store_v21_tests;
+#[cfg(test)]
+#[path = "store_v22_tests.rs"]
+mod store_v22_tests;
