@@ -15,7 +15,9 @@ use super::SettingsView;
 use crate::sheets::agents::{Page, Tool};
 use crate::sheets::agents_view::{agents_page, OwnSections};
 use crate::sheets::settings::{sections, Section};
-use crate::sheets::settings_pages::{changed, count, found, index, matches, reveal_offset, target};
+use crate::sheets::settings_pages::{
+    changed, count, found, index, matches, page_of, reveal_offset, target,
+};
 
 impl SettingsView {
     pub(super) fn search_editor(&mut self, cx: &mut Context<Self>) -> Entity<TextEditor> {
@@ -52,7 +54,7 @@ impl SettingsView {
             return;
         };
         self.pick_page(page, cx);
-        self.mark(Page::from_id(key).is_none().then(|| key.to_owned()));
+        self.mark(page_of(&all, key).is_some().then(|| key.to_owned()));
         cx.notify();
     }
 

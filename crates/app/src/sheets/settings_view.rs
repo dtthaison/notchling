@@ -31,6 +31,9 @@ use super::settings_pages::{about, extras, paged, reset_value};
 use super::skills_rows::SkillsShown;
 use super::view::{Acts, Dismiss};
 use crate::activity::view::ActivityView;
+
+const TITLE_MIN: f32 = 140.0;
+
 mod agent;
 mod chrome;
 mod cluster;
@@ -563,9 +566,10 @@ impl SettingsView {
                 .on_click(cx.listener(move |this, _, _, cx| this.reset(key, cx)))
             });
             let marked = self.marks(row.key);
+            let title_name = format!("setting-title-{}", row.key);
             let title = if !self.query.trim().is_empty() && !row.key.is_empty() {
                 let key = row.key;
-                div().flex_1().min_w(px(0.0)).child(
+                div().flex_1().min_w(px(TITLE_MIN)).child(
                     div()
                         .id(SharedString::from(format!("setting-{}-open", *n)))
                         .cursor_pointer()
@@ -575,7 +579,7 @@ impl SettingsView {
             } else {
                 label(row.title, TypeRole::Body, Ink::Text, a)
                     .flex_1()
-                    .min_w(px(0.0))
+                    .min_w(px(TITLE_MIN))
             };
             rows = rows.child(
                 div()
@@ -599,9 +603,11 @@ impl SettingsView {
                         div()
                             .min_h(px(24.0))
                             .flex()
+                            .flex_wrap()
                             .items_center()
-                            .gap(px(12.0))
-                            .child(title)
+                            .gap_x(px(12.0))
+                            .gap_y(px(6.0))
+                            .child(title.debug_selector(move || title_name))
                             .child(self.field(row, *n, a, cx).flex_shrink_0())
                             .children(reset),
                     )

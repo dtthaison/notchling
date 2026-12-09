@@ -86,6 +86,45 @@ fn a_marked_row_far_down_is_scrolled_into_view(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn opening_a_key_without_a_row_leaves_nothing_to_reveal(cx: &mut TestAppContext) {
+    let (view, cx) = drawn(cx, Page::General, "", (1240.0, 900.0));
+    for key in ["semanticPaused", "costPreset"] {
+        view.update(cx, |v, cx| {
+            v.open_at(key, cx);
+            assert!(v.highlight.is_none() && !v.reveal.get(), "{key}");
+        });
+    }
+    view.update(cx, |v, cx| {
+        v.open_at("limitMode", cx);
+        assert!(v.marks("limitMode") && v.reveal.get());
+    });
+}
+
+fn title_keeps_its_width(cx: &mut VisualTestContext, name: &'static str) {
+    let title = cx
+        .debug_bounds(name)
+        .unwrap_or_else(|| panic!("{name} was not laid out"));
+    assert!(
+        title.size.width >= px(120.0),
+        "{name} is {:?} wide",
+        title.size.width
+    );
+}
+
+#[gpui::test]
+fn the_antigravity_rows_keep_their_titles_in_a_narrow_window(cx: &mut TestAppContext) {
+    let (_, cx) = drawn(cx, Page::Agent(Tool::Antigravity), "", (380.0, 900.0));
+    title_keeps_its_width(cx, "setting-title-antigravityChannel");
+    title_keeps_its_width(cx, "setting-title-antigravityRemoteIn");
+}
+
+#[gpui::test]
+fn the_limit_modes_keep_their_titles_in_a_narrow_window(cx: &mut TestAppContext) {
+    let (_, cx) = drawn(cx, Page::Limits, "", (380.0, 900.0));
+    title_keeps_its_width(cx, "setting-title-limitMode");
+}
+
+#[gpui::test]
 fn a_narrow_window_keeps_every_page_reachable(cx: &mut TestAppContext) {
     let (view, cx) = drawn(cx, Page::General, "", (420.0, 900.0));
     assert!(cx.debug_bounds("settings-pages-button").is_some());

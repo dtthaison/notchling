@@ -57,13 +57,13 @@ fn worker_row(line: &WorkerLine, a: Appearance) -> Div {
 }
 
 pub(super) fn note_stack(text: &str, ink: Ink, note: Option<&str>, a: Appearance) -> Div {
-    let mut stack =
-        div()
-            .flex_1()
-            .flex()
-            .flex_col()
-            .gap(px(2.0))
-            .child(label(text, TypeRole::Body, ink, a));
+    let mut stack = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex()
+        .flex_col()
+        .gap(px(2.0))
+        .child(label(text, TypeRole::Body, ink, a));
     if let Some(note) = note {
         stack = stack.child(label(note, TypeRole::Meta, Ink::TextMuted, a));
     }
@@ -108,14 +108,17 @@ fn client_rows(part: &ClientPart, handlers: &ClientHandlers, a: Appearance) -> D
             Some(update) => {
                 row = row
                     .child(note_stack(latest, Ink::Text, update.note.as_deref(), a))
-                    .child(action(
-                        "client-update",
-                        t::settings::client_update(),
-                        ButtonKind::Secondary,
-                        update.enabled && !part.busy,
-                        &handlers.update,
-                        a,
-                    ));
+                    .child(
+                        action(
+                            "client-update",
+                            t::settings::client_update(),
+                            ButtonKind::Secondary,
+                            update.enabled && !part.busy,
+                            &handlers.update,
+                            a,
+                        )
+                        .debug_selector(|| "client-update".to_owned()),
+                    );
             }
             None => {
                 row = row.child(note_stack(latest, Ink::TextMuted, None, a));
@@ -128,14 +131,17 @@ fn client_rows(part: &ClientPart, handlers: &ClientHandlers, a: Appearance) -> D
         rows = rows.child(
             row_shell(a, false)
                 .child(note_stack(&check.text, ink, check.details.as_deref(), a))
-                .child(action(
-                    "client-check",
-                    t::settings::client_check_again(),
-                    ButtonKind::Secondary,
-                    !part.busy,
-                    &handlers.check,
-                    a,
-                )),
+                .child(
+                    action(
+                        "client-check",
+                        t::settings::client_check_again(),
+                        ButtonKind::Secondary,
+                        !part.busy,
+                        &handlers.check,
+                        a,
+                    )
+                    .debug_selector(|| "client-check".to_owned()),
+                ),
         );
     }
     if let Some((line, red)) = &part.soak {
