@@ -4,8 +4,8 @@ use serde_json::Value;
 
 use super::SettingsView;
 use crate::mac::shell::AppAccounts;
-use crate::sheets::delegate_rows;
 use crate::sheets::settings::Section;
+use crate::sheets::{delegate_pool_rows, delegate_rows};
 
 impl SettingsView {
     pub(super) fn show_claude_accounts(
@@ -20,17 +20,35 @@ impl SettingsView {
         else {
             return;
         };
-        let accounts: Vec<(String, String)> = cx
-            .try_global::<AppAccounts>()
-            .map(|g| {
-                g.0.snapshot()
-                    .claude
+        let snapshot = cx.try_global::<AppAccounts>().map(|g| g.0.snapshot());
+        let accounts: Vec<(String, String)> = snapshot
+            .as_ref()
+            .map(|s| {
+                s.claude
                     .accounts
-                    .into_iter()
-                    .map(|a| (a.id, a.email))
+                    .iter()
+                    .map(|a| (a.id.clone(), a.email.clone()))
                     .collect()
             })
             .unwrap_or_default();
         section.rows.extend(delegate_rows::row(read, &accounts));
+        for (provider, key) in [
+            ("codex", delegate_pool_rows::CODEX),
+            ("antigravity", delegate_pool_rows::AGY),
+        ] {
+            let accounts: Vec<(String, String)> = snapshot
+                .as_ref()
+                .and_then(|s| s.providers.providers.iter().find(|p| p.id == provider))
+                .map(|p| {
+                    p.accounts
+                        .iter()
+                        .map(|a| (a.id.clone(), a.email.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            section
+                .rows
+                .extend(delegate_pool_rows::row(read, &accounts, key));
+        }
     }
 }

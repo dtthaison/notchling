@@ -111,8 +111,12 @@ impl Refusal {
 }
 
 pub fn enabled(file: Option<&Path>) -> Vec<String> {
+    enabled_in(file, DELEGATE_CLAUDE_ACCOUNTS)
+}
+
+pub fn enabled_in(file: Option<&Path>, key: &str) -> Vec<String> {
     file.and_then(|file| Settings::open(file).ok())
-        .and_then(|store| store.get(DELEGATE_CLAUDE_ACCOUNTS))
+        .and_then(|store| store.get(key))
         .and_then(|value| {
             value.as_array().map(|list| {
                 list.iter()

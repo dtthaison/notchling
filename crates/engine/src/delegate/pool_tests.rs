@@ -224,3 +224,36 @@ fn the_caller_is_left_out_unless_it_is_the_only_one() {
     let only = rank(Tool::Claude, "", &accounts[..1], Some("a"), true, NOW);
     assert_eq!(only.best.unwrap().id, "a");
 }
+
+#[test]
+fn an_account_turned_off_is_never_picked_and_says_why() {
+    let accounts = [
+        PoolAccount {
+            off: true,
+            ..account("a", Some(5.0), Some(5.0))
+        },
+        account("b", Some(60.0), Some(10.0)),
+    ];
+    let ranking = rank(Tool::Codex, "gpt-6.2-sol", &accounts, None, true, NOW);
+    let best = ranking.best.unwrap();
+    assert_eq!(best.id, "b");
+    assert_eq!(
+        best.skipped,
+        vec!["a@example.invalid: turned off for delegated work"]
+    );
+    assert!(!ranking.only_off);
+}
+
+#[test]
+fn when_every_account_is_off_the_pool_has_no_room_for_that_reason() {
+    let accounts = [PoolAccount {
+        off: true,
+        ..account("a", Some(5.0), None)
+    }];
+    let (verdict, seat) = settle(Tool::Codex, "gpt-6.2-sol", &accounts, Verdict::Room, NOW);
+    assert!(seat.is_none());
+    let Verdict::Out(out) = verdict else {
+        panic!("not out");
+    };
+    assert_eq!(out.what, "every account is turned off for delegated work");
+}

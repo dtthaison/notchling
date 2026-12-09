@@ -195,6 +195,8 @@ pub const DELEGATE_CODEX: &str = "delegateCodex";
 pub const DELEGATE_AGY: &str = "delegateAgy";
 pub const DELEGATE_CLAUDE: &str = "delegateClaude";
 pub const DELEGATE_CLAUDE_ACCOUNTS: &str = "delegateClaudeAccounts";
+pub const DELEGATE_CODEX_ACCOUNTS: &str = "delegateCodexAccounts";
+pub const DELEGATE_AGY_ACCOUNTS: &str = "delegateAgyAccounts";
 pub const DELEGATE_KEYS: [&str; 3] = [DELEGATE_CODEX, DELEGATE_AGY, DELEGATE_CLAUDE];
 
 pub fn frees_when_off(name: &str, value: &Value) -> bool {
@@ -300,6 +302,10 @@ pub const KEYS: &[KeySpec] = &[
         .ask("Delegate to Claude", "Let agents hand jobs to Claude Code; off keeps it free for your own work", "it lets agents start Claude Code jobs on your plan"),
     key("delegateClaudeAccounts", K::StringList, D::Empty, false, "Claude accounts agents may use for delegated work with notchling delegate claude, by account id; the list is also the order auto tries them in")
         .never("Claude accounts for delegated work", "Which Claude accounts agents may run delegated jobs on, in the order to try them", "only the user lets an account's plan be spent; turn it on in Settings → Delegation"),
+    key("delegateCodexAccounts", K::StringList, D::Empty, false, "Codex accounts agents may use for delegated work with notchling delegate codex, by account id; empty means every account")
+        .never("Codex accounts for delegated work", "Which Codex accounts agents may run delegated jobs on; none listed means all of them", "only the user lets an account's plan be spent; turn it on in Settings → Delegation"),
+    key("delegateAgyAccounts", K::StringList, D::Empty, false, "Antigravity accounts agents may use for delegated work with notchling delegate agy, by account id; empty means every account")
+        .never("Antigravity accounts for delegated work", "Which Antigravity accounts agents may run delegated jobs on; none listed means all of them", "only the user lets an account's plan be spent; turn it on in Settings → Delegation"),
     key("agentShareClaudeSkills", K::Bool, D::Bool(true), false, "Let Notchling Agent load the skills in ~/.claude/skills beside its own; off keeps it to its own skills and the folder's")
         .ask("Share Claude Code skills", "Let Notchling Agent use the skills in ~/.claude/skills as well as its own", "it lets text from your Claude Code skills steer Notchling Agent"),
     key("agentDefaultEndpoint", K::String, D::None, false, "The saved Notchling Agent endpoint a session uses when none is named; empty means none")

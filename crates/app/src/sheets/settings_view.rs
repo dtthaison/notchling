@@ -558,6 +558,9 @@ impl SettingsView {
                 Field::ClaudeAccounts(rows) => Some(super::delegate_rows_view::accounts_block(
                     row, rows, *n, a, cx,
                 )),
+                Field::PoolAccounts(rows) => Some(super::delegate_pool_rows_view::accounts_block(
+                    row, rows, *n, a, cx,
+                )),
                 Field::Semantic(model) => Some(super::semantic_view::block(row, model, *n, a, cx)),
                 _ => None,
             };
@@ -710,7 +713,10 @@ impl SettingsView {
                     .on_click(cx.listener(move |this, _, _, cx| this.press(press, cx))),
                 )
             }
-            Field::List { .. } | Field::Categories(_) | Field::ClaudeAccounts(_) => div(),
+            Field::List { .. }
+            | Field::Categories(_)
+            | Field::ClaudeAccounts(_)
+            | Field::PoolAccounts(_) => div(),
             Field::ReadOnly { value, .. } => div()
                 .px(px(8.0))
                 .h(px(20.0))

@@ -30,6 +30,7 @@ pub(crate) fn account(row: Row<'_>) -> PoolAccount {
         jobs: row.jobs,
         gemini_jobs: row.gemini_jobs,
         resets_at: row.report.and_then(next_reset),
+        off: false,
     }
 }
 

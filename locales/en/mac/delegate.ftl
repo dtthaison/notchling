@@ -127,3 +127,9 @@ delegate-pool-capped-busy = { $account }: { $used }% used with { $jobs } running
 
 # The reason a tool is skipped for a delegated job when every account with room already runs as many jobs as it takes.
 delegate-pool-all-busy = every account with room is at its job limit
+
+# Why an account is skipped for a delegated job: the user did not turn it on in Settings, Delegation. { $account } is the account's email or name.
+delegate-pool-off = { $account }: turned off for delegated work
+
+# The reason a tool is skipped for a delegated job when every one of its accounts is turned off for delegated work.
+delegate-pool-all-off = every account is turned off for delegated work

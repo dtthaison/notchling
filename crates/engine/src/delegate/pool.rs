@@ -27,6 +27,8 @@ pub struct PoolAccount {
     pub gemini_jobs: u32,
     #[serde(default)]
     pub resets_at: Option<f64>,
+    #[serde(default)]
+    pub off: bool,
 }
 
 impl PoolAccount {
@@ -112,6 +114,7 @@ pub struct Ranking {
     pub best: Option<Seat>,
     pub next_reset: Option<f64>,
     pub capped: bool,
+    pub only_off: bool,
 }
 
 pub fn rank(
@@ -125,8 +128,14 @@ pub fn rank(
     let mut next_reset: Option<f64> = None;
     let mut skipped: Vec<String> = Vec::new();
     let mut capped = false;
+    let mut off = 0usize;
     let mut ranked: Vec<(usize, &PoolAccount)> = Vec::new();
     for (order, account) in accounts.iter().enumerate() {
+        if account.off {
+            off += 1;
+            skipped.push(notchling_locale::delegate::pool_off(&account.label));
+            continue;
+        }
         if !account.reachable || account.signed_out || (account.active && !base_room) {
             continue;
         }
@@ -172,6 +181,7 @@ pub fn rank(
         best,
         next_reset,
         capped,
+        only_off: off > 0 && off == accounts.len(),
     }
 }
 
@@ -190,7 +200,9 @@ pub fn settle(
             Verdict::Room => (
                 Verdict::Out(Out {
                     pool: tool.title().to_string(),
-                    what: if ranking.capped {
+                    what: if ranking.only_off {
+                        notchling_locale::delegate::pool_all_off().to_string()
+                    } else if ranking.capped {
                         notchling_locale::delegate::pool_all_busy().to_string()
                     } else {
                         notchling_locale::delegate::pool_none_has_room().to_string()
