@@ -1186,3 +1186,114 @@ chat-whats-new-changelog = Full Changelog
 
 # Shown when a new Notchling Agent session can't start because the most it keeps open at once are all working. { $count } is that number.
 chat-agent-sessions-running = { $count } sessions are running
+
+# Menu item that opens the sheet to add an MCP server to Claude Code. Also the button in the Details Panel and Settings.
+chat-mcp-add-menu = Add MCP Server…
+# Shown when a session's tool can't add MCP servers from Chat.
+chat-mcp-add-unavailable = This provider doesn’t add MCP servers from Chat.
+# Title of the sheet that adds an MCP server to Claude Code.
+chat-mcp-add-title = Add MCP Server
+# Heading over the one-click servers (presets) in the Add MCP Server sheet.
+chat-mcp-presets = Quick Add
+# Name of a preset MCP server (a company's product). Keep the product name.
+chat-mcp-preset-notion = Notion
+# Name of a preset MCP server (a company's product). Keep the product name.
+chat-mcp-preset-linear = Linear
+# Name of a preset MCP server (a company's product). Keep the product name.
+chat-mcp-preset-sentry = Sentry
+# Name of a preset MCP server (a company's product). Keep the product name.
+chat-mcp-preset-atlassian = Atlassian
+# Name of a preset MCP server (a company's product). Keep the product name.
+chat-mcp-preset-asana = Asana
+# Heading over the form to add any MCP server by hand.
+chat-mcp-custom = Or Add Your Own
+# Label of the server's name field.
+chat-mcp-name = Name
+# Label of the choice between a server that runs a command and one reached at an address.
+chat-mcp-kind = Kind
+# Choice: the server is a program Claude Code starts on this Mac.
+chat-mcp-kind-command = Command
+# Choice: the server is reached at a web address.
+chat-mcp-kind-address = Address
+# Label of the field for the program to run.
+chat-mcp-command = Command
+# Label of the field for the server's web address.
+chat-mcp-url = Address
+# Example shown in the empty command field.
+chat-mcp-command-hint = npx
+# Example shown in the empty address field.
+chat-mcp-url-hint = https://example.com/mcp
+# Label of the field for the command's arguments.
+chat-mcp-args = Arguments
+# Hint in the empty arguments field.
+chat-mcp-args-hint = Separate with spaces
+# Label over the environment variables of a command server. Each value is picked from the Vault.
+chat-mcp-env = Environment
+# Label over the headers sent to an address server. Each value is picked from the Vault.
+chat-mcp-headers = Headers
+# Button that adds one environment variable row.
+chat-mcp-add-variable = Add Variable
+# Button that adds one header row.
+chat-mcp-add-header = Add Header
+# Hint in the empty field for a variable or header name.
+chat-mcp-key-hint = Name
+# Shown beside the Vault entries to pick from for a variable or header value. The value is never typed.
+chat-mcp-from-vault = Value from the Vault
+# Shown when a variable or header row has no Vault entry to pick.
+chat-mcp-no-vault = No Vault entries yet. Save one in the Vault first.
+# Label of the choice of where the server is saved.
+chat-mcp-where = Where
+# Choice: the server is for this project only, on this Mac.
+chat-mcp-where-project = This Project
+# Choice: the server is for every project of this user.
+chat-mcp-where-all = All My Projects
+# Choice: the server is saved in the project's own file so the whole team gets it.
+chat-mcp-where-repo = Shared With The Repo
+# Button that adds the server.
+chat-mcp-add-go = Add Server
+# Tells that a session already running doesn't see the new server until it restarts.
+chat-mcp-note = A running session picks this up after it restarts.
+# Shown in the sheet while the server is added.
+chat-mcp-adding = Adding…
+# Shown in the sheet when a server is added. $name is the server's name.
+chat-mcp-added = Added { $name }.
+# Shown when a server needs the user to sign in in the browser. $name is the server's name.
+chat-mcp-signin-needed = { $name } needs you to sign in.
+# Shown while Notchling waits for the user to finish signing in in the browser.
+chat-mcp-signin-waiting = Waiting for sign-in…
+# Shown when the sign-in worked.
+chat-mcp-signed-in = Signed in
+# Shown when the sign-in didn't work. $reason says why.
+chat-mcp-signin-failed = Failed: { $reason }
+# Button that signs in to an MCP server in the browser.
+chat-mcp-sign-in = Sign In
+# Button that removes an MCP server.
+chat-mcp-remove = Remove
+# Asks for a server name.
+chat-mcp-need-name = Give the server a name.
+# Asks for the command of a command server.
+chat-mcp-need-command = Give the command to run.
+# Asks for the address of an address server.
+chat-mcp-need-address = Give the server's address.
+# Asks for a name on a variable or header row.
+chat-mcp-need-key = Give each variable or header a name.
+# Asks to pick a Vault entry for a variable or header row.
+chat-mcp-need-vault = Pick a Vault entry for each value.
+# Title of the Details Panel section that lists a session's MCP servers.
+chat-mcp-details-title = MCP Servers
+# Shown in the Details Panel when the session has no MCP servers.
+chat-mcp-details-none = No MCP servers.
+# Shown in the Details Panel while the MCP servers are read.
+chat-mcp-details-loading = Reading MCP servers…
+# Shown in the Details Panel when the MCP servers can't be read.
+chat-mcp-details-failed = Couldn’t read the MCP servers.
+# State of an MCP server: it answers.
+chat-mcp-state-connected = Connected
+# State of an MCP server: the user has to sign in.
+chat-mcp-state-needs-sign-in = Needs sign-in
+# State of an MCP server: the user has to approve it first.
+chat-mcp-state-pending = Pending approval
+# State of an MCP server: it can't be reached.
+chat-mcp-state-failed = Failed
+# State of an MCP server: not checked yet.
+chat-mcp-state-unknown = Not checked

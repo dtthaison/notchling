@@ -1353,3 +1353,6 @@ settings-mcp-bad-text = Type a name, then a command or an address.
 
 # Shown when the text typed for a new MCP server holds what looks like a secret, or a vault:entry that can't be read. The text vault:entry is typed as written and names a Secret Vault entry.
 settings-mcp-secret = A secret never goes here. Save it in the Vault and write KEY=vault:entry.
+
+# Button in Settings that opens the sheet to add an MCP server to Claude Code, not to Notchling's own agent.
+settings-mcp-claude-add = Add Claude Code MCP Server…

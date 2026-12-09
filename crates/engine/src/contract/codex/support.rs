@@ -29,6 +29,9 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionContinue => {
             Support::native("A Claude Code session that starts from a handoff")
         }
+        Capability::SessionMcpAdd => {
+            Support::not_applicable("The sheet adds servers to Claude Code only")
+        }
         Capability::FolderTrust => Support::not_applicable(
             "codex exec asks no trust question; the sandbox is set per turn",
         ),

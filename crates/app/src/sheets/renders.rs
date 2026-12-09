@@ -19,7 +19,7 @@ use crate::accounts::menu::targets;
 use crate::accounts::renders::{snapshot, Shown as AccountsShown};
 use crate::cluster::model::ClusterModel;
 
-pub const VIEWS: [ViewSpec; 32] = [
+pub const VIEWS: [ViewSpec; 38] = [
     ViewSpec {
         name: "banner",
         size: (620.0, 260.0),
@@ -166,6 +166,36 @@ pub const VIEWS: [ViewSpec; 32] = [
         about: "the Reload Session card for a terminal session the user owns: the instructions, the command and Copy Command (made-up data)",
     },
     ViewSpec {
+        name: "mcp-add",
+        size: (560.0, 540.0),
+        about: "the Add MCP Server sheet: the five one-click servers, then the form for an address server with one header picked from the Vault, and Where (made-up data)",
+    },
+    ViewSpec {
+        name: "mcp-add-command",
+        size: (560.0, 540.0),
+        about: "the Add MCP Server sheet for a command server: the arguments field and an environment row with no Vault pick yet (made-up data)",
+    },
+    ViewSpec {
+        name: "mcp-add-sign-in",
+        size: (560.0, 150.0),
+        about: "the Add MCP Server sheet after adding Notion: the Sign In step while it waits for the browser (made-up data)",
+    },
+    ViewSpec {
+        name: "mcp-add-signed-in",
+        size: (560.0, 130.0),
+        about: "the Add MCP Server sheet once the sign-in worked: Signed in (made-up data)",
+    },
+    ViewSpec {
+        name: "mcp-add-sign-failed",
+        size: (560.0, 190.0),
+        about: "the Add MCP Server sheet when the sign-in failed: the reason and Sign In again (made-up data)",
+    },
+    ViewSpec {
+        name: "details-mcp-servers",
+        size: (320.0, 300.0),
+        about: "the Details Panel's MCP Servers section: a state dot for connected, needs sign-in, pending approval and failed, with Sign In and Remove (made-up data)",
+    },
+    ViewSpec {
         name: "continue-on",
         size: (560.0, 280.0),
         about: "the Continue On sheet for a Claude Code session: account, model and tool choices, Codex and Antigravity held as not yet, the hint and Continue (made-up data)",
@@ -216,6 +246,12 @@ pub enum Shown {
     ReloadTerminal,
     ContinueOn,
     ContinueOnCodex,
+    McpAdd,
+    McpAddCommand,
+    McpAddSignIn,
+    McpAddSignedIn,
+    McpAddSignFailed,
+    DetailsMcpServers,
 }
 
 pub fn shown(name: &str) -> Option<Shown> {
@@ -252,6 +288,12 @@ pub fn shown(name: &str) -> Option<Shown> {
         "reload-terminal" => Shown::ReloadTerminal,
         "continue-on" => Shown::ContinueOn,
         "continue-on-codex" => Shown::ContinueOnCodex,
+        "mcp-add" => Shown::McpAdd,
+        "mcp-add-command" => Shown::McpAddCommand,
+        "mcp-add-sign-in" => Shown::McpAddSignIn,
+        "mcp-add-signed-in" => Shown::McpAddSignedIn,
+        "mcp-add-sign-failed" => Shown::McpAddSignFailed,
+        "details-mcp-servers" => Shown::DetailsMcpServers,
         _ => return None,
     })
 }
@@ -290,6 +332,12 @@ pub fn acting(shown: Shown) -> Acting {
         | Shown::ReloadTerminal
         | Shown::ContinueOn
         | Shown::ContinueOnCodex => Acting::Off,
+        Shown::McpAdd
+        | Shown::McpAddCommand
+        | Shown::McpAddSignIn
+        | Shown::McpAddSignedIn
+        | Shown::McpAddSignFailed
+        | Shown::DetailsMcpServers => Acting::On,
     }
 }
 
@@ -307,6 +355,70 @@ pub fn chrome_sheet(shown: Shown) -> Option<crate::chat::chrome::Sheet> {
         wanted_on: true,
         need,
     })
+}
+
+pub fn mcp_card(shown: Shown) -> Option<crate::sheets::mcp_add::Card> {
+    use crate::sheets::mcp_add::{Card, Form, Signin, Step};
+    let mut card = Card::open(
+        Some("/Users/me/work/app".to_owned()),
+        vec!["linear-key".to_owned(), "sentry-token".to_owned()],
+    );
+    match shown {
+        Shown::McpAdd => {
+            card.pick_form(Form::Address);
+            card.add_row();
+            card.pick_vault(0, "linear-key");
+        }
+        Shown::McpAddCommand => card.add_row(),
+        Shown::McpAddSignIn => {
+            card.step = Step::SignIn("notion".to_owned(), Signin::Waiting);
+        }
+        Shown::McpAddSignedIn => {
+            card.step = Step::SignIn("notion".to_owned(), Signin::SignedIn);
+        }
+        Shown::McpAddSignFailed => {
+            card.step = Step::SignIn(
+                "notion".to_owned(),
+                Signin::Failed("The sign-in took too long.".to_owned()),
+            );
+        }
+        _ => return None,
+    }
+    Some(card)
+}
+
+pub fn mcp_fill(shown: Shown) -> Option<(&'static str, &'static str, &'static [&'static str])> {
+    match shown {
+        Shown::McpAdd => Some(("tracker", "https://mcp.example.com/mcp", &["Authorization"])),
+        Shown::McpAddCommand => Some(("docs", "npx", &["API_URL"])),
+        _ => None,
+    }
+}
+
+pub fn mcp_section() -> crate::chat::mcp_servers::Section {
+    use crate::chat::mcp_servers::{Dot, Line, Section};
+    let line = |name: &str, summary: &str, dot: Dot, reason: &str| Line {
+        name: name.to_owned(),
+        scope: Some("local".to_owned()),
+        summary: summary.to_owned(),
+        dot,
+        reason: reason.to_owned(),
+    };
+    Section {
+        title: "MCP Servers".to_owned(),
+        note: None,
+        lines: vec![
+            line("docs", "npx docs-server", Dot::Connected, ""),
+            line("notion", "mcp.notion.com", Dot::NeedsSignIn, ""),
+            line("team-db", "npx team-db", Dot::Pending, ""),
+            line(
+                "sentry",
+                "mcp.sentry.dev",
+                Dot::Failed,
+                "Connection refused",
+            ),
+        ],
+    }
 }
 
 pub fn continue_card(shown: Shown) -> Option<crate::chat::session_continue::Card> {

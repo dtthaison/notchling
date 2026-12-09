@@ -28,7 +28,7 @@ use crate::sheets::new_session_agent::{self, AgentDefaults};
 use crate::sheets::run_on::RunOn;
 use crate::sheets::second_opinion_view::SecondOpinionView;
 use crate::sheets::settings_agent::{ENDPOINT_KEY, MODE_KEY};
-use crate::sheets::settings_view::{ManageEndpoints, SettingChanged, SettingsView};
+use crate::sheets::settings_view::{ManageEndpoints, OpenMcpAdd, SettingChanged, SettingsView};
 use crate::sheets::view::{
     AccountsHandle, Acts, Dismiss, NewSessionView, OpenAccountsAgent, StartDraft, StartedAgent,
     StartedJob,
@@ -450,6 +450,10 @@ impl ChatView {
         .detach();
         cx.subscribe(&entity, |this, _, e: &ManageEndpoints, cx| {
             this.open_accounts_sheet(Some(e.provider), cx);
+        })
+        .detach();
+        cx.subscribe(&entity, |this, _, _: &OpenMcpAdd, cx| {
+            this.mcp_add_open(None, cx);
         })
         .detach();
         entity.update(cx, |view, cx| {

@@ -4,7 +4,7 @@ use notchling_kit::ui::{button, card, editor_field, hsla, label, TextEditor, Tex
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
-use super::SettingsView;
+use super::{OpenMcpAdd, SettingsView};
 use crate::sheets::settings_agent_mcp::{self as mcp, Line};
 
 #[derive(Default)]
@@ -218,6 +218,18 @@ impl SettingsView {
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.import_mcp(cx))),
                     ),
+            )
+            .child(
+                div().child(
+                    button(
+                        "mcp-claude-add",
+                        t::settings::mcp_claude_add(),
+                        ButtonKind::Ghost,
+                        PartState::Rest,
+                        a,
+                    )
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenMcpAdd))),
+                ),
             );
         if let Some((text, failed)) = &self.mcp.result {
             let ink = if *failed { Ink::Needs } else { Ink::TextFaint };

@@ -91,6 +91,11 @@ pub mod ops {
     pub const AGENT_MCP_SET: &str = "agent.mcp.set";
     pub const AGENT_MCP_REMOVE: &str = "agent.mcp.remove";
     pub const AGENT_MCP_REQUEST: &str = "agent.mcp.request";
+    pub const CLAUDE_MCP_LIST: &str = "claude.mcp.list";
+    pub const CLAUDE_MCP_REQUEST: &str = "claude.mcp.request";
+    pub const CLAUDE_MCP_ADD: &str = "claude.mcp.add";
+    pub const CLAUDE_MCP_REMOVE: &str = "claude.mcp.remove";
+    pub const CLAUDE_MCP_LOGIN: &str = "claude.mcp.login";
 
     pub const INSTALL_PLAN: &str = "install.plan";
     pub const INSTALL_APPLY: &str = "install.apply";
@@ -835,6 +840,11 @@ mod tests {
             (ops::AGENT_MCP_SET, "agent.mcp.set"),
             (ops::AGENT_MCP_REMOVE, "agent.mcp.remove"),
             (ops::AGENT_MCP_REQUEST, "agent.mcp.request"),
+            (ops::CLAUDE_MCP_LIST, "claude.mcp.list"),
+            (ops::CLAUDE_MCP_REQUEST, "claude.mcp.request"),
+            (ops::CLAUDE_MCP_ADD, "claude.mcp.add"),
+            (ops::CLAUDE_MCP_REMOVE, "claude.mcp.remove"),
+            (ops::CLAUDE_MCP_LOGIN, "claude.mcp.login"),
             (topics::MACHINES, "machines"),
             (topics::MACHINES_CHANGED, "machines.changed"),
         ] {

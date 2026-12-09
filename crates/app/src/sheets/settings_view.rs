@@ -100,6 +100,10 @@ pub struct ManageEndpoints {
 
 impl EventEmitter<ManageEndpoints> for SettingsView {}
 
+pub struct OpenMcpAdd;
+
+impl EventEmitter<OpenMcpAdd> for SettingsView {}
+
 impl SettingsView {
     pub fn new(data_dir: Option<&Path>, acts: Acts) -> SettingsView {
         let store = data_dir.and_then(|d| Settings::open(&d.join("settings.json")).ok());

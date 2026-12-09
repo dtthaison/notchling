@@ -21,3 +21,12 @@ consent-endpoint-mcp-set = Save MCP server { $name } ({ $kind }): { $summary }. 
 
 # What the request does: remove an MCP server from Notchling's agent. $name is the server's name.
 consent-endpoint-mcp-remove = Remove MCP server { $name }.
+
+# What the request does: add an MCP server to Claude Code for a project. $name is the server's name; $kind is "stdio", "http" or "sse"; $summary is what it runs or its address, with credentials hidden; $where is "local", "user" or "project" (this project only, all projects, or shared with the repo); $secrets names the Vault entries it uses, or "none". Never a secret value.
+consent-endpoint-claude-mcp-add = Add MCP server { $name } ({ $kind }) to Claude Code: { $summary }. Kept in: { $where }. Vault entries: { $secrets }
+
+# What the request does: remove an MCP server from Claude Code. $name is the server's name.
+consent-endpoint-claude-mcp-remove = Remove MCP server { $name } from Claude Code.
+
+# What the request does: open the browser so the user signs in to an MCP server of Claude Code. $name is the server's name.
+consent-endpoint-claude-mcp-login = Sign in to MCP server { $name } in the browser.

@@ -29,6 +29,9 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionContinue => {
             Support::not_applicable("The hosted agent has no handoff to continue from")
         }
+        Capability::SessionMcpAdd => {
+            Support::not_applicable("The sheet adds servers to Claude Code only")
+        }
         Capability::FolderTrust => Support::native("Its own trusted folder list"),
         Capability::ConversationRead => Support::native("Its own transcript"),
         Capability::ConversationFollow => Support::native("A file watch on its transcript"),

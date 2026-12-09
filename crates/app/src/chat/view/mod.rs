@@ -41,6 +41,8 @@ mod login_banner;
 #[cfg(test)]
 mod login_banner_tests;
 mod markdown;
+mod mcp_add;
+pub mod mcp_section;
 mod message_actions;
 mod native_spin;
 mod notchling_state;
@@ -244,6 +246,7 @@ pub struct ChatView {
     shell_live: crate::chat::shell_live::Live,
     page: page_panel::State,
     repo: repo::State,
+    mcp: crate::chat::mcp_servers::State,
     terminal: terminal::State,
     simulator: simulator::State,
     slash: crate::chat::slash_menu::SlashMenu,
@@ -558,6 +561,7 @@ impl ChatView {
             shell_live: crate::chat::shell_live::Live::default(),
             page: page_panel::State::default(),
             repo: repo::State::default(),
+            mcp: crate::chat::mcp_servers::State::default(),
             terminal: terminal::State::default(),
             simulator: simulator::State::default(),
             slash: Default::default(),

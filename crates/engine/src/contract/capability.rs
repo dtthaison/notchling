@@ -64,6 +64,7 @@ pub enum Capability {
     SessionRename,
     SessionFork,
     SessionContinue,
+    SessionMcpAdd,
     FolderTrust,
     ConversationRead,
     ConversationFollow,
@@ -112,7 +113,7 @@ impl Capability {
         Capability::AccountManage,
     ];
 
-    pub const ALL: [Capability; 55] = [
+    pub const ALL: [Capability; 56] = [
         Capability::SessionList,
         Capability::SessionStatus,
         Capability::SessionNew,
@@ -130,6 +131,7 @@ impl Capability {
         Capability::SessionRename,
         Capability::SessionFork,
         Capability::SessionContinue,
+        Capability::SessionMcpAdd,
         Capability::FolderTrust,
         Capability::ConversationRead,
         Capability::ConversationFollow,
@@ -189,6 +191,7 @@ impl Capability {
             Capability::SessionRename => "session.rename",
             Capability::SessionFork => "session.fork",
             Capability::SessionContinue => "session.continue",
+            Capability::SessionMcpAdd => "session.mcp_add",
             Capability::FolderTrust => "folder.trust",
             Capability::ConversationRead => "conversation.read",
             Capability::ConversationFollow => "conversation.follow",
@@ -249,6 +252,7 @@ impl Capability {
             Capability::SessionRename => "Rename a session",
             Capability::SessionFork => "Fork a session",
             Capability::SessionContinue => "Continue a session elsewhere",
+            Capability::SessionMcpAdd => "Add an MCP server",
             Capability::FolderTrust => "Folder trust",
             Capability::ConversationRead => "Conversation",
             Capability::ConversationFollow => "Follow a running turn",
@@ -309,6 +313,7 @@ impl Capability {
             | Capability::SessionRename
             | Capability::SessionFork
             | Capability::SessionContinue
+            | Capability::SessionMcpAdd
             | Capability::FolderTrust => Group::Sessions,
             Capability::ConversationRead
             | Capability::ConversationFollow

@@ -804,6 +804,22 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
             cx.new(|_| super::continue_view::ContinueView::new(card, acts))
                 .into()
         }
+        Shown::McpAdd
+        | Shown::McpAddCommand
+        | Shown::McpAddSignIn
+        | Shown::McpAddSignedIn
+        | Shown::McpAddSignFailed => {
+            let card = super::renders::mcp_card(which)?;
+            cx.new(|cx| {
+                let mut view = super::mcp_add_view::McpAddView::preview(card, acts, cx);
+                if let Some((name, target, keys)) = super::renders::mcp_fill(which) {
+                    view.fill(name, target, keys, cx);
+                }
+                view
+            })
+            .into()
+        }
+        Shown::DetailsMcpServers => crate::chat::view::mcp_section::preview(cx),
         Shown::NewSession
         | Shown::NewSessionWorker
         | Shown::NewSessionAgent
