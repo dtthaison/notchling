@@ -3,7 +3,7 @@ use crate::jobs_cli::{consent_of, scan_with_flags, through_card, Scanned};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
-pub const USAGE: &str = "Usage: notchling bot list [--project <project>]\n       notchling bot show <bot> --project <project>\n       notchling bot triggers <bot> --project <project>\n       notchling bot runs [<bot>] [--project <project>] [--limit <n>]\n       notchling bot reviews <project> [--limit <n>]\n       notchling bot templates\n       notchling bot stop --project <project> | all | <bot>\n       notchling bot personal\n       notchling bot say <bot> <text> [--no-wait] [--org <organization>]\n       notchling bot turns <bot> [--limit <n>]\n       notchling bot pause <bot>\n       notchling bot remove <bot>\n       notchling bot soul <bot> [--version <n>]\n       notchling bot soul history <bot>\n       notchling bot memory <bot>\n       notchling bot memory propose <bot> <fact> [--core user|memory]\n       notchling bot journal <bot> [--day <YYYY-MM-DD>] [--run <id>]\n       notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron> [--tz <zone>]] [--purpose <text>]\n       notchling bot install <template> ...   (the same as propose: the user says yes on a card)\n       notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>]\n       notchling bot trigger remove <id>\n       notchling bot level active|review_only|watch|off --project <project> [--bot <bot>]\n       notchling bot publishes [--item <id>] [--project <p>] [--limit <n>] [--before <cursor>]\n       notchling bot pr ready <number> [--project <p>]\n       notchling bot verify <issue> [--project <p>]\n       notchling bot verdicts [--project <p>] [--limit <n>]\n       notchling bot probe publish --issue <n> [--project <p>] [--live]\n       notchling bot checks <item>\n       notchling bot marks\n       notchling bot mark <node> <kind> on|off [--at-once <n>]\n       notchling bot where [--item <id>]\n       notchling bot probe checks --node <name>\n       notchling bot grant <bot> --project <p> [--publish <actions>] [--no-checks]\n       notchling bot shortcut --project <p> on|off\n       notchling bot cost [--project <project>] [--merged] [--since <date>]\n       notchling bot issue open --title <text> --body-file <file> [--small] [--repro <file>] [--project <p>]
+pub const USAGE: &str = "Usage: notchling bot list [--project <project>]\n       notchling bot show <bot> --project <project>\n       notchling bot triggers <bot> --project <project>\n       notchling bot runs [<bot>] [--project <project>] [--limit <n>]\n       notchling bot reviews <project> [--limit <n>]\n       notchling bot templates\n       notchling bot stop --project <project> | all | <bot>\n       notchling bot personal\n       notchling bot say <bot> <text> [--no-wait] [--org <organization>]\n       notchling bot turns <bot> [--limit <n>]\n       notchling bot pause <bot>\n       notchling bot remove <bot>\n       notchling bot soul <bot> [--version <n>]\n       notchling bot soul history <bot>\n       notchling bot memory <bot>\n       notchling bot memory propose <bot> <fact> [--core user|memory]\n       notchling bot journal <bot> [--day <YYYY-MM-DD>] [--run <id>]\n       notchling bot skills <bot>\n       notchling bot skill show <bot> <name> [--file <references/x.md>]\n       notchling bot skill add <bot> --from <folder>|builtin:<name>\n       notchling bot skill remove <bot> <name> [--off]\n       notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron> [--tz <zone>]] [--purpose <text>]\n       notchling bot install <template> ...   (the same as propose: the user says yes on a card)\n       notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>]\n       notchling bot trigger remove <id>\n       notchling bot level active|review_only|watch|off --project <project> [--bot <bot>]\n       notchling bot publishes [--item <id>] [--project <p>] [--limit <n>] [--before <cursor>]\n       notchling bot pr ready <number> [--project <p>]\n       notchling bot verify <issue> [--project <p>]\n       notchling bot verdicts [--project <p>] [--limit <n>]\n       notchling bot probe publish --issue <n> [--project <p>] [--live]\n       notchling bot checks <item>\n       notchling bot marks\n       notchling bot mark <node> <kind> on|off [--at-once <n>]\n       notchling bot where [--item <id>]\n       notchling bot probe checks --node <name>\n       notchling bot grant <bot> --project <p> [--publish <actions>] [--no-checks]\n       notchling bot shortcut --project <p> on|off\n       notchling bot cost [--project <project>] [--merged] [--since <date>]\n       notchling bot issue open --title <text> --body-file <file> [--small] [--repro <file>] [--project <p>]
        notchling bot replay <set> [--item <id>]\n       notchling bot replays [<id>]\n       mark, grant, shortcut and replay take [--wait] [--dry-run]\n       propose takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run]; every command takes [--json]";
 
 pub const OWN: [&str; 10] = [
@@ -37,8 +37,10 @@ const OWN_MORE: &[&str] = &[
     "--core",
     "--day",
     "--run",
+    "--from",
+    "--file",
 ];
-pub(crate) const FLAGS: &[&str] = &["--live", "--no-checks", "--merged", "--small"];
+pub(crate) const FLAGS: &[&str] = &["--live", "--no-checks", "--merged", "--small", "--off"];
 
 pub enum Plan {
     Call(&'static str, Value),
@@ -51,6 +53,15 @@ pub fn own() -> Vec<&'static str> {
 
 fn personal(scanned: &Scanned, bot: &str) -> Value {
     with(json!({"bot": bot}), scanned, "org", "organization")
+}
+
+fn skill_from(from: &str) -> String {
+    if from.contains(':') || std::path::Path::new(from).is_absolute() {
+        return from.to_string();
+    }
+    std::env::current_dir()
+        .map(|d| d.join(from).to_string_lossy().into_owned())
+        .unwrap_or_else(|_| from.to_string())
 }
 
 pub(crate) fn project(scanned: &Scanned) -> Result<&str, String> {
@@ -199,6 +210,26 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             let mut args = with(personal(scanned, bot), scanned, "day", "day");
             args = with(args, scanned, "run", "run");
             Ok(Plan::Call(ops::BOTS_JOURNAL, args))
+        }
+        ["skills", bot] => Ok(Plan::Call(ops::BOTS_SKILLS, personal(scanned, bot))),
+        ["skill", "show", bot, name] => {
+            let mut args = with(personal(scanned, bot), scanned, "file", "file");
+            args["name"] = json!(name);
+            Ok(Plan::Call(ops::BOTS_SKILL_GET, args))
+        }
+        ["skill", "add", bot] => {
+            let from = scanned.one("from").ok_or_else(usage)?;
+            let mut args = personal(scanned, bot);
+            args["from"] = json!(skill_from(from));
+            Ok(Plan::Call(ops::BOTS_SKILL_REQUEST, args))
+        }
+        ["skill", "remove", bot, name] => {
+            let mut args = personal(scanned, bot);
+            args["name"] = json!(name);
+            if scanned.one("off").is_some() {
+                args["off"] = json!(true);
+            }
+            Ok(Plan::Call(ops::BOTS_SKILL_REMOVE, args))
         }
         ["soul", "history", bot] => Ok(Plan::Call(ops::BOTS_SOUL_HISTORY, personal(scanned, bot))),
         ["soul", bot] => {

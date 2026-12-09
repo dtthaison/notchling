@@ -947,7 +947,10 @@ impl OpGroup for PersonalOps {
 
 impl Cited for PersonalOps {
     fn claims(&self, op: &str, args: &Value) -> bool {
-        (op == ops::BOTS_SAY || op == ops::BOTS_MEMORY_APPLY || op == ops::BOTS_PERSONAL_REMOVE)
+        (op == ops::BOTS_SAY
+            || op == ops::BOTS_MEMORY_APPLY
+            || op == ops::BOTS_PERSONAL_REMOVE
+            || op == ops::BOTS_SKILL_INSTALL)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 

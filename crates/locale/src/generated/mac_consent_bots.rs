@@ -81,24 +81,28 @@ pub mod words {
             crate::format(Text(42804, 17), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_approve(project: &str) -> String {
-            crate::format(Text(42804, 18), &[Arg::Str(project)])
+        pub fn bots_skill(bot: &str, text: &str) -> String {
+            crate::format(Text(42804, 18), &[Arg::Str(bot), Arg::Str(text)])
         }
 
-        pub fn bots_work_priority(project: &str) -> String {
+        pub fn bots_work_approve(project: &str) -> String {
             crate::format(Text(42804, 19), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_reject(project: &str) -> String {
+        pub fn bots_work_priority(project: &str) -> String {
             crate::format(Text(42804, 20), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_retry(project: &str) -> String {
+        pub fn bots_work_reject(project: &str) -> String {
             crate::format(Text(42804, 21), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_steer(project: &str) -> String {
+        pub fn bots_work_retry(project: &str) -> String {
             crate::format(Text(42804, 22), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_steer(project: &str) -> String {
+            crate::format(Text(42804, 23), &[Arg::Str(project)])
         }
     }
 }
@@ -124,6 +128,7 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-shortcut",
         "consent-bots-shortcut-off",
         "consent-bots-shortcut-on",
+        "consent-bots-skill",
         "consent-bots-work-approve",
         "consent-bots-work-priority",
         "consent-bots-work-reject",
@@ -150,6 +155,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Change whether small plans in "), Part::Str(0), Part::Lit(" need approval")]),
             Body::Parts(&[Part::Lit("Ask for approval of every plan in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Let small plans in "), Part::Str(0), Part::Lit(" skip approval when they stay in the merge zone")]),
+            Body::Parts(&[Part::Lit("Give "), Part::Str(0), Part::Lit(" this skill. A skill says how, never what it may do: "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Lets the bots start a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Raises the priority of a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Closes a work item in "), Part::Str(0)]),

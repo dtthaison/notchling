@@ -66,3 +66,5 @@ consent-bots-say = Send { $bot } this message: { $text }
 consent-bots-remember = Let { $bot } remember: { $text }
 # What a request does: an agent asks to remove the record of a personal bot whose state can no longer be read; its folder is kept. $bot is the bot's name.
 consent-bots-remove = Remove the broken record of { $bot }
+# What a request does: an agent asks to add a skill (a text that says how to do one kind of task) to your personal bot. $bot is the bot's name, $text the skill's full text.
+consent-bots-skill = Give { $bot } this skill. A skill says how, never what it may do: { $text }

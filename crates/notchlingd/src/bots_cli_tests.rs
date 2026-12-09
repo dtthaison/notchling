@@ -39,6 +39,32 @@ fn personal_bot_words_map_to_their_ops() {
     );
     assert_eq!(call(&["memory", "assistant"]).0, ops::BOTS_MEMORY_GET);
     assert_eq!(
+        call(&["skill", "add", "assistant", "--from", "builtin:brief"]),
+        (
+            ops::BOTS_SKILL_REQUEST,
+            json!({"bot": "assistant", "from": "builtin:brief"})
+        )
+    );
+    assert_eq!(
+        call(&["skill", "remove", "assistant", "brief", "--off"]),
+        (
+            ops::BOTS_SKILL_REMOVE,
+            json!({"bot": "assistant", "name": "brief", "off": true})
+        )
+    );
+    assert_eq!(
+        call(&["skill", "show", "assistant", "brief"]),
+        (
+            ops::BOTS_SKILL_GET,
+            json!({"bot": "assistant", "name": "brief"})
+        )
+    );
+    assert_eq!(call(&["skills", "assistant"]).0, ops::BOTS_SKILLS);
+    let (_, rel) = call(&["skill", "add", "assistant", "--from", "mine/plan"]);
+    assert!(rel["from"]
+        .as_str()
+        .is_some_and(|p| p.starts_with('/') && p.ends_with("mine/plan")));
+    assert_eq!(
         call(&["journal", "assistant", "--day", "2026-12-09", "--run", "t1"]),
         (
             ops::BOTS_JOURNAL,

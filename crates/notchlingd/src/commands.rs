@@ -746,6 +746,7 @@ pub const USER_ONLY: &[UserOnly] = &[
     only("bots.personal.resume", "Resume a personal bot", BOT),
     only("bots.soul.apply", "Change a bot's soul", BOT),
     only("bots.memory.apply", "Change a bot's memory", BOT),
+    only("bots.skill.install", "Give a bot a skill", BOT),
     only("bots.memory.undo", "Undo a bot's memory change", BOT),
 ];
 

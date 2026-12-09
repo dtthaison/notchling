@@ -301,6 +301,11 @@ pub mod ops {
     pub const BOTS_MEMORY_APPLY: &str = "bots.memory.apply";
     pub const BOTS_MEMORY_UNDO: &str = "bots.memory.undo";
     pub const BOTS_JOURNAL: &str = "bots.journal";
+    pub const BOTS_SKILLS: &str = "bots.skills";
+    pub const BOTS_SKILL_GET: &str = "bots.skill.get";
+    pub const BOTS_SKILL_REQUEST: &str = "bots.skill.request";
+    pub const BOTS_SKILL_INSTALL: &str = "bots.skill.install";
+    pub const BOTS_SKILL_REMOVE: &str = "bots.skill.remove";
     pub const DELIVERY_METRICS: &str = "delivery.metrics";
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";

@@ -2,6 +2,7 @@ pub mod def;
 pub mod home;
 pub mod journal;
 pub mod memory;
+pub mod skills;
 pub mod soul;
 pub mod state;
 pub mod turns;
@@ -14,6 +15,8 @@ mod home_tests;
 mod journal_tests;
 #[cfg(test)]
 mod memory_tests;
+#[cfg(test)]
+mod skills_tests;
 #[cfg(test)]
 mod soul_tests;
 #[cfg(test)]

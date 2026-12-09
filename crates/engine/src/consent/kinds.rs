@@ -68,6 +68,7 @@ pub enum BotChangeAction {
     Say,
     Remember,
     Remove,
+    Skill,
 }
 
 impl BotChangeAction {
@@ -82,6 +83,7 @@ impl BotChangeAction {
             Self::Say => "consent-bots-say",
             Self::Remember => "consent-bots-remember",
             Self::Remove => "consent-bots-remove",
+            Self::Skill => "consent-bots-skill",
         }
     }
 }
