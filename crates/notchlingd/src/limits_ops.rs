@@ -18,8 +18,8 @@ use notchling_engine::limits::provider::Setup;
 use notchling_engine::limits::sources::{ClaudeSource, ProviderSource, StoppedJobs};
 use notchling_engine::limits::{ClaudeWatcher, Observed, ProviderLimitWatcher};
 use notchling_local_api::wire::ops::{
-    DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE, DELEGATE_CLAUDE_STARTED, DELEGATE_QUOTA,
-    DELEGATE_QUOTA_STATUS,
+    DELEGATE_AGY_ACCOUNT, DELEGATE_AGY_DONE, DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE,
+    DELEGATE_CLAUDE_STARTED, DELEGATE_QUOTA, DELEGATE_QUOTA_STATUS,
 };
 use notchling_local_api::{ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
@@ -117,6 +117,7 @@ pub struct LimitsOps {
     claude_usage: ClaudeUsage,
     delegate_quota: QuotaOps,
     delegate_claude: ClaudeDelegate,
+    delegate_agy: Mutex<Option<Arc<notchling_engine::accounts::antigravity::AntigravityStore>>>,
     now: Arc<dyn Fn() -> f64 + Send + Sync>,
     inbox: Option<Arc<InboxOps>>,
     raised: Arc<AtomicU64>,
@@ -189,6 +190,7 @@ impl LimitsOps {
             claude_usage: ClaudeUsage::default(),
             delegate_quota: QuotaOps::default(),
             delegate_claude: ClaudeDelegate::default(),
+            delegate_agy: Mutex::new(None),
             now: Arc::new(system_now),
             inbox: None,
             raised: Arc::new(AtomicU64::new(0)),
@@ -223,6 +225,26 @@ impl LimitsOps {
             ops.delegate_claude = ClaudeDelegate::open(layout.data_dir.clone());
         }
         ops
+    }
+
+    pub fn agy_store(
+        &self,
+        store: &Arc<notchling_engine::accounts::antigravity::AntigravityStore>,
+    ) -> Arc<notchling_engine::accounts::antigravity::AntigravityStore> {
+        *lock(&self.delegate_agy) = Some(store.clone());
+        store.clone()
+    }
+
+    fn agy_call(&self, op: &str, args: &Value) -> Result<Value, ApiError> {
+        let store = lock(&self.delegate_agy).clone();
+        if op == DELEGATE_AGY_DONE {
+            return crate::delegate_agy_ops::done(store.as_deref(), args);
+        }
+        let now = (self.now)();
+        let rows = self
+            .delegate_quota
+            .agy_rows(&self.accounts, &self.config, now);
+        crate::delegate_agy_ops::account(store.as_deref(), &rows, args, now)
     }
 
     pub fn with_inbox(mut self, inbox: Arc<InboxOps>) -> LimitsOps {
@@ -468,9 +490,11 @@ impl LimitsOps {
             COST_SUMMARY => Some(OpSpec::AGENT_READ),
             DELEGATE_QUOTA => Some(OpSpec::AGENT_ACTS),
             DELEGATE_QUOTA_STATUS => Some(OpSpec::AGENT_READ),
-            DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE | DELEGATE_CLAUDE_STARTED => {
-                Some(OpSpec::AGENT_ACTS)
-            }
+            DELEGATE_CLAUDE_ACCOUNT
+            | DELEGATE_CLAUDE_DONE
+            | DELEGATE_CLAUDE_STARTED
+            | DELEGATE_AGY_ACCOUNT
+            | DELEGATE_AGY_DONE => Some(OpSpec::AGENT_ACTS),
             _ => None,
         }
     }
@@ -484,6 +508,7 @@ impl LimitsOps {
             DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE | DELEGATE_CLAUDE_STARTED => {
                 self.claude_call(None, op, args)
             }
+            DELEGATE_AGY_ACCOUNT | DELEGATE_AGY_DONE => self.agy_call(op, args),
             DELEGATE_QUOTA_STATUS if pool_ops::wants(args) => self.pool(args),
             DELEGATE_QUOTA | DELEGATE_QUOTA_STATUS => {
                 self.delegate_quota

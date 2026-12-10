@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const FOLDER: &str = "agy-refresh";
+pub const DELEGATE_FOLDER: &str = "agy-delegate";
 pub const TOKEN_FILES: [&str; 2] = [
     ".gemini/antigravity-cli/antigravity-oauth-token",
     ".gemini/jetski-standalone-oauth-token",
@@ -74,7 +75,11 @@ fn stub(path: &Path, called: &Path) -> io::Result<()> {
 
 impl ScopedHome {
     pub fn create(data_dir: &Path) -> io::Result<ScopedHome> {
-        let parent = data_dir.join(FOLDER);
+        ScopedHome::create_in(data_dir, FOLDER)
+    }
+
+    pub fn create_in(data_dir: &Path, folder: &str) -> io::Result<ScopedHome> {
+        let parent = data_dir.join(folder);
         private_dir(&parent)?;
         let root = parent.join(random_name());
         if root.to_string_lossy().contains('\'') {
@@ -93,6 +98,15 @@ impl ScopedHome {
             stub(&made.root.join("bin").join(name), &called)?;
         }
         Ok(made)
+    }
+
+    pub fn at(root: PathBuf) -> ScopedHome {
+        ScopedHome { root }
+    }
+
+    pub fn keep(self) -> PathBuf {
+        let kept = std::mem::ManuallyDrop::new(self);
+        kept.root.clone()
     }
 
     pub fn root(&self) -> &Path {
@@ -202,7 +216,11 @@ pub fn clear(root: &Path) -> Cleanup {
 }
 
 pub fn sweep(data_dir: &Path) -> usize {
-    let Ok(entries) = fs::read_dir(data_dir.join(FOLDER)) else {
+    sweep_in(data_dir, FOLDER) + sweep_in(data_dir, DELEGATE_FOLDER)
+}
+
+pub fn sweep_in(data_dir: &Path, folder: &str) -> usize {
+    let Ok(entries) = fs::read_dir(data_dir.join(folder)) else {
         return 0;
     };
     entries

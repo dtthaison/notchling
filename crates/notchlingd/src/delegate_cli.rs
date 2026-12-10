@@ -1,4 +1,5 @@
 use crate::contract::{self, Failure};
+use crate::delegate_agy_cli as agy_delegate;
 use crate::delegate_claude_cli as claude_delegate;
 use crate::delegate_quota_cli::SocketQuota;
 use crate::layout::Layout;
@@ -234,6 +235,33 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     }
+    let mut agy_target: Option<agy_delegate::AgyTarget> = None;
+    if agy_delegate::wants_agy(args) {
+        let parsed = notchling_engine::delegate::options::parse(args, &cwd, Some(&folders.home));
+        if let Ok(parsed) = parsed {
+            if let Some(account) = parsed.account.as_deref() {
+                match agy_delegate::choose(&layout.socket, account, parsed.options.model.as_deref())
+                {
+                    Ok(Some(target)) => {
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "{}",
+                            notchling_locale::delegate::agy_account_used(&target.email)
+                        );
+                        agy_delegate::point_at(
+                            &mut deps,
+                            &target,
+                            &folders.home,
+                            &folders.antigravity,
+                        );
+                        agy_target = Some(target);
+                    }
+                    Ok(None) => {}
+                    Err(failure) => return failure.report(json),
+                }
+            }
+        }
+    }
     let home: PathBuf = folders.home.clone();
     let parent = std::env::var(record::PARENT_VARIABLE)
         .ok()
@@ -257,6 +285,9 @@ pub fn run(args: &[String]) -> i32 {
         .map(|_| crate::jobs_cli::delegate_begin(args, &parent_cwd));
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut code = command::run(args, &ctx, deps, &mut out, &mut err);
+    if let Some(target) = agy_target {
+        agy_delegate::release(&layout.socket, &target);
+    }
     if let Some((base, config_dir, timeout)) = &failover {
         let mut tried: Vec<String> = Vec::new();
         for _ in 1..claude_delegate::MAX_TRIES {

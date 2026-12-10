@@ -255,8 +255,8 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
                     "--out" => options.out = Some(absolute(v, cwd, home)),
                     "--session" => options.session = Some(v.clone()),
                     "--account" => {
-                        if options.tool != Tool::Claude {
-                            return fail("--account only goes with delegate claude.");
+                        if options.tool == Tool::Codex {
+                            return fail("--account only goes with delegate claude or agy.");
                         }
                         account = Some(v.trim().to_string());
                     }
@@ -293,6 +293,9 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         return fail(format!(
             "--timeout for delegate claude is at most {MAX_CLAUDE_TIMEOUT_SECS} seconds."
         ));
+    }
+    if options.tool == Tool::Agy && options.write && account.is_some() {
+        return fail("--account for delegate agy goes only without --write.");
     }
     if !options.commands.is_empty() && !options.write {
         return fail("--commands needs --write.");

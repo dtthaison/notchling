@@ -1237,6 +1237,17 @@ Delegate retries once after a switch within the original job timeout. JSON resul
 
 `delegate.claude_done` is sent when a job ends and takes the `job` id from `delegate.claude_account`; an unknown or finished job, or a call from any process but the one that got the job, is refused, the account and email come from the job record, and `tokens`, `cost_usd`, `model` and `session` are clamped. The daemon appends it to `delegate-claude-log.jsonl` in the data folder (one line per job, with the account, model, tokens and cost, which the cost ledger has no column for; it keeps its last 10,000 lines once it passes 5 MB), saves the lane's login back to the account's saved login so a refreshed token is not lost, and raises one Inbox notice per account per local day (`notice` is true when it did). Each call also shows in Activity as the op was called.
 
+## Delegate Antigravity account
+
+| Op | Tier | Args | Reply |
+| --- | --- | --- | --- |
+| `delegate.agy_account` | agent, acts | `{account, model?}` | `{active: true, email}`, `{active: false, id, email, home}` or `{refused: {code, message, ask}}` |
+| `delegate.agy_done` | agent, acts | `{id}` | `{ok: true, trace}` or `{ok: false, code}` |
+
+`delegate agy --account <id|email|auto>` asks `delegate.agy_account` for a login. `account` is a saved Antigravity login's id or email, or `auto`, which ranks every login of the organization by the room left in the `model`'s pool (inactive logins count as reachable here, since a run does not need a switch). When the pick is the active login the reply is `{active: true}` and the job runs as before. For any other login the daemon claims it (one job per login; a limits check and a switch to it are refused while it is claimed), stages its saved token in a private home (`<data>/agy-delegate/<random>/home`, the same layout as the limits check uses) and answers `home`; the CLI runs `agy` with `HOME` there and points the trusted-workspaces file and the media folder at the copy. The claim is refused (`code` from the limits check: `active`, `in_use`, `busy`, `agy_not_isolated`, `sign_in`, `no_agy`, `wrong_account`, `failed`) while the login is the active one or has the active one's email, while any `agy` started since the login was last left runs, and unless this `agy` binary and version were proven to leave the live login alone (`agy-isolation.json`, written by the limits check). A pick by name refuses `unknown_account`, `account_off` (off in `delegateAgyAccounts`) and `signed_out`; `auto` refuses `limit_reached` when no login has room. Every refusal exits 4. Only read-only jobs take `--account` for agy: with `--write` the CLI exits 2.
+
+`delegate.agy_done` is sent when the job ends and takes the claimed `id`. The daemon reads the token files in the private home, deletes it, checks the live login is unchanged and the files still name the same account, and writes a rotated refresh token back to the saved copy only while the login is still inactive and the saved copy unchanged. A changed live login answers `{ok: false, code: "live_changed"}` and stops limits checks for inactive logins until the daemon restarts. `trace` carries the same flags as a limits check's trace and never a token. A claim whose CLI died stays until the daemon restarts; the private homes are swept at daemon start.
+
 ## `organizations_ops.rs`
 
 What Settings > Organizations shows and changes, over `notchling_engine::organizations` (the `organizations`
