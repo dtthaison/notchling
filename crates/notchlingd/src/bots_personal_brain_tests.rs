@@ -13,10 +13,21 @@ use crate::bots_personal_wire::{brain_exe, hold_sink, pool_args, pool_from, tool
 
 #[test]
 fn a_test_daemon_can_name_its_brain_program() {
+    let own = crate::bots_personal_wire::own_exe();
+    assert!(own.is_some());
+    assert_eq!(
+        own,
+        std::env::current_exe().and_then(std::fs::canonicalize).ok()
+    );
+    assert_eq!(brain_exe(Some(std::ffi::OsString::new())), own);
+    assert_eq!(brain_exe(None), own);
     let fake = std::path::PathBuf::from("/tmp/fake-brain.sh");
-    assert_eq!(brain_exe(Some(fake.clone().into_os_string())), Some(fake));
-    assert!(brain_exe(Some(std::ffi::OsString::new())).is_some());
-    assert!(brain_exe(None).is_some());
+    let named = brain_exe(Some(fake.clone().into_os_string()));
+    if cfg!(feature = "test-brain") {
+        assert_eq!(named, Some(fake));
+    } else {
+        assert_eq!(named, own);
+    }
 }
 
 #[test]

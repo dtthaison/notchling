@@ -235,13 +235,36 @@ pub fn fake_brain(root: &Path) -> std::path::PathBuf {
     root.join("fake-brain.sh")
 }
 
+pub fn fake_brain_log(root: &Path) -> std::path::PathBuf {
+    root.join("fake-brain.log")
+}
+
 pub fn install_fake_brain(root: &Path, picks: &str, reply: &str) {
     use std::os::unix::fs::PermissionsExt;
     let path = fake_brain(root);
     std::fs::create_dir_all(root).unwrap();
-    let script = format!(
-        "#!/bin/sh\ncase \"$1\" in\n  delegate-models) printf '%s\\n' '{picks}' ;;\n  *) printf '%s\\n' '{reply}' ;;\nesac\n"
-    );
+    let log = fake_brain_log(root).display().to_string();
+    let script = [
+        "#!/bin/sh".to_string(),
+        format!("log='{log}'"),
+        "printf 'args: %s\\n' \"$*\" >> \"$log\"".to_string(),
+        "case \"$1\" in".to_string(),
+        "  delegate-models)".to_string(),
+        "    [ \"$2\" = --for ] && [ -n \"$3\" ] && [ \"$4\" = --json ] || exit 3".to_string(),
+        format!("    printf '%s\\n' '{picks}' ;;"),
+        "  delegate)".to_string(),
+        "    prompt=''".to_string(),
+        "    while [ $# -gt 0 ]; do [ \"$1\" = --prompt-file ] && prompt=\"$2\"; shift; done"
+            .to_string(),
+        "    [ -f \"$prompt\" ] || exit 4".to_string(),
+        "    printf 'prompt: ' >> \"$log\"; cat \"$prompt\" >> \"$log\"; printf '\\n' >> \"$log\""
+            .to_string(),
+        format!("    printf '%s\\n' '{reply}' ;;"),
+        "  *) exit 5 ;;".to_string(),
+        "esac".to_string(),
+        String::new(),
+    ]
+    .join("\n");
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
