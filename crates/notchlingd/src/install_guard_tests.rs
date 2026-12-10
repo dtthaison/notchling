@@ -216,3 +216,13 @@ fn installing_the_guard_for_a_set_up_made_before_also_writes_the_policy() {
     ops.run(ops::INSTALL_APPLY, &guard_apply()).unwrap();
     assert!(policy.exists());
 }
+
+#[test]
+fn off_unix_install_hook_never_writes_the_stop_slot() {
+    use crate::install_ops::gate_want;
+    use notchling_engine::install::hooks::Want;
+    assert_eq!(gate_want(Want::Install, true, true), Want::Install);
+    assert_eq!(gate_want(Want::Install, true, false), Want::Remove);
+    assert_eq!(gate_want(Want::Install, false, true), Want::Remove);
+    assert_eq!(gate_want(Want::Remove, true, false), Want::Remove);
+}

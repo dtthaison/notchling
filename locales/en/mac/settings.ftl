@@ -1590,8 +1590,10 @@ settings-checks-cut = Only the first 200,000 files were read.
 # Title of the per-project switch that runs the fast set when an agent ends a turn.
 settings-checks-gate-title = Gate on Stop
 
-# Under the Gate on Stop title.
-settings-checks-gate-intro = When an agent ends a turn, run this project's fast set. If it fails, the agent is sent back to fix it, at most 3 times.
+# Under the Gate on Stop title. $retries is how many times the agent is sent back, from the project's setting.
+settings-checks-gate-intro = When an agent ends a turn, run this project's fast set. If it fails, the agent is sent back to fix it, at most { NUMBER($retries) } times.
+# Under the Gate on Stop title on Windows, where the hook cannot run.
+settings-checks-gate-unix-only = Gate on Stop works on macOS and Linux only.
 
 # Button that turns Gate on Stop on for the chosen project.
 settings-checks-gate-turn-on = Turn On

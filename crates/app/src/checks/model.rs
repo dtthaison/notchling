@@ -43,6 +43,7 @@ pub struct ChecksModel {
     pub load: Load,
     pub scanning: bool,
     pub gate_on: std::collections::BTreeSet<String>,
+    pub gate_retries: std::collections::BTreeMap<String, u32>,
     pub slot: Option<bool>,
     pub gate_busy: bool,
 }
@@ -254,6 +255,13 @@ impl ChecksModel {
         let Some(project) = row.get("project").and_then(Value::as_str) else {
             return;
         };
+        if let Some(retries) = row
+            .get("maxRetries")
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+        {
+            self.gate_retries.insert(project.to_owned(), retries);
+        }
         if row.get("on").and_then(Value::as_bool) == Some(true) {
             self.gate_on.insert(project.to_owned());
         } else {
@@ -287,6 +295,19 @@ impl ChecksModel {
             }
             Err(why) => self.load = Load::Failed(why),
         }
+    }
+
+    pub fn gate_platform_note(unix: bool) -> Option<&'static str> {
+        (!unix).then(t::settings::checks_gate_unix_only)
+    }
+
+    pub fn gate_intro(&self) -> String {
+        let retries = self
+            .chosen
+            .as_deref()
+            .and_then(|project| self.gate_retries.get(project).copied())
+            .unwrap_or(notchling_engine::checks::gate::MAX_RETRIES);
+        t::settings::checks_gate_intro(retries)
     }
 
     pub fn gate_is_on(&self, project: &str) -> bool {

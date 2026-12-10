@@ -178,11 +178,14 @@ impl ChecksView {
                     )),
             )
             .child(label(
-                t::settings::checks_gate_intro(),
+                &self.model.gate_intro(),
                 TypeRole::Meta,
                 Ink::TextFaint,
                 a,
             ));
+        if let Some(note) = ChecksModel::gate_platform_note(cfg!(unix)) {
+            words = words.child(label(note, TypeRole::Meta, Ink::Needs, a));
+        }
         if on && self.model.needs_slot() {
             words = words.child(label(
                 t::settings::checks_gate_needs_hook(),

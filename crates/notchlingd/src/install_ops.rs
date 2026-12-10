@@ -321,10 +321,7 @@ impl InstallOps {
             Want::Remove if parts::keep_guard(args) => Want::Leave,
             other => other,
         };
-        let gate = match (want(install::GATE_HOOKS), self.gate_open()) {
-            (Want::Install, false) => Want::Remove,
-            (other, _) => other,
-        };
+        let gate = gate_want(want(install::GATE_HOOKS), self.gate_open(), cfg!(unix));
         let flag = args.get("with_swift_hooks");
         if flag.is_some_and(|f| !f.is_boolean() && !f.is_null()) {
             return Err(bad("with_swift_hooks is true or false"));
@@ -618,4 +615,11 @@ fn envelope(
         value["backup"] = json!(backup);
     }
     value
+}
+
+pub(crate) fn gate_want(asked: Want, open: bool, unix: bool) -> Want {
+    match (asked, open && unix) {
+        (Want::Install, false) => Want::Remove,
+        (other, _) => other,
+    }
 }

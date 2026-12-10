@@ -1,3 +1,4 @@
+use notchling_locale as t;
 use serde_json::json;
 
 use super::model::*;
@@ -94,6 +95,28 @@ fn the_gate_is_off_until_turned_on_and_one_flip_at_a_time() {
     model.gated(Ok(json!({"project": {"project": project, "on": false}})));
     assert!(!model.gate_is_on(&project));
     assert!(!model.needs_slot());
+}
+
+#[test]
+fn off_unix_the_gate_card_says_it_works_on_macos_and_linux_only() {
+    assert_eq!(ChecksModel::gate_platform_note(true), None);
+    assert_eq!(
+        ChecksModel::gate_platform_note(false),
+        Some(t::settings::checks_gate_unix_only())
+    );
+}
+
+#[test]
+fn the_gate_intro_names_the_projects_own_retries() {
+    let mut model = renders::model();
+    model.chosen = Some("/a".into());
+    assert_eq!(
+        model.gate_intro(),
+        t::settings::checks_gate_intro(notchling_engine::checks::gate::MAX_RETRIES)
+    );
+    model.set_gate(&json!({"projects": [{"project": "/a", "on": true, "maxRetries": 5}]}));
+    assert_eq!(model.gate_intro(), t::settings::checks_gate_intro(5u32));
+    assert!(model.gate_intro().contains('5'));
 }
 
 #[test]
