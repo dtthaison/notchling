@@ -4,22 +4,25 @@ use std::path::{Path, PathBuf};
 
 #[test]
 fn a_private_home_gets_its_own_cargo_git_and_gh_and_keeps_only_rustup_on_the_real_home() {
-    let env = real_home_env(Some(Path::new("/Users/me")), Path::new("/d/home"), &|_| {
-        false
-    });
-    let pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let real = Path::new("/Users/me");
+    let scoped = Path::new("/d/home");
+    let env = real_home_env(Some(real), scoped, &|_| false);
+    let pairs: Vec<(&str, PathBuf)> = env
+        .iter()
+        .map(|(k, v)| (k.as_str(), PathBuf::from(v)))
+        .collect();
     assert_eq!(
         pairs,
         vec![
-            ("RUSTUP_HOME", "/Users/me/.rustup"),
-            ("CARGO_HOME", "/d/home/.cargo"),
-            ("GIT_CONFIG_GLOBAL", "/d/home/.gitconfig"),
-            ("GH_CONFIG_DIR", "/d/home/.config/gh"),
+            ("RUSTUP_HOME", real.join(".rustup")),
+            ("CARGO_HOME", scoped.join(".cargo")),
+            ("GIT_CONFIG_GLOBAL", scoped.join(".gitconfig")),
+            ("GH_CONFIG_DIR", scoped.join(".config").join("gh")),
         ]
     );
-    let none = real_home_env(None, Path::new("/d/home"), &|_| true);
+    let none = real_home_env(None, scoped, &|_| true);
     assert_eq!(none.len(), 3);
-    assert!(none.iter().all(|(_, v)| v.starts_with("/d/home")));
+    assert!(none.iter().all(|(_, v)| Path::new(v).starts_with(scoped)));
 }
 
 #[cfg(unix)]
