@@ -2,6 +2,7 @@ pub mod def;
 pub mod home;
 pub mod journal;
 pub mod memory;
+pub mod skills;
 pub mod soul;
 pub mod state;
 pub mod turns;
@@ -14,6 +15,8 @@ mod home_tests;
 mod journal_tests;
 #[cfg(test)]
 mod memory_tests;
+#[cfg(test)]
+mod skills_tests;
 #[cfg(test)]
 mod soul_tests;
 #[cfg(test)]
@@ -359,6 +362,7 @@ pub fn check_run(
     effort: &str,
 ) -> Result<Pins, PersonalError> {
     write_generated(home)?;
+    let _ = skills::recover(home, st);
     let now = home.definition_hash()?;
     if now != st.installed_hash {
         return Err(PersonalError::Changed);

@@ -298,6 +298,7 @@ fn only_an_agent_branch_with_its_issue_number_is_pushed() {
     assert_eq!(w.remote_refs(), "");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hook_in_the_clone_never_runs() {
     let w = world("b.txt");
@@ -335,11 +336,15 @@ fn borrowed_or_odd_object_stores_are_refused() {
         Err(Failure::Refused("publish_objects"))
     );
     fs::remove_file(info.join("alternates")).expect("rm");
-    std::os::unix::fs::symlink("/tmp", w.dir.path().join("clone.git/objects/link")).expect("link");
-    assert_eq!(
-        w.push(BRANCH, &w.head),
-        Err(Failure::Refused("publish_objects"))
-    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("/tmp", w.dir.path().join("clone.git/objects/link"))
+            .expect("link");
+        assert_eq!(
+            w.push(BRANCH, &w.head),
+            Err(Failure::Refused("publish_objects"))
+        );
+    }
 }
 
 #[test]

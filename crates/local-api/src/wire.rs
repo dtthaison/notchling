@@ -301,6 +301,17 @@ pub mod ops {
     pub const BOTS_MEMORY_PROPOSE: &str = "bots.memory.propose";
     pub const BOTS_MEMORY_APPLY: &str = "bots.memory.apply";
     pub const BOTS_MEMORY_UNDO: &str = "bots.memory.undo";
+    pub const BOTS_JOURNAL: &str = "bots.journal";
+    pub const BOTS_SKILLS: &str = "bots.skills";
+    pub const BOTS_SKILL_GET: &str = "bots.skill.get";
+    pub const BOTS_SKILL_PREVIEW: &str = "bots.skill.preview";
+    pub const BOTS_SKILL_REQUEST: &str = "bots.skill.request";
+    pub const BOTS_SKILL_INSTALL: &str = "bots.skill.install";
+    pub const BOTS_SKILL_REMOVE: &str = "bots.skill.remove";
+    pub const BOTS_SKILL_OFF: &str = "bots.skill.off";
+    pub const BOTS_SOUL_PROPOSE: &str = "bots.soul.propose";
+    pub const BOTS_SOUL_REVERT_REQUEST: &str = "bots.soul.revert.request";
+    pub const BOTS_PERSONAL_INSTALL_REQUEST: &str = "bots.personal.install.request";
     pub const DELIVERY_METRICS: &str = "delivery.metrics";
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";

@@ -2,7 +2,7 @@ use crate::consent_ops::{
     failed, forbidden, lock, ConsentOps, NO_SUCH, OTHER_SESSION, SLICE, WAIT_MAX_MS,
 };
 use crate::consent_wire::view;
-use notchling_engine::consent::{daemon_only, Consent, State};
+use notchling_engine::consent::{daemon_only, Consent, State, BOT_CHANGE};
 use notchling_local_api::{ApiError, Caller};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -127,6 +127,9 @@ impl ConsentOps {
         if let Some(handler) = self.handler(&row.kind) {
             handler.shape(row, &mut out, agent);
         }
+        if agent && row.kind == BOT_CHANGE && row.change["private"] == json!(true) {
+            hide_fact_text(&mut out);
+        }
         out
     }
 
@@ -181,5 +184,17 @@ impl ConsentOps {
                 r.verified && who.verified && who.session.is_some() && who.session == r.session
             })
             .collect()
+    }
+}
+
+fn hide_fact_text(view: &mut Value) {
+    let Some(facts) = view.get_mut("facts").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for fact in facts {
+        if let Some(args) = fact.get_mut("args").and_then(Value::as_object_mut) {
+            args.remove("text");
+            args.remove("parts");
+        }
     }
 }

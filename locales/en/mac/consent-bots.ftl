@@ -66,3 +66,44 @@ consent-bots-say = Send { $bot } this message: { $text }
 consent-bots-remember = Let { $bot } remember: { $text }
 # What a request does: an agent asks to remove the record of a personal bot whose state can no longer be read; its folder is kept. $bot is the bot's name.
 consent-bots-remove = Remove the broken record of { $bot }
+# What a request does: an agent asks to add a skill (a text that says how to do one kind of task) to your personal bot. $bot is the bot's name, $text the skill's full text.
+consent-bots-skill = Give { $bot } this skill. A skill says how, never what it may do: { $text }
+# What a request does: an agent asks to change your personal bot's soul (its name, voice and manner; never what it may do). $bot is the bot's name, $text the changed fields and the line saying it grants nothing.
+consent-bots-soul = Change how { $bot } talks: { $text }
+# Heading of a skill card on the Mac, drawn above the skill's text, which sits inside a rule. $bot is the bot's name.
+consent-bots-skill-head = Give { $bot } this skill. A skill says how, never what it may do:
+# Heading of a soul card on the Mac, drawn above the changes, which sit inside a rule. $bot is the bot's name.
+consent-bots-soul-head = Change how { $bot } talks:
+# Line under a long skill or soul text on a card while it is cut. $count is how many lines are not shown.
+consent-bots-hidden = { $count ->
+    [one] 1 line not shown
+   *[other] { $count } lines not shown
+}
+# Button beside that line that shows the whole text. Allow stays off until it is clicked.
+consent-bots-show-all = Show All
+# Line on a skill or soul card this version of Notchling cannot draw; Allow stays off.
+consent-bots-unreadable = This card can't be shown here. Update Notchling to answer it.
+# What a request does: an agent asks to set up the built-in Assistant, with no grants and no triggers. $bot is the bot's name, $text what is set up.
+consent-bots-personal = Set up { $bot }: { $text }
+# On a skill card, first: the files of the skill folder that are not copied (scripts, links, other files). $names is the list of file names.
+consent-bots-skill-left-out = Left out, not copied: { $names }
+# On a skill card: the fingerprint of the exact text that Allow installs. $sha is a SHA-256 in hex.
+consent-bots-skill-sha = SHA-256 of what Allow installs: { $sha }
+# On a skill card: a file of the skill, followed by its text indented. $name is the file name.
+consent-bots-skill-file = File { $name }:
+# On a skill card when the bot already has a skill of that name: what follows is the change, line by line. $name is the skill's name, $bot the bot's name.
+consent-bots-skill-replaces = This replaces the skill { $name } that { $bot } has now. The changes:
+# On a soul card, after the changed fields: the line saying a soul change grants nothing.
+consent-bots-soul-grants-nothing = This changes how the bot talks. It does not change what it may do.
+# On a soul card: one changed field of the soul. $field is the field's name (like voice or tone), $old the value now, $new the proposed one.
+consent-bots-soul-field = { $field }: { $old } → { $new }
+# On a soul card: the soul's text (its rules and manner) changes; the line-by-line changes follow.
+consent-bots-soul-body = The text changes:
+# On a soul card that goes back to an older version. $version is the version number.
+consent-bots-soul-back = Go back to version { $version }.
+# On a soul card: the version the change was made from; Allow is refused if the soul changed since. $version is the version number.
+consent-bots-soul-base = Made from version { $version }.
+# On a setup card: what is set up.
+consent-bots-personal-what = the built-in Assistant, with no grants and no triggers
+# What a request does: an agent asks to delete one skill of your personal bot. $bot is the bot's name, $text the skill's name.
+consent-bots-skill-remove = Remove this skill from { $bot }: { $text }

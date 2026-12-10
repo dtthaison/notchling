@@ -5,6 +5,7 @@ const APPS: &str = "it is the app's op, an agent gets forbidden";
 const NODES: &str = "it needs a machine of the cluster";
 const STATE: &str = "it needs an installed bot and a work item";
 const BROKEN: &str = "it needs a bot record that cannot load";
+const SKILL: &str = "it needs a skill on the bot, which only the owner's card adds";
 fn personal(row: Example) -> Example {
     row.sub("<bot>", "assistant")
         .sub("[--org <organization>]", "")
@@ -50,6 +51,36 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--core user|memory]", "--core user")
             .setup(Setup::SwitchOn("bots"))
             .setup(Setup::Deny),
+        personal(ex(GENERAL, "bot journal <bot> [--day <YYYY-MM-DD>] [--run <id>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("[--day <YYYY-MM-DD>]", "--day 2026-12-09")
+            .sub("[--run <id>]", ""),
+        personal(ex(GENERAL, "bot soul propose <bot> --file <SOUL.md> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<SOUL.md>", "SOUL.md")
+            .parse_only("it needs a changed SOUL.md file beside the agent"),
+        personal(ex(GENERAL, "bot soul revert <bot> --to <n> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<n>", "1")
+            .parse_only("it needs a second soul version, which only the owner's card makes"),
+        ex(GENERAL, "bot personal install [--org <organization>] [--json] [--socket <path>]")
+            .sub("[--org <organization>]", "")
+            .parse_only("it needs a Mac where the Assistant is not set up yet and an agent of the Personal organization"),
+        personal(ex(GENERAL, "bot skills <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot skill show <bot> <name> [--file <references/x.md>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<name>", "brief")
+            .sub("[--file <references/x.md>]", "")
+            .parse_only(SKILL),
+        personal(ex(GENERAL, "bot skill preview <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<folder>|builtin:<name>", "builtin:brief")
+            .setup(Setup::SwitchOn("bots")),
+        personal(ex(GENERAL, "bot skill add <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<folder>|builtin:<name>", "builtin:brief")
+            .setup(Setup::SwitchOn("bots"))
+            .setup(Setup::Deny),
+        personal(ex(GENERAL, "bot skill remove <bot> <name> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<name>", "brief")
+            .parse_only(SKILL),
+        personal(ex(GENERAL, "bot skill off <bot> <name> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<name>", "brief")
+            .parse_only(SKILL),
         ex(GENERAL, "bot remove <bot> [--org <organization>] [--json] [--socket <path>]")
             .sub("<bot>", "assistant")
             .sub("[--org <organization>]", "")

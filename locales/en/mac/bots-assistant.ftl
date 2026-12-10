@@ -1,0 +1,167 @@
+### The page of the personal Assistant in the Bots board: its conversation, soul, memory, skills and journal.
+
+## The page
+
+# Title of the page and of the row on the Bots board that opens it.
+bots-assistant-title = Assistant
+# Line on the Bots board row that opens the page.
+bots-assistant-open-note = Your personal bot: its conversation, soul, memory, skills and journal.
+# Button on the Bots board row that opens the page.
+bots-assistant-open = Open
+# Shown while the first read of the page has not come back.
+bots-assistant-loading = Reading the Assistant…
+# Shown when the page could not be read. $reason says why.
+bots-assistant-error = The Assistant could not be read: { $reason }
+# Shown when no Assistant is set up yet.
+bots-assistant-none = No Assistant is set up. Set Up makes one with a default soul you can change.
+# Button that sets up the Assistant.
+bots-assistant-install = Set Up
+# Heading over bots whose home failed its checks.
+bots-assistant-broken = Bots that could not be read
+# Line of one broken bot. $bot is its name, $reason what failed.
+bots-assistant-broken-line = { $bot }: { $reason }
+# Button that removes a broken bot.
+bots-assistant-remove = Remove
+# Heading over problems found while reading the bots.
+bots-assistant-problems = Problems
+
+## Status and controls
+
+# Status words beside the dot.
+bots-assistant-status-on = On
+bots-assistant-status-paused = Paused
+# Line under the name. $version is the soul's version number.
+bots-assistant-soul-version = Soul version { $version }
+# Buttons that pause, resume and stop the Assistant.
+bots-assistant-pause = Pause
+bots-assistant-resume = Resume
+bots-assistant-stop = Stop
+# Tooltip of Stop.
+bots-assistant-stop-tip = Stops the turn that is running now
+
+## Tabs
+
+bots-assistant-tab-conversation = Conversation
+bots-assistant-tab-soul = Soul
+bots-assistant-tab-memory = Memory
+bots-assistant-tab-skills = Skills
+bots-assistant-tab-journal = Journal
+
+## Conversation
+
+# Shown when the Assistant has no turns yet.
+bots-assistant-turns-empty = No messages yet.
+# Placeholder of the box that sends the Assistant a message.
+bots-assistant-say-placeholder = Message your Assistant
+# Button that sends the message.
+bots-assistant-say = Send
+# Label on a message an agent sent.
+bots-assistant-by-agent = From an agent
+# Words for a turn's state, beside its dot.
+bots-assistant-turn-running = Running
+bots-assistant-turn-answered = Answered
+bots-assistant-turn-refused = Refused
+bots-assistant-turn-interrupted = Interrupted
+bots-assistant-turn-parked = Parked
+bots-assistant-turn-failed = Failed
+
+## Soul
+
+# Heading over the soul's text.
+bots-assistant-soul = SOUL.md
+# Buttons that save the edited soul and put the saved text back.
+bots-assistant-soul-save = Save
+bots-assistant-soul-reset = Reset
+# Fixed line under the soul editor.
+bots-assistant-soul-note = This changes how the bot talks. It does not change what it may do.
+# Heading over the soul's versions.
+bots-assistant-history = History
+# Line of one version. $version is its number, $by who allowed it, $at when.
+bots-assistant-history-line = Version { $version } · { $by } · { $at }
+# Label on the version in use.
+bots-assistant-history-current = In use
+# Button that goes back to a version.
+bots-assistant-revert = Revert
+# Shown when no version is kept.
+bots-assistant-history-empty = No versions yet.
+
+## Memory
+
+# Headings of the two memory files.
+bots-assistant-core-user = USER.md
+bots-assistant-core-memory = MEMORY.md
+# Line beside a gauge. $percent is how full the file is.
+bots-assistant-fill = { $percent }% full
+# Heading over facts the bot wants to keep and waits for you to approve.
+bots-assistant-staged = Waiting for you
+# Buttons on a staged fact.
+bots-assistant-approve = Approve
+bots-assistant-drop = Drop
+# Button that forgets a kept fact.
+bots-assistant-forget = Forget
+# Button that undoes the last memory change.
+bots-assistant-undo = Undo
+# Shown after a memory change, beside Undo.
+bots-assistant-changed = Memory changed.
+# Heading over lines in the memory files that Notchling did not write.
+bots-assistant-foreign = Lines Notchling did not write
+# Button that clears those lines.
+bots-assistant-clear = Clear
+# Button under a long fact that shows all of it.
+bots-assistant-more = Show More
+# Button under an opened fact that folds it again.
+bots-assistant-less = Show Less
+# Shown when a memory file has nothing in it.
+bots-assistant-memory-empty = Nothing kept yet.
+
+## Skills
+
+# Shown when the Assistant has no skills.
+bots-assistant-skills-empty = No skills yet. An agent can ask to give your bot a skill, and you answer on a card in the Inbox.
+# Buttons that turn a skill on or off and remove it.
+bots-assistant-skill-on = Turn On
+bots-assistant-skill-off = Turn Off
+bots-assistant-skill-remove = Remove
+# Line on a skill whose source folder changed after it was copied.
+bots-assistant-skill-changed = The original changed. The copy here did not.
+# Button that opens a folder picker to give the Assistant a skill.
+bots-assistant-skill-add = Add Skill…
+# Prompt of the folder picker for a skill.
+bots-assistant-skill-pick = Add Skill
+# Line under a skill. $source is where it came from.
+bots-assistant-skill-source = From { $source }
+# Heading over a picked skill before it is added, with its text below.
+bots-assistant-skill-confirm-add = Add this skill?
+# Heading over a picked skill that has the name of one the bot has. $name is the skill. The changes are listed below.
+bots-assistant-skill-confirm-replace = Replace { $name } with this copy?
+# A warning about a picked skill. $text is the warning.
+bots-assistant-skill-warning = Warning: { $text }
+# Buttons under a picked skill: add it as shown, or not.
+bots-assistant-skill-install = Add
+bots-assistant-skill-cancel = Cancel
+# Line when the picked folder could not be shown as a skill.
+bots-assistant-skill-preview-failed = That folder could not be shown as a skill.
+# Button under a long picked skill that shows all of its text.
+bots-assistant-skill-show-all = Show All
+# Line beside Add while a long picked skill is cut. $count is how many lines are not shown.
+bots-assistant-skill-hidden = { $count ->
+    [one] 1 line not shown
+   *[other] { $count } lines not shown
+}
+# Line in the Journal while the steps of a picked day load.
+bots-assistant-journal-loading = Loading…
+
+## Journal
+
+# Shown when the journal has nothing for the day shown.
+bots-assistant-journal-empty = Nothing in the journal for this day.
+# Heading over the journal when it shows today.
+bots-assistant-journal-today = Today
+# Buttons that show the day before and the day after.
+bots-assistant-journal-older = Older
+bots-assistant-journal-newer = Newer
+# Line beside the day buttons. $day is the day shown, $count how many days are kept.
+bots-assistant-journal-days = { $count ->
+    [one] { $day } · 1 day kept
+   *[other] { $day } · { $count } days kept
+}

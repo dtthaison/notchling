@@ -511,6 +511,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         }),
     );
     personal.bind_consent(wired.consent.clone());
+    personal.set_skill_home(layout.claude_dir.join("skills"));
     let _ = personal.reconcile();
     ops.with_group(merge_ops)
         .with_group(verify_ops)

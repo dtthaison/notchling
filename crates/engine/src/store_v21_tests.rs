@@ -39,7 +39,7 @@ fn a_round_three_database_at_20_is_repaired_at_21() {
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("version");
-    assert_eq!(version, 21);
+    assert_eq!(version, 22);
     assert_eq!(shape(&old), shape(&fresh));
     let store = BotStore::from_connection_for_tests(old);
     let st = store
