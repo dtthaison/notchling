@@ -41,14 +41,13 @@ impl ChatView {
 
     pub(super) fn mcp_sign_in_open(&mut self, line: &Line, cx: &mut Context<Self>) {
         let selected = self.selected_folder();
-        let Some(line) = self
-            .mcp
-            .owned(selected.as_deref(), &line.name, line.scope.as_deref())
+        let Some((line, folder)) =
+            self.mcp
+                .sign_in_target(selected.as_deref(), &line.name, line.scope.as_deref())
         else {
             return;
         };
-        let name = line.name.as_str();
-        let card = Card::signing_in(self.mcp_folder(None), name);
+        let card = Card::signing_in(Some(folder), &line.name);
         self.mcp_show(card, cx);
     }
 
@@ -70,7 +69,7 @@ impl ChatView {
         let Some(folder) = folder else {
             return;
         };
-        self.mcp.begin(&folder);
+        let generation = self.mcp.begin(&folder);
         let actions = self.acts(cx).actions;
         let request = list_request(&folder);
         cx.spawn(async move |this, cx| {
@@ -79,7 +78,7 @@ impl ChatView {
                 .spawn(async move { actions.read(&request) })
                 .await;
             this.update(cx, |view, cx| {
-                view.mcp.arrived(&folder, reply);
+                view.mcp.arrived(&folder, generation, reply);
                 cx.notify();
                 view.mcp_ask(cx);
             })

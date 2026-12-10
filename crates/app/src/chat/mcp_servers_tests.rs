@@ -43,7 +43,7 @@ fn the_state_loads_once_per_folder_until_marked_stale() {
     assert!(s.wants(Some("/a")));
     s.begin("/a");
     assert!(!s.wants(Some("/a")));
-    s.arrived("/a", Ok(reply()));
+    s.arrived("/a", s.generation, Ok(reply()));
     assert_eq!(s.lines.len(), 4);
     assert!(!s.wants(Some("/a")));
     assert!(s.wants(Some("/b")));
@@ -56,9 +56,9 @@ fn a_late_reply_for_another_folder_is_dropped_and_a_failure_is_not_retried() {
     let mut s = State::default();
     s.begin("/a");
     s.begin("/b");
-    s.arrived("/a", Ok(reply()));
+    s.arrived("/a", s.generation, Ok(reply()));
     assert!(s.lines.is_empty());
-    s.arrived("/b", Err("no".into()));
+    s.arrived("/b", s.generation, Err("no".into()));
     assert_eq!(s.phase, Phase::Failed);
     assert!(!s.wants(Some("/b")));
     assert_eq!(
@@ -72,7 +72,7 @@ fn the_section_says_when_there_is_nothing() {
     let mut s = State::default();
     s.begin("/a");
     assert_eq!(s.section().note.as_deref(), Some("Reading MCP servers…"));
-    s.arrived("/a", Ok(json!({"servers": []})));
+    s.arrived("/a", s.generation, Ok(json!({"servers": []})));
     assert_eq!(s.section().note.as_deref(), Some("No MCP servers."));
     assert_eq!(s.section().title, "MCP Servers");
 }
@@ -81,11 +81,11 @@ fn the_section_says_when_there_is_nothing() {
 fn a_failed_read_shows_no_servers_and_acts_on_none() {
     let mut s = State::default();
     s.begin("/a");
-    s.arrived("/a", Ok(reply()));
+    s.arrived("/a", s.generation, Ok(reply()));
     assert!(s.owned(Some("/a"), "notion", Some("local")).is_some());
     s.stale = true;
     s.begin("/a");
-    s.arrived("/a", Err("slow".into()));
+    s.arrived("/a", s.generation, Err("slow".into()));
     assert!(s.section().lines.is_empty());
     assert!(s.owned(Some("/a"), "notion", Some("local")).is_none());
 }
@@ -94,13 +94,13 @@ fn a_failed_read_shows_no_servers_and_acts_on_none() {
 fn sign_in_and_remove_only_reach_lines_of_the_selected_folder() {
     let mut s = State::default();
     s.begin("/a");
-    s.arrived("/a", Ok(reply()));
+    s.arrived("/a", s.generation, Ok(reply()));
     assert!(s.owned(Some("/a"), "notion", Some("local")).is_some());
     assert!(s.owned(Some("/a"), "notion", Some("user")).is_none());
     assert!(s.owned(Some("/b"), "notion", Some("local")).is_none());
     assert!(s.owned(None, "notion", Some("local")).is_none());
     s.begin("/b");
-    s.arrived("/a", Ok(reply()));
+    s.arrived("/a", s.generation, Ok(reply()));
     assert!(s.owned(Some("/a"), "notion", Some("local")).is_none());
     assert!(s.owned(Some("/b"), "notion", Some("local")).is_none());
 }
@@ -109,12 +109,12 @@ fn sign_in_and_remove_only_reach_lines_of_the_selected_folder() {
 fn switching_to_a_folder_whose_read_fails_never_shows_the_other_folders_servers() {
     let mut s = State::default();
     s.begin("/a");
-    s.arrived("/a", Ok(reply()));
+    s.arrived("/a", s.generation, Ok(reply()));
     assert!(!s.section().lines.is_empty());
     assert!(s.wants(Some("/b")));
     s.begin("/b");
     assert!(s.section().lines.is_empty());
-    s.arrived("/b", Err("slow".into()));
+    s.arrived("/b", s.generation, Err("slow".into()));
     let section = s.section();
     assert!(section.lines.is_empty());
     assert!(section.note.is_some());
@@ -127,10 +127,65 @@ fn switching_to_a_folder_whose_read_fails_never_shows_the_other_folders_servers(
 fn retry_asks_again_for_the_same_folder() {
     let mut s = State::default();
     s.begin("/a");
-    s.arrived("/a", Err("slow".into()));
+    s.arrived("/a", s.generation, Err("slow".into()));
     assert!(!s.wants(Some("/a")));
     s.stale = true;
     assert!(s.wants(Some("/a")));
     s.begin("/a");
     assert!(!s.section().retry);
+}
+
+#[test]
+fn a_new_folders_read_starts_at_once_while_the_old_one_is_still_running() {
+    let mut s = State::default();
+    s.begin("/a");
+    assert_eq!(s.phase, Phase::Loading);
+    assert!(s.wants(Some("/b")));
+    assert!(!s.wants(Some("/a")));
+    s.begin("/b");
+    assert_eq!(s.folder.as_deref(), Some("/b"));
+    assert_eq!(s.section().note.as_deref(), Some("Reading MCP servers…"));
+}
+
+#[test]
+fn a_late_reply_for_a_folder_read_again_since_is_dropped() {
+    let mut s = State::default();
+    let first = s.begin("/a");
+    s.begin("/b");
+    let third = s.begin("/a");
+    assert_ne!(first, third);
+    s.arrived("/a", first, Ok(reply()));
+    assert_eq!(s.phase, Phase::Loading);
+    assert!(s.lines.is_empty());
+    s.arrived("/a", third, Ok(json!({"servers": []})));
+    assert_eq!(s.phase, Phase::Ready);
+    assert!(s.lines.is_empty());
+    s.arrived("/a", first, Ok(reply()));
+    assert!(s.lines.is_empty());
+}
+
+#[test]
+fn sign_in_needs_a_folder_that_exists() {
+    let dir = std::env::temp_dir();
+    let dir = dir.to_str().unwrap();
+    let mut s = State::default();
+    s.begin(dir);
+    s.arrived(dir, s.generation, Ok(reply()));
+    let found = s.sign_in_target(Some(dir), "notion", Some("local"));
+    assert_eq!(
+        found.map(|(l, f)| (l.name, f)),
+        Some(("notion".to_owned(), dir.to_owned()))
+    );
+    assert!(s
+        .sign_in_target(Some(dir), "notion", Some("user"))
+        .is_none());
+    let gone = "/no/such/folder/357";
+    let mut s = State::default();
+    s.begin(gone);
+    s.arrived(gone, s.generation, Ok(reply()));
+    assert!(s.owned(Some(gone), "notion", Some("local")).is_some());
+    assert!(s
+        .sign_in_target(Some(gone), "notion", Some("local"))
+        .is_none());
+    assert!(s.sign_in_target(None, "notion", Some("local")).is_none());
 }
