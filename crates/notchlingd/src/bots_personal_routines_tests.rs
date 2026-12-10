@@ -145,4 +145,21 @@ fn a_new_chat_writes_one_episode_for_the_conversation_before_it() {
         )
         .expect("get");
     assert_eq!(one["episode"]["marks"], json!([]));
+    let forget = json!({"bot": "assistant", "id": id});
+    let refused = ops
+        .call(&agent(), ops::BOTS_MEMORY_EPISODE_FORGET, &forget)
+        .expect_err("agent");
+    assert_eq!(reason(&refused), Some("owner_forgets"));
+    let gone = ops
+        .call(&app(), ops::BOTS_MEMORY_EPISODE_FORGET, &forget)
+        .expect("forget");
+    assert_eq!(gone["turnsForgotten"], 1);
+    let turns = ops.call(&app(), ops::BOTS_TURNS, &bot).expect("turns");
+    assert_eq!(turns["turns"], json!([]));
+    let after = ops
+        .call(&agent(), ops::BOTS_MEMORY_EPISODES, &bot)
+        .expect("episodes");
+    assert_eq!(after["episodes"], json!([]));
+    let again = ops.call(&app(), ops::BOTS_CHAT_NEW, &bot).expect("new");
+    assert_eq!(again["episodes"], 0);
 }

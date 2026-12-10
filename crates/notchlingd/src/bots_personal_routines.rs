@@ -28,9 +28,10 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         | ops::BOTS_REMINDERS
         | ops::BOTS_MEMORY_EPISODES
         | ops::BOTS_MEMORY_EPISODE_GET => Some(OpSpec::AGENT_READ),
-        ops::BOTS_REMINDER_ADD | ops::BOTS_REMINDER_CANCEL | ops::BOTS_ROUTINE_SET => {
-            Some(OpSpec::AGENT_ACTS)
-        }
+        ops::BOTS_REMINDER_ADD
+        | ops::BOTS_REMINDER_CANCEL
+        | ops::BOTS_ROUTINE_SET
+        | ops::BOTS_MEMORY_EPISODE_FORGET => Some(OpSpec::AGENT_ACTS),
         _ => None,
     }
 }
@@ -95,6 +96,7 @@ impl PersonalOps {
             ops::BOTS_REMINDER_CANCEL => self.reminder_cancel(caller, args),
             ops::BOTS_MEMORY_EPISODES => self.episodes(caller, args),
             ops::BOTS_MEMORY_EPISODE_GET => self.episode_get(caller, args),
+            ops::BOTS_MEMORY_EPISODE_FORGET => self.episode_forget(caller, args),
             _ => Err(bad("unknown op")),
         }
     }
@@ -223,6 +225,31 @@ impl PersonalOps {
             .map(|e| episode_value(e, false))
             .collect();
         Ok(json!({"bot": home.bot(), "episodes": rows}))
+    }
+
+    fn episode_forget(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
+        let id = text_of(args, "id").ok_or_else(|| bad(EPISODE_USAGE))?;
+        if caller.tier != Tier::App {
+            return Err(bad("Only the owner forgets an episode, in Notchling.")
+                .with_reason("owner_forgets"));
+        }
+        let store = Episodes::new(&home);
+        let ep = store.get(id).ok_or_else(|| {
+            bad("This bot has no episode with that id.").with_reason("episode_not_found")
+        })?;
+        let mut forgotten = 0;
+        if let Some(first) = ep.source.strip_prefix("chat:") {
+            let conv = self.conversation(&home)?;
+            let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
+            forgotten = c
+                .forget_turns(first, ep.turns)
+                .map_err(|e| super::turn_refused(&e))?;
+        }
+        store
+            .forget(id)
+            .map_err(|e| ApiError::internal(format!("{e:?}")))?;
+        Ok(json!({"bot": home.bot(), "id": id, "turnsForgotten": forgotten}))
     }
 
     fn episode_get(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

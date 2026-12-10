@@ -158,7 +158,7 @@ impl From<io::Error> for TurnError {
 }
 
 pub struct Conversation {
-    path: PathBuf,
+    pub(super) path: PathBuf,
     pub(super) turns: Vec<Turn>,
     pub(super) cut: Option<usize>,
 }

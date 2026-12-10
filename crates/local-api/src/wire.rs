@@ -321,6 +321,7 @@ pub mod ops {
     pub const BOTS_REMINDER_CANCEL: &str = "bots.reminder.cancel";
     pub const BOTS_MEMORY_EPISODES: &str = "bots.memory.episodes";
     pub const BOTS_MEMORY_EPISODE_GET: &str = "bots.memory.episode.get";
+    pub const BOTS_MEMORY_EPISODE_FORGET: &str = "bots.memory.episode.forget";
     pub const DELIVERY_METRICS: &str = "delivery.metrics";
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";

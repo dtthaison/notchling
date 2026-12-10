@@ -333,6 +333,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::BOTS_REMINDER_CANCEL, Home::Called),
     (ops::BOTS_MEMORY_EPISODES, Home::Quiet),
     (ops::BOTS_MEMORY_EPISODE_GET, Home::Quiet),
+    (ops::BOTS_MEMORY_EPISODE_FORGET, Home::Called),
     (ops::PROJECTS_SET, Home::Called),
     (ops::WORK_PROPOSE, Home::Called),
     (ops::WORK_TASK_ADD, Home::Called),
