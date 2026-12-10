@@ -20,14 +20,17 @@ fn row(id: &str, email: &str, active: bool, used: f64) -> (String, PoolAccount) 
 #[derive(Default)]
 pub(crate) struct FakeClaims {
     pub held: Mutex<Vec<(String, String)>>,
+    pub holders: Mutex<Vec<Holder>>,
+    pub swept: Mutex<Vec<f64>>,
     pub refuse: Option<RefreshError>,
 }
 
 impl AgyClaims for FakeClaims {
-    fn claim(&self, id: &str) -> Result<Staged, RefreshError> {
+    fn claim(&self, id: &str, holder: Holder) -> Result<Staged, RefreshError> {
         if let Some(error) = self.refuse {
             return Err(error);
         }
+        self.holders.lock().unwrap().push(holder);
         let claim = format!("claim-{id}");
         self.held
             .lock()
@@ -61,6 +64,11 @@ impl AgyClaims for FakeClaims {
             .iter()
             .map(|(id, _)| id.clone())
             .collect()
+    }
+
+    fn sweep(&self, now: f64) -> Vec<String> {
+        self.swept.lock().unwrap().push(now);
+        Vec::new()
     }
 }
 
@@ -179,19 +187,26 @@ fn a_claim_answers_its_home_and_token_and_only_that_token_releases_it() {
     assert_eq!(reply["claim"], "claim-raw-b");
     let again = account(Some(&claims), &rows, &json!({"account": "auto"}), 0.0).unwrap();
     assert_eq!(again["active"], true);
-    let other = done(Some(&claims), &json!({"id": "raw-b", "claim": "guessed"})).unwrap_err();
+    let other = done(
+        Some(&claims),
+        &json!({"id": "raw-b", "claim": "guessed"}),
+        0.0,
+    )
+    .unwrap_err();
     assert_eq!(other.code, ErrorCode::Forbidden);
     assert_eq!(claims.claimed(), vec!["raw-b".to_string()]);
-    assert!(done(Some(&claims), &json!({"id": "raw-b"})).is_err());
+    assert!(done(Some(&claims), &json!({"id": "raw-b"}), 0.0).is_err());
     let ok = done(
         Some(&claims),
         &json!({"id": "raw-b", "claim": "claim-raw-b"}),
+        0.0,
     )
     .unwrap();
     assert_eq!(ok["ok"], true);
     let gone = done(
         Some(&claims),
         &json!({"id": "raw-b", "claim": "claim-raw-b"}),
+        0.0,
     )
     .unwrap();
     assert_eq!(gone["code"], "no_account");
@@ -217,4 +232,85 @@ fn a_store_refusal_comes_back_as_refused() {
     assert_eq!(reply["refused"]["code"], "agy_not_isolated");
     let none = account(None, &rows, &json!({"account": "auto"}), 0.0).unwrap();
     assert_eq!(none["refused"]["code"], "failed");
+}
+
+#[test]
+fn a_claim_carries_the_callers_pid_and_lease_and_each_call_sweeps_dead_claims() {
+    let rows = vec![
+        row("a", "a@example.com", true, 90.0),
+        row("b", "b@example.com", false, 10.0),
+    ];
+    let claims = FakeClaims::default();
+    account(
+        Some(&claims),
+        &rows,
+        &json!({"account": "auto", "pid": 4242, "lease": 600}),
+        100.0,
+    )
+    .unwrap();
+    assert_eq!(
+        claims.holders.lock().unwrap().clone(),
+        vec![Holder {
+            pid: Some(4242),
+            start: start_of(4242),
+            until: Some(700.0)
+        }]
+    );
+    done(
+        Some(&claims),
+        &json!({"id": "raw-b", "claim": "claim-raw-b"}),
+        200.0,
+    )
+    .unwrap();
+    assert_eq!(claims.swept.lock().unwrap().clone(), vec![100.0, 200.0]);
+    assert_eq!(holder_of(&json!({}), 5.0, &|_| Some(1)), Holder::default());
+}
+
+#[test]
+fn a_skipped_login_is_not_picked_again_after_its_limit() {
+    let rows = vec![
+        row("a", "a@example.com", true, 50.0),
+        row("b", "b@example.com", false, 10.0),
+        row("c", "c@example.com", false, 20.0),
+    ];
+    let claims = FakeClaims::default();
+    let reply = account(
+        Some(&claims),
+        &rows,
+        &json!({"account": "auto", "skip": ["raw-b"]}),
+        0.0,
+    )
+    .unwrap();
+    assert_eq!(reply["id"], "raw-c");
+    let reply = account(
+        Some(&claims),
+        &rows,
+        &json!({"account": "auto", "skip": ["b@example.com", "raw-c"]}),
+        0.0,
+    )
+    .unwrap();
+    assert_eq!(reply["active"], true);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_process_is_alive_only_while_it_runs_with_the_same_start() {
+    let me = std::process::id();
+    let start = start_of(me);
+    let proc_of = |pid, start| Proc {
+        pid,
+        start,
+        group: false,
+    };
+    assert!(alive(&proc_of(me, start)));
+    assert!(!alive(&proc_of(me, start.map(|s| s + 1))));
+    assert!(!alive(&proc_of(u32::MAX, None)));
+    let mut child = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg("exit 0")
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    assert!(!alive(&proc_of(pid, None)));
 }

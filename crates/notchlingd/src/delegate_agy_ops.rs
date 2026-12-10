@@ -1,8 +1,10 @@
 use notchling_engine::accounts::antigravity::cli_usage::RefreshError;
-use notchling_engine::accounts::antigravity::store::delegate::Staged;
+use notchling_engine::accounts::antigravity::scoped_home::{self, Proc};
+use notchling_engine::accounts::antigravity::store::delegate::{Holder, Staged};
 use notchling_engine::accounts::antigravity::AntigravityStore;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::pool::{self, PoolAccount};
+use notchling_engine::tools::codex::process::start_of;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_locale::delegate as words;
 use serde_json::{json, Value};
@@ -18,22 +20,61 @@ fn refused(code: &str, message: &str) -> Value {
 }
 
 pub(crate) trait AgyClaims: Send + Sync {
-    fn claim(&self, id: &str) -> Result<Staged, RefreshError>;
+    fn claim(&self, id: &str, holder: Holder) -> Result<Staged, RefreshError>;
     fn release(&self, id: &str, claim: &str) -> Result<Value, RefreshError>;
     fn claimed(&self) -> Vec<String>;
+    fn sweep(&self, now: f64) -> Vec<String>;
+}
+
+pub(crate) fn alive(process: &Proc) -> bool {
+    scoped_home::running(process)
+}
+
+pub(crate) fn holder_of(args: &Value, now: f64, start_of: &dyn Fn(u32) -> Option<u64>) -> Holder {
+    let pid = args
+        .get("pid")
+        .and_then(Value::as_u64)
+        .and_then(|p| u32::try_from(p).ok())
+        .filter(|p| *p > 0);
+    let until = args
+        .get("lease")
+        .and_then(Value::as_f64)
+        .filter(|l| l.is_finite() && *l > 0.0)
+        .map(|l| now + l);
+    Holder {
+        pid,
+        start: pid.and_then(start_of),
+        until,
+    }
+}
+
+fn skipped(args: &Value) -> Vec<String> {
+    args.get("skip")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 impl AgyClaims for AntigravityStore {
-    fn claim(&self, id: &str) -> Result<Staged, RefreshError> {
-        self.delegate_claim(id)
+    fn claim(&self, id: &str, holder: Holder) -> Result<Staged, RefreshError> {
+        self.delegate_claim_held(id, holder)
     }
 
     fn release(&self, id: &str, claim: &str) -> Result<Value, RefreshError> {
-        self.delegate_release(id, claim)
+        self.delegate_release_with(id, claim, &alive)
     }
 
     fn claimed(&self) -> Vec<String> {
         self.delegated()
+    }
+
+    fn sweep(&self, now: f64) -> Vec<String> {
+        self.delegate_sweep(&alive, now)
     }
 }
 
@@ -111,8 +152,21 @@ pub(crate) fn account(
 ) -> Result<Value, ApiError> {
     let wanted = args.get("account").and_then(Value::as_str);
     let model = args.get("model").and_then(Value::as_str).unwrap_or("");
+    if let Some(claims) = claims {
+        claims.sweep(now);
+    }
     let busy = claims.map(|c| c.claimed()).unwrap_or_default();
-    let raw = match pick(rows, &busy, wanted, model, now) {
+    let skip = skipped(args);
+    let rows: Vec<(String, PoolAccount)> = rows
+        .iter()
+        .filter(|(raw, row)| {
+            !skip
+                .iter()
+                .any(|s| s == raw || *s == row.id || row.label.eq_ignore_ascii_case(s))
+        })
+        .cloned()
+        .collect();
+    let raw = match pick(&rows, &busy, wanted, model, now) {
         Ok(Pick::Active(email)) => return Ok(json!({"active": true, "email": email})),
         Ok(Pick::Inactive(raw)) => raw,
         Err(refusal) => return Ok(refusal),
@@ -120,7 +174,7 @@ pub(crate) fn account(
     let Some(claims) = claims else {
         return Ok(store_refusal(RefreshError::Failed));
     };
-    match claims.claim(&raw) {
+    match claims.claim(&raw, holder_of(args, now, &start_of)) {
         Ok(staged) => Ok(json!({
             "active": false,
             "id": staged.id,
@@ -132,7 +186,11 @@ pub(crate) fn account(
     }
 }
 
-pub(crate) fn done(claims: Option<&dyn AgyClaims>, args: &Value) -> Result<Value, ApiError> {
+pub(crate) fn done(
+    claims: Option<&dyn AgyClaims>,
+    args: &Value,
+    now: f64,
+) -> Result<Value, ApiError> {
     let text = |key: &str| args.get(key).and_then(Value::as_str);
     let (Some(id), Some(claim)) = (text("id"), text("claim")) else {
         return Err(ApiError::bad_request("id and claim are needed."));
@@ -140,7 +198,9 @@ pub(crate) fn done(claims: Option<&dyn AgyClaims>, args: &Value) -> Result<Value
     let Some(claims) = claims else {
         return Err(ApiError::internal("no antigravity store"));
     };
-    match claims.release(id, claim) {
+    let result = claims.release(id, claim);
+    claims.sweep(now);
+    match result {
         Ok(report) => Ok(json!({"ok": true, "trace": report})),
         Err(RefreshError::InUse) => Err(ApiError::new(ErrorCode::Forbidden, words::agy_in_use())),
         Err(error) => Ok(json!({"ok": false, "code": error.code()})),

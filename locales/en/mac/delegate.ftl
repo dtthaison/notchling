@@ -92,6 +92,18 @@ delegate-claude-retried = Claude hit its limit on { $from }; trying { $to }.
 # Printed on stderr when a delegated Antigravity job runs on a saved login that is not the active one. { $email } is the login's email.
 delegate-agy-account-used = Running on the Antigravity login { $email }.
 
+# Printed on stderr when a delegated Antigravity job hit its limit and is run again on another login. { $from } and { $to } are the logins' emails.
+delegate-agy-retried = Antigravity hit its limit on { $from }; moving to { $to }.
+
+# Printed on stderr when a delegated Antigravity job hit its limit on the login it was given and no other login is tried. { $email } is the login's email.
+delegate-agy-limit-hit = Antigravity hit its limit on { $email }.
+
+# The error of a delegated Antigravity run on another login when Notchling could not note its process, so the run was stopped.
+delegate-agy-not-tracked = Antigravity was stopped: Notchling couldn't keep track of its process on this login.
+
+# Printed on stderr when the files of a delegated Antigravity run, its conversation and logs, could not be copied out of the private home. { $error } is the reason.
+delegate-agy-files-not-kept = The Antigravity run's conversation and logs were not kept: { $error }
+
 # Refusal of delegate agy --account when no saved Antigravity login matches. { $name } is what the caller typed.
 delegate-agy-unknown = No Antigravity login named { $name }.
 

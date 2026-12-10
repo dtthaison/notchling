@@ -88,6 +88,7 @@ pub fn rig(agy: AcpFake) -> Rig {
         agy: agy.clone() as Arc<dyn AcpSpawner>,
         agy_media_root: root.join("agy/brain"),
         agy_home: None,
+        outcome_seen: None,
         capture: Arc::new(|_, _| None),
         depth: 1,
         stop: Arc::new(AtomicBool::new(false)),

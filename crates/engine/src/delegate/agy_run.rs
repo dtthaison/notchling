@@ -301,6 +301,11 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
         ));
     }
     if let Some(home) = &deps.agy_home {
+        env.extend(agy_confine::real_home_env(
+            std::env::var_os("HOME").map(PathBuf::from).as_deref(),
+            home,
+            &|key| std::env::var_os(key).is_some(),
+        ));
         env.push(("HOME".to_string(), home.to_string_lossy().into_owned()));
     }
     let spawned = match deps
@@ -313,6 +318,20 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
             return o;
         }
     };
+    if let Some(home) = &deps.agy_home {
+        let noted = spawned
+            .process
+            .pid()
+            .and_then(|pid| crate::tools::codex::process::start_of(pid).map(|start| (pid, start)))
+            .is_some_and(|(pid, start)| {
+                crate::accounts::antigravity::scoped_home::note_child(home, pid, start).is_ok()
+            });
+        if !noted {
+            spawned.process.killer().kill();
+            o.error = Some(notchling_locale::delegate::agy_not_tracked().into());
+            return o;
+        }
+    }
     o.session = options.session.clone();
     let listener = Arc::new(Listener {
         write: options.write && !deps.tools_off,
