@@ -235,9 +235,11 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     }
+    let cargo_home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
     let places = agy_delegate::Places {
         real_home: &folders.home,
         agy_dir: &folders.antigravity,
+        cargo_home: cargo_home.as_deref(),
     };
     let mut agy_call = agy_delegate::socket_call(&layout.socket, agy_delegate::CALL);
     let agy_job = agy_delegate::job_of(args, &cwd, &folders.home);

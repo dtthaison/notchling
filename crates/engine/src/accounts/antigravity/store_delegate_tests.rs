@@ -267,7 +267,7 @@ fn a_saved_item_replaced_by_a_new_sign_in_wins_once_the_job_is_gone() {
 }
 
 #[test]
-fn a_settle_that_keeps_failing_is_kept_for_a_few_tries_then_freed() {
+fn a_settle_that_keeps_failing_is_kept_for_half_an_hour_then_freed() {
     let rig = setup("settle-cap", true);
     let holder = Holder {
         pid: Some(4242),
@@ -276,13 +276,20 @@ fn a_settle_that_keeps_failing_is_kept_for_a_few_tries_then_freed() {
     };
     let staged = rig.store.delegate_claim_held("2", holder).unwrap();
     write_token(&staged, &a_login());
-    for _ in 1..MAX_SETTLE_TRIES {
+    for _ in 0..10 {
         assert!(rig
             .store
             .delegate_sweep(&|_: &Proc| false, 400.0)
             .is_empty());
         assert!(staged.root.exists());
     }
+    rig.at(300.0 + SETTLE_GIVE_UP_SECS - 1.0);
+    assert!(rig
+        .store
+        .delegate_sweep(&|_: &Proc| false, 400.0)
+        .is_empty());
+    assert!(staged.root.exists());
+    rig.at(300.0 + SETTLE_GIVE_UP_SECS);
     assert_eq!(
         rig.store.delegate_sweep(&|_: &Proc| false, 400.0),
         vec!["2"]
@@ -292,6 +299,29 @@ fn a_settle_that_keeps_failing_is_kept_for_a_few_tries_then_freed() {
         rig.keychain.get(SERVICE, "2").as_deref(),
         Some(b_login().as_str())
     );
+}
+
+#[test]
+fn a_rotated_token_is_never_dropped_while_keychain_writes_fail() {
+    let rig = setup("settle-keychain", true);
+    let holder = Holder {
+        pid: Some(4242),
+        start: None,
+        until: None,
+    };
+    let staged = rig.store.delegate_claim_held("2", holder).unwrap();
+    let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+    write_token(&staged, &rotated);
+    rig.keychain.fail_writes();
+    for step in 0..10 {
+        rig.at(300.0 + f64::from(step) * SETTLE_GIVE_UP_SECS);
+        assert!(rig
+            .store
+            .delegate_sweep(&|_: &Proc| false, 400.0)
+            .is_empty());
+        assert!(staged.root.exists());
+        assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
+    }
 }
 
 #[test]

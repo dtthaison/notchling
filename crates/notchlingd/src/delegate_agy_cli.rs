@@ -1,4 +1,5 @@
 use crate::contract::{self, Failure};
+use notchling_engine::bridge::net::crypto::{hex, random_bytes};
 use notchling_engine::delegate::agy_trust::Files;
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::options::Tool;
@@ -25,7 +26,10 @@ pub(crate) type Call<'a> = dyn FnMut(&str, Value) -> Result<Value, Failure> + 'a
 pub(crate) struct Places<'a> {
     pub real_home: &'a Path,
     pub agy_dir: &'a Path,
+    pub cargo_home: Option<&'a Path>,
 }
+
+pub(crate) const STALE_TEMP_SECS: u64 = 600;
 
 pub(crate) fn wants_agy(args: &[String]) -> bool {
     args.first().and_then(|a| Tool::from_name(a)) == Some(Tool::Agy)
@@ -192,26 +196,89 @@ fn open_source(from: &Path) -> std::io::Result<std::fs::File> {
     options.open(from)
 }
 
-pub(crate) fn copy_new(from: &Path, to: &Path) -> std::io::Result<bool> {
+fn no_link_below(base: &Path, to: &Path) -> std::io::Result<()> {
+    let Some(parent) = to.parent() else {
+        return Err(std::io::Error::other("no folder"));
+    };
+    let below = parent
+        .strip_prefix(base)
+        .map_err(|_| std::io::Error::other(format!("{} is outside", to.display())))?;
+    let mut walked = base.to_path_buf();
+    for part in below.components() {
+        walked.push(part);
+        let meta = std::fs::symlink_metadata(&walked)?;
+        if meta.file_type().is_symlink() {
+            return Err(refused_link(&walked));
+        }
+        if !meta.is_dir() {
+            return Err(std::io::Error::other(format!(
+                "{} is not a folder",
+                walked.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn temp_prefix(name: &std::ffi::OsStr) -> String {
+    format!(".{}.nl-", name.to_string_lossy())
+}
+
+#[cfg(unix)]
+fn ours(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    meta.uid() == unsafe { libc::geteuid() }
+}
+
+#[cfg(not(unix))]
+fn ours(_meta: &std::fs::Metadata) -> bool {
+    true
+}
+
+fn remove_stale_temps(folder: &Path, prefix: &str) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with(prefix) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        let old = meta
+            .modified()
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|age| age.as_secs() >= STALE_TEMP_SECS);
+        if meta.is_file() && ours(&meta) && old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+pub(crate) fn copy_new(from: &Path, base: &Path, to: &Path) -> std::io::Result<bool> {
+    no_link_below(base, to)?;
     if std::fs::symlink_metadata(to).is_ok() {
         return Ok(false);
     }
     let mut source = open_source(from)?;
-    let Some(name) = to.file_name() else {
+    let (Some(name), Some(folder)) = (to.file_name(), to.parent()) else {
         return Err(std::io::Error::other("no file name"));
     };
-    let temp = to.with_file_name(format!(
-        ".{}.nl-{}",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
+    let prefix = temp_prefix(name);
+    remove_stale_temps(folder, &prefix);
+    let random = random_bytes(12).map_err(|_| std::io::Error::other("no random source"))?;
+    let temp = folder.join(format!("{prefix}{}", hex(&random)));
     let mut target = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temp)?;
     let written = std::io::copy(&mut source, &mut target).and_then(|_| target.sync_all());
     drop(target);
-    let placed = written.and_then(|()| std::fs::hard_link(&temp, to));
+    let placed = written
+        .and_then(|()| no_link_below(base, to))
+        .and_then(|()| std::fs::hard_link(&temp, to));
     let _ = std::fs::remove_file(&temp);
     match placed {
         Ok(()) => Ok(true),
@@ -220,7 +287,7 @@ pub(crate) fn copy_new(from: &Path, to: &Path) -> std::io::Result<bool> {
     }
 }
 
-fn copy_tree(from: &Path, to: &Path, errors: &mut Vec<String>) -> usize {
+fn copy_tree(from: &Path, base: &Path, to: &Path, errors: &mut Vec<String>) -> usize {
     if let Err(e) = enter_dir(to) {
         errors.push(e.to_string());
         return 0;
@@ -239,9 +306,9 @@ fn copy_tree(from: &Path, to: &Path, errors: &mut Vec<String>) -> usize {
         };
         let target = to.join(entry.file_name());
         if kind.is_dir() {
-            copied += copy_tree(&entry.path(), &target, errors);
+            copied += copy_tree(&entry.path(), base, &target, errors);
         } else if kind.is_file() {
-            match copy_new(&entry.path(), &target) {
+            match copy_new(&entry.path(), base, &target) {
                 Ok(true) => copied += 1,
                 Ok(false) => {}
                 Err(e) => errors.push(format!("{}: {e}", entry.path().display())),
@@ -264,7 +331,7 @@ pub(crate) fn keep_run_files(scoped_agy: &Path, real_agy: &Path) -> (usize, Vec<
             errors.push(e.to_string());
             break;
         }
-        copied += copy_tree(&from, &real_agy.join(name), &mut errors);
+        copied += copy_tree(&from, real_agy, &real_agy.join(name), &mut errors);
     }
     (copied, errors)
 }
@@ -430,6 +497,13 @@ fn seed_gitconfig(real_home: &Path, scoped_home: &Path) -> std::io::Result<()> {
     .map_err(|e| std::io::Error::other(e.to_string()))
 }
 
+pub(crate) fn real_cargo(cargo_home: Option<&Path>, real_home: &Path) -> PathBuf {
+    match cargo_home {
+        Some(path) if !path.as_os_str().is_empty() => path.to_path_buf(),
+        _ => real_home.join(".cargo"),
+    }
+}
+
 pub(crate) fn point_at(
     deps: &mut Deps,
     target: &AgyTarget,
@@ -442,7 +516,7 @@ pub(crate) fn point_at(
     seed_gitconfig(places.real_home, &target.home)
         .and_then(|()| {
             notchling_engine::delegate::agy_confine::seed_cargo(
-                &places.real_home.join(".cargo"),
+                &real_cargo(places.cargo_home, places.real_home),
                 &target.home,
             )
         })

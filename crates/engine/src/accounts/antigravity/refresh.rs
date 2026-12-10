@@ -161,7 +161,7 @@ fn token_value(login: &str, key: &str) -> Option<Value> {
         .cloned()
 }
 
-fn refresh_token_of(login: &str) -> Option<String> {
+pub(super) fn refresh_token_of(login: &str) -> Option<String> {
     token_value(login, "refresh_token")?
         .as_str()
         .filter(|t| !t.is_empty())

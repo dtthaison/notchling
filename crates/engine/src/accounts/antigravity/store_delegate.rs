@@ -1,4 +1,4 @@
-use super::refresh::{same_login, AgyJob, Trace, VERSION_LIMIT};
+use super::refresh::{refresh_token_of, same_login, AgyJob, Trace, VERSION_LIMIT};
 use super::*;
 use crate::accounts::antigravity::cli_usage;
 use crate::accounts::antigravity::isolation;
@@ -16,10 +16,10 @@ pub struct Claim {
     live_before: Option<String>,
     token: String,
     holder: Holder,
-    tries: u32,
+    first_failed: Option<f64>,
 }
 
-pub const MAX_SETTLE_TRIES: u32 = 5;
+pub const SETTLE_GIVE_UP_SECS: f64 = 1800.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Holder {
@@ -64,6 +64,14 @@ fn unsaved(trace: &Trace) -> Result<(), RefreshError> {
     } else {
         Ok(())
     }
+}
+
+fn holds_rotation(id: &str, saved: &str, texts: &[String]) -> bool {
+    let before = refresh_token_of(saved);
+    texts.iter().any(|text| {
+        login::account_in(text).is_some_and(|a| a.id == id)
+            && refresh_token_of(text).is_some_and(|after| before.as_deref() != Some(after.as_str()))
+    })
 }
 
 fn names(login: &Option<String>, id: &str) -> bool {
@@ -118,7 +126,7 @@ impl AntigravityStore {
                 live_before,
                 token,
                 holder,
-                tries: 0,
+                first_failed: None,
             },
         );
         Ok(staged)
@@ -213,10 +221,13 @@ impl AntigravityStore {
         mut claim: Claim,
         error: RefreshError,
         sweeping: bool,
+        rotated: bool,
     ) -> Result<Value, RefreshError> {
-        claim.tries += 1;
+        let now = (self.deps.clock)();
+        let since = *claim.first_failed.get_or_insert(now);
         let stale = matches!(self.saved_copy(id), Ok(saved) if saved.as_deref() != Some(claim.saved.as_str()));
-        if sweeping && (stale || claim.tries >= MAX_SETTLE_TRIES) {
+        let expired = !rotated && now - since >= SETTLE_GIVE_UP_SECS;
+        if sweeping && (stale || expired) {
             scoped_home::clear(&claim.root);
             return Err(error);
         }
@@ -240,6 +251,7 @@ impl AntigravityStore {
         scoped.keep();
         let live_after = self.read_login();
         let leaked = names(&live_after, id) && !same_login(&live_after, &claim.live_before);
+        let rotated = holds_rotation(id, &claim.saved, &tokens.texts);
         let mut trace = Trace::default();
         if leaked {
             lock(&self.inner).refresh_off = Some(RefreshError::LiveChanged);
@@ -247,7 +259,7 @@ impl AntigravityStore {
                 .settle(id, &claim.saved, &tokens.texts, &mut trace, false)
                 .and_then(|()| unsaved(&trace));
             if let Err(error) = settled {
-                return self.failed(id, claim, error, sweeping);
+                return self.failed(id, claim, error, sweeping, rotated);
             }
             scoped_home::clear(&claim.root);
             return Err(RefreshError::LiveChanged);
@@ -256,7 +268,7 @@ impl AntigravityStore {
             .settle_staged(id, &claim.saved, &tokens.texts, &mut trace)
             .and_then(|()| unsaved(&trace));
         if let Err(error) = settled {
-            return self.failed(id, claim, error, sweeping);
+            return self.failed(id, claim, error, sweeping, rotated);
         }
         let cleanup = scoped_home::clear(&claim.root);
         let mut report = trace.to_json();

@@ -150,8 +150,9 @@ impl Spawner for RealSpawner {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        let group = cfg!(unix) && env.iter().any(|(key, _)| key == "HOME");
         #[cfg(unix)]
-        if env.iter().any(|(key, _)| key == "HOME") {
+        if group {
             std::os::unix::process::CommandExt::process_group(&mut command, 0);
         }
         let mut child = command.spawn().map_err(|e| e.to_string())?;
@@ -195,7 +196,11 @@ impl Spawner for RealSpawner {
             let _ = tx.send(Output::Closed(last));
         });
         Ok(Spawned {
-            process: Box::new(RealProcess { stdin, child }),
+            process: Box::new(RealProcess {
+                stdin,
+                child,
+                group,
+            }),
             output: rx,
         })
     }
@@ -223,6 +228,7 @@ fn reap(child: &Mutex<Child>) {
 struct RealProcess {
     stdin: Option<ChildStdin>,
     child: Arc<Mutex<Child>>,
+    group: bool,
 }
 
 impl ToolProcess for RealProcess {
@@ -239,7 +245,7 @@ impl ToolProcess for RealProcess {
     }
 
     fn killer(&self) -> Arc<dyn Killer> {
-        Arc::new(ChildKiller(self.child.clone()))
+        Arc::new(ChildKiller(self.child.clone(), self.group))
     }
 
     fn close_input(&mut self) {
@@ -251,11 +257,26 @@ impl ToolProcess for RealProcess {
     }
 }
 
-struct ChildKiller(Arc<Mutex<Child>>);
+struct ChildKiller(Arc<Mutex<Child>>, bool);
+
+#[cfg(unix)]
+fn kill_group(leader: u32) {
+    if let Ok(pgid) = libc::pid_t::try_from(leader) {
+        if pgid > 0 {
+            unsafe { libc::killpg(pgid, libc::SIGKILL) };
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_group(_leader: u32) {}
 
 impl Killer for ChildKiller {
     fn kill(&self) {
         let mut child = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if self.1 {
+            kill_group(child.id());
+        }
         let _ = child.kill();
     }
 }
@@ -263,7 +284,7 @@ impl Killer for ChildKiller {
 impl Drop for RealProcess {
     fn drop(&mut self) {
         self.stdin = None;
-        ChildKiller(self.child.clone()).kill();
+        ChildKiller(self.child.clone(), self.group).kill();
     }
 }
 
@@ -279,6 +300,46 @@ mod tests {
 
     fn line(s: &str) -> Output {
         Output::Line(s.to_string())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_home_run_is_killed_with_its_whole_group() {
+        let dir = std::env::temp_dir().join(format!("nl-acp-group-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let spawner = RealSpawner::new(&dir);
+        let pidfile = dir.join("grandchild");
+        let script = format!("/bin/sleep 30 & echo $! > {}; wait", pidfile.display());
+        let env = vec![("HOME".to_string(), dir.to_string_lossy().into_owned())];
+        let spawned = spawner
+            .spawn_with_env(
+                "/bin/sh",
+                &["-c".to_string(), script],
+                &dir.to_string_lossy(),
+                &env,
+            )
+            .unwrap();
+        let begun = std::time::Instant::now();
+        let mut grandchild: Option<libc::pid_t> = None;
+        while grandchild.is_none() && begun.elapsed() < std::time::Duration::from_secs(5) {
+            grandchild = std::fs::read_to_string(&pidfile)
+                .ok()
+                .and_then(|t| t.trim().parse().ok());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let grandchild = grandchild.unwrap();
+        spawned.process.killer().kill();
+        let begun = std::time::Instant::now();
+        let mut gone = false;
+        while !gone && begun.elapsed() < std::time::Duration::from_secs(5) {
+            gone = unsafe { libc::kill(grandchild, 0) } != 0;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if !gone {
+            unsafe { libc::kill(grandchild, libc::SIGKILL) };
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(gone, "the grandchild outlived the kill");
     }
 
     #[test]

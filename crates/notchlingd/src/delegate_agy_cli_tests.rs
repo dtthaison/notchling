@@ -66,6 +66,7 @@ fn the_cli_claims_runs_in_the_private_home_and_releases_with_its_claim() {
     let places = Places {
         real_home: &home,
         agy_dir: &agy_dir,
+        cargo_home: None,
     };
     let given = args(&[
         "agy",
@@ -147,6 +148,7 @@ fn follow_failing(
     let places = Places {
         real_home: &home,
         agy_dir: &agy_dir,
+        cargo_home: None,
     };
     let mut sent: Vec<(String, Value)> = Vec::new();
     let mut call = |op: &str, body: Value| -> Result<Value, Failure> {
@@ -296,6 +298,7 @@ fn a_private_home_turns_off_switching_the_active_login_on_a_limit() {
     let places = Places {
         real_home: &home,
         agy_dir: &agy_dir,
+        cargo_home: None,
     };
     point_at(&mut deps, &login("b", &root.join("b/home")), &places).unwrap();
     assert!(deps.quota_switch.is_none());
@@ -314,6 +317,7 @@ fn a_refused_login_exits_4_and_nothing_runs_or_is_released() {
     let places = Places {
         real_home: &home,
         agy_dir: &home,
+        cargo_home: None,
     };
     let failure = begin(
         &mut call,
@@ -343,6 +347,7 @@ fn without_an_account_or_on_the_active_login_the_job_runs_as_before() {
     let places = Places {
         real_home: &home,
         agy_dir: &home,
+        cargo_home: None,
     };
     let plain = begin(&mut call, &mut deps, (&args(&["agy", "x"]), &root), &places).unwrap();
     let codex = begin(
@@ -393,6 +398,7 @@ fn the_workspace_is_trusted_in_the_private_settings_and_never_in_the_real_ones()
     let places = Places {
         real_home: &home,
         agy_dir: &agy_dir,
+        cargo_home: None,
     };
     point_at(&mut deps, &target, &places).unwrap();
     let files = deps.agy_trust.clone().unwrap();
@@ -514,6 +520,7 @@ fn the_private_home_gets_a_gitconfig_without_credential_helpers() {
     let places = Places {
         real_home: &home,
         agy_dir: &agy_dir,
+        cargo_home: None,
     };
     let scoped = root.join("b/home");
     point_at(&mut deps, &login("b", &scoped), &places).unwrap();
@@ -554,12 +561,98 @@ fn a_source_that_is_a_symlink_is_not_followed_and_a_failed_copy_leaves_no_temp()
     std::os::unix::fs::symlink(&secret, &link).unwrap();
     let to = root.join("out/copied");
     std::fs::create_dir_all(root.join("out")).unwrap();
-    assert!(copy_new(&link, &to).is_err());
+    assert!(copy_new(&link, &root, &to).is_err());
     assert!(!to.exists());
     let folder = root.join("a-folder");
     std::fs::create_dir_all(&folder).unwrap();
-    assert!(copy_new(&folder, &to).is_err());
+    assert!(copy_new(&folder, &root, &to).is_err());
     assert!(!to.exists());
     let left: Vec<_> = std::fs::read_dir(root.join("out")).unwrap().collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_private_cargo_home_links_the_caches_of_the_users_cargo_home_when_set() {
+    let root = scratch("cargo-home");
+    let mut deps = deps_in(&root);
+    let home = root.join("home");
+    let agy_dir = home.join(".gemini/antigravity-cli");
+    let custom = root.join("custom-cargo");
+    std::fs::create_dir_all(custom.join("registry")).unwrap();
+    std::fs::create_dir_all(custom.join("git")).unwrap();
+    std::fs::create_dir_all(home.join(".cargo/registry")).unwrap();
+    let places = Places {
+        real_home: &home,
+        agy_dir: &agy_dir,
+        cargo_home: Some(&custom),
+    };
+    let scoped = root.join("b/home");
+    point_at(&mut deps, &login("b", &scoped), &places).unwrap();
+    assert_eq!(
+        std::fs::read_link(scoped.join(".cargo/registry")).unwrap(),
+        custom.join("registry")
+    );
+    assert_eq!(
+        std::fs::read_link(scoped.join(".cargo/git")).unwrap(),
+        custom.join("git")
+    );
+    assert_eq!(real_cargo(None, &home), home.join(".cargo"));
+    assert_eq!(real_cargo(Some(Path::new("")), &home), home.join(".cargo"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_in_any_folder_below_the_antigravity_folder_is_refused() {
+    let root = scratch("deep-link");
+    let real = root.join("real");
+    let outside = root.join("outside");
+    std::fs::create_dir_all(real.join("brain")).unwrap();
+    std::fs::create_dir_all(outside.join("sub")).unwrap();
+    std::os::unix::fs::symlink(&outside, real.join("brain/conv")).unwrap();
+    let source = root.join("source");
+    std::fs::write(&source, "data").unwrap();
+    let to = real.join("brain/conv/sub/file");
+    assert!(copy_new(&source, &real, &to).is_err());
+    assert!(!outside.join("sub/file").exists());
+    let left: Vec<_> = std::fs::read_dir(outside.join("sub")).unwrap().collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_temporary_name_is_random_and_a_stale_one_of_ours_is_removed() {
+    let root = scratch("stale-temp");
+    let out = root.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let source = root.join("source");
+    std::fs::write(&source, "data").unwrap();
+    let fixed = out.join(format!(".file.nl-{}", std::process::id()));
+    let stale = out.join(".file.nl-0123abcd");
+    let fresh = out.join(".file.nl-fresh");
+    let long_ago =
+        std::time::SystemTime::now() - std::time::Duration::from_secs(STALE_TEMP_SECS + 60);
+    for path in [&fixed, &stale] {
+        std::fs::File::create(path)
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+    }
+    std::fs::write(&fresh, "").unwrap();
+    let to = out.join("file");
+    assert!(copy_new(&source, &root, &to).unwrap());
+    assert_eq!(std::fs::read_to_string(&to).unwrap(), "data");
+    assert!(!fixed.exists());
+    assert!(!stale.exists());
+    assert!(fresh.exists());
+    let mut names: Vec<String> = std::fs::read_dir(&out)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        vec![".file.nl-fresh".to_string(), "file".to_string()]
+    );
 }
