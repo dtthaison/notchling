@@ -37,10 +37,42 @@ impl Fetch {
     }
 }
 
+pub struct Reading {
+    pub fetch: Fetch,
+    pub others: Vec<(String, Snapshot)>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Ask<'a> {
+    pub expected_email: Option<&'a str>,
+    pub known: &'a [String],
+    pub now: f64,
+}
+
 enum Tried {
     Got(Snapshot),
-    Foreign,
+    Foreign(Option<(String, Snapshot)>),
     Down,
+}
+
+fn note(
+    result: Tried,
+    foreign: &mut bool,
+    others: &mut Vec<(String, Snapshot)>,
+) -> Option<Snapshot> {
+    match result {
+        Tried::Got(snapshot) => Some(snapshot),
+        Tried::Foreign(other) => {
+            *foreign = true;
+            if let Some((email, snapshot)) = other {
+                if !others.iter().any(|(e, _)| e.eq_ignore_ascii_case(&email)) {
+                    others.push((email, snapshot));
+                }
+            }
+            None
+        }
+        Tried::Down => None,
+    }
 }
 
 const SERVERS: [(&[&str], bool); 3] = [
@@ -159,19 +191,30 @@ pub fn fetch(
     expected_email: Option<&str>,
     now: f64,
 ) -> Fetch {
+    let ask = Ask {
+        expected_email,
+        known: &[],
+        now,
+    };
+    fetch_reading(procs, http, hub_dir, ask).fetch
+}
+
+pub fn fetch_reading(
+    procs: &dyn Procs,
+    http: &dyn HttpClient,
+    hub_dir: &Path,
+    ask: Ask,
+) -> Reading {
     let mut foreign = false;
+    let mut others: Vec<(String, Snapshot)> = vec![];
     let mut tried: Vec<String> = vec![];
     for hub in hubs(procs, hub_dir) {
-        match fetch_ports(
-            http,
-            &[hub.https_port],
-            Some(&hub.token),
-            expected_email,
-            now,
-        ) {
-            Tried::Got(snapshot) => return Fetch::Got(snapshot),
-            Tried::Foreign => foreign = true,
-            Tried::Down => {}
+        let result = fetch_ports(http, &[hub.https_port], Some(&hub.token), ask);
+        if let Some(snapshot) = note(result, &mut foreign, &mut others) {
+            return Reading {
+                fetch: Fetch::Got(snapshot),
+                others,
+            };
         }
         tried.push(hub.pid);
     }
@@ -191,18 +234,21 @@ pub fn fetch(
             } else {
                 None
             };
-            match fetch_from(procs, http, &pid, csrf.as_deref(), expected_email, now) {
-                Tried::Got(snapshot) => return Fetch::Got(snapshot),
-                Tried::Foreign => foreign = true,
-                Tried::Down => {}
+            let result = fetch_from(procs, http, &pid, csrf.as_deref(), ask);
+            if let Some(snapshot) = note(result, &mut foreign, &mut others) {
+                return Reading {
+                    fetch: Fetch::Got(snapshot),
+                    others,
+                };
             }
         }
     }
-    if foreign {
+    let fetch = if foreign {
         Fetch::Foreign
     } else {
         Fetch::Unreachable
-    }
+    };
+    Reading { fetch, others }
 }
 
 fn fetch_from(
@@ -210,35 +256,44 @@ fn fetch_from(
     http: &dyn HttpClient,
     pid: &str,
     csrf: Option<&str>,
-    expected_email: Option<&str>,
-    now: f64,
+    ask: Ask,
 ) -> Tried {
-    fetch_ports(http, &ports(procs, pid), csrf, expected_email, now)
+    fetch_ports(http, &ports(procs, pid), csrf, ask)
 }
 
-fn fetch_ports(
-    http: &dyn HttpClient,
-    ports: &[u16],
-    csrf: Option<&str>,
-    expected_email: Option<&str>,
-    now: f64,
-) -> Tried {
+fn fetch_ports(http: &dyn HttpClient, ports: &[u16], csrf: Option<&str>, ask: Ask) -> Tried {
     for &port in ports {
         let Some(status_data) = post(http, "GetUserStatus", port, csrf) else {
             continue;
         };
         let (email, plan) = parse_status(&status_data);
-        if let Some(expected) = expected_email {
+        let quota = || {
+            post(http, "RetrieveUserQuotaSummary", port, csrf)
+                .and_then(|d| parse_usage(&d, ask.now))
+        };
+        if let Some(expected) = ask.expected_email {
             if !email
                 .as_deref()
                 .is_some_and(|email| email.eq_ignore_ascii_case(expected))
             {
-                return Tried::Foreign;
+                let other = email
+                    .filter(|e| ask.known.iter().any(|k| k.eq_ignore_ascii_case(e)))
+                    .map(|e| {
+                        (
+                            e,
+                            Snapshot {
+                                plan,
+                                usage: quota(),
+                            },
+                        )
+                    });
+                return Tried::Foreign(other);
             }
         }
-        let usage =
-            post(http, "RetrieveUserQuotaSummary", port, csrf).and_then(|d| parse_usage(&d, now));
-        return Tried::Got(Snapshot { plan, usage });
+        return Tried::Got(Snapshot {
+            plan,
+            usage: quota(),
+        });
     }
     Tried::Down
 }
