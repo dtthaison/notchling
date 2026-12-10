@@ -239,6 +239,8 @@ impl SettingsView {
         }
         if page == Page::Delivery {
             self.show_delivery(cx);
+        }
+        if page == Page::Checks {
             self.show_checks(cx);
         }
         if page == Page::Activity {

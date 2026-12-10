@@ -64,3 +64,59 @@ fn text_names_layers_items_and_evidence() {
     assert!(shown.contains("  no   dead-code (optional)"));
     assert!(text(&json!({"scorecards": []})).starts_with("No scorecards yet"));
 }
+
+#[test]
+fn request_approval_sends_the_set_the_folder_and_the_card_options() {
+    let cwd = std::env::temp_dir().join("w");
+    let (body, _) = ask_body(
+        &words(&[
+            "request-approval",
+            "--set",
+            "full",
+            "app",
+            "--reason",
+            "the gate needs it",
+            "--key",
+            "k1",
+            "--expires-in",
+            "60",
+            "--dry-run",
+        ]),
+        &cwd,
+    )
+    .expect("body");
+    assert_eq!(body["path"], cwd.join("app").display().to_string());
+    assert_eq!(body["set"], "full");
+    assert_eq!(body["consent"]["reason"], "the gate needs it");
+    assert_eq!(body["consent"]["key"], "k1");
+    assert_eq!(body["consent"]["expiresInMs"], 60_000);
+    assert_eq!(
+        crate::consent_ops::options(&body),
+        (
+            Some("the gate needs it".to_string()),
+            Some(60_000),
+            Some("k1".to_string())
+        )
+    );
+    assert_eq!(body["dryRun"], true);
+}
+
+#[test]
+fn request_approval_defaults_to_the_current_folder_and_needs_a_set() {
+    let cwd = std::env::temp_dir().join("w");
+    let (body, _) = ask_body(&words(&["request-approval", "--set", "fast"]), &cwd).expect("body");
+    assert_eq!(body["path"], cwd.display().to_string());
+    assert!(body.get("dryRun").is_none());
+    assert!(body["consent"].get("key").is_none());
+    assert!(ask_body(&words(&["request-approval"]), &cwd).is_err());
+    assert!(ask_body(
+        &words(&["request-approval", "--set", "fast", "a", "b"]),
+        &cwd
+    )
+    .is_err());
+    let elsewhere = std::env::temp_dir().join("x").join("y");
+    let shown = elsewhere.display().to_string();
+    let (abs, _) =
+        ask_body(&words(&["request-approval", "--set", "fast", &shown]), &cwd).expect("absolute");
+    assert_eq!(abs["path"], shown);
+}

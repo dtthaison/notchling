@@ -201,6 +201,7 @@ fn pages_and_hooks_use_messages() {
             "permissions",
             "organizations",
             "delivery",
+            "checks",
             "activity"
         ],
         "an element id never changes with the language"

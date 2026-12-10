@@ -330,6 +330,7 @@ pub mod ops {
     pub const CHECKS_CONFIG_GET: &str = "checks.config.get";
     pub const CHECKS_CONFIG_APPROVE: &str = "checks.config.approve";
     pub const CHECKS_RUN: &str = "checks.run";
+    pub const CHECKS_APPROVAL_REQUEST: &str = "checks.approval.request";
     pub const DELIVERY_TRAIN_LOG: &str = "delivery.train.log";
     pub const DELIVERY_GATE_STATUS: &str = "delivery.gate.status";
     pub const PROJECTS_LIST: &str = "projects.list";

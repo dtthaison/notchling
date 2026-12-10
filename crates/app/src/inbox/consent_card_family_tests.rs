@@ -487,3 +487,43 @@ fn a_delivery_train_card_says_what_turns_on_and_why_it_was_held() {
         "Resume the delivery train for octo/hello. It was held: three builds failed in a row."
     );
 }
+
+#[test]
+fn a_check_set_card_shows_the_steps_the_files_and_the_hash_it_is_bound_to() {
+    let args = json!({
+        "set": "fast",
+        "project": "/Users/me/app",
+        "steps": "lint: cargo clippy; test: cargo test",
+        "files": ".notchling/checks.json, scripts/check.sh 0123456789abcdef0123456789abcdef",
+        "hash": "0123456789abcdef0123456789abcdef",
+        "network": false,
+        "writes": "",
+        "env": "PATH",
+    });
+    assert_eq!(
+        fact_line_of("consent-checks-approve", &args),
+        "Approve the fast check set of /Users/me/app on this Mac. Steps: lint: cargo clippy; test: cargo test. Approval holds only for SHA-256 0123456789abcdef0123456789abcdef; any change to the files below needs a new one. Network: blocked. May write: none. Environment passed: PATH. Files hashed: .notchling/checks.json, scripts/check.sh 0123456789abcdef0123456789abcdef."
+    );
+}
+
+#[test]
+fn a_check_set_card_never_cuts_what_runs() {
+    let long = "s: make x; ".repeat(400);
+    let args = json!({
+        "set": "fast",
+        "project": "/Users/me/app",
+        "steps": long,
+        "files": ".notchling/checks.json",
+        "hash": "0123456789abcdef",
+        "network": true,
+        "writes": "target",
+        "env": "",
+    });
+    let line = fact_line_of("consent-checks-approve", &args);
+    assert!(!line.contains('\u{2026}'), "{line}");
+    assert!(
+        !line.contains("make x; s: make x; s: make x; s: make x"),
+        "{line}"
+    );
+    assert!(line.contains("Settings > Checks"), "{line}");
+}

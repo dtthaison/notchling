@@ -51,6 +51,7 @@ pub fn extras(read: &dyn Fn(&str) -> Option<Value>) -> Vec<(Page, Section)> {
             footer: None,
         },
     ));
+    all.push((Page::Checks, checks_section()));
     let costs = costs_rows(read);
     if !costs.is_empty() {
         all.push((
@@ -63,6 +64,38 @@ pub fn extras(read: &dyn Fn(&str) -> Option<Value>) -> Vec<(Page, Section)> {
         ));
     }
     all
+}
+
+pub const CHECKS_ROWS: [&str; 4] = [
+    "checksScorecard",
+    "checksSets",
+    "checksApproval",
+    "checksLastRun",
+];
+
+pub fn checks_section() -> Section {
+    let titles = [
+        t::settings::checks_scorecard(),
+        t::settings::checks_sets(),
+        t::settings::checks_approval(),
+        t::settings::checks_last_run(),
+    ];
+    Section {
+        title: t::settings::page_checks(),
+        rows: CHECKS_ROWS
+            .into_iter()
+            .zip(titles)
+            .map(|(key, title)| Row {
+                key,
+                title,
+                field: Field::ReadOnly {
+                    value: String::new(),
+                    note: None,
+                },
+            })
+            .collect(),
+        footer: None,
+    }
 }
 
 #[cfg(any(target_os = "macos", test))]

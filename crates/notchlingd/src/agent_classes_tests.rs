@@ -180,6 +180,7 @@ const ACTS: &[&str] = &[
     ops::AGENT_MCP_REQUEST,
     ops::CLAUDE_MCP_REQUEST,
     ops::DELIVERY_TRAIN_ASK,
+    ops::CHECKS_APPROVAL_REQUEST,
     ops::CHECKS_RUN,
     ops::CLUSTER_ADMIN_REQUEST,
     ops::ACCOUNTS_REQUEST,
