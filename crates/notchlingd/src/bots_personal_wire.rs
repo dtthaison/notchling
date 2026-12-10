@@ -149,3 +149,45 @@ impl HoldSource {
         holds
     }
 }
+
+pub fn notice_item(
+    n: &crate::bots_personal_ops::runner::BotNotice,
+) -> notchling_engine::inbox::Item {
+    use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
+    Item {
+        id: n.id.clone(),
+        kind: Kind::Notice,
+        title: n.title.clone(),
+        detail: n.detail.clone(),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms: n.at,
+        expires_ms: Some(n.at + 7 * 86_400_000),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: notchling_locale::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+pub fn bind_routines(personal: &Arc<PersonalOps>, wired: &Wired) {
+    let inbox = wired.inbox.clone();
+    personal.bind_notify(Arc::new(move |n| {
+        inbox.raise(notice_item(&n), None);
+    }));
+    let scheduled = personal.clone();
+    wired.awake.bind_scheduled(Box::new(move || {
+        scheduled.awake_wanted(crate::acting_ops::now_ms())
+    }));
+    if let Some(bots) = wired.bots.get() {
+        bots.add_sweep(Arc::new(crate::bots_personal_ops::runner::RoutineSweep(
+            personal.clone(),
+        )));
+    }
+}

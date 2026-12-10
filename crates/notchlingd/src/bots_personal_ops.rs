@@ -67,6 +67,7 @@ pub struct PersonalOps {
     unreconciled: Mutex<Option<String>>,
     sweep_errors: Mutex<Vec<String>>,
     skill_home: OnceLock<PathBuf>,
+    notify: OnceLock<runner::Notify>,
 }
 
 fn refused(e: &PersonalError) -> ApiError {
@@ -184,6 +185,7 @@ impl PersonalOps {
             unreconciled: Mutex::new(None),
             sweep_errors: Mutex::new(Vec::new()),
             skill_home: OnceLock::new(),
+            notify: OnceLock::new(),
         })
     }
 
@@ -956,6 +958,9 @@ mod more;
 
 #[path = "bots_personal_routines.rs"]
 mod routines_ops;
+
+#[path = "bots_personal_runner.rs"]
+pub mod runner;
 
 #[path = "bots_personal_turns.rs"]
 mod turns;

@@ -187,3 +187,31 @@ bots-assistant-journal-days = { $count ->
     [one] { $day } · 1 day kept
    *[other] { $day } · { $count } days kept
 }
+
+# Inbox notice when a reminder is due. $bot is the bot's name.
+bots-assistant-reminder-title = Reminder from { $bot }
+# Inbox notice when a routine ends. $bot is the bot's name, $routine the routine's id.
+bots-assistant-routine-title = { $bot }: { $routine }
+# Added under a routine's reply when its checks still failed after the retries.
+bots-assistant-routine-issues = This reply still fails its checks:
+# Inbox notice when a routine ended without a reply.
+bots-assistant-routine-empty = This routine ended without a reply.
+# Once-a-day Inbox notice. $bot is the bot's name.
+bots-assistant-digest-title = { $bot } today
+# Lines of the day's notice. $count is how many.
+bots-assistant-digest-routines = { $count ->
+    [one] 1 routine ran
+   *[other] { $count } routines ran
+}
+bots-assistant-digest-dropped = { $count ->
+    [one] 1 routine was skipped while the Mac slept
+   *[other] { $count } routines were skipped while the Mac slept
+}
+bots-assistant-digest-reminders = { $count ->
+    [one] 1 reminder
+   *[other] { $count } reminders
+}
+bots-assistant-digest-remembered = { $count ->
+    [one] Remembered 1 thing
+   *[other] Remembered { $count } things
+}
