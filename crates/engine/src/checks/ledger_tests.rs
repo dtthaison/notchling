@@ -521,3 +521,56 @@ fn write_it_is_refused_for_never_ruled_and_a_running_builder() {
     ledger.ruled("/p", &other.key, "LINT-Y").unwrap();
     assert!(ledger.accept("/p", &other.key).is_err());
 }
+
+#[test]
+fn a_proposed_row_from_before_proposed_ms_is_stamped_not_raised() {
+    let dir = temp("legacy");
+    let ledger = Ledger::new(&dir);
+    let print = tool_code("clippy", "x");
+    for (at, s) in [(T0, "a"), (T0 + 1, "b"), (T0 + 2, "c")] {
+        ledger.record_quiet("/p", &print, hit(at, s)).unwrap();
+    }
+    ledger.propose("/p", &print.key, T0).unwrap();
+    let path = dir.join(FILE);
+    let mut rows: Vec<serde_json::Value> =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    rows[0].as_object_mut().unwrap().remove("proposedMs");
+    std::fs::write(&path, serde_json::to_vec(&rows).unwrap()).unwrap();
+    let now = T0 + 20 * DAY_MS;
+    for (at, s) in [(now - 2, "d"), (now - 1, "e"), (now, "f")] {
+        ledger.record_quiet("/p", &print, hit(at, s)).unwrap();
+    }
+    assert!(ledger.sweep(now).unwrap().is_empty());
+    assert_eq!(ledger.get("/p", &print.key).unwrap().proposed_ms, Some(now));
+    let lapsed = now + (CARD_DAYS + 1) * DAY_MS;
+    for (at, s) in [(lapsed - 2, "g"), (lapsed - 1, "h"), (lapsed, "i")] {
+        ledger.record_quiet("/p", &print, hit(at, s)).unwrap();
+    }
+    assert_eq!(ledger.sweep(lapsed).unwrap().len(), 1);
+}
+
+#[test]
+fn accept_with_sets_the_builder_in_the_same_step() {
+    let dir = temp("accept-with");
+    let ledger = Ledger::new(&dir);
+    let print = tool_code("clippy", "x");
+    ledger.record_quiet("/p", &print, hit(T0, "a")).unwrap();
+    let running = |row: &Row| {
+        Some(Builder {
+            tool: "agy".to_string(),
+            branch: format!("b{}", row.builder.is_some()),
+            folder: "/w".to_string(),
+            started_ms: T0,
+            state: BuildState::Running,
+            model: None,
+            code: None,
+            error: None,
+            head: None,
+            pull: None,
+        })
+    };
+    let row = ledger.accept_with("/p", &print.key, running).unwrap();
+    assert_eq!(row.state, State::Accepted);
+    assert_eq!(row.builder.unwrap().branch, "bfalse");
+    assert!(ledger.accept_with("/p", &print.key, running).is_err());
+}

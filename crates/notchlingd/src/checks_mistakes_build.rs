@@ -1,4 +1,3 @@
-use crate::checks_ops::Clock;
 use crate::cluster_dispatch_delegate::DelegateRunner;
 use notchling_engine::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
 use std::path::{Path, PathBuf};
@@ -181,15 +180,20 @@ impl Launcher {
         }
     }
 
-    pub fn start(
+    pub fn pick(&self, tool: Option<&str>) -> Result<Pick, String> {
+        self.picker
+            .get()
+            .ok_or_else(|| "no Delegation pool on this daemon".to_string())
+            .and_then(|picker| pick_of(&picker.picks(ROLE), tool))
+    }
+
+    pub fn builder_for(
         &self,
         row: &Row,
-        root: &Path,
-        brief: &Path,
+        pick: &Result<Pick, String>,
         tool: Option<&str>,
-        clock: &Clock,
+        started_ms: i64,
     ) -> Builder {
-        let started_ms = clock();
         let branch = match &row.builder {
             Some(_) => format!("{}-{}", branch_for(&row.fingerprint), started_ms / 1000),
             None => branch_for(&row.fingerprint),
@@ -199,39 +203,52 @@ impl Launcher {
             .as_deref()
             .map(|d| folder_for(d, &branch))
             .unwrap_or_default();
-        let pick = self
-            .picker
-            .get()
-            .ok_or_else(|| "no Delegation pool on this daemon".to_string())
-            .and_then(|picker| pick_of(&picker.picks(ROLE), tool));
-        let mut builder = Builder {
+        let (state, error) = match pick {
+            Ok(_) => (BuildState::Running, None),
+            Err(e) => (BuildState::Failed, Some(e.clone())),
+        };
+        Builder {
             tool: pick
                 .as_ref()
                 .map(|p| p.0.clone())
                 .unwrap_or_else(|_| tool.unwrap_or_default().to_string()),
-            branch: branch.clone(),
+            branch,
             folder: folder.display().to_string(),
             started_ms,
-            state: BuildState::Running,
+            state,
             model: pick.as_ref().ok().map(|p| p.1.clone()),
             code: None,
-            error: None,
+            error,
             head: None,
             pull: None,
-        };
-        let save = |builder: &Builder| {
-            if let Some(ledger) = &self.ledger {
-                let _ = ledger.set_builder(&row.project, &row.fingerprint, builder.clone());
-            }
-        };
-        save(&builder);
-        let launched = pick.and_then(|pick| self.launch(row, root, brief, &pick, &branch, &folder));
-        if let Err(error) = launched {
-            builder.state = BuildState::Failed;
-            builder.error = Some(error);
-            save(&builder);
         }
-        builder
+    }
+
+    pub fn fail(&self, row: &Row, error: String) {
+        let (Some(ledger), Some(mine)) = (&self.ledger, row.builder.as_ref()) else {
+            return;
+        };
+        let _ = ledger.update(&row.project, &row.fingerprint, |kept| {
+            if let Some(builder) = kept.builder.as_mut().filter(|b| b.branch == mine.branch) {
+                builder.state = BuildState::Failed;
+                builder.error = Some(error);
+            }
+            Ok(())
+        });
+    }
+
+    pub fn start(&self, row: &Row, root: &Path, brief: &Path, pick: &Pick) {
+        let Some(builder) = row
+            .builder
+            .as_ref()
+            .filter(|b| b.state == BuildState::Running)
+        else {
+            return;
+        };
+        let (branch, folder) = (builder.branch.clone(), PathBuf::from(&builder.folder));
+        if let Err(error) = self.launch(row, root, brief, pick, &branch, &folder) {
+            self.fail(row, error);
+        }
     }
 
     fn launch(

@@ -570,6 +570,49 @@ impl crate::cluster_dispatch_delegate::DelegateRunner for SlowDelegate {
     }
 }
 
+struct SlowPool;
+
+impl crate::checks_mistakes_build::Picker for SlowPool {
+    fn picks(&self, role: &str) -> Vec<crate::checks_mistakes_build::Pick> {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        FakePool.picks(role)
+    }
+}
+
+#[test]
+fn two_write_its_racing_start_one_builder() {
+    let r = Arc::new(rig("race"));
+    std::fs::create_dir_all(r.dir.join("project").join(".git")).unwrap();
+    let slow = Arc::new(SlowDelegate {
+        go: std::sync::Mutex::new(false),
+        seen: std::sync::Mutex::new(Vec::new()),
+    });
+    let trees = Arc::new(FakeWorktrees::default());
+    r.checks
+        .link_builder(slow.clone(), trees.clone(), Arc::new(SlowPool));
+    r.record("a");
+    let gate = Arc::new(std::sync::Barrier::new(2));
+    let racers: Vec<_> = (0..2)
+        .map(|_| {
+            let (r, gate) = (r.clone(), gate.clone());
+            std::thread::spawn(move || {
+                let write = json!({"path": r.project(), "fingerprint": "clippy:needless_borrow", "answer": "write"});
+                gate.wait();
+                r.checks
+                    .call(&agent(), ops::CHECKS_MISTAKES_ANSWER, &write)
+                    .is_ok()
+            })
+        })
+        .collect();
+    let won: Vec<bool> = racers.into_iter().map(|h| h.join().unwrap()).collect();
+    assert_eq!(won.iter().filter(|w| **w).count(), 1, "{won:?}");
+    assert_eq!(trees.added.lock().unwrap().len(), 1);
+    let list = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+    assert_eq!(list["mistakes"][0]["builder"]["state"], "running");
+    *slow.go.lock().unwrap() = true;
+    wait(&r);
+}
+
 #[test]
 fn write_it_is_refused_while_running_and_a_retry_takes_a_new_branch() {
     let r = rig("retry");

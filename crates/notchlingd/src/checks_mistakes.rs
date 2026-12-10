@@ -258,18 +258,27 @@ pub fn apply(
             {
                 return Err(crate::checks_mistakes_build::no_clone(project));
             }
-            let row = ledger.accept(project, fingerprint)?;
+            let pick = launcher.map(|l| l.pick(want.tool));
+            let started_ms = clock();
+            let row = ledger.accept_with(project, fingerprint, |row| {
+                launcher
+                    .zip(pick.as_ref())
+                    .map(|(l, p)| l.builder_for(row, p, want.tool, started_ms))
+            })?;
             let text = brief(&row, map_of(want.root).as_deref(), now_ms);
-            let dir = data_dir.ok_or_else(|| "checks has no data folder".to_string())?;
-            let saved = save_brief(dir, &row, &text)?;
-            if let Some(launcher) = launcher {
-                launcher.start(
-                    &row,
-                    Path::new(want.root),
-                    Path::new(&saved),
-                    want.tool,
-                    clock,
-                );
+            let saved = data_dir
+                .ok_or_else(|| "checks has no data folder".to_string())
+                .and_then(|dir| save_brief(dir, &row, &text));
+            let saved = match (saved, launcher) {
+                (Ok(saved), _) => saved,
+                (Err(error), Some(launcher)) => {
+                    launcher.fail(&row, error.clone());
+                    return Err(error);
+                }
+                (Err(error), None) => return Err(error),
+            };
+            if let (Some(launcher), Some(Ok(pick))) = (launcher, pick.as_ref()) {
+                launcher.start(&row, Path::new(want.root), Path::new(&saved), pick);
             }
             let row = ledger.get(project, fingerprint).unwrap_or(row);
             Ok((row, Some(saved)))

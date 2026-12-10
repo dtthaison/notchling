@@ -164,6 +164,17 @@ pub enum BuildState {
     Failed,
 }
 
+fn stamp(rows: &mut BTreeMap<String, Row>, now_ms: i64) -> bool {
+    let mut stamped = false;
+    for row in rows.values_mut() {
+        if row.state == State::Proposed && row.proposed_ms.is_none() {
+            row.proposed_ms = Some(now_ms);
+            stamped = true;
+        }
+    }
+    stamped
+}
+
 pub fn repeats(kept: &Hit, new: &Hit) -> bool {
     kept.session == new.session
         && kept.source == new.source
@@ -236,7 +247,7 @@ impl Row {
                 .is_none_or(|at| now_ms - at >= DECLINE_DAYS * DAY_MS),
             State::Proposed => self
                 .proposed_ms
-                .is_none_or(|at| now_ms - at >= CARD_DAYS * DAY_MS),
+                .is_some_and(|at| now_ms - at >= CARD_DAYS * DAY_MS),
             _ => false,
         }
     }
@@ -742,6 +753,7 @@ impl Ledger {
         let _held = self.guard();
         let mut rows = self.load()?;
         let mut raised = Vec::new();
+        let stamped = stamp(&mut rows, now_ms);
         for row in rows.values_mut() {
             if row.due(now_ms) && row.may_propose(now_ms) {
                 row.state = State::Proposed;
@@ -749,7 +761,7 @@ impl Ledger {
                 raised.push(row.clone());
             }
         }
-        if !raised.is_empty() {
+        if stamped || !raised.is_empty() {
             self.write(&rows)?;
         }
         Ok(raised)
@@ -764,6 +776,9 @@ impl Ledger {
     ) -> Result<Option<Row>, String> {
         let _held = self.guard();
         let mut rows = self.load()?;
+        if let Some(now) = now_ms {
+            stamp(&mut rows, now);
+        }
         let id = row_id(project, &print.key);
         if !rows.contains_key(&id) && rows.len() >= MAX_ROWS {
             evict(&mut rows);
@@ -848,6 +863,13 @@ impl Ledger {
     }
 
     pub fn accept(&self, project: &str, fingerprint: &str) -> Result<Row, String> {
+        self.accept_with(project, fingerprint, |_| None)
+    }
+
+    pub fn accept_with<F>(&self, project: &str, fingerprint: &str, plan: F) -> Result<Row, String>
+    where
+        F: FnOnce(&Row) -> Option<Builder>,
+    {
         self.update(project, fingerprint, |row| {
             if matches!(row.state, State::Never | State::Ruled) {
                 return Err(format!("the fingerprint is {}", row.state.as_str()));
@@ -860,6 +882,9 @@ impl Ledger {
                 return Err("a builder is already writing this check".to_string());
             }
             row.state = State::Accepted;
+            if let Some(builder) = plan(row) {
+                row.builder = Some(builder);
+            }
             Ok(())
         })
     }

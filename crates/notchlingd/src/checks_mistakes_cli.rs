@@ -202,6 +202,22 @@ mod tests {
     }
 
     #[test]
+    fn the_words_are_in_the_ftl_file() {
+        let ftl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("locales")
+            .join("en")
+            .join("mac")
+            .join("settings.ftl");
+        let text = std::fs::read_to_string(ftl).unwrap();
+        for key in ["none", "count", "card", "brief"] {
+            let line = format!("\nsettings-checks-mistakes-{key} = ");
+            assert!(text.contains(&line), "{key}");
+        }
+    }
+
+    #[test]
     fn text_comes_from_the_locale() {
         assert_eq!(
             text_for(&json!({"mistakes": []})),
