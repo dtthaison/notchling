@@ -46,6 +46,44 @@ pub struct ChecksModel {
     pub gate_retries: std::collections::BTreeMap<String, u32>,
     pub slot: Option<bool>,
     pub gate_busy: bool,
+    pub mistakes: Vec<MistakeRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MistakeRow {
+    pub project: String,
+    pub fingerprint: String,
+    pub line: String,
+    pub dot: Dot,
+}
+
+pub fn mistake_state(state: &str) -> &'static str {
+    match state {
+        "proposed" => t::settings::checks_mistakes_proposed(),
+        "accepted" => t::settings::checks_mistakes_accepted(),
+        "ruled" => t::settings::checks_mistakes_ruled(),
+        "declined" => t::settings::checks_mistakes_declined(),
+        "never" => t::settings::checks_mistakes_never(),
+        _ => t::settings::checks_mistakes_seen(),
+    }
+}
+
+pub fn mistake_row(row: &Value) -> Option<MistakeRow> {
+    let num = |key: &str| row.get(key).and_then(Value::as_i64).unwrap_or(0);
+    let state = row.get("state").and_then(Value::as_str).unwrap_or("seen");
+    let count = t::settings::checks_mistakes_count(num("count"), num("threshold"), num("sessions"));
+    let dot = match state {
+        "proposed" | "accepted" => Dot::Partial,
+        "ruled" => Dot::Good,
+        "seen" if num("count") >= num("threshold") => Dot::Missing,
+        _ => Dot::Muted,
+    };
+    Some(MistakeRow {
+        project: row.get("project")?.as_str()?.to_owned(),
+        fingerprint: row.get("fingerprint")?.as_str()?.to_owned(),
+        line: t::settings::checks_mistakes_line(&count, mistake_state(state)),
+        dot,
+    })
 }
 
 pub fn layer_title(layer: Layer) -> &'static str {
@@ -326,5 +364,22 @@ impl ChecksModel {
 
     pub fn needs_slot(&self) -> bool {
         self.slot == Some(false) && !self.gate_on.is_empty()
+    }
+
+    pub fn set_mistakes(&mut self, reply: &Value) {
+        self.mistakes = reply
+            .get("mistakes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(mistake_row)
+            .collect();
+    }
+
+    pub fn mistakes_of(&self, project: &str) -> Vec<&MistakeRow> {
+        self.mistakes
+            .iter()
+            .filter(|m| m.project == project)
+            .collect()
     }
 }

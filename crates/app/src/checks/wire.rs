@@ -30,3 +30,10 @@ pub fn scan(project: &str) -> Request {
         args: json!({ "path": project }),
     }
 }
+
+pub fn mistakes() -> Request {
+    Request {
+        op: ops::CHECKS_MISTAKES_LIST,
+        args: json!({}),
+    }
+}

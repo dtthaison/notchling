@@ -131,6 +131,11 @@ impl ChecksView {
                 view.model.set_gate(&reply);
             }
         });
+        self.ask(wire::mistakes(), cx, |view, reply| {
+            if let Ok(reply) = reply {
+                view.model.set_mistakes(&reply);
+            }
+        });
     }
 
     fn flip_gate(&mut self, cx: &mut Context<Self>) {
@@ -203,6 +208,46 @@ impl ChecksView {
                 .child(words)
                 .child(flip),
         )
+    }
+
+    fn mistakes_card(&self, project: &str, a: Appearance) -> Div {
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(label(
+                t::settings::checks_mistakes_title(),
+                TypeRole::Heading,
+                Ink::Text,
+                a,
+            ))
+            .child(label(
+                t::settings::checks_mistakes_intro(),
+                TypeRole::Meta,
+                Ink::TextFaint,
+                a,
+            ));
+        let rows = self.model.mistakes_of(project);
+        if rows.is_empty() {
+            body = body.child(label(
+                t::settings::checks_mistakes_none(),
+                TypeRole::Meta,
+                Ink::TextMuted,
+                a,
+            ));
+        }
+        for row in rows {
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(dot(row.dot, a))
+                    .child(label(&row.fingerprint, TypeRole::Label, Ink::Text, a))
+                    .child(label(&row.line, TypeRole::Meta, Ink::TextFaint, a)),
+            );
+        }
+        card(a).p(px(SPACE[2])).child(body)
     }
 
     fn rescan(&mut self, cx: &mut Context<Self>) {
@@ -329,6 +374,7 @@ impl Render for ChecksView {
                 .child(rescan),
         );
         page = page.child(self.gate_card(&card.project, a, cx));
+        page = page.child(self.mistakes_card(&card.project, a));
         if self.model.scanning {
             page = page.child(label(
                 t::settings::checks_scanning(),

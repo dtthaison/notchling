@@ -1604,6 +1604,29 @@ settings-checks-gate-turn-off = Turn Off
 # Shown when a project has the gate on but Claude Code's Stop hook isn't installed yet.
 settings-checks-gate-needs-hook = Install Hook in Settings > Agents to add the Stop hook.
 
+# Heading of the mistake ledger on the Checks page: failures that keep coming back.
+settings-checks-mistakes-title = Repeated Mistakes
+
+# Under that heading: what the list is.
+settings-checks-mistakes-intro = Failures from the gate, CI, reviews and the guard. When one repeats, an Inbox card offers to make it a check.
+
+# Shown when the project has no repeated mistakes.
+settings-checks-mistakes-none = No repeated mistakes yet.
+
+# One line under a mistake. $count is how often it failed in the last 14 days, $threshold how often it must fail before the card, $sessions in how many sessions.
+settings-checks-mistakes-count = { NUMBER($count) } of { NUMBER($threshold) } in { NUMBER($sessions) } sessions
+
+# A mistake's line: $count is the line above, $state one of the states below.
+settings-checks-mistakes-line = { $count } · { $state }
+
+# The state of a mistake, shown after its count.
+settings-checks-mistakes-seen = Watching
+settings-checks-mistakes-proposed = Card raised
+settings-checks-mistakes-accepted = Builder writing it
+settings-checks-mistakes-ruled = Now a check
+settings-checks-mistakes-declined = Not now
+settings-checks-mistakes-never = Never
+
 # When the scorecard was read; $at is a date and time.
 settings-checks-scanned-at = Read { $at }
 
