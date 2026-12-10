@@ -152,10 +152,6 @@ pub struct Origin<'a> {
     pub now: i64,
 }
 
-pub fn text_sha(text: &str) -> String {
-    hex(&Sha256::digest(text.as_bytes()))
-}
-
 fn sha_of(files: &[(String, String)]) -> String {
     let mut sorted: Vec<&(String, String)> = files.iter().collect();
     sorted.sort_by(|a, b| a.0.cmp(&b.0));

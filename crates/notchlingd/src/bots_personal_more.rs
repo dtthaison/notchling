@@ -132,17 +132,13 @@ fn parts_json(parts: &[CardPart]) -> Value {
         .collect()
 }
 
-fn soul_card(head: Vec<String>, lines: Vec<CardPart>) -> (String, Value) {
+fn soul_card(head: Vec<String>, lines: Vec<CardPart>) -> Value {
     let mut parts: Vec<CardPart> = head.into_iter().map(CardPart::Line).collect();
     parts.extend(lines);
-    parts.push(CardPart::Line(String::new()));
     parts.push(CardPart::Line(
         words::bots_soul_grants_nothing().to_string(),
     ));
-    (
-        skills::parts_text(&parts).trim_end().to_string(),
-        parts_json(&parts),
-    )
+    parts_json(&parts)
 }
 
 impl PersonalOps {
@@ -163,8 +159,8 @@ impl PersonalOps {
             action,
             (organization, bot),
             (stable, apply),
-            text,
-            None,
+            json!({"bot": bot, "text": text}),
+            false,
         )
     }
 
@@ -176,12 +172,12 @@ impl PersonalOps {
         action: BotChangeAction,
         (organization, bot): (&str, &str),
         (stable, apply): (Value, Value),
-        text: &str,
-        parts: Option<Value>,
+        shown: Value,
+        private: bool,
     ) -> Result<Consent, ApiError> {
-        let mut shown = json!({"bot": bot, "text": text});
-        if let Some(parts) = parts {
-            shown["parts"] = parts;
+        let mut change = json!({"action": action, "apply": apply});
+        if private {
+            change["private"] = json!(true);
         }
         let consent = self.consent()?;
         let session = session_of(&consent.who(caller))?;
@@ -196,7 +192,7 @@ impl PersonalOps {
             kind: BOT_CHANGE,
             target: format!("{}:{organization}/{bot}", action.line()),
             request,
-            change: json!({"action": action, "apply": apply}),
+            change,
             facts: json!([fact(action.line(), shown)]),
             reason,
             expires_in_ms,
@@ -260,7 +256,7 @@ impl PersonalOps {
                     .is_some_and(|root| within(&real, Path::new(root)))
         });
         if own || project {
-            return Ok((real.to_string_lossy().into_owned(), project));
+            return Ok((real.to_string_lossy().into_owned(), project && !own));
         }
         Err(outside())
     }
@@ -341,9 +337,9 @@ impl PersonalOps {
         self.switch.check()?;
         let from = text_of(args, "from").ok_or_else(|| bad(FROM_USAGE))?;
         let (home, _) = self.open(caller, args)?;
-        let read = match caller.tier {
-            Tier::App => from.to_string(),
-            _ => self.agent_may_read(caller, from)?.0,
+        let (read, text) = match caller.tier {
+            Tier::App => (from.to_string(), true),
+            _ => self.agent_may_read(caller, from)?,
         };
         let (bundle, source, origin) = source_of(&read)?;
         if caller.tier == Tier::App {
@@ -381,8 +377,8 @@ impl PersonalOps {
             BotChangeAction::Skill,
             (home.organization(), home.bot()),
             (stable, apply),
-            &skills::parts_text(&parts),
-            Some(parts_json(&parts)),
+            json!({"bot": home.bot(), "parts": parts_json(&parts)}),
+            !text,
         )?;
         skills::stage(&self.data, &home, &bundle, Some(&row.id)).map_err(|e| skill_refused(&e))?;
         Ok(json!({
@@ -410,10 +406,10 @@ impl PersonalOps {
         let rows = skills::load_rows(&self.store, &home).map_err(|e| skill_refused(&e))?;
         let now = rows.iter().find(|r| r.name == bundle.name);
         if !text {
-            let files: Vec<Value> = bundle
+            let files: Vec<String> = bundle
                 .files
                 .iter()
-                .map(|(name, body)| json!({"name": skills::shown_name(name), "sha256": skills::text_sha(body)}))
+                .map(|(name, _)| skills::shown_name(name))
                 .collect();
             return Ok(json!({
                 "bot": home.bot(),
@@ -616,15 +612,15 @@ impl PersonalOps {
         let apply = json!({"op": ops::BOTS_SOUL_APPLY, "args": {
             "bot": home.bot(), "organization": home.organization(), "text": text,
             "base": base}});
-        let (shown_text, parts) = soul_card(vec![words::bots_soul_base(&base.to_string())], lines);
+        let parts = soul_card(vec![words::bots_soul_base(&base.to_string())], lines);
         let row = self.card_with(
             caller,
             args,
             BotChangeAction::Soul,
             (home.organization(), home.bot()),
             (stable, apply),
-            &shown_text,
-            Some(parts),
+            json!({"bot": home.bot(), "parts": parts}),
+            false,
         )?;
         Ok(
             json!({"applied": false, "base": base, "changes": changes, "card": shown(self.consent()?, &row)}),
@@ -655,7 +651,7 @@ impl PersonalOps {
             "organization": home.organization(), "to": to, "base": base});
         let apply = json!({"op": ops::BOTS_SOUL_APPLY, "args": {
             "bot": home.bot(), "organization": home.organization(), "to": to, "base": base}});
-        let (shown_text, parts) = soul_card(
+        let parts = soul_card(
             vec![
                 words::bots_soul_back(&to.to_string()),
                 words::bots_soul_base(&base.to_string()),
@@ -668,8 +664,8 @@ impl PersonalOps {
             BotChangeAction::Soul,
             (home.organization(), home.bot()),
             (stable, apply),
-            &shown_text,
-            Some(parts),
+            json!({"bot": home.bot(), "parts": parts}),
+            false,
         )?;
         Ok(
             json!({"applied": false, "to": to, "base": base, "changes": changes, "card": shown(self.consent()?, &row)}),

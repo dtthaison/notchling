@@ -529,6 +529,43 @@ impl InboxPanelView {
             .part("Inbox Row", a, cx)
     }
 
+    fn ruled_more(
+        &self,
+        card: &ConsentCard,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> (bool, Option<Div>) {
+        let all = self.family.ruled_all(&card.id);
+        let hidden = super::consent_ruled::capped(&card.ruled, all).1;
+        if hidden == 0 {
+            return (all, None);
+        }
+        let id = card.id.clone();
+        let show = compact_button(
+            SharedString::from(format!("consent-ruled-show-all-{id}")),
+            t::consent::bots_show_all(),
+            ButtonKind::Secondary,
+            PartState::Rest,
+            a,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.family.show_ruled(&id);
+            cx.notify();
+        }));
+        let more = div()
+            .flex()
+            .items_center()
+            .gap(px(SPACE[1]))
+            .child(label(
+                &t::consent::bots_hidden(hidden),
+                TypeRole::Meta,
+                Ink::Needs,
+                a,
+            ))
+            .child(show);
+        (all, Some(more))
+    }
+
     fn consent_row(
         &mut self,
         row: &Row,
@@ -573,7 +610,7 @@ impl InboxPanelView {
             .gap(px(SPACE[1]))
             .border_b(px(1.0))
             .border_color(hsla(Ink::Hairline.color(a)))
-            .child(card_body(row, card, a))
+            .child(card_body(row, card, self.ruled_more(card, a, cx), a))
             .children(self.family_block(card, window, a, cx))
             .children(self.error_line(&row.id, a))
             .child(

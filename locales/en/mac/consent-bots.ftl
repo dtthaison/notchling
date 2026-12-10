@@ -74,6 +74,13 @@ consent-bots-soul = Change how { $bot } talks: { $text }
 consent-bots-skill-head = Give { $bot } this skill. A skill says how, never what it may do:
 # Heading of a soul card on the Mac, drawn above the changes, which sit inside a rule. $bot is the bot's name.
 consent-bots-soul-head = Change how { $bot } talks:
+# Line under a long skill or soul text on a card while it is cut. $count is how many lines are not shown.
+consent-bots-hidden = { $count ->
+    [one] 1 line not shown
+   *[other] { $count } lines not shown
+}
+# Button beside that line that shows the whole text.
+consent-bots-show-all = Show All
 # What a request does: an agent asks to set up the built-in Assistant, with no grants and no triggers. $bot is the bot's name, $text what is set up.
 consent-bots-personal = Set up { $bot }: { $text }
 # On a skill card, first: the files of the skill folder that are not copied (scripts, links, other files). $names is the list of file names.

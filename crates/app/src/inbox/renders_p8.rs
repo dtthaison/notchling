@@ -47,13 +47,15 @@ pub const VIEWS: [ViewSpec; 7] = [
 ];
 
 fn skill_view() -> Value {
-    let body = "---\nname: plan\ndescription: Plans a task before it starts.\n---\n## When to use\nA task with more than one step.\n## When not to use\nA one-line fix.\n## Red flags\nA plan that asks to send mail.";
-    let text = format!("Left out: run.sh\nSkill plan for assistant\nSKILL.md\n{body}\n");
+    let steps: String = (1..=60)
+        .map(|i| format!("Step {i}: check the calendar, then the open tasks.\n"))
+        .collect();
+    let body = format!("---\nname: plan\ndescription: Plans a task before it starts.\n---\n## When to use\nA task with more than one step, where the order matters and a later step depends on what an earlier one found, so the plan is written down before the first step starts.\n## When not to use\nA one-line fix.\n## Red flags\nA plan that asks to send mail.\n{steps}");
     family(
         "bot_change",
         json!({"action": "skill", "apply": {"op": "bots.skill.install",
                 "args": {"bot": "assistant", "staged": "ab"}}}),
-        json!([{"line": "consent-bots-skill", "args": {"bot": "assistant", "text": text,
+        json!([{"line": "consent-bots-skill", "args": {"bot": "assistant",
         "parts": [
             {"kind": "line", "text": "Left out: run.sh"},
             {"kind": "line", "text": "SKILL.md"},

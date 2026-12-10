@@ -1,6 +1,9 @@
 use notchling_locale as t;
 use serde_json::Value;
 
+pub const RULED_LINES: usize = 8;
+pub const RULED_CHARS: usize = 4_000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuledPart {
     pub quote: bool,
@@ -48,4 +51,43 @@ pub fn of(view: &Value) -> Vec<RuledPart> {
         })
         .flatten()
         .collect()
+}
+
+pub fn capped(parts: &[RuledPart], all: bool) -> (Vec<RuledPart>, usize) {
+    if all {
+        return (parts.to_vec(), 0);
+    }
+    let (mut lines, mut chars, mut hidden) = (RULED_LINES, RULED_CHARS, 0);
+    let mut out = Vec::new();
+    for part in parts {
+        if !part.quote {
+            out.push(part.clone());
+            continue;
+        }
+        let mut kept = Vec::new();
+        for line in part.text.lines() {
+            let n = line.chars().count();
+            if lines == 0 || chars == 0 {
+                hidden += 1;
+            } else if n > chars {
+                kept.push(format!(
+                    "{}\u{2026}",
+                    line.chars().take(chars).collect::<String>()
+                ));
+                hidden += 1;
+                chars = 0;
+            } else {
+                kept.push(line.to_owned());
+                lines -= 1;
+                chars -= n;
+            }
+        }
+        if !kept.is_empty() {
+            out.push(RuledPart {
+                quote: true,
+                text: kept.join("\n"),
+            });
+        }
+    }
+    (out, hidden)
 }

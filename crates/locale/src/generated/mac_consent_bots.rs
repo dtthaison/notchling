@@ -21,154 +21,164 @@ pub mod words {
             crate::format(Text(42804, 3), &[Arg::Str(tools), Arg::Str(days)])
         }
 
-        pub fn bots_install(count: impl Into<Num>, template: &str) -> String {
-            crate::format(Text(42804, 4), &[Arg::Num(count.into()), Arg::Str(template)])
+        pub fn bots_hidden(count: impl Into<Num>) -> String {
+            crate::format(Text(42804, 4), &[Arg::Num(count.into())])
         }
 
-        pub const BOTS_MARK: Text = Text(42804, 5);
+        pub fn bots_install(count: impl Into<Num>, template: &str) -> String {
+            crate::format(Text(42804, 5), &[Arg::Num(count.into()), Arg::Str(template)])
+        }
+
+        pub const BOTS_MARK: Text = Text(42804, 6);
 
         pub fn bots_mark() -> &'static str {
             BOTS_MARK.get()
         }
 
         pub fn bots_personal(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 6), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 7), &[Arg::Str(bot), Arg::Str(text)])
         }
 
-        pub const BOTS_PERSONAL_WHAT: Text = Text(42804, 7);
+        pub const BOTS_PERSONAL_WHAT: Text = Text(42804, 8);
 
         pub fn bots_personal_what() -> &'static str {
             BOTS_PERSONAL_WHAT.get()
         }
 
         pub fn bots_plan(issue: &str, project: &str) -> String {
-            crate::format(Text(42804, 8), &[Arg::Str(issue), Arg::Str(project)])
+            crate::format(Text(42804, 9), &[Arg::Str(issue), Arg::Str(project)])
         }
 
         pub fn bots_project(project: &str) -> String {
-            crate::format(Text(42804, 9), &[Arg::Str(project)])
+            crate::format(Text(42804, 10), &[Arg::Str(project)])
         }
 
         pub fn bots_remember(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 10), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 11), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_remove(bot: &str) -> String {
-            crate::format(Text(42804, 11), &[Arg::Str(bot)])
+            crate::format(Text(42804, 12), &[Arg::Str(bot)])
         }
 
-        pub const BOTS_REPLAY: Text = Text(42804, 12);
+        pub const BOTS_REPLAY: Text = Text(42804, 13);
 
         pub fn bots_replay() -> &'static str {
             BOTS_REPLAY.get()
         }
 
         pub fn bots_repository(repo: &str) -> String {
-            crate::format(Text(42804, 13), &[Arg::Str(repo)])
+            crate::format(Text(42804, 14), &[Arg::Str(repo)])
         }
 
         pub fn bots_root(root: &str) -> String {
-            crate::format(Text(42804, 14), &[Arg::Str(root)])
+            crate::format(Text(42804, 15), &[Arg::Str(root)])
         }
 
         pub fn bots_say(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 15), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 16), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_schedule(schedule: &str, zone: &str) -> String {
-            crate::format(Text(42804, 16), &[Arg::Str(schedule), Arg::Str(zone)])
+            crate::format(Text(42804, 17), &[Arg::Str(schedule), Arg::Str(zone)])
         }
 
         pub fn bots_shortcut(project: &str) -> String {
-            crate::format(Text(42804, 17), &[Arg::Str(project)])
-        }
-
-        pub fn bots_shortcut_off(project: &str) -> String {
             crate::format(Text(42804, 18), &[Arg::Str(project)])
         }
 
-        pub fn bots_shortcut_on(project: &str) -> String {
+        pub fn bots_shortcut_off(project: &str) -> String {
             crate::format(Text(42804, 19), &[Arg::Str(project)])
         }
 
+        pub fn bots_shortcut_on(project: &str) -> String {
+            crate::format(Text(42804, 20), &[Arg::Str(project)])
+        }
+
+        pub const BOTS_SHOW_ALL: Text = Text(42804, 21);
+
+        pub fn bots_show_all() -> &'static str {
+            BOTS_SHOW_ALL.get()
+        }
+
         pub fn bots_skill(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 20), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 22), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_skill_file(name: &str) -> String {
-            crate::format(Text(42804, 21), &[Arg::Str(name)])
+            crate::format(Text(42804, 23), &[Arg::Str(name)])
         }
 
         pub fn bots_skill_head(bot: &str) -> String {
-            crate::format(Text(42804, 22), &[Arg::Str(bot)])
+            crate::format(Text(42804, 24), &[Arg::Str(bot)])
         }
 
         pub fn bots_skill_left_out(names: &str) -> String {
-            crate::format(Text(42804, 23), &[Arg::Str(names)])
+            crate::format(Text(42804, 25), &[Arg::Str(names)])
         }
 
         pub fn bots_skill_remove(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 24), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 26), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_skill_replaces(name: &str, bot: &str) -> String {
-            crate::format(Text(42804, 25), &[Arg::Str(name), Arg::Str(bot)])
+            crate::format(Text(42804, 27), &[Arg::Str(name), Arg::Str(bot)])
         }
 
         pub fn bots_skill_sha(sha: &str) -> String {
-            crate::format(Text(42804, 26), &[Arg::Str(sha)])
+            crate::format(Text(42804, 28), &[Arg::Str(sha)])
         }
 
         pub fn bots_soul(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 27), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 29), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_soul_back(version: &str) -> String {
-            crate::format(Text(42804, 28), &[Arg::Str(version)])
+            crate::format(Text(42804, 30), &[Arg::Str(version)])
         }
 
         pub fn bots_soul_base(version: &str) -> String {
-            crate::format(Text(42804, 29), &[Arg::Str(version)])
+            crate::format(Text(42804, 31), &[Arg::Str(version)])
         }
 
-        pub const BOTS_SOUL_BODY: Text = Text(42804, 30);
+        pub const BOTS_SOUL_BODY: Text = Text(42804, 32);
 
         pub fn bots_soul_body() -> &'static str {
             BOTS_SOUL_BODY.get()
         }
 
         pub fn bots_soul_field(field: &str, old: &str, new: &str) -> String {
-            crate::format(Text(42804, 31), &[Arg::Str(field), Arg::Str(old), Arg::Str(new)])
+            crate::format(Text(42804, 33), &[Arg::Str(field), Arg::Str(old), Arg::Str(new)])
         }
 
-        pub const BOTS_SOUL_GRANTS_NOTHING: Text = Text(42804, 32);
+        pub const BOTS_SOUL_GRANTS_NOTHING: Text = Text(42804, 34);
 
         pub fn bots_soul_grants_nothing() -> &'static str {
             BOTS_SOUL_GRANTS_NOTHING.get()
         }
 
         pub fn bots_soul_head(bot: &str) -> String {
-            crate::format(Text(42804, 33), &[Arg::Str(bot)])
+            crate::format(Text(42804, 35), &[Arg::Str(bot)])
         }
 
         pub fn bots_work_approve(project: &str) -> String {
-            crate::format(Text(42804, 34), &[Arg::Str(project)])
-        }
-
-        pub fn bots_work_priority(project: &str) -> String {
-            crate::format(Text(42804, 35), &[Arg::Str(project)])
-        }
-
-        pub fn bots_work_reject(project: &str) -> String {
             crate::format(Text(42804, 36), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_retry(project: &str) -> String {
+        pub fn bots_work_priority(project: &str) -> String {
             crate::format(Text(42804, 37), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_steer(project: &str) -> String {
+        pub fn bots_work_reject(project: &str) -> String {
             crate::format(Text(42804, 38), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_retry(project: &str) -> String {
+            crate::format(Text(42804, 39), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_steer(project: &str) -> String {
+            crate::format(Text(42804, 40), &[Arg::Str(project)])
         }
     }
 }
@@ -180,6 +190,7 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-grant",
         "consent-bots-grant-none",
         "consent-bots-grant-read",
+        "consent-bots-hidden",
         "consent-bots-install",
         "consent-bots-mark",
         "consent-bots-personal",
@@ -196,6 +207,7 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-shortcut",
         "consent-bots-shortcut-off",
         "consent-bots-shortcut-on",
+        "consent-bots-show-all",
         "consent-bots-skill",
         "consent-bots-skill-file",
         "consent-bots-skill-head",
@@ -222,6 +234,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("They may use "), Part::Str(0), Part::Lit(" and run "), Part::Str(1), Part::Lit(". This lasts "), Part::Str(2), Part::Lit(" days.")]),
             Body::Parts(&[Part::Lit("They use no tools and run no commands. This lasts "), Part::Str(0), Part::Lit(" days.")]),
             Body::Parts(&[Part::Lit("They may use "), Part::Str(0), Part::Lit(". This lasts "), Part::Str(1), Part::Lit(" days.")]),
+            Body::Plural(0, &[(Cat::One, &[Part::Lit("1 line not shown")]), (Cat::Other, &[Part::Int(0), Part::Lit(" lines not shown")])]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("Sets up "), Part::Int(0), Part::Lit(" bot from the "), Part::Str(1), Part::Lit(" template")]), (Cat::Other, &[Part::Lit("Sets up "), Part::Int(0), Part::Lit(" bots from the "), Part::Str(1), Part::Lit(" template")])]),
             Body::Plain("Change what work this machine can take"),
             Body::Parts(&[Part::Lit("Set up "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
@@ -238,6 +251,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Change whether small plans in "), Part::Str(0), Part::Lit(" need approval")]),
             Body::Parts(&[Part::Lit("Ask for approval of every plan in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Let small plans in "), Part::Str(0), Part::Lit(" skip approval when they stay in the merge zone")]),
+            Body::Plain("Show All"),
             Body::Parts(&[Part::Lit("Give "), Part::Str(0), Part::Lit(" this skill. A skill says how, never what it may do: "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("File "), Part::Str(0), Part::Lit(":")]),
             Body::Parts(&[Part::Lit("Give "), Part::Str(0), Part::Lit(" this skill. A skill says how, never what it may do:")]),

@@ -664,8 +664,10 @@ fn a_link_swapped_in_after_the_check_is_refused_as_a_link() {
     let data = temp_dir();
     let src = data.join("swap");
     write(&src, SKILL_FILE, &skill("swap", "x"));
-    std::os::unix::fs::symlink(src.join(SKILL_FILE), src.join("other.md")).expect("link");
+    std::fs::write(src.join("other.md"), "a file when the folder opens").expect("file");
     let dir = Dir::open_root(&src).expect("open");
+    std::fs::remove_file(src.join("other.md")).expect("remove");
+    std::os::unix::fs::symlink(src.join(SKILL_FILE), src.join("other.md")).expect("link");
     let err = dir
         .open_file(std::ffi::OsStr::new("other.md"))
         .expect_err("a link");

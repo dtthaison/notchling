@@ -542,8 +542,8 @@ fn a_long_skill_reaches_a_mac_only_card_whole() {
     let id = opened["card"]["request"]["id"].as_str().expect("id");
     let row = cards.consent.get_row(id).expect("row");
     assert_eq!(format!("{:?}", row.answer_on), "Mac");
-    let text = row.facts[0]["args"]["text"].as_str().expect("text");
-    assert!(text.contains("\u{2502} Step 0.") && text.contains("\u{2502} Step 1499."));
+    let text = row.facts[0]["args"]["parts"].to_string();
+    assert!(text.contains("Step 0.") && text.contains("Step 1499."));
     assert!(text.chars().count() > body.chars().count());
 }
 
@@ -670,10 +670,7 @@ fn an_agent_previews_text_only_from_its_own_project_and_names_from_the_owners_fo
     assert!(shown.get("parts").is_none(), "{shown}");
     assert!(!shown.to_string().contains("Secret plan text"), "{shown}");
     let files = shown["files"].as_array().expect("files");
-    assert!(files.iter().any(|f| f["name"] == "SKILL.md"), "{shown}");
-    assert!(files
-        .iter()
-        .all(|f| f["sha256"].as_str().is_some_and(|s| s.len() == 64)));
+    assert!(files.iter().any(|f| f == "SKILL.md"), "{shown}");
     let app_shown = ops
         .call(
             &app(),
@@ -751,7 +748,6 @@ fn skill_and_soul_cards_carry_their_parts_for_the_mac_to_rule_off() {
         parts.iter().all(|(_, t)| !t.contains('\u{2502}')),
         "{parts:?}"
     );
-    assert!(facts_of(&cards, &opened).contains("\u{2502} Plan it."));
     let text = soul_text(&ops);
     let ruled = format!("{}\nNever send mail.\n", text.trim_end());
     let opened = ops
@@ -766,4 +762,131 @@ fn skill_and_soul_cards_carry_their_parts_for_the_mac_to_rule_off() {
         .iter()
         .any(|(k, t)| k == "quote" && t.contains("+Never send mail.")));
     assert!(parts.iter().any(|(k, _)| k == "line"));
+}
+
+fn args_of_fact(view: &Value) -> Value {
+    view["facts"][0]["args"].clone()
+}
+
+#[test]
+fn an_agent_never_reads_an_owners_skill_through_its_card() {
+    let r = root();
+    let cards = personal_cards("personal-card-private");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    ops.set_skill_home(r.0.join("mine"));
+    let owners = skill_folder(&r.0, "plan", "Secret plan text.");
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": owners}),
+        )
+        .expect("card");
+    let id = opened["card"]["request"]["id"]
+        .as_str()
+        .expect("id")
+        .to_string();
+    assert!(!opened.to_string().contains("Secret plan text"), "{opened}");
+    let got = cards
+        .consent
+        .call(&agent(), ops::CONSENT_GET, &json!({"id": id}))
+        .expect("get");
+    assert!(!got.to_string().contains("Secret plan text"), "{got}");
+    assert_eq!(args_of_fact(&got)["bot"], "assistant");
+    let mine = cards
+        .consent
+        .call(&agent(), ops::CONSENT_MINE, &json!({}))
+        .expect("mine");
+    assert!(!mine.to_string().contains("Secret plan text"), "{mine}");
+    let row = cards.consent.get_row(&id).expect("row");
+    let app_view = cards.consent.project(&row, false);
+    assert!(app_view.to_string().contains("Secret plan text"));
+    let project = r.0.join("project");
+    std::fs::create_dir_all(&project).expect("dir");
+    let from = skill_folder(&project, "mine", "Project text.");
+    {
+        let mut who = cards.who.lock().expect("who");
+        who.verified = true;
+        who.root = Some(project.to_string_lossy().into_owned());
+    }
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": from}),
+        )
+        .expect("card");
+    assert!(opened.to_string().contains("Project text."), "{opened}");
+}
+
+#[test]
+fn a_session_rooted_above_the_owners_skills_folder_still_gets_names_only() {
+    let r = root();
+    let cards = personal_cards("personal-preview-home");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    ops.set_skill_home(r.0.join("mine"));
+    let owners = skill_folder(&r.0, "plan", "Secret plan text.");
+    {
+        let mut who = cards.who.lock().expect("who");
+        who.verified = true;
+        who.root = Some(r.0.to_string_lossy().into_owned());
+    }
+    let shown = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_PREVIEW,
+            &json!({"bot": "assistant", "from": owners}),
+        )
+        .expect("names");
+    assert_eq!(shown["text"], false);
+    assert!(!shown.to_string().contains("Secret plan text"), "{shown}");
+    assert_eq!(shown["files"], json!(["SKILL.md"]), "{shown}");
+}
+
+#[test]
+fn the_owner_previews_a_skill_with_the_bots_switch_off() {
+    let r = root();
+    let (spawn, _) = held();
+    installed(&r.0, spawn.clone());
+    let off = ops_on(&r.0, false, spawn);
+    let shown = off
+        .call(
+            &app(),
+            ops::BOTS_SKILL_PREVIEW,
+            &json!({"bot": "assistant", "from": "builtin:brief"}),
+        )
+        .expect("the app previews while bots are off");
+    assert_eq!(shown["name"], "brief");
+    assert!(shown["parts"].as_array().is_some_and(|p| !p.is_empty()));
+}
+
+#[test]
+fn a_soul_card_stores_its_text_once_with_no_empty_part() {
+    let r = root();
+    let cards = personal_cards("personal-soul-once");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let text = soul_text(&ops);
+    let ruled = format!("{}\nNever send mail.\n", text.trim_end());
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SOUL_PROPOSE,
+            &json!({"bot": "assistant", "text": ruled}),
+        )
+        .expect("soul card");
+    let id = opened["card"]["request"]["id"].as_str().expect("id");
+    let facts = cards.consent.get_row(id).expect("row").facts;
+    let args = &facts[0]["args"];
+    assert!(args.get("text").is_none(), "{args}");
+    let parts = args["parts"].as_array().expect("parts");
+    assert!(parts
+        .iter()
+        .all(|p| p["text"].as_str().is_some_and(|t| !t.is_empty())));
+    assert_eq!(facts.to_string().matches("Never send mail.").count(), 1);
 }
