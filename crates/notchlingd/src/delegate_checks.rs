@@ -34,8 +34,25 @@ pub fn skipped_of(error: &ApiError) -> Ended {
     Ended::Skipped(why.to_string())
 }
 
+pub fn plain(path: PathBuf) -> PathBuf {
+    let Some(rest) = path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) else {
+        return path;
+    };
+    let b = rest.as_bytes();
+    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
+    if drive {
+        PathBuf::from(rest)
+    } else {
+        path
+    }
+}
+
+fn real(path: &Path) -> Option<PathBuf> {
+    path.canonicalize().ok().map(plain)
+}
+
 pub fn main_project(root: &Path) -> Option<PathBuf> {
-    let root = root.canonicalize().ok()?;
+    let root = real(root)?;
     let lines = git_lines(
         &root,
         &[
@@ -48,8 +65,8 @@ pub fn main_project(root: &Path) -> Option<PathBuf> {
     let [top, common] = lines.as_slice() else {
         return None;
     };
-    let top = PathBuf::from(top).canonicalize().ok()?;
-    let main = PathBuf::from(common).parent()?.canonicalize().ok()?;
+    let top = real(Path::new(top))?;
+    let main = real(PathBuf::from(common).parent()?)?;
     if main == top {
         return None;
     }

@@ -44,6 +44,23 @@ fn delegate(rig: &Rig, args: &[&str], depth: Option<&str>) -> Ran {
 }
 
 #[test]
+fn the_caller_sees_the_outcome_of_the_run() {
+    let mut rig = rig(AcpFake::new());
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let into = seen.clone();
+    rig.deps.outcome_seen = Some(Arc::new(move |o: &crate::delegate::outcome::Outcome| {
+        into.lock().unwrap().push(o.reply.clone());
+    }));
+    let ran = delegate(&rig, &["codex", "--", "review"], None);
+    assert_eq!(ran.code, 0);
+    assert_eq!(
+        seen.lock().unwrap().clone(),
+        vec!["Looks fine.".to_string()]
+    );
+}
+
+#[test]
 fn a_codex_job_prints_the_header_the_session_and_the_reply() {
     let rig = rig(AcpFake::new());
     rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));

@@ -102,6 +102,10 @@ pub(super) struct Trace {
 }
 
 impl Trace {
+    pub(super) fn rotation_lost(&self) -> bool {
+        self.refresh_changed && !self.rotation_saved
+    }
+
     pub(super) fn to_json(&self) -> Value {
         json!({
             "agy_version": self.version,
@@ -157,7 +161,7 @@ fn token_value(login: &str, key: &str) -> Option<Value> {
         .cloned()
 }
 
-fn refresh_token_of(login: &str) -> Option<String> {
+pub(super) fn refresh_token_of(login: &str) -> Option<String> {
     token_value(login, "refresh_token")?
         .as_str()
         .filter(|t| !t.is_empty())

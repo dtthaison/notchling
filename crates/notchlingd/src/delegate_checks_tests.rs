@@ -47,7 +47,7 @@ fn temp(name: &str) -> PathBuf {
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    plain(dir.canonicalize().unwrap())
 }
 
 fn project(dir: &Path) -> PathBuf {
@@ -87,6 +87,17 @@ fn no_daemon_or_a_refused_set_is_reported_as_skipped() {
         .with_data(json!({"reason": "not_approved"}));
     assert_eq!(skipped_of(&refused), Ended::Skipped("not_approved".into()));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_verbatim_drive_path_is_made_plain_for_git_and_approvals() {
+    let drive = PathBuf::from(r"C:\").join("work").join("app");
+    let verbatim = PathBuf::from(format!(r"\\?\{}", drive.display()));
+    assert_eq!(plain(verbatim), drive);
+    let share = PathBuf::from(r"\\?\UNC\host\share");
+    assert_eq!(plain(share.clone()), share);
+    let other = std::env::temp_dir().join("app");
+    assert_eq!(plain(other.clone()), other);
 }
 
 fn git_ok(dir: &Path, args: &[&str]) -> bool {

@@ -300,9 +300,6 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             "--timeout for delegate claude is at most {MAX_CLAUDE_TIMEOUT_SECS} seconds."
         ));
     }
-    if options.tool == Tool::Agy && options.write && account.is_some() {
-        return fail("--account for delegate agy goes only without --write.");
-    }
     if !options.commands.is_empty() && !options.write {
         return fail("--commands needs --write.");
     }
