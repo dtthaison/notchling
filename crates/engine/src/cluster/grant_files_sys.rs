@@ -1,6 +1,41 @@
 pub const NO_UNIX: &str = "grant files need a unix system";
 pub const MAX_TREE_DEPTH: usize = 8;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind {
+    Link,
+    Folder,
+    File,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileRefused {
+    Link,
+    NotRegular,
+}
+
+impl std::fmt::Display for FileRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            FileRefused::Link => "refusing a link",
+            FileRefused::NotRegular => "not a regular file",
+        })
+    }
+}
+
+impl std::error::Error for FileRefused {}
+
+impl From<FileRefused> for std::io::Error {
+    fn from(r: FileRefused) -> Self {
+        std::io::Error::other(r)
+    }
+}
+
+pub fn file_refused(e: &std::io::Error) -> Option<FileRefused> {
+    e.get_ref()?.downcast_ref::<FileRefused>().copied()
+}
+
 #[cfg(unix)]
 mod imp {
     use std::ffi::{CStr, CString, OsStr, OsString};
@@ -225,13 +260,13 @@ mod imp {
                 Ok(fd) => fd,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
                 Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
-                    return Err(io::Error::other("refusing a link"))
+                    return Err(super::FileRefused::Link.into())
                 }
                 Err(e) => return Err(e),
             };
             let file = File::from(fd);
             if !file.metadata()?.is_file() {
-                return Err(io::Error::other("not a regular file"));
+                return Err(super::FileRefused::NotRegular.into());
             }
             Ok(Some(file))
         }
@@ -241,6 +276,21 @@ mod imp {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
                 other => other,
             }
+        }
+
+        pub fn entry_kind(&self, name: &OsStr) -> io::Result<super::EntryKind> {
+            let name = cname(name)?;
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            let flags = libc::AT_SYMLINK_NOFOLLOW;
+            if unsafe { libc::fstatat(self.fd.as_raw_fd(), name.as_ptr(), &mut st, flags) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(match st.st_mode & libc::S_IFMT {
+                libc::S_IFLNK => super::EntryKind::Link,
+                libc::S_IFDIR => super::EntryKind::Folder,
+                libc::S_IFREG => super::EntryKind::File,
+                _ => super::EntryKind::Other,
+            })
         }
 
         pub fn names(&self) -> io::Result<Vec<OsString>> {
@@ -365,6 +415,19 @@ mod imp {
     }
 
     impl Dir {
+        pub fn entry_kind(&self, name: &OsStr) -> io::Result<super::EntryKind> {
+            let kind = std::fs::symlink_metadata(self.path.join(name))?.file_type();
+            Ok(if kind.is_symlink() {
+                super::EntryKind::Link
+            } else if kind.is_dir() {
+                super::EntryKind::Folder
+            } else if kind.is_file() {
+                super::EntryKind::File
+            } else {
+                super::EntryKind::Other
+            })
+        }
+
         pub fn open_root(path: &Path) -> io::Result<Dir> {
             real_dir(path)?;
             Ok(Dir {
@@ -423,7 +486,8 @@ mod imp {
             let path = self.path.join(name);
             match std::fs::symlink_metadata(&path) {
                 Ok(meta) if meta.is_file() => File::open(&path).map(Some),
-                Ok(_) => Err(io::Error::other("refusing a link or a special file")),
+                Ok(meta) if meta.file_type().is_symlink() => Err(super::FileRefused::Link.into()),
+                Ok(_) => Err(super::FileRefused::NotRegular.into()),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
                 Err(e) => Err(e),
             }

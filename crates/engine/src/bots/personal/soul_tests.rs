@@ -1,4 +1,4 @@
-use super::soul::{parse, sha256, SoulError, ASSISTANT_SOUL};
+use super::soul::{diff, parse, sha256, SoulError, ASSISTANT_SOUL};
 
 fn with(field: &str, value: &str) -> String {
     ASSISTANT_SOUL
@@ -122,10 +122,31 @@ fn hidden_characters_links_html_and_secrets_are_refused() {
 }
 
 #[test]
+fn a_soul_refuses_the_same_hidden_characters_as_a_skill_and_keeps_emoji() {
+    for c in ['\u{2028}', '\u{FE00}', '\u{3164}', '\u{E0101}'] {
+        let text = format!("{ASSISTANT_SOUL}\nhi{c}there\n");
+        assert_eq!(parse(&text, &[]), Err(SoulError::Hidden), "{c:?}");
+    }
+    let emoji = format!("{ASSISTANT_SOUL}\nCareful \u{26A0}\u{FE0F} done \u{2714}\u{FE0E}\n");
+    assert!(parse(&emoji, &[]).is_ok());
+}
+
+#[test]
 fn the_hash_covers_text_and_avatar() {
     let a = sha256(ASSISTANT_SOUL, None);
     assert_eq!(a, sha256(ASSISTANT_SOUL, None));
     assert_ne!(a, sha256(ASSISTANT_SOUL, Some(b"png")));
     assert_ne!(a, sha256(&with("colour", "blue"), None));
     assert_eq!(a.len(), 64);
+}
+
+#[test]
+fn the_diff_names_only_the_fields_that_changed() {
+    let old = parse(ASSISTANT_SOUL, &[]).expect("old");
+    assert!(diff(&old, &old).is_empty());
+    let new = parse(&with("colour", "blue"), &[]).expect("new");
+    let d = diff(&old, &new);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].0, "colour");
+    assert_eq!(d[0].2, "blue");
 }

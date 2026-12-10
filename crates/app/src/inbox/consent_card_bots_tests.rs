@@ -83,3 +83,135 @@ fn the_schedule_line_shows_the_time_zone_it_is_read_in() {
         "Runs on the schedule 0 9 * * 1-5 in the time zone UTC"
     );
 }
+
+#[test]
+fn a_skill_card_shows_the_whole_skill_text_uncut() {
+    let body: String = (0..2_000).map(|i| format!("line {i}\n")).collect();
+    let view = family(
+        "bot_change",
+        json!({"action": "skill", "apply": {"op": "bots.skill.install",
+                "args": {"bot": "assistant", "staged": "ab"}}}),
+        json!([{"line": "consent-bots-skill", "args": {"bot": "assistant", "text": body}}]),
+        Value::Null,
+    );
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    let shown = card
+        .facts
+        .iter()
+        .find(|f| f.contains("line 0"))
+        .expect("the skill text");
+    assert!(shown.ends_with("line 1999\n"), "cut");
+    assert!(shown.chars().count() > body.chars().count());
+}
+
+#[test]
+fn a_skill_card_with_parts_draws_the_text_inside_a_rule_not_in_its_lines() {
+    let view = family(
+        "bot_change",
+        json!({"action": "skill", "apply": {"op": "bots.skill.install",
+                "args": {"bot": "assistant", "staged": "ab"}}}),
+        json!([{"line": "consent-bots-skill", "args": {"bot": "assistant",
+            "parts": [{"kind": "line", "text": "SKILL.md"}, {"kind": "quote", "text": "Plan it."}]}}]),
+        Value::Null,
+    );
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    assert!(
+        card.facts.iter().all(|f| !f.contains('\u{2502}')),
+        "{:?}",
+        card.facts
+    );
+    assert!(
+        card.facts[0].starts_with("Give assistant this skill"),
+        "{:?}",
+        card.facts
+    );
+    assert_eq!(
+        card.ruled,
+        vec![
+            crate::inbox::consent_ruled::RuledPart {
+                quote: false,
+                text: "SKILL.md".into()
+            },
+            crate::inbox::consent_ruled::RuledPart {
+                quote: true,
+                text: "Plan it.".into()
+            },
+        ]
+    );
+    assert!(card.blocked.is_none());
+    for parts in [json!([{"kind": "other", "text": "x"}]), json!([])] {
+        let mut newer = view.clone();
+        newer["facts"][0]["args"]["parts"] = parts;
+        let card = ConsentCard::build(&newer, &env()).expect("card");
+        assert!(card.ruled.is_empty());
+        assert_eq!(
+            card.blocked.as_deref(),
+            Some(notchling_locale::consent::bots_unreadable())
+        );
+        assert_eq!(card.allow, Allow::Off);
+    }
+}
+
+#[test]
+fn an_agents_cut_text_holds_allow_until_show_all() {
+    use crate::inbox::consent_ruled::{holds_allow, RuledPart, RULED_LINES};
+    let long: String = (0..=RULED_LINES).map(|i| format!("line {i}\n")).collect();
+    let cut = vec![RuledPart {
+        quote: true,
+        text: long,
+    }];
+    assert!(holds_allow(&cut, false));
+    assert!(!holds_allow(&cut, true));
+    let short = vec![RuledPart {
+        quote: true,
+        text: "Plan it.".into(),
+    }];
+    assert!(!holds_allow(&short, false));
+}
+
+#[test]
+fn a_long_ruled_text_is_cut_by_lines_and_by_characters_until_show_all() {
+    use crate::inbox::consent_ruled::{capped, RuledPart, RULED_CHARS, RULED_LINES};
+    let many: String = (0..500).map(|i| format!("line {i}\n")).collect();
+    let parts = vec![
+        RuledPart {
+            quote: false,
+            text: "SKILL.md".into(),
+        },
+        RuledPart {
+            quote: true,
+            text: many,
+        },
+    ];
+    let (shown, hidden) = capped(&parts, false);
+    assert_eq!(shown[1].text.lines().count(), RULED_LINES);
+    assert_eq!(hidden, 500 - RULED_LINES);
+    let (all, hidden) = capped(&parts, true);
+    assert_eq!((all[1].text.lines().count(), hidden), (500, 0));
+    let wide = vec![RuledPart {
+        quote: true,
+        text: "x".repeat(200_000),
+    }];
+    let (shown, hidden) = capped(&wide, false);
+    assert_eq!(hidden, 1);
+    assert!(shown[0].text.chars().count() <= RULED_CHARS + 1);
+}
+
+#[test]
+fn a_skill_card_with_parts_and_no_text_still_shows_its_heading() {
+    let view = family(
+        "bot_change",
+        json!({"action": "skill", "apply": {"op": "bots.skill.install",
+                "args": {"bot": "assistant", "staged": "ab"}}}),
+        json!([{"line": "consent-bots-skill", "args": {"bot": "assistant",
+            "parts": [{"kind": "quote", "text": "Plan it."}]}}]),
+        Value::Null,
+    );
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    assert!(
+        card.facts[0].starts_with("Give assistant this skill"),
+        "{:?}",
+        card.facts
+    );
+    assert_eq!(card.ruled.len(), 1);
+}

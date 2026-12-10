@@ -57,6 +57,7 @@ impl Allow {
 pub struct ConsentCard {
     pub id: String,
     pub facts: Vec<String>,
+    pub ruled: Vec<super::consent_ruled::RuledPart>,
     pub details: Vec<Detail>,
     pub says: Option<Untrusted>,
     pub value: Option<Untrusted>,
@@ -357,7 +358,8 @@ fn facts(view: &Value, now_ms: i64) -> Vec<String> {
         .flatten()
         .filter_map(|fact| {
             let line = fact.get("line").and_then(Value::as_str)?;
-            fact_line(line, fact.get("args").unwrap_or(&Value::Null))
+            let args = fact.get("args").unwrap_or(&Value::Null);
+            super::consent_ruled::head(line, args).or_else(|| fact_line(line, args))
         })
         .collect();
     let change = view.get("change").unwrap_or(&Value::Null);
@@ -498,7 +500,12 @@ impl ConsentCard {
         let blocked = (secret && !env.vault_on).then(|| t::consent::card_vault_off().to_owned());
         let family_apply = consent_family::family_apply(view);
         let parts = consent_family::parts_of(view, &env.unticked);
-        let blocked = blocked.or_else(|| family_block(family_apply.as_ref(), &parts, env));
+        let blocked = blocked
+            .or_else(|| family_block(family_apply.as_ref(), &parts, env))
+            .or_else(|| {
+                super::consent_ruled::unreadable(view)
+                    .then(|| t::consent::bots_unreadable().to_owned())
+            });
         let allow = if !open || ended || blocked.is_some() {
             Allow::Off
         } else if env.shown_ms < ALLOW_DELAY_MS {
@@ -509,6 +516,7 @@ impl ConsentCard {
         Some(ConsentCard {
             id,
             facts: facts(view, env.now_ms),
+            ruled: super::consent_ruled::of(view),
             details: details(view, env),
             says: says(view),
             value: new_value(view),

@@ -3,6 +3,7 @@ use crate::format::Catalog;
 
 mod consent;
 mod mac_accounts;
+mod mac_bots_assistant;
 mod mac_bots_board;
 mod mac_bots_build;
 mod mac_bots_checks;
@@ -48,6 +49,7 @@ pub mod words {
     pub use super::shared::words::*;
     pub use super::mac_accounts::words::accounts;
     pub mod bots {
+        pub use super::super::mac_bots_assistant::words::bots::*;
         pub use super::super::mac_bots_board::words::bots::*;
         pub use super::super::mac_bots_build::words::bots::*;
         pub use super::super::mac_bots_checks::words::bots::*;
@@ -98,6 +100,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
     modules: &[
         consent::MODULE,
         mac_accounts::MODULE,
+        mac_bots_assistant::MODULE,
         mac_bots_board::MODULE,
         mac_bots_build::MODULE,
         mac_bots_checks::MODULE,

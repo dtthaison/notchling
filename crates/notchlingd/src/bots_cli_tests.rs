@@ -39,6 +39,64 @@ fn personal_bot_words_map_to_their_ops() {
     );
     assert_eq!(call(&["memory", "assistant"]).0, ops::BOTS_MEMORY_GET);
     assert_eq!(
+        call(&["skill", "add", "assistant", "--from", "builtin:brief"]),
+        (
+            ops::BOTS_SKILL_REQUEST,
+            json!({"bot": "assistant", "from": "builtin:brief"})
+        )
+    );
+    assert_eq!(
+        call(&["skill", "off", "assistant", "brief"]),
+        (
+            ops::BOTS_SKILL_OFF,
+            json!({"bot": "assistant", "name": "brief"})
+        )
+    );
+    assert_eq!(
+        call(&["skill", "remove", "assistant", "brief"]),
+        (
+            ops::BOTS_SKILL_REMOVE,
+            json!({"bot": "assistant", "name": "brief"})
+        )
+    );
+    assert_eq!(
+        call(&["skill", "show", "assistant", "brief"]),
+        (
+            ops::BOTS_SKILL_GET,
+            json!({"bot": "assistant", "name": "brief"})
+        )
+    );
+    assert_eq!(call(&["skills", "assistant"]).0, ops::BOTS_SKILLS);
+    assert_eq!(
+        call(&["soul", "revert", "assistant", "--to", "2"]),
+        (
+            ops::BOTS_SOUL_REVERT_REQUEST,
+            json!({"bot": "assistant", "to": 2})
+        )
+    );
+    assert_eq!(
+        call(&["personal", "install"]).0,
+        ops::BOTS_PERSONAL_INSTALL_REQUEST
+    );
+    let file = std::env::temp_dir().join(format!("nl-soul-cli-{}.md", std::process::id()));
+    std::fs::write(&file, "---\nname: Mai\n---\nHi").expect("write");
+    let path = file.to_string_lossy().into_owned();
+    let (op, args) = call(&["soul", "propose", "assistant", "--file", &path]);
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(op, ops::BOTS_SOUL_PROPOSE);
+    assert_eq!(args["text"], "---\nname: Mai\n---\nHi");
+    let (_, rel) = call(&["skill", "add", "assistant", "--from", "mine/plan"]);
+    assert!(rel["from"].as_str().is_some_and(|p| {
+        std::path::Path::new(p).is_absolute() && std::path::Path::new(p).ends_with("mine/plan")
+    }));
+    assert_eq!(
+        call(&["journal", "assistant", "--day", "2026-12-09", "--run", "t1"]),
+        (
+            ops::BOTS_JOURNAL,
+            json!({"bot": "assistant", "day": "2026-12-09", "run": "t1"})
+        )
+    );
+    assert_eq!(
         call(&[
             "memory",
             "propose",

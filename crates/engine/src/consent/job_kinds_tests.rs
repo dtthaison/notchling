@@ -260,6 +260,10 @@ fn bot_change_titles_follow_the_action() {
         ("say", "asks to message your bot"),
         ("remember", "asks your bot to remember a note"),
         ("remove", "asks to remove a broken bot record"),
+        ("skill", "asks to give your bot a skill"),
+        ("soul", "asks to change how your bot talks"),
+        ("personal", "asks to set up your Assistant"),
+        ("skill_remove", "asks to remove a skill from your bot"),
         ("install", "asks to set up a bot"),
     ] {
         let row = row_of(BOT_CHANGE, AnswerOn::Mac, json!({"action": action}));

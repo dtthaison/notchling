@@ -29,6 +29,7 @@ pub struct FamilyState {
     vault: HashMap<String, String>,
     picks: HashMap<String, VaultPick>,
     subs: Vec<Subscription>,
+    ruled_all: HashSet<String>,
 }
 
 pub fn only_entry(
@@ -46,6 +47,14 @@ pub fn only_entry(
 }
 
 impl FamilyState {
+    pub fn ruled_all(&self, id: &str) -> bool {
+        self.ruled_all.contains(id)
+    }
+
+    pub fn show_ruled(&mut self, id: &str) {
+        self.ruled_all.insert(id.to_owned());
+    }
+
     pub fn unticked(&self, id: &str) -> HashSet<String> {
         self.unticked.get(id).cloned().unwrap_or_default()
     }

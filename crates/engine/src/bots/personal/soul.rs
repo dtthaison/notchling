@@ -68,17 +68,7 @@ fn hidden(c: char) -> bool {
     if c == '\n' || c == '\t' || c == '\r' {
         return false;
     }
-    c.is_control()
-        || matches!(c,
-            '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{00AD}'
-            | '\u{061C}'
-            | '\u{180E}'
-            | '\u{E0000}'..='\u{E007F}')
+    super::skills::invisible(c)
 }
 
 fn has_link(text: &str) -> bool {
@@ -220,6 +210,27 @@ pub fn sha256(text: &str, avatar: Option<&[u8]>) -> String {
         h.update(a);
     }
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn diff(old: &Soul, new: &Soul) -> Vec<(&'static str, String, String)> {
+    let fields = |s: &Soul| {
+        [
+            ("name", s.name.clone()),
+            ("role", s.role.clone()),
+            ("voice", s.voice.clone()),
+            ("tone", s.tone.join(", ")),
+            ("languages", s.languages.join(", ")),
+            ("colour", s.colour.clone()),
+            ("avatar", s.avatar.clone().unwrap_or_default()),
+            ("body", s.body.trim().to_string()),
+        ]
+    };
+    fields(old)
+        .into_iter()
+        .zip(fields(new))
+        .filter(|((_, a), (_, b))| a != b)
+        .map(|((k, a), (_, b))| (k, a, b))
+        .collect()
 }
 
 pub const ASSISTANT_SOUL: &str = include_str!("../../../data/bots/assistant/SOUL.md");

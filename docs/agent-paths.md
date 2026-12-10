@@ -169,7 +169,17 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot pause <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.personal.pause` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot soul <bot> [--version <n>] [--org <organization>] [--json] [--socket <path>]` | `bots.soul.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot soul history <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.soul.history` (agent) | none | 0 1 2 3 4 |
+| `notchling bot soul propose <bot> --file <SOUL.md> [--org <organization>] [--json] [--socket <path>]` | `bots.soul.propose` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot soul revert <bot> --to <n> [--org <organization>] [--json] [--socket <path>]` | `bots.soul.revert.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot personal install [--org <organization>] [--json] [--socket <path>]` | `bots.personal.install.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot memory <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.memory.get` (agent) | none | 0 1 2 3 4 |
+| `notchling bot journal <bot> [--day <YYYY-MM-DD>] [--run <id>] [--org <organization>] [--json] [--socket <path>]` | `bots.journal` (agent) | none | 0 1 2 3 4 |
+| `notchling bot skills <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.skills` (agent) | none | 0 1 2 3 4 |
+| `notchling bot skill show <bot> <name> [--file <references/x.md>] [--org <organization>] [--json] [--socket <path>]` | `bots.skill.get` (agent) | none | 0 1 2 3 4 |
+| `notchling bot skill preview <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.preview` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot skill add <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot skill remove <bot> <name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot skill off <bot> <name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.off` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot memory propose <bot> <fact> [--core user|memory] [--org <organization>] [--json] [--socket <path>]` | `bots.memory.propose` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot remove <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.personal.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]` | `delivery.metrics` (agent) | none | 0 1 2 3 4 |
@@ -254,6 +264,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `bots.personal.resume` | Resume a personal bot | The owner decides a bot's soul, memory and resume. |
 | `bots.soul.apply` | Change a bot's soul | The owner decides a bot's soul, memory and resume. |
 | `bots.memory.apply` | Change a bot's memory | The owner decides a bot's soul, memory and resume. |
+| `bots.skill.install` | Give a bot a skill | The owner decides a bot's soul, memory and resume. |
 | `bots.memory.undo` | Undo a bot's memory change | The owner decides a bot's soul, memory and resume. |
 
 ## Internal
