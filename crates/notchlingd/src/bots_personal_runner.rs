@@ -270,6 +270,28 @@ impl PersonalOps {
         routines::wants_awake(&pairs, now)
     }
 
+    pub fn badges(&self) -> Vec<(PathBuf, serde_json::Value)> {
+        let Ok(all) = personal::list(&self.store, &self.data) else {
+            return Vec::new();
+        };
+        all.bots
+            .iter()
+            .map(|(home, st)| {
+                let soul = personal::current_soul(home).ok();
+                (
+                    home.root().to_path_buf(),
+                    serde_json::json!({
+                        "name": home.bot(),
+                        "title": soul.as_ref().map(|s| s.name.clone()),
+                        "avatar": soul.as_ref().and_then(|s| s.avatar.clone()),
+                        "colour": soul.as_ref().map(|s| s.colour.clone()),
+                        "paused": st.paused,
+                    }),
+                )
+            })
+            .collect()
+    }
+
     pub fn awake_wanted(&self, now: i64) -> bool {
         if !self.switch.is_on() {
             return false;

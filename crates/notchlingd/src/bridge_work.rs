@@ -109,6 +109,10 @@ impl WorkBridge {
         let _ = self.personal.set(personal);
     }
 
+    pub fn bot_badges(&self) -> Vec<(std::path::PathBuf, Value)> {
+        self.personal.get().map(|p| p.badges()).unwrap_or_default()
+    }
+
     pub fn call(&self, op: &str, args: Value) -> Result<Value, BridgeFailure> {
         if op.starts_with("bots.") {
             return crate::bridge_bots::call(self.personal.get().map(|p| p.as_ref()), op, &args);

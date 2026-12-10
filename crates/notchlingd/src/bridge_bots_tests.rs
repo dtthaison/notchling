@@ -57,3 +57,16 @@ fn the_phone_reads_memory_and_the_journal_and_stops_all() {
     let unknown = call(Some(&ops), "bots.memory", &json!({"bot": "nobody"})).expect_err("unknown");
     assert!(matches!(unknown, BridgeFailure { .. }));
 }
+
+#[test]
+fn a_bot_home_gives_its_sessions_a_badge() {
+    let (_root, ops) = installed("badge");
+    let work = crate::bridge_work::WorkBridge::new();
+    assert!(work.bot_badges().is_empty());
+    work.bind_personal(ops);
+    let badges = work.bot_badges();
+    assert_eq!(badges.len(), 1);
+    assert!(badges[0].0.is_dir());
+    assert_eq!(badges[0].1["name"], "assistant");
+    assert_eq!(badges[0].1["paused"], false);
+}
