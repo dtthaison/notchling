@@ -34,6 +34,7 @@ pub struct Deps {
     pub agy_binary: Option<String>,
     pub agy: Arc<dyn AcpSpawner>,
     pub agy_media_root: PathBuf,
+    pub agy_home: Option<PathBuf>,
 
     pub claude_binary: Option<PathBuf>,
     pub claude: Arc<dyn ToolSpawner>,

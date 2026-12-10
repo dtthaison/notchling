@@ -79,7 +79,7 @@ impl RefreshParts {
 }
 
 #[derive(Default)]
-struct Trace {
+pub(super) struct Trace {
     version: Option<String>,
     form: Option<&'static str>,
     exit: Option<i32>,
@@ -102,7 +102,7 @@ struct Trace {
 }
 
 impl Trace {
-    fn to_json(&self) -> Value {
+    pub(super) fn to_json(&self) -> Value {
         json!({
             "agy_version": self.version,
             "form": self.form,
@@ -236,6 +236,15 @@ impl AntigravityStore {
     }
 
     fn refusal(&self, id: &str, now: f64) -> Result<(), RefreshError> {
+        self.refusal_with(id, now, true)
+    }
+
+    pub(super) fn refusal_with(
+        &self,
+        id: &str,
+        now: f64,
+        cooldown: bool,
+    ) -> Result<(), RefreshError> {
         if cfg!(not(unix)) {
             return Err(RefreshError::UnsupportedOs);
         }
@@ -255,17 +264,18 @@ impl AntigravityStore {
             .as_ref()
             .and_then(|active| inner.accounts.iter().find(|a| &a.id == active))
             .is_some_and(|a| a.email.eq_ignore_ascii_case(&target.email));
-        if same_email || inner.busy || inner.adding {
+        if same_email || inner.busy || inner.adding || inner.delegated.contains_key(id) {
             return Err(if same_email {
                 RefreshError::InUse
             } else {
                 RefreshError::Busy
             });
         }
-        if inner
-            .last_refresh
-            .get(id)
-            .is_some_and(|at| now - at < COOLDOWN)
+        if cooldown
+            && inner
+                .last_refresh
+                .get(id)
+                .is_some_and(|at| now - at < COOLDOWN)
         {
             return Err(RefreshError::Cooldown);
         }
@@ -553,12 +563,23 @@ impl AntigravityStore {
         settled
     }
 
-    fn settle_staged(
+    pub(super) fn settle_staged(
         &self,
         id: &str,
         staged: &str,
         afters: &[String],
         trace: &mut Trace,
+    ) -> Result<(), RefreshError> {
+        self.settle(id, staged, afters, trace, true)
+    }
+
+    pub(super) fn settle(
+        &self,
+        id: &str,
+        staged: &str,
+        afters: &[String],
+        trace: &mut Trace,
+        only_inactive: bool,
     ) -> Result<(), RefreshError> {
         trace.identity_ok = true;
         let parsed: Vec<&String> = afters
@@ -589,20 +610,22 @@ impl AntigravityStore {
             .copied();
         trace.refresh_changed = rotated.is_some();
         if let Some(text) = rotated {
-            trace.rotation_saved = self.write_back(id, staged, text);
+            trace.rotation_saved = self.write_back(id, staged, text, only_inactive);
         }
         Ok(())
     }
 
-    fn write_back(&self, id: &str, staged: &str, after: &str) -> bool {
-        self.capture();
-        let inactive = lock(&self.inner).active.as_deref() != Some(id);
+    fn write_back(&self, id: &str, staged: &str, after: &str, only_inactive: bool) -> bool {
+        let inactive = !only_inactive || {
+            self.capture();
+            lock(&self.inner).active.as_deref() != Some(id)
+        };
         let unchanged = matches!(self.saved_copy(id), Ok(Some(saved)) if saved == staged);
         inactive && unchanged && self.save_copy(id, after).is_ok()
     }
 }
 
-fn same_login(a: &Option<String>, b: &Option<String>) -> bool {
+pub(super) fn same_login(a: &Option<String>, b: &Option<String>) -> bool {
     match (a, b) {
         (None, None) => true,
         (Some(x), Some(y)) => match (login::account_in(x), login::account_in(y)) {

@@ -353,6 +353,8 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::DELEGATE_CLAUDE_ACCOUNT, Home::Called),
     (ops::DELEGATE_CLAUDE_DONE, Home::Called),
     (ops::DELEGATE_CLAUDE_STARTED, Home::Called),
+    (ops::DELEGATE_AGY_ACCOUNT, Home::Called),
+    (ops::DELEGATE_AGY_DONE, Home::Called),
     (ops::ORGANIZATIONS_LIST, Home::Quiet),
     (ops::ORGANIZATIONS_CREATE, Home::Called),
     (ops::ORGANIZATIONS_RENAME, Home::Called),

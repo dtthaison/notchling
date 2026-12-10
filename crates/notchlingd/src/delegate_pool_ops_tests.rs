@@ -352,3 +352,41 @@ fn an_antigravity_seat_carries_each_pools_own_numbers() {
     };
     assert!(crate::delegate_pool_ops::pools_of("a", &one, false).is_empty());
 }
+
+#[test]
+fn delegate_agy_account_ranks_every_login_and_claims_an_inactive_one() {
+    use crate::delegate_agy_ops::tests::FakeClaims;
+    use crate::delegate_agy_ops::AgyClaims;
+    use notchling_local_api::wire::ops::{DELEGATE_AGY_ACCOUNT, DELEGATE_AGY_DONE};
+    let (_tmp, flag, _, limits) = rig();
+    limits.set_antigravity(Arc::new(Logins), Box::new(|| true));
+    let claims = Arc::new(FakeClaims::default());
+    limits.set_agy_claims(claims.clone());
+    flag.set(true);
+    limits
+        .call(
+            LIMITS_SET_MODE,
+            &json!({"provider": "antigravity", "mode": "notify"}),
+        )
+        .unwrap();
+    let reply = limits
+        .call(DELEGATE_AGY_ACCOUNT, &json!({"account": "auto"}))
+        .unwrap();
+    assert_eq!(reply["id"], "second");
+    assert_eq!(reply["email"], "second@example.com");
+    assert_eq!(claims.claimed(), vec!["second".to_string()]);
+    let signed_out = limits
+        .call(
+            DELEGATE_AGY_ACCOUNT,
+            &json!({"account": "third@example.invalid"}),
+        )
+        .unwrap();
+    assert_eq!(signed_out["refused"]["code"], "signed_out");
+    let done = limits
+        .call(
+            DELEGATE_AGY_DONE,
+            &json!({"id": "second", "claim": reply["claim"]}),
+        )
+        .unwrap();
+    assert_eq!(done["ok"], true);
+}

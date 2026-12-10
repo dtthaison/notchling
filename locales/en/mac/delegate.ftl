@@ -89,6 +89,45 @@ delegate-claude-more = Turn on Use for delegated work for more accounts in Setti
 # Printed on stderr when a delegated Claude job hit its limit and is run again on another account. { $from } and { $to } are the accounts' emails.
 delegate-claude-retried = Claude hit its limit on { $from }; trying { $to }.
 
+# Printed on stderr when a delegated Antigravity job runs on a saved login that is not the active one. { $email } is the login's email.
+delegate-agy-account-used = Running on the Antigravity login { $email }.
+
+# Refusal of delegate agy --account when no saved Antigravity login matches. { $name } is what the caller typed.
+delegate-agy-unknown = No Antigravity login named { $name }.
+
+# Refusal of delegate agy --account for a login the user turned off for delegated work. { $who } is its email.
+delegate-agy-off = { $who } is off for delegated work.
+
+# Refusal of delegate agy --account for a signed-out login. { $who } is its email.
+delegate-agy-signed-out = { $who } needs to sign in to Antigravity again.
+
+# Refusal of delegate agy --account auto when no login has room left.
+delegate-agy-no-room = No Antigravity login has room for this model.
+
+# Refusal of delegate agy --account when the picked login was removed meanwhile.
+delegate-agy-gone = The chosen Antigravity login is gone.
+
+# Refusal of delegate agy --account: the picked login is the active one.
+delegate-agy-active = That login is the active one.
+
+# Refusal of delegate agy --account: an Antigravity run may still use that login's token.
+delegate-agy-in-use = Another Antigravity run may hold that login's token.
+
+# Refusal of delegate agy --account: another job or a limits check uses that login now.
+delegate-agy-busy = That login is busy with another job or a limits check.
+
+# Refusal of delegate agy --account: this agy version was not yet checked to leave the active login alone.
+delegate-agy-not-isolated = This agy version isn't proven to leave the active login alone; check that login's limits once first.
+
+# Refusal of delegate agy --account: the saved login needs a new sign-in.
+delegate-agy-sign-in = That login needs to sign in again.
+
+# Refusal of delegate agy --account: the agy command line tool is not installed.
+delegate-agy-no-agy = agy isn't installed.
+
+# Refusal of delegate agy --account for any other reason.
+delegate-agy-not-prepared = That login couldn't be prepared.
+
 # Sent to Antigravity in a delegated run that may edit files, after it asked to run a shell command and the run did not allow it. It is followed by a sentence telling it to carry on. Keep the tool names as they are.
 delegate-shell-declined-write = Shell commands aren't allowed in this run; use the file tools (read, edit, write) instead.
 
