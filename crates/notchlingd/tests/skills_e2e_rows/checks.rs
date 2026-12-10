@@ -29,5 +29,29 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .sub("<name>", "fast")
         .sub("<sha256>", "00")
         .parse_only("only the user approves"),
+        ex(
+            GENERAL,
+            "checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]",
+        )
+        .sub("[status]", "status")
+        .sub("[<path>]", "")
+        .sub("[--session <id>]", "--session s1")
+        .parse_only("it reads the gate's data folder"),
+        ex(
+            GENERAL,
+            "checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--json] [--socket <path>]",
+        )
+        .sub("on|off", "on")
+        .sub("[<path>]", "")
+        .sub("[--retries <1-5>]", "--retries 3")
+        .sub("[--on-timeout pass|block]", "--on-timeout pass")
+        .parse_only("only the user turns the gate on"),
+        ex(
+            GENERAL,
+            "checks gate pause|resume --session <id> [--json] [--socket <path>]",
+        )
+        .sub("pause|resume", "pause")
+        .sub("<id>", "s1")
+        .parse_only("only the user pauses the gate"),
     ]
 }

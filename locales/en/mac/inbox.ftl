@@ -136,6 +136,12 @@ inbox-bots-stopped-title = A work item in { $project } was stopped
 inbox-bots-stopped-detail = The bots will not start it again until you resume it.
 # Button on that notice: let the bots work on the item again.
 inbox-bots-stopped-resume = Resume
+# Title of an Inbox card: Gate on Stop sent an agent back three times and the project's fast checks still fail. $project is the project's folder name.
+inbox-checks-gate-title = Checks still failing · { $project }
+# Button on that card: stop running the checks when this session's agent ends a turn.
+inbox-checks-gate-pause = Pause Gate for This Session
+# Button on that card: close it and leave the gate as it is.
+inbox-checks-gate-dismiss = Dismiss
 # Title of an Inbox notice: Notchling could not read a tool's usage, so maintainer bots do not start model runs with it. $tool is the tool, such as Claude Code.
 inbox-bots-unreadable-title = Maintainer bots cannot read the usage of { $tool }
 # The line under that title: what happens next.

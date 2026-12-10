@@ -319,6 +319,10 @@ pub mod ops {
     pub const CHECKS_CONFIG_GET: &str = "checks.config.get";
     pub const CHECKS_CONFIG_APPROVE: &str = "checks.config.approve";
     pub const CHECKS_RUN: &str = "checks.run";
+    pub const CHECKS_GATE_REQUEST: &str = "checks.gate.request";
+    pub const CHECKS_GATE_STATUS: &str = "checks.gate.status";
+    pub const CHECKS_GATE_SET: &str = "checks.gate.set";
+    pub const CHECKS_GATE_PAUSE: &str = "checks.gate.pause";
     pub const DELIVERY_TRAIN_LOG: &str = "delivery.train.log";
     pub const DELIVERY_GATE_STATUS: &str = "delivery.gate.status";
     pub const PROJECTS_LIST: &str = "projects.list";

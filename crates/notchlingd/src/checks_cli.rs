@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks scan|scorecard|config [<path>] [--json] [--socket <path>]\n       notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]\n       notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling checks scan|scorecard|config [<path>] [--json] [--socket <path>]\n       notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]\n       notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]\n       notchling checks gate [status|on|off|pause|resume] …";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -255,6 +255,9 @@ pub fn text(reply: &Value) -> String {
 }
 
 pub fn run(args: &[String]) -> i32 {
+    if args.first().is_some_and(|a| a == "gate") {
+        return crate::checks_gate_cli::run(&args[1..]);
+    }
     let json = contract::wants_json(args);
     let cwd = std::env::current_dir().unwrap_or_default();
     let parsed = match parse(args, &cwd) {

@@ -128,6 +128,7 @@ const READS: &[&str] = &[
     ops::CHECKS_SCAN,
     ops::CHECKS_SCORECARD,
     ops::CHECKS_CONFIG_GET,
+    ops::CHECKS_GATE_STATUS,
     ops::DELIVERY_CONFIG_GET,
     ops::DELIVERY_CONFIG_PREVIEW,
     ops::DELIVERY_QUARANTINE_LIST,
@@ -237,6 +238,7 @@ const ACTS: &[&str] = &[
 
 const HOOKS: &[&str] = &[
     ops::HOOK_REQUEST,
+    ops::CHECKS_GATE_REQUEST,
     ops::AGY_HOOK,
     ops::AGY_SIDECAR_TAKE,
     ops::AGY_SIDECAR_REPORT,

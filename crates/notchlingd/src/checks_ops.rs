@@ -15,8 +15,9 @@ pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 pub struct ChecksOps {
     kept: Mutex<BTreeMap<String, Scorecard>>,
-    clock: Clock,
+    pub(crate) clock: Clock,
     pub(crate) sets: crate::checks_sets::Sets,
+    pub(crate) gate: crate::checks_gate::Gate,
 }
 
 impl ChecksOps {
@@ -42,6 +43,7 @@ impl ChecksOps {
             kept: Mutex::new(BTreeMap::new()),
             clock,
             sets: crate::checks_sets::Sets::new(data_dir, socket, home),
+            gate: crate::checks_gate::Gate::new(data_dir),
         })
     }
 
@@ -136,7 +138,11 @@ impl OpGroup for ChecksOps {
                 Some(OpSpec::AGENT_READ)
             }
             ops::CHECKS_RUN => Some(OpSpec::AGENT_ACTS),
-            ops::CHECKS_CONFIG_APPROVE => Some(OpSpec::APP),
+            ops::CHECKS_GATE_STATUS => Some(OpSpec::AGENT_READ),
+            ops::CHECKS_GATE_REQUEST => Some(OpSpec::AGENT_HOOK),
+            ops::CHECKS_CONFIG_APPROVE | ops::CHECKS_GATE_SET | ops::CHECKS_GATE_PAUSE => {
+                Some(OpSpec::APP)
+            }
             _ => None,
         }
     }
@@ -146,6 +152,10 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_CONFIG_GET => self.config_op(args),
             ops::CHECKS_CONFIG_APPROVE => self.approve_op(caller, args),
             ops::CHECKS_RUN => self.run_op(args),
+            ops::CHECKS_GATE_REQUEST => self.gate_request(caller, args),
+            ops::CHECKS_GATE_STATUS => self.gate_status(args),
+            ops::CHECKS_GATE_SET => self.gate_set(args),
+            ops::CHECKS_GATE_PAUSE => self.gate_pause(args),
             ops::CHECKS_SCAN => self.scan_op(args),
             ops::CHECKS_SCORECARD => self.scorecard_op(args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),

@@ -185,7 +185,10 @@
     {"command":"checks scorecard","consent":"none","exits":[0,1,2,3,4],"idempotent":false,"json":true,"ops":[{"acts":false,"op":"checks.scorecard","tier":"agent"}],"skill":"notchling","summary":"the last scorecard kept for a project (scanned now if there is none), or every kept scorecard when no path is given","usage":"notchling checks scorecard [<path>] [--json] [--socket <path>]","waits":false},
     {"command":"checks config","consent":"none","exits":[0,1,2,3,4],"idempotent":false,"json":true,"ops":[{"acts":false,"op":"checks.config.get","tier":"agent"}],"skill":"notchling","summary":"the project's check sets from .notchling/checks.json, each with its SHA-256, whether this Mac approved those exact bytes, and its last run","usage":"notchling checks config [<path>] [--json] [--socket <path>]","waits":false},
     {"command":"checks run","consent":"none","exits":[0,1,2,3,4,5,6,7,124],"idempotent":false,"json":true,"ops":[{"acts":true,"op":"checks.run","tier":"agent"}],"skill":"notchling","summary":"run a check set (fast when none is named) now, sandboxed with the network off unless the set allows it; only a set this Mac approved with its current hash runs","usage":"notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]","waits":false},
-    {"command":"checks approve","consent":"none","exits":[0,1,2,3,4],"idempotent":false,"json":true,"ops":[{"acts":true,"op":"checks.config.approve","tier":"app"}],"skill":"notchling","summary":"approve a check set's exact bytes on this Mac; the user's own command, an agent gets needs_approval","usage":"notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]","waits":false}
+    {"command":"checks approve","consent":"none","exits":[0,1,2,3,4],"idempotent":false,"json":true,"ops":[{"acts":true,"op":"checks.config.approve","tier":"app"}],"skill":"notchling","summary":"approve a check set's exact bytes on this Mac; the user's own command, an agent gets needs_approval","usage":"notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]","waits":false},
+    {"command":"checks gate","consent":"none","exits":[0,1,2,3,4],"idempotent":false,"json":true,"ops":[{"acts":false,"op":"checks.gate.status","tier":"agent"}],"skill":"notchling","summary":"whether Gate on Stop is on for each project, its last answers, the cards it raised, and a session's retry chain","usage":"notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]","waits":false},
+    {"command":"checks gate on","consent":"none","exits":[0,1,2,3,4],"idempotent":false,"json":true,"ops":[{"acts":true,"op":"checks.gate.set","tier":"app"}],"skill":"notchling","summary":"turn Gate on Stop on or off for a project; the user's own command, an agent gets needs_approval and asks on an Ask card","usage":"notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--json] [--socket <path>]","waits":false},
+    {"command":"checks gate pause","consent":"none","exits":[0,1,2,3,4],"idempotent":false,"json":true,"ops":[{"acts":true,"op":"checks.gate.pause","tier":"app"}],"skill":"notchling","summary":"pause or resume Gate on Stop for one session; the user's own command","usage":"notchling checks gate pause|resume --session <id> [--json] [--socket <path>]","waits":false}
   ],
   "exitCodes": [
     {"code":0,"meaning":"Done: applied, answered, allowed and applied, or read.","name":"ok"},
@@ -207,6 +210,7 @@
     {"op":"consent.list","why":"app_ui"},
     {"op":"consent.opened","why":"app_ui"},
     {"op":"hook.request","why":"hook"},
+    {"op":"checks.gate.request","why":"hook"},
     {"op":"session.question","why":"hook"},
     {"op":"agy.sidecar.take","why":"hook"},
     {"op":"agy.sidecar.report","why":"hook"},
