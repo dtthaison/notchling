@@ -22,6 +22,8 @@ pub(crate) struct AccountReport {
     pub id: String,
     pub email: String,
     pub active: bool,
+    pub off: bool,
+    pub reachable: bool,
     pub signed_out: bool,
     pub report: Option<notchling_engine::limits::report::UsageReport>,
 }
@@ -136,12 +138,8 @@ impl QuotaOps {
             Tool::Agy => ANTIGRAVITY,
             Tool::Claude => return Vec::new(),
         });
-        let scope_matches = tool != Tool::Codex
-            || self
-                .codex_scope
-                .as_ref()
-                .is_none_or(|own| scope == Some(own.as_str()));
-        let Some(provider) = scope_matches
+        let Some(provider) = self
+            .scope_matches(tool, scope)
             .then(|| self.source(tool))
             .flatten()
             .filter(|_| accounts.is_on())
@@ -178,21 +176,54 @@ impl QuotaOps {
             .collect()
     }
 
-    pub(crate) fn reports(&self, tool: Tool) -> Vec<AccountReport> {
-        let Some(provider) = self.source(tool) else {
+    fn scope_matches(&self, tool: Tool, scope: Option<&str>) -> bool {
+        tool != Tool::Codex
+            || self
+                .codex_scope
+                .as_ref()
+                .is_none_or(|own| scope == Some(own.as_str()))
+    }
+
+    pub(crate) fn reports(
+        &self,
+        tool: Tool,
+        config: &LimitConfig,
+        scope: Option<&str>,
+    ) -> Vec<AccountReport> {
+        let mode = config.mode(&match tool {
+            Tool::Codex => CODEX,
+            Tool::Agy => ANTIGRAVITY,
+            Tool::Claude => return Vec::new(),
+        });
+        let Some(provider) = self
+            .scope_matches(tool, scope)
+            .then(|| self.source(tool))
+            .flatten()
+        else {
             return Vec::new();
         };
         let active = provider.source.active_id();
+        let allowed = self.allowed(tool);
         provider
             .source
             .accounts()
             .into_iter()
-            .map(|info| AccountReport {
-                active: active.as_deref() == Some(info.id.as_str()),
-                report: provider.source.usage_report(&info.id),
-                id: info.id,
-                email: info.email,
-                signed_out: info.needs_login,
+            .map(|info| {
+                let is_active = active.as_deref() == Some(info.id.as_str());
+                let off = !allowed.is_empty()
+                    && !allowed.iter().any(|name| {
+                        *name == info.id
+                            || self.account_ref(tool, &info.id).as_deref() == Some(name)
+                    });
+                AccountReport {
+                    active: is_active,
+                    off,
+                    reachable: is_active || (mode == LimitMode::NotifyAndSwitch && info.switchable),
+                    report: provider.source.usage_report(&info.id),
+                    id: info.id,
+                    email: info.email,
+                    signed_out: info.needs_login,
+                }
             })
             .collect()
     }

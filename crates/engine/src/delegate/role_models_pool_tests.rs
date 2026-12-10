@@ -174,6 +174,36 @@ fn agy_seats(v: &Value) -> Vec<String> {
         .collect()
 }
 
+fn codex_picks(v: &Value) -> usize {
+    v["picks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["tool"] == "codex")
+        .count()
+}
+
+#[test]
+fn a_codex_pool_the_quota_file_says_is_full_stays_out_though_another_login_has_room() {
+    use super::quota_tests::{codex, put, room, setup as quota_setup};
+    use crate::providers::usage::Reached;
+    let mut active = account("first", Some(100.0), Some(100.0));
+    active.active = true;
+    let mut rig = quota_setup();
+    rig.deps.pool = Some(Arc::new(Fake(vec![(
+        Tool::Codex,
+        vec![active, account("second", Some(0.0), Some(0.0))],
+    )])));
+    put(&rig, "antigravity", &room());
+    put(&rig, "codex", &codex(None));
+    let (_, v) = found(&rig, "review-final");
+    assert_eq!(codex_picks(&v), 1, "{v}");
+    put(&rig, "codex", &codex(Some(Reached::Credits)));
+    let (_, v) = found(&rig, "review-final");
+    assert_eq!(codex_picks(&v), 0, "{v}");
+    assert_eq!(v["picks"][0]["tool"], "agy", "{v}");
+}
+
 #[test]
 fn an_antigravity_pool_the_quota_file_says_is_full_stays_out_when_no_allowed_login_has_room() {
     let off = PoolAccount {

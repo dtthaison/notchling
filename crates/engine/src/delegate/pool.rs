@@ -61,7 +61,7 @@ impl PoolAccount {
                 .find(|p| super::quota::pool_matches(wanted, &p.name))
         });
         match own {
-            Some(pool) => pool.used(),
+            Some(pool) => pool.used().or_else(|| self.used()),
             None => self.used(),
         }
     }

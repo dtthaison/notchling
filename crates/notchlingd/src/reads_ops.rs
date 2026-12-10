@@ -307,7 +307,7 @@ impl ReadsOps {
         id.is_some_and(|id| self.orgs.resolve(kind, id).id == org)
     }
 
-    fn limits(&self, caller: &Caller, raw: bool) -> Value {
+    fn limits(&self, caller: &Caller, raw: bool, scope: Option<&str>) -> Value {
         let Some((org, _)) = self.mine(caller) else {
             return no_session(json!({"tools": {}}));
         };
@@ -389,7 +389,7 @@ impl ReadsOps {
                 .then(|| quota::readiness(quota::load(&self.quota_dir, tool).as_ref(), tool, now));
             let mut value = self.tool_value(ready);
             let hits = self.hits_value(self.limits.delegate_hits(tool, now), kind, provider, &org);
-            let accounts = self.accounts_value(tool, kind, provider, &org);
+            let accounts = self.accounts_value(tool, kind, provider, &org, scope);
             if let Some(map) = value.as_object_mut() {
                 map.insert("hits".into(), hits);
                 map.insert("accounts".into(), accounts);
@@ -422,10 +422,17 @@ impl ReadsOps {
         json!(hits)
     }
 
-    fn accounts_value(&self, tool: Tool, kind: Kind, provider: &str, org: &str) -> Value {
+    fn accounts_value(
+        &self,
+        tool: Tool,
+        kind: Kind,
+        provider: &str,
+        org: &str,
+        scope: Option<&str>,
+    ) -> Value {
         let accounts: Vec<Value> = self
             .limits
-            .delegate_reports(tool)
+            .delegate_reports(tool, scope)
             .into_iter()
             .filter(|a| self.owner_of(kind, &a.id).as_deref() == Some(org))
             .filter_map(|a| {
@@ -449,6 +456,8 @@ impl ReadsOps {
                     "account": self.opaque_account_id(provider, &a.id)?,
                     "name": mask_email(&a.email),
                     "active": a.active,
+                    "off": a.off,
+                    "reachable": a.reachable,
                     "signedOut": a.signed_out,
                     "fetched": a.report.as_ref().map(|r| r.fetched),
                     "pools": pools,
@@ -624,6 +633,7 @@ impl OpGroup for ReadsOps {
                 let mut reply = self.limits(
                     caller,
                     args.get("raw").and_then(Value::as_bool) == Some(true),
+                    args.get("scope").and_then(Value::as_str),
                 );
                 if let Some(tool) = args.get("tool").and_then(Value::as_str) {
                     let found = reply["tools"][tool].clone();

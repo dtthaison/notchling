@@ -300,3 +300,18 @@ fn an_account_without_its_pool_falls_back_to_its_overall_use() {
     assert_eq!(b.used_for(Tool::Codex, "gpt-6.2-sol"), Some(70.0));
     assert_eq!(b.used_for(Tool::Agy, "gemini-4-argon"), Some(70.0));
 }
+
+#[test]
+fn an_account_whose_pool_has_no_reading_falls_back_to_its_overall_use() {
+    let a = PoolAccount {
+        pools: vec![PoolUse {
+            name: "Gemini Models".into(),
+            session: None,
+            week: None,
+        }],
+        ..account("a", Some(92.0), None)
+    };
+    assert_eq!(a.used_for(Tool::Agy, "gemini-4-hydrogen"), Some(92.0));
+    let ranked = rank(Tool::Agy, "gemini-4-hydrogen", &[a], None, true, NOW);
+    assert!(ranked.best.is_none());
+}
