@@ -3,6 +3,7 @@ use super::*;
 use crate::accounts::antigravity::cli_usage;
 use crate::accounts::antigravity::isolation;
 use crate::accounts::antigravity::scoped_home::{self, ScopedHome, DELEGATE_FOLDER};
+use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -21,6 +22,14 @@ pub struct Staged {
     pub root: PathBuf,
     pub home: PathBuf,
     pub claim: String,
+}
+
+pub(super) fn claim_token(fill: impl FnOnce(&mut [u8]) -> bool) -> Result<String, RefreshError> {
+    let mut bytes = [0u8; 16];
+    if !fill(&mut bytes) {
+        return Err(RefreshError::Failed);
+    }
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn names(login: &Option<String>, id: &str) -> bool {
@@ -54,7 +63,7 @@ impl AntigravityStore {
         self.isolated(&program, &home)?;
         home.stage(&saved).map_err(|_| RefreshError::Failed)?;
         let live_before = self.read_login();
-        let token = scoped_home::random_name() + &scoped_home::random_name();
+        let token = claim_token(|bytes| SystemRandom::new().fill(bytes).is_ok())?;
         let staged = Staged {
             id: id.to_string(),
             email: account.email,
@@ -122,6 +131,8 @@ impl AntigravityStore {
         let live_after = self.read_login();
         let leaked = names(&live_after, id) && !same_login(&live_after, &claim.live_before);
         if leaked {
+            let mut trace = Trace::default();
+            let _ = self.settle(id, &claim.saved, &tokens.texts, &mut trace, false);
             lock(&self.inner).refresh_off = Some(RefreshError::LiveChanged);
             return Err(RefreshError::LiveChanged);
         }

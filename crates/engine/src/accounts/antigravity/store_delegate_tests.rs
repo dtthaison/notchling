@@ -150,20 +150,22 @@ fn the_users_own_login_changing_during_the_job_is_normal_and_the_rotation_goes_t
 }
 
 #[test]
-fn the_jobs_login_showing_up_live_is_refused_and_never_written_back() {
+fn the_jobs_login_showing_up_live_is_refused_but_its_rotation_goes_to_the_saved_item_only() {
     let rig = setup("leaked", true);
     let staged = rig.store.delegate_claim("2").unwrap();
-    let leaked = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
-    rig.set_live(&leaked);
-    write_token(&staged, &leaked);
+    let live = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-live");
+    rig.set_live(&live);
+    let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+    write_token(&staged, &rotated);
     assert_eq!(
         rig.store.delegate_release("2", &staged.claim),
         Err(RefreshError::LiveChanged)
     );
     assert_eq!(
         rig.keychain.get(SERVICE, "2").as_deref(),
-        Some(b_login().as_str())
+        Some(rotated.as_str())
     );
+    assert_eq!(rig.live().as_deref(), Some(live.as_str()));
     assert_eq!(
         lock(&rig.store.inner).refresh_off,
         Some(RefreshError::LiveChanged)
@@ -193,4 +195,15 @@ fn a_kept_home_survives_until_the_sweep() {
     assert_eq!(scoped_home::sweep(&rig.root), 2);
     assert!(!root.exists());
     assert!(!refresh.exists());
+}
+
+#[test]
+fn a_claim_token_fails_closed_when_the_random_source_fails() {
+    assert_eq!(claim_token(|_| false), Err(RefreshError::Failed));
+    let token = claim_token(|bytes| {
+        bytes.fill(0xab);
+        true
+    })
+    .unwrap();
+    assert_eq!(token, "ab".repeat(16));
 }

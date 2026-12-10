@@ -570,6 +570,17 @@ impl AntigravityStore {
         afters: &[String],
         trace: &mut Trace,
     ) -> Result<(), RefreshError> {
+        self.settle(id, staged, afters, trace, true)
+    }
+
+    pub(super) fn settle(
+        &self,
+        id: &str,
+        staged: &str,
+        afters: &[String],
+        trace: &mut Trace,
+        only_inactive: bool,
+    ) -> Result<(), RefreshError> {
         trace.identity_ok = true;
         let parsed: Vec<&String> = afters
             .iter()
@@ -599,14 +610,16 @@ impl AntigravityStore {
             .copied();
         trace.refresh_changed = rotated.is_some();
         if let Some(text) = rotated {
-            trace.rotation_saved = self.write_back(id, staged, text);
+            trace.rotation_saved = self.write_back(id, staged, text, only_inactive);
         }
         Ok(())
     }
 
-    fn write_back(&self, id: &str, staged: &str, after: &str) -> bool {
-        self.capture();
-        let inactive = lock(&self.inner).active.as_deref() != Some(id);
+    fn write_back(&self, id: &str, staged: &str, after: &str, only_inactive: bool) -> bool {
+        let inactive = !only_inactive || {
+            self.capture();
+            lock(&self.inner).active.as_deref() != Some(id)
+        };
         let unchanged = matches!(self.saved_copy(id), Ok(Some(saved)) if saved == staged);
         inactive && unchanged && self.save_copy(id, after).is_ok()
     }
