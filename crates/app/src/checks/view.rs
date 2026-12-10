@@ -9,7 +9,8 @@ use notchling_locale as t;
 use serde_json::Value;
 
 use super::model::{rows, stacks, summary, ChecksModel, Dot, LayerRow, Load};
-use super::renders::{model as fixture, VIEWS};
+use super::renders::{model as fixture, sets as sets_fixture, VIEWS};
+use super::sets::{Approval, Doing, SetRow, SetsModel};
 use super::wire;
 use crate::acting::{Acting, Request};
 use crate::actions::{Actions, SendFailure};
@@ -19,7 +20,17 @@ use crate::sheets::view::Acts;
 
 pub struct ChecksView {
     model: ChecksModel,
+    sets: SetsModel,
     actions: Option<Arc<Actions>>,
+}
+
+fn approval_dot(approval: Approval) -> Dot {
+    match approval {
+        Approval::Approved => Dot::Good,
+        Approval::Changed => Dot::Partial,
+        Approval::NotApproved => Dot::Missing,
+        Approval::Invalid => Dot::Muted,
+    }
 }
 
 fn ink(dot: Dot) -> Ink {
@@ -82,6 +93,7 @@ impl ChecksView {
     pub fn live(actions: Arc<Actions>, cx: &mut Context<Self>) -> ChecksView {
         let mut view = ChecksView {
             model: ChecksModel::default(),
+            sets: SetsModel::default(),
             actions: Some(actions),
         };
         view.refresh(cx);
@@ -91,8 +103,14 @@ impl ChecksView {
     pub fn fixed(model: ChecksModel) -> ChecksView {
         ChecksView {
             model,
+            sets: SetsModel::default(),
             actions: None,
         }
+    }
+
+    pub fn with_sets(mut self, sets: SetsModel) -> ChecksView {
+        self.sets = sets;
+        self
     }
 
     fn ask(
@@ -111,6 +129,7 @@ impl ChecksView {
                 .await;
             this.update(cx, |view, cx| {
                 done(view, reply);
+                view.load_sets(cx);
                 cx.notify();
             })
             .ok();
@@ -126,6 +145,196 @@ impl ChecksView {
             Ok(reply) => view.model.set_cards(&reply),
             Err(failure) => view.model.failed(&failure.message),
         });
+    }
+
+    fn project(&self) -> Option<String> {
+        self.model
+            .card()
+            .map(|c| c.project.clone())
+            .or_else(|| self.model.chosen.clone())
+    }
+
+    fn load_sets(&mut self, cx: &mut Context<Self>) {
+        let Some(actions) = self.actions.clone() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let Ok(Some(project)) = this.update(cx, |view, _| view.project()) else {
+                return;
+            };
+            this.update(cx, |view, cx| {
+                view.sets.begin_load(&project);
+                cx.notify();
+            })
+            .ok();
+            let request = wire::config(&project);
+            let reply = cx
+                .background_executor()
+                .spawn(async move { actions.read_full(&request) })
+                .await;
+            this.update(cx, |view, cx| {
+                view.sets.loaded(&project, reply.map_err(|f| f.message));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn act(&mut self, name: &str, doing: Doing, cx: &mut Context<Self>) {
+        let Some(actions) = self.actions.clone() else {
+            return;
+        };
+        let Some((project, set, hash)) = self.sets.begin(name, doing) else {
+            return;
+        };
+        cx.notify();
+        let request = match doing {
+            Doing::Approving => wire::approve(&project, &set, &hash),
+            Doing::Running => wire::run(&project, &set),
+        };
+        cx.spawn(async move |this, cx| {
+            let reply = cx
+                .background_executor()
+                .spawn(async move { actions.send_full(&request) })
+                .await;
+            this.update(cx, |view, cx| {
+                view.sets.finished(reply.map_err(|f| f.message));
+                view.load_sets(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn set_card(&self, i: usize, set: &SetRow, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let doing = self.sets.doing(&set.name);
+        let idle = self.sets.busy.is_none();
+        let state = if set.approval == Approval::Invalid {
+            set.error
+                .as_deref()
+                .map(|why| format!("{} · {why}", set.approval.word()))
+                .unwrap_or_else(|| set.approval.word().to_owned())
+        } else {
+            set.approval.word().to_owned()
+        };
+        let mut buttons = div().flex().items_center().gap(px(6.0));
+        if let Some(doing) = doing {
+            let word = match doing {
+                Doing::Approving => t::settings::checks_set_approving(),
+                Doing::Running => t::settings::checks_set_running(),
+            };
+            buttons = buttons.child(label(word, TypeRole::Meta, Ink::TextMuted, a));
+        }
+        if set.can_approve() {
+            let name = set.name.clone();
+            let part = if idle {
+                PartState::Rest
+            } else {
+                PartState::Disabled
+            };
+            let mut approve = button(
+                ("checks-set-approve", i),
+                t::settings::checks_set_approve(),
+                ButtonKind::Primary,
+                part,
+                a,
+            );
+            if idle {
+                approve = approve.on_click(
+                    cx.listener(move |this, _, _, cx| this.act(&name, Doing::Approving, cx)),
+                );
+            }
+            buttons = buttons.child(approve);
+        }
+        if set.can_run() {
+            let name = set.name.clone();
+            let part = if idle {
+                PartState::Rest
+            } else {
+                PartState::Disabled
+            };
+            let mut run = button(
+                ("checks-set-run", i),
+                t::settings::checks_set_run(),
+                ButtonKind::Secondary,
+                part,
+                a,
+            );
+            if idle {
+                run = run.on_click(
+                    cx.listener(move |this, _, _, cx| this.act(&name, Doing::Running, cx)),
+                );
+            }
+            buttons = buttons.child(run);
+        }
+        let head = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(dot(approval_dot(set.approval), a))
+            .child(label(&set.name, TypeRole::Heading, Ink::Text, a))
+            .child(label(&state, TypeRole::Meta, Ink::TextMuted, a));
+        let mut section = card(a)
+            .p(px(SPACE[2]))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(head)
+                    .child(buttons),
+            );
+        for step in &set.steps {
+            section = section.child(div().pl(px(14.0)).child(label(
+                step,
+                TypeRole::Meta,
+                Ink::TextFaint,
+                a,
+            )));
+        }
+        let ink = match &set.last {
+            Some(last) if !last.passed() => Ink::Needs,
+            _ => Ink::TextMuted,
+        };
+        section.child(label(&set.last_line(), TypeRole::Label, ink, a))
+    }
+
+    fn sets_section(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let mut section = div().flex().flex_col().gap(px(8.0)).child(label(
+            t::settings::checks_sets(),
+            TypeRole::Heading,
+            Ink::Text,
+            a,
+        ));
+        if let Some(note) = &self.sets.note {
+            section = section.child(label(note, TypeRole::Label, Ink::Needs, a));
+        }
+        if let Load::Failed(why) = &self.sets.load {
+            return section.child(label(
+                &t::settings::checks_sets_failed(why),
+                TypeRole::Label,
+                Ink::Needs,
+                a,
+            ));
+        }
+        if self.sets.sets.is_empty() && self.sets.load == Load::Ready && !self.sets.found {
+            return section.child(label(
+                t::settings::checks_sets_none(),
+                TypeRole::Label,
+                Ink::TextMuted,
+                a,
+            ));
+        }
+        for (i, set) in self.sets.sets.iter().enumerate() {
+            section = section.child(self.set_card(i, set, a, cx));
+        }
+        section
     }
 
     fn rescan(&mut self, cx: &mut Context<Self>) {
@@ -157,6 +366,7 @@ impl ChecksView {
                 button(("checks-project", i), &name, kind, PartState::Rest, a).on_click(
                     cx.listener(move |this, _, _, cx| {
                         this.model.choose(&target);
+                        this.load_sets(cx);
                         cx.notify();
                     }),
                 ),
@@ -259,6 +469,7 @@ impl Render for ChecksView {
                 a,
             ));
         }
+        page = page.child(self.sets_section(a, cx));
         for row in rows(&card) {
             page = page.child(layer_card(&row, a));
         }
@@ -274,7 +485,7 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<AnyView> {
         actions: Arc::new(Actions::fixed(Acting::Off)),
         sessions: None,
     };
-    let checks = cx.new(|_| ChecksView::fixed(fixture()));
+    let checks = cx.new(|_| ChecksView::fixed(fixture()).with_sets(sets_fixture()));
     Some(
         cx.new(|_| {
             SettingsView::new(None, acts)

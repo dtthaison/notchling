@@ -1611,6 +1611,69 @@ settings-checks-not-applicable = Doesn't apply
 # Shown when the project had more files than are read.
 settings-checks-cut = Only the first 200,000 files were read.
 
+# Under Check Sets when the project has no check file. .notchling/checks.json is a file name, kept as written.
+settings-checks-sets-none = This project has no .notchling/checks.json yet.
+
+# Under Check Sets when the sets couldn't be read; $why is the reason.
+settings-checks-sets-failed = Couldn't read the check sets: { $why }
+
+# A check set's state: this Mac approved its exact files.
+settings-checks-set-approved = Approved
+
+# A check set's state: approved once, then its files changed, so it must be approved again.
+settings-checks-set-changed = Changed Since Approval
+
+# A check set's state: never approved on this Mac.
+settings-checks-set-not-approved = Never Approved
+
+# A check set's state: the file has a mistake in this set, so it can't be approved or run.
+settings-checks-set-invalid = Can't Be Read
+
+# Button that approves a check set's exact files on this Mac.
+settings-checks-set-approve = Approve
+
+# Button that runs a check set now.
+settings-checks-set-run = Run
+
+# Shown on a check set while it is being approved.
+settings-checks-set-approving = Approving…
+
+# Shown on a check set while it runs.
+settings-checks-set-running = Running…
+
+# A check set's last run when it hasn't run on this Mac yet.
+settings-checks-set-never-run = Never run here
+
+# A check set's last run: $result is Passed, Failed and so on; $at is a date and time; $took is how long it took.
+settings-checks-set-last-run = Last run: { $result } · { $at } · { $took }
+
+# Approving a check set failed; $why is the reason.
+settings-checks-set-approve-failed = Couldn't approve: { $why }
+
+# Running a check set failed; $why is the reason.
+settings-checks-set-run-failed = Couldn't run: { $why }
+
+# Result of a check set's run.
+settings-checks-result-pass = Passed
+
+# Result of a check set's run.
+settings-checks-result-fail = Failed
+
+# Result of a check set's run: a step or the set took longer than allowed.
+settings-checks-result-timeout = Timed out
+
+# Result of a check set's run: a step couldn't start or was stopped.
+settings-checks-result-error = Error
+
+# Result of a check set's run: it didn't run.
+settings-checks-result-skipped = Skipped
+
+# How long a run took, under a minute; $seconds is like 4.2.
+settings-checks-took-seconds = { $seconds } s
+
+# How long a run took, a minute or more; $minutes and $seconds are whole numbers.
+settings-checks-took-minutes = { $minutes } min { $seconds } s
+
 # When the scorecard was read; $at is a date and time.
 settings-checks-scanned-at = Read { $at }
 

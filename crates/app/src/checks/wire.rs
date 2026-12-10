@@ -16,3 +16,24 @@ pub fn scan(project: &str) -> Request {
         args: json!({ "path": project }),
     }
 }
+
+pub fn config(project: &str) -> Request {
+    Request {
+        op: ops::CHECKS_CONFIG_GET,
+        args: json!({ "path": project }),
+    }
+}
+
+pub fn approve(project: &str, set: &str, hash: &str) -> Request {
+    Request {
+        op: ops::CHECKS_CONFIG_APPROVE,
+        args: json!({ "path": project, "set": set, "hash": hash }),
+    }
+}
+
+pub fn run(project: &str, set: &str) -> Request {
+    Request {
+        op: ops::CHECKS_RUN,
+        args: json!({ "path": project, "set": set }),
+    }
+}
