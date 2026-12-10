@@ -67,6 +67,7 @@ fn text_names_layers_items_and_evidence() {
 
 #[test]
 fn request_approval_sends_the_set_the_folder_and_the_card_options() {
+    let cwd = std::env::temp_dir().join("w");
     let (body, _) = ask_body(
         &words(&[
             "request-approval",
@@ -81,10 +82,10 @@ fn request_approval_sends_the_set_the_folder_and_the_card_options() {
             "60",
             "--dry-run",
         ]),
-        Path::new("/w"),
+        &cwd,
     )
     .expect("body");
-    assert_eq!(body["path"], "/w/app");
+    assert_eq!(body["path"], cwd.join("app").display().to_string());
     assert_eq!(body["set"], "full");
     assert_eq!(body["consent"]["reason"], "the gate needs it");
     assert_eq!(body["consent"]["key"], "k1");
@@ -102,24 +103,27 @@ fn request_approval_sends_the_set_the_folder_and_the_card_options() {
 
 #[test]
 fn request_approval_defaults_to_the_current_folder_and_needs_a_set() {
+    let cwd = std::env::temp_dir().join("w");
     let (body, _) = ask_body(
         &words(&["request-approval", "--set", "fast"]),
-        Path::new("/w"),
+        &cwd,
     )
     .expect("body");
-    assert_eq!(body["path"], "/w");
+    assert_eq!(body["path"], cwd.display().to_string());
     assert!(body.get("dryRun").is_none());
     assert!(body["consent"].get("key").is_none());
-    assert!(ask_body(&words(&["request-approval"]), Path::new("/w")).is_err());
+    assert!(ask_body(&words(&["request-approval"]), &cwd).is_err());
     assert!(ask_body(
         &words(&["request-approval", "--set", "fast", "a", "b"]),
-        Path::new("/w")
+        &cwd
     )
     .is_err());
+    let elsewhere = std::env::temp_dir().join("x").join("y");
+    let shown = elsewhere.display().to_string();
     let (abs, _) = ask_body(
-        &words(&["request-approval", "--set", "fast", "/x/y"]),
-        Path::new("/w"),
+        &words(&["request-approval", "--set", "fast", &shown]),
+        &cwd,
     )
     .expect("absolute");
-    assert_eq!(abs["path"], "/x/y");
+    assert_eq!(abs["path"], shown);
 }
