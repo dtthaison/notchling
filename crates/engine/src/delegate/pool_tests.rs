@@ -257,3 +257,46 @@ fn when_every_account_is_off_the_pool_has_no_room_for_that_reason() {
     };
     assert_eq!(out.what, "every account is turned off for delegated work");
 }
+
+fn agy_account(id: &str, gemini: f64, third_party: f64) -> PoolAccount {
+    PoolAccount {
+        pools: vec![
+            PoolUse {
+                name: "Gemini Models".into(),
+                session: Some(gemini),
+                week: None,
+            },
+            PoolUse {
+                name: "Claude and GPT models".into(),
+                session: None,
+                week: Some(third_party),
+            },
+        ],
+        ..account(id, Some(gemini.max(third_party)), None)
+    }
+}
+
+#[test]
+fn an_antigravity_account_is_full_only_in_the_pool_its_model_uses() {
+    let accounts = [agy_account("a", 95.0, 10.0), agy_account("b", 50.0, 96.0)];
+    let gemini = rank(Tool::Agy, "gemini-4-hydrogen", &accounts, None, true, NOW);
+    assert_eq!(gemini.best.map(|s| s.id), Some("b".into()));
+    let claude = rank(Tool::Agy, "claude-sonnet-5-5", &accounts, None, true, NOW);
+    assert_eq!(claude.best.map(|s| s.id), Some("a".into()));
+}
+
+#[test]
+fn an_antigravity_pool_full_on_every_account_has_no_seat() {
+    let accounts = [agy_account("a", 95.0, 10.0), agy_account("b", 88.0, 0.0)];
+    let gemini = rank(Tool::Agy, "gemini-4-hydrogen", &accounts, None, true, NOW);
+    assert!(gemini.best.is_none());
+}
+
+#[test]
+fn an_account_without_its_pool_falls_back_to_its_overall_use() {
+    let a = account("a", Some(90.0), None);
+    assert_eq!(a.used_for(Tool::Agy, "gemini-4-hydrogen"), Some(90.0));
+    let b = agy_account("b", 30.0, 70.0);
+    assert_eq!(b.used_for(Tool::Codex, "gpt-6.2-sol"), Some(70.0));
+    assert_eq!(b.used_for(Tool::Agy, "gemini-4-argon"), Some(70.0));
+}

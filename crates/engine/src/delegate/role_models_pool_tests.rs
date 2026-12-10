@@ -149,26 +149,76 @@ fn the_text_pick_names_the_account_and_the_reason() {
     );
 }
 
-#[test]
-fn an_antigravity_pool_the_quota_file_says_is_full_is_not_reopened_by_another_login() {
+fn full_file_rig(second: PoolAccount) -> Rig {
     use super::quota_tests::{card, codex, put, set, setup as quota_setup};
     use crate::providers::usage::Reached;
     let mut active = account("first", Some(100.0), Some(99.4));
     active.active = true;
-    let idle = account("second", Some(0.0), Some(0.0));
     let mut rig = quota_setup();
-    rig.deps.pool = Some(Arc::new(Fake(vec![(Tool::Agy, vec![active, idle])])));
+    rig.deps.pool = Some(Arc::new(Fake(vec![(Tool::Agy, vec![active, second])])));
     let mut q = card();
     set(&mut q, "Gemini Models", "Week", 99.4);
     set(&mut q, "Claude and GPT models", "Week", 100.0);
     put(&rig, "antigravity", &q);
     put(&rig, "codex", &codex(Some(Reached::Credits)));
-    let (_, v) = found(&rig, "review");
-    let picks = v["picks"].as_array().unwrap();
-    assert!(
-        picks
-            .iter()
-            .all(|p| p["tool"] != "agy" || p.get("account").is_none()),
-        "{v}"
+    rig
+}
+
+fn agy_seats(v: &Value) -> Vec<String> {
+    v["picks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["tool"] == "agy")
+        .filter_map(|p| p["account"].as_str().map(str::to_string))
+        .collect()
+}
+
+#[test]
+fn an_antigravity_pool_the_quota_file_says_is_full_stays_out_when_no_allowed_login_has_room() {
+    let off = PoolAccount {
+        off: true,
+        ..account("second", Some(0.0), Some(0.0))
+    };
+    let (_, v) = found(&full_file_rig(off), "review");
+    assert!(agy_seats(&v).is_empty(), "{v}");
+    let unreachable = PoolAccount {
+        reachable: false,
+        ..account("second", Some(0.0), Some(0.0))
+    };
+    let (_, v) = found(&full_file_rig(unreachable), "review");
+    assert!(agy_seats(&v).is_empty(), "{v}");
+}
+
+#[test]
+fn an_antigravity_pool_the_quota_file_says_is_full_moves_to_an_allowed_login_with_room() {
+    let (_, v) = found(
+        &full_file_rig(account("second", Some(0.0), Some(0.0))),
+        "review",
     );
+    assert_eq!(agy_seats(&v), vec!["second".to_string()], "{v}");
+}
+
+#[test]
+fn an_antigravity_login_full_in_the_gemini_pool_is_no_seat_for_a_gemini_model() {
+    use super::pool::PoolUse;
+    let pools = ["Gemini Models", "Gemini 4 Argon"]
+        .into_iter()
+        .map(|name| PoolUse {
+            name: name.into(),
+            session: Some(97.0),
+            week: None,
+        })
+        .chain(std::iter::once(PoolUse {
+            name: "Claude and GPT models".into(),
+            session: Some(0.0),
+            week: None,
+        }))
+        .collect();
+    let second = PoolAccount {
+        pools,
+        ..account("second", Some(0.0), Some(0.0))
+    };
+    let (_, v) = found(&full_file_rig(second), "review");
+    assert!(agy_seats(&v).is_empty(), "{v}");
 }

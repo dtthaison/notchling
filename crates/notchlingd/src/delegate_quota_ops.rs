@@ -18,6 +18,14 @@ use std::sync::{Arc, Mutex};
 #[path = "limits_recheck.rs"]
 mod recheck;
 
+pub(crate) struct AccountReport {
+    pub id: String,
+    pub email: String,
+    pub active: bool,
+    pub signed_out: bool,
+    pub report: Option<notchling_engine::limits::report::UsageReport>,
+}
+
 #[derive(Default)]
 pub(crate) struct QuotaOps {
     data_dir: Option<PathBuf>,
@@ -166,6 +174,25 @@ impl QuotaOps {
                     hits: provider.quota.snapshot(info.id, now).hits,
                 }))
                 .map(|account| PoolAccount { off, ..account })
+            })
+            .collect()
+    }
+
+    pub(crate) fn reports(&self, tool: Tool) -> Vec<AccountReport> {
+        let Some(provider) = self.source(tool) else {
+            return Vec::new();
+        };
+        let active = provider.source.active_id();
+        provider
+            .source
+            .accounts()
+            .into_iter()
+            .map(|info| AccountReport {
+                active: active.as_deref() == Some(info.id.as_str()),
+                report: provider.source.usage_report(&info.id),
+                id: info.id,
+                email: info.email,
+                signed_out: info.needs_login,
             })
             .collect()
     }

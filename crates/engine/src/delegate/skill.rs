@@ -59,7 +59,7 @@ Pick it from Notchling, not from memory: `'{binary}' delegate-models --for <role
 
 `'{binary}' delegate-models` shows each model's roles and what it is not for (never review with those). If `--for` says no model is marked, run `delegate-models` and choose.
 
-Before a long or paid job, check `'{binary}' limits --tool <tool>`: it exits 0 when the tool can run and 1 with the reason (`credits_out`, `pool_full`, `signed_out`, `stale`) when it can't.
+Before a long or paid job, check `'{binary}' limits --tool <tool>`: it exits 0 when the tool can run and 1 with the reason (`credits_out`, `pool_full`, `signed_out`, `stale`) when it can't. For Codex and agy it also lists every login of your organization with its last stored reading per pool (`accounts`), so a full pool on the login in use doesn't mean every login is full.
 
 Use `--raw` with Claude to see the usage keys and percentages from its last reading.
 

@@ -389,8 +389,10 @@ impl ReadsOps {
                 .then(|| quota::readiness(quota::load(&self.quota_dir, tool).as_ref(), tool, now));
             let mut value = self.tool_value(ready);
             let hits = self.hits_value(self.limits.delegate_hits(tool, now), kind, provider, &org);
+            let accounts = self.accounts_value(tool, kind, provider, &org);
             if let Some(map) = value.as_object_mut() {
                 map.insert("hits".into(), hits);
+                map.insert("accounts".into(), accounts);
             }
             tools.insert(tool.raw().to_string(), value);
         }
@@ -418,6 +420,42 @@ impl ReadsOps {
             })
             .collect();
         json!(hits)
+    }
+
+    fn accounts_value(&self, tool: Tool, kind: Kind, provider: &str, org: &str) -> Value {
+        let accounts: Vec<Value> = self
+            .limits
+            .delegate_reports(tool)
+            .into_iter()
+            .filter(|a| self.owner_of(kind, &a.id).as_deref() == Some(org))
+            .filter_map(|a| {
+                let pools: Vec<Value> = a.report.as_ref().map_or_else(Vec::new, |report| {
+                    report
+                        .groups
+                        .iter()
+                        .map(|group| {
+                            json!({
+                                "name": group.name,
+                                "windows": group.bars.iter().map(|bar| json!({
+                                    "label": bar.label,
+                                    "percent": bar.percent,
+                                    "resetsAt": bar.resets_at,
+                                })).collect::<Vec<_>>(),
+                            })
+                        })
+                        .collect()
+                });
+                Some(json!({
+                    "account": self.opaque_account_id(provider, &a.id)?,
+                    "name": mask_email(&a.email),
+                    "active": a.active,
+                    "signedOut": a.signed_out,
+                    "fetched": a.report.as_ref().map(|r| r.fetched),
+                    "pools": pools,
+                }))
+            })
+            .collect();
+        json!(accounts)
     }
 
     fn tool_value(&self, ready: Option<Ready>) -> Value {

@@ -1,5 +1,5 @@
 use notchling_engine::delegate::options::Tool;
-use notchling_engine::delegate::pool::PoolAccount;
+use notchling_engine::delegate::pool::{PoolAccount, PoolUse};
 use notchling_engine::delegate::quota_switch::ModelQuota;
 use notchling_engine::limits::logic::Candidate;
 use notchling_engine::limits::report::UsageReport;
@@ -18,7 +18,12 @@ pub(crate) struct Row<'a> {
 
 pub(crate) fn account(row: Row<'_>) -> PoolAccount {
     let candidate = Candidate::from_report(&row.id, row.report, None, row.signed_out);
+    let pools = row
+        .report
+        .map(|report| pools_of(&row.id, report, row.signed_out))
+        .unwrap_or_default();
     PoolAccount {
+        pools,
         id: row.id,
         label: row.label.to_string(),
         active: row.active,
@@ -32,6 +37,25 @@ pub(crate) fn account(row: Row<'_>) -> PoolAccount {
         resets_at: row.report.and_then(next_reset),
         off: false,
     }
+}
+
+pub(crate) fn pools_of(id: &str, report: &UsageReport, signed_out: bool) -> Vec<PoolUse> {
+    if report.groups.len() < 2 {
+        return Vec::new();
+    }
+    report
+        .groups
+        .iter()
+        .filter_map(|group| group.name.as_deref())
+        .map(|name| {
+            let own = Candidate::from_report(id, Some(report), Some(name), signed_out);
+            PoolUse {
+                name: name.to_string(),
+                session: own.session,
+                week: own.week,
+            }
+        })
+        .collect()
 }
 
 fn next_reset(report: &UsageReport) -> Option<f64> {
