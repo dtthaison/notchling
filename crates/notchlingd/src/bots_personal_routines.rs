@@ -9,6 +9,8 @@ use serde_json::{json, Value};
 
 use super::PersonalOps;
 use crate::bots_ops::{bad, text_of};
+use crate::setup_cards::shown;
+use notchling_engine::consent::BotChangeAction;
 
 const ADD_USAGE: &str =
     "bots.reminder.add takes {\"bot\": text, \"text\": text, \"at\": ms since 1970, \"organization\": text?}";
@@ -156,15 +158,25 @@ impl PersonalOps {
             .get("on")
             .and_then(Value::as_bool)
             .ok_or_else(|| bad(SET_USAGE))?;
-        if on && caller.tier != Tier::App {
-            return Err(bad("Only the owner turns a routine on, in Notchling.")
-                .with_reason("owner_turns_on"));
-        }
         let def = personal::definition(&home).map_err(|e| super::refused(&e))?;
         if !def.routines.iter().any(|r| r.id == id) {
             return Err(
                 bad("This bot has no routine with that id.").with_reason("routine_not_found")
             );
+        }
+        if on && caller.tier != Tier::App {
+            let apply = json!({"op": ops::BOTS_ROUTINE_SET, "args": {
+                "bot": home.bot(), "organization": home.organization(), "id": id, "on": true}});
+            let row = self.card(
+                caller,
+                args,
+                BotChangeAction::RoutineOn,
+                (home.organization(), home.bot()),
+                apply.clone(),
+                apply,
+                id,
+            )?;
+            return Ok(json!({"applied": false, "card": shown(self.consent()?, &row)}));
         }
         let path = routines::on_path(&self.data, home.organization(), home.bot());
         let ids = routines::set_on(&path, id, on).map_err(|e| ApiError::internal(e.to_string()))?;
@@ -230,14 +242,32 @@ impl PersonalOps {
     fn episode_forget(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (home, _) = self.open(caller, args)?;
         let id = text_of(args, "id").ok_or_else(|| bad(EPISODE_USAGE))?;
-        if caller.tier != Tier::App {
-            return Err(bad("Only the owner forgets an episode, in Notchling.")
-                .with_reason("owner_forgets"));
-        }
         let store = Episodes::new(&home);
         let ep = store.get(id).ok_or_else(|| {
             bad("This bot has no episode with that id.").with_reason("episode_not_found")
         })?;
+        if caller.tier != Tier::App {
+            let apply = json!({"op": ops::BOTS_MEMORY_EPISODE_FORGET, "args": {
+                "bot": home.bot(), "organization": home.organization(), "id": id}});
+            let title: String = ep
+                .summary
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or(id)
+                .chars()
+                .take(120)
+                .collect();
+            let row = self.card(
+                caller,
+                args,
+                BotChangeAction::ForgetEpisode,
+                (home.organization(), home.bot()),
+                apply.clone(),
+                apply,
+                &title,
+            )?;
+            return Ok(json!({"applied": false, "card": shown(self.consent()?, &row)}));
+        }
         let mut forgotten = 0;
         if let Some(first) = ep.source.strip_prefix("chat:") {
             let conv = self.conversation(&home)?;

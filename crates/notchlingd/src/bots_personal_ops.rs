@@ -560,8 +560,17 @@ impl PersonalOps {
         let job_turn = turn.clone();
         let job_conv = conv.clone();
         let sink = self.holds.get().cloned();
+        let fetched = self.fetched.get().cloned();
         let job = move || {
-            turns::drive(&job_conv, spawner.as_ref(), &home, &bot, &job_turn, &clock);
+            let marks = |t: &[Turn]| runner::marks_of(fetched.as_ref(), &home, t);
+            turns::drive(
+                &job_conv,
+                spawner.as_ref(),
+                (&home, &bot),
+                &job_turn,
+                &clock,
+                &marks,
+            );
             turns::report_hold(&job_conv, &job_turn.id, sink.as_ref());
         };
         if args.get("wait").and_then(Value::as_bool) == Some(true) {
@@ -597,7 +606,11 @@ impl PersonalOps {
         let now = (self.now)();
         c.new_chat(now).map_err(|e| turn_refused(&e))?;
         let made = Episodes::new(&home)
-            .record_ended(&c, &|_| Vec::new(), now)
+            .record_ended(
+                &c,
+                &|t: &[Turn]| runner::marks_of(self.fetched.get(), &home, t),
+                now,
+            )
             .map(|v| v.len())
             .unwrap_or(0);
         Ok(json!({"ok": true, "episodes": made}))
@@ -922,7 +935,9 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_SKILL_INSTALL
             || op == ops::BOTS_SKILL_REMOVE
             || op == ops::BOTS_SOUL_APPLY
-            || op == ops::BOTS_PERSONAL_INSTALL)
+            || op == ops::BOTS_PERSONAL_INSTALL
+            || op == ops::BOTS_ROUTINE_SET
+            || op == ops::BOTS_MEMORY_EPISODE_FORGET)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 

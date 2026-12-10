@@ -129,6 +129,8 @@ fn a_link_the_run_did_not_read_sends_the_brief_back() {
     let ran = run_routine(&fake, &home, &brief(), "h", None, Some(&fetched));
     assert_eq!(ran.reply, "- Rain. https://example.com/w");
     assert!(ran.issues.is_empty());
+    assert_eq!(ran.read, vec!["https://example.com/w".to_string()]);
+    assert_eq!(taint(!ran.read.is_empty()), vec![MARK_TAINTED.to_string()]);
     assert_eq!(*asked.lock().expect("asked"), vec!["s1", "s2"]);
     let sent = fake.sent();
     assert_eq!(sent.len(), 2);
@@ -138,7 +140,14 @@ fn a_link_the_run_did_not_read_sends_the_brief_back() {
         BrainEvent::Done,
     ]]);
     let ran = run_routine(&unknown, &home, &brief(), "h", None, Some(&fetched));
-    assert!(ran.issues.is_empty());
+    assert_eq!(
+        ran.issues,
+        vec![check_kit::CheckIssue::UnreadLink(
+            "https://example.com/t".into()
+        )]
+    );
+    assert_eq!(unknown.sent().len(), 1);
+    assert!(issue_line(&ran.issues[0]).contains("https://example.com/t"));
 }
 
 #[test]
@@ -201,4 +210,81 @@ fn nothing_runs_while_bots_are_off() {
     );
     assert_eq!(ops.routine_pass(6_000), RoutinePass::default());
     assert!(!ops.awake_wanted(6_000));
+}
+
+fn fire_now(ops: &Arc<PersonalOps>) -> (BotHome, personal::BotState, Definition) {
+    let (home, st) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
+    let def = personal::definition(&home).expect("def");
+    (home, st, def)
+}
+
+fn outcomes(ops: &Arc<PersonalOps>) -> Vec<String> {
+    routines::read_log(&routines::log_path(&ops.data, "Personal", "assistant"))
+        .into_iter()
+        .map(|f| f.outcome)
+        .collect()
+}
+
+#[test]
+fn a_routine_whose_brain_cannot_start_is_sent_back_for_a_retry_not_spent() {
+    let r = root();
+    let (spawn, jobs) = held();
+    let ops = installed(&r.0, spawn);
+    let seen = caught(&ops);
+    ops.bind_pool(Arc::new(|_role: &str, _now: i64| {
+        Err("brain_timeout".to_string())
+    }));
+    let (home, st, def) = fire_now(&ops);
+    ops.start_routine(home, &st, &def, brief(), 2_000, 2_000);
+    assert!(jobs.lock().expect("jobs").is_empty());
+    assert_eq!(outcomes(&ops), vec![routines::OUTCOME_RETRY.to_string()]);
+    let seen = seen.lock().expect("seen");
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0]
+        .detail
+        .starts_with(t::bots::assistant_routine_retry()));
+}
+
+#[test]
+fn a_routine_that_hits_a_limit_is_retried_and_writes_no_episode() {
+    let r = root();
+    let (spawn, jobs) = held();
+    let ops = installed(&r.0, spawn);
+    let seen = caught(&ops);
+    ops.bind_spawner(Arc::new(FakeSpawner::new(vec![vec![
+        BrainEvent::Text("Half a brief".into()),
+        BrainEvent::Limit {
+            reset_at: Some(9_000),
+        },
+    ]])));
+    let (home, st, def) = fire_now(&ops);
+    ops.start_routine(home.clone(), &st, &def, brief(), 2_000, 2_000);
+    let job = jobs.lock().expect("jobs").pop().expect("job");
+    job();
+    assert_eq!(outcomes(&ops), vec![routines::OUTCOME_RETRY.to_string()]);
+    assert!(
+        notchling_engine::bots::personal::episodes::Episodes::new(&home)
+            .list()
+            .is_empty()
+    );
+    let seen = seen.lock().expect("seen");
+    assert_eq!(seen.len(), 1);
+    assert!(!seen[0].detail.contains("Half a brief"));
+}
+
+#[test]
+fn reminders_wait_while_nothing_can_show_them() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.call(
+        &app(),
+        ops::BOTS_REMINDER_ADD,
+        &json!({"bot": "assistant", "text": "Call the bank", "at": 5_000}),
+    )
+    .expect("add");
+    assert_eq!(ops.routine_pass(6_000).reminders, 0);
+    let seen = caught(&ops);
+    assert_eq!(ops.routine_pass(7_000).reminders, 1);
+    assert_eq!(seen.lock().expect("seen")[0].detail, "Call the bank");
 }

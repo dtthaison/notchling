@@ -196,6 +196,17 @@ bots-assistant-routine-title = { $bot }: { $routine }
 bots-assistant-routine-issues = This reply still fails its checks:
 # Inbox notice when a routine ended without a reply.
 bots-assistant-routine-empty = This routine ended without a reply.
+# Inbox notice when a routine could not start its brain; it tries again at the next minute. The reason follows on the next line.
+bots-assistant-routine-retry = This routine could not start and tries again in a minute.
+# Inbox notice when a routine's brain hit its usage limit; it runs again on another brain or after the reset.
+bots-assistant-routine-limit = This routine hit a usage limit and runs again on another brain or after the reset.
+# Lines under a routine's reply that still fails its checks. $words and $items are counts, $max the most allowed, $text a placeholder, $url a link.
+bots-assistant-check-empty = The brief is empty.
+bots-assistant-check-too-long = The brief has { $words } words; the most is { $max }.
+bots-assistant-check-too-many = The brief has { $items } items; the most is { $max }.
+bots-assistant-check-placeholder = A placeholder is left in: { $text }
+bots-assistant-check-unread = This link was not read in the run: { $url }
+bots-assistant-check-bad-link = This link is not https: { $url }
 # Once-a-day Inbox notice. $bot is the bot's name.
 bots-assistant-digest-title = { $bot } today
 # Lines of the day's notice. $count is how many.

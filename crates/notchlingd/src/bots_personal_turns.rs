@@ -48,10 +48,10 @@ pub(super) fn report_hold(conv: &Shared, id: &str, sink: Option<&HoldSink>) {
 pub(super) fn drive(
     conv: &Shared,
     spawner: &dyn Spawner,
-    home: &BotHome,
-    bot: &str,
+    (home, bot): (&BotHome, &str),
     turn: &Turn,
     clock: &Clock,
+    marks: &dyn Fn(&[Turn]) -> Vec<String>,
 ) {
     note(home, turn, "started", "", clock());
     run_turn(conv, spawner, home, bot, turn, clock);
@@ -70,7 +70,7 @@ pub(super) fn drive(
         );
     }
     if let Ok(c) = conv.lock() {
-        let _ = Episodes::new(home).record_ended(&c, &|_| Vec::new(), clock());
+        let _ = Episodes::new(home).record_ended(&c, marks, clock());
     }
 }
 

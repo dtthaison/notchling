@@ -190,7 +190,15 @@ fn a_run_that_never_ends_is_closed_at_the_next_tick_after_its_deadline() {
     let first = tick(&data, &home, &d, false, start() - DAY, start() + MINUTE_MS).expect("tick");
     assert_eq!(first.fire.len(), 1);
     let log = routines::log_path(&data, "Personal", "assistant");
-    let early = tick(&data, &home, &d, false, start() - DAY, start() + 10 * MINUTE_MS).expect("tick");
+    let early = tick(
+        &data,
+        &home,
+        &d,
+        false,
+        start() - DAY,
+        start() + 10 * MINUTE_MS,
+    )
+    .expect("tick");
     assert!(early.timed_out.is_empty());
     assert!(routines::running(&routines::read_log(&log), "morning"));
     let late = start() + 2 * MINUTE_MS + STALE_RUN_MS;
@@ -198,7 +206,15 @@ fn a_run_that_never_ends_is_closed_at_the_next_tick_after_its_deadline() {
     assert_eq!(closed.timed_out, vec![("morning".to_string(), start())]);
     assert!(!routines::running(&routines::read_log(&log), "morning"));
     assert!(all_steps(&home).iter().any(|s| s.step == STEP_TIMED_OUT));
-    let next = tick(&data, &home, &d, false, start() - DAY, start() + DAY + MINUTE_MS).expect("tick");
+    let next = tick(
+        &data,
+        &home,
+        &d,
+        false,
+        start() - DAY,
+        start() + DAY + MINUTE_MS,
+    )
+    .expect("tick");
     assert_eq!(next.fire.len(), 1);
 }
 
@@ -209,7 +225,15 @@ fn a_run_sent_back_for_retry_fires_again_at_the_next_tick() {
     let first = tick(&data, &home, &d, false, start() - DAY, start() + MINUTE_MS).expect("tick");
     assert_eq!(first.fire.len(), 1);
     retry(&data, &home, "morning", start(), start() + 2 * MINUTE_MS).expect("retry");
-    let again = tick(&data, &home, &d, false, start() - DAY, start() + 3 * MINUTE_MS).expect("tick");
+    let again = tick(
+        &data,
+        &home,
+        &d,
+        false,
+        start() - DAY,
+        start() + 3 * MINUTE_MS,
+    )
+    .expect("tick");
     assert_eq!(again.fire.len(), 1);
     assert_eq!(again.fire[0].1, start());
 }

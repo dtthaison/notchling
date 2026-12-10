@@ -179,8 +179,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot memory episode <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.memory.episode.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot routines <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.routines` (agent) | none | 0 1 2 3 4 |
 | `notchling bot digest <bot> [--day <YYYY-MM-DD>] [--org <organization>] [--json] [--socket <path>]` | `bots.digest` (agent) | none | 0 1 2 3 4 |
-| `notchling bot memory forget-episode <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.memory.episode.forget` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
-| `notchling bot routine on|off <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.routine.set` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot memory forget-episode <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.memory.episode.forget` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot routine on|off <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.routine.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot reminders <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.reminders` (agent) | none | 0 1 2 3 4 |
 | `notchling bot remind <bot> <text> --at <ms> [--org <organization>] [--json] [--socket <path>]` | `bots.reminder.add` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot reminder cancel <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.reminder.cancel` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |

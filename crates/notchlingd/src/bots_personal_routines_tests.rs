@@ -63,7 +63,7 @@ fn routines_list_reads_the_definition_and_only_the_owner_turns_one_on() {
             &json!({"bot": "assistant", "id": "morning", "on": true}),
         )
         .expect_err("agent");
-    assert_eq!(reason(&on), Some("owner_turns_on"));
+    assert_eq!(reason(&on), Some("routine_not_found"));
     let missing = ops
         .call(
             &app(),
@@ -146,13 +146,17 @@ fn a_new_chat_writes_one_episode_for_the_conversation_before_it() {
         .expect("get");
     assert_eq!(one["episode"]["marks"], json!([]));
     let forget = json!({"bot": "assistant", "id": id});
-    let refused = ops
+    let cards = personal_cards("personal-episode-forget");
+    ops.bind_consent(cards.consent.clone());
+    let opened = ops
         .call(&agent(), ops::BOTS_MEMORY_EPISODE_FORGET, &forget)
-        .expect_err("agent");
-    assert_eq!(reason(&refused), Some("owner_forgets"));
-    let gone = ops
-        .call(&app(), ops::BOTS_MEMORY_EPISODE_FORGET, &forget)
-        .expect("forget");
+        .expect("card");
+    assert_eq!(opened["applied"], false);
+    let still = ops
+        .call(&agent(), ops::BOTS_MEMORY_EPISODES, &bot)
+        .expect("episodes");
+    assert_eq!(still["episodes"].as_array().map(Vec::len), Some(1));
+    let gone = allow(&ops, &cards.consent, &opened["card"]).expect("allowed");
     assert_eq!(gone["turnsForgotten"], 1);
     let turns = ops.call(&app(), ops::BOTS_TURNS, &bot).expect("turns");
     assert_eq!(turns["turns"], json!([]));
@@ -162,4 +166,70 @@ fn a_new_chat_writes_one_episode_for_the_conversation_before_it() {
     assert_eq!(after["episodes"], json!([]));
     let again = ops.call(&app(), ops::BOTS_CHAT_NEW, &bot).expect("new");
     assert_eq!(again["episodes"], 0);
+}
+
+#[test]
+fn an_agent_turning_a_routine_on_raises_a_card_and_only_allow_turns_it_on() {
+    let r = root();
+    let ops = mine(&r.0);
+    let cards = personal_cards("personal-routine-on");
+    ops.bind_consent(cards.consent.clone());
+    let def =
+        r.0.join("bots")
+            .join("homes")
+            .join("personal")
+            .join("assistant")
+            .join("bot.toml");
+    let text = std::fs::read_to_string(&def).expect("def");
+    std::fs::write(
+        &def,
+        format!("{text}\n[[triggers]]\nid = \"morning\"\ncron = \"0 7 * * *\"\n"),
+    )
+    .expect("write def");
+    let set = json!({"bot": "assistant", "id": "morning", "on": true});
+    let opened = ops
+        .call(&agent(), ops::BOTS_ROUTINE_SET, &set)
+        .expect("card");
+    assert_eq!(opened["applied"], false);
+    let on = |ops: &Arc<PersonalOps>| {
+        ops.call(&app(), ops::BOTS_ROUTINES, &json!({"bot": "assistant"}))
+            .expect("routines")["routines"][0]["on"]
+            .clone()
+    };
+    assert_eq!(on(&ops), json!(false));
+    let done = allow(&ops, &cards.consent, &opened["card"]).expect("allowed");
+    assert_eq!(done["on"], true);
+    assert_eq!(on(&ops), json!(true));
+}
+
+#[test]
+fn a_chat_whose_brain_read_the_web_leaves_a_tainted_episode() {
+    let r = root();
+    let ops = mine(&r.0);
+    ops.bind_spawner(Arc::new(FakeSpawner::new(vec![vec![
+        BrainEvent::Accepted {
+            session: Some("s9".into()),
+        },
+        BrainEvent::Text("It says hello.".into()),
+        BrainEvent::Done,
+    ]])));
+    ops.bind_fetched(Arc::new(|_root: &std::path::Path, session: &str| {
+        (session == "s9").then(|| vec!["https://example.com/p".to_string()])
+    }));
+    let bot = json!({"bot": "assistant"});
+    let said = json!({"bot": "assistant", "text": "read this page", "wait": true});
+    ops.call(&app(), ops::BOTS_SAY, &said).expect("say");
+    ops.call(&app(), ops::BOTS_CHAT_NEW, &bot).expect("new");
+    let list = ops
+        .call(&agent(), ops::BOTS_MEMORY_EPISODES, &bot)
+        .expect("episodes");
+    let id = list["episodes"][0]["id"].as_str().expect("id").to_string();
+    let one = ops
+        .call(
+            &agent(),
+            ops::BOTS_MEMORY_EPISODE_GET,
+            &json!({"bot": "assistant", "id": id}),
+        )
+        .expect("get");
+    assert_eq!(one["episode"]["marks"], json!(["tainted"]));
 }

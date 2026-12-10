@@ -664,9 +664,9 @@ pub const ROWS: &[Row] = &[
     row(
         "bot memory forget-episode",
         "notchling bot memory forget-episode <bot> <id> [--org <organization>] [--json] [--socket <path>]",
-        "forget one episode of a personal bot and the conversation it came from; only the app forgets",
+        "forget one episode of a personal bot and the conversation it came from; from an agent it asks on a card",
         &[acts("bots.memory.episode.forget")],
-        "none",
+        "request",
         true,
         ACT_EXITS,
         "notchling",
@@ -674,9 +674,9 @@ pub const ROWS: &[Row] = &[
     row(
         "bot routine",
         "notchling bot routine on|off <bot> <id> [--org <organization>] [--json] [--socket <path>]",
-        "turn one of a personal bot's routines on or off; an agent may only turn one off",
+        "turn one of a personal bot's routines on or off; an agent turns one off at once and asks on a card to turn one on",
         &[acts("bots.routine.set")],
-        "none",
+        "request",
         true,
         ACT_EXITS,
         "notchling",

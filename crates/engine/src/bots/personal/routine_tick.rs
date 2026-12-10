@@ -120,13 +120,7 @@ pub fn tick(
     Ok(out)
 }
 
-pub fn retry(
-    data: &Path,
-    home: &BotHome,
-    routine: &str,
-    fire_at: i64,
-    now: i64,
-) -> io::Result<()> {
+pub fn retry(data: &Path, home: &BotHome, routine: &str, fire_at: i64, now: i64) -> io::Result<()> {
     let log_path = routines::log_path(data, home.organization(), home.bot());
     log_row(&log_path, routine, fire_at, now, OUTCOME_RETRY)?;
     let _ = journal::append(
