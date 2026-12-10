@@ -85,6 +85,7 @@ pub struct Definition {
     pub brain: Brain,
     pub tools: Vec<ToolUse>,
     pub trigger_ids: Vec<String>,
+    pub routines: Vec<super::routines::Routine>,
     pub caps: Caps,
     pub memory: MemoryCaps,
     pub grant_days: u32,
@@ -380,6 +381,7 @@ pub fn parse(text: &str) -> Result<Definition, DefError> {
         return Err(DefError::Connector);
     }
     let mut trigger_ids = Vec::new();
+    let mut routines = Vec::new();
     for t in &raw.triggers {
         if !valid_slug(&t.id, MAX_NAME) || trigger_ids.contains(&t.id) {
             return Err(DefError::Trigger);
@@ -390,6 +392,26 @@ pub fn parse(text: &str) -> Result<Definition, DefError> {
             }
         }
         trigger_ids.push(t.id.clone());
+        if let Some(cron) = &t.cron {
+            let stale_after_ms = match &t.stale_after {
+                None => super::routines::DEFAULT_STALE_MS,
+                Some(s) => super::routines::parse_stale(s).ok_or(DefError::Trigger)?,
+            };
+            let routine = super::routines::Routine {
+                id: t.id.clone(),
+                cron: cron.clone(),
+                tz: t
+                    .tz
+                    .clone()
+                    .unwrap_or_else(|| super::routines::DEFAULT_TZ.into()),
+                prompt: t.prompt.clone(),
+                skills: t.skills.clone(),
+                skip: t.skip.clone(),
+                stale_after_ms,
+            };
+            routine.validate().map_err(|_| DefError::Trigger)?;
+            routines.push(routine);
+        }
     }
     if trigger_ids.len() > crate::bots::MAX_TRIGGERS {
         return Err(DefError::Trigger);
@@ -429,6 +451,7 @@ pub fn parse(text: &str) -> Result<Definition, DefError> {
         brain,
         tools,
         trigger_ids,
+        routines,
         caps,
         memory,
         grant_days,
