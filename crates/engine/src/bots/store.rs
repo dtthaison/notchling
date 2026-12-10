@@ -201,6 +201,11 @@ impl BotStore {
         BotStore { db: Mutex::new(db) }
     }
 
+    #[cfg(test)]
+    pub(crate) fn from_connection_for_tests(db: Connection) -> BotStore {
+        BotStore { db: Mutex::new(db) }
+    }
+
     pub(super) fn lock(&self) -> MutexGuard<'_, Connection> {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
     }

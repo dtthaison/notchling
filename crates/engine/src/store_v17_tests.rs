@@ -57,7 +57,7 @@ fn a_database_at_16_migrates_to_a_fresh_17() {
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("version");
-    assert_eq!(version, 19);
+    assert_eq!(version, 21);
     assert_eq!(shape(&old), shape(&fresh));
     let saved = old
         .query_row(

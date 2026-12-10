@@ -19,6 +19,7 @@ notchling-protocol = { path = "../protocol" }
 notchling-events = { path = "../events" }
 # Stable message ids (SHA-256, as the Swift app's `stableUUID`) and photo chunks (base64).
 sha2 = "0.10"
+toml = { version = "0.8", default-features = false, features = ["parse"] }
 base64 = "0.22"
 # The phone bridge's transport (bridge::net): TLS with ring's provider (not aws-lc-rs), the Swift
 # app's PKCS#12 identity, and RS256 for Cloudflare Access tokens.

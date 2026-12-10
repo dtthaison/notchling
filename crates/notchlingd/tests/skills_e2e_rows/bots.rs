@@ -4,6 +4,12 @@ use super::{ex, Example, Setup};
 const APPS: &str = "it is the app's op, an agent gets forbidden";
 const NODES: &str = "it needs a machine of the cluster";
 const STATE: &str = "it needs an installed bot and a work item";
+const BROKEN: &str = "it needs a bot record that cannot load";
+fn personal(row: Example) -> Example {
+    row.sub("<bot>", "assistant")
+        .sub("[--org <organization>]", "")
+        .setup(Setup::PersonalBot)
+}
 
 pub(crate) fn bots_rows() -> Vec<Example> {
     vec![
@@ -25,6 +31,29 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("<project>", "p")
             .setup(Setup::SwitchOn("bots")),
         ex(GENERAL, "bot stop all [--json] [--socket <path>]").setup(Setup::SwitchOn("bots")),
+        personal(ex(GENERAL, "bot stop <bot> [--org <organization>] [--json]")),
+        ex(GENERAL, "bot personal [--json] [--socket <path>]"),
+        personal(ex(GENERAL, "bot say <bot> <text> [--no-wait] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<text>", "hello")
+            .sub("[--no-wait]", "--no-wait")
+            .setup(Setup::SwitchOn("bots"))
+            .setup(Setup::Deny),
+        personal(ex(GENERAL, "bot turns <bot> [--limit <n>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("[--limit <n>]", "--limit 5"),
+        personal(ex(GENERAL, "bot pause <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot soul <bot> [--version <n>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("[--version <n>]", "--version 1"),
+        personal(ex(GENERAL, "bot soul history <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot memory <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot memory propose <bot> <fact> [--core user|memory] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<fact>", "'likes green tea'")
+            .sub("[--core user|memory]", "--core user")
+            .setup(Setup::SwitchOn("bots"))
+            .setup(Setup::Deny),
+        ex(GENERAL, "bot remove <bot> [--org <organization>] [--json] [--socket <path>]")
+            .sub("<bot>", "assistant")
+            .sub("[--org <organization>]", "")
+            .parse_only(BROKEN),
         ex(GENERAL, "bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron>] [--purpose <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]")
             .sub("<template>", "review-only")
             .sub("<project>", "p")

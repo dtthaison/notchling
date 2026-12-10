@@ -25,6 +25,9 @@ mod add;
 
 #[path = "refresh.rs"]
 pub mod refresh;
+
+#[path = "store_delegate.rs"]
+pub mod delegate;
 use super::cli_usage::RefreshError;
 
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
@@ -91,6 +94,7 @@ struct Inner {
     refreshing: Option<refresh::Refreshing>,
     last_refresh: HashMap<String, f64>,
     refresh_off: Option<RefreshError>,
+    delegated: HashMap<String, delegate::Claim>,
 }
 
 pub struct AntigravityStore {
@@ -457,6 +461,11 @@ impl AntigravityStore {
         let active = self.capture();
         if active.as_deref() == Some(id) {
             return Ok(());
+        }
+        if lock(&self.inner).delegated.contains_key(id) {
+            return Err(AccountError::new(
+                "A delegated job runs on this Antigravity account, so it wasn't switched to.",
+            ));
         }
         if let Some(leaving) = active.as_deref() {
             self.read_before_leaving(leaving);

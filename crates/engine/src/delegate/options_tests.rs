@@ -240,8 +240,23 @@ fn claude_takes_an_account_and_only_claude_does() {
     let none = parse_in(&["claude", "x"]).unwrap();
     assert_eq!(none.account, None);
     let err = parse_in(&["codex", "--account", "a", "x"]).unwrap_err();
-    assert_eq!(err.message, "--account only goes with delegate claude.");
+    assert_eq!(
+        err.message,
+        "--account only goes with delegate claude or agy."
+    );
     assert!(parse_in(&["claude", "--account"]).is_err());
+}
+
+#[test]
+fn agy_takes_an_account_only_without_write() {
+    let p = parse_in(&["agy", "--account", "auto", "x"]).unwrap();
+    assert_eq!(p.options.tool, Tool::Agy);
+    assert_eq!(p.account.as_deref(), Some("auto"));
+    let err = parse_in(&["agy", "--write", "--account", "b@example.com", "x"]).unwrap_err();
+    assert_eq!(
+        err.message,
+        "--account for delegate agy goes only without --write."
+    );
 }
 
 #[test]

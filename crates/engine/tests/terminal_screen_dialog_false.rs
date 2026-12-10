@@ -110,9 +110,52 @@ fn a_selection_marker_without_a_footer_is_not_enough() {
 }
 
 #[test]
+fn a_lower_case_prose_row_after_the_options_is_no_dialog_above_a_footer() {
+    let screen = screen_of(
+        " Pick a model\n ❯ 1. Opus\n   2. Sonnet\n pick one and press enter.\n then wait.\n\n enter to confirm · esc to cancel\n",
+    );
+    assert_eq!(screen_dialog::read(&screen.lines()), None);
+}
+
+#[test]
+fn a_lower_case_tip_that_names_a_key_is_no_footer() {
+    let screen = screen_of(
+        " Pick a model\n ❯ 1. Opus\n   2. Sonnet\n\n tip: press shift+enter to send a multi-line message\n",
+    );
+    assert_eq!(screen_dialog::read(&screen.lines()), None);
+}
+
+#[test]
 fn a_tip_that_names_a_key_is_no_footer() {
     let screen = screen_of(
         " Pick a model\n ❯ 1. Opus\n   2. Sonnet\n\n Tip: Press Shift+Enter to send a multi-line message\n",
     );
     assert_eq!(screen_dialog::read(&screen.lines()), None);
+}
+
+#[test]
+fn a_single_lower_case_hint_is_no_footer() {
+    for hint in [
+        "type to use",
+        "enter to continue",
+        "tab to indent",
+        "esc to cancel",
+    ] {
+        let text = format!(" Pick a model\n ❯ 1. Opus\n   2. Sonnet\n {hint}\n");
+        let screen = screen_of(&text);
+        assert_eq!(screen_dialog::read(&screen.lines()), None, "{hint}");
+        assert!(screen_dialog::shown(&screen.lines()).is_none(), "{hint}");
+    }
+}
+
+#[test]
+fn a_lower_case_esc_to_interrupt_is_no_footer_and_offers_no_esc() {
+    let screen = screen_of(
+        " Pick a model\n ❯ 1. Opus\n   2. Sonnet\n\n enter to confirm · esc to interrupt\n",
+    );
+    assert_eq!(screen_dialog::read(&screen.lines()), None);
+    assert!(screen_dialog::shown(&screen.lines()).is_none());
+    let status = ["  esc to interrupt".to_string()];
+    assert!(screen_dialog::shown(&status).is_none());
+    assert!(screen_dialog::closable(&status, false).is_none());
 }

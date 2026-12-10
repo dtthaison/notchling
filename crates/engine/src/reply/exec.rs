@@ -689,7 +689,10 @@ impl Run<'_> {
     }
 
     fn closable(&self, lines: &[String]) -> Option<screen_dialog::Shown> {
-        screen_dialog::closable(lines, self.check.dialog_open(lines))
+        screen_dialog::closable(
+            lines,
+            self.check.dialog_open(lines) && keys::esc_open(lines),
+        )
     }
 
     fn closing_still_shown(&self, lines: &[String]) -> bool {

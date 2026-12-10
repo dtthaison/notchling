@@ -40,6 +40,10 @@ impl ConsentOps {
             .ok_or_else(|| failed(NO_SUCH))
     }
 
+    pub fn find_row(&self, id: &str) -> Result<Option<Consent>, ApiError> {
+        self.store.get(id).map_err(failed)
+    }
+
     fn may_see(&self, caller: &Caller, row: &Consent) -> bool {
         if daemon_only(&row.kind) {
             return false;
