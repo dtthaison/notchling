@@ -156,6 +156,26 @@ pub fn skill_ink(skill: &SkillRow) -> Ink {
     }
 }
 
+pub fn turn_lines(turn: &TurnRow, clock: &dyn Fn(i64) -> String) -> Vec<String> {
+    let mut lines = Vec::new();
+    match turn.note.as_str() {
+        "rebuilt" => lines.push(t::bots::assistant_rebuilt().to_owned()),
+        "renewed" => lines.push(t::bots::assistant_renewed().to_owned()),
+        _ => {}
+    }
+    if let Some(until) = turn.moved_until.filter(|_| !turn.moved_from.is_empty()) {
+        lines.push(t::bots::assistant_moved(&turn.moved_from, &clock(until)));
+    }
+    if turn.back && !turn.brain.is_empty() {
+        lines.push(t::bots::assistant_back(&turn.brain));
+    }
+    lines
+}
+
+pub fn starts_conversation(page: &Page, turn: &TurnRow) -> bool {
+    page.current_from.as_deref() == Some(turn.id.as_str())
+}
+
 pub fn turns_newest_first(page: &Page) -> Vec<&TurnRow> {
     let mut rows: Vec<&TurnRow> = page.turns.iter().collect();
     rows.sort_by_key(|t| std::cmp::Reverse(t.started));

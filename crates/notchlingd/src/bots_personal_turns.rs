@@ -1,6 +1,6 @@
 use notchling_engine::bots::personal::brain::Move;
 use notchling_engine::bots::personal::journal;
-use notchling_engine::bots::personal::session::{SessionPlan, REBUILD_BUDGET, REBUILT_NOTE};
+use notchling_engine::bots::personal::session::SessionPlan;
 use notchling_engine::bots::personal::turns::{Spawner, Turn, TurnRequest, TurnState};
 use notchling_engine::bots::personal::BotHome;
 
@@ -79,11 +79,11 @@ fn run_turn(
             if c.get(&turn.id)
                 .is_some_and(|t| t.state == TurnState::Running) =>
         {
-            match c.plan(turn, REBUILD_BUDGET) {
+            match c.plan_in(turn, turn.pick.as_ref().and_then(|p| p.window)) {
                 SessionPlan::Resume(s) => (turn.sent.clone(), Some(s)),
                 SessionPlan::Fresh => (turn.sent.clone(), None),
-                SessionPlan::Rebuild { prompt, .. } => {
-                    let _ = c.mark(&turn.id, REBUILT_NOTE);
+                SessionPlan::Rebuild { prompt, note, .. } => {
+                    let _ = c.mark(&turn.id, note);
                     (prompt, None)
                 }
             }
@@ -96,7 +96,7 @@ fn run_turn(
         prompt: &prompt,
         resume: resume.as_deref(),
         config_hash: &turn.config_hash,
-        brain: turn.brain.as_deref(),
+        pick: turn.pick.as_ref(),
     };
     let mut run = match spawner.start(&req) {
         Ok(r) => r,

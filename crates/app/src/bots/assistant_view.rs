@@ -17,9 +17,10 @@ use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::assistant::{
-    fetch, install_request, journal, journal_request, pause_request, remove_broken_request,
-    say_request, skill_confirm_request, skill_preview, skill_preview_request, soul_save_request,
-    stop_request, JournalPick, Page, Personal, SkillPreview,
+    fetch, install_request, journal, journal_request, new_chat_request, pause_request,
+    remove_broken_request, say_request, skill_confirm_request, skill_preview,
+    skill_preview_request, soul_save_request, stop_request, JournalPick, Page, Personal,
+    SkillPreview,
 };
 use super::assistant_page::{
     can_save_soul, can_say, change_of, journal_day, journal_days, status_ink, Tab,
@@ -520,6 +521,21 @@ impl AssistantView {
             |this| this.page.as_ref().map(|p| stop_request(&p.bot)),
         );
         let stop = gate::tip_text(stop, SharedString::from(t::bots::assistant_stop_tip()), a);
+        let fresh = page.current_from.is_some() && !running;
+        let new_chat = self.action_stateful(
+            "bots-assistant-new-chat",
+            t::bots::assistant_new_chat(),
+            ButtonKind::Secondary,
+            fresh,
+            a,
+            cx,
+            |this| this.page.as_ref().map(|p| new_chat_request(&p.bot)),
+        );
+        let new_chat = gate::tip_text(
+            new_chat,
+            SharedString::from(t::bots::assistant_new_chat_tip()),
+            a,
+        );
         let mut meta = t::bots::assistant_soul_version(&bot.soul_version.to_string());
         if !bot.role.is_empty() {
             meta = format!("{} · {meta}", bot.role);
@@ -555,6 +571,7 @@ impl AssistantView {
                     .debug_selector(|| "bots-assistant-controls".to_owned())
                     .flex()
                     .gap(px(8.0))
+                    .child(new_chat)
                     .child(pause)
                     .child(stop),
             )

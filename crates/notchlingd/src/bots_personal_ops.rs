@@ -204,7 +204,7 @@ impl PersonalOps {
         };
         let (all, holds) = pool(&def.brain.role, now);
         match brain::pick(&brain::narrow(&all, &def.brain), &holds, last, now) {
-            BrainPick::Use { choice, moved } => Ok(Some((choice, moved))),
+            BrainPick::Use { choice, moved } => Ok(Some((*choice, *moved))),
             BrainPick::Wait { until } => Err(ApiError::new(
                 ErrorCode::Forbidden,
                 "Every brain this bot may use is at its limit.",
@@ -550,7 +550,7 @@ impl PersonalOps {
                 .map_err(|e| turn_refused(&e))?;
             match picked {
                 Some((choice, moved)) => c
-                    .set_brain(&t.id, &choice.key(), turns::moved_of(&moved))
+                    .set_brain(&t.id, &choice, turns::moved_of(&moved))
                     .map_err(|e| turn_refused(&e))?,
                 None => t,
             }

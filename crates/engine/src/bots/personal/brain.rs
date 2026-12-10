@@ -9,6 +9,8 @@ pub struct Choice {
     pub account: String,
     pub model: String,
     pub effort: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u64>,
 }
 
 impl Choice {
@@ -45,8 +47,13 @@ pub enum Move {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BrainPick {
-    Use { choice: Choice, moved: Move },
-    Wait { until: i64 },
+    Use {
+        choice: Box<Choice>,
+        moved: Box<Move>,
+    },
+    Wait {
+        until: i64,
+    },
     NoBrain,
 }
 
@@ -83,8 +90,8 @@ pub fn pick(candidates: &[Choice], holds: &[Hold], last: Option<&str>, now: i64)
         }
     };
     BrainPick::Use {
-        choice: choice.clone(),
-        moved,
+        choice: Box::new(choice.clone()),
+        moved: Box::new(moved),
     }
 }
 

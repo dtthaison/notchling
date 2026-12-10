@@ -57,6 +57,20 @@ bots-assistant-say-placeholder = Message your Assistant
 bots-assistant-say = Send
 # Label on a message an agent sent.
 bots-assistant-by-agent = From an agent
+# Button that starts a new conversation with the Assistant.
+bots-assistant-new-chat = New Chat
+# Tooltip of New Chat.
+bots-assistant-new-chat-tip = Your next message starts a new conversation
+# Line above the first message of the current conversation.
+bots-assistant-new-conversation = New conversation
+# Line on a message whose session was lost or changed and was started again from this conversation.
+bots-assistant-rebuilt = Started a new session. Results of earlier tool calls did not carry over.
+# Line on a message whose session was near its context limit and was started again from this conversation.
+bots-assistant-renewed = The session was nearly full, so a new one started from this conversation.
+# Line on a message another brain answered. $from is the tool and account that hit its limit; $time is when it resets.
+bots-assistant-moved = { $from } hit its limit until { $time }. Another brain took over.
+# Line on the first message after a limit reset. $brain is the tool and account.
+bots-assistant-back = The limit has reset. Back on { $brain }.
 # Words for a turn's state, beside its dot.
 bots-assistant-turn-running = Running
 bots-assistant-turn-answered = Answered

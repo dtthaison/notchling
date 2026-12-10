@@ -154,14 +154,16 @@ pub fn shown(name: &str) -> Option<Shown> {
         turns: turns(&json!({"turns": [
             {"id": "t3", "text": "Draft a reply to the landlord about the heater.",
              "state": if paused { "parked" } else { "running" }, "reply": "",
-             "started": NOW_MS - 2 * MINUTE, "initiator": "owner"},
+             "started": NOW_MS - 2 * MINUTE, "initiator": "owner",
+             "brain": "codex:active", "movedFrom": "claude:work", "movedUntil": NOW_MS + HOUR},
             {"id": "t2", "text": "What waits for me today?", "state": "answered",
              "reply": "Two things: the Inbox has a review card, and the dentist is at 15:00.",
-             "started": NOW_MS - HOUR, "initiator": "owner"},
+             "started": NOW_MS - HOUR, "initiator": "owner", "note": "rebuilt"},
             {"id": "t1", "text": "Summarise the build failures since Monday.", "state": "refused",
              "reply": "", "reason": "This needs the repository, which I may not read.",
              "started": NOW_MS - DAY, "initiator": "agent"},
         ]})),
+        current_from: Some("t2".to_owned()),
         soul_text: "---\nname: Wren\nrole: Personal assistant\nvoice: short and direct; says what it did and what waits for you\nlanguages: [en, vi]\navatar: glyph:owl\ncolour: teal\n---\n\nI keep your day in order and tell you what waits for you.\n".to_owned(),
         soul_versions: soul_versions(&json!({"versions": [
             {"version": 3, "by": "you", "at": NOW_MS - 3 * HOUR},

@@ -1,5 +1,9 @@
+use super::brain::Choice;
 use super::home_tests::{installed, load, temp_dir};
-use super::session::{SessionPlan, IDLE_MS, REBUILD_CUT, REBUILD_HEAD, REBUILT_NOTE};
+use super::session::{
+    budget_of, SessionPlan, IDLE_MS, REBUILD_BUDGET, REBUILD_CUT, REBUILD_HEAD, REBUILT_NOTE,
+    RENEWED_NOTE,
+};
 use super::turns::{conversation_path, BrainEvent, Conversation, FakeSpawner, TurnError};
 use super::{check_run, Pins};
 
@@ -127,7 +131,10 @@ fn a_changed_config_hash_rebuilds_inside_the_byte_budget_newest_first() {
     let mut changed = pins.clone();
     changed.config_hash = "other".into();
     let t3 = c.begin("t3", "now", &changed, 30).expect("begin");
-    let SessionPlan::Rebuild { prompt, kept, left } = c.plan(&t3, 100) else {
+    let SessionPlan::Rebuild {
+        prompt, kept, left, ..
+    } = c.plan(&t3, 100)
+    else {
         panic!("expected a rebuild");
     };
     assert_eq!((kept, left), (1, 1));
@@ -162,11 +169,64 @@ fn the_brain_of_a_turn_is_kept_and_read_back() {
     {
         let mut c = Conversation::open(path.clone(), 1).expect("open");
         answered(&mut c, "t1", "hi", "Hello.", "s1", &pins, 10);
-        c.set_brain("t1", "codex:a", Some(("claude:work".into(), Some(99))))
+        c.set_brain("t1", &codex_a(), Some(("claude:work".into(), Some(99))))
             .expect("brain");
     }
     let c = Conversation::open(path, 20).expect("reopen");
     assert_eq!(c.last_brain(), Some("codex:a"));
     assert_eq!(c.turns()[0].moved_from.as_deref(), Some("claude:work"));
     assert_eq!(c.turns()[0].moved_until, Some(99));
+}
+
+fn codex_a() -> Choice {
+    Choice {
+        tool: "codex".into(),
+        account: "a".into(),
+        model: "m".into(),
+        effort: "high".into(),
+        window: Some(1000),
+    }
+}
+
+#[test]
+fn the_budget_is_half_the_window_and_a_session_near_its_window_is_renewed() {
+    assert_eq!(budget_of(Some(1000)), 2000);
+    assert_eq!(budget_of(None), REBUILD_BUDGET);
+    let (data, home, pins) = rig();
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
+    answered(&mut c, "t1", "hi", "Hello.", "s1", &pins, 10);
+    let t2 = c.begin("t2", "more", &pins, 20).expect("begin");
+    assert_eq!(c.plan_in(&t2, Some(1000)), SessionPlan::Resume("s1".into()));
+    c.stop("t2", 21).expect("stop");
+    let t3 = c.begin("t3", "again", &pins, 30).expect("begin");
+    c.feed(
+        "t3",
+        BrainEvent::Accepted {
+            session: Some("s1".into()),
+        },
+        31,
+    )
+    .expect("accept");
+    c.feed(
+        "t3",
+        BrainEvent::Usage {
+            context_tokens: 850,
+        },
+        32,
+    )
+    .expect("usage");
+    c.feed("t3", BrainEvent::Text("Ok.".into()), 33)
+        .expect("text");
+    c.feed("t3", BrainEvent::Done, 34).expect("done");
+    let t4 = c.begin("t4", "last", &pins, 40).expect("begin");
+    let SessionPlan::Rebuild { prompt, note, .. } = c.plan_in(&t4, Some(1000)) else {
+        panic!("expected a renewed session");
+    };
+    assert_eq!(note, RENEWED_NOTE);
+    assert!(prompt.ends_with("last"));
+    assert_eq!(
+        c.plan_in(&t4, Some(100_000)),
+        SessionPlan::Resume("s1".into())
+    );
+    assert_eq!(t3.text, "again");
 }

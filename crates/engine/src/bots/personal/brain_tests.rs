@@ -7,6 +7,7 @@ fn c(tool: &str, account: &str) -> Choice {
         account: account.into(),
         model: "m".into(),
         effort: "high".into(),
+        window: None,
     }
 }
 
@@ -25,8 +26,8 @@ fn the_first_choice_serves_when_nothing_is_held() {
     assert_eq!(
         got,
         BrainPick::Use {
-            choice: c("claude", "work"),
-            moved: Move::Stay
+            choice: Box::new(c("claude", "work")),
+            moved: Box::new(Move::Stay)
         }
     );
 }
@@ -42,11 +43,11 @@ fn a_known_hold_switches_before_the_turn_and_says_what_moved() {
     assert_eq!(
         got,
         BrainPick::Use {
-            choice: c("codex", "a"),
-            moved: Move::Took {
+            choice: Box::new(c("codex", "a")),
+            moved: Box::new(Move::Took {
                 held: c("claude", "work"),
                 until: 100
-            }
+            })
         }
     );
     let again = pick(
@@ -57,10 +58,7 @@ fn a_known_hold_switches_before_the_turn_and_says_what_moved() {
     );
     assert!(matches!(
         again,
-        BrainPick::Use {
-            moved: Move::Stay,
-            ..
-        }
+        BrainPick::Use { ref moved, .. } if **moved == Move::Stay
     ));
 }
 
@@ -75,8 +73,8 @@ fn after_the_reset_the_run_goes_back_to_the_first_choice() {
     assert_eq!(
         got,
         BrainPick::Use {
-            choice: c("claude", "work"),
-            moved: Move::Back
+            choice: Box::new(c("claude", "work")),
+            moved: Box::new(Move::Back)
         }
     );
 }
@@ -100,10 +98,7 @@ fn a_hold_on_another_model_leaves_the_choice_free() {
     let got = pick(&[c("claude", "work")], &[h], None, 10);
     assert!(matches!(
         got,
-        BrainPick::Use {
-            moved: Move::Stay,
-            ..
-        }
+        BrainPick::Use { ref moved, .. } if **moved == Move::Stay
     ));
 }
 

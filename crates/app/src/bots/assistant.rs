@@ -41,6 +41,11 @@ pub struct TurnRow {
     pub started: i64,
     pub reason: String,
     pub by_agent: bool,
+    pub note: String,
+    pub brain: String,
+    pub moved_from: String,
+    pub moved_until: Option<i64>,
+    pub back: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -78,6 +83,7 @@ pub struct SoulVersionRow {
 pub struct Page {
     pub bot: BotRow,
     pub turns: Vec<TurnRow>,
+    pub current_from: Option<String>,
     pub soul_text: String,
     pub soul_versions: Vec<SoulVersionRow>,
     pub memory: Memory,
@@ -116,6 +122,10 @@ pub fn say_request(bot: &BotRow, text: &str) -> Request {
 
 pub fn turns_request(bot: &BotRow) -> Request {
     request(ops::BOTS_TURNS, with(bot, "limit", json!(TURNS_SHOWN)))
+}
+
+pub fn new_chat_request(bot: &BotRow) -> Request {
+    request(ops::BOTS_CHAT_NEW, args(bot))
 }
 
 pub fn stop_request(bot: &BotRow) -> Request {
@@ -267,8 +277,19 @@ pub fn turns(v: &Value) -> Vec<TurnRow> {
             started: t.get("started").and_then(Value::as_i64).unwrap_or(0),
             reason: text(t, "reason"),
             by_agent: t.get("initiator").and_then(Value::as_str) == Some("agent"),
+            note: text(t, "note"),
+            brain: text(t, "brain"),
+            moved_from: text(t, "movedFrom"),
+            moved_until: t.get("movedUntil").and_then(Value::as_i64),
+            back: t.get("back").and_then(Value::as_bool) == Some(true),
         })
         .collect()
+}
+
+pub fn current_from(v: &Value) -> Option<String> {
+    v.get("currentFrom")
+        .and_then(Value::as_str)
+        .map(str::to_string)
 }
 
 fn facts(v: &Value, key: &str) -> Vec<Fact> {
@@ -348,8 +369,10 @@ pub fn fetch(
     let Some(bot) = assistant(&list).cloned() else {
         return Ok((list, None));
     };
+    let said = get(turns_request(&bot))?;
     let page = Page {
-        turns: turns(&get(turns_request(&bot))?),
+        turns: turns(&said),
+        current_from: current_from(&said),
         soul_text: text(&get(soul_request(&bot))?, "text"),
         soul_versions: soul_versions(&get(soul_history_request(&bot))?),
         memory: memory(&get(memory_request(&bot))?),

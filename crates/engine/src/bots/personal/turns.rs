@@ -74,6 +74,10 @@ pub struct Turn {
     pub moved_until: Option<i64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub back: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<super::brain::Choice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_tokens: Option<u64>,
 }
 
 impl Turn {
@@ -102,6 +106,7 @@ pub enum BrainEvent {
     Activity,
     Text(String),
     Limit { reset_at: Option<i64> },
+    Usage { context_tokens: u64 },
     Refused { reason: String },
     Lost,
     Done,
@@ -114,7 +119,7 @@ pub struct TurnRequest<'a> {
     pub prompt: &'a str,
     pub resume: Option<&'a str>,
     pub config_hash: &'a str,
-    pub brain: Option<&'a str>,
+    pub pick: Option<&'a super::brain::Choice>,
 }
 
 pub trait BrainRun {
@@ -301,6 +306,8 @@ impl Conversation {
             moved_from: None,
             moved_until: None,
             back: false,
+            pick: None,
+            context_tokens: None,
         };
         self.save(t.clone())?;
         Ok(t)
@@ -331,6 +338,9 @@ impl Conversation {
                 }
                 t.active = true;
                 t.reply.push_str(&s);
+            }
+            BrainEvent::Usage { context_tokens } => {
+                t.context_tokens = Some(context_tokens);
             }
             BrainEvent::Limit { reset_at } => {
                 t.state = if t.active {
@@ -434,12 +444,15 @@ impl Conversation {
         budget: usize,
         clock: &dyn Fn() -> i64,
     ) -> Result<Turn, TurnError> {
-        let plan = self.plan(turn, budget);
+        let plan = match turn.pick.as_ref().and_then(|p| p.window) {
+            Some(w) => self.plan_in(turn, Some(w)),
+            None => self.plan(turn, budget),
+        };
         let (prompt, resume) = match &plan {
             super::session::SessionPlan::Resume(s) => (turn.sent.clone(), Some(s.clone())),
             super::session::SessionPlan::Fresh => (turn.sent.clone(), None),
-            super::session::SessionPlan::Rebuild { prompt, .. } => {
-                self.mark(&turn.id, super::session::REBUILT_NOTE)?;
+            super::session::SessionPlan::Rebuild { prompt, note, .. } => {
+                self.mark(&turn.id, note)?;
                 (prompt.clone(), None)
             }
         };
@@ -449,7 +462,7 @@ impl Conversation {
             prompt: &prompt,
             resume: resume.as_deref(),
             config_hash: &turn.config_hash,
-            brain: turn.brain.as_deref(),
+            pick: turn.pick.as_ref(),
         };
         let mut run = match spawner.start(&req) {
             Ok(r) => r,

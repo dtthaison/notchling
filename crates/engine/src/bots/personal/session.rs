@@ -1,10 +1,14 @@
 use serde::{Deserialize, Serialize};
 
+use super::brain::Choice;
 use super::turns::{Conversation, Turn, TurnError, TurnState};
 
 pub const IDLE_MS: i64 = 24 * 60 * 60 * 1000;
 pub const REBUILD_BUDGET: usize = 200_000;
 pub const REBUILT_NOTE: &str = "rebuilt";
+pub const RENEWED_NOTE: &str = "renewed";
+pub const NEAR_PERCENT: u64 = 80;
+pub const BYTES_PER_TOKEN: u64 = 4;
 pub const REBUILD_HEAD: &str =
     "Earlier in this conversation (from Notchling's transcript; results of earlier tool calls did not carry over):";
 pub const REBUILD_CUT: &str = "(Older turns were left out.)";
@@ -25,6 +29,7 @@ pub enum SessionPlan {
         prompt: String,
         kept: usize,
         left: usize,
+        note: &'static str,
     },
 }
 
@@ -78,6 +83,26 @@ impl Conversation {
         &self.turns[start..idx]
     }
 
+    pub fn plan_in(&self, turn: &Turn, window: Option<u64>) -> SessionPlan {
+        let budget = budget_of(window);
+        let plan = self.plan(turn, budget);
+        let SessionPlan::Resume(session) = &plan else {
+            return plan;
+        };
+        let used = self
+            .prior(turn)
+            .iter()
+            .rev()
+            .find(|t| t.session.as_deref() == Some(session.as_str()))
+            .and_then(|t| t.context_tokens);
+        match (window, used) {
+            (Some(w), Some(u)) if u.saturating_mul(100) >= w.saturating_mul(NEAR_PERCENT) => {
+                rebuild(self.prior(turn), turn, budget, RENEWED_NOTE)
+            }
+            _ => plan,
+        }
+    }
+
     pub fn plan(&self, turn: &Turn, budget: usize) -> SessionPlan {
         let prior = self.prior(turn);
         if prior.is_empty() {
@@ -93,7 +118,7 @@ impl Conversation {
         if let Some(s) = resumable {
             return SessionPlan::Resume(s);
         }
-        rebuild(prior, turn, budget)
+        rebuild(prior, turn, budget, REBUILT_NOTE)
     }
 
     pub fn mark(&mut self, id: &str, note: &str) -> Result<Turn, TurnError> {
@@ -106,11 +131,12 @@ impl Conversation {
     pub fn set_brain(
         &mut self,
         id: &str,
-        brain: &str,
+        pick: &Choice,
         moved: Option<(String, Option<i64>)>,
     ) -> Result<Turn, TurnError> {
         let mut t = self.get(id).cloned().ok_or(TurnError::NotFound)?;
-        t.brain = Some(brain.to_string());
+        t.brain = Some(pick.key());
+        t.pick = Some(pick.clone());
         match moved {
             Some((from, Some(until))) => {
                 t.moved_from = Some(from);
@@ -143,7 +169,14 @@ fn entry(t: &Turn) -> Option<String> {
     ))
 }
 
-fn rebuild(prior: &[Turn], turn: &Turn, budget: usize) -> SessionPlan {
+pub fn budget_of(window: Option<u64>) -> usize {
+    window
+        .map(|w| (w.saturating_mul(BYTES_PER_TOKEN) / 2) as usize)
+        .filter(|b| *b > 0)
+        .unwrap_or(REBUILD_BUDGET)
+}
+
+fn rebuild(prior: &[Turn], turn: &Turn, budget: usize, note: &'static str) -> SessionPlan {
     let entries: Vec<String> = prior.iter().filter_map(entry).collect();
     if entries.is_empty() {
         return SessionPlan::Fresh;
@@ -174,5 +207,6 @@ fn rebuild(prior: &[Turn], turn: &Turn, budget: usize) -> SessionPlan {
         prompt,
         kept: kept.len(),
         left,
+        note,
     }
 }

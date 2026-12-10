@@ -79,6 +79,7 @@ fn the_brain_is_picked_from_the_pool_before_the_turn_and_a_full_hold_waits() {
         account: account.into(),
         model: "m".into(),
         effort: "high".into(),
+        window: None,
     };
     let held_until = Arc::new(Mutex::new(vec![("claude", 5_000_i64)]));
     let holds = held_until.clone();
