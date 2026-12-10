@@ -46,8 +46,8 @@ fn install_adds_the_stop_slot_and_says_so() {
 
 #[test]
 fn the_slot_timeout_covers_the_hook_deadline() {
-    assert!(GATE_TIMEOUT >= 60 + 15);
-    assert!(GATE_TIMEOUT <= 290);
+    const { assert!(GATE_TIMEOUT >= 60 + 15) };
+    const { assert!(GATE_TIMEOUT <= 290) };
 }
 
 #[test]
