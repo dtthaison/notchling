@@ -64,6 +64,7 @@ fn an_unapproved_set_never_runs() {
     assert_eq!(err.data.unwrap()["reason"], "not_approved");
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn approve_then_run_then_a_change_needs_a_new_approval() {
     let (dir, checks) = rig("approve");
@@ -194,6 +195,7 @@ fn a_bad_file_is_reported_not_run() {
     assert_eq!(err.data.unwrap()["reason"], "bad_config");
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn a_script_swapped_by_an_earlier_step_is_refused() {
     let (dir, checks) = rig("swap");
@@ -282,6 +284,36 @@ fn without_a_sandbox_nothing_runs_and_the_reason_says_so() {
         crate::contract::exit_of_reason("no_sandbox"),
         Some(crate::contract::REFUSED)
     );
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn off_macos_an_approved_set_is_refused_with_no_sandbox() {
+    let (dir, checks) = rig("offmac");
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let hash = config["sets"][0]["hash"].clone();
+    checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": hash}),
+        )
+        .unwrap();
+    let err = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Forbidden);
+    assert_eq!(err.data.unwrap()["reason"], "no_sandbox");
 }
 
 #[test]

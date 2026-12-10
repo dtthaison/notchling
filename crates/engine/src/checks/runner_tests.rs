@@ -196,6 +196,7 @@ fn the_sandbox_denies_the_network_when_the_set_says_no() {
     assert_eq!(allowed.steps[0].exit, Some(0), "{:?}", allowed.steps[0]);
 }
 
+#[cfg(target_os = "macos")]
 fn sandboxed(dir: &Path, steps: &[(&str, &[&str], Option<u64>)], network: bool) -> RunResult {
     run_set(&set(steps, 30, network), &plan(dir, true), &path_only, &ok)
 }
