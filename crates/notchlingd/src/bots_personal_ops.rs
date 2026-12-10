@@ -39,7 +39,8 @@ pub type Who = Arc<dyn Fn(&Caller) -> Option<String> + Send + Sync>;
 
 pub type Spawn = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
-pub type Pool = Arc<dyn Fn(&str, i64) -> (Vec<Choice>, Vec<Hold>) + Send + Sync>;
+pub type Pooled = Result<(Vec<Choice>, Vec<Hold>), String>;
+pub type Pool = Arc<dyn Fn(&str, i64) -> Pooled + Send + Sync>;
 
 pub type HoldSink = Arc<dyn Fn(&str, Option<i64>) + Send + Sync>;
 
@@ -211,7 +212,10 @@ impl PersonalOps {
         let Some(pool) = self.pool.get() else {
             return Ok(None);
         };
-        let (all, holds) = pool(&def.brain.role, now);
+        let (all, holds) = pool(&def.brain.role, now).map_err(|_| {
+            ApiError::new(ErrorCode::Forbidden, t::bots::assistant_brain_unavailable())
+                .with_reason("brain_unavailable")
+        })?;
         match brain::pick(&brain::narrow(&all, &def.brain), &holds, last, now) {
             BrainPick::Use { choice, moved } => Ok(Some((*choice, *moved))),
             BrainPick::Wait { until } => Err(ApiError::new(
@@ -525,6 +529,20 @@ impl PersonalOps {
             return Ok(shown(self.consent()?, &row));
         }
         let initiator = text_of(args, "cardId").map(|_| "agent");
+        let picked = {
+            let (home, _) =
+                personal::load(&self.store, &self.data, home.organization(), home.bot())
+                    .map_err(|e| refused(&e))?;
+            let def = personal::definition(&home).map_err(|e| refused(&e))?;
+            let now = (self.now)();
+            let last = self
+                .conversation(&home)?
+                .lock()
+                .map_err(|_| ApiError::internal("lock"))?
+                .moved_brain(now)
+                .map(str::to_string);
+            self.brain_for(&def, last.as_deref(), now)?
+        };
         let lock = self.lock_of(&home)?;
         let held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
         let (home, st) = personal::load(&self.store, &self.data, home.organization(), home.bot())
@@ -538,12 +556,6 @@ impl PersonalOps {
         let conv = self.conversation(&home)?;
         let now = (self.now)();
         let id = format!("t{now}-{}", st.soul_version());
-        let last = conv
-            .lock()
-            .map_err(|_| ApiError::internal("lock"))?
-            .moved_brain(now)
-            .map(str::to_string);
-        let picked = self.brain_for(&def, last.as_deref(), now)?;
         let turn = {
             let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
             let day = now - now.rem_euclid(DAY_MS);

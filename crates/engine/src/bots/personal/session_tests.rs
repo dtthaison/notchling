@@ -1,8 +1,8 @@
 use super::brain::Choice;
 use super::home_tests::{installed, load, temp_dir};
 use super::session::{
-    budget_of, SessionPlan, IDLE_MS, REBUILD_BUDGET, REBUILD_CUT, REBUILD_HEAD, REBUILT_NOTE,
-    RENEWED_NOTE,
+    budget_of, SessionPlan, IDLE_MS, REBUILD_BUDGET, REBUILD_CAP, REBUILD_CUT, REBUILD_HEAD,
+    REBUILT_NOTE, RENEWED_NOTE,
 };
 use super::turns::{conversation_path, BrainEvent, Conversation, FakeSpawner, TurnError};
 use super::{check_run, Pins};
@@ -236,6 +236,8 @@ fn going_back_is_only_after_a_move_in_the_current_conversation() {
 fn the_budget_is_half_the_window_and_a_session_near_its_window_is_renewed() {
     assert_eq!(budget_of(Some(1000)), 2000);
     assert_eq!(budget_of(None), REBUILD_BUDGET);
+    assert_eq!(budget_of(Some(1_000_000)), REBUILD_CAP);
+    assert_eq!(budget_of(Some(u64::MAX)), REBUILD_CAP);
     let (data, home, pins) = rig();
     let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
     answered(&mut c, "t1", "hi", "Hello.", "s1", &pins, 10);

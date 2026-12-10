@@ -130,6 +130,7 @@ impl ToolSpawner for ShScript {
                 .chain([("PATH".to_string(), Some("/usr/bin:/bin".to_string()))])
                 .collect(),
             own_group: spec.own_group,
+            stdin: spec.stdin.clone(),
         })
     }
 }

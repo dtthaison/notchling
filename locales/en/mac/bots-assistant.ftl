@@ -77,6 +77,8 @@ bots-assistant-brain = { $tool } ({ $account })
 bots-assistant-brain-held = Every brain this bot may use is at its limit.
 # Why a message to a bot was refused: no tool is turned on for it in the Delegation settings.
 bots-assistant-no-brain = This bot has no brain on in Delegation.
+# Why a message to a bot was refused: Notchling could not read the bot's brains from Delegation in time.
+bots-assistant-brain-unavailable = Couldn't reach the bot's brains. Try again.
 # Words for a turn's state, beside its dot.
 bots-assistant-turn-running = Running
 bots-assistant-turn-answered = Answered

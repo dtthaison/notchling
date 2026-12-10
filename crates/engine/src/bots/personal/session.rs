@@ -5,6 +5,7 @@ use super::turns::{Conversation, Turn, TurnError, TurnState};
 
 pub const IDLE_MS: i64 = 24 * 60 * 60 * 1000;
 pub const REBUILD_BUDGET: usize = 200_000;
+pub const REBUILD_CAP: usize = 512 * 1024;
 pub const REBUILT_NOTE: &str = "rebuilt";
 pub const RENEWED_NOTE: &str = "renewed";
 pub const NEAR_PERCENT: u64 = 80;
@@ -188,6 +189,7 @@ pub fn budget_of(window: Option<u64>) -> usize {
         .map(|w| (w.saturating_mul(BYTES_PER_TOKEN) / 2) as usize)
         .filter(|b| *b > 0)
         .unwrap_or(REBUILD_BUDGET)
+        .min(REBUILD_CAP)
 }
 
 fn rebuild(prior: &[Turn], turn: &Turn, budget: usize, note: &'static str) -> SessionPlan {

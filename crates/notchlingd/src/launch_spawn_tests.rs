@@ -35,6 +35,7 @@ fn spec(args: &[&str]) -> TurnSpec {
         cwd: "/work".to_owned(),
         env: Vec::new(),
         own_group: false,
+        stdin: None,
     }
 }
 

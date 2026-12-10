@@ -1,5 +1,5 @@
 use super::chat_view::{
-    chats, conversation_file, parse_row, read, segments, transcript, transcript_of,
+    chats, conversation_file, parse_row, read, read_file, segments, transcript, transcript_of,
 };
 use super::home_tests::temp_dir;
 use super::session::IDLE_MS;
@@ -124,4 +124,24 @@ fn a_new_chat_with_no_turn_yet_leaves_no_conversation_current() {
     let got = chats(&dir, 2_000);
     assert_eq!(got.len(), 1);
     assert!(!got[0].current);
+}
+
+#[test]
+fn an_unchanged_history_file_is_not_read_again() {
+    let dir = temp_dir();
+    let path = dir.join("turns.jsonl");
+    std::fs::write(&path, line("t1", "first", "answered", 1_000, "one")).expect("write");
+    let first = read_file(&path).expect("read");
+    let again = read_file(&path).expect("read");
+    assert!(std::sync::Arc::ptr_eq(&first, &again));
+    let more = [
+        line("t1", "first", "answered", 1_000, "one"),
+        line("t2", "second", "answered", 2_000, "two"),
+    ]
+    .join("\n");
+    std::fs::write(&path, more).expect("write");
+    let changed = read_file(&path).expect("read");
+    assert!(!std::sync::Arc::ptr_eq(&first, &changed));
+    assert_eq!(changed.0.len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -247,7 +247,7 @@ fn the_pool_comes_from_delegate_models_and_spreads_claude_over_its_accounts() {
         .to_string())
     });
     let window = |tool: &str, _model: &str| (tool == "claude").then_some(200_000);
-    let pool = pool_from(&run, "judge", &["a".into(), "b".into()], &window);
+    let pool = pool_from(&run, "judge", &["a".into(), "b".into()], &window).expect("pool");
     let keys: Vec<String> = pool.iter().map(Choice::key).collect();
     assert_eq!(keys, vec!["claude:b", "claude:a", "agy:active"]);
     assert_eq!(pool[0].window, Some(200_000));
@@ -256,5 +256,8 @@ fn the_pool_comes_from_delegate_models_and_spreads_claude_over_its_accounts() {
     assert!(choices_of(&json!({}), &[], &window).is_empty());
     assert_eq!(tool_of("agy").map(|t| t.raw()), Some("agy"));
     let failing: Run = Arc::new(|_: &[String], _: &(dyn Fn(u32) + Sync)| Err("gone".into()));
-    assert!(pool_from(&failing, "judge", &[], &window).is_empty());
+    assert_eq!(
+        pool_from(&failing, "judge", &[], &window).err().as_deref(),
+        Some("gone")
+    );
 }

@@ -95,9 +95,11 @@ pub fn arguments(options: &Options) -> Vec<String> {
             flag("--allowedTools", &format!("Bash({command}:*)"));
         }
     }
-    args.push("--".into());
-    args.push(format!("{}\n\n{}", options.prompt, footer(options)));
     args
+}
+
+pub fn prompt_of(options: &Options) -> String {
+    format!("{}\n\n{}", options.prompt, footer(options))
 }
 
 const WATCHER_WAIT: Duration = Duration::from_secs(10);
@@ -185,6 +187,7 @@ pub fn spec_with(
         cwd: options.folder.clone(),
         env,
         own_group: true,
+        stdin: Some(prompt_of(options)),
     }
 }
 

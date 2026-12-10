@@ -96,7 +96,7 @@ fn the_brain_is_picked_from_the_pool_before_the_turn_and_a_full_hold_waits() {
                 until: *until,
             })
             .collect();
-        (vec![choice("claude", "a"), choice("codex", "a")], h)
+        Ok((vec![choice("claude", "a"), choice("codex", "a")], h))
     }));
     let out = ops
         .call(
@@ -185,6 +185,9 @@ fn the_pool_is_read_without_holding_the_conversation() {
     let (seen, mine) = (free.clone(), me.clone());
     ops.bind_pool(Arc::new(move |_role: &str, _now: i64| {
         let ops = mine.get().and_then(std::sync::Weak::upgrade).expect("ops");
+        let bot = personal::home_for(&ops.data, PERSONAL_ID, "assistant").expect("home");
+        let lock = ops.lock_of(&bot).expect("lock");
+        let bot_free = lock.try_lock().is_ok();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(
@@ -195,7 +198,7 @@ fn the_pool_is_read_without_holding_the_conversation() {
         let ok = rx
             .recv_timeout(std::time::Duration::from_secs(3))
             .unwrap_or(false);
-        *seen.lock().expect("free") = Some(ok);
+        *seen.lock().expect("free") = Some(ok && bot_free);
         let c = Choice {
             tool: "codex".into(),
             account: "a".into(),
@@ -203,7 +206,7 @@ fn the_pool_is_read_without_holding_the_conversation() {
             effort: "high".into(),
             window: None,
         };
-        (vec![c], Vec::new())
+        Ok((vec![c], Vec::new()))
     }));
     ops.call(
         &app(),
@@ -212,4 +215,26 @@ fn the_pool_is_read_without_holding_the_conversation() {
     )
     .expect("say");
     assert_eq!(*free.lock().expect("free"), Some(true));
+}
+
+#[test]
+fn a_pool_that_cannot_be_read_says_the_brains_are_unavailable() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_pool(Arc::new(|_role: &str, _now: i64| {
+        Err("brain_timeout".to_string())
+    }));
+    let e = ops
+        .call(
+            &app(),
+            ops::BOTS_SAY,
+            &json!({"bot": "assistant", "text": "x", "wait": true}),
+        )
+        .expect_err("unavailable");
+    assert_eq!(reason(&e), Some("brain_unavailable"));
+    assert_eq!(
+        e.message,
+        notchling_locale::bots::assistant_brain_unavailable()
+    );
 }

@@ -101,12 +101,38 @@ fn title_of(text: &str) -> String {
     line.trim().chars().take(80).collect()
 }
 
+pub type History = std::sync::Arc<(Vec<Turn>, Vec<usize>)>;
+
+type Stamp = (u64, Option<std::time::SystemTime>);
+
+type Cache = std::collections::HashMap<PathBuf, (Stamp, History)>;
+
+fn cache() -> &'static std::sync::Mutex<Cache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+pub fn read_file(path: &Path) -> Option<History> {
+    let meta = std::fs::metadata(path).ok()?;
+    let stamp = (meta.len(), meta.modified().ok());
+    let mut cached = cache().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((seen, read)) = cached.get(path) {
+        if *seen == stamp {
+            return Some(read.clone());
+        }
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    let fresh: History = std::sync::Arc::new(read(&text));
+    cached.insert(path.to_path_buf(), (stamp, fresh.clone()));
+    Some(fresh)
+}
+
 pub fn chats_in(path: &Path, organization: &str, bot: &str, now: i64) -> Vec<BotChat> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Some(file) = read_file(path) else {
         return Vec::new();
     };
-    let (turns, cuts) = read(&text);
-    let spans = segments(&turns, &cuts);
+    let (turns, cuts) = (&file.0, &file.1);
+    let spans = segments(turns, cuts);
     let tail_cut = cuts.last().is_some_and(|&c| c >= turns.len());
     let count = spans.len();
     spans
@@ -215,11 +241,11 @@ pub fn transcript_of(
     path: &Path,
     notes: &dyn Fn(&Turn) -> Vec<String>,
 ) -> Transcript {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Some(file) = read_file(path) else {
         return Transcript::default();
     };
-    let (turns, cuts) = read(&text);
-    let Some(&(from, to)) = segments(&turns, &cuts).iter().find(|(f, _)| *f == row.from) else {
+    let (turns, cuts) = (&file.0, &file.1);
+    let Some(&(from, to)) = segments(turns, cuts).iter().find(|(f, _)| *f == row.from) else {
         return Transcript::default();
     };
     transcript(&turns[from..to], notes)

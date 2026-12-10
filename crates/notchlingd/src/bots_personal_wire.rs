@@ -48,12 +48,10 @@ pub fn pool_from(
     role: &str,
     claude: &[String],
     window: &dyn Fn(&str, &str) -> Option<u64>,
-) -> Vec<Choice> {
-    let Ok(out) = run(&pool_args(role), &|_| {}) else {
-        return Vec::new();
-    };
+) -> Result<Vec<Choice>, String> {
+    let out = run(&pool_args(role), &|_| {})?;
     let picks: Value = serde_json::from_str(out.trim()).unwrap_or(Value::Null);
-    choices_of(&picks, claude, window)
+    Ok(choices_of(&picks, claude, window))
 }
 
 pub fn bind_brain(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
@@ -84,8 +82,8 @@ pub fn bind_brain(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
         let window = |tool: &str, model: &str| {
             catalog_tool(tool).and_then(|t| catalog.context_window(t, model))
         };
-        let choices = pool_from(&run, role, &claude, &window);
-        (choices, holds_wired.holds(now_ms as f64 / 1000.0))
+        let choices = pool_from(&run, role, &claude, &window)?;
+        Ok((choices, holds_wired.holds(now_ms as f64 / 1000.0)))
     }));
 }
 
