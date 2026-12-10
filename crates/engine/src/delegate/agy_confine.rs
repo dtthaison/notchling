@@ -148,6 +148,100 @@ pub fn sandbox_env(
     env
 }
 
+pub const GITCONFIG: &str = ".gitconfig";
+pub const CARGO_DIR: &str = ".cargo";
+pub const CARGO_SHARED: [&str; 2] = ["registry", "git"];
+
+#[cfg(unix)]
+pub fn seed_cargo(real_cargo: &Path, scoped_home: &Path) -> std::io::Result<()> {
+    let private = scoped_home.join(CARGO_DIR);
+    std::fs::create_dir_all(&private)?;
+    for name in CARGO_SHARED {
+        let real = real_cargo.join(name);
+        let link = private.join(name);
+        if real.is_dir() && std::fs::symlink_metadata(&link).is_err() {
+            std::os::unix::fs::symlink(&real, &link)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn seed_cargo(_real_cargo: &Path, scoped_home: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(scoped_home.join(CARGO_DIR))
+}
+
+pub fn real_home_env(
+    real_home: Option<&Path>,
+    scoped_home: &Path,
+    set: &dyn Fn(&str) -> bool,
+) -> Vec<(String, String)> {
+    let text = |path: PathBuf| path.to_string_lossy().into_owned();
+    let mut env: Vec<(String, String)> = Vec::new();
+    if let Some(home) = real_home.filter(|_| !set("RUSTUP_HOME")) {
+        env.push(("RUSTUP_HOME".to_string(), text(home.join(".rustup"))));
+    }
+    env.push(("CARGO_HOME".to_string(), text(scoped_home.join(CARGO_DIR))));
+    env.push((
+        "GIT_CONFIG_GLOBAL".to_string(),
+        text(scoped_home.join(GITCONFIG)),
+    ));
+    env.push((
+        "GH_CONFIG_DIR".to_string(),
+        text(scoped_home.join(".config/gh")),
+    ));
+    env
+}
+
+fn unquote(value: &str) -> String {
+    let value = value.trim();
+    value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .unwrap_or(value)
+        .replace("\\\"", "\"")
+        .replace("\\\\", "\\")
+}
+
+fn quote(value: &str) -> String {
+    let clean: String = value.chars().filter(|c| !c.is_control()).collect();
+    format!("\"{}\"", clean.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+pub fn minimal_gitconfig(texts: &[String]) -> String {
+    let mut name: Option<String> = None;
+    let mut email: Option<String> = None;
+    for text in texts {
+        let mut in_user = false;
+        for line in text.lines() {
+            let line = line.trim();
+            if line.starts_with('[') {
+                in_user = line.eq_ignore_ascii_case("[user]");
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=').filter(|_| in_user) else {
+                continue;
+            };
+            let slot = match key.trim().to_ascii_lowercase().as_str() {
+                "name" => &mut name,
+                "email" => &mut email,
+                _ => continue,
+            };
+            if slot.is_none() {
+                *slot = Some(unquote(value));
+            }
+        }
+    }
+    let mut out = String::from("[user]\n");
+    if let Some(name) = name {
+        out.push_str(&format!("\tname = {}\n", quote(&name)));
+    }
+    if let Some(email) = email {
+        out.push_str(&format!("\temail = {}\n", quote(&email)));
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "agy_confine_tests.rs"]
 mod tests;

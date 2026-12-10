@@ -235,15 +235,26 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     }
+    let cargo_home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
     let places = agy_delegate::Places {
         real_home: &folders.home,
         agy_dir: &folders.antigravity,
+        cargo_home: cargo_home.as_deref(),
     };
     let mut agy_call = agy_delegate::socket_call(&layout.socket, agy_delegate::CALL);
-    let agy_target = match agy_delegate::begin(&mut agy_call, &mut deps, (args, &cwd), &places) {
-        Ok(target) => target,
-        Err(failure) => return failure.report(json),
+    let agy_job = agy_delegate::job_of(args, &cwd, &folders.home);
+    let agy_target = match &agy_job {
+        Some(job) => match agy_delegate::prepare(&mut agy_call, &mut deps, job, &places) {
+            Ok(target) => target,
+            Err(failure) => return failure.report(json),
+        },
+        None => None,
     };
+    let agy_last: Arc<std::sync::Mutex<Option<notchling_engine::delegate::outcome::Outcome>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    if agy_target.is_some() {
+        deps.outcome_seen = Some(agy_seen(&agy_last));
+    }
     if let Some(target) = &agy_target {
         let _ = writeln!(
             std::io::stderr(),
@@ -274,8 +285,34 @@ pub fn run(args: &[String]) -> i32 {
         .map(|_| crate::jobs_cli::delegate_begin(args, &parent_cwd));
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut code = command::run(args, &ctx, deps, &mut out, &mut err);
-    if let Some(target) = agy_target {
-        agy_delegate::release(&mut agy_call, &target);
+    if let (Some(target), Some(job)) = (agy_target, &agy_job) {
+        let last = agy_last.clone();
+        let last_seen = move || last.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let left = || job.timeout.saturating_sub(started_at.elapsed());
+        let mut rerun = |target: Option<&agy_delegate::AgyTarget>, remaining: Duration| {
+            let mut deps = real::deps(&folders, stop.clone());
+            deps.quota_switch = Some(quota_switch(&layout, &folders));
+            deps.outcome_seen = Some(agy_seen(&agy_last));
+            if let Some(target) = target {
+                agy_delegate::point_at(&mut deps, target, &places)?;
+            }
+            out.clear();
+            err.clear();
+            let retry = claude_delegate::retry_args(&job.base, remaining);
+            Ok(command::run(&retry, &ctx, deps, &mut out, &mut err))
+        };
+        code = agy_delegate::follow(
+            &mut agy_call,
+            job,
+            (target, code),
+            &places,
+            agy_delegate::Runner {
+                last: &last_seen,
+                run: &mut rerun,
+                left: &left,
+            },
+            &mut std::io::stderr(),
+        );
     }
     if let Some((base, config_dir, timeout)) = &failover {
         let mut tried: Vec<String> = Vec::new();
@@ -365,6 +402,15 @@ pub fn run(args: &[String]) -> i32 {
         json,
         (&mut std::io::stdout(), &mut std::io::stderr()),
     )
+}
+
+fn agy_seen(
+    last: &Arc<std::sync::Mutex<Option<notchling_engine::delegate::outcome::Outcome>>>,
+) -> notchling_engine::delegate::deps::OutcomeSeen {
+    let last = last.clone();
+    Arc::new(move |outcome| {
+        *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome.clone());
+    })
 }
 
 fn text_of(bytes: Vec<u8>) -> String {

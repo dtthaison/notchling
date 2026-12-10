@@ -50,6 +50,7 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
         agy: Arc::new(AcpSpawner::new(&folders.home)),
         agy_media_root: folders.antigravity.join("brain"),
         agy_home: None,
+        outcome_seen: None,
         capture: Arc::new(|program, args| capture(program, args, MODELS_TIMEOUT)),
         depth: 1,
         stop,
