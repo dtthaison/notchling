@@ -1,0 +1,195 @@
+use crate::checks_ops::ChecksOps;
+use crate::op_group::OpGroup;
+use notchling_local_api::{ops, Caller, ClientKind, ErrorCode, OpSpec, Tier};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+fn caller(tier: Tier) -> Caller {
+    Caller {
+        tier,
+        client: if tier == Tier::App {
+            ClientKind::App
+        } else {
+            ClientKind::Cli
+        },
+        peer: None,
+        pid: None,
+    }
+}
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("nl-checks-sets-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("project/.notchling")).ok();
+    std::fs::create_dir_all(dir.join("data")).ok();
+    std::fs::canonicalize(&dir).unwrap_or(dir)
+}
+
+const FILE: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","hi"]}]}},"env":{"pass":["PATH"]}}"#;
+
+fn rig(name: &str) -> (PathBuf, Arc<ChecksOps>) {
+    let dir = temp(name);
+    std::fs::write(dir.join("project/.notchling/checks.json"), FILE).ok();
+    let ops = ChecksOps::with_data(Arc::new(|| 0), Some(&dir.join("data")));
+    (dir, ops)
+}
+
+fn path_of(dir: &std::path::Path) -> Value {
+    json!(dir.join("project").display().to_string())
+}
+
+#[test]
+fn tiers_are_agent_read_agent_acts_and_app_only_approve() {
+    let (_, checks) = rig("tiers");
+    assert_eq!(
+        checks.spec(ops::CHECKS_CONFIG_GET),
+        Some(OpSpec::AGENT_READ)
+    );
+    assert_eq!(checks.spec(ops::CHECKS_RUN), Some(OpSpec::AGENT_ACTS));
+    assert_eq!(checks.spec(ops::CHECKS_CONFIG_APPROVE), Some(OpSpec::APP));
+}
+
+#[test]
+fn an_unapproved_set_never_runs() {
+    let (dir, checks) = rig("unapproved");
+    let err = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::NeedsApproval);
+    assert_eq!(err.data.unwrap()["reason"], "not_approved");
+}
+
+#[test]
+fn approve_then_run_then_a_change_needs_a_new_approval() {
+    let (dir, checks) = rig("approve");
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let set = &config["sets"][0];
+    assert_eq!(set["state"], "not_approved");
+    let hash = set["hash"].as_str().unwrap_or_default().to_string();
+
+    let stale = checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": "0".repeat(64)}),
+        )
+        .unwrap_err();
+    assert_eq!(stale.data.unwrap()["reason"], "stale");
+
+    checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": hash}),
+        )
+        .unwrap();
+
+    let ran = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert_eq!(ran["run"]["result"]["verdict"], "pass");
+    assert_eq!(
+        ran["run"]["result"]["steps"][0]["output"]
+            .as_str()
+            .map(str::trim),
+        Some("hi")
+    );
+
+    let again = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert_eq!(again["sets"][0]["state"], "approved");
+    assert_eq!(again["sets"][0]["lastRun"]["verdict"], "pass");
+
+    std::fs::write(
+        dir.join("project/.notchling/checks.json"),
+        FILE.replace("\"hi\"", "\"ho\""),
+    )
+    .ok();
+    let err = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap_err();
+    assert_eq!(err.data.unwrap()["reason"], "hash_changed");
+}
+
+#[test]
+fn approval_is_kept_outside_the_repository() {
+    let (dir, checks) = rig("outside");
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let hash = config["sets"][0]["hash"].clone();
+    checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": hash}),
+        )
+        .unwrap();
+    assert!(dir.join("data/checks/approvals.json").exists());
+    let other = ChecksOps::with_data(Arc::new(|| 0), Some(&dir.join("other-mac")));
+    let config = other
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert_eq!(config["sets"][0]["state"], "not_approved");
+}
+
+#[test]
+fn a_bad_file_is_reported_not_run() {
+    let (dir, checks) = rig("bad");
+    std::fs::write(
+        dir.join("project/.notchling/checks.json"),
+        r#"{"version":1,"sets":{"fast":{"steps":[{"id":"a","run":"make test"}]}}}"#,
+    )
+    .ok();
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert!(config["error"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("shell string"));
+    let err = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap_err();
+    assert_eq!(err.data.unwrap()["reason"], "bad_config");
+}

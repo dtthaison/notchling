@@ -116,31 +116,83 @@ impl Files for DiskFiles {
     }
 
     fn read(&self, path: &str, max: usize) -> Option<String> {
-        if path.split('/').any(|part| part == ".." || part.is_empty()) {
-            return None;
-        }
-        let mut at = self.root.clone();
-        for part in path.split('/') {
-            at.push(part);
-            let meta = std::fs::symlink_metadata(&at).ok()?;
-            if meta.file_type().is_symlink() {
-                return None;
-            }
-        }
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW);
-        }
-        let file = options.open(&at).ok()?;
-        let mut buf = Vec::new();
-        file.take(max.min(MAX_READ) as u64)
-            .read_to_end(&mut buf)
-            .ok()?;
+        let buf = read_bytes_under(&self.root, path, max.min(MAX_READ))?;
         Some(String::from_utf8_lossy(&buf).into_owned())
     }
+}
+
+pub const MAX_SCRIPT: usize = 4 * 1024 * 1024;
+
+pub fn read_bytes_under(root: &Path, path: &str, max: usize) -> Option<Vec<u8>> {
+    if path.is_empty()
+        || path
+            .split('/')
+            .any(|part| part == ".." || part == "." || part.is_empty())
+    {
+        return None;
+    }
+    let file = open_under(root, path)?;
+    let mut buf = Vec::new();
+    file.take(max as u64).read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
+#[cfg(unix)]
+fn open_under(root: &Path, path: &str) -> Option<std::fs::File> {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let top = CString::new(root.as_os_str().as_bytes()).ok()?;
+    let fd = unsafe {
+        libc::open(
+            top.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return None;
+    }
+    let mut at = unsafe { OwnedFd::from_raw_fd(fd) };
+    let parts: Vec<&str> = path.split('/').collect();
+    for (i, part) in parts.iter().enumerate() {
+        let name = CString::new(*part).ok()?;
+        let kind = if i + 1 == parts.len() {
+            libc::O_NONBLOCK
+        } else {
+            libc::O_DIRECTORY
+        };
+        let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | kind;
+        let next = unsafe { libc::openat(at.as_raw_fd(), name.as_ptr(), flags) };
+        if next < 0 {
+            return None;
+        }
+        at = unsafe { OwnedFd::from_raw_fd(next) };
+    }
+    let file = std::fs::File::from(at);
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    Some(file)
+}
+
+#[cfg(not(unix))]
+fn open_under(root: &Path, path: &str) -> Option<std::fs::File> {
+    let mut at = root.to_path_buf();
+    for part in path.split('/') {
+        at.push(part);
+        if std::fs::symlink_metadata(&at)
+            .ok()?
+            .file_type()
+            .is_symlink()
+        {
+            return None;
+        }
+    }
+    let file = std::fs::File::open(&at).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    Some(file)
 }
 
 #[derive(Debug, Clone, Default)]

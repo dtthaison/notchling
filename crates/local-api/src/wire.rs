@@ -300,6 +300,9 @@ pub mod ops {
     pub const DELIVERY_TRAIN_ASK: &str = "delivery.train.ask";
     pub const CHECKS_SCAN: &str = "checks.scan";
     pub const CHECKS_SCORECARD: &str = "checks.scorecard";
+    pub const CHECKS_CONFIG_GET: &str = "checks.config.get";
+    pub const CHECKS_CONFIG_APPROVE: &str = "checks.config.approve";
+    pub const CHECKS_RUN: &str = "checks.run";
     pub const DELIVERY_TRAIN_LOG: &str = "delivery.train.log";
     pub const DELIVERY_GATE_STATUS: &str = "delivery.gate.status";
     pub const PROJECTS_LIST: &str = "projects.list";
