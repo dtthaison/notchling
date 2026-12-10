@@ -1,16 +1,19 @@
 use super::*;
 use crate::delegate::deps::Ended;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 fn with_checks(answer: Option<Ended>) -> (Rig, Arc<AtomicUsize>) {
     let mut rig = rig(AcpFake::new());
     rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = calls.clone();
-    rig.deps.end_checks = Some(Arc::new(move |_folder: &std::path::Path| {
-        counted.fetch_add(1, Ordering::SeqCst);
-        answer.clone()
-    }));
+    rig.deps.end_checks = Some(Arc::new(
+        move |_folder: &std::path::Path, left: std::time::Duration, _stop: &AtomicBool| {
+            assert!(left > std::time::Duration::ZERO);
+            counted.fetch_add(1, Ordering::SeqCst);
+            answer.clone()
+        },
+    ));
     (rig, calls)
 }
 
@@ -47,6 +50,22 @@ fn a_green_full_set_or_no_approved_set_leaves_the_job_as_it_was() {
         assert!(v.get("code").is_none());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
+}
+
+#[test]
+fn a_set_that_does_not_apply_is_reported_as_skipped_and_the_job_passes() {
+    let (rig, calls) = with_checks(Some(Ended::Skipped("not_approved".into())));
+    let ran = delegate(
+        &rig,
+        &["codex", "--write", "--json", "--", "fix", "it"],
+        None,
+    );
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let v: Value = serde_json::from_str(ran.out.trim()).unwrap();
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["code"], CHECKS_SKIPPED);
+    assert_eq!(v["checks"], "not_approved");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[test]

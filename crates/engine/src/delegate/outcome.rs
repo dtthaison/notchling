@@ -26,6 +26,7 @@ pub struct Outcome {
     pub cost_usd: Option<f64>,
     pub wrapped_up: bool,
     pub resumed: bool,
+    pub checks: Option<String>,
 }
 
 impl Outcome {
@@ -52,6 +53,7 @@ impl Outcome {
             cost_usd: None,
             wrapped_up: false,
             resumed: false,
+            checks: None,
         }
     }
 
@@ -155,6 +157,7 @@ pub fn to_json(o: &Outcome) -> String {
         ("effort", &o.effort),
         ("error", &o.error),
         ("code", &o.code),
+        ("checks", &o.checks),
     ] {
         if let Some(v) = value {
             d.insert(key, json!(v));

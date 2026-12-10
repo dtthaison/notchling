@@ -24,9 +24,10 @@ pub type Capture = Arc<dyn Fn(&Path, &[&str]) -> Option<String> + Send + Sync>;
 pub enum Ended {
     Green,
     Failed(String),
+    Skipped(String),
 }
 
-pub type EndChecks = Arc<dyn Fn(&Path) -> Option<Ended> + Send + Sync>;
+pub type EndChecks = Arc<dyn Fn(&Path, Duration, &AtomicBool) -> Option<Ended> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Deps {

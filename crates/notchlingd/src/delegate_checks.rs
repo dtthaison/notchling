@@ -1,15 +1,19 @@
 use crate::checks_gate::project_of;
+use crate::checks_gate_run::git_lines;
 use notchling_engine::checks::gate::summary;
 use notchling_engine::checks::runner::{RunResult, Verdict};
 use notchling_engine::delegate::deps::{EndChecks, Ended};
-use notchling_local_api::{ops, Client, ClientKind};
+use notchling_local_api::{ops, ApiError, Client, ClientKind};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
 
 pub const FULL_SET: &str = "full";
 pub const FULL_WAIT: Duration = Duration::from_secs(2 * 60 * 60 + 60);
+const STOP_POLL: Duration = Duration::from_millis(200);
 
 pub fn ended_of(reply: &Value) -> Option<Ended> {
     let result = reply.get("run")?.get("result")?.clone();
@@ -20,21 +24,94 @@ pub fn ended_of(reply: &Value) -> Option<Ended> {
     })
 }
 
-pub fn run_full(socket: &Path, folder: &Path) -> Option<Ended> {
+pub fn skipped_of(error: &ApiError) -> Ended {
+    let why = error
+        .data
+        .as_ref()
+        .and_then(|d| d.get("reason"))
+        .and_then(Value::as_str)
+        .unwrap_or(error.code.as_str());
+    Ended::Skipped(why.to_string())
+}
+
+pub fn main_project(root: &Path) -> Option<PathBuf> {
+    let root = root.canonicalize().ok()?;
+    let lines = git_lines(
+        &root,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--git-common-dir",
+        ],
+    )?;
+    let [top, common] = lines.as_slice() else {
+        return None;
+    };
+    let top = PathBuf::from(top).canonicalize().ok()?;
+    let main = PathBuf::from(common).parent()?.canonicalize().ok()?;
+    if main == top {
+        return None;
+    }
+    let inside = root.strip_prefix(&top).ok()?;
+    Some(main.join(inside))
+}
+
+pub fn full_args(root: &Path) -> Value {
+    match main_project(root) {
+        Some(main) => json!({
+            "path": main.display().to_string(),
+            "set": FULL_SET,
+            "in": root.display().to_string(),
+        }),
+        None => json!({"path": root.display().to_string(), "set": FULL_SET}),
+    }
+}
+
+pub fn run_full(socket: &Path, folder: &Path, left: Duration, stop: &AtomicBool) -> Option<Ended> {
     let root = project_of(folder)?;
-    let mut client = Client::connect(socket, ClientKind::Cli, env!("CARGO_PKG_VERSION")).ok()?;
-    client.set_timeout(FULL_WAIT);
-    let reply = client
-        .call(
-            ops::CHECKS_RUN,
-            json!({"path": root.display().to_string(), "set": FULL_SET}),
-        )
-        .ok()?;
-    ended_of(&reply)
+    let args = full_args(&root);
+    let socket = socket.to_path_buf();
+    let wait = left.min(FULL_WAIT);
+    let (send, recv) = mpsc::channel();
+    std::thread::spawn(move || {
+        let reply = Client::connect(&socket, ClientKind::Cli, env!("CARGO_PKG_VERSION"))
+            .map_err(|_| Ended::Skipped("no_daemon".into()))
+            .and_then(|mut client| {
+                client.set_timeout(wait);
+                client.call(ops::CHECKS_RUN, args).map_err(|e| match e {
+                    notchling_local_api::ClientError::Api(error) => skipped_of(&error),
+                    _ => Ended::Skipped("no_daemon".into()),
+                })
+            });
+        let _ = send.send(reply);
+    });
+    let until = std::time::Instant::now() + wait;
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            return Some(Ended::Skipped("stopped".into()));
+        }
+        let now = std::time::Instant::now();
+        if now >= until {
+            return Some(Ended::Skipped("timeout".into()));
+        }
+        match recv.recv_timeout(STOP_POLL.min(until - now)) {
+            Ok(Ok(reply)) => {
+                return Some(ended_of(&reply).unwrap_or(Ended::Skipped("no_result".into())))
+            }
+            Ok(Err(ended)) => return Some(ended),
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Some(Ended::Skipped("no_daemon".into()))
+            }
+        }
+    }
 }
 
 pub fn end_checks(socket: PathBuf) -> EndChecks {
-    Arc::new(move |folder: &Path| run_full(&socket, folder))
+    Arc::new(move |folder: &Path, left: Duration, stop: &AtomicBool| {
+        run_full(&socket, folder, left, stop)
+    })
 }
 
 #[cfg(test)]
