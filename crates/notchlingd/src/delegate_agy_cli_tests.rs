@@ -261,7 +261,7 @@ fn the_runs_conversation_and_logs_are_kept_but_never_its_token_or_settings() {
     std::fs::write(real.join("settings.json"), "mine").unwrap();
     std::fs::create_dir_all(real.join("logs")).unwrap();
     std::fs::write(real.join("logs/run.log"), "older").unwrap();
-    assert_eq!(keep_run_files(&scoped, &real).unwrap(), 1);
+    assert_eq!(keep_run_files(&scoped, &real), (1, Vec::new()));
     assert_eq!(
         std::fs::read_to_string(real.join("brain/conv-1/turn.md")).unwrap(),
         "hello"
@@ -275,7 +275,10 @@ fn the_runs_conversation_and_logs_are_kept_but_never_its_token_or_settings() {
         "mine"
     );
     assert!(!real.join("antigravity-oauth-token").exists());
-    assert_eq!(keep_run_files(&root.join("missing"), &real).unwrap(), 0);
+    assert_eq!(
+        keep_run_files(&root.join("missing"), &real),
+        (0, Vec::new())
+    );
 }
 
 #[test]
@@ -429,7 +432,7 @@ fn only_brain_conversations_and_logs_are_kept() {
     std::fs::write(scoped.join("cache/blob"), "x").unwrap();
     std::fs::write(scoped.join("notes.txt"), "x").unwrap();
     std::fs::write(scoped.join("installation_id"), "x").unwrap();
-    assert_eq!(keep_run_files(&scoped, &real).unwrap(), 1);
+    assert_eq!(keep_run_files(&scoped, &real), (1, Vec::new()));
     assert!(real.join("conversations/c.pb").exists());
     assert!(real.join("brain").is_dir());
     assert!(!real.join("cache").exists());
@@ -451,12 +454,12 @@ fn a_symlinked_folder_below_the_real_antigravity_folder_is_refused() {
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::create_dir_all(real.join("brain")).unwrap();
     std::os::unix::fs::symlink(&outside, real.join("logs")).unwrap();
-    assert!(keep_run_files(&scoped, &real).is_err());
+    assert!(!keep_run_files(&scoped, &real).1.is_empty());
     assert!(!outside.join("run.log").exists());
     let other = root.join("other");
     std::fs::create_dir_all(other.join("brain")).unwrap();
     std::os::unix::fs::symlink(&outside, other.join("brain/conv-1")).unwrap();
-    assert!(keep_run_files(&scoped, &other).is_err());
+    assert!(!keep_run_files(&scoped, &other).1.is_empty());
     assert!(!outside.join("turn.md").exists());
 }
 
@@ -471,7 +474,7 @@ fn a_symlinked_file_in_the_real_folder_is_never_written_through() {
     std::fs::write(scoped.join("logs/new.log"), "log").unwrap();
     let outside = root.join("outside.txt");
     std::os::unix::fs::symlink(&outside, real.join("logs/new.log")).unwrap();
-    assert_eq!(keep_run_files(&scoped, &real).unwrap(), 0);
+    assert_eq!(keep_run_files(&scoped, &real).0, 0);
     assert!(!outside.exists());
 }
 
@@ -517,4 +520,46 @@ fn the_private_home_gets_a_gitconfig_without_credential_helpers() {
     let text = std::fs::read_to_string(scoped.join(".gitconfig")).unwrap();
     assert!(text.contains("ann@example.com"), "{text}");
     assert!(!text.contains("helper"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_refused_folder_does_not_skip_the_others_and_every_error_is_reported() {
+    let root = scratch("collect");
+    let scoped = root.join("scoped");
+    let real = root.join("real");
+    let outside = root.join("outside");
+    for dir in ["brain", "conversations", "logs"] {
+        std::fs::create_dir_all(scoped.join(dir)).unwrap();
+        std::fs::write(scoped.join(dir).join("f"), dir).unwrap();
+    }
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::create_dir_all(&real).unwrap();
+    std::os::unix::fs::symlink(&outside, real.join("brain")).unwrap();
+    let (copied, errors) = keep_run_files(&scoped, &real);
+    assert_eq!(copied, 2);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(real.join("conversations/f").exists());
+    assert!(real.join("logs/f").exists());
+    assert!(!outside.join("f").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_source_that_is_a_symlink_is_not_followed_and_a_failed_copy_leaves_no_temp() {
+    let root = scratch("nofollow");
+    let secret = root.join("secret");
+    std::fs::write(&secret, "token").unwrap();
+    let link = root.join("link");
+    std::os::unix::fs::symlink(&secret, &link).unwrap();
+    let to = root.join("out/copied");
+    std::fs::create_dir_all(root.join("out")).unwrap();
+    assert!(copy_new(&link, &to).is_err());
+    assert!(!to.exists());
+    let folder = root.join("a-folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    assert!(copy_new(&folder, &to).is_err());
+    assert!(!to.exists());
+    let left: Vec<_> = std::fs::read_dir(root.join("out")).unwrap().collect();
+    assert!(left.is_empty(), "{left:?}");
 }

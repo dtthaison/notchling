@@ -181,49 +181,92 @@ fn enter_dir(path: &Path) -> std::io::Result<()> {
     }
 }
 
-fn copy_new(from: &Path, to: &Path) -> std::io::Result<bool> {
-    let mut target = match std::fs::OpenOptions::new()
+fn open_source(from: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(from)
+}
+
+pub(crate) fn copy_new(from: &Path, to: &Path) -> std::io::Result<bool> {
+    if std::fs::symlink_metadata(to).is_ok() {
+        return Ok(false);
+    }
+    let mut source = open_source(from)?;
+    let Some(name) = to.file_name() else {
+        return Err(std::io::Error::other("no file name"));
+    };
+    let temp = to.with_file_name(format!(
+        ".{}.nl-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    let mut target = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(to)
-    {
-        Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
-        Err(e) => return Err(e),
-    };
-    let mut source = std::fs::File::open(from)?;
-    std::io::copy(&mut source, &mut target)?;
-    Ok(true)
+        .open(&temp)?;
+    let written = std::io::copy(&mut source, &mut target).and_then(|_| target.sync_all());
+    drop(target);
+    let placed = written.and_then(|()| std::fs::hard_link(&temp, to));
+    let _ = std::fs::remove_file(&temp);
+    match placed {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<usize> {
-    enter_dir(to)?;
+fn copy_tree(from: &Path, to: &Path, errors: &mut Vec<String>) -> usize {
+    if let Err(e) = enter_dir(to) {
+        errors.push(e.to_string());
+        return 0;
+    }
+    let entries = match std::fs::read_dir(from) {
+        Ok(entries) => entries,
+        Err(e) => {
+            errors.push(format!("{}: {e}", from.display()));
+            return 0;
+        }
+    };
     let mut copied = 0;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
         let target = to.join(entry.file_name());
         if kind.is_dir() {
-            copied += copy_tree(&entry.path(), &target)?;
-        } else if kind.is_file() && copy_new(&entry.path(), &target)? {
-            copied += 1;
+            copied += copy_tree(&entry.path(), &target, errors);
+        } else if kind.is_file() {
+            match copy_new(&entry.path(), &target) {
+                Ok(true) => copied += 1,
+                Ok(false) => {}
+                Err(e) => errors.push(format!("{}: {e}", entry.path().display())),
+            }
         }
     }
-    Ok(copied)
+    copied
 }
 
-pub(crate) fn keep_run_files(scoped_agy: &Path, real_agy: &Path) -> std::io::Result<usize> {
+pub(crate) fn keep_run_files(scoped_agy: &Path, real_agy: &Path) -> (usize, Vec<String>) {
     let mut copied = 0;
+    let mut errors: Vec<String> = Vec::new();
     for name in RUN_FILES {
         let from = scoped_agy.join(name);
         let is_dir = std::fs::symlink_metadata(&from).is_ok_and(|meta| meta.is_dir());
         if !is_dir {
             continue;
         }
-        std::fs::create_dir_all(real_agy)?;
-        copied += copy_tree(&from, &real_agy.join(name))?;
+        if let Err(e) = std::fs::create_dir_all(real_agy) {
+            errors.push(e.to_string());
+            break;
+        }
+        copied += copy_tree(&from, &real_agy.join(name), &mut errors);
     }
-    Ok(copied)
+    (copied, errors)
 }
 
 pub(crate) fn finish(
@@ -233,11 +276,12 @@ pub(crate) fn finish(
     note: &mut dyn std::io::Write,
 ) {
     let scoped_agy = moved(places.agy_dir, places.real_home, &target.home);
-    if let Err(error) = keep_run_files(&scoped_agy, places.agy_dir) {
+    let (_, errors) = keep_run_files(&scoped_agy, places.agy_dir);
+    if !errors.is_empty() {
         let _ = writeln!(
             note,
             "{}",
-            notchling_locale::delegate::agy_files_not_kept(&error.to_string())
+            notchling_locale::delegate::agy_files_not_kept(&errors.join("; "))
         );
     }
     release(call, target);
@@ -396,6 +440,12 @@ pub(crate) fn point_at(
     seed_settings(&places.agy_dir.join("settings.json"), &settings)
         .map_err(|_| Failure::failed(notchling_locale::delegate::agy_not_prepared()))?;
     seed_gitconfig(places.real_home, &target.home)
+        .and_then(|()| {
+            notchling_engine::delegate::agy_confine::seed_cargo(
+                &places.real_home.join(".cargo"),
+                &target.home,
+            )
+        })
         .map_err(|_| Failure::failed(notchling_locale::delegate::agy_not_prepared()))?;
     deps.agy_home = Some(target.home.clone());
     deps.quota_switch = None;

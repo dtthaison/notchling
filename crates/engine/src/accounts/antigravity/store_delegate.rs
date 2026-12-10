@@ -14,7 +14,10 @@ pub struct Claim {
     live_before: Option<String>,
     token: String,
     holder: Holder,
+    tries: u32,
 }
+
+pub const MAX_SETTLE_TRIES: u32 = 5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Holder {
@@ -108,6 +111,7 @@ impl AntigravityStore {
                 live_before,
                 token,
                 holder,
+                tries: 0,
             },
         );
         Ok(staged)
@@ -164,7 +168,7 @@ impl AntigravityStore {
                 Some(_) => inner.delegated.remove(id).ok_or(RefreshError::NoAccount)?,
             }
         };
-        self.settle_claim(id, claim, alive)
+        self.settle_claim(id, claim, alive, false)
     }
 
     pub fn delegate_sweep(&self, alive: &dyn Fn(u32) -> bool, now: f64) -> Vec<String> {
@@ -183,10 +187,8 @@ impl AntigravityStore {
         };
         let mut freed: Vec<String> = Vec::new();
         for (id, claim) in gone {
-            if matches!(
-                self.settle_claim(&id, claim, alive),
-                Ok(_) | Err(RefreshError::LiveChanged)
-            ) {
+            let _ = self.settle_claim(&id, claim, alive, true);
+            if !lock(&self.inner).delegated.contains_key(&id) {
                 freed.push(id);
             }
         }
@@ -198,11 +200,29 @@ impl AntigravityStore {
         lock(&self.inner).delegated.insert(id.to_string(), claim);
     }
 
+    fn failed(
+        &self,
+        id: &str,
+        mut claim: Claim,
+        error: RefreshError,
+        sweeping: bool,
+    ) -> Result<Value, RefreshError> {
+        claim.tries += 1;
+        let stale = matches!(self.saved_copy(id), Ok(saved) if saved.as_deref() != Some(claim.saved.as_str()));
+        if sweeping && (stale || claim.tries >= MAX_SETTLE_TRIES) {
+            scoped_home::clear(&claim.root);
+            return Err(error);
+        }
+        self.keep(id, claim);
+        Err(error)
+    }
+
     fn settle_claim(
         &self,
         id: &str,
         claim: Claim,
         alive: &dyn Fn(u32) -> bool,
+        sweeping: bool,
     ) -> Result<Value, RefreshError> {
         if scoped_home::children(&claim.root).into_iter().any(alive) {
             self.keep(id, claim);
@@ -220,8 +240,7 @@ impl AntigravityStore {
                 .settle(id, &claim.saved, &tokens.texts, &mut trace, false)
                 .and_then(|()| unsaved(&trace));
             if let Err(error) = settled {
-                self.keep(id, claim);
-                return Err(error);
+                return self.failed(id, claim, error, sweeping);
             }
             scoped_home::clear(&claim.root);
             return Err(RefreshError::LiveChanged);
@@ -230,8 +249,7 @@ impl AntigravityStore {
             .settle_staged(id, &claim.saved, &tokens.texts, &mut trace)
             .and_then(|()| unsaved(&trace));
         if let Err(error) = settled {
-            self.keep(id, claim);
-            return Err(error);
+            return self.failed(id, claim, error, sweeping);
         }
         let cleanup = scoped_home::clear(&claim.root);
         let mut report = trace.to_json();

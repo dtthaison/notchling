@@ -149,6 +149,27 @@ pub fn sandbox_env(
 }
 
 pub const GITCONFIG: &str = ".gitconfig";
+pub const CARGO_DIR: &str = ".cargo";
+pub const CARGO_SHARED: [&str; 2] = ["registry", "git"];
+
+#[cfg(unix)]
+pub fn seed_cargo(real_cargo: &Path, scoped_home: &Path) -> std::io::Result<()> {
+    let private = scoped_home.join(CARGO_DIR);
+    std::fs::create_dir_all(&private)?;
+    for name in CARGO_SHARED {
+        let real = real_cargo.join(name);
+        let link = private.join(name);
+        if real.is_dir() && std::fs::symlink_metadata(&link).is_err() {
+            std::os::unix::fs::symlink(&real, &link)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn seed_cargo(_real_cargo: &Path, scoped_home: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(scoped_home.join(CARGO_DIR))
+}
 
 pub fn real_home_env(
     real_home: Option<&Path>,
@@ -157,13 +178,10 @@ pub fn real_home_env(
 ) -> Vec<(String, String)> {
     let text = |path: PathBuf| path.to_string_lossy().into_owned();
     let mut env: Vec<(String, String)> = Vec::new();
-    if let Some(home) = real_home {
-        for (key, rest) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
-            if !set(key) {
-                env.push((key.to_string(), text(home.join(rest))));
-            }
-        }
+    if let Some(home) = real_home.filter(|_| !set("RUSTUP_HOME")) {
+        env.push(("RUSTUP_HOME".to_string(), text(home.join(".rustup"))));
     }
+    env.push(("CARGO_HOME".to_string(), text(scoped_home.join(CARGO_DIR))));
     env.push((
         "GIT_CONFIG_GLOBAL".to_string(),
         text(scoped_home.join(GITCONFIG)),

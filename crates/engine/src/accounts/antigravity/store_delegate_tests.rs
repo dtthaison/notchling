@@ -223,8 +223,8 @@ fn a_claim_whose_agy_child_still_runs_keeps_its_home_until_the_child_is_gone() {
 }
 
 #[test]
-fn a_rotated_token_that_could_not_be_saved_keeps_the_claim_and_its_home() {
-    let rig = setup("rotation-lost", true);
+fn a_saved_item_replaced_by_a_new_sign_in_wins_once_the_job_is_gone() {
+    let rig = setup("rotation-stale", true);
     let holder = Holder {
         pid: Some(4242),
         until: None,
@@ -234,17 +234,40 @@ fn a_rotated_token_that_could_not_be_saved_keeps_the_claim_and_its_home() {
     write_token(&staged, &rotated);
     let other = with_refresh_token(&b_login(), "rb-elsewhere");
     assert_eq!(rig.keychain.write(SERVICE, "2", &other), Ok(()));
-    assert!(rig.store.delegate_sweep(&|_| false, 400.0).is_empty());
-    assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
-    assert!(staged.root.exists());
     assert_eq!(
         rig.store.delegate_release("2", &staged.claim),
         Err(RefreshError::Failed)
     );
+    assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
     assert!(staged.root.exists());
+    assert!(rig.store.delegate_sweep(&|_| true, 400.0).is_empty());
+    assert_eq!(rig.store.delegate_sweep(&|_| false, 400.0), vec!["2"]);
+    assert!(rig.store.delegated().is_empty());
+    assert!(!staged.root.exists());
     assert_eq!(
         rig.keychain.get(SERVICE, "2").as_deref(),
         Some(other.as_str())
+    );
+}
+
+#[test]
+fn a_settle_that_keeps_failing_is_kept_for_a_few_tries_then_freed() {
+    let rig = setup("settle-cap", true);
+    let holder = Holder {
+        pid: Some(4242),
+        until: None,
+    };
+    let staged = rig.store.delegate_claim_held("2", holder).unwrap();
+    write_token(&staged, &a_login());
+    for _ in 1..MAX_SETTLE_TRIES {
+        assert!(rig.store.delegate_sweep(&|_| false, 400.0).is_empty());
+        assert!(staged.root.exists());
+    }
+    assert_eq!(rig.store.delegate_sweep(&|_| false, 400.0), vec!["2"]);
+    assert!(!staged.root.exists());
+    assert_eq!(
+        rig.keychain.get(SERVICE, "2").as_deref(),
+        Some(b_login().as_str())
     );
 }
 

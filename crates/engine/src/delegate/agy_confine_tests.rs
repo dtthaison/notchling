@@ -3,22 +3,50 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 
 #[test]
-fn a_private_home_keeps_cargo_on_the_real_home_but_never_its_git_or_gh_credentials() {
-    let env = real_home_env(Some(Path::new("/Users/me")), Path::new("/d/home"), &|key| {
-        key == "RUSTUP_HOME"
+fn a_private_home_gets_its_own_cargo_git_and_gh_and_keeps_only_rustup_on_the_real_home() {
+    let env = real_home_env(Some(Path::new("/Users/me")), Path::new("/d/home"), &|_| {
+        false
     });
     let pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     assert_eq!(
         pairs,
         vec![
-            ("CARGO_HOME", "/Users/me/.cargo"),
+            ("RUSTUP_HOME", "/Users/me/.rustup"),
+            ("CARGO_HOME", "/d/home/.cargo"),
             ("GIT_CONFIG_GLOBAL", "/d/home/.gitconfig"),
             ("GH_CONFIG_DIR", "/d/home/.config/gh"),
         ]
     );
     let none = real_home_env(None, Path::new("/d/home"), &|_| true);
-    assert_eq!(none.len(), 2);
+    assert_eq!(none.len(), 3);
     assert!(none.iter().all(|(_, v)| v.starts_with("/d/home")));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_private_cargo_home_shares_the_caches_but_never_credentials_or_config() {
+    let root = std::env::temp_dir().join(format!("nl-seed-cargo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let real = root.join("real/.cargo");
+    std::fs::create_dir_all(real.join("registry/index")).unwrap();
+    std::fs::create_dir_all(real.join("git/db")).unwrap();
+    std::fs::write(real.join("credentials.toml"), "token = \"x\"").unwrap();
+    std::fs::write(real.join("config.toml"), "[registry]\ntoken = \"x\"").unwrap();
+    let scoped = root.join("scoped/home");
+    super::seed_cargo(&real, &scoped).unwrap();
+    let private = scoped.join(".cargo");
+    assert_eq!(
+        std::fs::read_link(private.join("registry")).unwrap(),
+        real.join("registry")
+    );
+    assert_eq!(
+        std::fs::read_link(private.join("git")).unwrap(),
+        real.join("git")
+    );
+    assert!(!private.join("credentials.toml").exists());
+    assert!(!private.join("config.toml").exists());
+    super::seed_cargo(&real, &scoped).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
