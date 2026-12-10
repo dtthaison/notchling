@@ -104,11 +104,7 @@ fn request_approval_sends_the_set_the_folder_and_the_card_options() {
 #[test]
 fn request_approval_defaults_to_the_current_folder_and_needs_a_set() {
     let cwd = std::env::temp_dir().join("w");
-    let (body, _) = ask_body(
-        &words(&["request-approval", "--set", "fast"]),
-        &cwd,
-    )
-    .expect("body");
+    let (body, _) = ask_body(&words(&["request-approval", "--set", "fast"]), &cwd).expect("body");
     assert_eq!(body["path"], cwd.display().to_string());
     assert!(body.get("dryRun").is_none());
     assert!(body["consent"].get("key").is_none());
@@ -120,10 +116,7 @@ fn request_approval_defaults_to_the_current_folder_and_needs_a_set() {
     .is_err());
     let elsewhere = std::env::temp_dir().join("x").join("y");
     let shown = elsewhere.display().to_string();
-    let (abs, _) = ask_body(
-        &words(&["request-approval", "--set", "fast", &shown]),
-        &cwd,
-    )
-    .expect("absolute");
+    let (abs, _) =
+        ask_body(&words(&["request-approval", "--set", "fast", &shown]), &cwd).expect("absolute");
     assert_eq!(abs["path"], shown);
 }
