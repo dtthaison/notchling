@@ -1,5 +1,6 @@
 use super::chat_view::{
-    chats, conversation_file, parse_row, read, read_file, segments, transcript, transcript_of,
+    cached, chats, conversation_file, parse_row, read, read_file, segments, transcript,
+    transcript_of,
 };
 use super::home_tests::temp_dir;
 use super::session::IDLE_MS;
@@ -143,5 +144,34 @@ fn an_unchanged_history_file_is_not_read_again() {
     let changed = read_file(&path).expect("read");
     assert!(!std::sync::Arc::ptr_eq(&first, &changed));
     assert_eq!(changed.0.len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_removed_history_leaves_the_cache() {
+    let dir = temp_dir();
+    let gone = dir.join("gone.jsonl");
+    let kept = dir.join("kept.jsonl");
+    std::fs::write(&gone, line("t1", "first", "answered", 1_000, "one")).expect("write");
+    std::fs::write(&kept, line("t1", "first", "answered", 1_000, "one")).expect("write");
+    read_file(&gone).expect("read");
+    read_file(&kept).expect("read");
+    assert!(cached(&gone));
+    std::fs::remove_file(&gone).expect("remove");
+    std::fs::write(
+        &kept,
+        [
+            line("t1", "first", "answered", 1_000, "one"),
+            line("t2", "second", "answered", 2_000, "two"),
+        ]
+        .join("\n"),
+    )
+    .expect("write");
+    read_file(&kept).expect("read");
+    assert!(!cached(&gone));
+    assert!(cached(&kept));
+    std::fs::remove_file(&kept).expect("remove");
+    assert!(read_file(&kept).is_none());
+    assert!(!cached(&kept));
     let _ = std::fs::remove_dir_all(&dir);
 }

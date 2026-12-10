@@ -203,20 +203,35 @@ impl PersonalOps {
         let _ = self.holds.set(holds);
     }
 
-    fn brain_for(
+    fn pool_for(
         &self,
         def: &personal::def::Definition,
-        last: Option<&str>,
         now: i64,
-    ) -> Result<Option<(Choice, Move)>, ApiError> {
+    ) -> Result<Option<(Vec<Choice>, Vec<Hold>)>, ApiError> {
         let Some(pool) = self.pool.get() else {
             return Ok(None);
         };
-        let (all, holds) = pool(&def.brain.role, now).map_err(|_| {
+        pool(&def.brain.role, now).map(Some).map_err(|why| {
+            eprintln!(
+                "notchling: bot brain pool for {} unavailable ({why})",
+                def.brain.role
+            );
             ApiError::new(ErrorCode::Forbidden, t::bots::assistant_brain_unavailable())
                 .with_reason("brain_unavailable")
-        })?;
-        match brain::pick(&brain::narrow(&all, &def.brain), &holds, last, now) {
+        })
+    }
+
+    fn brain_for(
+        &self,
+        def: &personal::def::Definition,
+        pooled: Option<&(Vec<Choice>, Vec<Hold>)>,
+        last: Option<&str>,
+        now: i64,
+    ) -> Result<Option<(Choice, Move)>, ApiError> {
+        let Some((all, holds)) = pooled else {
+            return Ok(None);
+        };
+        match brain::pick(&brain::narrow(all, &def.brain), holds, last, now) {
             BrainPick::Use { choice, moved } => Ok(Some((*choice, *moved))),
             BrainPick::Wait { until } => Err(ApiError::new(
                 ErrorCode::Forbidden,
@@ -529,19 +544,14 @@ impl PersonalOps {
             return Ok(shown(self.consent()?, &row));
         }
         let initiator = text_of(args, "cardId").map(|_| "agent");
-        let picked = {
-            let (home, _) =
+        let pooled = {
+            let (home, st) =
                 personal::load(&self.store, &self.data, home.organization(), home.bot())
                     .map_err(|e| refused(&e))?;
             let def = personal::definition(&home).map_err(|e| refused(&e))?;
-            let now = (self.now)();
-            let last = self
-                .conversation(&home)?
-                .lock()
-                .map_err(|_| ApiError::internal("lock"))?
-                .moved_brain(now)
-                .map(str::to_string);
-            self.brain_for(&def, last.as_deref(), now)?
+            let (model, effort) = pick_of(&def);
+            personal::check_run(&home, &st, &model, &effort).map_err(|e| refused(&e))?;
+            self.pool_for(&def, (self.now)())?
         };
         let lock = self.lock_of(&home)?;
         let held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
@@ -571,6 +581,8 @@ impl PersonalOps {
             } else {
                 id
             };
+            let last = c.moved_brain(now).map(str::to_string);
+            let picked = self.brain_for(&def, pooled.as_ref(), last.as_deref(), now)?;
             let t = c
                 .begin_as(&id, text, &pins, now, initiator)
                 .map_err(|e| turn_refused(&e))?;

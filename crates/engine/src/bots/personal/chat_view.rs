@@ -113,18 +113,35 @@ fn cache() -> &'static std::sync::Mutex<Cache> {
 }
 
 pub fn read_file(path: &Path) -> Option<History> {
-    let meta = std::fs::metadata(path).ok()?;
+    let Ok(meta) = std::fs::metadata(path) else {
+        cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(path);
+        return None;
+    };
     let stamp = (meta.len(), meta.modified().ok());
-    let mut cached = cache().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((seen, read)) = cached.get(path) {
-        if *seen == stamp {
-            return Some(read.clone());
+    {
+        let cached = cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((seen, read)) = cached.get(path) {
+            if *seen == stamp {
+                return Some(read.clone());
+            }
         }
     }
     let text = std::fs::read_to_string(path).ok()?;
     let fresh: History = std::sync::Arc::new(read(&text));
+    let mut cached = cache().lock().unwrap_or_else(|e| e.into_inner());
+    cached.retain(|p, _| p.as_path() == path || p.exists());
     cached.insert(path.to_path_buf(), (stamp, fresh.clone()));
     Some(fresh)
+}
+
+pub fn cached(path: &Path) -> bool {
+    cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains_key(path)
 }
 
 pub fn chats_in(path: &Path, organization: &str, bot: &str, now: i64) -> Vec<BotChat> {

@@ -238,3 +238,31 @@ fn a_pool_that_cannot_be_read_says_the_brains_are_unavailable() {
         notchling_locale::bots::assistant_brain_unavailable()
     );
 }
+
+#[test]
+fn a_paused_bot_refuses_before_the_pool_is_read() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let asked = Arc::new(Mutex::new(0_usize));
+    let count = asked.clone();
+    ops.bind_pool(Arc::new(move |_role: &str, _now: i64| {
+        *count.lock().expect("asked") += 1;
+        Err("brain_timeout".to_string())
+    }));
+    ops.call(
+        &app(),
+        ops::BOTS_PERSONAL_PAUSE,
+        &json!({"bot": "assistant"}),
+    )
+    .expect("pause");
+    let e = ops
+        .call(
+            &app(),
+            ops::BOTS_SAY,
+            &json!({"bot": "assistant", "text": "x", "wait": true}),
+        )
+        .expect_err("paused");
+    assert_eq!(reason(&e), Some("bot_paused"));
+    assert_eq!(*asked.lock().expect("asked"), 0);
+}
