@@ -1,5 +1,7 @@
 use notchling_engine::chrome::menu;
+use notchling_engine::reply::keys;
 use notchling_engine::terminal::permission_dialog::{self, Decision};
+use notchling_engine::terminal::screen_dialog::{self, loose_footer};
 use notchling_engine::terminal::{ask_dialog, dialog_open, TerminalScreen};
 use std::path::Path;
 
@@ -84,11 +86,90 @@ fn the_chrome_menu_is_open_with_a_lower_case_close_hint() {
         "Claude in Chrome",
         "",
         "  Status: Enabled",
-        "  esc to close",
+        "  ↑/↓ to navigate · enter to select · esc to close",
     ]);
     assert!(menu::is_open(&lines));
     assert!(!menu::is_open(&owned(&[
         "Claude in Chrome",
         "  Status: Enabled"
     ])));
+}
+
+fn closed_by(footer: &str) -> Vec<String> {
+    let rule = rule();
+    owned(&[
+        &rule,
+        "Pick a size?",
+        "❯ 1. Small",
+        "  2. Large",
+        "  3. Type something.",
+        &rule,
+        "  4. Chat about that",
+        "",
+        footer,
+    ])
+}
+
+fn nothing_open(lines: &[String]) {
+    assert_eq!(ask_dialog::page(lines), None, "{lines:?}");
+    assert!(!dialog_open(&screen_of(lines)), "{lines:?}");
+    assert!(!keys::dialog_open(lines), "{lines:?}");
+}
+
+#[test]
+fn one_hint_in_a_status_row_is_no_footer() {
+    for row in [
+        "(4s · esc to cancel)",
+        "done · press enter to confirm",
+        "4s · esc to cancel",
+    ] {
+        nothing_open(&closed_by(row));
+        assert!(!loose_footer(row), "{row}");
+    }
+}
+
+#[test]
+fn esc_to_interrupt_never_opens_a_dialog() {
+    nothing_open(&closed_by("enter to confirm · esc to interrupt"));
+    assert!(!loose_footer("enter to confirm · esc to interrupt"));
+}
+
+#[test]
+fn enter_to_confirm_outside_a_footer_is_not_a_marker() {
+    let lines = owned(&["x", "Press Enter to confirm the edit", "done"]);
+    assert!(!keys::dialog_open(&lines));
+    assert!(!dialog_open(&screen_of(&lines)));
+}
+
+#[test]
+fn a_counter_is_not_a_key_hint() {
+    for row in ["esc to cancel · 3/10", "(1/3) · enter to confirm"] {
+        assert!(!loose_footer(row), "{row}");
+        nothing_open(&closed_by(row));
+        assert!(screen_dialog::shown(&[row.to_string()]).is_none(), "{row}");
+    }
+    assert!(loose_footer("enter to confirm · esc to cancel · 3/10"));
+}
+
+#[test]
+fn a_menu_with_one_lower_case_hint_is_not_open_and_desc_to_is_no_hint() {
+    let single = owned(&["Claude in Chrome", "  Status: Enabled", "  esc to close"]);
+    assert!(!menu::is_open(&single));
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/chrome/menu-on.txt");
+    let text = std::fs::read_to_string(&path).expect("fixture");
+    let lines: Vec<String> = text
+        .lines()
+        .skip(1)
+        .map(|l| {
+            if l.trim_start().starts_with("For one session") {
+                "  desc to try, then press on".to_string()
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    let read = menu::read(&lines).expect("a menu");
+    assert!(read
+        .notice
+        .is_some_and(|n| n.starts_with("desc to try, then press on")));
 }

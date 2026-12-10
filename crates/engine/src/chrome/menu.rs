@@ -1,3 +1,5 @@
+use crate::terminal::screen_dialog::loose_footer;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Link {
     Enabled,
@@ -32,7 +34,8 @@ pub const RECONNECT: &str = "Reconnect extension";
 pub const COMMAND_HINT: &str = "Open Claude in Chrome settings";
 
 fn has_hint(line: &str, hint: &str) -> bool {
-    line.contains(hint) || line.to_lowercase().contains(&hint.to_lowercase())
+    line.contains(hint)
+        || (loose_footer(line) && line.to_lowercase().contains(&hint.to_lowercase()))
 }
 
 pub fn is_open(lines: &[String]) -> bool {

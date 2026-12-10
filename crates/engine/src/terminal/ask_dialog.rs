@@ -12,18 +12,20 @@ pub const DIALOG_MARKERS: [&str; 6] = [
 
 const FOOTER_MARKERS: [&str; 3] = ["Enter to select", "Esc to cancel", "Enter to confirm"];
 
-pub fn footer_marked(line: &str) -> bool {
-    FOOTER_MARKERS.iter().any(|m| line.contains(m))
-        || (line.contains('·') && {
-            let lower = line.to_lowercase();
-            FOOTER_MARKERS
-                .iter()
-                .any(|m| lower.contains(&m.to_lowercase()))
-        })
+fn lower_marked(line: &str) -> bool {
+    let lower = line.to_lowercase();
+    super::screen_dialog::loose_footer(line)
+        && FOOTER_MARKERS
+            .iter()
+            .any(|m| lower.contains(&m.to_lowercase()))
+}
+
+fn footer_marked(line: &str) -> bool {
+    FOOTER_MARKERS.iter().any(|m| line.contains(m)) || lower_marked(line)
 }
 
 pub fn marks(line: &str) -> bool {
-    DIALOG_MARKERS.iter().any(|m| line.contains(m)) || footer_marked(line)
+    DIALOG_MARKERS.iter().any(|m| line.contains(m)) || lower_marked(line)
 }
 
 pub fn dialog_open(screen: &TerminalScreen) -> bool {

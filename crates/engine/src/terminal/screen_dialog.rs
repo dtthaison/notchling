@@ -143,10 +143,10 @@ fn is_interrupt(part: &str) -> bool {
         .starts_with("esc to interrupt")
 }
 
-fn loose_footer(row: &str) -> bool {
-    let parts: Vec<&str> = row.split('·').collect();
-    parts.len() >= 2
-        && parts.iter().all(|part| is_hint(part, true))
+pub fn loose_footer(row: &str) -> bool {
+    let parts: Vec<&str> = row.trim().split(" · ").collect();
+    parts.iter().all(|part| is_hint(part, true))
+        && parts.iter().filter(|part| !is_counter(part.trim())).count() >= 2
         && !parts.iter().any(|part| is_interrupt(part))
 }
 
