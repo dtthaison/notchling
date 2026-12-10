@@ -248,15 +248,13 @@ fn claude_takes_an_account_and_only_claude_does() {
 }
 
 #[test]
-fn agy_takes_an_account_only_without_write() {
+fn agy_takes_an_account_with_or_without_write() {
     let p = parse_in(&["agy", "--account", "auto", "x"]).unwrap();
     assert_eq!(p.options.tool, Tool::Agy);
     assert_eq!(p.account.as_deref(), Some("auto"));
-    let err = parse_in(&["agy", "--write", "--account", "b@example.com", "x"]).unwrap_err();
-    assert_eq!(
-        err.message,
-        "--account for delegate agy goes only without --write."
-    );
+    let p = parse_in(&["agy", "--write", "--account", "b@example.com", "x"]).unwrap();
+    assert!(p.options.write);
+    assert_eq!(p.account.as_deref(), Some("b@example.com"));
 }
 
 #[test]

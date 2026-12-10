@@ -13,6 +13,19 @@ pub struct Claim {
     saved: String,
     live_before: Option<String>,
     token: String,
+    holder: Holder,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Holder {
+    pub pid: Option<u32>,
+    pub until: Option<f64>,
+}
+
+impl Holder {
+    pub fn gone(&self, alive: &dyn Fn(u32) -> bool, now: f64) -> bool {
+        self.pid.is_some_and(|pid| !alive(pid)) || self.until.is_some_and(|until| now > until)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +54,10 @@ fn names(login: &Option<String>, id: &str) -> bool {
 
 impl AntigravityStore {
     pub fn delegate_claim(&self, id: &str) -> Result<Staged, RefreshError> {
+        self.delegate_claim_held(id, Holder::default())
+    }
+
+    pub fn delegate_claim_held(&self, id: &str, holder: Holder) -> Result<Staged, RefreshError> {
         let _gate = self.gate.try_lock().map_err(|_| RefreshError::Busy)?;
         let _op = self.op.try_lock().map_err(|_| RefreshError::Busy)?;
         let now = (self.deps.clock)();
@@ -79,6 +96,7 @@ impl AntigravityStore {
                 saved,
                 live_before,
                 token,
+                holder,
             },
         );
         Ok(staged)
@@ -126,6 +144,33 @@ impl AntigravityStore {
                 Some(_) => inner.delegated.remove(id).ok_or(RefreshError::NoAccount)?,
             }
         };
+        self.settle_claim(id, claim)
+    }
+
+    pub fn delegate_sweep(&self, alive: &dyn Fn(u32) -> bool, now: f64) -> Vec<String> {
+        let _op = lock(&self.op);
+        let gone: Vec<(String, Claim)> = {
+            let mut inner = lock(&self.inner);
+            let ids: Vec<String> = inner
+                .delegated
+                .iter()
+                .filter(|(_, claim)| claim.holder.gone(alive, now))
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| inner.delegated.remove(&id).map(|claim| (id, claim)))
+                .collect()
+        };
+        let mut freed: Vec<String> = Vec::new();
+        for (id, claim) in gone {
+            let _ = self.settle_claim(&id, claim);
+            freed.push(id);
+        }
+        freed.sort();
+        freed
+    }
+
+    fn settle_claim(&self, id: &str, claim: Claim) -> Result<Value, RefreshError> {
         let tokens = ScopedHome::at(claim.root.clone()).tokens();
         let cleanup = scoped_home::clear(&claim.root);
         let live_after = self.read_login();

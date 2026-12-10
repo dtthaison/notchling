@@ -83,12 +83,205 @@ fn the_cli_claims_runs_in_the_private_home_and_releases_with_its_claim() {
     drop(call);
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[0].0, DELEGATE_AGY_ACCOUNT);
+    let timeout = notchling_engine::delegate::options::parse(&given, &root, Some(&home))
+        .unwrap()
+        .options
+        .timeout;
     assert_eq!(
         sent[0].1,
-        json!({"account": "auto", "model": "gemini-3.8-flash"})
+        json!({
+            "account": "auto",
+            "model": "gemini-3.8-flash",
+            "pid": std::process::id(),
+            "lease": (timeout + LEASE_MARGIN).as_secs(),
+        })
     );
     assert_eq!(sent[1].0, DELEGATE_AGY_DONE);
     assert_eq!(sent[1].1, json!({"id": "2", "claim": "c0ffee"}));
+}
+
+fn login(id: &str, home: &Path) -> AgyTarget {
+    AgyTarget {
+        id: id.to_string(),
+        email: format!("{id}@example.com"),
+        home: home.to_path_buf(),
+        claim: format!("claim-{id}"),
+    }
+}
+
+fn limited() -> Outcome {
+    let mut outcome = Outcome::new(Tool::Agy);
+    outcome.error = Some("Model quota exceeded.".to_string());
+    outcome
+}
+
+fn job(account: &str) -> Job {
+    Job {
+        account: account.to_string(),
+        model: Some("gemini-3.8-flash".to_string()),
+        base: args(&["agy", "--timeout", "600", "--", "x"]),
+        timeout: Duration::from_secs(600),
+    }
+}
+
+struct Followed {
+    code: i32,
+    sent: Vec<(String, Value)>,
+    runs: Vec<Option<String>>,
+    note: String,
+}
+
+fn follow_with(root: &Path, job: &Job, outcomes: Vec<Option<Outcome>>, next: Value) -> Followed {
+    let home = root.join("home");
+    let agy_dir = home.join(".gemini/antigravity-cli");
+    let places = Places {
+        real_home: &home,
+        agy_dir: &agy_dir,
+    };
+    let mut sent: Vec<(String, Value)> = Vec::new();
+    let mut call = |op: &str, body: Value| -> Result<Value, Failure> {
+        sent.push((op.to_string(), body));
+        Ok(if op == DELEGATE_AGY_ACCOUNT {
+            next.clone()
+        } else {
+            json!({"ok": true})
+        })
+    };
+    let queue = std::cell::RefCell::new(outcomes);
+    let last = || queue.borrow_mut().remove(0);
+    let mut runs: Vec<Option<String>> = Vec::new();
+    let mut run = |target: Option<&AgyTarget>, _left: Duration| {
+        runs.push(target.map(|t| t.id.clone()));
+        Ok(0)
+    };
+    let left = || Duration::from_secs(300);
+    let mut note: Vec<u8> = Vec::new();
+    let code = follow(
+        &mut call,
+        job,
+        (login("b", &root.join("b/home")), 1),
+        &places,
+        Runner {
+            last: &last,
+            run: &mut run,
+            left: &left,
+        },
+        &mut note,
+    );
+    drop(call);
+    Followed {
+        code,
+        sent,
+        runs,
+        note: String::from_utf8(note).unwrap(),
+    }
+}
+
+#[test]
+fn a_run_that_did_not_hit_its_limit_is_released_and_keeps_its_code() {
+    let root = scratch("no-hit");
+    let ran = follow_with(&root, &job("auto"), vec![None], json!({}));
+    assert_eq!(ran.code, 1);
+    assert!(ran.runs.is_empty());
+    assert_eq!(ran.sent.len(), 1);
+    assert_eq!(ran.sent[0].0, DELEGATE_AGY_DONE);
+    assert_eq!(ran.sent[0].1, json!({"id": "b", "claim": "claim-b"}));
+}
+
+#[test]
+fn auto_moves_to_the_next_login_with_room_and_says_so() {
+    let root = scratch("auto-next");
+    let next = json!({"active": false, "id": "c", "email": "c@example.com",
+        "home": root.join("c/home").to_string_lossy(), "claim": "claim-c"});
+    let ran = follow_with(&root, &job("auto"), vec![Some(limited()), None], next);
+    assert_eq!(ran.code, 0);
+    assert_eq!(ran.runs, vec![Some("c".to_string())]);
+    let ops: Vec<&str> = ran.sent.iter().map(|(op, _)| op.as_str()).collect();
+    assert_eq!(
+        ops,
+        vec![DELEGATE_AGY_DONE, DELEGATE_AGY_ACCOUNT, DELEGATE_AGY_DONE]
+    );
+    assert_eq!(ran.sent[1].1["account"], "auto");
+    assert_eq!(ran.sent[1].1["skip"], json!(["b"]));
+    assert_eq!(ran.sent[2].1, json!({"id": "c", "claim": "claim-c"}));
+    assert!(ran.note.contains("b@example.com"), "{}", ran.note);
+    assert!(ran.note.contains("c@example.com"), "{}", ran.note);
+}
+
+#[test]
+fn a_named_login_that_hits_its_limit_stops_with_exit_7() {
+    let root = scratch("named-limit");
+    let ran = follow_with(
+        &root,
+        &job("b@example.com"),
+        vec![Some(limited())],
+        json!({}),
+    );
+    assert_eq!(ran.code, contract::BUSY);
+    assert!(ran.runs.is_empty());
+    assert_eq!(ran.sent.len(), 1);
+    assert!(ran.note.contains("b@example.com"), "{}", ran.note);
+}
+
+#[test]
+fn auto_with_no_login_left_stops_with_exit_7() {
+    let root = scratch("auto-none");
+    let refused = json!({"refused": {"code": "limit_reached", "message": "none"}});
+    let ran = follow_with(&root, &job("auto"), vec![Some(limited())], refused);
+    assert_eq!(ran.code, contract::BUSY);
+    assert!(ran.runs.is_empty());
+}
+
+#[test]
+fn the_runs_conversation_and_logs_are_kept_but_never_its_token_or_settings() {
+    let root = scratch("keep-files");
+    let scoped = root.join("scoped");
+    let real = root.join("real");
+    std::fs::create_dir_all(scoped.join("brain/conv-1")).unwrap();
+    std::fs::create_dir_all(scoped.join("logs")).unwrap();
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::write(scoped.join("brain/conv-1/turn.md"), "hello").unwrap();
+    std::fs::write(scoped.join("logs/run.log"), "log").unwrap();
+    std::fs::write(scoped.join("antigravity-oauth-token"), "secret").unwrap();
+    std::fs::write(scoped.join("settings.json"), "{}").unwrap();
+    std::fs::write(real.join("settings.json"), "mine").unwrap();
+    std::fs::create_dir_all(real.join("logs")).unwrap();
+    std::fs::write(real.join("logs/run.log"), "older").unwrap();
+    assert_eq!(keep_run_files(&scoped, &real).unwrap(), 1);
+    assert_eq!(
+        std::fs::read_to_string(real.join("brain/conv-1/turn.md")).unwrap(),
+        "hello"
+    );
+    assert_eq!(
+        std::fs::read_to_string(real.join("logs/run.log")).unwrap(),
+        "older"
+    );
+    assert_eq!(
+        std::fs::read_to_string(real.join("settings.json")).unwrap(),
+        "mine"
+    );
+    assert!(!real.join("antigravity-oauth-token").exists());
+    assert_eq!(keep_run_files(&root.join("missing"), &real).unwrap(), 0);
+}
+
+#[test]
+fn a_private_home_turns_off_switching_the_active_login_on_a_limit() {
+    let root = scratch("no-switch");
+    let mut deps = deps_in(&root);
+    deps.quota_switch = Some(std::sync::Arc::new(
+        crate::delegate_quota_cli::SocketQuota {
+            socket: root.join("no.sock"),
+            codex_scope: String::new(),
+        },
+    ));
+    let home = root.join("home");
+    let agy_dir = home.join(".gemini/antigravity-cli");
+    let places = Places {
+        real_home: &home,
+        agy_dir: &agy_dir,
+    };
+    point_at(&mut deps, &login("b", &root.join("b/home")), &places).unwrap();
+    assert!(deps.quota_switch.is_none());
 }
 
 #[test]

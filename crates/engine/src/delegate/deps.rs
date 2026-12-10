@@ -16,6 +16,8 @@ pub struct ClaudeTarget {
 
 pub type ClaudeDone = Arc<dyn Fn(&ClaudeTarget, &super::outcome::Outcome) + Send + Sync>;
 
+pub type OutcomeSeen = Arc<dyn Fn(&super::outcome::Outcome) + Send + Sync>;
+
 pub type ClaudeStarted = Arc<dyn Fn(&ClaudeTarget, u32) -> bool + Send + Sync>;
 
 pub type Capture = Arc<dyn Fn(&Path, &[&str]) -> Option<String> + Send + Sync>;
@@ -35,6 +37,7 @@ pub struct Deps {
     pub agy: Arc<dyn AcpSpawner>,
     pub agy_media_root: PathBuf,
     pub agy_home: Option<PathBuf>,
+    pub outcome_seen: Option<OutcomeSeen>,
 
     pub claude_binary: Option<PathBuf>,
     pub claude: Arc<dyn ToolSpawner>,

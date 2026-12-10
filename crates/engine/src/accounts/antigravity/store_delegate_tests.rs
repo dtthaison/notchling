@@ -198,6 +198,46 @@ fn a_kept_home_survives_until_the_sweep() {
 }
 
 #[test]
+fn a_claim_whose_process_is_gone_is_freed_and_its_rotated_token_written_back() {
+    let rig = setup("sweep-pid", true);
+    let holder = Holder {
+        pid: Some(4242),
+        until: Some(10_000.0),
+    };
+    let staged = rig.store.delegate_claim_held("2", holder).unwrap();
+    let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+    write_token(&staged, &rotated);
+    assert!(rig.store.delegate_sweep(&|_| true, 400.0).is_empty());
+    assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
+    assert_eq!(
+        rig.store.delegate_sweep(&|pid| pid != 4242, 400.0),
+        vec!["2"]
+    );
+    assert!(rig.store.delegated().is_empty());
+    assert!(!staged.root.exists());
+    assert_eq!(
+        rig.keychain.get(SERVICE, "2").as_deref(),
+        Some(rotated.as_str())
+    );
+}
+
+#[test]
+fn a_claim_whose_lease_ran_out_is_freed_and_one_without_a_holder_is_kept() {
+    let rig = setup("sweep-lease", true);
+    let holder = Holder {
+        pid: None,
+        until: Some(500.0),
+    };
+    let staged = rig.store.delegate_claim_held("2", holder).unwrap();
+    assert!(rig.store.delegate_sweep(&|_| false, 499.0).is_empty());
+    assert_eq!(rig.store.delegate_sweep(&|_| false, 501.0), vec!["2"]);
+    assert!(!staged.root.exists());
+    rig.store.delegate_claim("2").unwrap();
+    assert!(rig.store.delegate_sweep(&|_| false, 1e12).is_empty());
+    assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
+}
+
+#[test]
 fn a_claim_token_fails_closed_when_the_random_source_fails() {
     assert_eq!(claim_token(|_| false), Err(RefreshError::Failed));
     let token = claim_token(|bytes| {

@@ -148,6 +148,30 @@ pub fn sandbox_env(
     env
 }
 
+pub fn real_home_env(
+    real_home: Option<&Path>,
+    set: &dyn Fn(&str) -> bool,
+) -> Vec<(String, String)> {
+    let Some(home) = real_home else {
+        return Vec::new();
+    };
+    [
+        ("CARGO_HOME", ".cargo"),
+        ("RUSTUP_HOME", ".rustup"),
+        ("GIT_CONFIG_GLOBAL", ".gitconfig"),
+        ("GH_CONFIG_DIR", ".config/gh"),
+    ]
+    .into_iter()
+    .filter(|(key, _)| !set(key))
+    .map(|(key, rest)| {
+        (
+            key.to_string(),
+            home.join(rest).to_string_lossy().into_owned(),
+        )
+    })
+    .collect()
+}
+
 #[cfg(test)]
 #[path = "agy_confine_tests.rs"]
 mod tests;

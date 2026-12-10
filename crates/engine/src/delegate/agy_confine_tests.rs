@@ -1,6 +1,21 @@
-use super::{allows, request_paths, root_of};
+use super::{allows, real_home_env, request_paths, root_of};
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+#[test]
+fn a_private_home_keeps_cargo_git_and_gh_on_the_real_home_unless_already_set() {
+    let env = real_home_env(Some(Path::new("/Users/me")), &|key| key == "RUSTUP_HOME");
+    let pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    assert_eq!(
+        pairs,
+        vec![
+            ("CARGO_HOME", "/Users/me/.cargo"),
+            ("GIT_CONFIG_GLOBAL", "/Users/me/.gitconfig"),
+            ("GH_CONFIG_DIR", "/Users/me/.config/gh"),
+        ]
+    );
+    assert!(real_home_env(None, &|_| false).is_empty());
+}
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("nl-agyc-{name}-{}", std::process::id()));

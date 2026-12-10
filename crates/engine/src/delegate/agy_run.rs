@@ -301,6 +301,10 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
         ));
     }
     if let Some(home) = &deps.agy_home {
+        env.extend(agy_confine::real_home_env(
+            std::env::var_os("HOME").map(PathBuf::from).as_deref(),
+            &|key| std::env::var_os(key).is_some(),
+        ));
         env.push(("HOME".to_string(), home.to_string_lossy().into_owned()));
     }
     let spawned = match deps
