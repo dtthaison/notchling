@@ -1,9 +1,8 @@
 use gpui::{AppContext, Context};
 
 use super::ChatView;
-use crate::acting::Request;
 use crate::chat::data::Tool;
-use crate::chat::mcp_servers::{list_request, remove_request, Line};
+use crate::chat::mcp_servers::{list_request, Line};
 use crate::chat::worktrees::session_folder;
 use crate::sheets::mcp_add::Card;
 use crate::sheets::mcp_add_view::{McpAddView, McpChanged, WIDTH};
@@ -43,7 +42,7 @@ impl ChatView {
         let selected = self.selected_folder();
         let Some((line, folder)) =
             self.mcp
-                .sign_in_target(selected.as_deref(), &line.name, line.scope.as_deref())
+                .target(selected.as_deref(), &line.name, line.scope.as_deref())
         else {
             return;
         };
@@ -89,17 +88,11 @@ impl ChatView {
     }
 
     pub(super) fn mcp_remove(&mut self, line: &Line, cx: &mut Context<Self>) {
-        let Some(folder) = self.selected_folder() else {
-            return;
-        };
-        let Some(line) = self
-            .mcp
-            .owned(Some(&folder), &line.name, line.scope.as_deref())
-        else {
+        let selected = self.selected_folder();
+        let Some(request) = self.mcp.remove_for(selected.as_deref(), line) else {
             return;
         };
         let actions = self.acts(cx).actions;
-        let request: Request = remove_request(&line, &folder);
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()

@@ -165,27 +165,59 @@ fn a_late_reply_for_a_folder_read_again_since_is_dropped() {
 }
 
 #[test]
+fn rows_stay_actionable_while_the_same_folder_is_read_again() {
+    let dir = std::env::temp_dir();
+    let dir = dir.to_str().unwrap();
+    let mut s = State::default();
+    s.begin(dir);
+    s.arrived(dir, s.generation, Ok(reply()));
+    s.stale = true;
+    s.begin(dir);
+    assert_eq!(s.phase, Phase::Loading);
+    assert!(!s.section().lines.is_empty());
+    assert!(s.owned(Some(dir), "notion", Some("local")).is_some());
+    assert!(s.target(Some(dir), "notion", Some("local")).is_some());
+    s.begin("/other");
+    assert!(s.owned(Some(dir), "notion", Some("local")).is_none());
+    assert!(s.owned(Some("/other"), "notion", Some("local")).is_none());
+}
+
+#[test]
+fn remove_needs_a_folder_that_exists_too() {
+    let gone = "/no/such/folder/357";
+    let mut s = State::default();
+    s.begin(gone);
+    s.arrived(gone, s.generation, Ok(reply()));
+    let line = s.lines[1].clone();
+    assert!(s.remove_for(Some(gone), &line).is_none());
+    let dir = std::env::temp_dir();
+    let dir = dir.to_str().unwrap();
+    let mut s = State::default();
+    s.begin(dir);
+    s.arrived(dir, s.generation, Ok(reply()));
+    let line = s.lines[1].clone();
+    assert!(s.remove_for(Some(dir), &line).is_some());
+    assert!(s.remove_for(Some("/elsewhere"), &line).is_none());
+}
+
+#[test]
 fn sign_in_needs_a_folder_that_exists() {
     let dir = std::env::temp_dir();
     let dir = dir.to_str().unwrap();
     let mut s = State::default();
     s.begin(dir);
     s.arrived(dir, s.generation, Ok(reply()));
-    let found = s.sign_in_target(Some(dir), "notion", Some("local"));
+    let found = s.target(Some(dir), "notion", Some("local"));
     assert_eq!(
         found.map(|(l, f)| (l.name, f)),
         Some(("notion".to_owned(), dir.to_owned()))
     );
-    assert!(s
-        .sign_in_target(Some(dir), "notion", Some("user"))
-        .is_none());
+    assert!(s.target(Some(dir), "notion", Some("user")).is_none());
     let gone = "/no/such/folder/357";
     let mut s = State::default();
     s.begin(gone);
     s.arrived(gone, s.generation, Ok(reply()));
     assert!(s.owned(Some(gone), "notion", Some("local")).is_some());
-    assert!(s
-        .sign_in_target(Some(gone), "notion", Some("local"))
-        .is_none());
-    assert!(s.sign_in_target(None, "notion", Some("local")).is_none());
+    assert!(s.target(Some(gone), "notion", Some("local")).is_none());
+    assert!(s.target(None, "notion", Some("local")).is_none());
 }

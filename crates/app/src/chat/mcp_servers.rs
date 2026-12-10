@@ -142,7 +142,8 @@ impl State {
 
     pub fn owned(&self, folder: Option<&str>, name: &str, scope: Option<&str>) -> Option<Line> {
         let folder = folder?;
-        if self.phase != Phase::Ready || self.folder.as_deref() != Some(folder) {
+        let shown = matches!(self.phase, Phase::Ready | Phase::Loading);
+        if !shown || self.folder.as_deref() != Some(folder) {
             return None;
         }
         self.lines
@@ -151,7 +152,7 @@ impl State {
             .cloned()
     }
 
-    pub fn sign_in_target(
+    pub fn target(
         &self,
         folder: Option<&str>,
         name: &str,
@@ -160,6 +161,11 @@ impl State {
         let line = self.owned(folder, name, scope)?;
         let dir = std::path::Path::new(folder?);
         (dir.is_absolute() && dir.is_dir()).then(|| (line, dir.to_string_lossy().into_owned()))
+    }
+
+    pub fn remove_for(&self, folder: Option<&str>, line: &Line) -> Option<Request> {
+        let (line, folder) = self.target(folder, &line.name, line.scope.as_deref())?;
+        Some(remove_request(&line, &folder))
     }
 
     pub fn section(&self) -> Section {
