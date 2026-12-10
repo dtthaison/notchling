@@ -6169,6 +6169,358 @@ class InboxGrantStepUp {
   final String? effort;
 }
 
+/// Stops every personal bot's running turn on this Mac. Needs only the bridge, like work.stop.
+class BotsStopAllRequest {
+  const BotsStopAllRequest({
+    this.id,
+    this.op = 'bots.stopAll',
+    this.key,
+  });
+
+  factory BotsStopAllRequest.fromJson(JsonMap json) => BotsStopAllRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    key: _maybe(json, 'key', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    if (key != null) 'key': key,
+  };
+
+  final Object? id;
+  final String op;
+  final String? key;
+}
+
+/// How many turns were stopped. An older Mac answers invalid.
+class BotsStopAllResponse {
+  const BotsStopAllResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory BotsStopAllResponse.fromJson(JsonMap json) => BotsStopAllResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => BotsStopAllResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final BotsStopAllResponseData data;
+}
+
+/// The answer.
+class BotsStopAllResponseData {
+  const BotsStopAllResponseData({
+    required this.stopped,
+  });
+
+  factory BotsStopAllResponseData.fromJson(JsonMap json) => BotsStopAllResponseData(
+    stopped: _need(json, 'stopped', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'stopped': stopped,
+  };
+
+  final int stopped;
+}
+
+/// One line the bot remembers.
+class BotMemoryEntry {
+  const BotMemoryEntry({
+    required this.id,
+    required this.text,
+    this.core,
+    this.at,
+  });
+
+  factory BotMemoryEntry.fromJson(JsonMap json) => BotMemoryEntry(
+    id: _need(json, 'id', _asString),
+    text: _need(json, 'text', _asString),
+    core: _maybe(json, 'core', _asBool),
+    at: _maybe(json, 'at', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'id': id,
+    'text': text,
+    if (core != null) 'core': core,
+    if (at != null) 'at': at,
+  };
+
+  final String id;
+  final String text;
+  final bool? core;
+  final int? at;
+}
+
+/// One ended conversation or routine run the bot remembers, newest first.
+class BotEpisode {
+  const BotEpisode({
+    required this.id,
+    required this.when,
+    this.ended,
+    this.turns,
+    this.title,
+    this.marks,
+    this.pinned,
+  });
+
+  factory BotEpisode.fromJson(JsonMap json) => BotEpisode(
+    id: _need(json, 'id', _asString),
+    when: _need(json, 'when', _asInt),
+    ended: _maybe(json, 'ended', _asInt),
+    turns: _maybe(json, 'turns', _asInt),
+    title: _maybe(json, 'title', _asString),
+    marks: _maybe(json, 'marks', (Object? v) => _asList<String>(v, _asString)),
+    pinned: _maybe(json, 'pinned', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'id': id,
+    'when': when,
+    if (ended != null) 'ended': ended,
+    if (turns != null) 'turns': turns,
+    if (title != null) 'title': title,
+    if (marks != null) 'marks': marks,
+    if (pinned != null) 'pinned': pinned,
+  };
+
+  final String id;
+  final int when;
+  final int? ended;
+  final int? turns;
+  final String? title;
+  final List<String>? marks;
+  final bool? pinned;
+}
+
+/// What a personal bot remembers: its memory lines and its episodes.
+class BotsMemoryRequest {
+  const BotsMemoryRequest({
+    this.id,
+    this.op = 'bots.memory',
+    required this.bot,
+    this.organization,
+  });
+
+  factory BotsMemoryRequest.fromJson(JsonMap json) => BotsMemoryRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    bot: _need(json, 'bot', _asString),
+    organization: _maybe(json, 'organization', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'bot': bot,
+    if (organization != null) 'organization': organization,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The personal bot's name.
+  final String bot;
+
+  /// The bot's organization; Personal when left out.
+  final String? organization;
+}
+
+/// The bot's memory. An older Mac answers invalid.
+class BotsMemoryResponse {
+  const BotsMemoryResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory BotsMemoryResponse.fromJson(JsonMap json) => BotsMemoryResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => BotsMemoryResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final BotsMemoryResponseData data;
+}
+
+/// The answer.
+class BotsMemoryResponseData {
+  const BotsMemoryResponseData({
+    required this.bot,
+    required this.entries,
+    required this.episodes,
+  });
+
+  factory BotsMemoryResponseData.fromJson(JsonMap json) => BotsMemoryResponseData(
+    bot: _need(json, 'bot', _asString),
+    entries: _need(json, 'entries', (Object? v) => _asList<BotMemoryEntry>(v, (Object? e) => BotMemoryEntry.fromJson(_asMap(e)))),
+    episodes: _need(json, 'episodes', (Object? v) => _asList<BotEpisode>(v, (Object? e) => BotEpisode.fromJson(_asMap(e)))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'bot': bot,
+    'entries': <Object?>[for (final BotMemoryEntry e in entries) e.toJson()],
+    'episodes': <Object?>[for (final BotEpisode e in episodes) e.toJson()],
+  };
+
+  final String bot;
+  final List<BotMemoryEntry> entries;
+  final List<BotEpisode> episodes;
+}
+
+/// One step of a bot's journal.
+class BotJournalStep {
+  const BotJournalStep({
+    required this.at,
+    this.run,
+    this.trigger,
+    required this.step,
+    this.label,
+  });
+
+  factory BotJournalStep.fromJson(JsonMap json) => BotJournalStep(
+    at: _need(json, 'at', _asInt),
+    run: _maybe(json, 'run', _asString),
+    trigger: _maybe(json, 'trigger', _asString),
+    step: _need(json, 'step', _asString),
+    label: _maybe(json, 'label', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'at': at,
+    if (run != null) 'run': run,
+    if (trigger != null) 'trigger': trigger,
+    'step': step,
+    if (label != null) 'label': label,
+  };
+
+  final int at;
+  final String? run;
+  final String? trigger;
+  final String step;
+  final String? label;
+}
+
+/// One day of a personal bot's journal.
+class BotsJournalRequest {
+  const BotsJournalRequest({
+    this.id,
+    this.op = 'bots.journal',
+    required this.bot,
+    this.organization,
+    this.day,
+  });
+
+  factory BotsJournalRequest.fromJson(JsonMap json) => BotsJournalRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    bot: _need(json, 'bot', _asString),
+    organization: _maybe(json, 'organization', _asString),
+    day: _maybe(json, 'day', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'bot': bot,
+    if (organization != null) 'organization': organization,
+    if (day != null) 'day': day,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The personal bot's name.
+  final String bot;
+
+  /// The bot's organization; Personal when left out.
+  final String? organization;
+
+  /// YYYY-MM-DD; today when left out.
+  final String? day;
+}
+
+/// The day's steps and the days kept. An older Mac answers invalid.
+class BotsJournalResponse {
+  const BotsJournalResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory BotsJournalResponse.fromJson(JsonMap json) => BotsJournalResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => BotsJournalResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final BotsJournalResponseData data;
+}
+
+/// The answer.
+class BotsJournalResponseData {
+  const BotsJournalResponseData({
+    required this.bot,
+    required this.day,
+    this.days,
+    required this.steps,
+  });
+
+  factory BotsJournalResponseData.fromJson(JsonMap json) => BotsJournalResponseData(
+    bot: _need(json, 'bot', _asString),
+    day: _need(json, 'day', _asString),
+    days: _maybe(json, 'days', (Object? v) => _asList<String>(v, _asString)),
+    steps: _need(json, 'steps', (Object? v) => _asList<BotJournalStep>(v, (Object? e) => BotJournalStep.fromJson(_asMap(e)))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'bot': bot,
+    'day': day,
+    if (days != null) 'days': days,
+    'steps': <Object?>[for (final BotJournalStep e in steps) e.toJson()],
+  };
+
+  final String bot;
+  final String day;
+  final List<String>? days;
+  final List<BotJournalStep> steps;
+}
+
 /// Parses a map as the type named by the key and writes it back.
 final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Function(JsonMap)>{
   'Subagent': (JsonMap json) => Subagent.fromJson(json).toJson(),
@@ -6303,4 +6655,13 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'WorkProgress': (JsonMap json) => WorkProgress.fromJson(json).toJson(),
   'WorkProof': (JsonMap json) => WorkProof.fromJson(json).toJson(),
   'InboxGrant': (JsonMap json) => InboxGrant.fromJson(json).toJson(),
+  'BotsStopAllRequest': (JsonMap json) => BotsStopAllRequest.fromJson(json).toJson(),
+  'BotsStopAllResponse': (JsonMap json) => BotsStopAllResponse.fromJson(json).toJson(),
+  'BotMemoryEntry': (JsonMap json) => BotMemoryEntry.fromJson(json).toJson(),
+  'BotEpisode': (JsonMap json) => BotEpisode.fromJson(json).toJson(),
+  'BotsMemoryRequest': (JsonMap json) => BotsMemoryRequest.fromJson(json).toJson(),
+  'BotsMemoryResponse': (JsonMap json) => BotsMemoryResponse.fromJson(json).toJson(),
+  'BotJournalStep': (JsonMap json) => BotJournalStep.fromJson(json).toJson(),
+  'BotsJournalRequest': (JsonMap json) => BotsJournalRequest.fromJson(json).toJson(),
+  'BotsJournalResponse': (JsonMap json) => BotsJournalResponse.fromJson(json).toJson(),
 };

@@ -177,6 +177,9 @@ fn work(run: &mut Run) {
         ("WorkOutputsRequest", "WorkOutputsResponse", "work.outputs"),
         ("OutputGetRequest", "OutputGetResponse", "output.get"),
         ("WorkProofRequest", "WorkProofResponse", "work.proof"),
+        ("BotsStopAllRequest", "BotsStopAllResponse", "bots.stopAll"),
+        ("BotsMemoryRequest", "BotsMemoryResponse", "bots.memory"),
+        ("BotsJournalRequest", "BotsJournalResponse", "bots.journal"),
     ];
     for (request, response, op) in pairs {
         let canned = run.load(response)["data"].clone();

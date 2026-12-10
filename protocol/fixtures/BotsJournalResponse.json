@@ -1,0 +1,20 @@
+{
+  "data": {
+    "bot": "assistant",
+    "day": "2026-12-10",
+    "days": [
+      "2026-12-10"
+    ],
+    "steps": [
+      {
+        "at": 1765350000000,
+        "label": "",
+        "run": "routine-morning-brief-1765350000000",
+        "step": "routine_started",
+        "trigger": "morning-brief"
+      }
+    ]
+  },
+  "id": 93,
+  "ok": true
+}

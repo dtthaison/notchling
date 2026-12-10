@@ -2541,6 +2541,140 @@ pub struct InboxGrantStepUp {
     pub effort: Option<String>,
 }
 
+/// Stops every personal bot's running turn on this Mac. Needs only the bridge, like work.stop.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsStopAllRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// How many turns were stopped. An older Mac answers invalid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsStopAllResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: BotsStopAllResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsStopAllResponseData {
+    pub stopped: i64,
+}
+
+/// One line the bot remembers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotMemoryEntry {
+    pub id: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+}
+
+/// One ended conversation or routine run the bot remembers, newest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotEpisode {
+    pub id: String,
+    pub when: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
+}
+
+/// What a personal bot remembers: its memory lines and its episodes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsMemoryRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The personal bot's name.
+    pub bot: String,
+    /// The bot's organization; Personal when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+}
+
+/// The bot's memory. An older Mac answers invalid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsMemoryResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: BotsMemoryResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsMemoryResponseData {
+    pub bot: String,
+    pub entries: Vec<BotMemoryEntry>,
+    pub episodes: Vec<BotEpisode>,
+}
+
+/// One step of a bot's journal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotJournalStep {
+    pub at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<String>,
+    pub step: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// One day of a personal bot's journal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsJournalRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The personal bot's name.
+    pub bot: String,
+    /// The bot's organization; Personal when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    /// YYYY-MM-DD; today when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
+}
+
+/// The day's steps and the days kept. An older Mac answers invalid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsJournalResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: BotsJournalResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsJournalResponseData {
+    pub bot: String,
+    pub day: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Vec<String>>,
+    pub steps: Vec<BotJournalStep>,
+}
+
 fn round<T: DeserializeOwned + Serialize>(value: &Value) -> Result<Value, serde_json::Error> {
     let typed: T = serde_json::from_value(value.clone())?;
     serde_json::to_value(typed)
@@ -2681,6 +2815,15 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "WorkProgress" => round::<WorkProgress>(value),
         "WorkProof" => round::<WorkProof>(value),
         "InboxGrant" => round::<InboxGrant>(value),
+        "BotsStopAllRequest" => round::<BotsStopAllRequest>(value),
+        "BotsStopAllResponse" => round::<BotsStopAllResponse>(value),
+        "BotMemoryEntry" => round::<BotMemoryEntry>(value),
+        "BotEpisode" => round::<BotEpisode>(value),
+        "BotsMemoryRequest" => round::<BotsMemoryRequest>(value),
+        "BotsMemoryResponse" => round::<BotsMemoryResponse>(value),
+        "BotJournalStep" => round::<BotJournalStep>(value),
+        "BotsJournalRequest" => round::<BotsJournalRequest>(value),
+        "BotsJournalResponse" => round::<BotsJournalResponse>(value),
         _ => return None,
     })
 }

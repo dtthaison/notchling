@@ -514,6 +514,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     personal.bind_consent(wired.consent.clone());
     personal.set_skill_home(layout.claude_dir.join("skills"));
     crate::bots_personal_wire::bind_routines(&personal, wired);
+    wired.bridge.work().bind_personal(personal.clone());
     let _ = personal.reconcile();
     ops.with_group(merge_ops)
         .with_group(verify_ops)
