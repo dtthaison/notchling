@@ -148,3 +148,27 @@ fn the_text_pick_names_the_account_and_the_reason() {
         "claude --model opus --effort high --account b\nnote: opus: b@example.invalid: 5h 5%\n"
     );
 }
+
+#[test]
+fn an_antigravity_pool_the_quota_file_says_is_full_is_not_reopened_by_another_login() {
+    use super::quota_tests::{card, codex, put, set, setup as quota_setup};
+    use crate::providers::usage::Reached;
+    let mut active = account("first", Some(100.0), Some(99.4));
+    active.active = true;
+    let idle = account("second", Some(0.0), Some(0.0));
+    let mut rig = quota_setup();
+    rig.deps.pool = Some(Arc::new(Fake(vec![(Tool::Agy, vec![active, idle])])));
+    let mut q = card();
+    set(&mut q, "Gemini Models", "Week", 99.4);
+    set(&mut q, "Claude and GPT models", "Week", 100.0);
+    put(&rig, "antigravity", &q);
+    put(&rig, "codex", &codex(Some(Reached::Credits)));
+    let (_, v) = found(&rig, "review");
+    let picks = v["picks"].as_array().unwrap();
+    assert!(
+        picks
+            .iter()
+            .all(|p| p["tool"] != "agy" || p.get("account").is_none()),
+        "{v}"
+    );
+}
