@@ -2109,6 +2109,18 @@ abstract class AppL10n {
   /// **'No work yet'**
   String get phoneBotsEmptyTitle;
 
+  /// Under an episode. $count is how many turns it had.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} turn} other{{count} turns}}'**
+  String phoneBotsEpisodeTurns(int count);
+
+  /// Heading over the bot's ended conversations and routine runs.
+  ///
+  /// In en, this message translates to:
+  /// **'Episodes'**
+  String get phoneBotsEpisodes;
+
   /// Heading of a group on the board.
   ///
   /// In en, this message translates to:
@@ -2199,6 +2211,18 @@ abstract class AppL10n {
   /// **'{first} · {second}'**
   String phoneBotsJoin(String first, String second);
 
+  /// Heading over one day of the bot's journal.
+  ///
+  /// In en, this message translates to:
+  /// **'Journal'**
+  String get phoneBotsJournal;
+
+  /// Shown when the journal day is empty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing happened this day.'**
+  String get phoneBotsJournalEmpty;
+
   /// Shown on the board when it could not be loaded.
   ///
   /// In en, this message translates to:
@@ -2222,6 +2246,18 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Moved from {from} to {to}'**
   String phoneBotsLogState(String from, String to);
+
+  /// Heading over what the bot remembers.
+  ///
+  /// In en, this message translates to:
+  /// **'Memory'**
+  String get phoneBotsMemory;
+
+  /// Shown when the bot remembers nothing yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing remembered yet.'**
+  String get phoneBotsMemoryEmpty;
 
   /// Label of the box where you write a note to the bots.
   ///
@@ -2282,6 +2318,24 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Comes back {time}'**
   String phoneBotsParkedUntil(String time);
+
+  /// Shown when the Mac is too old for personal bots or has none.
+  ///
+  /// In en, this message translates to:
+  /// **'This Mac can\'t show its personal bots.'**
+  String get phoneBotsPersonalFailed;
+
+  /// Button in the bots board's top bar that opens the personal bots screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Personal Bots'**
+  String get phoneBotsPersonalOpen;
+
+  /// Title of the personal bots screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Personal Bots'**
+  String get phoneBotsPersonalTitle;
 
   /// Shown on an item that waits for a plan to be read. The plan opens only on the Mac.
   ///
@@ -2647,6 +2701,30 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Writing'**
   String get phoneBotsStepWriting;
+
+  /// Button that stops every personal bot's running answer.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop All'**
+  String get phoneBotsStopAll;
+
+  /// Button that leaves the question without stopping.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get phoneBotsStopAllCancel;
+
+  /// Question before Stop All.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop every personal bot that is answering now?'**
+  String get phoneBotsStopAllConfirm;
+
+  /// Line after Stop All. $count is how many answers were stopped.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Stopped {count} answer} other{Stopped {count} answers}}'**
+  String phoneBotsStopAllDone(int count);
 
   /// A task's status in a room.
   ///

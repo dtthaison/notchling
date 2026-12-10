@@ -1196,6 +1196,24 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsEmptyTitle => 'No work yet';
 
   @override
+  String phoneBotsEpisodeTurns(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString turns',
+      one: '$countString turn',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get phoneBotsEpisodes => 'Episodes';
+
+  @override
   String get phoneBotsGroupBlocked => 'Blocked';
 
   @override
@@ -1249,6 +1267,12 @@ class AppL10nEn extends AppL10n {
   }
 
   @override
+  String get phoneBotsJournal => 'Journal';
+
+  @override
+  String get phoneBotsJournalEmpty => 'Nothing happened this day.';
+
+  @override
   String get phoneBotsLoadFailed => 'Couldn\'t load the board.';
 
   @override
@@ -1265,6 +1289,12 @@ class AppL10nEn extends AppL10n {
   String phoneBotsLogState(String from, String to) {
     return 'Moved from $from to $to';
   }
+
+  @override
+  String get phoneBotsMemory => 'Memory';
+
+  @override
+  String get phoneBotsMemoryEmpty => 'Nothing remembered yet.';
 
   @override
   String get phoneBotsNoteHint => 'Write a note for the bots';
@@ -1302,6 +1332,16 @@ class AppL10nEn extends AppL10n {
   String phoneBotsParkedUntil(String time) {
     return 'Comes back $time';
   }
+
+  @override
+  String get phoneBotsPersonalFailed =>
+      'This Mac can\'t show its personal bots.';
+
+  @override
+  String get phoneBotsPersonalOpen => 'Personal Bots';
+
+  @override
+  String get phoneBotsPersonalTitle => 'Personal Bots';
 
   @override
   String get phoneBotsPlanOpenOnMac => 'Open on your Mac';
@@ -1537,6 +1577,31 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get phoneBotsStepWriting => 'Writing';
+
+  @override
+  String get phoneBotsStopAll => 'Stop All';
+
+  @override
+  String get phoneBotsStopAllCancel => 'Cancel';
+
+  @override
+  String get phoneBotsStopAllConfirm =>
+      'Stop every personal bot that is answering now?';
+
+  @override
+  String phoneBotsStopAllDone(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Stopped $countString answers',
+      one: 'Stopped $countString answer',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get phoneBotsTaskDoing => 'Doing';
