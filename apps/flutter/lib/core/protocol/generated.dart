@@ -359,6 +359,42 @@ class Prompt {
   final double created;
 }
 
+/// The last answer of Gate on Stop for this session: the project's fast checks run when the agent ends a turn. Sent only when the project has the gate on and it answered. Additive: an older Mac sends none, an older phone ignores it.
+class SessionGate {
+  const SessionGate({
+    required this.verdict,
+    this.reason,
+    this.attempts = 0,
+    this.at,
+  });
+
+  factory SessionGate.fromJson(JsonMap json) => SessionGate(
+    verdict: _need(json, 'verdict', _asString),
+    reason: _maybe(json, 'reason', _asString),
+    attempts: _maybe(json, 'attempts', _asInt) ?? 0,
+    at: _maybe(json, 'at', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'verdict': verdict,
+    if (reason != null) 'reason': reason,
+    'attempts': attempts,
+    if (at != null) 'at': at,
+  };
+
+  /// pass, block (the checks failed and the agent was sent back) or gave_up (they failed maxRetries times; an Inbox card asks the user).
+  final String verdict;
+
+  /// A short summary of the failing checks, when not pass.
+  final String? reason;
+
+  /// Failed attempts in this turn chain.
+  final int attempts;
+
+  /// When the gate answered, ISO 8601.
+  final String? at;
+}
+
 /// Whether the Mac can take a view-only session over. Only on view-only sessions.
 class Takeover {
   const Takeover({
@@ -535,6 +571,7 @@ class Session {
     this.tool = 'claude',
     this.node,
     this.folderGone,
+    this.gate,
   });
 
   factory Session.fromJson(JsonMap json) => Session(
@@ -557,6 +594,7 @@ class Session {
     tool: _maybe(json, 'tool', _asString) ?? 'claude',
     node: _maybe(json, 'node', (Object? v) => SessionNode.fromJson(_asMap(v))),
     folderGone: _maybe(json, 'folderGone', _asBool),
+    gate: _maybe(json, 'gate', (Object? v) => SessionGate.fromJson(_asMap(v))),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -579,6 +617,7 @@ class Session {
     'tool': tool,
     if (node != null) 'node': node!.toJson(),
     if (folderGone != null) 'folderGone': folderGone,
+    if (gate != null) 'gate': gate!.toJson(),
   };
 
   final String id;
@@ -616,6 +655,7 @@ class Session {
 
   /// True when the session's folder (cwd) no longer exists on the Mac that owns the session, so it cannot be replied to or resumed. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it.
   final bool? folderGone;
+  final SessionGate? gate;
 }
 
 /// A picture a chat message refers to. Only this description travels in the chat; the bytes come from chat.image.
@@ -6130,6 +6170,7 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'Subagent': (JsonMap json) => Subagent.fromJson(json).toJson(),
   'PromptQuestion': (JsonMap json) => PromptQuestion.fromJson(json).toJson(),
   'Prompt': (JsonMap json) => Prompt.fromJson(json).toJson(),
+  'SessionGate': (JsonMap json) => SessionGate.fromJson(json).toJson(),
   'Takeover': (JsonMap json) => Takeover.fromJson(json).toJson(),
   'SessionNode': (JsonMap json) => SessionNode.fromJson(json).toJson(),
   'LastMessage': (JsonMap json) => LastMessage.fromJson(json).toJson(),

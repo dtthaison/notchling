@@ -161,6 +161,7 @@ impl Session {
             tool: self.tool.clone(),
             node: self.node.clone(),
             folder_gone: self.folder_gone.then_some(true),
+            gate: None,
         }
     }
 }
