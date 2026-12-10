@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::config::ResolvedSet;
+use super::config::{secret_env_name, writes_ok, ResolvedSet};
 
 pub const OUTPUT_TAIL: usize = 64 * 1024;
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -51,13 +51,37 @@ pub struct RunPlan {
     pub temp: PathBuf,
     pub home: Option<PathBuf>,
     pub sandbox: bool,
+    pub deny: Vec<PathBuf>,
 }
 
 pub fn sandbox_available() -> bool {
     cfg!(target_os = "macos") && Path::new(SANDBOX_EXEC).exists()
 }
 
-pub fn profile(writes: usize, network: bool) -> String {
+pub const MACH_ALWAYS: &[&str] = &[
+    "com.apple.system.opendirectoryd.libinfo",
+    "com.apple.system.opendirectoryd.membership",
+    "com.apple.system.DirectoryService.libinfo_v1",
+    "com.apple.system.notification_center",
+    "com.apple.system.logger",
+    "com.apple.logd",
+    "com.apple.diagnosticd",
+    "com.apple.cfprefsd.daemon",
+    "com.apple.cfprefsd.agent",
+    "com.apple.FSEvents",
+];
+
+pub const MACH_NETWORK: &[&str] = &[
+    "com.apple.dnssd.service",
+    "com.apple.mDNSResponder",
+    "com.apple.SystemConfiguration.configd",
+    "com.apple.SystemConfiguration.DNSConfiguration",
+    "com.apple.trustd",
+    "com.apple.trustd.agent",
+    "com.apple.networkd",
+];
+
+pub fn profile(writes: usize, deny: usize, network: bool) -> String {
     let mut out = String::from(
         "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n  (subpath (param \"PROJECT\"))\n  (subpath (param \"TEMP\"))\n  (literal \"/dev/null\")\n  (literal \"/dev/zero\")\n  (literal \"/dev/tty\")\n  (literal \"/dev/dtracehelper\")\n  (regex #\"^/dev/fd/\")",
     );
@@ -65,46 +89,102 @@ pub fn profile(writes: usize, network: bool) -> String {
         out.push_str(&format!("\n  (subpath (param \"W{i}\"))"));
     }
     out.push_str(")\n");
-    if !network {
-        out.push_str("(deny network*)\n(allow network* (remote unix-socket))\n");
+    out.push_str(
+        "(deny file-write*\n  (subpath (param \"GIT\"))\n  (subpath (param \"NOTCHLING\")))\n",
+    );
+    for i in 0..deny {
+        out.push_str(&format!(
+            "(deny file-read* file-write* (subpath (param \"D{i}\")))\n"
+        ));
     }
-    out
-}
-
-pub fn write_paths(set: &ResolvedSet, project: &Path, home: Option<&Path>) -> Vec<PathBuf> {
-    set.writes
+    out.push_str("(deny network* (remote unix-socket))\n(deny network* (local unix-socket))\n");
+    if !network {
+        out.push_str("(deny network*)\n");
+    }
+    out.push_str("(deny mach-lookup)\n(allow mach-lookup");
+    let names = MACH_ALWAYS
         .iter()
-        .filter_map(|w| match w.strip_prefix("~/") {
-            Some(rel) => home.map(|h| h.join(rel)),
-            None => Some(project.join(w)),
-        })
-        .collect()
+        .chain(if network { MACH_NETWORK } else { &[] }.iter());
+    for name in names {
+        out.push_str(&format!("\n  (global-name \"{name}\")"));
+    }
+    out.push_str(")\n");
+    out
 }
 
 fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+pub fn write_targets(
+    set: &ResolvedSet,
+    project: &Path,
+    home: Option<&Path>,
+) -> Result<Vec<PathBuf>, String> {
+    let mut out = Vec::new();
+    for w in &set.writes {
+        if !writes_ok(w) {
+            return Err(format!("writes can't name {w}"));
+        }
+        let (base, rel) = match w.strip_prefix("~/") {
+            Some(rel) => (home.ok_or_else(|| format!("{w}: no home folder"))?, rel),
+            None => (project, w.as_str()),
+        };
+        let base = std::fs::canonicalize(base).map_err(|e| format!("{w}: {e}"))?;
+        let mut at = base.clone();
+        for part in rel.split('/') {
+            at.push(part);
+            match std::fs::symlink_metadata(&at) {
+                Ok(m) if m.file_type().is_symlink() => {
+                    return Err(format!("{w} goes through a link"))
+                }
+                Ok(m) if m.is_dir() => {}
+                Ok(_) => return Err(format!("{w} is not a folder")),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    std::fs::create_dir(&at).map_err(|e| format!("{w}: {e}"))?
+                }
+                Err(e) => return Err(format!("{w}: {e}")),
+            }
+        }
+        let target = std::fs::canonicalize(&at).map_err(|e| format!("{w}: {e}"))?;
+        if !target.starts_with(&base) || target == base {
+            return Err(format!("{w} leaves its folder"));
+        }
+        out.push(target);
+    }
+    Ok(out)
+}
+
 pub fn command(
     set: &ResolvedSet,
     argv: &[String],
     plan: &RunPlan,
+    writes: &[PathBuf],
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Command {
     let project = real(&plan.project);
     let temp = real(&plan.temp);
     let mut cmd = if plan.sandbox {
-        let writes = write_paths(set, &project, plan.home.as_deref());
         let mut cmd = Command::new(SANDBOX_EXEC);
         cmd.arg("-D")
             .arg(format!("PROJECT={}", project.display()))
             .arg("-D")
-            .arg(format!("TEMP={}", temp.display()));
+            .arg(format!("TEMP={}", temp.display()))
+            .arg("-D")
+            .arg(format!("GIT={}", project.join(".git").display()))
+            .arg("-D")
+            .arg(format!(
+                "NOTCHLING={}",
+                project.join(".notchling").display()
+            ));
         for (i, w) in writes.iter().enumerate() {
-            let _ = std::fs::create_dir_all(w);
-            cmd.arg("-D").arg(format!("W{i}={}", real(w).display()));
+            cmd.arg("-D").arg(format!("W{i}={}", w.display()));
         }
-        cmd.arg("-p").arg(profile(writes.len(), set.network));
+        for (i, d) in plan.deny.iter().enumerate() {
+            cmd.arg("-D").arg(format!("D{i}={}", real(d).display()));
+        }
+        cmd.arg("-p")
+            .arg(profile(writes.len(), plan.deny.len(), set.network));
         cmd.args(argv);
         cmd
     } else {
@@ -114,6 +194,9 @@ pub fn command(
     };
     cmd.env_clear();
     for name in &set.env_pass {
+        if secret_env_name(name) {
+            continue;
+        }
         if let Some(value) = env(name) {
             cmd.env(name, value);
         }
@@ -149,6 +232,7 @@ pub fn run_step(
     set: &ResolvedSet,
     index: usize,
     plan: &RunPlan,
+    writes: &[PathBuf],
     limit: Duration,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> StepResult {
@@ -170,7 +254,7 @@ pub fn run_step(
     let Ok(err) = log.try_clone() else {
         return done(Verdict::Error, None, "no output file".to_string(), false);
     };
-    let mut cmd = command(set, &step.run, plan, env);
+    let mut cmd = command(set, &step.run, plan, writes, env);
     cmd.stdout(Stdio::from(log)).stderr(Stdio::from(err));
     #[cfg(unix)]
     {
@@ -218,12 +302,43 @@ pub fn run_set(
     set: &ResolvedSet,
     plan: &RunPlan,
     env: &dyn Fn(&str) -> Option<String>,
+    still_approved: &dyn Fn() -> Result<(), String>,
 ) -> RunResult {
     let started = Instant::now();
     let budget = Duration::from_secs(set.budget_seconds);
     let mut steps = Vec::new();
     let mut stop = false;
+    let mut refusal = None;
+    let writes = if plan.sandbox {
+        match write_targets(set, &real(&plan.project), plan.home.as_deref()) {
+            Ok(w) => w,
+            Err(e) => {
+                refusal = Some(e);
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
     for (i, step) in set.steps.iter().enumerate() {
+        if !stop && refusal.is_none() {
+            if let Err(why) = still_approved() {
+                refusal = Some(why);
+            }
+        }
+        if let Some(why) = refusal.take() {
+            stop = true;
+            steps.push(StepResult {
+                id: step.id.clone(),
+                layer: step.layer.clone(),
+                verdict: Verdict::Error,
+                exit: None,
+                ms: 0,
+                output: why,
+                output_cut: false,
+            });
+            continue;
+        }
         let left = budget.saturating_sub(started.elapsed());
         if stop || left.is_zero() {
             steps.push(StepResult {
@@ -241,7 +356,7 @@ pub fn run_set(
             .timeout_seconds
             .map(Duration::from_secs)
             .map_or(left, |t| t.min(left));
-        let result = run_step(set, i, plan, limit, env);
+        let result = run_step(set, i, plan, &writes, limit, env);
         if result.verdict == Verdict::Timeout {
             stop = true;
         }

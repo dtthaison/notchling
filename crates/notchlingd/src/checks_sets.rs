@@ -14,18 +14,23 @@ pub const DEFAULT_SET: &str = "fast";
 pub struct Sets {
     approvals: Option<Approvals>,
     temp_root: PathBuf,
+    deny: Vec<PathBuf>,
     last: Mutex<BTreeMap<(String, String), Value>>,
     running: Mutex<BTreeSet<String>>,
     counter: AtomicU64,
 }
 
 impl Sets {
-    pub fn new(data_dir: Option<&Path>) -> Sets {
+    pub fn new(data_dir: Option<&Path>, socket: Option<&Path>) -> Sets {
+        let deny = data_dir
+            .into_iter()
+            .chain(socket)
+            .map(Path::to_path_buf)
+            .collect();
         Sets {
             approvals: data_dir.map(Approvals::new),
-            temp_root: data_dir
-                .map(|d| d.join("checks").join("tmp"))
-                .unwrap_or_else(|| std::env::temp_dir().join("notchling-checks")),
+            temp_root: std::env::temp_dir().join("notchling-checks"),
+            deny,
             last: Mutex::new(BTreeMap::new()),
             running: Mutex::new(BTreeSet::new()),
             counter: AtomicU64::new(0),
@@ -256,9 +261,19 @@ impl ChecksOps {
             temp: temp.clone(),
             home: std::env::var_os("HOME").map(PathBuf::from),
             sandbox: sandbox_available(),
+            deny: self.sets.deny.clone(),
         };
         let at = self.now_iso();
-        let result = run_set(set, &plan, &|n| std::env::var(n).ok());
+        let still_approved = || -> Result<(), String> {
+            let now = config::load(&root);
+            match find(&now, &name) {
+                Ok((_, h)) if h == hash => Ok(()),
+                _ => Err(format!(
+                    "The {name} set or a file it runs changed since it was approved. Approve it again in Settings > Checks."
+                )),
+            }
+        };
+        let result = run_set(set, &plan, &|n| std::env::var(n).ok(), &still_approved);
         let _ = std::fs::remove_dir_all(&temp);
         let run = json!({"at": at, "hash": hash, "result": result});
         let summary = json!({

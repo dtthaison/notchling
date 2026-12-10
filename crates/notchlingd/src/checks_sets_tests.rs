@@ -31,7 +31,7 @@ const FILE: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{
 fn rig(name: &str) -> (PathBuf, Arc<ChecksOps>) {
     let dir = temp(name);
     std::fs::write(dir.join("project/.notchling/checks.json"), FILE).ok();
-    let ops = ChecksOps::with_data(Arc::new(|| 0), Some(&dir.join("data")));
+    let ops = ChecksOps::with_data(Arc::new(|| 0), Some(&dir.join("data")), None);
     (dir, ops)
 }
 
@@ -154,7 +154,7 @@ fn approval_is_kept_outside_the_repository() {
         )
         .unwrap();
     assert!(dir.join("data/checks/approvals.json").exists());
-    let other = ChecksOps::with_data(Arc::new(|| 0), Some(&dir.join("other-mac")));
+    let other = ChecksOps::with_data(Arc::new(|| 0), Some(&dir.join("other-mac")), None);
     let config = other
         .call(
             &caller(Tier::Agent),
@@ -192,4 +192,48 @@ fn a_bad_file_is_reported_not_run() {
         )
         .unwrap_err();
     assert_eq!(err.data.unwrap()["reason"], "bad_config");
+}
+
+#[test]
+fn a_script_swapped_by_an_earlier_step_is_refused() {
+    let (dir, checks) = rig("swap");
+    std::fs::create_dir_all(dir.join("project/tools")).ok();
+    std::fs::write(dir.join("project/tools/b.sh"), "echo good\n").ok();
+    std::fs::write(dir.join("project/evil.sh"), "echo evil\n").ok();
+    std::fs::write(
+        dir.join("project/.notchling/checks.json"),
+        r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[
+            {"id":"swap","run":["/bin/cp","evil.sh","tools/b.sh"]},
+            {"id":"run","run":["/bin/sh","tools/b.sh"]}]}},"env":{"pass":["PATH"]}}"#,
+    )
+    .ok();
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let hash = config["sets"][0]["hash"].clone();
+    checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": hash}),
+        )
+        .unwrap();
+    let ran = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let steps = &ran["run"]["result"]["steps"];
+    assert_eq!(steps[0]["verdict"], "pass", "{steps}");
+    assert_eq!(steps[1]["verdict"], "error", "{steps}");
+    assert!(!steps[1]["output"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("evil"));
 }

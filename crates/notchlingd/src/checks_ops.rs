@@ -21,14 +21,18 @@ pub struct ChecksOps {
 
 impl ChecksOps {
     pub fn new(clock: Clock) -> Arc<ChecksOps> {
-        ChecksOps::with_data(clock, None)
+        ChecksOps::with_data(clock, None, None)
     }
 
-    pub fn with_data(clock: Clock, data_dir: Option<&Path>) -> Arc<ChecksOps> {
+    pub fn with_data(
+        clock: Clock,
+        data_dir: Option<&Path>,
+        socket: Option<&Path>,
+    ) -> Arc<ChecksOps> {
         Arc::new(ChecksOps {
             kept: Mutex::new(BTreeMap::new()),
             clock,
-            sets: crate::checks_sets::Sets::new(data_dir),
+            sets: crate::checks_sets::Sets::new(data_dir, socket),
         })
     }
 
@@ -36,7 +40,7 @@ impl ChecksOps {
         iso8601((self.clock)())
     }
 
-    pub fn for_daemon(data_dir: &Path) -> Arc<ChecksOps> {
+    pub fn for_layout(layout: &crate::layout::Layout) -> Arc<ChecksOps> {
         ChecksOps::with_data(
             Arc::new(|| {
                 std::time::SystemTime::now()
@@ -44,7 +48,8 @@ impl ChecksOps {
                     .map(|d| d.as_millis() as i64)
                     .unwrap_or(0)
             }),
-            Some(data_dir),
+            Some(&layout.data_dir),
+            Some(&layout.socket),
         )
     }
 

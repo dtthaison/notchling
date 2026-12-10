@@ -3,7 +3,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-use super::files::{read_bytes_under, MAX_SCRIPT};
+use super::files::{probe_under, read_bytes_under, Probe, MAX_SCRIPT};
 use std::path::Path;
 
 pub const CONFIG_PATH: &str = ".notchling/checks.json";
@@ -85,22 +85,119 @@ fn note_unknown(map: &Map<String, Value>, known: &[&str], at: &str, out: &mut Ve
     }
 }
 
-fn is_shell_string(run: &[String]) -> bool {
-    let Some(program) = run.first() else {
-        return false;
+const WRAPPERS: &[&str] = &[
+    "env",
+    "nice",
+    "xargs",
+    "timeout",
+    "gtimeout",
+    "sudo",
+    "doas",
+    "command",
+    "exec",
+    "nohup",
+    "time",
+    "stdbuf",
+    "caffeinate",
+    "arch",
+    "ionice",
+    "taskset",
+    "setsid",
+    "chrt",
+    "unbuffer",
+];
+
+fn base(program: &str) -> &str {
+    program.rsplit('/').next().unwrap_or(program)
+}
+
+fn wrapper_value(wrapper: &str, flag: &str) -> bool {
+    match wrapper {
+        "env" => matches!(flag, "-u" | "-C" | "-P"),
+        "nice" => flag == "-n",
+        "xargs" => matches!(
+            flag,
+            "-n" | "-I" | "-L" | "-P" | "-s" | "-E" | "-d" | "-J" | "-R" | "-S" | "-a"
+        ),
+        "timeout" | "gtimeout" => matches!(flag, "-s" | "-k"),
+        "sudo" | "doas" => matches!(
+            flag,
+            "-u" | "-g" | "-C" | "-D" | "-h" | "-p" | "-r" | "-t" | "-U"
+        ),
+        "stdbuf" | "ionice" => flag.len() == 2,
+        "arch" => flag.len() > 1,
+        _ => false,
+    }
+}
+
+fn split_string(wrapper: &str, flag: &str) -> bool {
+    wrapper == "env" && (flag.starts_with("-S") || flag.starts_with("--split-string"))
+}
+
+pub fn real_program(run: &[String]) -> Result<usize, String> {
+    let mut i = 0;
+    loop {
+        let Some(program) = run.get(i) else {
+            return Ok(i);
+        };
+        let wrapper = base(program);
+        if !WRAPPERS.contains(&wrapper) {
+            return Ok(i);
+        }
+        i += 1;
+        let mut positional = usize::from(matches!(wrapper, "timeout" | "gtimeout" | "taskset"));
+        while let Some(arg) = run.get(i) {
+            if arg == "--" {
+                i += 1;
+                break;
+            }
+            if split_string(wrapper, arg) {
+                return Err("runs env -S, which splits a string like a shell".to_string());
+            }
+            if arg.starts_with('-') && arg.len() > 1 {
+                i += if wrapper_value(wrapper, arg) { 2 } else { 1 };
+                continue;
+            }
+            if wrapper == "env" && arg.contains('=') {
+                i += 1;
+                continue;
+            }
+            if positional > 0 {
+                positional -= 1;
+                i += 1;
+                continue;
+            }
+            break;
+        }
+    }
+}
+
+fn is_shell_string(run: &[String]) -> Result<bool, String> {
+    let i = real_program(run)?;
+    let Some(program) = run.get(i) else {
+        return Ok(false);
     };
-    let base = program.rsplit('/').next().unwrap_or(program);
-    let base = if base == "env" {
-        run.get(1)
-            .map(|p| p.rsplit('/').next().unwrap_or(p))
-            .unwrap_or("")
-    } else {
-        base
-    };
-    SHELLS.contains(&base)
-        && run
-            .iter()
-            .any(|a| a.starts_with('-') && !a.starts_with("--") && a.contains('c'))
+    if !SHELLS.contains(&base(program)) {
+        return Ok(false);
+    }
+    let mut j = i + 1;
+    while let Some(arg) = run.get(j) {
+        if arg == "--" || arg == "-" || !(arg.starts_with('-') || arg.starts_with('+')) {
+            break;
+        }
+        if matches!(
+            arg.as_str(),
+            "-o" | "+o" | "-O" | "+O" | "--rcfile" | "--init-file"
+        ) {
+            j += 2;
+            continue;
+        }
+        if !arg.starts_with("--") && arg[1..].contains('c') {
+            return Ok(true);
+        }
+        j += 1;
+    }
+    Ok(false)
 }
 
 fn parse_step(value: &Value, at: &str, unknown: &mut Vec<String>) -> Result<Step, String> {
@@ -132,7 +229,7 @@ fn parse_step(value: &Value, at: &str, unknown: &mut Vec<String>) -> Result<Step
     if run.iter().any(|a| a.contains('\0')) {
         return Err(format!("{at}.run has a NUL byte"));
     }
-    if is_shell_string(&run) {
+    if is_shell_string(&run).map_err(|e| format!("{at}.run {e}"))? {
         return Err(format!(
             "{at}.run runs a shell with -c; put the pipeline in a script in the repository"
         ));
@@ -195,6 +292,22 @@ fn parse_set(name: &str, value: &Value, unknown: &mut Vec<String>) -> Result<Set
     })
 }
 
+const SECRET_WORDS: &[&str] = &[
+    "TOKEN",
+    "SECRET",
+    "KEY",
+    "PASSWORD",
+    "PASSWD",
+    "COOKIE",
+    "AUTH",
+    "CREDENTIAL",
+];
+
+pub fn secret_env_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    upper.starts_with("NOTCHLING_") || SECRET_WORDS.iter().any(|w| upper.contains(w))
+}
+
 fn valid_env_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
@@ -234,6 +347,11 @@ pub fn parse(text: &str) -> Result<ChecksFile, String> {
             if let Some(bad) = file.env_pass.iter().find(|n| !valid_env_name(n)) {
                 return Err(format!("env.pass has a bad name: {bad}"));
             }
+            if let Some(bad) = file.env_pass.iter().find(|n| secret_env_name(n)) {
+                return Err(format!(
+                    "env.pass can't pass {bad}: secrets come from the Vault, never the environment"
+                ));
+            }
         }
         if let Some(vault) = env.get("vault") {
             file.vault = strings(vault, "env.vault")?;
@@ -247,6 +365,9 @@ pub fn parse(text: &str) -> Result<ChecksFile, String> {
     };
     if let Some(writes) = map.get("writes") {
         file.writes = strings(writes, "writes")?;
+        if file.writes.len() > 16 {
+            return Err("writes takes at most 16 folders".to_string());
+        }
         if let Some(bad) = file.writes.iter().find(|w| !writes_ok(w)) {
             return Err(format!(
                 "writes takes folders under ~/ or the project, without ..: {bad}"
@@ -272,30 +393,105 @@ pub fn parse(text: &str) -> Result<ChecksFile, String> {
     Ok(file)
 }
 
-fn writes_ok(path: &str) -> bool {
-    let rel = path.strip_prefix("~/").unwrap_or(path);
-    !path.is_empty()
-        && !path.starts_with('/')
-        && !rel.is_empty()
-        && !rel.split('/').any(|p| p == ".." || p.is_empty())
+const HOME_DENIED: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".claude",
+    ".codex",
+    ".gemini",
+    ".notchling",
+    ".config",
+    ".local",
+    ".aws",
+    ".kube",
+    ".docker",
+    ".netrc",
+    "Library",
+    "Applications",
+    "Desktop",
+    "Documents",
+];
+
+pub fn writes_ok(path: &str) -> bool {
+    let (home, rel) = match path.strip_prefix("~/") {
+        Some(rel) => (true, rel),
+        None => (false, path),
+    };
+    if rel.is_empty() || rel.starts_with('/') || rel.starts_with('~') || rel.contains('\0') {
+        return false;
+    }
+    let parts: Vec<&str> = rel.split('/').collect();
+    if parts
+        .iter()
+        .any(|p| p.is_empty() || *p == "." || *p == ".." || *p == "bin")
+    {
+        return false;
+    }
+    if home {
+        parts.len() >= 2 && !HOME_DENIED.contains(&parts[0])
+    } else {
+        !matches!(parts[0], ".git" | ".notchling")
+    }
+}
+
+fn implied_files(program: &str) -> &'static [&'static str] {
+    match base(program) {
+        "make" | "gmake" => &["Makefile", "makefile", "GNUmakefile"],
+        "npm" | "pnpm" | "yarn" | "bun" => &["package.json"],
+        "just" => &["justfile", "Justfile", ".justfile"],
+        _ => &[],
+    }
+}
+
+fn repo_path(arg: &str) -> Option<String> {
+    let mut rel = arg;
+    while let Some(rest) = rel.strip_prefix("./") {
+        rel = rest;
+    }
+    if rel.is_empty()
+        || rel.len() > 1024
+        || rel.starts_with('/')
+        || rel.starts_with('-')
+        || rel.starts_with('~')
+        || rel.contains('\0')
+        || rel
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..")
+    {
+        return None;
+    }
+    Some(rel.to_string())
 }
 
 pub fn script_args(run: &[String]) -> Vec<String> {
-    run.iter()
-        .filter(|a| {
-            (a.starts_with("./") || (a.contains('/') && !a.starts_with('/')))
-                && !a.starts_with('-')
-                && !a.contains('=')
-        })
-        .map(|a| a.trim_start_matches("./").to_string())
-        .filter(|a| !a.split('/').any(|p| p == ".." || p.is_empty()))
-        .collect()
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |path: Option<String>| {
+        if let Some(path) = path {
+            if !out.contains(&path) {
+                out.push(path);
+            }
+        }
+    };
+    for arg in run {
+        push(repo_path(arg));
+        if let Some((_, value)) = arg.split_once('=') {
+            push(repo_path(value));
+        }
+    }
+    if let Ok(i) = real_program(run) {
+        if let Some(program) = run.get(i) {
+            for name in implied_files(program) {
+                push(Some(name.to_string()));
+            }
+        }
+    }
+    out
 }
 
 pub fn resolve(
     file: &ChecksFile,
     name: &str,
-    script: &dyn Fn(&str) -> Option<Vec<u8>>,
+    script: &dyn Fn(&str) -> Probe,
 ) -> Result<ResolvedSet, String> {
     let def = file
         .sets
@@ -317,8 +513,17 @@ pub fn resolve(
     let mut scripts = BTreeMap::new();
     for step in &steps {
         for path in script_args(&step.run) {
-            if let Some(bytes) = script(&path) {
-                scripts.insert(path, sha256_hex(&bytes));
+            match script(&path) {
+                Probe::Missing | Probe::Folder => {}
+                Probe::File(bytes) => {
+                    scripts.insert(path, sha256_hex(&bytes));
+                }
+                Probe::Refused(why) => {
+                    return Err(format!(
+                        "sets.{name}: step {} names {path}, which {why}",
+                        step.id
+                    ))
+                }
             }
         }
     }
@@ -387,7 +592,7 @@ pub fn load(root: &Path) -> Loaded {
             }
         }
     };
-    let script = |p: &str| read_bytes_under(root, p, MAX_SCRIPT);
+    let script = |p: &str| probe_under(root, p, MAX_SCRIPT);
     let sets = file
         .sets
         .keys()

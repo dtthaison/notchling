@@ -930,7 +930,7 @@ impl Wired {
             .with_group(Arc::new(OrganizationsOps::for_daemon(layout, folders)))
             .with_group(Arc::new(TailscaleOps::for_layout(layout)))
             .with_group(self.codex_children.clone())
-            .with_group(crate::checks_ops::ChecksOps::for_daemon(&layout.data_dir))
+            .with_group(crate::checks_ops::ChecksOps::for_layout(layout))
             .with_first_scan(first_scan, first_wait);
         let ops = crate::daemon_wiring_phase8::wire(ops, self, layout);
         match self.log.get() {

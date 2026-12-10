@@ -38,7 +38,12 @@ fn plan(dir: &Path, sandbox: bool) -> RunPlan {
         temp: dir.join("tmp"),
         home: None,
         sandbox,
+        deny: Vec::new(),
     }
+}
+
+fn ok() -> Result<(), String> {
+    Ok(())
 }
 
 fn path_only(name: &str) -> Option<String> {
@@ -58,7 +63,7 @@ fn pass_fail_and_output_are_reported() {
         20,
         false,
     );
-    let result = run_set(&s, &plan(&dir, false), &path_only);
+    let result = run_set(&s, &plan(&dir, false), &path_only, &ok);
     assert_eq!(result.steps[0].verdict, Verdict::Pass);
     assert_eq!(result.steps[0].output.trim(), "hello");
     assert_eq!(result.steps[2].verdict, Verdict::Fail);
@@ -71,7 +76,7 @@ fn the_environment_is_scrubbed_to_the_passed_names() {
     let dir = temp("env");
     std::env::set_var("NL_CHECKS_SECRET_PROBE", "leak");
     let s = set(&[("env", &["/usr/bin/env"], None)], 20, false);
-    let result = run_set(&s, &plan(&dir, false), &|n| std::env::var(n).ok());
+    let result = run_set(&s, &plan(&dir, false), &|n| std::env::var(n).ok(), &ok);
     let out = &result.steps[0].output;
     assert!(!out.contains("NL_CHECKS_SECRET_PROBE"));
     assert!(out.contains("PATH="));
@@ -91,7 +96,7 @@ fn a_hung_child_and_its_group_are_killed_at_the_timeout() {
         false,
     );
     let started = Instant::now();
-    let result = run_set(&s, &plan(&dir, false), &path_only);
+    let result = run_set(&s, &plan(&dir, false), &path_only, &ok);
     assert!(started.elapsed() < Duration::from_secs(10));
     assert_eq!(result.steps[0].verdict, Verdict::Timeout);
     assert_eq!(result.steps[1].verdict, Verdict::Skipped);
@@ -104,7 +109,7 @@ fn the_budget_caps_a_step_without_its_own_timeout() {
     let dir = temp("budget");
     let s = set(&[("hang", &["/bin/sleep", "30"], None)], 1, false);
     let started = Instant::now();
-    let result = run_set(&s, &plan(&dir, false), &path_only);
+    let result = run_set(&s, &plan(&dir, false), &path_only, &ok);
     assert!(started.elapsed() < Duration::from_secs(10));
     assert_eq!(result.steps[0].verdict, Verdict::Timeout);
 }
@@ -113,16 +118,16 @@ fn the_budget_caps_a_step_without_its_own_timeout() {
 fn a_missing_program_is_an_error() {
     let dir = temp("missing");
     let s = set(&[("x", &["/no/such/program-nl"], None)], 5, false);
-    let result = run_set(&s, &plan(&dir, false), &path_only);
+    let result = run_set(&s, &plan(&dir, false), &path_only, &ok);
     assert_eq!(result.verdict, Verdict::Error);
 }
 
 #[test]
 fn the_profile_denies_network_only_when_asked() {
-    assert!(profile(0, false).contains("(deny network*)"));
-    assert!(!profile(0, true).contains("(deny network*)"));
-    assert!(profile(2, false).contains("(param \"W1\")"));
-    assert!(profile(0, false).contains("(deny file-write*)"));
+    assert!(profile(0, 0, false).contains("(deny network*)"));
+    assert!(!profile(0, 0, true).contains("(deny network*)"));
+    assert!(profile(2, 0, false).contains("(param \"W1\")"));
+    assert!(profile(0, 0, false).contains("(deny file-write*)"));
 }
 
 #[cfg(target_os = "macos")]
@@ -144,7 +149,7 @@ fn the_sandbox_denies_a_write_outside_and_allows_one_inside() {
         30,
         false,
     );
-    let result = run_set(&s, &plan(&dir, true), &path_only);
+    let result = run_set(&s, &plan(&dir, true), &path_only, &ok);
     assert!(result.sandboxed);
     assert_eq!(
         result.steps[0].verdict,
@@ -179,12 +184,212 @@ fn the_sandbox_denies_the_network_when_the_set_says_no() {
         &set(&[("net", &probe, Some(20))], 30, false),
         &plan(&dir, true),
         &path_only,
+        &ok,
     );
     assert_eq!(denied.steps[0].exit, Some(7), "{:?}", denied.steps[0]);
     let allowed = run_set(
         &set(&[("net", &probe, Some(20))], 30, true),
         &plan(&dir, true),
         &path_only,
+        &ok,
     );
     assert_eq!(allowed.steps[0].exit, Some(0), "{:?}", allowed.steps[0]);
+}
+
+fn sandboxed(dir: &Path, steps: &[(&str, &[&str], Option<u64>)], network: bool) -> RunResult {
+    run_set(&set(steps, 30, network), &plan(dir, true), &path_only, &ok)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_sandbox_denies_writes_to_git_and_notchling_inside_the_project() {
+    if !sandbox_available() {
+        return;
+    }
+    let dir = temp("sandbox-git");
+    std::fs::create_dir_all(dir.join("project/.git/hooks")).ok();
+    std::fs::create_dir_all(dir.join("project/.notchling")).ok();
+    let hook = dir
+        .join("project/.git/hooks/pre-commit")
+        .display()
+        .to_string();
+    let conf = dir
+        .join("project/.notchling/checks.json")
+        .display()
+        .to_string();
+    let result = sandboxed(
+        &dir,
+        &[
+            ("hook", &["/usr/bin/touch", hook.as_str()], Some(10)),
+            ("conf", &["/usr/bin/touch", conf.as_str()], Some(10)),
+        ],
+        false,
+    );
+    assert_eq!(
+        result.steps[0].verdict,
+        Verdict::Fail,
+        "{:?}",
+        result.steps[0]
+    );
+    assert_eq!(
+        result.steps[1].verdict,
+        Verdict::Fail,
+        "{:?}",
+        result.steps[1]
+    );
+    assert!(!dir.join("project/.git/hooks/pre-commit").exists());
+    assert!(!dir.join("project/.notchling/checks.json").exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_sandbox_denies_unix_sockets_even_with_the_network_on() {
+    if !sandbox_available() {
+        return;
+    }
+    let dir = temp("sandbox-unix");
+    let sock = std::env::temp_dir().join(format!("nl-cs-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&sock);
+    let Ok(listener) = std::os::unix::net::UnixListener::bind(&sock) else {
+        return;
+    };
+    let script = format!(
+        "import socket,sys\ns=socket.socket(socket.AF_UNIX)\ntry:\n s.connect({:?})\nexcept PermissionError:\n sys.exit(7)\nexcept OSError:\n sys.exit(8)\nsys.exit(0)",
+        sock.display().to_string()
+    );
+    let probe = ["/usr/bin/python3", "-I", "-c", script.as_str()];
+    for network in [false, true] {
+        let result = sandboxed(&dir, &[("unix", &probe, Some(20))], network);
+        assert_eq!(result.steps[0].exit, Some(7), "{:?}", result.steps[0]);
+    }
+    drop(listener);
+    let _ = std::fs::remove_file(&sock);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_sandbox_denies_reads_of_notchlings_data_folder() {
+    if !sandbox_available() {
+        return;
+    }
+    let dir = temp("sandbox-data");
+    std::fs::create_dir_all(dir.join("data/checks")).ok();
+    std::fs::write(dir.join("data/checks/approvals.json"), "[]").ok();
+    let file = dir.join("data/checks/approvals.json").display().to_string();
+    let mut p = plan(&dir, true);
+    p.deny = vec![dir.join("data")];
+    let result = run_set(
+        &set(
+            &[("read", &["/bin/cat", file.as_str()], Some(10))],
+            30,
+            false,
+        ),
+        &p,
+        &path_only,
+        &ok,
+    );
+    assert_eq!(
+        result.steps[0].verdict,
+        Verdict::Fail,
+        "{:?}",
+        result.steps[0]
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_sandbox_denies_mach_services_outside_the_list() {
+    if !sandbox_available() {
+        return;
+    }
+    let dir = temp("sandbox-mach");
+    let script = "import ctypes,sys\nlib=ctypes.CDLL('/usr/lib/libSystem.B.dylib')\nport=ctypes.c_uint(0)\nbp=ctypes.c_uint.in_dll(lib,'bootstrap_port')\nr=lib.bootstrap_look_up(bp,b'com.apple.coreservices.launchservicesd',ctypes.byref(port))\nsys.exit(0 if r==0 else 9)";
+    let step: &[&str] = &["/usr/bin/python3", "-I", "-c", script];
+    let open = run_set(
+        &set(&[("m", step, Some(20))], 30, false),
+        &plan(&dir, false),
+        &path_only,
+        &ok,
+    );
+    if open.verdict != Verdict::Pass {
+        return;
+    }
+    let shut = sandboxed(&dir, &[("m", step, Some(20))], false);
+    assert_eq!(shut.steps[0].exit, Some(9), "{:?}", shut.steps[0]);
+    assert!(profile(0, 0, false).contains("(deny mach-lookup)"));
+    assert!(!profile(0, 0, false).contains("SystemConfiguration.configd"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_writes_folder_through_a_link_is_refused_and_nothing_is_created_outside() {
+    let dir = temp("writes-link");
+    let outside = dir.join("outside");
+    std::fs::create_dir_all(&outside).ok();
+    std::os::unix::fs::symlink(&outside, dir.join("project/cache")).ok();
+    let mut s = set(&[("x", &["/usr/bin/true"], None)], 10, false);
+    s.writes = vec!["cache/deep".to_string()];
+    let err = write_targets(&s, &dir.join("project"), None).unwrap_err();
+    assert!(err.contains("link"), "{err}");
+    assert!(!outside.join("deep").exists());
+    let mut p = plan(&dir, true);
+    p.sandbox = true;
+    let result = run_set(&s, &p, &path_only, &ok);
+    assert_eq!(result.steps[0].verdict, Verdict::Error);
+    assert!(!outside.join("deep").exists());
+}
+
+#[test]
+fn a_writes_folder_is_created_under_the_project() {
+    let dir = temp("writes-ok");
+    let mut s = set(&[("x", &["/usr/bin/true"], None)], 10, false);
+    s.writes = vec!["target/cache".to_string()];
+    let got = write_targets(&s, &dir.join("project"), None).unwrap_or_default();
+    assert_eq!(got.len(), 1);
+    assert!(dir.join("project/target/cache").is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_change_after_approval_stops_the_next_step() {
+    let dir = temp("rehash");
+    let marker = dir.join("project/second-ran").display().to_string();
+    let calls = std::cell::Cell::new(0);
+    let still = || {
+        calls.set(calls.get() + 1);
+        if calls.get() > 1 {
+            Err("changed".to_string())
+        } else {
+            Ok(())
+        }
+    };
+    let s = set(
+        &[
+            ("first", &["/bin/echo", "x"], None),
+            ("second", &["/usr/bin/touch", marker.as_str()], None),
+            ("third", &["/bin/echo", "y"], None),
+        ],
+        20,
+        false,
+    );
+    let result = run_set(&s, &plan(&dir, false), &path_only, &still);
+    assert_eq!(result.steps[0].verdict, Verdict::Pass);
+    assert_eq!(result.steps[1].verdict, Verdict::Error);
+    assert_eq!(result.steps[2].verdict, Verdict::Skipped);
+    assert!(!dir.join("project/second-ran").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_secret_name_is_never_passed_even_if_listed() {
+    let dir = temp("secret-env");
+    let mut s = set(&[("env", &["/usr/bin/env"], None)], 20, false);
+    s.env_pass.push("NOTCHLING_SOCKET".to_string());
+    s.env_pass.push("GH_TOKEN".to_string());
+    let result = run_set(&s, &plan(&dir, false), &|n| Some(format!("v-{n}")), &ok);
+    let out = &result.steps[0].output;
+    assert!(
+        !out.contains("NOTCHLING_SOCKET") && !out.contains("GH_TOKEN"),
+        "{out}"
+    );
 }
