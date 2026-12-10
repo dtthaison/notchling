@@ -333,3 +333,35 @@ fn output_that_only_looks_like_a_dialog_is_never_closed_with_esc() {
         assert_eq!(screen_dialog::closable(&lines, false), None, "{name}");
     }
 }
+
+#[test]
+fn the_resume_menu_with_a_lower_case_footer_is_read_and_offers_esc() {
+    let screen = made_up("resume-menu.txt");
+    let lines = screen.lines();
+    let dialog = screen_dialog::read(&lines).expect("a dialog");
+    assert_eq!(
+        dialog.title,
+        "This session is 9h 32m old and 268.9k tokens."
+    );
+    assert_eq!(
+        dialog.body,
+        ["Resuming the full session uses a lot of your usage limits. Resuming from a summary uses less."]
+    );
+    assert_eq!(
+        labels(&dialog),
+        [
+            (1, "Resume from summary (instant, recommended)", true),
+            (2, "Resume full session as-is", false),
+            (3, "Don't ask again", false)
+        ]
+    );
+    assert!(matches!(
+        screen_dialog::shown(&lines),
+        Some(Shown::Screen(_))
+    ));
+    let esc_only = ["  esc to cancel".to_string()];
+    assert!(matches!(
+        screen_dialog::shown(&esc_only),
+        Some(Shown::Hint(_))
+    ));
+}

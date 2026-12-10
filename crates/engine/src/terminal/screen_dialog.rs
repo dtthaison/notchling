@@ -7,7 +7,7 @@ const MAX_TRAILING_ROWS: usize = 2;
 const MAX_FRAME_ROWS: usize = 40;
 const HINT_TAIL_ROWS: usize = 8;
 const MAX_VERB_WORDS: usize = 3;
-const KEYS: [&str; 15] = [
+const KEYS: [&str; 13] = [
     "Enter",
     "Esc",
     "Tab",
@@ -19,9 +19,7 @@ const KEYS: [&str; 15] = [
     "Tab/Arrow keys",
     "Arrow keys",
     "Shift+Tab",
-    "shift+tab",
     "Ctrl+C",
-    "ctrl+c",
     "Backspace",
 ];
 const SPINNERS: [char; 6] = ['✶', '✳', '✢', '✻', '✽', '✺'];
@@ -123,7 +121,7 @@ fn is_hint(part: &str) -> bool {
         return false;
     };
     let words: Vec<&str> = verb.split(' ').collect();
-    KEYS.contains(&key)
+    KEYS.iter().any(|k| k.eq_ignore_ascii_case(key))
         && words.len() <= MAX_VERB_WORDS
         && words
             .iter()
@@ -135,7 +133,12 @@ fn is_footer(row: &str) -> bool {
 }
 
 fn offers_esc(row: &str) -> bool {
-    is_footer(row) && row.split('·').any(|part| part.trim().starts_with("Esc to"))
+    is_footer(row)
+        && row.split('·').any(|part| {
+            part.trim()
+                .get(..6)
+                .is_some_and(|head| head.eq_ignore_ascii_case("Esc to"))
+        })
 }
 
 fn last_text(rows: &[&str]) -> Option<usize> {

@@ -110,6 +110,22 @@ fn a_selection_marker_without_a_footer_is_not_enough() {
 }
 
 #[test]
+fn a_lower_case_prose_row_after_the_options_is_no_dialog_above_a_footer() {
+    let screen = screen_of(
+        " Pick a model\n ❯ 1. Opus\n   2. Sonnet\n pick one and press enter.\n then wait.\n\n enter to confirm · esc to cancel\n",
+    );
+    assert_eq!(screen_dialog::read(&screen.lines()), None);
+}
+
+#[test]
+fn a_lower_case_tip_that_names_a_key_is_no_footer() {
+    let screen = screen_of(
+        " Pick a model\n ❯ 1. Opus\n   2. Sonnet\n\n tip: press shift+enter to send a multi-line message\n",
+    );
+    assert_eq!(screen_dialog::read(&screen.lines()), None);
+}
+
+#[test]
 fn a_tip_that_names_a_key_is_no_footer() {
     let screen = screen_of(
         " Pick a model\n ❯ 1. Opus\n   2. Sonnet\n\n Tip: Press Shift+Enter to send a multi-line message\n",
