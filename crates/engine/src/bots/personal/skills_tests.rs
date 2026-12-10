@@ -228,6 +228,7 @@ fn the_index_is_capped_per_line_and_in_all_and_a_bot_holds_at_most_forty() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_in_a_source_folder_is_dropped_never_followed() {
     let data = temp_dir();
