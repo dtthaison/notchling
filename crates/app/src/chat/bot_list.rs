@@ -43,7 +43,7 @@ pub fn agent_of(chat: &BotChat) -> Agent {
         config_dir: None,
         command: None,
         resume_session_id: None,
-        at_prompt: chat.current && !chat.running,
+        at_prompt: chat.latest && !chat.running,
         node: None,
         worktree_path: None,
         blocker: None,

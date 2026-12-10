@@ -134,4 +134,82 @@ fn the_brain_is_picked_from_the_pool_before_the_turn_and_a_full_hold_waits() {
         )
         .expect_err("held");
     assert_eq!(reason(&e), Some("brain_held"));
+    assert_eq!(e.message, notchling_locale::bots::assistant_brain_held());
+}
+
+#[test]
+fn stop_kills_the_running_brain_of_that_conversation() {
+    let r = root();
+    let (spawn, _jobs) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_spawner(Arc::new(FakeSpawner::new(vec![vec![BrainEvent::Done]])));
+    let killed: Arc<Mutex<Vec<std::path::PathBuf>>> = Arc::new(Mutex::new(Vec::new()));
+    let keep = killed.clone();
+    ops.bind_killer(Arc::new(move |home: &std::path::Path| {
+        keep.lock().expect("killed").push(home.to_path_buf());
+        true
+    }));
+    ops.call(
+        &app(),
+        ops::BOTS_SAY,
+        &json!({"bot": "assistant", "text": "long job"}),
+    )
+    .expect("say");
+    let out = ops
+        .call(
+            &app(),
+            ops::BOTS_PERSONAL_STOP,
+            &json!({"bot": "assistant"}),
+        )
+        .expect("stop");
+    assert!(out["stopped"].is_object());
+    let killed = killed.lock().expect("killed").clone();
+    assert_eq!(killed.len(), 1);
+    assert!(killed[0].ends_with("assistant"));
+}
+
+#[test]
+fn the_pool_is_read_without_holding_the_conversation() {
+    use notchling_engine::bots::personal::brain::Choice;
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_spawner(Arc::new(FakeSpawner::new(vec![vec![
+        BrainEvent::Accepted { session: None },
+        BrainEvent::Done,
+    ]])));
+    let me: Arc<std::sync::OnceLock<std::sync::Weak<PersonalOps>>> =
+        Arc::new(std::sync::OnceLock::new());
+    let _ = me.set(Arc::downgrade(&ops));
+    let free = Arc::new(Mutex::new(None::<bool>));
+    let (seen, mine) = (free.clone(), me.clone());
+    ops.bind_pool(Arc::new(move |_role: &str, _now: i64| {
+        let ops = mine.get().and_then(std::sync::Weak::upgrade).expect("ops");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(
+                ops.call(&app(), ops::BOTS_TURNS, &json!({"bot": "assistant"}))
+                    .is_ok(),
+            );
+        });
+        let ok = rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap_or(false);
+        *seen.lock().expect("free") = Some(ok);
+        let c = Choice {
+            tool: "codex".into(),
+            account: "a".into(),
+            model: "m".into(),
+            effort: "high".into(),
+            window: None,
+        };
+        (vec![c], Vec::new())
+    }));
+    ops.call(
+        &app(),
+        ops::BOTS_SAY,
+        &json!({"bot": "assistant", "text": "x", "wait": true}),
+    )
+    .expect("say");
+    assert_eq!(*free.lock().expect("free"), Some(true));
 }

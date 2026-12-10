@@ -71,6 +71,12 @@ bots-assistant-renewed = The session was nearly full, so a new one started from 
 bots-assistant-moved = { $from } hit its limit until { $time }. Another brain took over.
 # Line on the first message after a limit reset. $brain is the tool and account.
 bots-assistant-back = The limit has reset. Back on { $brain }.
+# A brain's name in those lines: $tool is the tool, such as Claude Code; $account is the account it runs on.
+bots-assistant-brain = { $tool } ({ $account })
+# Why a message to a bot was refused: every brain it may use is at its usage limit.
+bots-assistant-brain-held = Every brain this bot may use is at its limit.
+# Why a message to a bot was refused: no tool is turned on for it in the Delegation settings.
+bots-assistant-no-brain = This bot has no brain on in Delegation.
 # Words for a turn's state, beside its dot.
 bots-assistant-turn-running = Running
 bots-assistant-turn-answered = Answered

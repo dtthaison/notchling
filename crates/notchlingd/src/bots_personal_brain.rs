@@ -1,30 +1,101 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use notchling_engine::bots::personal::brain::{Choice, Hold};
 use notchling_engine::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
 use notchling_engine::delegate::quota;
+use notchling_engine::delegate::real::kill_group;
 use serde_json::Value;
 
 pub const TURN_TIMEOUT_SECS: u64 = 1800;
+pub const POOL_TIMEOUT_SECS: u64 = 20;
 pub const OUTPUT_WAIT_SECS: u64 = 10;
 pub const LOST_SESSION: &str = "no conversation found";
 pub const ACTIVE_ACCOUNT: &str = "active";
+pub const BUSY: &str = "brain_busy";
+pub const PROMPT_FILE: &str = "--prompt-file";
 
-pub type Run = Arc<dyn Fn(&[String]) -> Result<String, String> + Send + Sync>;
+pub type Run =
+    Arc<dyn Fn(&[String], &(dyn Fn(u32) + Sync)) -> Result<String, String> + Send + Sync>;
 
-pub struct DelegateBrain {
-    run: Run,
+type Slots = HashMap<String, (u64, Option<u32>)>;
+
+#[derive(Clone, Default)]
+pub struct Procs {
+    slots: Arc<Mutex<Slots>>,
+    next: Arc<AtomicU64>,
 }
 
-impl DelegateBrain {
-    pub fn new(run: Run) -> DelegateBrain {
-        DelegateBrain { run }
+impl Procs {
+    pub fn reserve(&self, key: &str) -> Option<u64> {
+        let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+        if slots.contains_key(key) {
+            return None;
+        }
+        let token = self.next.fetch_add(1, Ordering::SeqCst) + 1;
+        slots.insert(key.to_string(), (token, None));
+        Some(token)
+    }
+
+    pub fn started(&self, key: &str, token: u64, pid: u32) {
+        let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+        match slots.get_mut(key) {
+            Some(slot) if slot.0 == token => slot.1 = Some(pid),
+            _ => kill_group(pid),
+        }
+    }
+
+    pub fn release(&self, key: &str, token: u64) {
+        let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+        if slots.get(key).is_some_and(|slot| slot.0 == token) {
+            slots.remove(key);
+        }
+    }
+
+    pub fn kill(&self, key: &str) -> bool {
+        let slot = self
+            .slots
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(key);
+        if let Some((_, Some(pid))) = slot {
+            kill_group(pid);
+        }
+        slot.is_some()
+    }
+
+    pub fn busy(&self, key: &str) -> bool {
+        self.slots
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(key)
     }
 }
 
-pub fn args_of(req: &TurnRequest<'_>, pick: &Choice) -> Vec<String> {
+pub struct DelegateBrain {
+    run: Run,
+    procs: Procs,
+    prompts: PathBuf,
+}
+
+impl DelegateBrain {
+    pub fn new(run: Run, procs: Procs, prompts: PathBuf) -> DelegateBrain {
+        DelegateBrain {
+            run,
+            procs,
+            prompts,
+        }
+    }
+}
+
+pub fn key_of(home: &Path) -> String {
+    home.to_string_lossy().into_owned()
+}
+
+pub fn args_of(req: &TurnRequest<'_>, pick: &Choice, prompt: &Path) -> Vec<String> {
     let mut args: Vec<String> = vec!["delegate".into(), pick.tool.clone()];
     let mut pair = |flag: &str, value: &str| {
         if !value.is_empty() {
@@ -40,10 +111,22 @@ pub fn args_of(req: &TurnRequest<'_>, pick: &Choice) -> Vec<String> {
     }
     pair("--session", req.resume.unwrap_or(""));
     pair("--timeout", &TURN_TIMEOUT_SECS.to_string());
+    pair(PROMPT_FILE, &prompt.to_string_lossy());
     args.push("--json".into());
-    args.push("--".into());
-    args.push(req.prompt.to_string());
     args
+}
+
+pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(text.as_bytes())
 }
 
 pub fn events_of(out: &str, resumed: bool, now_ms: i64) -> Vec<BrainEvent> {
@@ -95,7 +178,23 @@ impl BrainRun for Events {
 impl Spawner for DelegateBrain {
     fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
         let pick = req.pick.ok_or_else(|| "no_brain".to_string())?;
-        let out = (self.run)(&args_of(req, pick))?;
+        let key = key_of(req.home);
+        let token = self.procs.reserve(&key).ok_or_else(|| BUSY.to_string())?;
+        let _ = std::fs::create_dir_all(&self.prompts);
+        let prompt = self
+            .prompts
+            .join(format!("turn-{}-{token}.txt", std::process::id()));
+        let out = match write_private(&prompt, req.prompt) {
+            Ok(()) => {
+                let procs = self.procs.clone();
+                let started = |pid: u32| procs.started(&key, token, pid);
+                (self.run)(&args_of(req, pick, &prompt), &started)
+            }
+            Err(e) => Err(e.to_string()),
+        };
+        let _ = std::fs::remove_file(&prompt);
+        self.procs.release(&key, token);
+        let out = out?;
         let now = crate::acting_ops::now_ms();
         Ok(Box::new(Events(
             events_of(&out, req.resume.is_some(), now).into_iter(),
@@ -103,18 +202,32 @@ impl Spawner for DelegateBrain {
     }
 }
 
-pub fn process_run(exe: PathBuf) -> Run {
-    Arc::new(move |args: &[String]| run_process(&exe, args))
+pub fn process_run(exe: PathBuf, timeout_secs: u64) -> Run {
+    Arc::new(move |args: &[String], started: &(dyn Fn(u32) + Sync)| {
+        run_process(&exe, args, timeout_secs, started)
+    })
 }
 
-fn run_process(exe: &Path, args: &[String]) -> Result<String, String> {
-    let mut child = std::process::Command::new(exe)
+fn run_process(
+    exe: &Path,
+    args: &[String],
+    timeout_secs: u64,
+    started: &(dyn Fn(u32) + Sync),
+) -> Result<String, String> {
+    let mut command = std::process::Command::new(exe);
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let pid = child.id();
+    started(pid);
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     if let Some(mut stdout) = child.stdout.take() {
         std::thread::spawn(move || {
@@ -124,11 +237,12 @@ fn run_process(exe: &Path, args: &[String]) -> Result<String, String> {
             let _ = tx.send(out);
         });
     }
-    let deadline = std::time::Instant::now() + Duration::from_secs(TURN_TIMEOUT_SECS + 60);
+    let deadline = std::time::Instant::now() + Duration::from_secs(timeout_secs);
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if std::time::Instant::now() >= deadline => {
+                kill_group(pid);
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("brain_timeout".into());

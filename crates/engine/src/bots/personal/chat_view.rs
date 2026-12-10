@@ -20,6 +20,7 @@ pub struct BotChat {
     pub last: i64,
     pub running: bool,
     pub current: bool,
+    pub latest: bool,
 }
 
 impl BotChat {
@@ -57,6 +58,7 @@ pub fn parse_row(id: &str) -> Option<RowRef> {
 pub fn read(text: &str) -> (Vec<Turn>, Vec<usize>) {
     let mut turns: Vec<Turn> = Vec::new();
     let mut cuts = Vec::new();
+    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let Ok(t) = serde_json::from_str::<Turn>(line) else {
             if serde_json::from_str::<CutLine>(line).is_ok() {
@@ -64,9 +66,12 @@ pub fn read(text: &str) -> (Vec<Turn>, Vec<usize>) {
             }
             continue;
         };
-        match turns.iter_mut().find(|x| x.id == t.id) {
-            Some(slot) => *slot = t,
-            None => turns.push(t),
+        match index.get(&t.id) {
+            Some(&i) => turns[i] = t,
+            None => {
+                index.insert(t.id.clone(), turns.len());
+                turns.push(t);
+            }
         }
     }
     (turns, cuts)
@@ -125,6 +130,7 @@ pub fn chats_in(path: &Path, organization: &str, bot: &str, now: i64) -> Vec<Bot
                 last,
                 running: part.iter().any(|t| t.state == TurnState::Running),
                 current: n + 1 == count && !tail_cut && now - last < IDLE_MS,
+                latest: n + 1 == count,
             }
         })
         .collect()

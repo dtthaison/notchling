@@ -164,12 +164,29 @@ pub fn turn_lines(turn: &TurnRow, clock: &dyn Fn(i64) -> String) -> Vec<String> 
         _ => {}
     }
     if let Some(until) = turn.moved_until.filter(|_| !turn.moved_from.is_empty()) {
-        lines.push(t::bots::assistant_moved(&turn.moved_from, &clock(until)));
+        lines.push(t::bots::assistant_moved(
+            &brain_label(&turn.moved_from),
+            &clock(until),
+        ));
     }
     if turn.back && !turn.brain.is_empty() {
-        lines.push(t::bots::assistant_back(&turn.brain));
+        lines.push(t::bots::assistant_back(&brain_label(&turn.brain)));
     }
     lines
+}
+
+pub fn brain_label(key: &str) -> String {
+    let (tool, account) = key.split_once(':').unwrap_or((key, ""));
+    let tool = match tool {
+        "claude" => t::chat::tool_claude_code(),
+        "codex" => t::chat::tool_codex(),
+        "agy" => t::chat::tool_antigravity(),
+        other => other,
+    };
+    if account.is_empty() || account == "active" {
+        return tool.to_owned();
+    }
+    t::bots::assistant_brain(tool, account)
 }
 
 pub fn starts_conversation(page: &Page, turn: &TurnRow) -> bool {

@@ -6,9 +6,27 @@ use notchling_engine::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
 use serde_json::json;
 
 use crate::bots_personal_brain::{
-    args_of, choices_of, events_of, DelegateBrain, Run, ACTIVE_ACCOUNT,
+    args_of, choices_of, events_of, key_of, process_run, write_private, DelegateBrain, Procs, Run,
+    ACTIVE_ACCOUNT, BUSY, PROMPT_FILE,
 };
-use crate::bots_personal_wire::{pool_args, pool_from, tool_of};
+use crate::bots_personal_wire::{hold_sink, pool_args, pool_from, tool_of, HoldSource};
+
+#[test]
+fn a_limit_hit_mid_turn_becomes_a_hold_the_next_pick_sees() {
+    let (_tmp, _flag, _room, limits) = crate::limits_ops_tests::rig();
+    let limits = Arc::new(limits);
+    let now_ms = crate::cluster_invite::now_ms();
+    let sink = hold_sink(limits.clone(), Arc::new(move || now_ms));
+    sink("claude:work", Some(now_ms + 3_600_000));
+    sink("nothing:x", None);
+    let holds = HoldSource { limits }.holds(now_ms as f64 / 1000.0);
+    let keys: Vec<(String, String)> = holds
+        .iter()
+        .map(|h| (h.tool.clone(), h.account.clone()))
+        .collect();
+    assert!(keys.contains(&("claude".to_string(), "work".to_string())));
+    assert!(holds.iter().all(|h| h.until > now_ms));
+}
 
 fn pick(tool: &str, account: &str) -> Choice {
     Choice {
@@ -35,7 +53,8 @@ fn req<'a>(home: &'a Path, resume: Option<&'a str>, p: Option<&'a Choice>) -> Tu
 fn a_turn_runs_through_notchling_delegate_with_the_picked_account_and_session() {
     let home = Path::new("bots").join("assistant");
     let p = pick("claude", "work");
-    let args = args_of(&req(&home, Some("s1"), Some(&p)), &p);
+    let file = Path::new("prompts").join("turn.txt");
+    let args = args_of(&req(&home, Some("s1"), Some(&p)), &p, &file);
     let at = |flag: &str| {
         args.iter()
             .position(|a| a == flag)
@@ -51,9 +70,14 @@ fn a_turn_runs_through_notchling_delegate_with_the_picked_account_and_session() 
         Some(home.clone())
     );
     assert!(args.contains(&"--json".to_string()));
-    assert_eq!(args.last().map(String::as_str), Some("hello"));
+    assert_eq!(
+        at(PROMPT_FILE).map(std::path::PathBuf::from),
+        Some(file.clone())
+    );
+    assert!(!args.iter().any(|a| a.contains("hello")));
+    assert!(!args.contains(&"--".to_string()));
     let agy = pick("agy", ACTIVE_ACCOUNT);
-    let args = args_of(&req(&home, None, Some(&agy)), &agy);
+    let args = args_of(&req(&home, None, Some(&agy)), &agy, &file);
     assert!(!args.contains(&"--account".to_string()));
     assert!(!args.contains(&"--session".to_string()));
 }
@@ -93,11 +117,14 @@ fn the_delegate_result_becomes_turn_events() {
 fn the_runner_needs_a_pick_and_passes_its_args_to_the_process() {
     let seen: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let keep = seen.clone();
-    let run: Run = Arc::new(move |args: &[String]| {
-        keep.lock().expect("seen").push(args.to_vec());
+    let dir = temp("runner");
+    let run: Run = Arc::new(move |args: &[String], _: &(dyn Fn(u32) + Sync)| {
+        let at = args.iter().position(|a| a == PROMPT_FILE).expect("flag");
+        let text = std::fs::read_to_string(&args[at + 1]).expect("prompt file");
+        keep.lock().expect("seen").push(vec![args[1].clone(), text]);
         Ok(json!({"ok": true, "reply": "Yes."}).to_string())
     });
-    let brain = DelegateBrain::new(run);
+    let brain = DelegateBrain::new(run, Procs::default(), dir.join("prompts"));
     let home = Path::new("h");
     assert!(brain.start(&req(home, None, None)).is_err());
     let p = pick("codex", ACTIVE_ACCOUNT);
@@ -107,14 +134,111 @@ fn the_runner_needs_a_pick_and_passes_its_args_to_the_process() {
         all.push(e);
     }
     assert_eq!(all.last(), Some(&BrainEvent::Done));
-    assert_eq!(seen.lock().expect("seen")[0][1], "codex");
+    assert_eq!(
+        seen.lock().expect("seen")[0],
+        vec!["codex".to_string(), "hello".to_string()]
+    );
+    assert_eq!(
+        std::fs::read_dir(dir.join("prompts")).expect("dir").count(),
+        0
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn temp(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("nl-brain-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    dir
+}
+
+#[cfg(unix)]
+#[test]
+fn the_prompt_file_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp("private");
+    let file = dir.join("p.txt");
+    write_private(&file, "secret prompt").expect("write");
+    let mode = std::fs::metadata(&file).expect("meta").permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(write_private(&file, "again").is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn one_turn_at_a_time_per_conversation_and_stop_frees_it() {
+    let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+    let (in_tx, in_rx) = std::sync::mpsc::channel::<()>();
+    let gate = Mutex::new((go_rx, in_tx));
+    let run: Run = Arc::new(move |_: &[String], _: &(dyn Fn(u32) + Sync)| {
+        let g = gate.lock().expect("gate");
+        let _ = g.1.send(());
+        let _ = g.0.recv_timeout(std::time::Duration::from_secs(5));
+        Ok(json!({"ok": true}).to_string())
+    });
+    let dir = temp("busy");
+    let procs = Procs::default();
+    let brain = Arc::new(DelegateBrain::new(run, procs.clone(), dir.join("prompts")));
+    let home = dir.join("home");
+    let p = pick("claude", "work");
+    let first = {
+        let brain = brain.clone();
+        let home = home.clone();
+        let p = p.clone();
+        std::thread::spawn(move || brain.start(&req(&home, None, Some(&p))).is_ok())
+    };
+    in_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("first runs");
+    let second = brain.start(&req(&home, None, Some(&p)));
+    assert_eq!(second.err().as_deref(), Some(BUSY));
+    assert!(procs.busy(&key_of(&home)));
+    assert!(procs.kill(&key_of(&home)));
+    assert!(!procs.busy(&key_of(&home)));
+    let token = procs.reserve(&key_of(&home)).expect("free after stop");
+    go_tx.send(()).expect("go");
+    assert!(first.join().expect("first"));
+    assert!(procs.busy(&key_of(&home)));
+    procs.release(&key_of(&home), token);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn stop_kills_the_whole_process_group() {
+    let procs = Procs::default();
+    let key = "conv";
+    let token = procs.reserve(key).expect("slot");
+    let run = process_run(std::path::PathBuf::from("/bin/sh"), 60);
+    let (pid_tx, pid_rx) = std::sync::mpsc::channel::<u32>();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<Result<String, String>>();
+    let keep = procs.clone();
+    std::thread::spawn(move || {
+        let pid_tx = Mutex::new(pid_tx);
+        let started = move |pid: u32| {
+            keep.started(key, token, pid);
+            let _ = pid_tx.lock().expect("pid").send(pid);
+        };
+        let args = vec!["-c".to_string(), "sleep 60 & sleep 60".to_string()];
+        let _ = done_tx.send(run(&args, &started));
+    });
+    pid_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("started");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let begun = std::time::Instant::now();
+    assert!(procs.kill(key));
+    let _ended = done_rx
+        .recv_timeout(std::time::Duration::from_secs(8))
+        .expect("the run ends once its group is killed");
+    assert!(begun.elapsed() < std::time::Duration::from_secs(5));
 }
 
 #[test]
 fn the_pool_comes_from_delegate_models_and_spreads_claude_over_its_accounts() {
     let seen: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let keep = seen.clone();
-    let run: Run = Arc::new(move |args: &[String]| {
+    let run: Run = Arc::new(move |args: &[String], _: &(dyn Fn(u32) + Sync)| {
         keep.lock().expect("seen").push(args.to_vec());
         Ok(json!({"role": "judge", "picks": [
             {"tool": "claude", "model": "opus", "effort": "high", "account": "b"},
@@ -131,6 +255,6 @@ fn the_pool_comes_from_delegate_models_and_spreads_claude_over_its_accounts() {
     assert_eq!(seen.lock().expect("seen")[0], pool_args("judge"));
     assert!(choices_of(&json!({}), &[], &window).is_empty());
     assert_eq!(tool_of("agy").map(|t| t.raw()), Some("agy"));
-    let failing: Run = Arc::new(|_: &[String]| Err("gone".into()));
+    let failing: Run = Arc::new(|_: &[String], _: &(dyn Fn(u32) + Sync)| Err("gone".into()));
     assert!(pool_from(&failing, "judge", &[], &window).is_empty());
 }

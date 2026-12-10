@@ -14,6 +14,7 @@ use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, Consent, BOT_CHANGE};
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
+use notchling_locale as t;
 use serde_json::{json, Value};
 
 use crate::bots_asks::{apply_card, KEY_REUSED};
@@ -42,6 +43,8 @@ pub type Pool = Arc<dyn Fn(&str, i64) -> (Vec<Choice>, Vec<Hold>) + Send + Sync>
 
 pub type HoldSink = Arc<dyn Fn(&str, Option<i64>) + Send + Sync>;
 
+pub type Killer = Arc<dyn Fn(&std::path::Path) -> bool + Send + Sync>;
+
 type Shared = Arc<Mutex<Conversation>>;
 
 pub struct PersonalOps {
@@ -53,6 +56,7 @@ pub struct PersonalOps {
     spawner: OnceLock<Arc<dyn Spawner>>,
     pool: OnceLock<Pool>,
     holds: OnceLock<HoldSink>,
+    killer: OnceLock<Killer>,
     who: OnceLock<Who>,
     consent: OnceLock<Arc<ConsentOps>>,
     conversations: Mutex<HashMap<String, Shared>>,
@@ -169,6 +173,7 @@ impl PersonalOps {
             spawner: OnceLock::new(),
             pool: OnceLock::new(),
             holds: OnceLock::new(),
+            killer: OnceLock::new(),
             who: OnceLock::new(),
             consent: OnceLock::new(),
             conversations: Mutex::new(HashMap::new()),
@@ -189,6 +194,10 @@ impl PersonalOps {
         let _ = self.pool.set(pool);
     }
 
+    pub fn bind_killer(&self, killer: Killer) {
+        let _ = self.killer.set(killer);
+    }
+
     pub fn bind_holds(&self, holds: HoldSink) {
         let _ = self.holds.set(holds);
     }
@@ -207,13 +216,13 @@ impl PersonalOps {
             BrainPick::Use { choice, moved } => Ok(Some((*choice, *moved))),
             BrainPick::Wait { until } => Err(ApiError::new(
                 ErrorCode::Forbidden,
-                "Every brain this bot may use is at its limit.",
+                t::bots::assistant_brain_held(),
             )
             .with_reason("brain_held")
             .with_field("resetAt", json!(until))),
             BrainPick::NoBrain => Err(ApiError::new(
                 ErrorCode::Forbidden,
-                "This bot has no brain on in Delegation.",
+                t::bots::assistant_no_brain(),
             )
             .with_reason("no_brain")),
         }
@@ -529,6 +538,12 @@ impl PersonalOps {
         let conv = self.conversation(&home)?;
         let now = (self.now)();
         let id = format!("t{now}-{}", st.soul_version());
+        let last = conv
+            .lock()
+            .map_err(|_| ApiError::internal("lock"))?
+            .moved_brain(now)
+            .map(str::to_string);
+        let picked = self.brain_for(&def, last.as_deref(), now)?;
         let turn = {
             let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
             let day = now - now.rem_euclid(DAY_MS);
@@ -544,7 +559,6 @@ impl PersonalOps {
             } else {
                 id
             };
-            let picked = self.brain_for(&def, c.last_brain(), now)?;
             let t = c
                 .begin_as(&id, text, &pins, now, initiator)
                 .map_err(|e| turn_refused(&e))?;
@@ -606,9 +620,12 @@ impl PersonalOps {
         let Some(id) = c.running().map(|t| t.id.clone()) else {
             return Ok(None);
         };
-        c.stop(&id, (self.now)())
-            .map(Some)
-            .map_err(|e| turn_refused(&e))
+        let stopped = c.stop(&id, (self.now)()).map_err(|e| turn_refused(&e))?;
+        drop(c);
+        if let Some(kill) = self.killer.get() {
+            kill(home.root());
+        }
+        Ok(Some(stopped))
     }
 
     fn stop(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

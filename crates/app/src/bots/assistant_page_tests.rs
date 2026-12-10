@@ -6,8 +6,8 @@ use super::assistant::{
     current_from, new_chat_request, turns, Page, SkillRow, SoulVersionRow, TurnRow,
 };
 use super::assistant_page::{
-    can_revert, can_save_soul, can_say, change_of, current_version, fill_line, gauge_ink,
-    journal_day, journal_days, needs_fold, newer, older, skill_ink, skill_toggle_word,
+    brain_label, can_revert, can_save_soul, can_say, change_of, current_version, fill_line,
+    gauge_ink, journal_day, journal_days, needs_fold, newer, older, skill_ink, skill_toggle_word,
     starts_conversation, status_ink, turn_ink, turn_lines, turn_word, Tab, CORES,
 };
 use super::renders_assistant::{shown, VIEWS};
@@ -157,11 +157,14 @@ fn turns_read_their_notes_and_the_current_conversation() {
     );
     assert_eq!(
         turn_lines(&rows[1], &clock),
-        vec![t::bots::assistant_moved("claude:work", "at 7200000")]
+        vec![t::bots::assistant_moved(
+            &brain_label("claude:work"),
+            "at 7200000"
+        )]
     );
     assert_eq!(
         turn_lines(&rows[2], &clock),
-        vec![t::bots::assistant_back("claude:work")]
+        vec![t::bots::assistant_back(&brain_label("claude:work"))]
     );
     assert_eq!(
         turn_lines(&rows[3], &clock),

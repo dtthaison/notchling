@@ -188,6 +188,50 @@ fn codex_a() -> Choice {
     }
 }
 
+fn claude_work() -> Choice {
+    Choice {
+        tool: "claude".into(),
+        account: "work".into(),
+        ..codex_a()
+    }
+}
+
+#[test]
+fn a_session_written_by_another_brain_is_not_resumed() {
+    let (data, home, pins) = rig();
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
+    answered(&mut c, "t1", "hi", "Hello.", "s1", &pins, 10);
+    c.set_brain("t1", &claude_work(), None).expect("brain");
+    c.begin("t2", "more", &pins, 20).expect("begin");
+    let same = c.set_brain("t2", &claude_work(), None).expect("brain");
+    assert_eq!(c.plan(&same, 1000), SessionPlan::Resume("s1".into()));
+    let other = c.set_brain("t2", &codex_a(), None).expect("brain");
+    assert!(matches!(c.plan(&other, 1000), SessionPlan::Rebuild { .. }));
+}
+
+#[test]
+fn going_back_is_only_after_a_move_in_the_current_conversation() {
+    let (data, home, pins) = rig();
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
+    answered(&mut c, "t1", "hi", "Hello.", "s1", &pins, 10);
+    c.set_brain("t1", &codex_a(), None).expect("brain");
+    assert_eq!(c.last_brain(), Some("codex:a"));
+    assert_eq!(c.moved_brain(20), None);
+    answered(&mut c, "t2", "more", "Ok.", "s2", &pins, 20);
+    c.set_brain("t2", &codex_a(), Some(("claude:work".into(), Some(99))))
+        .expect("brain");
+    assert_eq!(c.moved_brain(30), Some("codex:a"));
+    c.new_chat(40).expect("new chat");
+    assert_eq!(c.moved_brain(50), None);
+    answered(&mut c, "t3", "x", "Ok.", "s3", &pins, 60);
+    c.set_brain("t3", &codex_a(), Some(("claude:work".into(), Some(99))))
+        .expect("brain");
+    answered(&mut c, "t4", "y", "Ok.", "s4", &pins, 70);
+    c.set_brain("t4", &claude_work(), Some(("codex:a".into(), None)))
+        .expect("brain");
+    assert_eq!(c.moved_brain(80), None);
+}
+
 #[test]
 fn the_budget_is_half_the_window_and_a_session_near_its_window_is_renewed() {
     assert_eq!(budget_of(Some(1000)), 2000);

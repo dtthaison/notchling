@@ -44,6 +44,24 @@ fn new_chat_and_a_day_of_quiet_split_the_turns_into_conversations() {
 }
 
 #[test]
+fn a_long_history_of_updates_reads_in_one_pass_with_the_latest_line_winning() {
+    let n = 30_000;
+    let mut lines: Vec<String> = (0..n)
+        .map(|i| line(&format!("x{i}"), "q", "running", i as i64, ""))
+        .collect();
+    lines.extend((0..n).map(|i| line(&format!("x{i}"), "q", "answered", i as i64, "done")));
+    let text = lines.join("\n");
+    let begun = std::time::Instant::now();
+    let (turns, _) = read(&text);
+    let took = begun.elapsed();
+    assert_eq!(turns.len(), n);
+    assert_eq!(turns[0].id, "x0");
+    assert_eq!(turns[n - 1].id, format!("x{}", n - 1));
+    assert!(turns.iter().all(|t| t.reply == "done"));
+    assert!(took < std::time::Duration::from_secs(4), "{took:?}");
+}
+
+#[test]
 fn a_conversation_reads_as_chat_items_with_its_notes() {
     let text = [
         line("t1", "hello", "answered", 1_000, "hi"),

@@ -114,6 +114,7 @@ impl Conversation {
             .take_while(|t| t.reason.as_deref() != Some("session_lost"))
             .find(|t| t.session.is_some())
             .filter(|t| t.config_hash == turn.config_hash)
+            .filter(|t| turn.brain.is_none() || t.brain == turn.brain)
             .and_then(|t| t.session.clone());
         if let Some(s) = resumable {
             return SessionPlan::Resume(s);
@@ -147,6 +148,19 @@ impl Conversation {
         }
         self.save(t.clone())?;
         Ok(t)
+    }
+
+    pub fn moved_brain(&self, now: i64) -> Option<&str> {
+        let shown: Vec<&Turn> = self
+            .current(now)
+            .iter()
+            .filter(|t| t.state != TurnState::Refused)
+            .collect();
+        let moved = shown.iter().rposition(|t| t.moved_from.is_some())?;
+        if shown[moved..].iter().any(|t| t.back) {
+            return None;
+        }
+        shown.iter().rev().find_map(|t| t.brain.as_deref())
     }
 
     pub fn last_brain(&self) -> Option<&str> {

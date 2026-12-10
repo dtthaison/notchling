@@ -63,6 +63,53 @@ fn a_bot_conversation_reads_as_a_transcript_with_its_rebuilt_and_moved_lines() {
         "user: Draft a reply to the landlord about the heater."
     );
     assert_eq!(texts[1], format!("note: {}", t::bots::assistant_rebuilt()));
-    assert!(texts[2].starts_with("note: ") && texts[2].contains("claude:work"));
+    assert!(texts[2].starts_with("note: "));
+    assert!(texts[2].contains(&crate::bots::assistant_page::brain_label("claude:work")));
+    assert!(!texts[2].contains("claude:work"));
     assert!(texts[3].starts_with("bot: Here is a short draft"));
+}
+
+#[test]
+fn after_a_day_of_quiet_the_newest_conversation_still_takes_a_message() {
+    let later = NOW_MS + 2 * notchling_engine::bots::personal::session::IDLE_MS;
+    let sessions = root().sessions(later);
+    let bots: Vec<_> = sessions.iter().filter(|s| is_row(&s.agent.id)).collect();
+    assert_eq!(bots.len(), 2);
+    let open: Vec<_> = bots.iter().filter(|s| s.agent.at_prompt).collect();
+    assert_eq!(open.len(), 1);
+    let newest = bots
+        .iter()
+        .max_by_key(|s| s.agent.since_ms)
+        .expect("newest");
+    assert_eq!(open[0].agent.id, newest.agent.id);
+}
+
+#[test]
+fn each_conversation_row_shows_its_own_transcript() {
+    let data = root();
+    let sessions = data.sessions(NOW_MS);
+    let bots: Vec<_> = sessions.iter().filter(|s| is_row(&s.agent.id)).collect();
+    assert_eq!(bots[0].transcript, bots[1].transcript);
+    let first = data.conversation_shared(bots[0]);
+    let second = data.conversation_shared(bots[1]);
+    let user = |c: &notchling_engine::transcript::model::Conversation| {
+        c.items
+            .iter()
+            .find_map(|i| match &i.kind {
+                ItemKind::User { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    };
+    assert_ne!(user(&first), user(&second));
+}
+
+#[test]
+fn a_brain_reads_as_its_tool_and_account() {
+    use crate::bots::assistant_page::brain_label;
+    assert_eq!(
+        brain_label("claude:work"),
+        t::bots::assistant_brain(t::chat::tool_claude_code(), "work")
+    );
+    assert_eq!(brain_label("agy:active"), t::chat::tool_antigravity());
 }

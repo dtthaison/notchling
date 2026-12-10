@@ -7,7 +7,11 @@ use notchling_engine::delegate::claude_account;
 use notchling_engine::delegate::options::Tool;
 use serde_json::Value;
 
-use crate::bots_personal_brain::{choices_of, hold_of, process_run, DelegateBrain, Run};
+use crate::bots_personal_brain::{
+    choices_of, hold_of, key_of, process_run, DelegateBrain, Procs, Run, POOL_TIMEOUT_SECS,
+    TURN_TIMEOUT_SECS,
+};
+use crate::bots_personal_ops::HoldSink;
 use crate::bots_personal_ops::PersonalOps;
 use crate::daemon_wiring::Wired;
 use crate::layout::Layout;
@@ -45,7 +49,7 @@ pub fn pool_from(
     claude: &[String],
     window: &dyn Fn(&str, &str) -> Option<u64>,
 ) -> Vec<Choice> {
-    let Ok(out) = run(&pool_args(role)) else {
+    let Ok(out) = run(&pool_args(role), &|_| {}) else {
         return Vec::new();
     };
     let picks: Value = serde_json::from_str(out.trim()).unwrap_or(Value::Null);
@@ -56,11 +60,24 @@ pub fn bind_brain(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
     let Ok(exe) = std::env::current_exe().and_then(std::fs::canonicalize) else {
         return;
     };
-    let run = process_run(exe);
-    personal.bind_spawner(Arc::new(DelegateBrain::new(run.clone())));
+    let procs = Procs::default();
+    let prompts = layout.data_dir.join("bots").join("prompts");
+    personal.bind_spawner(Arc::new(DelegateBrain::new(
+        process_run(exe.clone(), TURN_TIMEOUT_SECS + 60),
+        procs.clone(),
+        prompts,
+    )));
+    personal.bind_killer(Arc::new(move |home: &std::path::Path| {
+        procs.kill(&key_of(home))
+    }));
+    let run = process_run(exe, POOL_TIMEOUT_SECS);
     let settings: PathBuf = layout.data_dir.join("settings.json");
     let catalog = wired.catalog.clone();
     let limits = wired.limits.clone();
+    personal.bind_holds(hold_sink(
+        limits.clone(),
+        Arc::new(crate::cluster_invite::now_ms),
+    ));
     let holds_wired = HoldSource { limits };
     personal.bind_pool(Arc::new(move |role: &str, now_ms: i64| {
         let claude = claude_account::enabled(Some(&settings));
@@ -72,12 +89,37 @@ pub fn bind_brain(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
     }));
 }
 
-struct HoldSource {
+pub fn hold_sink(
     limits: Arc<crate::limits_ops::LimitsOps>,
+    clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+) -> HoldSink {
+    Arc::new(move |brain: &str, until: Option<i64>| {
+        let (tool, account) = brain.split_once(':').unwrap_or((brain, ""));
+        let Some(tool) = tool_of(tool) else {
+            return;
+        };
+        let now = clock();
+        let resets_in = until.map(|u| ((u - now).max(0) as f64) / 1000.0);
+        let report = notchling_engine::delegate::quota_switch::Report {
+            account: account.to_string(),
+            model: None,
+            hit: notchling_engine::delegate::quota::Detected {
+                label: HIT_LABEL.to_string(),
+                resets_in,
+            },
+        };
+        limits.record_hit(tool, report, now as f64 / 1000.0);
+    })
+}
+
+pub const HIT_LABEL: &str = "bot turn";
+
+pub(crate) struct HoldSource {
+    pub(crate) limits: Arc<crate::limits_ops::LimitsOps>,
 }
 
 impl HoldSource {
-    fn holds(&self, now_secs: f64) -> Vec<Hold> {
+    pub(crate) fn holds(&self, now_secs: f64) -> Vec<Hold> {
         let mut holds: Vec<Hold> = self
             .limits
             .claude_hits(now_secs)
