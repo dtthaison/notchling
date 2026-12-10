@@ -65,6 +65,9 @@ pub enum BotChangeAction {
     Mark,
     Shortcut,
     Replay,
+    Say,
+    Remember,
+    Remove,
 }
 
 impl BotChangeAction {
@@ -76,6 +79,9 @@ impl BotChangeAction {
             Self::Mark => "consent-bots-mark",
             Self::Shortcut => "consent-bots-shortcut",
             Self::Replay => "consent-bots-replay",
+            Self::Say => "consent-bots-say",
+            Self::Remember => "consent-bots-remember",
+            Self::Remove => "consent-bots-remove",
         }
     }
 }

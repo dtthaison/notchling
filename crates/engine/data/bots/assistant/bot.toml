@@ -1,0 +1,35 @@
+format = 2
+name = "assistant"
+title = "Assistant"
+kind = "personal"
+organization = "Personal"
+
+[brain]
+use = "delegation"
+role = "judge"
+routine_role = "read"
+
+[[tools]]
+connector = "web"
+allow = ["search", "fetch"]
+
+[channels]
+chat = true
+phone = true
+
+[skills]
+max = 40
+
+[memory]
+user_chars = 1375
+memory_chars = 2200
+journal_days = 90
+
+[caps]
+runs_per_day = 12
+chat_turns_per_day = 60
+minutes_per_run = 15
+week_share = 10
+
+[grant]
+expires_days = 14

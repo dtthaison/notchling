@@ -23,11 +23,15 @@ impl Drop for Cards {
 }
 
 pub(crate) fn cards(tag: &str) -> Cards {
+    cards_over(tag, |_| ConsentStore::in_memory_for_tests())
+}
+
+pub(crate) fn cards_over(tag: &str, store: impl FnOnce(&std::path::Path) -> ConsentStore) -> Cards {
     let tmp = TempDir::new(&format!("setup-cards-{tag}"));
     let room = Arc::new(FakeRoom::default());
     let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
     let consent = ConsentOps::with_clock(
-        Arc::new(ConsentStore::in_memory_for_tests()),
+        Arc::new(store(&tmp.path("consent"))),
         room,
         Some(inbox),
         Some(Events::fixed(Arc::new(MemorySink::new()), Salt([3; 32]))),

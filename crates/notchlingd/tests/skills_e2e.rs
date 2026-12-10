@@ -162,7 +162,8 @@ fn answer_cards(root: &Path, allow: bool, stop: Arc<AtomicBool>) -> std::thread:
             return;
         };
         app.set_timeout(Duration::from_secs(10));
-        while !stop.load(Ordering::SeqCst) {
+        loop {
+            let last = stop.load(Ordering::SeqCst);
             if let Ok(list) = app.call(ops::CONSENT_LIST, json!({})) {
                 for item in list["requests"].as_array().cloned().unwrap_or_default() {
                     if item["state"] == "waiting" {
@@ -177,9 +178,18 @@ fn answer_cards(root: &Path, allow: bool, stop: Arc<AtomicBool>) -> std::thread:
                     }
                 }
             }
+            if last {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(100));
         }
     })
+}
+
+fn install_personal_bot(root: &Path) {
+    let mut app = Client::connect(&common::socket(root), ClientKind::App, "0.1.0").unwrap();
+    app.set_timeout(Duration::from_secs(10));
+    let _ = app.call(ops::BOTS_PERSONAL_INSTALL, json!({}));
 }
 
 fn set_switch(root: &Path, name: &str, on: bool) {
@@ -279,6 +289,9 @@ fn every_skill_example_runs_as_an_agent_would() {
             .collect();
         for name in &switches {
             set_switch(&root, name, true);
+        }
+        if row.setup.iter().any(|s| matches!(s, Setup::PersonalBot)) {
+            install_personal_bot(&root);
         }
         let stop = Arc::new(AtomicBool::new(false));
         let answer = row.setup.iter().find_map(|s| match s {

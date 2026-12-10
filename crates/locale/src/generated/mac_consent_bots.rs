@@ -39,54 +39,66 @@ pub mod words {
             crate::format(Text(42804, 7), &[Arg::Str(project)])
         }
 
-        pub const BOTS_REPLAY: Text = Text(42804, 8);
+        pub fn bots_remember(bot: &str, text: &str) -> String {
+            crate::format(Text(42804, 8), &[Arg::Str(bot), Arg::Str(text)])
+        }
+
+        pub fn bots_remove(bot: &str) -> String {
+            crate::format(Text(42804, 9), &[Arg::Str(bot)])
+        }
+
+        pub const BOTS_REPLAY: Text = Text(42804, 10);
 
         pub fn bots_replay() -> &'static str {
             BOTS_REPLAY.get()
         }
 
         pub fn bots_repository(repo: &str) -> String {
-            crate::format(Text(42804, 9), &[Arg::Str(repo)])
+            crate::format(Text(42804, 11), &[Arg::Str(repo)])
         }
 
         pub fn bots_root(root: &str) -> String {
-            crate::format(Text(42804, 10), &[Arg::Str(root)])
+            crate::format(Text(42804, 12), &[Arg::Str(root)])
+        }
+
+        pub fn bots_say(bot: &str, text: &str) -> String {
+            crate::format(Text(42804, 13), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_schedule(schedule: &str, zone: &str) -> String {
-            crate::format(Text(42804, 11), &[Arg::Str(schedule), Arg::Str(zone)])
+            crate::format(Text(42804, 14), &[Arg::Str(schedule), Arg::Str(zone)])
         }
 
         pub fn bots_shortcut(project: &str) -> String {
-            crate::format(Text(42804, 12), &[Arg::Str(project)])
-        }
-
-        pub fn bots_shortcut_off(project: &str) -> String {
-            crate::format(Text(42804, 13), &[Arg::Str(project)])
-        }
-
-        pub fn bots_shortcut_on(project: &str) -> String {
-            crate::format(Text(42804, 14), &[Arg::Str(project)])
-        }
-
-        pub fn bots_work_approve(project: &str) -> String {
             crate::format(Text(42804, 15), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_priority(project: &str) -> String {
+        pub fn bots_shortcut_off(project: &str) -> String {
             crate::format(Text(42804, 16), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_reject(project: &str) -> String {
+        pub fn bots_shortcut_on(project: &str) -> String {
             crate::format(Text(42804, 17), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_retry(project: &str) -> String {
+        pub fn bots_work_approve(project: &str) -> String {
             crate::format(Text(42804, 18), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_steer(project: &str) -> String {
+        pub fn bots_work_priority(project: &str) -> String {
             crate::format(Text(42804, 19), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_reject(project: &str) -> String {
+            crate::format(Text(42804, 20), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_retry(project: &str) -> String {
+            crate::format(Text(42804, 21), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_steer(project: &str) -> String {
+            crate::format(Text(42804, 22), &[Arg::Str(project)])
         }
     }
 }
@@ -102,9 +114,12 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-mark",
         "consent-bots-plan",
         "consent-bots-project",
+        "consent-bots-remember",
+        "consent-bots-remove",
         "consent-bots-replay",
         "consent-bots-repository",
         "consent-bots-root",
+        "consent-bots-say",
         "consent-bots-schedule",
         "consent-bots-shortcut",
         "consent-bots-shortcut-off",
@@ -125,9 +140,12 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Change what work this machine can take"),
             Body::Parts(&[Part::Lit("A plan for issue #"), Part::Str(0), Part::Lit(" in "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("For the project "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("Let "), Part::Str(0), Part::Lit(" remember: "), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("Remove the broken record of "), Part::Str(0)]),
             Body::Plain("Replay the Builder on past issues without publishing"),
             Body::Parts(&[Part::Lit("Sets the project's GitHub repository to "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Its folder on this Mac is "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("Send "), Part::Str(0), Part::Lit(" this message: "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Runs on the schedule "), Part::Str(0), Part::Lit(" in the time zone "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Change whether small plans in "), Part::Str(0), Part::Lit(" need approval")]),
             Body::Parts(&[Part::Lit("Ask for approval of every plan in "), Part::Str(0)]),

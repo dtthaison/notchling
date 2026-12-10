@@ -118,6 +118,11 @@ const READS: &[&str] = &[
     ops::BOTS_RUNS,
     ops::BOTS_TEMPLATES,
     ops::BOTS_REVIEWS,
+    ops::BOTS_PERSONAL_LIST,
+    ops::BOTS_TURNS,
+    ops::BOTS_SOUL_GET,
+    ops::BOTS_SOUL_HISTORY,
+    ops::BOTS_MEMORY_GET,
     ops::DELIVERY_METRICS,
     ops::DELIVERY_STATUS,
     ops::CHECKS_SCAN,
@@ -140,6 +145,11 @@ const READS: &[&str] = &[
 
 const ACTS: &[&str] = &[
     ops::PROJECTS_SET,
+    ops::BOTS_SAY,
+    ops::BOTS_PERSONAL_STOP,
+    ops::BOTS_PERSONAL_PAUSE,
+    ops::BOTS_PERSONAL_REMOVE,
+    ops::BOTS_MEMORY_PROPOSE,
     ops::DELIVERY_TRAIN_HOLD,
     ops::DELIVERY_CONFIG_PROPOSE,
     ops::DELIVERY_QUARANTINE_PROPOSE,

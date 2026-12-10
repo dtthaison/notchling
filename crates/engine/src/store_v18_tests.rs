@@ -35,6 +35,7 @@ const TABLES: &[&str] = &[
     "bot_issues",
     "bot_marks",
     "bot_outputs",
+    "bot_personal",
     "bot_poll",
     "bot_priority",
     "bot_projects",
@@ -44,6 +45,7 @@ const TABLES: &[&str] = &[
     "bot_reviews",
     "bot_run_sessions",
     "bot_runs",
+    "bot_souls",
     "bot_triggers",
     "bot_verdicts",
     "consents",
@@ -96,7 +98,7 @@ fn a_database_at_17_gets_the_issue_tables_at_18() {
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("version");
-    assert_eq!(version, 19);
+    assert_eq!(version, 21);
     assert_eq!(shape(&old), shape(&fresh));
     assert_eq!(
         names(&old, "index", "sqlite_autoindex_%"),

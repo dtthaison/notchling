@@ -155,6 +155,15 @@ fn tool_word(row: &Consent) -> &'static str {
     }
 }
 
+fn bot_title(row: &Consent, who: &str) -> String {
+    match row.change.get("action").and_then(Value::as_str) {
+        Some("say") => format!("{who} asks to message your bot"),
+        Some("remember") => format!("{who} asks your bot to remember a note"),
+        Some("remove") => format!("{who} asks to remove a broken bot record"),
+        _ => format!("{who} asks to set up a bot"),
+    }
+}
+
 fn account_title(row: &Consent, who: &str) -> String {
     let tool = tool_word(row);
     match row.change.get("action").and_then(Value::as_str) {
@@ -185,7 +194,7 @@ pub fn title_of(row: &Consent) -> String {
         INSTALL => format!("{who} asks to set up Notchling"),
         COST_PROFILE => format!("{who} asks to change the Cost Profile"),
         MODEL => format!("{who} asks to download a model"),
-        BOT_CHANGE => format!("{who} asks to set up a bot"),
+        BOT_CHANGE => bot_title(row, who),
         WORK_APPROVE => format!("{who} asks to start a work item"),
         WORK_REJECT => format!("{who} asks to close a work item"),
         WORK_RETRY => format!("{who} asks to retry a work item"),

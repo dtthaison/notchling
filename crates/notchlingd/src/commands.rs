@@ -704,6 +704,8 @@ const SCOPE: &str = "It changes what an agent may see.";
 const VERDICT: &str =
     "The rating is the user's measure of the reviewer: an agent would mark its own work useful.";
 
+const BOT: &str = "The owner decides a bot's soul, memory and resume.";
+
 pub const USER_ONLY: &[UserOnly] = &[
     only("session.permission", "Answer a permission prompt", PROMPT),
     only("agy.permission", "Answer a permission prompt", PROMPT),
@@ -740,6 +742,11 @@ pub const USER_ONLY: &[UserOnly] = &[
     ),
     only("organizations.delete", "Delete an organization", SCOPE),
     only("bots.feedback", "Rate a review's findings", VERDICT),
+    only("bots.personal.install", "Set up a personal bot", BOT),
+    only("bots.personal.resume", "Resume a personal bot", BOT),
+    only("bots.soul.apply", "Change a bot's soul", BOT),
+    only("bots.memory.apply", "Change a bot's memory", BOT),
+    only("bots.memory.undo", "Undo a bot's memory change", BOT),
 ];
 
 pub struct Internal {
