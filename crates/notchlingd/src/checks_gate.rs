@@ -1,3 +1,4 @@
+use crate::acting_ops::Room;
 use crate::checks_gate_run::{post, GateBoard, Runs, Tree, Waited};
 use crate::checks_ops::{project_path, ChecksOps};
 use crate::inbox_ops::{InboxOps, Responder};
@@ -8,7 +9,7 @@ use notchling_engine::checks::gate::{
 };
 use notchling_engine::checks::runner::RunResult;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
-use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode};
+use notchling_local_api::{topics, ApiError, Caller, ClientKind, ErrorCode};
 use notchling_locale as t;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -43,6 +44,7 @@ pub struct Gate {
     pub(crate) runs: Runs,
     pub(crate) tree: OnceLock<Tree>,
     pub(crate) board: OnceLock<GateBoard>,
+    pub(crate) room: OnceLock<Arc<dyn Room>>,
 }
 
 impl Gate {
@@ -256,12 +258,16 @@ impl ChecksOps {
         let outcome = match waited {
             Waited::Busy => Outcome::Pass(PassReason::Busy),
             Waited::Running => {
+                if self.gate.runs.timed_out(&project) {
+                    self.raise_slow(&project, wait.as_secs());
+                }
                 self.book()
                     .timed_out(session, settings.on_timeout, wait.as_secs(), max)
             }
             Waited::Done(Err(error)) => return Ok(pass(pass_for_error(&error))),
             Waited::Done(Ok(reply)) => match parse_result(&reply) {
                 Some(result) => {
+                    self.gate.runs.finished(&project);
                     let mut book = self.book();
                     if let Some(tree) = tree.as_deref() {
                         book.unchanged(session, tree);
@@ -280,6 +286,17 @@ impl ChecksOps {
 
     pub fn link_board(&self, board: GateBoard) {
         let _ = self.gate.board.set(board);
+    }
+
+    pub fn link_room(&self, room: Arc<dyn Room>) {
+        let _ = self.gate.room.set(room);
+    }
+
+    fn note(&self, row: Value) {
+        if let Some(room) = self.gate.room.get() {
+            room.publish(topics::SESSIONS, topics::CHECKS_GATE, &row);
+        }
+        Gate::push(&self.gate.last, row, MAX_UP);
     }
 
     fn book(&self) -> std::sync::MutexGuard<'_, GateBook> {
@@ -319,11 +336,7 @@ impl ChecksOps {
         }
         match outcome {
             Outcome::Pass(why) => {
-                Gate::push(
-                    &self.gate.last,
-                    row("pass", json!({"why": why.as_str()})),
-                    MAX_UP,
-                );
+                self.note(row("pass", json!({"why": why.as_str()})));
                 pass(why)
             }
             Outcome::Block {
@@ -331,14 +344,10 @@ impl ChecksOps {
                 attempt,
                 fingerprint,
             } => {
-                Gate::push(
-                    &self.gate.last,
-                    row(
-                        "block",
-                        json!({"reason": reason, "attempt": attempt, "fingerprint": fingerprint}),
-                    ),
-                    MAX_UP,
-                );
+                self.note(row(
+                    "block",
+                    json!({"reason": reason, "attempt": attempt, "fingerprint": fingerprint}),
+                ));
                 json!({"gate": {"verdict": "block", "reason": reason, "attempt": attempt}})
             }
             Outcome::GaveUp {
@@ -346,11 +355,10 @@ impl ChecksOps {
                 attempts,
                 card,
             } => {
-                Gate::push(
-                    &self.gate.last,
-                    row("gave_up", json!({"reason": summary, "attempt": attempts})),
-                    MAX_UP,
-                );
+                self.note(row(
+                    "gave_up",
+                    json!({"reason": summary, "attempt": attempts}),
+                ));
                 if card {
                     let now = (self.clock)();
                     let id = format!("{CARD_PREFIX}{session}:{now}");

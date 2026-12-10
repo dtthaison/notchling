@@ -392,6 +392,7 @@ pub mod topics {
     pub const SESSIONS_CHANGED: &str = "sessions.changed";
     pub const SESSIONS_REMOTE_SHELL: &str = "sessions.remote.shell";
     pub const SESSIONS_REMOTE_CODEX: &str = "sessions.remote.codex";
+    pub const CHECKS_GATE: &str = "checks.gate";
     pub const PROMPTS: &str = "prompts";
     pub const PROMPT_PENDING: &str = "prompt.pending";
     pub const PROMPT_RESOLVED: &str = "prompt.resolved";

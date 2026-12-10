@@ -17,6 +17,7 @@ impl Wired {
         checks.link_claude_settings(layout.claude_dir.join("settings.json"));
         checks.link_tree(std::sync::Arc::new(crate::checks_gate_run::git_tree));
         checks.link_board(self.bridge.gate_board());
+        checks.link_room(self.acting.room.clone());
         checks
     }
 }

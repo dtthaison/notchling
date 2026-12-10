@@ -142,6 +142,10 @@ inbox-checks-gate-title = Checks still failing · { $project }
 inbox-checks-gate-pause = Pause Gate for This Session
 # Button on that card: close it and leave the gate as it is.
 inbox-checks-gate-dismiss = Dismiss
+# Title of an Inbox card: the project's fast checks ran past Gate on Stop's wait three times in a row. $project is the project's folder name.
+inbox-checks-gate-slow-title = Fast checks too slow · { $project }
+# Detail of that card. $seconds is how long Gate on Stop waits.
+inbox-checks-gate-slow-detail = The fast set ran past { $seconds } s three times in a row, so agents ended their turns before it finished. Move the slowest step to the full set.
 # Title of an Inbox notice: Notchling could not read a tool's usage, so maintainer bots do not start model runs with it. $tool is the tool, such as Claude Code.
 inbox-bots-unreadable-title = Maintainer bots cannot read the usage of { $tool }
 # The line under that title: what happens next.

@@ -386,6 +386,61 @@ fn the_phone_board_gets_the_last_answer_of_each_session() {
         .starts_with("Checks failed:"));
 }
 
+#[derive(Default)]
+struct Feed(std::sync::Mutex<Vec<(String, String, Value)>>);
+
+impl crate::acting_ops::Room for Feed {
+    fn publish(&self, topic: &str, event: &str, data: &Value) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).push((
+            topic.to_string(),
+            event.to_string(),
+            data.clone(),
+        ));
+    }
+    fn can_answer(&self) -> bool {
+        true
+    }
+    fn can_follow(&self, _: &str) -> bool {
+        true
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn every_answer_goes_on_the_session_stream() {
+    let r = rig("feed", FAILING);
+    let feed = Arc::new(Feed::default());
+    r.checks.link_room(feed.clone());
+    r.turn_on();
+    approve(&r);
+    r.stop(false);
+    let rows = feed.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(rows.len(), 1);
+    let (topic, event, data) = &rows[0];
+    assert_eq!(topic, notchling_local_api::topics::SESSIONS);
+    assert_eq!(event, notchling_local_api::topics::CHECKS_GATE);
+    assert_eq!(data["session"], "s1");
+    assert_eq!(data["verdict"], "block");
+    assert_eq!(data["attempt"], 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_pass_goes_on_the_session_stream_and_a_gate_off_stays_quiet() {
+    let r = rig("feed-pass", PASSING);
+    let feed = Arc::new(Feed::default());
+    r.checks.link_room(feed.clone());
+    r.stop(false);
+    assert!(feed.0.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+    r.turn_on();
+    approve(&r);
+    r.stop(false);
+    let rows = feed.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].2["verdict"], "pass");
+    assert_eq!(rows[0].2["why"], "green");
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn a_failure_is_never_passed_as_unchanged() {
@@ -430,4 +485,39 @@ fn a_finished_run_for_an_older_tree_is_dropped() {
     .ok();
     approve(&r);
     assert_eq!(why(&r.stop_within(false, 30_000)), "green");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn three_timeouts_in_a_row_raise_one_slow_card() {
+    let r = rig("slow", SLOW_FAILING);
+    r.turn_on();
+    approve(&r);
+    let cards = |r: &Rig| {
+        r.checks
+            .call(
+                &caller(Tier::Agent, ClientKind::Cli),
+                ops::CHECKS_GATE_STATUS,
+                &json!({}),
+            )
+            .unwrap()["cards"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    };
+    assert_eq!(why(&r.stop_within(false, 50)), "timeout");
+    assert_eq!(why(&r.stop_within(false, 50)), "timeout");
+    assert!(cards(&r).is_empty());
+    assert_eq!(why(&r.stop_within(false, 50)), "timeout");
+    let raised = cards(&r);
+    assert_eq!(raised.len(), 1, "{raised:?}");
+    assert_eq!(raised[0]["kind"], "checks_gate_slow");
+}
+
+#[test]
+fn the_slow_card_names_the_project_and_only_dismisses() {
+    let item = crate::checks_gate_run::slow_item("checks-gate-slow:/p/app:1", "/p/app", 60, 1);
+    assert!(item.title.contains("app"), "{}", item.title);
+    assert!(item.detail.contains("60"), "{}", item.detail);
+    assert_eq!(item.actions.len(), 1);
 }
