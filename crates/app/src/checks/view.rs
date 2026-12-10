@@ -126,6 +126,80 @@ impl ChecksView {
             Ok(reply) => view.model.set_cards(&reply),
             Err(failure) => view.model.failed(&failure.message),
         });
+        self.ask(wire::gate_status(), cx, |view, reply| {
+            if let Ok(reply) = reply {
+                view.model.set_gate(&reply);
+            }
+        });
+    }
+
+    fn flip_gate(&mut self, cx: &mut Context<Self>) {
+        let Some((project, on)) = self.model.begin_gate() else {
+            return;
+        };
+        cx.notify();
+        self.ask(wire::gate_set(&project, on), cx, |view, reply| {
+            view.model.gated(reply.map_err(|f| f.message));
+        });
+    }
+
+    fn gate_card(&self, project: &str, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let on = self.model.gate_is_on(project);
+        let (text, kind) = if on {
+            (t::settings::checks_gate_turn_off(), ButtonKind::Secondary)
+        } else {
+            (t::settings::checks_gate_turn_on(), ButtonKind::Primary)
+        };
+        let state = if self.model.gate_busy || self.actions.is_none() {
+            PartState::Disabled
+        } else {
+            PartState::Rest
+        };
+        let mut flip = button("checks-gate", text, kind, state, a);
+        if state == PartState::Rest {
+            flip = flip.on_click(cx.listener(|this, _, _, cx| this.flip_gate(cx)));
+        }
+        let dot_kind = if on { Dot::Good } else { Dot::Muted };
+        let mut words = div()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(dot(dot_kind, a))
+                    .child(label(
+                        t::settings::checks_gate_title(),
+                        TypeRole::Heading,
+                        Ink::Text,
+                        a,
+                    )),
+            )
+            .child(label(
+                t::settings::checks_gate_intro(),
+                TypeRole::Meta,
+                Ink::TextFaint,
+                a,
+            ));
+        if on && self.model.needs_slot() {
+            words = words.child(label(
+                t::settings::checks_gate_needs_hook(),
+                TypeRole::Meta,
+                Ink::Needs,
+                a,
+            ));
+        }
+        card(a).p(px(SPACE[2])).child(
+            div()
+                .flex()
+                .items_start()
+                .justify_between()
+                .gap(px(8.0))
+                .child(words)
+                .child(flip),
+        )
     }
 
     fn rescan(&mut self, cx: &mut Context<Self>) {
@@ -251,6 +325,7 @@ impl Render for ChecksView {
                 .child(head)
                 .child(rescan),
         );
+        page = page.child(self.gate_card(&card.project, a, cx));
         if self.model.scanning {
             page = page.child(label(
                 t::settings::checks_scanning(),

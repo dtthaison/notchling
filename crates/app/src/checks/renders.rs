@@ -35,5 +35,6 @@ pub fn model() -> ChecksModel {
         cards: vec![card],
         load: Load::Ready,
         scanning: false,
+        ..ChecksModel::default()
     }
 }

@@ -625,6 +625,7 @@ pub fn hooks(shown: Shown) -> HooksShown {
             hook("PreToolUse", "Bash|Read|Agent", "notchling", true),
             hook("SubagentStart", "*", "notchling", true),
             hook("SubagentStop", "*", "notchling", true),
+            hook("Stop", "*", "notchling", true),
         ],
     };
     let reply = json!({"on": false, "applied": false,
@@ -910,9 +911,9 @@ mod tests {
         let untrusted = new_session(Shown::TrustFolderAgent);
         assert_eq!(untrusted.stage, Stage::Untrusted);
         assert_eq!(banners().all().len(), 4);
-        assert_eq!(hooks(Shown::SettingsAgents).lines().len(), 9);
-        assert_eq!(hooks(Shown::SettingsAgentsPartial).lines().len(), 10);
-        assert_eq!(hooks(Shown::SettingsAgentsEmpty).lines().len(), 9);
+        assert_eq!(hooks(Shown::SettingsAgents).lines().len(), 10);
+        assert_eq!(hooks(Shown::SettingsAgentsPartial).lines().len(), 11);
+        assert_eq!(hooks(Shown::SettingsAgentsEmpty).lines().len(), 10);
         assert_eq!(hooks(Shown::SettingsAgentsDetached), HooksShown::Detached);
         assert_eq!(page(Shown::Settings), Page::General);
         assert_eq!(

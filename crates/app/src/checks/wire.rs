@@ -10,6 +10,20 @@ pub fn scorecards() -> Request {
     }
 }
 
+pub fn gate_status() -> Request {
+    Request {
+        op: ops::CHECKS_GATE_STATUS,
+        args: json!({}),
+    }
+}
+
+pub fn gate_set(project: &str, on: bool) -> Request {
+    Request {
+        op: ops::CHECKS_GATE_SET,
+        args: json!({ "path": project, "on": on }),
+    }
+}
+
 pub fn scan(project: &str) -> Request {
     Request {
         op: ops::CHECKS_SCAN,

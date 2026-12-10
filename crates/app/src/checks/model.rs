@@ -42,6 +42,9 @@ pub struct ChecksModel {
     pub chosen: Option<String>,
     pub load: Load,
     pub scanning: bool,
+    pub gate_on: std::collections::BTreeSet<String>,
+    pub slot: Option<bool>,
+    pub gate_busy: bool,
 }
 
 pub fn layer_title(layer: Layer) -> &'static str {
@@ -245,5 +248,62 @@ impl ChecksModel {
 
     pub fn projects(&self) -> Vec<String> {
         self.cards.iter().map(|c| c.project.clone()).collect()
+    }
+
+    fn gate_row(&mut self, row: &Value) {
+        let Some(project) = row.get("project").and_then(Value::as_str) else {
+            return;
+        };
+        if row.get("on").and_then(Value::as_bool) == Some(true) {
+            self.gate_on.insert(project.to_owned());
+        } else {
+            self.gate_on.remove(project);
+        }
+    }
+
+    pub fn set_gate(&mut self, reply: &Value) {
+        self.gate_on.clear();
+        for row in reply
+            .get("projects")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            self.gate_row(row);
+        }
+        self.slot = reply.get("slot").and_then(Value::as_bool);
+    }
+
+    pub fn gated(&mut self, reply: Result<Value, String>) {
+        self.gate_busy = false;
+        match reply {
+            Ok(reply) => {
+                if let Some(row) = reply.get("project") {
+                    self.gate_row(row);
+                }
+                if let Some(slot) = reply.get("slot").and_then(Value::as_bool) {
+                    self.slot = Some(slot);
+                }
+            }
+            Err(why) => self.load = Load::Failed(why),
+        }
+    }
+
+    pub fn gate_is_on(&self, project: &str) -> bool {
+        self.gate_on.contains(project)
+    }
+
+    pub fn begin_gate(&mut self) -> Option<(String, bool)> {
+        if self.gate_busy {
+            return None;
+        }
+        let project = self.chosen.clone()?;
+        self.gate_busy = true;
+        let on = !self.gate_is_on(&project);
+        Some((project, on))
+    }
+
+    pub fn needs_slot(&self) -> bool {
+        self.slot == Some(false) && !self.gate_on.is_empty()
     }
 }

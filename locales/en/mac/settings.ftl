@@ -531,7 +531,7 @@ settings-hook-guard-start = Tells the cost guard a helper started, so it can cou
 settings-hook-guard-stop = Tells the cost guard a helper stopped, so it stops counting it.
 
 # What the Gate on Stop hook does when the agent ends a turn.
-settings-hook-gate-stop = Runs the project's fast checks when the agent ends a turn, and sends failures back to it. Off until you turn on Gate on Stop for a project.
+settings-hook-gate-stop = Runs the fast checks of a project with Gate on Stop on when the agent ends a turn.
 
 # Shown above the hooks when the settings file was left alone because it is not valid JSON.
 settings-hooks-refused-invalid-json = { -brand-claude-code }'s settings.json was left alone: it isn't valid JSON.
@@ -1586,6 +1586,21 @@ settings-checks-not-applicable = Doesn't apply
 
 # Shown when the project had more files than are read.
 settings-checks-cut = Only the first 200,000 files were read.
+
+# Title of the per-project switch that runs the fast set when an agent ends a turn.
+settings-checks-gate-title = Gate on Stop
+
+# Under the Gate on Stop title.
+settings-checks-gate-intro = When an agent ends a turn, run this project's fast set. If it fails, the agent is sent back to fix it, at most 3 times.
+
+# Button that turns Gate on Stop on for the chosen project.
+settings-checks-gate-turn-on = Turn On
+
+# Button that turns Gate on Stop off for the chosen project.
+settings-checks-gate-turn-off = Turn Off
+
+# Shown when a project has the gate on but Claude Code's Stop hook isn't installed yet.
+settings-checks-gate-needs-hook = Install Hook in Settings > Agents to add the Stop hook.
 
 # When the scorecard was read; $at is a date and time.
 settings-checks-scanned-at = Read { $at }
