@@ -68,6 +68,7 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
         reply_limits: true,
         quota_switch: None,
         confine: false,
+        end_checks: None,
         tools_off: false,
     }
 }

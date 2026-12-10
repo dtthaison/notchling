@@ -1,0 +1,79 @@
+use super::*;
+use crate::delegate::deps::Ended;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn with_checks(answer: Option<Ended>) -> (Rig, Arc<AtomicUsize>) {
+    let mut rig = rig(AcpFake::new());
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    rig.deps.end_checks = Some(Arc::new(move |_folder: &std::path::Path| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        answer.clone()
+    }));
+    (rig, calls)
+}
+
+#[test]
+fn a_write_job_whose_full_set_fails_exits_1_with_checks_failed() {
+    let (rig, calls) = with_checks(Some(Ended::Failed(
+        "Checks failed: unit failed: 2 failed".into(),
+    )));
+    let ran = delegate(
+        &rig,
+        &["codex", "--write", "--json", "--", "fix", "it"],
+        None,
+    );
+    assert_eq!(ran.code, 1, "{}", ran.err);
+    let v: Value = serde_json::from_str(ran.out.trim()).unwrap();
+    assert_eq!(v["ok"], false);
+    assert_eq!(v["code"], CHECKS_FAILED);
+    assert_eq!(v["error"], "Checks failed: unit failed: 2 failed");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_green_full_set_or_no_approved_set_leaves_the_job_as_it_was() {
+    for answer in [Some(Ended::Green), None] {
+        let (rig, calls) = with_checks(answer);
+        let ran = delegate(
+            &rig,
+            &["codex", "--write", "--json", "--", "fix", "it"],
+            None,
+        );
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        let v: Value = serde_json::from_str(ran.out.trim()).unwrap();
+        assert_eq!(v["ok"], true);
+        assert!(v.get("code").is_none());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[test]
+fn no_checks_and_read_only_jobs_never_run_the_set() {
+    let failed = || Some(Ended::Failed("Checks failed: x failed".into()));
+    let (rig, calls) = with_checks(failed());
+    let ran = delegate(
+        &rig,
+        &["codex", "--write", "--no-checks", "--", "fix", "it"],
+        None,
+    );
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let (rig, calls) = with_checks(failed());
+    let ran = delegate(&rig, &["codex", "--", "review", "it"], None);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn no_checks_survives_the_round_trip_of_the_arguments() {
+    let parsed = options::parse(
+        &words(&["codex", "--write", "--no-checks", "--", "go"]),
+        Path::new("/"),
+        None,
+    )
+    .unwrap();
+    assert!(parsed.no_checks);
+    assert!(options::to_args(&parsed).contains(&"--no-checks".to_string()));
+}

@@ -1,6 +1,6 @@
 use super::agy_evidence::EditEvidence;
 use super::agy_trust::{self, Trusted};
-use super::deps::Deps;
+use super::deps::{Deps, Ended};
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
+
+pub const CHECKS_FAILED: &str = "checks_failed";
 
 #[path = "command_quota.rs"]
 mod quota_run;
@@ -136,6 +138,16 @@ pub fn run(
         outcome.error = Some(notchling_locale::delegate::declined_no_edits().into());
         outcome.code = Some("declined_no_edits".into());
         outcome.wrapped_up = false;
+    }
+    if options.write && !parsed.no_checks && outcome.exit_code() == 0 {
+        let ended = deps
+            .end_checks
+            .as_ref()
+            .and_then(|check| check(Path::new(&options.folder)));
+        if let Some(Ended::Failed(summary)) = ended {
+            outcome.error = Some(summary);
+            outcome.code = Some(CHECKS_FAILED.into());
+        }
     }
     if let Some(recorder) = &recorder {
         recorder.finish(&outcome, stop.load(Ordering::SeqCst), now_secs());

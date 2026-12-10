@@ -187,8 +187,8 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "delegate",
-        "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --reason <text> --json] -- <prompt>",
-        "hand a job to another tool and retry once after a quota switch (read-only unless --write); claude runs on a Claude account turned on in Settings, Delegation; agy --account runs a read-only job on a saved Antigravity login",
+        "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --reason <text> --json --no-checks] -- <prompt>",
+        "hand a job to another tool and retry once after a quota switch (read-only unless --write); a --write job of a project with an approved full set ends on it, a failure exits 1 with code checks_failed unless --no-checks; claude runs on a Claude account turned on in Settings, Delegation; agy --account runs a read-only job on a saved Antigravity login",
         &[
             acts("delegate.begin"),
             acts("delegate.end"),

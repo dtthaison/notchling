@@ -67,6 +67,7 @@ pub struct Parsed {
     pub json: bool,
     pub account: Option<String>,
     pub reason: Option<String>,
+    pub no_checks: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,7 +87,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--reason <text>] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--reason <text>] [--no-checks] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -151,6 +152,9 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     }
     if parsed.json {
         list.push("--json".to_string());
+    }
+    if parsed.no_checks {
+        list.push("--no-checks".to_string());
     }
     list.push("--".to_string());
     list.push(o.prompt.clone());
@@ -228,6 +232,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         commands: Vec::new(),
     };
     let mut json = false;
+    let mut no_checks = false;
     let mut account: Option<String> = None;
     let mut reason: Option<String> = None;
     let mut words: Vec<String> = Vec::new();
@@ -242,6 +247,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             "--write" => options.write = true,
             "--map" => options.map = true,
             "--json" => json = true,
+            "--no-checks" => no_checks = true,
             "--model" | "--effort" | "--folder" | "--out" | "--session" | "--timeout"
             | "--prompt-file" | "--account" | "--commands" | "--reason" => {
                 let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
@@ -309,6 +315,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         json,
         account,
         reason,
+        no_checks,
     })
 }
 

@@ -263,6 +263,7 @@ mod daemon_wiring_setup;
 pub mod daemon_wiring_updates;
 mod delegate_agy_cli;
 mod delegate_agy_ops;
+pub mod delegate_checks;
 mod delegate_claude_cli;
 mod delegate_claude_ops;
 mod delegate_claude_pids;

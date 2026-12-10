@@ -20,6 +20,14 @@ pub type ClaudeStarted = Arc<dyn Fn(&ClaudeTarget, u32) -> bool + Send + Sync>;
 
 pub type Capture = Arc<dyn Fn(&Path, &[&str]) -> Option<String> + Send + Sync>;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ended {
+    Green,
+    Failed(String),
+}
+
+pub type EndChecks = Arc<dyn Fn(&Path) -> Option<Ended> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct Deps {
     pub codex_binary: Option<PathBuf>,
@@ -55,6 +63,7 @@ pub struct Deps {
     pub reply_limits: bool,
     pub tools_off: bool,
     pub confine: bool,
+    pub end_checks: Option<EndChecks>,
 }
 
 impl Deps {

@@ -189,6 +189,7 @@ pub fn run(args: &[String]) -> i32 {
     stop_on_signals(stop.clone());
     let mut deps = real::deps(&folders, stop.clone());
     deps.quota_switch = Some(quota_switch(&layout, &folders));
+    deps.end_checks = Some(crate::delegate_checks::end_checks(layout.socket.clone()));
     let reported = Arc::new(AtomicBool::new(false));
     let claimed = Arc::new(std::sync::Mutex::new(None));
     let last = Arc::new(std::sync::Mutex::new(None));
@@ -329,6 +330,7 @@ pub fn run(args: &[String]) -> i32 {
             reported.store(false, Ordering::SeqCst);
             let mut deps = real::deps(&folders, stop.clone());
             deps.quota_switch = Some(quota_switch(&layout, &folders));
+            deps.end_checks = Some(crate::delegate_checks::end_checks(layout.socket.clone()));
             deps.claude_target = Some(target);
             let socket = layout.socket.clone();
             deps.claude_started = Some(Arc::new(move |target, pid| {
