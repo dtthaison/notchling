@@ -84,7 +84,7 @@ fn source_of(from: &str) -> Result<(Bundle, &'static str, String), ApiError> {
         return Ok((b, "builtin", String::new()));
     }
     let path = Path::new(from);
-    if !path.is_absolute() || from.contains(':') {
+    if !path.is_absolute() {
         return Err(bad(FROM_USAGE).with_reason("skill_source"));
     }
     let b = skills::read_folder(path).map_err(|e| skill_refused(&e))?;
@@ -235,7 +235,7 @@ impl PersonalOps {
             return Ok((from.to_string(), true));
         }
         let path = Path::new(from);
-        if !path.is_absolute() || from.contains(':') {
+        if !path.is_absolute() {
             return Err(bad(FROM_USAGE).with_reason("skill_source"));
         }
         let outside = || {

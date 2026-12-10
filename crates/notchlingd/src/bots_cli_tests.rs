@@ -88,7 +88,9 @@ fn personal_bot_words_map_to_their_ops() {
     let (_, rel) = call(&["skill", "add", "assistant", "--from", "mine/plan"]);
     assert!(rel["from"]
         .as_str()
-        .is_some_and(|p| p.starts_with('/') && p.ends_with("mine/plan")));
+        .is_some_and(|p| {
+            std::path::Path::new(p).is_absolute() && std::path::Path::new(p).ends_with("mine/plan")
+        }));
     assert_eq!(
         call(&["journal", "assistant", "--day", "2026-12-09", "--run", "t1"]),
         (

@@ -57,7 +57,7 @@ fn personal(scanned: &Scanned, bot: &str) -> Value {
 }
 
 fn skill_from(from: &str) -> String {
-    if from.contains(':') || std::path::Path::new(from).is_absolute() {
+    if from.starts_with("builtin:") || std::path::Path::new(from).is_absolute() {
         return from.to_string();
     }
     std::env::current_dir()
