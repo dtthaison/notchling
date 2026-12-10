@@ -28,7 +28,9 @@ impl Family {
             "cost_profile" => Some(Family::Cost),
             "model" => Some(Family::Model),
             "bot_change" => Some(Family::Bots),
-            "endpoint" | "agent_mcp" | "claude_mcp" | "delivery_train" => Some(Family::Endpoint),
+            "endpoint" | "agent_mcp" | "claude_mcp" | "delivery_train" | "checks_approve" => {
+                Some(Family::Endpoint)
+            }
             other if super::consent_work::is_work(other) => Some(Family::Work),
             _ => None,
         }
@@ -394,6 +396,16 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-delivery-train-resume" => t::consent::delivery_train_resume(
             &clean(args, "project", 80)?,
             &clean(args, "held", 200)?,
+        ),
+        "consent-checks-approve" => t::consent::checks_approve(
+            &clean(args, "set", 64)?,
+            &clean(args, "project", 120)?,
+            &clean(args, "steps", 600)?,
+            &clean(args, "files", 300)?,
+            &clean(args, "hash", 64)?
+                .chars()
+                .take(12)
+                .collect::<String>(),
         ),
         "consent-cost-apply" => t::consent::cost_apply(count(args)?),
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),

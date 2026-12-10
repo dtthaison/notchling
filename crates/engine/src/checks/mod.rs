@@ -3,6 +3,7 @@ pub mod catalogue;
 pub mod config;
 pub mod detect;
 pub mod files;
+pub mod last_runs;
 pub mod model;
 pub mod packages;
 pub mod runner;

@@ -1,6 +1,7 @@
 use crate::checks_ops::{project_path, ChecksOps};
-use notchling_engine::checks::approvals::{Approval, Approvals};
+use notchling_engine::checks::approvals::{Approval, Approvals, SetState};
 use notchling_engine::checks::config::{self, Loaded, ResolvedSet};
+use notchling_engine::checks::last_runs::{LastRun, LastRuns};
 use notchling_engine::checks::runner::{run_set, sandbox_available, RunPlan};
 use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode};
 use serde_json::{json, Value};
@@ -34,7 +35,8 @@ pub struct Sets {
     temp_root: PathBuf,
     pub(crate) deny: Vec<PathBuf>,
     pub(crate) sandbox: AtomicBool,
-    last: Mutex<BTreeMap<(String, String), Value>>,
+    runs: Option<LastRuns>,
+    last: Mutex<BTreeMap<(String, String), LastRun>>,
     running: Mutex<BTreeSet<String>>,
     counter: AtomicU64,
 }
@@ -51,6 +53,7 @@ impl Sets {
         }
         Sets {
             approvals: data_dir.map(Approvals::new),
+            runs: data_dir.map(LastRuns::new),
             temp_root: std::env::temp_dir().join("notchling-checks"),
             deny,
             sandbox: AtomicBool::new(sandbox_available()),
@@ -66,12 +69,31 @@ impl Sets {
             .ok_or_else(|| ApiError::internal("checks has no data folder"))
     }
 
-    fn last_run(&self, project: &str, set: &str) -> Option<Value> {
+    pub(crate) fn approvals_ref(&self) -> Option<&Approvals> {
+        self.approvals.as_ref()
+    }
+
+    pub(crate) fn last_run(&self, project: &str, set: &str) -> Option<LastRun> {
+        if let Some(runs) = &self.runs {
+            return runs.get(project, set);
+        }
         self.last
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(&(project.to_string(), set.to_string()))
             .cloned()
+    }
+
+    fn keep_run(&self, project: &str, set: &str, run: LastRun) {
+        if let Some(runs) = &self.runs {
+            if runs.put(project, set, run.clone()).is_ok() {
+                return;
+            }
+        }
+        self.last
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert((project.to_string(), set.to_string()), run);
     }
 }
 
@@ -90,7 +112,7 @@ impl Drop for RunningGuard<'_> {
     }
 }
 
-fn required_path(args: &Value, op: &str) -> Result<PathBuf, ApiError> {
+pub(crate) fn required_path(args: &Value, op: &str) -> Result<PathBuf, ApiError> {
     project_path(args)?.ok_or_else(|| {
         ApiError::bad_request(format!(
             "{op} takes {{\"path\": an absolute project folder}}"
@@ -98,7 +120,7 @@ fn required_path(args: &Value, op: &str) -> Result<PathBuf, ApiError> {
     })
 }
 
-fn set_name(args: &Value) -> Result<String, ApiError> {
+pub(crate) fn set_name(args: &Value) -> Result<String, ApiError> {
     match args.get("set") {
         None | Some(Value::Null) => Ok(DEFAULT_SET.to_string()),
         Some(Value::String(s)) if !s.is_empty() && s.len() <= 64 => Ok(s.clone()),
@@ -106,7 +128,10 @@ fn set_name(args: &Value) -> Result<String, ApiError> {
     }
 }
 
-fn find<'a>(loaded: &'a Loaded, name: &str) -> Result<(&'a ResolvedSet, &'a str), ApiError> {
+pub(crate) fn find<'a>(
+    loaded: &'a Loaded,
+    name: &str,
+) -> Result<(&'a ResolvedSet, &'a str), ApiError> {
     if let Some(error) = &loaded.error {
         return Err(
             ApiError::bad_request(format!("{}: {error}", config::CONFIG_PATH))
@@ -134,12 +159,18 @@ fn find<'a>(loaded: &'a Loaded, name: &str) -> Result<(&'a ResolvedSet, &'a str)
         .with_data(json!({"reason": "no_set"})))
 }
 
-fn state_of(approved: Option<&Approval>, hash: &str) -> &'static str {
-    match approved {
-        None => "not_approved",
-        Some(a) if a.hash == hash => "approved",
-        Some(_) => "changed",
-    }
+pub(crate) fn state_of(approved: Option<&Approval>, hash: &str) -> &'static str {
+    SetState::of(approved, hash).as_str()
+}
+
+pub(crate) fn files_of(set: &ResolvedSet) -> Value {
+    let mut files = vec![json!({"path": config::CONFIG_PATH})];
+    files.extend(
+        set.scripts
+            .iter()
+            .map(|(path, sha)| json!({"path": path, "sha256": sha})),
+    );
+    Value::Array(files)
 }
 
 fn answerer(caller: &Caller) -> &'static str {
@@ -171,6 +202,7 @@ impl ChecksOps {
                         "writes": set.writes,
                         "scripts": set.scripts,
                         "steps": set.steps,
+                        "files": files_of(set),
                     });
                     if let Some(a) = approved {
                         row["approvedHash"] = json!(a.hash);
@@ -178,7 +210,7 @@ impl ChecksOps {
                         row["approvedBy"] = json!(a.by);
                     }
                     if let Some(last) = self.sets.last_run(&project, &set.name) {
-                        row["lastRun"] = last;
+                        row["lastRun"] = json!(last);
                     }
                     row
                 }
@@ -302,18 +334,8 @@ impl ChecksOps {
         let result = run_set(set, &plan, &|n| std::env::var(n).ok(), &still_approved);
         let _ = std::fs::remove_dir_all(&temp);
         let run = json!({"at": at, "hash": hash, "result": result});
-        let summary = json!({
-            "at": at,
-            "verdict": result.verdict,
-            "ms": result.ms,
-            "sandboxed": result.sandboxed,
-            "steps": result.steps.iter().map(|s| json!({"id": s.id, "verdict": s.verdict, "ms": s.ms})).collect::<Vec<_>>(),
-        });
         self.sets
-            .last
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert((project, name), summary);
+            .keep_run(&project, &name, LastRun::of(&at, hash, &result));
         Ok(json!({"run": run}))
     }
 }

@@ -1,9 +1,9 @@
 use super::alerts::alert_actions;
 use super::kinds::{
-    spec, ACCOUNT, AGENT_MCP, BOT_CHANGE, CLAUDE_MCP, CLUSTER, COST_PROFILE, DELIVERY_TRAIN,
-    DISPATCH, ENDPOINT, INSTALL, JOB, JOB_STOP, MACHINE, MODEL, OUTPUT_CHANGE, PLAN,
-    SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY,
-    WORK_REJECT, WORK_RETRY, WORK_STEER,
+    spec, ACCOUNT, AGENT_MCP, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP, CLUSTER, COST_PROFILE,
+    DELIVERY_TRAIN, DISPATCH, ENDPOINT, INSTALL, JOB, JOB_STOP, MACHINE, MODEL, OUTPUT_CHANGE,
+    PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE, WORK_APPROVE,
+    WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use super::model::{AnswerOn, Consent};
 use crate::inbox::{Action, ActionId, Item, Kind, Place, Source, State};
@@ -206,6 +206,7 @@ pub fn title_of(row: &Consent) -> String {
         AGENT_MCP => format!("{who} asks to change a Notchling Agent MCP server"),
         CLAUDE_MCP => format!("{who} asks to change a Claude Code MCP server"),
         DELIVERY_TRAIN => format!("{who} asks to turn on the delivery train"),
+        CHECKS_APPROVE => format!("{who} asks you to approve a check set"),
         _ => format!("{who} asks for your yes"),
     };
     cut(&text, TITLE_CHARS)
@@ -234,7 +235,7 @@ pub fn detail_of(row: &Consent) -> String {
         DISPATCH | JOB | JOB_STOP => job_detail(row),
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE
         | WORK_APPROVE | WORK_REJECT | WORK_RETRY | WORK_PRIORITY | WORK_STEER | PLAN
-        | OUTPUT_CHANGE | ENDPOINT | AGENT_MCP | DELIVERY_TRAIN | CLAUDE_MCP => {
+        | OUTPUT_CHANGE | ENDPOINT | AGENT_MCP | DELIVERY_TRAIN | CLAUDE_MCP | CHECKS_APPROVE => {
             "Open the card on your Mac to read what it would do.".to_string()
         }
         _ => String::new(),

@@ -21,6 +21,21 @@ settings-page-activity = Activity
 # Page in the Settings Sidebar: how each project's changes reach its default branch.
 settings-page-delivery = Delivery
 
+# Page in the Settings Sidebar: each project's scorecard and check sets, which sets are approved on this Mac, and their last run.
+settings-page-checks = Checks
+
+# Row on the Checks page: the project's scorecard of the seven layers.
+settings-checks-scorecard = Scorecard
+
+# Row on the Checks page: the check sets a project defines, each with its steps.
+settings-checks-sets = Check Sets
+
+# Row on the Checks page: whether each set is approved on this Mac.
+settings-checks-approval = Approval
+
+# Row on the Checks page: the last run of each set.
+settings-checks-last-run = Last Run
+
 # Page in the Settings Sidebar: every setting that is no longer at its default value. Its count is how many.
 settings-page-changed = Changed
 
@@ -1536,6 +1551,18 @@ settings-about-agent-share-claude-skills = Lets { -brand-notchling } Agent use y
 
 # Under Use Chrome.
 settings-about-claude-use-chrome = Starts new { -brand-claude-code } sessions with your Chrome.
+
+# Under Scorecard on the Checks page.
+settings-about-checks-scorecard = Shows which of the seven layers of checks each project has, and what is missing.
+
+# Under Check Sets on the Checks page.
+settings-about-checks-sets = Lists each project's check sets from .notchling/checks.json and the steps they run.
+
+# Under Approval on the Checks page.
+settings-about-checks-approval = Shows whether a set is approved on this Mac, changed since, or never approved.
+
+# Under Last Run on the Checks page.
+settings-about-checks-last-run = Shows each set's last run here: its result, when it ran and how long it took.
 
 # Under Keep Notchling's skills up to date.
 settings-about-skills-auto-update = Updates { -brand-notchling }'s skills and hooks when it starts.

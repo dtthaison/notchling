@@ -487,3 +487,18 @@ fn a_delivery_train_card_says_what_turns_on_and_why_it_was_held() {
         "Resume the delivery train for octo/hello. It was held: three builds failed in a row."
     );
 }
+
+#[test]
+fn a_check_set_card_shows_the_steps_the_files_and_the_hash_it_is_bound_to() {
+    let args = json!({
+        "set": "fast",
+        "project": "/Users/me/app",
+        "steps": "lint: cargo clippy; test: cargo test",
+        "files": ".notchling/checks.json, scripts/check.sh",
+        "hash": "0123456789abcdef0123456789abcdef",
+    });
+    assert_eq!(
+        fact_line_of("consent-checks-approve", &args),
+        "Approve the fast check set of /Users/me/app on this Mac. Steps: lint: cargo clippy; test: cargo test. Files hashed: .notchling/checks.json, scripts/check.sh. Approval holds only for SHA-256 0123456789ab; any change to these files needs a new one."
+    );
+}

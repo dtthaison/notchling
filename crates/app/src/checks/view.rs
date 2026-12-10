@@ -278,7 +278,7 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<AnyView> {
     Some(
         cx.new(|_| {
             SettingsView::new(None, acts)
-                .with_page(Page::Delivery)
+                .with_page(Page::Checks)
                 .with_checks(checks)
         })
         .into(),
