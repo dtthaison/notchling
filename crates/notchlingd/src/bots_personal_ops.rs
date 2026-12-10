@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use notchling_engine::bots::personal::brain::{Choice, Hold};
+use notchling_engine::bots::personal::episodes::Episodes;
 use notchling_engine::bots::personal::memory::{Core, MemError, Memory, Source, Written};
 use notchling_engine::bots::personal::soul::{ASSISTANT_DEF, ASSISTANT_SOUL};
 use notchling_engine::bots::personal::turns::{
@@ -589,8 +590,13 @@ impl PersonalOps {
         let (home, _) = self.open(caller, args)?;
         let conv = self.conversation(&home)?;
         let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
-        c.new_chat((self.now)()).map_err(|e| turn_refused(&e))?;
-        Ok(json!({"ok": true}))
+        let now = (self.now)();
+        c.new_chat(now).map_err(|e| turn_refused(&e))?;
+        let made = Episodes::new(&home)
+            .record_ended(&c, &|_| Vec::new(), now)
+            .map(|v| v.len())
+            .unwrap_or(0);
+        Ok(json!({"ok": true, "episodes": made}))
     }
 
     fn stop_active(&self, home: &BotHome) -> Result<Option<Turn>, ApiError> {
@@ -947,6 +953,9 @@ fn masked(v: Value) -> Value {
 
 #[path = "bots_personal_more.rs"]
 mod more;
+
+#[path = "bots_personal_routines.rs"]
+mod routines_ops;
 
 #[path = "bots_personal_turns.rs"]
 mod turns;

@@ -313,6 +313,14 @@ pub mod ops {
     pub const BOTS_SOUL_PROPOSE: &str = "bots.soul.propose";
     pub const BOTS_SOUL_REVERT_REQUEST: &str = "bots.soul.revert.request";
     pub const BOTS_PERSONAL_INSTALL_REQUEST: &str = "bots.personal.install.request";
+    pub const BOTS_ROUTINES: &str = "bots.routines";
+    pub const BOTS_DIGEST: &str = "bots.digest";
+    pub const BOTS_ROUTINE_SET: &str = "bots.routine.set";
+    pub const BOTS_REMINDERS: &str = "bots.reminders";
+    pub const BOTS_REMINDER_ADD: &str = "bots.reminder.add";
+    pub const BOTS_REMINDER_CANCEL: &str = "bots.reminder.cancel";
+    pub const BOTS_MEMORY_EPISODES: &str = "bots.memory.episodes";
+    pub const BOTS_MEMORY_EPISODE_GET: &str = "bots.memory.episode.get";
     pub const DELIVERY_METRICS: &str = "delivery.metrics";
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";

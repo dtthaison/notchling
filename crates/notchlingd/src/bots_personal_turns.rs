@@ -1,5 +1,6 @@
 use notchling_engine::bots::personal::brain::{self, BrainPick, Choice, Move};
 use notchling_engine::bots::personal::def::Definition;
+use notchling_engine::bots::personal::episodes::Episodes;
 use notchling_engine::bots::personal::journal;
 use notchling_engine::bots::personal::session::SessionPlan;
 use notchling_engine::bots::personal::turns::{Spawner, Turn, TurnRequest, TurnState};
@@ -67,6 +68,9 @@ pub(super) fn drive(
             t.reason.as_deref().unwrap_or(""),
             clock(),
         );
+    }
+    if let Ok(c) = conv.lock() {
+        let _ = Episodes::new(home).record_ended(&c, &|_| Vec::new(), clock());
     }
 }
 
