@@ -136,7 +136,7 @@ inbox-bots-stopped-title = A work item in { $project } was stopped
 inbox-bots-stopped-detail = The bots will not start it again until you resume it.
 # Button on that notice: let the bots work on the item again.
 inbox-bots-stopped-resume = Resume
-# Title of an Inbox card: Gate on Stop sent an agent back three times and the project's fast checks still fail. $project is the project's folder name.
+# Title of an Inbox card: Gate on Stop sent an agent back as many times as the project allows and its fast checks still fail. $project is the project's folder name.
 inbox-checks-gate-title = Checks still failing · { $project }
 # Button on that card: stop running the checks when this session's agent ends a turn.
 inbox-checks-gate-pause = Pause Gate for This Session
@@ -146,6 +146,18 @@ inbox-checks-gate-dismiss = Dismiss
 inbox-checks-gate-slow-title = Fast checks too slow · { $project }
 # Detail of that card. $seconds is how long Gate on Stop waits.
 inbox-checks-gate-slow-detail = The fast set ran past { $seconds } s three times in a row, so agents ended their turns before it finished. Move the slowest step to the full set.
+# Gate on Stop: the reason given to the agent, and shown in Chat and on the card, when the fast checks fail. $steps lists the failing steps.
+inbox-checks-gate-failed = Checks failed: { $steps }
+# One failing step in that list. $step is its name and $verdict one of the five words below.
+inbox-checks-gate-step = { $step } { $verdict }
+# What happened to a step.
+inbox-checks-gate-passed = passed
+inbox-checks-gate-step-failed = failed
+inbox-checks-gate-timed-out = timed out
+inbox-checks-gate-could-not-run = could not run
+inbox-checks-gate-skipped = skipped
+# The reason given to the agent when the fast checks ran past their budget. $seconds is the budget.
+inbox-checks-gate-unfinished = Checks did not finish in { $seconds } s; run `notchling checks run fast` and fix what fails.
 # Title of an Inbox notice: Notchling could not read a tool's usage, so maintainer bots do not start model runs with it. $tool is the tool, such as Claude Code.
 inbox-bots-unreadable-title = Maintainer bots cannot read the usage of { $tool }
 # The line under that title: what happens next.

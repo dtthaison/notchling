@@ -53,6 +53,34 @@ fn a_stop_after_a_block_passes_with_no_daemon() {
     assert_eq!(decide(&fixture("stop-after-block.json"), &opts), None);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_stop_after_a_block_still_asks_the_daemon() {
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let dir = scratch("again-asks");
+    let socket = dir.join("again.sock");
+    let Ok(listener) = UnixListener::bind(&socket) else {
+        return;
+    };
+    let accepted = Arc::new(AtomicBool::new(false));
+    let seen = accepted.clone();
+    let daemon = std::thread::spawn(move || {
+        let held = listener.accept();
+        seen.store(true, Ordering::SeqCst);
+        drop(held);
+    });
+    let opts = options(&socket, &dir, 300);
+    assert_eq!(decide(&fixture("stop-after-block.json"), &opts), None);
+    let asked = accepted.load(Ordering::SeqCst);
+    if !asked {
+        let _ = UnixStream::connect(&socket);
+    }
+    let _ = daemon.join();
+    assert!(asked);
+}
+
 #[test]
 fn passes_at_once_with_no_daemon() {
     let dir = scratch("none");

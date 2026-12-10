@@ -71,6 +71,10 @@ impl Gate {
     }
 }
 
+fn lock_rows(rows: &Mutex<Vec<Value>>) -> std::sync::MutexGuard<'_, Vec<Value>> {
+    rows.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 struct PauseSession {
     book: Arc<Mutex<GateBook>>,
     session: String,
@@ -217,12 +221,12 @@ impl ChecksOps {
             .filter(|p| p.is_absolute())
             .and_then(project_of)
         else {
-            return Ok(pass(PassReason::NoConfig));
+            return Ok(self.quiet(session, "", event, PassReason::NoConfig));
         };
         let project = root.display().to_string();
         let settings = self.gate.settings()?.get(&project);
         if !settings.on {
-            return Ok(pass(PassReason::Off));
+            return Ok(self.quiet(session, &project, event, PassReason::Off));
         }
         let wait = args
             .get("waitMs")
@@ -235,6 +239,9 @@ impl ChecksOps {
             .unwrap_or(false);
         let max = settings.retries();
         if let Some(why) = self.book().begin(session, active, max) {
+            if why == PassReason::Paused {
+                return Ok(self.quiet(session, &project, event, why));
+            }
             return Ok(pass(why));
         }
         let tree = self.gate.tree.get().and_then(|tree| tree(&root));
@@ -269,10 +276,13 @@ impl ChecksOps {
                 Some(result) => {
                     self.gate.runs.finished(&project);
                     let mut book = self.book();
-                    if let Some(tree) = tree.as_deref() {
-                        book.unchanged(session, tree);
+                    let outcome = book.record(session, &result, max);
+                    if let (Outcome::Pass(PassReason::Green), Some(tree)) =
+                        (&outcome, tree.as_deref())
+                    {
+                        book.passed_at(session, tree);
                     }
-                    book.record(session, &result, max)
+                    outcome
                 }
                 None => Outcome::Pass(PassReason::NoConfig),
             },
@@ -290,6 +300,18 @@ impl ChecksOps {
 
     pub fn link_room(&self, room: Arc<dyn Room>) {
         let _ = self.gate.room.set(room);
+    }
+
+    fn quiet(&self, session: &str, project: &str, event: &Value, why: PassReason) -> Value {
+        let lit = lock_rows(&self.gate.last)
+            .iter()
+            .rev()
+            .find(|row| row["session"] == session)
+            .is_some_and(|row| row["verdict"] != "pass");
+        if lit {
+            return self.answer(session, project, event, Outcome::Pass(why));
+        }
+        pass(why)
     }
 
     fn note(&self, row: Value) {

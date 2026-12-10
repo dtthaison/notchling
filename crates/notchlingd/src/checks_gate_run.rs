@@ -106,10 +106,10 @@ fn finished(done: &Done) -> bool {
 fn wait_on(done: &Done, wait: Duration) -> Option<Result<Value, ApiError>> {
     let (slot, signal) = &**done;
     let guard = lock(slot);
-    let (mut guard, _) = signal
+    let (guard, _) = signal
         .wait_timeout_while(guard, wait, |r| r.is_none())
         .unwrap_or_else(|e| e.into_inner());
-    guard.take()
+    guard.clone()
 }
 
 impl ChecksOps {
@@ -140,7 +140,7 @@ impl ChecksOps {
         }
         let running = runs.remove(project)?;
         let stale = matches!((running.tree.as_deref(), tree), (Some(a), Some(b)) if a != b);
-        let result = lock(&running.done.0).take()?;
+        let result = lock(&running.done.0).clone()?;
         (!stale).then_some(Waited::Done(result))
     }
 
@@ -218,10 +218,22 @@ fn git(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
     status.success().then_some(bytes)
 }
 
+pub fn git_lines(root: &Path, args: &[&str]) -> Option<Vec<String>> {
+    let out = git(root, args)?;
+    Some(
+        String::from_utf8_lossy(&out)
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
 pub fn git_tree(root: &Path) -> Option<String> {
     let status = git(
         root,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=normal"],
+        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
     )?;
     let head = git(root, &["rev-parse", "HEAD"]).unwrap_or_default();
     let mut hash = Sha256::new();
@@ -246,3 +258,7 @@ pub fn git_tree(root: &Path) -> Option<String> {
     let digest = hash.finalize();
     Some(digest[..8].iter().map(|b| format!("{b:02x}")).collect())
 }
+
+#[cfg(test)]
+#[path = "checks_gate_run_tests.rs"]
+mod checks_gate_run_tests;

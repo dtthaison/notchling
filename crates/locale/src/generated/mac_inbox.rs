@@ -217,312 +217,354 @@ pub mod words {
             CHANGE_HINT.get()
         }
 
-        pub const CHECKS_GATE_DISMISS: Text = Text(196, 40);
+        pub const CHECKS_GATE_COULD_NOT_RUN: Text = Text(196, 40);
+
+        pub fn checks_gate_could_not_run() -> &'static str {
+            CHECKS_GATE_COULD_NOT_RUN.get()
+        }
+
+        pub const CHECKS_GATE_DISMISS: Text = Text(196, 41);
 
         pub fn checks_gate_dismiss() -> &'static str {
             CHECKS_GATE_DISMISS.get()
         }
 
-        pub const CHECKS_GATE_PAUSE: Text = Text(196, 41);
+        pub fn checks_gate_failed(steps: &str) -> String {
+            crate::format(Text(196, 42), &[Arg::Str(steps)])
+        }
+
+        pub const CHECKS_GATE_PASSED: Text = Text(196, 43);
+
+        pub fn checks_gate_passed() -> &'static str {
+            CHECKS_GATE_PASSED.get()
+        }
+
+        pub const CHECKS_GATE_PAUSE: Text = Text(196, 44);
 
         pub fn checks_gate_pause() -> &'static str {
             CHECKS_GATE_PAUSE.get()
         }
 
+        pub const CHECKS_GATE_SKIPPED: Text = Text(196, 45);
+
+        pub fn checks_gate_skipped() -> &'static str {
+            CHECKS_GATE_SKIPPED.get()
+        }
+
         pub fn checks_gate_slow_detail(seconds: &str) -> String {
-            crate::format(Text(196, 42), &[Arg::Str(seconds)])
+            crate::format(Text(196, 46), &[Arg::Str(seconds)])
         }
 
         pub fn checks_gate_slow_title(project: &str) -> String {
-            crate::format(Text(196, 43), &[Arg::Str(project)])
+            crate::format(Text(196, 47), &[Arg::Str(project)])
+        }
+
+        pub fn checks_gate_step(step: &str, verdict: &str) -> String {
+            crate::format(Text(196, 48), &[Arg::Str(step), Arg::Str(verdict)])
+        }
+
+        pub const CHECKS_GATE_STEP_FAILED: Text = Text(196, 49);
+
+        pub fn checks_gate_step_failed() -> &'static str {
+            CHECKS_GATE_STEP_FAILED.get()
+        }
+
+        pub const CHECKS_GATE_TIMED_OUT: Text = Text(196, 50);
+
+        pub fn checks_gate_timed_out() -> &'static str {
+            CHECKS_GATE_TIMED_OUT.get()
         }
 
         pub fn checks_gate_title(project: &str) -> String {
-            crate::format(Text(196, 44), &[Arg::Str(project)])
+            crate::format(Text(196, 51), &[Arg::Str(project)])
+        }
+
+        pub fn checks_gate_unfinished(seconds: &str) -> String {
+            crate::format(Text(196, 52), &[Arg::Str(seconds)])
         }
 
         pub fn chip_session(session: &str, branch: &str) -> String {
-            crate::format(Text(196, 45), &[Arg::Str(session), Arg::Str(branch)])
+            crate::format(Text(196, 53), &[Arg::Str(session), Arg::Str(branch)])
         }
 
-        pub const CLEAR: Text = Text(196, 46);
+        pub const CLEAR: Text = Text(196, 54);
 
         pub fn clear() -> &'static str {
             CLEAR.get()
         }
 
-        pub const DECIDED_ANSWERED: Text = Text(196, 47);
+        pub const DECIDED_ANSWERED: Text = Text(196, 55);
 
         pub fn decided_answered() -> &'static str {
             DECIDED_ANSWERED.get()
         }
 
-        pub const DECIDED_CANCELLED: Text = Text(196, 48);
+        pub const DECIDED_CANCELLED: Text = Text(196, 56);
 
         pub fn decided_cancelled() -> &'static str {
             DECIDED_CANCELLED.get()
         }
 
-        pub const DECIDED_CONTINUED: Text = Text(196, 49);
+        pub const DECIDED_CONTINUED: Text = Text(196, 57);
 
         pub fn decided_continued() -> &'static str {
             DECIDED_CONTINUED.get()
         }
 
-        pub const DECIDED_CONTINUED_HERE: Text = Text(196, 50);
+        pub const DECIDED_CONTINUED_HERE: Text = Text(196, 58);
 
         pub fn decided_continued_here() -> &'static str {
             DECIDED_CONTINUED_HERE.get()
         }
 
-        pub const DECIDED_DISCARDED: Text = Text(196, 51);
+        pub const DECIDED_DISCARDED: Text = Text(196, 59);
 
         pub fn decided_discarded() -> &'static str {
             DECIDED_DISCARDED.get()
         }
 
-        pub const DECIDED_DONE: Text = Text(196, 52);
+        pub const DECIDED_DONE: Text = Text(196, 60);
 
         pub fn decided_done() -> &'static str {
             DECIDED_DONE.get()
         }
 
-        pub const DECIDED_EXPIRED: Text = Text(196, 53);
+        pub const DECIDED_EXPIRED: Text = Text(196, 61);
 
         pub fn decided_expired() -> &'static str {
             DECIDED_EXPIRED.get()
         }
 
-        pub const DECIDED_KEPT: Text = Text(196, 54);
+        pub const DECIDED_KEPT: Text = Text(196, 62);
 
         pub fn decided_kept() -> &'static str {
             DECIDED_KEPT.get()
         }
 
-        pub const DECIDED_KEPT_WAITING: Text = Text(196, 55);
+        pub const DECIDED_KEPT_WAITING: Text = Text(196, 63);
 
         pub fn decided_kept_waiting() -> &'static str {
             DECIDED_KEPT_WAITING.get()
         }
 
-        pub const DECIDED_MOVED: Text = Text(196, 56);
+        pub const DECIDED_MOVED: Text = Text(196, 64);
 
         pub fn decided_moved() -> &'static str {
             DECIDED_MOVED.get()
         }
 
-        pub const DECIDED_SAVED: Text = Text(196, 57);
+        pub const DECIDED_SAVED: Text = Text(196, 65);
 
         pub fn decided_saved() -> &'static str {
             DECIDED_SAVED.get()
         }
 
-        pub const DECIDED_SENT: Text = Text(196, 58);
+        pub const DECIDED_SENT: Text = Text(196, 66);
 
         pub fn decided_sent() -> &'static str {
             DECIDED_SENT.get()
         }
 
-        pub const DECIDED_STOPPED: Text = Text(196, 59);
+        pub const DECIDED_STOPPED: Text = Text(196, 67);
 
         pub fn decided_stopped() -> &'static str {
             DECIDED_STOPPED.get()
         }
 
-        pub const DECIDED_TAKEN_BACK: Text = Text(196, 60);
+        pub const DECIDED_TAKEN_BACK: Text = Text(196, 68);
 
         pub fn decided_taken_back() -> &'static str {
             DECIDED_TAKEN_BACK.get()
         }
 
-        pub const DECIDED_WAITING: Text = Text(196, 61);
+        pub const DECIDED_WAITING: Text = Text(196, 69);
 
         pub fn decided_waiting() -> &'static str {
             DECIDED_WAITING.get()
         }
 
-        pub const DECIDED_WITHDRAWN: Text = Text(196, 62);
+        pub const DECIDED_WITHDRAWN: Text = Text(196, 70);
 
         pub fn decided_withdrawn() -> &'static str {
             DECIDED_WITHDRAWN.get()
         }
 
-        pub const EMPTY_DIDNT_WORK: Text = Text(196, 63);
+        pub const EMPTY_DIDNT_WORK: Text = Text(196, 71);
 
         pub fn empty_didnt_work() -> &'static str {
             EMPTY_DIDNT_WORK.get()
         }
 
-        pub const EMPTY_DONE: Text = Text(196, 64);
+        pub const EMPTY_DONE: Text = Text(196, 72);
 
         pub fn empty_done() -> &'static str {
             EMPTY_DONE.get()
         }
 
-        pub const EMPTY_INFO: Text = Text(196, 65);
+        pub const EMPTY_INFO: Text = Text(196, 73);
 
         pub fn empty_info() -> &'static str {
             EMPTY_INFO.get()
         }
 
-        pub const EMPTY_RUNNING: Text = Text(196, 66);
+        pub const EMPTY_RUNNING: Text = Text(196, 74);
 
         pub fn empty_running() -> &'static str {
             EMPTY_RUNNING.get()
         }
 
-        pub const EMPTY_WAITING: Text = Text(196, 67);
+        pub const EMPTY_WAITING: Text = Text(196, 75);
 
         pub fn empty_waiting() -> &'static str {
             EMPTY_WAITING.get()
         }
 
-        pub const KEYS_HINT: Text = Text(196, 68);
+        pub const KEYS_HINT: Text = Text(196, 76);
 
         pub fn keys_hint() -> &'static str {
             KEYS_HINT.get()
         }
 
         pub fn last_answer(title: &str, result: &str, ago: &str) -> String {
-            crate::format(Text(196, 69), &[Arg::Str(title), Arg::Str(result), Arg::Str(ago)])
+            crate::format(Text(196, 77), &[Arg::Str(title), Arg::Str(result), Arg::Str(ago)])
         }
 
-        pub const MACHINES_HINT: Text = Text(196, 70);
+        pub const MACHINES_HINT: Text = Text(196, 78);
 
         pub fn machines_hint() -> &'static str {
             MACHINES_HINT.get()
         }
 
-        pub const NO_CHANNEL: Text = Text(196, 71);
+        pub const NO_CHANNEL: Text = Text(196, 79);
 
         pub fn no_channel() -> &'static str {
             NO_CHANNEL.get()
         }
 
-        pub const OPEN_CARD: Text = Text(196, 72);
+        pub const OPEN_CARD: Text = Text(196, 80);
 
         pub fn open_card() -> &'static str {
             OPEN_CARD.get()
         }
 
-        pub const PILL_APPLIED: Text = Text(196, 73);
+        pub const PILL_APPLIED: Text = Text(196, 81);
 
         pub fn pill_applied() -> &'static str {
             PILL_APPLIED.get()
         }
 
-        pub const PILL_APPLYING: Text = Text(196, 74);
+        pub const PILL_APPLYING: Text = Text(196, 82);
 
         pub fn pill_applying() -> &'static str {
             PILL_APPLYING.get()
         }
 
         pub fn pill_ends_in(left: &str) -> String {
-            crate::format(Text(196, 75), &[Arg::Str(left)])
+            crate::format(Text(196, 83), &[Arg::Str(left)])
         }
 
-        pub const PILL_FAILED: Text = Text(196, 76);
+        pub const PILL_FAILED: Text = Text(196, 84);
 
         pub fn pill_failed() -> &'static str {
             PILL_FAILED.get()
         }
 
         pub fn pill_failed_why(why: &str) -> String {
-            crate::format(Text(196, 77), &[Arg::Str(why)])
+            crate::format(Text(196, 85), &[Arg::Str(why)])
         }
 
-        pub const PILL_NO_END: Text = Text(196, 78);
+        pub const PILL_NO_END: Text = Text(196, 86);
 
         pub fn pill_no_end() -> &'static str {
             PILL_NO_END.get()
         }
 
-        pub const PILL_SENT_BACK: Text = Text(196, 79);
+        pub const PILL_SENT_BACK: Text = Text(196, 87);
 
         pub fn pill_sent_back() -> &'static str {
             PILL_SENT_BACK.get()
         }
 
-        pub const PILL_WITHDRAWN: Text = Text(196, 80);
+        pub const PILL_WITHDRAWN: Text = Text(196, 88);
 
         pub fn pill_withdrawn() -> &'static str {
             PILL_WITHDRAWN.get()
         }
 
-        pub const QUESTION_ANSWERED_IN_CHAT: Text = Text(196, 81);
+        pub const QUESTION_ANSWERED_IN_CHAT: Text = Text(196, 89);
 
         pub fn question_answered_in_chat() -> &'static str {
             QUESTION_ANSWERED_IN_CHAT.get()
         }
 
         pub fn question_answered_with(by: &str, answer: &str) -> String {
-            crate::format(Text(196, 82), &[Arg::Str(by), Arg::Str(answer)])
+            crate::format(Text(196, 90), &[Arg::Str(by), Arg::Str(answer)])
         }
 
-        pub const QUESTION_BY_MAIN: Text = Text(196, 83);
+        pub const QUESTION_BY_MAIN: Text = Text(196, 91);
 
         pub fn question_by_main() -> &'static str {
             QUESTION_BY_MAIN.get()
         }
 
-        pub const QUESTION_DISMISSED: Text = Text(196, 84);
+        pub const QUESTION_DISMISSED: Text = Text(196, 92);
 
         pub fn question_dismissed() -> &'static str {
             QUESTION_DISMISSED.get()
         }
 
         pub fn sent_back_note(note: &str) -> String {
-            crate::format(Text(196, 85), &[Arg::Str(note)])
+            crate::format(Text(196, 93), &[Arg::Str(note)])
         }
 
         pub fn stopped_for(age: &str) -> String {
-            crate::format(Text(196, 86), &[Arg::Str(age)])
+            crate::format(Text(196, 94), &[Arg::Str(age)])
         }
 
-        pub const TAB_DIDNT_WORK: Text = Text(196, 87);
+        pub const TAB_DIDNT_WORK: Text = Text(196, 95);
 
         pub fn tab_didnt_work() -> &'static str {
             TAB_DIDNT_WORK.get()
         }
 
-        pub const TAB_DONE: Text = Text(196, 88);
+        pub const TAB_DONE: Text = Text(196, 96);
 
         pub fn tab_done() -> &'static str {
             TAB_DONE.get()
         }
 
-        pub const TAB_INFO: Text = Text(196, 89);
+        pub const TAB_INFO: Text = Text(196, 97);
 
         pub fn tab_info() -> &'static str {
             TAB_INFO.get()
         }
 
-        pub const TAB_RUNNING: Text = Text(196, 90);
+        pub const TAB_RUNNING: Text = Text(196, 98);
 
         pub fn tab_running() -> &'static str {
             TAB_RUNNING.get()
         }
 
-        pub const TAB_WAITING: Text = Text(196, 91);
+        pub const TAB_WAITING: Text = Text(196, 99);
 
         pub fn tab_waiting() -> &'static str {
             TAB_WAITING.get()
         }
 
-        pub const TITLE: Text = Text(196, 92);
+        pub const TITLE: Text = Text(196, 100);
 
         pub fn title() -> &'static str {
             TITLE.get()
         }
 
-        pub const WORKER_SWITCH_GONE: Text = Text(196, 93);
+        pub const WORKER_SWITCH_GONE: Text = Text(196, 101);
 
         pub fn worker_switch_gone() -> &'static str {
             WORKER_SWITCH_GONE.get()
         }
 
         pub fn worker_switch_title(switch: &str, machine: &str) -> String {
-            crate::format(Text(196, 94), &[Arg::Str(switch), Arg::Str(machine)])
+            crate::format(Text(196, 102), &[Arg::Str(switch), Arg::Str(machine)])
         }
     }
 }
@@ -570,11 +612,19 @@ pub(super) const MODULE: Module = Module {
         "inbox-calm-title",
         "inbox-change-count",
         "inbox-change-hint",
+        "inbox-checks-gate-could-not-run",
         "inbox-checks-gate-dismiss",
+        "inbox-checks-gate-failed",
+        "inbox-checks-gate-passed",
         "inbox-checks-gate-pause",
+        "inbox-checks-gate-skipped",
         "inbox-checks-gate-slow-detail",
         "inbox-checks-gate-slow-title",
+        "inbox-checks-gate-step",
+        "inbox-checks-gate-step-failed",
+        "inbox-checks-gate-timed-out",
         "inbox-checks-gate-title",
+        "inbox-checks-gate-unfinished",
         "inbox-chip-session",
         "inbox-clear",
         "inbox-decided-answered",
@@ -668,11 +718,19 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Nothing Is Blocked"),
             Body::Parts(&[Part::Str(0), Part::Lit("/"), Part::Str(1)]),
             Body::Plain("The agent gets your note and may ask again; that needs a new yes."),
+            Body::Plain("could not run"),
             Body::Plain("Dismiss"),
+            Body::Parts(&[Part::Lit("Checks failed: "), Part::Str(0)]),
+            Body::Plain("passed"),
             Body::Plain("Pause Gate for This Session"),
+            Body::Plain("skipped"),
             Body::Parts(&[Part::Lit("The fast set ran past "), Part::Str(0), Part::Lit(" s three times in a row, so agents ended their turns before it finished. Move the slowest step to the full set.")]),
             Body::Parts(&[Part::Lit("Fast checks too slow · "), Part::Str(0)]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" "), Part::Str(1)]),
+            Body::Plain("failed"),
+            Body::Plain("timed out"),
             Body::Parts(&[Part::Lit("Checks still failing · "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("Checks did not finish in "), Part::Str(0), Part::Lit(" s; run `notchling checks run fast` and fix what fails.")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" · "), Part::Str(1)]),
             Body::Plain("Clear"),
             Body::Plain("Answered"),

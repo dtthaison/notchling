@@ -386,9 +386,11 @@ fn the_phone_board_gets_the_last_answer_of_each_session() {
         .starts_with("Checks failed:"));
 }
 
+#[cfg(target_os = "macos")]
 #[derive(Default)]
 struct Feed(std::sync::Mutex<Vec<(String, String, Value)>>);
 
+#[cfg(target_os = "macos")]
 impl crate::acting_ops::Room for Feed {
     fn publish(&self, topic: &str, event: &str, data: &Value) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).push((
@@ -422,6 +424,40 @@ fn every_answer_goes_on_the_session_stream() {
     assert_eq!(data["session"], "s1");
     assert_eq!(data["verdict"], "block");
     assert_eq!(data["attempt"], 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn turning_the_gate_off_clears_a_failure_on_the_next_stop() {
+    let r = rig("feed-clear", FAILING);
+    let feed = Arc::new(Feed::default());
+    r.checks.link_room(feed.clone());
+    let board = crate::checks_gate_run::GateBoard::default();
+    r.checks.link_board(board.clone());
+    r.turn_on();
+    approve(&r);
+    r.stop(false);
+    r.checks
+        .call(
+            &app(),
+            ops::CHECKS_GATE_SET,
+            &json!({"path": r.project(), "on": false}),
+        )
+        .unwrap();
+    assert_eq!(why(&r.stop(false)), "off");
+    let rows = feed.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].2["verdict"], "pass");
+    assert_eq!(rows[1].2["why"], "off");
+    let gate = board
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get("s1")
+        .cloned()
+        .unwrap();
+    assert_eq!(gate.verdict, "pass");
+    assert_eq!(why(&r.stop(false)), "off");
+    assert_eq!(feed.0.lock().unwrap_or_else(|e| e.into_inner()).len(), 2);
 }
 
 #[cfg(target_os = "macos")]

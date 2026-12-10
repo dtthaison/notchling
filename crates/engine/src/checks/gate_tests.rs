@@ -169,6 +169,7 @@ fn a_paused_session_passes() {
 fn an_unchanged_tree_passes_only_before_any_failure() {
     let mut book = GateBook::default();
     assert!(!book.unchanged("s", "t1"));
+    book.passed_at("s", "t1");
     assert!(book.unchanged("s", "t1"));
     book.record("s", &failed("x"), 3);
     assert!(!book.unchanged("s", "t1"));
@@ -244,4 +245,16 @@ fn block_json_is_claude_codes_stop_shape() {
         block_json("Checks failed: x"),
         serde_json::json!({"decision": "block", "reason": "Checks failed: x"})
     );
+}
+
+#[test]
+fn a_tree_counts_as_unchanged_only_after_it_passed() {
+    let mut book = GateBook::default();
+    book.begin("s", false, 3);
+    assert!(!book.unchanged("s", "t1"));
+    book.begin("s", false, 3);
+    assert!(!book.unchanged("s", "t1"));
+    book.passed_at("s", "t1");
+    assert!(book.unchanged("s", "t1"));
+    assert!(!book.unchanged("s", "t2"));
 }

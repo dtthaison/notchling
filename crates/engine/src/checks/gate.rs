@@ -1,5 +1,6 @@
 use super::config::sha256_hex;
 use super::runner::{RunResult, StepResult, Verdict};
+use notchling_locale as t;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -231,9 +232,11 @@ impl GateBook {
 
     pub fn unchanged(&mut self, session: &str, tree: &str) -> bool {
         let chain = self.entry(session);
-        let same = chain.tree.as_deref() == Some(tree) && chain.attempts == 0;
-        chain.tree = Some(tree.to_string());
-        same
+        chain.tree.as_deref() == Some(tree) && chain.attempts == 0
+    }
+
+    pub fn passed_at(&mut self, session: &str, tree: &str) {
+        self.entry(session).tree = Some(tree.to_string());
     }
 
     pub fn record(&mut self, session: &str, result: &RunResult, max: u32) -> Outcome {
@@ -248,6 +251,7 @@ impl GateBook {
             };
             return Outcome::Pass(PassReason::Green);
         }
+        chain.tree = None;
         let summary = summary(result);
         let print = fingerprint(result);
         if chain.fresh && chain.last_fingerprint.as_deref() != Some(print.as_str()) {
@@ -291,9 +295,7 @@ impl GateBook {
             return Outcome::Pass(PassReason::Timeout);
         }
         Outcome::Block {
-            reason: format!(
-                "Checks did not finish in {budget} s; run `notchling checks run fast` and fix what fails."
-            ),
+            reason: t::inbox::checks_gate_unfinished(&budget.to_string()),
             attempt: chain.attempts,
             fingerprint: "timeout".to_string(),
         }
@@ -309,11 +311,11 @@ fn failing(result: &RunResult) -> impl Iterator<Item = &StepResult> {
 
 fn verdict_word(v: Verdict) -> &'static str {
     match v {
-        Verdict::Pass => "passed",
-        Verdict::Fail => "failed",
-        Verdict::Timeout => "timed out",
-        Verdict::Error => "could not run",
-        Verdict::Skipped => "skipped",
+        Verdict::Pass => t::inbox::checks_gate_passed(),
+        Verdict::Fail => t::inbox::checks_gate_step_failed(),
+        Verdict::Timeout => t::inbox::checks_gate_timed_out(),
+        Verdict::Error => t::inbox::checks_gate_could_not_run(),
+        Verdict::Skipped => t::inbox::checks_gate_skipped(),
     }
 }
 
@@ -324,7 +326,7 @@ fn last_line(output: &str) -> Option<&str> {
 pub fn summary(result: &RunResult) -> String {
     let mut parts: Vec<String> = Vec::new();
     for step in failing(result) {
-        let mut part = format!("{} {}", step.id, verdict_word(step.verdict));
+        let mut part = t::inbox::checks_gate_step(&step.id, verdict_word(step.verdict));
         if let Some(line) = last_line(&step.output) {
             part.push_str(": ");
             part.push_str(line);
@@ -332,9 +334,12 @@ pub fn summary(result: &RunResult) -> String {
         parts.push(part);
     }
     if parts.is_empty() {
-        parts.push(format!("{} {}", result.set, verdict_word(result.verdict)));
+        parts.push(t::inbox::checks_gate_step(
+            &result.set,
+            verdict_word(result.verdict),
+        ));
     }
-    let mut text = format!("Checks failed: {}", parts.join("; "));
+    let mut text = t::inbox::checks_gate_failed(&parts.join("; "));
     if text.len() > MAX_REASON {
         let mut cut = MAX_REASON;
         while !text.is_char_boundary(cut) {
