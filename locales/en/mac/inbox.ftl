@@ -161,7 +161,7 @@ inbox-checks-gate-unfinished = Checks did not finish in { $seconds } s; run `not
 # Title of an Inbox card: the same mistake came back often enough that a check could catch it. $fingerprint names the mistake, like clippy:needless_borrow.
 inbox-mistakes-title = Make it a check? · { $fingerprint }
 # Detail of that card. $count is how many times it failed, $sessions in how many sessions, $days over how many days.
-inbox-mistakes-detail = Failed { $count } times in { $sessions } sessions in { $days } days.
+inbox-mistakes-detail = Failed { NUMBER($count) } times in { NUMBER($sessions) } sessions in { NUMBER($days) } days.
 # The proposal line on that card when Notchling knows a config change. $proposal is that change.
 inbox-mistakes-proposal = Proposal: { $proposal }
 # The proposal line on that card when no config change is known.
@@ -175,7 +175,7 @@ inbox-mistakes-never = Never
 # The brief a builder gets to turn a repeated mistake into a check. $fingerprint names the mistake and $project the project folder.
 inbox-mistakes-brief-goal = Turn the repeated mistake { $fingerprint } in { $project } into a lint rule or test that catches it.
 # A line of that brief: how often it happened. $count, $sessions and $days as in the card.
-inbox-mistakes-brief-seen = It failed { $count } times in { $sessions } sessions in { $days } days.
+inbox-mistakes-brief-seen = It failed { NUMBER($count) } times in { NUMBER($sessions) } sessions in { NUMBER($days) } days.
 # A line of that brief: the known config change. $proposal is that change.
 inbox-mistakes-brief-proposal = Start from this change: { $proposal }
 # Heading of the examples in that brief.

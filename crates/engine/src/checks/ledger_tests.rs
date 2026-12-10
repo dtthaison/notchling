@@ -371,3 +371,55 @@ fn brief_carries_fingerprint_examples_and_acceptance() {
     assert_eq!(json["sessions"], 2);
     assert_eq!(json["state"], "seen");
 }
+
+#[test]
+fn train_ejections_and_guard_blocks_become_hits() {
+    use crate::delivery::train::history::{Event, Kind as TrainKind};
+    let mut event = Event {
+        at: 1_800_000_000,
+        project: "me/app".to_string(),
+        kind: TrainKind::Ejected,
+        prs: vec![12],
+        sha: Some("abc".to_string()),
+        reason: Some("rust-clippy failed on run 4417".to_string()),
+        waited: Vec::new(),
+    };
+    let (print, hit) = from_train(&event).unwrap();
+    assert_eq!(print.key, "ci:rust-clippy failed on run #");
+    assert_eq!(hit.session, "pr-12");
+    assert_eq!(hit.at_ms, T0);
+    assert_eq!(hit.source, Source::Ci);
+    event.kind = TrainKind::Landed;
+    assert!(from_train(&event).is_none());
+
+    let mut row = crate::guard::spool::Logged {
+        ts: 1_800_000_000.0,
+        session: "s1".to_string(),
+        agent: String::new(),
+        tool: "Bash".to_string(),
+        rule: "poll".to_string(),
+        action: "block".to_string(),
+    };
+    let (print, hit) = from_guard(&row).unwrap();
+    assert_eq!(print.key, "guard:poll");
+    assert_eq!(hit.source, Source::Guard);
+    row.action = "note".to_string();
+    assert!(from_guard(&row).is_none());
+}
+
+#[test]
+fn quiet_hits_wait_for_the_sweep() {
+    let dir = temp("sweep");
+    let ledger = Ledger::new(&dir);
+    let print = ci_step("rust-clippy", None);
+    for (i, s) in ["pr-1", "pr-2", "pr-1"].iter().enumerate() {
+        ledger
+            .record_quiet("me/app", &print, hit(T0 + i as i64, s))
+            .unwrap();
+    }
+    assert_eq!(ledger.get("me/app", &print.key).unwrap().state, State::Seen);
+    let raised = ledger.sweep(T0 + 3).unwrap();
+    assert_eq!(raised.len(), 1);
+    assert_eq!(raised[0].state, State::Proposed);
+    assert!(ledger.sweep(T0 + 4).unwrap().is_empty());
+}

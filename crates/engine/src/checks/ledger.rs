@@ -500,6 +500,41 @@ pub fn prints_of_run(result: &RunResult) -> Vec<(Print, Example)> {
     out
 }
 
+pub fn from_train(event: &crate::delivery::train::history::Event) -> Option<(Print, Hit)> {
+    if event.kind != crate::delivery::train::history::Kind::Ejected {
+        return None;
+    }
+    let reason = event.reason.as_deref()?.trim();
+    if reason.is_empty() {
+        return None;
+    }
+    let pr = event.prs.first().copied().unwrap_or(0);
+    let hit = Hit {
+        at_ms: i64::try_from(event.at).ok()?.saturating_mul(1000),
+        session: format!("pr-{pr}"),
+        source: Source::Ci,
+        example: Example {
+            run: event.sha.clone(),
+            file: None,
+            line: None,
+        },
+    };
+    Some((ci_step(reason, None), hit))
+}
+
+pub fn from_guard(row: &crate::guard::spool::Logged) -> Option<(Print, Hit)> {
+    if row.action != "block" || row.rule.trim().is_empty() {
+        return None;
+    }
+    let hit = Hit {
+        at_ms: (row.ts * 1000.0) as i64,
+        session: row.session.clone(),
+        source: Source::Guard,
+        example: Example::default(),
+    };
+    Some((guard_rule(&row.rule), hit))
+}
+
 pub fn proposal(fingerprint: &str) -> Option<String> {
     let (tool, code) = fingerprint.split_once(':')?;
     match tool {
@@ -521,11 +556,8 @@ pub fn days_seen(tally: &Tally) -> i64 {
 
 pub fn card_detail(row: &Row, now_ms: i64) -> String {
     let tally = row.tally(now_ms);
-    let seen = t::inbox::mistakes_detail(
-        &tally.count.to_string(),
-        &tally.sessions.to_string(),
-        &days_seen(&tally).to_string(),
-    );
+    let seen =
+        t::inbox::mistakes_detail(tally.count as i64, tally.sessions as i64, days_seen(&tally));
     let offer = match proposal(&row.fingerprint) {
         Some(change) => t::inbox::mistakes_proposal(&change),
         None => t::inbox::mistakes_proposal_none().to_string(),
@@ -537,11 +569,7 @@ pub fn brief(row: &Row, map: Option<&str>, now_ms: i64) -> String {
     let tally = row.tally(now_ms);
     let mut lines: Vec<String> = vec![
         t::inbox::mistakes_brief_goal(&row.fingerprint, &row.project),
-        t::inbox::mistakes_brief_seen(
-            &tally.count.to_string(),
-            &tally.sessions.to_string(),
-            &days_seen(&tally).to_string(),
-        ),
+        t::inbox::mistakes_brief_seen(tally.count as i64, tally.sessions as i64, days_seen(&tally)),
     ];
     if let Some(change) = proposal(&row.fingerprint) {
         lines.push(t::inbox::mistakes_brief_proposal(&change));
@@ -573,9 +601,10 @@ pub fn brief(row: &Row, map: Option<&str>, now_ms: i64) -> String {
     lines.join("\n")
 }
 
+static LOCK: Mutex<()> = Mutex::new(());
+
 pub struct Ledger {
     path: PathBuf,
-    lock: Mutex<()>,
 }
 
 pub fn row_id(project: &str, fingerprint: &str) -> String {
@@ -586,7 +615,6 @@ impl Ledger {
     pub fn new(data_dir: &Path) -> Ledger {
         Ledger {
             path: data_dir.join(FILE),
-            lock: Mutex::new(()),
         }
     }
 
@@ -614,7 +642,7 @@ impl Ledger {
     }
 
     fn guard(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.lock.lock().unwrap_or_else(|e| e.into_inner())
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn rows(&self, project: Option<&str>) -> Vec<Row> {
@@ -636,6 +664,36 @@ impl Ledger {
         print: &Print,
         hit: Hit,
         now_ms: i64,
+    ) -> Result<Option<Row>, String> {
+        self.add(project, print, hit, Some(now_ms))
+    }
+
+    pub fn record_quiet(&self, project: &str, print: &Print, hit: Hit) -> Result<(), String> {
+        self.add(project, print, hit, None).map(|_| ())
+    }
+
+    pub fn sweep(&self, now_ms: i64) -> Result<Vec<Row>, String> {
+        let _held = self.guard();
+        let mut rows = self.read();
+        let mut raised = Vec::new();
+        for row in rows.values_mut() {
+            if row.due(now_ms) && row.may_propose(now_ms) {
+                row.state = State::Proposed;
+                raised.push(row.clone());
+            }
+        }
+        if !raised.is_empty() {
+            self.write(&rows)?;
+        }
+        Ok(raised)
+    }
+
+    fn add(
+        &self,
+        project: &str,
+        print: &Print,
+        hit: Hit,
+        now_ms: Option<i64>,
     ) -> Result<Option<Row>, String> {
         let _held = self.guard();
         let mut rows = self.read();
@@ -659,7 +717,7 @@ impl Ledger {
             let cut = row.hits.len() - MAX_HITS;
             row.hits.drain(..cut);
         }
-        let due = row.due(now_ms) && row.may_propose(now_ms);
+        let due = now_ms.is_some_and(|now| row.due(now) && row.may_propose(now));
         if due {
             row.state = State::Proposed;
         }

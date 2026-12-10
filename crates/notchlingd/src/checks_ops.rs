@@ -18,6 +18,7 @@ pub struct ChecksOps {
     pub(crate) clock: Clock,
     pub(crate) sets: crate::checks_sets::Sets,
     pub(crate) gate: crate::checks_gate::Gate,
+    pub(crate) mistakes: crate::checks_mistakes::Mistakes,
     pub(crate) me: std::sync::Weak<ChecksOps>,
 }
 
@@ -45,6 +46,7 @@ impl ChecksOps {
             clock,
             sets: crate::checks_sets::Sets::new(data_dir, socket, home),
             gate: crate::checks_gate::Gate::new(data_dir),
+            mistakes: crate::checks_mistakes::Mistakes::new(data_dir),
             me: me.clone(),
         })
     }
@@ -141,6 +143,9 @@ impl OpGroup for ChecksOps {
             }
             ops::CHECKS_RUN => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_GATE_STATUS => Some(OpSpec::AGENT_READ),
+            ops::CHECKS_MISTAKES_LIST => Some(OpSpec::AGENT_READ),
+            ops::CHECKS_MISTAKES_PROPOSE | ops::CHECKS_MISTAKES_RECORD => Some(OpSpec::AGENT_ACTS),
+            ops::CHECKS_MISTAKES_ANSWER => Some(OpSpec::APP),
             ops::CHECKS_GATE_REQUEST => Some(OpSpec::AGENT_HOOK),
             ops::CHECKS_CONFIG_APPROVE | ops::CHECKS_GATE_SET | ops::CHECKS_GATE_PAUSE => {
                 Some(OpSpec::APP)
@@ -158,6 +163,10 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_GATE_STATUS => self.gate_status(args),
             ops::CHECKS_GATE_SET => self.gate_set(args),
             ops::CHECKS_GATE_PAUSE => self.gate_pause(args),
+            ops::CHECKS_MISTAKES_LIST => self.mistakes_list(args),
+            ops::CHECKS_MISTAKES_PROPOSE => self.mistakes_propose(args),
+            ops::CHECKS_MISTAKES_RECORD => self.mistakes_record(args),
+            ops::CHECKS_MISTAKES_ANSWER => self.mistakes_answer(args),
             ops::CHECKS_SCAN => self.scan_op(args),
             ops::CHECKS_SCORECARD => self.scorecard_op(args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),

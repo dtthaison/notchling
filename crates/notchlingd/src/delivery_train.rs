@@ -278,6 +278,13 @@ impl Train {
                             eject.number,
                             &eject.reason,
                         );
+                        crate::checks_mistakes::note_ejected(
+                            &self.data_dir,
+                            &project,
+                            now,
+                            eject.number,
+                            &eject.reason,
+                        );
                         self.tell(|notices| notices.ejected(&project, eject.number, &eject.reason));
                         if let Err(error) = self.host.eject(repo, &eject) {
                             report

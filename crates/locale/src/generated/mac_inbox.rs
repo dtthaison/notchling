@@ -477,12 +477,12 @@ pub mod words {
             crate::format(Text(196, 86), &[Arg::Str(proposal)])
         }
 
-        pub fn mistakes_brief_seen(count: &str, sessions: &str, days: &str) -> String {
-            crate::format(Text(196, 87), &[Arg::Str(count), Arg::Str(sessions), Arg::Str(days)])
+        pub fn mistakes_brief_seen(count: impl Into<Num>, sessions: impl Into<Num>, days: impl Into<Num>) -> String {
+            crate::format(Text(196, 87), &[Arg::Num(count.into()), Arg::Num(sessions.into()), Arg::Num(days.into())])
         }
 
-        pub fn mistakes_detail(count: &str, sessions: &str, days: &str) -> String {
-            crate::format(Text(196, 88), &[Arg::Str(count), Arg::Str(sessions), Arg::Str(days)])
+        pub fn mistakes_detail(count: impl Into<Num>, sessions: impl Into<Num>, days: impl Into<Num>) -> String {
+            crate::format(Text(196, 88), &[Arg::Num(count.into()), Arg::Num(sessions.into()), Arg::Num(days.into())])
         }
 
         pub const MISTAKES_NEVER: Text = Text(196, 89);
@@ -863,8 +863,8 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("- the check passes on main"),
             Body::Parts(&[Part::Lit("The project's map: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Start from this change: "), Part::Str(0)]),
-            Body::Parts(&[Part::Lit("It failed "), Part::Str(0), Part::Lit(" times in "), Part::Str(1), Part::Lit(" sessions in "), Part::Str(2), Part::Lit(" days.")]),
-            Body::Parts(&[Part::Lit("Failed "), Part::Str(0), Part::Lit(" times in "), Part::Str(1), Part::Lit(" sessions in "), Part::Str(2), Part::Lit(" days.")]),
+            Body::Parts(&[Part::Lit("It failed "), Part::Int(0), Part::Lit(" times in "), Part::Int(1), Part::Lit(" sessions in "), Part::Int(2), Part::Lit(" days.")]),
+            Body::Parts(&[Part::Lit("Failed "), Part::Int(0), Part::Lit(" times in "), Part::Int(1), Part::Lit(" sessions in "), Part::Int(2), Part::Lit(" days.")]),
             Body::Plain("Never"),
             Body::Plain("Not Now"),
             Body::Parts(&[Part::Lit("Proposal: "), Part::Str(0)]),

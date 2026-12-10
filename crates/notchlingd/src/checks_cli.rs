@@ -258,6 +258,9 @@ pub fn run(args: &[String]) -> i32 {
     if args.first().is_some_and(|a| a == "gate") {
         return crate::checks_gate_cli::run(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "mistakes") {
+        return crate::checks_mistakes_cli::run(&args[1..]);
+    }
     let json = contract::wants_json(args);
     let cwd = std::env::current_dir().unwrap_or_default();
     let parsed = match parse(args, &cwd) {

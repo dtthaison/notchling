@@ -53,5 +53,41 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .sub("pause|resume", "pause")
         .sub("<id>", "s1")
         .parse_only("only the user pauses the gate"),
+        ex(
+            GENERAL,
+            "checks mistakes [list] [<path>] [--fingerprint <fp>] [--json] [--socket <path>]",
+        )
+        .sub("[list]", "list")
+        .sub("[<path>]", "")
+        .sub("[--fingerprint <fp>]", "")
+        .parse_only("it reads the ledger's data folder"),
+        ex(
+            GENERAL,
+            "checks mistakes propose <fp> [<path>] [--json] [--socket <path>]",
+        )
+        .sub("<fp>", "clippy:needless_borrow")
+        .sub("[<path>]", "")
+        .parse_only("it raises an Inbox card"),
+        ex(
+            GENERAL,
+            "checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] (--tool <t> --code <c> | --test <name> | --job <job> [--step <step>] | --guard-rule <id> | --category <c> [--rule <id>] | --line <text>) [--json] [--socket <path>]",
+        )
+        .sub("[<path>]", "")
+        .sub("gate|ci|review|guard", "review")
+        .sub("[--session <id>]", "--session s1")
+        .sub(
+            "(--tool <t> --code <c> | --test <name> | --job <job> [--step <step>] | --guard-rule <id> | --category <c> [--rule <id>] | --line <text>)",
+            "--category style",
+        )
+        .parse_only("it writes the ledger"),
+        ex(
+            GENERAL,
+            "checks mistakes write|not-now|never|ruled <fp> [<path>] [--rule <id>] [--json] [--socket <path>]",
+        )
+        .sub("write|not-now|never|ruled", "never")
+        .sub("<fp>", "clippy:needless_borrow")
+        .sub("[<path>]", "")
+        .sub("[--rule <id>]", "")
+        .parse_only("only the user answers the card"),
     ]
 }
