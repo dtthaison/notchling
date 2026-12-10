@@ -151,21 +151,72 @@ fn a_late_journal_reply_is_dropped_and_today_follows_the_date() {
 }
 
 #[test]
-fn add_skill_previews_first_and_installs_only_the_previewed_bytes() {
+fn add_skill_previews_through_its_own_read_and_installs_only_the_previewed_bytes() {
     let bot = personal(&listed()).bots[0].clone();
     let asked = skill_preview_request(&bot, "/x/plan");
-    assert_eq!(asked.op, ops::BOTS_SKILL_INSTALL);
-    assert_eq!(asked.args["preview"], true);
-    let reply = json!({"preview": true, "name": "plan", "sha256": "new", "base": "old", "replaces": true,
-        "dropped": ["run.sh"], "warnings": ["missing heading: Red flags"], "text": "This replaces"});
+    assert_eq!(asked.op, ops::BOTS_SKILL_PREVIEW);
+    let reply = json!({"name": "plan", "sha256": "new", "base": "old", "replaces": true,
+        "dropped": ["run.sh"], "warnings": ["missing heading: Red flags"],
+        "parts": [{"kind": "line", "text": "This replaces"}, {"kind": "quote", "text": "-a\n+b"}]});
     let p = skill_preview("/x/plan", &reply).expect("preview");
     assert!(p.replaces);
     assert_eq!(p.dropped, vec!["run.sh"]);
     assert_eq!(p.warnings, vec!["missing heading: Red flags"]);
-    assert_eq!(skill_preview("/x/plan", &json!({"skill": {}})), None);
+    assert_eq!(p.parts.len(), 2);
+    assert!(!p.parts[0].quote && p.parts[1].quote);
+    assert_eq!(
+        skill_preview("/x/plan", &json!({"skill": {"name": "plan"}})),
+        None
+    );
     let sent = skill_confirm_request(&bot, &p);
+    assert_eq!(sent.op, ops::BOTS_SKILL_INSTALL);
     assert_eq!(sent.args["sha256"], "new");
     assert_eq!(sent.args["base"], "old");
-    assert_eq!(sent.args["from"], "/x/plan");
     assert_eq!(sent.args.get("preview"), None);
+}
+
+#[test]
+fn a_long_preview_is_capped_until_show_all() {
+    let long: Vec<String> = (0..20_000).map(|i| format!("Step {i}.")).collect();
+    let p = SkillPreview {
+        parts: vec![
+            PreviewPart {
+                quote: false,
+                text: "File SKILL.md:".into(),
+            },
+            PreviewPart {
+                quote: true,
+                text: long.join("\n"),
+            },
+            PreviewPart {
+                quote: false,
+                text: "File references/x.md:".into(),
+            },
+            PreviewPart {
+                quote: true,
+                text: "more".into(),
+            },
+        ],
+        ..SkillPreview::default()
+    };
+    let (shown, cut) = preview_shown(&p, false);
+    assert!(cut);
+    let lines: usize = shown
+        .iter()
+        .filter(|x| x.quote)
+        .map(|x| x.text.lines().count())
+        .sum();
+    assert_eq!(lines, PREVIEW_LINES);
+    let (all, cut) = preview_shown(&p, true);
+    assert!(!cut);
+    assert_eq!(all[1].text.lines().count(), 20_000);
+}
+
+#[test]
+fn a_picked_day_shows_no_steps_of_today_while_it_loads() {
+    let today = vec!["today: ran".to_string()];
+    assert_eq!(journal_steps(None, &today, true), None);
+    assert_eq!(journal_steps(None, &today, false), Some(&today[..]));
+    let other = vec!["then".to_string()];
+    assert_eq!(journal_steps(Some(&other), &today, true), Some(&other[..]));
 }

@@ -41,7 +41,8 @@ fn a_database_at_21_imports_the_skill_rows_kept_in_files() {
     std::fs::create_dir_all(data.join("bot-history/personal/assistant")).expect("history");
     std::fs::write(
         data.join("bot-history/personal/assistant/skills.json"),
-        br#"[{"name":"brief","description":"Briefs.","source":"builtin","sha256":"abc","size":3,"at":5,"by":"owner","enabled":false}]"#,
+        br#"[{"name":"brief","description":"Briefs.","source":"builtin","sha256":"abc","size":3,"at":5,"by":"owner","enabled":false},
+            {"name":"../../x","description":"d","source":"own","sha256":"def","size":1,"at":1,"by":"owner","enabled":true}]"#,
     )
     .expect("old rows");
     let db = Connection::open(data.join("notchling.db")).expect("db");
@@ -62,4 +63,8 @@ fn a_database_at_21_imports_the_skill_rows_kept_in_files() {
         )
         .expect("imported row");
     assert_eq!(row, ("brief".into(), "abc".into(), 5, false));
+    let n: i64 = db
+        .query_row("SELECT COUNT(*) FROM bot_skills", [], |r| r.get(0))
+        .expect("count");
+    assert_eq!(n, 1, "a row whose name is not a slug is not imported");
 }

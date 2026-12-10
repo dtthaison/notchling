@@ -361,6 +361,12 @@ pub fn fetch(
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+pub struct PreviewPart {
+    pub quote: bool,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SkillPreview {
     pub from: String,
     pub name: String,
@@ -369,17 +375,19 @@ pub struct SkillPreview {
     pub replaces: bool,
     pub dropped: Vec<String>,
     pub warnings: Vec<String>,
-    pub text: String,
+    pub parts: Vec<PreviewPart>,
 }
 
+pub const PREVIEW_LINES: usize = 40;
+
 pub fn skill_preview_request(bot: &BotRow, from: &str) -> Request {
-    let mut a = with(bot, "from", json!(from));
-    a["preview"] = json!(true);
-    request(ops::BOTS_SKILL_INSTALL, a)
+    request(ops::BOTS_SKILL_PREVIEW, with(bot, "from", json!(from)))
 }
 
 pub fn skill_preview(from: &str, v: &Value) -> Option<SkillPreview> {
-    if v.get("preview").and_then(Value::as_bool) != Some(true) {
+    let sha256 = text(v, "sha256");
+    let parts = v.get("parts").and_then(Value::as_array)?;
+    if sha256.is_empty() {
         return None;
     }
     let list = |key: &str| {
@@ -391,13 +399,49 @@ pub fn skill_preview(from: &str, v: &Value) -> Option<SkillPreview> {
     Some(SkillPreview {
         from: from.to_owned(),
         name: text(v, "name"),
-        sha256: text(v, "sha256"),
+        sha256,
         base: text(v, "base"),
         replaces: v.get("replaces").and_then(Value::as_bool).unwrap_or(false),
         dropped: list("dropped"),
         warnings: list("warnings"),
-        text: text(v, "text"),
+        parts: parts
+            .iter()
+            .map(|p| PreviewPart {
+                quote: text(p, "kind") != "line",
+                text: text(p, "text"),
+            })
+            .collect(),
     })
+}
+
+pub fn preview_shown(p: &SkillPreview, all: bool) -> (Vec<PreviewPart>, bool) {
+    if all {
+        return (p.parts.clone(), false);
+    }
+    let mut left = PREVIEW_LINES;
+    let mut cut = false;
+    let mut out = Vec::new();
+    for part in &p.parts {
+        if !part.quote {
+            out.push(part.clone());
+            continue;
+        }
+        if left == 0 {
+            cut = true;
+            continue;
+        }
+        let lines: Vec<&str> = part.text.lines().collect();
+        if lines.len() > left {
+            cut = true;
+        }
+        let kept = lines.len().min(left);
+        left -= kept;
+        out.push(PreviewPart {
+            quote: true,
+            text: lines[..kept].join("\n"),
+        });
+    }
+    (out, cut)
 }
 
 pub fn skill_confirm_request(bot: &BotRow, p: &SkillPreview) -> Request {
@@ -405,6 +449,18 @@ pub fn skill_confirm_request(bot: &BotRow, p: &SkillPreview) -> Request {
     a["sha256"] = json!(p.sha256);
     a["base"] = json!(p.base);
     request(ops::BOTS_SKILL_INSTALL, a)
+}
+
+pub fn journal_steps<'a>(
+    loaded: Option<&'a [String]>,
+    today: &'a [String],
+    picked: bool,
+) -> Option<&'a [String]> {
+    match loaded {
+        Some(steps) => Some(steps),
+        None if picked => None,
+        None => Some(today),
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -418,6 +474,10 @@ impl JournalPick {
     pub fn ask(&mut self) -> (u64, Option<String>) {
         self.seq += 1;
         (self.seq, self.pinned.clone())
+    }
+
+    pub fn picked(&self) -> bool {
+        self.pinned.is_some()
     }
 
     pub fn pick(&mut self, day: String) {

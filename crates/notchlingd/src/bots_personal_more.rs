@@ -26,7 +26,9 @@ const FROM_USAGE: &str = "takes {\"bot\": text, \"from\": \"builtin:<name>\" or 
 
 pub(super) fn spec(op: &str) -> Option<OpSpec> {
     match op {
-        ops::BOTS_JOURNAL | ops::BOTS_SKILLS | ops::BOTS_SKILL_GET => Some(OpSpec::AGENT_READ),
+        ops::BOTS_JOURNAL | ops::BOTS_SKILLS | ops::BOTS_SKILL_GET | ops::BOTS_SKILL_PREVIEW => {
+            Some(OpSpec::AGENT_READ)
+        }
         ops::BOTS_SKILL_REQUEST
         | ops::BOTS_SKILL_REMOVE
         | ops::BOTS_SKILL_OFF
@@ -131,6 +133,7 @@ impl PersonalOps {
             ops::BOTS_JOURNAL => self.journal(caller, args),
             ops::BOTS_SKILLS => self.skills(caller, args),
             ops::BOTS_SKILL_GET => self.skill_get(caller, args),
+            ops::BOTS_SKILL_PREVIEW => self.skill_preview(caller, args),
             ops::BOTS_SKILL_REQUEST => self.skill_request(caller, args),
             ops::BOTS_SKILL_INSTALL => self.skill_install(caller, args),
             ops::BOTS_SKILL_REMOVE => self.skill_remove(caller, args),
@@ -308,7 +311,44 @@ impl PersonalOps {
         }))
     }
 
+    fn skill_preview(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let from = text_of(args, "from").ok_or_else(|| bad(FROM_USAGE))?;
+        let (home, _) = self.open(caller, args)?;
+        let read = match caller.tier {
+            Tier::App => from.to_string(),
+            _ => self.agent_may_read(caller, from)?,
+        };
+        let (bundle, _, _) = source_of(&read)?;
+        let rows = skills::load_rows(&self.store, &home).map_err(|e| skill_refused(&e))?;
+        let now = rows.iter().find(|r| r.name == bundle.name);
+        let replaced = now.and_then(|r| skills::read_installed(&home, r).ok());
+        let parts: Vec<Value> = skills::card_parts(home.bot(), &bundle, replaced.as_ref())
+            .into_iter()
+            .map(|p| match p {
+                skills::CardPart::Line(text) => json!({"kind": "line", "text": text}),
+                skills::CardPart::Quote(text) => {
+                    json!({"kind": "quote", "text": skills::escaped(&text)})
+                }
+            })
+            .collect();
+        Ok(json!({
+            "bot": home.bot(),
+            "name": bundle.name,
+            "sha256": bundle.sha256(),
+            "replaces": now.is_some(),
+            "base": now.map(|r| r.sha256.clone()).unwrap_or_default(),
+            "dropped": bundle.dropped,
+            "warnings": bundle.warnings,
+            "parts": parts,
+        }))
+    }
+
     fn skill_install(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        if args.get("preview").is_some() {
+            return Err(
+                bad("Preview a skill with bots.skill.preview.").with_reason("use_skill_preview")
+            );
+        }
         let (home, _) = self.open(caller, args)?;
         let lock = self.lock_of(&home)?;
         let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
@@ -342,26 +382,11 @@ impl PersonalOps {
                 return Err(skill_refused(&SkillError::Changed));
             }
         }
-        if staged.is_none() && args.get("preview").and_then(Value::as_bool) == Some(true) {
-            let rows = skills::load_rows(&self.store, &home).map_err(|e| skill_refused(&e))?;
-            let now = rows.iter().find(|r| r.name == bundle.name);
-            let replaced = now.and_then(|r| skills::read_installed(&home, r).ok());
-            return Ok(json!({
-                "preview": true,
-                "bot": home.bot(),
-                "name": bundle.name,
-                "sha256": bundle.sha256(),
-                "replaces": now.is_some(),
-                "base": now.map(|r| r.sha256.clone()).unwrap_or_default(),
-                "dropped": bundle.dropped,
-                "warnings": bundle.warnings,
-                "text": skills::card_text(home.bot(), &bundle, replaced.as_ref()),
-            }));
-        }
-        if let Some(want) = text_of(args, "sha256") {
-            if want != bundle.sha256() {
-                return Err(skill_refused(&SkillError::Changed));
-            }
+        match args.get("sha256") {
+            None => {}
+            Some(Value::String(want)) if *want == bundle.sha256() => {}
+            Some(Value::String(_)) => return Err(skill_refused(&SkillError::Changed)),
+            Some(_) => return Err(bad(FROM_USAGE).with_reason("bad_sha256")),
         }
         if let Some(base) = text_of(args, "base") {
             let rows = skills::load_rows(&self.store, &home).map_err(|e| skill_refused(&e))?;

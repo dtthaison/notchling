@@ -57,6 +57,7 @@ pub struct AssistantView {
     pub(super) day_steps: Option<Vec<String>>,
     journal_pick: JournalPick,
     pub(super) pending_skill: Option<SkillPreview>,
+    pub(super) skill_all: bool,
     _events: Vec<Subscription>,
 }
 
@@ -92,6 +93,7 @@ impl AssistantView {
             day_steps: None,
             journal_pick: JournalPick::default(),
             pending_skill: None,
+            skill_all: false,
             _events: events,
         }
     }
@@ -119,6 +121,7 @@ impl AssistantView {
         view.expanded = shown.expanded;
         view.day = shown.day;
         view.days = shown.days;
+        view.pending_skill = shown.pending_skill;
         view.loaded(shown.personal, shown.page, cx);
         view
     }
@@ -299,11 +302,17 @@ impl AssistantView {
         cx.spawn(async move |this, cx| {
             let reply = cx
                 .background_executor()
-                .spawn(async move { actions.send(&request) })
+                .spawn(async move { actions.read(&request) })
                 .await;
             this.update(cx, |view, cx| {
                 match reply {
-                    Ok(v) => view.pending_skill = skill_preview(&from, &v),
+                    Ok(v) => {
+                        view.skill_all = false;
+                        view.pending_skill = skill_preview(&from, &v);
+                        if view.pending_skill.is_none() {
+                            view.note = Some(t::bots::assistant_skill_preview_failed().to_owned());
+                        }
+                    }
                     Err(reason) => view.note = Some(reason),
                 }
                 cx.notify();
@@ -319,6 +328,15 @@ impl AssistantView {
         };
         let request = skill_confirm_request(&page.bot, &p);
         self.act(request, cx);
+    }
+
+    pub(super) fn show_all_skill(&mut self, cx: &mut Context<Self>) {
+        self.skill_all = true;
+        cx.notify();
+    }
+
+    pub(super) fn journal_picked(&self) -> bool {
+        self.journal_pick.picked()
     }
 
     pub(super) fn cancel_skill(&mut self, cx: &mut Context<Self>) {

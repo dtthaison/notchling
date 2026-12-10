@@ -89,7 +89,9 @@ pub(super) fn skill_rows(db: &Connection, version: i64) -> Result<(), String> {
                     .to_string()
             };
             let number = |k: &str| row.get(k).and_then(|v| v.as_i64()).unwrap_or(0);
-            if text("name").is_empty() || text("sha256").is_empty() {
+            if !crate::bots::personal::def::valid_slug(&text("name"), 64)
+                || text("sha256").is_empty()
+            {
                 continue;
             }
             db.execute(

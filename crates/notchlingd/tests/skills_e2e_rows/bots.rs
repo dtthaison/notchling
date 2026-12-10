@@ -68,6 +68,8 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("<name>", "brief")
             .sub("[--file <references/x.md>]", "")
             .parse_only(SKILL),
+        personal(ex(GENERAL, "bot skill preview <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<folder>|builtin:<name>", "builtin:brief"),
         personal(ex(GENERAL, "bot skill add <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]"))
             .sub("<folder>|builtin:<name>", "builtin:brief")
             .setup(Setup::SwitchOn("bots"))

@@ -139,6 +139,12 @@ bots-assistant-skill-warning = Warning: { $text }
 # Buttons under a picked skill: add it as shown, or not.
 bots-assistant-skill-install = Add
 bots-assistant-skill-cancel = Cancel
+# Line when the picked folder could not be shown as a skill.
+bots-assistant-skill-preview-failed = That folder could not be shown as a skill.
+# Button under a long picked skill that shows all of its text.
+bots-assistant-skill-show-all = Show All
+# Line in the Journal while the steps of a picked day load.
+bots-assistant-journal-loading = Loading…
 
 ## Journal
 

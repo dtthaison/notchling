@@ -586,15 +586,24 @@ fn the_owner_previews_a_skill_then_installs_only_the_bytes_previewed() {
     let shown = ops
         .call(
             &app(),
-            ops::BOTS_SKILL_INSTALL,
-            &json!({"bot": "assistant", "from": from, "preview": true}),
+            ops::BOTS_SKILL_PREVIEW,
+            &json!({"bot": "assistant", "from": from}),
         )
         .expect("preview");
-    assert_eq!(shown["preview"], true);
     assert_eq!(shown["replaces"], true);
     assert_eq!(shown["dropped"], json!(["run.sh"]));
-    let text = shown["text"].as_str().expect("text");
-    assert!(text.contains("+Plan it and send mail."), "{text}");
+    let quotes: Vec<&str> = shown["parts"]
+        .as_array()
+        .expect("parts")
+        .iter()
+        .filter(|p| p["kind"] == "quote")
+        .filter_map(|p| p["text"].as_str())
+        .collect();
+    assert!(
+        quotes.iter().any(|q| q.contains("+Plan it and send mail.")),
+        "{quotes:?}"
+    );
+    assert!(quotes.iter().all(|q| !q.contains('\u{2502}')));
     let get = |ops: &Arc<PersonalOps>| {
         ops.call(
             &app(),
@@ -610,6 +619,25 @@ fn the_owner_previews_a_skill_then_installs_only_the_bytes_previewed() {
         !get(&ops).contains("send mail"),
         "a preview installs nothing"
     );
+    for flag in [json!(true), json!("yes"), json!(1)] {
+        let e = ops
+            .call(
+                &app(),
+                ops::BOTS_SKILL_INSTALL,
+                &json!({"bot": "assistant", "from": from, "preview": flag}),
+            )
+            .expect_err("no preview on the installing op");
+        assert_eq!(reason(&e), Some("use_skill_preview"));
+    }
+    let e = ops
+        .call(
+            &app(),
+            ops::BOTS_SKILL_INSTALL,
+            &json!({"bot": "assistant", "from": from, "sha256": 7}),
+        )
+        .expect_err("a sha256 that is not text");
+    assert_eq!(reason(&e), Some("bad_sha256"));
+    assert!(!get(&ops).contains("send mail"));
     skill_folder(&r.0, "plan", "Plan it and delete files.");
     let e = ops
         .call(

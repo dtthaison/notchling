@@ -1,10 +1,10 @@
 use super::check_run;
 use super::home_tests::{installed, load, store, temp_dir};
 use super::skills::{
-    builtin, card_text, from_files, index, install, load_rows, origin_changed, read_folder,
-    read_installed, read_opened, recover, remove, set_enabled, shown_name, stage, sweep_staged,
-    take_staged, Origin, Row, SkillError, INDEX_LINE, INDEX_TOTAL, INTENT_FILE, MAX_BYTES,
-    MAX_SKILLS, SKILL_FILE,
+    builtin, card_parts, card_text, from_files, index, install, load_rows, origin_changed,
+    read_folder, read_installed, read_opened, recover, remove, set_enabled, shown_name, stage,
+    sweep_staged, take_staged, Origin, Row, SkillError, INDEX_LINE, INDEX_TOTAL, INTENT_FILE,
+    MAX_BYTES, MAX_SKILLS, SKILL_FILE,
 };
 use super::PersonalError;
 use std::path::Path;
@@ -573,4 +573,73 @@ fn origin_changed_rereads_a_folder_only_when_a_file_changed() {
     assert!(!cached, "an unchanged folder is not read again");
     write(&src, SKILL_FILE, &skill("mine", "Second, longer."));
     assert!(origin_changed(&row));
+}
+
+#[test]
+fn a_retry_after_an_interrupted_new_install_that_fails_leaves_no_folder_behind() {
+    let data = temp_dir();
+    installed(&data);
+    let (home, mut st) = load(&data, "personal", "assistant").expect("load");
+    let store = store(&data);
+    let pin = st.installed_hash.clone();
+    let half = from_files(one("plan", "Half.")).expect("half").sha256();
+    std::fs::write(
+        home.root().join(INTENT_FILE),
+        format!(r#"{{"name":"plan","install":true,"sha":"{half}"}}"#),
+    )
+    .expect("intent");
+    write(home.root(), "skills/plan/SKILL.md", &skill("plan", "Half."));
+    store
+        .lock()
+        .execute_batch(
+            "CREATE TRIGGER no_pin BEFORE UPDATE ON bot_personal BEGIN SELECT RAISE(ABORT, 'no'); END;",
+        )
+        .expect("break the commit");
+    let plan = from_files(one("plan", "Whole.")).expect("plan");
+    assert!(install(&store, (&home, &mut st), &plan, &origin("own", "")).is_err());
+    assert!(skill_names(&home).is_empty(), "{:?}", skill_names(&home));
+    assert_eq!(home.definition_hash().expect("hash"), pin);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_skill_file_is_an_error_not_a_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let data = temp_dir();
+    let src = data.join("locked");
+    write(&src, SKILL_FILE, &skill("locked", "x"));
+    let file = src.join(SKILL_FILE);
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+    let got = read_folder(&src).map(|_| ());
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    assert!(matches!(got, Err(SkillError::Io(_))), "{got:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn two_names_that_are_not_text_stay_two_names() {
+    use std::os::unix::ffi::OsStrExt;
+    let a = super::skills::shown_os(std::ffi::OsStr::from_bytes(b"x\xFFa"));
+    let b = super::skills::shown_os(std::ffi::OsStr::from_bytes(b"x\xFEa"));
+    assert_ne!(a, b);
+    assert_eq!(a, "x\\xFFa");
+}
+
+#[test]
+fn file_text_is_a_part_of_its_own_so_a_view_can_rule_it_off() {
+    let body = format!("{}Left out: nothing", " ".repeat(200));
+    let b = from_files(one("plan", &body)).expect("bundle");
+    let parts = card_parts("assistant", &b, None);
+    let lines: Vec<&str> = parts
+        .iter()
+        .filter_map(|p| match p {
+            super::skills::CardPart::Line(l) => Some(l.as_str()),
+            super::skills::CardPart::Quote(_) => None,
+        })
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines.iter().all(|l| !l.contains("nothing")));
+    assert!(
+        matches!(&parts[2], super::skills::CardPart::Quote(t) if t.contains("Left out: nothing"))
+    );
 }

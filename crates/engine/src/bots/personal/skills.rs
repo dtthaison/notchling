@@ -324,11 +324,30 @@ fn read_capped(file: std::fs::File, cap: usize) -> io::Result<Vec<u8>> {
     Ok(out)
 }
 
+pub fn shown_os(name: &std::ffi::OsStr) -> String {
+    match name.to_str() {
+        Some(text) => text.to_string(),
+        None => name
+            .as_encoded_bytes()
+            .iter()
+            .map(|b| match *b {
+                0x20..=0x7E if *b != b'\\' => (*b as char).to_string(),
+                other => format!("\\x{other:02X}"),
+            })
+            .collect(),
+    }
+}
+
 fn walk(dir: &Dir, prefix: &str, depth: usize, out: &mut Walk) -> Result<(), SkillError> {
     let mut names = dir.names()?;
     names.sort();
     for name in names {
-        let rel = format!("{prefix}{}", name.to_string_lossy());
+        let rel = format!("{prefix}{}", shown_os(&name));
+        if name.to_str().is_none() {
+            out.seen += 1;
+            out.dropped.push(format!("{rel}?"));
+            continue;
+        }
         out.seen += 1;
         if out.seen > 200 {
             return Err(SkillError::TooManyFiles);
@@ -362,7 +381,9 @@ fn walk(dir: &Dir, prefix: &str, depth: usize, out: &mut Walk) -> Result<(), Ski
                     out.kept.push((rel, bytes));
                 }
                 Ok(None) => {}
-                Err(_) => out.dropped.push(format!("{rel}@")),
+                Err(e) if e.raw_os_error().is_some() => return Err(e.into()),
+                Err(e) if e.to_string().contains("link") => out.dropped.push(format!("{rel}@")),
+                Err(_) => out.dropped.push(format!("{rel}?")),
             }
         }
     }
@@ -640,6 +661,7 @@ pub fn install(
         return Err(SkillError::Full);
     }
     let dir = skill_dir(home, &bundle.name);
+    recover(home, st)?;
     let intent = Intent {
         name: bundle.name.clone(),
         install: true,
@@ -695,6 +717,7 @@ pub fn remove(
         .ok_or(SkillError::NotFound)?;
     let row = rows.remove(at);
     let dir = skill_dir(home, name);
+    recover(home, st)?;
     let intent = Intent {
         name: name.to_string(),
         install: false,
@@ -837,17 +860,27 @@ pub fn origin_changed(row: &Row) -> bool {
 
 pub const QUOTE_WIDTH: usize = 72;
 
+fn escaped_line(line: &str) -> Vec<char> {
+    line.chars()
+        .flat_map(|c| match c {
+            '\t' => "    ".chars().collect::<Vec<_>>(),
+            c if invisible(c) => format!("\\u{{{:04X}}}", c as u32).chars().collect(),
+            c => vec![c],
+        })
+        .collect()
+}
+
+pub fn escaped(text: &str) -> String {
+    text.lines()
+        .map(|l| escaped_line(l).into_iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn quoted(text: &str) -> String {
     let mut out = String::new();
     for line in text.lines() {
-        let shown: Vec<char> = line
-            .chars()
-            .flat_map(|c| match c {
-                '\t' => "    ".chars().collect::<Vec<_>>(),
-                c if invisible(c) => format!("\\u{{{:04X}}}", c as u32).chars().collect(),
-                c => vec![c],
-            })
-            .collect();
+        let shown = escaped_line(line);
         if shown.is_empty() {
             out.push_str("    \u{2502}\n");
             continue;
@@ -865,20 +898,28 @@ pub fn quoted(text: &str) -> String {
     out
 }
 
-pub fn card_text(bot: &str, bundle: &Bundle, replaced: Option<&Bundle>) -> String {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardPart {
+    Line(String),
+    Quote(String),
+}
+
+pub fn card_parts(bot: &str, bundle: &Bundle, replaced: Option<&Bundle>) -> Vec<CardPart> {
     use notchling_locale::consent as words;
-    let mut out = String::new();
+    let mut out = Vec::new();
     if !bundle.dropped.is_empty() {
         let names: Vec<String> = bundle.dropped.iter().map(|n| shown_name(n)).collect();
-        out.push_str(&words::bots_skill_left_out(&names.join(", ")));
-        out.push('\n');
+        out.push(CardPart::Line(words::bots_skill_left_out(
+            &names.join(", "),
+        )));
     }
-    out.push_str(&words::bots_skill_sha(&bundle.sha256()));
-    out.push('\n');
+    out.push(CardPart::Line(words::bots_skill_sha(&bundle.sha256())));
     match replaced {
         Some(old) => {
-            out.push_str(&words::bots_skill_replaces(&shown_name(&bundle.name), bot));
-            out.push('\n');
+            out.push(CardPart::Line(words::bots_skill_replaces(
+                &shown_name(&bundle.name),
+                bot,
+            )));
             let mut names: Vec<&String> = bundle
                 .files
                 .iter()
@@ -895,20 +936,32 @@ pub fn card_text(bot: &str, bundle: &Bundle, replaced: Option<&Bundle>) -> Strin
                         .map(|(_, t)| t.clone())
                         .unwrap_or_default()
                 };
-                let diff = crate::cost_profile::diff::unified(
+                out.push(CardPart::Quote(crate::cost_profile::diff::unified(
                     &shown_name(name),
                     &text_of(old),
                     &text_of(bundle),
-                );
-                out.push_str(&quoted(&diff));
+                )));
             }
         }
         None => {
             for (name, text) in &bundle.files {
-                out.push_str(&words::bots_skill_file(&shown_name(name)));
-                out.push('\n');
-                out.push_str(&quoted(text));
+                out.push(CardPart::Line(words::bots_skill_file(&shown_name(name))));
+                out.push(CardPart::Quote(text.clone()));
             }
+        }
+    }
+    out
+}
+
+pub fn card_text(bot: &str, bundle: &Bundle, replaced: Option<&Bundle>) -> String {
+    let mut out = String::new();
+    for part in card_parts(bot, bundle, replaced) {
+        match part {
+            CardPart::Line(line) => {
+                out.push_str(&line);
+                out.push('\n');
+            }
+            CardPart::Quote(text) => out.push_str(&quoted(&text)),
         }
     }
     out

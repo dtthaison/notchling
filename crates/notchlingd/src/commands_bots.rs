@@ -632,6 +632,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "bot skill preview",
+        "notchling bot skill preview <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]",
+        "what giving a personal bot a skill would copy: its text, or the changes to a skill it has, the files left out and the warnings; nothing is installed",
+        &[read("bots.skill.preview")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
         "bot skill add",
         "notchling bot skill add <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]",
         "give a personal bot a skill, copied and pinned; it waits for the owner on a card that shows the full text, and scripts are left out",

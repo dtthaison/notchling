@@ -303,6 +303,7 @@ pub mod ops {
     pub const BOTS_JOURNAL: &str = "bots.journal";
     pub const BOTS_SKILLS: &str = "bots.skills";
     pub const BOTS_SKILL_GET: &str = "bots.skill.get";
+    pub const BOTS_SKILL_PREVIEW: &str = "bots.skill.preview";
     pub const BOTS_SKILL_REQUEST: &str = "bots.skill.request";
     pub const BOTS_SKILL_INSTALL: &str = "bots.skill.install";
     pub const BOTS_SKILL_REMOVE: &str = "bots.skill.remove";

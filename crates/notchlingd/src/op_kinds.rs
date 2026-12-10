@@ -310,6 +310,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::BOTS_JOURNAL, Home::Quiet),
     (ops::BOTS_SKILLS, Home::Quiet),
     (ops::BOTS_SKILL_GET, Home::Quiet),
+    (ops::BOTS_SKILL_PREVIEW, Home::Quiet),
     (ops::BOTS_SKILL_REQUEST, Home::Called),
     (ops::BOTS_SKILL_INSTALL, Home::Called),
     (ops::BOTS_SKILL_REMOVE, Home::Called),

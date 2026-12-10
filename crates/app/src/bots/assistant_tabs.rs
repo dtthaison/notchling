@@ -1,12 +1,13 @@
 use gpui::{div, prelude::*, px, relative, Context, Div, SharedString, Window};
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, card, editor_field, label, KitStyled};
+use notchling_kit::ui::{button, card, editor_field, hsla, label, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::assistant::{
-    approve_request, clear_foreign_request, drop_request, forget_request, skill_remove_request,
-    skill_toggle_request, soul_revert_request, undo_request, Fact, Page,
+    approve_request, clear_foreign_request, drop_request, forget_request, journal_steps,
+    preview_shown, skill_remove_request, skill_toggle_request, soul_revert_request, undo_request,
+    Fact, Page,
 };
 use super::assistant_page::{
     can_revert, can_save_soul, can_say, core_title, current_version, fill_line, gauge_ink,
@@ -437,7 +438,15 @@ impl AssistantView {
             a,
         )
         .on_click(cx.listener(|this, _, _, cx| this.cancel_skill(cx)));
-        let mut c = boxed(a).child(section(&heading, a));
+        let mut c = boxed(a).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(wrap(&heading, TypeRole::Section, Ink::TextFaint, a))
+                .child(cancel)
+                .child(add),
+        );
         for w in &p.warnings {
             c = c.child(label(
                 &t::bots::assistant_skill_warning(w),
@@ -446,19 +455,34 @@ impl AssistantView {
                 a,
             ));
         }
-        for line in p.text.lines() {
-            c = c.child(label(line, TypeRole::Mono, Ink::TextMuted, a));
-        }
-        Some(
-            c.child(
+        let (parts, cut) = preview_shown(p, self.skill_all);
+        for part in parts {
+            c = c.child(if part.quote {
                 div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.0))
-                    .child(cancel)
-                    .child(add),
-            ),
-        )
+                    .border_l_2()
+                    .border_color(hsla(Ink::Hairline.color(a)))
+                    .pl(px(10.0))
+                    .min_w(px(0.0))
+                    .child(label(&part.text, TypeRole::Mono, Ink::TextMuted, a))
+            } else {
+                wrap(&part.text, TypeRole::Body, Ink::Text, a)
+            });
+        }
+        if cut {
+            c = c.child(
+                div().flex().child(
+                    button(
+                        "bots-assistant-skill-show-all",
+                        t::bots::assistant_skill_show_all(),
+                        ButtonKind::Secondary,
+                        PartState::Rest,
+                        a,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.show_all_skill(cx))),
+                ),
+            );
+        }
+        Some(c)
     }
 
     fn skills_tab(&self, page: &Page, a: Appearance, cx: &mut Context<Self>) -> Div {
@@ -587,10 +611,21 @@ impl AssistantView {
     }
 
     fn journal_tab(&self, page: &Page, a: Appearance, cx: &mut Context<Self>) -> Div {
-        let steps = self.day_steps.as_ref().unwrap_or(&page.journal);
         let mut c = match self.day.clone() {
             Some(day) if !self.days.is_empty() => boxed(a).child(self.day_picker(&day, a, cx)),
             _ => boxed(a).child(section(t::bots::assistant_journal_today(), a)),
+        };
+        let Some(steps) = journal_steps(
+            self.day_steps.as_deref(),
+            &page.journal,
+            self.journal_picked(),
+        ) else {
+            return c.child(label(
+                t::bots::assistant_journal_loading(),
+                TypeRole::Body,
+                Ink::TextMuted,
+                a,
+            ));
         };
         if steps.is_empty() {
             return c.child(label(

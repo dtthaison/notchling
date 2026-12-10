@@ -126,6 +126,7 @@ const READS: &[&str] = &[
     ops::BOTS_JOURNAL,
     ops::BOTS_SKILLS,
     ops::BOTS_SKILL_GET,
+    ops::BOTS_SKILL_PREVIEW,
     ops::DELIVERY_METRICS,
     ops::DELIVERY_STATUS,
     ops::DELIVERY_CONFIG_GET,

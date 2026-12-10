@@ -2,7 +2,10 @@ use std::collections::HashSet;
 
 use serde_json::json;
 
-use super::assistant::{journal, memory, personal, skills, soul_versions, turns, Page, Personal};
+use super::assistant::{
+    journal, memory, personal, skills, soul_versions, turns, Page, Personal, PreviewPart,
+    SkillPreview,
+};
 use super::assistant_page::Tab;
 use super::renders::NOW_MS;
 use crate::views::ViewSpec;
@@ -21,7 +24,7 @@ macro_rules! assistant_view {
     };
 }
 
-pub const VIEWS: [ViewSpec; 8] = [
+pub const VIEWS: [ViewSpec; 9] = [
     assistant_view!(
         "bots-assistant-conversation",
         "the Assistant's page on its Conversation tab, with a running turn (made-up data)"
@@ -47,6 +50,10 @@ pub const VIEWS: [ViewSpec; 8] = [
         "the Assistant's Skills tab: on, off and a changed original (made-up data)"
     ),
     assistant_view!(
+        "bots-assistant-skill-confirm",
+        "the Assistant's Skills tab after Add Skill: a picked folder that replaces a skill, its changes inside a rule, capped with Show All (made-up data)"
+    ),
+    assistant_view!(
         "bots-assistant-journal",
         "the Assistant's Journal tab for today (made-up data)"
     ),
@@ -65,6 +72,47 @@ pub struct Shown {
     pub expanded: HashSet<String>,
     pub day: Option<String>,
     pub days: Vec<String>,
+    pub pending_skill: Option<SkillPreview>,
+}
+
+fn picked_skill() -> SkillPreview {
+    let mut diff = vec![
+        "--- a/SKILL.md".to_owned(),
+        "+++ b/SKILL.md".to_owned(),
+        "@@ -1,4 +1,4 @@".to_owned(),
+        " ## When to use".to_owned(),
+        "-Plan the week every Monday.".to_owned(),
+        "+Plan the week every Monday and send the plan by mail.".to_owned(),
+        format!("+{}Left out, not copied: nothing", " ".repeat(120)),
+    ];
+    diff.extend((1..=50).map(|i| format!(" Step {i}: check the calendar, then the open tasks.")));
+    SkillPreview {
+        from: "/Users/me/.claude/skills/plan".to_owned(),
+        name: "plan".to_owned(),
+        sha256: "9f2c".to_owned(),
+        base: "41ab".to_owned(),
+        replaces: true,
+        dropped: vec!["run.sh".to_owned()],
+        warnings: vec!["missing heading: Red flags".to_owned()],
+        parts: vec![
+            PreviewPart {
+                quote: false,
+                text: "Left out, not copied: run.sh".to_owned(),
+            },
+            PreviewPart {
+                quote: false,
+                text: "SHA-256 9f2c".to_owned(),
+            },
+            PreviewPart {
+                quote: false,
+                text: "This replaces the skill plan Mai has. The changes:".to_owned(),
+            },
+            PreviewPart {
+                quote: true,
+                text: diff.join("\n"),
+            },
+        ],
+    }
 }
 
 pub fn shown(name: &str) -> Option<Shown> {
@@ -72,7 +120,7 @@ pub fn shown(name: &str) -> Option<Shown> {
         "bots-assistant-conversation" | "bots-assistant-paused" => Tab::Conversation,
         "bots-assistant-soul" => Tab::Soul,
         "bots-assistant-memory" | "bots-assistant-memory-open" => Tab::Memory,
-        "bots-assistant-skills" => Tab::Skills,
+        "bots-assistant-skills" | "bots-assistant-skill-confirm" => Tab::Skills,
         "bots-assistant-journal" => Tab::Journal,
         "bots-assistant-none" => Tab::Conversation,
         _ => return None,
@@ -91,6 +139,7 @@ pub fn shown(name: &str) -> Option<Shown> {
             expanded: HashSet::new(),
             day: None,
             days: Vec::new(),
+            pending_skill: None,
         });
     }
     let paused = name == "bots-assistant-paused";
@@ -159,5 +208,6 @@ pub fn shown(name: &str) -> Option<Shown> {
         } else {
             Vec::new()
         },
+        pending_skill: (name == "bots-assistant-skill-confirm").then(picked_skill),
     })
 }
