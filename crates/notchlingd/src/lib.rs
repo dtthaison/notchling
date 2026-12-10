@@ -124,6 +124,8 @@ pub mod capabilities_ops;
 pub mod catalog_ops;
 pub mod chat_cli;
 pub mod chat_ops;
+pub mod checks_cli;
+pub mod checks_ops;
 pub mod chrome_ops;
 pub mod cited;
 pub mod claude_mcp_cli;
@@ -864,6 +866,7 @@ pub fn run(command: Command) -> i32 {
         Command::Bot { args } => bots_cli::run(&args),
         Command::Work { args } => work_cli::run(&args),
         Command::Project { args } => project_cli::run(&args),
+        Command::Checks { args } => checks_cli::run(&args),
         Command::Delivery { args } => delivery_cli::run(&args),
         Command::Outputs { args } => outputs_cli::run_list(&args),
         Command::Output { args } => outputs_cli::run(&args),

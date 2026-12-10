@@ -311,3 +311,44 @@ fn accounts_not_in_the_delegation_list_are_marked_off() {
         vec![true, false, true]
     );
 }
+
+#[test]
+fn an_antigravity_seat_carries_each_pools_own_numbers() {
+    let bar = |kind: BarKind, percent: f64| Bar {
+        label: "x".into(),
+        kind,
+        percent,
+        resets_at: None,
+        projected: false,
+    };
+    let report = UsageReport {
+        groups: vec![
+            Group {
+                name: Some("Gemini Models".into()),
+                bars: vec![bar(BarKind::Session, 92.0), bar(BarKind::Week, 30.0)],
+            },
+            Group {
+                name: Some("Claude and GPT models".into()),
+                bars: vec![bar(BarKind::Week, 12.0)],
+            },
+        ],
+        fetched: NOW,
+    };
+    let pools = crate::delegate_pool_ops::pools_of("a", &report, false);
+    let got: Vec<(&str, Option<f64>, Option<f64>)> = pools
+        .iter()
+        .map(|p| (p.name.as_str(), p.session, p.week))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("Gemini Models", Some(92.0), Some(30.0)),
+            ("Claude and GPT models", None, Some(12.0)),
+        ]
+    );
+    let one = UsageReport {
+        groups: report.groups[..1].to_vec(),
+        fetched: NOW,
+    };
+    assert!(crate::delegate_pool_ops::pools_of("a", &one, false).is_empty());
+}

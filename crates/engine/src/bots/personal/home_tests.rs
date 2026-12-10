@@ -368,6 +368,7 @@ fn a_folder_that_is_not_a_bot_home_is_refused_and_kept() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_symlinked_home_or_a_link_inside_it_is_never_adopted() {
     let data = temp_dir();
     let elsewhere = temp_dir();
@@ -397,6 +398,7 @@ fn a_symlinked_home_or_a_link_inside_it_is_never_adopted() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_link_inside_work_does_not_block_adoption() {
     let data = temp_dir();
     let held = BotStore::in_memory_for_tests();
@@ -457,6 +459,7 @@ fn staging_folders_older_than_an_hour_are_swept() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_staging_sweep_goes_on_past_a_folder_it_cannot_read() {
     use std::os::unix::fs::PermissionsExt;
     let data = temp_dir();

@@ -29,6 +29,7 @@ pub const CODE_CALL_TIMEOUT: Duration = Duration::from_secs(300);
 pub const PROMOTE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const TAILSCALE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const MACHINES_APPLY_CALL_TIMEOUT: Duration = Duration::from_secs(3600);
+pub const CLAUDE_MCP_CALL_TIMEOUT: Duration = Duration::from_secs(130);
 pub const MODELS_CALL_TIMEOUT: Duration = Duration::from_secs(120);
 pub const DELIVERY_CALL_TIMEOUT: Duration = Duration::from_secs(150);
 pub const DELIVERY_PROPOSE_CALL_TIMEOUT: Duration = Duration::from_secs(360);
@@ -69,6 +70,11 @@ pub fn call_timeout(op: &str) -> Duration {
         MACHINES_APPLY_CALL_TIMEOUT
     } else if op == api_ops::TAILSCALE_SWITCH {
         TAILSCALE_CALL_TIMEOUT
+    } else if op == api_ops::CLAUDE_MCP_LIST
+        || op == api_ops::CLAUDE_MCP_ADD
+        || op == api_ops::CLAUDE_MCP_REMOVE
+    {
+        CLAUDE_MCP_CALL_TIMEOUT
     } else if op == api_ops::MODELS_UPDATE || op == api_ops::MODELS_CHECK {
         MODELS_CALL_TIMEOUT
     } else if op == api_ops::DELIVERY_CONFIG_PROPOSE {
@@ -468,6 +474,13 @@ mod tests {
             assert_eq!(call_timeout(op), SESSION_CALL_TIMEOUT, "{op}");
         }
         assert_eq!(call_timeout(api_ops::CLUSTER_PROMOTE), PROMOTE_CALL_TIMEOUT);
+        for op in [
+            api_ops::CLAUDE_MCP_LIST,
+            api_ops::CLAUDE_MCP_ADD,
+            api_ops::CLAUDE_MCP_REMOVE,
+        ] {
+            assert!(call_timeout(op) >= Duration::from_secs(130), "{op}");
+        }
         for op in [api_ops::AGENT_ENDPOINT_TEST, api_ops::AGENT_ENDPOINT_SAVE] {
             assert_eq!(call_timeout(op), ENDPOINT_PROBE_CALL_TIMEOUT, "{op}");
         }

@@ -248,3 +248,29 @@ fn cleared_with_an_unknown_account_clears_nothing() {
         1
     );
 }
+
+#[test]
+fn the_login_listing_needs_the_callers_codex_home_and_says_off_and_reachable() {
+    let (tmp, _, _, _) = rig();
+    let codex_home = tmp.path("codex");
+    let scope = codex_scope(&codex_home);
+    let mut store =
+        notchling_engine::settings::Settings::open(&tmp.root().join("settings.json")).unwrap();
+    store
+        .set("delegateCodexAccounts", json!(["first"]))
+        .unwrap();
+    let cfg = LimitConfig::in_memory();
+    let ops = QuotaOps::open(tmp.root().to_owned(), &codex_home);
+    ops.register(Tool::Codex, Arc::new(Accounts(Mutex::new("first"))));
+    assert!(ops.reports(Tool::Codex, &cfg, Some("other")).is_empty());
+    assert!(ops.reports(Tool::Codex, &cfg, None).is_empty());
+    let rows = ops.reports(Tool::Codex, &cfg, Some(&scope));
+    let seen: Vec<(&str, bool, bool, bool)> = rows
+        .iter()
+        .map(|r| (r.id.as_str(), r.active, r.off, r.reachable))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![("first", true, false, true), ("second", false, true, false)]
+    );
+}
