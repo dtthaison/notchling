@@ -943,6 +943,7 @@ fn the_apps_remove_maps_the_organization_like_every_op() {
 }
 
 #[test]
+#[cfg(unix)]
 fn the_start_up_pass_sweeps_old_staging_folders() {
     let r = root();
     let (spawn, _) = held();

@@ -1,0 +1,249 @@
+use notchling_engine::checks::model::{ItemCard, ItemState, Layer, LayerState, Scorecard};
+use notchling_locale as t;
+use serde_json::Value;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dot {
+    Good,
+    Partial,
+    Missing,
+    Muted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum Load {
+    #[default]
+    Idle,
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemRow {
+    pub id: String,
+    pub title: String,
+    pub dot: Dot,
+    pub note: Option<String>,
+    pub evidence: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LayerRow {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub dot: Dot,
+    pub items: Vec<ItemRow>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ChecksModel {
+    pub cards: Vec<Scorecard>,
+    pub chosen: Option<String>,
+    pub load: Load,
+    pub scanning: bool,
+}
+
+pub fn layer_title(layer: Layer) -> &'static str {
+    match layer {
+        Layer::Shape => t::settings::checks_layer_l1(),
+        Layer::Static => t::settings::checks_layer_l2(),
+        Layer::Tests => t::settings::checks_layer_l3(),
+        Layer::Formal => t::settings::checks_layer_l4(),
+        Layer::Runtime => t::settings::checks_layer_l5(),
+        Layer::Loop => t::settings::checks_layer_l6(),
+        Layer::Judgment => t::settings::checks_layer_l7(),
+    }
+}
+
+pub fn item_title(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "build-entry" => t::settings::checks_item_build_entry(),
+        "agent-index" => t::settings::checks_item_agent_index(),
+        "feature-map" => t::settings::checks_item_feature_map(),
+        "file-size-limit" => t::settings::checks_item_file_size_limit(),
+        "format" => t::settings::checks_item_format(),
+        "lint" => t::settings::checks_item_lint(),
+        "types" => t::settings::checks_item_types(),
+        "import-boundaries" => t::settings::checks_item_import_boundaries(),
+        "dead-code" => t::settings::checks_item_dead_code(),
+        "dependency-policy" => t::settings::checks_item_dependency_policy(),
+        "unit" => t::settings::checks_item_unit(),
+        "integration" => t::settings::checks_item_integration(),
+        "golden" => t::settings::checks_item_golden(),
+        "property" => t::settings::checks_item_property(),
+        "fuzz" => t::settings::checks_item_fuzz(),
+        "mutation" => t::settings::checks_item_mutation(),
+        "contract" => t::settings::checks_item_contract(),
+        "formal" => t::settings::checks_item_formal(),
+        "assertions" => t::settings::checks_item_assertions(),
+        "tracing" => t::settings::checks_item_tracing(),
+        "record-replay" => t::settings::checks_item_record_replay(),
+        "feature-flags" => t::settings::checks_item_feature_flags(),
+        "ci-gate" => t::settings::checks_item_ci_gate(),
+        "lockfile" => t::settings::checks_item_lockfile(),
+        "hermetic" => t::settings::checks_item_hermetic(),
+        "toolchain-pin" => t::settings::checks_item_toolchain_pin(),
+        "fast-loop" => t::settings::checks_item_fast_loop(),
+        "rules" => t::settings::checks_item_rules(),
+        "skills" => t::settings::checks_item_skills(),
+        "review" => t::settings::checks_item_review(),
+        "rules-evaluated" => t::settings::checks_item_rules_evaluated(),
+        _ => return None,
+    })
+}
+
+pub fn layer_dot(state: LayerState) -> Dot {
+    match state {
+        LayerState::Good => Dot::Good,
+        LayerState::Partial => Dot::Partial,
+        LayerState::None => Dot::Missing,
+        LayerState::Optional => Dot::Muted,
+    }
+}
+
+pub fn item_dot(item: &ItemCard) -> Dot {
+    match item.state {
+        ItemState::Present => Dot::Good,
+        ItemState::Partial => Dot::Partial,
+        ItemState::Missing if item.core => Dot::Missing,
+        ItemState::Missing | ItemState::NotApplicable => Dot::Muted,
+    }
+}
+
+fn note(item: &ItemCard) -> Option<String> {
+    match item.state {
+        ItemState::NotApplicable => Some(t::settings::checks_not_applicable().to_owned()),
+        ItemState::Missing if !item.core => Some(t::settings::checks_could_add().to_owned()),
+        _ => match (item.packages_with, item.packages_of) {
+            (Some(with), Some(of)) if of > 1 => Some(t::settings::checks_packages(
+                &with.to_string(),
+                &of.to_string(),
+            )),
+            _ => None,
+        },
+    }
+}
+
+pub fn evidence_line(e: &notchling_engine::checks::model::Evidence) -> String {
+    let mut line = e.file.clone();
+    if let Some(n) = e.line {
+        line.push_str(&format!(":{n}"));
+    }
+    if let Some(text) = &e.text {
+        line.push_str("  ");
+        line.push_str(text);
+    }
+    line
+}
+
+pub fn rows(card: &Scorecard) -> Vec<LayerRow> {
+    card.layers
+        .iter()
+        .map(|layer| LayerRow {
+            id: layer.id.id(),
+            title: layer_title(layer.id),
+            dot: layer_dot(layer.state),
+            items: layer
+                .items
+                .iter()
+                .map(|item| ItemRow {
+                    id: item.item.clone(),
+                    title: item_title(&item.item)
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| item.item.clone()),
+                    dot: item_dot(item),
+                    note: note(item),
+                    evidence: item.evidence.iter().map(evidence_line).collect(),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+pub fn summary(card: &Scorecard) -> String {
+    t::settings::checks_summary(
+        &card.summary.good.to_string(),
+        &card.summary.of.to_string(),
+        &card.summary.partial.to_string(),
+    )
+}
+
+pub fn stacks(card: &Scorecard) -> String {
+    if card.stacks.is_empty() {
+        return t::settings::checks_no_stack().to_owned();
+    }
+    let ids: Vec<&str> = card.stacks.iter().map(|s| s.id()).collect();
+    t::settings::checks_stacks(&ids.join(", "))
+}
+
+impl ChecksModel {
+    pub fn set_cards(&mut self, reply: &Value) {
+        let cards: Vec<Scorecard> = reply
+            .get("scorecards")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        self.cards = cards;
+        self.load = Load::Ready;
+        let known = self
+            .chosen
+            .as_ref()
+            .is_some_and(|c| self.cards.iter().any(|card| &card.project == c));
+        if !known {
+            self.chosen = self.cards.first().map(|c| c.project.clone());
+        }
+    }
+
+    pub fn failed(&mut self, why: &str) {
+        self.load = Load::Failed(why.to_owned());
+        self.scanning = false;
+    }
+
+    pub fn choose(&mut self, project: &str) {
+        if self.cards.iter().any(|c| c.project == project) {
+            self.chosen = Some(project.to_owned());
+        }
+    }
+
+    pub fn card(&self) -> Option<&Scorecard> {
+        let chosen = self.chosen.as_ref()?;
+        self.cards.iter().find(|c| &c.project == chosen)
+    }
+
+    pub fn begin_scan(&mut self) -> Option<String> {
+        if self.scanning {
+            return None;
+        }
+        let project = self.chosen.clone()?;
+        self.scanning = true;
+        Some(project)
+    }
+
+    pub fn scanned(&mut self, reply: Result<Value, String>) {
+        self.scanning = false;
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(why) => {
+                self.load = Load::Failed(why);
+                return;
+            }
+        };
+        let Some(card) = reply
+            .get("scorecard")
+            .cloned()
+            .and_then(|v| serde_json::from_value::<Scorecard>(v).ok())
+        else {
+            return;
+        };
+        self.load = Load::Ready;
+        match self.cards.iter_mut().find(|c| c.project == card.project) {
+            Some(kept) => *kept = card,
+            None => self.cards.push(card),
+        }
+    }
+
+    pub fn projects(&self) -> Vec<String> {
+        self.cards.iter().map(|c| c.project.clone()).collect()
+    }
+}

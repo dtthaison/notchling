@@ -29,11 +29,45 @@ pub struct PoolAccount {
     pub resets_at: Option<f64>,
     #[serde(default)]
     pub off: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pools: Vec<PoolUse>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PoolUse {
+    pub name: String,
+    pub session: Option<f64>,
+    pub week: Option<f64>,
+}
+
+impl PoolUse {
+    fn used(&self) -> Option<f64> {
+        match (self.session, self.week) {
+            (Some(session), Some(week)) => Some(session.max(week)),
+            (session, week) => session.or(week),
+        }
+    }
 }
 
 impl PoolAccount {
+    pub fn used_for(&self, tool: Tool, model: &str) -> Option<f64> {
+        let wanted = (tool == Tool::Agy)
+            .then(|| super::quota::pool_name(tool, model))
+            .flatten();
+        let own = wanted.and_then(|wanted| {
+            self.pools
+                .iter()
+                .find(|p| super::quota::pool_matches(wanted, &p.name))
+        });
+        match own {
+            Some(pool) => pool.used().or_else(|| self.used()),
+            None => self.used(),
+        }
+    }
+
     fn capped(&self, tool: Tool, model: &str) -> Option<String> {
-        let used = self.used();
+        let used = self.used_for(tool, model);
         if tool == Tool::Agy
             && model.to_ascii_lowercase().starts_with("gemini")
             && self.gemini_jobs >= GEMINI_JOBS
@@ -53,8 +87,8 @@ impl PoolAccount {
         None
     }
 
-    fn band(&self) -> i64 {
-        match self.used() {
+    fn band(&self, tool: Tool, model: &str) -> i64 {
+        match self.used_for(tool, model) {
             Some(used) => ((used + SPREAD * f64::from(self.jobs)) / BAND).floor() as i64,
             None => i64::MAX,
         }
@@ -143,7 +177,10 @@ pub fn rank(
             next_reset = Some(next_reset.map_or(until, |at| at.min(until)));
             continue;
         }
-        if account.used().is_some_and(|used| used >= FULL_AT) {
+        if account
+            .used_for(tool, model)
+            .is_some_and(|used| used >= FULL_AT)
+        {
             continue;
         }
         if let Some(why) = account.capped(tool, model) {
@@ -164,8 +201,8 @@ pub fn rank(
             .map_or(f64::MAX, |at| at - now)
     };
     ranked.sort_by(|(oa, a), (ob, b)| {
-        a.band()
-            .cmp(&b.band())
+        a.band(tool, model)
+            .cmp(&b.band(tool, model))
             .then(reset_of(a).total_cmp(&reset_of(b)))
             .then(b.active.cmp(&a.active))
             .then(oa.cmp(ob))

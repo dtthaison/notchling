@@ -1,0 +1,412 @@
+{
+  "project": "python",
+  "detectorVersion": 1,
+  "stacks": [
+    "python"
+  ],
+  "packages": [
+    {
+      "path": ".",
+      "stack": "python",
+      "items": [
+        {
+          "item": "format",
+          "state": "present"
+        },
+        {
+          "item": "lint",
+          "state": "present"
+        },
+        {
+          "item": "types",
+          "state": "present"
+        },
+        {
+          "item": "import-boundaries",
+          "state": "missing"
+        },
+        {
+          "item": "dead-code",
+          "state": "missing"
+        },
+        {
+          "item": "dependency-policy",
+          "state": "missing"
+        },
+        {
+          "item": "unit",
+          "state": "present"
+        },
+        {
+          "item": "integration",
+          "state": "missing"
+        },
+        {
+          "item": "golden",
+          "state": "missing"
+        },
+        {
+          "item": "property",
+          "state": "missing"
+        },
+        {
+          "item": "fuzz",
+          "state": "missing"
+        },
+        {
+          "item": "mutation",
+          "state": "missing"
+        },
+        {
+          "item": "assertions",
+          "state": "present"
+        },
+        {
+          "item": "tracing",
+          "state": "present"
+        },
+        {
+          "item": "lockfile",
+          "state": "present"
+        },
+        {
+          "item": "hermetic",
+          "state": "present"
+        },
+        {
+          "item": "toolchain-pin",
+          "state": "partial"
+        }
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "id": "L1-shape",
+      "state": "partial",
+      "items": [
+        {
+          "item": "build-entry",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "pyproject.toml"
+            }
+          ]
+        },
+        {
+          "item": "agent-index",
+          "core": true,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "feature-map",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "file-size-limit",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L2-static",
+      "state": "good",
+      "items": [
+        {
+          "item": "format",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "pyproject.toml",
+              "line": 9,
+              "text": "[tool.ruff.format]"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "lint",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "pyproject.toml",
+              "line": 6,
+              "text": "[tool.ruff]"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "types",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "pyproject.toml",
+              "line": 12,
+              "text": "[tool.mypy]"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "import-boundaries",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "dead-code",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "dependency-policy",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        }
+      ]
+    },
+    {
+      "id": "L3-tests",
+      "state": "good",
+      "items": [
+        {
+          "item": "unit",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "tests/test_app.py"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "integration",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "golden",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "property",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "fuzz",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "mutation",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "contract",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L4-formal",
+      "state": "optional",
+      "items": [
+        {
+          "item": "formal",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L5-runtime",
+      "state": "good",
+      "items": [
+        {
+          "item": "assertions",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "app/__init__.py",
+              "line": 2,
+              "text": "assert n >= 0"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "tracing",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "pyproject.toml",
+              "line": 4,
+              "text": "dependencies = [\"opentelemetry-api\"]"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "record-replay",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "feature-flags",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L6-loop",
+      "state": "good",
+      "items": [
+        {
+          "item": "ci-gate",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".gitlab-ci.yml"
+            }
+          ]
+        },
+        {
+          "item": "lockfile",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "uv.lock"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "hermetic",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".gitlab-ci.yml",
+              "line": 3,
+              "text": "- uv sync --locked"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "toolchain-pin",
+          "core": false,
+          "state": "partial",
+          "evidence": [
+            {
+              "file": "pyproject.toml",
+              "line": 3,
+              "text": "requires-python = \">=3.11\""
+            }
+          ],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "fast-loop",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L7-judgment",
+      "state": "none",
+      "items": [
+        {
+          "item": "rules",
+          "core": true,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "skills",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "review",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "rules-evaluated",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "good": 4,
+    "partial": 1,
+    "of": 7
+  },
+  "gateReady": false,
+  "filesCut": false
+}

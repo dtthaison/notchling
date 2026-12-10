@@ -129,3 +129,106 @@ fn limits_for_agy_show_the_stored_hits_of_the_callers_accounts_only() {
         assert!(!text.contains(planted), "{planted} leaked in {text}");
     }
 }
+
+struct FourAgy;
+
+const FOUR: [(&str, f64, f64); 5] = [
+    ("agy-1", 10.0, 20.0),
+    ("agy-2", 97.0, 5.0),
+    ("agy-3", 40.0, 100.0),
+    ("agy-4", 0.0, 0.0),
+    ("agy-far", 50.0, 50.0),
+];
+
+impl notchling_engine::limits::sources::ProviderSource for FourAgy {
+    fn sync_usage(&self) {}
+
+    fn accounts(&self) -> Vec<notchling_engine::limits::sources::ProviderAccountInfo> {
+        FOUR.iter()
+            .map(
+                |(id, _, _)| notchling_engine::limits::sources::ProviderAccountInfo {
+                    id: (*id).into(),
+                    email: format!("{id}@example.invalid"),
+                    needs_login: *id == "agy-4",
+                    switchable: true,
+                },
+            )
+            .collect()
+    }
+
+    fn active_id(&self) -> Option<String> {
+        Some("agy-2".into())
+    }
+
+    fn usage_report(&self, id: &str) -> Option<notchling_engine::limits::report::UsageReport> {
+        use notchling_engine::limits::report::{Bar, BarKind, Group, UsageReport};
+        let (_, gemini, third) = FOUR.iter().find(|(own, _, _)| *own == id)?;
+        let group = |name: &str, percent: f64| Group {
+            name: Some(name.into()),
+            bars: vec![Bar {
+                label: "Week".into(),
+                kind: BarKind::Week,
+                percent,
+                resets_at: Some(NOW + 7_200.0),
+                projected: false,
+            }],
+        };
+        Some(UsageReport {
+            groups: vec![
+                group("Gemini Models", *gemini),
+                group("Claude and GPT models", *third),
+            ],
+            fetched: NOW - 60.0,
+        })
+    }
+
+    fn switch_to(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn limits_for_agy_show_every_account_of_the_callers_organization_with_its_pools() {
+    let rig = rig_seen("agy-four", ProviderRegistry::new(), Some(10.0));
+    let docs: Vec<Value> = FOUR
+        .iter()
+        .map(|(id, _, _)| json!({"id": id, "email": format!("{id}@example.invalid")}))
+        .collect();
+    notchling_engine::store::put_doc(
+        &rig.data,
+        Kind::Antigravity.doc(),
+        &json!({ "accounts": docs }).to_string(),
+    )
+    .unwrap();
+    let orgs = Organizations::new(&rig.data).with_home(&rig.home);
+    for (id, _, _) in &FOUR[..4] {
+        orgs.set_organization(Kind::Antigravity, id, &rig.work)
+            .unwrap();
+    }
+    rig.ops
+        .limits
+        .set_antigravity(Arc::new(FourAgy), Box::new(|| true));
+    let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
+    let reply = read(&rig, ops::LIMITS_SUMMARY, json!({"tool": "agy"}));
+    let accounts = reply["tool"]["accounts"].as_array().unwrap();
+    assert_eq!(accounts.len(), 4, "{reply}");
+    for (row, (id, gemini, third)) in accounts.iter().zip(FOUR.iter()) {
+        assert_eq!(
+            row["account"].as_str().map(str::to_string),
+            rig.ops.opaque_account_id(ProviderId::ANTIGRAVITY, id),
+            "{reply}"
+        );
+        assert_eq!(row["active"], json!(*id == "agy-2"));
+        assert_eq!(row["signedOut"], json!(*id == "agy-4"));
+        assert_eq!(row["fetched"], json!(NOW - 60.0));
+        assert_eq!(row["pools"][0]["name"], json!("Gemini Models"));
+        assert_eq!(row["pools"][0]["windows"][0]["percent"], json!(gemini));
+        assert_eq!(row["pools"][1]["name"], json!("Claude and GPT models"));
+        assert_eq!(row["pools"][1]["windows"][0]["percent"], json!(third));
+    }
+    let text = reply.to_string();
+    for planted in ["agy-1@", "agy-far", "example.invalid"] {
+        assert!(!text.contains(planted), "{planted} leaked in {text}");
+    }
+}

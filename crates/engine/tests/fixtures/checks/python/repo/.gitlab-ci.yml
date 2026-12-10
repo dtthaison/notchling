@@ -1,0 +1,4 @@
+test:
+  script:
+    - uv sync --locked
+    - pytest

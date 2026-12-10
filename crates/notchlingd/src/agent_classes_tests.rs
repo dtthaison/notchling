@@ -128,6 +128,8 @@ const READS: &[&str] = &[
     ops::BOTS_SKILL_GET,
     ops::DELIVERY_METRICS,
     ops::DELIVERY_STATUS,
+    ops::CHECKS_SCAN,
+    ops::CHECKS_SCORECARD,
     ops::DELIVERY_CONFIG_GET,
     ops::DELIVERY_CONFIG_PREVIEW,
     ops::DELIVERY_QUARANTINE_LIST,

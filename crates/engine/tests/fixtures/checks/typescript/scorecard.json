@@ -1,0 +1,410 @@
+{
+  "project": "typescript",
+  "detectorVersion": 1,
+  "stacks": [
+    "typescript"
+  ],
+  "packages": [
+    {
+      "path": ".",
+      "stack": "typescript",
+      "items": [
+        {
+          "item": "format",
+          "state": "present"
+        },
+        {
+          "item": "lint",
+          "state": "present"
+        },
+        {
+          "item": "types",
+          "state": "partial"
+        },
+        {
+          "item": "import-boundaries",
+          "state": "missing"
+        },
+        {
+          "item": "dead-code",
+          "state": "missing"
+        },
+        {
+          "item": "dependency-policy",
+          "state": "missing"
+        },
+        {
+          "item": "unit",
+          "state": "present"
+        },
+        {
+          "item": "integration",
+          "state": "missing"
+        },
+        {
+          "item": "golden",
+          "state": "present"
+        },
+        {
+          "item": "property",
+          "state": "present"
+        },
+        {
+          "item": "fuzz",
+          "state": "missing"
+        },
+        {
+          "item": "mutation",
+          "state": "missing"
+        },
+        {
+          "item": "assertions",
+          "state": "missing"
+        },
+        {
+          "item": "tracing",
+          "state": "missing"
+        },
+        {
+          "item": "lockfile",
+          "state": "present"
+        },
+        {
+          "item": "hermetic",
+          "state": "missing"
+        },
+        {
+          "item": "toolchain-pin",
+          "state": "present"
+        }
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "id": "L1-shape",
+      "state": "good",
+      "items": [
+        {
+          "item": "build-entry",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "package.json"
+            }
+          ]
+        },
+        {
+          "item": "agent-index",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "GEMINI.md"
+            }
+          ]
+        },
+        {
+          "item": "feature-map",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "file-size-limit",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "eslint.config.js",
+              "line": 1,
+              "text": "export default [{ rules: { \"max-lines\": [\"error\", 400] } }];"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L2-static",
+      "state": "partial",
+      "items": [
+        {
+          "item": "format",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "package.json",
+              "line": 6,
+              "text": "\"prettier\": \"3.0.0\","
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "lint",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "eslint.config.js"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "types",
+          "core": true,
+          "state": "partial",
+          "evidence": [
+            {
+              "file": "tsconfig.json"
+            }
+          ],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "import-boundaries",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "dead-code",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "dependency-policy",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        }
+      ]
+    },
+    {
+      "id": "L3-tests",
+      "state": "good",
+      "items": [
+        {
+          "item": "unit",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "src/sum.test.ts"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "integration",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "golden",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "src/__snapshots__/sum.test.ts.snap"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "property",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "package.json",
+              "line": 7,
+              "text": "\"fast-check\": \"3.0.0\""
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "fuzz",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "mutation",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "contract",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L4-formal",
+      "state": "optional",
+      "items": [
+        {
+          "item": "formal",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L5-runtime",
+      "state": "optional",
+      "items": [
+        {
+          "item": "assertions",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "tracing",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "record-replay",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "feature-flags",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L6-loop",
+      "state": "partial",
+      "items": [
+        {
+          "item": "ci-gate",
+          "core": true,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "lockfile",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "pnpm-lock.yaml"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "hermetic",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "toolchain-pin",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "package.json",
+              "line": 3,
+              "text": "\"packageManager\": \"pnpm@9.0.0\","
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "fast-loop",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L7-judgment",
+      "state": "partial",
+      "items": [
+        {
+          "item": "rules",
+          "core": true,
+          "state": "partial",
+          "evidence": [
+            {
+              "file": "GEMINI.md"
+            }
+          ]
+        },
+        {
+          "item": "skills",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "review",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "rules-evaluated",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "good": 2,
+    "partial": 3,
+    "of": 7
+  },
+  "gateReady": false,
+  "filesCut": false
+}
