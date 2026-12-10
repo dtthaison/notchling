@@ -14,7 +14,7 @@ fn hit(at_ms: i64, session: &str) -> Hit {
     Hit {
         at_ms,
         session: session.to_string(),
-        source: Source::Gate,
+        source: Source::Review,
         example: Example::default(),
     }
 }
@@ -313,7 +313,7 @@ fn never_and_ruled_stay_quiet() {
     let row = ledger.ruled("/p", "clippy:x", "LINT-X").unwrap();
     assert_eq!(row.state, State::Ruled);
     assert_eq!(row.rule.as_deref(), Some("LINT-X"));
-    assert!(ledger.propose("/p", "clippy:x").is_err());
+    assert!(ledger.propose("/p", "clippy:x", T0).is_err());
 }
 
 #[test]
@@ -323,10 +323,10 @@ fn propose_now_raises_below_the_threshold() {
     let print = tool_code("clippy", "x");
     ledger.record("/p", &print, hit(T0, "a"), T0).unwrap();
     assert_eq!(
-        ledger.propose("/p", "clippy:x").unwrap().state,
+        ledger.propose("/p", "clippy:x", T0).unwrap().state,
         State::Proposed
     );
-    assert!(ledger.propose("/p", "clippy:nope").is_err());
+    assert!(ledger.propose("/p", "clippy:nope", T0).is_err());
 }
 
 #[test]
@@ -422,4 +422,102 @@ fn quiet_hits_wait_for_the_sweep() {
     assert_eq!(raised.len(), 1);
     assert_eq!(raised[0].state, State::Proposed);
     assert!(ledger.sweep(T0 + 4).unwrap().is_empty());
+}
+
+#[test]
+fn gate_retries_in_one_session_count_once_and_replays_are_dropped() {
+    let dir = temp("retries");
+    let ledger = Ledger::new(&dir);
+    let print = tool_code("clippy", "needless_borrow");
+    let gate = |at: i64, session: &str| Hit {
+        source: Source::Gate,
+        ..hit(at, session)
+    };
+    ledger.record("/p", &print, gate(T0, "a"), T0).unwrap();
+    ledger
+        .record("/p", &print, gate(T0 + 1, "a"), T0 + 1)
+        .unwrap();
+    let raised = ledger
+        .record("/p", &print, gate(T0 + 2, "b"), T0 + 2)
+        .unwrap();
+    assert_eq!(raised, None);
+    assert_eq!(ledger.get("/p", &print.key).unwrap().hits.len(), 2);
+    let guard = guard_rule("no-force-push");
+    let one = Hit {
+        source: Source::Guard,
+        ..hit(T0, "s")
+    };
+    ledger.record_quiet("/p", &guard, one.clone()).unwrap();
+    ledger.record_quiet("/p", &guard, one).unwrap();
+    assert_eq!(ledger.get("/p", &guard.key).unwrap().hits.len(), 1);
+}
+
+#[test]
+fn an_unreadable_ledger_is_kept_and_writes_are_refused() {
+    let dir = temp("unreadable");
+    let ledger = Ledger::new(&dir);
+    let path = dir.join(FILE);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let broken: &[u8] = b"[{\"project\": ";
+    std::fs::write(&path, broken).unwrap();
+    let print = tool_code("clippy", "x");
+    assert!(ledger.record("/p", &print, hit(T0, "a"), T0).is_err());
+    assert!(ledger.sweep(T0).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), broken);
+    assert!(ledger.rows(None).is_empty());
+}
+
+#[test]
+fn a_proposed_row_whose_card_lapsed_is_offered_again() {
+    let dir = temp("lapsed");
+    let ledger = Ledger::new(&dir);
+    let print = tool_code("clippy", "x");
+    for (at, s) in [(T0, "a"), (T0 + 1, "b")] {
+        ledger.record("/p", &print, hit(at, s), at).unwrap();
+    }
+    let raised = ledger
+        .record("/p", &print, hit(T0 + 2, "c"), T0 + 2)
+        .unwrap();
+    assert_eq!(raised.map(|r| r.state), Some(State::Proposed));
+    let later = T0 + 3 * DAY_MS;
+    ledger.record("/p", &print, hit(later, "d"), later).unwrap();
+    assert!(ledger.sweep(later).unwrap().is_empty());
+    let lapsed = T0 + (CARD_DAYS + 1) * DAY_MS;
+    for (at, s) in [(lapsed - 2, "e"), (lapsed - 1, "f")] {
+        ledger.record_quiet("/p", &print, hit(at, s)).unwrap();
+    }
+    let again = ledger.sweep(lapsed).unwrap();
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0].proposed_ms, Some(lapsed));
+}
+
+#[test]
+fn write_it_is_refused_for_never_ruled_and_a_running_builder() {
+    let dir = temp("accept");
+    let ledger = Ledger::new(&dir);
+    let print = tool_code("clippy", "x");
+    ledger.record_quiet("/p", &print, hit(T0, "a")).unwrap();
+    ledger.never("/p", &print.key).unwrap();
+    assert!(ledger.accept("/p", &print.key).is_err());
+    let other = tool_code("clippy", "y");
+    ledger.record_quiet("/p", &other, hit(T0, "a")).unwrap();
+    ledger.accept("/p", &other.key).unwrap();
+    let builder = Builder {
+        tool: "agy".to_string(),
+        branch: branch_for(&other.key),
+        folder: "/w".to_string(),
+        started_ms: T0,
+        state: BuildState::Running,
+        model: None,
+        code: None,
+        error: None,
+        head: None,
+        pull: None,
+    };
+    ledger.set_builder("/p", &other.key, builder).unwrap();
+    assert!(ledger.accept("/p", &other.key).is_err());
+    assert_eq!(ledger.stop_running("the daemon restarted").unwrap(), 1);
+    assert!(ledger.accept("/p", &other.key).is_ok());
+    ledger.ruled("/p", &other.key, "LINT-Y").unwrap();
+    assert!(ledger.accept("/p", &other.key).is_err());
 }

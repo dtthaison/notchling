@@ -79,18 +79,67 @@ fn common_dir(root: &Path) -> Option<PathBuf> {
     }
 }
 
+pub fn main_root(path: &Path) -> Option<PathBuf> {
+    let mut at = path.to_path_buf();
+    loop {
+        let dot = at.join(".git");
+        if dot.is_dir() {
+            return Some(at);
+        }
+        if dot.is_file() {
+            let common = common_dir(&at)?;
+            let common = std::fs::canonicalize(&common).unwrap_or(common);
+            return match common.file_name().and_then(|n| n.to_str()) {
+                Some(".git") => common.parent().map(Path::to_path_buf),
+                _ => Some(at),
+            };
+        }
+        if !at.pop() {
+            return None;
+        }
+    }
+}
+
 pub fn repo_of(root: &Path) -> Option<String> {
     let config = read_small(&common_dir(root)?.join("config"))?;
     github_slug(&origin_in(&config)?)
 }
 
 pub fn is_repo_key(project: &str) -> bool {
-    !project.starts_with('/') && !project.contains('\\') && project.matches('/').count() == 1
+    let Some((owner, name)) = project.split_once('/') else {
+        return false;
+    };
+    let part = |p: &str| {
+        !p.is_empty()
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    part(owner) && part(name) && owner != "." && owner != ".."
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worktree_resolves_to_its_main_project() {
+        let base = std::env::temp_dir().join(format!("nl-repo-main-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let main = base.join("app");
+        let common = main.join(".git");
+        let gitdir = common.join("worktrees").join("w1");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+        let tree = main.join(".claude").join("worktrees").join("w1");
+        std::fs::create_dir_all(tree.join("src")).unwrap();
+        std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+        let main = std::fs::canonicalize(&main).unwrap();
+        let found = main_root(&tree.join("src")).map(|p| std::fs::canonicalize(p).unwrap());
+        assert_eq!(found, Some(main.clone()));
+        let found = main_root(&main.join("src")).map(|p| std::fs::canonicalize(p).unwrap());
+        assert_eq!(found, Some(main));
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn slugs_from_every_remote_form() {
@@ -135,5 +184,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(is_repo_key("me/app"));
         assert!(!is_repo_key("/Users/me/app"));
+        assert!(!is_repo_key("C:/work"));
+        assert!(!is_repo_key("c:/app"));
+        assert!(!is_repo_key("C:\\work\\app"));
+        assert!(!is_repo_key("../app"));
+        assert!(!is_repo_key("me/app/x"));
+        assert!(is_repo_key("my-org/app.rs"));
     }
 }

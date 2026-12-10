@@ -51,46 +51,86 @@ pub fn pick_of(picks: &[Pick], tool: Option<&str>) -> Result<Pick, String> {
         })
 }
 
+pub const BASE: &str = "origin/HEAD";
+pub const GIT_SECS: u64 = 120;
+pub const BUILD_SECS: u64 = 3_600;
+
 pub trait Worktrees: Send + Sync {
-    fn add(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String>;
+    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), String>;
     fn head(&self, folder: &Path) -> Option<String>;
 }
 
 pub struct GitWorktrees;
 
-impl Worktrees for GitWorktrees {
-    fn add(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(project)
-            .args(["worktree", "add", "-q", "-b", branch])
-            .arg(folder)
-            .arg("HEAD")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map_err(|e| e.to_string())?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!("git worktree add {branch} failed"))
+fn git_within(dir: &Path, args: &[&std::ffi::OsStr], secs: u64) -> Result<String, String> {
+    use std::io::Read;
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    loop {
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(status) => {
+                let mut out = String::new();
+                if let Some(mut stdout) = child.stdout.take() {
+                    let _ = stdout.read_to_string(&mut out);
+                }
+                return if status.success() {
+                    Ok(out)
+                } else {
+                    Err(format!("git exited with {status}"))
+                };
+            }
+            None if std::time::Instant::now() >= until => {
+                let _ = child.kill();
+                let _ = child.try_wait();
+                return Err(format!("git took longer than {secs} s"));
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(20)),
         }
+    }
+}
+
+impl Worktrees for GitWorktrees {
+    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), String> {
+        let args: [&std::ffi::OsStr; 7] = [
+            "worktree".as_ref(),
+            "add".as_ref(),
+            "-q".as_ref(),
+            "-b".as_ref(),
+            branch.as_ref(),
+            folder.as_os_str(),
+            base.as_ref(),
+        ];
+        git_within(project, &args, GIT_SECS)
+            .map(|_| ())
+            .map_err(|e| format!("git worktree add {branch} from {base} failed: {e}"))
     }
 
     fn head(&self, folder: &Path) -> Option<String> {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(folder)
-            .args(["rev-parse", "HEAD"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
-        let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        (out.status.success() && sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit()))
-            .then_some(sha)
+        let args: [&std::ffi::OsStr; 2] = ["rev-parse".as_ref(), "HEAD".as_ref()];
+        let sha = git_within(folder, &args, GIT_SECS).ok()?.trim().to_string();
+        (sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
     }
+}
+
+pub fn no_clone(project: &str) -> String {
+    format!(
+        "no local clone of {project} on this Mac: scan its folder with notchling checks scan first"
+    )
+}
+
+pub fn local_clone(root: &Path) -> Option<PathBuf> {
+    if !root.is_absolute() {
+        return None;
+    }
+    notchling_engine::checks::repo::main_root(root)
 }
 
 pub struct Launcher {
@@ -123,6 +163,8 @@ pub fn delegate_args(pick: &Pick, folder: &Path, brief: &Path, fingerprint: &str
         format!("make {fingerprint} a check"),
         "--prompt-file".to_string(),
         brief.display().to_string(),
+        "--timeout".to_string(),
+        BUILD_SECS.to_string(),
     ]);
     args
 }
@@ -147,7 +189,11 @@ impl Launcher {
         tool: Option<&str>,
         clock: &Clock,
     ) -> Builder {
-        let branch = branch_for(&row.fingerprint);
+        let started_ms = clock();
+        let branch = match &row.builder {
+            Some(_) => format!("{}-{}", branch_for(&row.fingerprint), started_ms / 1000),
+            None => branch_for(&row.fingerprint),
+        };
         let folder = self
             .data_dir
             .as_deref()
@@ -165,7 +211,7 @@ impl Launcher {
                 .unwrap_or_else(|_| tool.unwrap_or_default().to_string()),
             branch: branch.clone(),
             folder: folder.display().to_string(),
-            started_ms: clock(),
+            started_ms,
             state: BuildState::Running,
             model: pick.as_ref().ok().map(|p| p.1.clone()),
             code: None,
@@ -211,37 +257,49 @@ impl Launcher {
             .ledger
             .clone()
             .ok_or_else(|| "checks has no data folder".to_string())?;
-        let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        jobs.retain(|j| !j.is_finished());
-        if jobs.len() >= MAX_JOBS {
+        let running = {
+            let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+            jobs.retain(|j| !j.is_finished());
+            jobs.len()
+        };
+        if running >= MAX_JOBS {
             return Err("too many builders running".to_string());
         }
+        let root = local_clone(root).ok_or_else(|| no_clone(&row.project))?;
         if let Some(parent) = folder.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        worktrees.add(root, branch, folder)?;
+        worktrees.add(&root, branch, folder, BASE)?;
         let args = delegate_args(pick, folder, brief, &row.fingerprint);
         let (project, fingerprint) = (row.project.clone(), row.fingerprint.clone());
-        let folder = folder.to_path_buf();
+        let (folder, mine) = (folder.to_path_buf(), branch.to_string());
         let handle = std::thread::spawn(move || {
             let (code, _, err) = runner.run(&args);
             let head = worktrees.head(&folder);
             let _ = ledger.update(&project, &fingerprint, |row| {
-                if let Some(builder) = row.builder.as_mut() {
-                    builder.code = Some(code);
-                    builder.head = head;
-                    if code == 0 {
-                        builder.state = BuildState::Done;
-                    } else {
-                        builder.state = BuildState::Failed;
-                        builder.error = err.lines().last().map(|l| l.chars().take(300).collect());
-                    }
+                let Some(builder) = row.builder.as_mut().filter(|b| b.branch == mine) else {
+                    return Ok(());
+                };
+                builder.code = Some(code);
+                builder.head = head;
+                if code == 0 {
+                    builder.state = BuildState::Done;
+                } else {
+                    builder.state = BuildState::Failed;
+                    builder.error = err.lines().last().map(|l| l.chars().take(300).collect());
                 }
                 Ok(())
             });
         });
-        jobs.push(handle);
+        self.jobs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(handle);
         Ok(())
+    }
+
+    pub fn ready(&self) -> bool {
+        self.runner.get().is_some()
     }
 
     pub fn wait(&self, within: std::time::Duration) -> bool {

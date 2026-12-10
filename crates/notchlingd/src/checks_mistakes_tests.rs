@@ -50,6 +50,7 @@ impl Rig {
     }
 
     fn record(&self, session: &str) -> Value {
+        self.now.fetch_add(1, Ordering::SeqCst);
         self.call(
             ops::CHECKS_MISTAKES_RECORD,
             json!({"path": self.project(), "source": "ci", "tool": "clippy", "code": "needless_borrow", "session": session}),
@@ -127,11 +128,11 @@ fn not_now_on_the_card_waits_thirty_days() {
     r.inbox.decide(&id, ActionId::Choice2, "mac").unwrap();
     let list = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
     assert_eq!(list["mistakes"][0]["state"], "declined");
-    r.now
-        .store(T0 + DECLINE_DAYS * DAY_MS - 1, Ordering::SeqCst);
+    r.now.store(T0 + DECLINE_DAYS * DAY_MS, Ordering::SeqCst);
     r.record("a");
     assert_eq!(r.record("b")["card"], Value::Null);
-    r.now.store(T0 + DECLINE_DAYS * DAY_MS, Ordering::SeqCst);
+    r.now
+        .store(T0 + DECLINE_DAYS * DAY_MS + 2, Ordering::SeqCst);
     assert_eq!(r.record("a")["card"], json!(id));
 }
 
@@ -169,6 +170,7 @@ impl crate::cluster_dispatch_delegate::DelegateRunner for FakeDelegate {
 #[derive(Default)]
 struct FakeWorktrees {
     added: std::sync::Mutex<Vec<(PathBuf, String, PathBuf)>>,
+    bases: std::sync::Mutex<Vec<String>>,
 }
 
 impl crate::checks_mistakes_build::Worktrees for FakeWorktrees {
@@ -177,7 +179,9 @@ impl crate::checks_mistakes_build::Worktrees for FakeWorktrees {
         project: &std::path::Path,
         branch: &str,
         folder: &std::path::Path,
+        base: &str,
     ) -> Result<(), String> {
+        self.bases.lock().unwrap().push(base.to_string());
         self.added.lock().unwrap().push((
             project.to_path_buf(),
             branch.to_string(),
@@ -215,6 +219,7 @@ fn builders(r: &Rig, code: i32) -> (Arc<FakeDelegate>, Arc<FakeWorktrees>) {
         seen: std::sync::Mutex::new(Vec::new()),
         code,
     });
+    std::fs::create_dir_all(r.dir.join("project").join(".git")).unwrap();
     let trees = Arc::new(FakeWorktrees::default());
     r.checks
         .link_builder(delegate.clone(), trees.clone(), Arc::new(FakePool));
@@ -259,7 +264,8 @@ fn write_it_on_the_card_starts_a_builder_in_a_new_worktree() {
             &added[0].2.display().to_string()
         ]
     );
-    let brief = seen[0].last().unwrap();
+    let at = seen[0].iter().position(|a| a == "--prompt-file").unwrap();
+    let brief = &seen[0][at + 1];
     assert!(std::fs::read_to_string(brief)
         .unwrap()
         .contains("clippy:needless_borrow"));
@@ -423,9 +429,20 @@ fn train_ejections_raise_the_card_on_the_next_sweep() {
         );
     }
     let list = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
-    assert_eq!(list["mistakes"][0]["state"], "proposed");
+    assert_eq!(list["mistakes"][0]["state"], "seen");
     let id = card_id("me/app", "ci:rust-clippy failed");
+    assert!(!open_card(&r, &id));
+    r.record("x");
     assert!(open_card(&r, &id));
+    let list = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+    let row = list["mistakes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["project"] == "me/app")
+        .unwrap()
+        .clone();
+    assert_eq!(row["state"], "proposed");
 }
 
 #[test]
@@ -535,4 +552,184 @@ fn review_findings_feed_the_ledger() {
     assert!(print.starts_with("review:high:"));
     assert_eq!(rows[0]["total"], 2);
     assert_eq!(rows[0]["examples"][0]["run"], "run1");
+}
+
+struct SlowDelegate {
+    go: std::sync::Mutex<bool>,
+    seen: std::sync::Mutex<Vec<Vec<String>>>,
+}
+
+impl crate::cluster_dispatch_delegate::DelegateRunner for SlowDelegate {
+    fn run(&self, args: &[String]) -> (i32, String, String) {
+        self.seen.lock().unwrap().push(args.to_vec());
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !*self.go.lock().unwrap() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        (1, String::new(), "first run\n".to_string())
+    }
+}
+
+#[test]
+fn write_it_is_refused_while_running_and_a_retry_takes_a_new_branch() {
+    let r = rig("retry");
+    std::fs::create_dir_all(r.dir.join("project").join(".git")).unwrap();
+    let slow = Arc::new(SlowDelegate {
+        go: std::sync::Mutex::new(false),
+        seen: std::sync::Mutex::new(Vec::new()),
+    });
+    let trees = Arc::new(FakeWorktrees::default());
+    r.checks
+        .link_builder(slow.clone(), trees.clone(), Arc::new(FakePool));
+    r.record("a");
+    let write =
+        json!({"path": r.project(), "fingerprint": "clippy:needless_borrow", "answer": "write"});
+    let first = r.call(ops::CHECKS_MISTAKES_ANSWER, write.clone());
+    assert_eq!(first["mistake"]["builder"]["state"], "running");
+    assert!(r
+        .checks
+        .call(&agent(), ops::CHECKS_MISTAKES_ANSWER, &write)
+        .is_err());
+    *slow.go.lock().unwrap() = true;
+    wait(&r);
+    let failed = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+    assert_eq!(failed["mistakes"][0]["builder"]["state"], "failed");
+    r.now.fetch_add(5_000, Ordering::SeqCst);
+    let again = r.call(ops::CHECKS_MISTAKES_ANSWER, write);
+    let branches: Vec<String> = trees
+        .added
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|a| a.1.clone())
+        .collect();
+    assert_eq!(branches.len(), 2);
+    assert_ne!(branches[0], branches[1]);
+    assert_eq!(again["mistake"]["builder"]["branch"], json!(branches[1]));
+    wait(&r);
+    let never =
+        json!({"path": r.project(), "fingerprint": "clippy:needless_borrow", "answer": "never"});
+    r.call(ops::CHECKS_MISTAKES_ANSWER, never);
+    let back =
+        json!({"path": r.project(), "fingerprint": "clippy:needless_borrow", "answer": "write"});
+    assert!(r
+        .checks
+        .call(&agent(), ops::CHECKS_MISTAKES_ANSWER, &back)
+        .is_err());
+}
+
+#[test]
+fn the_worktree_is_cut_from_the_default_branch_with_a_deadline() {
+    let r = rig("base");
+    let (delegate, trees) = builders(&r, 0);
+    r.record("a");
+    r.call(
+        ops::CHECKS_MISTAKES_ANSWER,
+        json!({"path": r.project(), "fingerprint": "clippy:needless_borrow", "answer": "write"}),
+    );
+    wait(&r);
+    assert_eq!(
+        trees.bases.lock().unwrap().clone(),
+        vec!["origin/HEAD".to_string()]
+    );
+    let args = delegate.seen.lock().unwrap()[0].clone();
+    let at = args.iter().position(|a| a == "--timeout").unwrap();
+    assert_eq!(
+        args[at + 1],
+        crate::checks_mistakes_build::BUILD_SECS.to_string()
+    );
+}
+
+#[test]
+fn write_it_without_a_local_clone_is_refused_with_the_reason() {
+    let r = rig("noclone");
+    let (delegate, trees) = builders(&r, 0);
+    let data = r.dir.join("data");
+    let elsewhere = r.dir.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    for pr in [1, 2, 3] {
+        crate::checks_mistakes::note_ejected(
+            &data,
+            "me/gone",
+            1_800_000_000,
+            pr,
+            "rust-clippy failed",
+        );
+    }
+    let err = r
+        .checks
+        .call(
+            &agent(),
+            ops::CHECKS_MISTAKES_ANSWER,
+            &json!({"path": elsewhere.display().to_string(), "fingerprint": "ci:rust-clippy failed", "answer": "write"}),
+        )
+        .unwrap_err();
+    assert!(err.message.contains("no local clone"), "{}", err.message);
+    assert!(trees.added.lock().unwrap().is_empty());
+    assert!(delegate.seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_builder_left_running_by_a_restart_is_marked_failed() {
+    let r = rig("restart");
+    std::fs::create_dir_all(r.dir.join("project").join(".git")).unwrap();
+    r.record("a");
+    let ledger = notchling_engine::checks::ledger::Ledger::new(&r.dir.join("data"));
+    ledger
+        .accept(&r.project(), "clippy:needless_borrow")
+        .unwrap();
+    let builder = notchling_engine::checks::ledger::Builder {
+        tool: "agy".to_string(),
+        branch: "agent/check-x".to_string(),
+        folder: "/w".to_string(),
+        started_ms: T0,
+        state: notchling_engine::checks::ledger::BuildState::Running,
+        model: None,
+        code: None,
+        error: None,
+        head: None,
+        pull: None,
+    };
+    ledger
+        .set_builder(&r.project(), "clippy:needless_borrow", builder)
+        .unwrap();
+    builders(&r, 0);
+    let list = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+    assert_eq!(list["mistakes"][0]["builder"]["state"], "failed");
+}
+
+#[test]
+fn guard_rows_from_a_worktree_land_on_the_main_project() {
+    use notchling_engine::guard::spool::Logged;
+    let r = rig("guard-tree");
+    let main = r.dir.join("project");
+    let gitdir = main.join(".git").join("worktrees").join("w1");
+    std::fs::create_dir_all(&gitdir).unwrap();
+    std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+    let tree = main.join(".claude").join("worktrees").join("w1");
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+    let row = |session: &str| Logged {
+        ts: 1_800_000_000.0,
+        session: session.to_string(),
+        agent: "claude".to_string(),
+        tool: "Bash".to_string(),
+        rule: "no-force-push".to_string(),
+        action: "block".to_string(),
+    };
+    let tree_cwd = tree.display().to_string();
+    let main_cwd = main.display().to_string();
+    let cwd_of = |session: &str| {
+        Some(if session == "t" {
+            tree_cwd.clone()
+        } else {
+            main_cwd.clone()
+        })
+    };
+    crate::checks_mistakes::note_guard(&r.dir.join("data"), &[row("t"), row("m")], &cwd_of);
+    let list = r.call(ops::CHECKS_MISTAKES_LIST, json!({"path": r.project()}));
+    let rows = list["mistakes"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["total"], 2);
+    assert_eq!(rows[0]["sessions"], 2);
 }

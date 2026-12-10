@@ -1619,6 +1619,12 @@ settings-checks-mistakes-count = { NUMBER($count) } of { NUMBER($threshold) } in
 # A mistake's line: $count is the line above, $state one of the states below.
 settings-checks-mistakes-line = { $count } · { $state }
 
+# notchling checks mistakes, after a reply: $card is the Inbox card's id.
+settings-checks-mistakes-card = Card: { $card }
+
+# notchling checks mistakes, after Write It: $path is the builder brief's file.
+settings-checks-mistakes-brief = Brief: { $path }
+
 # The state of a mistake, shown after its count.
 settings-checks-mistakes-seen = Watching
 settings-checks-mistakes-proposed = Card raised

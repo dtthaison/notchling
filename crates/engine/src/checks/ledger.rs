@@ -10,6 +10,7 @@ pub const FILE: &str = "checks/mistakes.json";
 pub const DAY_MS: i64 = 86_400_000;
 pub const WINDOW_DAYS: i64 = 14;
 pub const DECLINE_DAYS: i64 = 30;
+pub const CARD_DAYS: i64 = 14;
 pub const CODED_THRESHOLD: usize = 3;
 pub const UNCODED_THRESHOLD: usize = 5;
 pub const MIN_SESSIONS: usize = 2;
@@ -131,6 +132,8 @@ pub struct Row {
     pub declined_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builder: Option<Builder>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposed_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +162,12 @@ pub enum BuildState {
     Running,
     Done,
     Failed,
+}
+
+pub fn repeats(kept: &Hit, new: &Hit) -> bool {
+    kept.session == new.session
+        && kept.source == new.source
+        && ((kept.at_ms == new.at_ms && kept.example == new.example) || new.source == Source::Gate)
 }
 
 pub fn branch_for(fingerprint: &str) -> String {
@@ -225,6 +234,9 @@ impl Row {
             State::Declined => self
                 .declined_ms
                 .is_none_or(|at| now_ms - at >= DECLINE_DAYS * DAY_MS),
+            State::Proposed => self
+                .proposed_ms
+                .is_none_or(|at| now_ms - at >= CARD_DAYS * DAY_MS),
             _ => false,
         }
     }
@@ -665,13 +677,21 @@ impl Ledger {
     }
 
     fn read(&self) -> BTreeMap<String, Row> {
-        let rows: Vec<Row> = std::fs::read(&self.path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        rows.into_iter()
+        self.load().unwrap_or_default()
+    }
+
+    fn load(&self) -> Result<BTreeMap<String, Row>, String> {
+        let bytes = match std::fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+            Err(e) => return Err(e.to_string()),
+        };
+        let rows: Vec<Row> = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("{} does not parse, left as it is: {e}", self.path.display()))?;
+        Ok(rows
+            .into_iter()
             .map(|r| (row_id(&r.project, &r.fingerprint), r))
-            .collect()
+            .collect())
     }
 
     fn write(&self, rows: &BTreeMap<String, Row>) -> Result<(), String> {
@@ -720,11 +740,12 @@ impl Ledger {
 
     pub fn sweep(&self, now_ms: i64) -> Result<Vec<Row>, String> {
         let _held = self.guard();
-        let mut rows = self.read();
+        let mut rows = self.load()?;
         let mut raised = Vec::new();
         for row in rows.values_mut() {
             if row.due(now_ms) && row.may_propose(now_ms) {
                 row.state = State::Proposed;
+                row.proposed_ms = Some(now_ms);
                 raised.push(row.clone());
             }
         }
@@ -742,7 +763,7 @@ impl Ledger {
         now_ms: Option<i64>,
     ) -> Result<Option<Row>, String> {
         let _held = self.guard();
-        let mut rows = self.read();
+        let mut rows = self.load()?;
         let id = row_id(project, &print.key);
         if !rows.contains_key(&id) && rows.len() >= MAX_ROWS {
             evict(&mut rows);
@@ -758,15 +779,20 @@ impl Ledger {
             rule: None,
             declined_ms: None,
             builder: None,
+            proposed_ms: None,
         });
+        if row.hits.iter().any(|h| repeats(h, &hit)) {
+            return Ok(None);
+        }
         row.hits.push(hit);
         if row.hits.len() > MAX_HITS {
             let cut = row.hits.len() - MAX_HITS;
             row.hits.drain(..cut);
         }
         let due = now_ms.is_some_and(|now| row.due(now) && row.may_propose(now));
-        if due {
+        if let (true, Some(now)) = (due, now_ms) {
             row.state = State::Proposed;
+            row.proposed_ms = Some(now);
         }
         let out = due.then(|| row.clone());
         self.write(&rows)?;
@@ -778,7 +804,7 @@ impl Ledger {
         F: FnOnce(&mut Row) -> Result<(), String>,
     {
         let _held = self.guard();
-        let mut rows = self.read();
+        let mut rows = self.load()?;
         let row = rows
             .get_mut(&row_id(project, fingerprint))
             .ok_or_else(|| "no such fingerprint in the ledger".to_string())?;
@@ -788,10 +814,11 @@ impl Ledger {
         Ok(out)
     }
 
-    pub fn propose(&self, project: &str, fingerprint: &str) -> Result<Row, String> {
+    pub fn propose(&self, project: &str, fingerprint: &str, now_ms: i64) -> Result<Row, String> {
         self.update(project, fingerprint, |row| match row.state {
             State::Seen | State::Declined | State::Proposed => {
                 row.state = State::Proposed;
+                row.proposed_ms = Some(now_ms);
                 Ok(())
             }
             other => Err(format!("the fingerprint is {}", other.as_str())),
@@ -822,6 +849,16 @@ impl Ledger {
 
     pub fn accept(&self, project: &str, fingerprint: &str) -> Result<Row, String> {
         self.update(project, fingerprint, |row| {
+            if matches!(row.state, State::Never | State::Ruled) {
+                return Err(format!("the fingerprint is {}", row.state.as_str()));
+            }
+            if row
+                .builder
+                .as_ref()
+                .is_some_and(|b| b.state == BuildState::Running)
+            {
+                return Err("a builder is already writing this check".to_string());
+            }
             row.state = State::Accepted;
             Ok(())
         })
@@ -837,6 +874,27 @@ impl Ledger {
             row.builder = Some(builder);
             Ok(())
         })
+    }
+
+    pub fn stop_running(&self, reason: &str) -> Result<usize, String> {
+        let _held = self.guard();
+        let mut rows = self.load()?;
+        let mut stopped = 0;
+        for row in rows.values_mut() {
+            if let Some(builder) = row
+                .builder
+                .as_mut()
+                .filter(|b| b.state == BuildState::Running)
+            {
+                builder.state = BuildState::Failed;
+                builder.error = Some(reason.to_string());
+                stopped += 1;
+            }
+        }
+        if stopped > 0 {
+            self.write(&rows)?;
+        }
+        Ok(stopped)
     }
 
     pub fn ruled(&self, project: &str, fingerprint: &str, rule: &str) -> Result<Row, String> {

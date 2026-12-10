@@ -1,5 +1,6 @@
 use crate::contract::{self, Failure};
 use notchling_local_api::ops;
+use notchling_locale as t;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -121,13 +122,13 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
 }
 
 fn row_text(row: &Value) -> String {
+    let num = |key: &str| row[key].as_u64().unwrap_or(0);
+    let count = t::settings::checks_mistakes_count(num("count"), num("threshold"), num("sessions"));
     format!(
-        "{}  {}  {} of {} in {} sessions  {}",
+        "{}  {}  {}  {}",
         row["fingerprint"].as_str().unwrap_or("?"),
         row["state"].as_str().unwrap_or("?"),
-        row["count"],
-        row["threshold"],
-        row["sessions"],
+        count,
         row["project"].as_str().unwrap_or(""),
     )
 }
@@ -135,7 +136,7 @@ fn row_text(row: &Value) -> String {
 pub fn text_for(reply: &Value) -> String {
     if let Some(list) = reply["mistakes"].as_array() {
         if list.is_empty() {
-            return "No repeated mistakes yet.".to_string();
+            return t::settings::checks_mistakes_none().to_string();
         }
         let mut lines: Vec<String> = list.iter().map(row_text).collect();
         if let [one] = list.as_slice() {
@@ -148,10 +149,10 @@ pub fn text_for(reply: &Value) -> String {
     }
     let mut lines = vec![row_text(&reply["mistake"])];
     if let Some(card) = reply["card"].as_str() {
-        lines.push(format!("Card: {card}"));
+        lines.push(t::settings::checks_mistakes_card(card));
     }
     if let Some(brief) = reply["brief"].as_str() {
-        lines.push(format!("Brief: {brief}"));
+        lines.push(t::settings::checks_mistakes_brief(brief));
     }
     lines.join("\n")
 }
@@ -198,6 +199,19 @@ mod tests {
         let a = p(&["--fingerprint", "clippy:x", "--json"]).unwrap();
         assert_eq!(a.body, json!({"fingerprint": "clippy:x", "path": "/work"}));
         assert!(a.json);
+    }
+
+    #[test]
+    fn text_comes_from_the_locale() {
+        assert_eq!(
+            text_for(&json!({"mistakes": []})),
+            t::settings::checks_mistakes_none()
+        );
+        let row = json!({"fingerprint": "clippy:x", "state": "seen", "count": 2, "threshold": 3, "sessions": 1, "project": "/p"});
+        let text = text_for(&json!({"mistake": row, "card": "c1", "brief": "/b.md"}));
+        assert!(text.contains(&t::settings::checks_mistakes_count(2u64, 3u64, 1u64)));
+        assert!(text.contains(&t::settings::checks_mistakes_card("c1")));
+        assert!(text.contains(&t::settings::checks_mistakes_brief("/b.md")));
     }
 
     #[test]

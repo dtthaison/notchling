@@ -30,6 +30,16 @@ impl Wired {
                 ),
             )),
         );
+        let weak = Arc::downgrade(&checks);
+        let _ = std::thread::Builder::new()
+            .name("checks-mistakes-sweep".to_string())
+            .spawn(move || loop {
+                std::thread::sleep(crate::checks_mistakes::SWEEP_EVERY);
+                match weak.upgrade() {
+                    Some(checks) => checks.sweep(),
+                    None => return,
+                }
+            });
         let every = self.every.clone();
         crate::checks_mistakes::link_session_cwd(Arc::new(move |session| {
             let now_ms = std::time::SystemTime::now()

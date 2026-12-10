@@ -19,6 +19,7 @@ use std::sync::Arc;
 pub const CARD_PREFIX: &str = "checks-rule:";
 pub const BRIEFS: &str = "checks/briefs";
 pub const MAP: &str = "docs/feature-map.md";
+pub const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
 const CARD_DAYS_MS: i64 = 14 * 86_400_000;
 const MAX_FIELD: usize = 400;
 
@@ -118,15 +119,17 @@ pub fn note_ejected(data_dir: &Path, project: &str, at: u64, pr: u64, reason: &s
 }
 
 pub fn root_of_cwd(cwd: &Path) -> Option<PathBuf> {
-    let mut at = cwd.to_path_buf();
-    loop {
-        if at.join(".git").exists() {
-            return Some(at);
-        }
-        if !at.pop() {
-            return None;
-        }
+    notchling_engine::checks::repo::main_root(cwd)
+}
+
+pub fn ledger_key(project: &str) -> String {
+    let path = Path::new(project);
+    if !path.is_absolute() {
+        return project.to_string();
     }
+    root_of_cwd(path)
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| project.to_string())
 }
 
 pub type SessionCwd = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -250,6 +253,11 @@ pub fn apply(
         Answer::NotNow => Ok((ledger.decline(project, fingerprint, now_ms)?, None)),
         Answer::Never => Ok((ledger.never(project, fingerprint)?, None)),
         Answer::Write => {
+            if launcher.is_some_and(Launcher::ready)
+                && crate::checks_mistakes_build::local_clone(Path::new(want.root)).is_none()
+            {
+                return Err(crate::checks_mistakes_build::no_clone(project));
+            }
             let row = ledger.accept(project, fingerprint)?;
             let text = brief(&row, map_of(want.root).as_deref(), now_ms);
             let dir = data_dir.ok_or_else(|| "checks has no data folder".to_string())?;
@@ -417,6 +425,9 @@ impl ChecksOps {
             let _ = launcher.runner.set(runner);
             let _ = launcher.worktrees.set(worktrees);
             let _ = launcher.picker.set(picker);
+            if let Some(ledger) = &self.mistakes.ledger {
+                let _ = ledger.stop_running("the daemon restarted while it ran");
+            }
         }
     }
 
@@ -437,6 +448,7 @@ impl ChecksOps {
             return;
         };
         let now = (self.clock)();
+        let project = ledger_key(project);
         for (print, example) in prints_of_run(result) {
             let hit = Hit {
                 at_ms: now,
@@ -444,7 +456,7 @@ impl ChecksOps {
                 source: Source::Gate,
                 example,
             };
-            if let Ok(Some(row)) = ledger.record(project, &print, hit, now) {
+            if let Ok(Some(row)) = ledger.record(&project, &print, hit, now) {
                 self.raise_rule(&row);
             }
         }
@@ -453,7 +465,6 @@ impl ChecksOps {
 
     pub(crate) fn mistakes_list(&self, args: &Value) -> Result<Value, ApiError> {
         let ledger = self.ledger()?;
-        self.sweep();
         let now = (self.clock)();
         let project = project_path(args)?.map(|p| p.display().to_string());
         if let Some(fingerprint) = text_arg(args, "fingerprint")? {
@@ -548,7 +559,7 @@ impl ChecksOps {
         let project = self.key_for(&project, &fingerprint);
         let row = self
             .ledger()?
-            .propose(&project, &fingerprint)
+            .propose(&project, &fingerprint, (self.clock)())
             .map_err(ApiError::bad_request)?;
         let card = self.raise_rule(&row);
         Ok(json!({"mistake": row_json(&row, (self.clock)()), "card": card}))
@@ -572,6 +583,7 @@ impl ChecksOps {
             .record(&project, &print, hit, now)
             .map_err(ApiError::internal)?;
         let card = raised.as_ref().and_then(|row| self.raise_rule(row));
+        self.sweep();
         let row = ledger
             .get(&project, &print.key)
             .ok_or_else(|| ApiError::internal("the ledger lost the row"))?;
