@@ -93,6 +93,30 @@ PersonalBotData parsePersonalBot(BotBadge bot, Json memory, Json journal) {
 String _clock(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
+String _date(DateTime t) =>
+    '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+
+DateTime _local(DateTime t) => t.toLocal();
+
+String episodeTitle(String raw) {
+  final String line = raw
+      .split('\n')
+      .firstWhere((String l) => l.trim().isNotEmpty, orElse: () => '');
+  final String t = line.trim();
+  return t.startsWith('- ') ? t.substring(2) : t;
+}
+
+String stepWords(AppL10n l10n, String step) => switch (step) {
+  'routine_started' => l10n.phoneBotsStepRoutineStarted,
+  'routine_ended' => l10n.phoneBotsStepRoutineEnded,
+  'routine_dropped_stale' => l10n.phoneBotsStepRoutineDropped,
+  'routine_timed_out' => l10n.phoneBotsStepRoutineTimedOut,
+  'routine_retry' => l10n.phoneBotsStepRoutineRetry,
+  'reminder_posted' => l10n.phoneBotsStepReminder,
+  'started' => l10n.phoneBotsStepChatStarted,
+  _ => l10n.phoneBotsStepChatEnded,
+};
+
 class PersonalBotView extends StatelessWidget {
   const PersonalBotView({
     super.key,
@@ -100,12 +124,14 @@ class PersonalBotView extends StatelessWidget {
     required this.onStopAll,
     this.stopped,
     this.busy = false,
+    this.shown = _local,
   });
 
   final PersonalBotData data;
   final VoidCallback onStopAll;
   final int? stopped;
   final bool busy;
+  final DateTime Function(DateTime) shown;
 
   @override
   Widget build(BuildContext context) {
@@ -165,10 +191,10 @@ class PersonalBotView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(e.title, style: kit.bodySm),
+                Text(episodeTitle(e.title), style: kit.bodySm),
                 const SizedBox(height: Space.xs),
                 Text(
-                  '${e.when.toIso8601String().substring(0, 10)} · ${l10n.phoneBotsEpisodeTurns(e.turns)}',
+                  '${_date(shown(e.when))} · ${l10n.phoneBotsEpisodeTurns(e.turns)}',
                   style: kit.meta,
                 ),
               ],
@@ -181,11 +207,13 @@ class PersonalBotView extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: Space.xs),
             child: Row(
               children: <Widget>[
-                Text(_clock(s.at), style: kit.meta),
+                Text(_clock(shown(s.at)), style: kit.meta),
                 const SizedBox(width: Space.md),
                 Expanded(
                   child: Text(
-                    s.trigger.isEmpty ? s.step : '${s.step} · ${s.trigger}',
+                    s.step.startsWith('routine_') && s.trigger.isNotEmpty
+                        ? '${stepWords(l10n, s.step)} · ${s.trigger}'
+                        : stepWords(l10n, s.step),
                     style: kit.bodySm,
                   ),
                 ),
@@ -290,7 +318,9 @@ class _PersonalBotScreenState extends ConsumerState<PersonalBotScreen> {
       ),
       body: SafeArea(
         child: _failed
-            ? Center(child: Text(l10n.phoneBotsPersonalFailed, style: kit.bodySm))
+            ? Center(
+                child: Text(l10n.phoneBotsPersonalFailed, style: kit.bodySm),
+              )
             : data == null
             ? const Center(child: CircularProgressIndicator())
             : PersonalBotView(

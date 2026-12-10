@@ -47,9 +47,11 @@ fn reminder_refused(e: &ReminderError) -> ApiError {
             bad("A reminder's time must be in the future.").with_reason(e.code())
         }
         ReminderError::TooFar => bad("A reminder is at most a year ahead.").with_reason(e.code()),
-        ReminderError::Full => {
-            bad("This bot has 50 reminders waiting. Cancel one first.").with_reason(e.code())
-        }
+        ReminderError::Full => bad(&format!(
+            "This bot has {} reminders waiting. Cancel one first.",
+            reminders::MAX_PENDING
+        ))
+        .with_reason(e.code()),
     }
 }
 

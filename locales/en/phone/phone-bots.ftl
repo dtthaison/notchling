@@ -413,3 +413,13 @@ phone-bots-journal = Journal
 
 # Shown when the journal day is empty.
 phone-bots-journal-empty = Nothing happened this day.
+
+# Journal lines: what happened at that time. A routine's name may follow after a dot.
+phone-bots-step-routine-started = Routine started
+phone-bots-step-routine-ended = Routine ended
+phone-bots-step-routine-dropped = Routine skipped while the Mac slept
+phone-bots-step-routine-timed-out = Routine took too long and was stopped
+phone-bots-step-routine-retry = Routine will try again
+phone-bots-step-reminder = Reminder shown
+phone-bots-step-chat-started = Chat reply started
+phone-bots-step-chat-ended = Chat reply ended

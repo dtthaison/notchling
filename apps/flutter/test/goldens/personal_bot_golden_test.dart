@@ -8,20 +8,39 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final PersonalBotData _data = PersonalBotData(
-  bot: const BotBadge(name: 'assistant', title: 'Mira', avatar: 'M', colour: '#5b8def'),
+  bot: const BotBadge(
+    name: 'assistant',
+    title: 'Mira',
+    avatar: 'M',
+    colour: '#5b8def',
+  ),
   memory: const <MemoryLine>[
     MemoryLine(text: 'Prefers short answers.', core: true),
     MemoryLine(text: 'Takes the train on Tuesdays.'),
   ],
   episodes: <EpisodeLine>[
-    EpisodeLine(title: '- hello there → Hi.', when: DateTime.utc(2026, 12, 10, 8), turns: 1),
+    EpisodeLine(
+      title: '- hello there → Hi.',
+      when: DateTime.utc(2026, 12, 10, 8),
+      turns: 1,
+    ),
   ],
   day: '2026-12-10',
   journal: <JournalLine>[
-    JournalLine(at: DateTime.utc(2026, 12, 10, 7), step: 'routine_started', trigger: 'morning-brief'),
-    JournalLine(at: DateTime.utc(2026, 12, 10, 7, 2), step: 'routine_ended', trigger: 'morning-brief'),
+    JournalLine(
+      at: DateTime.utc(2026, 12, 10, 7),
+      step: 'routine_started',
+      trigger: 'morning-brief',
+    ),
+    JournalLine(
+      at: DateTime.utc(2026, 12, 10, 7, 2),
+      step: 'routine_ended',
+      trigger: 'morning-brief',
+    ),
   ],
 );
+
+DateTime _asIs(DateTime t) => t;
 
 Widget _screen(Brightness brightness) => ProviderScope(
   child: MaterialApp(
@@ -35,7 +54,14 @@ Widget _screen(Brightness brightness) => ProviderScope(
       GlobalCupertinoLocalizations.delegate,
     ],
     supportedLocales: AppL10n.supportedLocales,
-    home: Scaffold(body: PersonalBotView(data: _data, stopped: 1, onStopAll: () {})),
+    home: Scaffold(
+      body: PersonalBotView(
+        data: _data,
+        stopped: 1,
+        onStopAll: () {},
+        shown: _asIs,
+      ),
+    ),
   ),
 );
 
@@ -47,7 +73,10 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(_screen(b));
       await tester.pumpAndSettle();
-      await expectLater(find.byType(PersonalBotView), matchesGoldenFile('personal_bot_${b.name}.png'));
+      await expectLater(
+        find.byType(PersonalBotView),
+        matchesGoldenFile('personal_bot_${b.name}.png'),
+      );
     });
   }
 }

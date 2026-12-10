@@ -2142,6 +2142,8 @@
   "@phoneBotsStepBudget": {
     "description": "The step a build item is at, on its row and in its room."
   },
+  "phoneBotsStepChatEnded": "Chat reply ended",
+  "phoneBotsStepChatStarted": "Chat reply started",
   "phoneBotsStepChecking": "Checking",
   "@phoneBotsStepChecking": {
     "description": "The step a build item is at, on its row and in its room."
@@ -2190,6 +2192,7 @@
   "@phoneBotsStepReady": {
     "description": "The step a build item is at, on its row and in its room."
   },
+  "phoneBotsStepReminder": "Reminder shown",
   "phoneBotsStepReproUnclear": "Test does not show the bug",
   "@phoneBotsStepReproUnclear": {
     "description": "The step a build item is at, on its row and in its room."
@@ -2202,6 +2205,14 @@
   "@phoneBotsStepReviewing": {
     "description": "The step a build item is at, on its row and in its room."
   },
+  "phoneBotsStepRoutineDropped": "Routine skipped while the Mac slept",
+  "phoneBotsStepRoutineEnded": "Routine ended",
+  "phoneBotsStepRoutineRetry": "Routine will try again",
+  "phoneBotsStepRoutineStarted": "Routine started",
+  "@phoneBotsStepRoutineStarted": {
+    "description": "Journal lines: what happened at that time. A routine's name may follow after a dot."
+  },
+  "phoneBotsStepRoutineTimedOut": "Routine took too long and was stopped",
   "phoneBotsStepStepUp": "Fixing with a stronger model",
   "@phoneBotsStepStepUp": {
     "description": "The step a build item is at, on its row and in its room."

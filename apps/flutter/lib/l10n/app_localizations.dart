@@ -2582,6 +2582,18 @@ abstract class AppL10n {
   /// **'Budget used'**
   String get phoneBotsStepBudget;
 
+  /// No description provided for @phoneBotsStepChatEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat reply ended'**
+  String get phoneBotsStepChatEnded;
+
+  /// No description provided for @phoneBotsStepChatStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat reply started'**
+  String get phoneBotsStepChatStarted;
+
   /// The step a build item is at, on its row and in its room.
   ///
   /// In en, this message translates to:
@@ -2654,6 +2666,12 @@ abstract class AppL10n {
   /// **'Ready to merge'**
   String get phoneBotsStepReady;
 
+  /// No description provided for @phoneBotsStepReminder.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminder shown'**
+  String get phoneBotsStepReminder;
+
   /// The step a build item is at, on its row and in its room.
   ///
   /// In en, this message translates to:
@@ -2671,6 +2689,36 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Reviewing'**
   String get phoneBotsStepReviewing;
+
+  /// No description provided for @phoneBotsStepRoutineDropped.
+  ///
+  /// In en, this message translates to:
+  /// **'Routine skipped while the Mac slept'**
+  String get phoneBotsStepRoutineDropped;
+
+  /// No description provided for @phoneBotsStepRoutineEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Routine ended'**
+  String get phoneBotsStepRoutineEnded;
+
+  /// No description provided for @phoneBotsStepRoutineRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Routine will try again'**
+  String get phoneBotsStepRoutineRetry;
+
+  /// Journal lines: what happened at that time. A routine's name may follow after a dot.
+  ///
+  /// In en, this message translates to:
+  /// **'Routine started'**
+  String get phoneBotsStepRoutineStarted;
+
+  /// No description provided for @phoneBotsStepRoutineTimedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Routine took too long and was stopped'**
+  String get phoneBotsStepRoutineTimedOut;
 
   /// The step a build item is at, on its row and in its room.
   ///

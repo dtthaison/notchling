@@ -1519,6 +1519,12 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsStepBudget => 'Budget used';
 
   @override
+  String get phoneBotsStepChatEnded => 'Chat reply ended';
+
+  @override
+  String get phoneBotsStepChatStarted => 'Chat reply started';
+
+  @override
   String get phoneBotsStepChecking => 'Checking';
 
   @override
@@ -1555,6 +1561,9 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsStepReady => 'Ready to merge';
 
   @override
+  String get phoneBotsStepReminder => 'Reminder shown';
+
+  @override
   String get phoneBotsStepReproUnclear => 'Test does not show the bug';
 
   @override
@@ -1562,6 +1571,23 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get phoneBotsStepReviewing => 'Reviewing';
+
+  @override
+  String get phoneBotsStepRoutineDropped =>
+      'Routine skipped while the Mac slept';
+
+  @override
+  String get phoneBotsStepRoutineEnded => 'Routine ended';
+
+  @override
+  String get phoneBotsStepRoutineRetry => 'Routine will try again';
+
+  @override
+  String get phoneBotsStepRoutineStarted => 'Routine started';
+
+  @override
+  String get phoneBotsStepRoutineTimedOut =>
+      'Routine took too long and was stopped';
 
   @override
   String get phoneBotsStepStepUp => 'Fixing with a stronger model';
