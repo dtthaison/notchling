@@ -8,7 +8,7 @@ use crate::bridge::{Connection, ConnectionIo};
 use std::collections::HashMap;
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -136,6 +136,21 @@ impl Registry {
     }
 }
 
+struct Held(Arc<AtomicUsize>);
+
+impl Held {
+    fn new(open: Arc<AtomicUsize>) -> Held {
+        open.fetch_add(1, Ordering::SeqCst);
+        Held(open)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub struct Listener {
     port: u16,
     stop: Arc<AtomicBool>,
@@ -150,29 +165,42 @@ impl Listener {
         core: Arc<Core>,
         limits: Limits,
     ) -> io::Result<Listener> {
+        Listener::start_counted(addr, kind, core, limits, Arc::new(AtomicUsize::new(0)))
+    }
+
+    pub fn start_counted(
+        addr: SocketAddr,
+        kind: Kind,
+        core: Arc<Core>,
+        limits: Limits,
+        open: Arc<AtomicUsize>,
+    ) -> io::Result<Listener> {
         let listener = TcpListener::bind(addr)?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
+        let held = Held::new(open);
         let stop = Arc::new(AtomicBool::new(false));
         let registry = Arc::new(Registry::default());
         let accept = {
             let (stop, registry) = (stop.clone(), registry.clone());
             std::thread::Builder::new()
                 .name(format!("bridge-accept-{port}"))
-                .spawn(move || accept_loop(listener, kind, core, limits, stop, registry))?
+                .spawn(move || {
+                    let _held = held;
+                    accept_loop(listener, kind, core, limits, stop, registry)
+                })?
         };
-        let watch = {
-            let (stop, registry) = (stop.clone(), registry.clone());
-            std::thread::Builder::new()
-                .name(format!("bridge-watch-{port}"))
-                .spawn(move || watch_loop(limits, stop, registry))?
-        };
-        Ok(Listener {
+        let mut listener = Listener {
             port,
-            stop,
-            registry,
-            threads: vec![accept, watch],
-        })
+            stop: stop.clone(),
+            registry: registry.clone(),
+            threads: vec![accept],
+        };
+        let watch = std::thread::Builder::new()
+            .name(format!("bridge-watch-{port}"))
+            .spawn(move || watch_loop(limits, stop, registry))?;
+        listener.threads.push(watch);
+        Ok(listener)
     }
 
     pub fn port(&self) -> u16 {

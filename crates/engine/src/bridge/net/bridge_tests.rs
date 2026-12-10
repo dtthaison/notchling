@@ -8,15 +8,6 @@ use std::net::TcpStream;
 use std::path::Path;
 use std::time::SystemTime;
 
-pub(crate) fn free_ports() -> (u16, u16) {
-    let a = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let b = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    (
-        a.local_addr().unwrap().port(),
-        b.local_addr().unwrap().port(),
-    )
-}
-
 pub(crate) fn test_config(data_dir: PathBuf, lan: u16, tunnel: u16) -> BridgeConfig {
     let parent = data_dir.parent().unwrap_or(&data_dir).to_path_buf();
     let mut config = BridgeConfig::new(data_dir, parent.join("home"), parent.join("phone-images"))
@@ -63,26 +54,32 @@ fn refused(port: u16) -> bool {
 fn off_binds_no_port_and_on_binds_both() {
     let dir = TempDir::new("bridge-ports");
     swift_folder(&dir);
-    let (lan, tunnel) = free_ports();
-    let bridge = bridge(dir.path("AgentConsole"), lan, tunnel);
+    let bridge = bridge(dir.path("AgentConsole"), 0, 0);
     assert_eq!(bridge.status()["state"], "off");
     assert_eq!(bridge.ports(), None);
-    assert!(refused(lan) && refused(tunnel), "nothing listens while off");
+    assert_eq!(bridge.open_listeners(), 0, "nothing listens while off");
     let _ = bridge.devices();
     let _ = bridge.tunnel_status();
-    assert!(
-        refused(lan) && refused(tunnel),
-        "asking for state binds nothing"
-    );
+    assert_eq!(bridge.open_listeners(), 0, "asking for state binds nothing");
 
     let status = bridge.set(true);
     assert_eq!(status["state"], "on", "{status}");
+    let (lan, tunnel) = bridge.ports().unwrap();
+    assert_ne!(lan, 0);
+    assert_ne!(tunnel, 0);
+    assert_ne!(lan, tunnel);
     assert_eq!(status["port"], lan);
-    assert_eq!(bridge.ports(), Some((lan, tunnel)));
+    assert_eq!(status["tunnelPort"], tunnel);
+    assert_eq!(bridge.open_listeners(), 2);
     assert!(!refused(lan) && !refused(tunnel));
 
     assert_eq!(bridge.set(false)["state"], "off");
-    assert!(refused(lan) && refused(tunnel), "off closes both");
+    assert_eq!(bridge.open_listeners(), 0, "off closes both");
+
+    assert_eq!(bridge.set(true)["state"], "on");
+    assert_eq!(bridge.open_listeners(), 2, "on again binds both again");
+    assert_eq!(bridge.set(false)["state"], "off");
+    assert_eq!(bridge.open_listeners(), 0);
 }
 
 #[cfg(unix)]
@@ -92,8 +89,7 @@ fn nothing_under_the_data_folder_is_written_while_off() {
     swift_folder(&dir);
     let data = dir.path("AgentConsole");
     let before = snapshot(&data);
-    let (lan, tunnel) = free_ports();
-    let bridge = bridge(data.clone(), lan, tunnel);
+    let bridge = bridge(data.clone(), 0, 0);
     bridge.status();
     assert_eq!(
         bridge.devices().unwrap()["devices"]
@@ -111,11 +107,12 @@ fn nothing_under_the_data_folder_is_written_while_off() {
         "revoking writes, so not while off"
     );
     bridge.set(false);
+    assert_eq!(bridge.open_listeners(), 0);
     assert_eq!(snapshot(&data), before);
 
     let empty = TempDir::new("bridge-empty");
     let data = empty.path("AgentConsole");
-    let bridge = super::tests::bridge(data.clone(), lan, tunnel);
+    let bridge = super::tests::bridge(data.clone(), 0, 0);
     let status = bridge.set(true);
     assert_eq!(status["state"], "failed");
     assert!(
@@ -123,7 +120,7 @@ fn nothing_under_the_data_folder_is_written_while_off() {
         "{status}"
     );
     assert!(!data.exists(), "no certificate is generated");
-    assert!(refused(lan) && refused(tunnel));
+    assert_eq!(bridge.open_listeners(), 0);
 }
 
 #[test]
@@ -132,23 +129,37 @@ fn a_busy_port_is_an_error_not_another_port() {
     swift_folder(&dir);
     let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = busy.local_addr().unwrap().port();
-    let (_, tunnel) = free_ports();
-    let bridge = bridge(dir.path("AgentConsole"), port, tunnel);
+    let bridge = bridge(dir.path("AgentConsole"), port, 0);
     let status = bridge.set(true);
     assert_eq!(status["state"], "failed");
     assert!(status["error"]
         .as_str()
         .unwrap()
         .contains(&port.to_string()));
-    assert!(refused(tunnel), "the tunnel port isn't left open either");
+    assert_eq!(bridge.open_listeners(), 0, "nothing is left open either");
+}
+
+#[test]
+fn a_busy_tunnel_port_leaves_the_lan_port_closed() {
+    let dir = TempDir::new("bridge-busy-tunnel");
+    swift_folder(&dir);
+    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = busy.local_addr().unwrap().port();
+    let bridge = bridge(dir.path("AgentConsole"), 0, port);
+    let status = bridge.set(true);
+    assert_eq!(status["state"], "failed");
+    assert!(status["error"]
+        .as_str()
+        .unwrap()
+        .contains(&port.to_string()));
+    assert_eq!(bridge.open_listeners(), 0, "the lan port isn't left open");
 }
 
 #[test]
 fn replies_have_the_panels_shapes() {
     let dir = TempDir::new("bridge-shapes");
     swift_folder(&dir);
-    let (lan, tunnel) = free_ports();
-    let bridge = bridge(dir.path("AgentConsole"), lan, tunnel);
+    let bridge = bridge(dir.path("AgentConsole"), 0, 0);
     let devices = bridge.devices().unwrap();
     let first = &devices["devices"][0];
     assert_eq!(first["id"], "6D0F2A58-3B77-4C0E-9A41-5E8B1C7D2F90");
@@ -162,6 +173,7 @@ fn replies_have_the_panels_shapes() {
     assert!(tunnel_off.get("clientSecret").is_none() && !tunnel_off.to_string().contains("\"s\""));
 
     bridge.set(true);
+    let (lan, _) = bridge.ports().unwrap();
     let pairing = bridge.pair_begin().unwrap();
     let code = pairing["code"].as_str().unwrap();
     assert_eq!(code.len(), 8);
@@ -181,9 +193,9 @@ fn replies_have_the_panels_shapes() {
 fn a_phone_pairs_with_the_code_and_revoke_drops_it() {
     let dir = TempDir::new("bridge-pair");
     swift_folder(&dir);
-    let (lan, tunnel) = free_ports();
-    let bridge = bridge(dir.path("AgentConsole"), lan, tunnel);
+    let bridge = bridge(dir.path("AgentConsole"), 0, 0);
     bridge.set(true);
+    let (lan, _) = bridge.ports().unwrap();
     let fingerprint = bridge.status()["fingerprint"].as_str().unwrap().to_string();
     let code = bridge.pair_begin().unwrap()["code"]
         .as_str()

@@ -10,7 +10,7 @@ use crate::bridge::BridgeBackend;
 use serde_json::{json, Value};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -122,6 +122,7 @@ pub struct Bridge {
     audit: Option<Arc<dyn Audit>>,
     replica: Option<super::devices::Replica>,
     state: Mutex<State>,
+    open: Arc<AtomicUsize>,
 }
 
 impl Bridge {
@@ -139,6 +140,7 @@ impl Bridge {
             audit: None,
             replica: None,
             state: Mutex::new(State::Off),
+            open: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -185,6 +187,10 @@ impl Bridge {
         }
     }
 
+    pub fn open_listeners(&self) -> usize {
+        self.open.load(Ordering::SeqCst)
+    }
+
     pub fn set(&self, on: bool) -> Value {
         let mut state = self.lock();
         match (on, &*state) {
@@ -229,7 +235,7 @@ impl Bridge {
         }
         let limits = self.config.limits;
         let bind = |addr: SocketAddr, kind: Kind| {
-            Listener::start(addr, kind, core.clone(), limits)
+            Listener::start_counted(addr, kind, core.clone(), limits, self.open.clone())
                 .map_err(|e| format!("port {} is in use or can't be opened: {e}", addr.port()))
         };
         let lan = match bind(self.config.lan, Kind::Lan(tls.clone())) {
