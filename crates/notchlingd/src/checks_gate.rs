@@ -1,5 +1,7 @@
+use crate::checks_gate_run::{post, GateBoard, Runs, Tree, Waited};
 use crate::checks_ops::{project_path, ChecksOps};
 use crate::inbox_ops::{InboxOps, Responder};
+use notchling_engine::bridge::model::SessionGate;
 use notchling_engine::checks::config::CONFIG_PATH;
 use notchling_engine::checks::gate::{
     GateBook, GateSettings, OnTimeout, Outcome, PassReason, ProjectGate, RETRIES_RANGE,
@@ -11,7 +13,7 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const GATE_SET: &str = "fast";
 pub const GATE_WAIT: Duration = Duration::from_secs(60);
@@ -38,6 +40,9 @@ pub struct Gate {
     pub(crate) claude_settings: OnceLock<PathBuf>,
     pub(crate) cards: Mutex<Vec<Value>>,
     pub(crate) last: Mutex<Vec<Value>>,
+    pub(crate) runs: Runs,
+    pub(crate) tree: OnceLock<Tree>,
+    pub(crate) board: OnceLock<GateBoard>,
 }
 
 impl Gate {
@@ -230,20 +235,51 @@ impl ChecksOps {
         if let Some(why) = self.book().begin(session, active, max) {
             return Ok(pass(why));
         }
-        let started = Instant::now();
-        let ran = self.run_op(&json!({"path": project, "set": GATE_SET}));
-        let outcome = match ran {
-            Err(error) => return Ok(pass(pass_for_error(&error))),
-            Ok(_) if started.elapsed() > wait => {
+        let tree = self.gate.tree.get().and_then(|tree| tree(&root));
+        let waited = match self.finished_run(&project, tree.as_deref()) {
+            Some(Waited::Done(result)) => Waited::Done(result),
+            Some(_) => self.gate_run(&project, tree.clone(), wait),
+            None => {
+                if let Some(tree) = tree.as_deref() {
+                    if self.book().unchanged(session, tree) {
+                        return Ok(self.answer(
+                            session,
+                            &project,
+                            event,
+                            Outcome::Pass(PassReason::Unchanged),
+                        ));
+                    }
+                }
+                self.gate_run(&project, tree.clone(), wait)
+            }
+        };
+        let outcome = match waited {
+            Waited::Busy => Outcome::Pass(PassReason::Busy),
+            Waited::Running => {
                 self.book()
                     .timed_out(session, settings.on_timeout, wait.as_secs(), max)
             }
-            Ok(reply) => match parse_result(&reply) {
-                Some(result) => self.book().record(session, &result, max),
+            Waited::Done(Err(error)) => return Ok(pass(pass_for_error(&error))),
+            Waited::Done(Ok(reply)) => match parse_result(&reply) {
+                Some(result) => {
+                    let mut book = self.book();
+                    if let Some(tree) = tree.as_deref() {
+                        book.unchanged(session, tree);
+                    }
+                    book.record(session, &result, max)
+                }
                 None => Outcome::Pass(PassReason::NoConfig),
             },
         };
         Ok(self.answer(session, &project, event, outcome))
+    }
+
+    pub fn link_tree(&self, tree: Tree) {
+        let _ = self.gate.tree.set(tree);
+    }
+
+    pub fn link_board(&self, board: GateBoard) {
+        let _ = self.gate.board.set(board);
     }
 
     fn book(&self) -> std::sync::MutexGuard<'_, GateBook> {
@@ -260,6 +296,27 @@ impl ChecksOps {
             }
             row
         };
+        if let Some(board) = self.gate.board.get() {
+            let (verdict, reason, attempts) = match &outcome {
+                Outcome::Pass(_) => ("pass", None, 0),
+                Outcome::Block {
+                    reason, attempt, ..
+                } => ("block", Some(reason.clone()), *attempt),
+                Outcome::GaveUp {
+                    summary, attempts, ..
+                } => ("gave_up", Some(summary.clone()), *attempts),
+            };
+            post(
+                board,
+                session,
+                SessionGate {
+                    verdict: verdict.to_string(),
+                    reason,
+                    attempts: i64::from(attempts),
+                    at: Some(at.clone()),
+                },
+            );
+        }
         match outcome {
             Outcome::Pass(why) => {
                 Gate::push(

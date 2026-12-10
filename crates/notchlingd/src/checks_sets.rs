@@ -36,8 +36,9 @@ pub struct Sets {
     pub(crate) sandbox: AtomicBool,
     last: Mutex<BTreeMap<(String, String), Value>>,
     running: Mutex<BTreeSet<String>>,
-    counter: AtomicU64,
 }
+
+static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 impl Sets {
     pub fn new(data_dir: Option<&Path>, socket: Option<&Path>, home: Option<&Path>) -> Sets {
@@ -56,7 +57,6 @@ impl Sets {
             sandbox: AtomicBool::new(sandbox_available()),
             last: Mutex::new(BTreeMap::new()),
             running: Mutex::new(BTreeSet::new()),
-            counter: AtomicU64::new(0),
         }
     }
 
@@ -278,7 +278,7 @@ impl ChecksOps {
         let id = format!(
             "{}-{}",
             std::process::id(),
-            self.sets.counter.fetch_add(1, Ordering::Relaxed)
+            RUN_COUNTER.fetch_add(1, Ordering::Relaxed)
         );
         let temp = self.sets.temp_root.join(&id);
         std::fs::create_dir_all(&temp).map_err(|e| ApiError::internal(e.to_string()))?;

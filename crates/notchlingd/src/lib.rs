@@ -127,6 +127,7 @@ pub mod chat_ops;
 pub mod checks_cli;
 pub mod checks_gate;
 pub mod checks_gate_cli;
+pub mod checks_gate_run;
 pub mod checks_ops;
 pub mod checks_sets;
 pub mod chrome_ops;

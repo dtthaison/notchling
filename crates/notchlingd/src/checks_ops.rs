@@ -18,6 +18,7 @@ pub struct ChecksOps {
     pub(crate) clock: Clock,
     pub(crate) sets: crate::checks_sets::Sets,
     pub(crate) gate: crate::checks_gate::Gate,
+    pub(crate) me: std::sync::Weak<ChecksOps>,
 }
 
 impl ChecksOps {
@@ -39,11 +40,12 @@ impl ChecksOps {
         socket: Option<&Path>,
         home: Option<&Path>,
     ) -> Arc<ChecksOps> {
-        Arc::new(ChecksOps {
+        Arc::new_cyclic(|me| ChecksOps {
             kept: Mutex::new(BTreeMap::new()),
             clock,
             sets: crate::checks_sets::Sets::new(data_dir, socket, home),
             gate: crate::checks_gate::Gate::new(data_dir),
+            me: me.clone(),
         })
     }
 

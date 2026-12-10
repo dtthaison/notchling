@@ -325,3 +325,109 @@ fn a_failing_set_blocks_then_gives_up_with_one_card() {
         .starts_with("checks-gate:s1:"));
     assert_eq!(status["chain"]["attempts"], 3);
 }
+
+#[cfg(target_os = "macos")]
+const PASSING: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","hi"]}]}},"env":{"pass":["PATH"]}}"#;
+
+#[cfg(target_os = "macos")]
+const SLOW_FAILING: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"wait","run":["/bin/sleep","1"]},{"id":"no","run":["/bin/ls","nothing-here"]}]}},"env":{"pass":["PATH"]}}"#;
+
+#[cfg(target_os = "macos")]
+impl Rig {
+    fn stop_within(&self, active: bool, wait_ms: u64) -> Value {
+        self.checks
+            .call(
+                &hook(),
+                ops::CHECKS_GATE_REQUEST,
+                &json!({"event": self.event(active), "waitMs": wait_ms}),
+            )
+            .unwrap()
+    }
+
+    fn fake_tree(&self) -> Arc<std::sync::Mutex<String>> {
+        let tree = Arc::new(std::sync::Mutex::new("a".to_string()));
+        let seen = tree.clone();
+        self.checks.link_tree(Arc::new(move |_| {
+            Some(seen.lock().unwrap_or_else(|e| e.into_inner()).clone())
+        }));
+        tree
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_turn_that_changed_no_file_passes_without_running() {
+    let r = rig("unchanged", PASSING);
+    let tree = r.fake_tree();
+    r.turn_on();
+    approve(&r);
+    assert_eq!(why(&r.stop(false)), "green");
+    assert_eq!(why(&r.stop(false)), "unchanged");
+    *tree.lock().unwrap_or_else(|e| e.into_inner()) = "b".to_string();
+    assert_eq!(why(&r.stop(false)), "green");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_phone_board_gets_the_last_answer_of_each_session() {
+    let r = rig("board", FAILING);
+    let board = crate::checks_gate_run::GateBoard::default();
+    r.checks.link_board(board.clone());
+    r.turn_on();
+    approve(&r);
+    r.stop(false);
+    let rows = board.lock().unwrap_or_else(|e| e.into_inner());
+    let gate = rows.get("s1").cloned().unwrap();
+    assert_eq!(gate.verdict, "block");
+    assert_eq!(gate.attempts, 1);
+    assert!(gate
+        .reason
+        .unwrap_or_default()
+        .starts_with("Checks failed:"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_failure_is_never_passed_as_unchanged() {
+    let r = rig("unchanged-fail", FAILING);
+    let _tree = r.fake_tree();
+    r.turn_on();
+    approve(&r);
+    assert_eq!(r.stop(false)["gate"]["verdict"], "block");
+    assert_eq!(r.stop(true)["gate"]["verdict"], "block");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_run_past_the_wait_keeps_going_and_the_next_stop_reuses_it() {
+    let r = rig("carry", SLOW_FAILING);
+    let _tree = r.fake_tree();
+    r.turn_on();
+    approve(&r);
+    assert_eq!(why(&r.stop_within(false, 100)), "timeout");
+    let next = r.stop_within(false, 30_000);
+    assert_eq!(next["gate"]["verdict"], "block", "{next}");
+    assert!(next["gate"]["reason"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("nothing-here"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_finished_run_for_an_older_tree_is_dropped() {
+    let r = rig("stale", SLOW_FAILING);
+    let tree = r.fake_tree();
+    r.turn_on();
+    approve(&r);
+    assert_eq!(why(&r.stop_within(false, 100)), "timeout");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    *tree.lock().unwrap_or_else(|e| e.into_inner()) = "b".to_string();
+    std::fs::write(
+        r.dir.join("project").join(".notchling").join("checks.json"),
+        PASSING,
+    )
+    .ok();
+    approve(&r);
+    assert_eq!(why(&r.stop_within(false, 30_000)), "green");
+}
