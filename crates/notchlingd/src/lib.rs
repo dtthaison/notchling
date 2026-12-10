@@ -208,6 +208,7 @@ pub mod commands;
 pub mod commands_accounts;
 pub mod commands_agent;
 pub mod commands_bots;
+pub mod commands_checks;
 pub mod commands_claude_mcp;
 pub mod commands_cluster;
 mod commands_inbox;

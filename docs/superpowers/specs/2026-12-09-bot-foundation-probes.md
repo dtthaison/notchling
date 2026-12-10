@@ -49,3 +49,7 @@ Date: 2026-12-09. Part of #341. The design is [2026-12-09-bot-foundation-design.
 - **Antigravity's keyring.** Whether `agy` finds the owner's login through the keyring with `HOME` moved was not tested, since it would read the Keychain.
 - **Revision 2 probes** in the phase 0 row: the per-bot recall index size and time on the embedding helper, the thumbnail helper, the draft bridge fields for media in chunks. Not started.
 - **Draft `agentconsole.v1` fields.** Not started.
+
+## Agent path
+
+The probes add no op and no command: they ran by hand against throwaway bot homes, and their fixtures are test data. What they feed is phase 1's run record, which an agent reads with `notchling bot runs` over `bots.runs` (accepted, after-accept and lost-session outcomes show there), and the brain and isolation choices it applies when it starts a bot after `notchling bot propose` over `bots.propose`. The commands and ops of the foundation are in the Agent path section of the design.
