@@ -29,10 +29,19 @@ impl ChecksOps {
         data_dir: Option<&Path>,
         socket: Option<&Path>,
     ) -> Arc<ChecksOps> {
+        ChecksOps::build(clock, data_dir, socket, None)
+    }
+
+    pub fn build(
+        clock: Clock,
+        data_dir: Option<&Path>,
+        socket: Option<&Path>,
+        home: Option<&Path>,
+    ) -> Arc<ChecksOps> {
         Arc::new(ChecksOps {
             kept: Mutex::new(BTreeMap::new()),
             clock,
-            sets: crate::checks_sets::Sets::new(data_dir, socket),
+            sets: crate::checks_sets::Sets::new(data_dir, socket, home),
         })
     }
 
@@ -41,7 +50,8 @@ impl ChecksOps {
     }
 
     pub fn for_layout(layout: &crate::layout::Layout) -> Arc<ChecksOps> {
-        ChecksOps::with_data(
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        ChecksOps::build(
             Arc::new(|| {
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -50,6 +60,7 @@ impl ChecksOps {
             }),
             Some(&layout.data_dir),
             Some(&layout.socket),
+            home.as_deref(),
         )
     }
 

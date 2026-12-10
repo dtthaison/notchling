@@ -6,31 +6,54 @@ use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 pub const DEFAULT_SET: &str = "fast";
 
+pub const HOME_SECRETS: &[&str] = &[
+    ".ssh",
+    ".aws",
+    ".netrc",
+    ".config/gh",
+    ".gnupg",
+    ".docker/config.json",
+    ".kube",
+    ".claude.json",
+    ".claude",
+    ".codex",
+    ".gemini",
+    "Library/Keychains",
+];
+
+pub const NO_SANDBOX: &str =
+    "Checks run only inside a sandbox, and this machine has none. Nothing ran.";
+
 pub struct Sets {
     approvals: Option<Approvals>,
     temp_root: PathBuf,
-    deny: Vec<PathBuf>,
+    pub(crate) deny: Vec<PathBuf>,
+    pub(crate) sandbox: AtomicBool,
     last: Mutex<BTreeMap<(String, String), Value>>,
     running: Mutex<BTreeSet<String>>,
     counter: AtomicU64,
 }
 
 impl Sets {
-    pub fn new(data_dir: Option<&Path>, socket: Option<&Path>) -> Sets {
-        let deny = data_dir
+    pub fn new(data_dir: Option<&Path>, socket: Option<&Path>, home: Option<&Path>) -> Sets {
+        let mut deny: Vec<PathBuf> = data_dir
             .into_iter()
             .chain(socket)
             .map(Path::to_path_buf)
             .collect();
+        if let Some(home) = home {
+            deny.extend(HOME_SECRETS.iter().map(|rel| home.join(rel)));
+        }
         Sets {
             approvals: data_dir.map(Approvals::new),
             temp_root: std::env::temp_dir().join("notchling-checks"),
             deny,
+            sandbox: AtomicBool::new(sandbox_available()),
             last: Mutex::new(BTreeMap::new()),
             running: Mutex::new(BTreeSet::new()),
             counter: AtomicU64::new(0),
@@ -166,7 +189,7 @@ impl ChecksOps {
             "project": project,
             "file": config::CONFIG_PATH,
             "found": loaded.file.is_some() || loaded.error.is_some(),
-            "sandbox": sandbox_available(),
+            "sandbox": self.sets.sandbox.load(Ordering::Relaxed),
             "sets": sets,
         });
         if let Some(error) = loaded.error {
@@ -233,6 +256,9 @@ impl ChecksOps {
                 .with_data(json!({"reason": "not_approved", "set": name, "hash": hash})))
             }
         }
+        if !self.sets.sandbox.load(Ordering::Relaxed) {
+            return Err(ApiError::new(ErrorCode::Forbidden, NO_SANDBOX).with_reason("no_sandbox"));
+        }
         if !self
             .sets
             .running
@@ -260,7 +286,7 @@ impl ChecksOps {
             project: root.clone(),
             temp: temp.clone(),
             home: std::env::var_os("HOME").map(PathBuf::from),
-            sandbox: sandbox_available(),
+            sandbox: true,
             deny: self.sets.deny.clone(),
         };
         let at = self.now_iso();

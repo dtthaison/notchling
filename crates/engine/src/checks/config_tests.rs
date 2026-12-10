@@ -241,6 +241,10 @@ fn a_shell_behind_a_wrapper_is_refused() {
         r#"["env","-i","A=1","nice","sh","-c","x"]"#,
         r#"["env","-S","sh -c x"]"#,
         r#"["bash","-o","pipefail","-c","x"]"#,
+        r#"["arch","-arm64","sh","-c","x"]"#,
+        r#"["arch","-arch","x86_64","sh","-c","x"]"#,
+        r#"["caffeinate","-t","60","sh","-c","x"]"#,
+        r#"["caffeinate","-i","-w","123","bash","-c","x"]"#,
     ] {
         assert!(parse(&one_step(run)).is_err(), "{run}");
     }

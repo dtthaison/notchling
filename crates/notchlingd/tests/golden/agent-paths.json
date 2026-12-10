@@ -362,6 +362,7 @@
     "unknown_pool",
     "ambiguous_pool",
     "semantic_off",
+    "no_sandbox",
     "present",
     "running",
     "no_project",

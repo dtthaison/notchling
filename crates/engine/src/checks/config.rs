@@ -125,7 +125,8 @@ fn wrapper_value(wrapper: &str, flag: &str) -> bool {
             "-u" | "-g" | "-C" | "-D" | "-h" | "-p" | "-r" | "-t" | "-U"
         ),
         "stdbuf" | "ionice" => flag.len() == 2,
-        "arch" => flag.len() > 1,
+        "arch" => matches!(flag, "-arch" | "-e" | "-d"),
+        "caffeinate" => matches!(flag, "-t" | "-w"),
         _ => false,
     }
 }

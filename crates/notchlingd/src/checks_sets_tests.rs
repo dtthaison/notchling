@@ -237,3 +237,84 @@ fn a_script_swapped_by_an_earlier_step_is_refused() {
         .unwrap_or_default()
         .contains("evil"));
 }
+
+#[test]
+fn without_a_sandbox_nothing_runs_and_the_reason_says_so() {
+    let (dir, checks) = rig("nosandbox");
+    let marker = dir.join("project/ran").display().to_string();
+    std::fs::write(
+        dir.join("project/.notchling/checks.json"),
+        format!(
+            r#"{{"version":1,"sets":{{"fast":{{"steps":[{{"id":"t","run":["/usr/bin/touch",{marker:?}]}}]}}}}}}"#
+        ),
+    )
+    .ok();
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let hash = config["sets"][0]["hash"].clone();
+    checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": hash}),
+        )
+        .unwrap();
+    checks
+        .sets
+        .sandbox
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    let err = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Forbidden);
+    assert_eq!(err.data.unwrap()["reason"], "no_sandbox");
+    assert!(!dir.join("project/ran").exists());
+    assert_eq!(
+        crate::contract::exit_of_reason("no_sandbox"),
+        Some(crate::contract::REFUSED)
+    );
+}
+
+#[test]
+fn for_layout_denies_the_data_folder_the_socket_and_home_secrets() {
+    let dir = temp("layout");
+    let layout = crate::layout::Layout {
+        claude_dir: dir.join("claude"),
+        data_dir: dir.join("data"),
+        socket: dir.join("data/notchling.sock"),
+        socket_given: true,
+        fixture: true,
+    };
+    let checks = ChecksOps::for_layout(&layout);
+    let deny = &checks.sets.deny;
+    assert!(deny.contains(&layout.data_dir));
+    assert!(deny.contains(&layout.socket));
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return;
+    };
+    for rel in [
+        ".ssh",
+        ".aws",
+        ".netrc",
+        ".config/gh",
+        ".gnupg",
+        ".docker/config.json",
+        ".kube",
+        ".claude.json",
+        ".claude",
+        ".codex",
+        ".gemini",
+        "Library/Keychains",
+    ] {
+        assert!(deny.contains(&home.join(rel)), "{rel}");
+    }
+}
