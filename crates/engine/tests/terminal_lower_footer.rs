@@ -173,3 +173,70 @@ fn a_menu_with_one_lower_case_hint_is_not_open_and_desc_to_is_no_hint() {
         .notice
         .is_some_and(|n| n.starts_with("desc to try, then press on")));
 }
+
+fn closed_by_rows(footer: &[&str]) -> Vec<String> {
+    let mut lines = closed_by("");
+    lines.pop();
+    lines.extend(footer.iter().map(|row| row.to_string()));
+    lines
+}
+
+fn open_everywhere(lines: &[String]) {
+    let page = ask_dialog::page(lines).expect("a page");
+    assert_eq!(page.question, "Pick a size?", "{lines:?}");
+    assert_eq!(page.options, ["Small", "Large"], "{lines:?}");
+    assert!(dialog_open(&screen_of(lines)), "{lines:?}");
+    assert!(keys::dialog_open(lines), "{lines:?}");
+}
+
+#[test]
+fn a_lower_case_step_counter_is_a_counter() {
+    for row in [
+        "step 1 of 2 · enter to select · esc to cancel",
+        "enter to confirm · esc to cancel (step 1 of 2)",
+    ] {
+        assert!(loose_footer(row), "{row}");
+        open_everywhere(&closed_by(row));
+    }
+}
+
+#[test]
+fn any_lower_case_footer_marks_a_dialog() {
+    for row in [
+        "↑↓ to navigate · esc to exit",
+        "enter to submit · shift+tab to go back",
+    ] {
+        open_everywhere(&closed_by(row));
+    }
+}
+
+#[test]
+fn a_wrapped_or_boxed_lower_case_footer_marks_a_dialog() {
+    open_everywhere(&closed_by_rows(&[
+        "enter to select · tab/arrow keys to",
+        "navigate · esc to cancel",
+    ]));
+    open_everywhere(&closed_by_rows(&[
+        "│ enter to select · ↑/↓ to navigate · esc to cancel │",
+    ]));
+}
+
+#[test]
+fn the_chrome_menu_is_open_with_a_wrapped_or_boxed_lower_case_close_hint() {
+    let wrapped = ["  ↑/↓ to navigate · enter to select · esc to", "  close"];
+    let boxed = ["│ ↑/↓ to navigate · enter to select · esc to close │"];
+    for footer in [&wrapped[..], &boxed[..]] {
+        let mut lines = owned(&["Claude in Chrome", "", "  Status: Enabled"]);
+        lines.extend(footer.iter().map(|row| row.to_string()));
+        assert!(menu::is_open(&lines), "{lines:?}");
+    }
+}
+
+#[test]
+fn title_case_esc_to_interrupt_never_offers_esc() {
+    let row = "Enter to confirm · Esc to interrupt";
+    nothing_open(&closed_by(row));
+    let lines = owned(&[&rule(), "Working", row]);
+    assert!(screen_dialog::shown(&lines).is_none());
+    assert!(screen_dialog::closable(&lines, false).is_none());
+}

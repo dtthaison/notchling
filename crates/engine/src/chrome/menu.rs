@@ -1,4 +1,4 @@
-use crate::terminal::screen_dialog::loose_footer;
+use crate::terminal::screen_dialog::lower_footer_at;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Link {
@@ -33,13 +33,16 @@ pub const CLOSE_HINT: &str = "Esc to close";
 pub const RECONNECT: &str = "Reconnect extension";
 pub const COMMAND_HINT: &str = "Open Claude in Chrome settings";
 
-fn has_hint(line: &str, hint: &str) -> bool {
-    line.contains(hint)
-        || (loose_footer(line) && line.to_lowercase().contains(&hint.to_lowercase()))
+fn lower_hint(lines: &[String], hint: &str) -> Option<usize> {
+    let rows: Vec<&str> = lines.iter().map(String::as_str).collect();
+    lower_footer_at(&rows)
+        .filter(|(_, text)| text.to_lowercase().contains(&hint.to_lowercase()))
+        .map(|(at, _)| at)
 }
 
 pub fn is_open(lines: &[String]) -> bool {
-    lines.iter().any(|l| l.trim() == TITLE) && lines.iter().any(|l| has_hint(l, CLOSE_HINT))
+    lines.iter().any(|l| l.trim() == TITLE)
+        && (lines.iter().any(|l| l.contains(CLOSE_HINT)) || lower_hint(lines, CLOSE_HINT).is_some())
 }
 
 fn value<'a>(line: &'a str, label: &str) -> Option<&'a str> {
@@ -103,10 +106,8 @@ pub fn read(lines: &[String]) -> Option<Menu> {
         .next()
         .filter(|b| {
             b.first().is_some_and(|l| {
-                !l.contains("For one session")
-                    && !l.contains("Learn more")
-                    && !has_hint(l, "Esc to")
-            })
+                !l.contains("For one session") && !l.contains("Learn more") && !l.contains("Esc to")
+            }) && lower_hint(b, "esc to") != Some(0)
         })
         .map(|b| {
             b.iter()

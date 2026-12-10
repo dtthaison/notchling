@@ -7,6 +7,7 @@ const MAX_TRAILING_ROWS: usize = 2;
 const MAX_FRAME_ROWS: usize = 40;
 const HINT_TAIL_ROWS: usize = 8;
 const MAX_VERB_WORDS: usize = 3;
+const MAX_FOOTER_ROWS: usize = 3;
 const KEYS: [&str; 15] = [
     "Enter",
     "Esc",
@@ -95,7 +96,10 @@ fn is_rule(row: &str) -> bool {
 
 fn is_counter(part: &str) -> bool {
     let part = part.trim_start_matches('(').trim_end_matches(')');
-    let part = part.strip_prefix("Step ").unwrap_or(part);
+    let part = part
+        .get(..5)
+        .filter(|head| head.eq_ignore_ascii_case("step "))
+        .map_or(part, |_| &part[5..]);
     let numbers = |a: &str, b: &str| {
         [a, b]
             .iter()
@@ -134,7 +138,7 @@ fn is_hint(part: &str, loose: bool) -> bool {
 }
 
 fn exact_footer(row: &str) -> bool {
-    row.split('·').all(|part| is_hint(part, false))
+    row.split('·').all(|part| is_hint(part, false)) && !row.split('·').any(is_interrupt)
 }
 
 fn is_interrupt(part: &str) -> bool {
@@ -148,6 +152,31 @@ pub fn loose_footer(row: &str) -> bool {
     parts.iter().all(|part| is_hint(part, true))
         && parts.iter().filter(|part| !is_counter(part.trim())).count() >= 2
         && !parts.iter().any(|part| is_interrupt(part))
+}
+
+pub fn lower_footer(row: &str) -> bool {
+    loose_footer(row) && !exact_footer(row)
+}
+
+fn joined(rows: &[&str]) -> String {
+    rows.iter()
+        .map(|row| clean(row))
+        .filter(|row| !row.is_empty() && !is_rule(row))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn lower_footer_at(rows: &[&str]) -> Option<(usize, String)> {
+    (0..rows.len()).rev().find_map(|start| {
+        let first = clean(rows[start]);
+        if first.is_empty() || is_rule(first) {
+            return None;
+        }
+        (start + 1..=rows.len().min(start + MAX_FOOTER_ROWS))
+            .map(|end| joined(&rows[start..end]))
+            .find(|text| lower_footer(text))
+            .map(|text| (start, text))
+    })
 }
 
 fn is_footer(row: &str) -> bool {
@@ -213,7 +242,7 @@ fn footer_below(below: &[&str]) -> Option<bool> {
     if text.is_empty() {
         return Some(false);
     }
-    (is_footer(&text.join(" ")) || text.iter().all(|row| is_footer(row))).then_some(true)
+    (is_footer(&joined(&text)) || text.iter().all(|row| is_footer(row))).then_some(true)
 }
 
 fn closed_by_rule(below: &[&str]) -> bool {

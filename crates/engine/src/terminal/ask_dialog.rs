@@ -12,27 +12,28 @@ pub const DIALOG_MARKERS: [&str; 6] = [
 
 const FOOTER_MARKERS: [&str; 3] = ["Enter to select", "Esc to cancel", "Enter to confirm"];
 
-fn lower_marked(line: &str) -> bool {
-    let lower = line.to_lowercase();
-    super::screen_dialog::loose_footer(line)
-        && FOOTER_MARKERS
-            .iter()
-            .any(|m| lower.contains(&m.to_lowercase()))
+fn interrupts(line: &str) -> bool {
+    line.to_lowercase().contains("esc to interrupt")
 }
 
 fn footer_marked(line: &str) -> bool {
-    FOOTER_MARKERS.iter().any(|m| line.contains(m)) || lower_marked(line)
+    FOOTER_MARKERS.iter().any(|m| line.contains(m)) && !interrupts(line)
 }
 
-pub fn marks(line: &str) -> bool {
-    DIALOG_MARKERS.iter().any(|m| line.contains(m)) || lower_marked(line)
+pub fn marked(tail: &[&str]) -> bool {
+    tail.iter()
+        .any(|line| DIALOG_MARKERS.iter().any(|m| line.contains(m)) && !interrupts(line))
+        || super::screen_dialog::lower_footer_at(tail).is_some()
 }
 
 pub fn dialog_open(screen: &TerminalScreen) -> bool {
     let lines = screen.lines();
-    let drawn: Vec<&String> = lines.iter().filter(|l| !l.trim().is_empty()).collect();
-    let tail = &drawn[drawn.len().saturating_sub(6)..];
-    tail.iter().any(|line| marks(line))
+    let drawn: Vec<&str> = lines
+        .iter()
+        .map(String::as_str)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    marked(&drawn[drawn.len().saturating_sub(6)..])
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -69,7 +70,9 @@ fn normalized(text: &str) -> String {
 }
 
 fn footer(rows: &[&str]) -> Option<usize> {
-    rows.iter().rposition(|r| footer_marked(r))
+    let marked = rows.iter().rposition(|r| footer_marked(r));
+    let lower = super::screen_dialog::lower_footer_at(rows).map(|(at, _)| at);
+    marked.max(lower)
 }
 
 pub(crate) struct Numbered {

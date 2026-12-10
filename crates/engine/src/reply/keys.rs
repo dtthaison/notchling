@@ -35,11 +35,13 @@ pub use crate::terminal::ask_dialog::DIALOG_MARKERS;
 pub const DIALOG_LINES: usize = 6;
 
 pub fn dialog_open(lines: &[String]) -> bool {
-    let drawn: Vec<&String> = lines.iter().filter(|l| !l.trim().is_empty()).collect();
-    let start = drawn.len().saturating_sub(DIALOG_LINES);
-    drawn[start..]
+    let drawn: Vec<&str> = lines
         .iter()
-        .any(|line| crate::terminal::ask_dialog::marks(line))
+        .map(String::as_str)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    let start = drawn.len().saturating_sub(DIALOG_LINES);
+    crate::terminal::ask_dialog::marked(&drawn[start..])
 }
 
 pub mod timing {
