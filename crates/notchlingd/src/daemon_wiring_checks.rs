@@ -21,6 +21,14 @@ impl Wired {
         checks.link_builder(
             Arc::new(crate::cluster_dispatch_delegate::RealDelegate::new(layout)),
             Arc::new(crate::checks_mistakes_build::GitWorktrees),
+            Arc::new(crate::checks_mistakes_build::PoolPicker::new(
+                crate::delegate_cli::folders(
+                    layout,
+                    &notchling_platform::paths::home().unwrap_or_else(|| layout.home()),
+                    std::env::var("PATH").unwrap_or_default(),
+                    std::env::var_os("CODEX_HOME").as_deref(),
+                ),
+            )),
         );
         let every = self.every.clone();
         crate::checks_mistakes::link_session_cwd(Arc::new(move |session| {

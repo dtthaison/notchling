@@ -7,12 +7,53 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 
 pub const WORKTREES: &str = "checks/worktrees";
-pub const DEFAULT_TOOL: &str = "codex";
+pub const ROLE: &str = "code";
 pub const TOOLS: [&str; 3] = ["codex", "agy", "claude"];
 const MAX_JOBS: usize = 16;
 
+pub type Pick = (String, String, String);
+
+pub trait Picker: Send + Sync {
+    fn picks(&self, role: &str) -> Vec<Pick>;
+}
+
+pub struct PoolPicker {
+    make: crate::bots_review_real::MakeDeps,
+}
+
+impl PoolPicker {
+    pub fn new(folders: notchling_engine::delegate::real::Folders) -> PoolPicker {
+        PoolPicker {
+            make: Arc::new(move |stop| notchling_engine::delegate::real::deps(&folders, stop)),
+        }
+    }
+}
+
+impl Picker for PoolPicker {
+    fn picks(&self, role: &str) -> Vec<Pick> {
+        let deps = (self.make)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        let roles = notchling_engine::catalog::roles::Roles::load(deps.catalog_file.as_deref());
+        notchling_engine::delegate::role_models::find(role, &roles, &deps).picks
+    }
+}
+
+pub fn pick_of(picks: &[Pick], tool: Option<&str>) -> Result<Pick, String> {
+    if let Some(tool) = tool.filter(|t| !TOOLS.contains(t)) {
+        return Err(format!("{tool} is not codex, agy or claude"));
+    }
+    picks
+        .iter()
+        .find(|(t, _, _)| TOOLS.contains(&t.as_str()) && tool.is_none_or(|want| want == t))
+        .cloned()
+        .ok_or_else(|| match tool {
+            Some(tool) => format!("the Delegation pool has no {tool} pick for {ROLE}"),
+            None => format!("the Delegation pool has no pick for {ROLE}"),
+        })
+}
+
 pub trait Worktrees: Send + Sync {
     fn add(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String>;
+    fn head(&self, folder: &Path) -> Option<String>;
 }
 
 pub struct GitWorktrees;
@@ -36,11 +77,26 @@ impl Worktrees for GitWorktrees {
             Err(format!("git worktree add {branch} failed"))
         }
     }
+
+    fn head(&self, folder: &Path) -> Option<String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(["rev-parse", "HEAD"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (out.status.success() && sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit()))
+            .then_some(sha)
+    }
 }
 
 pub struct Launcher {
     pub(crate) runner: OnceLock<Arc<dyn DelegateRunner>>,
     pub(crate) worktrees: OnceLock<Arc<dyn Worktrees>>,
+    pub(crate) picker: OnceLock<Arc<dyn Picker>>,
     pub(crate) jobs: Mutex<Vec<JoinHandle<()>>>,
     data_dir: Option<PathBuf>,
     ledger: Option<Arc<Ledger>>,
@@ -50,9 +106,16 @@ pub fn folder_for(data_dir: &Path, branch: &str) -> PathBuf {
     data_dir.join(WORKTREES).join(branch.replace('/', "-"))
 }
 
-pub fn delegate_args(tool: &str, folder: &Path, brief: &Path, fingerprint: &str) -> Vec<String> {
-    vec![
-        tool.to_string(),
+pub fn delegate_args(pick: &Pick, folder: &Path, brief: &Path, fingerprint: &str) -> Vec<String> {
+    let (tool, model, effort) = pick;
+    let mut args = vec![tool.to_string(), "--model".to_string(), model.to_string()];
+    if !effort.is_empty() {
+        args.extend(["--effort".to_string(), effort.to_string()]);
+    }
+    if tool == "claude" {
+        args.extend(["--account".to_string(), "auto".to_string()]);
+    }
+    args.extend([
         "--write".to_string(),
         "--folder".to_string(),
         folder.display().to_string(),
@@ -60,7 +123,8 @@ pub fn delegate_args(tool: &str, folder: &Path, brief: &Path, fingerprint: &str)
         format!("make {fingerprint} a check"),
         "--prompt-file".to_string(),
         brief.display().to_string(),
-    ]
+    ]);
+    args
 }
 
 impl Launcher {
@@ -68,6 +132,7 @@ impl Launcher {
         Launcher {
             runner: OnceLock::new(),
             worktrees: OnceLock::new(),
+            picker: OnceLock::new(),
             jobs: Mutex::new(Vec::new()),
             data_dir: data_dir.map(Path::to_path_buf),
             ledger,
@@ -79,7 +144,7 @@ impl Launcher {
         row: &Row,
         root: &Path,
         brief: &Path,
-        tool: &str,
+        tool: Option<&str>,
         clock: &Clock,
     ) -> Builder {
         let branch = branch_for(&row.fingerprint);
@@ -88,14 +153,25 @@ impl Launcher {
             .as_deref()
             .map(|d| folder_for(d, &branch))
             .unwrap_or_default();
+        let pick = self
+            .picker
+            .get()
+            .ok_or_else(|| "no Delegation pool on this daemon".to_string())
+            .and_then(|picker| pick_of(&picker.picks(ROLE), tool));
         let mut builder = Builder {
-            tool: tool.to_string(),
+            tool: pick
+                .as_ref()
+                .map(|p| p.0.clone())
+                .unwrap_or_else(|_| tool.unwrap_or_default().to_string()),
             branch: branch.clone(),
             folder: folder.display().to_string(),
             started_ms: clock(),
             state: BuildState::Running,
+            model: pick.as_ref().ok().map(|p| p.1.clone()),
             code: None,
             error: None,
+            head: None,
+            pull: None,
         };
         let save = |builder: &Builder| {
             if let Some(ledger) = &self.ledger {
@@ -103,7 +179,8 @@ impl Launcher {
             }
         };
         save(&builder);
-        if let Err(error) = self.launch(row, root, brief, tool, &branch, &folder) {
+        let launched = pick.and_then(|pick| self.launch(row, root, brief, &pick, &branch, &folder));
+        if let Err(error) = launched {
             builder.state = BuildState::Failed;
             builder.error = Some(error);
             save(&builder);
@@ -116,13 +193,10 @@ impl Launcher {
         row: &Row,
         root: &Path,
         brief: &Path,
-        tool: &str,
+        pick: &Pick,
         branch: &str,
         folder: &Path,
     ) -> Result<(), String> {
-        if !TOOLS.contains(&tool) {
-            return Err(format!("{tool} is not codex, agy or claude"));
-        }
         let runner = self
             .runner
             .get()
@@ -146,13 +220,16 @@ impl Launcher {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         worktrees.add(root, branch, folder)?;
-        let args = delegate_args(tool, folder, brief, &row.fingerprint);
+        let args = delegate_args(pick, folder, brief, &row.fingerprint);
         let (project, fingerprint) = (row.project.clone(), row.fingerprint.clone());
+        let folder = folder.to_path_buf();
         let handle = std::thread::spawn(move || {
             let (code, _, err) = runner.run(&args);
+            let head = worktrees.head(&folder);
             let _ = ledger.update(&project, &fingerprint, |row| {
                 if let Some(builder) = row.builder.as_mut() {
                     builder.code = Some(code);
+                    builder.head = head;
                     if code == 0 {
                         builder.state = BuildState::Done;
                     } else {
@@ -167,11 +244,22 @@ impl Launcher {
         Ok(())
     }
 
-    pub fn wait(&self) {
-        let jobs: Vec<JoinHandle<()>> =
-            std::mem::take(&mut *self.jobs.lock().unwrap_or_else(|e| e.into_inner()));
-        for job in jobs {
-            let _ = job.join();
+    pub fn wait(&self, within: std::time::Duration) -> bool {
+        let until = std::time::Instant::now() + within;
+        loop {
+            let done = self
+                .jobs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .all(JoinHandle::is_finished);
+            if done {
+                return true;
+            }
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
 }

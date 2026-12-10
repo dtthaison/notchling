@@ -185,6 +185,29 @@ impl crate::checks_mistakes_build::Worktrees for FakeWorktrees {
         ));
         Ok(())
     }
+
+    fn head(&self, _folder: &std::path::Path) -> Option<String> {
+        Some(HEAD.to_string())
+    }
+}
+
+const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
+
+struct FakePool;
+
+impl crate::checks_mistakes_build::Picker for FakePool {
+    fn picks(&self, role: &str) -> Vec<crate::checks_mistakes_build::Pick> {
+        assert_eq!(role, "code");
+        [
+            ("antigravity-x", "m0", "high"),
+            ("agy", "gemini-4-carbon", "high"),
+            ("codex", "gpt-6.2-sol", "high"),
+            ("claude", "opus", ""),
+        ]
+        .iter()
+        .map(|(t, m, e)| (t.to_string(), m.to_string(), e.to_string()))
+        .collect()
+    }
 }
 
 fn builders(r: &Rig, code: i32) -> (Arc<FakeDelegate>, Arc<FakeWorktrees>) {
@@ -193,13 +216,14 @@ fn builders(r: &Rig, code: i32) -> (Arc<FakeDelegate>, Arc<FakeWorktrees>) {
         code,
     });
     let trees = Arc::new(FakeWorktrees::default());
-    r.checks.link_builder(delegate.clone(), trees.clone());
+    r.checks
+        .link_builder(delegate.clone(), trees.clone(), Arc::new(FakePool));
     (delegate, trees)
 }
 
 fn wait(r: &Rig) {
     if let Some(launcher) = &r.checks.mistakes.launcher {
-        launcher.wait();
+        assert!(launcher.wait(std::time::Duration::from_secs(20)));
     }
 }
 
@@ -221,8 +245,20 @@ fn write_it_on_the_card_starts_a_builder_in_a_new_worktree() {
         .starts_with("agent/check-clippy-needless-borrow-"));
     let seen = delegate.seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 1);
-    assert_eq!(&seen[0][..2], &["codex".to_string(), "--write".to_string()]);
-    assert_eq!(seen[0][3], added[0].2.display().to_string());
+    let words: Vec<&str> = seen[0].iter().map(String::as_str).collect();
+    assert_eq!(
+        &words[..8],
+        &[
+            "agy",
+            "--model",
+            "gemini-4-carbon",
+            "--effort",
+            "high",
+            "--write",
+            "--folder",
+            &added[0].2.display().to_string()
+        ]
+    );
     let brief = seen[0].last().unwrap();
     assert!(std::fs::read_to_string(brief)
         .unwrap()
@@ -233,6 +269,9 @@ fn write_it_on_the_card_starts_a_builder_in_a_new_worktree() {
     assert_eq!(builder["state"], "done");
     assert_eq!(builder["code"], 0);
     assert_eq!(builder["branch"], json!(added[0].1));
+    assert_eq!(builder["tool"], "agy");
+    assert_eq!(builder["model"], "gemini-4-carbon");
+    assert_eq!(builder["head"], HEAD);
 }
 
 #[test]
@@ -242,11 +281,16 @@ fn a_failed_builder_is_recorded_with_its_tool() {
     r.record("a");
     let reply = r.call(
         ops::CHECKS_MISTAKES_ANSWER,
-        json!({"path": r.project(), "fingerprint": "clippy:needless_borrow", "answer": "write", "tool": "agy"}),
+        json!({"path": r.project(), "fingerprint": "clippy:needless_borrow", "answer": "write", "tool": "claude"}),
     );
-    assert_eq!(reply["mistake"]["builder"]["tool"], "agy");
+    assert_eq!(reply["mistake"]["builder"]["tool"], "claude");
+    assert_eq!(reply["mistake"]["builder"]["model"], "opus");
     wait(&r);
-    assert_eq!(delegate.seen.lock().unwrap()[0][0], "agy");
+    let seen = delegate.seen.lock().unwrap()[0].clone();
+    assert_eq!(
+        &seen[..5],
+        &["claude", "--model", "opus", "--account", "auto"]
+    );
     let one = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
     assert_eq!(one["mistakes"][0]["builder"]["state"], "failed");
     assert_eq!(one["mistakes"][0]["builder"]["error"], "it broke");
@@ -255,6 +299,54 @@ fn a_failed_builder_is_recorded_with_its_tool() {
         json!({"path": r.project(), "fingerprint": "clippy:needless_borrow", "answer": "write", "tool": "bash"}),
     );
     assert_eq!(bad["mistake"]["builder"]["state"], "failed");
+}
+
+#[test]
+fn a_pool_without_the_narrowed_tool_fails_the_builder() {
+    use crate::checks_mistakes_build::pick_of;
+    let picks = vec![("agy".to_string(), "g".to_string(), "high".to_string())];
+    assert_eq!(pick_of(&picks, None).unwrap().0, "agy");
+    assert!(pick_of(&picks, Some("codex"))
+        .unwrap_err()
+        .contains("no codex pick"));
+    assert!(pick_of(&[], None).is_err());
+    assert!(pick_of(&picks, Some("bash")).is_err());
+}
+
+#[test]
+fn a_landed_builder_head_marks_the_row_ruled() {
+    let r = rig("landed");
+    let git = r.dir.join("project").join(".git");
+    std::fs::create_dir_all(&git).unwrap();
+    std::fs::write(
+        git.join("config"),
+        "[remote \"origin\"]\n\turl = https://github.com/me/app.git\n",
+    )
+    .unwrap();
+    builders(&r, 0);
+    r.record("a");
+    r.call(
+        ops::CHECKS_MISTAKES_ANSWER,
+        json!({"path": r.project(), "fingerprint": "clippy:needless_borrow", "answer": "write"}),
+    );
+    wait(&r);
+    let data = r.dir.join("data");
+    let other = crate::checks_mistakes::note_landed(&data, "me/other", &[(9, HEAD.to_string())]);
+    assert!(other.is_empty());
+    let none = crate::checks_mistakes::note_landed(&data, "me/app", &[(8, "fedcba9".to_string())]);
+    assert!(none.is_empty());
+    let ruled = crate::checks_mistakes::note_landed(
+        &data,
+        "me/app",
+        &[(8, "fedcba9".to_string()), (12, HEAD.to_string())],
+    );
+    assert_eq!(ruled.len(), 1);
+    let one = r.call(ops::CHECKS_MISTAKES_LIST, json!({"path": r.project()}));
+    assert_eq!(one["mistakes"][0]["state"], "ruled");
+    assert_eq!(one["mistakes"][0]["rule"], "pr-12");
+    assert_eq!(one["mistakes"][0]["builder"]["pull"], 12);
+    let again = crate::checks_mistakes::note_landed(&data, "me/app", &[(12, HEAD.to_string())]);
+    assert!(again.is_empty());
 }
 
 #[test]

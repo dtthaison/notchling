@@ -1,4 +1,4 @@
-use crate::checks_mistakes_build::{Launcher, DEFAULT_TOOL};
+use crate::checks_mistakes_build::Launcher;
 use crate::checks_ops::{project_path, ChecksOps, Clock};
 use crate::inbox_ops::Responder;
 use notchling_engine::checks::config::sha256_hex;
@@ -162,6 +162,40 @@ pub fn guard_sink(data_dir: PathBuf) -> notchling_engine::cost::ledger::GuardSin
     })
 }
 
+pub fn note_landed(data_dir: &Path, project: &str, members: &[(u64, String)]) -> Vec<Row> {
+    let ledger = Ledger::new(data_dir);
+    let mut ruled = Vec::new();
+    for row in ledger.rows(None) {
+        if matches!(row.state, State::Ruled | State::Never) {
+            continue;
+        }
+        let Some(head) = row.builder.as_ref().and_then(|b| b.head.clone()) else {
+            continue;
+        };
+        let same =
+            row.project == project || repo_of(Path::new(&row.project)).as_deref() == Some(project);
+        let Some(number) = members
+            .iter()
+            .find(|(_, h)| same && h.len() >= 7 && head.starts_with(h.as_str()))
+            .map(|(n, _)| *n)
+        else {
+            continue;
+        };
+        let done = ledger.update(&row.project, &row.fingerprint, |row| {
+            row.state = State::Ruled;
+            row.rule = Some(format!("pr-{number}"));
+            if let Some(builder) = row.builder.as_mut() {
+                builder.pull = Some(number);
+            }
+            Ok(())
+        });
+        if let Ok(row) = done {
+            ruled.push(row);
+        }
+    }
+    ruled
+}
+
 pub fn note_review(
     data_dir: &Path,
     project: &str,
@@ -200,7 +234,7 @@ pub struct Want<'a> {
     pub root: &'a str,
     pub fingerprint: &'a str,
     pub answer: Answer,
-    pub tool: &'a str,
+    pub tool: Option<&'a str>,
 }
 
 pub fn apply(
@@ -269,7 +303,7 @@ impl Responder for CardAnswer {
                 root: &self.root,
                 fingerprint: &self.fingerprint,
                 answer,
-                tool: DEFAULT_TOOL,
+                tool: None,
             },
         )
         .is_ok()
@@ -377,10 +411,12 @@ impl ChecksOps {
         &self,
         runner: Arc<dyn crate::cluster_dispatch_delegate::DelegateRunner>,
         worktrees: Arc<dyn crate::checks_mistakes_build::Worktrees>,
+        picker: Arc<dyn crate::checks_mistakes_build::Picker>,
     ) {
         if let Some(launcher) = &self.mistakes.launcher {
             let _ = launcher.runner.set(runner);
             let _ = launcher.worktrees.set(worktrees);
+            let _ = launcher.picker.set(picker);
         }
     }
 
@@ -562,7 +598,7 @@ impl ChecksOps {
         let answer = Answer::parse(answer).ok_or_else(|| {
             ApiError::bad_request("answer is one of write, not_now, never, ruled")
         })?;
-        let tool = text_arg(args, "tool")?.unwrap_or(DEFAULT_TOOL);
+        let tool = text_arg(args, "tool")?;
         let (row, brief) = apply(
             ledger,
             self.mistakes.data_dir.as_deref(),
