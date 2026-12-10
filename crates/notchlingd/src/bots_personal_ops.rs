@@ -19,9 +19,9 @@ use serde_json::{json, Value};
 use crate::bots_asks::{apply_card, KEY_REUSED};
 use crate::bots_ops::{bad, refuse, text_of, Clock};
 use crate::cited::Cited;
-use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
+use crate::consent_ops::{options, ConsentOps};
 use crate::op_group::OpGroup;
-use crate::setup_cards::{fact, session_of, shown};
+use crate::setup_cards::shown;
 use crate::switches::SwitchFlag;
 
 const SAY_USAGE: &str =
@@ -55,6 +55,7 @@ pub struct PersonalOps {
     reserved: Mutex<Vec<String>>,
     unreconciled: Mutex<Option<String>>,
     sweep_errors: Mutex<Vec<String>>,
+    skill_home: OnceLock<PathBuf>,
 }
 
 fn refused(e: &PersonalError) -> ApiError {
@@ -153,6 +154,7 @@ impl PersonalOps {
             reserved: Mutex::new(Vec::new()),
             unreconciled: Mutex::new(None),
             sweep_errors: Mutex::new(Vec::new()),
+            skill_home: OnceLock::new(),
         })
     }
 
@@ -219,40 +221,6 @@ impl PersonalOps {
             Some(_) => Err(bad(KEY_REUSED).with_reason("key_reused")),
             None => Ok(None),
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn card(
-        &self,
-        caller: &Caller,
-        args: &Value,
-        action: BotChangeAction,
-        (organization, bot): (&str, &str),
-        stable: Value,
-        apply: Value,
-        text: &str,
-    ) -> Result<Consent, ApiError> {
-        let consent = self.consent()?;
-        let session = session_of(&consent.who(caller))?;
-        let request = Self::request_of(action, &stable);
-        if let Some(first) = self.prior(caller, args, &request)? {
-            return Ok(first);
-        }
-        self.take_quota(&session, action)?;
-        let (reason, expires_in_ms, key) = options(args);
-        let opening = Opening {
-            parts: None,
-            kind: BOT_CHANGE,
-            target: format!("{}:{organization}/{bot}", action.line()),
-            request,
-            change: json!({"action": action, "apply": apply}),
-            facts: json!([fact(action.line(), json!({"bot": bot, "text": text}))]),
-            reason,
-            expires_in_ms,
-            key,
-            retry_of: retry_of(args),
-        };
-        Ok(consent.open(caller, opening)?.row().clone())
     }
 
     fn sweep(&self, mem: &mut Memory) -> Result<(), ApiError> {
@@ -624,6 +592,7 @@ impl PersonalOps {
         let (home, mut st) =
             personal::load(&self.store, &self.data, home.organization(), home.bot())
                 .map_err(|e| refused(&e))?;
+        more::check_base(args, &st)?;
         let now = (self.now)();
         let n = match (
             text_of(args, "text"),
@@ -914,7 +883,7 @@ impl OpGroup for PersonalOps {
             | ops::BOTS_SOUL_APPLY
             | ops::BOTS_MEMORY_APPLY
             | ops::BOTS_MEMORY_UNDO => Some(OpSpec::APP),
-            _ => None,
+            _ => more::spec(op),
         }
     }
 
@@ -935,7 +904,7 @@ impl OpGroup for PersonalOps {
             ops::BOTS_MEMORY_PROPOSE => self.memory_write(caller, args, false),
             ops::BOTS_MEMORY_APPLY => self.memory_write(caller, args, true),
             ops::BOTS_MEMORY_UNDO => self.memory_undo(caller, args),
-            _ => Err(bad("unknown op")),
+            _ => self.call_more(caller, op, args),
         }?;
         Ok(if caller.tier == Tier::App {
             out
@@ -947,7 +916,13 @@ impl OpGroup for PersonalOps {
 
 impl Cited for PersonalOps {
     fn claims(&self, op: &str, args: &Value) -> bool {
-        (op == ops::BOTS_SAY || op == ops::BOTS_MEMORY_APPLY || op == ops::BOTS_PERSONAL_REMOVE)
+        (op == ops::BOTS_SAY
+            || op == ops::BOTS_MEMORY_APPLY
+            || op == ops::BOTS_PERSONAL_REMOVE
+            || op == ops::BOTS_SKILL_INSTALL
+            || op == ops::BOTS_SKILL_REMOVE
+            || op == ops::BOTS_SOUL_APPLY
+            || op == ops::BOTS_PERSONAL_INSTALL)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 
@@ -979,6 +954,9 @@ fn masked(v: Value) -> Value {
         other => other,
     }
 }
+
+#[path = "bots_personal_more.rs"]
+mod more;
 
 #[cfg(test)]
 #[path = "bots_personal_ops_tests.rs"]

@@ -34,7 +34,7 @@ fn a_database_at_18_gets_the_verdict_table_at_19() {
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("version");
-    assert_eq!(version, 21);
+    assert_eq!(version, 22);
     assert_eq!(shape(&old), shape(&fresh));
     assert_eq!(index_names(&old), index_names(&fresh));
     assert!(index_names(&old).contains(&"bot_verdicts_project".to_string()));

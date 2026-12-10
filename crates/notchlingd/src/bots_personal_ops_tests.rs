@@ -978,3 +978,6 @@ fn the_start_up_pass_sweeps_old_staging_folders() {
     reinstalled.expect("install goes on past a sweep error");
     assert!(!staged.root().exists());
 }
+
+#[path = "bots_personal_more_tests.rs"]
+mod more_tests;

@@ -20,12 +20,24 @@ fn header(row: &Row, a: Appearance) -> Div {
         .children(chips(row, a))
 }
 
-fn facts(card: &ConsentCard, a: Appearance) -> Div {
+fn facts(card: &ConsentCard, all: bool, more: Option<Div>, a: Appearance) -> Div {
     let mut out = div().flex().flex_col().gap(px(2.0));
     for fact in &card.facts {
         out = out.child(label(fact, TypeRole::Body, Ink::Text, a));
     }
-    out
+    for part in super::consent_ruled::capped(&card.ruled, all).0 {
+        out = out.child(if part.quote {
+            div()
+                .border_l_2()
+                .border_color(hsla(Ink::Hairline.color(a)))
+                .pl(px(10.0))
+                .min_w(px(0.0))
+                .child(label(&part.text, TypeRole::Mono, Ink::TextMuted, a))
+        } else {
+            div().child(label(&part.text, TypeRole::Body, Ink::Text, a))
+        });
+    }
+    out.children(more)
 }
 
 fn details(card: &ConsentCard, a: Appearance) -> Div {
@@ -121,7 +133,12 @@ pub fn buttons(card: &ConsentCard, busy: bool, a: Appearance) -> Buttons {
     }
 }
 
-pub fn card_body(row: &Row, card: &ConsentCard, a: Appearance) -> Div {
+pub fn card_body(
+    row: &Row,
+    card: &ConsentCard,
+    (all, more): (bool, Option<Div>),
+    a: Appearance,
+) -> Div {
     let mut body = div()
         .flex()
         .flex_col()
@@ -135,7 +152,7 @@ pub fn card_body(row: &Row, card: &ConsentCard, a: Appearance) -> Div {
                 a,
             )
         }))
-        .child(facts(card, a))
+        .child(facts(card, all, more, a))
         .child(details(card, a));
     if let Some(value) = &card.value {
         body = body.child(untrusted(value, a));

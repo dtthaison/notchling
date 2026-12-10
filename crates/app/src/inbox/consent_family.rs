@@ -440,6 +440,21 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),
         "consent-bots-install" => t::consent::bots_install(count(args)?, &arg(args, "template")?),
         "consent-bots-repository" => t::consent::bots_repository(&capped(&arg(args, "repo")?)),
+        "consent-bots-say" => t::consent::bots_say(&clean(args, "bot", 64)?, &arg(args, "text")?),
+        "consent-bots-remember" => {
+            t::consent::bots_remember(&clean(args, "bot", 64)?, &arg(args, "text")?)
+        }
+        "consent-bots-remove" => t::consent::bots_remove(&clean(args, "bot", 64)?),
+        "consent-bots-skill" => {
+            t::consent::bots_skill(&clean(args, "bot", 64)?, &arg(args, "text")?)
+        }
+        "consent-bots-skill-remove" => {
+            t::consent::bots_skill_remove(&clean(args, "bot", 64)?, &arg(args, "text")?)
+        }
+        "consent-bots-soul" => t::consent::bots_soul(&clean(args, "bot", 64)?, &arg(args, "text")?),
+        "consent-bots-personal" => {
+            t::consent::bots_personal(&clean(args, "bot", 64)?, &arg(args, "text")?)
+        }
         "consent-output-remove" => t::consent::output_remove(
             &clean(args, "id", 24)?,
             &clean(args, "kind", 12)?,
