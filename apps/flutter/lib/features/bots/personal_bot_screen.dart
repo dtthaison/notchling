@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/tokens.dart';
@@ -90,12 +91,6 @@ PersonalBotData parsePersonalBot(BotBadge bot, Json memory, Json journal) {
   );
 }
 
-String _clock(DateTime t) =>
-    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-
-String _date(DateTime t) =>
-    '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
-
 DateTime _local(DateTime t) => t.toLocal();
 
 String episodeTitle(String raw) {
@@ -137,6 +132,9 @@ class PersonalBotView extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppL10n l10n = AppL10n.of(context);
     final Kit kit = Kit.of(context);
+    final String locale = Localizations.localeOf(context).toString();
+    String clock(DateTime t) => DateFormat.Hm(locale).format(shown(t));
+    String date(DateTime t) => DateFormat.yMMMd(locale).format(shown(t));
     Widget heading(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(0, Space.lg, 0, Space.sm),
       child: Text(text, style: kit.heading),
@@ -194,25 +192,28 @@ class PersonalBotView extends StatelessWidget {
                 Text(episodeTitle(e.title), style: kit.bodySm),
                 const SizedBox(height: Space.xs),
                 Text(
-                  '${_date(shown(e.when))} · ${l10n.phoneBotsEpisodeTurns(e.turns)}',
+                  l10n.phoneBotsJoin(
+                    date(e.when),
+                    l10n.phoneBotsEpisodeTurns(e.turns),
+                  ),
                   style: kit.meta,
                 ),
               ],
             ),
           ),
-        heading('${l10n.phoneBotsJournal} · ${data.day}'),
+        heading(l10n.phoneBotsJoin(l10n.phoneBotsJournal, data.day)),
         if (data.journal.isEmpty) muted(l10n.phoneBotsJournalEmpty),
         for (final JournalLine s in data.journal)
           Padding(
             padding: const EdgeInsets.only(bottom: Space.xs),
             child: Row(
               children: <Widget>[
-                Text(_clock(shown(s.at)), style: kit.meta),
+                Text(clock(s.at), style: kit.meta),
                 const SizedBox(width: Space.md),
                 Expanded(
                   child: Text(
                     s.step.startsWith('routine_') && s.trigger.isNotEmpty
-                        ? '${stepWords(l10n, s.step)} · ${s.trigger}'
+                        ? l10n.phoneBotsJoin(stepWords(l10n, s.step), s.trigger)
                         : stepWords(l10n, s.step),
                     style: kit.bodySm,
                   ),

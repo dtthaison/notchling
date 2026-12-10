@@ -137,6 +137,6 @@ void main() {
     expect(find.textContaining('routine_started'), findsNothing);
     expect(find.text('14:00'), findsOneWidget);
     expect(find.text('hi → Hi.'), findsOneWidget);
-    expect(find.textContaining('2026-12-11'), findsOneWidget);
+    expect(find.textContaining('Dec 11, 2026'), findsOneWidget);
   });
 }
