@@ -7,6 +7,7 @@ pub mod gate;
 pub mod ledger;
 pub mod model;
 pub mod packages;
+pub mod repo;
 pub mod runner;
 
 use std::path::Path;

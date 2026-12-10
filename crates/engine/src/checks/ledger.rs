@@ -129,6 +129,46 @@ pub struct Row {
     pub rule: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declined_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builder: Option<Builder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Builder {
+    pub tool: String,
+    pub branch: String,
+    pub folder: String,
+    pub started_ms: i64,
+    pub state: BuildState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildState {
+    Running,
+    Done,
+    Failed,
+}
+
+pub fn branch_for(fingerprint: &str) -> String {
+    let mut slug = String::new();
+    for c in fingerprint.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let mut slug = slug.trim_matches('-').to_string();
+    slug.truncate(48);
+    let slug = slug.trim_end_matches('-');
+    let hash = sha256_hex(fingerprint.as_bytes());
+    format!("agent/check-{slug}-{}", &hash[..6])
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -711,6 +751,7 @@ impl Ledger {
             card: None,
             rule: None,
             declined_ms: None,
+            builder: None,
         });
         row.hits.push(hit);
         if row.hits.len() > MAX_HITS {
@@ -780,6 +821,18 @@ impl Ledger {
         })
     }
 
+    pub fn set_builder(
+        &self,
+        project: &str,
+        fingerprint: &str,
+        builder: Builder,
+    ) -> Result<Row, String> {
+        self.update(project, fingerprint, |row| {
+            row.builder = Some(builder);
+            Ok(())
+        })
+    }
+
     pub fn ruled(&self, project: &str, fingerprint: &str, rule: &str) -> Result<Row, String> {
         self.update(project, fingerprint, |row| {
             row.state = State::Ruled;
@@ -819,6 +872,7 @@ pub fn row_json(row: &Row, now_ms: i64) -> serde_json::Value {
         "card": row.card,
         "rule": row.rule,
         "declinedMs": row.declined_ms,
+        "builder": row.builder,
         "proposal": proposal(&row.fingerprint),
     })
 }
