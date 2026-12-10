@@ -462,6 +462,7 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
     let finished = add_missing_columns(db)
         .and_then(|()| if version < 16 { backfill(db) } else { Ok(()) })
         .and_then(|()| repair::personal_bots(db, version))
+        .and_then(|()| repair::skill_rows(db, version))
         .and_then(|()| {
             db.execute_batch(&format!("PRAGMA user_version = {SCHEMA}; COMMIT;"))
                 .map_err(|e| e.to_string())

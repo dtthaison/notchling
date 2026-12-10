@@ -191,10 +191,6 @@ pub fn skills_request(bot: &BotRow) -> Request {
     request(ops::BOTS_SKILLS, args(bot))
 }
 
-pub fn skill_add_request(bot: &BotRow, from: &str) -> Request {
-    request(ops::BOTS_SKILL_INSTALL, with(bot, "from", json!(from)))
-}
-
 pub fn skill_toggle_request(bot: &BotRow, skill: &SkillRow) -> Request {
     let mut a = with(bot, "name", json!(skill.name));
     a["enabled"] = json!(!skill.enabled);
@@ -362,4 +358,79 @@ pub fn fetch(
         bot,
     };
     Ok((list, Some(page)))
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SkillPreview {
+    pub from: String,
+    pub name: String,
+    pub sha256: String,
+    pub base: String,
+    pub replaces: bool,
+    pub dropped: Vec<String>,
+    pub warnings: Vec<String>,
+    pub text: String,
+}
+
+pub fn skill_preview_request(bot: &BotRow, from: &str) -> Request {
+    let mut a = with(bot, "from", json!(from));
+    a["preview"] = json!(true);
+    request(ops::BOTS_SKILL_INSTALL, a)
+}
+
+pub fn skill_preview(from: &str, v: &Value) -> Option<SkillPreview> {
+    if v.get("preview").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let list = |key: &str| {
+        rows(v, key)
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    Some(SkillPreview {
+        from: from.to_owned(),
+        name: text(v, "name"),
+        sha256: text(v, "sha256"),
+        base: text(v, "base"),
+        replaces: v.get("replaces").and_then(Value::as_bool).unwrap_or(false),
+        dropped: list("dropped"),
+        warnings: list("warnings"),
+        text: text(v, "text"),
+    })
+}
+
+pub fn skill_confirm_request(bot: &BotRow, p: &SkillPreview) -> Request {
+    let mut a = with(bot, "from", json!(p.from));
+    a["sha256"] = json!(p.sha256);
+    a["base"] = json!(p.base);
+    request(ops::BOTS_SKILL_INSTALL, a)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JournalPick {
+    seq: u64,
+    pinned: Option<String>,
+    today: Option<String>,
+}
+
+impl JournalPick {
+    pub fn ask(&mut self) -> (u64, Option<String>) {
+        self.seq += 1;
+        (self.seq, self.pinned.clone())
+    }
+
+    pub fn pick(&mut self, day: String) {
+        self.pinned = (self.today.as_deref() != Some(day.as_str())).then_some(day);
+    }
+
+    pub fn answer(&mut self, seq: u64, day: Option<String>) -> Option<Option<String>> {
+        if seq != self.seq {
+            return None;
+        }
+        if self.pinned.is_none() {
+            self.today = day.clone();
+        }
+        Some(self.pinned.clone().or(day))
+    }
 }

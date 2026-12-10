@@ -108,9 +108,7 @@ fn changes_of(old: &soul::Soul, new: &soul::Soul) -> (Vec<Value>, String) {
         if field == "body" {
             lines.push(words::bots_soul_body().to_string());
             let diff = notchling_engine::cost_profile::diff::unified("SOUL.md", &from, &to);
-            for line in diff.lines() {
-                lines.push(format!("    {}", skills::shown_name(line)));
-            }
+            lines.push(skills::quoted(&diff).trim_end().to_string());
         } else {
             lines.push(words::bots_soul_field(
                 field,
@@ -148,20 +146,22 @@ impl PersonalOps {
         let _ = self.skill_home.set(path);
     }
 
-    fn agent_may_read(&self, caller: &Caller, from: &str) -> Result<(), ApiError> {
+    fn agent_may_read(&self, caller: &Caller, from: &str) -> Result<String, ApiError> {
         if from.starts_with("builtin:") {
-            return Ok(());
+            return Ok(from.to_string());
         }
         let path = Path::new(from);
         if !path.is_absolute() || from.contains(':') {
             return Err(bad(FROM_USAGE).with_reason("skill_source"));
         }
+        let outside = || {
+            bad("An agent may give a skill only from the owner's skills folder or its own project.")
+                .with_reason("skill_source_outside")
+        };
+        let real = path.canonicalize().map_err(|_| outside())?;
         let own = self.skill_home.get().is_some_and(|home| {
-            let parent = path
-                .canonicalize()
-                .ok()
-                .and_then(|p| p.parent().map(Path::to_path_buf));
-            parent.is_some() && parent == home.canonicalize().ok()
+            real.parent().map(Path::to_path_buf).is_some()
+                && real.parent() == home.canonicalize().ok().as_deref()
         });
         let project = self.consent.get().is_some_and(|c| {
             let who = c.who(caller);
@@ -169,15 +169,12 @@ impl PersonalOps {
                 && who
                     .root
                     .as_deref()
-                    .is_some_and(|root| within(path, Path::new(root)))
+                    .is_some_and(|root| within(&real, Path::new(root)))
         });
         if own || project {
-            return Ok(());
+            return Ok(real.to_string_lossy().into_owned());
         }
-        Err(bad(
-            "An agent may give a skill only from the owner's skills folder or its own project.",
-        )
-        .with_reason("skill_source_outside"))
+        Err(outside())
     }
 
     fn journal(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -256,10 +253,11 @@ impl PersonalOps {
         self.switch.check()?;
         let from = text_of(args, "from").ok_or_else(|| bad(FROM_USAGE))?;
         let (home, _) = self.open(caller, args)?;
-        if caller.tier != Tier::App {
-            self.agent_may_read(caller, from)?;
-        }
-        let (bundle, source, origin) = source_of(from)?;
+        let read = match caller.tier {
+            Tier::App => from.to_string(),
+            _ => self.agent_may_read(caller, from)?,
+        };
+        let (bundle, source, origin) = source_of(&read)?;
         if caller.tier == Tier::App {
             let mut inner = args.clone();
             inner["from"] = json!(from);
@@ -341,6 +339,27 @@ impl PersonalOps {
             };
         if let Some(name) = text_of(args, "name") {
             if name != bundle.name {
+                return Err(skill_refused(&SkillError::Changed));
+            }
+        }
+        if staged.is_none() && args.get("preview").and_then(Value::as_bool) == Some(true) {
+            let rows = skills::load_rows(&self.store, &home).map_err(|e| skill_refused(&e))?;
+            let now = rows.iter().find(|r| r.name == bundle.name);
+            let replaced = now.and_then(|r| skills::read_installed(&home, r).ok());
+            return Ok(json!({
+                "preview": true,
+                "bot": home.bot(),
+                "name": bundle.name,
+                "sha256": bundle.sha256(),
+                "replaces": now.is_some(),
+                "base": now.map(|r| r.sha256.clone()).unwrap_or_default(),
+                "dropped": bundle.dropped,
+                "warnings": bundle.warnings,
+                "text": skills::card_text(home.bot(), &bundle, replaced.as_ref()),
+            }));
+        }
+        if let Some(want) = text_of(args, "sha256") {
+            if want != bundle.sha256() {
                 return Err(skill_refused(&SkillError::Changed));
             }
         }

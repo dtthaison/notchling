@@ -414,12 +414,60 @@ impl AssistantView {
         div().flex().justify_end().child(add)
     }
 
+    fn pending_skill_card(&self, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
+        let p = self.pending_skill.as_ref()?;
+        let heading = if p.replaces {
+            t::bots::assistant_skill_confirm_replace(&p.name)
+        } else {
+            t::bots::assistant_skill_confirm_add().to_owned()
+        };
+        let add = button(
+            "bots-assistant-skill-confirm",
+            t::bots::assistant_skill_install(),
+            ButtonKind::Primary,
+            PartState::Rest,
+            a,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.confirm_skill(cx)));
+        let cancel = button(
+            "bots-assistant-skill-cancel",
+            t::bots::assistant_skill_cancel(),
+            ButtonKind::Secondary,
+            PartState::Rest,
+            a,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.cancel_skill(cx)));
+        let mut c = boxed(a).child(section(&heading, a));
+        for w in &p.warnings {
+            c = c.child(label(
+                &t::bots::assistant_skill_warning(w),
+                TypeRole::Body,
+                Ink::Needs,
+                a,
+            ));
+        }
+        for line in p.text.lines() {
+            c = c.child(label(line, TypeRole::Mono, Ink::TextMuted, a));
+        }
+        Some(
+            c.child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.0))
+                    .child(cancel)
+                    .child(add),
+            ),
+        )
+    }
+
     fn skills_tab(&self, page: &Page, a: Appearance, cx: &mut Context<Self>) -> Div {
         let mut out = div()
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(self.add_skill_button(a, cx));
+            .child(self.add_skill_button(a, cx))
+            .children(self.pending_skill_card(a, cx));
         if page.skills.is_empty() {
             return out.child(boxed(a).child(label(
                 t::bots::assistant_skills_empty(),

@@ -362,6 +362,7 @@ pub fn check_run(
     effort: &str,
 ) -> Result<Pins, PersonalError> {
     write_generated(home)?;
+    let _ = skills::recover(home, st);
     let now = home.definition_hash()?;
     if now != st.installed_hash {
         return Err(PersonalError::Changed);

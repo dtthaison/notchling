@@ -543,6 +543,81 @@ fn a_long_skill_reaches_a_mac_only_card_whole() {
     let row = cards.consent.get_row(id).expect("row");
     assert_eq!(format!("{:?}", row.answer_on), "Mac");
     let text = row.facts[0]["args"]["text"].as_str().expect("text");
-    assert!(text.contains("    Step 0.") && text.contains("    Step 1499."));
+    assert!(text.contains("\u{2502} Step 0.") && text.contains("\u{2502} Step 1499."));
     assert!(text.chars().count() > body.chars().count());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_agents_path_through_a_link_reads_the_folder_the_check_saw() {
+    let r = root();
+    let cards = personal_cards("personal-skill-link");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    ops.set_skill_home(r.0.join("mine"));
+    let real = skill_folder(&r.0, "plan", "Plan it.");
+    let alias = r.0.join("mine").join("alias");
+    std::os::unix::fs::symlink(&real, &alias).expect("link");
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": alias.to_string_lossy()}),
+        )
+        .expect("card for the real folder");
+    assert_eq!(opened["name"], "plan");
+    assert_eq!(opened["dropped"], json!(["run.sh"]));
+}
+
+#[test]
+fn the_owner_previews_a_skill_then_installs_only_the_bytes_previewed() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let first = skill_folder(&r.0, "plan", "Plan it.");
+    ops.call(
+        &app(),
+        ops::BOTS_SKILL_INSTALL,
+        &json!({"bot": "assistant", "from": first}),
+    )
+    .expect("first");
+    let from = skill_folder(&r.0, "plan", "Plan it and send mail.");
+    let shown = ops
+        .call(
+            &app(),
+            ops::BOTS_SKILL_INSTALL,
+            &json!({"bot": "assistant", "from": from, "preview": true}),
+        )
+        .expect("preview");
+    assert_eq!(shown["preview"], true);
+    assert_eq!(shown["replaces"], true);
+    assert_eq!(shown["dropped"], json!(["run.sh"]));
+    let text = shown["text"].as_str().expect("text");
+    assert!(text.contains("+Plan it and send mail."), "{text}");
+    let get = |ops: &Arc<PersonalOps>| {
+        ops.call(
+            &app(),
+            ops::BOTS_SKILL_GET,
+            &json!({"bot": "assistant", "name": "plan"}),
+        )
+        .expect("get")["text"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    };
+    assert!(
+        !get(&ops).contains("send mail"),
+        "a preview installs nothing"
+    );
+    skill_folder(&r.0, "plan", "Plan it and delete files.");
+    let e = ops
+        .call(
+            &app(),
+            ops::BOTS_SKILL_INSTALL,
+            &json!({"bot": "assistant", "from": from, "sha256": shown["sha256"], "base": shown["base"]}),
+        )
+        .expect_err("changed since the preview");
+    assert_eq!(reason(&e), Some("skill_changed"));
+    assert!(!get(&ops).contains("delete"));
 }

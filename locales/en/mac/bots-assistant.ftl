@@ -130,6 +130,15 @@ bots-assistant-skill-add = Add Skill…
 bots-assistant-skill-pick = Add Skill
 # Line under a skill. $source is where it came from.
 bots-assistant-skill-source = From { $source }
+# Heading over a picked skill before it is added, with its text below.
+bots-assistant-skill-confirm-add = Add this skill?
+# Heading over a picked skill that has the name of one the bot has. $name is the skill. The changes are listed below.
+bots-assistant-skill-confirm-replace = Replace { $name } with this copy?
+# A warning about a picked skill. $text is the warning.
+bots-assistant-skill-warning = Warning: { $text }
+# Buttons under a picked skill: add it as shown, or not.
+bots-assistant-skill-install = Add
+bots-assistant-skill-cancel = Cancel
 
 ## Journal
 

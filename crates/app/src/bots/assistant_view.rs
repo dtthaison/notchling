@@ -18,7 +18,8 @@ use notchling_locale as t;
 
 use super::assistant::{
     fetch, install_request, journal, journal_request, pause_request, remove_broken_request,
-    say_request, skill_add_request, soul_save_request, stop_request, Page, Personal,
+    say_request, skill_confirm_request, skill_preview, skill_preview_request, soul_save_request,
+    stop_request, JournalPick, Page, Personal, SkillPreview,
 };
 use super::assistant_page::{
     can_save_soul, can_say, change_of, journal_day, journal_days, status_ink, Tab,
@@ -54,6 +55,8 @@ pub struct AssistantView {
     pub(super) day: Option<String>,
     pub(super) days: Vec<String>,
     pub(super) day_steps: Option<Vec<String>>,
+    journal_pick: JournalPick,
+    pub(super) pending_skill: Option<SkillPreview>,
     _events: Vec<Subscription>,
 }
 
@@ -87,6 +90,8 @@ impl AssistantView {
             day: None,
             days: Vec::new(),
             day_steps: None,
+            journal_pick: JournalPick::default(),
+            pending_skill: None,
             _events: events,
         }
     }
@@ -222,7 +227,8 @@ impl AssistantView {
         let (Some(actions), Some(page)) = (self.actions.clone(), self.page.as_ref()) else {
             return;
         };
-        let request = journal_request(&page.bot, self.day.as_deref());
+        let (seq, day) = self.journal_pick.ask();
+        let request = journal_request(&page.bot, day.as_deref());
         cx.spawn(async move |this, cx| {
             let reply = cx
                 .background_executor()
@@ -231,9 +237,11 @@ impl AssistantView {
             this.update(cx, |view, cx| {
                 match reply {
                     Ok(v) => {
-                        view.days = journal_days(&v);
-                        view.day = journal_day(&v).or(view.day.take());
-                        view.day_steps = Some(journal(&v));
+                        if let Some(day) = view.journal_pick.answer(seq, journal_day(&v)) {
+                            view.days = journal_days(&v);
+                            view.day = day;
+                            view.day_steps = Some(journal(&v));
+                        }
                     }
                     Err(reason) => view.note = Some(reason),
                 }
@@ -245,6 +253,7 @@ impl AssistantView {
     }
 
     pub(super) fn show_day(&mut self, day: String, cx: &mut Context<Self>) {
+        self.journal_pick.pick(day.clone());
         self.day = Some(day);
         self.day_steps = None;
         self.load_journal(cx);
@@ -273,17 +282,48 @@ impl AssistantView {
             if let Ok(Ok(Some(paths))) = picked.await {
                 if let Some(path) = paths.first() {
                     let from = path.to_string_lossy().into_owned();
-                    this.update(cx, |view, cx| {
-                        if let Some(page) = &view.page {
-                            let request = skill_add_request(&page.bot, &from);
-                            view.act(request, cx);
-                        }
-                    })
-                    .ok();
+                    this.update(cx, |view, cx| view.preview_skill(from, cx))
+                        .ok();
                 }
             }
         })
         .detach();
+    }
+
+    fn preview_skill(&mut self, from: String, cx: &mut Context<Self>) {
+        let (Some(actions), Some(page)) = (self.actions.clone(), self.page.as_ref()) else {
+            return;
+        };
+        let request = skill_preview_request(&page.bot, &from);
+        self.note = None;
+        cx.spawn(async move |this, cx| {
+            let reply = cx
+                .background_executor()
+                .spawn(async move { actions.send(&request) })
+                .await;
+            this.update(cx, |view, cx| {
+                match reply {
+                    Ok(v) => view.pending_skill = skill_preview(&from, &v),
+                    Err(reason) => view.note = Some(reason),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn confirm_skill(&mut self, cx: &mut Context<Self>) {
+        let (Some(p), Some(page)) = (self.pending_skill.take(), self.page.as_ref()) else {
+            return;
+        };
+        let request = skill_confirm_request(&page.bot, &p);
+        self.act(request, cx);
+    }
+
+    pub(super) fn cancel_skill(&mut self, cx: &mut Context<Self>) {
+        self.pending_skill = None;
+        cx.notify();
     }
 
     pub(super) fn reset_soul(&mut self, cx: &mut Context<Self>) {

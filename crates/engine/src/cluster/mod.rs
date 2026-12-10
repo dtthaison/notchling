@@ -8,7 +8,7 @@ pub mod failover;
 pub mod fence;
 pub mod fence_gates;
 pub mod grant_files;
-mod grant_files_sys;
+pub(crate) mod grant_files_sys;
 pub mod grants;
 pub mod held;
 pub mod id;

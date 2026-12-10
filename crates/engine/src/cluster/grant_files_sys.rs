@@ -1,6 +1,14 @@
 pub const NO_UNIX: &str = "grant files need a unix system";
 pub const MAX_TREE_DEPTH: usize = 8;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind {
+    Link,
+    Folder,
+    File,
+    Other,
+}
+
 #[cfg(unix)]
 mod imp {
     use std::ffi::{CStr, CString, OsStr, OsString};
@@ -243,6 +251,21 @@ mod imp {
             }
         }
 
+        pub fn entry_kind(&self, name: &OsStr) -> io::Result<super::EntryKind> {
+            let name = cname(name)?;
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            let flags = libc::AT_SYMLINK_NOFOLLOW;
+            if unsafe { libc::fstatat(self.fd.as_raw_fd(), name.as_ptr(), &mut st, flags) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(match st.st_mode & libc::S_IFMT {
+                libc::S_IFLNK => super::EntryKind::Link,
+                libc::S_IFDIR => super::EntryKind::Folder,
+                libc::S_IFREG => super::EntryKind::File,
+                _ => super::EntryKind::Other,
+            })
+        }
+
         pub fn names(&self) -> io::Result<Vec<OsString>> {
             let raw = self.fd.try_clone()?.into_raw_fd();
             let dirp = unsafe { libc::fdopendir(raw) };
@@ -365,6 +388,19 @@ mod imp {
     }
 
     impl Dir {
+        pub fn entry_kind(&self, name: &OsStr) -> io::Result<super::EntryKind> {
+            let kind = std::fs::symlink_metadata(self.path.join(name))?.file_type();
+            Ok(if kind.is_symlink() {
+                super::EntryKind::Link
+            } else if kind.is_dir() {
+                super::EntryKind::Folder
+            } else if kind.is_file() {
+                super::EntryKind::File
+            } else {
+                super::EntryKind::Other
+            })
+        }
+
         pub fn open_root(path: &Path) -> io::Result<Dir> {
             real_dir(path)?;
             Ok(Dir {

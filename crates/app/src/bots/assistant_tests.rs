@@ -121,3 +121,51 @@ fn a_failed_read_is_an_error_not_an_empty_page() {
         "{e}"
     );
 }
+
+#[test]
+fn a_late_journal_reply_is_dropped_and_today_follows_the_date() {
+    let mut pick = JournalPick::default();
+    let (poll, day) = pick.ask();
+    assert_eq!(day, None);
+    pick.pick("2026-12-01".into());
+    let (picked, day) = pick.ask();
+    assert_eq!(day.as_deref(), Some("2026-12-01"));
+    assert_eq!(pick.answer(poll, Some("2026-12-09".into())), None);
+    assert_eq!(
+        pick.answer(picked, Some("2026-12-01".into())),
+        Some(Some("2026-12-01".into()))
+    );
+    let mut pick = JournalPick::default();
+    let (first, _) = pick.ask();
+    assert_eq!(
+        pick.answer(first, Some("2026-12-09".into())),
+        Some(Some("2026-12-09".into()))
+    );
+    pick.pick("2026-12-09".into());
+    let (next, day) = pick.ask();
+    assert_eq!(day, None, "picking today keeps following the date");
+    assert_eq!(
+        pick.answer(next, Some("2026-12-10".into())),
+        Some(Some("2026-12-10".into()))
+    );
+}
+
+#[test]
+fn add_skill_previews_first_and_installs_only_the_previewed_bytes() {
+    let bot = personal(&listed()).bots[0].clone();
+    let asked = skill_preview_request(&bot, "/x/plan");
+    assert_eq!(asked.op, ops::BOTS_SKILL_INSTALL);
+    assert_eq!(asked.args["preview"], true);
+    let reply = json!({"preview": true, "name": "plan", "sha256": "new", "base": "old", "replaces": true,
+        "dropped": ["run.sh"], "warnings": ["missing heading: Red flags"], "text": "This replaces"});
+    let p = skill_preview("/x/plan", &reply).expect("preview");
+    assert!(p.replaces);
+    assert_eq!(p.dropped, vec!["run.sh"]);
+    assert_eq!(p.warnings, vec!["missing heading: Red flags"]);
+    assert_eq!(skill_preview("/x/plan", &json!({"skill": {}})), None);
+    let sent = skill_confirm_request(&bot, &p);
+    assert_eq!(sent.args["sha256"], "new");
+    assert_eq!(sent.args["base"], "old");
+    assert_eq!(sent.args["from"], "/x/plan");
+    assert_eq!(sent.args.get("preview"), None);
+}

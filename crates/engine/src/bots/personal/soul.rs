@@ -68,17 +68,7 @@ fn hidden(c: char) -> bool {
     if c == '\n' || c == '\t' || c == '\r' {
         return false;
     }
-    c.is_control()
-        || matches!(c,
-            '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{00AD}'
-            | '\u{061C}'
-            | '\u{180E}'
-            | '\u{E0000}'..='\u{E007F}')
+    super::skills::invisible(c)
 }
 
 fn has_link(text: &str) -> bool {
