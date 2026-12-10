@@ -27,6 +27,7 @@ mod file_view;
 mod folder_strip;
 #[cfg(test)]
 mod folder_strip_tests;
+mod gate_line;
 mod header;
 mod html_panel;
 #[cfg(test)]
@@ -165,6 +166,7 @@ pub struct ChatView {
     new_session_seq: u64,
     selected: Option<String>,
     blocked_preview: bool,
+    gate_preview: Option<crate::chat::gate_feed::GateRow>,
     conversation: Arc<Conversation>,
     subagents: Vec<Subagent>,
     subagent_rows: Vec<crate::chat::inspector::SubagentRow>,
@@ -358,6 +360,9 @@ impl ChatView {
         if switch(blocked_strip::BLOCKED_ENV) {
             view.blocked_preview = true;
         }
+        if let Ok(kind) = std::env::var(gate_line::GATE_ENV) {
+            view.gate_preview = gate_line::preview(&kind);
+        }
         match std::env::var(REMOTE_ENV).as_deref() {
             Ok("1") => view.preview_remote(false),
             Ok("shell") => view.preview_remote(true),
@@ -519,6 +524,7 @@ impl ChatView {
             new_session_seq: 0,
             selected: None,
             blocked_preview: false,
+            gate_preview: None,
             conversation: Arc::default(),
             subagents: Vec::new(),
             subagent_rows: Vec::new(),

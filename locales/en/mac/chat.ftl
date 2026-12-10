@@ -656,6 +656,16 @@ chat-details-session = Session
 chat-details-subagents = Subagents
 chat-details-shells = Shells
 chat-details-git = Git
+chat-details-checks = Checks
+# The last answer of Gate on Stop for this session: the project's fast checks run when the agent ends its turn.
+chat-gate-passed = Checks passed
+chat-gate-unchanged = No files changed, checks not run
+chat-gate-running = Checks still running
+chat-gate-skipped = Checks not run
+# $attempt is how many times in a row the checks failed in this turn.
+chat-gate-failed = Checks failed · Attempt { NUMBER($attempt) }
+# $attempts is how many times the agent tried before the gate let it stop.
+chat-gate-gave-up = Checks failed · Gave up after { NUMBER($attempts) }
 # $done is how many tasks are finished and $total how many there are.
 chat-details-tasks-progress = Tasks { NUMBER($done) }/{ NUMBER($total) }
 chat-details-tasks-counted = Tasks · { NUMBER($done) }/{ NUMBER($total) }

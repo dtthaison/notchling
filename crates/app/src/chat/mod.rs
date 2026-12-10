@@ -48,6 +48,7 @@ pub mod follow;
 pub mod format;
 #[cfg(test)]
 mod format_words_tests;
+pub mod gate_feed;
 pub mod git;
 pub mod git_gates;
 pub mod header;

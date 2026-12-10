@@ -220,7 +220,7 @@ async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {
         let Ok((source, answer)) = taken else {
             break;
         };
-        let (claude, prompts, live, note, answered, outbox, asks) = match answer {
+        let (claude, prompts, live, note, answered, outbox, asks, gates) = match answer {
             Some(answer) => {
                 let note = answer.note();
                 (
@@ -231,6 +231,7 @@ async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {
                     answer.answered,
                     answer.outbox,
                     answer.asks,
+                    answer.gates,
                 )
             }
             None => (
@@ -238,6 +239,7 @@ async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {
                 None,
                 ToolLive::default(),
                 None,
+                Default::default(),
                 Default::default(),
                 Default::default(),
                 Default::default(),
@@ -282,6 +284,7 @@ async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {
                     .model
                     .update(loaded.agents, loaded.snapshots, loaded.requests);
                 view.model.set_message_needs(&outbox);
+                view.model.set_gates(&gates);
                 if let Some(id) = peek {
                     view.model.peek(&id, now);
                 }
