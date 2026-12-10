@@ -298,10 +298,16 @@ pub fn run(name: &str, args: &[String]) -> i32 {
         Ok(p) => p,
         Err(message) => return Failure::usage(message).report(json),
     };
-    let query = match check(name, &p) {
+    let mut query = match check(name, &p) {
         Ok(q) => q,
         Err(failure) => return failure.report(json),
     };
+    if name == "limits" {
+        if let Some(layout) = crate::layout::Layout::from_env(None) {
+            let home = layout.codex_dir_with(std::env::var_os("CODEX_HOME").as_deref());
+            query["scope"] = json!(crate::delegate_quota_ops::codex_scope(&home));
+        }
+    }
     if name == "awake" {
         if let Some(word) = query["mode"].as_str() {
             return crate::settings_cli::run(&awake_set(word, &p, json));

@@ -415,12 +415,11 @@ fn choose(
             .quota(tool, deps)
             .and_then(|a| a.blocked(tool, &model, now));
         let mut blocked_for_account = account_hit.is_some();
-        let base = account_hit.map_or_else(
-            || quota::verdict(quota.as_ref(), tool, &model, now),
-            Verdict::Out,
-        );
+        let file_verdict = quota::verdict(quota.as_ref(), tool, &model, now);
+        let file_full = tool == Tool::Codex && matches!(file_verdict, Verdict::Out(_));
+        let base = account_hit.map_or(file_verdict, Verdict::Out);
         let accounts = lives.pool(tool, deps);
-        let (verdict, seat) = if accounts.is_empty() {
+        let (verdict, seat) = if accounts.is_empty() || file_full {
             (base, None)
         } else {
             let was_room = base == Verdict::Room;

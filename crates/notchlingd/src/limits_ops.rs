@@ -280,6 +280,14 @@ impl LimitsOps {
         self.delegate_quota.hits(tool, now)
     }
 
+    pub(crate) fn delegate_reports(
+        &self,
+        tool: Tool,
+        scope: Option<&str>,
+    ) -> Vec<crate::delegate_quota_ops::AccountReport> {
+        self.delegate_quota.reports(tool, &self.config, scope)
+    }
+
     pub(crate) fn delegate_active(&self, tool: Tool) -> Option<String> {
         self.delegate_quota.active(tool)
     }
