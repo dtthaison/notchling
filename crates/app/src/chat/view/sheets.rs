@@ -408,6 +408,25 @@ impl ChatView {
         }
     }
 
+    pub fn show_settings_at(&mut self, key: &str, cx: &mut Context<Self>) {
+        let open = self
+            .sheet
+            .as_ref()
+            .and_then(|s| s.view.clone().downcast::<SettingsView>().ok());
+        let sheet = match open {
+            Some(sheet) => Some(sheet),
+            None => {
+                self.open_settings(cx);
+                self.sheet
+                    .as_ref()
+                    .and_then(|s| s.view.clone().downcast::<SettingsView>().ok())
+            }
+        };
+        if let Some(sheet) = sheet {
+            sheet.update(cx, |view, cx| view.open_at(key, cx));
+        }
+    }
+
     pub fn applied_setting(&mut self, key: &str, value: &Value, cx: &mut Context<Self>) {
         crate::mac::settings_live::app_wide(key, value, cx);
         if self.tools.take_channel(key, value) {

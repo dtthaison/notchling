@@ -242,6 +242,7 @@ pub mod ops {
     pub const SHELLS_MINE: &str = "shells.mine";
     pub const SHELLS_STOP: &str = "shells.stop";
     pub const CHAT_OPEN_FILE: &str = "chat.open_file";
+    pub const SETTINGS_OPEN: &str = "settings.open";
     pub const SHELLS_STUCK: &str = "shells.stuck";
 
     pub const CONSENT_GET: &str = "consent.get";
@@ -327,6 +328,9 @@ pub mod ops {
     pub const DELIVERY_TRAIN_ASK: &str = "delivery.train.ask";
     pub const CHECKS_SCAN: &str = "checks.scan";
     pub const CHECKS_SCORECARD: &str = "checks.scorecard";
+    pub const CHECKS_CONFIG_GET: &str = "checks.config.get";
+    pub const CHECKS_CONFIG_APPROVE: &str = "checks.config.approve";
+    pub const CHECKS_RUN: &str = "checks.run";
     pub const DELIVERY_TRAIN_LOG: &str = "delivery.train.log";
     pub const DELIVERY_GATE_STATUS: &str = "delivery.gate.status";
     pub const PROJECTS_LIST: &str = "projects.list";
@@ -453,6 +457,7 @@ pub mod topics {
 
     pub const CHAT: &str = "chat";
     pub const CHAT_OPEN_FILE: &str = "chat.open_file";
+    pub const SETTINGS_OPEN: &str = "settings.open";
 
     pub const RELOADS: &str = "reloads";
     pub const RELOAD_CHANGED: &str = "reload.changed";

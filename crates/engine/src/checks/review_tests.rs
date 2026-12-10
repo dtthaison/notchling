@@ -4,6 +4,28 @@ use super::files::{DiskFiles, Files, MemFiles};
 use super::model::{ItemState, Scorecard, Stack};
 use super::*;
 
+#[cfg(unix)]
+#[test]
+fn a_fifo_is_never_read_and_never_blocks() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = temp("fifo");
+    let fifo = root.join("Cargo.toml");
+    let name = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap_or_default();
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    assert!(DiskFiles::new(&root).read("Cargo.toml", 100).is_none());
+}
+
+#[test]
+fn dot_and_empty_parts_are_refused() {
+    let root = temp("dots");
+    std::fs::write(root.join("a.txt"), "x").ok();
+    let files = DiskFiles::new(&root);
+    assert!(files.read("a.txt", 10).is_some());
+    for bad in ["./a.txt", "/a.txt", "x/../a.txt", ""] {
+        assert!(files.read(bad, 10).is_none(), "{bad}");
+    }
+}
+
 fn card(files: &[(&str, &str)]) -> Scorecard {
     scan("demo", &MemFiles::new(files), &NoSpawn)
 }

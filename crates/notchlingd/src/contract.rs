@@ -102,6 +102,7 @@ pub const REASONS: &[&str] = &[
     "unknown_pool",
     "ambiguous_pool",
     "semantic_off",
+    "no_sandbox",
     "present",
     "running",
     "no_project",
@@ -140,7 +141,9 @@ pub fn exit_of_reason(reason: &str) -> Option<i32> {
         "not_running" | "untrusted_daemon" | "old_daemon" | "timeout" => NOT_RUNNING,
         "switch_off" | "app_only" | "no_app" | "not_yet" | "never" | "login_user"
         | "internal_op" | "other_session" | "other_organization" | "unknown_owner"
-        | "no_session" | "needs_consent" | "semantic_off" | "kept" | "other" => REFUSED,
+        | "no_session" | "needs_consent" | "semantic_off" | "no_sandbox" | "kept" | "other" => {
+            REFUSED
+        }
         "busy" => BUSY,
         "denied" | "cancelled" => DENIED,
         "expired" => EXPIRED,

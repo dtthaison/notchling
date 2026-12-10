@@ -12,6 +12,8 @@ fn scan_defaults_to_the_current_folder() {
         Some(Args {
             op: ops::CHECKS_SCAN,
             path: Some(PathBuf::from("/w")),
+            set: None,
+            hash: None,
             json: true,
             socket: None,
         })
@@ -36,7 +38,8 @@ fn a_relative_path_is_made_absolute() {
 fn unknown_words_and_flags_are_usage_errors() {
     for list in [
         vec![],
-        vec!["run"],
+        vec!["walk"],
+        vec!["approve", "--set", "fast"],
         vec!["scan", "--fast"],
         vec!["scan", "a", "b"],
     ] {

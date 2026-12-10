@@ -67,7 +67,11 @@ fn category_line(
             r.border_t(px(1.0))
                 .border_color(hsla(Ink::Hairline.color(a)))
         })
-        .child(label(line.title, TypeRole::Body, Ink::Text, a).flex_1())
+        .child(
+            label(line.title, TypeRole::Body, Ink::Text, a)
+                .flex_1()
+                .min_w(px(0.0)),
+        )
         .child(if line.first {
             up_button
         } else {

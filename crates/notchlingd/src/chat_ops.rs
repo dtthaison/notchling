@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 const USAGE: &str = "chat.open_file takes {\"path\": \"/absolute/path\", \"session\": text}";
 const NOT_A_FILE: &str = "That path is not a regular file that exists.";
+const SETTINGS_USAGE: &str = "settings.open takes {\"key\": \"<setting key>\"}";
 const THIS_MAC_ONLY: &str =
     "chat.open_file shows a file in this Mac's Chat window, so another machine can't ask for it.";
 
@@ -41,11 +42,29 @@ impl ChatOps {
         );
         Ok(json!({"ok": true, "path": shown}))
     }
+
+    fn open_settings(&self, args: &Value) -> Result<Value, ApiError> {
+        let key = args
+            .get("key")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ApiError::bad_request(SETTINGS_USAGE))?;
+        if notchling_engine::settings::spec(key).is_none() {
+            return Err(ApiError::bad_request(crate::settings_ops::unknown(key)));
+        }
+        let Some(page) = notchling_engine::settings::page_of(key) else {
+            return Err(ApiError::bad_request(format!(
+                "{key} has no row in Settings: Notchling keeps it for itself."
+            )));
+        };
+        self.room
+            .publish(topics::CHAT, topics::SETTINGS_OPEN, &json!({"key": key}));
+        Ok(json!({"ok": true, "key": key, "page": page}))
+    }
 }
 
 impl OpGroup for ChatOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
-        (op == ops::CHAT_OPEN_FILE).then_some(OpSpec::AGENT_ACTS)
+        matches!(op, ops::CHAT_OPEN_FILE | ops::SETTINGS_OPEN).then_some(OpSpec::AGENT_ACTS)
     }
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
@@ -54,6 +73,7 @@ impl OpGroup for ChatOps {
         }
         match op {
             ops::CHAT_OPEN_FILE => self.open_file(args),
+            ops::SETTINGS_OPEN => self.open_settings(args),
             _ => Err(ApiError::bad_request(USAGE)),
         }
     }

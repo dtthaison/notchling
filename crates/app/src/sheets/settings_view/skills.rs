@@ -1,11 +1,13 @@
 use super::super::models_refresh;
 use super::super::settings::skills_auto_update_row;
+use super::super::settings_pages::about;
 use super::super::settings_skills_view::{skills_page, SkillsHandlers, SkillsPageState};
 use super::super::skills_models;
 use super::super::skills_rows::{reinstall_result, SkillLine, SkillTool};
 use super::SettingsView;
 use gpui::{div, prelude::*, px, Context, Div};
-use notchling_kit::ui::{card, label};
+use notchling_kit::metric::RADIUS_MD;
+use notchling_kit::ui::{card, label, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 use serde_json::Value;
@@ -167,14 +169,35 @@ impl SettingsView {
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> Div {
-        card(a)
-            .px(px(14.0))
-            .py(px(8.0))
-            .flex()
-            .items_center()
-            .gap(px(12.0))
-            .child(label(row.title, TypeRole::Body, Ink::Text, a).flex_1())
-            .child(self.field(row, n, a, cx))
+        let marked = self.marks(row.key);
+        card(a).child(
+            div()
+                .relative()
+                .when(marked, |r| {
+                    r.rounded(px(RADIUS_MD))
+                        .fill(Ink::AccentWash, a)
+                        .child(self.reveal_probe())
+                })
+                .px(px(14.0))
+                .py(px(8.0))
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .min_h(px(24.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(
+                            label(row.title, TypeRole::Body, Ink::Text, a)
+                                .flex_1()
+                                .min_w(px(0.0)),
+                        )
+                        .child(self.field(row, n, a, cx)),
+                )
+                .children(about(row).map(|text| label(text, TypeRole::Meta, Ink::TextFaint, a))),
+        )
     }
 
     fn skills_handlers(&self, cx: &mut Context<Self>) -> SkillsHandlers {

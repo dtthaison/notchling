@@ -1,0 +1,128 @@
+pub const PAGES: &[(&str, &[&str])] = &[
+    (
+        "general",
+        &[
+            "appearance",
+            "checkForUpdates",
+            "showWhatsNew",
+            "showInDock",
+        ],
+    ),
+    (
+        "notch",
+        &[
+            "hideNotch",
+            "notchWidth",
+            "showPet",
+            "showLastReply",
+            "replyFromNotch",
+            "attentionLevel",
+        ],
+    ),
+    ("chat", &["chatHistory", "keepFinishedSessions"]),
+    (
+        "search",
+        &[
+            "searchShortcut",
+            "searchIndexRange",
+            "searchCategories",
+            "searchCategoryOrder",
+            "semanticSearch",
+            "semanticPaused",
+            "semanticModel",
+        ],
+    ),
+    (
+        "keep-awake",
+        &["mode", "active", "keepDisplayOn", "continueAfterSleep"],
+    ),
+    (
+        "claude-code",
+        &["answerFromNotch", "keepPages", "claudeUseChrome"],
+    ),
+    ("codex", &["codexNetwork"]),
+    (
+        "antigravity",
+        &["antigravityChannel", "antigravityRemoteIn"],
+    ),
+    (
+        "notchling-agent",
+        &[
+            "agentShareClaudeSkills",
+            "agentDefaultEndpoint",
+            "agentDefaultMode",
+            "agentIdleMinutes",
+        ],
+    ),
+    (
+        "delegation",
+        &[
+            "delegateCodex",
+            "delegateAgy",
+            "delegateClaude",
+            "delegateClaudeAccounts",
+            "delegateCodexAccounts",
+            "delegateAgyAccounts",
+        ],
+    ),
+    (
+        "limits",
+        &[
+            "limitMode",
+            "limitSwitchAt",
+            "codexLimitMode",
+            "antigravityLimitMode",
+        ],
+    ),
+    (
+        "costs",
+        &[
+            "skillsAutoUpdate",
+            "costPreset",
+            "costPicks",
+            "costClaude",
+            "costCodex",
+            "costAgy",
+            "costGuard",
+        ],
+    ),
+    ("permissions", &["clusterFailover", "bridgeEnabled"]),
+];
+
+pub const UNSHOWN: &[&str] = &[
+    "askedAccessibility",
+    "dismissed",
+    "hiddenAgents",
+    "accounts",
+    "untrackedCostAccount",
+    "antigravityAccounts",
+    "claudeDesktopAccounts",
+    "codexAccounts",
+    "migratedFromAwake",
+    "chatClosedSessions",
+    "chatUsedSessions",
+    "chatInspector",
+    "codexPicks",
+    "chatProjectFolders",
+    "newSessionChoice",
+    "chatOpen",
+    "chatSelection",
+    "chatWindowFrame",
+    "chatPanels",
+    "chatPageWidth",
+    "costProfileApp",
+    "vaultReminderSent",
+    "debugAccessCertsFile",
+    "whatsNewSeen",
+];
+
+pub fn page_of(key: &str) -> Option<&'static str> {
+    PAGES
+        .iter()
+        .find(|(_, keys)| keys.contains(&key))
+        .map(|(page, _)| *page)
+}
+
+#[cfg(test)]
+#[path = "pages_tests.rs"]
+mod tests;

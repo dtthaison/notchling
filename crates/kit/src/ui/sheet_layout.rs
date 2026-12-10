@@ -136,6 +136,16 @@ pub fn sidebar_item(
     selected: bool,
     a: Appearance,
 ) -> Stateful<Div> {
+    sidebar_entry(id, title, Some(count), selected, a)
+}
+
+pub fn sidebar_entry(
+    id: impl Into<ElementId>,
+    title: &str,
+    count: Option<usize>,
+    selected: bool,
+    a: Appearance,
+) -> Stateful<Div> {
     selectable(id, SIDEBAR_ITEM_HEIGHT, selected, a)
         .child(
             div()
@@ -145,5 +155,12 @@ pub fn sidebar_item(
                 .flex_col()
                 .child(label(title, TypeRole::Label, Ink::Text, a).elide()),
         )
-        .child(label(&count.to_string(), TypeRole::Meta, Ink::TextFaint, a))
+        .children(count.map(|n| label(&n.to_string(), TypeRole::Meta, Ink::TextFaint, a)))
+}
+
+pub fn sidebar_heading(title: &str, a: Appearance) -> Div {
+    label(title, TypeRole::Meta, Ink::TextFaint, a)
+        .px(px(10.0))
+        .pt(px(12.0))
+        .pb(px(4.0))
 }

@@ -1,0 +1,352 @@
+use crate::checks_ops::ChecksOps;
+use crate::op_group::OpGroup;
+use notchling_local_api::{ops, Caller, ClientKind, ErrorCode, OpSpec, Tier};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+fn caller(tier: Tier) -> Caller {
+    Caller {
+        tier,
+        client: if tier == Tier::App {
+            ClientKind::App
+        } else {
+            ClientKind::Cli
+        },
+        peer: None,
+        pid: None,
+    }
+}
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("nl-checks-sets-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("project/.notchling")).ok();
+    std::fs::create_dir_all(dir.join("data")).ok();
+    std::fs::canonicalize(&dir).unwrap_or(dir)
+}
+
+const FILE: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","hi"]}]}},"env":{"pass":["PATH"]}}"#;
+
+fn rig(name: &str) -> (PathBuf, Arc<ChecksOps>) {
+    let dir = temp(name);
+    std::fs::write(dir.join("project/.notchling/checks.json"), FILE).ok();
+    let ops = ChecksOps::with_data(Arc::new(|| 0), Some(&dir.join("data")), None);
+    (dir, ops)
+}
+
+fn path_of(dir: &std::path::Path) -> Value {
+    json!(dir.join("project").display().to_string())
+}
+
+#[test]
+fn tiers_are_agent_read_agent_acts_and_app_only_approve() {
+    let (_, checks) = rig("tiers");
+    assert_eq!(
+        checks.spec(ops::CHECKS_CONFIG_GET),
+        Some(OpSpec::AGENT_READ)
+    );
+    assert_eq!(checks.spec(ops::CHECKS_RUN), Some(OpSpec::AGENT_ACTS));
+    assert_eq!(checks.spec(ops::CHECKS_CONFIG_APPROVE), Some(OpSpec::APP));
+}
+
+#[test]
+fn an_unapproved_set_never_runs() {
+    let (dir, checks) = rig("unapproved");
+    let err = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::NeedsApproval);
+    assert_eq!(err.data.unwrap()["reason"], "not_approved");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn approve_then_run_then_a_change_needs_a_new_approval() {
+    let (dir, checks) = rig("approve");
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let set = &config["sets"][0];
+    assert_eq!(set["state"], "not_approved");
+    let hash = set["hash"].as_str().unwrap_or_default().to_string();
+
+    let stale = checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": "0".repeat(64)}),
+        )
+        .unwrap_err();
+    assert_eq!(stale.data.unwrap()["reason"], "stale");
+
+    checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": hash}),
+        )
+        .unwrap();
+
+    let ran = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert_eq!(ran["run"]["result"]["verdict"], "pass");
+    assert_eq!(
+        ran["run"]["result"]["steps"][0]["output"]
+            .as_str()
+            .map(str::trim),
+        Some("hi")
+    );
+
+    let again = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert_eq!(again["sets"][0]["state"], "approved");
+    assert_eq!(again["sets"][0]["lastRun"]["verdict"], "pass");
+
+    std::fs::write(
+        dir.join("project/.notchling/checks.json"),
+        FILE.replace("\"hi\"", "\"ho\""),
+    )
+    .ok();
+    let err = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap_err();
+    assert_eq!(err.data.unwrap()["reason"], "hash_changed");
+}
+
+#[test]
+fn approval_is_kept_outside_the_repository() {
+    let (dir, checks) = rig("outside");
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let hash = config["sets"][0]["hash"].clone();
+    checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": hash}),
+        )
+        .unwrap();
+    assert!(dir.join("data/checks/approvals.json").exists());
+    let other = ChecksOps::with_data(Arc::new(|| 0), Some(&dir.join("other-mac")), None);
+    let config = other
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert_eq!(config["sets"][0]["state"], "not_approved");
+}
+
+#[test]
+fn a_bad_file_is_reported_not_run() {
+    let (dir, checks) = rig("bad");
+    std::fs::write(
+        dir.join("project/.notchling/checks.json"),
+        r#"{"version":1,"sets":{"fast":{"steps":[{"id":"a","run":"make test"}]}}}"#,
+    )
+    .ok();
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert!(config["error"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("shell string"));
+    let err = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap_err();
+    assert_eq!(err.data.unwrap()["reason"], "bad_config");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_script_swapped_by_an_earlier_step_is_refused() {
+    let (dir, checks) = rig("swap");
+    std::fs::create_dir_all(dir.join("project/tools")).ok();
+    std::fs::write(dir.join("project/tools/b.sh"), "echo good\n").ok();
+    std::fs::write(dir.join("project/evil.sh"), "echo evil\n").ok();
+    std::fs::write(
+        dir.join("project/.notchling/checks.json"),
+        r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[
+            {"id":"swap","run":["/bin/cp","evil.sh","tools/b.sh"]},
+            {"id":"run","run":["/bin/sh","tools/b.sh"]}]}},"env":{"pass":["PATH"]}}"#,
+    )
+    .ok();
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let hash = config["sets"][0]["hash"].clone();
+    checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": hash}),
+        )
+        .unwrap();
+    let ran = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let steps = &ran["run"]["result"]["steps"];
+    assert_eq!(steps[0]["verdict"], "pass", "{steps}");
+    assert_eq!(steps[1]["verdict"], "error", "{steps}");
+    assert!(!steps[1]["output"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("evil"));
+}
+
+#[test]
+fn without_a_sandbox_nothing_runs_and_the_reason_says_so() {
+    let (dir, checks) = rig("nosandbox");
+    let marker = dir.join("project/ran").display().to_string();
+    std::fs::write(
+        dir.join("project/.notchling/checks.json"),
+        format!(
+            r#"{{"version":1,"sets":{{"fast":{{"steps":[{{"id":"t","run":["/usr/bin/touch",{marker:?}]}}]}}}}}}"#
+        ),
+    )
+    .ok();
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let hash = config["sets"][0]["hash"].clone();
+    checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": hash}),
+        )
+        .unwrap();
+    checks
+        .sets
+        .sandbox
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    let err = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Forbidden);
+    assert_eq!(err.data.unwrap()["reason"], "no_sandbox");
+    assert!(!dir.join("project/ran").exists());
+    assert_eq!(
+        crate::contract::exit_of_reason("no_sandbox"),
+        Some(crate::contract::REFUSED)
+    );
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn off_macos_an_approved_set_is_refused_with_no_sandbox() {
+    let (dir, checks) = rig("offmac");
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let hash = config["sets"][0]["hash"].clone();
+    checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": hash}),
+        )
+        .unwrap();
+    let err = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Forbidden);
+    assert_eq!(err.data.unwrap()["reason"], "no_sandbox");
+}
+
+#[test]
+fn for_layout_denies_the_data_folder_the_socket_and_home_secrets() {
+    let dir = temp("layout");
+    let layout = crate::layout::Layout {
+        claude_dir: dir.join("claude"),
+        data_dir: dir.join("data"),
+        socket: dir.join("data/notchling.sock"),
+        socket_given: true,
+        fixture: true,
+    };
+    let checks = ChecksOps::for_layout(&layout);
+    let deny = &checks.sets.deny;
+    assert!(deny.contains(&layout.data_dir));
+    assert!(deny.contains(&layout.socket));
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return;
+    };
+    for rel in [
+        ".ssh",
+        ".aws",
+        ".netrc",
+        ".config/gh",
+        ".gnupg",
+        ".docker/config.json",
+        ".kube",
+        ".claude.json",
+        ".claude",
+        ".codex",
+        ".gemini",
+        "Library/Keychains",
+    ] {
+        assert!(deny.contains(&home.join(rel)), "{rel}");
+    }
+}

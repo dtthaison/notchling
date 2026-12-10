@@ -128,6 +128,7 @@ struct State {
     asks: AskFeed,
     reloads: ReloadFeed,
     opens: Vec<PathBuf>,
+    settings_opens: Vec<String>,
     catalog: HashMap<CatalogTool, Vec<ModelInfo>>,
     catalog_generation: u64,
     answered: HashSet<String>,
@@ -234,6 +235,13 @@ impl Shared {
                 if let Some(path) = event.data.get("path").and_then(Value::as_str) {
                     let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                     state.opens.push(PathBuf::from(path));
+                    state.generation += 1;
+                }
+            }
+            topics::SETTINGS_OPEN => {
+                if let Some(key) = event.data.get("key").and_then(Value::as_str) {
+                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    state.settings_opens.push(key.to_owned());
                     state.generation += 1;
                 }
             }
@@ -345,6 +353,7 @@ impl SessionSource {
                     asks: AskFeed::default(),
                     reloads: ReloadFeed::default(),
                     opens: Vec::new(),
+                    settings_opens: Vec::new(),
                     catalog: HashMap::new(),
                     catalog_generation: 0,
                     answered: HashSet::new(),
@@ -448,6 +457,14 @@ impl SessionSource {
         match state.opens.is_empty() {
             true => None,
             false => Some(state.opens.remove(0)),
+        }
+    }
+
+    pub fn take_settings_open(&self) -> Option<String> {
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        match state.settings_opens.is_empty() {
+            true => None,
+            false => Some(state.settings_opens.remove(0)),
         }
     }
 

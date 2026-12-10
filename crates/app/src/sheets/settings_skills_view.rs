@@ -90,8 +90,16 @@ fn skill_row(
     a: Appearance,
 ) -> Div {
     let row = row_shell(a, false)
-        .child(label(&line.name, TypeRole::Mono, Ink::Text, a).flex_1())
-        .child(state_tag(line.state, a));
+        .child(
+            label(&line.name, TypeRole::Mono, Ink::Text, a)
+                .flex_1()
+                .min_w(px(0.0))
+                .elide()
+                .when(line.state == SkillState::OutOfDate, |name| {
+                    name.debug_selector(|| "skill-stale-name".to_owned())
+                }),
+        )
+        .child(state_tag(line.state, a).flex_shrink_0());
     if line.state != SkillState::OutOfDate {
         return row;
     }
@@ -101,38 +109,55 @@ fn skill_row(
         let (handler, line) = (handler.clone(), line.clone());
         Rc::new(move |_, _, cx| handler(tool, line.clone(), cx))
     };
-    let row = row
-        .child(action(
-            SharedString::from(format!("{id}-preview")),
-            if preview.is_some() {
-                t::settings::skill_hide_changes()
-            } else {
-                t::settings::skill_show_changes()
-            },
-            ButtonKind::Ghost,
-            true,
-            &make(&h.preview),
-            a,
-        ))
-        .child(action(
-            SharedString::from(format!("{id}-update")),
-            t::settings::skill_update(),
-            ButtonKind::Secondary,
-            page.skills.can_reinstall() && !page.busy && line.after.is_some(),
-            &make(&h.update),
-            a,
-        ));
-    div().child(row).children(preview.map(|(_, text)| {
-        scrollable(
+    let actions = div()
+        .flex()
+        .justify_end()
+        .items_center()
+        .gap(px(12.0))
+        .px(px(14.0))
+        .pb(px(8.0))
+        .child(
             div()
-                .id(SharedString::from(format!("{id}-diff")))
-                .max_h(px(220.0))
-                .overflow_y_scroll()
-                .px(px(14.0))
-                .py(px(8.0))
-                .child(label(text, TypeRole::Mono, Ink::Text, a)),
+                .debug_selector(|| "skill-show-changes".to_owned())
+                .child(action(
+                    SharedString::from(format!("{id}-preview")),
+                    if preview.is_some() {
+                        t::settings::skill_hide_changes()
+                    } else {
+                        t::settings::skill_show_changes()
+                    },
+                    ButtonKind::Ghost,
+                    true,
+                    &make(&h.preview),
+                    a,
+                )),
         )
-    }))
+        .child(
+            div()
+                .debug_selector(|| "skill-update".to_owned())
+                .child(action(
+                    SharedString::from(format!("{id}-update")),
+                    t::settings::skill_update(),
+                    ButtonKind::Secondary,
+                    page.skills.can_reinstall() && !page.busy && line.after.is_some(),
+                    &make(&h.update),
+                    a,
+                )),
+        );
+    div()
+        .child(row)
+        .child(actions)
+        .children(preview.map(|(_, text)| {
+            scrollable(
+                div()
+                    .id(SharedString::from(format!("{id}-diff")))
+                    .max_h(px(220.0))
+                    .overflow_y_scroll()
+                    .px(px(14.0))
+                    .py(px(8.0))
+                    .child(label(text, TypeRole::Mono, Ink::Text, a)),
+            )
+        }))
 }
 
 fn tool_rows(
@@ -175,12 +200,17 @@ fn skills_section(
     }
     if let SkillsShown::Found { tools, .. } = page.skills {
         out = out.child(
-            card(a).flex().flex_col().overflow_hidden().children(
-                tools
-                    .iter()
-                    .enumerate()
-                    .map(|(i, g)| tool_rows(g, i == 0, page, h, a)),
-            ),
+            card(a)
+                .debug_selector(|| "skills-tools-card".to_owned())
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .children(
+                    tools
+                        .iter()
+                        .enumerate()
+                        .map(|(i, g)| tool_rows(g, i == 0, page, h, a)),
+                ),
         );
     }
     let enabled = page.skills.can_reinstall() && !page.busy;
@@ -199,7 +229,7 @@ fn skills_section(
     ));
     if let Some((text, failed)) = beside_button(page.skills, page.result) {
         let ink = if failed { Ink::Needs } else { Ink::TextMuted };
-        buttons = buttons.child(label(&text, TypeRole::Meta, ink, a).flex_1());
+        buttons = buttons.child(label(&text, TypeRole::Meta, ink, a).flex_1().min_w(px(0.0)));
     }
     out.child(buttons)
         .child(note(t::settings::skills_footer(), a))
@@ -226,7 +256,11 @@ fn choice_row(c: &ChoiceLine, a: Appearance) -> Div {
                 .flex()
                 .items_center()
                 .gap(px(12.0))
-                .child(label(&c.model, TypeRole::Mono, model_ink, a).flex_1())
+                .child(
+                    label(&c.model, TypeRole::Mono, model_ink, a)
+                        .flex_1()
+                        .min_w(px(0.0)),
+                )
                 .child(source_tag(c.source, a)),
         )
         .child(label(&c.tool_effort, TypeRole::Meta, Ink::TextMuted, a));

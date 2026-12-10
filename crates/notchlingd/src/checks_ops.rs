@@ -16,23 +16,52 @@ pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 pub struct ChecksOps {
     kept: Mutex<BTreeMap<String, Scorecard>>,
     clock: Clock,
+    pub(crate) sets: crate::checks_sets::Sets,
 }
 
 impl ChecksOps {
     pub fn new(clock: Clock) -> Arc<ChecksOps> {
+        ChecksOps::with_data(clock, None, None)
+    }
+
+    pub fn with_data(
+        clock: Clock,
+        data_dir: Option<&Path>,
+        socket: Option<&Path>,
+    ) -> Arc<ChecksOps> {
+        ChecksOps::build(clock, data_dir, socket, None)
+    }
+
+    pub fn build(
+        clock: Clock,
+        data_dir: Option<&Path>,
+        socket: Option<&Path>,
+        home: Option<&Path>,
+    ) -> Arc<ChecksOps> {
         Arc::new(ChecksOps {
             kept: Mutex::new(BTreeMap::new()),
             clock,
+            sets: crate::checks_sets::Sets::new(data_dir, socket, home),
         })
     }
 
-    pub fn for_daemon() -> Arc<ChecksOps> {
-        ChecksOps::new(Arc::new(|| {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or(0)
-        }))
+    pub fn now_iso(&self) -> String {
+        iso8601((self.clock)())
+    }
+
+    pub fn for_layout(layout: &crate::layout::Layout) -> Arc<ChecksOps> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        ChecksOps::build(
+            Arc::new(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0)
+            }),
+            Some(&layout.data_dir),
+            Some(&layout.socket),
+            home.as_deref(),
+        )
     }
 
     fn scan_path(&self, root: &Path) -> Scorecard {
@@ -103,13 +132,20 @@ pub fn project_path(args: &Value) -> Result<Option<PathBuf>, ApiError> {
 impl OpGroup for ChecksOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::CHECKS_SCAN | ops::CHECKS_SCORECARD => Some(OpSpec::AGENT_READ),
+            ops::CHECKS_SCAN | ops::CHECKS_SCORECARD | ops::CHECKS_CONFIG_GET => {
+                Some(OpSpec::AGENT_READ)
+            }
+            ops::CHECKS_RUN => Some(OpSpec::AGENT_ACTS),
+            ops::CHECKS_CONFIG_APPROVE => Some(OpSpec::APP),
             _ => None,
         }
     }
 
-    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
+            ops::CHECKS_CONFIG_GET => self.config_op(args),
+            ops::CHECKS_CONFIG_APPROVE => self.approve_op(caller, args),
+            ops::CHECKS_RUN => self.run_op(args),
             ops::CHECKS_SCAN => self.scan_op(args),
             ops::CHECKS_SCORECARD => self.scorecard_op(args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),

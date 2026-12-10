@@ -27,7 +27,7 @@ Lists every setting: its key, title, value, what it takes, and who may change it
 - `ask`: you may ask for it; the user allows or denies the change in Notchling's Inbox, on the Mac or a paired phone.
 - `never`: only the user changes it, in Notchling. That covers the daemon's switches (`'{binary}' switches` lists them), logins, and anything that would give an agent more power. Don't look for a way around it: tell the user where to change it.
 
-`'{binary}' settings get <key>` shows one setting. Add `--json` to either for machine-readable output.
+`'{binary}' settings get <key>` shows one setting, and `'{binary}' settings list --find <words>` the settings whose title, description or key hold every word. `'{binary}' settings open <key>` opens Settings on the Mac at that setting, to show the user where it is. Add `--json` to any of them for machine-readable output.
 
 ## 2. Change it
 

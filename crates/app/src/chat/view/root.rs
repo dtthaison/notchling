@@ -17,6 +17,9 @@ impl Render for ChatView {
                 view.open_file(path, window, cx)
             });
         }
+        if let Some(key) = self.source.take_settings_open() {
+            cx.defer_in(window, move |view, _, cx| view.show_settings_at(&key, cx));
+        }
         self.keys.hold(window, cx);
         if let Some(text) = self.slash_preview.clone() {
             if self.selected_session().is_some() && self.tools.editor.read(cx).text() != text {

@@ -26,8 +26,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling secrets [words] [--json] [--socket <path>]` | `vault.find` (agent) | none | 0 1 2 3 4 |
 | `notchling secret [--json] <name>[,<name>…] -- <command> [args…]` | `vault.use` (agent, acts) | by_entry | 0 125 126 127 |
 | `notchling secret-request <name> [--kind token|login --url --note --how --expires YYYY-MM-DD] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `vault.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling settings list [--json]` | `settings.list` (agent) | none | 0 1 2 3 4 |
+| `notchling settings list [--find <words>] [--json]` | `settings.list` (agent) | none | 0 1 2 3 4 |
 | `notchling settings get <key> [--json]` | `settings.get` (agent) | none | 0 1 2 3 4 |
+| `notchling settings open <key> [--json]` | `settings.open` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling settings set <key> <value> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `settings.set` (agent, acts), `settings.asked` (agent, acts) | by_key_class | 0 1 2 3 4 5 6 7 124 |
 | `notchling switch on <acting|bridge|accounts|vault|install|cluster|machines|bots> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `switch.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling switch off <acting|bridge|accounts|vault|install|cluster|machines|bots> [--json]` | `switch.off` (agent, acts) | none | 0 1 2 3 4 |
@@ -199,6 +200,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]` | `delivery.train.log` (agent) | none | 0 1 2 3 4 |
 | `notchling checks scan [<path>] [--json] [--socket <path>]` | `checks.scan` (agent) | none | 0 1 2 3 4 |
 | `notchling checks scorecard [<path>] [--json] [--socket <path>]` | `checks.scorecard` (agent) | none | 0 1 2 3 4 |
+| `notchling checks config [<path>] [--json] [--socket <path>]` | `checks.config.get` (agent) | none | 0 1 2 3 4 |
+| `notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]` | `checks.run` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]` | `checks.config.approve` (app, acts) | none | 0 1 2 3 4 |
 
 ## Planned
 

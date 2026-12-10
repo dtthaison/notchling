@@ -52,7 +52,11 @@ fn row(line: &HookLine, first: bool, a: Appearance) -> Div {
                 .flex()
                 .items_center()
                 .gap(px(12.0))
-                .child(label(&line.title, TypeRole::Body, Ink::Text, a).flex_1())
+                .child(
+                    label(&line.title, TypeRole::Body, Ink::Text, a)
+                        .flex_1()
+                        .min_w(px(0.0)),
+                )
                 .children(state(line, a)),
         )
         .child(label(

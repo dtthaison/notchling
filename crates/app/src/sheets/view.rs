@@ -835,6 +835,7 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
                     .with_page(page(which))
                     .with_tool(tool(which))
                     .with_values(values(which))
+                    .with_query(super::renders::query(which))
                     .with_sidecar(sidecar(which));
                 let view = if which == Shown::SettingsCluster {
                     view.with_cluster(Arc::new(crate::cluster::feed::ClusterFeed::fixed(
