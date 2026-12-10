@@ -33,7 +33,7 @@ fn line_row(index: usize, line: &Line, chat: &WeakEntity<ChatView>, a: Appearanc
     };
     let mut actions = div().flex().items_center().gap(px(4.0));
     if line.can_sign_in() {
-        let name = line.name.clone();
+        let line = line.clone();
         let chat = chat.clone();
         actions = actions.child(
             button(
@@ -44,7 +44,7 @@ fn line_row(index: usize, line: &Line, chat: &WeakEntity<ChatView>, a: Appearanc
                 a,
             )
             .on_click(move |_, _, cx| {
-                chat.update(cx, |this, cx| this.mcp_sign_in_open(&name, cx))
+                chat.update(cx, |this, cx| this.mcp_sign_in_open(&line, cx))
                     .ok();
             }),
         );
@@ -123,6 +123,23 @@ pub fn content(section: &Section, chat: &WeakEntity<ChatView>, a: Appearance) ->
     let mut column = div().flex().flex_col().gap(px(6.0));
     if let Some(note) = &section.note {
         column = column.child(empty(note, a));
+    }
+    if section.retry {
+        let chat = chat.clone();
+        column = column.child(
+            div().flex().child(
+                button(
+                    "mcp-details-retry",
+                    t::chat::retry(),
+                    ButtonKind::Ghost,
+                    PartState::Rest,
+                    a,
+                )
+                .on_click(move |_, _, cx| {
+                    chat.update(cx, |this, cx| this.mcp_stale(cx)).ok();
+                }),
+            ),
+        );
     }
     for (index, line) in section.lines.iter().enumerate() {
         column = column.child(line_row(index, line, chat, a));

@@ -407,6 +407,7 @@ pub fn mcp_section() -> crate::chat::mcp_servers::Section {
     Section {
         title: "MCP Servers".to_owned(),
         note: None,
+        retry: false,
         lines: vec![
             line("docs", "npx docs-server", Dot::Connected, ""),
             line("notion", "mcp.notion.com", Dot::NeedsSignIn, ""),

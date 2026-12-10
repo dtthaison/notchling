@@ -99,6 +99,7 @@ pub struct State {
     pub phase: Phase,
     pub lines: Vec<Line>,
     pub stale: bool,
+    pub generation: u64,
 }
 
 impl State {
@@ -106,20 +107,25 @@ impl State {
         let Some(folder) = folder else {
             return false;
         };
-        self.phase != Phase::Loading && (self.folder.as_deref() != Some(folder) || self.stale)
+        if self.folder.as_deref() != Some(folder) {
+            return true;
+        }
+        self.phase != Phase::Loading && self.stale
     }
 
-    pub fn begin(&mut self, folder: &str) {
+    pub fn begin(&mut self, folder: &str) -> u64 {
         if self.folder.as_deref() != Some(folder) {
             self.lines.clear();
         }
         self.folder = Some(folder.to_owned());
         self.phase = Phase::Loading;
         self.stale = false;
+        self.generation += 1;
+        self.generation
     }
 
-    pub fn arrived(&mut self, folder: &str, reply: Result<Value, String>) {
-        if self.folder.as_deref() != Some(folder) {
+    pub fn arrived(&mut self, folder: &str, generation: u64, reply: Result<Value, String>) {
+        if self.folder.as_deref() != Some(folder) || self.generation != generation {
             return;
         }
         match reply {
@@ -127,8 +133,39 @@ impl State {
                 self.lines = lines_of(&reply);
                 self.phase = Phase::Ready;
             }
-            Err(_) => self.phase = Phase::Failed,
+            Err(_) => {
+                self.lines.clear();
+                self.phase = Phase::Failed;
+            }
         }
+    }
+
+    pub fn owned(&self, folder: Option<&str>, name: &str, scope: Option<&str>) -> Option<Line> {
+        let folder = folder?;
+        let shown = matches!(self.phase, Phase::Ready | Phase::Loading);
+        if !shown || self.folder.as_deref() != Some(folder) {
+            return None;
+        }
+        self.lines
+            .iter()
+            .find(|l| l.name == name && l.scope.as_deref() == scope)
+            .cloned()
+    }
+
+    pub fn target(
+        &self,
+        folder: Option<&str>,
+        name: &str,
+        scope: Option<&str>,
+    ) -> Option<(Line, String)> {
+        let line = self.owned(folder, name, scope)?;
+        let dir = std::path::Path::new(folder?);
+        (dir.is_absolute() && dir.is_dir()).then(|| (line, dir.to_string_lossy().into_owned()))
+    }
+
+    pub fn remove_for(&self, folder: Option<&str>, line: &Line) -> Option<Request> {
+        let (line, folder) = self.target(folder, &line.name, line.scope.as_deref())?;
+        Some(remove_request(&line, &folder))
     }
 
     pub fn section(&self) -> Section {
@@ -144,6 +181,7 @@ impl State {
                 }
                 _ => None,
             },
+            retry: self.phase == Phase::Failed,
             lines: self.lines.clone(),
         }
     }
@@ -153,6 +191,7 @@ impl State {
 pub struct Section {
     pub title: String,
     pub note: Option<String>,
+    pub retry: bool,
     pub lines: Vec<Line>,
 }
 
