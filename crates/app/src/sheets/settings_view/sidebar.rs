@@ -349,6 +349,7 @@ impl SettingsView {
                 list = list.children(self.organizations_page());
                 list = list.children(self.costs_page());
                 list = list.children(self.delivery_page());
+                list = list.children(self.checks_page());
                 if page == Page::Costs {
                     list = list.child(self.render_skills(read, n + 1, a, cx));
                 }

@@ -37,6 +37,7 @@ const TITLE_MIN: f32 = 140.0;
 type Paged = Vec<(Page, Section)>;
 
 mod agent;
+mod checks;
 mod chrome;
 mod cluster;
 mod costs;
@@ -81,6 +82,7 @@ pub struct SettingsView {
     costs: Option<Entity<crate::costs::view::CostsView>>,
     costs_setup: Option<Entity<crate::costs::setup_view::SetupView>>,
     delivery: Option<Entity<crate::delivery::view::DeliveryView>>,
+    checks: Option<Entity<crate::checks::view::ChecksView>>,
     claude_dir: Option<std::path::PathBuf>,
     sidecar: sidecar::SidecarUi,
     semantic: Option<Value>,
@@ -145,6 +147,7 @@ impl SettingsView {
             costs: None,
             costs_setup: None,
             delivery: None,
+            checks: None,
             claude_dir: None,
             sidecar: sidecar::SidecarUi::default(),
             semantic: None,
@@ -236,6 +239,7 @@ impl SettingsView {
         }
         if page == Page::Delivery {
             self.show_delivery(cx);
+            self.show_checks(cx);
         }
         if page == Page::Activity {
             match &self.activity {

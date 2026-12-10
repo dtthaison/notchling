@@ -1,0 +1,420 @@
+{
+  "project": "go",
+  "detectorVersion": 1,
+  "stacks": [
+    "go"
+  ],
+  "packages": [
+    {
+      "path": ".",
+      "stack": "go",
+      "items": [
+        {
+          "item": "format",
+          "state": "present"
+        },
+        {
+          "item": "lint",
+          "state": "present"
+        },
+        {
+          "item": "types",
+          "state": "present"
+        },
+        {
+          "item": "import-boundaries",
+          "state": "present"
+        },
+        {
+          "item": "dead-code",
+          "state": "present"
+        },
+        {
+          "item": "dependency-policy",
+          "state": "present"
+        },
+        {
+          "item": "unit",
+          "state": "present"
+        },
+        {
+          "item": "integration",
+          "state": "missing"
+        },
+        {
+          "item": "golden",
+          "state": "missing"
+        },
+        {
+          "item": "property",
+          "state": "present"
+        },
+        {
+          "item": "fuzz",
+          "state": "present"
+        },
+        {
+          "item": "mutation",
+          "state": "missing"
+        },
+        {
+          "item": "assertions",
+          "state": "missing"
+        },
+        {
+          "item": "tracing",
+          "state": "missing"
+        },
+        {
+          "item": "lockfile",
+          "state": "present"
+        },
+        {
+          "item": "hermetic",
+          "state": "missing"
+        },
+        {
+          "item": "toolchain-pin",
+          "state": "present"
+        }
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "id": "L1-shape",
+      "state": "partial",
+      "items": [
+        {
+          "item": "build-entry",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "go.mod"
+            }
+          ]
+        },
+        {
+          "item": "agent-index",
+          "core": true,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "feature-map",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "file-size-limit",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L2-static",
+      "state": "good",
+      "items": [
+        {
+          "item": "format",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".golangci.yml",
+              "line": 3,
+              "text": "- gofumpt"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "lint",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".golangci.yml"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "types",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "go.mod"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "import-boundaries",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".golangci.yml",
+              "line": 4,
+              "text": "- depguard"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "dead-code",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".golangci.yml",
+              "line": 5,
+              "text": "- unused"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "dependency-policy",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".github/workflows/go.yml",
+              "line": 7,
+              "text": "- run: govulncheck ./..."
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        }
+      ]
+    },
+    {
+      "id": "L3-tests",
+      "state": "good",
+      "items": [
+        {
+          "item": "unit",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "svc_test.go"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "integration",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "golden",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "property",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "go.mod",
+              "line": 7,
+              "text": "require pgregory.net/rapid v1.1.0"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "fuzz",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "svc_test.go",
+              "line": 11,
+              "text": "func FuzzAdd(f *testing.F) {"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "mutation",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "contract",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L4-formal",
+      "state": "optional",
+      "items": [
+        {
+          "item": "formal",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L5-runtime",
+      "state": "optional",
+      "items": [
+        {
+          "item": "assertions",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "tracing",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "record-replay",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "feature-flags",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L6-loop",
+      "state": "partial",
+      "items": [
+        {
+          "item": "ci-gate",
+          "core": true,
+          "state": "partial",
+          "evidence": [
+            {
+              "file": ".github/workflows/go.yml"
+            }
+          ]
+        },
+        {
+          "item": "lockfile",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "go.sum"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "hermetic",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "toolchain-pin",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "go.mod",
+              "line": 5,
+              "text": "toolchain go1.23.2"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "fast-loop",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L7-judgment",
+      "state": "none",
+      "items": [
+        {
+          "item": "rules",
+          "core": true,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "skills",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "review",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "rules-evaluated",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "good": 2,
+    "partial": 2,
+    "of": 7
+  },
+  "gateReady": false,
+  "filesCut": false
+}

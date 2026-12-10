@@ -1,9 +1,8 @@
 use gpui::{AppContext, Context};
 
 use super::ChatView;
-use crate::acting::Request;
 use crate::chat::data::Tool;
-use crate::chat::mcp_servers::{list_request, remove_request, Line};
+use crate::chat::mcp_servers::{list_request, Line};
 use crate::chat::worktrees::session_folder;
 use crate::sheets::mcp_add::Card;
 use crate::sheets::mcp_add_view::{McpAddView, McpChanged, WIDTH};
@@ -39,8 +38,15 @@ impl ChatView {
         self.mcp_show(card, cx);
     }
 
-    pub(super) fn mcp_sign_in_open(&mut self, name: &str, cx: &mut Context<Self>) {
-        let card = Card::signing_in(self.mcp_folder(None), name);
+    pub(super) fn mcp_sign_in_open(&mut self, line: &Line, cx: &mut Context<Self>) {
+        let selected = self.selected_folder();
+        let Some((line, folder)) =
+            self.mcp
+                .target(selected.as_deref(), &line.name, line.scope.as_deref())
+        else {
+            return;
+        };
+        let card = Card::signing_in(Some(folder), &line.name);
         self.mcp_show(card, cx);
     }
 
@@ -62,7 +68,7 @@ impl ChatView {
         let Some(folder) = folder else {
             return;
         };
-        self.mcp.begin(&folder);
+        let generation = self.mcp.begin(&folder);
         let actions = self.acts(cx).actions;
         let request = list_request(&folder);
         cx.spawn(async move |this, cx| {
@@ -71,7 +77,7 @@ impl ChatView {
                 .spawn(async move { actions.read(&request) })
                 .await;
             this.update(cx, |view, cx| {
-                view.mcp.arrived(&folder, reply);
+                view.mcp.arrived(&folder, generation, reply);
                 cx.notify();
                 view.mcp_ask(cx);
             })
@@ -82,11 +88,11 @@ impl ChatView {
     }
 
     pub(super) fn mcp_remove(&mut self, line: &Line, cx: &mut Context<Self>) {
-        let Some(folder) = self.mcp.folder.clone() else {
+        let selected = self.selected_folder();
+        let Some(request) = self.mcp.remove_for(selected.as_deref(), line) else {
             return;
         };
         let actions = self.acts(cx).actions;
-        let request: Request = remove_request(line, &folder);
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()

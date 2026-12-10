@@ -5,6 +5,7 @@ pub mod awake;
 pub mod bots;
 pub mod bridge;
 pub mod catalog;
+pub mod checks;
 pub mod chrome;
 pub mod claude_mcp;
 pub mod cluster;
