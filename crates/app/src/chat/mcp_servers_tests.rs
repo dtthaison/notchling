@@ -76,3 +76,61 @@ fn the_section_says_when_there_is_nothing() {
     assert_eq!(s.section().note.as_deref(), Some("No MCP servers."));
     assert_eq!(s.section().title, "MCP Servers");
 }
+
+#[test]
+fn a_failed_read_shows_no_servers_and_acts_on_none() {
+    let mut s = State::default();
+    s.begin("/a");
+    s.arrived("/a", Ok(reply()));
+    assert!(s.owned(Some("/a"), "notion", Some("local")).is_some());
+    s.stale = true;
+    s.begin("/a");
+    s.arrived("/a", Err("slow".into()));
+    assert!(s.section().lines.is_empty());
+    assert!(s.owned(Some("/a"), "notion", Some("local")).is_none());
+}
+
+#[test]
+fn sign_in_and_remove_only_reach_lines_of_the_selected_folder() {
+    let mut s = State::default();
+    s.begin("/a");
+    s.arrived("/a", Ok(reply()));
+    assert!(s.owned(Some("/a"), "notion", Some("local")).is_some());
+    assert!(s.owned(Some("/a"), "notion", Some("user")).is_none());
+    assert!(s.owned(Some("/b"), "notion", Some("local")).is_none());
+    assert!(s.owned(None, "notion", Some("local")).is_none());
+    s.begin("/b");
+    s.arrived("/a", Ok(reply()));
+    assert!(s.owned(Some("/a"), "notion", Some("local")).is_none());
+    assert!(s.owned(Some("/b"), "notion", Some("local")).is_none());
+}
+
+#[test]
+fn switching_to_a_folder_whose_read_fails_never_shows_the_other_folders_servers() {
+    let mut s = State::default();
+    s.begin("/a");
+    s.arrived("/a", Ok(reply()));
+    assert!(!s.section().lines.is_empty());
+    assert!(s.wants(Some("/b")));
+    s.begin("/b");
+    assert!(s.section().lines.is_empty());
+    s.arrived("/b", Err("slow".into()));
+    let section = s.section();
+    assert!(section.lines.is_empty());
+    assert!(section.note.is_some());
+    assert!(section.retry);
+    assert!(s.owned(Some("/b"), "notion", Some("local")).is_none());
+    assert!(s.owned(Some("/a"), "notion", Some("local")).is_none());
+}
+
+#[test]
+fn retry_asks_again_for_the_same_folder() {
+    let mut s = State::default();
+    s.begin("/a");
+    s.arrived("/a", Err("slow".into()));
+    assert!(!s.wants(Some("/a")));
+    s.stale = true;
+    assert!(s.wants(Some("/a")));
+    s.begin("/a");
+    assert!(!s.section().retry);
+}

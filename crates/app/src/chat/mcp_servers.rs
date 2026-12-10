@@ -127,8 +127,22 @@ impl State {
                 self.lines = lines_of(&reply);
                 self.phase = Phase::Ready;
             }
-            Err(_) => self.phase = Phase::Failed,
+            Err(_) => {
+                self.lines.clear();
+                self.phase = Phase::Failed;
+            }
         }
+    }
+
+    pub fn owned(&self, folder: Option<&str>, name: &str, scope: Option<&str>) -> Option<Line> {
+        let folder = folder?;
+        if self.phase != Phase::Ready || self.folder.as_deref() != Some(folder) {
+            return None;
+        }
+        self.lines
+            .iter()
+            .find(|l| l.name == name && l.scope.as_deref() == scope)
+            .cloned()
     }
 
     pub fn section(&self) -> Section {
@@ -144,6 +158,7 @@ impl State {
                 }
                 _ => None,
             },
+            retry: self.phase == Phase::Failed,
             lines: self.lines.clone(),
         }
     }
@@ -153,6 +168,7 @@ impl State {
 pub struct Section {
     pub title: String,
     pub note: Option<String>,
+    pub retry: bool,
     pub lines: Vec<Line>,
 }
 

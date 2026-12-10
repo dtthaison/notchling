@@ -39,7 +39,15 @@ impl ChatView {
         self.mcp_show(card, cx);
     }
 
-    pub(super) fn mcp_sign_in_open(&mut self, name: &str, cx: &mut Context<Self>) {
+    pub(super) fn mcp_sign_in_open(&mut self, line: &Line, cx: &mut Context<Self>) {
+        let selected = self.selected_folder();
+        let Some(line) = self
+            .mcp
+            .owned(selected.as_deref(), &line.name, line.scope.as_deref())
+        else {
+            return;
+        };
+        let name = line.name.as_str();
         let card = Card::signing_in(self.mcp_folder(None), name);
         self.mcp_show(card, cx);
     }
@@ -82,11 +90,17 @@ impl ChatView {
     }
 
     pub(super) fn mcp_remove(&mut self, line: &Line, cx: &mut Context<Self>) {
-        let Some(folder) = self.mcp.folder.clone() else {
+        let Some(folder) = self.selected_folder() else {
+            return;
+        };
+        let Some(line) = self
+            .mcp
+            .owned(Some(&folder), &line.name, line.scope.as_deref())
+        else {
             return;
         };
         let actions = self.acts(cx).actions;
-        let request: Request = remove_request(line, &folder);
+        let request: Request = remove_request(&line, &folder);
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
