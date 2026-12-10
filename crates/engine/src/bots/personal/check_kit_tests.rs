@@ -1,4 +1,6 @@
-use super::check_kit::{check_brief, feedback, verdict, CheckIssue, Verdict, MAX_RETRIES};
+use super::check_kit::{
+    check_brief, feedback, fetched_in, verdict, CheckIssue, Verdict, MAX_RETRIES,
+};
 
 fn fetched() -> Vec<String> {
     vec![
@@ -58,4 +60,23 @@ fn a_failed_check_goes_back_at_most_twice_then_ends_with_issues() {
     assert_eq!(verdict(&issues, 1), Verdict::Again { attempt: 2 });
     assert_eq!(verdict(&issues, MAX_RETRIES), Verdict::EndWithIssues);
     assert_eq!(feedback(&issues), "- The brief is empty.");
+}
+
+#[test]
+fn fetched_links_come_from_the_runs_web_fetch_calls_only() {
+    let transcript = [
+        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"WebFetch","input":{"url":"https://example.com/w","prompt":"x"}}]}}"#,
+        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"url":"https://example.com/other"}}]}}"#,
+        r#"{"type":"user","message":{"content":"see https://example.com/said"}}"#,
+        "not json",
+        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"WebFetch","input":{"url":"https://example.com/w"}}]}}"#,
+    ]
+    .join("\n");
+    let read = fetched_in(&transcript);
+    assert_eq!(read, vec!["https://example.com/w".to_string()]);
+    let brief = "- Rain at noon. https://example.com/w\n- Trains late. https://example.com/said";
+    assert_eq!(
+        check_brief(brief, &read),
+        vec![CheckIssue::UnreadLink("https://example.com/said".into())]
+    );
 }

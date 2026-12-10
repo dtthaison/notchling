@@ -68,6 +68,7 @@ pub struct PersonalOps {
     sweep_errors: Mutex<Vec<String>>,
     skill_home: OnceLock<PathBuf>,
     notify: OnceLock<runner::Notify>,
+    fetched: OnceLock<runner::Fetched>,
 }
 
 fn refused(e: &PersonalError) -> ApiError {
@@ -186,6 +187,7 @@ impl PersonalOps {
             sweep_errors: Mutex::new(Vec::new()),
             skill_home: OnceLock::new(),
             notify: OnceLock::new(),
+            fetched: OnceLock::new(),
         })
     }
 

@@ -79,9 +79,112 @@ fn a_brief_that_fails_its_checks_goes_back_to_the_brain_then_passes() {
         stale_after_ms: routines::DEFAULT_STALE_MS,
     };
     assert_eq!(prompt_of(&routine), "/morning-brief");
-    let (reply, issues) = run_routine(&fake, &home, &routine, "h");
-    assert_eq!(reply, "- Rain at noon. https://example.com/w");
-    assert!(issues.is_empty());
+    let ran = run_routine(&fake, &home, &routine, "h", None, None);
+    assert_eq!(ran.reply, "- Rain at noon. https://example.com/w");
+    assert!(ran.issues.is_empty());
+}
+
+fn brief() -> Routine {
+    Routine {
+        id: "morning-brief".into(),
+        cron: "0 7 * * *".into(),
+        tz: "UTC".into(),
+        prompt: None,
+        skills: vec!["morning-brief".into()],
+        skip: Vec::new(),
+        stale_after_ms: routines::DEFAULT_STALE_MS,
+    }
+}
+
+#[test]
+fn a_link_the_run_did_not_read_sends_the_brief_back() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let (home, _) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
+    let fake = FakeSpawner::new(vec![
+        vec![
+            BrainEvent::Accepted {
+                session: Some("s1".into()),
+            },
+            BrainEvent::Text(
+                "- Rain. https://example.com/w\n- Trains. https://example.com/t".into(),
+            ),
+            BrainEvent::Done,
+        ],
+        vec![
+            BrainEvent::Accepted {
+                session: Some("s2".into()),
+            },
+            BrainEvent::Text("- Rain. https://example.com/w".into()),
+            BrainEvent::Done,
+        ],
+    ]);
+    let asked: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let fetched: Fetched = Arc::new(move |_root: &Path, session: &str| {
+        seen.lock().expect("asked").push(session.to_string());
+        Some(vec!["https://example.com/w".to_string()])
+    });
+    let ran = run_routine(&fake, &home, &brief(), "h", None, Some(&fetched));
+    assert_eq!(ran.reply, "- Rain. https://example.com/w");
+    assert!(ran.issues.is_empty());
+    assert_eq!(*asked.lock().expect("asked"), vec!["s1", "s2"]);
+    let sent = fake.sent();
+    assert_eq!(sent.len(), 2);
+    assert!(sent[1].0.contains("https://example.com/t"));
+    let unknown = FakeSpawner::new(vec![vec![
+        BrainEvent::Text("- Trains. https://example.com/t".into()),
+        BrainEvent::Done,
+    ]]);
+    let ran = run_routine(&unknown, &home, &brief(), "h", None, Some(&fetched));
+    assert!(ran.issues.is_empty());
+}
+
+#[test]
+fn a_routine_takes_its_brain_from_the_pool_like_a_chat_turn() {
+    use notchling_engine::bots::personal::brain::Choice;
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let (home, st) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
+    let def = personal::definition(&home).expect("def");
+    let (hash, none) = ops.routine_brain(&home, &st, &def, 2_000).expect("no pool");
+    assert!(!hash.is_empty());
+    assert!(none.is_none());
+    let choice = |tool: &str| Choice {
+        tool: tool.into(),
+        account: "a".into(),
+        model: "m".into(),
+        effort: "high".into(),
+        window: None,
+    };
+    ops.bind_pool(Arc::new(move |_role: &str, _now: i64| {
+        Ok((vec![choice("claude"), choice("codex")], Vec::new()))
+    }));
+    let (_, picked) = ops.routine_brain(&home, &st, &def, 2_000).expect("pool");
+    assert!(picked.is_some());
+    let fake = FakeSpawner::new(vec![vec![
+        BrainEvent::Text("Half".into()),
+        BrainEvent::Limit {
+            reset_at: Some(9_000),
+        },
+    ]]);
+    let ran = run_routine(&fake, &home, &brief(), &hash, picked.as_ref(), None);
+    assert_eq!(ran.limit, Some(Some(9_000)));
+}
+
+#[test]
+fn a_pool_that_cannot_be_read_stops_the_routine_before_a_brain_starts() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let (home, st) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
+    let def = personal::definition(&home).expect("def");
+    ops.bind_pool(Arc::new(|_role: &str, _now: i64| {
+        Err("brain_timeout".to_string())
+    }));
+    assert!(ops.routine_brain(&home, &st, &def, 2_000).is_err());
 }
 
 #[test]

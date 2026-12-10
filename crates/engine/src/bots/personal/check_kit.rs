@@ -127,3 +127,41 @@ pub fn feedback(issues: &[CheckIssue]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+const FETCH_TOOLS: [&str; 2] = ["WebFetch", "web_fetch"];
+
+fn fetches(v: &serde_json::Value, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::Object(map) => {
+            let named = map
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|n| FETCH_TOOLS.contains(&n));
+            let used = map.get("type").and_then(serde_json::Value::as_str) == Some("tool_use");
+            if used && named {
+                if let Some(url) = map
+                    .get("input")
+                    .and_then(|i| i.get("url"))
+                    .and_then(serde_json::Value::as_str)
+                {
+                    out.push(url.to_string());
+                }
+            }
+            map.values().for_each(|x| fetches(x, out));
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|x| fetches(x, out)),
+        _ => {}
+    }
+}
+
+pub fn fetched_in(transcript: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in transcript.lines() {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
+            fetches(&v, &mut out);
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}

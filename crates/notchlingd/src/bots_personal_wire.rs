@@ -176,7 +176,23 @@ pub fn notice_item(
     }
 }
 
-pub fn bind_routines(personal: &Arc<PersonalOps>, wired: &Wired) {
+pub fn fetched_reader(projects: PathBuf) -> crate::bots_personal_ops::runner::Fetched {
+    Arc::new(move |root: &std::path::Path, session: &str| {
+        let projects = projects.to_string_lossy();
+        let path = notchling_engine::transcript::locate::find_transcript(
+            &projects,
+            session,
+            &root.to_string_lossy(),
+        )?;
+        let text = std::fs::read_to_string(path).ok()?;
+        Some(notchling_engine::bots::personal::check_kit::fetched_in(
+            &text,
+        ))
+    })
+}
+
+pub fn bind_routines(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
+    personal.bind_fetched(fetched_reader(layout.claude_dir.join("projects")));
     let inbox = wired.inbox.clone();
     personal.bind_notify(Arc::new(move |n| {
         inbox.raise(notice_item(&n), None);
