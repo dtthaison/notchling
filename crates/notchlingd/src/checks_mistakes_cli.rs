@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks mistakes [list] [<path>] [--fingerprint <fp>] [--json] [--socket <path>]\n       notchling checks mistakes propose <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] [--tool <t> --code <c>] [--test <name>] [--job <job> [--step <step>]] [--guard-rule <id>] [--category <c> [--rule <id>]] [--line <text>] [--file <f>] [--file-line <n>] [--run <id>] [--json] [--socket <path>]\n       notchling checks mistakes write|not-now|never <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes ruled <fp> --rule <id> [<path>] [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling checks mistakes [list] [<path>] [--fingerprint <fp>] [--json] [--socket <path>]\n       notchling checks mistakes propose <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] [--tool <t> --code <c>] [--test <name>] [--job <job> [--step <step>]] [--guard-rule <id>] [--category <c> [--rule <id>]] [--line <text>] [--file <f>] [--file-line <n>] [--run <id>] [--json] [--socket <path>]\n       notchling checks mistakes write <fp> [<path>] [--tool codex|agy|claude] [--json] [--socket <path>]\n       notchling checks mistakes not-now|never <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes ruled <fp> --rule <id> [<path>] [--json] [--socket <path>]";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -69,6 +69,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
                 body["fileLine"] = json!(n);
             }
             "--rule" if verb == "ruled" => body["rule"] = json!(value()?),
+            "--tool" if verb == "write" => body["tool"] = json!(value()?),
             flag if verb == "record" && flag_key(flag).is_some() => {
                 let key = flag_key(flag).ok_or_else(usage)?;
                 body[key] = json!(value()?);
@@ -214,6 +215,10 @@ mod tests {
         assert!(p(&["ruled", "clippy:x"]).is_err());
         let a = p(&["ruled", "clippy:x", "--rule", "LINT-X"]).unwrap();
         assert_eq!(a.body["rule"], "LINT-X");
+        let a = p(&["write", "clippy:x", "--tool", "agy"]).unwrap();
+        assert_eq!(a.body["tool"], "agy");
+        assert_eq!(a.body["answer"], "write");
+        assert!(p(&["never", "clippy:x", "--tool", "agy"]).is_err());
     }
 
     #[test]

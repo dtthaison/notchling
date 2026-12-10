@@ -18,6 +18,28 @@ impl Wired {
         checks.link_tree(std::sync::Arc::new(crate::checks_gate_run::git_tree));
         checks.link_board(self.bridge.gate_board());
         checks.link_room(self.acting.room.clone());
+        checks.link_builder(
+            Arc::new(crate::cluster_dispatch_delegate::RealDelegate::new(layout)),
+            Arc::new(crate::checks_mistakes_build::GitWorktrees),
+        );
+        let every = self.every.clone();
+        crate::checks_mistakes::link_session_cwd(Arc::new(move |session| {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            let tail = format!(":{session}");
+            every
+                .agents(now_ms)
+                .into_iter()
+                .find(|a| {
+                    a.id == session
+                        || a.id.ends_with(&tail)
+                        || a.resume_session_id.as_deref() == Some(session)
+                })
+                .map(|a| a.cwd)
+                .filter(|cwd| !cwd.is_empty())
+        }));
         checks
     }
 }

@@ -154,6 +154,109 @@ fn write_it_saves_the_brief() {
     assert!(text.contains("-D clippy::needless_borrow"));
 }
 
+struct FakeDelegate {
+    seen: std::sync::Mutex<Vec<Vec<String>>>,
+    code: i32,
+}
+
+impl crate::cluster_dispatch_delegate::DelegateRunner for FakeDelegate {
+    fn run(&self, args: &[String]) -> (i32, String, String) {
+        self.seen.lock().unwrap().push(args.to_vec());
+        (self.code, String::new(), "it broke\n".to_string())
+    }
+}
+
+#[derive(Default)]
+struct FakeWorktrees {
+    added: std::sync::Mutex<Vec<(PathBuf, String, PathBuf)>>,
+}
+
+impl crate::checks_mistakes_build::Worktrees for FakeWorktrees {
+    fn add(
+        &self,
+        project: &std::path::Path,
+        branch: &str,
+        folder: &std::path::Path,
+    ) -> Result<(), String> {
+        self.added.lock().unwrap().push((
+            project.to_path_buf(),
+            branch.to_string(),
+            folder.to_path_buf(),
+        ));
+        Ok(())
+    }
+}
+
+fn builders(r: &Rig, code: i32) -> (Arc<FakeDelegate>, Arc<FakeWorktrees>) {
+    let delegate = Arc::new(FakeDelegate {
+        seen: std::sync::Mutex::new(Vec::new()),
+        code,
+    });
+    let trees = Arc::new(FakeWorktrees::default());
+    r.checks.link_builder(delegate.clone(), trees.clone());
+    (delegate, trees)
+}
+
+fn wait(r: &Rig) {
+    if let Some(launcher) = &r.checks.mistakes.launcher {
+        launcher.wait();
+    }
+}
+
+#[test]
+fn write_it_on_the_card_starts_a_builder_in_a_new_worktree() {
+    let r = rig("builder");
+    let (delegate, trees) = builders(&r, 0);
+    r.record("a");
+    r.record("b");
+    r.record("a");
+    let id = card_id(&r.project(), "clippy:needless_borrow");
+    r.inbox.decide(&id, ActionId::Choice1, "mac").unwrap();
+    wait(&r);
+    let added = trees.added.lock().unwrap().clone();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].0, r.dir.join("project"));
+    assert!(added[0]
+        .1
+        .starts_with("agent/check-clippy-needless-borrow-"));
+    let seen = delegate.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(&seen[0][..2], &["codex".to_string(), "--write".to_string()]);
+    assert_eq!(seen[0][3], added[0].2.display().to_string());
+    let brief = seen[0].last().unwrap();
+    assert!(std::fs::read_to_string(brief)
+        .unwrap()
+        .contains("clippy:needless_borrow"));
+    let one = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+    let builder = &one["mistakes"][0]["builder"];
+    assert_eq!(one["mistakes"][0]["state"], "accepted");
+    assert_eq!(builder["state"], "done");
+    assert_eq!(builder["code"], 0);
+    assert_eq!(builder["branch"], json!(added[0].1));
+}
+
+#[test]
+fn a_failed_builder_is_recorded_with_its_tool() {
+    let r = rig("builder-fail");
+    let (delegate, _) = builders(&r, 3);
+    r.record("a");
+    let reply = r.call(
+        ops::CHECKS_MISTAKES_ANSWER,
+        json!({"path": r.project(), "fingerprint": "clippy:needless_borrow", "answer": "write", "tool": "agy"}),
+    );
+    assert_eq!(reply["mistake"]["builder"]["tool"], "agy");
+    wait(&r);
+    assert_eq!(delegate.seen.lock().unwrap()[0][0], "agy");
+    let one = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+    assert_eq!(one["mistakes"][0]["builder"]["state"], "failed");
+    assert_eq!(one["mistakes"][0]["builder"]["error"], "it broke");
+    let bad = r.call(
+        ops::CHECKS_MISTAKES_ANSWER,
+        json!({"path": r.project(), "fingerprint": "clippy:needless_borrow", "answer": "write", "tool": "bash"}),
+    );
+    assert_eq!(bad["mistake"]["builder"]["state"], "failed");
+}
+
 #[test]
 fn propose_raises_below_the_threshold_and_bad_args_are_refused() {
     let r = rig("propose");
@@ -231,4 +334,113 @@ fn train_ejections_raise_the_card_on_the_next_sweep() {
     assert_eq!(list["mistakes"][0]["state"], "proposed");
     let id = card_id("me/app", "ci:rust-clippy failed");
     assert!(open_card(&r, &id));
+}
+
+#[test]
+fn ci_rows_show_under_the_local_project_of_their_repo() {
+    let r = rig("repo");
+    let git = r.dir.join("project").join(".git");
+    std::fs::create_dir_all(&git).unwrap();
+    std::fs::write(
+        git.join("config"),
+        "[remote \"origin\"]\n\turl = git@github.com:me/app.git\n",
+    )
+    .unwrap();
+    let (_, trees) = builders(&r, 0);
+    let data = r.dir.join("data");
+    for pr in [1, 2, 3] {
+        crate::checks_mistakes::note_ejected(
+            &data,
+            "me/app",
+            1_800_000_000,
+            pr,
+            "rust-clippy failed",
+        );
+    }
+    let list = r.call(ops::CHECKS_MISTAKES_LIST, json!({"path": r.project()}));
+    assert_eq!(list["mistakes"][0]["project"], json!(r.project()));
+    assert_eq!(list["mistakes"][0]["repo"], "me/app");
+    let reply = r.call(
+        ops::CHECKS_MISTAKES_ANSWER,
+        json!({"path": r.project(), "fingerprint": "ci:rust-clippy failed", "answer": "write"}),
+    );
+    assert_eq!(reply["mistake"]["state"], "accepted");
+    wait(&r);
+    assert_eq!(trees.added.lock().unwrap()[0].0, r.dir.join("project"));
+    let all = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+    assert_eq!(all["mistakes"][0]["project"], "me/app");
+    r.call(ops::CHECKS_SCAN, json!({"path": r.project()}));
+    let all = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+    assert_eq!(all["mistakes"][0]["project"], json!(r.project()));
+}
+
+#[test]
+fn guard_denials_feed_the_ledger_of_their_project() {
+    use notchling_engine::guard::spool::Logged;
+    let r = rig("guard");
+    std::fs::create_dir_all(r.dir.join("project").join(".git")).unwrap();
+    let sub = r.dir.join("project").join("src");
+    std::fs::create_dir_all(&sub).unwrap();
+    let row = |session: &str, action: &str| Logged {
+        ts: 1_800_000_000.0,
+        session: session.to_string(),
+        agent: "claude".to_string(),
+        tool: "Bash".to_string(),
+        rule: "no-force-push".to_string(),
+        action: action.to_string(),
+    };
+    let cwd = sub.display().to_string();
+    let cwd_of = |session: &str| (session != "gone").then(|| cwd.clone());
+    crate::checks_mistakes::note_guard(
+        &r.dir.join("data"),
+        &[
+            row("s1", "block"),
+            row("s2", "block"),
+            row("s3", "warn"),
+            row("gone", "block"),
+        ],
+        &cwd_of,
+    );
+    let list = r.call(ops::CHECKS_MISTAKES_LIST, json!({"path": r.project()}));
+    let rows = list["mistakes"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0]["fingerprint"]
+        .as_str()
+        .unwrap()
+        .starts_with("guard:"));
+    assert_eq!(rows[0]["total"], 2);
+}
+
+#[test]
+fn review_findings_feed_the_ledger() {
+    use notchling_engine::bots::review::{Finding, Findings, Severity, Verdict};
+    let r = rig("review");
+    let data = r.dir.join("data");
+    let finding = |file: &str| Finding {
+        file: file.to_string(),
+        line: 7,
+        claim: "unwrap on input".to_string(),
+        evidence: "x".to_string(),
+        severity: Severity::High,
+    };
+    let found = Findings {
+        verdict: Verdict::Changes,
+        findings: vec![finding("src/a.rs"), finding("src/b.rs")],
+    };
+    let empty = Findings {
+        verdict: Verdict::Merge,
+        findings: vec![],
+    };
+    let project = r.project();
+    let at = 1_800_000_000_000;
+    crate::checks_mistakes::note_review(&data, &project, "sha1", "run1", at, &found);
+    crate::checks_mistakes::note_review(&data, &project, "sha2", "", at, &empty);
+    crate::checks_mistakes::note_review(&data, "", "sha3", "", at, &found);
+    let list = r.call(ops::CHECKS_MISTAKES_LIST, json!({"path": project}));
+    let rows = list["mistakes"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    let print = rows[0]["fingerprint"].as_str().unwrap();
+    assert!(print.starts_with("review:high:"));
+    assert_eq!(rows[0]["total"], 2);
+    assert_eq!(rows[0]["examples"][0]["run"], "run1");
 }

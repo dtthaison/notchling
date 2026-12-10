@@ -64,6 +64,14 @@ pub fn parts(edges: BuildEdges) -> Arc<BuildParts> {
         edges.outputs.clone(),
         edges.clock,
         CancelToken::new(),
+    )
+    .with_mistakes(
+        edges
+            .outputs
+            .dir()
+            .ancestors()
+            .nth(2)
+            .map(std::path::Path::to_path_buf),
     );
     Arc::new(BuildParts {
         publish: edges.publish,

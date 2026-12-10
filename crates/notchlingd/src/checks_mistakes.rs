@@ -1,10 +1,13 @@
+use crate::checks_mistakes_build::{Launcher, DEFAULT_TOOL};
 use crate::checks_ops::{project_path, ChecksOps, Clock};
 use crate::inbox_ops::Responder;
 use notchling_engine::checks::config::sha256_hex;
 use notchling_engine::checks::ledger::{
-    brief, card_detail, ci_step, failing_test, from_train, generic, guard_rule, prints_of_run,
-    review_finding, row_json, tool_code, Example, Hit, Ledger, Print, Row, Source, State,
+    brief, card_detail, ci_step, failing_test, from_guard, from_train, generic, guard_rule,
+    prints_of_run, review_finding, row_json, tool_code, Example, Hit, Ledger, Print, Row, Source,
+    State,
 };
+use notchling_engine::checks::repo::{is_repo_key, repo_of};
 use notchling_engine::checks::runner::{RunResult, Verdict};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
 use notchling_local_api::ApiError;
@@ -23,12 +26,15 @@ const MAX_FIELD: usize = 400;
 pub struct Mistakes {
     pub(crate) ledger: Option<Arc<Ledger>>,
     pub(crate) data_dir: Option<PathBuf>,
+    pub(crate) launcher: Option<Arc<Launcher>>,
 }
 
 impl Mistakes {
     pub fn new(data_dir: Option<&Path>) -> Mistakes {
+        let ledger = data_dir.map(|d| Arc::new(Ledger::new(d)));
         Mistakes {
-            ledger: data_dir.map(|d| Arc::new(Ledger::new(d))),
+            launcher: Some(Arc::new(Launcher::new(data_dir, ledger.clone()))),
+            ledger,
             data_dir: data_dir.map(Path::to_path_buf),
         }
     }
@@ -111,30 +117,120 @@ pub fn note_ejected(data_dir: &Path, project: &str, at: u64, pr: u64, reason: &s
     }
 }
 
+pub fn root_of_cwd(cwd: &Path) -> Option<PathBuf> {
+    let mut at = cwd.to_path_buf();
+    loop {
+        if at.join(".git").exists() {
+            return Some(at);
+        }
+        if !at.pop() {
+            return None;
+        }
+    }
+}
+
+pub type SessionCwd = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+static SESSION_CWD: std::sync::OnceLock<SessionCwd> = std::sync::OnceLock::new();
+
+pub fn link_session_cwd(cwd_of: SessionCwd) {
+    let _ = SESSION_CWD.set(cwd_of);
+}
+
+pub fn note_guard(
+    data_dir: &Path,
+    rows: &[notchling_engine::guard::spool::Logged],
+    cwd_of: &dyn Fn(&str) -> Option<String>,
+) {
+    let ledger = Ledger::new(data_dir);
+    for row in rows {
+        let Some((print, hit)) = from_guard(row) else {
+            continue;
+        };
+        let Some(root) = cwd_of(&row.session).and_then(|c| root_of_cwd(Path::new(&c))) else {
+            continue;
+        };
+        let _ = ledger.record_quiet(&root.display().to_string(), &print, hit);
+    }
+}
+
+pub fn guard_sink(data_dir: PathBuf) -> notchling_engine::cost::ledger::GuardSink {
+    Arc::new(move |rows| {
+        if let Some(cwd_of) = SESSION_CWD.get() {
+            note_guard(&data_dir, rows, cwd_of.as_ref());
+        }
+    })
+}
+
+pub fn note_review(
+    data_dir: &Path,
+    project: &str,
+    session: &str,
+    run: &str,
+    at_ms: i64,
+    found: &notchling_engine::bots::review::Findings,
+) {
+    if project.trim().is_empty() || found.findings.is_empty() {
+        return;
+    }
+    let ledger = Ledger::new(data_dir);
+    for finding in &found.findings {
+        let print = review_finding(finding.severity.as_str(), None, Some(&finding.file));
+        let hit = Hit {
+            at_ms,
+            session: session.to_string(),
+            source: Source::Review,
+            example: Example {
+                run: Some(run.to_string()).filter(|r| !r.is_empty()),
+                file: Some(finding.file.clone()).filter(|f| !f.is_empty()),
+                line: Some(finding.line).filter(|l| *l > 0),
+            },
+        };
+        let _ = ledger.record_quiet(project, &print, hit);
+    }
+}
+
 pub fn map_of(project: &str) -> Option<String> {
     let path = Path::new(project).join(MAP);
     path.is_file().then(|| path.display().to_string())
 }
 
+pub struct Want<'a> {
+    pub project: &'a str,
+    pub root: &'a str,
+    pub fingerprint: &'a str,
+    pub answer: Answer,
+    pub tool: &'a str,
+}
+
 pub fn apply(
     ledger: &Ledger,
     data_dir: Option<&Path>,
-    project: &str,
-    fingerprint: &str,
-    answer: Answer,
-    now_ms: i64,
+    launcher: Option<&Launcher>,
+    clock: &Clock,
+    want: Want<'_>,
 ) -> Result<(Row, Option<String>), String> {
+    let (project, fingerprint, now_ms, answer) =
+        (want.project, want.fingerprint, clock(), want.answer);
     match answer {
         Answer::NotNow => Ok((ledger.decline(project, fingerprint, now_ms)?, None)),
         Answer::Never => Ok((ledger.never(project, fingerprint)?, None)),
         Answer::Write => {
             let row = ledger.accept(project, fingerprint)?;
-            let text = brief(&row, map_of(project).as_deref(), now_ms);
-            let saved = match data_dir {
-                Some(dir) => Some(save_brief(dir, &row, &text)?),
-                None => None,
-            };
-            Ok((row, saved.or(Some(text))))
+            let text = brief(&row, map_of(want.root).as_deref(), now_ms);
+            let dir = data_dir.ok_or_else(|| "checks has no data folder".to_string())?;
+            let saved = save_brief(dir, &row, &text)?;
+            if let Some(launcher) = launcher {
+                launcher.start(
+                    &row,
+                    Path::new(want.root),
+                    Path::new(&saved),
+                    want.tool,
+                    clock,
+                );
+            }
+            let row = ledger.get(project, fingerprint).unwrap_or(row);
+            Ok((row, Some(saved)))
         }
     }
 }
@@ -150,7 +246,9 @@ fn save_brief(data_dir: &Path, row: &Row, text: &str) -> Result<String, String> 
 
 struct CardAnswer {
     ledger: Arc<Ledger>,
+    root: String,
     data_dir: Option<PathBuf>,
+    launcher: Option<Arc<Launcher>>,
     project: String,
     fingerprint: String,
     clock: Clock,
@@ -164,10 +262,15 @@ impl Responder for CardAnswer {
         apply(
             &self.ledger,
             self.data_dir.as_deref(),
-            &self.project,
-            &self.fingerprint,
-            answer,
-            (self.clock)(),
+            self.launcher.as_deref(),
+            &self.clock,
+            Want {
+                project: &self.project,
+                root: &self.root,
+                fingerprint: &self.fingerprint,
+                answer,
+                tool: DEFAULT_TOOL,
+            },
         )
         .is_ok()
     }
@@ -257,7 +360,9 @@ impl ChecksOps {
                 item,
                 Some(Arc::new(CardAnswer {
                     ledger: ledger.clone(),
+                    root: self.root_of(&row.project),
                     data_dir: self.mistakes.data_dir.clone(),
+                    launcher: self.mistakes.launcher.clone(),
                     project: row.project.clone(),
                     fingerprint: row.fingerprint.clone(),
                     clock: self.clock.clone(),
@@ -266,6 +371,17 @@ impl ChecksOps {
         }
         ledger.set_card(&row.project, &row.fingerprint, &id).ok();
         Some(id)
+    }
+
+    pub fn link_builder(
+        &self,
+        runner: Arc<dyn crate::cluster_dispatch_delegate::DelegateRunner>,
+        worktrees: Arc<dyn crate::checks_mistakes_build::Worktrees>,
+    ) {
+        if let Some(launcher) = &self.mistakes.launcher {
+            let _ = launcher.runner.set(runner);
+            let _ = launcher.worktrees.set(worktrees);
+        }
     }
 
     pub(crate) fn sweep(&self) {
@@ -307,6 +423,7 @@ impl ChecksOps {
         if let Some(fingerprint) = text_arg(args, "fingerprint")? {
             let project = project
                 .ok_or_else(|| ApiError::bad_request("a fingerprint needs the project's path"))?;
+            let project = self.key_for(&project, fingerprint);
             let row = ledger
                 .get(&project, fingerprint)
                 .ok_or_else(|| ApiError::bad_request("no such fingerprint in the ledger"))?;
@@ -314,16 +431,85 @@ impl ChecksOps {
             out["brief"] = json!(brief(&row, map_of(&project).as_deref(), now));
             return Ok(json!({"mistakes": [out]}));
         }
-        let mut rows = ledger.rows(project.as_deref());
+        let mut rows = ledger.rows(None);
+        let repos = self.repo_map(project.as_deref(), &rows);
         rows.sort_by_key(|r| std::cmp::Reverse(r.tally(now).count));
-        let list: Vec<Value> = rows.iter().map(|r| row_json(r, now)).collect();
+        let mut list: Vec<Value> = Vec::new();
+        for row in &rows {
+            let local = if is_repo_key(&row.project) {
+                repos.get(&row.project).cloned()
+            } else {
+                Some(row.project.clone())
+            };
+            if project.is_some() && local != project {
+                continue;
+            }
+            let mut out = row_json(row, now);
+            if let Some(local) = local.filter(|l| *l != row.project) {
+                out["repo"] = json!(row.project);
+                out["project"] = json!(local);
+            }
+            list.push(out);
+        }
         Ok(json!({"mistakes": list}))
+    }
+
+    fn repo_map(
+        &self,
+        project: Option<&str>,
+        rows: &[Row],
+    ) -> std::collections::BTreeMap<String, String> {
+        let mut locals: std::collections::BTreeSet<String> = rows
+            .iter()
+            .filter(|r| !is_repo_key(&r.project))
+            .map(|r| r.project.clone())
+            .collect();
+        locals.extend(project.map(str::to_string));
+        locals.extend(self.kept_projects());
+        if let Some(settings) = &self.gate.settings {
+            locals.extend(settings.all().into_keys());
+        }
+        let mut map = std::collections::BTreeMap::new();
+        for local in locals {
+            if let Some(repo) = repo_of(Path::new(&local)) {
+                map.entry(repo).or_insert(local);
+            }
+        }
+        map
+    }
+
+    fn root_of(&self, project: &str) -> String {
+        if !is_repo_key(project) {
+            return project.to_string();
+        }
+        let rows = self
+            .mistakes
+            .ledger
+            .as_ref()
+            .map(|l| l.rows(None))
+            .unwrap_or_default();
+        self.repo_map(None, &rows)
+            .remove(project)
+            .unwrap_or_else(|| project.to_string())
+    }
+
+    fn key_for(&self, local: &str, fingerprint: &str) -> String {
+        let Some(ledger) = &self.mistakes.ledger else {
+            return local.to_string();
+        };
+        if ledger.get(local, fingerprint).is_some() {
+            return local.to_string();
+        }
+        repo_of(Path::new(local))
+            .filter(|repo| ledger.get(repo, fingerprint).is_some())
+            .unwrap_or_else(|| local.to_string())
     }
 
     pub(crate) fn mistakes_propose(&self, args: &Value) -> Result<Value, ApiError> {
         let op = "checks.mistakes.propose";
         let project = required_project(args, op)?;
         let fingerprint = fingerprint_arg(args, op)?;
+        let project = self.key_for(&project, &fingerprint);
         let row = self
             .ledger()?
             .propose(&project, &fingerprint)
@@ -360,6 +546,8 @@ impl ChecksOps {
         let op = "checks.mistakes.answer";
         let project = required_project(args, op)?;
         let fingerprint = fingerprint_arg(args, op)?;
+        let root = project.clone();
+        let project = self.key_for(&project, &fingerprint);
         let ledger = self.ledger()?;
         let now = (self.clock)();
         let answer = text_arg(args, "answer")?.unwrap_or("");
@@ -374,13 +562,19 @@ impl ChecksOps {
         let answer = Answer::parse(answer).ok_or_else(|| {
             ApiError::bad_request("answer is one of write, not_now, never, ruled")
         })?;
+        let tool = text_arg(args, "tool")?.unwrap_or(DEFAULT_TOOL);
         let (row, brief) = apply(
             ledger,
             self.mistakes.data_dir.as_deref(),
-            &project,
-            &fingerprint,
-            answer,
-            now,
+            self.mistakes.launcher.as_deref(),
+            &self.clock,
+            Want {
+                project: &project,
+                root: &root,
+                fingerprint: &fingerprint,
+                answer,
+                tool,
+            },
         )
         .map_err(ApiError::bad_request)?;
         if let (Some(inbox), Some(card)) = (self.gate.inbox.get(), row.card.as_deref()) {

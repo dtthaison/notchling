@@ -113,7 +113,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "checks mistakes write",
-        "notchling checks mistakes write|not-now|never|ruled <fp> [<path>] [--rule <id>] [--json] [--socket <path>]",
+        "notchling checks mistakes write|not-now|never|ruled <fp> [<path>] [--tool <t>] [--rule <id>] [--json] [--socket <path>]",
         "answer the Make it a check? card: Write It saves the builder brief, Not Now waits 30 days, Never stops asking; the user's own command",
         &[app("checks.mistakes.answer")],
         "none",

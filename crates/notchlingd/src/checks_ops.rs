@@ -51,6 +51,15 @@ impl ChecksOps {
         })
     }
 
+    pub(crate) fn kept_projects(&self) -> Vec<String> {
+        self.kept
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .cloned()
+            .collect()
+    }
+
     pub fn now_iso(&self) -> String {
         iso8601((self.clock)())
     }

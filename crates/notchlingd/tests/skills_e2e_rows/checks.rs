@@ -84,7 +84,7 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .parse_only("it writes the ledger"),
         ex(
             GENERAL,
-            "checks mistakes write|not-now|never|ruled <fp> [<path>] [--rule <id>] [--json] [--socket <path>]",
+            "checks mistakes write|not-now|never|ruled <fp> [<path>] [--tool <t>] [--rule <id>] [--json] [--socket <path>]",
         )
         .sub("write|not-now|never|ruled", "never")
         .sub("<fp>", "clippy:needless_borrow")
