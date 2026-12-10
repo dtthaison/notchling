@@ -1,4 +1,5 @@
 use crate::contract::{self, Failure};
+use crate::delegate_agy_cli as agy_delegate;
 use crate::delegate_claude_cli as claude_delegate;
 use crate::delegate_quota_cli::SocketQuota;
 use crate::layout::Layout;
@@ -234,6 +235,22 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     }
+    let places = agy_delegate::Places {
+        real_home: &folders.home,
+        agy_dir: &folders.antigravity,
+    };
+    let mut agy_call = agy_delegate::socket_call(&layout.socket, agy_delegate::CALL);
+    let agy_target = match agy_delegate::begin(&mut agy_call, &mut deps, (args, &cwd), &places) {
+        Ok(target) => target,
+        Err(failure) => return failure.report(json),
+    };
+    if let Some(target) = &agy_target {
+        let _ = writeln!(
+            std::io::stderr(),
+            "{}",
+            notchling_locale::delegate::agy_account_used(&target.email)
+        );
+    }
     let home: PathBuf = folders.home.clone();
     let parent = std::env::var(record::PARENT_VARIABLE)
         .ok()
@@ -257,6 +274,9 @@ pub fn run(args: &[String]) -> i32 {
         .map(|_| crate::jobs_cli::delegate_begin(args, &parent_cwd));
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut code = command::run(args, &ctx, deps, &mut out, &mut err);
+    if let Some(target) = agy_target {
+        agy_delegate::release(&mut agy_call, &target);
+    }
     if let Some((base, config_dir, timeout)) = &failover {
         let mut tried: Vec<String> = Vec::new();
         for _ in 1..claude_delegate::MAX_TRIES {

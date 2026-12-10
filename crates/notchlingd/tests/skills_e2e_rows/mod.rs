@@ -12,6 +12,7 @@ pub(crate) enum Setup {
     Deny,
     Allow,
     ParseOnly(&'static str),
+    PersonalBot,
 }
 
 pub(crate) struct Example {

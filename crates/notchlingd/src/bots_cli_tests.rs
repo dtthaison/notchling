@@ -1,5 +1,60 @@
 use super::*;
 
+#[test]
+fn personal_bot_words_map_to_their_ops() {
+    assert_eq!(
+        call(&["say", "assistant", "hello", "there"]),
+        (
+            ops::BOTS_SAY,
+            json!({"bot": "assistant", "text": "hello there", "wait": true})
+        )
+    );
+    assert_eq!(
+        call(&["say", "assistant", "hi", "--no-wait", "--org", "Work"]),
+        (
+            ops::BOTS_SAY,
+            json!({"bot": "assistant", "text": "hi", "organization": "Work"})
+        )
+    );
+    assert!(plan_of(&["say", "assistant"]).is_err());
+    assert_eq!(
+        call(&["turns", "assistant"]),
+        (ops::BOTS_TURNS, json!({"bot": "assistant"}))
+    );
+    assert_eq!(call(&["pause", "assistant"]).0, ops::BOTS_PERSONAL_PAUSE);
+    assert_eq!(call(&["remove", "assistant"]).0, ops::BOTS_PERSONAL_REMOVE);
+    assert_eq!(call(&["stop", "assistant"]).0, ops::BOTS_PERSONAL_STOP);
+    assert_eq!(call(&["stop", "all"]).0, ops::BOTS_STOP);
+    assert_eq!(call(&["personal"]).0, ops::BOTS_PERSONAL_LIST);
+    assert_eq!(
+        call(&["soul", "assistant", "--version", "2"]),
+        (
+            ops::BOTS_SOUL_GET,
+            json!({"bot": "assistant", "version": 2})
+        )
+    );
+    assert_eq!(
+        call(&["soul", "history", "assistant"]).0,
+        ops::BOTS_SOUL_HISTORY
+    );
+    assert_eq!(call(&["memory", "assistant"]).0, ops::BOTS_MEMORY_GET);
+    assert_eq!(
+        call(&[
+            "memory",
+            "propose",
+            "assistant",
+            "likes",
+            "tea",
+            "--core",
+            "user"
+        ]),
+        (
+            ops::BOTS_MEMORY_PROPOSE,
+            json!({"bot": "assistant", "text": "likes tea", "core": "user"})
+        )
+    );
+}
+
 fn plan_of(args: &[&str]) -> Result<Plan, String> {
     let raw: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     plan(&scan_with_flags(&raw, USAGE, &own(), FLAGS).unwrap())

@@ -300,6 +300,9 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
             std::env::var_os("CARGO_TARGET_DIR").as_deref(),
         ));
     }
+    if let Some(home) = &deps.agy_home {
+        env.push(("HOME".to_string(), home.to_string_lossy().into_owned()));
+    }
     let spawned = match deps
         .agy
         .spawn_with_env(binary, &["acp".to_string()], &options.folder, &env)

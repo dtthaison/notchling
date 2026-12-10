@@ -8,7 +8,10 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 19;
+const SCHEMA: i64 = 21;
+
+#[path = "store_repair.rs"]
+mod repair;
 
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -232,6 +235,16 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              template_hash TEXT NOT NULL,
              PRIMARY KEY (bot, project));
          CREATE INDEX IF NOT EXISTS bot_instances_level ON bot_instances(level);
+         CREATE TABLE IF NOT EXISTS bot_personal (
+             organization TEXT NOT NULL, bot TEXT NOT NULL,
+             installed_hash TEXT NOT NULL, installed_ms INTEGER NOT NULL,
+             installed_by TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0,
+             PRIMARY KEY (organization, bot));
+         CREATE TABLE IF NOT EXISTS bot_souls (
+             organization TEXT NOT NULL, bot TEXT NOT NULL, n INTEGER NOT NULL,
+             sha256 TEXT NOT NULL, by TEXT NOT NULL, at_ms INTEGER NOT NULL,
+             text TEXT NOT NULL, avatar TEXT,
+             PRIMARY KEY (organization, bot, n));
          CREATE TABLE IF NOT EXISTS bot_grants (
              bot TEXT NOT NULL,
              project TEXT NOT NULL,
@@ -446,6 +459,7 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
     })?;
     let finished = add_missing_columns(db)
         .and_then(|()| if version < 16 { backfill(db) } else { Ok(()) })
+        .and_then(|()| repair::personal_bots(db, version))
         .and_then(|()| {
             db.execute_batch(&format!("PRAGMA user_version = {SCHEMA}; COMMIT;"))
                 .map_err(|e| e.to_string())
@@ -544,15 +558,7 @@ fn backfill(db: &Connection) -> Result<(), String> {
 
 fn add_missing_columns(db: &Connection) -> Result<(), String> {
     for (table, column, kind) in ADDED_COLUMNS {
-        let mut query = db
-            .prepare(&format!("PRAGMA table_info({table})"))
-            .map_err(|e| e.to_string())?;
-        let names = query
-            .query_map([], |r| r.get::<_, String>(1))
-            .map_err(|e| e.to_string())?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-        drop(query);
+        let names = repair::columns_of(db, table)?;
         if names.is_empty() || names.iter().any(|name| name == column) {
             continue;
         }
@@ -981,3 +987,11 @@ mod store_v18_tests;
 #[cfg(test)]
 #[path = "store_v19_tests.rs"]
 mod store_v19_tests;
+
+#[cfg(test)]
+#[path = "store_v20_tests.rs"]
+mod store_v20_tests;
+
+#[cfg(test)]
+#[path = "store_v21_tests.rs"]
+mod store_v21_tests;

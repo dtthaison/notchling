@@ -501,8 +501,21 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         Some(publish) => ops.with_group(publish),
         None => ops,
     };
+    let personal = crate::bots_personal_ops::PersonalOps::new(
+        layout.data_dir.clone(),
+        store.clone(),
+        wired.switches.bots.clone(),
+        Arc::new(crate::acting_ops::now_ms),
+        Arc::new(|job| {
+            std::thread::spawn(job);
+        }),
+    );
+    personal.bind_consent(wired.consent.clone());
+    let _ = personal.reconcile();
     ops.with_group(merge_ops)
         .with_group(verify_ops)
+        .with_group(personal.clone())
+        .with_cited(personal)
         .with_group(group.clone())
         .with_group(cost)
         .with_group(issues)

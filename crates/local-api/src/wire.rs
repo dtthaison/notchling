@@ -285,6 +285,21 @@ pub mod ops {
     pub const BOTS_TRIGGER_UPDATE: &str = "bots.trigger.update";
     pub const BOTS_TRIGGER_REMOVE: &str = "bots.trigger.remove";
     pub const BOTS_LEVEL_SET: &str = "bots.level.set";
+    pub const BOTS_PERSONAL_LIST: &str = "bots.personal.list";
+    pub const BOTS_PERSONAL_INSTALL: &str = "bots.personal.install";
+    pub const BOTS_PERSONAL_STOP: &str = "bots.personal.stop";
+    pub const BOTS_PERSONAL_PAUSE: &str = "bots.personal.pause";
+    pub const BOTS_PERSONAL_REMOVE: &str = "bots.personal.remove";
+    pub const BOTS_PERSONAL_RESUME: &str = "bots.personal.resume";
+    pub const BOTS_SAY: &str = "bots.say";
+    pub const BOTS_TURNS: &str = "bots.turns";
+    pub const BOTS_SOUL_GET: &str = "bots.soul.get";
+    pub const BOTS_SOUL_HISTORY: &str = "bots.soul.history";
+    pub const BOTS_SOUL_APPLY: &str = "bots.soul.apply";
+    pub const BOTS_MEMORY_GET: &str = "bots.memory.get";
+    pub const BOTS_MEMORY_PROPOSE: &str = "bots.memory.propose";
+    pub const BOTS_MEMORY_APPLY: &str = "bots.memory.apply";
+    pub const BOTS_MEMORY_UNDO: &str = "bots.memory.undo";
     pub const DELIVERY_METRICS: &str = "delivery.metrics";
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";
@@ -353,6 +368,8 @@ pub mod ops {
     pub const DELEGATE_CLAUDE_ACCOUNT: &str = "delegate.claude_account";
     pub const DELEGATE_CLAUDE_DONE: &str = "delegate.claude_done";
     pub const DELEGATE_CLAUDE_STARTED: &str = "delegate.claude_started";
+    pub const DELEGATE_AGY_ACCOUNT: &str = "delegate.agy_account";
+    pub const DELEGATE_AGY_DONE: &str = "delegate.agy_done";
 
     pub const ORGANIZATIONS_LIST: &str = "organizations.list";
     pub const ORGANIZATIONS_CREATE: &str = "organizations.create";
