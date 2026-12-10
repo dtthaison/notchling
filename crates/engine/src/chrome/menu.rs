@@ -31,8 +31,12 @@ pub const CLOSE_HINT: &str = "Esc to close";
 pub const RECONNECT: &str = "Reconnect extension";
 pub const COMMAND_HINT: &str = "Open Claude in Chrome settings";
 
+fn has_hint(line: &str, hint: &str) -> bool {
+    line.contains(hint) || line.to_lowercase().contains(&hint.to_lowercase())
+}
+
 pub fn is_open(lines: &[String]) -> bool {
-    lines.iter().any(|l| l.trim() == TITLE) && lines.iter().any(|l| l.contains(CLOSE_HINT))
+    lines.iter().any(|l| l.trim() == TITLE) && lines.iter().any(|l| has_hint(l, CLOSE_HINT))
 }
 
 fn value<'a>(line: &'a str, label: &str) -> Option<&'a str> {
@@ -96,7 +100,9 @@ pub fn read(lines: &[String]) -> Option<Menu> {
         .next()
         .filter(|b| {
             b.first().is_some_and(|l| {
-                !l.contains("For one session") && !l.contains("Learn more") && !l.contains("Esc to")
+                !l.contains("For one session")
+                    && !l.contains("Learn more")
+                    && !has_hint(l, "Esc to")
             })
         })
         .map(|b| {

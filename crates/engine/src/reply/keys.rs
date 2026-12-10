@@ -39,7 +39,7 @@ pub fn dialog_open(lines: &[String]) -> bool {
     let start = drawn.len().saturating_sub(DIALOG_LINES);
     drawn[start..]
         .iter()
-        .any(|line| DIALOG_MARKERS.iter().any(|m| line.contains(m)))
+        .any(|line| crate::terminal::ask_dialog::marks(line))
 }
 
 pub mod timing {

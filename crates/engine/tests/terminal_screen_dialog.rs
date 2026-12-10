@@ -359,9 +359,10 @@ fn the_resume_menu_with_a_lower_case_footer_is_read_and_offers_esc() {
         screen_dialog::shown(&lines),
         Some(Shown::Screen(_))
     ));
-    let esc_only = ["  esc to cancel".to_string()];
+    assert!(dialog_open(&screen), "the reply path sees it open");
+    let two_hints = ["  enter to confirm · esc to cancel".to_string()];
     assert!(matches!(
-        screen_dialog::shown(&esc_only),
+        screen_dialog::shown(&two_hints),
         Some(Shown::Hint(_))
     ));
 }

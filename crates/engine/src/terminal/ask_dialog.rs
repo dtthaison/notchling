@@ -10,12 +10,27 @@ pub const DIALOG_MARKERS: [&str; 6] = [
     "Submit answers",
 ];
 
+const FOOTER_MARKERS: [&str; 3] = ["Enter to select", "Esc to cancel", "Enter to confirm"];
+
+pub fn footer_marked(line: &str) -> bool {
+    FOOTER_MARKERS.iter().any(|m| line.contains(m))
+        || (line.contains('·') && {
+            let lower = line.to_lowercase();
+            FOOTER_MARKERS
+                .iter()
+                .any(|m| lower.contains(&m.to_lowercase()))
+        })
+}
+
+pub fn marks(line: &str) -> bool {
+    DIALOG_MARKERS.iter().any(|m| line.contains(m)) || footer_marked(line)
+}
+
 pub fn dialog_open(screen: &TerminalScreen) -> bool {
     let lines = screen.lines();
     let drawn: Vec<&String> = lines.iter().filter(|l| !l.trim().is_empty()).collect();
     let tail = &drawn[drawn.len().saturating_sub(6)..];
-    tail.iter()
-        .any(|line| DIALOG_MARKERS.iter().any(|m| line.contains(m)))
+    tail.iter().any(|line| marks(line))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -52,11 +67,7 @@ fn normalized(text: &str) -> String {
 }
 
 fn footer(rows: &[&str]) -> Option<usize> {
-    rows.iter().rposition(|r| {
-        r.contains("Enter to select")
-            || r.contains("Esc to cancel")
-            || r.contains("Enter to confirm")
-    })
+    rows.iter().rposition(|r| footer_marked(r))
 }
 
 pub(crate) struct Numbered {

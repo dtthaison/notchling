@@ -7,7 +7,7 @@ const MAX_TRAILING_ROWS: usize = 2;
 const MAX_FRAME_ROWS: usize = 40;
 const HINT_TAIL_ROWS: usize = 8;
 const MAX_VERB_WORDS: usize = 3;
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 15] = [
     "Enter",
     "Esc",
     "Tab",
@@ -19,7 +19,9 @@ const KEYS: [&str; 13] = [
     "Tab/Arrow keys",
     "Arrow keys",
     "Shift+Tab",
+    "shift+tab",
     "Ctrl+C",
+    "ctrl+c",
     "Backspace",
 ];
 const SPINNERS: [char; 6] = ['✶', '✳', '✢', '✻', '✽', '✺'];
@@ -112,7 +114,7 @@ fn without_counter(part: &str) -> &str {
         .map_or(part, |(head, _)| head.trim_end())
 }
 
-fn is_hint(part: &str) -> bool {
+fn is_hint(part: &str, loose: bool) -> bool {
     let part = part.trim();
     if is_counter(part) {
         return true;
@@ -121,24 +123,49 @@ fn is_hint(part: &str) -> bool {
         return false;
     };
     let words: Vec<&str> = verb.split(' ').collect();
-    KEYS.iter().any(|k| k.eq_ignore_ascii_case(key))
-        && words.len() <= MAX_VERB_WORDS
+    (if loose {
+        KEYS.iter().any(|k| k.eq_ignore_ascii_case(key))
+    } else {
+        KEYS.contains(&key)
+    }) && words.len() <= MAX_VERB_WORDS
         && words
             .iter()
             .all(|w| !w.is_empty() && w.chars().all(|c| c.is_alphabetic() || c == '-' || c == '/'))
 }
 
+fn exact_footer(row: &str) -> bool {
+    row.split('·').all(|part| is_hint(part, false))
+}
+
+fn is_interrupt(part: &str) -> bool {
+    part.trim()
+        .to_ascii_lowercase()
+        .starts_with("esc to interrupt")
+}
+
+fn loose_footer(row: &str) -> bool {
+    let parts: Vec<&str> = row.split('·').collect();
+    parts.len() >= 2
+        && parts.iter().all(|part| is_hint(part, true))
+        && !parts.iter().any(|part| is_interrupt(part))
+}
+
 fn is_footer(row: &str) -> bool {
-    row.split('·').all(is_hint)
+    exact_footer(row) || loose_footer(row)
 }
 
 fn offers_esc(row: &str) -> bool {
-    is_footer(row)
-        && row.split('·').any(|part| {
-            part.trim()
-                .get(..6)
+    let starts = |part: &str, exact: bool| {
+        let part = part.trim();
+        if exact {
+            part.starts_with("Esc to")
+        } else {
+            part.get(..6)
                 .is_some_and(|head| head.eq_ignore_ascii_case("Esc to"))
-        })
+        }
+    };
+    (exact_footer(row) && row.split('·').any(|part| starts(part, true)))
+        || (loose_footer(row) && row.split('·').any(|part| starts(part, false)))
 }
 
 fn last_text(rows: &[&str]) -> Option<usize> {
