@@ -241,10 +241,10 @@ impl LimitsOps {
 
     fn agy_call(&self, op: &str, args: &Value) -> Result<Value, ApiError> {
         let store = lock(&self.delegate_agy).clone();
-        if op == DELEGATE_AGY_DONE {
-            return crate::delegate_agy_ops::done(store.as_deref(), args);
-        }
         let now = (self.now)();
+        if op == DELEGATE_AGY_DONE {
+            return crate::delegate_agy_ops::done(store.as_deref(), args, now);
+        }
         let rows = self
             .delegate_quota
             .agy_rows(&self.accounts, &self.config, now);

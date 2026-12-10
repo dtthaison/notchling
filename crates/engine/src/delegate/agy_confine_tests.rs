@@ -1,6 +1,70 @@
-use super::{allows, request_paths, root_of};
+use super::{allows, minimal_gitconfig, real_home_env, request_paths, root_of};
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+#[test]
+fn a_private_home_gets_its_own_cargo_git_and_gh_and_keeps_only_rustup_on_the_real_home() {
+    let real = Path::new("/Users/me");
+    let scoped = Path::new("/d/home");
+    let env = real_home_env(Some(real), scoped, &|_| false);
+    let pairs: Vec<(&str, PathBuf)> = env
+        .iter()
+        .map(|(k, v)| (k.as_str(), PathBuf::from(v)))
+        .collect();
+    assert_eq!(
+        pairs,
+        vec![
+            ("RUSTUP_HOME", real.join(".rustup")),
+            ("CARGO_HOME", scoped.join(".cargo")),
+            ("GIT_CONFIG_GLOBAL", scoped.join(".gitconfig")),
+            ("GH_CONFIG_DIR", scoped.join(".config").join("gh")),
+        ]
+    );
+    let none = real_home_env(None, scoped, &|_| true);
+    assert_eq!(none.len(), 3);
+    assert!(none.iter().all(|(_, v)| Path::new(v).starts_with(scoped)));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_private_cargo_home_shares_the_caches_but_never_credentials_or_config() {
+    let root = std::env::temp_dir().join(format!("nl-seed-cargo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let real = root.join("real/.cargo");
+    std::fs::create_dir_all(real.join("registry/index")).unwrap();
+    std::fs::create_dir_all(real.join("git/db")).unwrap();
+    std::fs::write(real.join("credentials.toml"), "token = \"x\"").unwrap();
+    std::fs::write(real.join("config.toml"), "[registry]\ntoken = \"x\"").unwrap();
+    let scoped = root.join("scoped/home");
+    super::seed_cargo(&real, &scoped).unwrap();
+    let private = scoped.join(".cargo");
+    assert_eq!(
+        std::fs::read_link(private.join("registry")).unwrap(),
+        real.join("registry")
+    );
+    assert_eq!(
+        std::fs::read_link(private.join("git")).unwrap(),
+        real.join("git")
+    );
+    assert!(!private.join("credentials.toml").exists());
+    assert!(!private.join("config.toml").exists());
+    super::seed_cargo(&real, &scoped).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_private_gitconfig_holds_only_the_users_name_and_email() {
+    let real = "[user]\n\tname = Ann Lee\n\temail = \"ann@example.com\"\n\tsigningkey = K\n\
+[credential]\n\thelper = osxkeychain\n[credential \"https://github.com\"]\n\thelper = !gh auth git-credential\n\
+[include]\n\tpath = ~/.secret\n[url \"x\"]\n\tname = not-me\n";
+    let out = minimal_gitconfig(&[real.to_string()]);
+    assert_eq!(
+        out,
+        "[user]\n\tname = \"Ann Lee\"\n\temail = \"ann@example.com\"\n"
+    );
+    assert!(!out.contains("helper"));
+    assert_eq!(minimal_gitconfig(&[]), "[user]\n");
+}
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("nl-agyc-{name}-{}", std::process::id()));

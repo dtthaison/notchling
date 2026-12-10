@@ -1,8 +1,10 @@
-use super::refresh::{same_login, AgyJob, Trace, VERSION_LIMIT};
+use super::refresh::{refresh_token_of, same_login, AgyJob, Trace, VERSION_LIMIT};
 use super::*;
 use crate::accounts::antigravity::cli_usage;
 use crate::accounts::antigravity::isolation;
-use crate::accounts::antigravity::scoped_home::{self, ScopedHome, DELEGATE_FOLDER};
+use crate::accounts::antigravity::scoped_home::{self, Proc, ScopedHome, DELEGATE_FOLDER};
+
+pub type Alive<'a> = &'a dyn Fn(&Proc) -> bool;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;
 use std::path::Path;
@@ -13,6 +15,30 @@ pub struct Claim {
     saved: String,
     live_before: Option<String>,
     token: String,
+    holder: Holder,
+    first_failed: Option<f64>,
+}
+
+pub const SETTLE_GIVE_UP_SECS: f64 = 1800.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Holder {
+    pub pid: Option<u32>,
+    pub start: Option<u64>,
+    pub until: Option<f64>,
+}
+
+impl Holder {
+    pub fn gone(&self, alive: Alive<'_>, now: f64) -> bool {
+        match self.pid {
+            Some(pid) => !alive(&Proc {
+                pid,
+                start: self.start,
+                group: false,
+            }),
+            None => self.until.is_some_and(|until| now > until),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +58,22 @@ pub(super) fn claim_token(fill: impl FnOnce(&mut [u8]) -> bool) -> Result<String
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+fn unsaved(trace: &Trace) -> Result<(), RefreshError> {
+    if trace.rotation_lost() {
+        Err(RefreshError::Failed)
+    } else {
+        Ok(())
+    }
+}
+
+fn holds_rotation(id: &str, saved: &str, texts: &[String]) -> bool {
+    let before = refresh_token_of(saved);
+    texts.iter().any(|text| {
+        login::account_in(text).is_some_and(|a| a.id == id)
+            && refresh_token_of(text).is_some_and(|after| before.as_deref() != Some(after.as_str()))
+    })
+}
+
 fn names(login: &Option<String>, id: &str) -> bool {
     login
         .as_deref()
@@ -41,6 +83,10 @@ fn names(login: &Option<String>, id: &str) -> bool {
 
 impl AntigravityStore {
     pub fn delegate_claim(&self, id: &str) -> Result<Staged, RefreshError> {
+        self.delegate_claim_held(id, Holder::default())
+    }
+
+    pub fn delegate_claim_held(&self, id: &str, holder: Holder) -> Result<Staged, RefreshError> {
         let _gate = self.gate.try_lock().map_err(|_| RefreshError::Busy)?;
         let _op = self.op.try_lock().map_err(|_| RefreshError::Busy)?;
         let now = (self.deps.clock)();
@@ -79,6 +125,8 @@ impl AntigravityStore {
                 saved,
                 live_before,
                 token,
+                holder,
+                first_failed: None,
             },
         );
         Ok(staged)
@@ -117,6 +165,15 @@ impl AntigravityStore {
     }
 
     pub fn delegate_release(&self, id: &str, claim: &str) -> Result<Value, RefreshError> {
+        self.delegate_release_with(id, claim, &|_: &Proc| false)
+    }
+
+    pub fn delegate_release_with(
+        &self,
+        id: &str,
+        claim: &str,
+        alive: Alive<'_>,
+    ) -> Result<Value, RefreshError> {
         let _op = lock(&self.op);
         let claim = {
             let mut inner = lock(&self.inner);
@@ -126,23 +183,99 @@ impl AntigravityStore {
                 Some(_) => inner.delegated.remove(id).ok_or(RefreshError::NoAccount)?,
             }
         };
-        let tokens = ScopedHome::at(claim.root.clone()).tokens();
-        let cleanup = scoped_home::clear(&claim.root);
+        self.settle_claim(id, claim, alive, false)
+    }
+
+    pub fn delegate_sweep(&self, alive: Alive<'_>, now: f64) -> Vec<String> {
+        let _op = lock(&self.op);
+        let gone: Vec<(String, Claim)> = {
+            let mut inner = lock(&self.inner);
+            let ids: Vec<String> = inner
+                .delegated
+                .iter()
+                .filter(|(_, claim)| claim.holder.gone(alive, now))
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| inner.delegated.remove(&id).map(|claim| (id, claim)))
+                .collect()
+        };
+        let mut freed: Vec<String> = Vec::new();
+        for (id, claim) in gone {
+            let _ = self.settle_claim(&id, claim, alive, true);
+            if !lock(&self.inner).delegated.contains_key(&id) {
+                freed.push(id);
+            }
+        }
+        freed.sort();
+        freed
+    }
+
+    fn keep(&self, id: &str, claim: Claim) {
+        lock(&self.inner).delegated.insert(id.to_string(), claim);
+    }
+
+    fn failed(
+        &self,
+        id: &str,
+        mut claim: Claim,
+        error: RefreshError,
+        sweeping: bool,
+        rotated: bool,
+    ) -> Result<Value, RefreshError> {
+        let now = (self.deps.clock)();
+        let since = *claim.first_failed.get_or_insert(now);
+        let stale = matches!(self.saved_copy(id), Ok(saved) if saved.as_deref() != Some(claim.saved.as_str()));
+        let expired = !rotated && now - since >= SETTLE_GIVE_UP_SECS;
+        if sweeping && (stale || expired) {
+            scoped_home::clear(&claim.root);
+            return Err(error);
+        }
+        self.keep(id, claim);
+        Err(error)
+    }
+
+    fn settle_claim(
+        &self,
+        id: &str,
+        claim: Claim,
+        alive: Alive<'_>,
+        sweeping: bool,
+    ) -> Result<Value, RefreshError> {
+        if scoped_home::children(&claim.root).iter().any(alive) {
+            self.keep(id, claim);
+            return Err(RefreshError::Busy);
+        }
+        let scoped = ScopedHome::at(claim.root.clone());
+        let tokens = scoped.tokens();
+        scoped.keep();
         let live_after = self.read_login();
         let leaked = names(&live_after, id) && !same_login(&live_after, &claim.live_before);
+        let rotated = holds_rotation(id, &claim.saved, &tokens.texts);
+        let mut trace = Trace::default();
         if leaked {
-            let mut trace = Trace::default();
-            let _ = self.settle(id, &claim.saved, &tokens.texts, &mut trace, false);
             lock(&self.inner).refresh_off = Some(RefreshError::LiveChanged);
+            let settled = self
+                .settle(id, &claim.saved, &tokens.texts, &mut trace, false)
+                .and_then(|()| unsaved(&trace));
+            if let Err(error) = settled {
+                return self.failed(id, claim, error, sweeping, rotated);
+            }
+            scoped_home::clear(&claim.root);
             return Err(RefreshError::LiveChanged);
         }
-        let mut trace = Trace::default();
-        let settled = self.settle_staged(id, &claim.saved, &tokens.texts, &mut trace);
+        let settled = self
+            .settle_staged(id, &claim.saved, &tokens.texts, &mut trace)
+            .and_then(|()| unsaved(&trace));
+        if let Err(error) = settled {
+            return self.failed(id, claim, error, sweeping, rotated);
+        }
+        let cleanup = scoped_home::clear(&claim.root);
         let mut report = trace.to_json();
         report["live_unchanged"] = Value::Bool(same_login(&live_after, &claim.live_before));
         report["token_files"] = serde_json::json!(tokens.names);
         report["left_behind"] = Value::Bool(cleanup.left_behind);
-        settled.map(|()| report)
+        Ok(report)
     }
 }
 
