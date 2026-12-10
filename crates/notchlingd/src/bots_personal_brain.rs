@@ -8,6 +8,7 @@ use notchling_engine::delegate::quota;
 use serde_json::Value;
 
 pub const TURN_TIMEOUT_SECS: u64 = 1800;
+pub const OUTPUT_WAIT_SECS: u64 = 10;
 pub const LOST_SESSION: &str = "no conversation found";
 pub const ACTIVE_ACCOUNT: &str = "active";
 
@@ -114,14 +115,15 @@ fn run_process(exe: &Path, args: &[String]) -> Result<String, String> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let reader = child.stdout.take().map(|mut stdout| {
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    if let Some(mut stdout) = child.stdout.take() {
         std::thread::spawn(move || {
             use std::io::Read;
             let mut out = String::new();
             let _ = stdout.read_to_string(&mut out);
-            out
-        })
-    });
+            let _ = tx.send(out);
+        });
+    }
     let deadline = std::time::Instant::now() + Duration::from_secs(TURN_TIMEOUT_SECS + 60);
     loop {
         match child.try_wait() {
@@ -135,7 +137,9 @@ fn run_process(exe: &Path, args: &[String]) -> Result<String, String> {
             Err(e) => return Err(e.to_string()),
         }
     }
-    Ok(reader.and_then(|r| r.join().ok()).unwrap_or_default())
+    Ok(rx
+        .recv_timeout(Duration::from_secs(OUTPUT_WAIT_SECS))
+        .unwrap_or_default())
 }
 
 pub fn choices_of(

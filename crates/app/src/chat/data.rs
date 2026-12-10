@@ -304,6 +304,15 @@ impl DataRoot {
                     tool: Tool::Notchling,
                 }),
         );
+        out.extend(
+            super::bot_list::rows(&self.data_dir, now_ms)
+                .into_iter()
+                .map(|(agent, path)| Session {
+                    agent,
+                    tool: Tool::Notchling,
+                    transcript: Some(path),
+                }),
+        );
         out.sort_by(|a, b| {
             a.agent
                 .group
@@ -320,6 +329,9 @@ impl DataRoot {
         };
         if super::remote::is_shell(&session.agent) {
             return super::remote::shell_conversation_shared(path);
+        }
+        if super::bot_list::is_row(&session.agent.id) {
+            return super::bot_list::conversation(&session.agent.id, path, session.agent.since_ms);
         }
         let path = path.to_string_lossy();
         match session.tool {

@@ -6,6 +6,19 @@
 chat-needs-input = Needs input
 chat-working = Working
 chat-done = Done
+# The Sidebar's section of conversations with your bots, such as the personal assistant; each row is one conversation.
+chat-bots = Bots
+# A bot conversation's row when it is the one new messages go to.
+chat-bot-current = Current conversation
+# The reply box's placeholder in a conversation with a bot.
+chat-message-bot-placeholder = Message your bot
+# Why the reply box is off in an older bot conversation: new messages always go to the current one.
+chat-bot-older = This conversation has ended. New messages go to the current one, or choose New Chat.
+# The reply box's menu in a bot conversation, its tip and its one row, which starts a new conversation with the bot.
+chat-bot-conversation = Conversation
+chat-bot-conversation-tip = Start a new conversation with this bot
+chat-bot-new-chat = New Chat
+chat-bot-new-chat-detail = The bot starts fresh, without this conversation's session
 chat-no-sessions = No sessions in the last day
 
 # The link at the foot of the Sidebar list that opens or closes the section of ended and older sessions, the section's title and the row that loads more of them.

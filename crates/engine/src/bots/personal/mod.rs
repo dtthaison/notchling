@@ -1,4 +1,5 @@
 pub mod brain;
+pub mod chat_view;
 pub mod def;
 pub mod home;
 pub mod journal;
@@ -11,6 +12,8 @@ pub mod turns;
 
 #[cfg(test)]
 mod brain_tests;
+#[cfg(test)]
+mod chat_view_tests;
 #[cfg(test)]
 mod def_tests;
 #[cfg(test)]
