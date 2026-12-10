@@ -155,28 +155,42 @@ pub fn loose_footer(row: &str) -> bool {
 }
 
 pub fn lower_footer(row: &str) -> bool {
-    loose_footer(row) && !exact_footer(row)
+    loose_footer(row)
+        && !row
+            .split(" · ")
+            .map(str::trim)
+            .filter(|part| !is_counter(part))
+            .any(|part| part.starts_with(char::is_uppercase))
 }
 
-fn joined(rows: &[&str]) -> String {
-    rows.iter()
-        .map(|row| clean(row))
-        .filter(|row| !row.is_empty() && !is_rule(row))
-        .collect::<Vec<_>>()
-        .join(" ")
+fn is_output(row: &str) -> bool {
+    row.starts_with(['⏺', '⎿', '✻', '✽']) || row.contains("? for shortcuts") || is_streaming(row)
 }
 
 pub fn lower_footer_at(rows: &[&str]) -> Option<(usize, String)> {
-    (0..rows.len()).rev().find_map(|start| {
-        let first = clean(rows[start]);
-        if first.is_empty() || is_rule(first) {
+    let rows: Vec<&str> = rows.iter().map(|row| clean(row)).collect();
+    let last = last_text(&rows)?;
+    let block = rows[..last]
+        .iter()
+        .rposition(|row| row.is_empty() || is_rule(row))
+        .map_or(0, |at| at + 1)
+        .max((last + 1).saturating_sub(MAX_FOOTER_ROWS));
+    let (start, text) = (block..=last).find_map(|start| {
+        let text = rows[start..=last].join(" ");
+        lower_footer(&text).then_some((start, text))
+    })?;
+    for row in rows[start.saturating_sub(MAX_FRAME_ROWS)..start]
+        .iter()
+        .rev()
+    {
+        if is_rule(row) || row.starts_with(['❯', '›']) {
+            break;
+        }
+        if is_output(row) {
             return None;
         }
-        (start + 1..=rows.len().min(start + MAX_FOOTER_ROWS))
-            .map(|end| joined(&rows[start..end]))
-            .find(|text| lower_footer(text))
-            .map(|text| (start, text))
-    })
+    }
+    Some((start, text))
 }
 
 fn is_footer(row: &str) -> bool {
@@ -202,19 +216,28 @@ fn last_text(rows: &[&str]) -> Option<usize> {
         .rposition(|row| !row.is_empty() && !is_rule(row))
 }
 
+fn esc_footer(rows: &[&str]) -> Option<usize> {
+    match last_text(rows)? {
+        at if offers_esc(rows[at]) => Some(at),
+        _ => lower_footer_at(rows)
+            .filter(|(_, text)| offers_esc(text))
+            .map(|(at, _)| at),
+    }
+}
+
 fn esc_hint(rows: &[&str]) -> bool {
-    last_text(rows).is_some_and(|at| offers_esc(rows[at]))
+    esc_footer(rows).is_some()
 }
 
 fn framed_esc_hint(rows: &[&str]) -> bool {
-    let Some(at) = last_text(rows).filter(|at| offers_esc(rows[*at])) else {
+    let Some(at) = esc_footer(rows) else {
         return false;
     };
     for row in rows[at.saturating_sub(MAX_FRAME_ROWS)..at].iter().rev() {
         if is_rule(row) || row.starts_with(['❯', '›']) {
             return true;
         }
-        if row.starts_with(['⏺', '⎿']) || row.contains("? for shortcuts") || is_streaming(row) {
+        if is_output(row) {
             return false;
         }
     }
@@ -242,7 +265,7 @@ fn footer_below(below: &[&str]) -> Option<bool> {
     if text.is_empty() {
         return Some(false);
     }
-    (is_footer(&joined(&text)) || text.iter().all(|row| is_footer(row))).then_some(true)
+    (is_footer(&text.join(" ")) || text.iter().all(|row| is_footer(row))).then_some(true)
 }
 
 fn closed_by_rule(below: &[&str]) -> bool {

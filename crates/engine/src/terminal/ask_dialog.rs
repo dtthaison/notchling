@@ -20,20 +20,22 @@ fn footer_marked(line: &str) -> bool {
     FOOTER_MARKERS.iter().any(|m| line.contains(m)) && !interrupts(line)
 }
 
-pub fn marked(tail: &[&str]) -> bool {
-    tail.iter()
+pub fn marked(lines: &[&str], tail: usize) -> bool {
+    let drawn: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    drawn[drawn.len().saturating_sub(tail)..]
+        .iter()
         .any(|line| DIALOG_MARKERS.iter().any(|m| line.contains(m)) && !interrupts(line))
-        || super::screen_dialog::lower_footer_at(tail).is_some()
+        || super::screen_dialog::lower_footer_at(lines).is_some()
 }
 
 pub fn dialog_open(screen: &TerminalScreen) -> bool {
     let lines = screen.lines();
-    let drawn: Vec<&str> = lines
-        .iter()
-        .map(String::as_str)
-        .filter(|l| !l.trim().is_empty())
-        .collect();
-    marked(&drawn[drawn.len().saturating_sub(6)..])
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    marked(&lines, 6)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -69,9 +71,11 @@ fn normalized(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn footer(rows: &[&str]) -> Option<usize> {
+fn footer(lines: &[String], rows: &[&str]) -> Option<usize> {
     let marked = rows.iter().rposition(|r| footer_marked(r));
-    let lower = super::screen_dialog::lower_footer_at(rows).map(|(at, _)| at);
+    let raw: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let lower = super::screen_dialog::lower_footer_at(&raw)
+        .map(|(at, _)| raw[..at].iter().filter(|l| !l.trim().is_empty()).count());
     marked.max(lower)
 }
 
@@ -140,7 +144,7 @@ pub fn page(lines: &[String]) -> Option<Page> {
         .map(|l| l.trim())
         .filter(|l| !l.is_empty())
         .collect();
-    let end = footer(&rows)?;
+    let end = footer(lines, &rows)?;
     let body = &rows[..end];
     if is_review(lines) {
         return Some(Page {

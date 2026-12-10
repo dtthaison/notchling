@@ -233,6 +233,78 @@ fn the_chrome_menu_is_open_with_a_wrapped_or_boxed_lower_case_close_hint() {
 }
 
 #[test]
+fn a_lower_case_footer_of_symbol_and_modifier_keys_marks_a_dialog() {
+    for row in [
+        "↑/↓ to navigate · ctrl+c to cancel",
+        "↑/↓ to navigate · shift+tab to go back",
+    ] {
+        open_everywhere(&closed_by(row));
+    }
+}
+
+#[test]
+fn a_lower_case_footer_is_not_joined_across_a_blank_or_a_rule() {
+    let rule = rule();
+    for gap in ["", rule.as_str()] {
+        nothing_open(&closed_by_rows(&[
+            "type to use",
+            gap,
+            "· enter to continue",
+        ]));
+    }
+}
+
+#[test]
+fn a_lower_case_footer_after_output_or_above_a_prompt_is_not_a_dialog() {
+    let rule = rule();
+    nothing_open(&owned(&[
+        "⏺ The menu you will see:",
+        "  Use the arrows to move.",
+        "  ↑/↓ to navigate · esc to close",
+    ]));
+    nothing_open(&owned(&[
+        "  The menu says:",
+        "  enter to confirm · esc to cancel",
+        &rule,
+        "❯",
+        &rule,
+        "  ? for shortcuts",
+    ]));
+}
+
+#[test]
+fn a_wrapped_lower_case_esc_footer_is_a_hint() {
+    let lines = owned(&[
+        &rule(),
+        "Working on it",
+        "↑/↓ to navigate · enter to select · esc to",
+        "close",
+    ]);
+    assert!(matches!(
+        screen_dialog::shown(&lines),
+        Some(screen_dialog::Shown::Hint(_))
+    ));
+    assert!(screen_dialog::closable(&lines, false).is_some());
+}
+
+#[test]
+fn a_wrapped_lower_case_menu_footer_is_not_a_notice() {
+    let lines = owned(&[
+        "Claude in Chrome",
+        "",
+        "  Status:      ✔ enabled",
+        "  By default:  ◯ off",
+        "",
+        "  ❯ Choose browser",
+        "    Reconnect extension",
+        "",
+        "  ↑/↓ to navigate ·",
+        "  enter to select · esc to close",
+    ]);
+    assert_eq!(menu::read(&lines).expect("a menu").notice, None);
+}
+
+#[test]
 fn title_case_esc_to_interrupt_never_offers_esc() {
     let row = "Enter to confirm · Esc to interrupt";
     nothing_open(&closed_by(row));
