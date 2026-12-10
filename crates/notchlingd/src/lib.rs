@@ -126,6 +126,7 @@ pub mod chat_cli;
 pub mod chat_ops;
 pub mod checks_cli;
 pub mod checks_ops;
+pub mod checks_sets;
 pub mod chrome_ops;
 pub mod cited;
 pub mod claude_mcp_cli;

@@ -116,31 +116,138 @@ impl Files for DiskFiles {
     }
 
     fn read(&self, path: &str, max: usize) -> Option<String> {
-        if path.split('/').any(|part| part == ".." || part.is_empty()) {
-            return None;
-        }
-        let mut at = self.root.clone();
-        for part in path.split('/') {
-            at.push(part);
-            let meta = std::fs::symlink_metadata(&at).ok()?;
-            if meta.file_type().is_symlink() {
-                return None;
-            }
-        }
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW);
-        }
-        let file = options.open(&at).ok()?;
-        let mut buf = Vec::new();
-        file.take(max.min(MAX_READ) as u64)
-            .read_to_end(&mut buf)
-            .ok()?;
+        let buf = read_bytes_under(&self.root, path, max.min(MAX_READ))?;
         Some(String::from_utf8_lossy(&buf).into_owned())
     }
+}
+
+pub const MAX_SCRIPT: usize = 4 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Probe {
+    Missing,
+    Folder,
+    File(Vec<u8>),
+    Refused(String),
+}
+
+enum OpenFail {
+    Missing,
+    Link,
+    Other,
+}
+
+fn bad_path(path: &str) -> bool {
+    path.is_empty()
+        || path
+            .split('/')
+            .any(|part| part == ".." || part == "." || part.is_empty())
+}
+
+pub fn read_bytes_under(root: &Path, path: &str, max: usize) -> Option<Vec<u8>> {
+    if bad_path(path) {
+        return None;
+    }
+    let file = open_entry(root, path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut buf = Vec::new();
+    file.take(max as u64).read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
+pub fn probe_under(root: &Path, path: &str, cap: usize) -> Probe {
+    if bad_path(path) {
+        return Probe::Missing;
+    }
+    let file = match open_entry(root, path) {
+        Ok(f) => f,
+        Err(OpenFail::Missing) => return Probe::Missing,
+        Err(OpenFail::Link) => return Probe::Refused("is a link".to_string()),
+        Err(OpenFail::Other) => return Probe::Refused("can't be read".to_string()),
+    };
+    let Ok(meta) = file.metadata() else {
+        return Probe::Refused("can't be read".to_string());
+    };
+    if meta.is_dir() {
+        return Probe::Folder;
+    }
+    if !meta.is_file() {
+        return Probe::Refused("is not a regular file".to_string());
+    }
+    let mut buf = Vec::new();
+    if file.take(cap as u64 + 1).read_to_end(&mut buf).is_err() {
+        return Probe::Refused("can't be read".to_string());
+    }
+    if buf.len() > cap {
+        return Probe::Refused(format!("is over {} MiB", cap / (1024 * 1024)));
+    }
+    Probe::File(buf)
+}
+
+fn classify(root: &Path, parts: &[&str]) -> OpenFail {
+    let mut at = root.to_path_buf();
+    for part in parts {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => return OpenFail::Link,
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return OpenFail::Missing,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return OpenFail::Missing,
+            Err(_) => return OpenFail::Other,
+        }
+    }
+    OpenFail::Other
+}
+
+#[cfg(unix)]
+fn open_entry(root: &Path, path: &str) -> Result<std::fs::File, OpenFail> {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let top = CString::new(root.as_os_str().as_bytes()).map_err(|_| OpenFail::Other)?;
+    let fd = unsafe {
+        libc::open(
+            top.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(OpenFail::Other);
+    }
+    let mut at = unsafe { OwnedFd::from_raw_fd(fd) };
+    let parts: Vec<&str> = path.split('/').collect();
+    for (i, part) in parts.iter().enumerate() {
+        let name = CString::new(*part).map_err(|_| OpenFail::Other)?;
+        let kind = if i + 1 == parts.len() {
+            libc::O_NONBLOCK
+        } else {
+            libc::O_DIRECTORY
+        };
+        let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | kind;
+        let next = unsafe { libc::openat(at.as_raw_fd(), name.as_ptr(), flags) };
+        if next < 0 {
+            return Err(classify(root, &parts[..=i]));
+        }
+        at = unsafe { OwnedFd::from_raw_fd(next) };
+    }
+    Ok(std::fs::File::from(at))
+}
+
+#[cfg(not(unix))]
+fn open_entry(root: &Path, path: &str) -> Result<std::fs::File, OpenFail> {
+    let parts: Vec<&str> = path.split('/').collect();
+    let mut at = root.to_path_buf();
+    for (i, part) in parts.iter().enumerate() {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => return Err(OpenFail::Link),
+            Ok(_) => {}
+            Err(_) => return Err(classify(root, &parts[..=i])),
+        }
+    }
+    std::fs::File::open(&at).map_err(|_| OpenFail::Other)
 }
 
 #[derive(Debug, Clone, Default)]

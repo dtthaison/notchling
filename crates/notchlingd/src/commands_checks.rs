@@ -1,4 +1,4 @@
-use crate::commands::{read, row, Row, READ_EXITS};
+use crate::commands::{acts, app, read, row, Row, ACT_EXITS, READ_EXITS};
 
 pub const ROWS: &[Row] = &[
     row(
@@ -16,6 +16,36 @@ pub const ROWS: &[Row] = &[
         "notchling checks scorecard [<path>] [--json] [--socket <path>]",
         "the last scorecard kept for a project (scanned now if there is none), or every kept scorecard when no path is given",
         &[read("checks.scorecard")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
+        "checks config",
+        "notchling checks config [<path>] [--json] [--socket <path>]",
+        "the project's check sets from .notchling/checks.json, each with its SHA-256, whether this Mac approved those exact bytes, and its last run",
+        &[read("checks.config.get")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
+        "checks run",
+        "notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]",
+        "run a check set (fast when none is named) now, sandboxed with the network off unless the set allows it; only a set this Mac approved with its current hash runs",
+        &[acts("checks.run")],
+        "none",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
+    row(
+        "checks approve",
+        "notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]",
+        "approve a check set's exact bytes on this Mac; the user's own command, an agent gets needs_approval",
+        &[app("checks.config.approve")],
         "none",
         true,
         READ_EXITS,
