@@ -1,4 +1,5 @@
 pub mod approvals;
+pub mod card;
 pub mod catalogue;
 pub mod config;
 pub mod detect;

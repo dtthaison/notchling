@@ -268,12 +268,8 @@ pub fn ask_body(args: &[String], cwd: &Path) -> Result<(Value, crate::jobs_cli::
         [word] => cwd.join(word),
         _ => return Err(USAGE.to_string()),
     };
-    let mut body = json!({"path": path.display().to_string(), "set": set});
-    if let (Some(map), Some(extra)) = (body.as_object_mut(), consent_of(&scanned).as_object()) {
-        for (key, value) in extra {
-            map.insert(key.clone(), value.clone());
-        }
-    }
+    let mut body =
+        json!({"path": path.display().to_string(), "set": set, "consent": consent_of(&scanned)});
     if scanned.flags.dry_run {
         body["dryRun"] = json!(true);
     }

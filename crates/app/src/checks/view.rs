@@ -298,7 +298,7 @@ impl ChecksView {
                 a,
             )));
         }
-        let ink = match &set.last {
+        let ink = match set.current_last() {
             Some(last) if !last.passed() => Ink::Needs,
             _ => Ink::TextMuted,
         };

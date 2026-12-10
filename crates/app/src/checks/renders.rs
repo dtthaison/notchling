@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 
 pub const VIEWS: [ViewSpec; 1] = [ViewSpec {
     name: "checks",
-    size: (620.0, 2300.0),
-    about: "Settings > Checks: three check sets (approved with a passed run, changed since approval, never approved) over a monorepo's scorecard by layer with dots, notes and evidence (made-up files)",
+    size: (620.0, 2500.0),
+    about: "Settings > Checks: four check sets (approved with a passed run, changed since approval with a run of an earlier version, never approved, approved with a failed run) over a monorepo's scorecard by layer with dots, notes and evidence (made-up files)",
 }];
 
 pub fn files() -> MemFiles {
@@ -67,6 +67,13 @@ pub fn config() -> Value {
                 "hash": "d".repeat(64),
                 "state": "not_approved",
                 "steps": [{"id": "test", "run": ["flutter", "test"]}],
+            },
+            {
+                "name": "nightly",
+                "hash": "e".repeat(64),
+                "state": "approved",
+                "steps": [{"id": "e2e", "run": ["tools/e2e.sh"]}],
+                "lastRun": {"at": "2026-12-09T18:00:00Z", "hash": "e".repeat(64), "verdict": "fail", "ms": 185000, "sandboxed": true, "steps": []},
             },
         ],
     })

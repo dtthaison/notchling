@@ -64,3 +64,62 @@ fn text_names_layers_items_and_evidence() {
     assert!(shown.contains("  no   dead-code (optional)"));
     assert!(text(&json!({"scorecards": []})).starts_with("No scorecards yet"));
 }
+
+#[test]
+fn request_approval_sends_the_set_the_folder_and_the_card_options() {
+    let (body, _) = ask_body(
+        &words(&[
+            "request-approval",
+            "--set",
+            "full",
+            "app",
+            "--reason",
+            "the gate needs it",
+            "--key",
+            "k1",
+            "--expires-in",
+            "60",
+            "--dry-run",
+        ]),
+        Path::new("/w"),
+    )
+    .expect("body");
+    assert_eq!(body["path"], "/w/app");
+    assert_eq!(body["set"], "full");
+    assert_eq!(body["consent"]["reason"], "the gate needs it");
+    assert_eq!(body["consent"]["key"], "k1");
+    assert_eq!(body["consent"]["expiresInMs"], 60_000);
+    assert_eq!(
+        crate::consent_ops::options(&body),
+        (
+            Some("the gate needs it".to_string()),
+            Some(60_000),
+            Some("k1".to_string())
+        )
+    );
+    assert_eq!(body["dryRun"], true);
+}
+
+#[test]
+fn request_approval_defaults_to_the_current_folder_and_needs_a_set() {
+    let (body, _) = ask_body(
+        &words(&["request-approval", "--set", "fast"]),
+        Path::new("/w"),
+    )
+    .expect("body");
+    assert_eq!(body["path"], "/w");
+    assert!(body.get("dryRun").is_none());
+    assert!(body["consent"].get("key").is_none());
+    assert!(ask_body(&words(&["request-approval"]), Path::new("/w")).is_err());
+    assert!(ask_body(
+        &words(&["request-approval", "--set", "fast", "a", "b"]),
+        Path::new("/w")
+    )
+    .is_err());
+    let (abs, _) = ask_body(
+        &words(&["request-approval", "--set", "fast", "/x/y"]),
+        Path::new("/w"),
+    )
+    .expect("absolute");
+    assert_eq!(abs["path"], "/x/y");
+}

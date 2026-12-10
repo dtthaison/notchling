@@ -8,7 +8,7 @@ use super::sets::*;
 fn a_reply_becomes_one_row_per_set_with_its_state_steps_and_last_run() {
     let rows = parse(&config());
     let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(names, ["fast", "full", "phone"]);
+    assert_eq!(names, ["fast", "full", "phone", "nightly"]);
     assert_eq!(rows[0].approval, Approval::Approved);
     assert_eq!(rows[1].approval, Approval::Changed);
     assert_eq!(rows[2].approval, Approval::NotApproved);
@@ -22,6 +22,7 @@ fn a_reply_becomes_one_row_per_set_with_its_state_steps_and_last_run() {
             verdict: "pass".to_owned(),
             at: "2026-12-10T09:12:30Z".to_owned(),
             ms: 4200,
+            hash: "a".repeat(64),
         })
     );
     assert_eq!(rows[2].last, None);
@@ -60,7 +61,7 @@ fn the_last_run_line_says_the_result_the_time_and_how_long() {
         "Last run: Passed · 2026-12-10 09:12 · 4.2 s"
     );
     assert_eq!(
-        rows[1].last_line(),
+        rows[3].last_line(),
         "Last run: Failed · 2026-12-09 18:00 · 3 min 5 s"
     );
     assert_eq!(rows[2].last_line(), "Never run here");
@@ -104,4 +105,14 @@ fn a_reply_for_another_project_is_dropped_and_a_new_project_starts_empty() {
     model.begin_load("/Users/me/src/other");
     model.loaded("/Users/me/src/other", Err("gone".to_owned()));
     assert_eq!(model.load, Load::Failed("gone".to_owned()));
+}
+
+#[test]
+fn a_run_of_an_earlier_version_is_not_shown_as_the_sets_result() {
+    let rows = parse(&config());
+    assert!(rows[1].last.is_some());
+    assert_eq!(rows[1].current_last(), None);
+    assert_eq!(rows[1].last_line(), "Last run was on an earlier version");
+    assert!(!rows[1].last_line().contains("Failed"));
+    assert_eq!(rows[3].current_last().map(|l| l.passed()), Some(false));
 }

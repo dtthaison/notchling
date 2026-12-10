@@ -74,26 +74,35 @@ impl Sets {
     }
 
     pub(crate) fn last_run(&self, project: &str, set: &str) -> Option<LastRun> {
-        if let Some(runs) = &self.runs {
-            return runs.get(project, set);
-        }
-        self.last
+        let held = self
+            .last
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(&(project.to_string(), set.to_string()))
-            .cloned()
+            .cloned();
+        held.or_else(|| self.runs.as_ref().and_then(|r| r.get(project, set)))
     }
 
-    fn keep_run(&self, project: &str, set: &str, run: LastRun) {
-        if let Some(runs) = &self.runs {
-            if runs.put(project, set, run.clone()).is_ok() {
-                return;
-            }
-        }
+    pub(crate) fn keep_run(&self, project: &str, set: &str, run: LastRun) -> Option<String> {
+        let key = (project.to_string(), set.to_string());
+        let error = match &self.runs {
+            Some(runs) => match runs.put(project, set, run.clone()) {
+                Ok(()) => {
+                    self.last
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&key);
+                    return None;
+                }
+                Err(e) => Some(e),
+            },
+            None => None,
+        };
         self.last
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert((project.to_string(), set.to_string()), run);
+            .insert(key, run);
+        error
     }
 }
 
@@ -334,9 +343,14 @@ impl ChecksOps {
         let result = run_set(set, &plan, &|n| std::env::var(n).ok(), &still_approved);
         let _ = std::fs::remove_dir_all(&temp);
         let run = json!({"at": at, "hash": hash, "result": result});
-        self.sets
-            .keep_run(&project, &name, LastRun::of(&at, hash, &result));
-        Ok(json!({"run": run}))
+        let mut reply = json!({"run": run});
+        if let Some(error) = self
+            .sets
+            .keep_run(&project, &name, LastRun::of(&at, hash, &result))
+        {
+            reply["saveError"] = json!(error);
+        }
+        Ok(reply)
     }
 }
 

@@ -4,7 +4,7 @@ use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
-use notchling_engine::checks::config;
+use notchling_engine::checks::{card, config};
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::{json, Value};
@@ -14,7 +14,8 @@ use std::sync::{Arc, Weak};
 pub const USAGE: &str = "checks.approval.request takes {\"path\": an absolute project folder, \"set\": the set name, \"reason\"?}";
 const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
 const ALREADY: &str = "That set is approved on this Mac already, so there is nothing to ask.";
-pub const MAX_STEPS_SHOWN: usize = 12;
+const TOO_LONG: &str =
+    "The set is too long to show in full on a card, and a card never hides a step or a file.";
 
 pub struct ChecksAsks {
     me: Weak<ChecksAsks>,
@@ -31,15 +32,60 @@ fn bad(text: &str) -> ApiError {
 }
 
 pub fn step_lines(steps: &[config::Step]) -> String {
-    let mut lines: Vec<String> = steps
+    steps
         .iter()
-        .take(MAX_STEPS_SHOWN)
         .map(|s| format!("{}: {}", s.id, s.run.join(" ")))
-        .collect();
-    if steps.len() > MAX_STEPS_SHOWN {
-        lines.push(format!("+{}", steps.len() - MAX_STEPS_SHOWN));
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+pub fn file_lines(files: &Value) -> String {
+    files
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|f| {
+                    let path = f["path"].as_str()?;
+                    Some(match f["sha256"].as_str() {
+                        Some(sha) => format!("{path} {sha}"),
+                        None => path.to_string(),
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default()
+}
+
+pub fn card_vars(project: &str, set: &config::ResolvedSet, hash: &str) -> Result<Value, ApiError> {
+    let vars = json!({
+        "project": project,
+        "set": set.name,
+        "hash": hash,
+        "steps": step_lines(&set.steps),
+        "files": file_lines(&files_of(set)),
+        "network": set.network,
+        "writes": set.writes.join(", "),
+        "env": set.env_pass.join(", "),
+    });
+    let limits = [
+        ("project", card::PROJECT),
+        ("set", card::SET),
+        ("hash", card::HASH),
+        ("steps", card::STEPS),
+        ("files", card::FILES),
+        ("writes", card::LIST),
+        ("env", card::LIST),
+    ];
+    for (key, max) in limits {
+        let text = vars[key].as_str().unwrap_or_default();
+        if !card::fits(text, max) {
+            return Err(
+                bad(TOO_LONG).with_data(json!({"reason": "too_long", "field": key, "max": max}))
+            );
+        }
     }
-    lines.join("; ")
+    Ok(vars)
 }
 
 impl ChecksAsks {
@@ -85,10 +131,7 @@ impl ChecksAsks {
             }
         }
         let files = files_of(set);
-        let file_names: Vec<&str> = files
-            .as_array()
-            .map(|a| a.iter().filter_map(|f| f["path"].as_str()).collect())
-            .unwrap_or_default();
+        let vars = card_vars(&project, set, hash)?;
         let opening = Opening {
             parts: None,
             kind: CHECKS_APPROVE,
@@ -103,19 +146,11 @@ impl ChecksAsks {
                 "steps": set.steps,
                 "network": set.network,
                 "writes": set.writes,
+                "env": set.env_pass,
                 "files": files,
                 "apply": {"op": ops::CHECKS_CONFIG_APPROVE, "args": inner},
             }),
-            facts: json!([fact(
-                "consent-checks-approve",
-                json!({
-                    "project": project,
-                    "set": name,
-                    "hash": hash,
-                    "steps": step_lines(&set.steps),
-                    "files": file_names.join(", "),
-                })
-            )]),
+            facts: json!([fact("consent-checks-approve", vars)]),
             reason,
             expires_in_ms,
             key,

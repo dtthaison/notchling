@@ -1,5 +1,5 @@
 use crate::acting_ops_tests::FakeRoom;
-use crate::checks_asks::{step_lines, ChecksAsks, MAX_STEPS_SHOWN};
+use crate::checks_asks::{step_lines, ChecksAsks};
 use crate::checks_ops::ChecksOps;
 use crate::cited::Cited;
 use crate::consent_ops::ConsentOps;
@@ -203,18 +203,113 @@ fn an_approved_set_is_not_asked_again_and_an_agent_cannot_approve() {
     assert!(direct.is_err());
 }
 
-#[test]
-fn step_lines_are_capped() {
-    let steps: Vec<Step> = (0..MAX_STEPS_SHOWN + 2)
+fn steps(count: usize) -> Vec<Step> {
+    (0..count)
         .map(|i| Step {
             id: format!("s{i}"),
             run: vec!["make".to_string(), format!("t{i}")],
             layer: None,
             timeout_seconds: None,
         })
-        .collect();
-    let text = step_lines(&steps);
+        .collect()
+}
+
+#[test]
+fn step_lines_show_every_step() {
+    let text = step_lines(&steps(20));
     assert!(text.starts_with("s0: make t0; s1: make t1"));
-    assert!(text.ends_with("; +2"));
-    assert_eq!(text.split("; ").count(), MAX_STEPS_SHOWN + 1);
+    assert!(text.ends_with("s19: make t19"));
+    assert_eq!(text.split("; ").count(), 20);
+    assert!(!text.contains('+'));
+}
+
+fn write_set(r: &Rig, set: Value, top: Value) {
+    let mut file = json!({"version": 1, "sets": {"fast": set}, "env": {"pass": ["PATH", "HOME"]}});
+    if let (Some(map), Some(extra)) = (file.as_object_mut(), top.as_object()) {
+        map.extend(extra.clone());
+    }
+    std::fs::write(r.project.join(".notchling/checks.json"), file.to_string()).unwrap();
+}
+
+#[test]
+fn the_card_fact_names_network_writes_env_and_each_file_with_its_hash() {
+    let r = rig("fact");
+    std::fs::create_dir_all(r.project.join("scripts")).unwrap();
+    std::fs::write(r.project.join("scripts/check.sh"), b"echo ok\n").unwrap();
+    write_set(
+        &r,
+        json!({"budgetSeconds": 20,
+            "steps": [{"id": "ok", "run": ["/bin/sh", "scripts/check.sh"]}]}),
+        json!({"network": true, "writes": ["target"]}),
+    );
+    let id = r.card();
+    let row = r.consent.get_row(&id).unwrap();
+    let args = &row.facts[0]["args"];
+    let sha = notchling_engine::checks::config::sha256_hex(b"echo ok\n");
+    assert_eq!(args["network"], true);
+    assert_eq!(args["writes"], "target");
+    assert_eq!(args["env"], "PATH, HOME");
+    assert_eq!(
+        args["files"],
+        json!(format!(".notchling/checks.json, scripts/check.sh {sha}"))
+    );
+    assert_eq!(args["hash"], row.change["hash"]);
+    assert_eq!(args["hash"].as_str().map(str::len), Some(64));
+}
+
+#[test]
+fn a_set_too_long_for_a_card_is_refused_not_cut() {
+    let r = rig("long");
+    let many: Vec<Value> = (0..60)
+        .map(|i| json!({"id": format!("step{i}"), "run": ["/bin/echo", "x".repeat(60)]}))
+        .collect();
+    write_set(&r, json!({"budgetSeconds": 20, "steps": many}), json!({}));
+    let err = r
+        .ask(json!({"path": r.path(), "set": "fast"}))
+        .expect_err("too long");
+    assert_eq!(reason(&err), "too_long");
+    assert_eq!(err.data.as_ref().unwrap()["field"], "steps");
+}
+
+#[test]
+fn the_same_key_returns_the_same_card() {
+    let r = rig("replay");
+    let args = json!({"path": r.path(), "set": "fast", "consent": {"key": "k1"}});
+    let first = r.ask(args.clone()).expect("first");
+    let again = r.ask(args).expect("again");
+    assert_eq!(first["request"]["id"], again["request"]["id"]);
+    assert_eq!(again["state"], "waiting");
+}
+
+#[test]
+fn a_key_used_for_another_request_is_refused() {
+    let r = rig("reused");
+    r.ask(json!({"path": r.path(), "set": "fast", "consent": {"key": "k1"}}))
+        .expect("first");
+    std::fs::write(r.project.join(".notchling/checks.json"), CHANGED).unwrap();
+    let err = r
+        .ask(json!({"path": r.path(), "set": "fast", "consent": {"key": "k1"}}))
+        .expect_err("reused");
+    assert_eq!(reason(&err), "key_reused");
+}
+
+#[test]
+fn a_dry_run_shows_the_card_and_opens_none() {
+    let r = rig("dry");
+    let reply = r
+        .ask(json!({"path": r.path(), "set": "fast", "dryRun": true, "consent": {"key": "k1"}}))
+        .expect("dry run");
+    assert_eq!(reply["dryRun"], true);
+    assert_eq!(reply["would"], "ask");
+    assert_eq!(reply["change"]["set"], "fast");
+    assert_eq!(reply["change"]["apply"]["op"], ops::CHECKS_CONFIG_APPROVE);
+    let real = r
+        .ask(json!({"path": r.path(), "set": "fast", "consent": {"key": "k1"}}))
+        .expect("real ask after a dry run");
+    assert_eq!(real["state"], "waiting");
+    let row = r
+        .consent
+        .get_row(real["request"]["id"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(row.kind, CHECKS_APPROVE);
 }

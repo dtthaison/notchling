@@ -36,6 +36,7 @@ pub struct LastRun {
     pub verdict: String,
     pub at: String,
     pub ms: u64,
+    pub hash: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,6 +80,7 @@ fn last_of(row: &Value) -> Option<LastRun> {
         verdict: last["verdict"].as_str()?.to_owned(),
         at: last["at"].as_str().unwrap_or_default().to_owned(),
         ms: last["ms"].as_u64().unwrap_or_default(),
+        hash: last["hash"].as_str().unwrap_or_default().to_owned(),
     })
 }
 
@@ -150,10 +152,17 @@ impl SetRow {
         self.approval == Approval::Approved
     }
 
+    pub fn current_last(&self) -> Option<&LastRun> {
+        self.last
+            .as_ref()
+            .filter(|last| !self.hash.is_empty() && last.hash == self.hash)
+    }
+
     pub fn last_line(&self) -> String {
-        match &self.last {
-            Some(last) => last.line(),
-            None => t::settings::checks_set_never_run().to_owned(),
+        match (&self.last, self.current_last()) {
+            (_, Some(last)) => last.line(),
+            (Some(_), None) => t::settings::checks_set_last_run_earlier().to_owned(),
+            (None, None) => t::settings::checks_set_never_run().to_owned(),
         }
     }
 }

@@ -1643,6 +1643,8 @@ settings-checks-set-running = Running…
 
 # A check set's last run when it hasn't run on this Mac yet.
 settings-checks-set-never-run = Never run here
+# A check set's last run when it ran on an earlier version of the set, so its result is not this version's.
+settings-checks-set-last-run-earlier = Last run was on an earlier version
 
 # A check set's last run: $result is Passed, Failed and so on; $at is a date and time; $took is how long it took.
 settings-checks-set-last-run = Last run: { $result } · { $at } · { $took }

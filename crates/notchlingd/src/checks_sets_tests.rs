@@ -350,3 +350,90 @@ fn for_layout_denies_the_data_folder_the_socket_and_home_secrets() {
         assert!(deny.contains(&home.join(rel)), "{rel}");
     }
 }
+
+fn kept(hash: &str) -> notchling_engine::checks::last_runs::LastRun {
+    notchling_engine::checks::last_runs::LastRun {
+        at: "2026-12-10T10:00:00Z".into(),
+        hash: hash.into(),
+        verdict: "pass".into(),
+        ms: 12,
+        sandboxed: true,
+        steps: vec![],
+    }
+}
+
+fn block_saving(dir: &std::path::Path) {
+    std::fs::create_dir_all(dir.join("data/checks")).ok();
+    std::fs::write(dir.join("data/checks/runs"), b"not a folder").ok();
+}
+
+#[test]
+fn a_run_that_could_not_be_saved_is_still_shown_and_the_failure_is_named() {
+    let (dir, checks) = rig("unsaved");
+    block_saving(&dir);
+    let project = dir.join("project").display().to_string();
+    let failed = checks.sets.keep_run(&project, "fast", kept("h1"));
+    assert!(failed.is_some());
+    assert_eq!(checks.sets.last_run(&project, "fast"), Some(kept("h1")));
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert_eq!(config["sets"][0]["lastRun"]["hash"], "h1");
+}
+
+#[test]
+fn a_saved_run_replaces_the_one_held_after_a_failed_save() {
+    let (dir, checks) = rig("resaved");
+    block_saving(&dir);
+    let project = dir.join("project").display().to_string();
+    assert!(checks.sets.keep_run(&project, "fast", kept("h1")).is_some());
+    std::fs::remove_file(dir.join("data/checks/runs")).ok();
+    assert!(checks.sets.keep_run(&project, "fast", kept("h2")).is_none());
+    assert_eq!(
+        checks.sets.last_run(&project, "fast").map(|r| r.hash),
+        Some("h2".to_string())
+    );
+}
+
+#[test]
+fn a_run_reply_names_a_failed_save() {
+    if !sandboxed() {
+        return;
+    }
+    let (dir, checks) = rig("reply-unsaved");
+    block_saving(&dir);
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let hash = config["sets"][0]["hash"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": path_of(&dir), "set": "fast", "hash": hash}),
+        )
+        .unwrap();
+    let ran = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_RUN,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert!(ran["saveError"].as_str().is_some_and(|e| !e.is_empty()));
+}
+
+fn sandboxed() -> bool {
+    notchling_engine::checks::runner::sandbox_available()
+}

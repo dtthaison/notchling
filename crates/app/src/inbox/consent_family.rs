@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use notchling_engine::accounts::Secret;
 use notchling_engine::bots::templates;
+use notchling_engine::checks::card;
 use notchling_locale as t;
 use serde_json::{json, Value};
 
@@ -237,6 +238,40 @@ fn clean(args: &Value, key: &str, max: usize) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
+fn whole(args: &Value, key: &str, max: usize) -> Option<String> {
+    let text = arg(args, key)?;
+    let out = crate::bots::reviews::plain(&text, max);
+    (!out.is_empty() && out == text.trim()).then_some(out)
+}
+
+fn listed(args: &Value, key: &str) -> Option<String> {
+    let text = arg(args, key).unwrap_or_default();
+    if text.trim().is_empty() {
+        return Some(t::consent::checks_none().to_owned());
+    }
+    whole(args, key, card::LIST)
+}
+
+fn checks_line(args: &Value) -> Option<String> {
+    let network = match args.get("network").and_then(Value::as_bool)? {
+        true => t::consent::checks_network_on(),
+        false => t::consent::checks_network_off(),
+    };
+    let what = t::consent::checks_approve(
+        &whole(args, "set", card::SET)?,
+        &whole(args, "project", card::PROJECT)?,
+        &whole(args, "steps", card::STEPS)?,
+        &whole(args, "hash", card::HASH)?,
+    );
+    let scope = t::consent::checks_scope(
+        network,
+        &listed(args, "writes")?,
+        &listed(args, "env")?,
+        &whole(args, "files", card::FILES)?,
+    );
+    Some([what, scope].join(" "))
+}
+
 fn endpoint_key(args: &Value) -> Option<String> {
     match arg(args, "key")?.as_str() {
         "vault" => Some(t::consent::endpoint_key_vault(&clean(args, "entry", 64)?)),
@@ -397,16 +432,9 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &clean(args, "project", 80)?,
             &clean(args, "held", 200)?,
         ),
-        "consent-checks-approve" => t::consent::checks_approve(
-            &clean(args, "set", 64)?,
-            &clean(args, "project", 120)?,
-            &clean(args, "steps", 600)?,
-            &clean(args, "files", 300)?,
-            &clean(args, "hash", 64)?
-                .chars()
-                .take(12)
-                .collect::<String>(),
-        ),
+        "consent-checks-approve" => {
+            checks_line(args).unwrap_or_else(|| t::consent::checks_unshown().to_owned())
+        }
         "consent-cost-apply" => t::consent::cost_apply(count(args)?),
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),
