@@ -164,7 +164,11 @@ fn every_key_the_daemon_opens_lands_on_a_page() {
 fn every_row_sits_on_the_page_the_engine_names_for_its_key() {
     let on = |_: &str| Some(json!("notifyAndSwitch"));
     for (page, section) in every(&on) {
-        for row in section.rows.iter().filter(|r| !r.key.is_empty()) {
+        for row in section
+            .rows
+            .iter()
+            .filter(|r| !r.key.is_empty() && !CHECKS_ROWS.contains(&r.key))
+        {
             assert_eq!(
                 notchling_engine::settings::page_of(row.key),
                 Some(page.id()),

@@ -87,15 +87,6 @@ pub const PAGES: &[(&str, &[&str])] = &[
         ],
     ),
     ("permissions", &["clusterFailover", "bridgeEnabled"]),
-    (
-        "checks",
-        &[
-            "checksScorecard",
-            "checksSets",
-            "checksApproval",
-            "checksLastRun",
-        ],
-    ),
 ];
 
 pub const UNSHOWN: &[&str] = &[
