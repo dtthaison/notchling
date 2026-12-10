@@ -160,10 +160,11 @@ impl SettingsView {
                             Ink::Text,
                             a,
                         )
-                        .flex_1(),
+                        .flex_1()
+                        .min_w(px(0.0)),
                     )
-                    .child(label(state, TypeRole::Label, Ink::TextMuted, a))
-                    .child(buttons),
+                    .child(label(state, TypeRole::Label, Ink::TextMuted, a).flex_shrink_0())
+                    .child(buttons.flex_shrink_0()),
             );
         if self.sidecar.confirming {
             body = body.child(label(

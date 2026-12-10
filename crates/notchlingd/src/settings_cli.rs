@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "Usage: notchling settings list [--json]\n       notchling settings get <key> [--json]\n       notchling settings set <key> <value> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]";
+pub const USAGE: &str = "Usage: notchling settings list [--find <words>] [--json]\n       notchling settings get <key> [--json]\n       notchling settings open <key> [--json]\n       notchling settings set <key> <value> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]";
 
 pub const DEFAULT_TIMEOUT: Duration =
     Duration::from_secs(notchling_engine::settings::skill::WAIT_SECS);
@@ -20,6 +20,8 @@ pub const DONE: i32 = contract::OK;
 pub enum Sub {
     List,
     Get(String),
+    Open(String),
+    Find(String),
     Set(String, String),
 }
 
@@ -61,6 +63,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     let mut json = false;
     let mut socket = None;
     let mut flags = Flags::default();
+    let mut find = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = |flag: &str| match rest.next() {
@@ -87,6 +90,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 flags.expires_in = Some(n);
             }
             "--json" => json = true,
+            "--find" => find = true,
             "--socket" => match rest.next() {
                 Some(path) if !path.is_empty() => socket = Some(PathBuf::from(path)),
                 _ => return Err(format!("--socket needs a value.\n{USAGE}")),
@@ -95,9 +99,26 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             _ => words.push(arg.clone()),
         }
     }
+    if find {
+        if words.first().is_some_and(|w| w == "list") {
+            words.remove(0);
+        }
+        let query = words.join(" ");
+        if query.trim().is_empty() {
+            return Err(format!("settings list --find needs words.\n{USAGE}"));
+        }
+        return Ok(Args {
+            sub: Sub::Find(query),
+            json,
+            socket,
+            flags,
+        });
+    }
     let sub = match words.as_slice() {
         [list] if list == "list" => Sub::List,
         [get, key] if get == "get" => Sub::Get(key.clone()),
+        [open, key] if open == "open" => Sub::Open(key.clone()),
+        [open] if open == "open" => return Err(format!("settings open needs a key.\n{USAGE}")),
         [set, key, value] if set == "set" => Sub::Set(key.clone(), value.clone()),
         [set, _] if set == "set" => {
             return Err(format!("settings set needs a key and a value.\n{USAGE}"))
@@ -237,6 +258,46 @@ pub fn entry_lines(entry: &Value) -> Vec<String> {
         ));
     }
     out
+}
+
+pub fn about_of(key: &str) -> Option<String> {
+    let mut name = String::from("settings-about-");
+    for (i, c) in key.chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if i > 0 {
+                name.push('-');
+            }
+            name.push(c.to_ascii_lowercase());
+        } else {
+            name.push(c);
+        }
+    }
+    notchling_locale::lookup(&name).map(|t| t.get().to_string())
+}
+
+pub fn found(reply: &Value, query: &str) -> Value {
+    let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
+    let all = reply
+        .get("settings")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let hits: Vec<Value> = all
+        .into_iter()
+        .filter(|entry| {
+            let key = str_of(entry, "key");
+            let text = [
+                key.to_string(),
+                str_of(entry, "title").to_string(),
+                str_of(entry, "description").to_string(),
+                about_of(key).unwrap_or_default(),
+            ]
+            .join(" ")
+            .to_lowercase();
+            words.iter().all(|w| text.contains(w.as_str()))
+        })
+        .collect();
+    json!({"settings": hits})
 }
 
 pub fn outcome(reply: &Value) -> (i32, String) {
@@ -391,6 +452,19 @@ pub fn run(args: &[String]) -> i32 {
             ),
             ops::SETTINGS_GET,
         ),
+        Sub::Find(query) => plain(
+            call(ops::SETTINGS_LIST, &once(json!({})), Instant::now()),
+            ops::SETTINGS_LIST,
+        )
+        .map(|reply| found(&reply, query)),
+        Sub::Open(key) => plain(
+            call(
+                ops::SETTINGS_OPEN,
+                &once(json!({"key": key})),
+                Instant::now(),
+            ),
+            ops::SETTINGS_OPEN,
+        ),
         Sub::Set(key, value) => set(&mut call, (key, value), &parsed.flags, json),
     };
     let reply = match reply {
@@ -419,6 +493,11 @@ pub fn run(args: &[String]) -> i32 {
     }
     match parsed.sub {
         Sub::List => print_lines(&list_lines(&reply)),
+        Sub::Find(query) if reply["settings"].as_array().is_some_and(|a| a.is_empty()) => {
+            println!("No setting matches \"{query}\".")
+        }
+        Sub::Find(_) => print_lines(&list_lines(&reply)),
+        Sub::Open(key) => println!("Settings opened at {key}."),
         _ => print_lines(&entry_lines(&reply)),
     }
     DONE

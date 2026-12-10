@@ -5,37 +5,65 @@ use notchling_locale::{self as t, Text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
+    Changed,
     General,
-    Organizations,
-    Agents,
-    Skills,
+    Notch,
+    Chat,
+    Search,
+    KeepAwake,
+    Agent(Tool),
+    Delegation,
+    Limits,
     Costs,
+    Permissions,
+    Organizations,
     Delivery,
     Activity,
 }
 
-pub const PAGE_TAB_PADDING: f32 = notchling_kit::metric::BUTTON_PADDING_COMPACT;
-pub const PAGE_TAB_GAP: f32 = 2.0;
-pub const PAGE_TAB_FRAME: f32 = 2.0;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Top,
+    General,
+    Agents,
+    Notchling,
+}
 
 impl Page {
-    pub const ALL: [Page; 7] = [
+    pub const ALL: [Page; 17] = [
+        Page::Changed,
         Page::General,
-        Page::Organizations,
-        Page::Agents,
-        Page::Skills,
+        Page::Notch,
+        Page::Chat,
+        Page::Search,
+        Page::KeepAwake,
+        Page::Agent(Tool::ClaudeCode),
+        Page::Agent(Tool::Codex),
+        Page::Agent(Tool::Antigravity),
+        Page::Agent(Tool::NotchlingAgent),
+        Page::Delegation,
+        Page::Limits,
         Page::Costs,
+        Page::Permissions,
+        Page::Organizations,
         Page::Delivery,
         Page::Activity,
     ];
 
     pub fn title(self) -> &'static str {
         match self {
+            Page::Changed => t::settings::page_changed(),
             Page::General => t::settings::page_general(),
-            Page::Organizations => t::organizations::page(),
-            Page::Agents => t::settings::page_agents(),
-            Page::Skills => t::settings::page_skills(),
+            Page::Notch => t::settings::page_notch_attention(),
+            Page::Chat => t::settings::section_chat(),
+            Page::Search => t::settings::section_search(),
+            Page::KeepAwake => t::settings::page_keep_awake(),
+            Page::Agent(tool) => tool.title(),
+            Page::Delegation => t::settings::section_delegation(),
+            Page::Limits => t::settings::page_limits(),
             Page::Costs => t::settings::page_costs(),
+            Page::Permissions => t::settings::section_daemon(),
+            Page::Organizations => t::organizations::page(),
             Page::Delivery => t::settings::page_delivery(),
             Page::Activity => t::settings::page_activity(),
         }
@@ -43,13 +71,48 @@ impl Page {
 
     pub fn id(self) -> &'static str {
         match self {
+            Page::Changed => "changed",
             Page::General => "general",
-            Page::Organizations => "organizations",
-            Page::Agents => "agents",
-            Page::Skills => "skills",
+            Page::Notch => "notch",
+            Page::Chat => "chat",
+            Page::Search => "search",
+            Page::KeepAwake => "keep-awake",
+            Page::Agent(tool) => tool.id(),
+            Page::Delegation => "delegation",
+            Page::Limits => "limits",
             Page::Costs => "costs",
+            Page::Permissions => "permissions",
+            Page::Organizations => "organizations",
             Page::Delivery => "delivery",
             Page::Activity => "activity",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Page> {
+        Page::ALL.into_iter().find(|p| p.id() == id)
+    }
+
+    pub fn group(self) -> Group {
+        match self {
+            Page::Changed => Group::Top,
+            Page::General | Page::Notch | Page::Chat | Page::Search | Page::KeepAwake => {
+                Group::General
+            }
+            Page::Agent(_) | Page::Delegation | Page::Limits | Page::Costs => Group::Agents,
+            Page::Permissions | Page::Organizations | Page::Delivery | Page::Activity => {
+                Group::Notchling
+            }
+        }
+    }
+}
+
+impl Group {
+    pub fn title(self) -> Option<&'static str> {
+        match self {
+            Group::Top => None,
+            Group::General => Some(t::settings::page_general()),
+            Group::Agents => Some(t::settings::page_agents()),
+            Group::Notchling => Some(t::settings::group_notchling()),
         }
     }
 }

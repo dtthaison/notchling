@@ -159,7 +159,11 @@ impl SettingsView {
                     .items_center()
                     .gap(px(12.0))
                     .child(label(&line.name, TypeRole::Body, Ink::Text, a))
-                    .child(label(&line.kind, TypeRole::Meta, Ink::TextFaint, a).flex_1())
+                    .child(
+                        label(&line.kind, TypeRole::Meta, Ink::TextFaint, a)
+                            .flex_1()
+                            .min_w(px(0.0)),
+                    )
                     .child(remove),
             )
             .child(label(&line.summary, TypeRole::Meta, Ink::TextMuted, a))

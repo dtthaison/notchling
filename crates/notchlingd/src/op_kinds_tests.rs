@@ -381,6 +381,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::SHELLS_STUCK,
     ops::SHELLS_STOP,
     ops::CHAT_OPEN_FILE,
+    ops::SETTINGS_OPEN,
     ops::BOTS_PERSONAL_INSTALL,
     ops::BOTS_PERSONAL_STOP,
     ops::BOTS_PERSONAL_PAUSE,

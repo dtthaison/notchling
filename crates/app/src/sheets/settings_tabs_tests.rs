@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use super::agents::{Page, Tool, PAGE_TAB_FRAME, PAGE_TAB_GAP, PAGE_TAB_PADDING};
+use super::agents::{Page, Tool};
 use super::settings::{every_section, sections, shared_agent_sections, tool_sections, Daemon, Row};
 use super::sidecar_rows;
 
@@ -218,20 +218,11 @@ fn the_sidecar_row_belongs_to_the_antigravity_tab_when_app_full_is_chosen() {
 }
 
 #[test]
-fn every_page_tab_fits_one_row_at_the_narrowest_settings_width() {
-    const WIDTH: f32 = 620.0;
-    const GUTTER: f32 = 16.0;
+fn every_page_title_fits_the_narrowest_sidebar() {
     const GLYPH: f32 = 6.5;
-    let titles = Page::ALL.map(Page::title);
-    let text: f32 = titles
-        .iter()
-        .map(|t| t.chars().count() as f32 * GLYPH)
-        .sum();
-    let tabs = titles.len() as f32;
-    let needed =
-        text + tabs * 2.0 * PAGE_TAB_PADDING + (tabs - 1.0) * PAGE_TAB_GAP + 2.0 * PAGE_TAB_FRAME;
-    assert!(
-        needed <= WIDTH - 2.0 * GUTTER,
-        "{needed} does not fit one row"
-    );
+    const ROOM: f32 = crate::chat::panels::SIDEBAR_MIN - 2.0 * 8.0 - 2.0 * 10.0 - 24.0;
+    for page in Page::ALL {
+        let needed = page.title().chars().count() as f32 * GLYPH;
+        assert!(needed <= ROOM, "{} does not fit", page.title());
+    }
 }

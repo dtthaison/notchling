@@ -76,6 +76,7 @@ pub mod settings_cluster;
 mod settings_cluster_tests;
 #[cfg(target_os = "macos")]
 pub mod settings_hooks_view;
+pub mod settings_pages;
 pub mod settings_semantic;
 #[cfg(target_os = "macos")]
 pub mod settings_skills_view;

@@ -1,7 +1,7 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, Div, SharedString, Stateful};
 use notchling_engine::vault::entry::VaultEntry;
-use notchling_kit::ui::{label, scrollable, sidebar_item};
-use notchling_kit::{Appearance, Ink, TypeRole};
+use notchling_kit::ui::{scrollable, sidebar_heading, sidebar_item};
+use notchling_kit::Appearance;
 use notchling_locale as t;
 
 use super::browse::{self, Filter};
@@ -56,17 +56,7 @@ impl VaultSheetView {
         }
         let organizations = browse::organizations(entries);
         if !organizations.is_empty() {
-            body = body.child(
-                label(
-                    t::vault::filter_organizations(),
-                    TypeRole::Meta,
-                    Ink::TextFaint,
-                    a,
-                )
-                .px(px(10.0))
-                .pt(px(12.0))
-                .pb(px(4.0)),
-            );
+            body = body.child(sidebar_heading(t::vault::filter_organizations(), a));
             for (id, count) in organizations {
                 let title = browse::organization_label(&id);
                 body = body.child(self.filter_item(

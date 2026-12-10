@@ -254,3 +254,47 @@ fn a_huge_timeout_is_a_usage_error_before_any_call() {
     assert!(parse(&huge).is_ok());
     assert_eq!(run(&huge), contract::BAD_REQUEST);
 }
+
+#[test]
+fn open_takes_one_key() {
+    assert_eq!(
+        parse(&args(&["open", "showPet", "--json"])).map(|a| (a.sub, a.json)),
+        Ok((Sub::Open("showPet".into()), true))
+    );
+    assert!(parse(&args(&["open"]))
+        .unwrap_err()
+        .starts_with("settings open needs a key."));
+    assert!(USAGE.contains("notchling settings open <key> [--json]"));
+}
+
+#[test]
+fn find_takes_words_and_matches_titles_descriptions_and_keys() {
+    assert_eq!(
+        parse(&args(&["--find", "sleeping", "pet", "--json"])).map(|a| (a.sub, a.json)),
+        Ok((Sub::Find("sleeping pet".into()), true))
+    );
+    assert!(parse(&args(&["--find"]))
+        .unwrap_err()
+        .starts_with("settings list --find needs words."));
+    assert_eq!(
+        parse(&args(&["list", "--find", "keep", "awake"])).map(|a| a.sub),
+        Ok(Sub::Find("keep awake".into()))
+    );
+    assert!(USAGE.contains("notchling settings list [--find <words>] [--json]"));
+    let reply = json!({"settings": [
+        {"key": "showPet", "title": "Show Pet", "description": "Shows the pet."},
+        {"key": "chatHistory", "title": "Chat History", "description": "How much to load."},
+    ]});
+    let keys = |q: &str| -> Vec<String> {
+        found(&reply, q)["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["key"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(keys("PET"), ["showPet"]);
+    assert_eq!(keys("chat load"), ["chatHistory"]);
+    assert_eq!(keys("chathistory"), ["chatHistory"]);
+    assert!(keys("pet chat").is_empty());
+}
