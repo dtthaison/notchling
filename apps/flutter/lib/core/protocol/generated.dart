@@ -359,6 +359,46 @@ class Prompt {
   final double created;
 }
 
+/// The personal bot a session belongs to, with how the phone draws it. Sent only on a bot's session. Additive: an older Mac sends none, an older phone ignores it and lists the session as before.
+class SessionBot {
+  const SessionBot({
+    required this.name,
+    this.title,
+    this.avatar,
+    this.colour,
+    this.paused = false,
+  });
+
+  factory SessionBot.fromJson(JsonMap json) => SessionBot(
+    name: _need(json, 'name', _asString),
+    title: _maybe(json, 'title', _asString),
+    avatar: _maybe(json, 'avatar', _asString),
+    colour: _maybe(json, 'colour', _asString),
+    paused: _maybe(json, 'paused', _asBool) ?? false,
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'name': name,
+    if (title != null) 'title': title,
+    if (avatar != null) 'avatar': avatar,
+    if (colour != null) 'colour': colour,
+    'paused': paused,
+  };
+
+  /// The bot's name, its id in the store.
+  final String name;
+
+  /// The name shown to the user.
+  final String? title;
+
+  /// One emoji or up to two letters from the soul.
+  final String? avatar;
+
+  /// A #rrggbb colour from the soul.
+  final String? colour;
+  final bool paused;
+}
+
 /// Whether the Mac can take a view-only session over. Only on view-only sessions.
 class Takeover {
   const Takeover({
@@ -535,6 +575,7 @@ class Session {
     this.tool = 'claude',
     this.node,
     this.folderGone,
+    this.bot,
   });
 
   factory Session.fromJson(JsonMap json) => Session(
@@ -557,6 +598,7 @@ class Session {
     tool: _maybe(json, 'tool', _asString) ?? 'claude',
     node: _maybe(json, 'node', (Object? v) => SessionNode.fromJson(_asMap(v))),
     folderGone: _maybe(json, 'folderGone', _asBool),
+    bot: _maybe(json, 'bot', (Object? v) => SessionBot.fromJson(_asMap(v))),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -579,6 +621,7 @@ class Session {
     'tool': tool,
     if (node != null) 'node': node!.toJson(),
     if (folderGone != null) 'folderGone': folderGone,
+    if (bot != null) 'bot': bot!.toJson(),
   };
 
   final String id;
@@ -616,6 +659,7 @@ class Session {
 
   /// True when the session's folder (cwd) no longer exists on the Mac that owns the session, so it cannot be replied to or resumed. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it.
   final bool? folderGone;
+  final SessionBot? bot;
 }
 
 /// A picture a chat message refers to. Only this description travels in the chat; the bytes come from chat.image.
@@ -6130,6 +6174,7 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'Subagent': (JsonMap json) => Subagent.fromJson(json).toJson(),
   'PromptQuestion': (JsonMap json) => PromptQuestion.fromJson(json).toJson(),
   'Prompt': (JsonMap json) => Prompt.fromJson(json).toJson(),
+  'SessionBot': (JsonMap json) => SessionBot.fromJson(json).toJson(),
   'Takeover': (JsonMap json) => Takeover.fromJson(json).toJson(),
   'SessionNode': (JsonMap json) => SessionNode.fromJson(json).toJson(),
   'LastMessage': (JsonMap json) => LastMessage.fromJson(json).toJson(),

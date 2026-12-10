@@ -226,6 +226,36 @@
       ],
       "additionalProperties": true
     },
+    "SessionBot": {
+      "type": "object",
+      "description": "The personal bot a session belongs to, with how the phone draws it. Sent only on a bot's session. Additive: an older Mac sends none, an older phone ignores it and lists the session as before.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The bot's name, its id in the store."
+        },
+        "title": {
+          "type": "string",
+          "description": "The name shown to the user."
+        },
+        "avatar": {
+          "type": "string",
+          "description": "One emoji or up to two letters from the soul."
+        },
+        "colour": {
+          "type": "string",
+          "description": "A #rrggbb colour from the soul."
+        },
+        "paused": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": true
+    },
     "Takeover": {
       "type": "object",
       "description": "Whether the Mac can take a view-only session over. Only on view-only sessions.",
@@ -421,6 +451,9 @@
         "folderGone": {
           "type": "boolean",
           "description": "True when the session's folder (cwd) no longer exists on the Mac that owns the session, so it cannot be replied to or resumed. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it."
+        },
+        "bot": {
+          "$ref": "#/$defs/SessionBot"
         }
       },
       "required": [

@@ -173,6 +173,24 @@ pub struct Prompt {
     pub created: f64,
 }
 
+/// The personal bot a session belongs to, with how the phone draws it. Sent only on a bot's session. Additive: an older Mac sends none, an older phone ignores it and lists the session as before.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionBot {
+    /// The bot's name, its id in the store.
+    pub name: String,
+    /// The name shown to the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// One emoji or up to two letters from the soul.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    /// A #rrggbb colour from the soul.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    #[serde(default)]
+    pub paused: bool,
+}
+
 /// Whether the Mac can take a view-only session over. Only on view-only sessions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Takeover {
@@ -277,6 +295,8 @@ pub struct Session {
     /// True when the session's folder (cwd) no longer exists on the Mac that owns the session, so it cannot be replied to or resumed. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_gone: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<SessionBot>,
 }
 
 fn default_session_tool() -> String {
@@ -2532,6 +2552,7 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "Subagent" => round::<Subagent>(value),
         "PromptQuestion" => round::<PromptQuestion>(value),
         "Prompt" => round::<Prompt>(value),
+        "SessionBot" => round::<SessionBot>(value),
         "Takeover" => round::<Takeover>(value),
         "SessionNode" => round::<SessionNode>(value),
         "LastMessage" => round::<LastMessage>(value),

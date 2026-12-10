@@ -316,6 +316,13 @@ fn queries(run: &mut Run) {
         .rig
         .backend
         .with(|s| s.sessions[1].folder_gone = false);
+    phone
+        .rig
+        .backend
+        .with(|s| s.sessions[1].bot = Some(bot_badge()));
+    let bot = Some("SessionsListResponse.bot");
+    run.round_trip(&phone, "SessionsListRequest", none(), bot);
+    phone.rig.backend.with(|s| s.sessions[1].bot = None);
     phone.rig.backend.with(|s| {
         let row = &mut s.sessions[3];
         row.id = "notchling:5a1b0001-0000-4000-8000-000000000001".into();

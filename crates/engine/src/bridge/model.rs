@@ -96,6 +96,7 @@ pub struct Session {
     pub tool: String,
     pub node: Option<SessionNode>,
     pub folder_gone: bool,
+    pub bot: Option<wire::SessionBot>,
 }
 
 impl Session {
@@ -126,6 +127,7 @@ impl Session {
             tool: "claude".into(),
             node: None,
             folder_gone: false,
+            bot: None,
         }
     }
 
@@ -161,6 +163,7 @@ impl Session {
             tool: self.tool.clone(),
             node: self.node.clone(),
             folder_gone: self.folder_gone.then_some(true),
+            bot: self.bot.clone(),
         }
     }
 }
