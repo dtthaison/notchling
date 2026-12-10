@@ -1356,3 +1356,164 @@ settings-mcp-secret = A secret never goes here. Save it in the Vault and write K
 
 # Button in Settings that opens the sheet to add an MCP server to Claude Code, not to Notchling's own agent.
 settings-mcp-claude-add = Add Claude Code MCP Server…
+
+## Checks page: a project's scorecard, read from its files only
+
+# Heading of the Checks section on the Delivery page: which kinds of checks (lint, tests, CI and so on) a project has.
+settings-checks-title = Checks
+
+# Intro under the Checks heading.
+settings-checks-intro = Which kinds of checks a project has, read from its files. Nothing is run.
+
+# Button that reads the chosen project's files again.
+settings-checks-rescan = Rescan
+
+# Shown while the project's files are read.
+settings-checks-scanning = Reading the project…
+
+# Shown when no project has been scanned yet. notchling checks scan is a command, kept as written.
+settings-checks-none = No project scanned yet. Run notchling checks scan in a project's folder.
+
+# Shown when the app can't reach Notchling's background service.
+settings-checks-detached = Notchling's service isn't running, so no scorecard can be read.
+
+# Shown when the scorecard couldn't be read; $why is the reason.
+settings-checks-read-failed = The scorecard couldn't be read: { $why }
+
+# Summary under the project name: how many of the seven layers are good and how many partly there.
+settings-checks-summary = { $good } of { $of } layers good, { $partial } partial
+
+# The stacks found in the project, like rust, dart; $stacks is the list.
+settings-checks-stacks = Found: { $stacks }
+
+# Shown when no known stack (Rust, TypeScript, Python, Go, Dart, Swift) was found.
+settings-checks-no-stack = No known stack found
+
+# Note on an item: in how many of the project's packages it was found.
+settings-checks-packages = { $with } of { $of } packages
+
+# Note on an optional item that wasn't found.
+settings-checks-could-add = Could add
+
+# Note on an item that doesn't apply to this project.
+settings-checks-not-applicable = Doesn't apply
+
+# Shown when the project had more files than are read.
+settings-checks-cut = Only the first 200,000 files were read.
+
+# When the scorecard was read; $at is a date and time.
+settings-checks-scanned-at = Read { $at }
+
+# Title of one of the seven check layers.
+settings-checks-layer-l1 = Codebase Shape
+
+# Title of one of the seven check layers.
+settings-checks-layer-l2 = Static Analysis
+
+# Title of one of the seven check layers.
+settings-checks-layer-l3 = Tests
+
+# Title of one of the seven check layers.
+settings-checks-layer-l4 = Formal Methods
+
+# Title of one of the seven check layers.
+settings-checks-layer-l5 = Runtime
+
+# Title of one of the seven check layers.
+settings-checks-layer-l6 = Feedback Loop
+
+# Title of one of the seven check layers.
+settings-checks-layer-l7 = Agent Judgment
+
+# Name of a check item: a single file that builds the whole project, like Cargo.toml or a Makefile.
+settings-checks-item-build-entry = One Build Entry
+
+# Name of a check item: a file agents read first, like AGENTS.md or CLAUDE.md.
+settings-checks-item-agent-index = Agent Index
+
+# Name of a check item: a document that says where each feature's code and tests are.
+settings-checks-item-feature-map = Feature Map
+
+# Name of a check item: a lint setting that caps how long a file may be.
+settings-checks-item-file-size-limit = File Size Limit
+
+# Name of a check item: an automatic code formatter.
+settings-checks-item-format = Format
+
+# Name of a check item: a linter that flags risky code.
+settings-checks-item-lint = Lint
+
+# Name of a check item: type checking.
+settings-checks-item-types = Types
+
+# Name of a check item: rules about which module may use which.
+settings-checks-item-import-boundaries = Import Boundaries
+
+# Name of a check item: a tool that finds unused code or dependencies.
+settings-checks-item-dead-code = Dead Code
+
+# Name of a check item: a tool that checks or updates dependencies.
+settings-checks-item-dependency-policy = Dependency Policy
+
+# Name of a check item: small tests beside the code.
+settings-checks-item-unit = Unit Tests
+
+# Name of a check item: tests that run several parts together.
+settings-checks-item-integration = Integration Tests
+
+# Name of a check item: tests that compare output with a saved copy (snapshots).
+settings-checks-item-golden = Golden Tests
+
+# Name of a check item: tests that try many generated inputs.
+settings-checks-item-property = Property Tests
+
+# Name of a check item: random inputs to find crashes.
+settings-checks-item-fuzz = Fuzzing
+
+# Name of a check item: changing code on purpose to see whether the tests notice.
+settings-checks-item-mutation = Mutation Tests
+
+# Name of a check item: pinned API or message shapes, like Pact files or JSON Schema.
+settings-checks-item-contract = Contract Tests
+
+# Name of a check item: proofs or models, like TLA+, Lean or Kani.
+settings-checks-item-formal = Formal Methods
+
+# Name of a check item: checks inside the running code.
+settings-checks-item-assertions = Assertions
+
+# Name of a check item: traces or error reports from the running app.
+settings-checks-item-tracing = Tracing
+
+# Name of a check item: recorded traffic or sessions played back in tests.
+settings-checks-item-record-replay = Record and Replay
+
+# Name of a check item: a library that turns features on and off.
+settings-checks-item-feature-flags = Feature Flags
+
+# Name of a check item: checks that run on every pull request.
+settings-checks-item-ci-gate = CI Gate
+
+# Name of a check item: pinned dependency versions in the repository.
+settings-checks-item-lockfile = Lockfile
+
+# Name of a check item: builds that use only the pinned dependencies.
+settings-checks-item-hermetic = Locked Builds
+
+# Name of a check item: a file that pins the compiler or runtime version.
+settings-checks-item-toolchain-pin = Pinned Toolchain
+
+# Name of a check item: an approved fast check set; comes with check sets.
+settings-checks-item-fast-loop = Fast Loop
+
+# Name of a check item: written rules for agents.
+settings-checks-item-rules = Rules
+
+# Name of a check item: skills or commands agents can use.
+settings-checks-item-skills = Skills
+
+# Name of a check item: code owners or a review bot.
+settings-checks-item-review = Review
+
+# Name of a check item: rules measured with evals.
+settings-checks-item-rules-evaluated = Evaluated Rules

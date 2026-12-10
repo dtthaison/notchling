@@ -1,0 +1,77 @@
+use serde_json::json;
+
+use super::model::*;
+use super::renders;
+
+#[test]
+fn rows_follow_the_seven_layers_with_titles_and_dots() {
+    let model = renders::model();
+    let card = model.card().cloned().unwrap_or_else(|| panic!("no card"));
+    let rows = rows(&card);
+    assert_eq!(rows.len(), 7);
+    assert_eq!(rows[0].id, "L1-shape");
+    assert_eq!(rows[0].title, "Codebase Shape");
+    let lint = rows[1].items.iter().find(|i| i.id == "lint").cloned();
+    let lint = lint.unwrap_or_else(|| panic!("no lint"));
+    assert_eq!(lint.dot, Dot::Good);
+    assert_eq!(lint.title, "Lint");
+    assert_eq!(lint.note.as_deref(), Some("3 of 3 packages"));
+    assert!(lint.evidence[0].starts_with(".github/workflows/ci.yml:6  - run: cargo clippy"));
+    let formal = &rows[3].items[0];
+    assert_eq!(formal.dot, Dot::Muted);
+    assert_eq!(formal.note.as_deref(), Some("Could add"));
+}
+
+#[test]
+fn every_catalogue_item_has_a_title() {
+    for def in notchling_engine::checks::catalogue::CATALOGUE {
+        assert!(item_title(def.id).is_some(), "{}", def.id);
+    }
+}
+
+#[test]
+fn a_missing_core_item_is_a_red_dot() {
+    let card = notchling_engine::checks::scan(
+        "x",
+        &notchling_engine::checks::files::MemFiles::new(&[]),
+        &notchling_engine::checks::NoSpawn,
+    );
+    let rows = rows(&card);
+    assert_eq!(rows[0].dot, Dot::Missing);
+    assert_eq!(rows[0].items[1].dot, Dot::Missing);
+    assert_eq!(rows[1].items[0].note.as_deref(), Some("Doesn't apply"));
+    assert_eq!(stacks(&card), "No known stack found");
+}
+
+#[test]
+fn a_rescan_replaces_the_kept_card_and_keeps_the_choice() {
+    let mut model = renders::model();
+    let project = model.begin_scan();
+    assert_eq!(project.as_deref(), Some("/Users/me/src/app"));
+    assert!(model.begin_scan().is_none());
+    let mut card = serde_json::to_value(model.card().cloned()).unwrap_or_default();
+    card["summary"]["good"] = json!(7);
+    model.scanned(Ok(json!({"scorecard": card})));
+    assert!(!model.scanning);
+    assert_eq!(model.cards.len(), 1);
+    assert_eq!(model.card().map(|c| c.summary.good), Some(7));
+    assert_eq!(
+        summary(model.card().unwrap_or_else(|| panic!("card")))
+            .split(' ')
+            .next(),
+        Some("7")
+    );
+}
+
+#[test]
+fn a_failed_scan_says_why_and_an_empty_reply_chooses_nothing() {
+    let mut model = renders::model();
+    model.begin_scan();
+    model.scanned(Err("gone".to_owned()));
+    assert_eq!(model.load, Load::Failed("gone".to_owned()));
+    let mut empty = ChecksModel::default();
+    empty.set_cards(&json!({"scorecards": []}));
+    assert_eq!(empty.load, Load::Ready);
+    assert!(empty.chosen.is_none());
+    assert!(empty.begin_scan().is_none());
+}

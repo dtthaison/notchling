@@ -1,0 +1,13 @@
+[project]
+name = "app"
+requires-python = ">=3.11"
+dependencies = ["opentelemetry-api"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+strict = true

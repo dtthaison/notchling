@@ -10,6 +10,7 @@ pub mod appearance;
 pub mod attention;
 pub mod bots;
 pub mod chat;
+pub mod checks;
 pub mod cli;
 pub mod cluster;
 pub mod costs;

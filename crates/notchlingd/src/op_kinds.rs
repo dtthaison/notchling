@@ -262,6 +262,8 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::BOTS_RUNS, Home::Quiet),
     (ops::BOTS_TEMPLATES, Home::Quiet),
     (ops::BOTS_REVIEWS, Home::Quiet),
+    (ops::CHECKS_SCAN, Home::Quiet),
+    (ops::CHECKS_SCORECARD, Home::Quiet),
     (ops::DELIVERY_METRICS, Home::Quiet),
     (ops::DELIVERY_STATUS, Home::Quiet),
     (ops::DELIVERY_CONFIG_GET, Home::Quiet),
