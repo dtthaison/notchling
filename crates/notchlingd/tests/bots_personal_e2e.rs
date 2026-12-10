@@ -107,6 +107,11 @@ fn state_of(app: &mut Client, id: &Value) -> String {
 #[test]
 fn an_agents_say_and_remember_run_only_after_the_owner_allows_the_card() {
     let (_dir, root, home) = a_session_outside_any_organization("personal-allow");
+    common::install_fake_brain(
+        &root,
+        r#"{"role":"judge","picks":[{"tool":"agy","model":"fake","effort":"high"}]}"#,
+        r#"{"ok":true,"session":"fake-1","reply":"Here is your week."}"#,
+    );
     let _daemon = Daemon::start_for_app(&root, &home).warmed(&root);
     let mut app = app(&root);
     app.call("settings.set_switch", json!({"switch": "bots", "on": true}))
@@ -135,6 +140,7 @@ fn an_agents_say_and_remember_run_only_after_the_owner_allows_the_card() {
     assert_eq!(done["turn"]["text"], "Plan my week", "{done}");
     assert_eq!(done["turn"]["initiator"], "agent", "{done}");
     assert_eq!(state_of(&mut app, &card["id"]), "applied");
+    assert_eq!(done["turn"]["brain"], "agy:active", "{done}");
 
     as_session(
         &root,

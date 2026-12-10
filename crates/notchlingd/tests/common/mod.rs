@@ -149,6 +149,7 @@ impl Daemon {
             .arg("daemon")
             .env("NOTCHLING_DATA_ROOT", root)
             .env("HOME", home)
+            .env(BRAIN_ENV, fake_brain(root))
             .env_remove(notchling_local_api::APP_TIER_PATHS_ENV);
         if app {
             command.env(
@@ -226,4 +227,21 @@ pub fn notchling(root: &Path, home: &Path, args: &[&str]) -> (i32, String, Strin
         String::from_utf8_lossy(&out.stdout).into_owned(),
         String::from_utf8_lossy(&out.stderr).into_owned(),
     )
+}
+
+pub const BRAIN_ENV: &str = "NOTCHLING_BOT_BRAIN";
+
+pub fn fake_brain(root: &Path) -> std::path::PathBuf {
+    root.join("fake-brain.sh")
+}
+
+pub fn install_fake_brain(root: &Path, picks: &str, reply: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = fake_brain(root);
+    std::fs::create_dir_all(root).unwrap();
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n  delegate-models) printf '%s\\n' '{picks}' ;;\n  *) printf '%s\\n' '{reply}' ;;\nesac\n"
+    );
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }

@@ -9,7 +9,15 @@ use crate::bots_personal_brain::{
     args_of, choices_of, events_of, key_of, process_run, write_private, DelegateBrain, Procs, Run,
     ACTIVE_ACCOUNT, BUSY, PROMPT_FILE,
 };
-use crate::bots_personal_wire::{hold_sink, pool_args, pool_from, tool_of, HoldSource};
+use crate::bots_personal_wire::{brain_exe, hold_sink, pool_args, pool_from, tool_of, HoldSource};
+
+#[test]
+fn a_test_daemon_can_name_its_brain_program() {
+    let fake = std::path::PathBuf::from("/tmp/fake-brain.sh");
+    assert_eq!(brain_exe(Some(fake.clone().into_os_string())), Some(fake));
+    assert!(brain_exe(Some(std::ffi::OsString::new())).is_some());
+    assert!(brain_exe(None).is_some());
+}
 
 #[test]
 fn a_limit_hit_mid_turn_becomes_a_hold_the_next_pick_sees() {
