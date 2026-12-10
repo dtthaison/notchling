@@ -4570,6 +4570,7 @@ dependencies = [
  "notchling-events",
  "notchling-local-api",
  "notchling-locale",
+ "notchling-notchlingd",
  "notchling-platform",
  "p12",
  "rcgen",

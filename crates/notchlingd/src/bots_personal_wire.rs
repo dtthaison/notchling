@@ -54,8 +54,27 @@ pub fn pool_from(
     Ok(choices_of(&picks, claude, window))
 }
 
+pub const BRAIN_ENV: &str = "NOTCHLING_BOT_BRAIN";
+
+pub fn own_exe() -> Option<PathBuf> {
+    std::env::current_exe().and_then(std::fs::canonicalize).ok()
+}
+
+#[cfg(feature = "test-brain")]
+pub fn brain_exe(set: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    match set.filter(|v| !v.is_empty()) {
+        Some(path) => Some(PathBuf::from(path)),
+        None => own_exe(),
+    }
+}
+
+#[cfg(not(feature = "test-brain"))]
+pub fn brain_exe(_set: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    own_exe()
+}
+
 pub fn bind_brain(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
-    let Ok(exe) = std::env::current_exe().and_then(std::fs::canonicalize) else {
+    let Some(exe) = brain_exe(std::env::var_os(BRAIN_ENV)) else {
         return;
     };
     let procs = Procs::default();
