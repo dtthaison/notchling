@@ -1,8 +1,10 @@
 use notchling_engine::accounts::antigravity::cli_usage::RefreshError;
+use notchling_engine::accounts::antigravity::scoped_home::{self, Proc};
 use notchling_engine::accounts::antigravity::store::delegate::{Holder, Staged};
 use notchling_engine::accounts::antigravity::AntigravityStore;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::pool::{self, PoolAccount};
+use notchling_engine::tools::codex::process::start_of;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_locale::delegate as words;
 use serde_json::{json, Value};
@@ -24,21 +26,11 @@ pub(crate) trait AgyClaims: Send + Sync {
     fn sweep(&self, now: f64) -> Vec<String>;
 }
 
-#[cfg(unix)]
-pub(crate) fn alive(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else {
-        return false;
-    };
-    let found = unsafe { libc::kill(pid, 0) } == 0;
-    found || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+pub(crate) fn alive(process: &Proc) -> bool {
+    scoped_home::running(process)
 }
 
-#[cfg(not(unix))]
-pub(crate) fn alive(_pid: u32) -> bool {
-    true
-}
-
-pub(crate) fn holder_of(args: &Value, now: f64) -> Holder {
+pub(crate) fn holder_of(args: &Value, now: f64, start_of: &dyn Fn(u32) -> Option<u64>) -> Holder {
     let pid = args
         .get("pid")
         .and_then(Value::as_u64)
@@ -49,7 +41,11 @@ pub(crate) fn holder_of(args: &Value, now: f64) -> Holder {
         .and_then(Value::as_f64)
         .filter(|l| l.is_finite() && *l > 0.0)
         .map(|l| now + l);
-    Holder { pid, until }
+    Holder {
+        pid,
+        start: pid.and_then(start_of),
+        until,
+    }
 }
 
 fn skipped(args: &Value) -> Vec<String> {
@@ -178,7 +174,7 @@ pub(crate) fn account(
     let Some(claims) = claims else {
         return Ok(store_refusal(RefreshError::Failed));
     };
-    match claims.claim(&raw, holder_of(args, now)) {
+    match claims.claim(&raw, holder_of(args, now, &start_of)) {
         Ok(staged) => Ok(json!({
             "active": false,
             "id": staged.id,

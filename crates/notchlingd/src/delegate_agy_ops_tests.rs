@@ -252,6 +252,7 @@ fn a_claim_carries_the_callers_pid_and_lease_and_each_call_sweeps_dead_claims() 
         claims.holders.lock().unwrap().clone(),
         vec![Holder {
             pid: Some(4242),
+            start: start_of(4242),
             until: Some(700.0)
         }]
     );
@@ -262,7 +263,7 @@ fn a_claim_carries_the_callers_pid_and_lease_and_each_call_sweeps_dead_claims() 
     )
     .unwrap();
     assert_eq!(claims.swept.lock().unwrap().clone(), vec![100.0, 200.0]);
-    assert_eq!(holder_of(&json!({}), 5.0), Holder::default());
+    assert_eq!(holder_of(&json!({}), 5.0, &|_| Some(1)), Holder::default());
 }
 
 #[test]
@@ -293,9 +294,17 @@ fn a_skipped_login_is_not_picked_again_after_its_limit() {
 
 #[cfg(unix)]
 #[test]
-fn a_process_is_alive_only_while_it_runs() {
-    assert!(alive(std::process::id()));
-    assert!(!alive(u32::MAX));
+fn a_process_is_alive_only_while_it_runs_with_the_same_start() {
+    let me = std::process::id();
+    let start = start_of(me);
+    let proc_of = |pid, start| Proc {
+        pid,
+        start,
+        group: false,
+    };
+    assert!(alive(&proc_of(me, start)));
+    assert!(!alive(&proc_of(me, start.map(|s| s + 1))));
+    assert!(!alive(&proc_of(u32::MAX, None)));
     let mut child = std::process::Command::new("/bin/sh")
         .arg("-c")
         .arg("exit 0")
@@ -303,5 +312,5 @@ fn a_process_is_alive_only_while_it_runs() {
         .unwrap();
     let pid = child.id();
     child.wait().unwrap();
-    assert!(!alive(pid));
+    assert!(!alive(&proc_of(pid, None)));
 }

@@ -98,6 +98,9 @@ delegate-agy-retried = Antigravity hit its limit on { $from }; moving to { $to }
 # Printed on stderr when a delegated Antigravity job hit its limit on the login it was given and no other login is tried. { $email } is the login's email.
 delegate-agy-limit-hit = Antigravity hit its limit on { $email }.
 
+# The error of a delegated Antigravity run on another login when Notchling could not note its process, so the run was stopped.
+delegate-agy-not-tracked = Antigravity was stopped: Notchling couldn't keep track of its process on this login.
+
 # Printed on stderr when the files of a delegated Antigravity run, its conversation and logs, could not be copied out of the private home. { $error } is the reason.
 delegate-agy-files-not-kept = The Antigravity run's conversation and logs were not kept: { $error }
 

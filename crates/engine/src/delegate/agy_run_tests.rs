@@ -941,3 +941,17 @@ mod confine;
 
 #[path = "agy_run_declined_tests.rs"]
 mod declined;
+
+#[test]
+fn a_run_on_another_login_whose_process_cannot_be_noted_is_stopped() {
+    let mut rig = rig_with(recorded_of(READ_RECORDING));
+    rig.deps.agy_home =
+        Some(std::env::temp_dir().join(format!("nl-untracked-{}/home", std::process::id())));
+    let options = rig.options(Tool::Agy, "Review");
+    let (outcome, _) = run_it(&rig, &options);
+    assert_eq!(
+        outcome.error.as_deref(),
+        Some(notchling_locale::delegate::agy_not_tracked())
+    );
+    assert!(rig.agy.spawned().remove(0).killed());
+}

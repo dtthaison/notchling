@@ -2,7 +2,9 @@ use super::refresh::{same_login, AgyJob, Trace, VERSION_LIMIT};
 use super::*;
 use crate::accounts::antigravity::cli_usage;
 use crate::accounts::antigravity::isolation;
-use crate::accounts::antigravity::scoped_home::{self, ScopedHome, DELEGATE_FOLDER};
+use crate::accounts::antigravity::scoped_home::{self, Proc, ScopedHome, DELEGATE_FOLDER};
+
+pub type Alive<'a> = &'a dyn Fn(&Proc) -> bool;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;
 use std::path::Path;
@@ -22,13 +24,18 @@ pub const MAX_SETTLE_TRIES: u32 = 5;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Holder {
     pub pid: Option<u32>,
+    pub start: Option<u64>,
     pub until: Option<f64>,
 }
 
 impl Holder {
-    pub fn gone(&self, alive: &dyn Fn(u32) -> bool, now: f64) -> bool {
+    pub fn gone(&self, alive: Alive<'_>, now: f64) -> bool {
         match self.pid {
-            Some(pid) => !alive(pid),
+            Some(pid) => !alive(&Proc {
+                pid,
+                start: self.start,
+                group: false,
+            }),
             None => self.until.is_some_and(|until| now > until),
         }
     }
@@ -150,14 +157,14 @@ impl AntigravityStore {
     }
 
     pub fn delegate_release(&self, id: &str, claim: &str) -> Result<Value, RefreshError> {
-        self.delegate_release_with(id, claim, &|_| false)
+        self.delegate_release_with(id, claim, &|_: &Proc| false)
     }
 
     pub fn delegate_release_with(
         &self,
         id: &str,
         claim: &str,
-        alive: &dyn Fn(u32) -> bool,
+        alive: Alive<'_>,
     ) -> Result<Value, RefreshError> {
         let _op = lock(&self.op);
         let claim = {
@@ -171,7 +178,7 @@ impl AntigravityStore {
         self.settle_claim(id, claim, alive, false)
     }
 
-    pub fn delegate_sweep(&self, alive: &dyn Fn(u32) -> bool, now: f64) -> Vec<String> {
+    pub fn delegate_sweep(&self, alive: Alive<'_>, now: f64) -> Vec<String> {
         let _op = lock(&self.op);
         let gone: Vec<(String, Claim)> = {
             let mut inner = lock(&self.inner);
@@ -221,10 +228,10 @@ impl AntigravityStore {
         &self,
         id: &str,
         claim: Claim,
-        alive: &dyn Fn(u32) -> bool,
+        alive: Alive<'_>,
         sweeping: bool,
     ) -> Result<Value, RefreshError> {
-        if scoped_home::children(&claim.root).into_iter().any(alive) {
+        if scoped_home::children(&claim.root).iter().any(alive) {
             self.keep(id, claim);
             return Err(RefreshError::Busy);
         }

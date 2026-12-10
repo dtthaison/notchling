@@ -318,8 +318,19 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
             return o;
         }
     };
-    if let (Some(home), Some(pid)) = (&deps.agy_home, spawned.process.pid()) {
-        let _ = crate::accounts::antigravity::scoped_home::note_child(home, pid);
+    if let Some(home) = &deps.agy_home {
+        let noted = spawned
+            .process
+            .pid()
+            .and_then(|pid| crate::tools::codex::process::start_of(pid).map(|start| (pid, start)))
+            .is_some_and(|(pid, start)| {
+                crate::accounts::antigravity::scoped_home::note_child(home, pid, start).is_ok()
+            });
+        if !noted {
+            spawned.process.killer().kill();
+            o.error = Some(notchling_locale::delegate::agy_not_tracked().into());
+            return o;
+        }
     }
     o.session = options.session.clone();
     let listener = Arc::new(Listener {

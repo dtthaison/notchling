@@ -189,10 +189,11 @@ fn a_live_process_keeps_its_claim_past_the_lease_after_a_sleep_or_clock_jump() {
     let rig = setup("live-past-lease", true);
     let holder = Holder {
         pid: Some(4242),
+        start: None,
         until: Some(500.0),
     };
     let staged = rig.store.delegate_claim_held("2", holder).unwrap();
-    assert!(rig.store.delegate_sweep(&|_| true, 1e12).is_empty());
+    assert!(rig.store.delegate_sweep(&|_: &Proc| true, 1e12).is_empty());
     assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
     assert!(staged.root.exists());
 }
@@ -202,23 +203,34 @@ fn a_claim_whose_agy_child_still_runs_keeps_its_home_until_the_child_is_gone() {
     let rig = setup("child-alive", true);
     let holder = Holder {
         pid: Some(4242),
+        start: None,
         until: None,
     };
     let staged = rig.store.delegate_claim_held("2", holder).unwrap();
-    scoped_home::note_child(&staged.home, 5151).unwrap();
-    assert_eq!(scoped_home::children(&staged.root), vec![5151]);
+    scoped_home::note_child(&staged.home, 5151, 7).unwrap();
+    assert_eq!(
+        scoped_home::children(&staged.root),
+        vec![Proc {
+            pid: 5151,
+            start: Some(7),
+            group: true
+        }]
+    );
     assert!(rig
         .store
-        .delegate_sweep(&|pid| pid == 5151, 400.0)
+        .delegate_sweep(&|p: &Proc| p.pid == 5151, 400.0)
         .is_empty());
     assert!(staged.root.exists());
     assert_eq!(
         rig.store
-            .delegate_release_with("2", &staged.claim, &|pid| pid == 5151),
+            .delegate_release_with("2", &staged.claim, &|p: &Proc| p.pid == 5151),
         Err(RefreshError::Busy)
     );
     assert!(staged.root.exists());
-    assert_eq!(rig.store.delegate_sweep(&|_| false, 400.0), vec!["2"]);
+    assert_eq!(
+        rig.store.delegate_sweep(&|_: &Proc| false, 400.0),
+        vec!["2"]
+    );
     assert!(!staged.root.exists());
 }
 
@@ -227,6 +239,7 @@ fn a_saved_item_replaced_by_a_new_sign_in_wins_once_the_job_is_gone() {
     let rig = setup("rotation-stale", true);
     let holder = Holder {
         pid: Some(4242),
+        start: None,
         until: None,
     };
     let staged = rig.store.delegate_claim_held("2", holder).unwrap();
@@ -240,8 +253,11 @@ fn a_saved_item_replaced_by_a_new_sign_in_wins_once_the_job_is_gone() {
     );
     assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
     assert!(staged.root.exists());
-    assert!(rig.store.delegate_sweep(&|_| true, 400.0).is_empty());
-    assert_eq!(rig.store.delegate_sweep(&|_| false, 400.0), vec!["2"]);
+    assert!(rig.store.delegate_sweep(&|_: &Proc| true, 400.0).is_empty());
+    assert_eq!(
+        rig.store.delegate_sweep(&|_: &Proc| false, 400.0),
+        vec!["2"]
+    );
     assert!(rig.store.delegated().is_empty());
     assert!(!staged.root.exists());
     assert_eq!(
@@ -255,15 +271,22 @@ fn a_settle_that_keeps_failing_is_kept_for_a_few_tries_then_freed() {
     let rig = setup("settle-cap", true);
     let holder = Holder {
         pid: Some(4242),
+        start: None,
         until: None,
     };
     let staged = rig.store.delegate_claim_held("2", holder).unwrap();
     write_token(&staged, &a_login());
     for _ in 1..MAX_SETTLE_TRIES {
-        assert!(rig.store.delegate_sweep(&|_| false, 400.0).is_empty());
+        assert!(rig
+            .store
+            .delegate_sweep(&|_: &Proc| false, 400.0)
+            .is_empty());
         assert!(staged.root.exists());
     }
-    assert_eq!(rig.store.delegate_sweep(&|_| false, 400.0), vec!["2"]);
+    assert_eq!(
+        rig.store.delegate_sweep(&|_: &Proc| false, 400.0),
+        vec!["2"]
+    );
     assert!(!staged.root.exists());
     assert_eq!(
         rig.keychain.get(SERVICE, "2").as_deref(),
@@ -289,15 +312,16 @@ fn a_claim_whose_process_is_gone_is_freed_and_its_rotated_token_written_back() {
     let rig = setup("sweep-pid", true);
     let holder = Holder {
         pid: Some(4242),
+        start: None,
         until: Some(10_000.0),
     };
     let staged = rig.store.delegate_claim_held("2", holder).unwrap();
     let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
     write_token(&staged, &rotated);
-    assert!(rig.store.delegate_sweep(&|_| true, 400.0).is_empty());
+    assert!(rig.store.delegate_sweep(&|_: &Proc| true, 400.0).is_empty());
     assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
     assert_eq!(
-        rig.store.delegate_sweep(&|pid| pid != 4242, 400.0),
+        rig.store.delegate_sweep(&|p: &Proc| p.pid != 4242, 400.0),
         vec!["2"]
     );
     assert!(rig.store.delegated().is_empty());
@@ -313,14 +337,21 @@ fn a_claim_whose_lease_ran_out_is_freed_and_one_without_a_holder_is_kept() {
     let rig = setup("sweep-lease", true);
     let holder = Holder {
         pid: None,
+        start: None,
         until: Some(500.0),
     };
     let staged = rig.store.delegate_claim_held("2", holder).unwrap();
-    assert!(rig.store.delegate_sweep(&|_| false, 499.0).is_empty());
-    assert_eq!(rig.store.delegate_sweep(&|_| false, 501.0), vec!["2"]);
+    assert!(rig
+        .store
+        .delegate_sweep(&|_: &Proc| false, 499.0)
+        .is_empty());
+    assert_eq!(
+        rig.store.delegate_sweep(&|_: &Proc| false, 501.0),
+        vec!["2"]
+    );
     assert!(!staged.root.exists());
     rig.store.delegate_claim("2").unwrap();
-    assert!(rig.store.delegate_sweep(&|_| false, 1e12).is_empty());
+    assert!(rig.store.delegate_sweep(&|_: &Proc| false, 1e12).is_empty());
     assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
 }
 
@@ -333,4 +364,52 @@ fn a_claim_token_fails_closed_when_the_random_source_fails() {
     })
     .unwrap();
     assert_eq!(token, "ab".repeat(16));
+}
+
+#[test]
+fn a_reused_pid_with_another_start_time_is_not_the_job() {
+    let own = std::process::id();
+    let start = crate::tools::codex::process::start_of(own);
+    let me = |start| Proc {
+        pid: own,
+        start,
+        group: false,
+    };
+    assert!(scoped_home::running(&me(start)));
+    assert!(!scoped_home::running(&me(start.map(|s| s + 1))));
+}
+
+#[test]
+fn a_group_whose_leader_exited_still_counts_as_running() {
+    use std::os::unix::process::CommandExt;
+    let mut child = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg("/bin/sleep 30 & exit 0")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let start = crate::tools::codex::process::start_of(pid);
+    child.wait().unwrap();
+    let leader = Proc {
+        pid,
+        start,
+        group: false,
+    };
+    let group = Proc {
+        group: true,
+        ..leader
+    };
+    let found = scoped_home::running(&group);
+    unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
+    assert!(!scoped_home::running(&leader));
+    assert!(found);
+}
+
+#[test]
+fn a_child_that_cannot_be_noted_fails_closed() {
+    let root = std::env::temp_dir().join(format!("nl-note-child-{}", std::process::id()));
+    assert!(scoped_home::note_child(Path::new("/"), 1, 1).is_err());
+    let missing = root.join("not-made/home");
+    assert!(scoped_home::note_child(&missing, 1, 1).is_err());
 }

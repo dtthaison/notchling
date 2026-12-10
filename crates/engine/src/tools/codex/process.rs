@@ -223,7 +223,7 @@ pub(crate) fn group_still_ours(running: bool, recorded: Option<u64>, now: Option
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn start_of(pid: u32) -> Option<u64> {
+pub fn start_of(pid: u32) -> Option<u64> {
     let pid = libc::c_int::try_from(pid).ok().filter(|p| *p > 0)?;
     // SAFETY: proc_bsdinfo is plain data; all zeroes is a valid value.
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
@@ -242,7 +242,7 @@ pub(crate) fn start_of(pid: u32) -> Option<u64> {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn start_of(pid: u32) -> Option<u64> {
+pub fn start_of(pid: u32) -> Option<u64> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     stat.rsplit_once(')')?
         .1
@@ -253,7 +253,7 @@ pub(crate) fn start_of(pid: u32) -> Option<u64> {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(crate) fn start_of(_pid: u32) -> Option<u64> {
+pub fn start_of(_pid: u32) -> Option<u64> {
     None
 }
 

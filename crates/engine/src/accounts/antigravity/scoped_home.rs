@@ -213,23 +213,67 @@ pub fn clear_with(root: &Path, mut remove: impl FnMut(&Path) -> io::Result<()>) 
 
 pub const CHILDREN: &str = "agy.pids";
 
-pub fn note_child(home: &Path, pid: u32) -> io::Result<()> {
-    let Some(root) = home.parent() else {
-        return Ok(());
-    };
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Proc {
+    pub pid: u32,
+    pub start: Option<u64>,
+    pub group: bool,
+}
+
+pub fn note_child(home: &Path, pid: u32, start: u64) -> io::Result<()> {
+    let root = home
+        .parent()
+        .ok_or_else(|| io::Error::other("no private root"))?;
     let mut file = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(root.join(CHILDREN))?;
-    io::Write::write_all(&mut file, format!("{pid}\n").as_bytes())
+    io::Write::write_all(&mut file, format!("{pid} {start}\n").as_bytes())?;
+    file.sync_all()
 }
 
-pub fn children(root: &Path) -> Vec<u32> {
+pub fn children(root: &Path) -> Vec<Proc> {
     fs::read_to_string(root.join(CHILDREN))
         .unwrap_or_default()
         .lines()
-        .filter_map(|line| line.trim().parse().ok())
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let pid = parts.next()?.parse().ok()?;
+            let start = parts.next().and_then(|s| s.parse().ok());
+            Some(Proc {
+                pid,
+                start,
+                group: true,
+            })
+        })
         .collect()
+}
+
+#[cfg(unix)]
+fn exists(target: libc::pid_t) -> bool {
+    let found = unsafe { libc::kill(target, 0) } == 0;
+    found || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+#[cfg(unix)]
+pub fn running(process: &Proc) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(process.pid) else {
+        return false;
+    };
+    if pid <= 0 {
+        return false;
+    }
+    let same = || {
+        process
+            .start
+            .is_none_or(|start| crate::tools::codex::process::start_of(process.pid) == Some(start))
+    };
+    (exists(pid) && same()) || (process.group && exists(-pid))
+}
+
+#[cfg(not(unix))]
+pub fn running(_process: &Proc) -> bool {
+    true
 }
 
 pub fn clear(root: &Path) -> Cleanup {
