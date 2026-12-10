@@ -1,10 +1,14 @@
-use notchling_engine::bots::personal::brain::Move;
+use notchling_engine::bots::personal::brain::{self, BrainPick, Choice, Move};
+use notchling_engine::bots::personal::def::Definition;
 use notchling_engine::bots::personal::journal;
 use notchling_engine::bots::personal::session::SessionPlan;
 use notchling_engine::bots::personal::turns::{Spawner, Turn, TurnRequest, TurnState};
 use notchling_engine::bots::personal::BotHome;
+use notchling_local_api::{ApiError, ErrorCode};
+use notchling_locale as t;
+use serde_json::json;
 
-use super::{HoldSink, Shared};
+use super::{HoldSink, PersonalOps, Pooled, Shared};
 use crate::bots_ops::Clock;
 
 pub(super) fn moved_of(m: &Move) -> Option<(String, Option<i64>)> {
@@ -118,5 +122,44 @@ fn run_turn(
     }
     if let Ok(mut c) = conv.lock() {
         let _ = c.fail(&turn.id, "brain_exited", clock());
+    }
+}
+
+impl PersonalOps {
+    pub(super) fn pool_for(&self, def: &Definition, now: i64) -> Result<Option<Pooled>, ApiError> {
+        let Some(pool) = self.pool.get() else {
+            return Ok(None);
+        };
+        pool(&def.brain.role, now).map(Some).map_err(|why| {
+            ApiError::new(ErrorCode::Forbidden, t::bots::assistant_brain_unavailable())
+                .with_reason("brain_unavailable")
+                .with_field("error", json!(why))
+        })
+    }
+
+    pub(super) fn brain_for(
+        &self,
+        def: &Definition,
+        pooled: Option<&Pooled>,
+        last: Option<&str>,
+        now: i64,
+    ) -> Result<Option<(Choice, Move)>, ApiError> {
+        let Some((all, holds)) = pooled else {
+            return Ok(None);
+        };
+        match brain::pick(&brain::narrow(all, &def.brain), holds, last, now) {
+            BrainPick::Use { choice, moved } => Ok(Some((*choice, *moved))),
+            BrainPick::Wait { until } => Err(ApiError::new(
+                ErrorCode::Forbidden,
+                t::bots::assistant_brain_held(),
+            )
+            .with_reason("brain_held")
+            .with_field("resetAt", json!(until))),
+            BrainPick::NoBrain => Err(ApiError::new(
+                ErrorCode::Forbidden,
+                t::bots::assistant_no_brain(),
+            )
+            .with_reason("no_brain")),
+        }
     }
 }

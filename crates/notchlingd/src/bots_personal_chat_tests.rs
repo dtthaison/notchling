@@ -234,6 +234,10 @@ fn a_pool_that_cannot_be_read_says_the_brains_are_unavailable() {
         .expect_err("unavailable");
     assert_eq!(reason(&e), Some("brain_unavailable"));
     assert_eq!(
+        e.data.as_ref().and_then(|d| d["error"].as_str()),
+        Some("brain_timeout")
+    );
+    assert_eq!(
         e.message,
         notchling_locale::bots::assistant_brain_unavailable()
     );

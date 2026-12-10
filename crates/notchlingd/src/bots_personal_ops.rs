@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use notchling_engine::bots::personal::brain::{self, BrainPick, Choice, Hold, Move};
+use notchling_engine::bots::personal::brain::{Choice, Hold};
 use notchling_engine::bots::personal::memory::{Core, MemError, Memory, Source, Written};
 use notchling_engine::bots::personal::soul::{ASSISTANT_DEF, ASSISTANT_SOUL};
 use notchling_engine::bots::personal::turns::{
@@ -14,7 +14,6 @@ use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, Consent, BOT_CHANGE};
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
-use notchling_locale as t;
 use serde_json::{json, Value};
 
 use crate::bots_asks::{apply_card, KEY_REUSED};
@@ -39,8 +38,8 @@ pub type Who = Arc<dyn Fn(&Caller) -> Option<String> + Send + Sync>;
 
 pub type Spawn = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
-pub type Pooled = Result<(Vec<Choice>, Vec<Hold>), String>;
-pub type Pool = Arc<dyn Fn(&str, i64) -> Pooled + Send + Sync>;
+pub type Pooled = (Vec<Choice>, Vec<Hold>);
+pub type Pool = Arc<dyn Fn(&str, i64) -> Result<Pooled, String> + Send + Sync>;
 
 pub type HoldSink = Arc<dyn Fn(&str, Option<i64>) + Send + Sync>;
 
@@ -201,50 +200,6 @@ impl PersonalOps {
 
     pub fn bind_holds(&self, holds: HoldSink) {
         let _ = self.holds.set(holds);
-    }
-
-    fn pool_for(
-        &self,
-        def: &personal::def::Definition,
-        now: i64,
-    ) -> Result<Option<(Vec<Choice>, Vec<Hold>)>, ApiError> {
-        let Some(pool) = self.pool.get() else {
-            return Ok(None);
-        };
-        pool(&def.brain.role, now).map(Some).map_err(|why| {
-            eprintln!(
-                "notchling: bot brain pool for {} unavailable ({why})",
-                def.brain.role
-            );
-            ApiError::new(ErrorCode::Forbidden, t::bots::assistant_brain_unavailable())
-                .with_reason("brain_unavailable")
-        })
-    }
-
-    fn brain_for(
-        &self,
-        def: &personal::def::Definition,
-        pooled: Option<&(Vec<Choice>, Vec<Hold>)>,
-        last: Option<&str>,
-        now: i64,
-    ) -> Result<Option<(Choice, Move)>, ApiError> {
-        let Some((all, holds)) = pooled else {
-            return Ok(None);
-        };
-        match brain::pick(&brain::narrow(all, &def.brain), holds, last, now) {
-            BrainPick::Use { choice, moved } => Ok(Some((*choice, *moved))),
-            BrainPick::Wait { until } => Err(ApiError::new(
-                ErrorCode::Forbidden,
-                t::bots::assistant_brain_held(),
-            )
-            .with_reason("brain_held")
-            .with_field("resetAt", json!(until))),
-            BrainPick::NoBrain => Err(ApiError::new(
-                ErrorCode::Forbidden,
-                t::bots::assistant_no_brain(),
-            )
-            .with_reason("no_brain")),
-        }
     }
 
     pub fn bind_who(&self, who: Who) {
