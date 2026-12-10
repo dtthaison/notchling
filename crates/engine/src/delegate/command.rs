@@ -140,6 +140,9 @@ pub fn run(
     if let Some(recorder) = &recorder {
         recorder.finish(&outcome, stop.load(Ordering::SeqCst), now_secs());
     }
+    if let Some(seen) = &deps.outcome_seen {
+        seen(&outcome);
+    }
     finish(&outcome, parsed.json, out)
 }
 
