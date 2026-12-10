@@ -179,25 +179,14 @@ pub fn lower_footer_at(rows: &[&str]) -> Option<(usize, String)> {
         let text = rows[start..=last].join(" ");
         lower_footer(&text).then_some((start, text))
     })?;
-    for row in rows[start.saturating_sub(MAX_FRAME_ROWS)..start]
-        .iter()
-        .rev()
-    {
-        if is_rule(row) || row.starts_with(['❯', '›']) {
-            break;
-        }
-        if is_output(row) {
-            return None;
-        }
-    }
-    Some((start, text))
+    framed(&rows, start).then_some((start, text))
 }
 
 fn is_footer(row: &str) -> bool {
     exact_footer(row) || loose_footer(row)
 }
 
-fn offers_esc(row: &str) -> bool {
+pub(crate) fn offers_esc(row: &str) -> bool {
     let starts = |part: &str, exact: bool| {
         let part = part.trim();
         if exact {
@@ -229,10 +218,7 @@ fn esc_hint(rows: &[&str]) -> bool {
     esc_footer(rows).is_some()
 }
 
-fn framed_esc_hint(rows: &[&str]) -> bool {
-    let Some(at) = esc_footer(rows) else {
-        return false;
-    };
+fn framed(rows: &[&str], at: usize) -> bool {
     for row in rows[at.saturating_sub(MAX_FRAME_ROWS)..at].iter().rev() {
         if is_rule(row) || row.starts_with(['❯', '›']) {
             return true;
@@ -242,6 +228,10 @@ fn framed_esc_hint(rows: &[&str]) -> bool {
         }
     }
     false
+}
+
+fn framed_esc_hint(rows: &[&str]) -> bool {
+    esc_footer(rows).is_some_and(|at| framed(rows, at))
 }
 
 fn hint_tail(rows: &[&str]) -> Vec<String> {

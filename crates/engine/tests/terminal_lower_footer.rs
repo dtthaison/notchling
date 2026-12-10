@@ -83,6 +83,7 @@ fn a_permission_dialog_with_a_lower_case_footer_is_open_and_read() {
 #[test]
 fn the_chrome_menu_is_open_with_a_lower_case_close_hint() {
     let lines = owned(&[
+        &rule(),
         "Claude in Chrome",
         "",
         "  Status: Enabled",
@@ -226,7 +227,7 @@ fn the_chrome_menu_is_open_with_a_wrapped_or_boxed_lower_case_close_hint() {
     let wrapped = ["  ↑/↓ to navigate · enter to select · esc to", "  close"];
     let boxed = ["│ ↑/↓ to navigate · enter to select · esc to close │"];
     for footer in [&wrapped[..], &boxed[..]] {
-        let mut lines = owned(&["Claude in Chrome", "", "  Status: Enabled"]);
+        let mut lines = owned(&[&rule(), "Claude in Chrome", "", "  Status: Enabled"]);
         lines.extend(footer.iter().map(|row| row.to_string()));
         assert!(menu::is_open(&lines), "{lines:?}");
     }
@@ -311,4 +312,18 @@ fn title_case_esc_to_interrupt_never_offers_esc() {
     let lines = owned(&[&rule(), "Working", row]);
     assert!(screen_dialog::shown(&lines).is_none());
     assert!(screen_dialog::closable(&lines, false).is_none());
+}
+
+#[test]
+fn an_unframed_lower_case_footer_is_not_a_dialog() {
+    nothing_open(&owned(&[
+        "Here is what the screen will say:",
+        "  enter to confirm · esc to cancel",
+    ]));
+    let rule = rule();
+    let mut long = vec![rule.as_str()];
+    long.extend(std::iter::repeat_n("  more of a long reply", 45));
+    long.push("  enter to confirm · esc to cancel");
+    nothing_open(&owned(&long));
+    assert!(screen_dialog::closable(&owned(&long), false).is_none());
 }

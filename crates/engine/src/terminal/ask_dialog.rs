@@ -20,7 +20,7 @@ fn footer_marked(line: &str) -> bool {
     FOOTER_MARKERS.iter().any(|m| line.contains(m)) && !interrupts(line)
 }
 
-pub fn marked(lines: &[&str], tail: usize) -> bool {
+fn title_marked(lines: &[&str], tail: usize) -> bool {
     let drawn: Vec<&str> = lines
         .iter()
         .copied()
@@ -29,7 +29,16 @@ pub fn marked(lines: &[&str], tail: usize) -> bool {
     drawn[drawn.len().saturating_sub(tail)..]
         .iter()
         .any(|line| DIALOG_MARKERS.iter().any(|m| line.contains(m)) && !interrupts(line))
-        || super::screen_dialog::lower_footer_at(lines).is_some()
+}
+
+pub fn marked(lines: &[&str], tail: usize) -> bool {
+    title_marked(lines, tail) || super::screen_dialog::lower_footer_at(lines).is_some()
+}
+
+pub fn esc_marked(lines: &[&str], tail: usize) -> bool {
+    title_marked(lines, tail)
+        || super::screen_dialog::lower_footer_at(lines)
+            .is_some_and(|(_, text)| super::screen_dialog::offers_esc(&text))
 }
 
 pub fn dialog_open(screen: &TerminalScreen) -> bool {

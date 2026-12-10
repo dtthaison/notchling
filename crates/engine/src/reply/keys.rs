@@ -39,6 +39,11 @@ pub fn dialog_open(lines: &[String]) -> bool {
     crate::terminal::ask_dialog::marked(&lines, DIALOG_LINES)
 }
 
+pub fn esc_open(lines: &[String]) -> bool {
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    crate::terminal::ask_dialog::esc_marked(&lines, DIALOG_LINES)
+}
+
 pub mod timing {
     pub const ROWS: u16 = 50;
     pub const COLS: u16 = 200;

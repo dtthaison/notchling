@@ -85,6 +85,7 @@ pub fn read(lines: &[String]) -> Option<Menu> {
     let browser = find("Browser").map(str::to_string);
     let by_default = find("By default").map(|v| v == "on");
     let after = rows.iter().position(|l| value(l, "By default").is_some())?;
+    let footer_at = lower_hint(lines, "esc to");
     let mut blocks = rows[after + 1..]
         .split(|l| l.trim().is_empty())
         .filter(|b| !b.is_empty());
@@ -107,7 +108,7 @@ pub fn read(lines: &[String]) -> Option<Menu> {
         .filter(|b| {
             b.first().is_some_and(|l| {
                 !l.contains("For one session") && !l.contains("Learn more") && !l.contains("Esc to")
-            }) && lower_hint(b, "esc to") != Some(0)
+            }) && !footer_at.is_some_and(|at| std::ptr::eq(&b[0], &lines[at]))
         })
         .map(|b| {
             b.iter()

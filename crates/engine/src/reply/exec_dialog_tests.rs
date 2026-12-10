@@ -227,6 +227,18 @@ fn a_dismiss_over_output_that_only_looks_like_a_dialog_sends_no_esc() {
 }
 
 #[test]
+fn a_lower_case_footer_without_esc_is_not_closed_with_esc() {
+    let screen = &[
+        "────────────────────────────────────────",
+        "  Pick one",
+        "  enter to confirm · ↑/↓ to navigate",
+    ];
+    let mut pty = FakePrompt::new(screen);
+    let _ = execute(&plan::dismiss(), &mut pty, &Markers, &mut NoQueueLog);
+    assert!(pty.writes.is_empty(), "no Esc into {screen:?}");
+}
+
+#[test]
 fn a_dismiss_over_a_quoted_lower_case_footer_sends_no_esc() {
     for screen in [
         &[
