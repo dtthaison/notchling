@@ -29,7 +29,6 @@ pub(crate) fn alive(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return false;
     };
-    // SAFETY: signal 0 only checks that the process exists.
     let found = unsafe { libc::kill(pid, 0) } == 0;
     found || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
@@ -71,7 +70,7 @@ impl AgyClaims for AntigravityStore {
     }
 
     fn release(&self, id: &str, claim: &str) -> Result<Value, RefreshError> {
-        self.delegate_release(id, claim)
+        self.delegate_release_with(id, claim, &alive)
     }
 
     fn claimed(&self) -> Vec<String> {

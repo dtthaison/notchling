@@ -148,28 +148,80 @@ pub fn sandbox_env(
     env
 }
 
+pub const GITCONFIG: &str = ".gitconfig";
+
 pub fn real_home_env(
     real_home: Option<&Path>,
+    scoped_home: &Path,
     set: &dyn Fn(&str) -> bool,
 ) -> Vec<(String, String)> {
-    let Some(home) = real_home else {
-        return Vec::new();
-    };
-    [
-        ("CARGO_HOME", ".cargo"),
-        ("RUSTUP_HOME", ".rustup"),
-        ("GIT_CONFIG_GLOBAL", ".gitconfig"),
-        ("GH_CONFIG_DIR", ".config/gh"),
-    ]
-    .into_iter()
-    .filter(|(key, _)| !set(key))
-    .map(|(key, rest)| {
-        (
-            key.to_string(),
-            home.join(rest).to_string_lossy().into_owned(),
-        )
-    })
-    .collect()
+    let text = |path: PathBuf| path.to_string_lossy().into_owned();
+    let mut env: Vec<(String, String)> = Vec::new();
+    if let Some(home) = real_home {
+        for (key, rest) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+            if !set(key) {
+                env.push((key.to_string(), text(home.join(rest))));
+            }
+        }
+    }
+    env.push((
+        "GIT_CONFIG_GLOBAL".to_string(),
+        text(scoped_home.join(GITCONFIG)),
+    ));
+    env.push((
+        "GH_CONFIG_DIR".to_string(),
+        text(scoped_home.join(".config/gh")),
+    ));
+    env
+}
+
+fn unquote(value: &str) -> String {
+    let value = value.trim();
+    value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .unwrap_or(value)
+        .replace("\\\"", "\"")
+        .replace("\\\\", "\\")
+}
+
+fn quote(value: &str) -> String {
+    let clean: String = value.chars().filter(|c| !c.is_control()).collect();
+    format!("\"{}\"", clean.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+pub fn minimal_gitconfig(texts: &[String]) -> String {
+    let mut name: Option<String> = None;
+    let mut email: Option<String> = None;
+    for text in texts {
+        let mut in_user = false;
+        for line in text.lines() {
+            let line = line.trim();
+            if line.starts_with('[') {
+                in_user = line.eq_ignore_ascii_case("[user]");
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=').filter(|_| in_user) else {
+                continue;
+            };
+            let slot = match key.trim().to_ascii_lowercase().as_str() {
+                "name" => &mut name,
+                "email" => &mut email,
+                _ => continue,
+            };
+            if slot.is_none() {
+                *slot = Some(unquote(value));
+            }
+        }
+    }
+    let mut out = String::from("[user]\n");
+    if let Some(name) = name {
+        out.push_str(&format!("\tname = {}\n", quote(&name)));
+    }
+    if let Some(email) = email {
+        out.push_str(&format!("\temail = {}\n", quote(&email)));
+    }
+    out
 }
 
 #[cfg(test)]

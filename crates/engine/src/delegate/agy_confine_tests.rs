@@ -1,20 +1,38 @@
-use super::{allows, real_home_env, request_paths, root_of};
+use super::{allows, minimal_gitconfig, real_home_env, request_paths, root_of};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
 #[test]
-fn a_private_home_keeps_cargo_git_and_gh_on_the_real_home_unless_already_set() {
-    let env = real_home_env(Some(Path::new("/Users/me")), &|key| key == "RUSTUP_HOME");
+fn a_private_home_keeps_cargo_on_the_real_home_but_never_its_git_or_gh_credentials() {
+    let env = real_home_env(Some(Path::new("/Users/me")), Path::new("/d/home"), &|key| {
+        key == "RUSTUP_HOME"
+    });
     let pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     assert_eq!(
         pairs,
         vec![
             ("CARGO_HOME", "/Users/me/.cargo"),
-            ("GIT_CONFIG_GLOBAL", "/Users/me/.gitconfig"),
-            ("GH_CONFIG_DIR", "/Users/me/.config/gh"),
+            ("GIT_CONFIG_GLOBAL", "/d/home/.gitconfig"),
+            ("GH_CONFIG_DIR", "/d/home/.config/gh"),
         ]
     );
-    assert!(real_home_env(None, &|_| false).is_empty());
+    let none = real_home_env(None, Path::new("/d/home"), &|_| true);
+    assert_eq!(none.len(), 2);
+    assert!(none.iter().all(|(_, v)| v.starts_with("/d/home")));
+}
+
+#[test]
+fn the_private_gitconfig_holds_only_the_users_name_and_email() {
+    let real = "[user]\n\tname = Ann Lee\n\temail = \"ann@example.com\"\n\tsigningkey = K\n\
+[credential]\n\thelper = osxkeychain\n[credential \"https://github.com\"]\n\thelper = !gh auth git-credential\n\
+[include]\n\tpath = ~/.secret\n[url \"x\"]\n\tname = not-me\n";
+    let out = minimal_gitconfig(&[real.to_string()]);
+    assert_eq!(
+        out,
+        "[user]\n\tname = \"Ann Lee\"\n\temail = \"ann@example.com\"\n"
+    );
+    assert!(!out.contains("helper"));
+    assert_eq!(minimal_gitconfig(&[]), "[user]\n");
 }
 
 fn temp(name: &str) -> PathBuf {

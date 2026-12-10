@@ -88,7 +88,7 @@ pub(crate) fn socket_call(
 pub(crate) const LEASE_MARGIN: Duration = Duration::from_secs(300);
 pub(crate) const MAX_TRIES: usize = 3;
 pub(crate) const MIN_RETRY_SECS: u64 = 5;
-const KEPT_OUT: &[&str] = &["settings.json", "mcp_config.json"];
+const RUN_FILES: [&str; 3] = ["brain", "conversations", "logs"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Job {
@@ -164,30 +164,48 @@ pub(crate) fn release(call: &mut Call<'_>, target: &AgyTarget) {
     );
 }
 
-fn secret_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    ["token", "oauth", "credential", "secret", "cookie"]
-        .iter()
-        .any(|word| lower.contains(word))
-        || KEPT_OUT.contains(&name)
+fn refused_link(path: &Path) -> std::io::Error {
+    std::io::Error::other(format!("{} is a symbolic link", path.display()))
 }
 
-fn copy_tree(from: &Path, to: &Path, top: bool) -> std::io::Result<usize> {
+fn enter_dir(path: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(refused_link(path)),
+        Ok(meta) if meta.is_dir() => Ok(()),
+        Ok(_) => Err(std::io::Error::other(format!(
+            "{} is not a folder",
+            path.display()
+        ))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(path),
+        Err(e) => Err(e),
+    }
+}
+
+fn copy_new(from: &Path, to: &Path) -> std::io::Result<bool> {
+    let mut target = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let mut source = std::fs::File::open(from)?;
+    std::io::copy(&mut source, &mut target)?;
+    Ok(true)
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<usize> {
+    enter_dir(to)?;
     let mut copied = 0;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
-        let name = entry.file_name();
-        let text = name.to_string_lossy();
-        if secret_name(&text) || (top && text.starts_with('.')) {
-            continue;
-        }
         let kind = entry.file_type()?;
-        let target = to.join(&name);
+        let target = to.join(entry.file_name());
         if kind.is_dir() {
-            std::fs::create_dir_all(&target)?;
-            copied += copy_tree(&entry.path(), &target, false)?;
-        } else if kind.is_file() && !target.exists() {
-            std::fs::copy(entry.path(), &target)?;
+            copied += copy_tree(&entry.path(), &target)?;
+        } else if kind.is_file() && copy_new(&entry.path(), &target)? {
             copied += 1;
         }
     }
@@ -195,11 +213,17 @@ fn copy_tree(from: &Path, to: &Path, top: bool) -> std::io::Result<usize> {
 }
 
 pub(crate) fn keep_run_files(scoped_agy: &Path, real_agy: &Path) -> std::io::Result<usize> {
-    if !scoped_agy.is_dir() {
-        return Ok(0);
+    let mut copied = 0;
+    for name in RUN_FILES {
+        let from = scoped_agy.join(name);
+        let is_dir = std::fs::symlink_metadata(&from).is_ok_and(|meta| meta.is_dir());
+        if !is_dir {
+            continue;
+        }
+        std::fs::create_dir_all(real_agy)?;
+        copied += copy_tree(&from, &real_agy.join(name))?;
     }
-    std::fs::create_dir_all(real_agy)?;
-    copy_tree(scoped_agy, real_agy, true)
+    Ok(copied)
 }
 
 pub(crate) fn finish(
@@ -317,7 +341,7 @@ pub(crate) fn follow(
             Ok(rerun) => code = rerun,
             Err(failure) => {
                 if let Some(target) = target {
-                    release(call, target);
+                    finish(call, target, places, note);
                 }
                 return failure.exit;
             }
@@ -345,6 +369,23 @@ fn seed_settings(real: &Path, scoped: &Path) -> std::io::Result<()> {
         .map_err(|e| std::io::Error::other(e.to_string()))
 }
 
+fn seed_gitconfig(real_home: &Path, scoped_home: &Path) -> std::io::Result<()> {
+    let texts: Vec<String> = [
+        real_home.join(".gitconfig"),
+        real_home.join(".config/git/config"),
+    ]
+    .iter()
+    .filter_map(|path| std::fs::read_to_string(path).ok())
+    .collect();
+    let text = notchling_engine::delegate::agy_confine::minimal_gitconfig(&texts);
+    std::fs::create_dir_all(scoped_home)?;
+    notchling_platform::files::write_private(
+        &scoped_home.join(notchling_engine::delegate::agy_confine::GITCONFIG),
+        text.as_bytes(),
+    )
+    .map_err(|e| std::io::Error::other(e.to_string()))
+}
+
 pub(crate) fn point_at(
     deps: &mut Deps,
     target: &AgyTarget,
@@ -353,6 +394,8 @@ pub(crate) fn point_at(
     let scoped_agy = moved(places.agy_dir, places.real_home, &target.home);
     let settings = scoped_agy.join("settings.json");
     seed_settings(&places.agy_dir.join("settings.json"), &settings)
+        .map_err(|_| Failure::failed(notchling_locale::delegate::agy_not_prepared()))?;
+    seed_gitconfig(places.real_home, &target.home)
         .map_err(|_| Failure::failed(notchling_locale::delegate::agy_not_prepared()))?;
     deps.agy_home = Some(target.home.clone());
     deps.quota_switch = None;

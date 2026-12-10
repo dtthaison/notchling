@@ -211,6 +211,27 @@ pub fn clear_with(root: &Path, mut remove: impl FnMut(&Path) -> io::Result<()>) 
     }
 }
 
+pub const CHILDREN: &str = "agy.pids";
+
+pub fn note_child(home: &Path, pid: u32) -> io::Result<()> {
+    let Some(root) = home.parent() else {
+        return Ok(());
+    };
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(root.join(CHILDREN))?;
+    io::Write::write_all(&mut file, format!("{pid}\n").as_bytes())
+}
+
+pub fn children(root: &Path) -> Vec<u32> {
+    fs::read_to_string(root.join(CHILDREN))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect()
+}
+
 pub fn clear(root: &Path) -> Cleanup {
     clear_with(root, |path| fs::remove_dir_all(path))
 }

@@ -290,3 +290,18 @@ fn a_skipped_login_is_not_picked_again_after_its_limit() {
     .unwrap();
     assert_eq!(reply["active"], true);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_process_is_alive_only_while_it_runs() {
+    assert!(alive(std::process::id()));
+    assert!(!alive(u32::MAX));
+    let mut child = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg("exit 0")
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    assert!(!alive(pid));
+}

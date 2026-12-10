@@ -303,6 +303,7 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
     if let Some(home) = &deps.agy_home {
         env.extend(agy_confine::real_home_env(
             std::env::var_os("HOME").map(PathBuf::from).as_deref(),
+            home,
             &|key| std::env::var_os(key).is_some(),
         ));
         env.push(("HOME".to_string(), home.to_string_lossy().into_owned()));
@@ -317,6 +318,9 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
             return o;
         }
     };
+    if let (Some(home), Some(pid)) = (&deps.agy_home, spawned.process.pid()) {
+        let _ = crate::accounts::antigravity::scoped_home::note_child(home, pid);
+    }
     o.session = options.session.clone();
     let listener = Arc::new(Listener {
         write: options.write && !deps.tools_off,

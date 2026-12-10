@@ -132,6 +132,16 @@ struct Followed {
 }
 
 fn follow_with(root: &Path, job: &Job, outcomes: Vec<Option<Outcome>>, next: Value) -> Followed {
+    follow_failing(root, job, outcomes, next, false)
+}
+
+fn follow_failing(
+    root: &Path,
+    job: &Job,
+    outcomes: Vec<Option<Outcome>>,
+    next: Value,
+    fail: bool,
+) -> Followed {
     let home = root.join("home");
     let agy_dir = home.join(".gemini/antigravity-cli");
     let places = Places {
@@ -152,7 +162,11 @@ fn follow_with(root: &Path, job: &Job, outcomes: Vec<Option<Outcome>>, next: Val
     let mut runs: Vec<Option<String>> = Vec::new();
     let mut run = |target: Option<&AgyTarget>, _left: Duration| {
         runs.push(target.map(|t| t.id.clone()));
-        Ok(0)
+        if fail {
+            Err(Failure::failed("not prepared"))
+        } else {
+            Ok(0)
+        }
     };
     let left = || Duration::from_secs(300);
     let mut note: Vec<u8> = Vec::new();
@@ -401,4 +415,106 @@ fn the_workspace_is_trusted_in_the_private_settings_and_never_in_the_real_ones()
         deps.agy_media_root,
         target.home.join(".gemini/antigravity-cli/brain")
     );
+}
+
+#[test]
+fn only_brain_conversations_and_logs_are_kept() {
+    let root = scratch("allowlist");
+    let scoped = root.join("scoped");
+    let real = root.join("real");
+    for dir in ["conversations", "cache", "brain"] {
+        std::fs::create_dir_all(scoped.join(dir)).unwrap();
+    }
+    std::fs::write(scoped.join("conversations/c.pb"), "c").unwrap();
+    std::fs::write(scoped.join("cache/blob"), "x").unwrap();
+    std::fs::write(scoped.join("notes.txt"), "x").unwrap();
+    std::fs::write(scoped.join("installation_id"), "x").unwrap();
+    assert_eq!(keep_run_files(&scoped, &real).unwrap(), 1);
+    assert!(real.join("conversations/c.pb").exists());
+    assert!(real.join("brain").is_dir());
+    assert!(!real.join("cache").exists());
+    assert!(!real.join("notes.txt").exists());
+    assert!(!real.join("installation_id").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_folder_below_the_real_antigravity_folder_is_refused() {
+    let root = scratch("link-dir");
+    let scoped = root.join("scoped");
+    let real = root.join("real");
+    let outside = root.join("outside");
+    std::fs::create_dir_all(scoped.join("logs")).unwrap();
+    std::fs::create_dir_all(scoped.join("brain/conv-1")).unwrap();
+    std::fs::write(scoped.join("logs/run.log"), "log").unwrap();
+    std::fs::write(scoped.join("brain/conv-1/turn.md"), "t").unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::create_dir_all(real.join("brain")).unwrap();
+    std::os::unix::fs::symlink(&outside, real.join("logs")).unwrap();
+    assert!(keep_run_files(&scoped, &real).is_err());
+    assert!(!outside.join("run.log").exists());
+    let other = root.join("other");
+    std::fs::create_dir_all(other.join("brain")).unwrap();
+    std::os::unix::fs::symlink(&outside, other.join("brain/conv-1")).unwrap();
+    assert!(keep_run_files(&scoped, &other).is_err());
+    assert!(!outside.join("turn.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_file_in_the_real_folder_is_never_written_through() {
+    let root = scratch("link-file");
+    let scoped = root.join("scoped");
+    let real = root.join("real");
+    std::fs::create_dir_all(scoped.join("logs")).unwrap();
+    std::fs::create_dir_all(real.join("logs")).unwrap();
+    std::fs::write(scoped.join("logs/new.log"), "log").unwrap();
+    let outside = root.join("outside.txt");
+    std::os::unix::fs::symlink(&outside, real.join("logs/new.log")).unwrap();
+    assert_eq!(keep_run_files(&scoped, &real).unwrap(), 0);
+    assert!(!outside.exists());
+}
+
+#[test]
+fn a_rerun_that_cannot_start_still_keeps_the_new_logins_files_before_release() {
+    let root = scratch("rerun-fails");
+    let c_home = root.join("c/home");
+    let c_agy = c_home.join(".gemini/antigravity-cli");
+    std::fs::create_dir_all(c_agy.join("logs")).unwrap();
+    std::fs::write(c_agy.join("logs/c.log"), "c").unwrap();
+    let next = json!({"active": false, "id": "c", "email": "c@example.com",
+        "home": c_home.to_string_lossy(), "claim": "claim-c"});
+    let ran = follow_failing(&root, &job("auto"), vec![Some(limited())], next, true);
+    assert_eq!(ran.code, contract::FAILED);
+    let ops: Vec<&str> = ran.sent.iter().map(|(op, _)| op.as_str()).collect();
+    assert_eq!(
+        ops,
+        vec![DELEGATE_AGY_DONE, DELEGATE_AGY_ACCOUNT, DELEGATE_AGY_DONE]
+    );
+    assert!(root
+        .join("home/.gemini/antigravity-cli/logs/c.log")
+        .exists());
+}
+
+#[test]
+fn the_private_home_gets_a_gitconfig_without_credential_helpers() {
+    let root = scratch("gitconfig");
+    let mut deps = deps_in(&root);
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        home.join(".gitconfig"),
+        "[user]\n\tname = Ann\n\temail = ann@example.com\n[credential]\n\thelper = osxkeychain\n",
+    )
+    .unwrap();
+    let agy_dir = home.join(".gemini/antigravity-cli");
+    let places = Places {
+        real_home: &home,
+        agy_dir: &agy_dir,
+    };
+    let scoped = root.join("b/home");
+    point_at(&mut deps, &login("b", &scoped), &places).unwrap();
+    let text = std::fs::read_to_string(scoped.join(".gitconfig")).unwrap();
+    assert!(text.contains("ann@example.com"), "{text}");
+    assert!(!text.contains("helper"), "{text}");
 }

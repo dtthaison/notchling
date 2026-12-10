@@ -185,6 +185,70 @@ fn a_recent_limits_check_does_not_hold_back_a_claim() {
 }
 
 #[test]
+fn a_live_process_keeps_its_claim_past_the_lease_after_a_sleep_or_clock_jump() {
+    let rig = setup("live-past-lease", true);
+    let holder = Holder {
+        pid: Some(4242),
+        until: Some(500.0),
+    };
+    let staged = rig.store.delegate_claim_held("2", holder).unwrap();
+    assert!(rig.store.delegate_sweep(&|_| true, 1e12).is_empty());
+    assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
+    assert!(staged.root.exists());
+}
+
+#[test]
+fn a_claim_whose_agy_child_still_runs_keeps_its_home_until_the_child_is_gone() {
+    let rig = setup("child-alive", true);
+    let holder = Holder {
+        pid: Some(4242),
+        until: None,
+    };
+    let staged = rig.store.delegate_claim_held("2", holder).unwrap();
+    scoped_home::note_child(&staged.home, 5151).unwrap();
+    assert_eq!(scoped_home::children(&staged.root), vec![5151]);
+    assert!(rig
+        .store
+        .delegate_sweep(&|pid| pid == 5151, 400.0)
+        .is_empty());
+    assert!(staged.root.exists());
+    assert_eq!(
+        rig.store
+            .delegate_release_with("2", &staged.claim, &|pid| pid == 5151),
+        Err(RefreshError::Busy)
+    );
+    assert!(staged.root.exists());
+    assert_eq!(rig.store.delegate_sweep(&|_| false, 400.0), vec!["2"]);
+    assert!(!staged.root.exists());
+}
+
+#[test]
+fn a_rotated_token_that_could_not_be_saved_keeps_the_claim_and_its_home() {
+    let rig = setup("rotation-lost", true);
+    let holder = Holder {
+        pid: Some(4242),
+        until: None,
+    };
+    let staged = rig.store.delegate_claim_held("2", holder).unwrap();
+    let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+    write_token(&staged, &rotated);
+    let other = with_refresh_token(&b_login(), "rb-elsewhere");
+    assert_eq!(rig.keychain.write(SERVICE, "2", &other), Ok(()));
+    assert!(rig.store.delegate_sweep(&|_| false, 400.0).is_empty());
+    assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
+    assert!(staged.root.exists());
+    assert_eq!(
+        rig.store.delegate_release("2", &staged.claim),
+        Err(RefreshError::Failed)
+    );
+    assert!(staged.root.exists());
+    assert_eq!(
+        rig.keychain.get(SERVICE, "2").as_deref(),
+        Some(other.as_str())
+    );
+}
+
+#[test]
 fn a_kept_home_survives_until_the_sweep() {
     let rig = setup("keep", false);
     let root = ScopedHome::create_in(&rig.root, DELEGATE_FOLDER)

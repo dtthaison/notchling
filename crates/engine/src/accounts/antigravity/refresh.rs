@@ -102,6 +102,10 @@ pub(super) struct Trace {
 }
 
 impl Trace {
+    pub(super) fn rotation_lost(&self) -> bool {
+        self.refresh_changed && !self.rotation_saved
+    }
+
     pub(super) fn to_json(&self) -> Value {
         json!({
             "agy_version": self.version,

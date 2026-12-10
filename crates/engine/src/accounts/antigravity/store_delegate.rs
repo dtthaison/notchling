@@ -24,7 +24,10 @@ pub struct Holder {
 
 impl Holder {
     pub fn gone(&self, alive: &dyn Fn(u32) -> bool, now: f64) -> bool {
-        self.pid.is_some_and(|pid| !alive(pid)) || self.until.is_some_and(|until| now > until)
+        match self.pid {
+            Some(pid) => !alive(pid),
+            None => self.until.is_some_and(|until| now > until),
+        }
     }
 }
 
@@ -43,6 +46,14 @@ pub(super) fn claim_token(fill: impl FnOnce(&mut [u8]) -> bool) -> Result<String
         return Err(RefreshError::Failed);
     }
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn unsaved(trace: &Trace) -> Result<(), RefreshError> {
+    if trace.rotation_lost() {
+        Err(RefreshError::Failed)
+    } else {
+        Ok(())
+    }
 }
 
 fn names(login: &Option<String>, id: &str) -> bool {
@@ -135,6 +146,15 @@ impl AntigravityStore {
     }
 
     pub fn delegate_release(&self, id: &str, claim: &str) -> Result<Value, RefreshError> {
+        self.delegate_release_with(id, claim, &|_| false)
+    }
+
+    pub fn delegate_release_with(
+        &self,
+        id: &str,
+        claim: &str,
+        alive: &dyn Fn(u32) -> bool,
+    ) -> Result<Value, RefreshError> {
         let _op = lock(&self.op);
         let claim = {
             let mut inner = lock(&self.inner);
@@ -144,7 +164,7 @@ impl AntigravityStore {
                 Some(_) => inner.delegated.remove(id).ok_or(RefreshError::NoAccount)?,
             }
         };
-        self.settle_claim(id, claim)
+        self.settle_claim(id, claim, alive)
     }
 
     pub fn delegate_sweep(&self, alive: &dyn Fn(u32) -> bool, now: f64) -> Vec<String> {
@@ -163,31 +183,62 @@ impl AntigravityStore {
         };
         let mut freed: Vec<String> = Vec::new();
         for (id, claim) in gone {
-            let _ = self.settle_claim(&id, claim);
-            freed.push(id);
+            if matches!(
+                self.settle_claim(&id, claim, alive),
+                Ok(_) | Err(RefreshError::LiveChanged)
+            ) {
+                freed.push(id);
+            }
         }
         freed.sort();
         freed
     }
 
-    fn settle_claim(&self, id: &str, claim: Claim) -> Result<Value, RefreshError> {
-        let tokens = ScopedHome::at(claim.root.clone()).tokens();
-        let cleanup = scoped_home::clear(&claim.root);
+    fn keep(&self, id: &str, claim: Claim) {
+        lock(&self.inner).delegated.insert(id.to_string(), claim);
+    }
+
+    fn settle_claim(
+        &self,
+        id: &str,
+        claim: Claim,
+        alive: &dyn Fn(u32) -> bool,
+    ) -> Result<Value, RefreshError> {
+        if scoped_home::children(&claim.root).into_iter().any(alive) {
+            self.keep(id, claim);
+            return Err(RefreshError::Busy);
+        }
+        let scoped = ScopedHome::at(claim.root.clone());
+        let tokens = scoped.tokens();
+        scoped.keep();
         let live_after = self.read_login();
         let leaked = names(&live_after, id) && !same_login(&live_after, &claim.live_before);
+        let mut trace = Trace::default();
         if leaked {
-            let mut trace = Trace::default();
-            let _ = self.settle(id, &claim.saved, &tokens.texts, &mut trace, false);
             lock(&self.inner).refresh_off = Some(RefreshError::LiveChanged);
+            let settled = self
+                .settle(id, &claim.saved, &tokens.texts, &mut trace, false)
+                .and_then(|()| unsaved(&trace));
+            if let Err(error) = settled {
+                self.keep(id, claim);
+                return Err(error);
+            }
+            scoped_home::clear(&claim.root);
             return Err(RefreshError::LiveChanged);
         }
-        let mut trace = Trace::default();
-        let settled = self.settle_staged(id, &claim.saved, &tokens.texts, &mut trace);
+        let settled = self
+            .settle_staged(id, &claim.saved, &tokens.texts, &mut trace)
+            .and_then(|()| unsaved(&trace));
+        if let Err(error) = settled {
+            self.keep(id, claim);
+            return Err(error);
+        }
+        let cleanup = scoped_home::clear(&claim.root);
         let mut report = trace.to_json();
         report["live_unchanged"] = Value::Bool(same_login(&live_after, &claim.live_before));
         report["token_files"] = serde_json::json!(tokens.names);
         report["left_behind"] = Value::Bool(cleanup.left_behind);
-        settled.map(|()| report)
+        Ok(report)
     }
 }
 
