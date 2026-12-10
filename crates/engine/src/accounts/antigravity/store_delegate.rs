@@ -11,6 +11,7 @@ pub struct Claim {
     root: PathBuf,
     saved: String,
     live_before: Option<String>,
+    token: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +20,14 @@ pub struct Staged {
     pub email: String,
     pub root: PathBuf,
     pub home: PathBuf,
+    pub claim: String,
+}
+
+fn names(login: &Option<String>, id: &str) -> bool {
+    login
+        .as_deref()
+        .and_then(login::account_in)
+        .is_some_and(|a| a.id == id)
 }
 
 impl AntigravityStore {
@@ -45,11 +54,13 @@ impl AntigravityStore {
         self.isolated(&program, &home)?;
         home.stage(&saved).map_err(|_| RefreshError::Failed)?;
         let live_before = self.read_login();
+        let token = scoped_home::random_name() + &scoped_home::random_name();
         let staged = Staged {
             id: id.to_string(),
             email: account.email,
             root: home.root().to_path_buf(),
             home: home.home(),
+            claim: token.clone(),
         };
         let root = home.keep();
         lock(&self.inner).delegated.insert(
@@ -58,6 +69,7 @@ impl AntigravityStore {
                 root,
                 saved,
                 live_before,
+                token,
             },
         );
         Ok(staged)
@@ -95,25 +107,30 @@ impl AntigravityStore {
         ids
     }
 
-    pub fn delegate_release(&self, id: &str) -> Result<Value, RefreshError> {
+    pub fn delegate_release(&self, id: &str, claim: &str) -> Result<Value, RefreshError> {
         let _op = lock(&self.op);
-        let claim = lock(&self.inner)
-            .delegated
-            .remove(id)
-            .ok_or(RefreshError::NoAccount)?;
+        let claim = {
+            let mut inner = lock(&self.inner);
+            match inner.delegated.get(id) {
+                None => return Err(RefreshError::NoAccount),
+                Some(held) if held.token != claim => return Err(RefreshError::InUse),
+                Some(_) => inner.delegated.remove(id).ok_or(RefreshError::NoAccount)?,
+            }
+        };
         let tokens = ScopedHome::at(claim.root.clone()).tokens();
         let cleanup = scoped_home::clear(&claim.root);
-        let mut trace = Trace::default();
-        let live_unchanged = same_login(&self.read_login(), &claim.live_before);
-        let settled = self.settle_staged(id, &claim.saved, &tokens.texts, &mut trace);
-        let mut report = trace.to_json();
-        report["live_unchanged"] = Value::Bool(live_unchanged);
-        report["token_files"] = serde_json::json!(tokens.names);
-        report["left_behind"] = Value::Bool(cleanup.left_behind);
-        if !live_unchanged {
+        let live_after = self.read_login();
+        let leaked = names(&live_after, id) && !same_login(&live_after, &claim.live_before);
+        if leaked {
             lock(&self.inner).refresh_off = Some(RefreshError::LiveChanged);
             return Err(RefreshError::LiveChanged);
         }
+        let mut trace = Trace::default();
+        let settled = self.settle_staged(id, &claim.saved, &tokens.texts, &mut trace);
+        let mut report = trace.to_json();
+        report["live_unchanged"] = Value::Bool(same_login(&live_after, &claim.live_before));
+        report["token_files"] = serde_json::json!(tokens.names);
+        report["left_behind"] = Value::Bool(cleanup.left_behind);
         settled.map(|()| report)
     }
 }

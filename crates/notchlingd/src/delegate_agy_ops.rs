@@ -1,8 +1,9 @@
 use notchling_engine::accounts::antigravity::cli_usage::RefreshError;
+use notchling_engine::accounts::antigravity::store::delegate::Staged;
 use notchling_engine::accounts::antigravity::AntigravityStore;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::pool::{self, PoolAccount};
-use notchling_local_api::ApiError;
+use notchling_local_api::{ApiError, ErrorCode};
 use notchling_locale::delegate as words;
 use serde_json::{json, Value};
 
@@ -16,8 +17,29 @@ fn refused(code: &str, message: &str) -> Value {
     json!({"refused": {"code": code, "message": message, "ask": ""}})
 }
 
+pub(crate) trait AgyClaims: Send + Sync {
+    fn claim(&self, id: &str) -> Result<Staged, RefreshError>;
+    fn release(&self, id: &str, claim: &str) -> Result<Value, RefreshError>;
+    fn claimed(&self) -> Vec<String>;
+}
+
+impl AgyClaims for AntigravityStore {
+    fn claim(&self, id: &str) -> Result<Staged, RefreshError> {
+        self.delegate_claim(id)
+    }
+
+    fn release(&self, id: &str, claim: &str) -> Result<Value, RefreshError> {
+        self.delegate_release(id, claim)
+    }
+
+    fn claimed(&self) -> Vec<String> {
+        self.delegated()
+    }
+}
+
 pub(crate) fn pick(
     rows: &[(String, PoolAccount)],
+    busy: &[String],
     wanted: Option<&str>,
     model: &str,
     now: f64,
@@ -44,12 +66,17 @@ pub(crate) fn pick(
         if row.signed_out {
             return Err(refused("signed_out", &words::agy_signed_out(&row.label)));
         }
+        if busy.contains(raw) {
+            return Err(store_refusal(RefreshError::Busy));
+        }
         return Ok(seat(raw, row));
     }
-    let reachable: Vec<PoolAccount> = rows
+    let free: Vec<&(String, PoolAccount)> =
+        rows.iter().filter(|(raw, _)| !busy.contains(raw)).collect();
+    let reachable: Vec<PoolAccount> = free
         .iter()
         .map(|(_, row)| PoolAccount {
-            reachable: !row.signed_out,
+            reachable: !row.signed_out && !row.off,
             ..row.clone()
         })
         .collect();
@@ -57,13 +84,13 @@ pub(crate) fn pick(
     let Some(best) = ranking.best else {
         return Err(refused("limit_reached", words::agy_no_room()));
     };
-    rows.iter()
+    free.iter()
         .find(|(_, row)| row.id == best.id)
         .map(|(raw, row)| seat(raw, row))
         .ok_or_else(|| refused("unknown_account", words::agy_gone()))
 }
 
-fn store_refusal(error: RefreshError) -> Value {
+pub(crate) fn store_refusal(error: RefreshError) -> Value {
     let message = match error {
         RefreshError::Active => words::agy_active(),
         RefreshError::InUse => words::agy_in_use(),
@@ -77,46 +104,49 @@ fn store_refusal(error: RefreshError) -> Value {
 }
 
 pub(crate) fn account(
-    store: Option<&AntigravityStore>,
+    claims: Option<&dyn AgyClaims>,
     rows: &[(String, PoolAccount)],
     args: &Value,
     now: f64,
 ) -> Result<Value, ApiError> {
     let wanted = args.get("account").and_then(Value::as_str);
     let model = args.get("model").and_then(Value::as_str).unwrap_or("");
-    let raw = match pick(rows, wanted, model, now) {
+    let busy = claims.map(|c| c.claimed()).unwrap_or_default();
+    let raw = match pick(rows, &busy, wanted, model, now) {
         Ok(Pick::Active(email)) => return Ok(json!({"active": true, "email": email})),
         Ok(Pick::Inactive(raw)) => raw,
         Err(refusal) => return Ok(refusal),
     };
-    let Some(store) = store else {
+    let Some(claims) = claims else {
         return Ok(store_refusal(RefreshError::Failed));
     };
-    match store.delegate_claim(&raw) {
+    match claims.claim(&raw) {
         Ok(staged) => Ok(json!({
             "active": false,
             "id": staged.id,
             "email": staged.email,
             "home": staged.home.to_string_lossy(),
+            "claim": staged.claim,
         })),
         Err(error) => Ok(store_refusal(error)),
     }
 }
 
-pub(crate) fn done(store: Option<&AntigravityStore>, args: &Value) -> Result<Value, ApiError> {
-    let id = args
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| ApiError::bad_request("id is missing."))?;
-    let Some(store) = store else {
+pub(crate) fn done(claims: Option<&dyn AgyClaims>, args: &Value) -> Result<Value, ApiError> {
+    let text = |key: &str| args.get(key).and_then(Value::as_str);
+    let (Some(id), Some(claim)) = (text("id"), text("claim")) else {
+        return Err(ApiError::bad_request("id and claim are needed."));
+    };
+    let Some(claims) = claims else {
         return Err(ApiError::internal("no antigravity store"));
     };
-    match store.delegate_release(id) {
+    match claims.release(id, claim) {
         Ok(report) => Ok(json!({"ok": true, "trace": report})),
+        Err(RefreshError::InUse) => Err(ApiError::new(ErrorCode::Forbidden, words::agy_in_use())),
         Err(error) => Ok(json!({"ok": false, "code": error.code()})),
     }
 }
 
 #[cfg(test)]
 #[path = "delegate_agy_ops_tests.rs"]
-mod tests;
+pub(crate) mod tests;

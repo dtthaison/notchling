@@ -49,7 +49,7 @@ fn private_dir(path: &Path) -> io::Result<()> {
     builder.create(path)
 }
 
-fn random_name() -> String {
+pub fn random_name() -> String {
     use ring::rand::{SecureRandom, SystemRandom};
     let mut bytes = [0u8; 8];
     if SystemRandom::new().fill(&mut bytes).is_err() {

@@ -79,7 +79,13 @@ fn an_inactive_login_is_staged_in_a_private_home_and_held_until_released() {
     assert!(rig.store.switch_to("2").is_err());
     let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
     std::fs::write(&token, &rotated).unwrap();
-    let report = rig.store.delegate_release("2").unwrap();
+    assert_eq!(staged.claim.len(), 32);
+    assert_eq!(
+        rig.store.delegate_release("2", "not-the-claim"),
+        Err(RefreshError::InUse)
+    );
+    assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
+    let report = rig.store.delegate_release("2", &staged.claim).unwrap();
     assert_eq!(report["refresh_token_changed"], true);
     assert_eq!(report["rotation_saved"], true);
     assert_eq!(report["live_unchanged"], true);
@@ -91,7 +97,7 @@ fn an_inactive_login_is_staged_in_a_private_home_and_held_until_released() {
     assert!(!staged.root.exists());
     assert!(rig.store.delegated().is_empty());
     assert_eq!(
-        rig.store.delegate_release("2"),
+        rig.store.delegate_release("2", &staged.claim),
         Err(RefreshError::NoAccount)
     );
 }
@@ -113,22 +119,78 @@ fn an_agy_not_proven_isolated_is_refused() {
     assert_eq!(scoped_home::sweep_in(&rig.root, DELEGATE_FOLDER), 0);
 }
 
-#[test]
-fn a_login_changed_under_the_run_is_reported_and_not_written_back() {
-    let rig = setup("changed", true);
-    let staged = rig.store.delegate_claim("2").unwrap();
-    rig.set_live(&with_refresh_token(&a_login(), "ra-other"));
-    let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+fn write_token(staged: &Staged, login: &str) {
     std::fs::write(
         staged
             .home
             .join(".gemini/antigravity-cli/antigravity-oauth-token"),
-        &rotated,
+        login,
     )
     .unwrap();
+}
+
+#[test]
+fn the_users_own_login_changing_during_the_job_is_normal_and_the_rotation_goes_to_the_saved_item() {
+    let rig = setup("own-change", true);
+    let staged = rig.store.delegate_claim("2").unwrap();
+    let users = with_refresh_token(&a_login(), "ra-rotated-by-user");
+    rig.set_live(&users);
+    let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+    write_token(&staged, &rotated);
+    let report = rig.store.delegate_release("2", &staged.claim).unwrap();
+    assert_eq!(report["live_unchanged"], false);
+    assert_eq!(report["rotation_saved"], true);
     assert_eq!(
-        rig.store.delegate_release("2"),
+        rig.keychain.get(SERVICE, "2").as_deref(),
+        Some(rotated.as_str())
+    );
+    assert_eq!(rig.live().as_deref(), Some(users.as_str()));
+    assert!(lock(&rig.store.inner).refresh_off.is_none());
+    assert!(!staged.root.exists());
+}
+
+#[test]
+fn the_jobs_login_showing_up_live_is_refused_and_never_written_back() {
+    let rig = setup("leaked", true);
+    let staged = rig.store.delegate_claim("2").unwrap();
+    let leaked = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+    rig.set_live(&leaked);
+    write_token(&staged, &leaked);
+    assert_eq!(
+        rig.store.delegate_release("2", &staged.claim),
         Err(RefreshError::LiveChanged)
     );
+    assert_eq!(
+        rig.keychain.get(SERVICE, "2").as_deref(),
+        Some(b_login().as_str())
+    );
+    assert_eq!(
+        lock(&rig.store.inner).refresh_off,
+        Some(RefreshError::LiveChanged)
+    );
     assert!(!staged.root.exists());
+}
+
+#[test]
+fn a_recent_limits_check_does_not_hold_back_a_claim() {
+    let rig = setup("cooldown", true);
+    lock(&rig.store.inner)
+        .last_refresh
+        .insert("2".to_string(), 299.0);
+    assert_eq!(rig.store.refresh_refusal("2"), Err(RefreshError::Cooldown));
+    let staged = rig.store.delegate_claim("2").unwrap();
+    rig.store.delegate_release("2", &staged.claim).unwrap();
+}
+
+#[test]
+fn a_kept_home_survives_until_the_sweep() {
+    let rig = setup("keep", false);
+    let root = ScopedHome::create_in(&rig.root, DELEGATE_FOLDER)
+        .unwrap()
+        .keep();
+    assert!(root.exists());
+    let refresh = ScopedHome::create(&rig.root).unwrap().keep();
+    assert_eq!(scoped_home::sweep(&rig.root), 2);
+    assert!(!root.exists());
+    assert!(!refresh.exists());
 }

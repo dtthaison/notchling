@@ -117,7 +117,7 @@ pub struct LimitsOps {
     claude_usage: ClaudeUsage,
     delegate_quota: QuotaOps,
     delegate_claude: ClaudeDelegate,
-    delegate_agy: Mutex<Option<Arc<notchling_engine::accounts::antigravity::AntigravityStore>>>,
+    delegate_agy: Mutex<Option<Arc<dyn crate::delegate_agy_ops::AgyClaims>>>,
     now: Arc<dyn Fn() -> f64 + Send + Sync>,
     inbox: Option<Arc<InboxOps>>,
     raised: Arc<AtomicU64>,
@@ -231,8 +231,12 @@ impl LimitsOps {
         &self,
         store: &Arc<notchling_engine::accounts::antigravity::AntigravityStore>,
     ) -> Arc<notchling_engine::accounts::antigravity::AntigravityStore> {
-        *lock(&self.delegate_agy) = Some(store.clone());
+        self.set_agy_claims(store.clone());
         store.clone()
+    }
+
+    pub(crate) fn set_agy_claims(&self, claims: Arc<dyn crate::delegate_agy_ops::AgyClaims>) {
+        *lock(&self.delegate_agy) = Some(claims);
     }
 
     fn agy_call(&self, op: &str, args: &Value) -> Result<Value, ApiError> {
