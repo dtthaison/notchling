@@ -57,6 +57,8 @@ fn stale_after_takes_minutes_or_hours_up_to_a_day() {
     assert_eq!(parse_stale("0m"), None);
     assert_eq!(parse_stale("3d"), None);
     assert_eq!(parse_stale(""), None);
+    assert_eq!(parse_stale("3é"), None);
+    assert_eq!(parse_stale("é"), None);
 }
 
 #[test]

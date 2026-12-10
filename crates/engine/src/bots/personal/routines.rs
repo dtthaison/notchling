@@ -35,7 +35,8 @@ pub enum RoutineDecision {
 
 pub fn parse_stale(text: &str) -> Option<i64> {
     let t = text.trim();
-    let (digits, unit) = t.split_at(t.len().checked_sub(1)?);
+    let unit_at = t.char_indices().last()?.0;
+    let (digits, unit) = t.split_at(unit_at);
     let n: i64 = digits.parse().ok()?;
     let ms = match unit {
         "m" => n.checked_mul(MINUTE_MS)?,
@@ -131,6 +132,10 @@ pub struct Fired {
 pub const OUTCOME_STARTED: &str = "started";
 pub const OUTCOME_STALE: &str = "stale";
 pub const OUTCOME_ENDED: &str = "ended";
+pub const OUTCOME_TIMED_OUT: &str = "timed_out";
+pub const OUTCOME_RETRY: &str = "retry";
+pub const RUN_DEADLINE_MS: i64 = 30 * MINUTE_MS;
+pub const STALE_RUN_MS: i64 = RUN_DEADLINE_MS + 5 * MINUTE_MS;
 
 pub fn log_path(data: &Path, organization: &str, bot: &str) -> PathBuf {
     data.join("bots")
@@ -191,26 +196,41 @@ pub fn append_log(path: &Path, row: &Fired) -> io::Result<()> {
         .write_all(line.as_bytes())
 }
 
+fn retried(rows: &[Fired], routine: &str, fire_at: i64) -> bool {
+    rows.iter()
+        .rev()
+        .find(|f| f.routine == routine && f.fire_at == fire_at)
+        .is_some_and(|f| f.outcome == OUTCOME_RETRY)
+}
+
 pub fn last_fired(rows: &[Fired], routine: &str) -> Option<i64> {
     rows.iter()
-        .filter(|f| f.routine == routine)
+        .filter(|f| f.routine == routine && !retried(rows, routine, f.fire_at))
         .map(|f| f.fire_at)
         .max()
 }
 
-pub fn running(rows: &[Fired], routine: &str) -> bool {
-    let Some(last) = last_fired(rows, routine) else {
-        return false;
-    };
-    let of_last = rows
+pub fn running_since(rows: &[Fired], routine: &str) -> Option<(i64, i64)> {
+    let last = last_fired(rows, routine)?;
+    let mut since = None;
+    for f in rows
         .iter()
-        .filter(|f| f.routine == routine && f.fire_at == last);
-    let mut started = false;
-    for f in of_last {
+        .filter(|f| f.routine == routine && f.fire_at == last)
+    {
         match f.outcome.as_str() {
-            OUTCOME_STARTED => started = true,
-            _ => return false,
+            OUTCOME_STARTED => since = Some(f.at),
+            _ => since = None,
         }
     }
-    started
+    since.map(|at| (last, at))
+}
+
+pub fn running(rows: &[Fired], routine: &str) -> bool {
+    running_since(rows, routine).is_some()
+}
+
+pub fn overdue(rows: &[Fired], routine: &str, now: i64) -> Option<i64> {
+    running_since(rows, routine)
+        .filter(|(_, at)| now - at >= STALE_RUN_MS)
+        .map(|(fire_at, _)| fire_at)
 }

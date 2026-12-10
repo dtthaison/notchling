@@ -7,18 +7,22 @@ use super::home::BotHome;
 use super::journal::{self, Step};
 use super::reminders::{self, Reminder, Reminders};
 use super::routines::{
-    self, Clock, Fired, Routine, RoutineDecision, OUTCOME_ENDED, OUTCOME_STALE, OUTCOME_STARTED,
+    self, Clock, Fired, Routine, RoutineDecision, OUTCOME_ENDED, OUTCOME_RETRY, OUTCOME_STALE,
+    OUTCOME_STARTED, OUTCOME_TIMED_OUT,
 };
 
 pub const STEP_DROPPED: &str = "routine_dropped_stale";
 pub const STEP_STARTED: &str = "routine_started";
 pub const STEP_ENDED: &str = "routine_ended";
 pub const STEP_REMINDER: &str = "reminder_posted";
+pub const STEP_TIMED_OUT: &str = "routine_timed_out";
+pub const STEP_RETRY: &str = "routine_retry";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tick {
     pub fire: Vec<(Routine, i64)>,
     pub dropped: Vec<(String, i64)>,
+    pub timed_out: Vec<(String, i64)>,
     pub reminders: Vec<Reminder>,
 }
 
@@ -53,8 +57,23 @@ pub fn tick(
     let (org, bot) = (home.organization(), home.bot());
     let log_path = routines::log_path(data, org, bot);
     let on = routines::read_on(&routines::on_path(data, org, bot));
-    let log = routines::read_log(&log_path);
+    let mut log = routines::read_log(&log_path);
     for r in &def.routines {
+        if let Some(fire_at) = routines::overdue(&log, &r.id, now) {
+            log_row(&log_path, &r.id, fire_at, now, OUTCOME_TIMED_OUT)?;
+            let _ = journal::append(
+                home,
+                &Step {
+                    at: now,
+                    run: run_id(&r.id, fire_at),
+                    trigger: r.id.clone(),
+                    step: STEP_TIMED_OUT.into(),
+                    label: String::new(),
+                },
+            );
+            out.timed_out.push((r.id.clone(), fire_at));
+            log = routines::read_log(&log_path);
+        }
         let clock = Clock {
             on: on.contains(&r.id),
             since: installed_at,
@@ -71,12 +90,12 @@ pub fn tick(
         match routines::decide(r, clock, now) {
             RoutineDecision::Fire { fire_at, .. } => {
                 log_row(&log_path, &r.id, fire_at, now, OUTCOME_STARTED)?;
-                journal::append(home, &step(STEP_STARTED, fire_at))?;
+                let _ = journal::append(home, &step(STEP_STARTED, fire_at));
                 out.fire.push((r.clone(), fire_at));
             }
             RoutineDecision::Stale { fire_at } => {
                 log_row(&log_path, &r.id, fire_at, now, OUTCOME_STALE)?;
-                journal::append(home, &step(STEP_DROPPED, fire_at))?;
+                let _ = journal::append(home, &step(STEP_DROPPED, fire_at));
                 out.dropped.push((r.id.clone(), fire_at));
             }
             RoutineDecision::Busy { .. } | RoutineDecision::Idle => {}
@@ -87,7 +106,7 @@ pub fn tick(
         .take_due(now)
         .map_err(|e| io::Error::other(e.code()))?;
     for r in &out.reminders {
-        journal::append(
+        let _ = journal::append(
             home,
             &Step {
                 at: now,
@@ -96,9 +115,31 @@ pub fn tick(
                 step: STEP_REMINDER.into(),
                 label: r.text.clone(),
             },
-        )?;
+        );
     }
     Ok(out)
+}
+
+pub fn retry(
+    data: &Path,
+    home: &BotHome,
+    routine: &str,
+    fire_at: i64,
+    now: i64,
+) -> io::Result<()> {
+    let log_path = routines::log_path(data, home.organization(), home.bot());
+    log_row(&log_path, routine, fire_at, now, OUTCOME_RETRY)?;
+    let _ = journal::append(
+        home,
+        &Step {
+            at: now,
+            run: run_id(routine, fire_at),
+            trigger: routine.to_string(),
+            step: STEP_RETRY.into(),
+            label: String::new(),
+        },
+    );
+    Ok(())
 }
 
 pub struct Finished<'a> {

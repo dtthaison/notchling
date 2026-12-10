@@ -138,3 +138,21 @@ fn episodes_are_masked_capped_and_pruned_after_a_year_unless_pinned() {
     assert_eq!(left.len(), 1);
     assert!(left[0].pinned);
 }
+
+#[test]
+fn an_episode_left_from_a_crash_does_not_stop_later_ones_being_recorded() {
+    let (data, home, pins) = rig();
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
+    turn(&mut c, &pins, "t1", "Hi", "Hello.", 10);
+    let eps = Episodes::new(&home);
+    let first = eps.record_ended(&c, &tainted, 20 + IDLE_MS).expect("first");
+    assert_eq!(first.len(), 1);
+    std::fs::remove_file(super::episodes::dir(&home).join(super::episodes::WRITTEN_FILE))
+        .expect("drop the ledger");
+    turn(&mut c, &pins, "t2", "Again", "Yes.", 30 + IDLE_MS);
+    let later = eps
+        .record_ended(&c, &tainted, 40 + 2 * IDLE_MS)
+        .expect("later");
+    assert_eq!(later.len(), 1);
+    assert_eq!(later[0].source, "chat:t2");
+}

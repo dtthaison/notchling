@@ -3,8 +3,10 @@ use super::episodes::{Episodes, MARK_TAINTED};
 use super::home_tests::{installed, load, temp_dir};
 use super::journal;
 use super::reminders::{self, Reminders};
-use super::routine_tick::{finish, tick, Finished, STEP_DROPPED, STEP_REMINDER, STEP_STARTED};
-use super::routines::{self, HOUR_MS, MINUTE_MS};
+use super::routine_tick::{
+    finish, retry, tick, Finished, STEP_DROPPED, STEP_REMINDER, STEP_STARTED, STEP_TIMED_OUT,
+};
+use super::routines::{self, HOUR_MS, MINUTE_MS, STALE_RUN_MS};
 use super::soul::ASSISTANT_DEF;
 use crate::bots::trigger::civil_to_ms;
 
@@ -166,4 +168,48 @@ fn a_paused_bot_skips_its_routines_and_holds_reminders() {
     .expect("tick");
     assert_eq!(t.fire.len(), 1);
     assert_eq!(t.reminders.len(), 1);
+}
+
+fn armed() -> (std::path::PathBuf, super::BotHome) {
+    let data = temp_dir();
+    installed(&data);
+    let (home, _) = load(&data, "Personal", "assistant").expect("load");
+    routines::set_on(
+        &routines::on_path(&data, "Personal", "assistant"),
+        "morning",
+        true,
+    )
+    .expect("on");
+    (data, home)
+}
+
+#[test]
+fn a_run_that_never_ends_is_closed_at_the_next_tick_after_its_deadline() {
+    let (data, home) = armed();
+    let d = def();
+    let first = tick(&data, &home, &d, false, start() - DAY, start() + MINUTE_MS).expect("tick");
+    assert_eq!(first.fire.len(), 1);
+    let log = routines::log_path(&data, "Personal", "assistant");
+    let early = tick(&data, &home, &d, false, start() - DAY, start() + 10 * MINUTE_MS).expect("tick");
+    assert!(early.timed_out.is_empty());
+    assert!(routines::running(&routines::read_log(&log), "morning"));
+    let late = start() + 2 * MINUTE_MS + STALE_RUN_MS;
+    let closed = tick(&data, &home, &d, false, start() - DAY, late).expect("tick");
+    assert_eq!(closed.timed_out, vec![("morning".to_string(), start())]);
+    assert!(!routines::running(&routines::read_log(&log), "morning"));
+    assert!(all_steps(&home).iter().any(|s| s.step == STEP_TIMED_OUT));
+    let next = tick(&data, &home, &d, false, start() - DAY, start() + DAY + MINUTE_MS).expect("tick");
+    assert_eq!(next.fire.len(), 1);
+}
+
+#[test]
+fn a_run_sent_back_for_retry_fires_again_at_the_next_tick() {
+    let (data, home) = armed();
+    let d = def();
+    let first = tick(&data, &home, &d, false, start() - DAY, start() + MINUTE_MS).expect("tick");
+    assert_eq!(first.fire.len(), 1);
+    retry(&data, &home, "morning", start(), start() + 2 * MINUTE_MS).expect("retry");
+    let again = tick(&data, &home, &d, false, start() - DAY, start() + 3 * MINUTE_MS).expect("tick");
+    assert_eq!(again.fire.len(), 1);
+    assert_eq!(again.fire[0].1, start());
 }

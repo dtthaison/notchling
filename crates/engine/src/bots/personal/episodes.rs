@@ -299,7 +299,11 @@ impl Episodes {
                 pinned: false,
                 summary,
             };
-            out.push(self.write(ep)?);
+            match self.write(ep) {
+                Ok(ep) => out.push(ep),
+                Err(EpisodeError::Exists) => continue,
+                Err(e) => return Err(e),
+            }
         }
         Ok(out)
     }
