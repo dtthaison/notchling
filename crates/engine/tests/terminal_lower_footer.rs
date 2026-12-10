@@ -291,6 +291,7 @@ fn a_wrapped_lower_case_esc_footer_is_a_hint() {
 #[test]
 fn a_wrapped_lower_case_menu_footer_is_not_a_notice() {
     let lines = owned(&[
+        &rule(),
         "Claude in Chrome",
         "",
         "  Status:      ✔ enabled",
@@ -326,4 +327,24 @@ fn an_unframed_lower_case_footer_is_not_a_dialog() {
     long.push("  enter to confirm · esc to cancel");
     nothing_open(&owned(&long));
     assert!(screen_dialog::closable(&owned(&long), false).is_none());
+}
+
+#[test]
+fn an_unframed_lower_case_esc_footer_is_no_hint() {
+    let lines = owned(&[
+        "⏺ Here is what it says:",
+        "  enter to confirm · esc to cancel",
+    ]);
+    assert!(screen_dialog::shown(&lines).is_none());
+    assert!(screen_dialog::closable(&lines, false).is_none());
+}
+
+#[test]
+fn an_echoed_prompt_does_not_frame_a_lower_case_footer() {
+    let lines = owned(&[
+        "❯ what does this footer mean?",
+        "  enter to confirm · esc to cancel",
+    ]);
+    nothing_open(&lines);
+    assert!(screen_dialog::shown(&lines).is_none());
 }

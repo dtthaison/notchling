@@ -361,8 +361,10 @@ fn the_resume_menu_with_a_lower_case_footer_is_read_and_offers_esc() {
     ));
     assert!(dialog_open(&screen), "the reply path sees it open");
     let two_hints = ["  enter to confirm · esc to cancel".to_string()];
+    assert!(screen_dialog::shown(&two_hints).is_none());
+    let framed = ["─".repeat(40), two_hints[0].clone()];
     assert!(matches!(
-        screen_dialog::shown(&two_hints),
+        screen_dialog::shown(&framed),
         Some(Shown::Hint(_))
     ));
 }

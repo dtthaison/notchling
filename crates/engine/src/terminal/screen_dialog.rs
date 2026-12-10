@@ -179,25 +179,25 @@ pub fn lower_footer_at(rows: &[&str]) -> Option<(usize, String)> {
         let text = rows[start..=last].join(" ");
         lower_footer(&text).then_some((start, text))
     })?;
-    framed(&rows, start).then_some((start, text))
+    framed(&rows, start, true).then_some((start, text))
 }
 
 fn is_footer(row: &str) -> bool {
     exact_footer(row) || loose_footer(row)
 }
 
+fn title_esc(row: &str) -> bool {
+    exact_footer(row) && row.split('·').any(|part| part.trim().starts_with("Esc to"))
+}
+
 pub(crate) fn offers_esc(row: &str) -> bool {
-    let starts = |part: &str, exact: bool| {
-        let part = part.trim();
-        if exact {
-            part.starts_with("Esc to")
-        } else {
-            part.get(..6)
-                .is_some_and(|head| head.eq_ignore_ascii_case("Esc to"))
-        }
-    };
-    (exact_footer(row) && row.split('·').any(|part| starts(part, true)))
-        || (loose_footer(row) && row.split('·').any(|part| starts(part, false)))
+    title_esc(row)
+        || (loose_footer(row)
+            && row.split('·').any(|part| {
+                part.trim()
+                    .get(..6)
+                    .is_some_and(|head| head.eq_ignore_ascii_case("Esc to"))
+            }))
 }
 
 fn last_text(rows: &[&str]) -> Option<usize> {
@@ -207,7 +207,7 @@ fn last_text(rows: &[&str]) -> Option<usize> {
 
 fn esc_footer(rows: &[&str]) -> Option<usize> {
     match last_text(rows)? {
-        at if offers_esc(rows[at]) => Some(at),
+        at if title_esc(rows[at]) => Some(at),
         _ => lower_footer_at(rows)
             .filter(|(_, text)| offers_esc(text))
             .map(|(at, _)| at),
@@ -218,9 +218,10 @@ fn esc_hint(rows: &[&str]) -> bool {
     esc_footer(rows).is_some()
 }
 
-fn framed(rows: &[&str], at: usize) -> bool {
+fn framed(rows: &[&str], at: usize, strict: bool) -> bool {
     for row in rows[at.saturating_sub(MAX_FRAME_ROWS)..at].iter().rev() {
-        if is_rule(row) || row.starts_with(['❯', '›']) {
+        let prompt = row.starts_with(['❯', '›']);
+        if is_rule(row) || (prompt && (!strict || option_row(0, row).is_some())) {
             return true;
         }
         if is_output(row) {
@@ -231,7 +232,7 @@ fn framed(rows: &[&str], at: usize) -> bool {
 }
 
 fn framed_esc_hint(rows: &[&str]) -> bool {
-    esc_footer(rows).is_some_and(|at| framed(rows, at))
+    esc_footer(rows).is_some_and(|at| framed(rows, at, false))
 }
 
 fn hint_tail(rows: &[&str]) -> Vec<String> {
