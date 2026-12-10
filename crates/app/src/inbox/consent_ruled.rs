@@ -91,3 +91,21 @@ pub fn capped(parts: &[RuledPart], all: bool) -> (Vec<RuledPart>, usize) {
     }
     (out, hidden)
 }
+
+pub fn holds_allow(ruled: &[RuledPart], all: bool) -> bool {
+    !all && capped(ruled, false).1 > 0
+}
+
+pub fn unreadable(view: &Value) -> bool {
+    view.get("facts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|fact| {
+            let line = fact.get("line").and_then(Value::as_str);
+            let args = fact.get("args").unwrap_or(&Value::Null);
+            matches!(line, Some("consent-bots-skill" | "consent-bots-soul"))
+                && parts(args).is_none()
+                && args.get("text").and_then(Value::as_str).is_none()
+        })
+}

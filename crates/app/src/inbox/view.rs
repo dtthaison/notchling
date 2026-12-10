@@ -659,7 +659,10 @@ impl InboxPanelView {
                 admin_ready: self.family.admin_ready(id, cx),
                 place: snapshot.item(&row.id).and_then(|item| item.place.clone()),
             };
-            if let Some(card) = ConsentCard::build(view, &env) {
+            if let Some(mut card) = ConsentCard::build(view, &env) {
+                if super::consent_ruled::holds_allow(&card.ruled, self.family.ruled_all(&card.id)) {
+                    card.allow = super::consent_card::Allow::Off;
+                }
                 out.insert(row.id.clone(), card);
             }
         }

@@ -79,8 +79,10 @@ consent-bots-hidden = { $count ->
     [one] 1 line not shown
    *[other] { $count } lines not shown
 }
-# Button beside that line that shows the whole text.
+# Button beside that line that shows the whole text. Allow stays off until it is clicked.
 consent-bots-show-all = Show All
+# Line on a skill or soul card this version of Notchling cannot draw; Allow stays off.
+consent-bots-unreadable = This card can't be shown here. Update Notchling to answer it.
 # What a request does: an agent asks to set up the built-in Assistant, with no grants and no triggers. $bot is the bot's name, $text what is set up.
 consent-bots-personal = Set up { $bot }: { $text }
 # On a skill card, first: the files of the skill folder that are not copied (scripts, links, other files). $names is the list of file names.

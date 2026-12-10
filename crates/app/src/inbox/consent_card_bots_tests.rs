@@ -111,7 +111,6 @@ fn a_skill_card_with_parts_draws_the_text_inside_a_rule_not_in_its_lines() {
         json!({"action": "skill", "apply": {"op": "bots.skill.install",
                 "args": {"bot": "assistant", "staged": "ab"}}}),
         json!([{"line": "consent-bots-skill", "args": {"bot": "assistant",
-            "text": "SKILL.md\n    \u{2502} Plan it.\n",
             "parts": [{"kind": "line", "text": "SKILL.md"}, {"kind": "quote", "text": "Plan it."}]}}]),
         Value::Null,
     );
@@ -139,11 +138,35 @@ fn a_skill_card_with_parts_draws_the_text_inside_a_rule_not_in_its_lines() {
             },
         ]
     );
-    let mut old = view.clone();
-    old["facts"][0]["args"]["parts"] = json!([{"kind": "other", "text": "x"}]);
-    let card = ConsentCard::build(&old, &env()).expect("card");
-    assert!(card.ruled.is_empty());
-    assert!(card.facts.iter().any(|f| f.contains("Plan it.")));
+    assert!(card.blocked.is_none());
+    for parts in [json!([{"kind": "other", "text": "x"}]), json!([])] {
+        let mut newer = view.clone();
+        newer["facts"][0]["args"]["parts"] = parts;
+        let card = ConsentCard::build(&newer, &env()).expect("card");
+        assert!(card.ruled.is_empty());
+        assert_eq!(
+            card.blocked.as_deref(),
+            Some(notchling_locale::consent::bots_unreadable())
+        );
+        assert_eq!(card.allow, Allow::Off);
+    }
+}
+
+#[test]
+fn an_agents_cut_text_holds_allow_until_show_all() {
+    use crate::inbox::consent_ruled::{holds_allow, RuledPart, RULED_LINES};
+    let long: String = (0..=RULED_LINES).map(|i| format!("line {i}\n")).collect();
+    let cut = vec![RuledPart {
+        quote: true,
+        text: long,
+    }];
+    assert!(holds_allow(&cut, false));
+    assert!(!holds_allow(&cut, true));
+    let short = vec![RuledPart {
+        quote: true,
+        text: "Plan it.".into(),
+    }];
+    assert!(!holds_allow(&short, false));
 }
 
 #[test]

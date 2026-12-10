@@ -890,3 +890,88 @@ fn a_soul_card_stores_its_text_once_with_no_empty_part() {
         .all(|p| p["text"].as_str().is_some_and(|t| !t.is_empty())));
     assert_eq!(facts.to_string().matches("Never send mail.").count(), 1);
 }
+
+#[test]
+fn a_retried_skill_card_from_the_owners_folder_still_hides_the_text() {
+    let r = root();
+    let cards = personal_cards("personal-card-retry");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    ops.set_skill_home(r.0.join("mine"));
+    let owners = skill_folder(&r.0, "plan", "Secret plan text.");
+    let first = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": owners, "reason": "first try"}),
+        )
+        .expect("card");
+    let old = first["card"]["request"]["id"]
+        .as_str()
+        .expect("id")
+        .to_string();
+    cards
+        .consent
+        .call(
+            &crate::consent_testkit::app_caller(),
+            ops::CONSENT_ANSWER,
+            &json!({"consentId": old, "decision": "deny", "note": "say why"}),
+        )
+        .expect("denied with a note");
+    let again = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": owners,
+                    "consent": {"retryOf": old, "reason": "the owner asked why"}}),
+        )
+        .expect("retried card");
+    let id = again["card"]["request"]["id"]
+        .as_str()
+        .expect("id")
+        .to_string();
+    assert_ne!(id, old);
+    let row = cards.consent.get_row(&id).expect("row");
+    assert_eq!(row.change["retryOf"], json!(old));
+    assert_eq!(row.change["private"], json!(true));
+    assert!(!again.to_string().contains("Secret plan text"), "{again}");
+    let got = cards
+        .consent
+        .call(&agent(), ops::CONSENT_GET, &json!({"id": id}))
+        .expect("get");
+    assert!(!got.to_string().contains("Secret plan text"), "{got}");
+}
+
+#[test]
+fn skill_and_soul_cards_are_answered_on_the_mac_only() {
+    let r = root();
+    let cards = personal_cards("personal-card-mac");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let text = soul_text(&ops);
+    let soul = ops
+        .call(
+            &agent(),
+            ops::BOTS_SOUL_PROPOSE,
+            &json!({"bot": "assistant", "text": format!("{}\nBe brief.\n", text.trim_end())}),
+        )
+        .expect("soul card");
+    let skill = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": "builtin:brief"}),
+        )
+        .expect("skill card");
+    for opened in [soul, skill] {
+        let id = opened["card"]["request"]["id"].as_str().expect("id");
+        let row = cards.consent.get_row(id).expect("row");
+        assert_eq!(format!("{:?}", row.answer_on), "Mac");
+        let item = notchling_engine::consent::item(&row, 0);
+        let shown = serde_json::to_value(&item).expect("item").to_string();
+        assert!(!shown.contains("\"allow\""), "{shown}");
+        assert!(shown.contains("Open the card on your Mac"), "{shown}");
+    }
+}

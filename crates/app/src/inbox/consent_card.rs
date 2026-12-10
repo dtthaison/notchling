@@ -500,7 +500,12 @@ impl ConsentCard {
         let blocked = (secret && !env.vault_on).then(|| t::consent::card_vault_off().to_owned());
         let family_apply = consent_family::family_apply(view);
         let parts = consent_family::parts_of(view, &env.unticked);
-        let blocked = blocked.or_else(|| family_block(family_apply.as_ref(), &parts, env));
+        let blocked = blocked
+            .or_else(|| family_block(family_apply.as_ref(), &parts, env))
+            .or_else(|| {
+                super::consent_ruled::unreadable(view)
+                    .then(|| t::consent::bots_unreadable().to_owned())
+            });
         let allow = if !open || ended || blocked.is_some() {
             Allow::Off
         } else if env.shown_ms < ALLOW_DELAY_MS {

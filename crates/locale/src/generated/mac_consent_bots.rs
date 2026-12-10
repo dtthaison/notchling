@@ -161,24 +161,30 @@ pub mod words {
             crate::format(Text(42804, 35), &[Arg::Str(bot)])
         }
 
-        pub fn bots_work_approve(project: &str) -> String {
-            crate::format(Text(42804, 36), &[Arg::Str(project)])
+        pub const BOTS_UNREADABLE: Text = Text(42804, 36);
+
+        pub fn bots_unreadable() -> &'static str {
+            BOTS_UNREADABLE.get()
         }
 
-        pub fn bots_work_priority(project: &str) -> String {
+        pub fn bots_work_approve(project: &str) -> String {
             crate::format(Text(42804, 37), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_reject(project: &str) -> String {
+        pub fn bots_work_priority(project: &str) -> String {
             crate::format(Text(42804, 38), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_retry(project: &str) -> String {
+        pub fn bots_work_reject(project: &str) -> String {
             crate::format(Text(42804, 39), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_steer(project: &str) -> String {
+        pub fn bots_work_retry(project: &str) -> String {
             crate::format(Text(42804, 40), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_steer(project: &str) -> String {
+            crate::format(Text(42804, 41), &[Arg::Str(project)])
         }
     }
 }
@@ -222,6 +228,7 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-soul-field",
         "consent-bots-soul-grants-nothing",
         "consent-bots-soul-head",
+        "consent-bots-unreadable",
         "consent-bots-work-approve",
         "consent-bots-work-priority",
         "consent-bots-work-reject",
@@ -266,6 +273,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(" → "), Part::Str(2)]),
             Body::Plain("This changes how the bot talks. It does not change what it may do."),
             Body::Parts(&[Part::Lit("Change how "), Part::Str(0), Part::Lit(" talks:")]),
+            Body::Plain("This card can't be shown here. Update Notchling to answer it."),
             Body::Parts(&[Part::Lit("Lets the bots start a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Raises the priority of a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Closes a work item in "), Part::Str(0)]),
