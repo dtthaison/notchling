@@ -21,6 +21,10 @@ fn personal_bot_words_map_to_their_ops() {
         call(&["turns", "assistant"]),
         (ops::BOTS_TURNS, json!({"bot": "assistant"}))
     );
+    assert_eq!(
+        call(&["new-chat", "assistant"]),
+        (ops::BOTS_CHAT_NEW, json!({"bot": "assistant"}))
+    );
     assert_eq!(call(&["pause", "assistant"]).0, ops::BOTS_PERSONAL_PAUSE);
     assert_eq!(call(&["remove", "assistant"]).0, ops::BOTS_PERSONAL_REMOVE);
     assert_eq!(call(&["stop", "assistant"]).0, ops::BOTS_PERSONAL_STOP);

@@ -390,6 +390,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::BOTS_PERSONAL_REMOVE,
     ops::BOTS_PERSONAL_RESUME,
     ops::BOTS_SAY,
+    ops::BOTS_CHAT_NEW,
     ops::BOTS_SOUL_APPLY,
     ops::BOTS_MEMORY_PROPOSE,
     ops::BOTS_SKILL_REQUEST,

@@ -150,6 +150,7 @@ const ACTS: &[&str] = &[
     ops::BOTS_SKILL_PREVIEW,
     ops::PROJECTS_SET,
     ops::BOTS_SAY,
+    ops::BOTS_CHAT_NEW,
     ops::BOTS_PERSONAL_STOP,
     ops::BOTS_PERSONAL_PAUSE,
     ops::BOTS_PERSONAL_REMOVE,

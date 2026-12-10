@@ -165,6 +165,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot personal [--json] [--socket <path>]` | `bots.personal.list` (agent) | none | 0 1 2 3 4 |
 | `notchling bot say <bot> <text> [--no-wait] [--org <organization>] [--json] [--socket <path>]` | `bots.say` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot turns <bot> [--limit <n>] [--org <organization>] [--json] [--socket <path>]` | `bots.turns` (agent) | none | 0 1 2 3 4 |
+| `notchling bot new-chat <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.chat.new` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot pause <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.personal.pause` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot soul <bot> [--version <n>] [--org <organization>] [--json] [--socket <path>]` | `bots.soul.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot soul history <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.soul.history` (agent) | none | 0 1 2 3 4 |

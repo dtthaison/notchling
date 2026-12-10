@@ -1,12 +1,16 @@
+pub mod brain;
 pub mod def;
 pub mod home;
 pub mod journal;
 pub mod memory;
+pub mod session;
 pub mod skills;
 pub mod soul;
 pub mod state;
 pub mod turns;
 
+#[cfg(test)]
+mod brain_tests;
 #[cfg(test)]
 mod def_tests;
 #[cfg(test)]
@@ -15,6 +19,8 @@ mod home_tests;
 mod journal_tests;
 #[cfg(test)]
 mod memory_tests;
+#[cfg(test)]
+mod session_tests;
 #[cfg(test)]
 mod skills_tests;
 #[cfg(test)]

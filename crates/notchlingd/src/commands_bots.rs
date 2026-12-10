@@ -532,6 +532,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "bot new-chat",
+        "notchling bot new-chat <bot> [--org <organization>] [--json] [--socket <path>]",
+        "start a new conversation with a personal bot: its next turn opens a new session; refused while a turn is running",
+        &[acts("bots.chat.new")],
+        "none",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
+    row(
         "bot pause",
         "notchling bot pause <bot> [--org <organization>] [--json] [--socket <path>]",
         "pause a personal bot and stop its running turn; resuming is the user's",
