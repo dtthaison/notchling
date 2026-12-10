@@ -530,6 +530,9 @@ settings-hook-guard-start = Tells the cost guard a helper started, so it can cou
 # What the cost guard hook when a helper stops does.
 settings-hook-guard-stop = Tells the cost guard a helper stopped, so it stops counting it.
 
+# What the Gate on Stop hook does when the agent ends a turn.
+settings-hook-gate-stop = Runs the project's fast checks when the agent ends a turn, and sends failures back to it. Off until you turn on Gate on Stop for a project.
+
 # Shown above the hooks when the settings file was left alone because it is not valid JSON.
 settings-hooks-refused-invalid-json = { -brand-claude-code }'s settings.json was left alone: it isn't valid JSON.
 

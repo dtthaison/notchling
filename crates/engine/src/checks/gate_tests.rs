@@ -1,0 +1,247 @@
+use super::*;
+fn temp(name: &str) -> std::path::PathBuf {
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-checks-gate-{name}-{}", std::process::id())),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).ok();
+    dir
+}
+
+fn step(id: &str, verdict: Verdict, output: &str) -> StepResult {
+    StepResult {
+        id: id.to_string(),
+        layer: None,
+        verdict,
+        exit: None,
+        ms: 1,
+        output: output.to_string(),
+        output_cut: false,
+    }
+}
+
+fn run(verdict: Verdict, steps: Vec<StepResult>) -> RunResult {
+    RunResult {
+        set: "fast".to_string(),
+        verdict,
+        ms: 5,
+        sandboxed: true,
+        network: false,
+        steps,
+    }
+}
+
+fn failed(line: &str) -> RunResult {
+    run(
+        Verdict::Fail,
+        vec![
+            step("fmt", Verdict::Pass, ""),
+            step("test", Verdict::Fail, &format!("running\n{line}\n\n")),
+        ],
+    )
+}
+
+#[test]
+fn summary_names_failing_steps_and_their_last_line() {
+    let text = summary(&failed("test result: FAILED. 2 failed"));
+    assert_eq!(
+        text,
+        "Checks failed: test failed: test result: FAILED. 2 failed"
+    );
+}
+
+#[test]
+fn summary_is_capped_on_a_char_boundary() {
+    let long = "é".repeat(MAX_REASON);
+    let text = summary(&failed(&long));
+    assert!(text.len() <= MAX_REASON + '…'.len_utf8());
+    assert!(text.ends_with('…'));
+}
+
+#[test]
+fn fingerprint_ignores_numbers_but_not_names() {
+    let a = fingerprint(&failed("parse::tests::empty took 12 ms"));
+    let b = fingerprint(&failed("parse::tests::empty took 98 ms"));
+    let c = fingerprint(&failed("parse::tests::full took 12 ms"));
+    assert_eq!(a, b);
+    assert_ne!(a, c);
+}
+
+#[test]
+fn green_run_passes_and_clears_the_chain() {
+    let mut book = GateBook::default();
+    assert_eq!(book.begin("s", false, 3), None);
+    assert!(matches!(
+        book.record("s", &failed("x"), 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+    assert_eq!(
+        book.record("s", &run(Verdict::Pass, vec![]), 3),
+        Outcome::Pass(PassReason::Green)
+    );
+    assert_eq!(book.chain("s").map(|c| c.attempts), Some(0));
+}
+
+#[test]
+fn three_failures_in_a_chain_give_up_with_one_card() {
+    let mut book = GateBook::default();
+    assert_eq!(book.begin("s", false, 3), None);
+    assert!(matches!(
+        book.record("s", &failed("a"), 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+    assert_eq!(book.begin("s", true, 3), None);
+    assert!(matches!(
+        book.record("s", &failed("b"), 3),
+        Outcome::Block { attempt: 2, .. }
+    ));
+    assert_eq!(book.begin("s", true, 3), None);
+    assert!(matches!(
+        book.record("s", &failed("c"), 3),
+        Outcome::GaveUp {
+            attempts: 3,
+            card: true,
+            ..
+        }
+    ));
+    assert_eq!(book.begin("s", true, 3), Some(PassReason::RetriesSpent));
+}
+
+#[test]
+fn a_new_chain_with_a_new_failure_starts_over() {
+    let mut book = GateBook::default();
+    for _ in 0..3 {
+        book.begin("s", true, 3);
+        book.record("s", &failed("a"), 3);
+    }
+    assert_eq!(book.begin("s", false, 3), None);
+    assert!(matches!(
+        book.record("s", &failed("other"), 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+}
+
+#[test]
+fn the_same_fingerprint_across_chains_keeps_counting_and_cards_once() {
+    let mut book = GateBook::default();
+    book.begin("s", false, 3);
+    book.record("s", &failed("same 1"), 3);
+    book.begin("s", true, 3);
+    book.record("s", &failed("same 2"), 3);
+    book.begin("s", true, 3);
+    assert!(matches!(
+        book.record("s", &failed("same 3"), 3),
+        Outcome::GaveUp { card: true, .. }
+    ));
+    assert_eq!(book.begin("s", false, 3), None);
+    assert!(matches!(
+        book.record("s", &failed("same 4"), 3),
+        Outcome::GaveUp {
+            attempts: 4,
+            card: false,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn sessions_count_apart() {
+    let mut book = GateBook::default();
+    book.begin("a", false, 3);
+    book.record("a", &failed("x"), 3);
+    book.begin("b", false, 3);
+    assert!(matches!(
+        book.record("b", &failed("x"), 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+}
+
+#[test]
+fn a_paused_session_passes() {
+    let mut book = GateBook::default();
+    book.pause("s", true);
+    assert_eq!(book.begin("s", false, 3), Some(PassReason::Paused));
+    book.pause("s", false);
+    assert_eq!(book.begin("s", false, 3), None);
+}
+
+#[test]
+fn an_unchanged_tree_passes_only_before_any_failure() {
+    let mut book = GateBook::default();
+    assert!(!book.unchanged("s", "t1"));
+    assert!(book.unchanged("s", "t1"));
+    book.record("s", &failed("x"), 3);
+    assert!(!book.unchanged("s", "t1"));
+}
+
+#[test]
+fn timeout_passes_by_default_and_blocks_when_asked() {
+    let mut book = GateBook::default();
+    assert_eq!(
+        book.timed_out("s", OnTimeout::Pass, 60, 3),
+        Outcome::Pass(PassReason::Timeout)
+    );
+    assert!(matches!(
+        book.timed_out("s", OnTimeout::Block, 60, 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+}
+
+#[test]
+fn the_book_forgets_the_oldest_session() {
+    let mut book = GateBook::default();
+    for i in 0..=MAX_SESSIONS {
+        book.pause(&format!("s{i}"), true);
+    }
+    assert!(book.chain("s0").is_none());
+    assert!(book.chain(&format!("s{MAX_SESSIONS}")).is_some());
+}
+
+#[test]
+fn budget_is_clamped() {
+    assert_eq!(budget_seconds(None), 60);
+    assert_eq!(budget_seconds(Some(1)), 10);
+    assert_eq!(budget_seconds(Some(9_000)), 240);
+}
+
+#[test]
+fn settings_are_off_by_default_and_kept_per_project() {
+    let dir = temp("settings");
+    let settings = GateSettings::new(&dir);
+    assert!(!settings.get("/p").on);
+    settings
+        .put(
+            "/p",
+            ProjectGate {
+                on: true,
+                ..ProjectGate::default()
+            },
+        )
+        .unwrap();
+    assert!(settings.get("/p").on);
+    assert!(!settings.get("/q").on);
+    settings.put("/p", ProjectGate::default()).unwrap();
+    assert!(settings.all().is_empty());
+}
+
+#[test]
+fn retries_are_clamped() {
+    let gate = ProjectGate {
+        max_retries: 99,
+        ..ProjectGate::default()
+    };
+    assert_eq!(gate.retries(), 5);
+    let gate = ProjectGate {
+        max_retries: 0,
+        ..ProjectGate::default()
+    };
+    assert_eq!(gate.retries(), 1);
+}
+
+#[test]
+fn block_json_is_claude_codes_stop_shape() {
+    assert_eq!(
+        block_json("Checks failed: x"),
+        serde_json::json!({"decision": "block", "reason": "Checks failed: x"})
+    );
+}

@@ -1,5 +1,5 @@
 use notchling_engine::install::hooks::{
-    FENCE_EVENT, FENCE_MATCHER, GUARD_START_EVENT, GUARD_STOP_EVENT, GUARD_TOOLS,
+    FENCE_EVENT, FENCE_MATCHER, GATE_EVENT, GUARD_START_EVENT, GUARD_STOP_EVENT, GUARD_TOOLS,
 };
 use notchling_locale::{self as t, Text};
 
@@ -201,7 +201,7 @@ pub struct HookInfo {
     pub what: Text,
 }
 
-pub const HOOKS: [HookInfo; 9] = [
+pub const HOOKS: [HookInfo; 10] = [
     HookInfo {
         event: "PermissionRequest",
         matcher: "*",
@@ -246,6 +246,11 @@ pub const HOOKS: [HookInfo; 9] = [
         event: GUARD_STOP_EVENT,
         matcher: FENCE_MATCHER,
         what: t::settings::HOOK_GUARD_STOP,
+    },
+    HookInfo {
+        event: GATE_EVENT,
+        matcher: FENCE_MATCHER,
+        what: t::settings::HOOK_GATE_STOP,
     },
 ];
 

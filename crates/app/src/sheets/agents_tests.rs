@@ -11,6 +11,7 @@ fn written() -> BTreeSet<(String, String)> {
         pages: Want::Install,
         fence: Want::Install,
         guard: Want::Install,
+        gate: Want::Install,
     };
     let plan = plan_hooks("{}", &wanted).expect("an empty settings file takes the hooks");
     detect(&plan.text)

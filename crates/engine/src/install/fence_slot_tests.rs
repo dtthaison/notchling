@@ -28,6 +28,7 @@ fn only_fence(want: Want) -> Wanted {
         pages: Want::Leave,
         fence: want,
         guard: Want::Leave,
+        gate: Want::Leave,
     }
 }
 
