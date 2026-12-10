@@ -7,6 +7,7 @@ const MAX_TRAILING_ROWS: usize = 2;
 const MAX_FRAME_ROWS: usize = 40;
 const HINT_TAIL_ROWS: usize = 8;
 const MAX_VERB_WORDS: usize = 3;
+const MAX_FOOTER_ROWS: usize = 3;
 const KEYS: [&str; 15] = [
     "Enter",
     "Esc",
@@ -95,7 +96,10 @@ fn is_rule(row: &str) -> bool {
 
 fn is_counter(part: &str) -> bool {
     let part = part.trim_start_matches('(').trim_end_matches(')');
-    let part = part.strip_prefix("Step ").unwrap_or(part);
+    let part = part
+        .get(..5)
+        .filter(|head| head.eq_ignore_ascii_case("step "))
+        .map_or(part, |_| &part[5..]);
     let numbers = |a: &str, b: &str| {
         [a, b]
             .iter()
@@ -114,7 +118,7 @@ fn without_counter(part: &str) -> &str {
         .map_or(part, |(head, _)| head.trim_end())
 }
 
-fn is_hint(part: &str) -> bool {
+fn is_hint(part: &str, loose: bool) -> bool {
     let part = part.trim();
     if is_counter(part) {
         return true;
@@ -123,19 +127,77 @@ fn is_hint(part: &str) -> bool {
         return false;
     };
     let words: Vec<&str> = verb.split(' ').collect();
-    KEYS.contains(&key)
-        && words.len() <= MAX_VERB_WORDS
+    (if loose {
+        KEYS.iter().any(|k| k.eq_ignore_ascii_case(key))
+    } else {
+        KEYS.contains(&key)
+    }) && words.len() <= MAX_VERB_WORDS
         && words
             .iter()
             .all(|w| !w.is_empty() && w.chars().all(|c| c.is_alphabetic() || c == '-' || c == '/'))
 }
 
-fn is_footer(row: &str) -> bool {
-    row.split('·').all(is_hint)
+fn exact_footer(row: &str) -> bool {
+    row.split('·').all(|part| is_hint(part, false)) && !row.split('·').any(is_interrupt)
 }
 
-fn offers_esc(row: &str) -> bool {
-    is_footer(row) && row.split('·').any(|part| part.trim().starts_with("Esc to"))
+fn is_interrupt(part: &str) -> bool {
+    part.trim()
+        .to_ascii_lowercase()
+        .starts_with("esc to interrupt")
+}
+
+pub fn loose_footer(row: &str) -> bool {
+    let parts: Vec<&str> = row.trim().split(" · ").collect();
+    parts.iter().all(|part| is_hint(part, true))
+        && parts.iter().filter(|part| !is_counter(part.trim())).count() >= 2
+        && !parts.iter().any(|part| is_interrupt(part))
+}
+
+pub fn lower_footer(row: &str) -> bool {
+    loose_footer(row)
+        && !row
+            .split(" · ")
+            .map(str::trim)
+            .filter(|part| !is_counter(part))
+            .any(|part| part.starts_with(char::is_uppercase))
+}
+
+fn is_output(row: &str) -> bool {
+    row.starts_with(['⏺', '⎿', '✻', '✽']) || row.contains("? for shortcuts") || is_streaming(row)
+}
+
+pub fn lower_footer_at(rows: &[&str]) -> Option<(usize, String)> {
+    let rows: Vec<&str> = rows.iter().map(|row| clean(row)).collect();
+    let last = last_text(&rows)?;
+    let block = rows[..last]
+        .iter()
+        .rposition(|row| row.is_empty() || is_rule(row))
+        .map_or(0, |at| at + 1)
+        .max((last + 1).saturating_sub(MAX_FOOTER_ROWS));
+    let (start, text) = (block..=last).find_map(|start| {
+        let text = rows[start..=last].join(" ");
+        lower_footer(&text).then_some((start, text))
+    })?;
+    framed(&rows, start, true).then_some((start, text))
+}
+
+fn is_footer(row: &str) -> bool {
+    exact_footer(row) || loose_footer(row)
+}
+
+fn title_esc(row: &str) -> bool {
+    exact_footer(row) && row.split('·').any(|part| part.trim().starts_with("Esc to"))
+}
+
+pub(crate) fn offers_esc(row: &str) -> bool {
+    title_esc(row)
+        || (loose_footer(row)
+            && row.split('·').any(|part| {
+                part.trim()
+                    .get(..6)
+                    .is_some_and(|head| head.eq_ignore_ascii_case("Esc to"))
+            }))
 }
 
 fn last_text(rows: &[&str]) -> Option<usize> {
@@ -143,23 +205,34 @@ fn last_text(rows: &[&str]) -> Option<usize> {
         .rposition(|row| !row.is_empty() && !is_rule(row))
 }
 
-fn esc_hint(rows: &[&str]) -> bool {
-    last_text(rows).is_some_and(|at| offers_esc(rows[at]))
+fn esc_footer(rows: &[&str]) -> Option<usize> {
+    match last_text(rows)? {
+        at if title_esc(rows[at]) => Some(at),
+        _ => lower_footer_at(rows)
+            .filter(|(_, text)| offers_esc(text))
+            .map(|(at, _)| at),
+    }
 }
 
-fn framed_esc_hint(rows: &[&str]) -> bool {
-    let Some(at) = last_text(rows).filter(|at| offers_esc(rows[*at])) else {
-        return false;
-    };
+fn esc_hint(rows: &[&str]) -> bool {
+    esc_footer(rows).is_some()
+}
+
+fn framed(rows: &[&str], at: usize, strict: bool) -> bool {
     for row in rows[at.saturating_sub(MAX_FRAME_ROWS)..at].iter().rev() {
-        if is_rule(row) || row.starts_with(['❯', '›']) {
+        let prompt = row.starts_with(['❯', '›']);
+        if is_rule(row) || (prompt && (!strict || option_row(0, row).is_some())) {
             return true;
         }
-        if row.starts_with(['⏺', '⎿']) || row.contains("? for shortcuts") || is_streaming(row) {
+        if is_output(row) {
             return false;
         }
     }
     false
+}
+
+fn framed_esc_hint(rows: &[&str]) -> bool {
+    esc_footer(rows).is_some_and(|at| framed(rows, at, false))
 }
 
 fn hint_tail(rows: &[&str]) -> Vec<String> {

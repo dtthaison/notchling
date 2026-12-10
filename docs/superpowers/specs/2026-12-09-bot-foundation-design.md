@@ -1050,3 +1050,14 @@ Sources: `docs/local/2026-12-09-orca-source-notes.md` (paths under `oss-src/orca
 | New and imported bots start with no grants and triggers off | §2; decision 39 | Orca `src/shared/bots/bot-import-cards.ts:115`; OMB's docs only |
 
 Both projects default a bot to Full access (Orca `src/shared/settings/default-global-settings.ts:176, 282`; OMB `packages/phone-protocol/src/approval-mode.ts:72-76`). Notchling has no such mode for a bot: the grant, the gateway classes and drafts-first stay as designed.
+
+## Agent path
+
+Section 10 has the full table, with the ops each phase adds. What an agent has today, each with `--json`:
+
+- Read: `notchling bot list`, `show`, `runs`, `triggers`, `templates`, `reviews`, `verdicts`, `publishes`, `checks`, `marks`, `where`, `replays` and `notchling bot cost`, over `bots.list`, `bots.get`, `bots.runs`, `bots.triggers`, `bots.templates`, `bots.reviews`, `bots.verdicts`, `bots.publishes`, `bots.checks`, `bots.marks`, `bots.placement`, `bots.replays` and `bots.cost` (agent tier, no consent).
+- Ask: `notchling bot propose` (`bots.propose`, then the app applies `bots.install`), `notchling bot grant` (`bots.grant.request`), `notchling bot mark` (`bots.mark.set`), `notchling bot replay` (`bots.replay`), `notchling bot shortcut` (`projects.set`, to let small plans of the maintainer's own issues skip the plan card); the user says yes on an Inbox card.
+- Act with no card of their own (a stop only narrows, an issue follows the project's issue policy): `notchling bot stop` (`bots.stop`), `notchling bot pr ready` (`bots.pr.ready`, which opens a card and merges nothing), `notchling bot verify` (`bots.verify`), `notchling bot issue open` (`bots.issue.open`).
+- The user's alone: `bots.feedback` (rating a review), listed as user only in `agent-paths.json`.
+
+Every op added by a later phase gets its row in `crates/notchlingd/src/commands_bots.rs` and its entry in `agent-paths.json` in the same change.

@@ -166,6 +166,10 @@ impl BridgeOps {
         self.bridge.is_on()
     }
 
+    pub fn open_listeners(&self) -> usize {
+        self.bridge.open_listeners()
+    }
+
     pub fn ports(&self) -> Option<(u16, u16)> {
         self.bridge.ports()
     }

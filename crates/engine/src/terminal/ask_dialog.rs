@@ -10,12 +10,41 @@ pub const DIALOG_MARKERS: [&str; 6] = [
     "Submit answers",
 ];
 
+const FOOTER_MARKERS: [&str; 3] = ["Enter to select", "Esc to cancel", "Enter to confirm"];
+
+fn interrupts(line: &str) -> bool {
+    line.to_lowercase().contains("esc to interrupt")
+}
+
+fn footer_marked(line: &str) -> bool {
+    FOOTER_MARKERS.iter().any(|m| line.contains(m)) && !interrupts(line)
+}
+
+fn title_marked(lines: &[&str], tail: usize) -> bool {
+    let drawn: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    drawn[drawn.len().saturating_sub(tail)..]
+        .iter()
+        .any(|line| DIALOG_MARKERS.iter().any(|m| line.contains(m)) && !interrupts(line))
+}
+
+pub fn marked(lines: &[&str], tail: usize) -> bool {
+    title_marked(lines, tail) || super::screen_dialog::lower_footer_at(lines).is_some()
+}
+
+pub fn esc_marked(lines: &[&str], tail: usize) -> bool {
+    title_marked(lines, tail)
+        || super::screen_dialog::lower_footer_at(lines)
+            .is_some_and(|(_, text)| super::screen_dialog::offers_esc(&text))
+}
+
 pub fn dialog_open(screen: &TerminalScreen) -> bool {
     let lines = screen.lines();
-    let drawn: Vec<&String> = lines.iter().filter(|l| !l.trim().is_empty()).collect();
-    let tail = &drawn[drawn.len().saturating_sub(6)..];
-    tail.iter()
-        .any(|line| DIALOG_MARKERS.iter().any(|m| line.contains(m)))
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    marked(&lines, 6)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -51,12 +80,12 @@ fn normalized(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn footer(rows: &[&str]) -> Option<usize> {
-    rows.iter().rposition(|r| {
-        r.contains("Enter to select")
-            || r.contains("Esc to cancel")
-            || r.contains("Enter to confirm")
-    })
+fn footer(lines: &[String], rows: &[&str]) -> Option<usize> {
+    let marked = rows.iter().rposition(|r| footer_marked(r));
+    let raw: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let lower = super::screen_dialog::lower_footer_at(&raw)
+        .map(|(at, _)| raw[..at].iter().filter(|l| !l.trim().is_empty()).count());
+    marked.max(lower)
 }
 
 pub(crate) struct Numbered {
@@ -124,7 +153,7 @@ pub fn page(lines: &[String]) -> Option<Page> {
         .map(|l| l.trim())
         .filter(|l| !l.is_empty())
         .collect();
-    let end = footer(&rows)?;
+    let end = footer(lines, &rows)?;
     let body = &rows[..end];
     if is_review(lines) {
         return Some(Page {

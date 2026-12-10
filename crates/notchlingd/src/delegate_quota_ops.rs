@@ -176,6 +176,31 @@ impl QuotaOps {
             .collect()
     }
 
+    pub(crate) fn agy_rows(
+        &self,
+        accounts: &SwitchFlag,
+        config: &LimitConfig,
+        now: f64,
+    ) -> Vec<(String, PoolAccount)> {
+        let rows = self.pool(Tool::Agy, accounts, config, None, now);
+        let Some(provider) = self.source(Tool::Agy) else {
+            return Vec::new();
+        };
+        let raws: Vec<String> = provider
+            .source
+            .accounts()
+            .into_iter()
+            .map(|info| info.id)
+            .collect();
+        rows.into_iter()
+            .filter_map(|row| {
+                raws.iter()
+                    .find(|raw| self.account_ref(Tool::Agy, raw).as_deref() == Some(&row.id))
+                    .map(|raw| (raw.clone(), row))
+            })
+            .collect()
+    }
+
     fn scope_matches(&self, tool: Tool, scope: Option<&str>) -> bool {
         tool != Tool::Codex
             || self

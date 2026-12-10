@@ -188,7 +188,7 @@ pub const BASE: &[Row] = &[
     row(
         "delegate",
         "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --reason <text> --json] -- <prompt>",
-        "hand a job to another tool and retry once after a quota switch (read-only unless --write); claude runs on a Claude account turned on in Settings, Delegation",
+        "hand a job to another tool and retry once after a quota switch (read-only unless --write); claude runs on a Claude account turned on in Settings, Delegation; agy --account runs a read-only job on a saved Antigravity login",
         &[
             acts("delegate.begin"),
             acts("delegate.end"),
@@ -196,6 +196,8 @@ pub const BASE: &[Row] = &[
             acts("delegate.claude_account"),
             acts("delegate.claude_done"),
             acts("delegate.claude_started"),
+            acts("delegate.agy_account"),
+            acts("delegate.agy_done"),
         ],
         "none",
         true,
@@ -887,7 +889,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_setup::ROWS.iter())
         .chain(crate::commands_bots::ROWS.iter())
         .chain(crate::delivery_cli::commands::ROWS.iter())
-        .chain(crate::checks_cli::ROWS.iter())
+        .chain(crate::commands_checks::ROWS.iter())
 }
 
 pub fn all_ops() -> Vec<&'static str> {

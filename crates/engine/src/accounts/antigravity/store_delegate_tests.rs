@@ -1,0 +1,209 @@
+use super::*;
+use crate::accounts::antigravity::login::fake_login;
+use crate::accounts::antigravity::store::SERVICE;
+use crate::accounts::antigravity::store_tests::Rig;
+use crate::accounts::antigravity::{AgyOutput, AgyRunner};
+use crate::accounts::procs::{FakeApps, FakeProcs};
+use crate::providers::AccountProvider;
+use serde_json::json;
+
+const PS: &str = "/bin/ps -axo etime=,command=";
+
+struct Versions;
+
+impl AgyRunner for Versions {
+    fn run(&self, _job: &AgyJob, _cancel: &AtomicBool) -> AgyOutput {
+        AgyOutput {
+            exit: Some(0),
+            stdout: b"1.5.22\n".to_vec(),
+            ..AgyOutput::default()
+        }
+    }
+}
+
+fn with_refresh_token(login: &str, refresh: &str) -> String {
+    let mut value: Value = serde_json::from_str(login).unwrap();
+    value["token"]["refresh_token"] = json!(refresh);
+    value.to_string()
+}
+
+fn a_login() -> String {
+    with_refresh_token(&fake_login("1", "a@example.com", "ta"), "ra")
+}
+
+fn b_login() -> String {
+    with_refresh_token(&fake_login("2", "b@example.com", "tb"), "rb-old")
+}
+
+fn bin() -> PathBuf {
+    std::env::temp_dir().join("agy-bin-for-delegate-tests")
+}
+
+fn setup(tag: &str, verified: bool) -> Rig {
+    let rig = Rig::with_procs(
+        tag,
+        FakeProcs::new().binary("agy", &bin()).answer(PS, ""),
+        FakeApps::new(),
+    );
+    let mut rig = rig;
+    rig.store
+        .set_refresh(Arc::new(Versions), Arc::new(|_| None::<String>));
+    rig.set_live(&b_login());
+    rig.store.sync(false);
+    rig.set_live(&a_login());
+    rig.store.sync(false);
+    rig.at(300.0);
+    if verified {
+        assert!(isolation::record(
+            &rig.root,
+            &isolation::key(&bin(), "1.5.22")
+        ));
+    }
+    rig
+}
+
+#[test]
+fn an_inactive_login_is_staged_in_a_private_home_and_held_until_released() {
+    let rig = setup("claim", true);
+    let staged = rig.store.delegate_claim("2").unwrap();
+    assert_eq!(staged.email, "b@example.com");
+    assert!(staged.root.starts_with(rig.root.join(DELEGATE_FOLDER)));
+    let token = staged
+        .home
+        .join(".gemini/antigravity-cli/antigravity-oauth-token");
+    assert_eq!(std::fs::read_to_string(&token).unwrap(), b_login());
+    assert_eq!(rig.live().as_deref(), Some(a_login().as_str()));
+    assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
+    assert_eq!(rig.store.delegate_claim("2"), Err(RefreshError::Busy));
+    assert_eq!(rig.store.refresh_refusal("2"), Err(RefreshError::Busy));
+    assert!(rig.store.switch_to("2").is_err());
+    let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+    std::fs::write(&token, &rotated).unwrap();
+    assert_eq!(staged.claim.len(), 32);
+    assert_eq!(
+        rig.store.delegate_release("2", "not-the-claim"),
+        Err(RefreshError::InUse)
+    );
+    assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
+    let report = rig.store.delegate_release("2", &staged.claim).unwrap();
+    assert_eq!(report["refresh_token_changed"], true);
+    assert_eq!(report["rotation_saved"], true);
+    assert_eq!(report["live_unchanged"], true);
+    assert!(!report.to_string().contains("rb-new"));
+    assert_eq!(
+        rig.keychain.get(SERVICE, "2").as_deref(),
+        Some(rotated.as_str())
+    );
+    assert!(!staged.root.exists());
+    assert!(rig.store.delegated().is_empty());
+    assert_eq!(
+        rig.store.delegate_release("2", &staged.claim),
+        Err(RefreshError::NoAccount)
+    );
+}
+
+#[test]
+fn the_active_login_is_never_staged() {
+    let rig = setup("active", true);
+    assert_eq!(rig.store.delegate_claim("1"), Err(RefreshError::Active));
+    assert!(rig.store.delegated().is_empty());
+}
+
+#[test]
+fn an_agy_not_proven_isolated_is_refused() {
+    let rig = setup("unproven", false);
+    assert_eq!(
+        rig.store.delegate_claim("2"),
+        Err(RefreshError::NotIsolated)
+    );
+    assert_eq!(scoped_home::sweep_in(&rig.root, DELEGATE_FOLDER), 0);
+}
+
+fn write_token(staged: &Staged, login: &str) {
+    std::fs::write(
+        staged
+            .home
+            .join(".gemini/antigravity-cli/antigravity-oauth-token"),
+        login,
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_users_own_login_changing_during_the_job_is_normal_and_the_rotation_goes_to_the_saved_item() {
+    let rig = setup("own-change", true);
+    let staged = rig.store.delegate_claim("2").unwrap();
+    let users = with_refresh_token(&a_login(), "ra-rotated-by-user");
+    rig.set_live(&users);
+    let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+    write_token(&staged, &rotated);
+    let report = rig.store.delegate_release("2", &staged.claim).unwrap();
+    assert_eq!(report["live_unchanged"], false);
+    assert_eq!(report["rotation_saved"], true);
+    assert_eq!(
+        rig.keychain.get(SERVICE, "2").as_deref(),
+        Some(rotated.as_str())
+    );
+    assert_eq!(rig.live().as_deref(), Some(users.as_str()));
+    assert!(lock(&rig.store.inner).refresh_off.is_none());
+    assert!(!staged.root.exists());
+}
+
+#[test]
+fn the_jobs_login_showing_up_live_is_refused_but_its_rotation_goes_to_the_saved_item_only() {
+    let rig = setup("leaked", true);
+    let staged = rig.store.delegate_claim("2").unwrap();
+    let live = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-live");
+    rig.set_live(&live);
+    let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+    write_token(&staged, &rotated);
+    assert_eq!(
+        rig.store.delegate_release("2", &staged.claim),
+        Err(RefreshError::LiveChanged)
+    );
+    assert_eq!(
+        rig.keychain.get(SERVICE, "2").as_deref(),
+        Some(rotated.as_str())
+    );
+    assert_eq!(rig.live().as_deref(), Some(live.as_str()));
+    assert_eq!(
+        lock(&rig.store.inner).refresh_off,
+        Some(RefreshError::LiveChanged)
+    );
+    assert!(!staged.root.exists());
+}
+
+#[test]
+fn a_recent_limits_check_does_not_hold_back_a_claim() {
+    let rig = setup("cooldown", true);
+    lock(&rig.store.inner)
+        .last_refresh
+        .insert("2".to_string(), 299.0);
+    assert_eq!(rig.store.refresh_refusal("2"), Err(RefreshError::Cooldown));
+    let staged = rig.store.delegate_claim("2").unwrap();
+    rig.store.delegate_release("2", &staged.claim).unwrap();
+}
+
+#[test]
+fn a_kept_home_survives_until_the_sweep() {
+    let rig = setup("keep", false);
+    let root = ScopedHome::create_in(&rig.root, DELEGATE_FOLDER)
+        .unwrap()
+        .keep();
+    assert!(root.exists());
+    let refresh = ScopedHome::create(&rig.root).unwrap().keep();
+    assert_eq!(scoped_home::sweep(&rig.root), 2);
+    assert!(!root.exists());
+    assert!(!refresh.exists());
+}
+
+#[test]
+fn a_claim_token_fails_closed_when_the_random_source_fails() {
+    assert_eq!(claim_token(|_| false), Err(RefreshError::Failed));
+    let token = claim_token(|bytes| {
+        bytes.fill(0xab);
+        true
+    })
+    .unwrap();
+    assert_eq!(token, "ab".repeat(16));
+}
