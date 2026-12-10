@@ -9,6 +9,33 @@ pub enum EntryKind {
     Other,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileRefused {
+    Link,
+    NotRegular,
+}
+
+impl std::fmt::Display for FileRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            FileRefused::Link => "refusing a link",
+            FileRefused::NotRegular => "not a regular file",
+        })
+    }
+}
+
+impl std::error::Error for FileRefused {}
+
+impl From<FileRefused> for std::io::Error {
+    fn from(r: FileRefused) -> Self {
+        std::io::Error::other(r)
+    }
+}
+
+pub fn file_refused(e: &std::io::Error) -> Option<FileRefused> {
+    e.get_ref()?.downcast_ref::<FileRefused>().copied()
+}
+
 #[cfg(unix)]
 mod imp {
     use std::ffi::{CStr, CString, OsStr, OsString};
@@ -233,13 +260,13 @@ mod imp {
                 Ok(fd) => fd,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
                 Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
-                    return Err(io::Error::other("refusing a link"))
+                    return Err(super::FileRefused::Link.into())
                 }
                 Err(e) => return Err(e),
             };
             let file = File::from(fd);
             if !file.metadata()?.is_file() {
-                return Err(io::Error::other("not a regular file"));
+                return Err(super::FileRefused::NotRegular.into());
             }
             Ok(Some(file))
         }
@@ -459,7 +486,8 @@ mod imp {
             let path = self.path.join(name);
             match std::fs::symlink_metadata(&path) {
                 Ok(meta) if meta.is_file() => File::open(&path).map(Some),
-                Ok(_) => Err(io::Error::other("refusing a link or a special file")),
+                Ok(meta) if meta.file_type().is_symlink() => Err(super::FileRefused::Link.into()),
+                Ok(_) => Err(super::FileRefused::NotRegular.into()),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
                 Err(e) => Err(e),
             }

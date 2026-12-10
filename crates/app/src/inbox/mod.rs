@@ -7,6 +7,7 @@ pub mod consent_build;
 pub mod consent_card;
 pub mod consent_family;
 mod consent_lines;
+pub mod consent_ruled;
 #[cfg(target_os = "macos")]
 pub mod consent_view;
 pub mod consent_work;

@@ -414,34 +414,31 @@ pub fn skill_preview(from: &str, v: &Value) -> Option<SkillPreview> {
     })
 }
 
-pub fn preview_shown(p: &SkillPreview, all: bool) -> (Vec<PreviewPart>, bool) {
+pub fn preview_shown(p: &SkillPreview, all: bool) -> (Vec<PreviewPart>, usize) {
     if all {
-        return (p.parts.clone(), false);
+        return (p.parts.clone(), 0);
     }
     let mut left = PREVIEW_LINES;
-    let mut cut = false;
+    let mut hidden = 0;
     let mut out = Vec::new();
     for part in &p.parts {
         if !part.quote {
             out.push(part.clone());
             continue;
         }
-        if left == 0 {
-            cut = true;
+        let lines: Vec<&str> = part.text.lines().collect();
+        let kept = lines.len().min(left);
+        hidden += lines.len() - kept;
+        if kept == 0 {
             continue;
         }
-        let lines: Vec<&str> = part.text.lines().collect();
-        if lines.len() > left {
-            cut = true;
-        }
-        let kept = lines.len().min(left);
         left -= kept;
         out.push(PreviewPart {
             quote: true,
             text: lines[..kept].join("\n"),
         });
     }
-    (out, cut)
+    (out, hidden)
 }
 
 pub fn skill_confirm_request(bot: &BotRow, p: &SkillPreview) -> Request {

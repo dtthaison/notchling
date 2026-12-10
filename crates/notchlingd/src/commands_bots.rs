@@ -634,11 +634,11 @@ pub const ROWS: &[Row] = &[
     row(
         "bot skill preview",
         "notchling bot skill preview <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]",
-        "what giving a personal bot a skill would copy: its text, or the changes to a skill it has, the files left out and the warnings; nothing is installed",
-        &[read("bots.skill.preview")],
+        "what giving a personal bot a skill would copy: its text, or the changes to a skill it has, the files left out and the warnings; nothing is installed. An agent sees the text only from its own project, and only file names and SHA-256 from the owner's skills folder",
+        &[with_switch(acts("bots.skill.preview"), "bots")],
         "none",
         true,
-        READ_EXITS,
+        ACT_EXITS,
         "notchling",
     ),
     row(

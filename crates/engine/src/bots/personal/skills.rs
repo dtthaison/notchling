@@ -9,7 +9,7 @@ use super::memory::history_dir;
 use super::state::BotState;
 use super::PersonalError;
 use crate::bots::store::BotStore;
-use crate::cluster::grant_files_sys::{is_not_a_folder, Dir, EntryKind};
+use crate::cluster::grant_files_sys::{file_refused, is_not_a_folder, Dir, EntryKind, FileRefused};
 
 pub const MAX_SKILLS: usize = 40;
 pub const MAX_NAME: usize = 64;
@@ -150,6 +150,10 @@ pub struct Origin<'a> {
     pub by: &'a str,
     pub card: Option<&'a str>,
     pub now: i64,
+}
+
+pub fn text_sha(text: &str) -> String {
+    hex(&Sha256::digest(text.as_bytes()))
 }
 
 fn sha_of(files: &[(String, String)]) -> String {
@@ -338,6 +342,14 @@ pub fn shown_os(name: &std::ffi::OsStr) -> String {
     }
 }
 
+pub fn refused_mark(e: std::io::Error) -> Result<char, SkillError> {
+    match file_refused(&e) {
+        Some(FileRefused::Link) => Ok('@'),
+        Some(FileRefused::NotRegular) => Ok('?'),
+        None => Err(e.into()),
+    }
+}
+
 fn walk(dir: &Dir, prefix: &str, depth: usize, out: &mut Walk) -> Result<(), SkillError> {
     let mut names = dir.names()?;
     names.sort();
@@ -381,9 +393,7 @@ fn walk(dir: &Dir, prefix: &str, depth: usize, out: &mut Walk) -> Result<(), Ski
                     out.kept.push((rel, bytes));
                 }
                 Ok(None) => {}
-                Err(e) if e.raw_os_error().is_some() => return Err(e.into()),
-                Err(e) if e.to_string().contains("link") => out.dropped.push(format!("{rel}@")),
-                Err(_) => out.dropped.push(format!("{rel}?")),
+                Err(e) => out.dropped.push(format!("{rel}{}", refused_mark(e)?)),
             }
         }
     }
@@ -954,14 +964,18 @@ pub fn card_parts(bot: &str, bundle: &Bundle, replaced: Option<&Bundle>) -> Vec<
 }
 
 pub fn card_text(bot: &str, bundle: &Bundle, replaced: Option<&Bundle>) -> String {
+    parts_text(&card_parts(bot, bundle, replaced))
+}
+
+pub fn parts_text(parts: &[CardPart]) -> String {
     let mut out = String::new();
-    for part in card_parts(bot, bundle, replaced) {
+    for part in parts {
         match part {
             CardPart::Line(line) => {
-                out.push_str(&line);
+                out.push_str(line);
                 out.push('\n');
             }
-            CardPart::Quote(text) => out.push_str(&quoted(&text)),
+            CardPart::Quote(text) => out.push_str(&quoted(text)),
         }
     }
     out

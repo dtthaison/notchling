@@ -57,6 +57,7 @@ impl Allow {
 pub struct ConsentCard {
     pub id: String,
     pub facts: Vec<String>,
+    pub ruled: Vec<super::consent_ruled::RuledPart>,
     pub details: Vec<Detail>,
     pub says: Option<Untrusted>,
     pub value: Option<Untrusted>,
@@ -357,7 +358,8 @@ fn facts(view: &Value, now_ms: i64) -> Vec<String> {
         .flatten()
         .filter_map(|fact| {
             let line = fact.get("line").and_then(Value::as_str)?;
-            fact_line(line, fact.get("args").unwrap_or(&Value::Null))
+            let args = fact.get("args").unwrap_or(&Value::Null);
+            super::consent_ruled::head(line, args).or_else(|| fact_line(line, args))
         })
         .collect();
     let change = view.get("change").unwrap_or(&Value::Null);
@@ -509,6 +511,7 @@ impl ConsentCard {
         Some(ConsentCard {
             id,
             facts: facts(view, env.now_ms),
+            ruled: super::consent_ruled::of(view),
             details: details(view, env),
             says: says(view),
             value: new_value(view),

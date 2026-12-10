@@ -103,3 +103,45 @@ fn a_skill_card_shows_the_whole_skill_text_uncut() {
     assert!(shown.ends_with("line 1999\n"), "cut");
     assert!(shown.chars().count() > body.chars().count());
 }
+
+#[test]
+fn a_skill_card_with_parts_draws_the_text_inside_a_rule_not_in_its_lines() {
+    let view = family(
+        "bot_change",
+        json!({"action": "skill", "apply": {"op": "bots.skill.install",
+                "args": {"bot": "assistant", "staged": "ab"}}}),
+        json!([{"line": "consent-bots-skill", "args": {"bot": "assistant",
+            "text": "SKILL.md\n    \u{2502} Plan it.\n",
+            "parts": [{"kind": "line", "text": "SKILL.md"}, {"kind": "quote", "text": "Plan it."}]}}]),
+        Value::Null,
+    );
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    assert!(
+        card.facts.iter().all(|f| !f.contains('\u{2502}')),
+        "{:?}",
+        card.facts
+    );
+    assert!(
+        card.facts[0].starts_with("Give assistant this skill"),
+        "{:?}",
+        card.facts
+    );
+    assert_eq!(
+        card.ruled,
+        vec![
+            crate::inbox::consent_ruled::RuledPart {
+                quote: false,
+                text: "SKILL.md".into()
+            },
+            crate::inbox::consent_ruled::RuledPart {
+                quote: true,
+                text: "Plan it.".into()
+            },
+        ]
+    );
+    let mut old = view.clone();
+    old["facts"][0]["args"]["parts"] = json!([{"kind": "other", "text": "x"}]);
+    let card = ConsentCard::build(&old, &env()).expect("card");
+    assert!(card.ruled.is_empty());
+    assert!(card.facts.iter().any(|f| f.contains("Plan it.")));
+}

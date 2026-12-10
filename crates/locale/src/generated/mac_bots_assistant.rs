@@ -251,199 +251,203 @@ pub mod words {
             crate::format(Text(20007, 42), &[Arg::Str(name)])
         }
 
-        pub const ASSISTANT_SKILL_INSTALL: Text = Text(20007, 43);
+        pub fn assistant_skill_hidden(count: impl Into<Num>) -> String {
+            crate::format(Text(20007, 43), &[Arg::Num(count.into())])
+        }
+
+        pub const ASSISTANT_SKILL_INSTALL: Text = Text(20007, 44);
 
         pub fn assistant_skill_install() -> &'static str {
             ASSISTANT_SKILL_INSTALL.get()
         }
 
-        pub const ASSISTANT_SKILL_OFF: Text = Text(20007, 44);
+        pub const ASSISTANT_SKILL_OFF: Text = Text(20007, 45);
 
         pub fn assistant_skill_off() -> &'static str {
             ASSISTANT_SKILL_OFF.get()
         }
 
-        pub const ASSISTANT_SKILL_ON: Text = Text(20007, 45);
+        pub const ASSISTANT_SKILL_ON: Text = Text(20007, 46);
 
         pub fn assistant_skill_on() -> &'static str {
             ASSISTANT_SKILL_ON.get()
         }
 
-        pub const ASSISTANT_SKILL_PICK: Text = Text(20007, 46);
+        pub const ASSISTANT_SKILL_PICK: Text = Text(20007, 47);
 
         pub fn assistant_skill_pick() -> &'static str {
             ASSISTANT_SKILL_PICK.get()
         }
 
-        pub const ASSISTANT_SKILL_PREVIEW_FAILED: Text = Text(20007, 47);
+        pub const ASSISTANT_SKILL_PREVIEW_FAILED: Text = Text(20007, 48);
 
         pub fn assistant_skill_preview_failed() -> &'static str {
             ASSISTANT_SKILL_PREVIEW_FAILED.get()
         }
 
-        pub const ASSISTANT_SKILL_REMOVE: Text = Text(20007, 48);
+        pub const ASSISTANT_SKILL_REMOVE: Text = Text(20007, 49);
 
         pub fn assistant_skill_remove() -> &'static str {
             ASSISTANT_SKILL_REMOVE.get()
         }
 
-        pub const ASSISTANT_SKILL_SHOW_ALL: Text = Text(20007, 49);
+        pub const ASSISTANT_SKILL_SHOW_ALL: Text = Text(20007, 50);
 
         pub fn assistant_skill_show_all() -> &'static str {
             ASSISTANT_SKILL_SHOW_ALL.get()
         }
 
         pub fn assistant_skill_source(source: &str) -> String {
-            crate::format(Text(20007, 50), &[Arg::Str(source)])
+            crate::format(Text(20007, 51), &[Arg::Str(source)])
         }
 
         pub fn assistant_skill_warning(text: &str) -> String {
-            crate::format(Text(20007, 51), &[Arg::Str(text)])
+            crate::format(Text(20007, 52), &[Arg::Str(text)])
         }
 
-        pub const ASSISTANT_SKILLS_EMPTY: Text = Text(20007, 52);
+        pub const ASSISTANT_SKILLS_EMPTY: Text = Text(20007, 53);
 
         pub fn assistant_skills_empty() -> &'static str {
             ASSISTANT_SKILLS_EMPTY.get()
         }
 
-        pub const ASSISTANT_SOUL: Text = Text(20007, 53);
+        pub const ASSISTANT_SOUL: Text = Text(20007, 54);
 
         pub fn assistant_soul() -> &'static str {
             ASSISTANT_SOUL.get()
         }
 
-        pub const ASSISTANT_SOUL_NOTE: Text = Text(20007, 54);
+        pub const ASSISTANT_SOUL_NOTE: Text = Text(20007, 55);
 
         pub fn assistant_soul_note() -> &'static str {
             ASSISTANT_SOUL_NOTE.get()
         }
 
-        pub const ASSISTANT_SOUL_RESET: Text = Text(20007, 55);
+        pub const ASSISTANT_SOUL_RESET: Text = Text(20007, 56);
 
         pub fn assistant_soul_reset() -> &'static str {
             ASSISTANT_SOUL_RESET.get()
         }
 
-        pub const ASSISTANT_SOUL_SAVE: Text = Text(20007, 56);
+        pub const ASSISTANT_SOUL_SAVE: Text = Text(20007, 57);
 
         pub fn assistant_soul_save() -> &'static str {
             ASSISTANT_SOUL_SAVE.get()
         }
 
         pub fn assistant_soul_version(version: &str) -> String {
-            crate::format(Text(20007, 57), &[Arg::Str(version)])
+            crate::format(Text(20007, 58), &[Arg::Str(version)])
         }
 
-        pub const ASSISTANT_STAGED: Text = Text(20007, 58);
+        pub const ASSISTANT_STAGED: Text = Text(20007, 59);
 
         pub fn assistant_staged() -> &'static str {
             ASSISTANT_STAGED.get()
         }
 
-        pub const ASSISTANT_STATUS_ON: Text = Text(20007, 59);
+        pub const ASSISTANT_STATUS_ON: Text = Text(20007, 60);
 
         pub fn assistant_status_on() -> &'static str {
             ASSISTANT_STATUS_ON.get()
         }
 
-        pub const ASSISTANT_STATUS_PAUSED: Text = Text(20007, 60);
+        pub const ASSISTANT_STATUS_PAUSED: Text = Text(20007, 61);
 
         pub fn assistant_status_paused() -> &'static str {
             ASSISTANT_STATUS_PAUSED.get()
         }
 
-        pub const ASSISTANT_STOP: Text = Text(20007, 61);
+        pub const ASSISTANT_STOP: Text = Text(20007, 62);
 
         pub fn assistant_stop() -> &'static str {
             ASSISTANT_STOP.get()
         }
 
-        pub const ASSISTANT_STOP_TIP: Text = Text(20007, 62);
+        pub const ASSISTANT_STOP_TIP: Text = Text(20007, 63);
 
         pub fn assistant_stop_tip() -> &'static str {
             ASSISTANT_STOP_TIP.get()
         }
 
-        pub const ASSISTANT_TAB_CONVERSATION: Text = Text(20007, 63);
+        pub const ASSISTANT_TAB_CONVERSATION: Text = Text(20007, 64);
 
         pub fn assistant_tab_conversation() -> &'static str {
             ASSISTANT_TAB_CONVERSATION.get()
         }
 
-        pub const ASSISTANT_TAB_JOURNAL: Text = Text(20007, 64);
+        pub const ASSISTANT_TAB_JOURNAL: Text = Text(20007, 65);
 
         pub fn assistant_tab_journal() -> &'static str {
             ASSISTANT_TAB_JOURNAL.get()
         }
 
-        pub const ASSISTANT_TAB_MEMORY: Text = Text(20007, 65);
+        pub const ASSISTANT_TAB_MEMORY: Text = Text(20007, 66);
 
         pub fn assistant_tab_memory() -> &'static str {
             ASSISTANT_TAB_MEMORY.get()
         }
 
-        pub const ASSISTANT_TAB_SKILLS: Text = Text(20007, 66);
+        pub const ASSISTANT_TAB_SKILLS: Text = Text(20007, 67);
 
         pub fn assistant_tab_skills() -> &'static str {
             ASSISTANT_TAB_SKILLS.get()
         }
 
-        pub const ASSISTANT_TAB_SOUL: Text = Text(20007, 67);
+        pub const ASSISTANT_TAB_SOUL: Text = Text(20007, 68);
 
         pub fn assistant_tab_soul() -> &'static str {
             ASSISTANT_TAB_SOUL.get()
         }
 
-        pub const ASSISTANT_TITLE: Text = Text(20007, 68);
+        pub const ASSISTANT_TITLE: Text = Text(20007, 69);
 
         pub fn assistant_title() -> &'static str {
             ASSISTANT_TITLE.get()
         }
 
-        pub const ASSISTANT_TURN_ANSWERED: Text = Text(20007, 69);
+        pub const ASSISTANT_TURN_ANSWERED: Text = Text(20007, 70);
 
         pub fn assistant_turn_answered() -> &'static str {
             ASSISTANT_TURN_ANSWERED.get()
         }
 
-        pub const ASSISTANT_TURN_FAILED: Text = Text(20007, 70);
+        pub const ASSISTANT_TURN_FAILED: Text = Text(20007, 71);
 
         pub fn assistant_turn_failed() -> &'static str {
             ASSISTANT_TURN_FAILED.get()
         }
 
-        pub const ASSISTANT_TURN_INTERRUPTED: Text = Text(20007, 71);
+        pub const ASSISTANT_TURN_INTERRUPTED: Text = Text(20007, 72);
 
         pub fn assistant_turn_interrupted() -> &'static str {
             ASSISTANT_TURN_INTERRUPTED.get()
         }
 
-        pub const ASSISTANT_TURN_PARKED: Text = Text(20007, 72);
+        pub const ASSISTANT_TURN_PARKED: Text = Text(20007, 73);
 
         pub fn assistant_turn_parked() -> &'static str {
             ASSISTANT_TURN_PARKED.get()
         }
 
-        pub const ASSISTANT_TURN_REFUSED: Text = Text(20007, 73);
+        pub const ASSISTANT_TURN_REFUSED: Text = Text(20007, 74);
 
         pub fn assistant_turn_refused() -> &'static str {
             ASSISTANT_TURN_REFUSED.get()
         }
 
-        pub const ASSISTANT_TURN_RUNNING: Text = Text(20007, 74);
+        pub const ASSISTANT_TURN_RUNNING: Text = Text(20007, 75);
 
         pub fn assistant_turn_running() -> &'static str {
             ASSISTANT_TURN_RUNNING.get()
         }
 
-        pub const ASSISTANT_TURNS_EMPTY: Text = Text(20007, 75);
+        pub const ASSISTANT_TURNS_EMPTY: Text = Text(20007, 76);
 
         pub fn assistant_turns_empty() -> &'static str {
             ASSISTANT_TURNS_EMPTY.get()
         }
 
-        pub const ASSISTANT_UNDO: Text = Text(20007, 76);
+        pub const ASSISTANT_UNDO: Text = Text(20007, 77);
 
         pub fn assistant_undo() -> &'static str {
             ASSISTANT_UNDO.get()
@@ -497,6 +501,7 @@ pub(super) const MODULE: Module = Module {
         "bots-assistant-skill-changed",
         "bots-assistant-skill-confirm-add",
         "bots-assistant-skill-confirm-replace",
+        "bots-assistant-skill-hidden",
         "bots-assistant-skill-install",
         "bots-assistant-skill-off",
         "bots-assistant-skill-on",
@@ -577,6 +582,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("The original changed. The copy here did not."),
             Body::Plain("Add this skill?"),
             Body::Parts(&[Part::Lit("Replace "), Part::Str(0), Part::Lit(" with this copy?")]),
+            Body::Plural(0, &[(Cat::One, &[Part::Lit("1 line not shown")]), (Cat::Other, &[Part::Int(0), Part::Lit(" lines not shown")])]),
             Body::Plain("Add"),
             Body::Plain("Turn Off"),
             Body::Plain("Turn On"),

@@ -199,16 +199,16 @@ fn a_long_preview_is_capped_until_show_all() {
         ],
         ..SkillPreview::default()
     };
-    let (shown, cut) = preview_shown(&p, false);
-    assert!(cut);
+    let (shown, hidden) = preview_shown(&p, false);
+    assert_eq!(hidden, 20_000 + 1 - PREVIEW_LINES);
     let lines: usize = shown
         .iter()
         .filter(|x| x.quote)
         .map(|x| x.text.lines().count())
         .sum();
     assert_eq!(lines, PREVIEW_LINES);
-    let (all, cut) = preview_shown(&p, true);
-    assert!(!cut);
+    let (all, hidden) = preview_shown(&p, true);
+    assert_eq!(hidden, 0);
     assert_eq!(all[1].text.lines().count(), 20_000);
 }
 

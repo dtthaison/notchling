@@ -649,3 +649,121 @@ fn the_owner_previews_a_skill_then_installs_only_the_bytes_previewed() {
     assert_eq!(reason(&e), Some("skill_changed"));
     assert!(!get(&ops).contains("delete"));
 }
+
+#[test]
+fn an_agent_previews_text_only_from_its_own_project_and_names_from_the_owners_folder() {
+    let r = root();
+    let cards = personal_cards("personal-skill-preview");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn.clone());
+    ops.bind_consent(cards.consent.clone());
+    ops.set_skill_home(r.0.join("mine"));
+    let owners = skill_folder(&r.0, "plan", "Secret plan text.");
+    let shown = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_PREVIEW,
+            &json!({"bot": "assistant", "from": owners}),
+        )
+        .expect("names");
+    assert_eq!(shown["text"], false);
+    assert!(shown.get("parts").is_none(), "{shown}");
+    assert!(!shown.to_string().contains("Secret plan text"), "{shown}");
+    let files = shown["files"].as_array().expect("files");
+    assert!(files.iter().any(|f| f["name"] == "SKILL.md"), "{shown}");
+    assert!(files
+        .iter()
+        .all(|f| f["sha256"].as_str().is_some_and(|s| s.len() == 64)));
+    let app_shown = ops
+        .call(
+            &app(),
+            ops::BOTS_SKILL_PREVIEW,
+            &json!({"bot": "assistant", "from": owners}),
+        )
+        .expect("the app sees the text");
+    assert!(app_shown.to_string().contains("Secret plan text"));
+    let project = r.0.join("project");
+    std::fs::create_dir_all(&project).expect("dir");
+    let from = skill_folder(&project, "mine", "Project text.");
+    {
+        let mut who = cards.who.lock().expect("who");
+        who.verified = true;
+        who.root = Some(project.to_string_lossy().into_owned());
+    }
+    let shown = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_PREVIEW,
+            &json!({"bot": "assistant", "from": from}),
+        )
+        .expect("text");
+    assert!(shown.to_string().contains("Project text."), "{shown}");
+    let off = ops_on(&r.0, false, spawn);
+    assert!(off
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_PREVIEW,
+            &json!({"bot": "assistant", "from": "builtin:brief"}),
+        )
+        .is_err());
+    assert!(ops
+        .spec(ops::BOTS_SKILL_PREVIEW)
+        .is_some_and(|s| s.records_agent_call()));
+}
+
+fn fact_parts(cards: &crate::setup_testkit::Cards, opened: &Value) -> Vec<(String, String)> {
+    let id = opened["card"]["request"]["id"].as_str().expect("id");
+    let facts = cards.consent.get_row(id).expect("row").facts;
+    facts[0]["args"]["parts"]
+        .as_array()
+        .expect("parts")
+        .iter()
+        .map(|p| {
+            (
+                p["kind"].as_str().expect("kind").to_string(),
+                p["text"].as_str().expect("text").to_string(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn skill_and_soul_cards_carry_their_parts_for_the_mac_to_rule_off() {
+    let r = root();
+    let cards = personal_cards("personal-card-parts");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    ops.set_skill_home(r.0.join("mine"));
+    let from = skill_folder(&r.0, "plan", "Plan it.");
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": from}),
+        )
+        .expect("skill card");
+    let parts = fact_parts(&cards, &opened);
+    assert!(parts
+        .iter()
+        .any(|(k, t)| k == "quote" && t.contains("Plan it.")));
+    assert!(
+        parts.iter().all(|(_, t)| !t.contains('\u{2502}')),
+        "{parts:?}"
+    );
+    assert!(facts_of(&cards, &opened).contains("\u{2502} Plan it."));
+    let text = soul_text(&ops);
+    let ruled = format!("{}\nNever send mail.\n", text.trim_end());
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SOUL_PROPOSE,
+            &json!({"bot": "assistant", "text": ruled}),
+        )
+        .expect("soul card");
+    let parts = fact_parts(&cards, &opened);
+    assert!(parts
+        .iter()
+        .any(|(k, t)| k == "quote" && t.contains("+Never send mail.")));
+    assert!(parts.iter().any(|(k, _)| k == "line"));
+}

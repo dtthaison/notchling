@@ -64,7 +64,6 @@ const READS_BY_AGENTS: &[&str] = &[
     ops::BOTS_JOURNAL,
     ops::BOTS_SKILLS,
     ops::BOTS_SKILL_GET,
-    ops::BOTS_SKILL_PREVIEW,
     ops::BOTS_LIST,
     ops::BOTS_GET,
     ops::BOTS_TRIGGERS,
@@ -125,7 +124,6 @@ const OWN_QUIET: &[&str] = &[
     ops::BOTS_JOURNAL,
     ops::BOTS_SKILLS,
     ops::BOTS_SKILL_GET,
-    ops::BOTS_SKILL_PREVIEW,
     ops::BOTS_LIST,
     ops::BOTS_GET,
     ops::BOTS_TRIGGERS,
@@ -151,6 +149,7 @@ const OWN_QUIET: &[&str] = &[
 ];
 
 const NEVER_QUIET: &[&str] = &[
+    ops::BOTS_SKILL_PREVIEW,
     ops::BOTS_PUBLISH_PROBE,
     ops::BOTS_CHECKS_PROBE,
     ops::BOTS_MARK_SET,

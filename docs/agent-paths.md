@@ -175,7 +175,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot journal <bot> [--day <YYYY-MM-DD>] [--run <id>] [--org <organization>] [--json] [--socket <path>]` | `bots.journal` (agent) | none | 0 1 2 3 4 |
 | `notchling bot skills <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.skills` (agent) | none | 0 1 2 3 4 |
 | `notchling bot skill show <bot> <name> [--file <references/x.md>] [--org <organization>] [--json] [--socket <path>]` | `bots.skill.get` (agent) | none | 0 1 2 3 4 |
-| `notchling bot skill preview <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.preview` (agent) | none | 0 1 2 3 4 |
+| `notchling bot skill preview <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.preview` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot skill add <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot skill remove <bot> <name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot skill off <bot> <name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.off` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |

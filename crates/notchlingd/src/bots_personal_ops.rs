@@ -19,9 +19,9 @@ use serde_json::{json, Value};
 use crate::bots_asks::{apply_card, KEY_REUSED};
 use crate::bots_ops::{bad, refuse, text_of, Clock};
 use crate::cited::Cited;
-use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
+use crate::consent_ops::{options, ConsentOps};
 use crate::op_group::OpGroup;
-use crate::setup_cards::{fact, session_of, shown};
+use crate::setup_cards::shown;
 use crate::switches::SwitchFlag;
 
 const SAY_USAGE: &str =
@@ -221,40 +221,6 @@ impl PersonalOps {
             Some(_) => Err(bad(KEY_REUSED).with_reason("key_reused")),
             None => Ok(None),
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn card(
-        &self,
-        caller: &Caller,
-        args: &Value,
-        action: BotChangeAction,
-        (organization, bot): (&str, &str),
-        stable: Value,
-        apply: Value,
-        text: &str,
-    ) -> Result<Consent, ApiError> {
-        let consent = self.consent()?;
-        let session = session_of(&consent.who(caller))?;
-        let request = Self::request_of(action, &stable);
-        if let Some(first) = self.prior(caller, args, &request)? {
-            return Ok(first);
-        }
-        self.take_quota(&session, action)?;
-        let (reason, expires_in_ms, key) = options(args);
-        let opening = Opening {
-            parts: None,
-            kind: BOT_CHANGE,
-            target: format!("{}:{organization}/{bot}", action.line()),
-            request,
-            change: json!({"action": action, "apply": apply}),
-            facts: json!([fact(action.line(), json!({"bot": bot, "text": text}))]),
-            reason,
-            expires_in_ms,
-            key,
-            retry_of: retry_of(args),
-        };
-        Ok(consent.open(caller, opening)?.row().clone())
     }
 
     fn sweep(&self, mem: &mut Memory) -> Result<(), ApiError> {

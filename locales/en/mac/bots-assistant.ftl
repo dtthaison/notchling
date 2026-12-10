@@ -143,6 +143,11 @@ bots-assistant-skill-cancel = Cancel
 bots-assistant-skill-preview-failed = That folder could not be shown as a skill.
 # Button under a long picked skill that shows all of its text.
 bots-assistant-skill-show-all = Show All
+# Line beside Add while a long picked skill is cut. $count is how many lines are not shown.
+bots-assistant-skill-hidden = { $count ->
+    [one] 1 line not shown
+   *[other] { $count } lines not shown
+}
 # Line in the Journal while the steps of a picked day load.
 bots-assistant-journal-loading = Loading…
 

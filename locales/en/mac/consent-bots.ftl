@@ -70,6 +70,10 @@ consent-bots-remove = Remove the broken record of { $bot }
 consent-bots-skill = Give { $bot } this skill. A skill says how, never what it may do: { $text }
 # What a request does: an agent asks to change your personal bot's soul (its name, voice and manner; never what it may do). $bot is the bot's name, $text the changed fields and the line saying it grants nothing.
 consent-bots-soul = Change how { $bot } talks: { $text }
+# Heading of a skill card on the Mac, drawn above the skill's text, which sits inside a rule. $bot is the bot's name.
+consent-bots-skill-head = Give { $bot } this skill. A skill says how, never what it may do:
+# Heading of a soul card on the Mac, drawn above the changes, which sit inside a rule. $bot is the bot's name.
+consent-bots-soul-head = Change how { $bot } talks:
 # What a request does: an agent asks to set up the built-in Assistant, with no grants and no triggers. $bot is the bot's name, $text what is set up.
 consent-bots-personal = Set up { $bot }: { $text }
 # On a skill card, first: the files of the skill folder that are not copied (scripts, links, other files). $names is the list of file names.

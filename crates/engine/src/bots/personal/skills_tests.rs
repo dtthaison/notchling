@@ -605,6 +605,9 @@ fn a_retry_after_an_interrupted_new_install_that_fails_leaves_no_folder_behind()
 #[test]
 fn an_unreadable_skill_file_is_an_error_not_a_link() {
     use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
     let data = temp_dir();
     let src = data.join("locked");
     write(&src, SKILL_FILE, &skill("locked", "x"));
@@ -642,4 +645,33 @@ fn file_text_is_a_part_of_its_own_so_a_view_can_rule_it_off() {
     assert!(
         matches!(&parts[2], super::skills::CardPart::Quote(t) if t.contains("Left out: nothing"))
     );
+}
+
+#[test]
+fn a_refused_file_is_told_apart_by_its_type_not_its_words() {
+    use super::skills::refused_mark;
+    use crate::cluster::grant_files_sys::FileRefused;
+    assert_eq!(refused_mark(FileRefused::Link.into()).ok(), Some('@'));
+    assert_eq!(refused_mark(FileRefused::NotRegular.into()).ok(), Some('?'));
+    assert!(refused_mark(std::io::Error::other("a link went missing")).is_err());
+    assert!(refused_mark(std::io::Error::other("refusing a link")).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_swapped_in_after_the_check_is_refused_as_a_link() {
+    use crate::cluster::grant_files_sys::{file_refused, Dir, FileRefused};
+    let data = temp_dir();
+    let src = data.join("swap");
+    write(&src, SKILL_FILE, &skill("swap", "x"));
+    std::os::unix::fs::symlink(src.join(SKILL_FILE), src.join("other.md")).expect("link");
+    let dir = Dir::open_root(&src).expect("open");
+    let err = dir
+        .open_file(std::ffi::OsStr::new("other.md"))
+        .expect_err("a link");
+    assert_eq!(file_refused(&err), Some(FileRefused::Link));
+    let err = dir
+        .open_file(std::ffi::OsStr::new("."))
+        .expect_err("a folder");
+    assert_eq!(file_refused(&err), Some(FileRefused::NotRegular));
 }

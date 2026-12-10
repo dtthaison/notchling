@@ -438,12 +438,21 @@ impl AssistantView {
             a,
         )
         .on_click(cx.listener(|this, _, _, cx| this.cancel_skill(cx)));
+        let (parts, hidden) = preview_shown(p, self.skill_all);
         let mut c = boxed(a).child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(8.0))
                 .child(wrap(&heading, TypeRole::Section, Ink::TextFaint, a))
+                .when(hidden > 0, |row| {
+                    row.child(label(
+                        &t::bots::assistant_skill_hidden(hidden),
+                        TypeRole::Meta,
+                        Ink::Needs,
+                        a,
+                    ))
+                })
                 .child(cancel)
                 .child(add),
         );
@@ -455,7 +464,6 @@ impl AssistantView {
                 a,
             ));
         }
-        let (parts, cut) = preview_shown(p, self.skill_all);
         for part in parts {
             c = c.child(if part.quote {
                 div()
@@ -468,7 +476,7 @@ impl AssistantView {
                 wrap(&part.text, TypeRole::Body, Ink::Text, a)
             });
         }
-        if cut {
+        if hidden > 0 {
             c = c.child(
                 div().flex().child(
                     button(

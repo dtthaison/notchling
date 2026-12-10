@@ -99,68 +99,76 @@ pub mod words {
             crate::format(Text(42804, 21), &[Arg::Str(name)])
         }
 
+        pub fn bots_skill_head(bot: &str) -> String {
+            crate::format(Text(42804, 22), &[Arg::Str(bot)])
+        }
+
         pub fn bots_skill_left_out(names: &str) -> String {
-            crate::format(Text(42804, 22), &[Arg::Str(names)])
+            crate::format(Text(42804, 23), &[Arg::Str(names)])
         }
 
         pub fn bots_skill_remove(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 23), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 24), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_skill_replaces(name: &str, bot: &str) -> String {
-            crate::format(Text(42804, 24), &[Arg::Str(name), Arg::Str(bot)])
+            crate::format(Text(42804, 25), &[Arg::Str(name), Arg::Str(bot)])
         }
 
         pub fn bots_skill_sha(sha: &str) -> String {
-            crate::format(Text(42804, 25), &[Arg::Str(sha)])
+            crate::format(Text(42804, 26), &[Arg::Str(sha)])
         }
 
         pub fn bots_soul(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 26), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 27), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_soul_back(version: &str) -> String {
-            crate::format(Text(42804, 27), &[Arg::Str(version)])
-        }
-
-        pub fn bots_soul_base(version: &str) -> String {
             crate::format(Text(42804, 28), &[Arg::Str(version)])
         }
 
-        pub const BOTS_SOUL_BODY: Text = Text(42804, 29);
+        pub fn bots_soul_base(version: &str) -> String {
+            crate::format(Text(42804, 29), &[Arg::Str(version)])
+        }
+
+        pub const BOTS_SOUL_BODY: Text = Text(42804, 30);
 
         pub fn bots_soul_body() -> &'static str {
             BOTS_SOUL_BODY.get()
         }
 
         pub fn bots_soul_field(field: &str, old: &str, new: &str) -> String {
-            crate::format(Text(42804, 30), &[Arg::Str(field), Arg::Str(old), Arg::Str(new)])
+            crate::format(Text(42804, 31), &[Arg::Str(field), Arg::Str(old), Arg::Str(new)])
         }
 
-        pub const BOTS_SOUL_GRANTS_NOTHING: Text = Text(42804, 31);
+        pub const BOTS_SOUL_GRANTS_NOTHING: Text = Text(42804, 32);
 
         pub fn bots_soul_grants_nothing() -> &'static str {
             BOTS_SOUL_GRANTS_NOTHING.get()
         }
 
+        pub fn bots_soul_head(bot: &str) -> String {
+            crate::format(Text(42804, 33), &[Arg::Str(bot)])
+        }
+
         pub fn bots_work_approve(project: &str) -> String {
-            crate::format(Text(42804, 32), &[Arg::Str(project)])
-        }
-
-        pub fn bots_work_priority(project: &str) -> String {
-            crate::format(Text(42804, 33), &[Arg::Str(project)])
-        }
-
-        pub fn bots_work_reject(project: &str) -> String {
             crate::format(Text(42804, 34), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_retry(project: &str) -> String {
+        pub fn bots_work_priority(project: &str) -> String {
             crate::format(Text(42804, 35), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_steer(project: &str) -> String {
+        pub fn bots_work_reject(project: &str) -> String {
             crate::format(Text(42804, 36), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_retry(project: &str) -> String {
+            crate::format(Text(42804, 37), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_steer(project: &str) -> String {
+            crate::format(Text(42804, 38), &[Arg::Str(project)])
         }
     }
 }
@@ -190,6 +198,7 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-shortcut-on",
         "consent-bots-skill",
         "consent-bots-skill-file",
+        "consent-bots-skill-head",
         "consent-bots-skill-left-out",
         "consent-bots-skill-remove",
         "consent-bots-skill-replaces",
@@ -200,6 +209,7 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-soul-body",
         "consent-bots-soul-field",
         "consent-bots-soul-grants-nothing",
+        "consent-bots-soul-head",
         "consent-bots-work-approve",
         "consent-bots-work-priority",
         "consent-bots-work-reject",
@@ -230,6 +240,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Let small plans in "), Part::Str(0), Part::Lit(" skip approval when they stay in the merge zone")]),
             Body::Parts(&[Part::Lit("Give "), Part::Str(0), Part::Lit(" this skill. A skill says how, never what it may do: "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("File "), Part::Str(0), Part::Lit(":")]),
+            Body::Parts(&[Part::Lit("Give "), Part::Str(0), Part::Lit(" this skill. A skill says how, never what it may do:")]),
             Body::Parts(&[Part::Lit("Left out, not copied: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Remove this skill from "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("This replaces the skill "), Part::Str(0), Part::Lit(" that "), Part::Str(1), Part::Lit(" has now. The changes:")]),
@@ -240,6 +251,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("The text changes:"),
             Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(" → "), Part::Str(2)]),
             Body::Plain("This changes how the bot talks. It does not change what it may do."),
+            Body::Parts(&[Part::Lit("Change how "), Part::Str(0), Part::Lit(" talks:")]),
             Body::Parts(&[Part::Lit("Lets the bots start a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Raises the priority of a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Closes a work item in "), Part::Str(0)]),

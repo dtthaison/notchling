@@ -25,6 +25,18 @@ fn facts(card: &ConsentCard, a: Appearance) -> Div {
     for fact in &card.facts {
         out = out.child(label(fact, TypeRole::Body, Ink::Text, a));
     }
+    for part in &card.ruled {
+        out = out.child(if part.quote {
+            div()
+                .border_l_2()
+                .border_color(hsla(Ink::Hairline.color(a)))
+                .pl(px(10.0))
+                .min_w(px(0.0))
+                .child(label(&part.text, TypeRole::Mono, Ink::TextMuted, a))
+        } else {
+            div().child(label(&part.text, TypeRole::Body, Ink::Text, a))
+        });
+    }
     out
 }
 
