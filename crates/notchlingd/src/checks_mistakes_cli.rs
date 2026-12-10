@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks mistakes [list] [<path>] [--fingerprint <fp>] [--json] [--socket <path>]\n       notchling checks mistakes propose <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] (--tool <t> --code <c> | --test <name> | --job <job> [--step <step>] | --guard-rule <id> | --category <c> [--rule <id>] | --line <text>) [--file <f>] [--file-line <n>] [--run <id>] [--json] [--socket <path>]\n       notchling checks mistakes write|not-now|never <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes ruled <fp> --rule <id> [<path>] [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling checks mistakes [list] [<path>] [--fingerprint <fp>] [--json] [--socket <path>]\n       notchling checks mistakes propose <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] [--tool <t> --code <c>] [--test <name>] [--job <job> [--step <step>]] [--guard-rule <id>] [--category <c> [--rule <id>]] [--line <text>] [--file <f>] [--file-line <n>] [--run <id>] [--json] [--socket <path>]\n       notchling checks mistakes write|not-now|never <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes ruled <fp> --rule <id> [<path>] [--json] [--socket <path>]";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {

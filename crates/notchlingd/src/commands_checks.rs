@@ -103,7 +103,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "checks mistakes record",
-        "notchling checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] (--tool <t> --code <c> | --test <name> | --job <job> [--step <step>] | --guard-rule <id> | --category <c> [--rule <id>] | --line <text>) [--json] [--socket <path>]",
+        "notchling checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] [--tool <t> --code <c>] [--test <name>] [--job <job> [--step <step>]] [--guard-rule <id>] [--category <c> [--rule <id>]] [--line <text>] [--json] [--socket <path>]",
         "add one failure to the ledger: a CI step, a review finding or a guard denial; raises the card at the threshold",
         &[acts("checks.mistakes.record")],
         "none",

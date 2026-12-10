@@ -70,15 +70,17 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .parse_only("it raises an Inbox card"),
         ex(
             GENERAL,
-            "checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] (--tool <t> --code <c> | --test <name> | --job <job> [--step <step>] | --guard-rule <id> | --category <c> [--rule <id>] | --line <text>) [--json] [--socket <path>]",
+            "checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] [--tool <t> --code <c>] [--test <name>] [--job <job> [--step <step>]] [--guard-rule <id>] [--category <c> [--rule <id>]] [--line <text>] [--json] [--socket <path>]",
         )
         .sub("[<path>]", "")
         .sub("gate|ci|review|guard", "review")
         .sub("[--session <id>]", "--session s1")
-        .sub(
-            "(--tool <t> --code <c> | --test <name> | --job <job> [--step <step>] | --guard-rule <id> | --category <c> [--rule <id>] | --line <text>)",
-            "--category style",
-        )
+        .sub("[--tool <t> --code <c>]", "")
+        .sub("[--test <name>]", "")
+        .sub("[--job <job> [--step <step>]]", "")
+        .sub("[--guard-rule <id>]", "")
+        .sub("[--category <c> [--rule <id>]]", "--category style")
+        .sub("[--line <text>]", "")
         .parse_only("it writes the ledger"),
         ex(
             GENERAL,
