@@ -1,24 +1,32 @@
 mod common;
 
 use common::*;
-use notchling_engine::transcript::snapshot::snapshot_cursors;
+use notchling_engine::transcript::snapshot::{Snapshot, SnapshotParser};
+use notchling_engine::transcript::tail::Cursors;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
-const BIG_FILE: u64 = 200_000_000;
-const TOOL_RESULT: usize = 300_000;
+const BIG_FILE: u64 = 16_000_000;
+const BUDGET: u64 = 20_000;
+const LINE_CAP: usize = 2_000;
+const LOOK_BACK: u64 = 2_000_000;
+const TOOL_RESULT: usize = 3_000;
+
+fn small_cursors() -> Cursors<SnapshotParser, Snapshot> {
+    Cursors::new(BUDGET, 4, SnapshotParser::snapshot).skipping_lines_over(LINE_CAP, LOOK_BACK)
+}
 
 fn prompt(n: usize) -> String {
     format!(
         r#"{{"type":"user","message":{{"role":"user","content":"prompt {n} {}"}}}}"#,
-        "p".repeat(200)
+        "p".repeat(150)
     ) + "\n"
 }
 
 fn answer(n: usize) -> String {
     format!(
         r#"{{"type":"assistant","message":{{"role":"assistant","content":[{{"type":"text","text":"answer {n} {}"}}]}}}}"#,
-        "a".repeat(700)
+        "a".repeat(250)
     ) + "\n"
 }
 
@@ -52,12 +60,12 @@ fn each_tick_on_a_large_transcript_reads_only_the_appended_bytes() {
     let file = scratch.path("big.jsonl");
     let mut n = write_big(&file);
     let path = s(&file);
-    let cursors = snapshot_cursors();
+    let cursors = small_cursors();
 
     let first = cursors.read(&path).expect("read");
     let opened = cursors.read_bytes();
     assert!(
-        opened < BIG_FILE / 2,
+        opened < BIG_FILE / 8,
         "opening a {BIG_FILE} byte transcript reads its tail, not the file: {opened} bytes"
     );
     assert!(first
@@ -85,11 +93,11 @@ fn each_tick_on_a_large_transcript_reads_only_the_appended_bytes() {
             "a tick reads only the {} appended bytes, read {read}",
             appended.len()
         );
-        assert_eq!(shot, snapshot_cursors().read(&path).expect("fresh"));
+        assert_eq!(shot, small_cursors().read(&path).expect("fresh"));
     }
 
     let mut burst = String::new();
-    while burst.len() < 3_000_000 {
+    while burst.len() < 3 * BUDGET as usize {
         burst.push_str(&prompt(n));
         burst.push_str(&answer(n));
         n += 1;

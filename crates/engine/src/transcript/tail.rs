@@ -104,14 +104,15 @@ pub fn tail_scan(
         return Ok((0, 0));
     }
     let after = |line_end: u64| if line_end >= size { size } else { line_end + 1 };
+    let block = budget.clamp(1 << 16, LOOK_BLOCK);
     let mut file = File::open(path)?;
     let floor = size.saturating_sub(scan_limit);
     let mut kept = 0u64;
     let mut line_end = size;
     let mut pos = size;
-    let mut buf = vec![0u8; LOOK_BLOCK as usize];
+    let mut buf = vec![0u8; block as usize];
     while pos > floor {
-        let from = pos.saturating_sub(LOOK_BLOCK).max(floor);
+        let from = pos.saturating_sub(block).max(floor);
         let len = (pos - from) as usize;
         file.seek(SeekFrom::Start(from))?;
         file.read_exact(&mut buf[..len])?;
@@ -219,7 +220,11 @@ pub struct Cursors<P: LineParser, O: Clone> {
     state: Mutex<State<P, O>>,
     parsed: AtomicU64,
     read: AtomicU64,
+    output_bytes: usize,
+    weigh: Option<Weigh<O>>,
 }
+
+type Weigh<O> = Box<dyn Fn(&O) -> usize + Send + Sync>;
 
 #[cfg(unix)]
 fn inode_of(meta: &fs::Metadata) -> u64 {
@@ -252,6 +257,8 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
             }),
             parsed: AtomicU64::new(0),
             read: AtomicU64::new(0),
+            output_bytes: usize::MAX,
+            weigh: None,
         }
     }
 
@@ -265,6 +272,16 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
 
     fn count_read(&self, bytes: u64) {
         self.read.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    pub fn weighing(
+        mut self,
+        output_bytes: usize,
+        weigh: impl Fn(&O) -> usize + Send + Sync + 'static,
+    ) -> Self {
+        self.output_bytes = output_bytes;
+        self.weigh = Some(Box::new(weigh));
+        self
     }
 
     pub fn keeping_outputs(mut self, outputs: usize) -> Self {
@@ -341,8 +358,23 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
         Ok(done.span)
     }
 
+    pub fn held(&self) -> (usize, usize) {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let bytes = self.weigh.as_ref().map_or(0, |weigh| {
+            state.cursors.values().map(|c| weigh(&c.output)).sum()
+        });
+        (state.cursors.len(), bytes)
+    }
+
     pub fn read(&self, path: &str) -> Option<O> {
-        let meta = fs::metadata(path).ok()?;
+        let Ok(meta) = fs::metadata(path) else {
+            self.state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .cursors
+                .remove(path);
+            return None;
+        };
         let modified = meta.modified().ok()?;
         let size = meta.len();
         let inode = inode_of(&meta);
@@ -372,13 +404,17 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
         if reusable {
             if let Some(cursor) = state.cursors.get_mut(path) {
                 if let Some(parser) = cursor.parser.as_mut() {
-                    if size > cursor.offset {
-                        if let Ok(consumed) = self.feed(parser, path, cursor.offset, size, false) {
-                            cursor.offset += consumed;
-                        }
+                    let fed = if size > cursor.offset {
+                        self.feed(parser, path, cursor.offset, size, false)
+                            .map(|consumed| cursor.offset += consumed)
+                            .is_ok()
+                    } else {
+                        true
+                    };
+                    if fed {
+                        cursor.modified = modified;
+                        cursor.size = size;
                     }
-                    cursor.modified = modified;
-                    cursor.size = size;
                     cursor.output = (self.render)(parser);
                     cursor.used = clock;
                     return Some(cursor.output.clone());
@@ -458,6 +494,21 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
                 }
             } else {
                 state.cursors.remove(&victim);
+            }
+        }
+        if let Some(weigh) = self.weigh.as_ref() {
+            let mut bytes: usize = state.cursors.values().map(|c| weigh(&c.output)).sum();
+            while bytes > self.output_bytes {
+                let oldest = state
+                    .cursors
+                    .iter()
+                    .filter(|(k, _)| k.as_str() != keep)
+                    .min_by_key(|(_, c)| c.used)
+                    .map(|(k, _)| k.clone());
+                let Some(removed) = oldest.and_then(|k| state.cursors.remove(&k)) else {
+                    break;
+                };
+                bytes = bytes.saturating_sub(weigh(&removed.output));
             }
         }
         while state.cursors.len() > self.outputs {
@@ -594,6 +645,65 @@ mod tests {
             vec!["cc", "dd", "ee"],
             "a new floor starts the read again"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_read_is_tried_again_on_the_next_tick() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("tail-failed-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("a.jsonl");
+        fs::write(&path, "aa\n").expect("write");
+        let p = path.to_string_lossy().into_owned();
+        let cursors = Cursors::new(1_000, 4, |c: &Lines| c.0.clone());
+        assert_eq!(cursors.read(&p).expect("read"), vec!["aa"]);
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .expect("open");
+        std::io::Write::write_all(&mut file, b"bb\n").expect("append");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o200)).expect("lock");
+        let failed = cursors.read(&p);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("unlock");
+        assert_eq!(failed.expect("read"), vec!["aa"]);
+        assert_eq!(
+            cursors.read(&p).expect("read"),
+            vec!["aa", "bb"],
+            "the lines a failed read missed come on the next one"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn kept_outputs_are_bounded_by_bytes_and_gone_files_are_dropped() {
+        let dir = std::env::temp_dir().join(format!("tail-weigh-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("dir");
+        let weigh = |lines: &Vec<String>| lines.iter().map(String::len).sum::<usize>();
+        let cursors = Cursors::new(1_000, 2, |c: &Lines| c.0.clone())
+            .keeping_outputs(100)
+            .weighing(250, weigh);
+        let paths: Vec<String> = (0..10)
+            .map(|n| {
+                let path = dir.join(format!("{n}.jsonl"));
+                fs::write(&path, format!("{}\n", "x".repeat(50))).expect("write");
+                path.to_string_lossy().into_owned()
+            })
+            .collect();
+        for p in &paths {
+            assert!(cursors.read(p).is_some());
+        }
+        let (entries, bytes) = cursors.held();
+        assert!(
+            bytes <= 250,
+            "kept outputs stay under the byte bound: {bytes}"
+        );
+        assert_eq!(entries, 5);
+
+        fs::remove_file(&paths[9]).expect("remove");
+        assert_eq!(cursors.read(&paths[9]), None);
+        assert_eq!(cursors.held().0, 4, "a gone file's entry is dropped");
         let _ = fs::remove_dir_all(&dir);
     }
 }
