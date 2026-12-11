@@ -9,6 +9,15 @@ github-app-missing-detail = Its posts wait until the App's owner grants it on Gi
 # Button on the card: opens the App's permissions page on GitHub.
 github-app-grant = Grant on GitHub
 
+## The Inbox card for a permission Notchling never asks for
+
+# Title of the card. $permission is GitHub's permission name (administration, secrets…), $owner is the GitHub account the App is installed on, or the App itself.
+github-app-extra-title = The bot has { $permission } on { $owner }
+# The line under the title.
+github-app-extra-detail = Notchling never needs this permission. Remove it on GitHub to keep the bot safe.
+# Button on the card: opens the App's permissions page on GitHub.
+github-app-extra-open = Remove on GitHub
+
 ## Feature names, as the card and the page show them
 
 # The Verifier bot feature.

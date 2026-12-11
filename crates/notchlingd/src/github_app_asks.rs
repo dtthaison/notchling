@@ -4,7 +4,7 @@ use crate::github_app_ops::{Flow, GithubAppOps};
 use crate::op_group::OpGroup;
 use crate::setup_cards::{fact, finish, forbidden, session_of, shown, Taken};
 use notchling_engine::bridge::net::crypto::sha256_hex;
-use notchling_engine::consent::GITHUB_APP;
+use notchling_engine::consent::{State, GITHUB_APP};
 use notchling_engine::github::needs;
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
@@ -75,7 +75,42 @@ impl GithubAppAsks {
             held: Mutex::default(),
         });
         consent.register(GITHUB_APP, Arc::new(Ticks(Arc::downgrade(&asks))));
+        asks.resume();
         asks
+    }
+
+    fn resume(&self) {
+        let rows = self.consent.store().open_rows().unwrap_or_default();
+        let until_ms = (self.clock)() + FLOW_LIFE_MS;
+        for row in rows {
+            if row.kind != GITHUB_APP || row.state != State::Applying {
+                continue;
+            }
+            let args = row.change["apply"]["args"]
+                .as_object()
+                .cloned()
+                .unwrap_or_default();
+            if row.change["apply"]["op"] != json!(ops::GITHUB_APP_FLOW) {
+                self.consent
+                    .finish_use(&row, Err("interrupted".to_string()));
+                continue;
+            }
+            let org = args
+                .get("org")
+                .and_then(Value::as_str)
+                .unwrap_or(PERSONAL_ID)
+                .to_string();
+            self.held().push(Held {
+                taken: Taken {
+                    row,
+                    only: Map::new(),
+                    after: Map::new(),
+                    args,
+                },
+                org,
+                until_ms,
+            });
+        }
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, Vec<Held>> {

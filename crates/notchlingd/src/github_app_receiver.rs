@@ -8,6 +8,7 @@ use zeroize::Zeroizing;
 pub const LIFE: Duration = Duration::from_secs(15 * 60);
 const REQUEST_MAX: usize = 8 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
+const CONN_LIFE: Duration = Duration::from_secs(10);
 const IDLE: Duration = Duration::from_millis(50);
 
 pub struct Receiver {
@@ -16,6 +17,7 @@ pub struct Receiver {
     page: String,
     done_page: String,
     deadline: Instant,
+    conn_life: Duration,
     wrong: AtomicU32,
 }
 
@@ -76,8 +78,14 @@ impl Receiver {
             page,
             done_page,
             deadline: now + LIFE,
+            conn_life: CONN_LIFE,
             wrong: AtomicU32::new(0),
         })
+    }
+
+    pub fn with_conn_life(mut self, life: Duration) -> Receiver {
+        self.conn_life = life;
+        self
     }
 
     pub fn set_page(&mut self, page: String) {
@@ -130,11 +138,16 @@ impl Receiver {
 
     fn serve(&self, mut stream: TcpStream) -> Option<Zeroizing<String>> {
         let _ = stream.set_nonblocking(false);
-        let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
-        let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
+        let until = Instant::now() + self.conn_life;
+        let _ = stream.set_write_timeout(Some(READ_TIMEOUT.min(self.conn_life)));
         let mut buf = Zeroizing::new(Vec::with_capacity(1024));
         let mut chunk = [0u8; 1024];
         while buf.len() < REQUEST_MAX && !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            let _ = stream.set_read_timeout(Some(READ_TIMEOUT.min(left)));
             match stream.read(&mut chunk) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => buf.extend_from_slice(&chunk[..n]),

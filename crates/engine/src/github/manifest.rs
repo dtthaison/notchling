@@ -131,6 +131,7 @@ pub struct Converted {
     pub slug: String,
     pub owner: String,
     pub owner_kind: OwnerKind,
+    pub permissions: Value,
     pub pem: Zeroizing<String>,
 }
 
@@ -204,11 +205,16 @@ fn read_converted(reply: &mut Value) -> Result<Converted, Error> {
     if !crate::organizations::github_app::valid_app_id(&id) {
         return Err(Error::Unreadable("manifest conversion id"));
     }
+    let permissions = match reply.get_mut("permissions").map(Value::take) {
+        Some(Value::Object(map)) => Value::Object(map),
+        _ => Value::Object(Default::default()),
+    };
     Ok(Converted {
         id,
         slug,
         owner,
         owner_kind,
+        permissions,
         pem,
     })
 }

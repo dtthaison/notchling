@@ -35,6 +35,7 @@ fn the_file_and_the_vault_key_make_the_organization_app_once() {
     assert_eq!(made.key_entry, KEY_NAME);
     assert_eq!(made.made_by, "existing");
     assert_eq!(made.login.as_deref(), Some("notchling-agents[bot]"));
+    assert_eq!(made.slug.as_deref(), Some("notchling-agents"));
     let again = migrate(&orgs, dir.root(), &projects, &|_| true, 9);
     assert!(again.is_empty());
     assert_eq!(app(&orgs).unwrap().created_ms, 5);
@@ -68,4 +69,25 @@ fn the_organization_app_wins_and_the_file_is_the_fallback() {
     assert_eq!(chosen.id, "77");
     assert_eq!(chosen.key, "github-personal-app-key");
     assert!(app_for(&orgs, dir.root(), Path::new(&root), "other/repo").is_some());
+}
+
+#[test]
+fn a_forgotten_app_is_not_migrated_again_nor_used_from_the_file() {
+    let (dir, orgs, root) = setup("gh-migrate-forgot");
+    let projects = vec![(root.clone(), "octo/notchling".to_string())];
+    migrate(&orgs, dir.root(), &projects, &|_| true, 5);
+    orgs.set_github_app(PERSONAL_ID, None).unwrap();
+    assert!(migrate(&orgs, dir.root(), &projects, &|_| true, 9).is_empty());
+    assert!(app(&orgs).is_none());
+    assert!(app_for(&orgs, dir.root(), Path::new(&root), "octo/notchling").is_none());
+}
+
+#[test]
+fn the_slug_comes_from_the_bot_login() {
+    assert_eq!(
+        slug_of("notchling-agents[bot]").as_deref(),
+        Some("notchling-agents")
+    );
+    assert_eq!(slug_of("plain").as_deref(), Some("plain"));
+    assert_eq!(slug_of("bad slug[bot]"), None);
 }

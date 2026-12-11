@@ -16,9 +16,13 @@ const JWT: &str = "fake.jwt.value";
 #[derive(Default)]
 pub(crate) struct FakeVault {
     keys: Mutex<HashMap<(String, String), String>>,
+    pub(crate) off: std::sync::atomic::AtomicBool,
 }
 
 impl KeyVault for FakeVault {
+    fn ready(&self) -> bool {
+        !self.off.load(std::sync::atomic::Ordering::Relaxed)
+    }
     fn has(&self, org: &str, entry: &str) -> bool {
         self.keys
             .lock()
@@ -26,10 +30,14 @@ impl KeyVault for FakeVault {
             .contains_key(&(org.into(), entry.into()))
     }
     fn save(&self, org: &str, entry: &str, pem: &Zeroizing<String>) -> Result<(), String> {
-        self.keys
-            .lock()
-            .unwrap()
-            .insert((org.into(), entry.into()), pem.to_string());
+        if !self.ready() {
+            return Err("vault_off".into());
+        }
+        let mut keys = self.keys.lock().unwrap();
+        if keys.keys().any(|(_, name)| name == entry) {
+            return Err("exists".into());
+        }
+        keys.insert((org.into(), entry.into()), pem.to_string());
         Ok(())
     }
     fn read(&self, org: &str, entry: &str) -> Result<Zeroizing<String>, String> {
@@ -83,6 +91,7 @@ impl WriteTransport for FakeGitHub {
                     "owner": {"login": "octo", "type": "User"},
                     "client_id": "Iv1.fake", "client_secret": CLIENT_SECRET,
                     "webhook_secret": WEBHOOK_SECRET, "pem": PEM,
+                    "permissions": {"metadata": "read", "administration": "write"},
                 }),
             )
         } else if path.starts_with("/app/installations") && bearer == JWT {
@@ -437,4 +446,206 @@ fn flow_is_linked_once_the_bot_is_saved() {
     assert_eq!(r.ops.flow("personal"), Flow::Open);
     linked(&r);
     assert_eq!(r.ops.flow("personal"), Flow::Linked);
+}
+
+fn cards_with(r: &Rig, prefix: &str) -> Vec<Item> {
+    r.cards
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.id.starts_with(prefix))
+        .cloned()
+        .collect()
+}
+
+fn paste(r: &Rig, code: &str) -> Result<Value, ApiError> {
+    let started = r.call(ops::GITHUB_APP_CREATE, json!({})).unwrap();
+    let start = started["startUrl"].as_str().unwrap().to_string();
+    let state = start.split("state=").nth(1).unwrap().to_string();
+    r.call(
+        ops::GITHUB_APP_CREATE_PASTE,
+        json!({"address": format!("http://127.0.0.1:1/github/app/done?code={code}&state={state}")}),
+    )
+}
+
+#[test]
+fn create_and_link_are_refused_while_the_vault_is_off() {
+    let r = rig("gh-vault-off");
+    r.vault
+        .off
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let e = r.call(ops::GITHUB_APP_CREATE, json!({})).unwrap_err();
+    assert_eq!(reason(&e), Some("vault_off"));
+    let e = r
+        .call(
+            ops::GITHUB_APP_LINK,
+            json!({"appId": "1", "keyEntry": "kept-key"}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&e), Some("vault_off"));
+    assert_eq!(
+        r.call(ops::GITHUB_APP_GET, json!({})).unwrap()["pending"],
+        Value::Null
+    );
+}
+
+#[test]
+fn link_never_replaces_a_bot() {
+    let r = rig("gh-link-twice");
+    linked(&r);
+    r.vault
+        .save("personal", "other-key", &Zeroizing::new(PEM.into()))
+        .unwrap();
+    let e = r
+        .call(
+            ops::GITHUB_APP_LINK,
+            json!({"appId": "9", "keyEntry": "other-key"}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&e), Some("has_app"));
+    let got = r.call(ops::GITHUB_APP_GET, json!({})).unwrap();
+    assert_eq!(got["app"]["appId"], "4242");
+}
+
+#[test]
+fn a_flow_that_ends_after_a_bot_was_linked_saves_nothing() {
+    let r = rig("gh-convert-race");
+    let started = r.call(ops::GITHUB_APP_CREATE, json!({})).unwrap();
+    let start = started["startUrl"].as_str().unwrap().to_string();
+    let state = start.split("state=").nth(1).unwrap().to_string();
+    linked(&r);
+    let got = r
+        .call(
+            ops::GITHUB_APP_CREATE_PASTE,
+            json!({"address": format!("http://127.0.0.1:1/github/app/done?code=c3&state={state}")}),
+        )
+        .unwrap();
+    assert_eq!(got["pending"]["reason"], "has_app");
+    assert_eq!(got["app"]["appId"], "4242");
+    assert!(!r.vault.has("personal", "github-personal-app-key"));
+    assert!(r
+        .gh
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|c| !c.1.starts_with("/app-manifests/")));
+}
+
+#[test]
+fn a_new_bot_never_overwrites_a_kept_key() {
+    let r = rig("gh-free-name");
+    r.vault
+        .save(
+            "personal",
+            "github-personal-app-key",
+            &Zeroizing::new("old".into()),
+        )
+        .unwrap();
+    let got = paste(&r, "c4").unwrap();
+    assert_eq!(got["app"]["keyEntry"], "github-personal-app-key-2");
+    assert_eq!(
+        r.vault
+            .read("personal", "github-personal-app-key")
+            .unwrap()
+            .as_str(),
+        "old"
+    );
+    assert_eq!(
+        r.vault
+            .read("personal", "github-personal-app-key-2")
+            .unwrap()
+            .as_str(),
+        PEM
+    );
+}
+
+#[test]
+fn extra_grants_raise_a_card_once_on_convert_and_on_refresh() {
+    let r = rig("gh-extra");
+    paste(&r, "c5").unwrap();
+    let after_convert = cards_with(&r, EXTRA_PREFIX);
+    assert_eq!(after_convert.len(), 1);
+    assert_eq!(
+        after_convert[0].id,
+        "github-app-extra:personal:app:administration"
+    );
+    let r2 = rig("gh-extra-link");
+    *r2.gh.permissions.lock().unwrap() =
+        json!({"metadata": "read", "secrets": "read", "actions": "read"});
+    linked(&r2);
+    r2.ops.refresh_all();
+    let extra = cards_with(&r2, EXTRA_PREFIX);
+    assert_eq!(extra.len(), 1, "{extra:?}");
+    assert_eq!(extra[0].id, "github-app-extra:personal:7:secrets");
+}
+
+#[test]
+fn an_agents_check_never_reads_the_key() {
+    let r = rig("gh-check-agent");
+    linked(&r);
+    let calls = r.gh.calls.lock().unwrap().len();
+    let got = r
+        .ops
+        .call(&caller(Tier::Agent), ops::GITHUB_APP_CHECK, &json!({}))
+        .unwrap();
+    assert_eq!(got["live"], false);
+    assert_eq!(got["app"]["appId"], "4242");
+    assert_eq!(r.gh.calls.lock().unwrap().len(), calls);
+    let live = r.call(ops::GITHUB_APP_CHECK, json!({})).unwrap();
+    assert_eq!(live["live"], true);
+    assert_eq!(r.gh.calls.lock().unwrap().len(), calls + 1);
+}
+
+#[test]
+fn the_pasted_address_never_comes_back() {
+    let r = rig("gh-paste-private");
+    let code = "pastedcode9f8e7d";
+    let started = r.call(ops::GITHUB_APP_CREATE, json!({})).unwrap();
+    let start = started["startUrl"].as_str().unwrap().to_string();
+    let state = start.split("state=").nth(1).unwrap().to_string();
+    let bad = format!(
+        "http://127.0.0.1:1/github/app/done?code={code}&state={}",
+        "1".repeat(64)
+    );
+    let e = r
+        .call(ops::GITHUB_APP_CREATE_PASTE, json!({"address": bad}))
+        .unwrap_err();
+    let said = format!("{e:?}");
+    assert!(
+        !said.contains(code) && !said.contains(&"1".repeat(64)),
+        "{said}"
+    );
+    let good = format!("http://127.0.0.1:1/github/app/done?code={code}&state={state}");
+    let got = r
+        .call(ops::GITHUB_APP_CREATE_PASTE, json!({"address": good}))
+        .unwrap()
+        .to_string();
+    assert!(!got.contains(code) && !got.contains(&state), "{got}");
+    assert!(!r.files_hold(code));
+    assert!(!r.files_hold(&state));
+    for file in [
+        "github_app_ops.rs",
+        "github_app_receiver.rs",
+        "github_app_asks.rs",
+        "github_app_vault.rs",
+    ] {
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src")
+                .join(file),
+        )
+        .unwrap();
+        for call in [
+            "println!",
+            "eprintln!",
+            "dbg!",
+            "tracing::",
+            "log::",
+            "emit(",
+        ] {
+            assert!(!text.contains(call), "{file} has {call}");
+        }
+    }
 }

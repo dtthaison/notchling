@@ -5,7 +5,6 @@ use crate::github_app_wiring;
 use crate::inbox_ops::InboxOps;
 use crate::layout::Layout;
 use crate::vault_ops::{ReleaseFor, VaultOps};
-use notchling_engine::bots::publish_text::word;
 use notchling_engine::bots::BotStore;
 use notchling_engine::github::write::{AppClient, Https};
 use notchling_engine::inbox::Item;
@@ -26,18 +25,52 @@ impl RealKeyVault {
     }
 }
 
+fn scope_of(org: &str) -> Option<String> {
+    (org != PERSONAL_ID).then(|| org.to_string())
+}
+
+pub fn same_org(found: Option<&str>, org: &str) -> bool {
+    found.filter(|o| *o != PERSONAL_ID).map(str::to_string) == scope_of(org)
+}
+
+impl RealKeyVault {
+    fn in_org(&self, org: &str, entry: &str) -> bool {
+        self.vault.is_on()
+            && matches!(
+                self.vault.store().entry(entry),
+                Ok(Some(found)) if same_org(found.organization.as_deref(), org)
+            )
+    }
+}
+
+pub fn release_for(org: &str) -> ReleaseFor {
+    ReleaseFor {
+        node_name: format!("github-app-{org}"),
+        job: "github-app".into(),
+        command: format!("github app installations --org {org}"),
+        folder: String::new(),
+    }
+}
+
 impl KeyVault for RealKeyVault {
-    fn has(&self, _org: &str, entry: &str) -> bool {
-        self.vault.is_on() && matches!(self.vault.store().entry(entry), Ok(Some(_)))
+    fn ready(&self) -> bool {
+        self.vault.is_on()
+    }
+
+    fn has(&self, org: &str, entry: &str) -> bool {
+        self.in_org(org, entry)
     }
 
     fn save(&self, org: &str, entry: &str, pem: &Zeroizing<String>) -> Result<(), String> {
         if !self.vault.is_on() {
             return Err("vault_off".into());
         }
+        if !matches!(self.vault.store().entry(entry), Ok(None)) {
+            return Err("exists".into());
+        }
         let mut item = VaultEntry::new(entry, Kind::Token);
         item.url = Some(SITE.into());
-        item.organization = (org != PERSONAL_ID).then(|| org.to_string());
+        item.organization = scope_of(org);
         let now = now_iso();
         item.updated = now.clone();
         let value = VaultValue {
@@ -51,19 +84,19 @@ impl KeyVault for RealKeyVault {
             .map_err(|_| "vault_save".to_string())
     }
 
-    fn read(&self, _org: &str, entry: &str) -> Result<Zeroizing<String>, String> {
-        let who = ReleaseFor {
-            node_name: word("bots-publish-identity").to_string(),
-            job: "github-app-check".into(),
-            command: "github app check".into(),
-            folder: String::new(),
-        };
+    fn read(&self, org: &str, entry: &str) -> Result<Zeroizing<String>, String> {
+        if !self.in_org(org, entry) {
+            return Err("key_not_released".into());
+        }
         self.vault
-            .release_key(&who, entry, &|| Ok(()))
+            .release_key(&release_for(org), entry, &|| Ok(()))
             .map_err(|_| "key_not_released".to_string())
     }
 
-    fn remove(&self, _org: &str, entry: &str) -> Result<(), String> {
+    fn remove(&self, org: &str, entry: &str) -> Result<(), String> {
+        if !self.in_org(org, entry) {
+            return Err("missing".into());
+        }
         match self.vault.store().remove(entry) {
             Ok(true) => Ok(()),
             Ok(false) => Err("missing".into()),

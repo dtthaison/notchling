@@ -63,217 +63,233 @@ pub mod words {
             APP_EXPIRED.get()
         }
 
-        pub fn app_failed(reason: &str) -> String {
-            crate::format(Text(49895, 10), &[Arg::Str(reason)])
+        pub const APP_EXTRA_DETAIL: Text = Text(49895, 10);
+
+        pub fn app_extra_detail() -> &'static str {
+            APP_EXTRA_DETAIL.get()
         }
 
-        pub const APP_FEATURE_BUILDER: Text = Text(49895, 11);
+        pub const APP_EXTRA_OPEN: Text = Text(49895, 11);
+
+        pub fn app_extra_open() -> &'static str {
+            APP_EXTRA_OPEN.get()
+        }
+
+        pub fn app_extra_title(permission: &str, owner: &str) -> String {
+            crate::format(Text(49895, 12), &[Arg::Str(permission), Arg::Str(owner)])
+        }
+
+        pub fn app_failed(reason: &str) -> String {
+            crate::format(Text(49895, 13), &[Arg::Str(reason)])
+        }
+
+        pub const APP_FEATURE_BUILDER: Text = Text(49895, 14);
 
         pub fn app_feature_builder() -> &'static str {
             APP_FEATURE_BUILDER.get()
         }
 
-        pub const APP_FEATURE_CORE: Text = Text(49895, 12);
+        pub const APP_FEATURE_CORE: Text = Text(49895, 15);
 
         pub fn app_feature_core() -> &'static str {
             APP_FEATURE_CORE.get()
         }
 
-        pub const APP_FEATURE_MERGE_CARDS: Text = Text(49895, 13);
+        pub const APP_FEATURE_MERGE_CARDS: Text = Text(49895, 16);
 
         pub fn app_feature_merge_cards() -> &'static str {
             APP_FEATURE_MERGE_CARDS.get()
         }
 
-        pub const APP_FEATURE_REVIEWER: Text = Text(49895, 14);
+        pub const APP_FEATURE_REVIEWER: Text = Text(49895, 17);
 
         pub fn app_feature_reviewer() -> &'static str {
             APP_FEATURE_REVIEWER.get()
         }
 
-        pub const APP_FEATURE_VERIFIER: Text = Text(49895, 15);
+        pub const APP_FEATURE_VERIFIER: Text = Text(49895, 18);
 
         pub fn app_feature_verifier() -> &'static str {
             APP_FEATURE_VERIFIER.get()
         }
 
-        pub const APP_FEATURE_WORK_STATUS: Text = Text(49895, 16);
+        pub const APP_FEATURE_WORK_STATUS: Text = Text(49895, 19);
 
         pub fn app_feature_work_status() -> &'static str {
             APP_FEATURE_WORK_STATUS.get()
         }
 
-        pub const APP_FEATURES: Text = Text(49895, 17);
+        pub const APP_FEATURES: Text = Text(49895, 20);
 
         pub fn app_features() -> &'static str {
             APP_FEATURES.get()
         }
 
-        pub const APP_FORGET: Text = Text(49895, 18);
+        pub const APP_FORGET: Text = Text(49895, 21);
 
         pub fn app_forget() -> &'static str {
             APP_FORGET.get()
         }
 
-        pub const APP_FORGET_ASK: Text = Text(49895, 19);
+        pub const APP_FORGET_ASK: Text = Text(49895, 22);
 
         pub fn app_forget_ask() -> &'static str {
             APP_FORGET_ASK.get()
         }
 
-        pub const APP_FORGET_KEEP: Text = Text(49895, 20);
+        pub const APP_FORGET_KEEP: Text = Text(49895, 23);
 
         pub fn app_forget_keep() -> &'static str {
             APP_FORGET_KEEP.get()
         }
 
-        pub const APP_FORGET_REMOVE: Text = Text(49895, 21);
+        pub const APP_FORGET_REMOVE: Text = Text(49895, 24);
 
         pub fn app_forget_remove() -> &'static str {
             APP_FORGET_REMOVE.get()
         }
 
-        pub const APP_GRANT: Text = Text(49895, 22);
+        pub const APP_GRANT: Text = Text(49895, 25);
 
         pub fn app_grant() -> &'static str {
             APP_GRANT.get()
         }
 
-        pub const APP_HEADING: Text = Text(49895, 23);
+        pub const APP_HEADING: Text = Text(49895, 26);
 
         pub fn app_heading() -> &'static str {
             APP_HEADING.get()
         }
 
-        pub const APP_INSTALL: Text = Text(49895, 24);
+        pub const APP_INSTALL: Text = Text(49895, 27);
 
         pub fn app_install() -> &'static str {
             APP_INSTALL.get()
         }
 
-        pub const APP_INSTALLATIONS: Text = Text(49895, 25);
+        pub const APP_INSTALLATIONS: Text = Text(49895, 28);
 
         pub fn app_installations() -> &'static str {
             APP_INSTALLATIONS.get()
         }
 
-        pub const APP_INTRO: Text = Text(49895, 26);
+        pub const APP_INTRO: Text = Text(49895, 29);
 
         pub fn app_intro() -> &'static str {
             APP_INTRO.get()
         }
 
-        pub const APP_KEY_ENTRY: Text = Text(49895, 27);
+        pub const APP_KEY_ENTRY: Text = Text(49895, 30);
 
         pub fn app_key_entry() -> &'static str {
             APP_KEY_ENTRY.get()
         }
 
-        pub const APP_LINK: Text = Text(49895, 28);
+        pub const APP_LINK: Text = Text(49895, 31);
 
         pub fn app_link() -> &'static str {
             APP_LINK.get()
         }
 
         pub fn app_linked_id(id: &str) -> String {
-            crate::format(Text(49895, 29), &[Arg::Str(id)])
+            crate::format(Text(49895, 32), &[Arg::Str(id)])
         }
 
         pub fn app_missing_count(count: impl Into<Num>) -> String {
-            crate::format(Text(49895, 30), &[Arg::Num(count.into())])
+            crate::format(Text(49895, 33), &[Arg::Num(count.into())])
         }
 
         pub fn app_missing_detail(owner: &str) -> String {
-            crate::format(Text(49895, 31), &[Arg::Str(owner)])
+            crate::format(Text(49895, 34), &[Arg::Str(owner)])
         }
 
         pub fn app_missing_title(feature: &str, permission: &str, access: &str, owner: &str) -> String {
-            crate::format(Text(49895, 32), &[Arg::Str(feature), Arg::Str(permission), Arg::Str(access), Arg::Str(owner)])
+            crate::format(Text(49895, 35), &[Arg::Str(feature), Arg::Str(permission), Arg::Str(access), Arg::Str(owner)])
         }
 
-        pub const APP_NO_INSTALLATIONS: Text = Text(49895, 33);
+        pub const APP_NO_INSTALLATIONS: Text = Text(49895, 36);
 
         pub fn app_no_installations() -> &'static str {
             APP_NO_INSTALLATIONS.get()
         }
 
-        pub const APP_NONE: Text = Text(49895, 34);
+        pub const APP_NONE: Text = Text(49895, 37);
 
         pub fn app_none() -> &'static str {
             APP_NONE.get()
         }
 
-        pub const APP_ORGANIZATION: Text = Text(49895, 35);
+        pub const APP_ORGANIZATION: Text = Text(49895, 38);
 
         pub fn app_organization() -> &'static str {
             APP_ORGANIZATION.get()
         }
 
         pub fn app_owned_by(owner: &str) -> String {
-            crate::format(Text(49895, 36), &[Arg::Str(owner)])
+            crate::format(Text(49895, 39), &[Arg::Str(owner)])
         }
 
-        pub const APP_OWNER: Text = Text(49895, 37);
+        pub const APP_OWNER: Text = Text(49895, 40);
 
         pub fn app_owner() -> &'static str {
             APP_OWNER.get()
         }
 
-        pub const APP_OWNER_ORG: Text = Text(49895, 38);
+        pub const APP_OWNER_ORG: Text = Text(49895, 41);
 
         pub fn app_owner_org() -> &'static str {
             APP_OWNER_ORG.get()
         }
 
-        pub const APP_OWNER_USER: Text = Text(49895, 39);
+        pub const APP_OWNER_USER: Text = Text(49895, 42);
 
         pub fn app_owner_user() -> &'static str {
             APP_OWNER_USER.get()
         }
 
-        pub const APP_PASTE_ADDRESS: Text = Text(49895, 40);
+        pub const APP_PASTE_ADDRESS: Text = Text(49895, 43);
 
         pub fn app_paste_address() -> &'static str {
             APP_PASTE_ADDRESS.get()
         }
 
-        pub const APP_RECEIVER_CONTINUE: Text = Text(49895, 41);
+        pub const APP_RECEIVER_CONTINUE: Text = Text(49895, 44);
 
         pub fn app_receiver_continue() -> &'static str {
             APP_RECEIVER_CONTINUE.get()
         }
 
-        pub const APP_RECEIVER_DONE: Text = Text(49895, 42);
+        pub const APP_RECEIVER_DONE: Text = Text(49895, 45);
 
         pub fn app_receiver_done() -> &'static str {
             APP_RECEIVER_DONE.get()
         }
 
-        pub const APP_RECEIVER_TITLE: Text = Text(49895, 43);
+        pub const APP_RECEIVER_TITLE: Text = Text(49895, 46);
 
         pub fn app_receiver_title() -> &'static str {
             APP_RECEIVER_TITLE.get()
         }
 
-        pub const APP_SUSPENDED: Text = Text(49895, 44);
+        pub const APP_SUSPENDED: Text = Text(49895, 47);
 
         pub fn app_suspended() -> &'static str {
             APP_SUSPENDED.get()
         }
 
-        pub const APP_USE_EXISTING: Text = Text(49895, 45);
+        pub const APP_USE_EXISTING: Text = Text(49895, 48);
 
         pub fn app_use_existing() -> &'static str {
             APP_USE_EXISTING.get()
         }
 
-        pub const APP_WAITING: Text = Text(49895, 46);
+        pub const APP_WAITING: Text = Text(49895, 49);
 
         pub fn app_waiting() -> &'static str {
             APP_WAITING.get()
         }
 
-        pub const APP_WORKING: Text = Text(49895, 47);
+        pub const APP_WORKING: Text = Text(49895, 50);
 
         pub fn app_working() -> &'static str {
             APP_WORKING.get()
@@ -294,6 +310,9 @@ pub(super) const MODULE: Module = Module {
         "github-app-create",
         "github-app-created",
         "github-app-expired",
+        "github-app-extra-detail",
+        "github-app-extra-open",
+        "github-app-extra-title",
         "github-app-failed",
         "github-app-feature-builder",
         "github-app-feature-core",
@@ -345,6 +364,9 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Create Bot"),
             Body::Parts(&[Part::Lit("Bot created: "), Part::Str(0)]),
             Body::Plain("The 15 minutes ran out. Try again."),
+            Body::Plain("Notchling never needs this permission. Remove it on GitHub to keep the bot safe."),
+            Body::Plain("Remove on GitHub"),
+            Body::Parts(&[Part::Lit("The bot has "), Part::Str(0), Part::Lit(" on "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Creating the bot failed ("), Part::Str(0), Part::Lit("). Try again.")]),
             Body::Plain("Builder"),
             Body::Plain("Notchling"),

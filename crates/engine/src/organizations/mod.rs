@@ -16,7 +16,8 @@ pub use migrate::{MigrateError, Report};
 pub use preview::{FolderPreview, Moved, Overlap, Relation};
 pub use record::{
     known_color, normalize_folder, valid_id, Counts, Document, MachineSettings, Organization,
-    Problem, Shadow, COLORS, DEFAULT_COLOR, DOC, NAME_MAX, PERSONAL_ID, PERSONAL_NAME, VERSION,
+    Problem, Shadow, COLORS, DEFAULT_COLOR, DOC, GITHUB_APP_FORGOTTEN, NAME_MAX, PERSONAL_ID,
+    PERSONAL_NAME, VERSION,
 };
 pub use view::{Gap, Resolved, Source, State, View};
 

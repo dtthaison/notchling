@@ -140,6 +140,33 @@ fn a_flow_never_finished_fails_after_its_life() {
 }
 
 #[test]
+fn cards_used_before_a_restart_resume_or_fail_at_start() {
+    let a = asks("gh-asks-restart");
+    let far = i64::MAX / 4;
+    let take = |id: &str| {
+        let row = a.consent.get_row(id).unwrap();
+        a.consent
+            .take_for_app(&app_caller(), id, GITHUB_APP, Some(&row.target))
+            .unwrap();
+        assert_eq!(a.state(id), "applying");
+    };
+    let flow = a.card("link", json!({}));
+    take(&flow);
+    linked(&a.app);
+    let forget = a.card("forget", json!({"keepKey": true}));
+    take(&forget);
+    let again = GithubAppAsks::new(
+        a.consent.clone(),
+        a.app.ops.clone(),
+        Arc::new(move || far),
+        Arc::new(|_| {}),
+    );
+    assert_eq!(a.state(&forget), "failed");
+    again.tick(far + 1);
+    assert_eq!(a.state(&flow), "applied");
+}
+
+#[test]
 fn forget_runs_on_yes_and_is_refused_without_a_bot() {
     let a = asks("gh-asks-forget");
     assert_eq!(reason(&a.ask("forget", json!({})).unwrap_err()), "no_app");

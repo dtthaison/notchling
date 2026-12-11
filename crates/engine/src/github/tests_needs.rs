@@ -11,7 +11,12 @@ fn golden(name: &str, value: &Value) {
         std::fs::write(&path, &text).unwrap();
         return;
     }
-    let want = std::fs::read_to_string(&path).unwrap_or_default();
+    let want = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!(
+            "{} is missing: run the tests with NOTCHLING_UPDATE_GOLDEN=1 and commit it",
+            path.display()
+        )
+    });
     assert_eq!(
         want,
         text,
@@ -150,4 +155,24 @@ fn features_parse_by_id() {
     for f in ALL {
         assert_eq!(Feature::parse(f.id()), Some(f));
     }
+}
+
+#[test]
+fn extra_grants_name_only_the_forbidden_permissions() {
+    let perms = serde_json::json!({
+        "metadata": "read",
+        "issues": "write",
+        "administration": "read",
+        "actions": "read",
+        "workflows": "write",
+        "secrets": "read",
+    });
+    assert_eq!(
+        extra_grants(&perms),
+        vec!["administration", "secrets", "workflows"]
+    );
+    let actions = serde_json::json!({"actions": "write"});
+    assert_eq!(extra_grants(&actions), vec!["actions"]);
+    assert!(extra_grants(&serde_json::json!({})).is_empty());
+    assert!(extra_grants(&Value::Null).is_empty());
 }

@@ -1,6 +1,6 @@
 use crate::bots_publish::KEY_NAME;
 use crate::bots_publish_config::{app_id, app_login};
-use notchling_engine::organizations::github_app::valid_login;
+use notchling_engine::organizations::github_app::{valid_login, valid_slug};
 use notchling_engine::organizations::{GithubApp, Organizations};
 use std::path::Path;
 
@@ -10,22 +10,38 @@ pub struct AppRef {
     pub key: String,
 }
 
-fn org_app(orgs: &Organizations, home: &Path, root: &Path) -> (String, Option<GithubApp>) {
+struct OrgApp {
+    org: String,
+    app: Option<GithubApp>,
+    forgotten: bool,
+}
+
+fn org_app(orgs: &Organizations, home: &Path, root: &Path) -> OrgApp {
     let view = orgs.view();
     let found = view.folder_here(root, home);
-    let app = view
-        .document()
-        .find(&found.organization)
-        .and_then(|o| o.github_app.clone());
-    (found.organization, app)
+    let org = view.document().find(&found.organization);
+    OrgApp {
+        app: org.and_then(|o| o.github_app.clone()),
+        forgotten: org.is_some_and(|o| o.github_app_forgotten()),
+        org: found.organization,
+    }
+}
+
+pub fn slug_of(login: &str) -> Option<String> {
+    let slug = login.strip_suffix("[bot]").unwrap_or(login);
+    valid_slug(slug).then(|| slug.to_string())
 }
 
 pub fn app_for(orgs: &Organizations, home: &Path, root: &Path, repo: &str) -> Option<AppRef> {
-    if let (_, Some(app)) = org_app(orgs, home, root) {
+    let found = org_app(orgs, home, root);
+    if let Some(app) = found.app {
         return Some(AppRef {
             id: app.app_id,
             key: app.key_entry,
         });
+    }
+    if found.forgotten {
+        return None;
     }
     app_id(root, repo).map(|id| AppRef {
         id,
@@ -46,12 +62,17 @@ pub fn migrate(
         let Some(id) = app_id(root, repo) else {
             continue;
         };
-        let (org, app) = org_app(orgs, home, root);
-        if app.is_some() || done.contains(&org) || !has_key(&org) {
+        let OrgApp {
+            org,
+            app,
+            forgotten,
+        } = org_app(orgs, home, root);
+        if app.is_some() || forgotten || done.contains(&org) || !has_key(&org) {
             continue;
         }
         let mut next = GithubApp::existing(&id, KEY_NAME, now_ms);
         next.login = app_login(root).filter(|l| valid_login(l));
+        next.slug = next.login.as_deref().and_then(slug_of);
         if orgs.set_github_app(&org, Some(next)).is_ok() {
             done.push(org);
         }

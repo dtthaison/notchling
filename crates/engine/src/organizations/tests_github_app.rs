@@ -66,3 +66,18 @@ fn an_older_document_without_the_app_still_reads() {
     let doc = Document::parse(&text).unwrap();
     assert_eq!(doc.find(PERSONAL_ID).unwrap().github_app, None);
 }
+
+#[test]
+fn forgetting_the_app_is_remembered_until_one_is_set_again() {
+    let mut doc = Document::personal_only();
+    doc.set_github_app(PERSONAL_ID, None).unwrap();
+    assert!(!doc.find(PERSONAL_ID).unwrap().github_app_forgotten());
+    doc.set_github_app(PERSONAL_ID, Some(app())).unwrap();
+    doc.set_github_app(PERSONAL_ID, None).unwrap();
+    let back = Document::parse(&doc.text().unwrap()).unwrap();
+    assert!(back.find(PERSONAL_ID).unwrap().github_app_forgotten());
+    doc.set_github_app(PERSONAL_ID, Some(app())).unwrap();
+    let again = doc.find(PERSONAL_ID).unwrap();
+    assert!(!again.github_app_forgotten());
+    assert!(!again.extra.contains_key(super::GITHUB_APP_FORGOTTEN));
+}

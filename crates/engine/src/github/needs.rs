@@ -129,6 +129,14 @@ pub fn forbidden(name: &str, access: Access) -> bool {
     }
 }
 
+pub fn extra_grants(permissions: &Value) -> Vec<String> {
+    granted(permissions)
+        .into_iter()
+        .filter(|(name, access)| forbidden(name, *access))
+        .map(|(name, _)| name)
+        .collect()
+}
+
 pub fn granted(permissions: &Value) -> BTreeMap<String, Access> {
     permissions
         .as_object()

@@ -12,10 +12,10 @@ use notchling_engine::organizations::github_app::{
     valid_app_id, valid_key_entry, MADE_BY_MANIFEST,
 };
 use notchling_engine::organizations::{GithubApp, Organizations, PERSONAL_ID};
-use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
+use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use notchling_locale as t;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -23,6 +23,8 @@ use std::time::Instant;
 use zeroize::Zeroizing;
 
 pub const CARD_PREFIX: &str = "github-app-missing:";
+pub const EXTRA_PREFIX: &str = "github-app-extra:";
+const ENTRY_TRIES: usize = 20;
 pub const REFRESH_EVERY_MS: i64 = 60 * 60 * 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +36,7 @@ pub enum Flow {
 const HOMEPAGE: &str = "https://github.com/dtthaison/notchling";
 
 pub trait KeyVault: Send + Sync {
+    fn ready(&self) -> bool;
     fn has(&self, org: &str, entry: &str) -> bool;
     fn save(&self, org: &str, entry: &str, pem: &Zeroizing<String>) -> Result<(), String>;
     fn read(&self, org: &str, entry: &str) -> Result<Zeroizing<String>, String>;
@@ -83,6 +86,7 @@ pub struct GithubAppOps {
     clock: Clock,
     pending: Mutex<HashMap<String, Pending>>,
     last_refresh: AtomicI64,
+    extra_seen: Mutex<HashSet<String>>,
     me: Weak<GithubAppOps>,
 }
 
@@ -171,6 +175,14 @@ fn missing_json(gap: &Missing, grant: &Option<String>) -> Value {
     })
 }
 
+fn has_app_error() -> ApiError {
+    failed("This organization already has a bot: forget it first.").with_reason("has_app")
+}
+
+fn vault_off() -> ApiError {
+    failed("Turn on the Secret Vault first: the bot's key is kept there.").with_reason("vault_off")
+}
+
 fn org_of(args: &Value) -> &str {
     args.get("org")
         .and_then(Value::as_str)
@@ -199,6 +211,7 @@ impl GithubAppOps {
             clock,
             pending: Mutex::default(),
             last_refresh: AtomicI64::new(i64::MIN / 2),
+            extra_seen: Mutex::default(),
             me: me.clone(),
         })
     }
@@ -341,14 +354,53 @@ impl GithubAppOps {
         })
     }
 
-    fn check(&self, args: &Value) -> Result<Value, ApiError> {
+    fn check(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let org = org_of(args);
         let app = self
             .app(org)?
             .ok_or_else(|| failed("This organization has no bot.").with_reason("no_app"))?;
-        let found = self.list_with(&app.app_id, org, &app.key_entry)?;
-        self.store(org, &app, &found)?;
-        self.get(args)
+        let live = caller.tier == Tier::App;
+        if live {
+            let found = self.list_with(&app.app_id, org, &app.key_entry)?;
+            self.store(org, &app, &found)?;
+        }
+        let mut view = self.get(args)?;
+        view["live"] = json!(live);
+        Ok(view)
+    }
+
+    fn extra(&self, org: &str, app: &GithubApp, scope: &str, owner: &str, permissions: &Value) {
+        let grant = grant_url(app);
+        for permission in needs::extra_grants(permissions) {
+            let id = format!("{EXTRA_PREFIX}{org}:{scope}:{permission}");
+            if !self
+                .extra_seen
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.clone())
+            {
+                continue;
+            }
+            let actions = grant
+                .iter()
+                .map(|_| Action {
+                    id: ActionId::Open,
+                    label: t::github::app_extra_open().to_string(),
+                    primary: true,
+                })
+                .collect();
+            self.cards.raise(Item {
+                id,
+                kind: Kind::Notice,
+                title: t::github::app_extra_title(&permission, owner),
+                detail: t::github::app_extra_detail().to_string(),
+                created_ms: (self.clock)(),
+                actions,
+                state: State::Open,
+                open: grant.as_ref().map(|url| json!({"url": url})),
+                ..Default::default()
+            });
+        }
     }
 
     fn store(
@@ -365,6 +417,15 @@ impl GithubAppOps {
             (self.clock)(),
         )
         .map_err(|_| ApiError::internal("The installations couldn't be saved."))?;
+        for inst in found {
+            self.extra(
+                org,
+                app,
+                &inst.id.to_string(),
+                &inst.account,
+                &inst.permissions,
+            );
+        }
         let grant = grant_url(app);
         for (id, account, gap) in out.new_missing {
             let mut actions = Vec::new();
@@ -411,8 +472,16 @@ impl GithubAppOps {
         if !valid_key_entry(entry) {
             return Err(bad("keyEntry must be a Secret Vault entry name"));
         }
-        self.app(org)?;
+        if self.app(org)?.is_some() {
+            return Err(has_app_error());
+        }
+        if !self.vault.ready() {
+            return Err(vault_off());
+        }
         let found = self.list_with(app_id, org, entry)?;
+        if self.app(org)?.is_some() {
+            return Err(has_app_error());
+        }
         let app = GithubApp::existing(app_id, entry, (self.clock)());
         self.orgs
             .set_github_app(org, Some(app.clone()))
@@ -439,10 +508,10 @@ impl GithubAppOps {
     fn create(&self, args: &Value) -> Result<Value, ApiError> {
         let org = org_of(args).to_string();
         if self.app(&org)?.is_some() {
-            return Err(
-                failed("This organization already has a bot: forget it first.")
-                    .with_reason("has_app"),
-            );
+            return Err(has_app_error());
+        }
+        if !self.vault.ready() {
+            return Err(vault_off());
         }
         let owner = args
             .get("owner")
@@ -579,11 +648,14 @@ impl GithubAppOps {
             .get(org)
             .map(|p| p.features.clone())
             .unwrap_or_else(|| STARTING.to_vec());
+        if !matches!(self.app(org), Ok(None)) {
+            return Err("has_app");
+        }
         let converted = convert(self.transport.as_ref(), code).map_err(|e| gh_reason(&e))?;
-        let entry = key_entry_for(org);
-        self.vault
-            .save(org, &entry, &converted.pem)
-            .map_err(|_| "vault")?;
+        if !matches!(self.app(org), Ok(None)) {
+            return Err("has_app");
+        }
+        let entry = self.save_free(org, &converted.pem)?;
         let login = format!("{}[bot]", converted.slug);
         let mut app = GithubApp {
             slug: Some(converted.slug.clone()),
@@ -597,11 +669,31 @@ impl GithubAppOps {
             "features".into(),
             json!(features.iter().map(|f| f.id()).collect::<Vec<_>>()),
         );
+        let permissions = converted.permissions.clone();
+        let owner = converted.owner.clone();
         drop(converted);
         self.orgs
-            .set_github_app(org, Some(app))
+            .set_github_app(org, Some(app.clone()))
             .map_err(|_| "organization")?;
+        self.extra(org, &app, "app", &owner, &permissions);
         Ok(login)
+    }
+
+    fn save_free(&self, org: &str, pem: &Zeroizing<String>) -> Result<String, &'static str> {
+        let base = key_entry_for(org);
+        for n in 1..=ENTRY_TRIES {
+            let entry = if n == 1 {
+                base.clone()
+            } else {
+                format!("{base}-{n}")
+            };
+            match self.vault.save(org, &entry, pem) {
+                Ok(()) => return Ok(entry),
+                Err(why) if why == "exists" => continue,
+                Err(_) => return Err("vault"),
+            }
+        }
+        Err("vault")
     }
 }
 
@@ -618,11 +710,11 @@ impl OpGroup for GithubAppOps {
         }
     }
 
-    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::GITHUB_APP_GET => self.get(args),
             ops::GITHUB_PERMISSIONS => self.permissions(args),
-            ops::GITHUB_APP_CHECK => self.check(args),
+            ops::GITHUB_APP_CHECK => self.check(caller, args),
             ops::GITHUB_APP_CREATE => self.create(args),
             ops::GITHUB_APP_CREATE_PASTE => self.paste(args),
             ops::GITHUB_APP_LINK => self.link(args),

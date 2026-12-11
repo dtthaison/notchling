@@ -55,7 +55,14 @@ pub struct Organization {
     pub extra: Map<String, Value>,
 }
 
+pub const GITHUB_APP_FORGOTTEN: &str = "githubAppForgotten";
+
 impl Organization {
+    pub fn github_app_forgotten(&self) -> bool {
+        self.github_app.is_none()
+            && self.extra.get(GITHUB_APP_FORGOTTEN) == Some(&Value::Bool(true))
+    }
+
     pub fn personal() -> Organization {
         Organization {
             id: PERSONAL_ID.into(),
@@ -309,7 +316,18 @@ impl Document {
         if let Some(why) = app.as_ref().and_then(GithubApp::problem) {
             return Err(Problem::GithubAppInvalid(why));
         }
-        self.find_mut(id)?.github_app = app;
+        let org = self.find_mut(id)?;
+        match app {
+            Some(_) => {
+                org.extra.remove(GITHUB_APP_FORGOTTEN);
+            }
+            None if org.github_app.is_some() => {
+                org.extra
+                    .insert(GITHUB_APP_FORGOTTEN.into(), Value::Bool(true));
+            }
+            None => {}
+        }
+        org.github_app = app;
         Ok(())
     }
 

@@ -100,6 +100,33 @@ fn it_closes_after_fifteen_minutes_on_a_fake_clock() {
 }
 
 #[test]
+fn a_trickling_client_is_cut_off_at_the_connection_life() {
+    let r = open().with_conn_life(Duration::from_millis(400));
+    let addr = r.address().unwrap();
+    let (handle, _stop) = spawn(r);
+    let trickle = std::thread::spawn(move || {
+        let mut stream = TcpStream::connect(addr).unwrap();
+        let until = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < until {
+            if stream.write_all(b"G").is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
+    std::thread::sleep(Duration::from_millis(50));
+    let started = Instant::now();
+    let done = get(addr, &format!("{DONE_PATH}?code=abc_1&state={}", state()));
+    assert!(done.starts_with("HTTP/1.1 200"), "{done}");
+    assert!(started.elapsed() < Duration::from_secs(4));
+    assert_eq!(
+        handle.join().unwrap(),
+        Outcome::Code(Zeroizing::new("abc_1".into()))
+    );
+    trickle.join().unwrap();
+}
+
+#[test]
 fn a_bad_state_cannot_open_a_receiver() {
     assert!(Receiver::open("short", String::new(), String::new(), Instant::now()).is_err());
 }
