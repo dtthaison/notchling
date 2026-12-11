@@ -941,7 +941,8 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_ROUTINE_SET
             || op == ops::BOTS_MEMORY_EPISODE_FORGET
             || op == ops::BOTS_MEMORY_FORGET
-            || op == ops::BOTS_MEMORY_NOTES_SET)
+            || op == ops::BOTS_MEMORY_NOTES_SET
+            || op == ops::BOTS_MEDIA_REMOVE)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 
@@ -974,16 +975,14 @@ fn masked(v: Value) -> Value {
     }
 }
 
-#[path = "bots_personal_more.rs"]
-mod more;
-
-#[path = "bots_personal_routines.rs"]
-mod routines_ops;
-
 #[path = "bots_personal_media.rs"]
 mod media_ops;
+#[path = "bots_personal_more.rs"]
+mod more;
 #[path = "bots_personal_recall.rs"]
 mod recall_ops;
+#[path = "bots_personal_routines.rs"]
+mod routines_ops;
 
 #[path = "bots_personal_runner.rs"]
 pub mod runner;

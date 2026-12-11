@@ -337,6 +337,8 @@ pub mod ops {
     pub const BOTS_MEDIA_THUMB: &str = "bots.media.thumb";
     pub const BOTS_MEDIA_PIN: &str = "bots.media.pin";
     pub const BOTS_MEDIA_PUT: &str = "bots.media.put";
+    pub const BOTS_MEDIA_REMOVE: &str = "bots.media.remove";
+    pub const BOTS_GENERATORS: &str = "bots.generators";
     pub const BOTS_PAGE_MAKE: &str = "bots.page.make";
     pub const BOTS_PAGES: &str = "bots.pages";
     pub const BOTS_MEMORY_SEARCH: &str = "bots.memory.search";

@@ -151,6 +151,12 @@ pub fn shown(name: &str) -> Option<Shown> {
     let bot = list.bots[0].clone();
     let page = Page {
         bot,
+        media: super::assistant::media(&json!({"items": [
+            {"id": "m2", "kind": "image", "name": "heater-quote.png", "size": 840_000,
+             "aiGenerated": false, "pinned": true, "private": true},
+            {"id": "m1", "kind": "image", "name": "landlord-letter.webp", "size": 120_000,
+             "aiGenerated": true, "pinned": false, "private": false},
+        ], "usedBytes": 960_000, "maxBytes": 5_000_000_000_u64})),
         turns: turns(&json!({"turns": [
             {"id": "t3", "text": "Draft a reply to the landlord about the heater.",
              "state": if paused { "parked" } else { "running" }, "reply": "",

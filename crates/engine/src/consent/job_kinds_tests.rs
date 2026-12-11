@@ -271,6 +271,7 @@ fn bot_change_titles_follow_the_action() {
         ("forget_about", "asks your bot to forget a topic"),
         ("forget_all", "asks your bot to forget everything"),
         ("notes", "asks your bot to keep a note from outside text"),
+        ("media_remove", "asks to delete an item your bot keeps"),
         ("install", "asks to set up a bot"),
     ] {
         let row = row_of(BOT_CHANGE, AnswerOn::Mac, json!({"action": action}));

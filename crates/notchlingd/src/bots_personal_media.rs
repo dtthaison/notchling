@@ -1,3 +1,4 @@
+use notchling_engine::bots::personal::media::generate::{ledger_path, GenCaps, GenKind, GenLedger};
 use notchling_engine::bots::personal::media::pages::{self, Labels, MakePage, PageError, Pages};
 use notchling_engine::bots::personal::media::thumbs::{
     self as thumbs, CodePreviewer, Preview, Previewer,
@@ -6,6 +7,7 @@ use notchling_engine::bots::personal::media::{
     Item, Kind, MediaError, MediaStore, Origin, Put, Trust,
 };
 use notchling_engine::bots::personal::BotHome;
+use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use notchling_locale as t;
 use serde_json::{json, Value};
@@ -15,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use super::PersonalOps;
 use crate::bots_ops::{bad, text_of};
+use crate::setup_cards::shown;
 
 const ID_USAGE: &str = "takes {\"bot\": text, \"id\": media id, \"organization\": text?}";
 const READ_USAGE: &str = "bots.media.read takes {\"bot\": text, \"id\": media id, \"offset\": bytes?, \"length\": bytes (at most 262144), \"organization\": text?}";
@@ -92,7 +95,10 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         | ops::BOTS_MEDIA_READ
         | ops::BOTS_MEDIA_THUMB
         | ops::BOTS_PAGES => Some(OpSpec::AGENT_READ),
-        ops::BOTS_MEDIA_PIN | ops::BOTS_PAGE_MAKE => Some(OpSpec::AGENT_ACTS),
+        ops::BOTS_GENERATORS => Some(OpSpec::AGENT_READ),
+        ops::BOTS_MEDIA_PIN | ops::BOTS_PAGE_MAKE | ops::BOTS_MEDIA_REMOVE => {
+            Some(OpSpec::AGENT_ACTS)
+        }
         ops::BOTS_MEDIA_PUT => Some(OpSpec::APP),
         _ => None,
     }
@@ -155,6 +161,8 @@ impl PersonalOps {
             ops::BOTS_MEDIA_PUT => self.media_put(caller, args),
             ops::BOTS_PAGE_MAKE => self.page_make(caller, args),
             ops::BOTS_PAGES => self.pages_list(caller, args),
+            ops::BOTS_MEDIA_REMOVE => self.media_remove(caller, args),
+            ops::BOTS_GENERATORS => self.generators(caller, args),
             _ => Err(bad("unknown op")),
         }
     }
@@ -235,6 +243,50 @@ impl PersonalOps {
         let pinned = args.get("pinned").and_then(Value::as_bool).unwrap_or(true);
         let item = store.pin(&item.id, pinned).map_err(|e| media_refused(&e))?;
         Ok(json!({"item": item_value(&item)}))
+    }
+
+    fn media_remove(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, mut store, item) = self.item(caller, args)?;
+        if caller.tier != Tier::App {
+            self.switch.check()?;
+            let apply = json!({"op": ops::BOTS_MEDIA_REMOVE, "args": {
+                "bot": home.bot(), "organization": home.organization(), "id": item.id,
+                "sha256": item.sha256}});
+            let shown_name = if item.name.is_empty() {
+                item.kind.as_str().to_string()
+            } else {
+                item.name.clone()
+            };
+            let row = self.card(
+                caller,
+                args,
+                BotChangeAction::MediaRemove,
+                (home.organization(), home.bot()),
+                apply.clone(),
+                apply,
+                &shown_name,
+            )?;
+            return Ok(json!({"applied": false, "card": shown(self.consent()?, &row)}));
+        }
+        if text_of(args, "sha256").is_some_and(|sha| sha != item.sha256) {
+            return Err(media_refused(&MediaError::NotFound));
+        }
+        let gone = store.remove(&item.id).map_err(|e| media_refused(&e))?;
+        Ok(json!({"applied": true, "item": item_value(&gone)}))
+    }
+
+    fn generators(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
+        let day = notchling_engine::bots::personal::journal::day_of((self.now)());
+        let caps = GenCaps::default();
+        let ledger = GenLedger::open(ledger_path(&self.data, home.organization(), home.bot()));
+        let kinds: Vec<Value> = [GenKind::Image, GenKind::Video, GenKind::Speech]
+            .into_iter()
+            .map(|k| json!({"kind": k.as_str(), "cap": caps.of(k), "used": ledger.used(&day, k)}))
+            .collect();
+        Ok(json!({"bot": home.bot(), "day": day, "generators": [{
+            "name": "muse", "kinds": ["image", "video", "speech"], "connected": false}],
+            "caps": kinds}))
     }
 
     fn media_put(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

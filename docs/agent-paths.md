@@ -194,6 +194,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot media get <bot> <id> [--offset <n>] [--length <n>] [--org <organization>] [--json] [--socket <path>]` | `bots.media.read` (agent) | none | 0 1 2 3 4 |
 | `notchling bot media thumb <bot> <id> [--size 256|1024] [--org <organization>] [--json] [--socket <path>]` | `bots.media.thumb` (agent) | none | 0 1 2 3 4 |
 | `notchling bot media pin|unpin <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.media.pin` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot media remove <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.media.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot generators <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.generators` (agent) | none | 0 1 2 3 4 |
 | `notchling bot media add <bot> --file <path> [--caption <text>] [--org <organization>] [--json] [--socket <path>]` | `bots.media.put` (app, acts) | none | 0 1 2 3 4 |
 | `notchling bot pages <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.pages` (agent) | none | 0 1 2 3 4 |
 | `notchling bot page make <bot> --title <text> [--body-file <file>] [--media <id,id>] [--org <organization>] [--json] [--socket <path>]` | `bots.page.make` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |

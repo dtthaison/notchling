@@ -115,6 +115,10 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("pin|unpin", "pin")
             .sub("<id>", "m1")
             .parse_only(MEDIA),
+        personal(ex(GENERAL, "bot media remove <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<id>", "m1")
+            .parse_only(MEDIA),
+        personal(ex(GENERAL, "bot generators <bot> [--org <organization>] [--json] [--socket <path>]")),
         personal(ex(GENERAL, "bot media add <bot> --file <path> [--caption <text>] [--org <organization>] [--json] [--socket <path>]"))
             .sub("<path>", "photo.png")
             .sub("[--caption <text>]", "")

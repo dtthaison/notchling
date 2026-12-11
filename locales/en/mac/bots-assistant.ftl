@@ -46,6 +46,20 @@ bots-assistant-tab-soul = Soul
 bots-assistant-tab-memory = Memory
 bots-assistant-tab-skills = Skills
 bots-assistant-tab-journal = Journal
+# The Assistant page tab that lists the pictures, clips, sounds and files the bot keeps.
+bots-assistant-tab-media = Media
+# Shown in the Media tab when the bot keeps nothing yet.
+bots-assistant-media-empty = No pictures, clips or files yet.
+# The storage line in the Media tab. $used and $max are sizes, like 12.0 MB and 5.0 GB.
+bots-assistant-media-storage = { $used } of { $max } used
+# Button: keep a media item past 30 days and the storage cap.
+bots-assistant-media-pin = Pin
+# Button: let a pinned media item go again.
+bots-assistant-media-unpin = Unpin
+# Button: delete a media item.
+bots-assistant-media-remove = Delete
+# Meta line on a private media item: agents can't read it.
+bots-assistant-media-private-label = Private
 
 ## Conversation
 

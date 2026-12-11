@@ -220,3 +220,26 @@ fn a_picked_day_shows_no_steps_of_today_while_it_loads() {
     let other = vec!["then".to_string()];
     assert_eq!(journal_steps(Some(&other), &today, true), Some(&other[..]));
 }
+
+#[test]
+fn the_media_shelf_reads_its_items_and_the_pin_request_flips_the_pin() {
+    let shelf = media(
+        &json!({"items": [{"id": "m1", "kind": "image", "name": "cat.png", "size": 2_500_000,
+        "aiGenerated": true, "pinned": false, "private": true}], "usedBytes": 2_500_000, "maxBytes": 5_000_000_000_u64}),
+    );
+    assert_eq!(shelf.items.len(), 1);
+    assert!(shelf.items[0].ai_generated && shelf.items[0].private);
+    assert_eq!(size_words(shelf.used), "2.5 MB");
+    assert_eq!(size_words(shelf.max), "5.0 GB");
+    assert_eq!(size_words(12), "12 B");
+    let bot = BotRow {
+        bot: "assistant".into(),
+        organization: "personal".into(),
+        ..BotRow::default()
+    };
+    let pin = media_pin_request(&bot, &shelf.items[0]);
+    assert_eq!(pin.op, ops::BOTS_MEDIA_PIN);
+    assert_eq!(pin.args["pinned"], true);
+    assert_eq!(media_remove_request(&bot, "m1").args["id"], "m1");
+    assert_eq!(media(&json!({})), MediaShelf::default());
+}

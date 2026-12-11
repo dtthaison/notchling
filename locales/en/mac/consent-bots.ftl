@@ -117,9 +117,13 @@ consent-bots-forget-about = Make { $bot } forget everything about: { $text }
 consent-bots-forget-all = Make { $bot } forget everything. Its soul and grants stay.
 # What a request does: a bot run that read outside text asks to keep a note for the conversation. $bot is the bot's name, $text the note.
 consent-bots-notes = Keep this note for { $bot }'s conversation. It came from a run that read outside text: { $text }
+# What a request does: an agent asks to delete a picture, clip, sound or file your personal bot keeps. $bot is the bot's name, $text the item's name.
+consent-bots-media-remove = Delete this item from { $bot }: { $text }
 # Inbox title of a request to forget a topic. $who is the agent asking.
 consent-bots-title-forget-about = { $who } asks your bot to forget a topic
 # Inbox title of a request to forget everything. $who is the agent asking.
 consent-bots-title-forget-all = { $who } asks your bot to forget everything
 # Inbox title of a request to keep a conversation note from a run that read outside text. $who is the agent asking.
 consent-bots-title-notes = { $who } asks your bot to keep a note from outside text
+# Inbox title of a request to delete a picture, clip, sound or file a personal bot keeps. $who is the agent asking.
+consent-bots-title-media-remove = { $who } asks to delete an item your bot keeps

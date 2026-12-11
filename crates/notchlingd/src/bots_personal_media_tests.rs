@@ -21,6 +21,48 @@ fn give(ops: &PersonalOps, dir: &std::path::Path, name: &str, bytes: &[u8]) -> V
 }
 
 #[test]
+fn an_agents_remove_asks_on_a_card_and_the_owner_removes_at_once() {
+    let r = root();
+    let cards = personal_cards("media-remove");
+    let ops = mine(&r.0);
+    ops.bind_consent(cards.consent.clone());
+    let first = give(&ops, &r.0, "a.txt", b"first file");
+    let second = give(&ops, &r.0, "b.txt", b"second file");
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_MEDIA_REMOVE,
+            &json!({"bot": "assistant", "id": first["id"]}),
+        )
+        .expect("card");
+    assert_eq!(opened["applied"], false);
+    let listed = ops
+        .call(&app(), ops::BOTS_MEDIA_LIST, &json!({"bot": "assistant"}))
+        .expect("list");
+    assert_eq!(listed["items"].as_array().map(Vec::len), Some(2));
+    let applied = allow(&ops, &cards.consent, &opened["card"]).expect("applied");
+    assert_eq!(applied["applied"], true);
+    let gone = ops
+        .call(
+            &app(),
+            ops::BOTS_MEDIA_REMOVE,
+            &json!({"bot": "assistant", "id": second["id"]}),
+        )
+        .expect("owner remove");
+    assert_eq!(gone["applied"], true);
+    let listed = ops
+        .call(&app(), ops::BOTS_MEDIA_LIST, &json!({"bot": "assistant"}))
+        .expect("list");
+    assert_eq!(listed["items"], json!([]));
+    let gens = ops
+        .call(&agent(), ops::BOTS_GENERATORS, &json!({"bot": "assistant"}))
+        .expect("generators");
+    assert_eq!(gens["caps"][0]["kind"], "image");
+    assert_eq!(gens["caps"][0]["cap"], 20);
+    assert_eq!(gens["caps"][0]["used"], 0);
+}
+
+#[test]
 fn the_owner_gives_a_file_an_agent_lists_it_and_cannot_read_a_private_one() {
     let r = root();
     let ops = mine(&r.0);

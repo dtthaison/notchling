@@ -28,7 +28,14 @@ fn tabs_round_trip_and_read_from_messages() {
     let titles: Vec<String> = Tab::options().into_iter().map(|(_, t)| t).collect();
     assert_eq!(
         titles,
-        ["Conversation", "Soul", "Memory", "Skills", "Journal"]
+        [
+            "Conversation",
+            "Soul",
+            "Memory",
+            "Skills",
+            "Journal",
+            "Media"
+        ]
     );
 }
 

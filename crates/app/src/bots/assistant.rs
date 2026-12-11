@@ -89,6 +89,73 @@ pub struct Page {
     pub memory: Memory,
     pub skills: Vec<SkillRow>,
     pub journal: Vec<String>,
+    pub media: MediaShelf,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MediaRow {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub size: u64,
+    pub ai_generated: bool,
+    pub pinned: bool,
+    pub private: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MediaShelf {
+    pub items: Vec<MediaRow>,
+    pub used: u64,
+    pub max: u64,
+}
+
+pub fn media_request(bot: &BotRow) -> Request {
+    request(ops::BOTS_MEDIA_LIST, args(bot))
+}
+
+pub fn media_pin_request(bot: &BotRow, row: &MediaRow) -> Request {
+    let mut a = with(bot, "id", json!(row.id));
+    a["pinned"] = json!(!row.pinned);
+    request(ops::BOTS_MEDIA_PIN, a)
+}
+
+pub fn media_remove_request(bot: &BotRow, id: &str) -> Request {
+    request(ops::BOTS_MEDIA_REMOVE, with(bot, "id", json!(id)))
+}
+
+pub fn media(v: &Value) -> MediaShelf {
+    let flag = |s: &Value, k: &str| s.get(k).and_then(Value::as_bool) == Some(true);
+    MediaShelf {
+        items: rows(v, "items")
+            .map(|s| MediaRow {
+                id: text(s, "id"),
+                kind: text(s, "kind"),
+                name: text(s, "name"),
+                size: s.get("size").and_then(Value::as_u64).unwrap_or(0),
+                ai_generated: flag(s, "aiGenerated"),
+                pinned: flag(s, "pinned"),
+                private: flag(s, "private"),
+            })
+            .collect(),
+        used: v.get("usedBytes").and_then(Value::as_u64).unwrap_or(0),
+        max: v.get("maxBytes").and_then(Value::as_u64).unwrap_or(0),
+    }
+}
+
+pub fn size_words(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut n = bytes as f64;
+    let mut unit = 0;
+    while n >= 1000.0 && unit < UNITS.len() - 1 {
+        n /= 1000.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{n:.1} {}", UNITS[unit])
+    }
 }
 
 fn args(bot: &BotRow) -> Value {
@@ -378,6 +445,9 @@ pub fn fetch(
         memory: memory(&get(memory_request(&bot))?),
         skills: skills(&get(skills_request(&bot))?),
         journal: journal(&get(journal_request(&bot, None))?),
+        media: read(&media_request(&bot))
+            .map(|v| media(&v))
+            .unwrap_or_default(),
         bot,
     };
     Ok((list, Some(page)))
