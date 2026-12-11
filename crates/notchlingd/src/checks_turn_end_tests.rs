@@ -30,6 +30,7 @@ struct Rig {
     dir: PathBuf,
     checks: Arc<ChecksOps>,
     acting: Arc<AtomicBool>,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     idle: Arc<AtomicBool>,
     sent: Sent,
 }
