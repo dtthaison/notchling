@@ -220,3 +220,112 @@ fn a_picked_day_shows_no_steps_of_today_while_it_loads() {
     let other = vec!["then".to_string()];
     assert_eq!(journal_steps(Some(&other), &today, true), Some(&other[..]));
 }
+
+#[test]
+fn the_media_shelf_reads_its_items_and_the_pin_request_flips_the_pin() {
+    let shelf = media(
+        &json!({"items": [{"id": "m1", "kind": "image", "name": "cat.png", "size": 2_500_000,
+        "aiGenerated": true, "pinned": false, "private": true}], "usedBytes": 2_500_000, "maxBytes": 5_000_000_000_u64}),
+    );
+    assert_eq!(shelf.items.len(), 1);
+    assert!(shelf.items[0].ai_generated && shelf.items[0].private);
+    assert_eq!(size_words(shelf.used), "2.5 MB");
+    assert_eq!(size_words(shelf.max), "5.0 GB");
+    assert_eq!(size_words(12), "12 B");
+    let bot = BotRow {
+        bot: "assistant".into(),
+        organization: "personal".into(),
+        ..BotRow::default()
+    };
+    let pin = media_pin_request(&bot, &shelf.items[0]);
+    assert_eq!(pin.op, ops::BOTS_MEDIA_PIN);
+    assert_eq!(pin.args["pinned"], true);
+    assert_eq!(media_remove_request(&bot, "m1").args["id"], "m1");
+    assert_eq!(media(&json!({})), MediaShelf::default());
+}
+
+#[test]
+fn a_turn_shows_a_tile_per_media_id_and_a_gone_one_by_its_id() {
+    let rows = turns(
+        &json!({"turns": [{"id": "t1", "text": "look", "state": "answered", "media": ["m1", "m9"]}]}),
+    );
+    assert_eq!(rows[0].media, vec!["m1".to_string(), "m9".to_string()]);
+    let shelf = media(
+        &json!({"items": [{"id": "m1", "kind": "image", "name": "cat.png", "size": 1500, "aiGenerated": true}]}),
+    );
+    assert_eq!(
+        media_tiles(&rows[0], &shelf, "AI-generated"),
+        vec![
+            "cat.png · Picture · 1.5 KB · AI-generated".to_string(),
+            "m9".to_string()
+        ]
+    );
+}
+
+#[test]
+fn the_page_reads_thumbnails_for_media_in_turns_first_and_skips_ones_without() {
+    let (_, page) = fetch(&|r| {
+        Ok(match r.op {
+            ops::BOTS_PERSONAL_LIST => listed(),
+            ops::BOTS_TURNS => json!({"turns": [
+                {"id": "t1", "media": ["m3"]},
+                {"id": "t2", "media": ["m1", "m2"]},
+            ]}),
+            ops::BOTS_MEDIA_LIST => json!({"items": [
+                {"id": "m1", "kind": "image", "thumbId": "m1"},
+                {"id": "m2", "kind": "audio"},
+                {"id": "m3", "kind": "image", "thumbId": "m3"},
+                {"id": "m4", "kind": "image", "thumbId": "m4"},
+            ]}),
+            ops::BOTS_MEDIA_THUMB if r.args["id"] == "m4" => return Err("gone".into()),
+            ops::BOTS_MEDIA_THUMB => {
+                assert_eq!(r.args["size"], THUMB_SIZE);
+                json!({"data": "AQID"})
+            }
+            _ => json!({}),
+        })
+    })
+    .expect("fetch");
+    let page = page.expect("page");
+    assert!(page.media.items[0].thumb && !page.media.items[1].thumb);
+    assert_eq!(
+        thumb_ids(&page.turns, &page.media),
+        vec!["m1".to_string(), "m3".to_string(), "m4".to_string()]
+    );
+    assert_eq!(page.thumbs.get("m1"), Some(&vec![1, 2, 3]));
+    assert!(page.thumbs.contains_key("m3"));
+    assert!(!page.thumbs.contains_key("m2") && !page.thumbs.contains_key("m4"));
+}
+
+#[test]
+fn a_refresh_reuses_held_thumbnails_and_keeps_at_most_the_shown_ones() {
+    let asked = std::cell::RefCell::new(Vec::<String>::new());
+    let many: Vec<Value> = (0..40)
+        .map(|n| json!({"id": format!("m{n}"), "kind": "image", "thumbId": format!("m{n}")}))
+        .collect();
+    let read = |r: &crate::acting::Request| {
+        Ok(match r.op {
+            ops::BOTS_PERSONAL_LIST => listed(),
+            ops::BOTS_TURNS => json!({"turns": []}),
+            ops::BOTS_MEDIA_LIST => json!({"items": many}),
+            ops::BOTS_MEDIA_THUMB => {
+                asked
+                    .borrow_mut()
+                    .push(r.args["id"].as_str().unwrap_or("").to_string());
+                json!({"data": "AQID"})
+            }
+            _ => json!({}),
+        })
+    };
+    let had: std::collections::BTreeMap<String, Vec<u8>> =
+        [("m0".to_string(), vec![9]), ("gone".to_string(), vec![8])]
+            .into_iter()
+            .collect();
+    let (_, page) = fetch_with(&read, &had).expect("fetch");
+    let page = page.expect("page");
+    assert_eq!(page.thumbs.len(), THUMBS_SHOWN);
+    assert_eq!(page.thumbs.get("m0"), Some(&vec![9]));
+    assert!(!page.thumbs.contains_key("gone"));
+    assert_eq!(asked.borrow().len(), THUMBS_SHOWN - 1);
+    assert!(!asked.borrow().contains(&"m0".to_string()));
+}

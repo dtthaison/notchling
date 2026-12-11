@@ -114,7 +114,7 @@ impl WorkBridge {
     }
 
     pub fn call(&self, op: &str, args: Value) -> Result<Value, BridgeFailure> {
-        if op.starts_with("bots.") {
+        if op.starts_with("bots.") || op.starts_with("media.") {
             return crate::bridge_bots::call(self.personal.get().map(|p| p.as_ref()), op, &args);
         }
         let bots = self

@@ -189,3 +189,27 @@ fn stop_needs_a_target() {
     );
     assert!(is_ok(&reply), "{reply}");
 }
+
+#[test]
+fn a_message_naming_bot_media_gets_its_media_refs_and_keeps_its_text() {
+    let rig = Rig::new();
+    answered(
+        &rig,
+        "media.list",
+        json!({"items": [{"id": "m1", "kind": "image", "mime": "image/png", "size": 10, "name": "a.png", "aiGenerated": true}]}),
+    );
+    let text = format!(
+        "look {} {}",
+        crate::bots::personal::media::marker("assistant", "m1"),
+        crate::bots::personal::media::marker("assistant", "gone")
+    );
+    let mut answer = json!({"messages": [{"id": "x", "text": text}, {"id": "y", "text": "plain"}], "hasMore": false});
+    rig.router.fill_media(&mut answer);
+    assert_eq!(
+        answer["messages"][0]["media"],
+        json!([{"id": "m1", "kind": "image", "mime": "image/png", "size": 10, "name": "a.png", "aiGenerated": true, "bot": "assistant"}])
+    );
+    assert_eq!(answer["messages"][0]["text"], text);
+    assert!(answer["messages"][1].get("media").is_none());
+    assert_eq!(calls(&rig).len(), 1);
+}

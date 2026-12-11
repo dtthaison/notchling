@@ -570,6 +570,7 @@ class ChatMessage {
     this.steps = const <ToolStep>[],
     this.output,
     this.pastes = const <String>[],
+    this.media = const <MediaRef>[],
   });
 
   factory ChatMessage.fromJson(Json json) => ChatMessage(
@@ -590,6 +591,9 @@ class ChatMessage {
     pastes: json['pastes'] is List<Object?>
         ? (json['pastes']! as List<Object?>).whereType<String>().toList()
         : const <String>[],
+    media: json['media'] is List<Object?>
+        ? json.objects('media').map(MediaRef.fromJson).toList()
+        : const <MediaRef>[],
   );
 
   Json toJson() => <String, Object?>{
@@ -604,6 +608,7 @@ class ChatMessage {
     'steps': steps.map((ToolStep t) => t.toJson()).toList(),
     'output': output,
     if (pastes.isNotEmpty) 'pastes': pastes,
+    if (media.isNotEmpty) 'media': media.map((MediaRef m) => m.toJson()).toList(),
   };
 
   final String id;
@@ -622,6 +627,52 @@ class ChatMessage {
   final String? output;
 
   final List<String> pastes;
+
+  final List<MediaRef> media;
+}
+
+class MediaRef {
+  const MediaRef({
+    required this.id,
+    required this.kind,
+    required this.mime,
+    required this.size,
+    required this.name,
+    this.bot,
+    this.thumbId,
+    this.aiGenerated = false,
+  });
+
+  factory MediaRef.fromJson(Json json) => MediaRef(
+    id: json.str('id'),
+    kind: json.str('kind'),
+    mime: json.str('mime'),
+    size: json.integer('size', orElse: 0),
+    name: json.str('name'),
+    bot: json.strOrNull('bot'),
+    thumbId: json.strOrNull('thumbId'),
+    aiGenerated: json['aiGenerated'] == true,
+  );
+
+  Json toJson() => <String, Object?>{
+    'id': id,
+    'kind': kind,
+    'mime': mime,
+    'size': size,
+    'name': name,
+    'bot': ?bot,
+    'thumbId': ?thumbId,
+    if (aiGenerated) 'aiGenerated': true,
+  };
+
+  final String id;
+  final String kind;
+  final String mime;
+  final int size;
+  final String name;
+  final String? bot;
+  final String? thumbId;
+  final bool aiGenerated;
 }
 
 enum ChatKind {

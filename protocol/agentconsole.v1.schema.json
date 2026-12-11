@@ -615,6 +615,13 @@
             "type": "string"
           },
           "description": "Additive. On user messages: the full text of each pasted block, in the order of the [Pasted text] placeholders in text. Absent when there are none or the message was cut to fit."
+        },
+        "media": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MediaRef"
+          },
+          "description": "Additive. On a personal bot's messages: the media the message carries. Absent when there are none; an older phone shows the text alone."
         }
       },
       "required": [
@@ -3428,6 +3435,15 @@
         },
         {
           "$ref": "#/$defs/BotsJournalRequest"
+        },
+        {
+          "$ref": "#/$defs/MediaListRequest"
+        },
+        {
+          "$ref": "#/$defs/MediaThumbRequest"
+        },
+        {
+          "$ref": "#/$defs/MediaGetRequest"
         }
       ]
     },
@@ -5149,6 +5165,310 @@
             "bot",
             "day",
             "steps"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "MediaKind": {
+      "type": "string",
+      "description": "What a media item is. A value the phone doesn't know is shown as a file.",
+      "enum": [
+        "image",
+        "audio",
+        "video",
+        "file"
+      ]
+    },
+    "MediaRef": {
+      "type": "object",
+      "description": "Additive. A media item a personal bot made or received. Only this description travels in the chat; the bytes come from media.thumb and media.get.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/MediaKind"
+        },
+        "mime": {
+          "type": "string",
+          "description": "Read from the bytes, never from the name."
+        },
+        "size": {
+          "type": "integer",
+          "description": "Bytes of the original."
+        },
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "durationMs": {
+          "type": "integer"
+        },
+        "thumbId": {
+          "type": "string",
+          "description": "Absent when the item has no thumbnail; the phone shows an icon."
+        },
+        "name": {
+          "type": "string"
+        },
+        "aiGenerated": {
+          "type": "boolean",
+          "description": "Made by a generator. Shown as a label on the tile.",
+          "default": false
+        },
+        "bot": {
+          "type": "string",
+          "description": "The personal bot that keeps the item, for media.thumb and media.get. Added with turn media; older Macs leave it out."
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "mime",
+        "size",
+        "name"
+      ],
+      "additionalProperties": true
+    },
+    "MediaListRequest": {
+      "type": "object",
+      "description": "A personal bot's media, newest first.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "media.list"
+        },
+        "bot": {
+          "type": "string",
+          "description": "The personal bot's name."
+        },
+        "organization": {
+          "type": "string",
+          "description": "The bot's organization; Personal when left out."
+        },
+        "kind": {
+          "$ref": "#/$defs/MediaKind"
+        }
+      },
+      "required": [
+        "op",
+        "bot"
+      ],
+      "additionalProperties": true
+    },
+    "MediaListResponse": {
+      "type": "object",
+      "description": "The bot's media and its storage. An older Mac answers invalid.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "bot": {
+              "type": "string"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MediaRef"
+              }
+            },
+            "usedBytes": {
+              "type": "integer"
+            },
+            "maxBytes": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "bot",
+            "items"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "MediaThumbRequest": {
+      "type": "object",
+      "description": "A media item's thumbnail, whole.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "media.thumb"
+        },
+        "bot": {
+          "type": "string",
+          "description": "The personal bot's name."
+        },
+        "organization": {
+          "type": "string",
+          "description": "The bot's organization; Personal when left out."
+        },
+        "mediaId": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "description": "256 or 1024; the smallest when left out."
+        }
+      },
+      "required": [
+        "op",
+        "bot",
+        "mediaId"
+      ],
+      "additionalProperties": true
+    },
+    "MediaThumbResponse": {
+      "type": "object",
+      "description": "The thumbnail as base64 WebP. An older Mac answers invalid.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "mediaId": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer"
+            },
+            "mime": {
+              "type": "string"
+            },
+            "data": {
+              "type": "string",
+              "description": "Base64."
+            }
+          },
+          "required": [
+            "mediaId",
+            "mime",
+            "data"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "MediaGetRequest": {
+      "type": "object",
+      "description": "A part of a media item's bytes. Ask again from the next offset to resume.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "media.get"
+        },
+        "bot": {
+          "type": "string",
+          "description": "The personal bot's name."
+        },
+        "organization": {
+          "type": "string",
+          "description": "The bot's organization; Personal when left out."
+        },
+        "mediaId": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "default": 0
+        },
+        "length": {
+          "type": "integer",
+          "description": "At most 262144."
+        }
+      },
+      "required": [
+        "op",
+        "bot",
+        "mediaId",
+        "length"
+      ],
+      "additionalProperties": true
+    },
+    "MediaGetResponse": {
+      "type": "object",
+      "description": "The part, the total size and the SHA-256 of the whole item, so the phone resumes and checks. An older Mac answers invalid.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "mediaId": {
+              "type": "string"
+            },
+            "offset": {
+              "type": "integer"
+            },
+            "total": {
+              "type": "integer"
+            },
+            "sha256": {
+              "type": "string"
+            },
+            "eof": {
+              "type": "boolean"
+            },
+            "data": {
+              "type": "string",
+              "description": "Base64."
+            }
+          },
+          "required": [
+            "mediaId",
+            "offset",
+            "total",
+            "sha256",
+            "eof",
+            "data"
           ],
           "additionalProperties": true
         }

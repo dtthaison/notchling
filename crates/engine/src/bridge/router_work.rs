@@ -48,10 +48,60 @@ impl Router {
         let mut args = Body::new();
         args.insert("bot".into(), needed(body, "bot")?.into());
         put(&mut args, "organization", named(body, "organization")?);
-        if op == "bots.journal" {
-            put(&mut args, "day", named(body, "day")?);
+        match op {
+            "bots.journal" => put(&mut args, "day", named(body, "day")?),
+            "media.list" => put(&mut args, "kind", named(body, "kind")?),
+            "media.thumb" | "media.get" => {
+                args.insert("mediaId".into(), needed(body, "mediaId")?.into());
+                for key in ["size", "offset", "length"] {
+                    if let Some(n) = number(body, key) {
+                        args.insert(key.into(), n);
+                    }
+                }
+            }
+            _ => {}
         }
         self.backend.work(op, Value::Object(args))
+    }
+
+    pub(crate) fn fill_media(&self, data: &mut Value) {
+        let Some(messages) = data.get_mut("messages").and_then(Value::as_array_mut) else {
+            return;
+        };
+        let mut shelves: std::collections::HashMap<String, Option<Vec<Value>>> =
+            std::collections::HashMap::new();
+        for message in messages.iter_mut() {
+            let named = message
+                .get("text")
+                .and_then(Value::as_str)
+                .map(crate::bots::personal::media::markers)
+                .unwrap_or_default();
+            if named.is_empty() {
+                continue;
+            }
+            let mut refs = Vec::new();
+            for (bot, id) in named {
+                let shelf = shelves.entry(bot.clone()).or_insert_with(|| {
+                    self.backend
+                        .work("media.list", serde_json::json!({"bot": bot}))
+                        .ok()
+                        .and_then(|v| v.get("items").and_then(Value::as_array).cloned())
+                });
+                let found = shelf.as_ref().and_then(|items| {
+                    items
+                        .iter()
+                        .find(|i| i.get("id").and_then(Value::as_str) == Some(id.as_str()))
+                });
+                if let Some(item) = found {
+                    let mut item = item.clone();
+                    item["bot"] = Value::from(bot.clone());
+                    refs.push(item);
+                }
+            }
+            if !refs.is_empty() {
+                message["media"] = Value::Array(refs);
+            }
+        }
     }
 
     pub(crate) fn bots_stop_all(

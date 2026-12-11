@@ -403,6 +403,78 @@
   "@chatMarkYellow": {
     "description": "Name of a mark colour in the picture editor."
   },
+  "chatMediaAi": "AI-generated",
+  "@chatMediaAi": {
+    "description": "A label on a picture, clip or sound a generator made, on its tile in the chat."
+  },
+  "chatMediaDownload": "Download",
+  "@chatMediaDownload": {
+    "description": "The button that agrees to a large download on mobile data."
+  },
+  "chatMediaFailed": "The download stopped. Tap to go on.",
+  "@chatMediaFailed": {
+    "description": "Shown when a download stopped. Tapping the tile again goes on from where it stopped."
+  },
+  "chatMediaHashFailed": "The download did not match. Try again.",
+  "@chatMediaHashFailed": {
+    "description": "Shown when a downloaded file did not match the Mac's copy."
+  },
+  "chatMediaKindAudio": "Sound",
+  "@chatMediaKindAudio": {
+    "description": "The kind of a media item on its tile in the chat: a sound or voice clip."
+  },
+  "chatMediaKindFile": "File",
+  "@chatMediaKindFile": {
+    "description": "The kind of a media item on its tile in the chat: any other file."
+  },
+  "chatMediaKindImage": "Picture",
+  "@chatMediaKindImage": {
+    "description": "The kind of a media item on its tile in the chat: a picture."
+  },
+  "chatMediaKindVideo": "Video",
+  "@chatMediaKindVideo": {
+    "description": "The kind of a media item on its tile in the chat: a video clip."
+  },
+  "chatMediaMobileAsk": "This file is {size}. Download it on mobile data?",
+  "@chatMediaMobileAsk": {
+    "description": "Asked before a large download on mobile data. $size is the file size, like 24.0 MB.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "chatMediaNotNow": "Not Now",
+  "@chatMediaNotNow": {
+    "description": "The button that turns down a large download on mobile data."
+  },
+  "chatMediaOpen": "Open {name}",
+  "@chatMediaOpen": {
+    "description": "Read aloud for a media tile; tapping downloads the file and opens it.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chatMediaProgress": "Downloading, {percent}%",
+  "@chatMediaProgress": {
+    "description": "Read aloud while a media file downloads. $percent is how much has arrived, like 40.",
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatMediaSaved": "Saved {name} to the app's files",
+  "@chatMediaSaved": {
+    "description": "Shown after a file that can't be shown on the phone is saved. $name is the file name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "chatModelChip": "Model",
   "@chatModelChip": {
     "description": "The Model button in the Chat composer, before a model is known."

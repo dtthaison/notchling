@@ -5,9 +5,9 @@ use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::assistant::{
-    approve_request, clear_foreign_request, drop_request, forget_request, journal_steps,
-    preview_shown, skill_remove_request, skill_toggle_request, soul_revert_request, undo_request,
-    Fact, Page,
+    approve_request, clear_foreign_request, drop_request, forget_request, journal_steps, kind_word,
+    media_pin_request, media_remove_request, media_tiles, preview_shown, size_words,
+    skill_remove_request, skill_toggle_request, soul_revert_request, undo_request, Fact, Page,
 };
 use super::assistant_page::{
     can_revert, can_save_soul, can_say, core_title, current_version, fill_line, gauge_ink,
@@ -50,7 +50,99 @@ impl AssistantView {
             Tab::Memory => self.memory_tab(page, a, cx),
             Tab::Skills => self.skills_tab(page, a, cx),
             Tab::Journal => self.journal_tab(page, a, cx),
+            Tab::Media => self.media_tab(page, a, cx),
         }
+    }
+
+    fn media_tab(&self, page: &Page, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let shelf = &page.media;
+        let mut out = div().flex().flex_col().gap(px(8.0)).child(
+            boxed(a)
+                .child(section(t::bots::assistant_tab_media(), a))
+                .child(label(
+                    &t::bots::assistant_media_storage(
+                        &size_words(shelf.used),
+                        &size_words(shelf.max),
+                    ),
+                    TypeRole::Meta,
+                    Ink::TextFaint,
+                    a,
+                )),
+        );
+        if shelf.items.is_empty() {
+            return out.child(boxed(a).child(label(
+                t::bots::assistant_media_empty(),
+                TypeRole::Body,
+                Ink::TextMuted,
+                a,
+            )));
+        }
+        for item in &shelf.items {
+            let (pin_row, gone_id) = (item.clone(), item.id.clone());
+            let pin = self.action_button(
+                format!("bots-assistant-media-pin-{}", item.id),
+                if item.pinned {
+                    t::bots::assistant_media_unpin()
+                } else {
+                    t::bots::assistant_media_pin()
+                },
+                ButtonKind::Secondary,
+                true,
+                a,
+                cx,
+                move |this| {
+                    this.page
+                        .as_ref()
+                        .map(|p| media_pin_request(&p.bot, &pin_row))
+                },
+            );
+            let remove = self.action_button(
+                format!("bots-assistant-media-remove-{}", item.id),
+                t::bots::assistant_media_remove(),
+                ButtonKind::Ghost,
+                true,
+                a,
+                cx,
+                move |this| {
+                    this.page
+                        .as_ref()
+                        .map(|p| media_remove_request(&p.bot, &gone_id))
+                },
+            );
+            let mut meta = vec![kind_word(&item.kind).to_string(), size_words(item.size)];
+            if item.ai_generated {
+                meta.push(t::bots::assistant_media_ai_generated().to_string());
+            }
+            if item.private {
+                meta.push(t::bots::assistant_media_private_label().to_string());
+            }
+            let name = if item.name.is_empty() {
+                item.id.as_str()
+            } else {
+                item.name.as_str()
+            };
+            let text = div()
+                .flex_1()
+                .min_w(px(160.0))
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(label(name, TypeRole::Label, Ink::Text, a))
+                .child(label(&meta.join(" · "), TypeRole::Meta, Ink::TextFaint, a));
+            out = out.child(
+                boxed(a).child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_start()
+                        .gap(px(8.0))
+                        .children(page.thumbs.get(&item.id).map(|b| thumb(&item.id, b, 40.0)))
+                        .child(text)
+                        .child(div().flex().gap(px(6.0)).child(pin).child(remove)),
+                ),
+            );
+        }
+        out
     }
 
     fn conversation(
@@ -108,6 +200,21 @@ impl AssistantView {
                     .child(wrap(&meta.join(" · "), TypeRole::Meta, Ink::TextMuted, a)),
             );
             c = c.child(label(&turn.text, TypeRole::Body, Ink::Text, a));
+            let tiles = media_tiles(turn, &page.media, t::bots::assistant_media_ai_generated());
+            if !tiles.is_empty() {
+                c = c.child(div().flex().flex_wrap().gap(px(6.0)).children(
+                    turn.media.iter().zip(tiles.iter()).map(|(id, tile)| {
+                        card(a)
+                            .px(px(8.0))
+                            .py(px(4.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .children(page.thumbs.get(id).map(|b| thumb(id, b, 32.0)))
+                            .child(label(tile, TypeRole::Meta, Ink::TextMuted, a))
+                    }),
+                ));
+            }
             if !turn.reply.is_empty() {
                 c = c.child(label(&turn.reply, TypeRole::Body, Ink::TextMuted, a));
             }
@@ -670,4 +777,32 @@ impl AssistantView {
         }
         c
     }
+}
+
+thread_local! {
+    static THUMBS: std::cell::RefCell<std::collections::HashMap<(String, usize), std::sync::Arc<gpui::Image>>> =
+        Default::default();
+}
+
+fn thumb(id: &str, bytes: &[u8], side: f32) -> gpui::Img {
+    let key = (id.to_owned(), bytes.len());
+    let image = THUMBS.with(|t| {
+        let mut t = t.borrow_mut();
+        if t.len() > 4 * super::assistant::THUMBS_SHOWN {
+            t.clear();
+        }
+        t.entry(key)
+            .or_insert_with(|| {
+                std::sync::Arc::new(gpui::Image::from_bytes(
+                    gpui::ImageFormat::Webp,
+                    bytes.to_vec(),
+                ))
+            })
+            .clone()
+    });
+    gpui::img(image)
+        .size(px(side))
+        .flex_none()
+        .rounded(px(4.0))
+        .object_fit(gpui::ObjectFit::Cover)
 }

@@ -1,4 +1,8 @@
+use std::collections::BTreeMap;
+
+use notchling_engine::bots::personal::media::from_base64;
 use notchling_local_api::ops;
+use notchling_locale as t;
 use serde_json::{json, Value};
 
 use crate::acting::Request;
@@ -46,6 +50,7 @@ pub struct TurnRow {
     pub moved_from: String,
     pub moved_until: Option<i64>,
     pub back: bool,
+    pub media: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -89,6 +94,153 @@ pub struct Page {
     pub memory: Memory,
     pub skills: Vec<SkillRow>,
     pub journal: Vec<String>,
+    pub media: MediaShelf,
+    pub thumbs: BTreeMap<String, Vec<u8>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MediaRow {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub size: u64,
+    pub ai_generated: bool,
+    pub pinned: bool,
+    pub private: bool,
+    pub thumb: bool,
+}
+
+pub const THUMBS_SHOWN: usize = 24;
+pub const THUMB_SIZE: u64 = 256;
+
+pub fn thumb_request(bot: &BotRow, id: &str) -> Request {
+    let mut a = with(bot, "id", json!(id));
+    a["size"] = json!(THUMB_SIZE);
+    request(ops::BOTS_MEDIA_THUMB, a)
+}
+
+pub fn thumb_ids(turns: &[TurnRow], shelf: &MediaShelf) -> Vec<String> {
+    let has_thumb = |id: &str| shelf.items.iter().any(|i| i.id == id && i.thumb);
+    let mut out: Vec<String> = Vec::new();
+    let said = turns.iter().rev().flat_map(|t| t.media.iter().cloned());
+    let kept = shelf.items.iter().map(|i| i.id.clone());
+    for id in said.chain(kept) {
+        if out.len() >= THUMBS_SHOWN {
+            break;
+        }
+        if has_thumb(&id) && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+pub fn thumbs(
+    read: &dyn Fn(&Request) -> Result<Value, String>,
+    bot: &BotRow,
+    ids: &[String],
+    had: &BTreeMap<String, Vec<u8>>,
+) -> BTreeMap<String, Vec<u8>> {
+    ids.iter()
+        .take(THUMBS_SHOWN)
+        .filter_map(|id| {
+            if let Some(bytes) = had.get(id) {
+                return Some((id.clone(), bytes.clone()));
+            }
+            let v = read(&thumb_request(bot, id)).ok()?;
+            let bytes = v
+                .get("data")
+                .and_then(Value::as_str)
+                .and_then(from_base64)?;
+            Some((id.clone(), bytes))
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MediaShelf {
+    pub items: Vec<MediaRow>,
+    pub used: u64,
+    pub max: u64,
+}
+
+pub fn media_request(bot: &BotRow) -> Request {
+    request(ops::BOTS_MEDIA_LIST, args(bot))
+}
+
+pub fn media_pin_request(bot: &BotRow, row: &MediaRow) -> Request {
+    let mut a = with(bot, "id", json!(row.id));
+    a["pinned"] = json!(!row.pinned);
+    request(ops::BOTS_MEDIA_PIN, a)
+}
+
+pub fn media_remove_request(bot: &BotRow, id: &str) -> Request {
+    request(ops::BOTS_MEDIA_REMOVE, with(bot, "id", json!(id)))
+}
+
+pub fn media(v: &Value) -> MediaShelf {
+    let flag = |s: &Value, k: &str| s.get(k).and_then(Value::as_bool) == Some(true);
+    MediaShelf {
+        items: rows(v, "items")
+            .map(|s| MediaRow {
+                id: text(s, "id"),
+                kind: text(s, "kind"),
+                name: text(s, "name"),
+                size: s.get("size").and_then(Value::as_u64).unwrap_or(0),
+                ai_generated: flag(s, "aiGenerated"),
+                pinned: flag(s, "pinned"),
+                private: flag(s, "private"),
+                thumb: s.get("thumbId").is_some_and(|v| !v.is_null()),
+            })
+            .collect(),
+        used: v.get("usedBytes").and_then(Value::as_u64).unwrap_or(0),
+        max: v.get("maxBytes").and_then(Value::as_u64).unwrap_or(0),
+    }
+}
+
+pub fn kind_word(kind: &str) -> &'static str {
+    match kind {
+        "image" => t::bots::assistant_media_kind_image(),
+        "audio" => t::bots::assistant_media_kind_audio(),
+        "video" => t::bots::assistant_media_kind_video(),
+        _ => t::bots::assistant_media_kind_file(),
+    }
+}
+
+pub fn media_tiles(turn: &TurnRow, shelf: &MediaShelf, ai: &str) -> Vec<String> {
+    turn.media
+        .iter()
+        .map(|id| match shelf.items.iter().find(|i| &i.id == id) {
+            Some(i) => {
+                let name = if i.name.is_empty() { &i.id } else { &i.name };
+                let mut parts = vec![
+                    name.clone(),
+                    kind_word(&i.kind).to_string(),
+                    size_words(i.size),
+                ];
+                if i.ai_generated {
+                    parts.push(ai.to_string());
+                }
+                parts.join(" · ")
+            }
+            None => id.clone(),
+        })
+        .collect()
+}
+
+pub fn size_words(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut n = bytes as f64;
+    let mut unit = 0;
+    while n >= 1000.0 && unit < UNITS.len() - 1 {
+        n /= 1000.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{n:.1} {}", UNITS[unit])
+    }
 }
 
 fn args(bot: &BotRow) -> Value {
@@ -282,6 +434,16 @@ pub fn turns(v: &Value) -> Vec<TurnRow> {
             moved_from: text(t, "movedFrom"),
             moved_until: t.get("movedUntil").and_then(Value::as_i64),
             back: t.get("back").and_then(Value::as_bool) == Some(true),
+            media: t
+                .get("media")
+                .and_then(Value::as_array)
+                .map(|m| {
+                    m.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
         .collect()
 }
@@ -364,20 +526,33 @@ pub fn journal(v: &Value) -> Vec<String> {
 pub fn fetch(
     read: &dyn Fn(&Request) -> Result<Value, String>,
 ) -> Result<(Personal, Option<Page>), String> {
+    fetch_with(read, &BTreeMap::new())
+}
+
+pub fn fetch_with(
+    read: &dyn Fn(&Request) -> Result<Value, String>,
+    had: &BTreeMap<String, Vec<u8>>,
+) -> Result<(Personal, Option<Page>), String> {
     let get = |r: Request| read(&r).map_err(|e| format!("{}: {e}", r.op));
     let list = personal(&get(list_request())?);
     let Some(bot) = assistant(&list).cloned() else {
         return Ok((list, None));
     };
     let said = get(turns_request(&bot))?;
+    let turned = turns(&said);
+    let shelf = read(&media_request(&bot))
+        .map(|v| media(&v))
+        .unwrap_or_default();
     let page = Page {
-        turns: turns(&said),
+        thumbs: thumbs(read, &bot, &thumb_ids(&turned, &shelf), had),
+        turns: turned,
         current_from: current_from(&said),
         soul_text: text(&get(soul_request(&bot))?, "text"),
         soul_versions: soul_versions(&get(soul_history_request(&bot))?),
         memory: memory(&get(memory_request(&bot))?),
         skills: skills(&get(skills_request(&bot))?),
         journal: journal(&get(journal_request(&bot, None))?),
+        media: shelf,
         bot,
     };
     Ok((list, Some(page)))

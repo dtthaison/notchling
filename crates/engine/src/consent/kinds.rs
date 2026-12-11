@@ -80,6 +80,8 @@ pub enum BotChangeAction {
     ForgetAbout,
     ForgetAll,
     Notes,
+    MediaRemove,
+    MediaPin,
 }
 
 impl BotChangeAction {
@@ -103,6 +105,8 @@ impl BotChangeAction {
             Self::ForgetAbout => "consent-bots-forget-about",
             Self::ForgetAll => "consent-bots-forget-all",
             Self::Notes => "consent-bots-notes",
+            Self::MediaRemove => "consent-bots-media-remove",
+            Self::MediaPin => "consent-bots-media-pin",
         }
     }
 }

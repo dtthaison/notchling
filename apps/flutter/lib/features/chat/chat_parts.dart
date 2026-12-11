@@ -8,6 +8,7 @@ import '../../core/protocol/models.dart';
 import '../../l10n/app_localizations.dart';
 import '../../core/net/bridge_client.dart';
 import '../connection/bridge_errors.dart';
+import 'chat_media.dart';
 import 'chat_pictures.dart';
 import 'code_highlight.dart';
 import 'markdown_text.dart';
@@ -99,6 +100,7 @@ class UserBubble extends StatelessWidget {
                   images: message.images,
                   alignEnd: true,
                 ),
+                MediaTiles(media: message.media, alignEnd: true),
               ],
             ),
           ),
@@ -176,6 +178,7 @@ class AssistantCard extends StatelessWidget {
           ),
           if (message.text.isNotEmpty) MarkdownText(message.text),
           MessagePictures(sessionId: sessionId, images: message.images),
+          MediaTiles(media: message.media),
         ],
       ),
       ),

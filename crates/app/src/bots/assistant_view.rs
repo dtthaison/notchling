@@ -17,7 +17,7 @@ use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::assistant::{
-    fetch, install_request, journal, journal_request, new_chat_request, pause_request,
+    fetch_with, install_request, journal, journal_request, new_chat_request, pause_request,
     remove_broken_request, say_request, skill_confirm_request, skill_preview,
     skill_preview_request, soul_save_request, stop_request, JournalPick, Page, Personal,
     SkillPreview,
@@ -152,10 +152,15 @@ impl AssistantView {
             return;
         }
         self.busy = true;
+        let had = self
+            .page
+            .as_ref()
+            .map(|p| p.thumbs.clone())
+            .unwrap_or_default();
         cx.spawn(async move |this, cx| {
             let reply = cx
                 .background_executor()
-                .spawn(async move { fetch(&|request| actions.read(request)) })
+                .spawn(async move { fetch_with(&|request| actions.read(request), &had) })
                 .await;
             this.update(cx, |view, cx| {
                 view.busy = false;

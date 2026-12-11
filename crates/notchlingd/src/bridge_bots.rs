@@ -49,8 +49,67 @@ pub fn call(
             }))
         }
         "bots.stopAll" => stop_all(personal),
+        "media.list" => {
+            let mut a = scoped(args);
+            if let Some(kind) = args.get("kind").filter(|v| v.is_string()) {
+                a["kind"] = kind.clone();
+            }
+            let got = run(personal, ops::BOTS_MEDIA_LIST, &a)?;
+            let items: Vec<Value> = got["items"]
+                .as_array()
+                .map(|rows| rows.iter().map(media_ref).collect())
+                .unwrap_or_default();
+            Ok(json!({
+                "bot": got["bot"],
+                "items": items,
+                "usedBytes": got["usedBytes"],
+                "maxBytes": got["maxBytes"],
+            }))
+        }
+        "media.thumb" | "media.get" => {
+            let mut a = scoped(args);
+            a["id"] = args["mediaId"].clone();
+            for key in ["size", "offset", "length"] {
+                if let Some(n) = args.get(key).filter(|v| v.is_u64()) {
+                    a[key] = n.clone();
+                }
+            }
+            let inner = if op == "media.thumb" {
+                ops::BOTS_MEDIA_THUMB
+            } else {
+                ops::BOTS_MEDIA_READ
+            };
+            let mut got = run(personal, inner, &a)?;
+            if let Some(map) = got.as_object_mut() {
+                if let Some(id) = map.remove("id") {
+                    map.insert("mediaId".into(), id);
+                }
+            }
+            Ok(got)
+        }
         other => Err(BridgeFailure::invalid(format!("No such op \"{other}\"."))),
     }
+}
+
+fn media_ref(item: &Value) -> Value {
+    let mut out = serde_json::Map::new();
+    for key in [
+        "id",
+        "kind",
+        "mime",
+        "size",
+        "width",
+        "height",
+        "durationMs",
+        "thumbId",
+        "name",
+        "aiGenerated",
+    ] {
+        if let Some(v) = item.get(key).filter(|v| !v.is_null()) {
+            out.insert(key.into(), v.clone());
+        }
+    }
+    Value::Object(out)
 }
 
 fn memory(personal: &PersonalOps, args: &Value) -> Result<Value, BridgeFailure> {

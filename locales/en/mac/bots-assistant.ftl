@@ -46,6 +46,20 @@ bots-assistant-tab-soul = Soul
 bots-assistant-tab-memory = Memory
 bots-assistant-tab-skills = Skills
 bots-assistant-tab-journal = Journal
+# The Assistant page tab that lists the pictures, clips, sounds and files the bot keeps.
+bots-assistant-tab-media = Media
+# Shown in the Media tab when the bot keeps nothing yet.
+bots-assistant-media-empty = No pictures, clips or files yet.
+# The storage line in the Media tab. $used and $max are sizes, like 12.0 MB and 5.0 GB.
+bots-assistant-media-storage = { $used } of { $max } used
+# Button: keep a media item past 30 days and the storage cap.
+bots-assistant-media-pin = Pin
+# Button: let a pinned media item go again.
+bots-assistant-media-unpin = Unpin
+# Button: delete a media item.
+bots-assistant-media-remove = Delete
+# Meta line on a private media item: agents can't read it.
+bots-assistant-media-private-label = Private
 
 ## Conversation
 
@@ -238,6 +252,35 @@ bots-assistant-digest-remembered = { $count ->
     [one] Remembered 1 thing
    *[other] Remembered { $count } things
 }
+
+# A label on a picture, clip or sound a generator made. Shown on media tiles, pages and action cards.
+bots-assistant-media-ai-generated = AI-generated
+# The kind of a media item, shown on its tile and in the Media tab.
+bots-assistant-media-kind-image = Picture
+# The kind of a media item: a sound or voice clip.
+bots-assistant-media-kind-audio = Sound
+# The kind of a media item: a video clip.
+bots-assistant-media-kind-video = Video
+# The kind of a media item: any other file, like a PDF.
+bots-assistant-media-kind-file = File
+# Refused when a message names more media items than it may carry. $count is the most it takes.
+bots-assistant-media-too-many = A message takes at most { $count } media items.
+# Usage error when the media list is not a list of media ids.
+bots-assistant-media-ids = media is a list of media ids
+# Usage error when the kind filter is unknown.
+bots-assistant-media-kind-usage = kind is image, audio, video or file
+# Refused when a bot already keeps as many pages as it may. $count is the most it keeps.
+bots-assistant-pages-full = This bot keeps { $count } pages already. Remove one first.
+
+# Refused when the bot's pages already hold as much media as they may. $mb is that amount in megabytes, like 256.
+bots-assistant-pages-hold-full = Pages may hold at most { $mb } MB of media. Remove a page first.
+
+# Names a page on the card that asks to delete it. $title is the page's title.
+bots-assistant-page-named = Page: { $title }
+# The line under a local page's title. $bot is the bot's title, like Assistant.
+bots-assistant-page-made-by = Made by { $bot }
+# The bot refused to give an agent a private media item; the owner can fetch it.
+bots-assistant-media-private = This item is private. Open it in Notchling.
 # Error when a personal bot's recall index has no room left.
 bots-assistant-recall-full = This bot's recall index is full.
 # Error when one bot run used all the memory searches it may make.

@@ -151,6 +151,13 @@ pub fn shown(name: &str) -> Option<Shown> {
     let bot = list.bots[0].clone();
     let page = Page {
         bot,
+        thumbs: Default::default(),
+        media: super::assistant::media(&json!({"items": [
+            {"id": "m2", "kind": "image", "name": "heater-quote.png", "size": 840_000,
+             "aiGenerated": false, "pinned": true, "private": true},
+            {"id": "m1", "kind": "image", "name": "landlord-letter.webp", "size": 120_000,
+             "aiGenerated": true, "pinned": false, "private": false},
+        ], "usedBytes": 960_000, "maxBytes": 5_000_000_000_u64})),
         turns: turns(&json!({"turns": [
             {"id": "t3", "text": "Draft a reply to the landlord about the heater.",
              "state": if paused { "parked" } else { "running" }, "reply": "",
@@ -158,7 +165,7 @@ pub fn shown(name: &str) -> Option<Shown> {
              "brain": "codex:active", "movedFrom": "claude:work", "movedUntil": NOW_MS + HOUR},
             {"id": "t2", "text": "What waits for me today?", "state": "answered",
              "reply": "Two things: the Inbox has a review card, and the dentist is at 15:00.",
-             "started": NOW_MS - HOUR, "initiator": "owner", "note": "rebuilt"},
+             "started": NOW_MS - HOUR, "initiator": "owner", "note": "rebuilt", "media": ["m2"]},
             {"id": "t1", "text": "Summarise the build failures since Monday.", "state": "refused",
              "reply": "", "reason": "This needs the repository, which I may not read.",
              "started": NOW_MS - DAY, "initiator": "agent"},

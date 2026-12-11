@@ -6,6 +6,7 @@ pub mod digest;
 pub mod episodes;
 pub mod home;
 pub mod journal;
+pub mod media;
 pub mod memory;
 pub mod recall;
 pub mod reminders;

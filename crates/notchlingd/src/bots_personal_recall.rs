@@ -54,7 +54,7 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         ops::BOTS_MEMORY_REBUILD | ops::BOTS_MEMORY_NOTES_SET | ops::BOTS_MEMORY_FORGET => {
             Some(OpSpec::AGENT_ACTS)
         }
-        _ => None,
+        _ => super::media_ops::spec(op),
     }
 }
 
@@ -172,7 +172,7 @@ impl PersonalOps {
             ops::BOTS_MEMORY_NOTES => self.notes(caller, args),
             ops::BOTS_MEMORY_NOTES_SET => self.notes_set(caller, args),
             ops::BOTS_MEMORY_FORGET => self.memory_forget(caller, args),
-            _ => Err(bad("unknown op")),
+            _ => self.call_media(caller, op, args),
         }
     }
 
