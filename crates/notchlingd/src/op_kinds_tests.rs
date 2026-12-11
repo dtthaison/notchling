@@ -200,6 +200,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::DELIVERY_TRAIN_ASK,
     ops::CHECKS_APPROVAL_REQUEST,
     ops::CHECKS_RUN,
+    ops::CHECKS_EVALS_RUN,
     ops::CHECKS_CONFIG_APPROVE,
     ops::CHECKS_GATE_REQUEST,
     ops::CHECKS_GATE_SET,
