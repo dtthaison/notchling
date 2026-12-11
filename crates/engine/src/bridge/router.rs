@@ -265,6 +265,7 @@ impl Router {
             }
             "chat.get" => self.chat_get(body).map(|mut data| {
                 self.mark_stale(&mut data);
+                self.fill_media(&mut data);
                 data
             }),
             "viz.get" => self.viz_get(body),
