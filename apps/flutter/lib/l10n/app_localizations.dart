@@ -609,6 +609,18 @@ abstract class AppL10n {
   /// **'AI-generated'**
   String get chatMediaAi;
 
+  /// The button that agrees to a large download on mobile data.
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get chatMediaDownload;
+
+  /// Shown when a download stopped. Tapping the tile again goes on from where it stopped.
+  ///
+  /// In en, this message translates to:
+  /// **'The download stopped. Tap to go on.'**
+  String get chatMediaFailed;
+
   /// Shown when a downloaded file did not match the Mac's copy.
   ///
   /// In en, this message translates to:
@@ -620,6 +632,24 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'This file is {size}. Download it on mobile data?'**
   String chatMediaMobileAsk(String size);
+
+  /// The button that turns down a large download on mobile data.
+  ///
+  /// In en, this message translates to:
+  /// **'Not Now'**
+  String get chatMediaNotNow;
+
+  /// Read aloud for a media tile; tapping downloads the file and opens it.
+  ///
+  /// In en, this message translates to:
+  /// **'Open {name}'**
+  String chatMediaOpen(String name);
+
+  /// Shown after a file that can't be shown on the phone is saved. $name is the file name.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved {name} to the app\'s files'**
+  String chatMediaSaved(String name);
 
   /// The Model button in the Chat composer, before a model is known.
   ///

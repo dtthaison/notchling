@@ -351,3 +351,18 @@ chat-media-mobile-ask = This file is { $size }. Download it on mobile data?
 
 # Shown when a downloaded file did not match the Mac's copy.
 chat-media-hash-failed = The download did not match. Try again.
+
+# Read aloud for a media tile; tapping downloads the file and opens it.
+chat-media-open = Open { $name }
+
+# The button that agrees to a large download on mobile data.
+chat-media-download = Download
+
+# The button that turns down a large download on mobile data.
+chat-media-not-now = Not Now
+
+# Shown after a file that can't be shown on the phone is saved. $name is the file name.
+chat-media-saved = Saved { $name } to the app's files
+
+# Shown when a download stopped. Tapping the tile again goes on from where it stopped.
+chat-media-failed = The download stopped. Tap to go on.

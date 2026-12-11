@@ -57,6 +57,53 @@ void main() {
     expect(mediaSize(24000000), '24.0 MB');
   });
 
+  test('a stopped download goes on from where it stopped', () async {
+    const MediaRef m = MediaRef(
+      id: 'm1',
+      kind: 'audio',
+      mime: 'audio/mpeg',
+      size: 16,
+      name: 'a.mp3',
+      bot: 'assistant',
+    );
+    final MediaDownloads downloads = MediaDownloads(() => null);
+    final List<int> asked = <int>[];
+    final MediaPart whole = server(file, asked: asked);
+    bool dropped = false;
+    Future<Map<String, Object?>> flaky(int offset, int length) {
+      if (offset == 8 && !dropped) {
+        dropped = true;
+        throw const FormatException('dropped');
+      }
+      return whole(offset, length);
+    }
+
+    await expectLater(downloads.download(m, flaky), throwsA(isA<FormatException>()));
+    expect(downloads.held(m), 8);
+    expect(await downloads.download(m, flaky), file);
+    expect(asked, <int>[0, 4, 8, 12]);
+    expect(downloads.held(m), 0);
+  });
+
+  test('a bad hash drops the held bytes so the next try starts over', () async {
+    const MediaRef m = MediaRef(id: 'm2', kind: 'image', mime: 'image/png', size: 16, name: 'b.png', bot: 'assistant');
+    final MediaDownloads downloads = MediaDownloads(() => null);
+    await expectLater(
+      downloads.download(m, server(file, sha: sha256.convert(<int>[1]).toString())),
+      throwsA(isA<MediaHashMismatch>()),
+    );
+    expect(downloads.held(m), 0);
+  });
+
+  test('a saved file gets a safe name and only pictures open on the phone', () {
+    const MediaRef evil = MediaRef(id: 'm3', kind: 'document', mime: 'application/pdf', size: 1, name: '../../etc/pass wd?.pdf');
+    expect(mediaFileName(evil), 'pass wd_.pdf');
+    const MediaRef dot = MediaRef(id: 'm4', kind: 'document', mime: 'text/plain', size: 1, name: '.hidden');
+    expect(mediaFileName(dot), 'media-m4');
+    expect(opensOnPhone(evil), isFalse);
+    expect(opensOnPhone(const MediaRef(id: 'm5', kind: 'image', mime: 'image/png', size: 1, name: '')), isTrue);
+  });
+
   test('a message reads its media and an older one has none', () {
     final ChatMessage m = ChatMessage.fromJson(<String, Object?>{
       'id': 'x',

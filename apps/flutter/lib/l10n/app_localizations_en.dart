@@ -302,11 +302,30 @@ class AppL10nEn extends AppL10n {
   String get chatMediaAi => 'AI-generated';
 
   @override
+  String get chatMediaDownload => 'Download';
+
+  @override
+  String get chatMediaFailed => 'The download stopped. Tap to go on.';
+
+  @override
   String get chatMediaHashFailed => 'The download did not match. Try again.';
 
   @override
   String chatMediaMobileAsk(String size) {
     return 'This file is $size. Download it on mobile data?';
+  }
+
+  @override
+  String get chatMediaNotNow => 'Not Now';
+
+  @override
+  String chatMediaOpen(String name) {
+    return 'Open $name';
+  }
+
+  @override
+  String chatMediaSaved(String name) {
+    return 'Saved $name to the app\'s files';
   }
 
   @override
