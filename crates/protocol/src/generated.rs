@@ -191,6 +191,22 @@ pub struct SessionBot {
     pub paused: bool,
 }
 
+/// The last answer of Gate on Stop for this session: the project's fast checks run when the agent ends a turn. Sent only when the project has the gate on and it answered. Additive: an older Mac sends none, an older phone ignores it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionGate {
+    /// pass, block (the checks failed and the agent was sent back) or gave_up (they failed maxRetries times; an Inbox card asks the user).
+    pub verdict: String,
+    /// A short summary of the failing checks, when not pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Failed attempts in this turn chain.
+    #[serde(default)]
+    pub attempts: i64,
+    /// When the gate answered, ISO 8601.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+}
+
 /// Whether the Mac can take a view-only session over. Only on view-only sessions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Takeover {
@@ -297,6 +313,8 @@ pub struct Session {
     pub folder_gone: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot: Option<SessionBot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate: Option<SessionGate>,
 }
 
 fn default_session_tool() -> String {
@@ -2687,6 +2705,7 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "PromptQuestion" => round::<PromptQuestion>(value),
         "Prompt" => round::<Prompt>(value),
         "SessionBot" => round::<SessionBot>(value),
+        "SessionGate" => round::<SessionGate>(value),
         "Takeover" => round::<Takeover>(value),
         "SessionNode" => round::<SessionNode>(value),
         "LastMessage" => round::<LastMessage>(value),

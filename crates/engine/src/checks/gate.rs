@@ -1,0 +1,381 @@
+use super::config::sha256_hex;
+use super::runner::{RunResult, StepResult, Verdict};
+use notchling_locale as t;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub const FILE: &str = "checks/gate.json";
+pub const MAX_RETRIES: u32 = 3;
+pub const RETRIES_RANGE: (u32, u32) = (1, 5);
+pub const BUDGET_SECONDS: u64 = 60;
+pub const BUDGET_RANGE: (u64, u64) = (10, 240);
+pub const HOOK_SLACK_SECONDS: u64 = 5;
+pub const SLOT_SLACK_SECONDS: u64 = 15;
+pub const MAX_REASON: usize = 600;
+pub const MAX_SESSIONS: usize = 512;
+pub const MAX_PROJECTS: usize = 2_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OnTimeout {
+    #[default]
+    Pass,
+    Block,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGate {
+    pub on: bool,
+    #[serde(default = "default_retries")]
+    pub max_retries: u32,
+    #[serde(default)]
+    pub on_timeout: OnTimeout,
+    #[serde(default)]
+    pub headless: bool,
+}
+
+fn default_retries() -> u32 {
+    MAX_RETRIES
+}
+
+impl Default for ProjectGate {
+    fn default() -> Self {
+        ProjectGate {
+            on: false,
+            max_retries: MAX_RETRIES,
+            on_timeout: OnTimeout::Pass,
+            headless: false,
+        }
+    }
+}
+
+impl ProjectGate {
+    pub fn retries(&self) -> u32 {
+        self.max_retries.clamp(RETRIES_RANGE.0, RETRIES_RANGE.1)
+    }
+}
+
+pub fn budget_seconds(set_budget: Option<u64>) -> u64 {
+    set_budget
+        .unwrap_or(BUDGET_SECONDS)
+        .clamp(BUDGET_RANGE.0, BUDGET_RANGE.1)
+}
+
+pub struct GateSettings {
+    path: PathBuf,
+    lock: Mutex<()>,
+}
+
+impl GateSettings {
+    pub fn new(data_dir: &Path) -> GateSettings {
+        GateSettings {
+            path: data_dir.join(FILE),
+            lock: Mutex::new(()),
+        }
+    }
+
+    fn read(&self) -> BTreeMap<String, ProjectGate> {
+        std::fs::read(&self.path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn all(&self) -> BTreeMap<String, ProjectGate> {
+        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.read()
+    }
+
+    pub fn get(&self, project: &str) -> ProjectGate {
+        self.all().remove(project).unwrap_or_default()
+    }
+
+    pub fn put(&self, project: &str, gate: ProjectGate) -> Result<(), String> {
+        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rows = self.read();
+        if !gate.on && is_plain(&gate) {
+            rows.remove(project);
+        } else {
+            rows.insert(project.to_string(), gate);
+        }
+        if rows.len() > MAX_PROJECTS {
+            return Err("too many projects with a gate".to_string());
+        }
+        let dir = self
+            .path
+            .parent()
+            .ok_or_else(|| "no folder for the gate".to_string())?;
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let text = serde_json::to_vec_pretty(&rows).map_err(|e| e.to_string())?;
+        let tmp = self.path.with_extension("json.tmp");
+        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
+    }
+}
+
+fn is_plain(gate: &ProjectGate) -> bool {
+    let plain = ProjectGate::default();
+    gate.max_retries == plain.max_retries
+        && gate.on_timeout == plain.on_timeout
+        && gate.headless == plain.headless
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PassReason {
+    Off,
+    Paused,
+    Headless,
+    NoConfig,
+    NotApproved,
+    HashChanged,
+    NoSandbox,
+    Unchanged,
+    RetriesSpent,
+    Timeout,
+    Busy,
+    Green,
+    GaveUp,
+}
+
+impl PassReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PassReason::Off => "off",
+            PassReason::Paused => "paused",
+            PassReason::Headless => "headless",
+            PassReason::NoConfig => "no_config",
+            PassReason::NotApproved => "not_approved",
+            PassReason::HashChanged => "hash_changed",
+            PassReason::NoSandbox => "no_sandbox",
+            PassReason::Unchanged => "unchanged",
+            PassReason::RetriesSpent => "retries_spent",
+            PassReason::Timeout => "timeout",
+            PassReason::Busy => "busy",
+            PassReason::Green => "green",
+            PassReason::GaveUp => "gave_up",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Pass(PassReason),
+    Block {
+        reason: String,
+        attempt: u32,
+        fingerprint: String,
+    },
+    GaveUp {
+        summary: String,
+        attempts: u32,
+        card: bool,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Chain {
+    pub attempts: u32,
+    pub last_fingerprint: Option<String>,
+    pub last_summary: Option<String>,
+    pub carded: bool,
+    pub paused: bool,
+    #[serde(skip)]
+    pub fresh: bool,
+    pub tree: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct GateBook {
+    chains: BTreeMap<String, Chain>,
+    order: Vec<String>,
+}
+
+impl GateBook {
+    pub fn chain(&self, session: &str) -> Option<&Chain> {
+        self.chains.get(session)
+    }
+
+    fn entry(&mut self, session: &str) -> &mut Chain {
+        if !self.chains.contains_key(session) {
+            if self.chains.len() >= MAX_SESSIONS && !self.order.is_empty() {
+                let oldest = self.order.remove(0);
+                self.chains.remove(&oldest);
+            }
+            self.order.push(session.to_string());
+        }
+        self.chains.entry(session.to_string()).or_default()
+    }
+
+    pub fn pause(&mut self, session: &str, paused: bool) {
+        self.entry(session).paused = paused;
+    }
+
+    pub fn begin(&mut self, session: &str, stop_hook_active: bool, max: u32) -> Option<PassReason> {
+        let chain = self.entry(session);
+        if chain.paused {
+            return Some(PassReason::Paused);
+        }
+        if !stop_hook_active {
+            chain.fresh = true;
+            return None;
+        }
+        if chain.attempts >= max {
+            return Some(PassReason::RetriesSpent);
+        }
+        None
+    }
+
+    pub fn unchanged(&mut self, session: &str, tree: &str) -> bool {
+        let chain = self.entry(session);
+        chain.tree.as_deref() == Some(tree) && chain.attempts == 0
+    }
+
+    pub fn passed_at(&mut self, session: &str, tree: &str) {
+        self.entry(session).tree = Some(tree.to_string());
+    }
+
+    pub fn record(&mut self, session: &str, result: &RunResult, max: u32) -> Outcome {
+        let chain = self.entry(session);
+        if result.verdict == Verdict::Pass || result.verdict == Verdict::Skipped {
+            let paused = chain.paused;
+            let tree = chain.tree.take();
+            *chain = Chain {
+                paused,
+                tree,
+                ..Chain::default()
+            };
+            return Outcome::Pass(PassReason::Green);
+        }
+        chain.tree = None;
+        let summary = summary(result);
+        let print = fingerprint(result);
+        if chain.fresh && chain.last_fingerprint.as_deref() != Some(print.as_str()) {
+            chain.attempts = 0;
+            chain.carded = false;
+        }
+        chain.fresh = false;
+        chain.attempts += 1;
+        chain.last_fingerprint = Some(print.clone());
+        chain.last_summary = Some(summary.clone());
+        if chain.attempts >= max {
+            let card = !chain.carded;
+            chain.carded = true;
+            return Outcome::GaveUp {
+                summary,
+                attempts: chain.attempts,
+                card,
+            };
+        }
+        Outcome::Block {
+            reason: summary,
+            attempt: chain.attempts,
+            fingerprint: print,
+        }
+    }
+
+    pub fn timed_out(
+        &mut self,
+        session: &str,
+        on_timeout: OnTimeout,
+        budget: u64,
+        max: u32,
+    ) -> Outcome {
+        if on_timeout == OnTimeout::Pass {
+            return Outcome::Pass(PassReason::Timeout);
+        }
+        let chain = self.entry(session);
+        chain.fresh = false;
+        chain.attempts += 1;
+        if chain.attempts >= max {
+            return Outcome::Pass(PassReason::Timeout);
+        }
+        Outcome::Block {
+            reason: t::inbox::checks_gate_unfinished(&budget.to_string()),
+            attempt: chain.attempts,
+            fingerprint: "timeout".to_string(),
+        }
+    }
+}
+
+fn failing(result: &RunResult) -> impl Iterator<Item = &StepResult> {
+    result
+        .steps
+        .iter()
+        .filter(|s| s.verdict != Verdict::Pass && s.verdict != Verdict::Skipped)
+}
+
+fn verdict_word(v: Verdict) -> &'static str {
+    match v {
+        Verdict::Pass => t::inbox::checks_gate_passed(),
+        Verdict::Fail => t::inbox::checks_gate_step_failed(),
+        Verdict::Timeout => t::inbox::checks_gate_timed_out(),
+        Verdict::Error => t::inbox::checks_gate_could_not_run(),
+        Verdict::Skipped => t::inbox::checks_gate_skipped(),
+    }
+}
+
+fn last_line(output: &str) -> Option<&str> {
+    output.lines().rev().map(str::trim).find(|l| !l.is_empty())
+}
+
+pub fn summary(result: &RunResult) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for step in failing(result) {
+        let mut part = t::inbox::checks_gate_step(&step.id, verdict_word(step.verdict));
+        if let Some(line) = last_line(&step.output) {
+            part.push_str(": ");
+            part.push_str(line);
+        }
+        parts.push(part);
+    }
+    if parts.is_empty() {
+        parts.push(t::inbox::checks_gate_step(
+            &result.set,
+            verdict_word(result.verdict),
+        ));
+    }
+    let mut text = t::inbox::checks_gate_failed(&parts.join("; "));
+    if text.len() > MAX_REASON {
+        let mut cut = MAX_REASON;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        text.truncate(cut);
+        text.push('…');
+    }
+    text
+}
+
+fn normalize(line: &str) -> String {
+    line.chars()
+        .map(|c| if c.is_ascii_digit() { '0' } else { c })
+        .collect()
+}
+
+pub fn fingerprint(result: &RunResult) -> String {
+    let mut text = String::new();
+    for step in failing(result) {
+        text.push_str(&step.id);
+        text.push('\u{1f}');
+        text.push_str(verdict_word(step.verdict));
+        text.push('\u{1f}');
+        if let Some(line) = last_line(&step.output) {
+            text.push_str(&normalize(line));
+        }
+        text.push('\u{1e}');
+    }
+    sha256_hex(text.as_bytes())[..16].to_string()
+}
+
+pub fn block_json(reason: &str) -> serde_json::Value {
+    serde_json::json!({"decision": "block", "reason": reason})
+}
+
+#[cfg(test)]
+#[path = "gate_tests.rs"]
+mod gate_tests;

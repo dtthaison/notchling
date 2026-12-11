@@ -3,8 +3,8 @@ use notchling_protocol::generated as wire;
 use std::collections::BTreeMap;
 
 pub use wire::{
-    ChatMessage, ClusterMachine, Command, Facts, LastMessage, Limit, PromptQuestion, SessionNode,
-    SessionState, Subagent, VizSpec,
+    ChatMessage, ClusterMachine, Command, Facts, LastMessage, Limit, PromptQuestion, SessionGate,
+    SessionNode, SessionState, Subagent, VizSpec,
 };
 
 pub const ALIVE_REASON: &str =
@@ -97,6 +97,7 @@ pub struct Session {
     pub node: Option<SessionNode>,
     pub folder_gone: bool,
     pub bot: Option<wire::SessionBot>,
+    pub gate: Option<wire::SessionGate>,
 }
 
 impl Session {
@@ -128,6 +129,7 @@ impl Session {
             node: None,
             folder_gone: false,
             bot: None,
+            gate: None,
         }
     }
 
@@ -164,6 +166,7 @@ impl Session {
             node: self.node.clone(),
             folder_gone: self.folder_gone.then_some(true),
             bot: self.bot.clone(),
+            gate: self.gate.clone(),
         }
     }
 }

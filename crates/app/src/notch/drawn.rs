@@ -22,6 +22,7 @@ pub struct Drawn {
     inbox_unread: usize,
     blocking: BlockingCards,
     message_needs: Vec<String>,
+    gate_failed: Vec<String>,
     asks: Vec<(String, AskCard)>,
     ages: Vec<String>,
 }
@@ -44,6 +45,8 @@ impl NotchModel {
         answered.sort();
         let mut message_needs: Vec<_> = self.message_needs.iter().cloned().collect();
         message_needs.sort();
+        let mut gate_failed: Vec<_> = self.gate_failed.iter().cloned().collect();
+        gate_failed.sort();
         let mut asks: Vec<_> = self
             .ask_cards
             .iter()
@@ -65,6 +68,7 @@ impl NotchModel {
             inbox_unread: self.inbox_unread,
             blocking: self.blocking.clone(),
             message_needs,
+            gate_failed,
             asks,
             ages: self
                 .agents

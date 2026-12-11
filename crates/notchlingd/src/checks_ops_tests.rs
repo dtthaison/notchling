@@ -31,7 +31,7 @@ fn both_ops_are_agent_reads() {
         let spec = checks.spec(op).map(|s| (s.tier, s.acts));
         assert_eq!(spec, Some((Tier::Agent, false)), "{op}");
     }
-    assert!(checks.spec("checks.gate.request").is_none());
+    assert!(checks.spec("checks.gate.unknown").is_none());
 }
 
 #[test]

@@ -94,6 +94,7 @@ pub struct DaemonSources {
     pub every: Arc<EverySession>,
     pub cluster: Arc<PhoneCluster>,
     pub projects_dir: PathBuf,
+    pub gate: crate::checks_gate_run::GateBoard,
 }
 
 fn agents_of(list: &Value) -> Vec<Agent> {
@@ -126,6 +127,11 @@ impl Sources for DaemonSources {
                 session.bot = serde_json::from_value(badge.clone()).ok();
             }
         }
+        let board = lock(&self.gate);
+        for session in &mut sessions {
+            session.gate = board.get(&session.id).cloned();
+        }
+        drop(board);
         sessions
     }
 

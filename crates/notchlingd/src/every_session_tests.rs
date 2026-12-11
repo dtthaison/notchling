@@ -201,6 +201,7 @@ pub(crate) fn sources(
         every,
         cluster: crate::bridge_cluster::PhoneCluster::none(),
         projects_dir: dir.join("projects"),
+        gate: Default::default(),
     }
 }
 

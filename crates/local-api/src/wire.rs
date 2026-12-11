@@ -340,6 +340,14 @@ pub mod ops {
     pub const CHECKS_CONFIG_GET: &str = "checks.config.get";
     pub const CHECKS_CONFIG_APPROVE: &str = "checks.config.approve";
     pub const CHECKS_RUN: &str = "checks.run";
+    pub const CHECKS_GATE_REQUEST: &str = "checks.gate.request";
+    pub const CHECKS_GATE_STATUS: &str = "checks.gate.status";
+    pub const CHECKS_GATE_SET: &str = "checks.gate.set";
+    pub const CHECKS_GATE_PAUSE: &str = "checks.gate.pause";
+    pub const CHECKS_MISTAKES_LIST: &str = "checks.mistakes.list";
+    pub const CHECKS_MISTAKES_PROPOSE: &str = "checks.mistakes.propose";
+    pub const CHECKS_MISTAKES_RECORD: &str = "checks.mistakes.record";
+    pub const CHECKS_MISTAKES_ANSWER: &str = "checks.mistakes.answer";
     pub const CHECKS_APPROVAL_REQUEST: &str = "checks.approval.request";
     pub const DELIVERY_TRAIN_LOG: &str = "delivery.train.log";
     pub const DELIVERY_GATE_STATUS: &str = "delivery.gate.status";
@@ -410,6 +418,7 @@ pub mod topics {
     pub const SESSIONS_CHANGED: &str = "sessions.changed";
     pub const SESSIONS_REMOTE_SHELL: &str = "sessions.remote.shell";
     pub const SESSIONS_REMOTE_CODEX: &str = "sessions.remote.codex";
+    pub const CHECKS_GATE: &str = "checks.gate";
     pub const PROMPTS: &str = "prompts";
     pub const PROMPT_PENDING: &str = "prompt.pending";
     pub const PROMPT_RESOLVED: &str = "prompt.resolved";

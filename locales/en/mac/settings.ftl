@@ -545,6 +545,9 @@ settings-hook-guard-start = Tells the cost guard a helper started, so it can cou
 # What the cost guard hook when a helper stops does.
 settings-hook-guard-stop = Tells the cost guard a helper stopped, so it stops counting it.
 
+# What the Gate on Stop hook does when the agent ends a turn.
+settings-hook-gate-stop = Runs the fast checks of a project with Gate on Stop on when the agent ends a turn.
+
 # Shown above the hooks when the settings file was left alone because it is not valid JSON.
 settings-hooks-refused-invalid-json = { -brand-claude-code }'s settings.json was left alone: it isn't valid JSON.
 
@@ -1610,6 +1613,52 @@ settings-checks-not-applicable = Doesn't apply
 
 # Shown when the project had more files than are read.
 settings-checks-cut = Only the first 200,000 files were read.
+
+# Title of the per-project switch that runs the fast set when an agent ends a turn.
+settings-checks-gate-title = Gate on Stop
+
+# Under the Gate on Stop title. $retries is how many times the agent is sent back, from the project's setting.
+settings-checks-gate-intro = When an agent ends a turn, run this project's fast set. If it fails, the agent is sent back to fix it, at most { NUMBER($retries) } times.
+# Under the Gate on Stop title on Windows, where the hook cannot run.
+settings-checks-gate-unix-only = Gate on Stop works on macOS and Linux only.
+
+# Button that turns Gate on Stop on for the chosen project.
+settings-checks-gate-turn-on = Turn On
+
+# Button that turns Gate on Stop off for the chosen project.
+settings-checks-gate-turn-off = Turn Off
+
+# Shown when a project has the gate on but Claude Code's Stop hook isn't installed yet.
+settings-checks-gate-needs-hook = Install Hook in Settings > Agents to add the Stop hook.
+
+# Heading of the mistake ledger on the Checks page: failures that keep coming back.
+settings-checks-mistakes-title = Repeated Mistakes
+
+# Under that heading: what the list is.
+settings-checks-mistakes-intro = Failures from the gate, CI, reviews and the guard. When one repeats, an Inbox card offers to make it a check.
+
+# Shown when the project has no repeated mistakes.
+settings-checks-mistakes-none = No repeated mistakes yet.
+
+# One line under a mistake. $count is how often it failed in the last 14 days, $threshold how often it must fail before the card, $sessions in how many sessions.
+settings-checks-mistakes-count = { NUMBER($count) } of { NUMBER($threshold) } in { NUMBER($sessions) } sessions
+
+# A mistake's line: $count is the line above, $state one of the states below.
+settings-checks-mistakes-line = { $count } · { $state }
+
+# notchling checks mistakes, after a reply: $card is the Inbox card's id.
+settings-checks-mistakes-card = Card: { $card }
+
+# notchling checks mistakes, after Write It: $path is the builder brief's file.
+settings-checks-mistakes-brief = Brief: { $path }
+
+# The state of a mistake, shown after its count.
+settings-checks-mistakes-seen = Watching
+settings-checks-mistakes-proposed = Card raised
+settings-checks-mistakes-accepted = Builder writing it
+settings-checks-mistakes-ruled = Now a check
+settings-checks-mistakes-declined = Not now
+settings-checks-mistakes-never = Never
 
 # Under Check Sets when the project has no check file. .notchling/checks.json is a file name, kept as written.
 settings-checks-sets-none = This project has no .notchling/checks.json yet.

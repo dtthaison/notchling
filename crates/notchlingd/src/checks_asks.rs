@@ -277,9 +277,8 @@ impl Cited for ChecksAsks {
 pub fn wire(
     ops: crate::daemon_wiring::Ops,
     consent: Arc<ConsentOps>,
-    layout: &crate::layout::Layout,
+    checks: Arc<ChecksOps>,
 ) -> crate::daemon_wiring::Ops {
-    let checks = ChecksOps::for_layout(layout);
     let asks = ChecksAsks::new(consent, checks.clone());
     ops.with_group(checks)
         .with_group(asks.clone())

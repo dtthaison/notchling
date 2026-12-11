@@ -234,16 +234,18 @@ impl Train {
                     landing
                         .members
                         .iter()
-                        .map(|m| m.number)
-                        .collect::<Vec<u64>>(),
+                        .map(|m| (m.number, m.head.clone()))
+                        .collect::<Vec<(u64, String)>>(),
                     landing.sha.clone(),
                 )),
                 _ => None,
             };
             let was_held = state.holds.project.is_some();
             let first = state.advance(&config.train, observed);
-            if let Some((prs, sha)) = landing {
+            if let Some((members, sha)) = landing {
+                let prs: Vec<u64> = members.iter().map(|(n, _)| *n).collect();
                 let _ = history::landed(&self.data_dir, &project, now, &prs, &sha);
+                crate::checks_mistakes::note_landed(&self.data_dir, &project, &members);
                 self.tell(|notices| notices.landed(&project, &prs, &sha));
             }
             if let (false, Some(reason)) = (was_held, state.holds.project.clone()) {
@@ -272,6 +274,13 @@ impl Train {
                     }
                     Command::Eject(eject) => {
                         let _ = history::ejected(
+                            &self.data_dir,
+                            &project,
+                            now,
+                            eject.number,
+                            &eject.reason,
+                        );
+                        crate::checks_mistakes::note_ejected(
                             &self.data_dir,
                             &project,
                             now,
