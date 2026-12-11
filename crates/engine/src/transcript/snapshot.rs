@@ -261,12 +261,18 @@ impl SnapshotParser {
     }
 }
 
+pub const SNAPSHOT_PARSERS: usize = 300;
+pub const SNAPSHOT_OUTPUTS: usize = 4_000;
+
+pub fn snapshot_cursors() -> Cursors<SnapshotParser, Snapshot> {
+    Cursors::new(TAIL_BYTES, SNAPSHOT_PARSERS, SnapshotParser::snapshot)
+        .skipping_lines_over(MAX_LINE_BYTES, LONG_LINE_SCAN)
+        .keeping_outputs(SNAPSHOT_OUTPUTS)
+}
+
 fn cursors() -> &'static Cursors<SnapshotParser, Snapshot> {
     static CURSORS: OnceLock<Cursors<SnapshotParser, Snapshot>> = OnceLock::new();
-    CURSORS.get_or_init(|| {
-        Cursors::new(TAIL_BYTES, 300, SnapshotParser::snapshot)
-            .skipping_lines_over(MAX_LINE_BYTES, LONG_LINE_SCAN)
-    })
+    CURSORS.get_or_init(snapshot_cursors)
 }
 
 fn carry_earlier(path: &str, snapshot: &mut Snapshot) {
