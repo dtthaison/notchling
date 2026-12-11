@@ -385,12 +385,11 @@ impl Broker {
             .collect();
         let mut settled = 0;
         for (id, entry, at) in mine {
-            let len = self.value_len(&entry);
-            if len.is_none() && now - at >= OWN_EXPIRES_MS {
+            if now - at >= OWN_EXPIRES_MS {
                 self.drop_own(&id, &entry, organization, bot);
                 continue;
             }
-            let Some(len) = len else {
+            let Some(len) = self.value_len(&entry) else {
                 continue;
             };
             let card = format!("request:{id}");

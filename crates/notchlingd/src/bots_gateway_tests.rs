@@ -38,7 +38,7 @@ fn each_gateway_process_is_one_masked_run_of_its_own_bot() {
     let text = out.to_string();
     assert!(!text.contains(TOKEN));
     assert!(text.contains("[secret:notion-assistant]"));
-    let (_, hits) = r.broker.gateway_run(700).expect("run");
+    let (_, hits) = run_of(&r, 700).expect("run");
     assert_eq!(hits, vec!["notion-assistant".to_string()]);
     let other = r
         .broker
@@ -184,6 +184,14 @@ fn a_value_in_a_connector_answer_raises_one_leak_notice_and_ending_rules_warn() 
     r.broker.stop_bot("Personal", "assistant");
 }
 
+fn run_of(r: &Rig, pid: u32) -> Option<(bool, Vec<String>)> {
+    let runs = r.broker.runs.lock().expect("runs");
+    runs.get(&pid).map(|run| {
+        let ctx = run.ctx.lock().expect("ctx");
+        (ctx.marks.tainted, ctx.hits.iter().cloned().collect())
+    })
+}
+
 fn search(r: &Rig, pid: u32) -> Result<Value, &'static str> {
     r.broker
         .gateway_call(
@@ -282,20 +290,20 @@ fn a_run_that_read_outside_text_stays_marked_in_the_resumed_conversation() {
             json!({}),
         )
         .expect("read mail");
-    assert_eq!(r.broker.gateway_run(960).map(|(t, _)| t), Some(true));
+    assert_eq!(run_of(&r, 960).map(|(t, _)| t), Some(true));
     assert_eq!(
         *told.lock().expect("told"),
         vec![("Personal".to_string(), "assistant".to_string())]
     );
     r.broker.end_turn(&home);
-    assert_eq!(r.broker.gateway_run(960), None);
+    assert_eq!(run_of(&r, 960), None);
     turn(&r, "assistant", true, true);
     search(&r, 961).expect("search");
-    assert_eq!(r.broker.gateway_run(961).map(|(t, _)| t), Some(true));
+    assert_eq!(run_of(&r, 961).map(|(t, _)| t), Some(true));
     r.broker.end_turn(&home);
     turn(&r, "assistant", true, false);
     search(&r, 962).expect("search");
-    assert_eq!(r.broker.gateway_run(962).map(|(t, _)| t), Some(false));
+    assert_eq!(run_of(&r, 962).map(|(t, _)| t), Some(false));
     r.broker.stop_bot("Personal", "assistant");
 }
 
@@ -361,4 +369,99 @@ fn a_web_fetch_after_private_mail_goes_only_to_listed_hosts_until_the_turn_ends(
     assert!(fetch("https://gmail.googleapis.com/x").is_none());
     r.broker.end_turn(&home);
     assert!(fetch("https://evil.example/").is_none());
+}
+
+#[test]
+fn a_new_process_in_the_same_turn_keeps_the_turns_marks() {
+    let r = rig();
+    share(
+        &r.broker,
+        "s1",
+        "notion-assistant",
+        "assistant",
+        "notion",
+        false,
+    );
+    share(
+        &r.broker,
+        "s2",
+        "gmail-assistant",
+        "assistant",
+        "gmail",
+        false,
+    );
+    turn(&r, "assistant", true, false);
+    search(&r, 980).expect("search");
+    assert_eq!(run_of(&r, 980).map(|(t, _)| t), Some(false));
+    r.broker
+        .gateway_call(
+            980,
+            "Personal",
+            "assistant",
+            "gmail",
+            "read_email",
+            json!({}),
+        )
+        .expect("read mail");
+    search(&r, 981).expect("search");
+    assert_eq!(run_of(&r, 981).map(|(t, _)| t), Some(true));
+    r.broker.runs.lock().expect("runs").clear();
+    search(&r, 982).expect("search");
+    assert_eq!(run_of(&r, 982).map(|(t, _)| t), Some(true));
+    r.broker.stop_bot("Personal", "assistant");
+}
+
+#[test]
+fn a_slow_call_holds_up_no_other_call_and_no_turn_end() {
+    let r = Arc::new(rig());
+    share(
+        &r.broker,
+        "s1",
+        "notion-assistant",
+        "assistant",
+        "notion",
+        false,
+    );
+    share(
+        &r.broker,
+        "s2",
+        "gmail-assistant",
+        "assistant",
+        "gmail",
+        false,
+    );
+    turn(&r, "assistant", true, false);
+    search(&r, 990).expect("warm");
+    let slow = Arc::clone(&r);
+    let hung = std::thread::spawn(move || {
+        slow.broker.gateway_call(
+            990,
+            "Personal",
+            "assistant",
+            "notion",
+            "API-post-search",
+            json!({"q": "hang"}),
+        )
+    });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    r.broker
+        .gateway_call(
+            991,
+            "Personal",
+            "assistant",
+            "gmail",
+            "read_email",
+            json!({}),
+        )
+        .expect("read mail");
+    r.broker
+        .end_turn(&PathBuf::from("/data/bots/homes/Personal/assistant"));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    r.broker.stop_bot("Personal", "assistant");
+    assert!(hung.join().expect("join").is_err());
 }

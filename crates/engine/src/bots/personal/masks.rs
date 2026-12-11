@@ -87,6 +87,14 @@ impl MaskSet {
         MaskSet { forms: forms_list }
     }
 
+    pub fn union(&self, other: &MaskSet) -> MaskSet {
+        let mut forms_list: Vec<(String, String)> =
+            self.forms.iter().chain(&other.forms).cloned().collect();
+        forms_list.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+        forms_list.dedup_by(|a, b| a.0 == b.0);
+        MaskSet { forms: forms_list }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.forms.is_empty()
     }

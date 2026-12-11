@@ -323,6 +323,17 @@ fn an_own_request_expires_and_a_settled_or_short_one_raises_a_notice() {
     };
     set("notion-old", "ntn_saved_much_later_42");
     assert_eq!(list_of(&ops)["rules"].as_array().map(Vec::len), Some(0));
+    ask_own(&ops, "notion-late").expect("asked");
+    at.store(
+        1_000 + 2 * OWN_EXPIRES_MS,
+        std::sync::atomic::Ordering::SeqCst,
+    );
+    set("notion-late", "ntn_saved_after_it_ended_42");
+    let late = list_of(&ops);
+    assert_eq!(late["rules"].as_array().map(Vec::len), Some(0));
+    assert_eq!(late["owned"], json!([]));
+    assert_eq!(late["pending"], json!([]));
+    at.store(1_000, std::sync::atomic::Ordering::SeqCst);
     ask_own(&ops, "notion-short").expect("asked");
     set("notion-short", "1234567");
     let short = list_of(&ops);

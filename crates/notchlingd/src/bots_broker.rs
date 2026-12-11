@@ -169,7 +169,7 @@ pub struct Broker {
     deadline: Duration,
     book_lock: Mutex<()>,
     live: Mutex<HashMap<Key, Live>>,
-    pub(crate) runs: Mutex<HashMap<u32, RunCtx>>,
+    pub(crate) runs: Mutex<HashMap<u32, Arc<crate::bots_gateway::GatewayRun>>>,
     pub(crate) turns: Mutex<HashMap<(String, String), crate::bots_gateway::TurnMark>>,
     pub(crate) carried: Mutex<std::collections::HashSet<(String, String)>>,
     opened: std::sync::atomic::AtomicU64,
@@ -304,6 +304,17 @@ impl Broker {
         }
     }
 
+    fn entry_masks(&self, entry: &str) -> MaskSet {
+        let Some(value) = self.source.value(entry) else {
+            return MaskSet::new(&[]);
+        };
+        let pair = [(entry.to_string(), value)];
+        let masks = MaskSet::new(&pair);
+        let [(_, value)] = pair;
+        wipe_string(value);
+        masks
+    }
+
     fn masks_for(&self, organization: &str, bot: &str) -> MaskSet {
         let book = self.read_book();
         let entries: BTreeSet<String> = book
@@ -395,10 +406,7 @@ impl Broker {
             bot: bot.to_string(),
             initiator,
             granted,
-            marks: RunMarks {
-                tainted: self.carried_taint(organization, bot),
-                ..RunMarks::default()
-            },
+            marks: self.turn_marks(organization, bot),
             hits: BTreeSet::new(),
             opened: self
                 .opened
@@ -455,6 +463,7 @@ impl Broker {
             connector.to_string(),
         );
         let (rule, live) = self.checkout(c, ctx, connector, tool, &key)?;
+        let held = self.entry_masks(&rule.entry);
         let answer = {
             let mut chan = live.chan.lock().unwrap_or_else(|e| e.into_inner());
             self.request(
@@ -467,7 +476,10 @@ impl Broker {
             self.retire(&key, &live);
         }
         let result = answer?;
-        ctx.masks = self.masks_for(&ctx.organization, &ctx.bot);
+        ctx.masks = ctx
+            .masks
+            .union(&self.masks_for(&ctx.organization, &ctx.bot))
+            .union(&held);
         let (masked, hits) = ctx.masks.mask_json(&result);
         ctx.hits.extend(hits);
         let was = ctx.marks.tainted;

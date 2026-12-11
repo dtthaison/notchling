@@ -1,10 +1,12 @@
-use crate::bots_broker::{Broker, BrokerError};
+use crate::bots_broker::{Broker, BrokerError, RunCtx};
 use crate::contract;
 use notchling_engine::bots::personal::gateway::{self, Upstream};
 use notchling_engine::bots::personal::secrets::Initiator;
+use notchling_engine::bots::personal::taint::RunMarks;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub const MAX_RUNS: usize = 32;
@@ -18,6 +20,7 @@ pub struct TurnMark {
     pub initiator: Initiator,
     pub confined: bool,
     pub brain: Option<u32>,
+    pub marks: RunMarks,
 }
 
 impl Default for TurnMark {
@@ -26,7 +29,15 @@ impl Default for TurnMark {
             initiator: Initiator::Routine,
             confined: false,
             brain: None,
+            marks: RunMarks::default(),
         }
+    }
+}
+
+fn merged(a: RunMarks, b: RunMarks) -> RunMarks {
+    RunMarks {
+        private: a.private || b.private,
+        tainted: a.tainted || b.tainted,
     }
 }
 
@@ -57,6 +68,7 @@ impl Broker {
             },
             confined: tool == GATEWAY_TOOL,
             brain: None,
+            marks: RunMarks::default(),
         };
         if !resumed {
             let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
@@ -80,24 +92,42 @@ impl Broker {
         let Some((organization, bot)) = bot_of_home(home) else {
             return;
         };
+        let key = (organization.clone(), bot.clone());
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
-        turns.remove(&(organization.clone(), bot.clone()));
+        let ended = turns.remove(&key);
         drop(turns);
         self.drop_gate(&organization, &bot);
         let mut runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
-        let mine: Vec<u32> = runs
-            .iter()
-            .filter(|(_, c)| c.organization == organization && c.bot == bot)
-            .map(|(pid, _)| *pid)
-            .collect();
-        let tainted = mine
-            .iter()
-            .filter_map(|pid| runs.remove(pid))
-            .any(|c| c.marks.tainted);
+        runs.retain(|_, run| run.organization != organization || run.bot != bot);
         drop(runs);
-        if tainted {
+        if ended.is_some_and(|t| t.marks.tainted) {
             let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
-            carried.insert((organization, bot));
+            carried.insert(key);
+        }
+    }
+
+    pub(crate) fn turn_marks(&self, organization: &str, bot: &str) -> RunMarks {
+        let turn = self
+            .turn_of(organization, bot)
+            .map(|t| t.marks)
+            .unwrap_or_default();
+        RunMarks {
+            tainted: turn.tainted || self.carried_taint(organization, bot),
+            ..turn
+        }
+    }
+
+    fn keep_marks(&self, organization: &str, bot: &str, marks: RunMarks) {
+        let key = (organization.to_string(), bot.to_string());
+        let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(turn) = turns.get_mut(&key) {
+            turn.marks = merged(turn.marks, marks);
+            return;
+        }
+        drop(turns);
+        if marks.tainted {
+            let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
+            carried.insert(key);
         }
     }
 
@@ -148,39 +178,74 @@ impl Broker {
             });
         }
         let granted = self.granted_of(organization, bot);
-        let mut runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
-        let fresh = runs.get(&pid).is_none_or(|c| {
-            c.organization != organization || c.bot != bot || c.initiator != turn.initiator
-        });
-        if fresh {
-            if runs.len() >= MAX_RUNS {
-                if let Some(old) = runs.iter().min_by_key(|(_, c)| c.opened).map(|(p, _)| *p) {
-                    runs.remove(&old);
-                }
-            }
-            let run = format!("gateway-{pid}");
-            let ctx = self.open_run(&run, organization, bot, turn.initiator, granted.clone());
-            runs.insert(pid, ctx);
-        }
-        let ctx = runs.get_mut(&pid).ok_or(BrokerError {
-            code: NOT_A_BOT_RUN,
-        })?;
+        let run = self.run_for(pid, organization, bot, turn.initiator, &granted);
+        let mut ctx = run.ctx.lock().unwrap_or_else(|e| e.into_inner());
         ctx.granted = granted;
+        ctx.marks = merged(ctx.marks, self.turn_marks(organization, bot));
         let before = ctx.hits.clone();
-        let out = self.call(ctx, connector, tool, arguments);
+        let out = self.call(&mut ctx, connector, tool, arguments);
         let fresh: Vec<String> = ctx.hits.difference(&before).cloned().collect();
-        drop(runs);
+        let marks = ctx.marks;
+        drop(ctx);
+        self.keep_marks(organization, bot, marks);
         if !fresh.is_empty() {
             self.tell_leaks(bot, connector, &fresh);
         }
         out
     }
 
-    pub fn gateway_run(&self, pid: u32) -> Option<(bool, Vec<String>)> {
-        let runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
-        runs.get(&pid)
-            .map(|c| (c.marks.tainted, c.hits.iter().cloned().collect()))
+    fn run_for(
+        &self,
+        pid: u32,
+        organization: &str,
+        bot: &str,
+        initiator: Initiator,
+        granted: &[String],
+    ) -> Arc<GatewayRun> {
+        let same = |r: &GatewayRun| {
+            r.organization == organization && r.bot == bot && r.initiator == initiator
+        };
+        {
+            let runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(run) = runs.get(&pid).filter(|r| same(r)) {
+                return run.clone();
+            }
+        }
+        let ctx = self.open_run(
+            &format!("gateway-{pid}"),
+            organization,
+            bot,
+            initiator,
+            granted.to_vec(),
+        );
+        let opened = Arc::new(GatewayRun {
+            organization: organization.to_string(),
+            bot: bot.to_string(),
+            initiator,
+            opened: ctx.opened,
+            ctx: Mutex::new(ctx),
+        });
+        let mut runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(run) = runs.get(&pid).filter(|r| same(r)) {
+            return run.clone();
+        }
+        runs.remove(&pid);
+        if runs.len() >= MAX_RUNS {
+            if let Some(old) = runs.iter().min_by_key(|(_, r)| r.opened).map(|(p, _)| *p) {
+                runs.remove(&old);
+            }
+        }
+        runs.insert(pid, opened.clone());
+        opened
     }
+}
+
+pub struct GatewayRun {
+    pub organization: String,
+    pub bot: String,
+    pub initiator: Initiator,
+    pub opened: u64,
+    pub ctx: Mutex<RunCtx>,
 }
 
 pub fn tools_op(broker: &Broker, caller: &Caller) -> Result<Value, ApiError> {

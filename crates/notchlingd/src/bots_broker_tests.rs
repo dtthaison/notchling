@@ -576,3 +576,53 @@ fn an_owner_only_secret_is_refused_to_an_owner_run_that_read_outside_text() {
         .expect_err("tainted");
     assert_eq!(err.code, "secret_owner_turns_only");
 }
+
+struct Fading {
+    left: std::sync::atomic::AtomicI32,
+}
+
+impl SecretSource for Fading {
+    fn value(&self, entry: &str) -> Option<String> {
+        let left = self.left.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        (entry == "notion-assistant" && left > 0).then(|| TOKEN.to_string())
+    }
+}
+
+#[test]
+fn a_value_that_leaves_the_vault_during_the_call_is_still_masked() {
+    let dir = tempfile::tempdir().expect("temp");
+    let script = dir.path().join("fake-mcp.sh");
+    std::fs::write(&script, FAKE).expect("script");
+    let source = Arc::new(Fading {
+        left: std::sync::atomic::AtomicI32::new(i32::MAX),
+    });
+    let broker = Broker::new(
+        dir.path().join("data").join("bots").join("secrets.json"),
+        source.clone(),
+        Arc::new(Fake { script }),
+        Arc::new(|| 1_000),
+    )
+    .with_deadline(Duration::from_secs(5));
+    let mut ctx = broker.open_run(
+        "run-12",
+        "Personal",
+        "assistant",
+        Initiator::Owner,
+        vec!["notion".to_string()],
+    );
+    share(
+        &broker,
+        "s1",
+        "notion-assistant",
+        "assistant",
+        "notion",
+        false,
+    );
+    source.left.store(2, std::sync::atomic::Ordering::SeqCst);
+    let out = broker
+        .call(&mut ctx, "notion", "API-get-self", json!({}))
+        .expect("call");
+    assert!(!text_of(&out).contains(TOKEN), "{out}");
+    assert!(ctx.hits.contains("notion-assistant"));
+    broker.stop_bot("Personal", "assistant");
+}
