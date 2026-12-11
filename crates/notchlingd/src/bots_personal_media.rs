@@ -206,7 +206,28 @@ fn b64(bytes: &[u8]) -> String {
     notchling_engine::bots::personal::media::to_base64(bytes)
 }
 
+pub struct MediaSweep(pub std::sync::Arc<PersonalOps>);
+
+impl crate::bots_loop::Sweep for MediaSweep {
+    fn sweep(&self, now_ms: i64) {
+        let _ = self.0.media_sweep(now_ms);
+    }
+}
+
 impl PersonalOps {
+    pub fn media_sweep(&self, now: i64) -> Vec<String> {
+        if !self.switch.is_on() {
+            return Vec::new();
+        }
+        let Ok(all) = notchling_engine::bots::personal::list(&self.store, &self.data) else {
+            return Vec::new();
+        };
+        all.bots
+            .iter()
+            .flat_map(|(home, _)| self.media_of(home).sweep(now).unwrap_or_default())
+            .collect()
+    }
+
     pub(super) fn call_media(
         &self,
         caller: &Caller,

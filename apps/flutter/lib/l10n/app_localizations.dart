@@ -627,6 +627,30 @@ abstract class AppL10n {
   /// **'The download did not match. Try again.'**
   String get chatMediaHashFailed;
 
+  /// The kind of a media item on its tile in the chat: a sound or voice clip.
+  ///
+  /// In en, this message translates to:
+  /// **'Sound'**
+  String get chatMediaKindAudio;
+
+  /// The kind of a media item on its tile in the chat: any other file.
+  ///
+  /// In en, this message translates to:
+  /// **'File'**
+  String get chatMediaKindFile;
+
+  /// The kind of a media item on its tile in the chat: a picture.
+  ///
+  /// In en, this message translates to:
+  /// **'Picture'**
+  String get chatMediaKindImage;
+
+  /// The kind of a media item on its tile in the chat: a video clip.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get chatMediaKindVideo;
+
   /// Asked before a large download on mobile data. $size is the file size, like 24.0 MB.
   ///
   /// In en, this message translates to:
@@ -644,6 +668,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Open {name}'**
   String chatMediaOpen(String name);
+
+  /// Read aloud while a media file downloads. $percent is how much has arrived, like 40.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading, {percent}%'**
+  String chatMediaProgress(String percent);
 
   /// Shown after a file that can't be shown on the phone is saved. $name is the file name.
   ///

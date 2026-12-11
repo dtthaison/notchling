@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use notchling_engine::bots::personal::media::from_base64;
 use notchling_local_api::ops;
+use notchling_locale as t;
 use serde_json::{json, Value};
 
 use crate::acting::Request;
@@ -138,9 +139,14 @@ pub fn thumbs(
     read: &dyn Fn(&Request) -> Result<Value, String>,
     bot: &BotRow,
     ids: &[String],
+    had: &BTreeMap<String, Vec<u8>>,
 ) -> BTreeMap<String, Vec<u8>> {
     ids.iter()
+        .take(THUMBS_SHOWN)
         .filter_map(|id| {
+            if let Some(bytes) = had.get(id) {
+                return Some((id.clone(), bytes.clone()));
+            }
             let v = read(&thumb_request(bot, id)).ok()?;
             let bytes = v
                 .get("data")
@@ -192,13 +198,26 @@ pub fn media(v: &Value) -> MediaShelf {
     }
 }
 
+pub fn kind_word(kind: &str) -> &'static str {
+    match kind {
+        "image" => t::bots::assistant_media_kind_image(),
+        "audio" => t::bots::assistant_media_kind_audio(),
+        "video" => t::bots::assistant_media_kind_video(),
+        _ => t::bots::assistant_media_kind_file(),
+    }
+}
+
 pub fn media_tiles(turn: &TurnRow, shelf: &MediaShelf, ai: &str) -> Vec<String> {
     turn.media
         .iter()
         .map(|id| match shelf.items.iter().find(|i| &i.id == id) {
             Some(i) => {
                 let name = if i.name.is_empty() { &i.id } else { &i.name };
-                let mut parts = vec![name.clone(), i.kind.clone(), size_words(i.size)];
+                let mut parts = vec![
+                    name.clone(),
+                    kind_word(&i.kind).to_string(),
+                    size_words(i.size),
+                ];
                 if i.ai_generated {
                     parts.push(ai.to_string());
                 }
@@ -507,6 +526,13 @@ pub fn journal(v: &Value) -> Vec<String> {
 pub fn fetch(
     read: &dyn Fn(&Request) -> Result<Value, String>,
 ) -> Result<(Personal, Option<Page>), String> {
+    fetch_with(read, &BTreeMap::new())
+}
+
+pub fn fetch_with(
+    read: &dyn Fn(&Request) -> Result<Value, String>,
+    had: &BTreeMap<String, Vec<u8>>,
+) -> Result<(Personal, Option<Page>), String> {
     let get = |r: Request| read(&r).map_err(|e| format!("{}: {e}", r.op));
     let list = personal(&get(list_request())?);
     let Some(bot) = assistant(&list).cloned() else {
@@ -518,7 +544,7 @@ pub fn fetch(
         .map(|v| media(&v))
         .unwrap_or_default();
     let page = Page {
-        thumbs: thumbs(read, &bot, &thumb_ids(&turned, &shelf)),
+        thumbs: thumbs(read, &bot, &thumb_ids(&turned, &shelf), had),
         turns: turned,
         current_from: current_from(&said),
         soul_text: text(&get(soul_request(&bot))?, "text"),

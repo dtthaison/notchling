@@ -256,7 +256,7 @@ fn a_turn_shows_a_tile_per_media_id_and_a_gone_one_by_its_id() {
     assert_eq!(
         media_tiles(&rows[0], &shelf, "AI-generated"),
         vec![
-            "cat.png · image · 1.5 KB · AI-generated".to_string(),
+            "cat.png · Picture · 1.5 KB · AI-generated".to_string(),
             "m9".to_string()
         ]
     );
@@ -295,4 +295,37 @@ fn the_page_reads_thumbnails_for_media_in_turns_first_and_skips_ones_without() {
     assert_eq!(page.thumbs.get("m1"), Some(&vec![1, 2, 3]));
     assert!(page.thumbs.contains_key("m3"));
     assert!(!page.thumbs.contains_key("m2") && !page.thumbs.contains_key("m4"));
+}
+
+#[test]
+fn a_refresh_reuses_held_thumbnails_and_keeps_at_most_the_shown_ones() {
+    let asked = std::cell::RefCell::new(Vec::<String>::new());
+    let many: Vec<Value> = (0..40)
+        .map(|n| json!({"id": format!("m{n}"), "kind": "image", "thumbId": format!("m{n}")}))
+        .collect();
+    let read = |r: &crate::acting::Request| {
+        Ok(match r.op {
+            ops::BOTS_PERSONAL_LIST => listed(),
+            ops::BOTS_TURNS => json!({"turns": []}),
+            ops::BOTS_MEDIA_LIST => json!({"items": many}),
+            ops::BOTS_MEDIA_THUMB => {
+                asked
+                    .borrow_mut()
+                    .push(r.args["id"].as_str().unwrap_or("").to_string());
+                json!({"data": "AQID"})
+            }
+            _ => json!({}),
+        })
+    };
+    let had: std::collections::BTreeMap<String, Vec<u8>> =
+        [("m0".to_string(), vec![9]), ("gone".to_string(), vec![8])]
+            .into_iter()
+            .collect();
+    let (_, page) = fetch_with(&read, &had).expect("fetch");
+    let page = page.expect("page");
+    assert_eq!(page.thumbs.len(), THUMBS_SHOWN);
+    assert_eq!(page.thumbs.get("m0"), Some(&vec![9]));
+    assert!(!page.thumbs.contains_key("gone"));
+    assert_eq!(asked.borrow().len(), THUMBS_SHOWN - 1);
+    assert!(!asked.borrow().contains(&"m0".to_string()));
 }

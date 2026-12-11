@@ -25,6 +25,13 @@ bool askBeforeDownload(MediaRef ref, {required bool onMobileData}) =>
 
 bool opensOnPhone(MediaRef ref) => ref.kind == 'image';
 
+String mediaKindWord(AppL10n l, String kind) => switch (kind) {
+      'image' => l.chatMediaKindImage,
+      'audio' => l.chatMediaKindAudio,
+      'video' => l.chatMediaKindVideo,
+      _ => l.chatMediaKindFile,
+    };
+
 String mediaSize(int bytes) {
   const List<String> units = <String>['B', 'KB', 'MB', 'GB'];
   double n = bytes.toDouble();
@@ -55,34 +62,53 @@ typedef MediaPart = Future<Map<String, Object?>> Function(
   int length,
 );
 
-Future<List<int>> fetchMedia(
-  MediaPart read, {
-  List<int> have = const <int>[],
-  int maxParts = 4096,
-  void Function(List<int> bytes)? onPart,
+typedef MediaProgress = void Function(int got, int total);
+
+Future<File> fetchMediaToFile(
+  MediaPart read,
+  File part, {
+  required int size,
+  MediaProgress? onProgress,
 }) async {
-  final List<int> bytes = List<int>.of(have);
-  String? sha;
-  for (int part = 0; part < maxParts; part++) {
-    final Map<String, Object?> chunk = await read(bytes.length, mediaChunkBytes);
-    final Object? data = chunk['data'];
-    if (data is! String) {
-      throw const MediaBroken();
-    }
-    if (chunk['offset'] is int && chunk['offset'] != bytes.length) {
-      throw const MediaBroken();
-    }
-    bytes.addAll(base64.decode(data));
-    onPart?.call(bytes);
-    sha = chunk['sha256'] is String ? chunk['sha256']! as String : sha;
-    if (chunk['eof'] == true) {
-      if (sha != null && sha256.convert(bytes).toString() != sha) {
-        throw const MediaHashMismatch();
-      }
-      return bytes;
-    }
+  if (size < 0) throw const MediaBroken();
+  await part.parent.create(recursive: true);
+  int got = await part.exists() ? await part.length() : 0;
+  if (got > size) {
+    await part.delete();
+    got = 0;
   }
-  throw const MediaBroken();
+  final RandomAccessFile out = await part.open(mode: FileMode.append);
+  bool open = true;
+  String? sha;
+  try {
+    while (true) {
+      final Map<String, Object?> chunk = await read(got, mediaChunkBytes);
+      final Object? data = chunk['data'];
+      if (data is! String) throw const MediaBroken();
+      if (chunk['offset'] is int && chunk['offset'] != got) throw const MediaBroken();
+      if (chunk['total'] is int && chunk['total'] != size) throw const MediaBroken();
+      final List<int> bytes = base64.decode(data);
+      final bool eof = chunk['eof'] == true;
+      if (got + bytes.length > size) throw const MediaBroken();
+      if (bytes.isEmpty && !eof) throw const MediaBroken();
+      await out.writeFrom(bytes);
+      got += bytes.length;
+      onProgress?.call(got, size);
+      if (chunk['sha256'] is String) sha = chunk['sha256']! as String;
+      if (eof) {
+        if (got != size) throw const MediaBroken();
+        await out.flush();
+        await out.close();
+        open = false;
+        if (sha != null && (await sha256.bind(part.openRead()).first).toString() != sha) {
+          throw const MediaHashMismatch();
+        }
+        return part;
+      }
+    }
+  } finally {
+    if (open) await out.close();
+  }
 }
 
 extension MediaApi on BridgeClient {
@@ -106,18 +132,30 @@ extension MediaApi on BridgeClient {
   }
 }
 
+Future<Directory> _partsDir() async =>
+    Directory(<String>[(await getTemporaryDirectory()).path, 'media-parts'].join('/'));
+
 class MediaDownloads {
-  MediaDownloads(this._client, {this.thumbLimit = 64});
+  MediaDownloads(this._client, {this.thumbLimit = 64, Future<Directory> Function()? parts})
+      : _parts = parts ?? _partsDir;
   final BridgeClient? Function() _client;
   final int thumbLimit;
+  final Future<Directory> Function() _parts;
 
-  final Map<String, List<int>> _partial = <String, List<int>>{};
   final Map<String, Uint8List> _thumbs = <String, Uint8List>{};
-  final Map<String, Future<Uint8List>> _inFlight = <String, Future<Uint8List>>{};
+  final Map<String, Future<File>> _inFlight = <String, Future<File>>{};
 
   static String key(MediaRef m) => <String>[m.bot ?? '', m.id].join('/');
 
-  int held(MediaRef m) => _partial[key(m)]?.length ?? 0;
+  Future<File> partFile(MediaRef m) async {
+    final String name = key(m).replaceAll(RegExp('[^A-Za-z0-9_-]'), '_');
+    return File(<String>[(await _parts()).path, '$name.part'].join('/'));
+  }
+
+  Future<int> held(MediaRef m) async {
+    final File f = await partFile(m);
+    return await f.exists() ? await f.length() : 0;
+  }
 
   BridgeClient _connected() {
     final BridgeClient? client = _client();
@@ -125,30 +163,37 @@ class MediaDownloads {
     return client;
   }
 
-  Future<Uint8List> get(MediaRef m) {
+  Future<File> get(MediaRef m, {MediaProgress? onProgress}) {
     final String k = key(m);
-    return _inFlight[k] ??= Future<Uint8List>(() {
+    return _inFlight[k] ??= Future<File>(() {
       final String? bot = m.bot;
       if (bot == null) throw const BridgeException('invalid', '');
       final BridgeClient client = _connected();
-      return download(m, (int offset, int length) => client.mediaGet(bot, m.id, offset: offset, length: length));
+      return download(
+        m,
+        (int offset, int length) => client.mediaGet(bot, m.id, offset: offset, length: length),
+        onProgress: onProgress,
+      );
     }).whenComplete(() => _inFlight.remove(k));
   }
 
-  Future<Uint8List> download(MediaRef m, MediaPart read) async {
-    final String k = key(m);
+  Future<File> download(MediaRef m, MediaPart read, {MediaProgress? onProgress}) async {
+    final File part = await partFile(m);
     try {
-      final List<int> bytes = await fetchMedia(
-        read,
-        have: _partial[k] ?? const <int>[],
-        onPart: (List<int> got) => _partial[k] = got,
-      );
-      _partial.remove(k);
-      return Uint8List.fromList(bytes);
+      return await fetchMediaToFile(read, part, size: m.size, onProgress: onProgress);
     } on MediaHashMismatch {
-      _partial.remove(k);
+      await _drop(part);
+      rethrow;
+    } on MediaBroken {
+      await _drop(part);
       rethrow;
     }
+  }
+
+  Future<void> done(File part) => _drop(part);
+
+  static Future<void> _drop(File part) async {
+    if (await part.exists()) await part.delete();
   }
 
   Future<Uint8List?> thumb(MediaRef m) async {
@@ -217,6 +262,7 @@ class MediaTile extends ConsumerStatefulWidget {
 class _MediaTileState extends ConsumerState<MediaTile> {
   Uint8List? _thumb;
   MediaLoad _phase = MediaLoad.idle;
+  double? _progress;
 
   static const double _thumbSide = 40;
 
@@ -256,12 +302,20 @@ class _MediaTileState extends ConsumerState<MediaTile> {
       );
       if (go != true || !mounted) return;
     }
-    setState(() => _phase = MediaLoad.loading);
+    setState(() {
+      _phase = MediaLoad.loading;
+      _progress = null;
+    });
+    final MediaDownloads downloads = ref.read(mediaDownloadsProvider);
     try {
-      final Uint8List bytes = await ref.read(mediaDownloadsProvider).get(m);
-      if (!mounted) return;
-      setState(() => _phase = MediaLoad.idle);
+      final File file = await downloads.get(m, onProgress: (int got, int total) {
+        if (mounted) setState(() => _progress = total <= 0 ? 1 : got / total);
+      });
       if (opensOnPhone(m)) {
+        final Uint8List bytes = await file.readAsBytes();
+        await downloads.done(file);
+        if (!mounted) return;
+        setState(() => _phase = MediaLoad.idle);
         unawaited(navigator.push(MaterialPageRoute<void>(
           fullscreenDialog: true,
           builder: (_) => MediaViewer(media: m, bytes: bytes),
@@ -272,7 +326,9 @@ class _MediaTileState extends ConsumerState<MediaTile> {
       final Directory dir = Directory(<String>[root, 'media'].join('/'));
       await dir.create(recursive: true);
       final String name = mediaFileName(m);
-      await File(<String>[dir.path, name].join('/')).writeAsBytes(bytes, flush: true);
+      await file.copy(<String>[dir.path, name].join('/'));
+      await downloads.done(file);
+      if (mounted) setState(() => _phase = MediaLoad.idle);
       messenger?.showSnackBar(SnackBar(content: Text(l.chatMediaSaved(name))));
     } on MediaHashMismatch {
       if (mounted) setState(() => _phase = MediaLoad.failed);
@@ -297,10 +353,14 @@ class _MediaTileState extends ConsumerState<MediaTile> {
     final MediaRef m = widget.media;
     final Uint8List? thumb = _thumb;
     final Widget lead = switch (_phase) {
-      MediaLoad.loading => const SizedBox(
+      MediaLoad.loading => SizedBox(
           width: 18,
           height: 18,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: CircularProgressIndicator(
+            value: _progress,
+            strokeWidth: 2,
+            semanticsLabel: l.chatMediaProgress(((_progress ?? 0) * 100).round().toString()),
+          ),
         ),
       _ when thumb != null => ClipRRect(
           borderRadius: BorderRadius.circular(Radii.md),
@@ -333,7 +393,7 @@ class _MediaTileState extends ConsumerState<MediaTile> {
                     Text(
                       <String>[
                         m.name.isEmpty ? m.id : m.name,
-                        m.kind,
+                        mediaKindWord(l, m.kind),
                         mediaSize(m.size),
                         if (m.aiGenerated) l.chatMediaAi,
                       ].join(' · '),

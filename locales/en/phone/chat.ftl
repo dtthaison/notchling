@@ -366,3 +366,18 @@ chat-media-saved = Saved { $name } to the app's files
 
 # Shown when a download stopped. Tapping the tile again goes on from where it stopped.
 chat-media-failed = The download stopped. Tap to go on.
+
+# The kind of a media item on its tile in the chat: a picture.
+chat-media-kind-image = Picture
+
+# The kind of a media item on its tile in the chat: a sound or voice clip.
+chat-media-kind-audio = Sound
+
+# The kind of a media item on its tile in the chat: a video clip.
+chat-media-kind-video = Video
+
+# The kind of a media item on its tile in the chat: any other file.
+chat-media-kind-file = File
+
+# Read aloud while a media file downloads. $percent is how much has arrived, like 40.
+chat-media-progress = Downloading, { $percent }%

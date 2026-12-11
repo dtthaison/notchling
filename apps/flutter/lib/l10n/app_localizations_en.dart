@@ -311,6 +311,18 @@ class AppL10nEn extends AppL10n {
   String get chatMediaHashFailed => 'The download did not match. Try again.';
 
   @override
+  String get chatMediaKindAudio => 'Sound';
+
+  @override
+  String get chatMediaKindFile => 'File';
+
+  @override
+  String get chatMediaKindImage => 'Picture';
+
+  @override
+  String get chatMediaKindVideo => 'Video';
+
+  @override
   String chatMediaMobileAsk(String size) {
     return 'This file is $size. Download it on mobile data?';
   }
@@ -321,6 +333,11 @@ class AppL10nEn extends AppL10n {
   @override
   String chatMediaOpen(String name) {
     return 'Open $name';
+  }
+
+  @override
+  String chatMediaProgress(String percent) {
+    return 'Downloading, $percent%';
   }
 
   @override

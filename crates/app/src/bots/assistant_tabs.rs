@@ -5,7 +5,7 @@ use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::assistant::{
-    approve_request, clear_foreign_request, drop_request, forget_request, journal_steps,
+    approve_request, clear_foreign_request, drop_request, forget_request, journal_steps, kind_word,
     media_pin_request, media_remove_request, media_tiles, preview_shown, size_words,
     skill_remove_request, skill_toggle_request, soul_revert_request, undo_request, Fact, Page,
 };
@@ -109,7 +109,7 @@ impl AssistantView {
                         .map(|p| media_remove_request(&p.bot, &gone_id))
                 },
             );
-            let mut meta = vec![item.kind.clone(), size_words(item.size)];
+            let mut meta = vec![kind_word(&item.kind).to_string(), size_words(item.size)];
             if item.ai_generated {
                 meta.push(t::bots::assistant_media_ai_generated().to_string());
             }

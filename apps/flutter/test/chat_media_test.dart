@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,27 +22,61 @@ MediaPart server(List<int> file, {String? sha, List<int>? asked}) =>
 void main() {
   final List<int> file = utf8.encode('hello media file');
 
-  test('a download reads every part and checks the hash', () async {
+  late Directory tmp;
+  setUp(() => tmp = Directory.systemTemp.createTempSync('media-test'));
+  tearDown(() => tmp.deleteSync(recursive: true));
+  File partIn(Directory d) => File(<String>[d.path, 'x.part'].join('/'));
+
+  test('a download writes every part to a file, reports progress and checks the hash', () async {
     final List<int> asked = <int>[];
-    expect(await fetchMedia(server(file, asked: asked)), file);
+    final List<int> seen = <int>[];
+    final File done = await fetchMediaToFile(
+      server(file, asked: asked),
+      partIn(tmp),
+      size: file.length,
+      onProgress: (int got, int total) {
+        expect(total, file.length);
+        seen.add(got);
+      },
+    );
+    expect(done.readAsBytesSync(), file);
     expect(asked, <int>[0, 4, 8, 12]);
+    expect(seen, <int>[4, 8, 12, 16]);
   });
 
-  test('a download resumes from the bytes it already holds', () async {
+  test('a download resumes from the bytes already in its file', () async {
     final List<int> asked = <int>[];
-    final List<int> got = await fetchMedia(
-      server(file, asked: asked),
-      have: file.sublist(0, 8),
-    );
-    expect(got, file);
+    partIn(tmp).writeAsBytesSync(file.sublist(0, 8));
+    final File done = await fetchMediaToFile(server(file, asked: asked), partIn(tmp), size: file.length);
+    expect(done.readAsBytesSync(), file);
     expect(asked, <int>[8, 12]);
   });
 
   test('bytes that do not match the hash are refused', () async {
     await expectLater(
-      fetchMedia(server(file, sha: sha256.convert(<int>[1]).toString())),
+      fetchMediaToFile(server(file, sha: sha256.convert(<int>[1]).toString()), partIn(tmp), size: file.length),
       throwsA(isA<MediaHashMismatch>()),
     );
+  });
+
+  test('a file bigger than its size, a wrong total or a part that brings nothing is refused', () async {
+    await expectLater(
+      fetchMediaToFile(server(file), partIn(tmp), size: 10),
+      throwsA(isA<MediaBroken>()),
+    );
+    expect(partIn(tmp).lengthSync(), lessThanOrEqualTo(10));
+    partIn(tmp).deleteSync();
+    Future<Map<String, Object?>> lying(int offset, int length) async =>
+        <String, Object?>{'offset': offset, 'data': base64.encode(<int>[1]), 'total': 99, 'eof': false};
+    await expectLater(fetchMediaToFile(lying, partIn(tmp), size: 16), throwsA(isA<MediaBroken>()));
+    partIn(tmp).deleteSync();
+    Future<Map<String, Object?>> stuck(int offset, int length) async =>
+        <String, Object?>{'offset': offset, 'data': '', 'total': 16, 'eof': false};
+    await expectLater(fetchMediaToFile(stuck, partIn(tmp), size: 16), throwsA(isA<MediaBroken>()));
+    partIn(tmp).deleteSync();
+    Future<Map<String, Object?>> short(int offset, int length) async =>
+        <String, Object?>{'offset': offset, 'data': base64.encode(<int>[1]), 'total': 16, 'eof': true};
+    await expectLater(fetchMediaToFile(short, partIn(tmp), size: 16), throwsA(isA<MediaBroken>()));
   });
 
   test('a big file asks first on mobile data only', () {
@@ -66,7 +101,7 @@ void main() {
       name: 'a.mp3',
       bot: 'assistant',
     );
-    final MediaDownloads downloads = MediaDownloads(() => null);
+    final MediaDownloads downloads = MediaDownloads(() => null, parts: () async => tmp);
     final List<int> asked = <int>[];
     final MediaPart whole = server(file, asked: asked);
     bool dropped = false;
@@ -79,20 +114,25 @@ void main() {
     }
 
     await expectLater(downloads.download(m, flaky), throwsA(isA<FormatException>()));
-    expect(downloads.held(m), 8);
-    expect(await downloads.download(m, flaky), file);
+    expect(await downloads.held(m), 8);
+    final File done = await downloads.download(m, flaky);
+    expect(done.readAsBytesSync(), file);
     expect(asked, <int>[0, 4, 8, 12]);
-    expect(downloads.held(m), 0);
+    await downloads.done(done);
+    expect(await downloads.held(m), 0);
   });
 
-  test('a bad hash drops the held bytes so the next try starts over', () async {
+  test('a bad hash or a broken part drops the file so the next try starts over', () async {
     const MediaRef m = MediaRef(id: 'm2', kind: 'image', mime: 'image/png', size: 16, name: 'b.png', bot: 'assistant');
-    final MediaDownloads downloads = MediaDownloads(() => null);
+    final MediaDownloads downloads = MediaDownloads(() => null, parts: () async => tmp);
     await expectLater(
       downloads.download(m, server(file, sha: sha256.convert(<int>[1]).toString())),
       throwsA(isA<MediaHashMismatch>()),
     );
-    expect(downloads.held(m), 0);
+    expect(await downloads.held(m), 0);
+    const MediaRef small = MediaRef(id: 'm3', kind: 'image', mime: 'image/png', size: 6, name: 'c.png', bot: 'assistant');
+    await expectLater(downloads.download(small, server(file)), throwsA(isA<MediaBroken>()));
+    expect(await downloads.held(small), 0);
   });
 
   test('a saved file gets a safe name and only pictures open on the phone', () {

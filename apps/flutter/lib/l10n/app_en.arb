@@ -419,6 +419,22 @@
   "@chatMediaHashFailed": {
     "description": "Shown when a downloaded file did not match the Mac's copy."
   },
+  "chatMediaKindAudio": "Sound",
+  "@chatMediaKindAudio": {
+    "description": "The kind of a media item on its tile in the chat: a sound or voice clip."
+  },
+  "chatMediaKindFile": "File",
+  "@chatMediaKindFile": {
+    "description": "The kind of a media item on its tile in the chat: any other file."
+  },
+  "chatMediaKindImage": "Picture",
+  "@chatMediaKindImage": {
+    "description": "The kind of a media item on its tile in the chat: a picture."
+  },
+  "chatMediaKindVideo": "Video",
+  "@chatMediaKindVideo": {
+    "description": "The kind of a media item on its tile in the chat: a video clip."
+  },
   "chatMediaMobileAsk": "This file is {size}. Download it on mobile data?",
   "@chatMediaMobileAsk": {
     "description": "Asked before a large download on mobile data. $size is the file size, like 24.0 MB.",
@@ -437,6 +453,15 @@
     "description": "Read aloud for a media tile; tapping downloads the file and opens it.",
     "placeholders": {
       "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chatMediaProgress": "Downloading, {percent}%",
+  "@chatMediaProgress": {
+    "description": "Read aloud while a media file downloads. $percent is how much has arrived, like 40.",
+    "placeholders": {
+      "percent": {
         "type": "String"
       }
     }

@@ -290,3 +290,29 @@ fn the_phone_reads_media_through_the_bridge_in_parts() {
     }
     assert_eq!(got, b"0123456789");
 }
+
+#[test]
+fn the_bots_loop_sweeps_old_media_and_keeps_what_is_pinned() {
+    use notchling_engine::bots::personal::media::{DAY_MS, KEEP_DAYS};
+    let r = root();
+    let ops = mine(&r.0);
+    let old = give(&ops, &r.0, "old.txt", b"old file");
+    let kept = give(&ops, &r.0, "kept.txt", b"kept file");
+    ops.call(
+        &app(),
+        ops::BOTS_MEDIA_PIN,
+        &json!({"bot": "assistant", "id": kept["id"], "pinned": true}),
+    )
+    .expect("pin");
+    let later = crate::acting_ops::now_ms() + (KEEP_DAYS + 1) * DAY_MS;
+    let (spawn, _) = held();
+    let off = ops_on(&r.0, false, spawn);
+    assert!(off.media_sweep(later).is_empty());
+    let gone = ops.media_sweep(later);
+    assert_eq!(gone, vec![old["id"].as_str().expect("id").to_string()]);
+    let listed = ops
+        .call(&app(), ops::BOTS_MEDIA_LIST, &json!({"bot": "assistant"}))
+        .expect("list");
+    assert_eq!(listed["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(listed["items"][0]["id"], kept["id"]);
+}
