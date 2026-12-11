@@ -362,18 +362,12 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
             }
         }
 
-        let reusable = match state.cursors.get(path) {
-            Some(c)
-                if same(c)
-                    && c.parser.is_some()
-                    && c.offset <= size
-                    && (size - c.offset <= budget
-                        || self.fits_the_budget(path, size, c.offset, budget)) =>
-            {
-                true
-            }
-            _ => false,
-        };
+        let reusable = state.cursors.get(path).is_some_and(|c| {
+            same(c)
+                && c.parser.is_some()
+                && c.offset <= size
+                && (size - c.offset <= budget || self.fits_the_budget(path, size, c.offset, budget))
+        });
 
         if reusable {
             if let Some(cursor) = state.cursors.get_mut(path) {

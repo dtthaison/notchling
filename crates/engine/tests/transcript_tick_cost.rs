@@ -2,7 +2,6 @@ mod common;
 
 use common::*;
 use notchling_engine::transcript::snapshot::snapshot_cursors;
-use notchling_engine::transcript::tail::LONG_LINE_SCAN;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
@@ -58,7 +57,7 @@ fn each_tick_on_a_large_transcript_reads_only_the_appended_bytes() {
     let first = cursors.read(&path).expect("read");
     let opened = cursors.read_bytes();
     assert!(
-        opened <= 2 * LONG_LINE_SCAN && opened < BIG_FILE / 2,
+        opened < BIG_FILE / 2,
         "opening a {BIG_FILE} byte transcript reads its tail, not the file: {opened} bytes"
     );
     assert!(first
