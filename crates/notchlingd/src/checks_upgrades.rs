@@ -1,0 +1,435 @@
+use crate::checks_mistakes_build::{
+    delegate_args_for, folder_for, local_clone, no_clone, Worktrees, BASE,
+};
+use crate::checks_ops::{project_path, ChecksOps};
+use crate::inbox_ops::Responder;
+use notchling_engine::checks::catalogue::item_title;
+use notchling_engine::checks::config::sha256_hex;
+use notchling_engine::checks::ledger::{BuildState, Builder};
+use notchling_engine::checks::model::Scorecard;
+use notchling_engine::checks::repo::repo_of;
+use notchling_engine::checks::upgrades::{
+    branch_for, brief, fits, fitting, item_state, job, job_json, packages_for, startable, Job,
+    JobState, Jobs, Outcome, Row, ASK_MS,
+};
+use notchling_engine::checks::{scan, scan_dir, NoSpawn};
+use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
+use notchling_local_api::ApiError;
+use notchling_locale as t;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
+
+pub const CARD_PREFIX: &str = "checks-upgrade:";
+pub const BRIEFS: &str = "checks/upgrade-briefs";
+
+#[derive(Default)]
+pub struct Upgrades {
+    pub(crate) jobs: Option<Arc<Jobs>>,
+    pub(crate) data_dir: Option<PathBuf>,
+}
+
+impl Upgrades {
+    pub fn new(data_dir: Option<&Path>) -> Upgrades {
+        Upgrades {
+            jobs: data_dir.map(|d| Arc::new(Jobs::new(d))),
+            data_dir: data_dir.map(Path::to_path_buf),
+        }
+    }
+}
+
+pub fn card_id(project: &str, job: &str) -> String {
+    let hash = sha256_hex(format!("{project}\u{1f}{job}").as_bytes());
+    format!("{CARD_PREFIX}{}", &hash[..16])
+}
+
+pub fn card_item(job: &Job, project: &str, now_ms: i64) -> Item {
+    Item {
+        id: card_id(project, &job.id),
+        kind: Kind::Notice,
+        title: t::inbox::upgrade_title(&job.id),
+        detail: t::inbox::upgrade_detail(
+            item_title(&job.item).unwrap_or(&job.item),
+            project,
+            &job.size,
+        ),
+        created_ms: now_ms,
+        expires_ms: Some(now_ms + ASK_MS),
+        actions: vec![
+            Action {
+                id: ActionId::Choice1,
+                label: t::inbox::upgrade_start().to_string(),
+                primary: true,
+            },
+            Action {
+                id: ActionId::Choice2,
+                label: t::inbox::upgrade_not_now().to_string(),
+                primary: false,
+            },
+        ],
+        state: CardState::Open,
+        ..Default::default()
+    }
+}
+
+pub fn note_landed(data_dir: &Path, project: &str, members: &[(u64, String)], now_ms: i64) {
+    let same = |row: &str| row == project || repo_of(Path::new(row)).as_deref() == Some(project);
+    let _ = Jobs::new(data_dir).landed(&same, members, now_ms);
+}
+
+pub fn row_json(row: &Row) -> Value {
+    json!({
+        "project": row.project,
+        "job": row.job,
+        "item": row.item,
+        "state": row.state.as_str(),
+        "before": row.before,
+        "after": row.after,
+        "card": row.card,
+        "builder": row.builder,
+        "error": row.error,
+        "updatedMs": row.updated_ms,
+    })
+}
+
+struct CardAnswer {
+    ops: Weak<ChecksOps>,
+    root: String,
+    job: String,
+}
+
+impl Responder for CardAnswer {
+    fn answered(&self, _item: &Item, action: ActionId) -> bool {
+        let Some(ops) = self.ops.upgrade() else {
+            return false;
+        };
+        let Some(job) = job(&self.job) else {
+            return false;
+        };
+        match action {
+            ActionId::Choice1 => ops.start_job(&self.root, job, None).is_ok(),
+            ActionId::Choice2 => ops.decline_job(&self.root, job).is_ok(),
+            _ => false,
+        }
+    }
+}
+
+fn text_arg<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, ApiError> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if !s.trim().is_empty() => Ok(Some(s.trim())),
+        Some(_) => Err(ApiError::bad_request(format!("{key} is a string"))),
+    }
+}
+
+fn job_arg(args: &Value, op: &str) -> Result<&'static Job, ApiError> {
+    let id = text_arg(args, "job")?
+        .ok_or_else(|| ApiError::bad_request(t::settings::checks_upgrades_needs_job(op)))?;
+    job(id).ok_or_else(|| ApiError::bad_request(t::settings::checks_upgrades_unknown(id)))
+}
+
+fn root_arg(args: &Value, op: &str) -> Result<String, ApiError> {
+    project_path(args)?
+        .map(|p| p.display().to_string())
+        .ok_or_else(|| {
+            ApiError::bad_request(format!(
+                "{op} takes {{\"path\": an absolute project folder}}"
+            ))
+        })
+}
+
+pub fn project_key(root: &str) -> String {
+    sha256_hex(root.as_bytes())[..8].to_string()
+}
+
+pub fn committed(
+    worktrees: &dyn Worktrees,
+    project: &str,
+    folder: &Path,
+    base: Option<String>,
+    code: i32,
+    err: &str,
+) -> Outcome {
+    let head = worktrees.head(folder);
+    let refused = |head: Option<String>, error: &str| Outcome {
+        code,
+        head,
+        error: Some(error.to_string()),
+        after: None,
+    };
+    if code != 0 {
+        let last = err.lines().last().map(|l| l.chars().take(300).collect());
+        return Outcome {
+            code,
+            head,
+            error: last,
+            after: None,
+        };
+    }
+    let Some(sha) = head.clone().filter(|h| base.as_ref() != Some(h)) else {
+        return refused(head, t::settings::checks_upgrades_no_commit());
+    };
+    if !worktrees.clean(folder) {
+        return refused(head, t::settings::checks_upgrades_dirty());
+    }
+    let Some(tree) = worktrees.tree(folder, &sha) else {
+        return refused(head, t::settings::checks_upgrades_no_commit());
+    };
+    Outcome {
+        code,
+        head,
+        error: None,
+        after: Some(scan(project, tree.as_ref(), &NoSpawn)),
+    }
+}
+
+fn save_brief(data_dir: &Path, project: &str, job: &Job, text: &str) -> Result<PathBuf, String> {
+    let dir = data_dir.join(BRIEFS);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let name = card_id(project, &job.id).replace(':', "-");
+    let path = dir.join(format!("{name}.md"));
+    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+impl ChecksOps {
+    pub(crate) fn upgrade_jobs(&self) -> Result<&Arc<Jobs>, ApiError> {
+        self.upgrades
+            .jobs
+            .as_ref()
+            .ok_or_else(|| ApiError::internal(t::settings::checks_upgrades_no_data()))
+    }
+
+    fn base_card(&self, root: &Path) -> Scorecard {
+        let trees = self
+            .mistakes
+            .launcher
+            .as_ref()
+            .and_then(|l| l.worktrees.get().cloned());
+        let project = root.display().to_string();
+        trees
+            .zip(local_clone(root))
+            .and_then(|(trees, clone)| trees.tree(&clone, BASE))
+            .map(|files| scan(&project, files.as_ref(), &NoSpawn))
+            .unwrap_or_else(|| scan_dir(root))
+    }
+
+    pub(crate) fn upgrades_list(&self, args: &Value) -> Result<Value, ApiError> {
+        let store = self.upgrade_jobs()?;
+        let Some(root) = project_path(args)? else {
+            let runs: Vec<Value> = store.rows(None).iter().map(row_json).collect();
+            return Ok(json!({"runs": runs}));
+        };
+        let project = root.display().to_string();
+        let _ = store.expire_asked((self.clock)());
+        let card = self.base_card(&root);
+        let fit: Vec<Value> = fitting(&card)
+            .into_iter()
+            .map(|job| {
+                let mut out = job_json(job);
+                out["itemState"] = json!(item_state(job, &card));
+                out["packages"] = json!(packages_for(job, &card));
+                out
+            })
+            .collect();
+        let runs: Vec<Value> = store.rows(Some(&project)).iter().map(row_json).collect();
+        Ok(json!({"project": project, "jobs": fit, "runs": runs}))
+    }
+
+    pub(crate) fn upgrades_start(&self, args: &Value) -> Result<Value, ApiError> {
+        let op = "checks.upgrades.start";
+        let root = root_arg(args, op)?;
+        let job = job_arg(args, op)?;
+        let card = self.base_card(Path::new(&root));
+        let before = item_state(job, &card);
+        if !fits(job, &card) {
+            return Err(ApiError::bad_request(t::settings::checks_upgrades_no_fit(
+                &job.id,
+            )));
+        }
+        let now = (self.clock)();
+        let _ = self.upgrade_jobs()?.expire_asked(now);
+        let row = self
+            .upgrade_jobs()?
+            .ask(&root, job, before, now)
+            .map_err(ApiError::bad_request)?;
+        let item = card_item(job, &root, now);
+        let id = item.id.clone();
+        if let Some(inbox) = self.gate.inbox.get() {
+            inbox.raise(
+                item,
+                Some(Arc::new(CardAnswer {
+                    ops: self.me.clone(),
+                    root: root.clone(),
+                    job: job.id.clone(),
+                })),
+            );
+        }
+        let row = self
+            .upgrade_jobs()?
+            .set_card(&root, job, &id)
+            .unwrap_or(row);
+        Ok(json!({"upgrade": row_json(&row), "card": id}))
+    }
+
+    pub(crate) fn upgrades_answer(&self, args: &Value) -> Result<Value, ApiError> {
+        let op = "checks.upgrades.answer";
+        let root = root_arg(args, op)?;
+        let job = job_arg(args, op)?;
+        let answer = text_arg(args, "answer")?.unwrap_or("");
+        let row = match answer {
+            "start" => self.start_job(&root, job, text_arg(args, "tool")?)?,
+            "not_now" | "not-now" => self.decline_job(&root, job)?,
+            _ => return Err(ApiError::bad_request(t::settings::checks_upgrades_answer())),
+        };
+        if let Some(inbox) = self.gate.inbox.get() {
+            inbox.withdraw(&card_id(&root, &job.id));
+        }
+        Ok(json!({"upgrade": row_json(&row)}))
+    }
+
+    pub(crate) fn decline_job(&self, root: &str, job: &'static Job) -> Result<Row, ApiError> {
+        let row = self
+            .upgrade_jobs()?
+            .decline(root, job, (self.clock)())
+            .map_err(ApiError::bad_request)?;
+        let trees = self
+            .mistakes
+            .launcher
+            .as_ref()
+            .and_then(|l| l.worktrees.get().cloned());
+        let made = row
+            .builder
+            .as_ref()
+            .zip(trees)
+            .zip(local_clone(Path::new(root)));
+        if let Some(((builder, trees), clone)) = made {
+            let _ = trees.remove(&clone, &builder.branch, Path::new(&builder.folder));
+        }
+        Ok(row)
+    }
+
+    pub(crate) fn start_job(
+        &self,
+        root: &str,
+        job: &'static Job,
+        tool: Option<&str>,
+    ) -> Result<Row, ApiError> {
+        let store = self.upgrade_jobs()?.clone();
+        let launcher = self
+            .mistakes
+            .launcher
+            .clone()
+            .ok_or_else(|| ApiError::internal(t::settings::checks_upgrades_no_builder()))?;
+        let data_dir = self
+            .upgrades
+            .data_dir
+            .clone()
+            .ok_or_else(|| ApiError::internal(t::settings::checks_upgrades_no_data()))?;
+        let now = (self.clock)();
+        let _ = store.expire_asked(now);
+        let previous = store.get(root, &job.id);
+        if let Some(previous) = &previous {
+            startable(previous).map_err(ApiError::bad_request)?;
+        }
+        let refuse = |error: String| {
+            let _ = store.refuse(root, job, &error, now);
+            ApiError::bad_request(error)
+        };
+        let (Some(runner), Some(worktrees)) = (
+            launcher.runner.get().cloned(),
+            launcher.worktrees.get().cloned(),
+        ) else {
+            return Err(refuse(
+                t::settings::checks_upgrades_no_delegate().to_string(),
+            ));
+        };
+        let clone = local_clone(Path::new(root)).ok_or_else(|| refuse(no_clone(root)))?;
+        let pick = launcher.pick(tool).map_err(refuse)?;
+        if let Some(old) = previous.as_ref().and_then(|r| r.builder.as_ref()) {
+            let _ = worktrees.remove(&clone, &old.branch, Path::new(&old.folder));
+        }
+        let branch = match previous.as_ref().and_then(|r| r.builder.as_ref()) {
+            Some(_) => format!("{}-{now}", branch_for(&job.id)),
+            None => branch_for(&job.id),
+        };
+        let folder = folder_for(&data_dir, &format!("{}-{branch}", project_key(root)));
+        if let Some(parent) = folder.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        worktrees
+            .add(&clone, &branch, &folder, BASE)
+            .map_err(refuse)?;
+        let base = worktrees.head(&folder);
+        let card = scan_dir(&folder);
+        let before = item_state(job, &card);
+        if !fits(job, &card) {
+            let _ = worktrees.remove(&clone, &branch, &folder);
+            return Err(refuse(t::settings::checks_upgrades_on_base(
+                item_title(&job.item).unwrap_or(&job.item),
+            )));
+        }
+        let row = store
+            .start_with(root, job, before, now, |_| Builder {
+                tool: pick.0.clone(),
+                folder: folder.display().to_string(),
+                branch: branch.clone(),
+                started_ms: now,
+                state: BuildState::Running,
+                model: Some(pick.1.clone()),
+                code: None,
+                error: None,
+                head: None,
+                pull: None,
+            })
+            .map_err(|e| {
+                let _ = worktrees.remove(&clone, &branch, &folder);
+                ApiError::bad_request(e)
+            })?;
+        let Some(builder) = row.builder.clone() else {
+            return Ok(row);
+        };
+        let map = crate::checks_mistakes::map_of(root);
+        let text = brief(job, root, &packages_for(job, &card), map.as_deref());
+        let fail = |error: String| {
+            store.finish(
+                root,
+                job,
+                &builder.branch,
+                Outcome {
+                    code: -1,
+                    head: None,
+                    error: Some(error),
+                    after: None,
+                },
+                (self.clock)(),
+            )
+        };
+        let saved = match save_brief(&data_dir, root, job, &text) {
+            Ok(saved) => saved,
+            Err(error) => return fail(error).map_err(ApiError::internal),
+        };
+        let args = delegate_args_for(&pick, &folder, &saved, format!("upgrade {}", job.id));
+        let clock = self.clock.clone();
+        let (project, branch) = (root.to_string(), builder.branch.clone());
+        let handle = std::thread::spawn(move || {
+            let (code, _, err) = runner.run(&args);
+            let outcome = committed(worktrees.as_ref(), &project, &folder, base, code, &err);
+            let _ = store.finish(&project, job, &branch, outcome, clock());
+        });
+        launcher
+            .jobs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(handle);
+        Ok(self
+            .upgrade_jobs()?
+            .get(root, &job.id)
+            .filter(|r| r.state != JobState::Asked)
+            .unwrap_or(row))
+    }
+}
+
+#[cfg(test)]
+#[path = "checks_upgrades_tests.rs"]
+mod checks_upgrades_tests;

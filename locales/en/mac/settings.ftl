@@ -1660,6 +1660,52 @@ settings-checks-mistakes-ruled = Now a check
 settings-checks-mistakes-declined = Not now
 settings-checks-mistakes-never = Never
 
+# Heading of the upgrade jobs on the Checks page: ready-made jobs that fill a gap in the scorecard.
+settings-checks-upgrades-title = Upgrades
+
+# Under that heading: what the list is.
+settings-checks-upgrades-intro = Jobs that fill a gap in the scorecard. A builder makes the change on its own branch; it is done only when the scan shows the item present.
+
+# Shown when no upgrade job fits the project.
+settings-checks-upgrades-none = No upgrade fits this project.
+
+# Button on an upgrade job: start a builder for it.
+settings-checks-upgrades-start = Start Upgrade
+
+# An upgrade job's line. $item is the scorecard item it fills, $size is S, M or L.
+settings-checks-upgrades-line = Fills { $item } · Size { $size }
+
+# The state of an upgrade job that has run, shown after its id.
+settings-checks-upgrades-asked = Card raised
+settings-checks-upgrades-running = Builder working
+settings-checks-upgrades-failed = Builder failed
+settings-checks-upgrades-unfilled = Item still missing
+settings-checks-upgrades-filled = Ready for Delivery
+settings-checks-upgrades-landed = Landed
+settings-checks-upgrades-declined = Not now
+
+# Why an upgrade job can't start or didn't finish; shown on its row and returned to agents. $item is a check item's name, $job an upgrade job id, $op an op name, kept as written.
+settings-checks-upgrades-busy = A builder is already on this upgrade.
+settings-checks-upgrades-taken = Another builder took this upgrade.
+settings-checks-upgrades-done = This upgrade is already done or waiting to land.
+settings-checks-upgrades-open = A card for this upgrade is already open.
+settings-checks-upgrades-not-declinable = Only an upgrade that is asked, failed or still missing its item can be put off.
+settings-checks-upgrades-unflipped = { $item } is still not present.
+settings-checks-upgrades-no-commit = The builder committed nothing.
+settings-checks-upgrades-dirty = The builder left changes it did not commit.
+settings-checks-upgrades-on-base = { $item } is already present on the main branch.
+settings-checks-upgrades-no-fit = { $job } does not fit this project.
+settings-checks-upgrades-no-data = Checks has no data folder.
+settings-checks-upgrades-no-builder = No builder on this daemon.
+settings-checks-upgrades-no-delegate = No delegate on this daemon.
+settings-checks-upgrades-answer = The answer is start or not_now.
+settings-checks-upgrades-needs-job = { $op } needs a job id.
+settings-checks-upgrades-unknown = No upgrade job { $job }.
+settings-checks-upgrades-expired = The card expired.
+
+# notchling checks upgrade, after a reply: $card is the Inbox card's id.
+settings-checks-upgrades-card = Card: { $card }
+
 # Under Check Sets when the project has no check file. .notchling/checks.json is a file name, kept as written.
 settings-checks-sets-none = This project has no .notchling/checks.json yet.
 
@@ -1799,6 +1845,12 @@ settings-checks-item-mutation = Mutation Tests
 
 # Name of a check item: pinned API or message shapes, like Pact files or JSON Schema.
 settings-checks-item-contract = Contract Tests
+
+# Name of a check item: Go tests run with the race detector in CI.
+settings-checks-item-race = Race Detector
+
+# Name of a check item: Swift's full data-race checks at compile time.
+settings-checks-item-strict-concurrency = Strict Concurrency
 
 # Name of a check item: proofs or models, like TLA+, Lean or Kani.
 settings-checks-item-formal = Formal Methods

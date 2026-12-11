@@ -18,6 +18,8 @@ use crate::sheets::agents::Page;
 use crate::sheets::settings_view::SettingsView;
 use crate::sheets::view::Acts;
 
+const UPGRADES_EVERY_SECS: u64 = 10;
+
 pub struct ChecksView {
     model: ChecksModel,
     sets: SetsModel,
@@ -269,6 +271,140 @@ impl ChecksView {
         card(a).p(px(SPACE[2])).child(body)
     }
 
+    fn load_upgrades(&mut self, project: String, cx: &mut Context<Self>) {
+        let Some(actions) = self.actions.clone() else {
+            return;
+        };
+        if !self.model.begin_upgrades(&project) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let request = wire::upgrades(&project);
+            let reply = cx
+                .background_executor()
+                .spawn(async move { actions.read_full(&request) })
+                .await;
+            let again = this
+                .update(cx, |view, cx| {
+                    match reply {
+                        Ok(reply) => view.model.set_upgrades(&project, &reply),
+                        Err(e) => view.model.upgrades_failed(&project, &e.message),
+                    }
+                    cx.notify();
+                    view.model.upgrades_moving() && view.project().as_deref() == Some(&project)
+                })
+                .unwrap_or(false);
+            if again {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(UPGRADES_EVERY_SECS))
+                    .await;
+                this.update(cx, |view, cx| {
+                    if view.project().as_deref() == Some(&project) {
+                        view.load_upgrades(project, cx);
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn start_upgrade(&mut self, job: String, cx: &mut Context<Self>) {
+        let (Some(actions), Some(project)) =
+            (self.actions.clone(), self.model.upgrades_for.clone())
+        else {
+            return;
+        };
+        self.model.upgrade_busy = true;
+        self.model.upgrade_error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let request = wire::upgrade_start(&project, &job);
+            let sent = cx
+                .background_executor()
+                .spawn(async move { actions.send_full(&request) })
+                .await;
+            this.update(cx, |view, cx| {
+                if let Err(e) = sent {
+                    view.model.upgrades_failed(&project, &e.message);
+                }
+                view.load_upgrades(project, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn upgrades_card(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(label(
+                t::settings::checks_upgrades_title(),
+                TypeRole::Heading,
+                Ink::Text,
+                a,
+            ))
+            .child(label(
+                t::settings::checks_upgrades_intro(),
+                TypeRole::Meta,
+                Ink::TextFaint,
+                a,
+            ));
+        if let Some(error) = &self.model.upgrade_error {
+            body = body.child(label(error, TypeRole::Meta, Ink::TextMuted, a));
+        }
+        let shown = self.model.upgrades_for.is_some() && self.model.upgrades_for == self.project();
+        if shown && self.model.upgrades.is_empty() {
+            body = body.child(label(
+                t::settings::checks_upgrades_none(),
+                TypeRole::Meta,
+                Ink::TextMuted,
+                a,
+            ));
+        }
+        for row in &self.model.upgrades {
+            let mut line = div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(dot(row.dot, a))
+                .child(label(&row.job, TypeRole::Label, Ink::Text, a))
+                .child(label(&row.line, TypeRole::Meta, Ink::TextFaint, a));
+            if let Some(state) = row.state {
+                line = line.child(label(state, TypeRole::Meta, Ink::TextMuted, a));
+            }
+            if let Some(error) = &row.error {
+                line = line.child(label(error, TypeRole::Meta, Ink::TextFaint, a));
+            }
+            if row.startable {
+                let state = if self.model.upgrade_busy || self.actions.is_none() {
+                    PartState::Disabled
+                } else {
+                    PartState::Rest
+                };
+                let id = gpui::SharedString::from(format!("checks-upgrade-{}", row.job));
+                let mut start = button(
+                    id,
+                    t::settings::checks_upgrades_start(),
+                    ButtonKind::Secondary,
+                    state,
+                    a,
+                );
+                if state == PartState::Rest {
+                    let job = row.job.clone();
+                    start = start.on_click(
+                        cx.listener(move |this, _, _, cx| this.start_upgrade(job.clone(), cx)),
+                    );
+                }
+                line = line.child(div().flex_1()).child(start);
+            }
+            body = body.child(line);
+        }
+        card(a).p(px(SPACE[2])).child(body)
+    }
+
     fn project(&self) -> Option<String> {
         self.model
             .card()
@@ -285,6 +421,9 @@ impl ChecksView {
                 return;
             };
             this.update(cx, |view, cx| {
+                if view.model.wants_upgrades(&project) {
+                    view.load_upgrades(project.clone(), cx);
+                }
                 view.sets.begin_load(&project);
                 cx.notify();
             })
@@ -585,6 +724,7 @@ impl Render for ChecksView {
         );
         page = page.child(self.gate_card(&card.project, a, cx));
         page = page.child(self.mistakes_card(&card.project, a));
+        page = page.child(self.upgrades_card(a, cx));
         if self.model.scanning {
             page = page.child(label(
                 t::settings::checks_scanning(),
