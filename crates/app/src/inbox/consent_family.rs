@@ -29,9 +29,8 @@ impl Family {
             "cost_profile" => Some(Family::Cost),
             "model" => Some(Family::Model),
             "bot_change" => Some(Family::Bots),
-            "endpoint" | "agent_mcp" | "claude_mcp" | "delivery_train" | "checks_approve" => {
-                Some(Family::Endpoint)
-            }
+            "endpoint" | "agent_mcp" | "claude_mcp" | "delivery_train" | "checks_approve"
+            | "github_app" => Some(Family::Endpoint),
             other if super::consent_work::is_work(other) => Some(Family::Work),
             _ => None,
         }
@@ -227,6 +226,21 @@ fn names(args: &Value, key: &str) -> Option<String> {
         }
         _ => None,
     }
+}
+
+fn github_line(head: String, args: &Value) -> String {
+    match clean(args, "features", 120) {
+        Some(list) => [head, t::consent::github_features(&list)].join(" "),
+        None => head,
+    }
+}
+
+fn github_forget_line(args: &Value) -> Option<String> {
+    let head = t::consent::github_forget(&clean(args, "org", 64)?);
+    Some(match args.get("keepKey").and_then(Value::as_bool) {
+        Some(false) => [head.as_str(), t::consent::github_forget_key()].join(" "),
+        _ => head,
+    })
 }
 
 fn arg(args: &Value, key: &str) -> Option<String> {
@@ -432,6 +446,11 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &clean(args, "project", 80)?,
             &clean(args, "held", 200)?,
         ),
+        "consent-github-create" => {
+            github_line(t::consent::github_create(&clean(args, "org", 64)?), args)
+        }
+        "consent-github-link" => t::consent::github_link(&clean(args, "org", 64)?),
+        "consent-github-forget" => github_forget_line(args)?,
         "consent-checks-approve" => {
             checks_line(args).unwrap_or_else(|| t::consent::checks_unshown().to_owned())
         }

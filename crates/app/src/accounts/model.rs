@@ -21,15 +21,17 @@ pub const TAB_ORDER: [&str; 5] = [CLAUDE_CODE, CLAUDE_DESKTOP, CODEX, ANTIGRAVIT
 pub enum Tab {
     Accounts,
     TokenCost,
+    GitHub,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 2] = [Tab::Accounts, Tab::TokenCost];
+    pub const ALL: [Tab; 3] = [Tab::Accounts, Tab::TokenCost, Tab::GitHub];
 
     pub fn title(self) -> &'static str {
         match self {
             Tab::Accounts => "Accounts",
             Tab::TokenCost => "Token Cost",
+            Tab::GitHub => "GitHub",
         }
     }
 }
