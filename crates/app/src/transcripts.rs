@@ -174,6 +174,45 @@ mod tests {
     }
 
     #[test]
+    fn a_transcript_in_another_folder_is_walked_for_once_while_it_stays() {
+        use notchling_engine::transcript::locate::folder_walks_on_this_thread;
+        let dir = scratch("walk-once");
+        let projects = dir.join("projects");
+        std::fs::create_dir_all(projects.join("-elsewhere")).unwrap();
+        for n in 0..40 {
+            std::fs::create_dir_all(projects.join(format!("-other-{n}"))).unwrap();
+        }
+        let file = projects.join("-elsewhere/moved.jsonl");
+        std::fs::write(&file, "{}\n").unwrap();
+        let mut locator = Locator::new(None);
+        let row = agent("moved");
+
+        let before = folder_walks_on_this_thread();
+        for tick in 0..10 {
+            assert_eq!(
+                locator.find(&row, &projects, tick * 2_000),
+                Some(file.clone())
+            );
+        }
+        assert_eq!(
+            folder_walks_on_this_thread() - before,
+            1,
+            "ten ticks walk the projects folder once"
+        );
+
+        std::fs::remove_file(&file).unwrap();
+        let again = projects.join("-other-3/moved.jsonl");
+        std::fs::write(&again, "{}\n").unwrap();
+        assert_eq!(locator.find(&row, &projects, 30_000), Some(again));
+        assert_eq!(
+            folder_walks_on_this_thread() - before,
+            2,
+            "a gone file is looked for again"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_command_job_has_no_transcript_and_is_never_searched_for() {
         let dir = scratch("command");
         let projects = dir.join("projects");
