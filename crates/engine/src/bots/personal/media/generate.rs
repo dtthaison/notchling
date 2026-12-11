@@ -88,6 +88,7 @@ pub struct GenRow {
 pub struct GenLedger {
     path: PathBuf,
     rows: Vec<GenRow>,
+    broken: bool,
 }
 
 pub fn ledger_path(data: &Path, organization: &str, bot: &str) -> PathBuf {
@@ -99,11 +100,19 @@ pub fn ledger_path(data: &Path, organization: &str, bot: &str) -> PathBuf {
 
 impl GenLedger {
     pub fn open(path: PathBuf) -> GenLedger {
-        let rows = std::fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        GenLedger { path, rows }
+        let (rows, broken) = match std::fs::read(&path) {
+            Ok(b) => match serde_json::from_slice(&b) {
+                Ok(rows) => (rows, false),
+                Err(_) => (Vec::new(), true),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), false),
+            Err(_) => (Vec::new(), true),
+        };
+        GenLedger { path, rows, broken }
+    }
+
+    pub fn broken(&self) -> bool {
+        self.broken
     }
 
     pub fn rows(&self) -> &[GenRow] {
@@ -111,14 +120,32 @@ impl GenLedger {
     }
 
     pub fn used(&self, day: &str, kind: GenKind) -> u32 {
+        if self.broken {
+            return u32::MAX;
+        }
         self.rows
             .iter()
             .filter(|r| r.day == day && r.kind == kind)
-            .map(|r| r.units)
-            .sum()
+            .fold(0u32, |n, r| n.saturating_add(r.units))
+    }
+
+    fn fill_last(&mut self, items: Vec<String>) {
+        if let Some(last) = self.rows.last_mut() {
+            last.items = items;
+        }
+        let _ = self.save();
+    }
+
+    fn save(&self) -> Result<(), MediaError> {
+        let bytes = serde_json::to_vec(&self.rows).map_err(|e| MediaError::Io(e.to_string()))?;
+        write_atomic(&self.path, &bytes)?;
+        Ok(())
     }
 
     fn record(&mut self, row: GenRow) -> Result<(), MediaError> {
+        if self.broken {
+            return Err(MediaError::Corrupt);
+        }
         self.rows.push(row);
         let keep = self.rows.len().saturating_sub(1_000);
         self.rows.drain(..keep);
@@ -389,11 +416,6 @@ pub fn generate(
     let scratch = ctx
         .scratch
         .join(format!("gen-{}-{}", ctx.now, ledger.rows.len()));
-    let _ = std::fs::remove_dir_all(&scratch);
-    std::fs::create_dir_all(&scratch)?;
-    let made = run_in(store, generator, req, ctx, &scratch);
-    let _ = std::fs::remove_dir_all(&scratch);
-    let items = made?;
     ledger.record(GenRow {
         at: ctx.now,
         day: ctx.day.to_string(),
@@ -401,8 +423,14 @@ pub fn generate(
         kind: req.kind,
         units: units(req),
         prompt_sha256: prompt_sha(&req.prompt),
-        items: items.iter().map(|i| i.id.clone()).collect(),
+        items: Vec::new(),
     })?;
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(&scratch)?;
+    let made = run_in(store, generator, req, ctx, &scratch);
+    let _ = std::fs::remove_dir_all(&scratch);
+    let items = made?;
+    ledger.fill_last(items.iter().map(|i| i.id.clone()).collect());
     Ok(Outcome::Made {
         generator: generator.name().to_string(),
         items,
@@ -443,6 +471,10 @@ fn run_in(
     };
     let files = generator.generate(&job, &out_dir)?;
     let want = req.kind.media_kind();
+    let refs_private = req
+        .references
+        .iter()
+        .any(|id| store.get(id).is_some_and(|i| i.private));
     let mut items = Vec::new();
     let root = std::fs::canonicalize(&out_dir)?;
     for file in files {
@@ -469,7 +501,7 @@ fn run_in(
         let mut put = Put::new(&bytes, Origin::Made, Trust::Bot, ctx.now);
         put.name = name.as_deref();
         put.ai_generated = true;
-        put.private = ctx.private_run;
+        put.private = ctx.private_run || refs_private;
         put.provenance = Provenance {
             run: ctx.run.clone(),
             trigger: ctx.trigger.clone(),

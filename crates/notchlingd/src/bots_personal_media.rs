@@ -26,17 +26,22 @@ const PUT_USAGE: &str = "bots.media.put takes {\"bot\": text, \"path\": absolute
 const PAGE_USAGE: &str = "bots.page.make takes {\"bot\": text, \"title\": text, \"body\": text, \"media\": [media id]?, \"output\": text?, \"organization\": text?}";
 
 const THUMB_DEADLINE: Duration = Duration::from_secs(20);
+const MEDIA_PER_MESSAGE: usize = 10;
 
 pub(crate) fn preview(kind: Kind, mime: &str, bytes: &[u8]) -> Preview {
-    let exe = std::env::current_exe().ok();
-    let own = exe
-        .as_deref()
-        .and_then(|p| p.file_name())
-        .is_some_and(|n| n == "notchling");
-    match exe.filter(|_| own) {
-        Some(exe) => preview_in_child(&exe, kind, mime, bytes).unwrap_or_else(Preview::icon),
-        None => CodePreviewer.preview(kind, mime, bytes),
+    if kind != Kind::Image {
+        return CodePreviewer.preview(kind, mime, bytes);
     }
+    thumb_child(std::env::current_exe().ok().as_deref())
+        .and_then(|exe| preview_in_child(&exe, kind, mime, bytes))
+        .unwrap_or_else(Preview::icon)
+}
+
+pub(crate) fn thumb_child(exe: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    let exe = exe?;
+    let own = exe.with_file_name("notchling");
+    let meta = std::fs::symlink_metadata(&own).ok()?;
+    meta.file_type().is_file().then_some(own)
 }
 
 fn preview_in_child(
@@ -45,9 +50,6 @@ fn preview_in_child(
     mime: &str,
     bytes: &[u8],
 ) -> Option<Preview> {
-    if kind != Kind::Image {
-        return Some(CodePreviewer.preview(kind, mime, bytes));
-    }
     if bytes.len() as u64 > thumbs::CHILD_MAX_INPUT {
         return None;
     }
@@ -145,6 +147,10 @@ pub(crate) fn media_refused(e: &MediaError) -> ApiError {
 fn page_refused(e: &PageError) -> ApiError {
     match e {
         PageError::Media(m) => media_refused(m),
+        PageError::Full => bad(&t::bots::assistant_pages_full(
+            &pages::MAX_PAGES.to_string(),
+        ))
+        .with_reason(e.code()),
         _ => bad(PAGE_USAGE).with_reason(e.code()),
     }
 }
@@ -170,6 +176,30 @@ pub(crate) fn item_value(i: &Item) -> Value {
         "aiGenerated": i.ai_generated,
         "provenance": i.provenance,
     })
+}
+
+fn owner_only_if_private(caller: &Caller, item: &Item) -> Result<(), ApiError> {
+    if item.private && caller.tier != Tier::App {
+        return Err(bad(t::bots::assistant_media_private()).with_reason("media_private"));
+    }
+    Ok(())
+}
+
+fn shown_name(item: &Item) -> String {
+    if item.name.is_empty() {
+        kind_word(item.kind).to_string()
+    } else {
+        item.name.clone()
+    }
+}
+
+fn kind_word(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Image => t::bots::assistant_media_kind_image(),
+        Kind::Audio => t::bots::assistant_media_kind_audio(),
+        Kind::Video => t::bots::assistant_media_kind_video(),
+        Kind::File => t::bots::assistant_media_kind_file(),
+    }
 }
 
 fn b64(bytes: &[u8]) -> String {
@@ -204,15 +234,16 @@ impl PersonalOps {
         };
         let ids: Vec<String> = list
             .as_array()
-            .ok_or_else(|| bad("media is a list of media ids"))?
+            .ok_or_else(|| bad(t::bots::assistant_media_ids()))?
             .iter()
             .map(|v| v.as_str().map(str::to_string))
             .collect::<Option<_>>()
-            .ok_or_else(|| bad("media is a list of media ids"))?;
-        if ids.len() > 10 {
-            return Err(
-                bad("A message takes at most 10 media items.").with_reason("too_many_media")
-            );
+            .ok_or_else(|| bad(t::bots::assistant_media_ids()))?;
+        if ids.len() > MEDIA_PER_MESSAGE {
+            return Err(bad(&t::bots::assistant_media_too_many(
+                &MEDIA_PER_MESSAGE.to_string(),
+            ))
+            .with_reason("too_many_media"));
         }
         let store = self.media_of(home);
         for id in &ids {
@@ -246,7 +277,7 @@ impl PersonalOps {
         let (home, _) = self.open(caller, args)?;
         let kind = match text_of(args, "kind") {
             Some(k) => {
-                Some(Kind::parse(k).ok_or_else(|| bad("kind is image, audio, video or file"))?)
+                Some(Kind::parse(k).ok_or_else(|| bad(t::bots::assistant_media_kind_usage()))?)
             }
             None => None,
         };
@@ -278,9 +309,7 @@ impl PersonalOps {
 
     fn media_read(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (_, store, item) = self.item(caller, args)?;
-        if item.private && caller.tier == Tier::Agent {
-            return Err(bad(t::bots::assistant_media_private()).with_reason("media_private"));
-        }
+        owner_only_if_private(caller, &item)?;
         let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0);
         let length = args
             .get("length")
@@ -301,6 +330,7 @@ impl PersonalOps {
 
     fn media_thumb(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (_, store, item) = self.item(caller, args)?;
+        owner_only_if_private(caller, &item)?;
         let size = args
             .get("size")
             .and_then(Value::as_u64)
@@ -310,8 +340,32 @@ impl PersonalOps {
     }
 
     fn media_pin(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let (_, mut store, item) = self.item(caller, args)?;
+        let (home, mut store, item) = self.item(caller, args)?;
         let pinned = args.get("pinned").and_then(Value::as_bool).unwrap_or(true);
+        if caller.tier != Tier::App {
+            self.switch.check()?;
+            let apply = json!({"op": ops::BOTS_MEDIA_PIN, "args": {
+                "bot": home.bot(), "organization": home.organization(), "id": item.id,
+                "pinned": pinned, "sha256": item.sha256}});
+            let word = if pinned {
+                t::bots::assistant_media_pin()
+            } else {
+                t::bots::assistant_media_unpin()
+            };
+            let row = self.card(
+                caller,
+                args,
+                BotChangeAction::MediaPin,
+                (home.organization(), home.bot()),
+                apply.clone(),
+                apply,
+                &format!("{word}: {}", shown_name(&item)),
+            )?;
+            return Ok(json!({"applied": false, "card": shown(self.consent()?, &row)}));
+        }
+        if text_of(args, "sha256").is_some_and(|sha| sha != item.sha256) {
+            return Err(media_refused(&MediaError::NotFound));
+        }
         let item = store.pin(&item.id, pinned).map_err(|e| media_refused(&e))?;
         Ok(json!({"item": item_value(&item)}))
     }
@@ -323,11 +377,6 @@ impl PersonalOps {
             let apply = json!({"op": ops::BOTS_MEDIA_REMOVE, "args": {
                 "bot": home.bot(), "organization": home.organization(), "id": item.id,
                 "sha256": item.sha256}});
-            let shown_name = if item.name.is_empty() {
-                item.kind.as_str().to_string()
-            } else {
-                item.name.clone()
-            };
             let row = self.card(
                 caller,
                 args,
@@ -335,7 +384,7 @@ impl PersonalOps {
                 (home.organization(), home.bot()),
                 apply.clone(),
                 apply,
-                &shown_name,
+                &shown_name(&item),
             )?;
             return Ok(json!({"applied": false, "card": shown(self.consent()?, &row)}));
         }
@@ -421,6 +470,11 @@ impl PersonalOps {
             Some(_) => return Err(bad(PAGE_USAGE)),
         };
         let mut store = self.media_of(&home);
+        for id in &media {
+            if let Some(item) = store.get(id) {
+                owner_only_if_private(caller, item)?;
+            }
+        }
         let mut pages = Pages::open(pages::pages_dir(
             &self.data,
             home.organization(),

@@ -62,7 +62,27 @@ const REFUSED_EXT: &[&str] = &[
     "scr",
     "com",
     "action",
+    "docm",
+    "dotm",
+    "xlsm",
+    "xltm",
+    "xlam",
+    "xlsb",
+    "pptm",
+    "potm",
+    "ppam",
+    "ppsm",
+    "sldm",
 ];
+
+fn macros(bytes: &[u8]) -> bool {
+    let zip = bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06");
+    let ole = bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+    let has = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+    let wide = |text: &str| -> Vec<u8> { text.bytes().flat_map(|b| [b, 0]).collect() };
+    (zip && (has(b"vbaProject.bin") || has(b"macroEnabled")))
+        || (ole && (has(&wide("_VBA_PROJECT")) || has(&wide("Macros")) || has(b"_VBA_PROJECT")))
+}
 
 const OFFICE_ZIP: &[(&str, &str)] = &[
     (
@@ -116,8 +136,8 @@ pub fn claimed_mime(ext: &str) -> Option<&'static str> {
         "md" | "markdown" => "text/markdown",
         "csv" => "text/csv",
         "json" => "application/json",
-        "svg" => "image/svg+xml",
-        "html" | "htm" => "text/html",
+        "svg" => "text/plain",
+        "html" | "htm" => "text/plain",
         "zip" => "application/zip",
         "gz" | "tgz" => "application/gzip",
         "7z" => "application/x-7z-compressed",
@@ -237,7 +257,10 @@ fn same(claimed: &str, found: &str) -> bool {
 
 pub fn sniff(bytes: &[u8], name: Option<&str>, mime: Option<&str>) -> Result<Sniffed, SniffError> {
     let ext = extension(name);
-    if ext.as_deref().is_some_and(|e| REFUSED_EXT.contains(&e)) || executable(bytes) {
+    if ext.as_deref().is_some_and(|e| REFUSED_EXT.contains(&e))
+        || executable(bytes)
+        || macros(bytes)
+    {
         return Err(SniffError::Executable);
     }
     let by_name = ext.as_deref().and_then(claimed_mime);
@@ -323,8 +346,8 @@ fn text_type(bytes: &[u8], ext: Option<&str>) -> Result<Sniffed, SniffError> {
     let mime = match ext {
         Some("md" | "markdown") => "text/markdown",
         Some("csv") => "text/csv",
-        Some("svg") => "image/svg+xml",
-        Some("html" | "htm") => "text/html",
+        Some("svg") => "text/plain",
+        Some("html" | "htm") => "text/plain",
         Some("json") => {
             if serde_json::from_slice::<serde_json::Value>(bytes).is_err() {
                 return Err(SniffError::Mismatch {

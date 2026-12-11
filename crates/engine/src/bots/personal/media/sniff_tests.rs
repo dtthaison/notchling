@@ -100,16 +100,46 @@ fn programs_and_scripts_are_refused() {
 }
 
 #[test]
-fn svg_and_html_are_kept_as_text_files() {
+fn svg_and_html_are_kept_as_plain_text_so_no_script_runs() {
     let found = sniff(
-        b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+        b"<svg xmlns='http://www.w3.org/2000/svg'><script>x()</script></svg>",
         Some("a.svg"),
         None,
     )
     .unwrap();
-    assert_eq!((found.kind, found.mime), (Kind::File, "image/svg+xml"));
+    assert_eq!((found.kind, found.mime), (Kind::File, "text/plain"));
     let found = sniff(b"<html></html>", Some("a.html"), None).unwrap();
-    assert_eq!((found.kind, found.mime), (Kind::File, "text/html"));
+    assert_eq!((found.kind, found.mime), (Kind::File, "text/plain"));
+}
+
+#[test]
+fn macro_enabled_office_files_are_refused_by_name_and_by_content() {
+    let mut zip = b"PK\x03\x04".to_vec();
+    zip.extend_from_slice(b"word/document.xml");
+    for name in ["a.docm", "a.xlsm", "a.pptm", "a.xlsb"] {
+        assert_eq!(
+            sniff(&zip, Some(name), None),
+            Err(SniffError::Executable),
+            "{name}"
+        );
+    }
+    let mut renamed = b"PK\x03\x04".to_vec();
+    renamed.extend_from_slice(b"word/vbaProject.bin");
+    assert_eq!(
+        sniff(&renamed, Some("a.docx"), None),
+        Err(SniffError::Executable)
+    );
+    assert_eq!(
+        sniff(&renamed, Some("a.zip"), None),
+        Err(SniffError::Executable)
+    );
+    let mut ole = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+    ole.extend("_VBA_PROJECT".bytes().flat_map(|b| [b, 0]));
+    assert_eq!(
+        sniff(&ole, Some("a.doc"), None),
+        Err(SniffError::Executable)
+    );
+    assert!(sniff(&zip, Some("a.docx"), None).is_ok());
 }
 
 #[test]

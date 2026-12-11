@@ -906,7 +906,8 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_MEMORY_EPISODE_FORGET
             || op == ops::BOTS_MEMORY_FORGET
             || op == ops::BOTS_MEMORY_NOTES_SET
-            || op == ops::BOTS_MEDIA_REMOVE)
+            || op == ops::BOTS_MEDIA_REMOVE
+            || op == ops::BOTS_MEDIA_PIN)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 

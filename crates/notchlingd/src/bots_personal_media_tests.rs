@@ -169,22 +169,80 @@ fn an_agent_cannot_put_a_file_and_a_program_is_refused() {
 }
 
 #[test]
-fn pin_and_a_local_page_that_holds_its_media() {
+fn an_agents_pin_asks_on_a_card_and_private_media_stays_with_the_owner() {
     let r = root();
+    let cards = personal_cards("media-pin");
     let ops = mine(&r.0);
+    ops.bind_consent(cards.consent.clone());
     let item = give(&ops, &r.0, "brief.md", b"# Brief\n\nhello");
     let id = item["id"].as_str().expect("id").to_string();
-    let pinned = ops
+    let opened = ops
         .call(
             &agent(),
             ops::BOTS_MEDIA_PIN,
             &json!({"bot": "assistant", "id": id, "pinned": true}),
         )
-        .expect("pin");
-    assert_eq!(pinned["item"]["pinned"], true);
+        .expect("card");
+    assert_eq!(opened["applied"], false);
+    let listed = ops
+        .call(&app(), ops::BOTS_MEDIA_LIST, &json!({"bot": "assistant"}))
+        .expect("list");
+    assert_eq!(listed["items"][0]["pinned"], false);
+    allow(&ops, &cards.consent, &opened["card"]).expect("applied");
+    let listed = ops
+        .call(&app(), ops::BOTS_MEDIA_LIST, &json!({"bot": "assistant"}))
+        .expect("list");
+    assert_eq!(listed["items"][0]["pinned"], true);
+    let unpinned = ops
+        .call(
+            &app(),
+            ops::BOTS_MEDIA_PIN,
+            &json!({"bot": "assistant", "id": id, "pinned": false}),
+        )
+        .expect("owner unpin");
+    assert_eq!(unpinned["item"]["pinned"], false);
+    for (op, args) in [
+        (ops::BOTS_MEDIA_THUMB, json!({"bot": "assistant", "id": id})),
+        (
+            ops::BOTS_PAGE_MAKE,
+            json!({"bot": "assistant", "title": "T", "body": "x", "media": [id]}),
+        ),
+    ] {
+        let refused = ops.call(&agent(), op, &args).expect_err("private");
+        assert_eq!(reason(&refused), Some("media_private"), "{op}");
+    }
+}
+
+#[test]
+fn a_thumbnail_is_made_only_by_our_own_child_program() {
+    let r = root();
+    let bin = r.0.join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let exe = bin.join("Notchling");
+    assert_eq!(super::media_ops::thumb_child(None), None);
+    assert_eq!(super::media_ops::thumb_child(Some(&exe)), None);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("/bin/sh", bin.join("notchling")).expect("link");
+        assert_eq!(super::media_ops::thumb_child(Some(&exe)), None);
+        std::fs::remove_file(bin.join("notchling")).expect("unlink");
+    }
+    std::fs::write(bin.join("notchling"), b"x").expect("write");
+    assert_eq!(
+        super::media_ops::thumb_child(Some(&exe)),
+        Some(bin.join("notchling"))
+    );
+}
+
+#[test]
+fn a_local_page_that_holds_its_media() {
+    let r = root();
+    let ops = mine(&r.0);
+    let item = give(&ops, &r.0, "brief.md", b"# Brief\n\nhello");
+    let id = item["id"].as_str().expect("id").to_string();
     let page = ops
         .call(
-            &agent(),
+            &app(),
             ops::BOTS_PAGE_MAKE,
             &json!({"bot": "assistant", "title": "Morning", "body": "- one", "media": [id]}),
         )

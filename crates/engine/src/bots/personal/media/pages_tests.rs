@@ -1,4 +1,4 @@
-use super::pages::{escape, Labels, MakePage, Pages};
+use super::pages::{escape, page_id_ok, Labels, MakePage, PageError, Pages, MAX_PAGES};
 use super::sniff_tests::png;
 use super::store::{MediaStore, Put};
 use super::tempfile;
@@ -82,6 +82,53 @@ fn a_page_needs_a_title() {
         )
         .unwrap_err();
     assert_eq!(err.code(), "page_empty_title");
+}
+
+#[test]
+fn a_row_with_a_bad_page_id_is_dropped_on_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let pages_dir = dir.path().join("pages");
+    std::fs::create_dir_all(&pages_dir).unwrap();
+    let rows = serde_json::json!([
+        {"id": "../../escape", "title": "a", "sha256": "", "created": 1},
+        {"id": "p/x", "title": "b", "sha256": "", "created": 1},
+        {"id": "pabc12", "title": "c", "sha256": "", "created": 1}
+    ]);
+    std::fs::write(pages_dir.join("pages.json"), rows.to_string()).unwrap();
+    let pages = Pages::open(pages_dir);
+    let ids: Vec<&str> = pages.rows().iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, vec!["pabc12"]);
+    assert!(page_id_ok("pabc12"));
+    assert!(!page_id_ok("p.."));
+    assert!(!page_id_ok("xabc"));
+    assert!(!page_id_ok(&format!("p{}", "a".repeat(40))));
+}
+
+#[test]
+fn a_bot_keeps_at_most_max_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = MediaStore::open(dir.path().join("m"), dir.path().join("r.json"), u64::MAX);
+    let mut pages = Pages::open(dir.path().join("pages"));
+    let make = |pages: &mut Pages, store: &mut MediaStore, n: i64| {
+        pages.make(
+            store,
+            MakePage {
+                title: "t",
+                body: "x",
+                media: &[],
+                source_output: None,
+                now: n,
+            },
+            &labels(),
+        )
+    };
+    for n in 0..MAX_PAGES as i64 {
+        make(&mut pages, &mut store, n).unwrap();
+    }
+    let err = make(&mut pages, &mut store, 1_000).unwrap_err();
+    assert_eq!(err, PageError::Full);
+    assert_eq!(err.code(), "pages_full");
+    assert_eq!(pages.rows().len(), MAX_PAGES);
 }
 
 #[test]

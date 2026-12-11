@@ -243,8 +243,7 @@ impl Conversation {
     pub fn set_media(&mut self, id: &str, media: &[String], bot: &str) -> Result<Turn, TurnError> {
         let mut t = self.get(id).cloned().ok_or(TurnError::NotFound)?;
         t.media = media.to_vec();
-        let marks: Vec<String> = media.iter().map(|m| super::media::marker(bot, m)).collect();
-        t.sent = format!("{}\n\n{}", t.sent, marks.join(" "));
+        t.sent = super::media::with_markers(&t.sent, bot, media);
         self.save(t.clone())?;
         Ok(t)
     }

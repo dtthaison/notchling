@@ -301,6 +301,32 @@ pub fn markers(text: &str) -> Vec<(String, String)> {
     out
 }
 
+pub fn without_markers(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(MARK) {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + MARK.len()..];
+        match after.find(']') {
+            Some(end) => rest = &after[end + 1..],
+            None => {
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out.trim_end().to_string()
+}
+
+pub fn with_markers(text: &str, bot: &str, media: &[String]) -> String {
+    let base = without_markers(text);
+    if media.is_empty() {
+        return base;
+    }
+    let marks: Vec<String> = media.iter().map(|m| marker(bot, m)).collect();
+    format!("{base}\n\n{}", marks.join(" "))
+}
+
 pub fn clean_caption(caption: &str) -> String {
     let one: String = caption
         .chars()

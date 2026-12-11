@@ -38,7 +38,15 @@ pub enum PageError {
     TooLarge,
     TooManyMedia,
     NotFound,
+    Full,
     Media(MediaError),
+}
+
+pub const MAX_PAGES: usize = 100;
+pub const MAX_PAGES_BYTES: u64 = 256 * 1024 * 1024;
+
+pub fn page_id_ok(id: &str) -> bool {
+    id.len() <= 32 && id.starts_with('p') && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 impl PageError {
@@ -48,6 +56,7 @@ impl PageError {
             PageError::TooLarge => "page_too_large",
             PageError::TooManyMedia => "page_too_many_media",
             PageError::NotFound => "page_not_found",
+            PageError::Full => "pages_full",
             PageError::Media(e) => e.code(),
         }
     }
@@ -207,11 +216,21 @@ pub struct MakePage<'a> {
 
 impl Pages {
     pub fn open(dir: PathBuf) -> Pages {
-        let rows = std::fs::read(dir.join("pages.json"))
+        let rows: Vec<PageRow> = std::fs::read(dir.join("pages.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        let rows = rows.into_iter().filter(|r| page_id_ok(&r.id)).collect();
         Pages { dir, rows }
+    }
+
+    pub fn used_bytes(&self) -> u64 {
+        self.rows
+            .iter()
+            .filter_map(|r| std::fs::symlink_metadata(self.dir.join(format!("{}.html", r.id))).ok())
+            .filter(|m| m.file_type().is_file())
+            .map(|m| m.len())
+            .sum()
     }
 
     pub fn rows(&self) -> &[PageRow] {
@@ -255,6 +274,9 @@ impl Pages {
         }
         if req.media.len() > MAX_MEDIA {
             return Err(PageError::TooManyMedia);
+        }
+        if self.rows.len() >= MAX_PAGES || self.used_bytes() >= MAX_PAGES_BYTES {
+            return Err(PageError::Full);
         }
         let figures = req
             .media

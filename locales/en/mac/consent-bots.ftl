@@ -119,6 +119,8 @@ consent-bots-forget-all = Make { $bot } forget everything. Its soul and grants s
 consent-bots-notes = Keep this note for { $bot }'s conversation. It came from a run that read outside text: { $text }
 # What a request does: an agent asks to delete a picture, clip, sound or file your personal bot keeps. $bot is the bot's name, $text the item's name.
 consent-bots-media-remove = Delete this item from { $bot }: { $text }
+# What a request does: an agent asks to pin or unpin an item your personal bot keeps. A pinned item is never cleared out to make room; an unpinned one can be. $bot is the bot's name, $text says pin or unpin and the item's name.
+consent-bots-media-pin = Change what { $bot } keeps: { $text }
 # Inbox title of a request to forget a topic. $who is the agent asking.
 consent-bots-title-forget-about = { $who } asks your bot to forget a topic
 # Inbox title of a request to forget everything. $who is the agent asking.
@@ -127,3 +129,5 @@ consent-bots-title-forget-all = { $who } asks your bot to forget everything
 consent-bots-title-notes = { $who } asks your bot to keep a note from outside text
 # Inbox title of a request to delete a picture, clip, sound or file a personal bot keeps. $who is the agent asking.
 consent-bots-title-media-remove = { $who } asks to delete an item your bot keeps
+# Inbox title of a request to pin or unpin an item a personal bot keeps. $who is the agent asking.
+consent-bots-title-media-pin = { $who } asks to pin or unpin an item your bot keeps

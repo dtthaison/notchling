@@ -247,6 +247,56 @@ fn previews_are_written_once_per_blob() {
 }
 
 #[test]
+fn setting_media_twice_leaves_only_the_last_markers() {
+    let once = super::with_markers("look", "assistant", &["m1".to_string()]);
+    let twice = super::with_markers(&once, "assistant", &["m2".to_string()]);
+    assert_eq!(
+        twice,
+        format!("look\n\n{}", super::marker("assistant", "m2"))
+    );
+    assert_eq!(
+        super::markers(&twice),
+        vec![("assistant".to_string(), "m2".to_string())]
+    );
+    assert_eq!(super::with_markers(&twice, "assistant", &[]), "look");
+    assert_eq!(
+        super::with_markers(&once, "assistant", &["m1".to_string()]),
+        once
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_blob_or_thumb_behind_a_symlinked_folder_or_file_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut store = MediaStore::open(dir.join("media"), dir.join("rows.json"), 1 << 30);
+    let done = store
+        .put(Put::new(&png(8, 8), Origin::Owner, Trust::Owner, 1))
+        .expect("put");
+    let id = done.item.id.clone();
+    assert!(store.read_chunk(&id, 0, 16).is_ok());
+    let sha = done.item.sha256.clone();
+    let shard = dir.join("media").join("blobs").join(&sha[..2]);
+    let elsewhere = dir.join("elsewhere");
+    std::fs::rename(&shard, &elsewhere).expect("move");
+    std::os::unix::fs::symlink(&elsewhere, &shard).expect("link folder");
+    assert_eq!(
+        store.read_chunk(&id, 0, 16).map(|_| ()),
+        Err(MediaError::NotRegular)
+    );
+    std::fs::remove_file(&shard).expect("unlink");
+    std::fs::create_dir_all(&shard).expect("shard");
+    std::os::unix::fs::symlink(elsewhere.join(&sha), shard.join(&sha)).expect("link file");
+    assert_eq!(
+        store.read_chunk(&id, 0, 16).map(|_| ()),
+        Err(MediaError::NotRegular)
+    );
+    let outside = super::store::open_inside(&dir.join("media"), &dir.join("rows.json"));
+    assert_eq!(outside.map(|_| ()), Err(MediaError::NotRegular));
+}
+
+#[test]
 fn markers_name_media_once_and_skip_what_is_not_an_id() {
     let text = format!(
         "look {} and {} {} [notchling-media ../x] [notchling-media a/b c] [notchling-media late",

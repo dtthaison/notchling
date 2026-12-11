@@ -388,14 +388,14 @@ impl MediaStore {
 
     fn open_blob(&self, item: &Item) -> Result<std::fs::File, MediaError> {
         let path = self.blob_path(&item.sha256).ok_or(MediaError::Corrupt)?;
-        let meta = std::fs::symlink_metadata(&path).map_err(|_| MediaError::Corrupt)?;
-        if !meta.file_type().is_file() {
-            return Err(MediaError::NotRegular);
-        }
-        if meta.len() != item.size {
+        let file = open_inside(&self.dir, &path).map_err(|e| match e {
+            MediaError::NotFound => MediaError::Corrupt,
+            other => other,
+        })?;
+        if file.metadata()?.len() != item.size {
             return Err(MediaError::Corrupt);
         }
-        Ok(std::fs::File::open(path)?)
+        Ok(file)
     }
 
     pub fn read_chunk(&self, id: &str, offset: u64, length: u64) -> Result<Chunk, MediaError> {
@@ -430,12 +430,58 @@ impl MediaStore {
         let path = self
             .thumb_path(&item.sha256, pick)
             .ok_or(MediaError::Corrupt)?;
-        let meta = std::fs::symlink_metadata(&path).map_err(|_| MediaError::NotFound)?;
-        if !meta.file_type().is_file() {
+        let mut file = open_inside(&self.dir, &path)?;
+        let mut out = Vec::new();
+        file.read_to_end(&mut out)?;
+        Ok((pick, out))
+    }
+}
+
+pub fn open_inside(root: &Path, path: &Path) -> Result<std::fs::File, MediaError> {
+    let rel = path
+        .strip_prefix(root)
+        .map_err(|_| MediaError::NotRegular)?;
+    let root_meta = std::fs::symlink_metadata(root).map_err(|_| MediaError::NotFound)?;
+    if !root_meta.file_type().is_dir() {
+        return Err(MediaError::NotRegular);
+    }
+    let mut at = root.to_path_buf();
+    for part in rel.components() {
+        let std::path::Component::Normal(name) = part else {
+            return Err(MediaError::NotRegular);
+        };
+        at.push(name);
+        let meta = std::fs::symlink_metadata(&at).map_err(|_| MediaError::NotFound)?;
+        if meta.file_type().is_symlink() {
             return Err(MediaError::NotRegular);
         }
-        Ok((pick, std::fs::read(path)?))
     }
+    let real_root = root.canonicalize()?;
+    let real = path.canonicalize()?;
+    if real != real_root.join(rel) {
+        return Err(MediaError::NotRegular);
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = opts.open(&real).map_err(|_| MediaError::NotRegular)?;
+    let meta = file.metadata()?;
+    if !meta.file_type().is_file() {
+        return Err(MediaError::NotRegular);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let now = std::fs::symlink_metadata(&real)?;
+        if now.ino() != meta.ino() || now.dev() != meta.dev() {
+            return Err(MediaError::NotRegular);
+        }
+    }
+    Ok(file)
 }
 
 pub fn dimensions(bytes: &[u8]) -> (Option<u32>, Option<u32>) {

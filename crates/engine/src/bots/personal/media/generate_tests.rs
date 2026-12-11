@@ -239,6 +239,71 @@ fn a_private_picture_goes_to_a_generator_only_after_a_card() {
     assert_eq!(muse.client.calls.borrow()[0].1, 1);
     assert_eq!(items[0].provenance.parents, vec![id]);
     assert!(items[0].ai_generated);
+    assert!(items[0].private);
+}
+
+#[test]
+fn a_ledger_that_cannot_be_read_counts_as_full_and_records_nothing() {
+    let mut e = env();
+    let path = e.dir.path().join("rows/bot.generations.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"{not json").unwrap();
+    e.ledger = GenLedger::open(path.clone());
+    assert!(e.ledger.broken());
+    assert_eq!(e.ledger.used("2026-12-11", GenKind::Image), u32::MAX);
+    let muse = Muse {
+        client: FakeMuse::default(),
+        model: None,
+    };
+    let gens: [&dyn Generator; 1] = [&muse];
+    let scratch = e.dir.path().join("scratch");
+    let card = generate(
+        &mut e.store,
+        &mut e.ledger,
+        &gens,
+        &GenCaps::default(),
+        &image_req("a cat", vec![]),
+        &ctx(&scratch, &[], false),
+    )
+    .unwrap();
+    assert!(matches!(card, Outcome::Card { .. }));
+    assert!(generate(
+        &mut e.store,
+        &mut e.ledger,
+        &gens,
+        &GenCaps::default(),
+        &image_req("a cat", vec![]),
+        &ctx(&scratch, &[], true),
+    )
+    .is_err());
+    assert!(muse.client.calls.borrow().is_empty());
+    assert_eq!(std::fs::read(&path).unwrap(), b"{not json");
+}
+
+#[test]
+fn a_failed_generation_still_counts_against_the_cap() {
+    let mut e = env();
+    let muse = Muse {
+        client: FakeMuse {
+            write_script: true,
+            ..FakeMuse::default()
+        },
+        model: None,
+    };
+    let gens: [&dyn Generator; 1] = [&muse];
+    let scratch = e.dir.path().join("scratch");
+    assert!(generate(
+        &mut e.store,
+        &mut e.ledger,
+        &gens,
+        &GenCaps::default(),
+        &image_req("a cat", vec![]),
+        &ctx(&scratch, &[], false),
+    )
+    .is_err());
+    assert_eq!(e.ledger.used("2026-12-11", GenKind::Image), 1);
+    let again = GenLedger::open(e.dir.path().join("rows/bot.generations.json"));
+    assert_eq!(again.used("2026-12-11", GenKind::Image), 1);
 }
 
 #[test]
@@ -290,7 +355,7 @@ fn what_a_generator_writes_is_checked_like_any_file() {
     .unwrap_err();
     assert_eq!(err.code(), "media_refused");
     assert!(e.store.items().is_empty());
-    assert_eq!(e.ledger.used("2026-12-11", GenKind::Image), 0);
+    assert_eq!(e.ledger.used("2026-12-11", GenKind::Image), 1);
 }
 
 #[cfg(unix)]

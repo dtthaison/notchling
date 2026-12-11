@@ -255,6 +255,22 @@ bots-assistant-digest-remembered = { $count ->
 
 # A label on a picture, clip or sound a generator made. Shown on media tiles, pages and action cards.
 bots-assistant-media-ai-generated = AI-generated
+# The kind of a media item, shown on its tile and in the Media tab.
+bots-assistant-media-kind-image = Picture
+# The kind of a media item: a sound or voice clip.
+bots-assistant-media-kind-audio = Sound
+# The kind of a media item: a video clip.
+bots-assistant-media-kind-video = Video
+# The kind of a media item: any other file, like a PDF.
+bots-assistant-media-kind-file = File
+# Refused when a message names more media items than it may carry. $count is the most it takes.
+bots-assistant-media-too-many = A message takes at most { $count } media items.
+# Usage error when the media list is not a list of media ids.
+bots-assistant-media-ids = media is a list of media ids
+# Usage error when the kind filter is unknown.
+bots-assistant-media-kind-usage = kind is image, audio, video or file
+# Refused when a bot already keeps as many pages as it may. $count is the most it keeps.
+bots-assistant-pages-full = This bot keeps { $count } pages already. Remove one first.
 # The line under a local page's title. $bot is the bot's title, like Assistant.
 bots-assistant-page-made-by = Made by { $bot }
 # The bot refused to give an agent a private media item; the owner can fetch it.
