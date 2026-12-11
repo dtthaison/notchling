@@ -81,6 +81,11 @@ fn an_agent_asks_to_share_and_only_the_mac_allows_it() {
         .to_string();
     let row = cards.consent.get_row(&id).expect("row");
     assert_eq!(row.kind, BOT_CHANGE);
+    let shown = format!("{} {} {}", row.target, row.change, row.facts);
+    assert!(
+        shown.contains("on this-mac · routines may use it too"),
+        "{shown}"
+    );
     assert!(
         !phone_may_allow(&row.kind, &row.change),
         "Allow is on the Mac only"

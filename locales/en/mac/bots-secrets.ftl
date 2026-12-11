@@ -48,6 +48,15 @@ bots-secrets-pending-line = { $days ->
     [one] { $entry } through { $connector } for 1 day
    *[other] { $entry } through { $connector } for { $days } days
 }
+# Title of a share card. $entry is the secret, $connector the connector, $days how long, $machines the machines it may run on.
+bots-secrets-share-card = { $days ->
+    [one] { $entry } through { $connector } for 1 day on { $machines }
+   *[other] { $entry } through { $connector } for { $days } days on { $machines }
+}
+# Ends a share card title when the secret works only in chats the user started.
+bots-secrets-share-owner-only = only in your own chats
+# Ends a share card title when routines and reminders may use the secret too.
+bots-secrets-share-routines = routines may use it too
 
 ## Who Uses This, in the Vault
 

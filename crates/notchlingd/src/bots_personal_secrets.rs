@@ -15,6 +15,7 @@ use crate::bots_broker::Broker;
 use crate::bots_ops::{bad, text_of};
 use crate::bots_secret_notices::own_item;
 use crate::setup_cards::shown;
+use notchling_locale as t;
 
 const SHARE_USAGE: &str = "bots.secret.share.request takes {\"bot\": text, \"entry\": text, \"connector\": \"notion\" | \"gmail\", \"days\": number?, \"machines\": [text]?, \"ownerTurnsOnly\": bool?, \"organization\": text?}";
 const APPLY_USAGE: &str = "bots.secret.share takes {\"request\": id}";
@@ -193,6 +194,15 @@ impl PersonalOps {
                 .as_bytes()
             )[..16]
         );
+        let scope = if owner_only {
+            t::bots::secrets_share_owner_only()
+        } else {
+            t::bots::secrets_share_routines()
+        };
+        let title = format!(
+            "{} · {scope}",
+            t::bots::secrets_share_card(days.min(max), entry, connector, &machines.join(", "))
+        );
         let request = ShareRequest {
             id: id.clone(),
             entry: entry.to_string(),
@@ -214,7 +224,6 @@ impl PersonalOps {
         let apply = json!({"op": ops::BOTS_SECRET_SHARE, "args": {"request": id}});
         let stable = json!({"op": ops::BOTS_SECRET_SHARE_REQUEST, "bot": home.bot(),
             "organization": home.organization(), "entry": entry, "connector": connector});
-        let title = format!("{entry} · {connector} · {} d", days.min(max));
         let row = self.card(
             caller,
             args,
