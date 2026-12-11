@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 pub const LEAK_PREFIX: &str = "bot-secret-leak:";
 pub const ENDING_PREFIX: &str = "bot-secret-ending:";
+pub const OWN_PREFIX_NOTICE: &str = "bot-secret-own:";
 pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 pub const ENDING_WITHIN_MS: i64 = 7 * DAY_MS;
 pub const NOTICE_MS: i64 = 7 * DAY_MS;
@@ -42,13 +43,34 @@ pub fn ending_item(rule_id: &str, bot: &str, entry: &str, until_ms: i64, now: i6
     let days = ((until_ms - now).max(0) + DAY_MS - 1) / DAY_MS;
     notice(
         format!("{ENDING_PREFIX}{rule_id}"),
-        t::bots::secrets_ending_title(bot, entry, &days.to_string()),
+        t::bots::secrets_ending_title(days, bot, entry),
         t::bots::secrets_ending_detail().to_string(),
         now,
     )
 }
 
+pub fn own_item(request: &str, bot: &str, entry: &str, short: bool, now: i64) -> Item {
+    let (title, detail) = if short {
+        (
+            t::bots::secrets_own_short_title(entry, bot),
+            t::bots::secrets_own_short_detail().to_string(),
+        )
+    } else {
+        (
+            t::bots::secrets_own_title(bot, entry),
+            t::bots::secrets_own_detail().to_string(),
+        )
+    };
+    notice(format!("{OWN_PREFIX_NOTICE}{request}"), title, detail, now)
+}
+
 impl Broker {
+    pub fn tell_own(&self, item: Item) {
+        if let Some(sink) = self.notices.get() {
+            sink(item);
+        }
+    }
+
     pub fn bind_notices(&self, sink: NoticeSink) {
         let _ = self.notices.set(sink);
     }

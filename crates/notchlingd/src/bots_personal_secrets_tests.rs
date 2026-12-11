@@ -274,3 +274,61 @@ fn a_refused_form_leaves_no_claim_behind() {
     assert_eq!(list["owned"], json!([]));
     assert_eq!(list["pending"], json!([]));
 }
+
+fn clocked(
+    dir: &std::path::Path,
+    source: Arc<Later>,
+    at: Arc<std::sync::atomic::AtomicI64>,
+) -> Arc<Broker> {
+    Arc::new(Broker::new(
+        dir.join("bots").join("secrets.json"),
+        source,
+        Arc::new(PinnedLauncher),
+        Arc::new(move || at.load(std::sync::atomic::Ordering::SeqCst)),
+    ))
+}
+
+#[test]
+fn an_own_request_expires_and_a_settled_or_short_one_raises_a_notice() {
+    use super::OWN_EXPIRES_MS;
+    use crate::bots_secret_notices::OWN_PREFIX_NOTICE;
+    let r = root();
+    let (spawn, _jobs) = held();
+    let ops = installed(&r.0, spawn);
+    let source = later(false);
+    let at = Arc::new(std::sync::atomic::AtomicI64::new(1_000));
+    let broker = clocked(&r.0, source.clone(), at.clone());
+    let told: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let sink = told.clone();
+    broker.bind_notices(Arc::new(move |item| {
+        sink.lock().expect("told").push(item.title)
+    }));
+    ops.bind_broker(broker);
+    ask_own(&ops, "notion-old").expect("asked");
+    at.store(1_000 + OWN_EXPIRES_MS, std::sync::atomic::Ordering::SeqCst);
+    let after = list_of(&ops);
+    assert_eq!(after["owned"], json!([]));
+    assert_eq!(after["pending"], json!([]));
+    let set = |name: &str, value: &str| {
+        source
+            .values
+            .lock()
+            .expect("values")
+            .insert(name.into(), value.into());
+    };
+    set("notion-old", "ntn_saved_much_later_42");
+    assert_eq!(list_of(&ops)["rules"].as_array().map(Vec::len), Some(0));
+    ask_own(&ops, "notion-short").expect("asked");
+    set("notion-short", "1234567");
+    let short = list_of(&ops);
+    assert_eq!(short["owned"], json!([]));
+    assert_eq!(short["rules"].as_array().map(Vec::len), Some(0));
+    ask_own(&ops, "notion-new").expect("asked");
+    set("notion-new", "ntn_saved_by_user_42");
+    assert_eq!(list_of(&ops)["rules"].as_array().map(Vec::len), Some(1));
+    let titles = told.lock().expect("told").clone();
+    assert_eq!(titles.len(), 2, "{titles:?}");
+    assert!(titles[0].contains("too short"));
+    assert!(titles[1].contains("can now use notion-new"));
+    assert!(!OWN_PREFIX_NOTICE.is_empty());
+}

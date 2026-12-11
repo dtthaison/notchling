@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use super::PersonalOps;
 use crate::bots_broker::Broker;
 use crate::bots_ops::{bad, text_of};
+use crate::bots_secret_notices::own_item;
 use crate::setup_cards::shown;
 
 const SHARE_USAGE: &str = "bots.secret.share.request takes {\"bot\": text, \"entry\": text, \"connector\": \"notion\" | \"gmail\", \"days\": number?, \"machines\": [text]?, \"ownerTurnsOnly\": bool?, \"organization\": text?}";
@@ -21,6 +22,7 @@ const REVOKE_USAGE: &str =
     "bots.secret.revoke takes {\"bot\": text, \"entry\": text?, \"machine\": text?, \"organization\": text?}";
 const REQUEST_USAGE: &str = "bots.secret.request takes {\"bot\": text, \"name\": text, \"connector\": \"notion\" | \"gmail\", \"note\": text?, \"organization\": text?}";
 pub const OWN_PREFIX: &str = "own-";
+pub const OWN_EXPIRES_MS: i64 = 3 * crate::bots_secret_notices::DAY_MS;
 const USES_USAGE: &str = "vault.uses takes {\"entry\": text}";
 
 pub(super) fn spec(op: &str) -> Option<OpSpec> {
@@ -354,23 +356,53 @@ impl PersonalOps {
 
 impl Broker {
     pub fn settle_own(&self, organization: &str, bot: &str) -> usize {
+        let now = self.now_ms();
         let book = self.read_book();
-        let ready: Vec<(String, usize)> = book
+        let mine: Vec<(String, String, i64)> = book
             .pending
             .iter()
             .filter(|p| {
                 p.id.starts_with(OWN_PREFIX) && p.organization == organization && p.bot == bot
             })
-            .filter_map(|p| Some((p.id.clone(), self.value_len(&p.entry)?)))
+            .map(|p| (p.id.clone(), p.entry.clone(), p.at_ms))
             .collect();
-        let now = self.now_ms();
         let mut settled = 0;
-        for (id, len) in ready {
+        for (id, entry, at) in mine {
+            let len = self.value_len(&entry);
+            if len.is_none() && now - at >= OWN_EXPIRES_MS {
+                self.drop_own(&id, &entry, organization, bot);
+                continue;
+            }
+            let Some(len) = len else {
+                continue;
+            };
             let card = format!("request:{id}");
-            let done = self.change_book(|b| b.allow(&id, &card, len, 1, now));
-            settled += usize::from(matches!(done, Ok(Ok(_))));
+            match self.change_book(|b| b.allow(&id, &card, len, 1, now)) {
+                Ok(Ok(_)) => {
+                    settled += 1;
+                    self.tell_own(own_item(&id, bot, &entry, false, now));
+                }
+                Ok(Err(Refusal::TooShort)) => {
+                    self.drop_own(&id, &entry, organization, bot);
+                    self.tell_own(own_item(&id, bot, &entry, true, now));
+                }
+                _ => {}
+            }
         }
         settled
+    }
+
+    fn drop_own(&self, id: &str, entry: &str, organization: &str, bot: &str) {
+        let _ = self.change_book(|b| {
+            b.pending.retain(|p| p.id != id);
+            let ours = matches!(
+                b.owners.get(entry),
+                Some(Owner::Bot { organization: o, bot: x }) if o == organization && x == bot
+            );
+            if ours && !b.rules.iter().any(|r| r.entry == entry) {
+                b.owners.remove(entry);
+            }
+        });
     }
 
     pub fn value_len(&self, entry: &str) -> Option<usize> {

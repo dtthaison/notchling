@@ -125,7 +125,7 @@ pub fn rule_ink(rule: &SecretRule) -> Ink {
 }
 
 pub fn pending_line(p: &PendingShare) -> String {
-    t::bots::secrets_pending_line(&p.entry, &p.connector, &p.days.to_string())
+    t::bots::secrets_pending_line(p.days, &p.entry, &p.connector)
 }
 
 pub fn who_uses(v: &Value) -> WhoUses {

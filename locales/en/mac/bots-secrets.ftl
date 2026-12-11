@@ -7,7 +7,10 @@ bots-secrets-leak-title = A secret came back to { $bot }
 # The line under that title. $entry is the Vault entry's name, $connector the connector (Notion or Gmail).
 bots-secrets-leak-detail = The answer from { $connector } held the value of { $entry }. { $bot } saw only a mask. Rotate the secret in the Vault to be safe.
 # Title of an Inbox notice: a bot may use a Vault secret only a few more days. $bot is the bot's name, $entry the Vault entry's name.
-bots-secrets-ending-title = { $bot } can use { $entry } for { $days } more days
+bots-secrets-ending-title = { $days ->
+    [one] { $bot } can use { $entry } for 1 more day
+   *[other] { $bot } can use { $entry } for { $days } more days
+}
 # The line under that title: what to do.
 bots-secrets-ending-detail = Share it again on the bot's Secrets page to keep it working, or let it end.
 
@@ -41,7 +44,10 @@ bots-secrets-tainted = A run read outside text
 # Button that ends one rule at once and stops its connector.
 bots-secrets-revoke = Revoke
 # A share request on an Inbox card. $entry is the secret, $connector the connector, $days how long.
-bots-secrets-pending-line = { $entry } through { $connector } for { $days } days
+bots-secrets-pending-line = { $days ->
+    [one] { $entry } through { $connector } for 1 day
+   *[other] { $entry } through { $connector } for { $days } days
+}
 
 ## Who Uses This, in the Vault
 
@@ -53,3 +59,14 @@ bots-secrets-who-none = No bot uses this secret.
 bots-secrets-who-line = { $bot } through { $connector }
 # The entry belongs to a bot, which asked for it. $bot is the bot.
 bots-secrets-who-owner = { $bot } owns this secret
+
+## A secret a bot asked for and owns
+
+# Inbox notice: the user saved the secret a bot asked for, so the bot can use it now. $bot is the bot, $entry the secret's name.
+bots-secrets-own-title = { $bot } can now use { $entry }
+# The line under that title.
+bots-secrets-own-detail = The bot asked for this secret and keeps it until you revoke it on its Skills tab, under Secrets.
+# Inbox notice: the secret saved for a bot is too short to be masked, so the request was dropped. $entry is the secret, $bot the bot.
+bots-secrets-own-short-title = { $entry } is too short for { $bot }
+# The line under that title.
+bots-secrets-own-short-detail = A secret a bot uses needs at least 8 characters. Ask the bot to request it again.

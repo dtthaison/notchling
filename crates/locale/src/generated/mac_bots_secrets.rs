@@ -17,8 +17,8 @@ pub mod words {
             SECRETS_ENDING_DETAIL.get()
         }
 
-        pub fn secrets_ending_title(bot: &str, entry: &str, days: &str) -> String {
-            crate::format(Text(34302, 2), &[Arg::Str(bot), Arg::Str(entry), Arg::Str(days)])
+        pub fn secrets_ending_title(days: impl Into<Num>, bot: &str, entry: &str) -> String {
+            crate::format(Text(34302, 2), &[Arg::Num(days.into()), Arg::Str(bot), Arg::Str(entry)])
         }
 
         pub const SECRETS_FOREVER: Text = Text(34302, 3);
@@ -39,73 +39,93 @@ pub mod words {
             crate::format(Text(34302, 6), &[Arg::Str(bot)])
         }
 
-        pub const SECRETS_OWNED_TITLE: Text = Text(34302, 7);
+        pub const SECRETS_OWN_DETAIL: Text = Text(34302, 7);
+
+        pub fn secrets_own_detail() -> &'static str {
+            SECRETS_OWN_DETAIL.get()
+        }
+
+        pub const SECRETS_OWN_SHORT_DETAIL: Text = Text(34302, 8);
+
+        pub fn secrets_own_short_detail() -> &'static str {
+            SECRETS_OWN_SHORT_DETAIL.get()
+        }
+
+        pub fn secrets_own_short_title(entry: &str, bot: &str) -> String {
+            crate::format(Text(34302, 9), &[Arg::Str(entry), Arg::Str(bot)])
+        }
+
+        pub fn secrets_own_title(bot: &str, entry: &str) -> String {
+            crate::format(Text(34302, 10), &[Arg::Str(bot), Arg::Str(entry)])
+        }
+
+        pub const SECRETS_OWNED_TITLE: Text = Text(34302, 11);
 
         pub fn secrets_owned_title() -> &'static str {
             SECRETS_OWNED_TITLE.get()
         }
 
-        pub const SECRETS_OWNER_ONLY: Text = Text(34302, 8);
+        pub const SECRETS_OWNER_ONLY: Text = Text(34302, 12);
 
         pub fn secrets_owner_only() -> &'static str {
             SECRETS_OWNER_ONLY.get()
         }
 
-        pub fn secrets_pending_line(entry: &str, connector: &str, days: &str) -> String {
-            crate::format(Text(34302, 9), &[Arg::Str(entry), Arg::Str(connector), Arg::Str(days)])
+        pub fn secrets_pending_line(days: impl Into<Num>, entry: &str, connector: &str) -> String {
+            crate::format(Text(34302, 13), &[Arg::Num(days.into()), Arg::Str(entry), Arg::Str(connector)])
         }
 
-        pub const SECRETS_PENDING_TITLE: Text = Text(34302, 10);
+        pub const SECRETS_PENDING_TITLE: Text = Text(34302, 14);
 
         pub fn secrets_pending_title() -> &'static str {
             SECRETS_PENDING_TITLE.get()
         }
 
-        pub const SECRETS_REVOKE: Text = Text(34302, 11);
+        pub const SECRETS_REVOKE: Text = Text(34302, 15);
 
         pub fn secrets_revoke() -> &'static str {
             SECRETS_REVOKE.get()
         }
 
-        pub const SECRETS_TAINTED: Text = Text(34302, 12);
+        pub const SECRETS_TAINTED: Text = Text(34302, 16);
 
         pub fn secrets_tainted() -> &'static str {
             SECRETS_TAINTED.get()
         }
 
         pub fn secrets_through(connector: &str) -> String {
-            crate::format(Text(34302, 13), &[Arg::Str(connector)])
+            crate::format(Text(34302, 17), &[Arg::Str(connector)])
         }
 
         pub fn secrets_until(date: &str) -> String {
-            crate::format(Text(34302, 14), &[Arg::Str(date)])
+            crate::format(Text(34302, 18), &[Arg::Str(date)])
         }
 
-        pub const SECRETS_USES_TITLE: Text = Text(34302, 15);
+        pub const SECRETS_USES_TITLE: Text = Text(34302, 19);
 
         pub fn secrets_uses_title() -> &'static str {
             SECRETS_USES_TITLE.get()
         }
 
         pub fn secrets_week(count: impl Into<Num>) -> String {
-            crate::format(Text(34302, 16), &[Arg::Num(count.into())])
+            crate::format(Text(34302, 20), &[Arg::Num(count.into())])
         }
 
         pub fn secrets_who_line(bot: &str, connector: &str) -> String {
-            crate::format(Text(34302, 17), &[Arg::Str(bot), Arg::Str(connector)])
+            crate::format(Text(34302, 21), &[Arg::Str(bot), Arg::Str(connector)])
         }
 
-        pub const SECRETS_WHO_NONE: Text = Text(34302, 18);
+        pub const SECRETS_WHO_NONE: Text = Text(34302, 22);
 
         pub fn secrets_who_none() -> &'static str {
             SECRETS_WHO_NONE.get()
         }
 
         pub fn secrets_who_owner(bot: &str) -> String {
-            crate::format(Text(34302, 19), &[Arg::Str(bot)])
+            crate::format(Text(34302, 23), &[Arg::Str(bot)])
         }
 
-        pub const SECRETS_WHO_TITLE: Text = Text(34302, 20);
+        pub const SECRETS_WHO_TITLE: Text = Text(34302, 24);
 
         pub fn secrets_who_title() -> &'static str {
             SECRETS_WHO_TITLE.get()
@@ -123,6 +143,10 @@ pub(super) const MODULE: Module = Module {
         "bots-secrets-last",
         "bots-secrets-leak-detail",
         "bots-secrets-leak-title",
+        "bots-secrets-own-detail",
+        "bots-secrets-own-short-detail",
+        "bots-secrets-own-short-title",
+        "bots-secrets-own-title",
         "bots-secrets-owned-title",
         "bots-secrets-owner-only",
         "bots-secrets-pending-line",
@@ -142,14 +166,18 @@ pub(super) const MODULE: Module = Module {
         Table::Full(&[
             Body::Plain("This bot can't use any secret. Share one from the Vault."),
             Body::Plain("Share it again on the bot's Secrets page to keep it working, or let it end."),
-            Body::Parts(&[Part::Str(0), Part::Lit(" can use "), Part::Str(1), Part::Lit(" for "), Part::Str(2), Part::Lit(" more days")]),
+            Body::Plural(0, &[(Cat::One, &[Part::Str(1), Part::Lit(" can use "), Part::Str(2), Part::Lit(" for 1 more day")]), (Cat::Other, &[Part::Str(1), Part::Lit(" can use "), Part::Str(2), Part::Lit(" for "), Part::Int(0), Part::Lit(" more days")])]),
             Body::Plain("No end date"),
             Body::Parts(&[Part::Lit("Last used "), Part::Str(0), Part::Lit(" ago")]),
             Body::Parts(&[Part::Lit("The answer from "), Part::Str(0), Part::Lit(" held the value of "), Part::Str(1), Part::Lit(". "), Part::Str(2), Part::Lit(" saw only a mask. Rotate the secret in the Vault to be safe.")]),
             Body::Parts(&[Part::Lit("A secret came back to "), Part::Str(0)]),
+            Body::Plain("The bot asked for this secret and keeps it until you revoke it on its Skills tab, under Secrets."),
+            Body::Plain("A secret a bot uses needs at least 8 characters. Ask the bot to request it again."),
+            Body::Parts(&[Part::Str(0), Part::Lit(" is too short for "), Part::Str(1)]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" can now use "), Part::Str(1)]),
             Body::Plain("Its Own Secrets"),
             Body::Plain("Only in your own chats"),
-            Body::Parts(&[Part::Str(0), Part::Lit(" through "), Part::Str(1), Part::Lit(" for "), Part::Str(2), Part::Lit(" days")]),
+            Body::Plural(0, &[(Cat::One, &[Part::Str(1), Part::Lit(" through "), Part::Str(2), Part::Lit(" for 1 day")]), (Cat::Other, &[Part::Str(1), Part::Lit(" through "), Part::Str(2), Part::Lit(" for "), Part::Int(0), Part::Lit(" days")])]),
             Body::Plain("Waiting in the Inbox"),
             Body::Plain("Revoke"),
             Body::Plain("A run read outside text"),
