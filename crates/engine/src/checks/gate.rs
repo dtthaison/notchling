@@ -1,8 +1,8 @@
 use super::config::sha256_hex;
 use super::runner::{RunResult, StepResult, Verdict};
+use super::turn_end::TurnTool;
 use notchling_locale as t;
 use serde::{Deserialize, Serialize};
-use super::turn_end::TurnTool;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

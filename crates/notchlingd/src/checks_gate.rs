@@ -1,6 +1,7 @@
 use crate::acting_ops::Room;
 use crate::checks_gate_run::{post, GateBoard, Runs, Tree, Waited};
 use crate::checks_ops::{project_path, ChecksOps};
+use crate::checks_turn_end::set_feedback;
 use crate::inbox_ops::{InboxOps, Responder};
 use notchling_engine::bridge::model::SessionGate;
 use notchling_engine::checks::config::CONFIG_PATH;
@@ -8,6 +9,7 @@ use notchling_engine::checks::gate::{
     GateBook, GateSettings, OnTimeout, Outcome, PassReason, ProjectGate, RETRIES_RANGE,
 };
 use notchling_engine::checks::runner::RunResult;
+use notchling_engine::checks::saved::SavedStore;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_local_api::{topics, ApiError, Caller, ClientKind, ErrorCode};
 use notchling_locale as t;
@@ -45,12 +47,17 @@ pub struct Gate {
     pub(crate) tree: OnceLock<Tree>,
     pub(crate) board: OnceLock<GateBoard>,
     pub(crate) room: OnceLock<Arc<dyn Room>>,
+    pub(crate) feed: OnceLock<crate::checks_turn_end::Feed>,
+    pub(crate) turn_tokens: OnceLock<crate::checks_turn_end::TurnTokens>,
+    pub(crate) fed: Mutex<std::collections::HashSet<String>>,
+    pub(crate) saved: Option<SavedStore>,
 }
 
 impl Gate {
     pub fn new(data_dir: Option<&Path>) -> Gate {
         Gate {
             settings: data_dir.map(GateSettings::new),
+            saved: data_dir.map(SavedStore::new),
             ..Gate::default()
         }
     }
@@ -244,41 +251,52 @@ impl ChecksOps {
             }
             return Ok(pass(why));
         }
-        let tree = self.gate.tree.get().and_then(|tree| tree(&root));
-        let waited = match self.finished_run(&project, tree.as_deref()) {
+        let outcome = match self.gate_outcome(session, &project, &root, &settings, wait) {
+            Ok(outcome) => outcome,
+            Err(why) => return Ok(pass(why)),
+        };
+        Ok(self.answer(session, &project, event, outcome))
+    }
+
+    pub(crate) fn gate_outcome(
+        &self,
+        session: &str,
+        project: &str,
+        root: &Path,
+        settings: &ProjectGate,
+        wait: Duration,
+    ) -> Result<Outcome, PassReason> {
+        let max = settings.retries();
+        let tree = self.gate.tree.get().and_then(|tree| tree(root));
+        let waited = match self.finished_run(project, tree.as_deref()) {
             Some(Waited::Done(result)) => Waited::Done(result),
-            Some(_) => self.gate_run(&project, tree.clone(), wait),
+            Some(_) => self.gate_run(project, tree.clone(), wait),
             None => {
                 if let Some(tree) = tree.as_deref() {
                     if self.book().unchanged(session, tree) {
-                        return Ok(self.answer(
-                            session,
-                            &project,
-                            event,
-                            Outcome::Pass(PassReason::Unchanged),
-                        ));
+                        return Ok(Outcome::Pass(PassReason::Unchanged));
                     }
                 }
-                self.gate_run(&project, tree.clone(), wait)
+                self.gate_run(project, tree.clone(), wait)
             }
         };
-        let outcome = match waited {
+        Ok(match waited {
             Waited::Busy => Outcome::Pass(PassReason::Busy),
             Waited::Running => {
-                if self.gate.runs.timed_out(&project) {
-                    self.raise_slow(&project, wait.as_secs());
+                if self.gate.runs.timed_out(project) {
+                    self.raise_slow(project, wait.as_secs());
                 }
                 self.book()
                     .timed_out(session, settings.on_timeout, wait.as_secs(), max)
             }
-            Waited::Done(Err(error)) => return Ok(pass(pass_for_error(&error))),
+            Waited::Done(Err(error)) => return Err(pass_for_error(&error)),
             Waited::Done(Ok(reply)) => match parse_result(&reply) {
                 Some(result) => {
-                    self.gate.runs.finished(&project);
+                    self.gate.runs.finished(project);
                     let mut book = self.book();
                     let outcome = book.record(session, &result, max);
                     drop(book);
-                    self.feed_gate(&project, session, &result);
+                    self.feed_gate(project, session, &result);
                     let mut book = self.book();
                     if let (Outcome::Pass(PassReason::Green), Some(tree)) =
                         (&outcome, tree.as_deref())
@@ -289,8 +307,7 @@ impl ChecksOps {
                 }
                 None => Outcome::Pass(PassReason::NoConfig),
             },
-        };
-        Ok(self.answer(session, &project, event, outcome))
+        })
     }
 
     pub fn link_tree(&self, tree: Tree) {
@@ -328,7 +345,13 @@ impl ChecksOps {
         self.gate.book.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn answer(&self, session: &str, project: &str, event: &Value, outcome: Outcome) -> Value {
+    pub(crate) fn answer(
+        &self,
+        session: &str,
+        project: &str,
+        event: &Value,
+        outcome: Outcome,
+    ) -> Value {
         let at = self.now_iso();
         let row = |verdict: &str, extra: Value| {
             let mut row =
@@ -446,6 +469,7 @@ impl ChecksOps {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         let mut reply = json!({"projects": projects, "last": last, "cards": cards});
+        self.add_saved(&mut reply);
         if let Some(slot) = self.slot() {
             reply["slot"] = json!(slot);
         }
@@ -489,6 +513,7 @@ impl ChecksOps {
             Some(Some("block")) => gate.on_timeout = OnTimeout::Block,
             Some(_) => return Err(ApiError::bad_request("onTimeout is \"pass\" or \"block\"")),
         }
+        set_feedback(&mut gate, args.get("feedback"))?;
         settings
             .put(&project, gate.clone())
             .map_err(ApiError::internal)?;
@@ -521,6 +546,7 @@ fn gate_row(project: &str, gate: &ProjectGate) -> Value {
         "on": gate.on,
         "maxRetries": gate.retries(),
         "onTimeout": gate.on_timeout,
+        "feedback": gate.feedback,
     })
 }
 

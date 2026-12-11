@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]\n       notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--json] [--socket <path>]\n       notchling checks gate pause|resume --session <id> [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]\n       notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--json] [--socket <path>]\n       notchling checks gate pause|resume --session <id> [--json] [--socket <path>]";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -47,6 +47,16 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
                 body["maxRetries"] = json!(n);
             }
             "--on-timeout" if op == ops::CHECKS_GATE_SET => body["onTimeout"] = json!(value()?),
+            "--feedback" if op == ops::CHECKS_GATE_SET => {
+                let pair = value()?;
+                let (tool, state) = pair.split_once('=').ok_or_else(usage)?;
+                let on = match state {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err(usage()),
+                };
+                body["feedback"][tool] = json!(on);
+            }
             flag if flag.starts_with("--") => return Err(usage()),
             word if path.is_none() && op != ops::CHECKS_GATE_PAUSE => {
                 let p = Path::new(word);
@@ -88,7 +98,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
 }
 
 fn row_text(row: &Value) -> String {
-    format!(
+    let mut text = format!(
         "{}  {}  retries {}  on timeout {}",
         row["project"].as_str().unwrap_or("?"),
         if row["on"] == json!(true) {
@@ -98,7 +108,23 @@ fn row_text(row: &Value) -> String {
         },
         row["maxRetries"],
         row["onTimeout"].as_str().unwrap_or("pass"),
-    )
+    );
+    let fed: Vec<&str> = row["feedback"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    if !fed.is_empty() {
+        text.push_str(&format!("  failures sent to {}", fed.join(", ")));
+    }
+    if let Some(tokens) = row["saved"]["tokens"].as_u64() {
+        text.push_str("  ");
+        text.push_str(&notchling_locale::inbox::checks_saved(
+            &notchling_engine::checks::saved::short(tokens),
+        ));
+    }
+    text
 }
 
 pub fn text_for(op: &str, reply: &Value) -> String {
@@ -193,6 +219,36 @@ mod tests {
         );
         let a = p(&["off", "/elsewhere"]).unwrap();
         assert_eq!(a.body, json!({"on": false, "path": "/elsewhere"}));
+    }
+
+    #[test]
+    fn feedback_is_set_per_tool() {
+        let a = p(&[
+            "on",
+            "--feedback",
+            "codex=on",
+            "--feedback",
+            "antigravity=off",
+        ])
+        .unwrap();
+        assert_eq!(
+            a.body,
+            json!({"on": true, "path": "/work", "feedback": {"codex": true, "antigravity": false}})
+        );
+        assert!(p(&["on", "--feedback", "codex"]).is_err());
+        assert!(p(&["on", "--feedback", "codex=yes"]).is_err());
+        assert!(p(&["status", "--feedback", "codex=on"]).is_err());
+    }
+
+    #[test]
+    fn status_shows_feedback_and_the_estimate_only_when_there_is_one() {
+        let plain = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass", "feedback": []});
+        assert_eq!(row_text(&plain), "/p  on  retries 3  on timeout pass");
+        let both = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass",
+            "feedback": ["codex"], "saved": {"tokens": 120_400, "estimate": true}});
+        let text = row_text(&both);
+        assert!(text.contains("failures sent to codex"));
+        assert!(text.contains("120k"));
     }
 
     #[test]

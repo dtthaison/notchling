@@ -181,6 +181,36 @@ fn tools_parse_from_row_ids_and_words() {
     }
 }
 
+fn tokens(total: u64) -> String {
+    format!(
+        r#"{{"timestamp":"2026-12-10T08:00:05Z","type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":1,"output_tokens":1,"total_tokens":{total}}},"last_token_usage":{{"total_tokens":9}}}}}}}}"#
+    )
+}
+
+#[test]
+fn a_codex_turn_costs_the_growth_of_its_total_tokens() {
+    let two_turns = [
+        META.to_string(),
+        STARTED.to_string(),
+        tokens(10_000),
+        tokens(25_000),
+        COMPLETE.to_string(),
+        STARTED.to_string(),
+        tokens(31_000),
+        MESSAGE.to_string(),
+        tokens(40_500),
+        COMPLETE.to_string(),
+    ]
+    .join("\n");
+    assert_eq!(codex_turn_tokens(&two_turns), Some(15_500));
+    let first = [META.to_string(), STARTED.to_string(), tokens(12_000)].join("\n");
+    assert_eq!(codex_turn_tokens(&first), Some(12_000));
+    let no_count = [META, STARTED, MESSAGE, COMPLETE].join("\n");
+    assert_eq!(codex_turn_tokens(&no_count), None);
+    assert_eq!(codex_turn_tokens(&tokens(5)), None);
+    assert_eq!(codex_turn_tokens("{cut line\nnot json"), None);
+}
+
 #[test]
 fn feedback_is_framed_as_tool_output_and_capped() {
     let text = feedback_text("unit failed: 2 tests");

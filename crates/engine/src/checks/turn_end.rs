@@ -86,6 +86,44 @@ impl TurnWatch {
     }
 }
 
+fn total_tokens(line: &serde_json::Value) -> Option<u64> {
+    let payload = line.get("payload")?;
+    if payload.get("type")?.as_str()? != "token_count" {
+        return None;
+    }
+    payload
+        .get("info")?
+        .get("total_token_usage")?
+        .get("total_tokens")?
+        .as_u64()
+}
+
+pub fn codex_turn_tokens(rollout_tail: &str) -> Option<u64> {
+    let mut latest: Option<u64> = None;
+    let mut at_start: Option<u64> = None;
+    let mut in_turn: Option<u64> = None;
+    let mut started = false;
+    for raw in rollout_tail.lines() {
+        let Ok(line) = serde_json::from_str::<serde_json::Value>(raw) else {
+            continue;
+        };
+        if let Some(total) = total_tokens(&line) {
+            latest = Some(total);
+            in_turn = Some(total);
+            continue;
+        }
+        if line["payload"]["type"].as_str() == Some("task_started") {
+            started = true;
+            at_start = latest;
+            in_turn = None;
+        }
+    }
+    if !started {
+        return None;
+    }
+    Some(in_turn?.saturating_sub(at_start.unwrap_or(0)))
+}
+
 pub fn feedback_text(summary: &str) -> String {
     let mut text = notchling_locale::inbox::checks_gate_feedback(summary);
     if text.len() > MAX_FEEDBACK {
