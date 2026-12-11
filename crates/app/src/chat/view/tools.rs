@@ -774,8 +774,12 @@ impl ChatView {
 
     pub(super) fn toggle_menu(&mut self, menu: &str, cx: &mut Context<Self>) {
         let open = self.tools.picker.as_ref().is_some_and(|p| p.menu == menu);
-        if let Some(tool) = self.selected_session().filter(|_| !open).map(|s| s.tool) {
-            super::tool::of(tool).menu_opening(self, cx);
+        if let Some(tool) = self
+            .selected_session()
+            .filter(|_| !open)
+            .map(super::tool::adapter)
+        {
+            tool.menu_opening(self, cx);
         }
         self.tools.picker = (!open).then(|| Picker {
             menu: menu.to_owned(),
@@ -785,8 +789,8 @@ impl ChatView {
     }
 
     pub(super) fn pick(&mut self, menu: &str, value: &str, cx: &mut Context<Self>) {
-        if let Some(tool) = self.selected_session().map(|s| s.tool) {
-            super::tool::of(tool).pick(self, menu, value, cx);
+        if let Some(tool) = self.selected_session().map(super::tool::adapter) {
+            tool.pick(self, menu, value, cx);
         }
     }
 

@@ -6,6 +6,9 @@ pub mod bench_fixture;
 pub mod blocks;
 #[cfg(test)]
 mod blocks_tests;
+pub mod bot_list;
+#[cfg(test)]
+mod bot_list_tests;
 pub mod branch;
 pub mod branch_list;
 pub mod branch_rows;

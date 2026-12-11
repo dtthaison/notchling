@@ -57,6 +57,28 @@ bots-assistant-say-placeholder = Message your Assistant
 bots-assistant-say = Send
 # Label on a message an agent sent.
 bots-assistant-by-agent = From an agent
+# Button that starts a new conversation with the Assistant.
+bots-assistant-new-chat = New Chat
+# Tooltip of New Chat.
+bots-assistant-new-chat-tip = Your next message starts a new conversation
+# Line above the first message of the current conversation.
+bots-assistant-new-conversation = New conversation
+# Line on a message whose session was lost or changed and was started again from this conversation.
+bots-assistant-rebuilt = Started a new session. Results of earlier tool calls did not carry over.
+# Line on a message whose session was near its context limit and was started again from this conversation.
+bots-assistant-renewed = The session was nearly full, so a new one started from this conversation.
+# Line on a message another brain answered. $from is the tool and account that hit its limit; $time is when it resets.
+bots-assistant-moved = { $from } hit its limit until { $time }. Another brain took over.
+# Line on the first message after a limit reset. $brain is the tool and account.
+bots-assistant-back = The limit has reset. Back on { $brain }.
+# A brain's name in those lines: $tool is the tool, such as Claude Code; $account is the account it runs on.
+bots-assistant-brain = { $tool } ({ $account })
+# Why a message to a bot was refused: every brain it may use is at its usage limit.
+bots-assistant-brain-held = Every brain this bot may use is at its limit.
+# Why a message to a bot was refused: no tool is turned on for it in the Delegation settings.
+bots-assistant-no-brain = This bot has no brain on in Delegation.
+# Why a message to a bot was refused: Notchling could not read the bot's brains from Delegation in time.
+bots-assistant-brain-unavailable = Couldn't reach the bot's brains. Try again.
 # Words for a turn's state, beside its dot.
 bots-assistant-turn-running = Running
 bots-assistant-turn-answered = Answered

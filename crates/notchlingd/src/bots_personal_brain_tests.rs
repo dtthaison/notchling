@@ -1,0 +1,282 @@
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use notchling_engine::bots::personal::brain::Choice;
+use notchling_engine::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
+use serde_json::json;
+
+use crate::bots_personal_brain::{
+    args_of, choices_of, events_of, key_of, process_run, write_private, DelegateBrain, Procs, Run,
+    ACTIVE_ACCOUNT, BUSY, PROMPT_FILE,
+};
+use crate::bots_personal_wire::{brain_exe, hold_sink, pool_args, pool_from, tool_of, HoldSource};
+
+#[test]
+fn a_test_daemon_can_name_its_brain_program() {
+    let own = crate::bots_personal_wire::own_exe();
+    assert!(own.is_some());
+    assert_eq!(
+        own,
+        std::env::current_exe().and_then(std::fs::canonicalize).ok()
+    );
+    assert_eq!(brain_exe(Some(std::ffi::OsString::new())), own);
+    assert_eq!(brain_exe(None), own);
+    let fake = std::path::PathBuf::from("/tmp/fake-brain.sh");
+    let named = brain_exe(Some(fake.clone().into_os_string()));
+    if cfg!(feature = "test-brain") {
+        assert_eq!(named, Some(fake));
+    } else {
+        assert_eq!(named, own);
+    }
+}
+
+#[test]
+fn a_limit_hit_mid_turn_becomes_a_hold_the_next_pick_sees() {
+    let (_tmp, _flag, _room, limits) = crate::limits_ops_tests::rig();
+    let limits = Arc::new(limits);
+    let now_ms = crate::cluster_invite::now_ms();
+    let sink = hold_sink(limits.clone(), Arc::new(move || now_ms));
+    sink("claude:work", Some(now_ms + 3_600_000));
+    sink("nothing:x", None);
+    let holds = HoldSource { limits }.holds(now_ms as f64 / 1000.0);
+    let keys: Vec<(String, String)> = holds
+        .iter()
+        .map(|h| (h.tool.clone(), h.account.clone()))
+        .collect();
+    assert!(keys.contains(&("claude".to_string(), "work".to_string())));
+    assert!(holds.iter().all(|h| h.until > now_ms));
+}
+
+fn pick(tool: &str, account: &str) -> Choice {
+    Choice {
+        tool: tool.into(),
+        account: account.into(),
+        model: "m1".into(),
+        effort: "high".into(),
+        window: Some(1000),
+    }
+}
+
+fn req<'a>(home: &'a Path, resume: Option<&'a str>, p: Option<&'a Choice>) -> TurnRequest<'a> {
+    TurnRequest {
+        bot: "assistant",
+        home,
+        prompt: "hello",
+        resume,
+        config_hash: "h",
+        pick: p,
+    }
+}
+
+#[test]
+fn a_turn_runs_through_notchling_delegate_with_the_picked_account_and_session() {
+    let home = Path::new("bots").join("assistant");
+    let p = pick("claude", "work");
+    let file = Path::new("prompts").join("turn.txt");
+    let args = args_of(&req(&home, Some("s1"), Some(&p)), &p, &file);
+    let at = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    assert_eq!(&args[..2], &["delegate".to_string(), "claude".to_string()]);
+    assert_eq!(at("--account").as_deref(), Some("work"));
+    assert_eq!(at("--session").as_deref(), Some("s1"));
+    assert_eq!(at("--model").as_deref(), Some("m1"));
+    assert_eq!(
+        at("--folder").map(std::path::PathBuf::from),
+        Some(home.clone())
+    );
+    assert!(args.contains(&"--json".to_string()));
+    assert_eq!(
+        at(PROMPT_FILE).map(std::path::PathBuf::from),
+        Some(file.clone())
+    );
+    assert!(!args.iter().any(|a| a.contains("hello")));
+    assert!(!args.contains(&"--".to_string()));
+    let agy = pick("agy", ACTIVE_ACCOUNT);
+    let args = args_of(&req(&home, None, Some(&agy)), &agy, &file);
+    assert!(!args.contains(&"--account".to_string()));
+    assert!(!args.contains(&"--session".to_string()));
+}
+
+#[test]
+fn the_delegate_result_becomes_turn_events() {
+    let done = json!({"ok": true, "session": "s2", "reply": "Hi.", "tokens": 42}).to_string();
+    assert_eq!(
+        events_of(&done, false, 0),
+        vec![
+            BrainEvent::Accepted {
+                session: Some("s2".into())
+            },
+            BrainEvent::Usage { context_tokens: 42 },
+            BrainEvent::Text("Hi.".into()),
+            BrainEvent::Done,
+        ]
+    );
+    let limit =
+        json!({"ok": false, "error": "Claude: usage limit reached, resets in 2h"}).to_string();
+    let events = events_of(&limit, false, 1_000);
+    assert!(matches!(events.last(), Some(BrainEvent::Limit { .. })));
+    let lost =
+        json!({"ok": false, "error": "No conversation found with session ID: s1"}).to_string();
+    assert_eq!(events_of(&lost, true, 0), vec![BrainEvent::Lost]);
+    assert!(matches!(
+        events_of(&lost, false, 0).last(),
+        Some(BrainEvent::Failed { .. })
+    ));
+    assert!(matches!(
+        events_of("not json", false, 0).as_slice(),
+        [BrainEvent::Failed { .. }]
+    ));
+}
+
+#[test]
+fn the_runner_needs_a_pick_and_passes_its_args_to_the_process() {
+    let seen: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
+    let keep = seen.clone();
+    let dir = temp("runner");
+    let run: Run = Arc::new(move |args: &[String], _: &(dyn Fn(u32) + Sync)| {
+        let at = args.iter().position(|a| a == PROMPT_FILE).expect("flag");
+        let text = std::fs::read_to_string(&args[at + 1]).expect("prompt file");
+        keep.lock().expect("seen").push(vec![args[1].clone(), text]);
+        Ok(json!({"ok": true, "reply": "Yes."}).to_string())
+    });
+    let brain = DelegateBrain::new(run, Procs::default(), dir.join("prompts"));
+    let home = Path::new("h");
+    assert!(brain.start(&req(home, None, None)).is_err());
+    let p = pick("codex", ACTIVE_ACCOUNT);
+    let mut events = brain.start(&req(home, None, Some(&p))).expect("start");
+    let mut all = Vec::new();
+    while let Some(e) = events.next() {
+        all.push(e);
+    }
+    assert_eq!(all.last(), Some(&BrainEvent::Done));
+    assert_eq!(
+        seen.lock().expect("seen")[0],
+        vec!["codex".to_string(), "hello".to_string()]
+    );
+    assert_eq!(
+        std::fs::read_dir(dir.join("prompts")).expect("dir").count(),
+        0
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn temp(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("nl-brain-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    dir
+}
+
+#[cfg(unix)]
+#[test]
+fn the_prompt_file_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp("private");
+    let file = dir.join("p.txt");
+    write_private(&file, "secret prompt").expect("write");
+    let mode = std::fs::metadata(&file).expect("meta").permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(write_private(&file, "again").is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn one_turn_at_a_time_per_conversation_and_stop_frees_it() {
+    let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+    let (in_tx, in_rx) = std::sync::mpsc::channel::<()>();
+    let gate = Mutex::new((go_rx, in_tx));
+    let run: Run = Arc::new(move |_: &[String], _: &(dyn Fn(u32) + Sync)| {
+        let g = gate.lock().expect("gate");
+        let _ = g.1.send(());
+        let _ = g.0.recv_timeout(std::time::Duration::from_secs(5));
+        Ok(json!({"ok": true}).to_string())
+    });
+    let dir = temp("busy");
+    let procs = Procs::default();
+    let brain = Arc::new(DelegateBrain::new(run, procs.clone(), dir.join("prompts")));
+    let home = dir.join("home");
+    let p = pick("claude", "work");
+    let first = {
+        let brain = brain.clone();
+        let home = home.clone();
+        let p = p.clone();
+        std::thread::spawn(move || brain.start(&req(&home, None, Some(&p))).is_ok())
+    };
+    in_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("first runs");
+    let second = brain.start(&req(&home, None, Some(&p)));
+    assert_eq!(second.err().as_deref(), Some(BUSY));
+    assert!(procs.busy(&key_of(&home)));
+    assert!(procs.kill(&key_of(&home)));
+    assert!(!procs.busy(&key_of(&home)));
+    let token = procs.reserve(&key_of(&home)).expect("free after stop");
+    go_tx.send(()).expect("go");
+    assert!(first.join().expect("first"));
+    assert!(procs.busy(&key_of(&home)));
+    procs.release(&key_of(&home), token);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn stop_kills_the_whole_process_group() {
+    let procs = Procs::default();
+    let key = "conv";
+    let token = procs.reserve(key).expect("slot");
+    let run = process_run(std::path::PathBuf::from("/bin/sh"), 60);
+    let (pid_tx, pid_rx) = std::sync::mpsc::channel::<u32>();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<Result<String, String>>();
+    let keep = procs.clone();
+    std::thread::spawn(move || {
+        let pid_tx = Mutex::new(pid_tx);
+        let started = move |pid: u32| {
+            keep.started(key, token, pid);
+            let _ = pid_tx.lock().expect("pid").send(pid);
+        };
+        let args = vec!["-c".to_string(), "sleep 60 & sleep 60".to_string()];
+        let _ = done_tx.send(run(&args, &started));
+    });
+    pid_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("started");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let begun = std::time::Instant::now();
+    assert!(procs.kill(key));
+    let _ended = done_rx
+        .recv_timeout(std::time::Duration::from_secs(8))
+        .expect("the run ends once its group is killed");
+    assert!(begun.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
+fn the_pool_comes_from_delegate_models_and_spreads_claude_over_its_accounts() {
+    let seen: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
+    let keep = seen.clone();
+    let run: Run = Arc::new(move |args: &[String], _: &(dyn Fn(u32) + Sync)| {
+        keep.lock().expect("seen").push(args.to_vec());
+        Ok(json!({"role": "judge", "picks": [
+            {"tool": "claude", "model": "opus", "effort": "high", "account": "b"},
+            {"tool": "agy", "model": "gemini", "effort": "high"},
+        ]})
+        .to_string())
+    });
+    let window = |tool: &str, _model: &str| (tool == "claude").then_some(200_000);
+    let pool = pool_from(&run, "judge", &["a".into(), "b".into()], &window).expect("pool");
+    let keys: Vec<String> = pool.iter().map(Choice::key).collect();
+    assert_eq!(keys, vec!["claude:b", "claude:a", "agy:active"]);
+    assert_eq!(pool[0].window, Some(200_000));
+    assert_eq!(pool[2].window, None);
+    assert_eq!(seen.lock().expect("seen")[0], pool_args("judge"));
+    assert!(choices_of(&json!({}), &[], &window).is_empty());
+    assert_eq!(tool_of("agy").map(|t| t.raw()), Some("agy"));
+    let failing: Run = Arc::new(|_: &[String], _: &(dyn Fn(u32) + Sync)| Err("gone".into()));
+    assert_eq!(
+        pool_from(&failing, "judge", &[], &window).err().as_deref(),
+        Some("gone")
+    );
+}

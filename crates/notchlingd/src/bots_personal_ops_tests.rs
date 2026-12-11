@@ -1,9 +1,10 @@
 use super::*;
+use notchling_engine::bots::personal::journal;
 use notchling_engine::bots::personal::turns::{BrainEvent, FakeSpawner};
 use notchling_local_api::{ClientKind, Tier};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-struct Root(PathBuf);
+pub(super) struct Root(pub(super) PathBuf);
 
 impl Drop for Root {
     fn drop(&mut self) {
@@ -11,7 +12,7 @@ impl Drop for Root {
     }
 }
 
-fn root() -> Root {
+pub(super) fn root() -> Root {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("nl-personal-ops-{}-{n}", std::process::id()));
@@ -20,7 +21,7 @@ fn root() -> Root {
     Root(dir)
 }
 
-fn app() -> Caller {
+pub(super) fn app() -> Caller {
     Caller {
         tier: Tier::App,
         client: ClientKind::Node,
@@ -40,7 +41,7 @@ fn agent() -> Caller {
 
 type Jobs = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
 
-fn held() -> (Spawn, Jobs) {
+pub(super) fn held() -> (Spawn, Jobs) {
     let jobs: Jobs = Arc::new(Mutex::new(Vec::new()));
     let keep = jobs.clone();
     let spawn: Spawn = Arc::new(move |job| keep.lock().expect("jobs").push(job));
@@ -57,11 +58,11 @@ fn ops_on(dir: &std::path::Path, on: bool, spawn: Spawn) -> Arc<PersonalOps> {
     )
 }
 
-fn reason(e: &ApiError) -> Option<&str> {
+pub(super) fn reason(e: &ApiError) -> Option<&str> {
     e.data.as_ref().and_then(|d| d["reason"].as_str())
 }
 
-fn installed(dir: &std::path::Path, spawn: Spawn) -> Arc<PersonalOps> {
+pub(super) fn installed(dir: &std::path::Path, spawn: Spawn) -> Arc<PersonalOps> {
     let ops = ops_on(dir, true, spawn);
     ops.call(&app(), ops::BOTS_PERSONAL_INSTALL, &json!({}))
         .expect("install");

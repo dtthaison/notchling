@@ -11,8 +11,8 @@ use super::assistant::{
 };
 use super::assistant_page::{
     can_revert, can_save_soul, can_say, core_title, current_version, fill_line, gauge_ink,
-    needs_fold, newer, older, skill_ink, skill_toggle_word, turn_ink, turn_word,
-    turns_newest_first, Tab, CORES, FOLD_LINES,
+    needs_fold, newer, older, skill_ink, skill_toggle_word, starts_conversation, turn_ink,
+    turn_lines, turn_word, turns_newest_first, Tab, CORES, FOLD_LINES,
 };
 use super::assistant_view::AssistantView;
 
@@ -79,6 +79,9 @@ impl AssistantView {
             .child(editor_field(&self.say, focused, a).w_full())
             .child(div().flex().justify_end().child(send));
         let rows = turns_newest_first(page);
+        if page.current_from.is_none() && !rows.is_empty() {
+            out = out.child(Self::conversation_start(a));
+        }
         if rows.is_empty() {
             return out.child(label(
                 t::bots::assistant_turns_empty(),
@@ -111,9 +114,28 @@ impl AssistantView {
             if !turn.reason.is_empty() {
                 c = c.child(label(&turn.reason, TypeRole::Meta, Ink::Expired, a));
             }
+            let offset =
+                notchling_engine::pages::clock::local_offset_secs(self.now() as f64 / 1000.0);
+            for line in turn_lines(turn, &|at| {
+                crate::sheets::client_check::clock_text(at, offset)
+            }) {
+                c = c.child(wrap(&line, TypeRole::Meta, Ink::TextFaint, a));
+            }
             out = out.child(c);
+            if starts_conversation(page, turn) {
+                out = out.child(Self::conversation_start(a));
+            }
         }
         out
+    }
+
+    fn conversation_start(a: Appearance) -> Div {
+        div().flex().justify_center().py(px(2.0)).child(label(
+            t::bots::assistant_new_conversation(),
+            TypeRole::Meta,
+            Ink::TextFaint,
+            a,
+        ))
     }
 
     fn soul_tab(&self, page: &Page, window: &Window, a: Appearance, cx: &mut Context<Self>) -> Div {

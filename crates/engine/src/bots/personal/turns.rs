@@ -64,6 +64,20 @@ pub struct Turn {
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initiator: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brain: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_until: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub back: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<super::brain::Choice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_tokens: Option<u64>,
 }
 
 impl Turn {
@@ -92,6 +106,7 @@ pub enum BrainEvent {
     Activity,
     Text(String),
     Limit { reset_at: Option<i64> },
+    Usage { context_tokens: u64 },
     Refused { reason: String },
     Lost,
     Done,
@@ -104,6 +119,7 @@ pub struct TurnRequest<'a> {
     pub prompt: &'a str,
     pub resume: Option<&'a str>,
     pub config_hash: &'a str,
+    pub pick: Option<&'a super::brain::Choice>,
 }
 
 pub trait BrainRun {
@@ -143,7 +159,8 @@ impl From<io::Error> for TurnError {
 
 pub struct Conversation {
     path: PathBuf,
-    turns: Vec<Turn>,
+    pub(super) turns: Vec<Turn>,
+    pub(super) cut: Option<usize>,
 }
 
 pub fn conversation_path(data: &Path, home: &BotHome) -> PathBuf {
@@ -153,10 +170,14 @@ pub fn conversation_path(data: &Path, home: &BotHome) -> PathBuf {
 impl Conversation {
     pub fn open(path: PathBuf, now: i64) -> Result<Conversation, TurnError> {
         let mut turns: Vec<Turn> = Vec::new();
+        let mut cut: Option<usize> = None;
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 for line in text.lines().filter(|l| !l.trim().is_empty()) {
                     let Ok(t) = serde_json::from_str::<Turn>(line) else {
+                        if serde_json::from_str::<super::session::CutLine>(line).is_ok() {
+                            cut = Some(turns.len());
+                        }
                         continue;
                     };
                     match turns.iter_mut().find(|x| x.id == t.id) {
@@ -168,7 +189,7 @@ impl Conversation {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
-        let mut c = Conversation { path, turns };
+        let mut c = Conversation { path, turns, cut };
         let stale: Vec<usize> = (0..c.turns.len())
             .filter(|&i| c.turns[i].state == TurnState::Running)
             .collect();
@@ -202,6 +223,11 @@ impl Conversation {
     }
 
     fn append(&self, t: &Turn) -> Result<(), TurnError> {
+        let line = serde_json::to_string(t).map_err(|e| TurnError::Io(e.to_string()))?;
+        self.append_line(line)
+    }
+
+    pub(super) fn append_line(&self, mut line: String) -> Result<(), TurnError> {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -209,14 +235,13 @@ impl Conversation {
             .create(true)
             .append(true)
             .open(&self.path)?;
-        let mut line = serde_json::to_string(t).map_err(|e| TurnError::Io(e.to_string()))?;
         line.push('\n');
         f.write_all(line.as_bytes())?;
         f.sync_data()?;
         Ok(())
     }
 
-    fn save(&mut self, t: Turn) -> Result<(), TurnError> {
+    pub(super) fn save(&mut self, t: Turn) -> Result<(), TurnError> {
         self.append(&t)?;
         self.keep(t);
         Ok(())
@@ -276,6 +301,13 @@ impl Conversation {
             reset_at: None,
             reason: None,
             initiator: initiator.map(str::to_string),
+            note: None,
+            brain: None,
+            moved_from: None,
+            moved_until: None,
+            back: false,
+            pick: None,
+            context_tokens: None,
         };
         self.save(t.clone())?;
         Ok(t)
@@ -306,6 +338,9 @@ impl Conversation {
                 }
                 t.active = true;
                 t.reply.push_str(&s);
+            }
+            BrainEvent::Usage { context_tokens } => {
+                t.context_tokens = Some(context_tokens);
             }
             BrainEvent::Limit { reset_at } => {
                 t.state = if t.active {
@@ -390,13 +425,44 @@ impl Conversation {
         turn: &Turn,
         clock: &dyn Fn() -> i64,
     ) -> Result<Turn, TurnError> {
-        let resume = self.resume_for(turn);
+        self.drive_within(
+            spawner,
+            home,
+            bot,
+            turn,
+            super::session::REBUILD_BUDGET,
+            clock,
+        )
+    }
+
+    pub fn drive_within(
+        &mut self,
+        spawner: &dyn Spawner,
+        home: &BotHome,
+        bot: &str,
+        turn: &Turn,
+        budget: usize,
+        clock: &dyn Fn() -> i64,
+    ) -> Result<Turn, TurnError> {
+        let plan = match turn.pick.as_ref().and_then(|p| p.window) {
+            Some(w) => self.plan_in(turn, Some(w)),
+            None => self.plan(turn, budget),
+        };
+        let (prompt, resume) = match &plan {
+            super::session::SessionPlan::Resume(s) => (turn.sent.clone(), Some(s.clone())),
+            super::session::SessionPlan::Fresh => (turn.sent.clone(), None),
+            super::session::SessionPlan::Rebuild { prompt, note, .. } => {
+                self.mark(&turn.id, note)?;
+                (prompt.clone(), None)
+            }
+        };
         let req = TurnRequest {
             bot,
             home: home.root(),
-            prompt: &turn.sent,
+            prompt: &prompt,
             resume: resume.as_deref(),
             config_hash: &turn.config_hash,
+            pick: turn.pick.as_ref(),
         };
         let mut run = match spawner.start(&req) {
             Ok(r) => r,

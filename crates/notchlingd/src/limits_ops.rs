@@ -298,6 +298,20 @@ impl LimitsOps {
             .collect()
     }
 
+    pub(crate) fn record_hit(
+        &self,
+        tool: Tool,
+        report: notchling_engine::delegate::quota_switch::Report,
+        now: f64,
+    ) {
+        match tool {
+            Tool::Claude => {
+                self.delegate_claude.quota().record(tool, report, now);
+            }
+            _ => self.delegate_quota.record_hit(tool, report, now),
+        }
+    }
+
     pub(crate) fn delegate_hits(
         &self,
         tool: Tool,
