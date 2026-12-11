@@ -195,7 +195,8 @@ fn the_account_kind_is_for_the_mac_the_app_applies_it_and_keeps_a_result() {
             ENDPOINT,
             AGENT_MCP,
             CLAUDE_MCP,
-            DELIVERY_TRAIN
+            DELIVERY_TRAIN,
+            CHECKS_APPROVE
         ]
     );
 }

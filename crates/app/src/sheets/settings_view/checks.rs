@@ -21,6 +21,6 @@ impl SettingsView {
     }
 
     pub(super) fn checks_page(&self) -> Option<Entity<ChecksView>> {
-        self.checks.clone().filter(|_| self.page == Page::Delivery)
+        self.checks.clone().filter(|_| self.page == Page::Checks)
     }
 }

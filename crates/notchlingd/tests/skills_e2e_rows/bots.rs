@@ -41,6 +41,7 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .setup(Setup::Deny),
         personal(ex(GENERAL, "bot turns <bot> [--limit <n>] [--org <organization>] [--json] [--socket <path>]"))
             .sub("[--limit <n>]", "--limit 5"),
+        personal(ex(GENERAL, "bot new-chat <bot> [--org <organization>] [--json] [--socket <path>]")),
         personal(ex(GENERAL, "bot pause <bot> [--org <organization>] [--json] [--socket <path>]")),
         personal(ex(GENERAL, "bot soul <bot> [--version <n>] [--org <organization>] [--json] [--socket <path>]"))
             .sub("[--version <n>]", "--version 1"),
