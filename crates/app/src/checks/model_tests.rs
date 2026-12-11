@@ -152,3 +152,35 @@ fn mistakes_list_per_project_with_count_and_state() {
     empty.set_mistakes(&json!({"mistakes": [{"fingerprint": "x"}]}));
     assert!(empty.mistakes.is_empty());
 }
+
+#[test]
+fn upgrade_rows_merge_fitting_jobs_with_their_runs() {
+    let reply = json!({
+        "jobs": [
+            {"id": "rust.cargo-deny", "item": "dependency-policy", "size": "S"},
+            {"id": "rust.rustfmt", "item": "format", "size": "S"}
+        ],
+        "runs": [
+            {"job": "rust.cargo-deny", "item": "dependency-policy", "state": "running"},
+            {"job": "rust.insta-golden", "item": "golden", "state": "filled"}
+        ]
+    });
+    let rows = upgrade_rows(&reply);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].job, "rust.cargo-deny");
+    assert_eq!(
+        rows[0].line,
+        t::settings::checks_upgrades_line("dependency-policy", "S")
+    );
+    assert_eq!(rows[0].state, Some(t::settings::checks_upgrades_running()));
+    assert!(!rows[0].startable);
+    assert!(rows[1].startable);
+    assert_eq!(rows[1].state, None);
+    assert_eq!(rows[2].job, "rust.insta-golden");
+    assert_eq!(rows[2].state, Some(t::settings::checks_upgrades_filled()));
+    assert!(!rows[2].startable);
+    let mut model = ChecksModel::default();
+    model.set_upgrades("/p", &reply);
+    assert_eq!(model.upgrades_for.as_deref(), Some("/p"));
+    assert_eq!(model.upgrades.len(), 3);
+}

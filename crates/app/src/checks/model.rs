@@ -47,6 +47,86 @@ pub struct ChecksModel {
     pub slot: Option<bool>,
     pub gate_busy: bool,
     pub mistakes: Vec<MistakeRow>,
+    pub upgrades: Vec<UpgradeRow>,
+    pub upgrades_for: Option<String>,
+    pub upgrade_busy: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpgradeRow {
+    pub job: String,
+    pub line: String,
+    pub state: Option<&'static str>,
+    pub dot: Dot,
+    pub startable: bool,
+}
+
+pub fn upgrade_state(state: &str) -> &'static str {
+    match state {
+        "asked" => t::settings::checks_upgrades_asked(),
+        "running" => t::settings::checks_upgrades_running(),
+        "failed" => t::settings::checks_upgrades_failed(),
+        "unfilled" => t::settings::checks_upgrades_unfilled(),
+        "filled" => t::settings::checks_upgrades_filled(),
+        "landed" => t::settings::checks_upgrades_landed(),
+        _ => t::settings::checks_upgrades_declined(),
+    }
+}
+
+pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
+    let list = |key: &str| {
+        reply
+            .get(key)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let runs = list("runs");
+    let run_of = |job: &str| {
+        runs.iter()
+            .find(|r| r.get("job").and_then(Value::as_str) == Some(job))
+            .and_then(|r| r.get("state").and_then(Value::as_str))
+            .map(str::to_owned)
+    };
+    let dot_of = |state: Option<&str>| match state {
+        Some("running" | "asked" | "filled") => Dot::Partial,
+        Some("landed") => Dot::Good,
+        Some("failed" | "unfilled") => Dot::Missing,
+        _ => Dot::Muted,
+    };
+    let mut rows: Vec<UpgradeRow> = Vec::new();
+    for job in list("jobs") {
+        let Some(id) = job.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let text = |key: &str| job.get(key).and_then(Value::as_str).unwrap_or("");
+        let state = run_of(id);
+        rows.push(UpgradeRow {
+            job: id.to_owned(),
+            line: t::settings::checks_upgrades_line(text("item"), text("size")),
+            state: state.as_deref().map(upgrade_state),
+            dot: dot_of(state.as_deref()),
+            startable: state.as_deref() != Some("running"),
+        });
+    }
+    for run in &runs {
+        let Some(id) = run.get("job").and_then(Value::as_str) else {
+            continue;
+        };
+        if rows.iter().any(|r| r.job == id) {
+            continue;
+        }
+        let state = run.get("state").and_then(Value::as_str);
+        let item = run.get("item").and_then(Value::as_str).unwrap_or("");
+        rows.push(UpgradeRow {
+            job: id.to_owned(),
+            line: item.to_owned(),
+            state: state.map(upgrade_state),
+            dot: dot_of(state),
+            startable: false,
+        });
+    }
+    rows
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -374,6 +454,12 @@ impl ChecksModel {
             .flatten()
             .filter_map(mistake_row)
             .collect();
+    }
+
+    pub fn set_upgrades(&mut self, project: &str, reply: &Value) {
+        self.upgrades_for = Some(project.to_owned());
+        self.upgrades = upgrade_rows(reply);
+        self.upgrade_busy = false;
     }
 
     pub fn mistakes_of(&self, project: &str) -> Vec<&MistakeRow> {
