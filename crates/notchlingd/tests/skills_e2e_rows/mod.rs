@@ -3,6 +3,7 @@ use super::{OTHER, PAGE, WORDS};
 mod bots;
 mod checks;
 mod delivery;
+mod github;
 
 pub(crate) const AWAITING: &[&str] = &[];
 
@@ -641,6 +642,7 @@ pub(crate) fn table() -> Vec<Example> {
     rows.extend(bots::bots_rows());
     rows.extend(delivery::delivery_rows());
     rows.extend(checks::checks_rows());
+    rows.extend(github::github_rows());
     rows
 }
 
