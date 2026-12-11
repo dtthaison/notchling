@@ -368,6 +368,17 @@ fn queries(run: &mut Run) {
         none(),
         Some("ChatGetResponse.compaction"),
     );
+    let shelf = run.load("MediaListResponse")["data"].clone();
+    phone.rig.backend.with(|s| {
+        s.work_replies.insert("media.list".to_string(), shelf);
+        s.chat = vec![bot_media()];
+    });
+    run.round_trip(
+        &phone,
+        "ChatGetRequest",
+        none(),
+        Some("ChatGetResponse.media"),
+    );
     run.round_trip(
         &phone,
         "CommandsListRequest",

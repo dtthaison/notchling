@@ -235,6 +235,15 @@ pub fn compaction() -> ChatMessage {
     m
 }
 
+pub fn bot_media() -> ChatMessage {
+    msg(
+        8,
+        wire::ChatRole::User,
+        "Is this the lighthouse from the trip?\n\n[notchling-media assistant/m3f9a1c2b1]",
+        0.0,
+    )
+}
+
 pub fn commands() -> Vec<Command> {
     vec![
         Command {
