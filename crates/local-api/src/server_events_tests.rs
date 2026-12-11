@@ -278,3 +278,26 @@ fn the_app_attaches_once_and_detaches_after_it_drops() {
     assert!(run.sink.names().iter().all(|n| *n != "app.detached"));
     assert_eq!(attached(), 1);
 }
+
+#[test]
+fn a_pasted_address_in_the_args_is_never_recorded() {
+    let run = app_run();
+    let mut app = connect(&run, ClientKind::App);
+    let code = "pastedcode5a4b3c";
+    let state = "9e".repeat(32);
+    let args = json!({
+        "org": "personal",
+        "address": format!("http://127.0.0.1:1/github/app/done?code={code}&state={state}"),
+    });
+    assert!(app.call("app.do", args.clone()).is_ok());
+    assert!(app.call("app.refuses", args.clone()).is_err());
+    assert!(app.call("app.missing", args).is_err());
+    assert!(run.sink.names().contains(&"op.called"));
+    let said = format!("{:?}", run.sink.events());
+    assert!(!said.contains(code), "the code was recorded");
+    assert!(!said.contains(&state), "the state was recorded");
+    assert!(
+        !said.contains("github/app/done"),
+        "the address was recorded"
+    );
+}

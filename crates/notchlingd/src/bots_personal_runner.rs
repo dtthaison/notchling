@@ -219,8 +219,10 @@ pub fn taint(read_web: bool) -> Vec<String> {
 }
 
 pub fn marks_of(fetched: Option<&Fetched>, home: &BotHome, turns: &[Turn]) -> Vec<String> {
+    let ids: Vec<&str> = turns.iter().map(|t| t.id.as_str()).collect();
+    let mut marks = notchling_engine::bots::personal::recall::Recall::new(home).read_marks(&ids);
     let Some(f) = fetched else {
-        return Vec::new();
+        return marks;
     };
     let may_have_read = turns.iter().any(|t| {
         t.session
@@ -228,7 +230,10 @@ pub fn marks_of(fetched: Option<&Fetched>, home: &BotHome, turns: &[Turn]) -> Ve
             .and_then(|s| f(home.root(), s))
             .is_none_or(|links| !links.is_empty())
     });
-    taint(may_have_read)
+    marks.extend(taint(may_have_read));
+    marks.sort();
+    marks.dedup();
+    marks
 }
 
 pub fn issue_line(issue: &check_kit::CheckIssue) -> String {
@@ -330,6 +335,7 @@ impl PersonalOps {
             return pass;
         };
         for (home, st) in all.bots {
+            self.recall_tick(&home);
             let Ok(def) = personal::definition(&home) else {
                 continue;
             };
@@ -445,6 +451,7 @@ impl PersonalOps {
         let now = (self.now)();
         let title = t::bots::assistant_routine_title(home.bot(), &routine.id);
         let id = routine_tick::run_id(&routine.id, fire_at);
+        let read = self.end_routine_run(home, &id);
         if let Some(reset) = ran.limit {
             if let (Some(choice), Some(sink)) = (pick, self.holds.get()) {
                 sink(&choice.key(), reset);
@@ -494,7 +501,13 @@ impl PersonalOps {
                 } else {
                     clip(&ran.reply)
                 },
-                marks: ran.marks(),
+                marks: {
+                    let mut marks = ran.marks();
+                    marks.extend(read);
+                    marks.sort();
+                    marks.dedup();
+                    marks
+                },
             },
             now,
         );
@@ -550,6 +563,7 @@ impl PersonalOps {
         let me = self.clone();
         let job = move || {
             let spawner = me.spawner();
+            me.begin_routine_run(&home, &routine_tick::run_id(&routine.id, fire_at));
             let ran = run_routine(
                 spawner.as_ref(),
                 &home,

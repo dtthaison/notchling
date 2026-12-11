@@ -1,0 +1,204 @@
+use crate::contract::{self, Failure};
+use notchling_engine::checks::catalogue::item_title;
+use notchling_local_api::ops;
+use notchling_locale as t;
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub const USAGE: &str = "Usage: notchling checks upgrades [<path>] [--json] [--socket <path>]\n       notchling checks upgrade <job> [<path>] [--json] [--socket <path>]\n       notchling checks upgrade start|not-now <job> [<path>] [--tool codex|agy|claude] [--json] [--socket <path>]";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Args {
+    pub op: &'static str,
+    pub body: Value,
+    pub json: bool,
+    pub socket: Option<PathBuf>,
+}
+
+fn usage() -> String {
+    USAGE.to_string()
+}
+
+pub fn parse(list: bool, args: &[String], cwd: &Path) -> Result<Args, String> {
+    let mut rest = args.iter().peekable();
+    let answer = match rest.peek().map(|s| s.as_str()) {
+        Some("start") if !list => {
+            rest.next();
+            Some("start")
+        }
+        Some("not-now") if !list => {
+            rest.next();
+            Some("not_now")
+        }
+        _ => None,
+    };
+    let op = match (list, answer) {
+        (true, _) => ops::CHECKS_UPGRADES_LIST,
+        (false, Some(_)) => ops::CHECKS_UPGRADES_ANSWER,
+        (false, None) => ops::CHECKS_UPGRADES_START,
+    };
+    let mut body = json!({});
+    let mut json_out = false;
+    let mut socket = None;
+    let mut words: Vec<String> = Vec::new();
+    while let Some(arg) = rest.next() {
+        let mut value = || rest.next().cloned().ok_or_else(usage);
+        match arg.as_str() {
+            "--json" => json_out = true,
+            "--socket" => socket = Some(PathBuf::from(value()?)),
+            "--tool" if answer == Some("start") => body["tool"] = json!(value()?),
+            flag if flag.starts_with("--") => return Err(usage()),
+            word => words.push(word.to_string()),
+        }
+    }
+    let mut words = words.into_iter();
+    if !list {
+        body["job"] = json!(words.next().ok_or_else(usage)?);
+    }
+    let path = match words.next() {
+        Some(word) if Path::new(&word).is_absolute() => PathBuf::from(word),
+        Some(word) => cwd.join(word),
+        None => cwd.to_path_buf(),
+    };
+    if words.next().is_some() {
+        return Err(usage());
+    }
+    body["path"] = json!(path.display().to_string());
+    if let Some(answer) = answer {
+        body["answer"] = json!(answer);
+    }
+    Ok(Args {
+        op,
+        body,
+        json: json_out,
+        socket,
+    })
+}
+
+fn run_text(row: &Value) -> String {
+    format!(
+        "{}  {}  {}",
+        row["job"].as_str().unwrap_or("?"),
+        row["state"].as_str().unwrap_or("?"),
+        row["builder"]["branch"].as_str().unwrap_or(""),
+    )
+}
+
+pub fn text_for(reply: &Value) -> String {
+    if let Some(jobs) = reply["jobs"].as_array() {
+        let mut lines: Vec<String> = jobs
+            .iter()
+            .map(|j| {
+                format!(
+                    "{}  {}  {}",
+                    j["id"].as_str().unwrap_or("?"),
+                    j["item"]
+                        .as_str()
+                        .map(|i| item_title(i).unwrap_or(i))
+                        .unwrap_or("?"),
+                    j["size"].as_str().unwrap_or("?"),
+                )
+            })
+            .collect();
+        if lines.is_empty() {
+            lines.push(t::settings::checks_upgrades_none().to_string());
+        }
+        let runs = reply["runs"].as_array().cloned().unwrap_or_default();
+        if !runs.is_empty() {
+            lines.push(String::new());
+            lines.extend(runs.iter().map(run_text));
+        }
+        return lines.join("\n");
+    }
+    if let Some(runs) = reply["runs"].as_array() {
+        return runs.iter().map(run_text).collect::<Vec<_>>().join("\n");
+    }
+    let mut lines = vec![run_text(&reply["upgrade"])];
+    if let Some(card) = reply["card"].as_str() {
+        lines.push(t::settings::checks_upgrades_card(card));
+    }
+    lines.join("\n")
+}
+
+pub fn run(list: bool, args: &[String]) -> i32 {
+    let json_out = contract::wants_json(args);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let parsed = match parse(list, args, &cwd) {
+        Ok(p) => p,
+        Err(m) => return Failure::usage(m).report(json_out),
+    };
+    let mut client = match contract::connect(parsed.socket.as_deref()) {
+        Ok(c) => c,
+        Err(failure) => return failure.report(json_out),
+    };
+    match contract::call(&mut client, parsed.op, parsed.body.clone()) {
+        Ok(reply) => {
+            let shown = if parsed.json {
+                contract::pretty(&reply)
+            } else {
+                text_for(&reply)
+            };
+            let _ = writeln!(std::io::stdout(), "{shown}");
+            contract::OK
+        }
+        Err(failure) => failure.report(json_out),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(list: bool, args: &[&str]) -> Result<Args, String> {
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        parse(list, &args, Path::new("/work"))
+    }
+
+    #[test]
+    fn upgrades_lists_for_the_folder() {
+        let a = p(true, &["--json"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_UPGRADES_LIST);
+        assert_eq!(a.body, json!({"path": "/work"}));
+        assert!(a.json);
+        let a = p(true, &["app"]).unwrap();
+        let app = Path::new("/work").join("app").display().to_string();
+        assert_eq!(a.body, json!({ "path": app }));
+        assert!(p(true, &["start", "x"]).is_err());
+    }
+
+    #[test]
+    fn upgrade_asks_on_a_card_and_answers_start_or_decline() {
+        let a = p(false, &["rust.cargo-deny"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_UPGRADES_START);
+        assert_eq!(a.body, json!({"job": "rust.cargo-deny", "path": "/work"}));
+        let a = p(
+            false,
+            &["start", "rust.cargo-deny", "/p", "--tool", "codex"],
+        )
+        .unwrap();
+        assert_eq!(a.op, ops::CHECKS_UPGRADES_ANSWER);
+        assert_eq!(
+            a.body,
+            json!({"job": "rust.cargo-deny", "path": "/p", "answer": "start", "tool": "codex"})
+        );
+        let a = p(false, &["not-now", "rust.cargo-deny"]).unwrap();
+        assert_eq!(a.body["answer"], "not_now");
+        assert!(p(false, &[]).is_err());
+        assert!(p(false, &["rust.cargo-deny", "--tool", "codex"]).is_err());
+    }
+
+    #[test]
+    fn text_comes_from_the_locale() {
+        assert_eq!(
+            text_for(&json!({"jobs": [], "runs": []})),
+            t::settings::checks_upgrades_none()
+        );
+        let text = text_for(&json!({"upgrade": {"job": "rust.x", "state": "asked"}, "card": "c1"}));
+        assert!(text.contains(&t::settings::checks_upgrades_card("c1")));
+        let jobs =
+            json!({"jobs": [{"id": "rust.cargo-deny", "item": "dependency-policy", "size": "S"}]});
+        assert!(text_for(&jobs).contains(t::settings::checks_item_dependency_policy()));
+        assert!(text.starts_with("rust.x  asked"));
+    }
+}

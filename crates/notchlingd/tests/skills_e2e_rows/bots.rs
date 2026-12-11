@@ -7,6 +7,7 @@ const STATE: &str = "it needs an installed bot and a work item";
 const BROKEN: &str = "it needs a bot record that cannot load";
 const SKILL: &str = "it needs a skill on the bot, which only the owner's card adds";
 const EPISODE: &str = "it needs an episode, which only an ended conversation makes";
+const CHAT: &str = "it needs a conversation with the bot, which only a turn starts";
 fn personal(row: Example) -> Example {
     row.sub("<bot>", "assistant")
         .sub("[--org <organization>]", "")
@@ -79,6 +80,22 @@ pub(crate) fn bots_rows() -> Vec<Example> {
         personal(ex(GENERAL, "bot memory forget-episode <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
             .sub("<id>", "chat-t1")
             .parse_only(EPISODE),
+        personal(ex(GENERAL, "bot memory search <bot> <query> [--since <ms>] [--run <id>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<query>", "dentist")
+            .sub("[--since <ms>]", "")
+            .sub("[--run <id>]", ""),
+        personal(ex(GENERAL, "bot memory rebuild <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot memory forget <bot> [--about <text>] [--all] [--dry-run] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("[--about <text>]", "--about dentist")
+            .sub("[--all]", "")
+            .sub("[--dry-run]", "--dry-run"),
+        personal(ex(GENERAL, "bot memory notes <bot> [--chat <id>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("[--chat <id>]", "")
+            .parse_only(CHAT),
+        personal(ex(GENERAL, "bot memory notes set <bot> <text> [--chat <id>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<text>", "'trains, not planes'")
+            .sub("[--chat <id>]", "")
+            .parse_only(CHAT),
         personal(ex(GENERAL, "bot soul propose <bot> --file <SOUL.md> [--org <organization>] [--json] [--socket <path>]"))
             .sub("<SOUL.md>", "SOUL.md")
             .parse_only("it needs a changed SOUL.md file beside the agent"),

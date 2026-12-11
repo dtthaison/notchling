@@ -81,9 +81,10 @@ impl crate::checks_mistakes_build::Worktrees for FakeTrees {
         None
     }
 
-    fn remove(&self, _project: &Path, folder: &Path, branch: &str) {
+    fn remove(&self, _project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
         let _ = std::fs::remove_dir_all(folder);
         self.removed.lock().unwrap().push(branch.to_string());
+        Ok(())
     }
 }
 

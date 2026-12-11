@@ -1,4 +1,5 @@
 use crate::cluster_dispatch_delegate::DelegateRunner;
+use notchling_engine::checks::files::{Files, Listing};
 use notchling_engine::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -57,7 +58,55 @@ pub const BUILD_SECS: u64 = 3_600;
 pub trait Worktrees: Send + Sync {
     fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), String>;
     fn head(&self, folder: &Path) -> Option<String>;
-    fn remove(&self, _project: &Path, _folder: &Path, _branch: &str) {}
+    fn clean(&self, _folder: &Path) -> bool {
+        false
+    }
+    fn tree(&self, _repo: &Path, _rev: &str) -> Option<Box<dyn Files>> {
+        None
+    }
+    fn remove(&self, _project: &Path, _branch: &str, _folder: &Path) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+pub struct GitTree {
+    repo: PathBuf,
+    rev: String,
+}
+
+impl Files for GitTree {
+    fn list(&self) -> Listing {
+        let args: [&std::ffi::OsStr; 5] = [
+            "ls-tree".as_ref(),
+            "-r".as_ref(),
+            "-z".as_ref(),
+            "--name-only".as_ref(),
+            self.rev.as_ref(),
+        ];
+        let out = git_within(&self.repo, &args, GIT_SECS).unwrap_or_default();
+        Listing {
+            paths: out
+                .split('\0')
+                .filter(|p| !p.is_empty())
+                .map(str::to_string)
+                .collect(),
+            cut: false,
+        }
+    }
+
+    fn read(&self, path: &str, max: usize) -> Option<String> {
+        let spec = format!("{}:{path}", self.rev);
+        let args: [&std::ffi::OsStr; 2] = ["show".as_ref(), spec.as_ref()];
+        let mut text = git_within(&self.repo, &args, GIT_SECS).ok()?;
+        if text.len() > max {
+            let mut cut = max;
+            while !text.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            text.truncate(cut);
+        }
+        Some(text)
+    }
 }
 
 pub struct GitWorktrees;
@@ -119,16 +168,33 @@ impl Worktrees for GitWorktrees {
         (sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
     }
 
-    fn remove(&self, project: &Path, folder: &Path, branch: &str) {
-        let args: [&std::ffi::OsStr; 4] = [
+    fn clean(&self, folder: &Path) -> bool {
+        let args: [&std::ffi::OsStr; 3] = [
+            "status".as_ref(),
+            "--porcelain".as_ref(),
+            "--untracked-files=all".as_ref(),
+        ];
+        git_within(folder, &args, GIT_SECS).is_ok_and(|out| out.trim().is_empty())
+    }
+
+    fn tree(&self, repo: &Path, rev: &str) -> Option<Box<dyn Files>> {
+        Some(Box::new(GitTree {
+            repo: repo.to_path_buf(),
+            rev: rev.to_string(),
+        }))
+    }
+
+    fn remove(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
+        let gone: [&std::ffi::OsStr; 4] = [
             "worktree".as_ref(),
             "remove".as_ref(),
             "--force".as_ref(),
             folder.as_os_str(),
         ];
-        let _ = git_within(project, &args, GIT_SECS);
-        let args: [&std::ffi::OsStr; 3] = ["branch".as_ref(), "-D".as_ref(), branch.as_ref()];
-        let _ = git_within(project, &args, GIT_SECS);
+        let tree = git_within(project, &gone, GIT_SECS);
+        let drop: [&std::ffi::OsStr; 3] = ["branch".as_ref(), "-D".as_ref(), branch.as_ref()];
+        let branch = git_within(project, &drop, GIT_SECS);
+        tree.and(branch).map(|_| ())
     }
 }
 
@@ -159,6 +225,10 @@ pub fn folder_for(data_dir: &Path, branch: &str) -> PathBuf {
 }
 
 pub fn delegate_args(pick: &Pick, folder: &Path, brief: &Path, fingerprint: &str) -> Vec<String> {
+    delegate_args_for(pick, folder, brief, format!("make {fingerprint} a check"))
+}
+
+pub fn delegate_args_for(pick: &Pick, folder: &Path, brief: &Path, reason: String) -> Vec<String> {
     let (tool, model, effort) = pick;
     let mut args = vec![tool.to_string(), "--model".to_string(), model.to_string()];
     if !effort.is_empty() {
@@ -172,7 +242,7 @@ pub fn delegate_args(pick: &Pick, folder: &Path, brief: &Path, fingerprint: &str
         "--folder".to_string(),
         folder.display().to_string(),
         "--reason".to_string(),
-        format!("make {fingerprint} a check"),
+        reason,
         "--prompt-file".to_string(),
         brief.display().to_string(),
         "--timeout".to_string(),

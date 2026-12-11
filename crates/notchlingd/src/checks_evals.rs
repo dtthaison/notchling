@@ -483,7 +483,7 @@ impl ChecksOps {
                             error: Some(e.chars().take(300).collect()),
                             ..Trial::default()
                         });
-                    job.worktrees.remove(&job.clone, &folder, &branch);
+                    let _ = job.worktrees.remove(&job.clone, &branch, &folder);
                     rows.push(trial.clone());
                     if let Err(e) = store.update(&run_name, |r| {
                         r.trial_rows.push(trial);

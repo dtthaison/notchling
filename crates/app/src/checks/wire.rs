@@ -38,6 +38,20 @@ pub fn mistakes() -> Request {
     }
 }
 
+pub fn upgrades(project: &str) -> Request {
+    Request {
+        op: ops::CHECKS_UPGRADES_LIST,
+        args: json!({ "path": project }),
+    }
+}
+
+pub fn upgrade_start(project: &str, job: &str) -> Request {
+    Request {
+        op: ops::CHECKS_UPGRADES_ANSWER,
+        args: json!({ "path": project, "job": job, "answer": "start" }),
+    }
+}
+
 pub fn config(project: &str) -> Request {
     Request {
         op: ops::CHECKS_CONFIG_GET,

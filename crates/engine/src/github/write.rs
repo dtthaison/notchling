@@ -71,16 +71,19 @@ impl WriteTransport for Https {
         if !path.starts_with('/') || path.bytes().any(|b| !b.is_ascii_graphic() || b == b'#') {
             return Err(Error::Invalid("GitHub API path"));
         }
+        let mut headers = vec![
+            ("Accept".into(), JSON.into()),
+            ("Content-Type".into(), "application/json".into()),
+            ("User-Agent".into(), "Notchling".into()),
+            ("X-GitHub-Api-Version".into(), "2022-11-28".into()),
+        ];
+        if !bearer.is_empty() {
+            headers.insert(0, ("Authorization".into(), format!("Bearer {bearer}")));
+        }
         let request = HttpRequest {
             method,
             url: format!("{API}{path}"),
-            headers: vec![
-                ("Authorization".into(), format!("Bearer {bearer}")),
-                ("Accept".into(), JSON.into()),
-                ("Content-Type".into(), "application/json".into()),
-                ("User-Agent".into(), "Notchling".into()),
-                ("X-GitHub-Api-Version".into(), "2022-11-28".into()),
-            ],
+            headers,
             body: body.map(|v| v.to_string().into_bytes()),
             timeout: TIMEOUT,
             trust: Trust::System,

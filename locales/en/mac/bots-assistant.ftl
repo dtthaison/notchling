@@ -238,3 +238,7 @@ bots-assistant-digest-remembered = { $count ->
     [one] Remembered 1 thing
    *[other] Remembered { $count } things
 }
+# Error when a personal bot's recall index has no room left.
+bots-assistant-recall-full = This bot's recall index is full.
+# Error when one bot run used all the memory searches it may make.
+bots-assistant-recall-cap = This run used all its memory searches.

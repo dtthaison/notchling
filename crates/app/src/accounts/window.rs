@@ -79,6 +79,14 @@ pub fn open(cx: &mut App, provider: Option<&str>) -> Option<WindowHandle<Account
     Some(handle)
 }
 
+pub fn open_github(cx: &mut App, flow: super::github::Flow) {
+    if let Some(handle) = open(cx, None) {
+        handle
+            .update(cx, |view, _, cx| view.show_github(Some(flow), cx))
+            .ok();
+    }
+}
+
 pub struct LimitBarsView;
 
 impl Render for LimitBarsView {

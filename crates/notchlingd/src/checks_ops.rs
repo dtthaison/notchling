@@ -20,6 +20,7 @@ pub struct ChecksOps {
     pub(crate) gate: crate::checks_gate::Gate,
     pub(crate) mistakes: crate::checks_mistakes::Mistakes,
     pub(crate) evals: crate::checks_evals::Evals,
+    pub(crate) upgrades: crate::checks_upgrades::Upgrades,
     pub(crate) me: std::sync::Weak<ChecksOps>,
 }
 
@@ -49,6 +50,7 @@ impl ChecksOps {
             gate: crate::checks_gate::Gate::new(data_dir),
             mistakes: crate::checks_mistakes::Mistakes::new(data_dir),
             evals: crate::checks_evals::Evals::new(data_dir),
+            upgrades: crate::checks_upgrades::Upgrades::new(data_dir),
             me: me.clone(),
         })
     }
@@ -159,6 +161,9 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_MISTAKES_ANSWER => Some(OpSpec::APP),
             ops::CHECKS_EVALS_LIST => Some(OpSpec::AGENT_READ),
             ops::CHECKS_EVALS_RUN => Some(OpSpec::AGENT_ACTS),
+            ops::CHECKS_UPGRADES_LIST => Some(OpSpec::AGENT_READ),
+            ops::CHECKS_UPGRADES_START => Some(OpSpec::AGENT_ACTS),
+            ops::CHECKS_UPGRADES_ANSWER => Some(OpSpec::APP),
             ops::CHECKS_GATE_REQUEST => Some(OpSpec::AGENT_HOOK),
             ops::CHECKS_CONFIG_APPROVE | ops::CHECKS_GATE_SET | ops::CHECKS_GATE_PAUSE => {
                 Some(OpSpec::APP)
@@ -182,6 +187,9 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_MISTAKES_ANSWER => self.mistakes_answer(args),
             ops::CHECKS_EVALS_LIST => self.evals_list(args),
             ops::CHECKS_EVALS_RUN => self.evals_run(caller, args),
+            ops::CHECKS_UPGRADES_LIST => self.upgrades_list(args),
+            ops::CHECKS_UPGRADES_START => self.upgrades_start(args),
+            ops::CHECKS_UPGRADES_ANSWER => self.upgrades_answer(args),
             ops::CHECKS_SCAN => self.scan_op(args),
             ops::CHECKS_SCORECARD => self.scorecard_op(args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),

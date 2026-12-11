@@ -22,6 +22,10 @@
           "state": "present"
         },
         {
+          "item": "strict-concurrency",
+          "state": "n.a."
+        },
+        {
           "item": "import-boundaries",
           "state": "present"
         },
@@ -55,6 +59,10 @@
         },
         {
           "item": "mutation",
+          "state": "missing"
+        },
+        {
+          "item": "race",
           "state": "missing"
         },
         {
@@ -156,6 +164,12 @@
           ],
           "packagesWith": 1,
           "packagesOf": 1
+        },
+        {
+          "item": "strict-concurrency",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
         },
         {
           "item": "import-boundaries",
@@ -263,6 +277,14 @@
         },
         {
           "item": "mutation",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "race",
           "core": false,
           "state": "missing",
           "evidence": [],

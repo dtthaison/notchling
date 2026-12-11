@@ -110,6 +110,7 @@ pub fn problem_json(problem: &Problem) -> Value {
             json!({"kind": "folder_taken", "folder": folder, "by": by})
         }
         Problem::ShadowInvalid(key) => json!({"kind": "shadow_invalid", "key": key}),
+        Problem::GithubAppInvalid(why) => json!({"kind": "github_app_invalid", "why": why}),
         Problem::NotEmpty(c) => json!({
             "kind": "not_empty",
             "counts": {"accounts": c.accounts, "secrets": c.secrets, "machines": c.machines},
@@ -134,6 +135,7 @@ fn problem_text(problem: &Problem) -> String {
             format!("{folder} isn't a full path (use / or ~/ at the start)")
         }
         Problem::FolderTaken { folder, by } => format!("{folder} already belongs to {by}"),
+        Problem::GithubAppInvalid(why) => format!("The GitHub App isn't valid: {why}"),
         Problem::NotEmpty(_) => "The organization still has things in it".into(),
     }
 }
