@@ -2734,6 +2734,9 @@ pub struct MediaRef {
     /// Made by a generator. Shown as a label on the tile.
     #[serde(default)]
     pub ai_generated: bool,
+    /// The personal bot that keeps the item, for media.thumb and media.get. Added with turn media; older Macs leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
 }
 
 /// A personal bot's media, newest first.

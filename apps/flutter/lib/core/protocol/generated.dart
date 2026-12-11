@@ -6602,6 +6602,7 @@ class MediaRef {
     this.thumbId,
     required this.name,
     this.aiGenerated = false,
+    this.bot,
   });
 
   factory MediaRef.fromJson(JsonMap json) => MediaRef(
@@ -6615,6 +6616,7 @@ class MediaRef {
     thumbId: _maybe(json, 'thumbId', _asString),
     name: _need(json, 'name', _asString),
     aiGenerated: _maybe(json, 'aiGenerated', _asBool) ?? false,
+    bot: _maybe(json, 'bot', _asString),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -6628,6 +6630,7 @@ class MediaRef {
     if (thumbId != null) 'thumbId': thumbId,
     'name': name,
     'aiGenerated': aiGenerated,
+    if (bot != null) 'bot': bot,
   };
 
   final String id;
@@ -6648,6 +6651,9 @@ class MediaRef {
 
   /// Made by a generator. Shown as a label on the tile.
   final bool aiGenerated;
+
+  /// The personal bot that keeps the item, for media.thumb and media.get. Added with turn media; older Macs leave it out.
+  final String? bot;
 }
 
 /// A personal bot's media, newest first.

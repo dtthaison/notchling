@@ -603,6 +603,24 @@ abstract class AppL10n {
   /// **'Yellow'**
   String get chatMarkYellow;
 
+  /// A label on a picture, clip or sound a generator made, on its tile in the chat.
+  ///
+  /// In en, this message translates to:
+  /// **'AI-generated'**
+  String get chatMediaAi;
+
+  /// Shown when a downloaded file did not match the Mac's copy.
+  ///
+  /// In en, this message translates to:
+  /// **'The download did not match. Try again.'**
+  String get chatMediaHashFailed;
+
+  /// Asked before a large download on mobile data. $size is the file size, like 24.0 MB.
+  ///
+  /// In en, this message translates to:
+  /// **'This file is {size}. Download it on mobile data?'**
+  String chatMediaMobileAsk(String size);
+
   /// The Model button in the Chat composer, before a model is known.
   ///
   /// In en, this message translates to:

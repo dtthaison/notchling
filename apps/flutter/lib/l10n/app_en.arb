@@ -403,6 +403,23 @@
   "@chatMarkYellow": {
     "description": "Name of a mark colour in the picture editor."
   },
+  "chatMediaAi": "AI-generated",
+  "@chatMediaAi": {
+    "description": "A label on a picture, clip or sound a generator made, on its tile in the chat."
+  },
+  "chatMediaHashFailed": "The download did not match. Try again.",
+  "@chatMediaHashFailed": {
+    "description": "Shown when a downloaded file did not match the Mac's copy."
+  },
+  "chatMediaMobileAsk": "This file is {size}. Download it on mobile data?",
+  "@chatMediaMobileAsk": {
+    "description": "Asked before a large download on mobile data. $size is the file size, like 24.0 MB.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "chatModelChip": "Model",
   "@chatModelChip": {
     "description": "The Model button in the Chat composer, before a model is known."

@@ -299,6 +299,17 @@ class AppL10nEn extends AppL10n {
   String get chatMarkYellow => 'Yellow';
 
   @override
+  String get chatMediaAi => 'AI-generated';
+
+  @override
+  String get chatMediaHashFailed => 'The download did not match. Try again.';
+
+  @override
+  String chatMediaMobileAsk(String size) {
+    return 'This file is $size. Download it on mobile data?';
+  }
+
+  @override
   String get chatModelChip => 'Model';
 
   @override

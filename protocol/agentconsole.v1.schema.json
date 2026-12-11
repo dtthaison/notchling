@@ -5223,6 +5223,10 @@
           "type": "boolean",
           "description": "Made by a generator. Shown as a label on the tile.",
           "default": false
+        },
+        "bot": {
+          "type": "string",
+          "description": "The personal bot that keeps the item, for media.thumb and media.get. Added with turn media; older Macs leave it out."
         }
       },
       "required": [

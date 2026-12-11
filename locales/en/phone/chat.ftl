@@ -342,3 +342,12 @@ chat-folder-gone-notice = This session's folder is gone: { $path }
 
 # Shown in place of the message box when the session's folder no longer exists on the Mac, so it can't be replied to or resumed.
 chat-folder-gone-reason = Can't reply or resume: this session's folder is gone
+
+# A label on a picture, clip or sound a generator made, on its tile in the chat.
+chat-media-ai = AI-generated
+
+# Asked before a large download on mobile data. $size is the file size, like 24.0 MB.
+chat-media-mobile-ask = This file is { $size }. Download it on mobile data?
+
+# Shown when a downloaded file did not match the Mac's copy.
+chat-media-hash-failed = The download did not match. Try again.
