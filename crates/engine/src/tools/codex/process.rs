@@ -102,7 +102,11 @@ impl ToolSpawner for RealSpawner {
         command
             .args(&spec.args)
             .current_dir(&spec.cwd)
-            .stdin(std::process::Stdio::null())
+            .stdin(if spec.stdin.is_some() {
+                std::process::Stdio::piped()
+            } else {
+                std::process::Stdio::null()
+            })
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         command.env_remove("NO_COLOR");
@@ -127,6 +131,12 @@ impl ToolSpawner for RealSpawner {
         }
         let mut child = command.spawn().map_err(|e| SpawnError(e.to_string()))?;
         let pid = child.id();
+        if let (Some(mut input), Some(text)) = (child.stdin.take(), spec.stdin.clone()) {
+            std::thread::spawn(move || {
+                use std::io::Write;
+                let _ = input.write_all(text.as_bytes());
+            });
+        }
         let leader_start = if spec.own_group { start_of(pid) } else { None };
         let (tx, rx) = channel();
         let readers = Arc::new(AtomicUsize::new(2));

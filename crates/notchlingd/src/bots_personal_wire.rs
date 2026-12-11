@@ -1,0 +1,170 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use notchling_engine::bots::personal::brain::{Choice, Hold};
+use notchling_engine::catalog::Tool as CatalogTool;
+use notchling_engine::delegate::claude_account;
+use notchling_engine::delegate::options::Tool;
+use serde_json::Value;
+
+use crate::bots_personal_brain::{
+    choices_of, hold_of, key_of, process_run, DelegateBrain, Procs, Run, POOL_TIMEOUT_SECS,
+    TURN_TIMEOUT_SECS,
+};
+use crate::bots_personal_ops::HoldSink;
+use crate::bots_personal_ops::PersonalOps;
+use crate::daemon_wiring::Wired;
+use crate::layout::Layout;
+
+pub fn tool_of(name: &str) -> Option<Tool> {
+    match name {
+        "claude" => Some(Tool::Claude),
+        "agy" => Some(Tool::Agy),
+        "codex" => Some(Tool::Codex),
+        _ => None,
+    }
+}
+
+pub fn catalog_tool(name: &str) -> Option<CatalogTool> {
+    match name {
+        "claude" => Some(CatalogTool::Claude),
+        "agy" => Some(CatalogTool::Antigravity),
+        "codex" => Some(CatalogTool::Codex),
+        _ => None,
+    }
+}
+
+pub fn pool_args(role: &str) -> Vec<String> {
+    vec![
+        "delegate-models".into(),
+        "--for".into(),
+        role.into(),
+        "--json".into(),
+    ]
+}
+
+pub fn pool_from(
+    run: &Run,
+    role: &str,
+    claude: &[String],
+    window: &dyn Fn(&str, &str) -> Option<u64>,
+) -> Result<Vec<Choice>, String> {
+    let out = run(&pool_args(role), &|_| {})?;
+    let picks: Value = serde_json::from_str(out.trim()).unwrap_or(Value::Null);
+    Ok(choices_of(&picks, claude, window))
+}
+
+pub const BRAIN_ENV: &str = "NOTCHLING_BOT_BRAIN";
+
+pub fn own_exe() -> Option<PathBuf> {
+    std::env::current_exe().and_then(std::fs::canonicalize).ok()
+}
+
+#[cfg(feature = "test-brain")]
+pub fn brain_exe(set: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    match set.filter(|v| !v.is_empty()) {
+        Some(path) => Some(PathBuf::from(path)),
+        None => own_exe(),
+    }
+}
+
+#[cfg(not(feature = "test-brain"))]
+pub fn brain_exe(_set: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    own_exe()
+}
+
+pub fn bind_brain(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
+    let Some(exe) = brain_exe(std::env::var_os(BRAIN_ENV)) else {
+        return;
+    };
+    let procs = Procs::default();
+    let prompts = layout.data_dir.join("bots").join("prompts");
+    personal.bind_spawner(Arc::new(DelegateBrain::new(
+        process_run(exe.clone(), TURN_TIMEOUT_SECS + 60),
+        procs.clone(),
+        prompts,
+    )));
+    personal.bind_killer(Arc::new(move |home: &std::path::Path| {
+        procs.kill(&key_of(home))
+    }));
+    let run = process_run(exe, POOL_TIMEOUT_SECS);
+    let settings: PathBuf = layout.data_dir.join("settings.json");
+    let catalog = wired.catalog.clone();
+    let limits = wired.limits.clone();
+    personal.bind_holds(hold_sink(
+        limits.clone(),
+        Arc::new(crate::cluster_invite::now_ms),
+    ));
+    let holds_wired = HoldSource { limits };
+    personal.bind_pool(Arc::new(move |role: &str, now_ms: i64| {
+        let claude = claude_account::enabled(Some(&settings));
+        let window = |tool: &str, model: &str| {
+            catalog_tool(tool).and_then(|t| catalog.context_window(t, model))
+        };
+        let choices = pool_from(&run, role, &claude, &window)?;
+        Ok((choices, holds_wired.holds(now_ms as f64 / 1000.0)))
+    }));
+}
+
+pub fn hold_sink(
+    limits: Arc<crate::limits_ops::LimitsOps>,
+    clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+) -> HoldSink {
+    Arc::new(move |brain: &str, until: Option<i64>| {
+        let (tool, account) = brain.split_once(':').unwrap_or((brain, ""));
+        let Some(tool) = tool_of(tool) else {
+            return;
+        };
+        let now = clock();
+        let resets_in = until.map(|u| ((u - now).max(0) as f64) / 1000.0);
+        let report = notchling_engine::delegate::quota_switch::Report {
+            account: account.to_string(),
+            model: None,
+            hit: notchling_engine::delegate::quota::Detected {
+                label: HIT_LABEL.to_string(),
+                resets_in,
+            },
+        };
+        limits.record_hit(tool, report, now as f64 / 1000.0);
+    })
+}
+
+pub const HIT_LABEL: &str = "bot turn";
+
+pub(crate) struct HoldSource {
+    pub(crate) limits: Arc<crate::limits_ops::LimitsOps>,
+}
+
+impl HoldSource {
+    pub(crate) fn holds(&self, now_secs: f64) -> Vec<Hold> {
+        let mut holds: Vec<Hold> = self
+            .limits
+            .claude_hits(now_secs)
+            .into_iter()
+            .map(|e| {
+                hold_of(
+                    "claude",
+                    &e.account,
+                    e.quota.model.as_deref(),
+                    e.quota.expires_at,
+                )
+            })
+            .collect();
+        for (name, tool) in [("agy", Tool::Agy), ("codex", Tool::Codex)] {
+            holds.extend(
+                self.limits
+                    .delegate_hits(tool, now_secs)
+                    .into_iter()
+                    .map(|e| {
+                        hold_of(
+                            name,
+                            &e.account,
+                            e.quota.model.as_deref(),
+                            e.quota.expires_at,
+                        )
+                    }),
+            );
+        }
+        holds
+    }
+}

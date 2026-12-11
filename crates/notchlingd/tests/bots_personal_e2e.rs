@@ -107,6 +107,11 @@ fn state_of(app: &mut Client, id: &Value) -> String {
 #[test]
 fn an_agents_say_and_remember_run_only_after_the_owner_allows_the_card() {
     let (_dir, root, home) = a_session_outside_any_organization("personal-allow");
+    common::install_fake_brain(
+        &root,
+        r#"{"role":"judge","picks":[{"tool":"agy","model":"fake","effort":"high"}]}"#,
+        r#"{"ok":true,"session":"fake-1","reply":"Here is your week."}"#,
+    );
     let _daemon = Daemon::start_for_app(&root, &home).warmed(&root);
     let mut app = app(&root);
     app.call("settings.set_switch", json!({"switch": "bots", "on": true}))
@@ -135,6 +140,57 @@ fn an_agents_say_and_remember_run_only_after_the_owner_allows_the_card() {
     assert_eq!(done["turn"]["text"], "Plan my week", "{done}");
     assert_eq!(done["turn"]["initiator"], "agent", "{done}");
     assert_eq!(state_of(&mut app, &card["id"]), "applied");
+    assert_eq!(done["turn"]["brain"], "agy:active", "{done}");
+    let id = done["turn"]["id"].clone();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let turns = app
+            .call(ops::BOTS_TURNS, json!({"bot": "assistant"}))
+            .unwrap();
+        let turn = turns["turns"]
+            .as_array()
+            .and_then(|all| all.iter().find(|t| t["id"] == id).cloned())
+            .unwrap_or(Value::Null);
+        if turn["state"] == "answered" {
+            assert_eq!(turn["reply"], "Here is your week.", "{turn}");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no reply from the fake brain: {turn}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let log = std::fs::read_to_string(common::fake_brain_log(&root)).unwrap();
+    let calls: Vec<&str> = log
+        .lines()
+        .filter_map(|l| l.strip_prefix("args: "))
+        .collect();
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.starts_with("delegate-models --for ") && c.ends_with(" --json")),
+        "{log}"
+    );
+    let turn_call = calls
+        .iter()
+        .find(|c| c.starts_with("delegate agy "))
+        .unwrap_or_else(|| panic!("no delegate call: {log}"));
+    for part in [
+        "--model fake",
+        "--effort high",
+        "--folder ",
+        "--prompt-file ",
+        "--json",
+    ] {
+        assert!(turn_call.contains(part), "{part} missing: {turn_call}");
+    }
+    assert!(!turn_call.contains("Plan my week"), "{turn_call}");
+    assert!(
+        log.lines()
+            .any(|l| l.starts_with("prompt: ") && log.contains("Plan my week")),
+        "{log}"
+    );
 
     as_session(
         &root,

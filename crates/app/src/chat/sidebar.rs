@@ -91,7 +91,7 @@ fn section_title(group: AgentGroup) -> &'static str {
 }
 
 fn agent_account(session: &Session) -> Option<String> {
-    if session.tool != Tool::Notchling {
+    if session.tool != Tool::Notchling || super::bot_list::is_row(&session.agent.id) {
         return None;
     }
     let path = session.agent.transcript_path.as_deref()?;
@@ -263,6 +263,7 @@ pub fn sections(sessions: &[Session], now_ms: i64) -> Vec<Section> {
         let rows: Vec<SidebarRow> = sessions
             .iter()
             .filter(|s| s.agent.group == group && !exited(s))
+            .filter(|s| !super::bot_list::is_row(&s.agent.id))
             .map(|s| row(s, now_ms))
             .collect();
         (!rows.is_empty()).then(|| Section {
@@ -270,7 +271,20 @@ pub fn sections(sessions: &[Session], now_ms: i64) -> Vec<Section> {
             rows,
         })
     })
+    .chain(bot_section(sessions, now_ms))
     .collect()
+}
+
+fn bot_section(sessions: &[Session], now_ms: i64) -> Option<Section> {
+    let rows: Vec<SidebarRow> = sessions
+        .iter()
+        .filter(|s| super::bot_list::is_row(&s.agent.id))
+        .map(|s| row(s, now_ms))
+        .collect();
+    (!rows.is_empty()).then(|| Section {
+        title: t::chat::bots(),
+        rows,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq)]

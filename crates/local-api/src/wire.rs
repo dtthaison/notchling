@@ -294,6 +294,7 @@ pub mod ops {
     pub const BOTS_PERSONAL_RESUME: &str = "bots.personal.resume";
     pub const BOTS_SAY: &str = "bots.say";
     pub const BOTS_TURNS: &str = "bots.turns";
+    pub const BOTS_CHAT_NEW: &str = "bots.chat.new";
     pub const BOTS_SOUL_GET: &str = "bots.soul.get";
     pub const BOTS_SOUL_HISTORY: &str = "bots.soul.history";
     pub const BOTS_SOUL_APPLY: &str = "bots.soul.apply";

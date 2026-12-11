@@ -318,6 +318,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::BOTS_PERSONAL_RESUME, Home::Called),
     (ops::BOTS_SAY, Home::Called),
     (ops::BOTS_TURNS, Home::Quiet),
+    (ops::BOTS_CHAT_NEW, Home::Called),
     (ops::BOTS_SOUL_GET, Home::Quiet),
     (ops::BOTS_SOUL_HISTORY, Home::Quiet),
     (ops::BOTS_SOUL_APPLY, Home::Called),

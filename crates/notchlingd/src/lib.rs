@@ -85,7 +85,9 @@ mod bots_marks_ops;
 pub mod bots_merge;
 pub mod bots_merge_ops;
 pub mod bots_ops;
+pub mod bots_personal_brain;
 pub mod bots_personal_ops;
+pub mod bots_personal_wire;
 pub mod bots_plan;
 pub mod bots_plan_card;
 pub mod bots_plan_card_port;
@@ -516,6 +518,8 @@ mod awake_loop_tests;
 mod bots_dispatch_tests;
 #[cfg(test)]
 mod bots_gate_tests;
+#[cfg(test)]
+mod bots_personal_brain_tests;
 #[cfg(test)]
 mod bots_review_tests;
 #[cfg(test)]

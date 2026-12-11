@@ -1,0 +1,3 @@
+{"id":"t1","text":"What waits for me today?","sent":"owner","phase":"after-accept","state":"answered","active":true,"reply":"Two things: the Inbox has a review card, and the dentist is at 15:00.","started":1765353600000,"ended":1765353640000,"configHash":"h1","soulVersion":3,"brain":"claude:work"}
+{"newChat":1765357200000}
+{"id":"t2","text":"Draft a reply to the landlord about the heater.","sent":"owner","phase":"after-accept","state":"answered","active":true,"reply":"Here is a short draft: the heater in the living room stopped on Monday; could someone look at it this week?","started":1765360800000,"ended":1765360860000,"configHash":"h2","soulVersion":3,"note":"rebuilt","brain":"codex:active","movedFrom":"claude:work","movedUntil":1765375200000}

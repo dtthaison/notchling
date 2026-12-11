@@ -30,7 +30,9 @@ impl RowTool {
             RowTool::Codex
         } else if row_id.starts_with(AGY_PREFIX) || row_id.starts_with(AGY_DRAFT_PREFIX) {
             RowTool::Agy
-        } else if row_id.starts_with(NOTCHLING_PREFIX) || row_id.starts_with(NOTCHLING_DRAFT_PREFIX)
+        } else if row_id.starts_with(NOTCHLING_PREFIX)
+            || row_id.starts_with(NOTCHLING_DRAFT_PREFIX)
+            || row_id.starts_with(notchling_engine::bots::personal::chat_view::ROW_PREFIX)
         {
             RowTool::Notchling
         } else {

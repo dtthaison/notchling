@@ -27,11 +27,15 @@ sha2 = "0.10"
 tempfile = "3"
 zeroize = "1"
 
+[features]
+test-brain = []
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 # A test certificate in the Swift app's PKCS#12 layout, for the bridge ops' tests.
 [dev-dependencies]
+notchling-notchlingd = { path = ".", features = ["test-brain"] }
 libc = "0.2"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"] }
 p12 = "0.6.3"
