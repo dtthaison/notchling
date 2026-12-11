@@ -136,6 +136,7 @@ impl AssistantView {
                         .flex_wrap()
                         .items_start()
                         .gap(px(8.0))
+                        .children(page.thumbs.get(&item.id).map(|b| thumb(&item.id, b, 40.0)))
                         .child(text)
                         .child(div().flex().gap(px(6.0)).child(pin).child(remove)),
                 ),
@@ -206,13 +207,15 @@ impl AssistantView {
                         .flex()
                         .flex_wrap()
                         .gap(px(6.0))
-                        .children(tiles.iter().map(|tile| {
-                            card(a).px(px(8.0)).py(px(4.0)).child(label(
-                                tile,
-                                TypeRole::Meta,
-                                Ink::TextMuted,
-                                a,
-                            ))
+                        .children(turn.media.iter().zip(tiles.iter()).map(|(id, tile)| {
+                            card(a)
+                                .px(px(8.0))
+                                .py(px(4.0))
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .children(page.thumbs.get(id).map(|b| thumb(id, b, 32.0)))
+                                .child(label(tile, TypeRole::Meta, Ink::TextMuted, a))
                         })),
                 );
             }
@@ -778,4 +781,32 @@ impl AssistantView {
         }
         c
     }
+}
+
+thread_local! {
+    static THUMBS: std::cell::RefCell<std::collections::HashMap<(String, usize), std::sync::Arc<gpui::Image>>> =
+        Default::default();
+}
+
+fn thumb(id: &str, bytes: &[u8], side: f32) -> gpui::Img {
+    let key = (id.to_owned(), bytes.len());
+    let image = THUMBS.with(|t| {
+        let mut t = t.borrow_mut();
+        if t.len() > 4 * super::assistant::THUMBS_SHOWN {
+            t.clear();
+        }
+        t.entry(key)
+            .or_insert_with(|| {
+                std::sync::Arc::new(gpui::Image::from_bytes(
+                    gpui::ImageFormat::Webp,
+                    bytes.to_vec(),
+                ))
+            })
+            .clone()
+    });
+    gpui::img(image)
+        .size(px(side))
+        .flex_none()
+        .rounded(px(4.0))
+        .object_fit(gpui::ObjectFit::Cover)
 }

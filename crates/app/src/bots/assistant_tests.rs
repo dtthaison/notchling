@@ -261,3 +261,38 @@ fn a_turn_shows_a_tile_per_media_id_and_a_gone_one_by_its_id() {
         ]
     );
 }
+
+#[test]
+fn the_page_reads_thumbnails_for_media_in_turns_first_and_skips_ones_without() {
+    let (_, page) = fetch(&|r| {
+        Ok(match r.op {
+            ops::BOTS_PERSONAL_LIST => listed(),
+            ops::BOTS_TURNS => json!({"turns": [
+                {"id": "t1", "media": ["m3"]},
+                {"id": "t2", "media": ["m1", "m2"]},
+            ]}),
+            ops::BOTS_MEDIA_LIST => json!({"items": [
+                {"id": "m1", "kind": "image", "thumbId": "m1"},
+                {"id": "m2", "kind": "audio"},
+                {"id": "m3", "kind": "image", "thumbId": "m3"},
+                {"id": "m4", "kind": "image", "thumbId": "m4"},
+            ]}),
+            ops::BOTS_MEDIA_THUMB if r.args["id"] == "m4" => return Err("gone".into()),
+            ops::BOTS_MEDIA_THUMB => {
+                assert_eq!(r.args["size"], THUMB_SIZE);
+                json!({"data": "AQID"})
+            }
+            _ => json!({}),
+        })
+    })
+    .expect("fetch");
+    let page = page.expect("page");
+    assert!(page.media.items[0].thumb && !page.media.items[1].thumb);
+    assert_eq!(
+        thumb_ids(&page.turns, &page.media),
+        vec!["m1".to_string(), "m3".to_string(), "m4".to_string()]
+    );
+    assert_eq!(page.thumbs.get("m1"), Some(&vec![1, 2, 3]));
+    assert!(page.thumbs.contains_key("m3"));
+    assert!(!page.thumbs.contains_key("m2") && !page.thumbs.contains_key("m4"));
+}

@@ -1,3 +1,6 @@
+use std::collections::BTreeMap;
+
+use notchling_engine::bots::personal::media::from_base64;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
@@ -91,6 +94,7 @@ pub struct Page {
     pub skills: Vec<SkillRow>,
     pub journal: Vec<String>,
     pub media: MediaShelf,
+    pub thumbs: BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -102,6 +106,46 @@ pub struct MediaRow {
     pub ai_generated: bool,
     pub pinned: bool,
     pub private: bool,
+    pub thumb: bool,
+}
+
+pub const THUMBS_SHOWN: usize = 24;
+pub const THUMB_SIZE: u64 = 256;
+
+pub fn thumb_request(bot: &BotRow, id: &str) -> Request {
+    let mut a = with(bot, "id", json!(id));
+    a["size"] = json!(THUMB_SIZE);
+    request(ops::BOTS_MEDIA_THUMB, a)
+}
+
+pub fn thumb_ids(turns: &[TurnRow], shelf: &MediaShelf) -> Vec<String> {
+    let has_thumb = |id: &str| shelf.items.iter().any(|i| i.id == id && i.thumb);
+    let mut out: Vec<String> = Vec::new();
+    let said = turns.iter().rev().flat_map(|t| t.media.iter().cloned());
+    let kept = shelf.items.iter().map(|i| i.id.clone());
+    for id in said.chain(kept) {
+        if out.len() >= THUMBS_SHOWN {
+            break;
+        }
+        if has_thumb(&id) && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+pub fn thumbs(
+    read: &dyn Fn(&Request) -> Result<Value, String>,
+    bot: &BotRow,
+    ids: &[String],
+) -> BTreeMap<String, Vec<u8>> {
+    ids.iter()
+        .filter_map(|id| {
+            let v = read(&thumb_request(bot, id)).ok()?;
+            let bytes = v.get("data").and_then(Value::as_str).and_then(from_base64)?;
+            Some((id.clone(), bytes))
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -137,6 +181,7 @@ pub fn media(v: &Value) -> MediaShelf {
                 ai_generated: flag(s, "aiGenerated"),
                 pinned: flag(s, "pinned"),
                 private: flag(s, "private"),
+                thumb: s.get("thumbId").is_some_and(|v| !v.is_null()),
             })
             .collect(),
         used: v.get("usedBytes").and_then(Value::as_u64).unwrap_or(0),
@@ -465,17 +510,20 @@ pub fn fetch(
         return Ok((list, None));
     };
     let said = get(turns_request(&bot))?;
+    let turned = turns(&said);
+    let shelf = read(&media_request(&bot))
+        .map(|v| media(&v))
+        .unwrap_or_default();
     let page = Page {
-        turns: turns(&said),
+        thumbs: thumbs(read, &bot, &thumb_ids(&turned, &shelf)),
+        turns: turned,
         current_from: current_from(&said),
         soul_text: text(&get(soul_request(&bot))?, "text"),
         soul_versions: soul_versions(&get(soul_history_request(&bot))?),
         memory: memory(&get(memory_request(&bot))?),
         skills: skills(&get(skills_request(&bot))?),
         journal: journal(&get(journal_request(&bot, None))?),
-        media: read(&media_request(&bot))
-            .map(|v| media(&v))
-            .unwrap_or_default(),
+        media: shelf,
         bot,
     };
     Ok((list, Some(page)))

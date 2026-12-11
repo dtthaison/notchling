@@ -151,6 +151,7 @@ pub fn shown(name: &str) -> Option<Shown> {
     let bot = list.bots[0].clone();
     let page = Page {
         bot,
+        thumbs: Default::default(),
         media: super::assistant::media(&json!({"items": [
             {"id": "m2", "kind": "image", "name": "heater-quote.png", "size": 840_000,
              "aiGenerated": false, "pinned": true, "private": true},
