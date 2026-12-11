@@ -35,7 +35,7 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         | ops::BOTS_REMINDER_CANCEL
         | ops::BOTS_ROUTINE_SET
         | ops::BOTS_MEMORY_EPISODE_FORGET => Some(OpSpec::AGENT_ACTS),
-        _ => None,
+        _ => super::secrets_ops::spec(op),
     }
 }
 
@@ -101,7 +101,7 @@ impl PersonalOps {
             ops::BOTS_MEMORY_EPISODES => self.episodes(caller, args),
             ops::BOTS_MEMORY_EPISODE_GET => self.episode_get(caller, args),
             ops::BOTS_MEMORY_EPISODE_FORGET => self.episode_forget(caller, args),
-            _ => Err(bad("unknown op")),
+            _ => self.call_secrets(caller, op, args),
         }
     }
 

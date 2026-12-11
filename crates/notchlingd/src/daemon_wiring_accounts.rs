@@ -30,6 +30,9 @@ impl Ops {
         op: &str,
         args: &Value,
     ) -> Option<Result<Value, ApiError>> {
+        if let Err(e) = crate::bots_fence::check(caller, op) {
+            return Some(Err(e));
+        }
         let run = |a: &Value| self.dispatch(caller, op, a);
         if let Some(asks) = self.cluster_asks.as_ref().filter(|a| a.claims(op, args)) {
             return Some(asks.apply(caller, op, args, &run));

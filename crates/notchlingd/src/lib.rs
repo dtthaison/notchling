@@ -56,6 +56,7 @@ pub mod awake_ops;
 pub mod bots_acts;
 pub mod bots_asks;
 pub mod bots_bind;
+pub mod bots_broker;
 pub mod bots_build;
 pub mod bots_build_budget;
 pub mod bots_build_budget_real;
@@ -79,6 +80,7 @@ pub mod bots_commit;
 pub mod bots_cost;
 pub mod bots_digest;
 pub mod bots_dispatch;
+pub mod bots_fence;
 pub mod bots_issue;
 pub mod bots_loop;
 mod bots_marks_ops;
@@ -504,6 +506,8 @@ mod ask_testkit;
 mod awake_follow_tests;
 #[cfg(test)]
 mod awake_loop_tests;
+#[cfg(test)]
+mod bots_broker_tests;
 #[cfg(test)]
 mod bots_dispatch_tests;
 #[cfg(test)]

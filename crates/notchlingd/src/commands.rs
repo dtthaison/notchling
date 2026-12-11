@@ -700,6 +700,7 @@ pub const USER_ONLY: &[UserOnly] = &[
     only("bots.memory.apply", "Change a bot's memory", BOT),
     only("bots.skill.install", "Give a bot a skill", BOT),
     only("bots.memory.undo", "Undo a bot's memory change", BOT),
+    only("bots.secret.share", "Let a bot use a secret", VALUES),
 ];
 
 pub struct Internal {

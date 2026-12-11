@@ -69,6 +69,7 @@ pub struct PersonalOps {
     skill_home: OnceLock<PathBuf>,
     notify: OnceLock<runner::Notify>,
     fetched: OnceLock<runner::Fetched>,
+    broker: OnceLock<Arc<crate::bots_broker::Broker>>,
 }
 
 fn refused(e: &PersonalError) -> ApiError {
@@ -188,6 +189,7 @@ impl PersonalOps {
             skill_home: OnceLock::new(),
             notify: OnceLock::new(),
             fetched: OnceLock::new(),
+            broker: OnceLock::new(),
         })
     }
 
@@ -476,6 +478,7 @@ impl PersonalOps {
         let lock = self.lock_named(&org, bot)?;
         let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
         personal::remove_broken(&self.store, &self.data, &org, bot).map_err(|e| refused(&e))?;
+        self.forget_secrets(&org, bot);
         Ok(json!({"removed": true, "bot": bot, "organization": org}))
     }
 
@@ -937,7 +940,8 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_SOUL_APPLY
             || op == ops::BOTS_PERSONAL_INSTALL
             || op == ops::BOTS_ROUTINE_SET
-            || op == ops::BOTS_MEMORY_EPISODE_FORGET)
+            || op == ops::BOTS_MEMORY_EPISODE_FORGET
+            || op == ops::BOTS_SECRET_SHARE)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 
@@ -981,6 +985,9 @@ pub mod runner;
 
 #[path = "bots_personal_turns.rs"]
 mod turns;
+
+#[path = "bots_personal_secrets.rs"]
+mod secrets_ops;
 
 #[cfg(test)]
 #[path = "bots_personal_ops_tests.rs"]

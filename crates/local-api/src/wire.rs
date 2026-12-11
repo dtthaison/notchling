@@ -303,6 +303,11 @@ pub mod ops {
     pub const BOTS_MEMORY_APPLY: &str = "bots.memory.apply";
     pub const BOTS_MEMORY_UNDO: &str = "bots.memory.undo";
     pub const BOTS_JOURNAL: &str = "bots.journal";
+    pub const BOTS_SECRET_LIST: &str = "bots.secret.list";
+    pub const BOTS_SECRET_SHARE_REQUEST: &str = "bots.secret.share.request";
+    pub const BOTS_SECRET_SHARE: &str = "bots.secret.share";
+    pub const BOTS_SECRET_REVOKE: &str = "bots.secret.revoke";
+    pub const VAULT_USES: &str = "vault.uses";
     pub const BOTS_SKILLS: &str = "bots.skills";
     pub const BOTS_SKILL_GET: &str = "bots.skill.get";
     pub const BOTS_SKILL_PREVIEW: &str = "bots.skill.preview";
