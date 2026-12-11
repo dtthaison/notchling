@@ -67,6 +67,7 @@ pub struct Deps {
     pub reply_limits: bool,
     pub tools_off: bool,
     pub confine: bool,
+    pub clean: bool,
     pub end_checks: Option<EndChecks>,
 }
 

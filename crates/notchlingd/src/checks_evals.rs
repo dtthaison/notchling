@@ -1,0 +1,579 @@
+use crate::checks_mistakes::ledger_key;
+use crate::checks_mistakes_build::{local_clone, no_clone, pick_of, Pick, ROLE};
+use crate::checks_ops::{project_path, ChecksOps};
+use crate::inbox_ops::Responder;
+use notchling_engine::checks::config::{self, sha256_hex};
+use notchling_engine::checks::evals::{
+    self, ancestor_rules, eval_hash, expected_tokens, grade, lay_fakes, prepare, read_subject,
+    run_id, trial_args, trials_error, valid_trials, Arm, EvalDef, EvalRun, RunState, Store, Trial,
+    Verdict, TOOL,
+};
+use notchling_engine::checks::ledger::{guard_rule, tool_code, Example, Hit, Source};
+use notchling_engine::checks::runner::RunResult;
+use notchling_engine::delegate::second_opinion::Answer;
+use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
+use notchling_local_api::{ApiError, Caller, ErrorCode, Tier};
+use notchling_locale as t;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::thread::JoinHandle;
+
+pub const WORKTREES: &str = "checks/evals/worktrees";
+pub const BRIEFS: &str = "checks/evals/tasks";
+pub const CARD_PREFIX: &str = "checks-eval:";
+pub const MAX_LISTED: usize = 20;
+const CARD_DAYS_MS: i64 = 7 * 86_400_000;
+
+pub trait Grader: Send + Sync {
+    fn ready(&self, project: &Path, set: &str) -> Result<(), String>;
+    fn grade(&self, project: &Path, worktree: &Path, set: &str) -> Result<RunResult, String>;
+}
+
+struct OpsGrader {
+    ops: Weak<ChecksOps>,
+}
+
+impl Grader for OpsGrader {
+    fn ready(&self, project: &Path, set: &str) -> Result<(), String> {
+        let ops = self.ops.upgrade().ok_or("the daemon is stopping")?;
+        let loaded = config::load(project);
+        let (_, hash) = crate::checks_sets::find(&loaded, set).map_err(|e| e.message)?;
+        let approved = ops
+            .sets
+            .approvals_ref()
+            .ok_or("checks has no data folder")?
+            .get(&project.display().to_string(), set);
+        match crate::checks_sets::state_of(approved.as_ref(), hash) {
+            "approved" => Ok(()),
+            _ => Err(t::settings::checks_evals_not_approved(set)),
+        }
+    }
+
+    fn grade(&self, project: &Path, worktree: &Path, set: &str) -> Result<RunResult, String> {
+        let ops = self.ops.upgrade().ok_or("the daemon is stopping")?;
+        let reply = ops
+            .run_op(&json!({
+                "path": project.display().to_string(),
+                "set": set,
+                "in": worktree.display().to_string(),
+            }))
+            .map_err(|e| e.message)?;
+        serde_json::from_value(reply["run"]["result"].clone()).map_err(|e| e.to_string())
+    }
+}
+
+#[derive(Default)]
+pub struct Evals {
+    pub(crate) store: Option<Arc<Store>>,
+    pub(crate) data_dir: Option<PathBuf>,
+    pub(crate) grader: OnceLock<Arc<dyn Grader>>,
+    pub(crate) jobs: Mutex<Vec<JoinHandle<()>>>,
+    pub(crate) trials_root: OnceLock<PathBuf>,
+}
+
+pub fn default_trials_root() -> PathBuf {
+    std::env::temp_dir().join("notchling-evals")
+}
+
+impl Evals {
+    pub fn new(data_dir: Option<&Path>) -> Evals {
+        Evals {
+            store: data_dir.map(|d| Arc::new(Store::new(d))),
+            data_dir: data_dir.map(Path::to_path_buf),
+            ..Evals::default()
+        }
+    }
+}
+
+pub fn card_id(run: &str) -> String {
+    format!("{CARD_PREFIX}{}", &sha256_hex(run.as_bytes())[..16])
+}
+
+pub fn card_item(eval: &EvalDef, run: &EvalRun, now_ms: i64) -> Item {
+    Item {
+        id: card_id(&run.run),
+        kind: Kind::Notice,
+        title: t::inbox::evals_title(&eval.id),
+        detail: t::inbox::evals_detail(
+            run.trials as i64,
+            &eval.subject,
+            &run.model,
+            expected_tokens(run.trials) as i64,
+        ),
+        created_ms: now_ms,
+        expires_ms: Some(now_ms + CARD_DAYS_MS),
+        actions: vec![
+            Action {
+                id: ActionId::Choice1,
+                label: t::inbox::evals_run().to_string(),
+                primary: true,
+            },
+            Action {
+                id: ActionId::Choice2,
+                label: t::inbox::evals_not_now().to_string(),
+                primary: false,
+            },
+        ],
+        state: CardState::Open,
+        ..Default::default()
+    }
+}
+
+struct CardAnswer {
+    ops: Weak<ChecksOps>,
+    run: String,
+}
+
+impl Responder for CardAnswer {
+    fn answered(&self, _item: &Item, action: ActionId) -> bool {
+        let Some(ops) = self.ops.upgrade() else {
+            return false;
+        };
+        match action {
+            ActionId::Choice1 => ops.start_eval(&self.run).is_ok(),
+            ActionId::Choice2 => ops
+                .evals_store()
+                .and_then(|s| {
+                    s.update(&self.run, |r| {
+                        r.state = RunState::Declined;
+                        Ok(())
+                    })
+                    .map_err(ApiError::internal)
+                })
+                .is_ok(),
+            _ => false,
+        }
+    }
+}
+
+pub fn print_of(fingerprint: &str) -> Option<notchling_engine::checks::ledger::Print> {
+    let (tool, code) = fingerprint.split_once(':')?;
+    let print = if tool == "guard" {
+        guard_rule(code)
+    } else {
+        tool_code(tool, code)
+    };
+    (print.key == fingerprint).then_some(print)
+}
+
+fn trial_of(arm: Arm, n: u32, code: i32, out: &str, err: &str) -> Trial {
+    let answer = Answer::parse(out);
+    let mut trial = Trial {
+        arm: Some(arm),
+        n,
+        tokens: answer.as_ref().and_then(|a| a.tokens),
+        secs: answer.as_ref().map(|a| a.seconds).unwrap_or(0.0),
+        ..Trial::default()
+    };
+    let failed = code != 0 || answer.as_ref().is_none_or(|a| !a.ok);
+    if failed {
+        let said = answer
+            .as_ref()
+            .and_then(|a| a.error.clone())
+            .or_else(|| err.lines().last().map(str::to_string))
+            .unwrap_or_else(|| format!("the delegate exited with {code}"));
+        trial.error = Some(said.chars().take(300).collect());
+    }
+    trial
+}
+
+fn tasks_file(data_dir: &Path, run: &EvalRun, eval: &EvalDef) -> Result<PathBuf, String> {
+    let dir = data_dir.join(BRIEFS);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{}.md", run.run));
+    std::fs::write(&path, &eval.task).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+struct Job {
+    eval: EvalDef,
+    body: Vec<u8>,
+    root: PathBuf,
+    clone: PathBuf,
+    prompt: PathBuf,
+    model: String,
+    effort: String,
+    runner: Arc<dyn crate::cluster_dispatch_delegate::DelegateRunner>,
+    worktrees: Arc<dyn crate::checks_mistakes_build::Worktrees>,
+    grader: Arc<dyn Grader>,
+}
+
+impl Job {
+    fn trial(&self, arm: Arm, n: u32, folder: &Path, branch: &str) -> Result<Trial, String> {
+        if let Some(parent) = folder.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        if let Some(rule) = ancestor_rules(folder).first() {
+            return Err(format!(
+                "{} sits above the trial folder and would load into both arms",
+                rule.display()
+            ));
+        }
+        self.worktrees
+            .add(&self.clone, branch, folder, &self.eval.start)?;
+        lay_fakes(&self.root, folder, &self.eval.fakes)?;
+        prepare(folder, arm, &self.eval.subject, &self.body)?;
+        let reason = format!("eval {} {} {n}", self.eval.id, arm.as_str());
+        let args = trial_args(&self.model, &self.effort, folder, &self.prompt, &reason);
+        let (code, out, err) = self.runner.run(&args);
+        let mut trial = trial_of(arm, n, code, &out, &err);
+        if trial.error.is_none() {
+            if let Some(set) = &self.eval.grade_set {
+                match self.grader.grade(&self.root, folder, set) {
+                    Ok(result) => {
+                        let graded = grade(&result, &self.eval.measure);
+                        trial.pass = graded.pass;
+                        trial.prints = graded.prints;
+                        trial.measures = graded.measures;
+                    }
+                    Err(e) => trial.error = Some(e.chars().take(300).collect()),
+                }
+            }
+        }
+        Ok(trial)
+    }
+}
+
+impl ChecksOps {
+    pub(crate) fn evals_store(&self) -> Result<Arc<Store>, ApiError> {
+        self.evals
+            .store
+            .clone()
+            .ok_or_else(|| ApiError::internal("checks has no data folder"))
+    }
+
+    pub fn link_evals(&self, grader: Arc<dyn Grader>) {
+        let _ = self.evals.grader.set(grader);
+    }
+
+    fn grader(&self) -> Arc<dyn Grader> {
+        self.evals
+            .grader
+            .get_or_init(|| {
+                Arc::new(OpsGrader {
+                    ops: self.me.clone(),
+                })
+            })
+            .clone()
+    }
+
+    fn eval_pick(&self) -> Result<Pick, String> {
+        let launcher = self
+            .mistakes
+            .launcher
+            .as_ref()
+            .ok_or("no Delegation pool on this daemon")?;
+        let picker = launcher
+            .picker
+            .get()
+            .ok_or("no Delegation pool on this daemon")?;
+        pick_of(&picker.picks(ROLE), Some(TOOL))
+    }
+
+    pub(crate) fn evals_list(&self, args: &Value) -> Result<Value, ApiError> {
+        let root = project_path(args)?;
+        let store = self.evals_store()?;
+        let project = root.as_ref().map(|r| r.display().to_string());
+        let mut runs = store.runs(project.as_deref());
+        runs.truncate(MAX_LISTED);
+        let found = root.as_deref().map(evals::discover).unwrap_or_default();
+        Ok(json!({"evals": found, "runs": runs}))
+    }
+
+    pub(crate) fn evals_run(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let root = project_path(args)?.ok_or_else(|| {
+            ApiError::bad_request(
+                "checks.evals.run takes {\"path\": the project, \"eval\": its id}",
+            )
+        })?;
+        let id = args
+            .get("eval")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ApiError::bad_request("checks.evals.run takes eval: the eval's id"))?;
+        let eval = evals::find(&root, id).map_err(ApiError::bad_request)?;
+        let trials = match args.get("trials") {
+            None | Some(Value::Null) => eval.trials,
+            Some(v) => match v.as_u64() {
+                Some(n) if valid_trials(n) => n as u32,
+                _ => return Err(ApiError::bad_request(trials_error())),
+            },
+        };
+        let project = root.display().to_string();
+        if let Some(set) = &eval.grade_set {
+            self.grader().ready(&root, set).map_err(|e| {
+                ApiError::new(ErrorCode::NeedsApproval, e)
+                    .with_data(json!({"reason": "not_approved", "set": set}))
+            })?;
+        }
+        let body = read_subject(&root, &eval.subject).map_err(ApiError::bad_request)?;
+        let hash = eval_hash(&eval, &body);
+        let store = self.evals_store()?;
+        let runs = store.runs(Some(&project));
+        if caller.tier != Tier::App {
+            let now = (self.clock)();
+            let items = self
+                .gate
+                .inbox
+                .get()
+                .map(|inbox| inbox.items())
+                .unwrap_or_default();
+            let open = |card: Option<&String>| {
+                card.is_some_and(|card| {
+                    items.iter().any(|i| {
+                        &i.id == card
+                            && i.state == CardState::Open
+                            && i.expires_ms.is_none_or(|at| at > now)
+                    })
+                })
+            };
+            if let Some(asked) = runs.iter().find(|r| {
+                r.state == RunState::Asked
+                    && r.eval == eval.id
+                    && r.trials == trials
+                    && r.eval_hash.as_deref() == Some(hash.as_str())
+                    && now - r.at_ms < CARD_DAYS_MS
+                    && open(r.card.as_ref())
+            }) {
+                return Ok(json!({"run": asked, "existing": true}));
+            }
+        }
+        if runs.iter().any(|r| r.state == RunState::Running) {
+            return Err(
+                ApiError::new(ErrorCode::Unavailable, t::settings::checks_evals_busy())
+                    .with_data(json!({"reason": "busy"})),
+            );
+        }
+        let pick = self
+            .eval_pick()
+            .map_err(|e| ApiError::new(ErrorCode::Unavailable, e))?;
+        let now = (self.clock)();
+        let mut run = EvalRun::new(&project, &eval, &run_id(&eval.id, now), trials, now);
+        run.tool = Some(pick.0.clone());
+        run.model = pick.1.clone();
+        run.eval_hash = Some(hash);
+        if caller.tier == Tier::App {
+            store.put(run.clone()).map_err(ApiError::internal)?;
+            if let Err(e) = self.start_eval(&run.run) {
+                let _ = store.update(&run.run, |r| {
+                    r.state = RunState::Failed;
+                    r.error = Some(e.message.clone());
+                    Ok(())
+                });
+                return Err(e);
+            }
+        } else {
+            let item = card_item(&eval, &run, now);
+            run.card = Some(item.id.clone());
+            store.put(run.clone()).map_err(ApiError::internal)?;
+            if let Some(inbox) = self.gate.inbox.get() {
+                inbox.raise(
+                    item,
+                    Some(Arc::new(CardAnswer {
+                        ops: self.me.clone(),
+                        run: run.run.clone(),
+                    })),
+                );
+            }
+        }
+        let kept = store.get(&run.run).unwrap_or(run);
+        Ok(json!({"run": kept}))
+    }
+
+    pub(crate) fn start_eval(&self, run_id: &str) -> Result<(), ApiError> {
+        let store = self.evals_store()?;
+        let run = store
+            .get(run_id)
+            .ok_or_else(|| ApiError::bad_request(format!("no eval run {run_id}")))?;
+        let startable = |state: RunState| matches!(state, RunState::Asked | RunState::Declined);
+        let not_startable = |state: RunState| format!("eval run {run_id} is {}", state.as_str());
+        if !startable(run.state) {
+            return Err(ApiError::bad_request(not_startable(run.state)));
+        }
+        let root = PathBuf::from(&run.project);
+        let eval = evals::find(&root, &run.eval).map_err(ApiError::bad_request)?;
+        let body = read_subject(&root, &eval.subject).map_err(ApiError::bad_request)?;
+        if run.eval_hash.as_deref() != Some(eval_hash(&eval, &body).as_str()) {
+            let changed = format!(
+                "the eval {} or its subject changed since it was asked",
+                run.eval
+            );
+            let _ = store.update(run_id, |r| {
+                if startable(r.state) {
+                    r.state = RunState::Failed;
+                    r.error = Some(changed.clone());
+                }
+                Ok(())
+            });
+            return Err(ApiError::bad_request(changed));
+        }
+        if let Some(set) = &eval.grade_set {
+            self.grader().ready(&root, set).map_err(|e| {
+                ApiError::new(ErrorCode::NeedsApproval, e)
+                    .with_data(json!({"reason": "not_approved", "set": set}))
+            })?;
+        }
+        let launcher = self
+            .mistakes
+            .launcher
+            .clone()
+            .ok_or_else(|| ApiError::internal("no delegate on this daemon"))?;
+        let runner =
+            launcher.runner.get().cloned().ok_or_else(|| {
+                ApiError::new(ErrorCode::Unavailable, "no delegate on this daemon")
+            })?;
+        let worktrees =
+            launcher.worktrees.get().cloned().ok_or_else(|| {
+                ApiError::new(ErrorCode::Unavailable, "no worktrees on this daemon")
+            })?;
+        let data_dir = self
+            .evals
+            .data_dir
+            .clone()
+            .ok_or_else(|| ApiError::internal("checks has no data folder"))?;
+        let clone =
+            local_clone(&root).ok_or_else(|| ApiError::bad_request(no_clone(&run.project)))?;
+        let prompt = tasks_file(&data_dir, &run, &eval).map_err(ApiError::internal)?;
+        let me = self
+            .me
+            .upgrade()
+            .ok_or_else(|| ApiError::internal("the daemon is stopping"))?;
+        let grader = self.grader();
+        store
+            .update(run_id, |r| {
+                if !startable(r.state) {
+                    return Err(not_startable(r.state));
+                }
+                r.state = RunState::Running;
+                Ok(())
+            })
+            .map_err(ApiError::bad_request)?;
+        let trials_root = self
+            .evals
+            .trials_root
+            .get_or_init(default_trials_root)
+            .clone();
+        let run_name = run.run.clone();
+        let effort = launcher.pick(Some(TOOL)).map(|p| p.2).unwrap_or_default();
+        let job = Job {
+            eval,
+            body,
+            root,
+            clone,
+            prompt,
+            model: run.model.clone(),
+            effort,
+            runner,
+            worktrees,
+            grader,
+        };
+        let handle = std::thread::spawn(move || {
+            let mut rows: Vec<Trial> = Vec::new();
+            let mut lost: Option<String> = None;
+            for n in 0..run.trials {
+                for arm in Arm::BOTH {
+                    let slot = format!("{}-{}-{n}", run_name, arm.as_str());
+                    let folder = trials_root.join(&slot);
+                    let branch = format!("notchling-eval/{slot}");
+                    let trial = job
+                        .trial(arm, n, &folder, &branch)
+                        .unwrap_or_else(|e| Trial {
+                            arm: Some(arm),
+                            n,
+                            error: Some(e.chars().take(300).collect()),
+                            ..Trial::default()
+                        });
+                    let _ = job.worktrees.remove(&job.clone, &branch, &folder);
+                    rows.push(trial.clone());
+                    if let Err(e) = store.update(&run_name, |r| {
+                        r.trial_rows.push(trial);
+                        Ok(())
+                    }) {
+                        lost.get_or_insert(e);
+                    }
+                }
+            }
+            let finished = store.update(&run_name, |r| {
+                r.trial_rows = rows;
+                r.finish();
+                if let Some(e) = &lost {
+                    r.state = RunState::Failed;
+                    r.error = Some(e.clone());
+                }
+                Ok(())
+            });
+            let done = match finished {
+                Ok(done) => done,
+                Err(e) => {
+                    let _ = store.update(&run_name, |r| {
+                        r.state = RunState::Failed;
+                        r.error = Some(e);
+                        Ok(())
+                    });
+                    return;
+                }
+            };
+            if done.state == RunState::Done && done.verdict == Some(Verdict::Toolable) {
+                if let Some(card) = done
+                    .fingerprint
+                    .as_deref()
+                    .and_then(|fp| me.raise_toolable(&done, fp))
+                {
+                    let _ = store.update(&run_name, |r| {
+                        r.card = Some(card);
+                        Ok(())
+                    });
+                }
+            }
+        });
+        self.evals
+            .jobs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(handle);
+        Ok(())
+    }
+
+    fn raise_toolable(&self, run: &EvalRun, fingerprint: &str) -> Option<String> {
+        let ledger = self.mistakes.ledger.clone()?;
+        let print = print_of(fingerprint)?;
+        let project = ledger_key(&run.project);
+        let now = (self.clock)();
+        let hit = Hit {
+            at_ms: now,
+            session: run.run.clone(),
+            source: Source::Eval,
+            example: Example {
+                run: Some(run.run.clone()),
+                ..Example::default()
+            },
+        };
+        ledger.record_quiet(&project, &print, hit).ok()?;
+        let row = ledger.propose(&project, fingerprint, now).ok()?;
+        self.raise_rule(&row)
+    }
+
+    pub fn wait_evals(&self, within: std::time::Duration) -> bool {
+        let until = std::time::Instant::now() + within;
+        loop {
+            let done = self
+                .evals
+                .jobs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .all(JoinHandle::is_finished);
+            if done {
+                return true;
+            }
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "checks_evals_tests.rs"]
+mod checks_evals_tests;
