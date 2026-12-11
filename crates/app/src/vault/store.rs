@@ -335,6 +335,10 @@ impl Vault {
         }
     }
 
+    pub fn uses(&self, switches: &Switches, entry: &str) -> Option<Value> {
+        self.send(switches, &Call::uses(entry)).ok()
+    }
+
     fn consent_state(&self, switches: &Switches, id: &str) -> Option<String> {
         self.send(switches, &Call::consent_get(id))
             .ok()?

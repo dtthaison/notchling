@@ -42,4 +42,6 @@ mod view_render;
 mod view_reveal;
 #[cfg(target_os = "macos")]
 mod view_side;
+#[cfg(target_os = "macos")]
+mod view_uses;
 pub mod wire;

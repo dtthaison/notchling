@@ -215,3 +215,23 @@ fn a_skill_card_with_parts_and_no_text_still_shows_its_heading() {
     );
     assert_eq!(card.ruled.len(), 1);
 }
+
+#[test]
+fn a_share_card_names_the_bot_the_entry_the_connector_and_the_days() {
+    let view = family(
+        "bot_change",
+        json!({"action": "secret_share", "apply": {"op": "bots.secret.share",
+                "args": {"request": "share-1"}}}),
+        json!([{"line": "consent-bots-secret-share",
+                "args": {"bot": "assistant", "text": "notion-read · notion · 30 d"}}]),
+        Value::Null,
+    );
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    let shown = card
+        .facts
+        .iter()
+        .find(|f| f.contains("notion-read"))
+        .expect("the share line");
+    assert!(shown.contains("assistant"));
+    assert!(shown.contains("notion · 30 d"));
+}

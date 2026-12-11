@@ -480,6 +480,9 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             t::consent::bots_forget_about(&clean(args, "bot", 64)?, &arg(args, "text")?)
         }
         "consent-bots-forget-all" => t::consent::bots_forget_all(&clean(args, "bot", 64)?),
+        "consent-bots-secret-share" => {
+            t::consent::bots_secret_share(&clean(args, "bot", 64)?, &clean(args, "text", 200)?)
+        }
         "consent-bots-notes" => {
             t::consent::bots_notes(&clean(args, "bot", 64)?, &arg(args, "text")?)
         }
