@@ -117,6 +117,7 @@ pub mod bots_verify_ops;
 pub mod bots_worktrees;
 pub mod bots_writer;
 pub mod bridge_backend;
+pub mod bridge_bots;
 pub mod bridge_cluster;
 pub mod bridge_machines;
 pub mod bridge_ops;

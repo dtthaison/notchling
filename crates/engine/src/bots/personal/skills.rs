@@ -31,6 +31,10 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "check-my-work",
         include_str!("../../../data/bots/skills/check-my-work/SKILL.md"),
     ),
+    (
+        "morning-brief",
+        include_str!("../../../data/bots/skills/morning-brief/SKILL.md"),
+    ),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -46,6 +46,49 @@ impl Conversation {
         Ok(())
     }
 
+    pub fn forget_turns(&mut self, first: &str, count: usize) -> Result<usize, TurnError> {
+        let Some(start) = self.turns.iter().position(|t| t.id == first) else {
+            return Ok(0);
+        };
+        let end = (start + count.max(1)).min(self.turns.len());
+        if self.turns[start..end]
+            .iter()
+            .any(|t| t.state == TurnState::Running)
+        {
+            return Err(TurnError::Busy);
+        }
+        let ids: std::collections::HashSet<String> = self.turns[start..end]
+            .iter()
+            .map(|t| t.id.clone())
+            .collect();
+        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
+        let mut kept = String::new();
+        for line in text.lines() {
+            let gone = serde_json::from_str::<serde_json::Value>(line)
+                .ok()
+                .and_then(|v| {
+                    v.get("id")
+                        .and_then(|i| i.as_str())
+                        .map(|i| ids.contains(i))
+                })
+                .unwrap_or(false);
+            if !gone {
+                kept.push_str(line);
+                kept.push('\n');
+            }
+        }
+        let tmp = self.path.with_extension("jsonl.tmp");
+        std::fs::write(&tmp, kept)?;
+        std::fs::rename(&tmp, &self.path)?;
+        self.turns.drain(start..end);
+        if let Some(c) = self.cut {
+            if c > start {
+                self.cut = Some(c - (end.min(c) - start));
+            }
+        }
+        Ok(end - start)
+    }
+
     pub fn current(&self, now: i64) -> &[Turn] {
         let (start, last_end) = self.segment(self.turns.len());
         if last_end.is_some_and(|e| now - e >= IDLE_MS) {
