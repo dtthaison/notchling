@@ -235,6 +235,15 @@ pub fn compaction() -> ChatMessage {
     m
 }
 
+pub fn set_data(object: &mut serde_json::Value, key: &str, value: serde_json::Value) {
+    if let Some(data) = object
+        .get_mut("data")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        data.insert(key.to_string(), value);
+    }
+}
+
 pub fn bot_media() -> ChatMessage {
     msg(
         8,

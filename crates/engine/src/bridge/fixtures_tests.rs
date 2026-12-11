@@ -124,12 +124,6 @@ impl Run {
     }
 }
 
-fn set_data(object: &mut Value, key: &str, value: Value) {
-    if let Some(data) = object.get_mut("data").and_then(Value::as_object_mut) {
-        data.insert(key.to_string(), value);
-    }
-}
-
 #[test]
 fn every_fixture_is_captured_or_accepted() {
     let mut run = Run {
@@ -192,6 +186,13 @@ fn work(run: &mut Run) {
             .with(|s| s.work_replies.insert(op.to_string(), canned));
         run.round_trip(&phone, request, json!({}), Some(response));
     }
+    phone.rig.backend.with(|s| s.chat = vec![bot_media()]);
+    run.round_trip(
+        &phone,
+        "ChatGetRequest",
+        json!({}),
+        Some("ChatGetResponse.media"),
+    );
     let build = run.load("WorkGetResponse.build")["data"].clone();
     phone
         .rig
@@ -367,17 +368,6 @@ fn queries(run: &mut Run) {
         "ChatGetRequest",
         none(),
         Some("ChatGetResponse.compaction"),
-    );
-    let shelf = run.load("MediaListResponse")["data"].clone();
-    phone.rig.backend.with(|s| {
-        s.work_replies.insert("media.list".to_string(), shelf);
-        s.chat = vec![bot_media()];
-    });
-    run.round_trip(
-        &phone,
-        "ChatGetRequest",
-        none(),
-        Some("ChatGetResponse.media"),
     );
     run.round_trip(
         &phone,

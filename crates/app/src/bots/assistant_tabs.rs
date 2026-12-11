@@ -202,22 +202,18 @@ impl AssistantView {
             c = c.child(label(&turn.text, TypeRole::Body, Ink::Text, a));
             let tiles = media_tiles(turn, &page.media, t::bots::assistant_media_ai_generated());
             if !tiles.is_empty() {
-                c = c.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(6.0))
-                        .children(turn.media.iter().zip(tiles.iter()).map(|(id, tile)| {
-                            card(a)
-                                .px(px(8.0))
-                                .py(px(4.0))
-                                .flex()
-                                .items_center()
-                                .gap(px(6.0))
-                                .children(page.thumbs.get(id).map(|b| thumb(id, b, 32.0)))
-                                .child(label(tile, TypeRole::Meta, Ink::TextMuted, a))
-                        })),
-                );
+                c = c.child(div().flex().flex_wrap().gap(px(6.0)).children(
+                    turn.media.iter().zip(tiles.iter()).map(|(id, tile)| {
+                        card(a)
+                            .px(px(8.0))
+                            .py(px(4.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .children(page.thumbs.get(id).map(|b| thumb(id, b, 32.0)))
+                            .child(label(tile, TypeRole::Meta, Ink::TextMuted, a))
+                    }),
+                ));
             }
             if !turn.reply.is_empty() {
                 c = c.child(label(&turn.reply, TypeRole::Body, Ink::TextMuted, a));

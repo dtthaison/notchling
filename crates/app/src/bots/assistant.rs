@@ -142,7 +142,10 @@ pub fn thumbs(
     ids.iter()
         .filter_map(|id| {
             let v = read(&thumb_request(bot, id)).ok()?;
-            let bytes = v.get("data").and_then(Value::as_str).and_then(from_base64)?;
+            let bytes = v
+                .get("data")
+                .and_then(Value::as_str)
+                .and_then(from_base64)?;
             Some((id.clone(), bytes))
         })
         .collect()

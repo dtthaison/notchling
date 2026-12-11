@@ -33,17 +33,21 @@ String mediaSize(int bytes) {
     n /= 1000;
     unit += 1;
   }
-  return unit == 0 ? '$bytes B' : '${n.toStringAsFixed(1)} ${units[unit]}';
+  return <String>[unit == 0 ? bytes.toString() : n.toStringAsFixed(1), units[unit]].join(' ');
 }
 
 String mediaFileName(MediaRef ref) {
   final String base = (ref.name.isEmpty ? ref.id : ref.name).split(RegExp(r'[/\\]')).last;
-  final String clean = base.replaceAll(RegExp(r'[^A-Za-z0-9._ -]'), '_').trim();
+  final String clean = base.replaceAll(RegExp('[^A-Za-z0-9._\\x20-]'), '_').trim();
   return clean.isEmpty || clean.startsWith('.') ? 'media-${ref.id}' : clean;
 }
 
 class MediaHashMismatch implements Exception {
   const MediaHashMismatch();
+}
+
+class MediaBroken implements Exception {
+  const MediaBroken();
 }
 
 typedef MediaPart = Future<Map<String, Object?>> Function(
@@ -63,10 +67,10 @@ Future<List<int>> fetchMedia(
     final Map<String, Object?> chunk = await read(bytes.length, mediaChunkBytes);
     final Object? data = chunk['data'];
     if (data is! String) {
-      throw const FormatException('media chunk without data');
+      throw const MediaBroken();
     }
     if (chunk['offset'] is int && chunk['offset'] != bytes.length) {
-      throw const FormatException('media chunk at the wrong offset');
+      throw const MediaBroken();
     }
     bytes.addAll(base64.decode(data));
     onPart?.call(bytes);
@@ -78,7 +82,7 @@ Future<List<int>> fetchMedia(
       return bytes;
     }
   }
-  throw const FormatException('media download did not end');
+  throw const MediaBroken();
 }
 
 extension MediaApi on BridgeClient {
@@ -111,7 +115,7 @@ class MediaDownloads {
   final Map<String, Uint8List> _thumbs = <String, Uint8List>{};
   final Map<String, Future<Uint8List>> _inFlight = <String, Future<Uint8List>>{};
 
-  static String key(MediaRef m) => '${m.bot ?? ''}/${m.id}';
+  static String key(MediaRef m) => <String>[m.bot ?? '', m.id].join('/');
 
   int held(MediaRef m) => _partial[key(m)]?.length ?? 0;
 
@@ -264,10 +268,11 @@ class _MediaTileState extends ConsumerState<MediaTile> {
         )));
         return;
       }
-      final Directory dir = Directory('${(await getApplicationDocumentsDirectory()).path}/media');
+      final String root = (await getApplicationDocumentsDirectory()).path;
+      final Directory dir = Directory(<String>[root, 'media'].join('/'));
       await dir.create(recursive: true);
       final String name = mediaFileName(m);
-      await File('${dir.path}/$name').writeAsBytes(bytes, flush: true);
+      await File(<String>[dir.path, name].join('/')).writeAsBytes(bytes, flush: true);
       messenger?.showSnackBar(SnackBar(content: Text(l.chatMediaSaved(name))));
     } on MediaHashMismatch {
       if (mounted) setState(() => _phase = MediaLoad.failed);
