@@ -295,6 +295,8 @@ impl Router {
             "bots.memory" => self.bots_read(op, body),
             "bots.journal" => self.bots_read(op, body),
             "bots.stopAll" => self.bots_stop_all(op, body, connection),
+            "bots.secrets" => self.bots_read(op, body),
+            "bots.secrets.revoke" => self.bots_revoke(op, body, connection),
             "cluster.machines" => Ok(self.cluster_machines()),
             "cluster.promote" => self.cluster_promote(body, connection),
             "projects.recent" => Ok(json!({"projects": self.backend.recent_projects()})),

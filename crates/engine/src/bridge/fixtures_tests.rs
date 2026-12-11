@@ -169,25 +169,28 @@ fn every_fixture_is_captured_or_accepted() {
 fn work(run: &mut Run) {
     let phone = connect();
     let pairs = [
-        ("WorkListRequest", "WorkListResponse", "work.list"),
-        ("WorkGetRequest", "WorkGetResponse", "work.get"),
-        ("WorkSteerRequest", "WorkSteerResponse", "work.steer"),
-        ("WorkDecideRequest", "WorkDecideResponse", "work.decide"),
-        ("WorkStopRequest", "WorkStopResponse", "work.stop"),
-        ("WorkOutputsRequest", "WorkOutputsResponse", "work.outputs"),
-        ("OutputGetRequest", "OutputGetResponse", "output.get"),
-        ("WorkProofRequest", "WorkProofResponse", "work.proof"),
-        ("BotsStopAllRequest", "BotsStopAllResponse", "bots.stopAll"),
-        ("BotsMemoryRequest", "BotsMemoryResponse", "bots.memory"),
-        ("BotsJournalRequest", "BotsJournalResponse", "bots.journal"),
+        ("WorkList", "work.list"),
+        ("WorkGet", "work.get"),
+        ("WorkSteer", "work.steer"),
+        ("WorkDecide", "work.decide"),
+        ("WorkStop", "work.stop"),
+        ("WorkOutputs", "work.outputs"),
+        ("OutputGet", "output.get"),
+        ("WorkProof", "work.proof"),
+        ("BotsStopAll", "bots.stopAll"),
+        ("BotsMemory", "bots.memory"),
+        ("BotsJournal", "bots.journal"),
+        ("BotsSecrets", "bots.secrets"),
+        ("BotsSecretsRevoke", "bots.secrets.revoke"),
     ];
-    for (request, response, op) in pairs {
-        let canned = run.load(response)["data"].clone();
+    for (stem, op) in pairs {
+        let (request, response) = (format!("{stem}Request"), format!("{stem}Response"));
+        let canned = run.load(&response)["data"].clone();
         phone
             .rig
             .backend
             .with(|s| s.work_replies.insert(op.to_string(), canned));
-        run.round_trip(&phone, request, json!({}), Some(response));
+        run.round_trip(&phone, &request, json!({}), Some(&response));
     }
     let build = run.load("WorkGetResponse.build")["data"].clone();
     phone

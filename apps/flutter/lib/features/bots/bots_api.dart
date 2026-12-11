@@ -88,11 +88,24 @@ extension BotsApi on BridgeClient {
   Future<Json> botsMemory(String bot) async =>
       request('bots.memory', <String, Object?>{'bot': bot});
 
+  Future<Json> botsSecrets(String bot) async =>
+      request('bots.secrets', <String, Object?>{'bot': bot});
+
+  Future<int> botsSecretsRevoke(
+    String bot,
+    String entry, {
+    required String key,
+  }) async {
+    final Json data = await request('bots.secrets.revoke', <String, Object?>{
+      'bot': bot,
+      'entry': entry,
+      'key': key,
+    }, const Duration(seconds: 30));
+    return data.integer('revoked', orElse: 0);
+  }
+
   Future<Json> botsJournal(String bot, {String? day}) async =>
-      request('bots.journal', <String, Object?>{
-        'bot': bot,
-        'day': ?day,
-      });
+      request('bots.journal', <String, Object?>{'bot': bot, 'day': ?day});
 }
 
 String freshBotKey() => newCommandKey();

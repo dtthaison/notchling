@@ -54,6 +54,28 @@ impl Router {
         self.backend.work(op, Value::Object(args))
     }
 
+    pub(crate) fn bots_revoke(
+        &self,
+        op: &str,
+        body: &Body,
+        connection: &Arc<Connection>,
+    ) -> Result<Value, BridgeFailure> {
+        let mut args = Body::new();
+        let done = needed(body, "bot").and_then(|bot| {
+            args.insert("bot".into(), bot.into());
+            put(&mut args, "entry", named(body, "entry")?);
+            put(&mut args, "organization", named(body, "organization")?);
+            put(&mut args, "key", named(body, "key")?);
+            self.backend.work(op, Value::Object(args))
+        });
+        let line = match &done {
+            Ok(_) => op.to_string(),
+            Err(_) => format!("{op}:refused"),
+        };
+        self.audit(connection, &line, None, None);
+        done
+    }
+
     pub(crate) fn bots_stop_all(
         &self,
         op: &str,
