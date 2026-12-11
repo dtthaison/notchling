@@ -527,13 +527,13 @@ mod ask_testkit;
 mod awake_follow_tests;
 #[cfg(test)]
 mod awake_loop_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod bots_broker_tests;
 #[cfg(test)]
 mod bots_dispatch_tests;
 #[cfg(test)]
 mod bots_gate_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod bots_gateway_tests;
 #[cfg(test)]
 mod bots_personal_brain_tests;
