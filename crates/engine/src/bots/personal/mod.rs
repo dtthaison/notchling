@@ -10,6 +10,7 @@ pub mod home;
 pub mod journal;
 pub mod masks;
 pub mod memory;
+pub mod recall;
 pub mod reminders;
 pub mod routine_tick;
 pub mod routines;
@@ -19,6 +20,7 @@ pub mod skills;
 pub mod soul;
 pub mod state;
 pub mod taint;
+pub mod threads;
 pub mod turns;
 
 #[cfg(test)]
@@ -39,6 +41,12 @@ mod home_tests;
 mod journal_tests;
 #[cfg(test)]
 mod memory_tests;
+#[cfg(test)]
+mod recall_rereview_tests;
+#[cfg(test)]
+mod recall_review_tests;
+#[cfg(test)]
+mod recall_tests;
 #[cfg(test)]
 mod reminders_tests;
 #[cfg(test)]

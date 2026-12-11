@@ -66,6 +66,7 @@ pub struct AccountsView {
     fixed: Option<(f64, Switches)>,
     seen: Changes,
     pub(super) agent: AgentUi,
+    pub(super) github: super::view_github::GithubUi,
     pub(super) filter: Filter,
     pub(super) selected: Option<String>,
     pub(super) search: Entity<TextEditor>,
@@ -112,6 +113,7 @@ impl AccountsView {
             in_sheet,
             fixed: None,
             agent: AgentUi::default(),
+            github: super::view_github::GithubUi::default(),
             filter: Filter::All,
             selected: None,
             search,
@@ -178,6 +180,7 @@ impl AccountsView {
             account: String::new(),
             in_sheet: false,
             agent: AgentUi::default(),
+            github: super::view_github::GithubUi::default(),
             filter,
             selected: None,
             search,
@@ -553,6 +556,13 @@ impl Render for AccountsView {
                 .flex_col()
                 .child(scrollable(self.cost_tab(&s, a, cx)))
                 .children(self.sign_in_footer(&b, a, cx))
+                .into_any_element(),
+            Tab::GitHub => div()
+                .flex_1()
+                .min_h(px(0.0))
+                .flex()
+                .flex_col()
+                .child(scrollable(self.github_page(a, cx)))
                 .into_any_element(),
             Tab::Accounts if agent => self.agent_page(&s, a, cx),
             Tab::Accounts => self.main_part(&b, panes.inline_details, a, window, cx),

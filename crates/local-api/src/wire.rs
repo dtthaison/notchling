@@ -280,6 +280,15 @@ pub mod ops {
     pub const BOTS_PR_READY: &str = "bots.pr.ready";
     pub const BOTS_VERIFY: &str = "bots.verify";
     pub const BOTS_VERDICTS: &str = "bots.verdicts";
+    pub const GITHUB_APP_GET: &str = "github.app.get";
+    pub const GITHUB_APP_CHECK: &str = "github.app.check";
+    pub const GITHUB_PERMISSIONS: &str = "github.permissions";
+    pub const GITHUB_APP_CREATE: &str = "github.app.create";
+    pub const GITHUB_APP_CREATE_PASTE: &str = "github.app.create.paste";
+    pub const GITHUB_APP_LINK: &str = "github.app.link";
+    pub const GITHUB_APP_FORGET: &str = "github.app.forget";
+    pub const GITHUB_APP_REQUEST: &str = "github.app.request";
+    pub const GITHUB_APP_FLOW: &str = "github.app.flow";
     pub const BOTS_PROPOSE: &str = "bots.propose";
     pub const BOTS_INSTALL: &str = "bots.install";
     pub const BOTS_TRIGGER_ADD: &str = "bots.trigger.add";
@@ -330,6 +339,11 @@ pub mod ops {
     pub const BOTS_MEMORY_EPISODES: &str = "bots.memory.episodes";
     pub const BOTS_MEMORY_EPISODE_GET: &str = "bots.memory.episode.get";
     pub const BOTS_MEMORY_EPISODE_FORGET: &str = "bots.memory.episode.forget";
+    pub const BOTS_MEMORY_SEARCH: &str = "bots.memory.search";
+    pub const BOTS_MEMORY_REBUILD: &str = "bots.memory.rebuild";
+    pub const BOTS_MEMORY_NOTES: &str = "bots.memory.notes";
+    pub const BOTS_MEMORY_NOTES_SET: &str = "bots.memory.notes.set";
+    pub const BOTS_MEMORY_FORGET: &str = "bots.memory.forget";
     pub const DELIVERY_METRICS: &str = "delivery.metrics";
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";

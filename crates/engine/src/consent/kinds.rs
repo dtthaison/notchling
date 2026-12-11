@@ -56,6 +56,7 @@ pub const AGENT_MCP: &str = "agent_mcp";
 pub const CLAUDE_MCP: &str = "claude_mcp";
 pub const DELIVERY_TRAIN: &str = "delivery_train";
 pub const CHECKS_APPROVE: &str = "checks_approve";
+pub const GITHUB_APP: &str = "github_app";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -76,6 +77,9 @@ pub enum BotChangeAction {
     RoutineOn,
     ForgetEpisode,
     SecretShare,
+    ForgetAbout,
+    ForgetAll,
+    Notes,
 }
 
 impl BotChangeAction {
@@ -97,6 +101,9 @@ impl BotChangeAction {
             Self::RoutineOn => "consent-bots-routine-on",
             Self::ForgetEpisode => "consent-bots-forget-episode",
             Self::SecretShare => "consent-bots-secret-share",
+            Self::ForgetAbout => "consent-bots-forget-about",
+            Self::ForgetAll => "consent-bots-forget-all",
+            Self::Notes => "consent-bots-notes",
         }
     }
 }
@@ -459,6 +466,18 @@ pub const KINDS: &[KindSpec] = &[
     KindSpec {
         name: CHECKS_APPROVE,
         title: "Approve a check set",
+        answer_on: AnswerOn::Mac,
+        applied_by: AppliedBy::App,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+        opener: Opener::Anyone,
+    },
+    KindSpec {
+        name: GITHUB_APP,
+        title: "Change the GitHub bot",
         answer_on: AnswerOn::Mac,
         applied_by: AppliedBy::App,
         result: Outcome::Stored,

@@ -89,7 +89,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.text('Until Mar 10, 2027 · Not used this week · Your turns only'),
+      find.text('Until Mar 10, 2027 · Used 0 times this week · Your turns only'),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const ValueKey<String>('revoke-gmail-read')));

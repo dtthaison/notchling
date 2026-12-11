@@ -429,3 +429,40 @@ phone-bots-step-chat-held = Chat reply held by a usage limit
 phone-bots-step-chat-failed = Chat reply failed
 # A journal line of a kind this phone does not know yet.
 phone-bots-step-other = Something else happened
+
+# Heading of the list of Vault secrets a personal bot may use.
+phone-bots-secrets = Secrets
+
+# Under Secrets when the bot may use none.
+phone-bots-secrets-empty = This bot uses no secrets.
+
+# When the bot's use of a secret ends.
+# $date is a short date.
+phone-bots-secret-until = Until { $date }
+
+# A secret the bot owns: its use never ends by itself.
+phone-bots-secret-forever = Until you revoke it
+
+# How often the bot used a secret in the last 7 days.
+# $count is the number of uses.
+phone-bots-secret-uses = { $count ->
+    [one] Used once this week
+   *[other] Used { NUMBER($count) } times this week
+}
+
+# Tag: the bot may use this secret only in turns you start.
+phone-bots-secret-owner-only = Your turns only
+
+# Tag: a run that had read outside text used this secret.
+phone-bots-secret-tainted = Used after outside text
+
+# Button that ends the bot's use of one secret.
+phone-bots-secret-revoke = Revoke
+
+# Question before Revoke.
+# $entry is the Vault entry's name.
+phone-bots-secret-revoke-confirm = Stop the bot using { $entry }? Sharing it again needs the Mac.
+
+# Shown after a Revoke.
+# $entry is the Vault entry's name.
+phone-bots-secret-revoked = Revoked { $entry }

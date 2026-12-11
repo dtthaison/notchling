@@ -224,6 +224,10 @@ pub fn fetched_reader(projects: PathBuf) -> crate::bots_personal_ops::runner::Fe
 }
 
 pub fn bind_routines(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
+    if let Some(embed) = wired.embed.get() {
+        let weak = Arc::downgrade(embed);
+        personal.bind_recall(Arc::new(move || weak.upgrade()?.recall_embed()));
+    }
     personal.bind_fetched(fetched_reader(layout.claude_dir.join("projects")));
     let inbox = wired.inbox.clone();
     personal.bind_notify(Arc::new(move |n| {

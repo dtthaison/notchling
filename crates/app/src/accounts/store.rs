@@ -390,6 +390,14 @@ impl Accounts {
         });
     }
 
+    pub fn github_call(&self, request: &crate::acting::Request) -> Result<Value, String> {
+        self.call(&Call {
+            op: request.op,
+            args: request.args.clone(),
+        })
+        .map_err(|e| message(&e))
+    }
+
     pub fn refresh_endpoints(&self) {
         if let Ok(v) = self.call(&Call::agent_endpoints()) {
             let list = parse_endpoints(&v);

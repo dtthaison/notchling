@@ -45,6 +45,8 @@ fn rig() -> (Root, Ops) {
 }
 
 const READS: &[&str] = &[
+    ops::GITHUB_APP_GET,
+    ops::GITHUB_PERMISSIONS,
     ops::DELEGATE_QUOTA_STATUS,
     ops::BOTS_PUBLISHES,
     ops::BOTS_CHECKS,
@@ -129,6 +131,8 @@ const READS: &[&str] = &[
     ops::BOTS_REMINDERS,
     ops::BOTS_MEMORY_EPISODES,
     ops::BOTS_MEMORY_EPISODE_GET,
+    ops::BOTS_MEMORY_SEARCH,
+    ops::BOTS_MEMORY_NOTES,
     ops::BOTS_SKILLS,
     ops::BOTS_SKILL_GET,
     ops::DELIVERY_METRICS,
@@ -155,6 +159,8 @@ const READS: &[&str] = &[
 ];
 
 const ACTS: &[&str] = &[
+    ops::GITHUB_APP_CHECK,
+    ops::GITHUB_APP_REQUEST,
     ops::BOTS_SKILL_PREVIEW,
     ops::PROJECTS_SET,
     ops::BOTS_SAY,
@@ -171,6 +177,9 @@ const ACTS: &[&str] = &[
     ops::BOTS_PERSONAL_INSTALL_REQUEST,
     ops::BOTS_ROUTINE_SET,
     ops::BOTS_MEMORY_EPISODE_FORGET,
+    ops::BOTS_MEMORY_REBUILD,
+    ops::BOTS_MEMORY_NOTES_SET,
+    ops::BOTS_MEMORY_FORGET,
     ops::BOTS_REMINDER_ADD,
     ops::BOTS_REMINDER_CANCEL,
     ops::DELIVERY_TRAIN_HOLD,
