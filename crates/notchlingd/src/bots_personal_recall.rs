@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use notchling_engine::bots::personal::episodes::{Episode, Episodes};
@@ -26,7 +25,7 @@ const EMBED_BACKOFF_MS: i64 = 600_000;
 pub struct RecallState {
     source: OnceLock<RecallSource>,
     boot: String,
-    searches: Mutex<HashMap<String, usize>>,
+    searching: Mutex<()>,
     embed_after: Mutex<i64>,
 }
 
@@ -39,7 +38,7 @@ impl Default for RecallState {
         RecallState {
             source: OnceLock::new(),
             boot: format!("{}-{nanos}", std::process::id()),
-            searches: Mutex::new(HashMap::new()),
+            searching: Mutex::new(()),
             embed_after: Mutex::new(0),
         }
     }
@@ -153,9 +152,7 @@ impl PersonalOps {
         let marks = r.read_marks(&[run]);
         let _ = r.end_run(run);
         let _ = r.forget_reads(&[run]);
-        if let Ok(mut counts) = self.recall_state.searches.lock() {
-            counts.remove(run);
-        }
+        let _ = r.forget_searches(&[run]);
         marks
     }
 
@@ -205,31 +202,28 @@ impl PersonalOps {
             Some(run) if caller.tier == Tier::App => vec![run.to_string()],
             _ => self.live_runs(&home),
         };
+        let _held = self
+            .recall_state
+            .searching
+            .lock()
+            .map_err(|_| ApiError::internal("lock"))?;
+        let r = Recall::new(&home);
+        if runs
+            .iter()
+            .any(|run| r.searches(run) >= recall::MAX_SEARCHES)
         {
-            let counts = self
-                .recall_state
-                .searches
-                .lock()
-                .map_err(|_| ApiError::internal("lock"))?;
-            if runs
-                .iter()
-                .any(|r| counts.get(r).copied().unwrap_or(0) >= recall::MAX_SEARCHES)
-            {
-                return Err(
-                    ApiError::new(ErrorCode::Forbidden, t::bots::assistant_recall_cap())
-                        .with_reason("cap_searches"),
-                );
-            }
+            return Err(
+                ApiError::new(ErrorCode::Forbidden, t::bots::assistant_recall_cap())
+                    .with_reason("cap_searches"),
+            );
         }
         let embed = self.recall_embed();
         let found = Recall::search_in(self.recall_view(&home), query, since, embed.as_deref());
-        let r = Recall::new(&home);
         for run in &runs {
             r.note_read(run, &found.marks, (self.now)())
                 .map_err(|e| recall_refused(&e))?;
-            if let Ok(mut counts) = self.recall_state.searches.lock() {
-                *counts.entry(run.clone()).or_default() += 1;
-            }
+            r.count_search(run, (self.now)())
+                .map_err(|e| recall_refused(&e))?;
         }
         let hits: Vec<Value> = found
             .hits
@@ -269,8 +263,18 @@ impl PersonalOps {
             Some(c) => c.to_string(),
             None => self.chat_now(&home)?,
         };
-        let text = Threads::new(&home).get(&chat);
-        Ok(json!({"bot": home.bot(), "chat": chat, "text": text, "max": threads::MAX_CHARS}))
+        let threads = Threads::new(&home);
+        let text = threads.get(&chat);
+        let marks = threads.marks(&chat);
+        let r = Recall::new(&home);
+        for run in self.live_runs(&home) {
+            r.note_read(&run, &marks, (self.now)())
+                .map_err(|e| recall_refused(&e))?;
+        }
+        Ok(
+            json!({"bot": home.bot(), "chat": chat, "text": recall::frame_marked(&text, &marks),
+            "marks": marks, "max": threads::MAX_CHARS}),
+        )
     }
 
     fn notes_set(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

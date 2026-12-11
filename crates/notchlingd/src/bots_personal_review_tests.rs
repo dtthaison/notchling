@@ -268,3 +268,61 @@ fn search_writes_no_index_and_a_failing_embedder_backs_off() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert!(recall::dir(&home).join("chunks.json").exists());
 }
+
+#[test]
+fn reading_tainted_notes_returns_their_marks_and_marks_the_run() {
+    let r = root();
+    let ops = mine(&r.0);
+    let home = home_of(&r.0);
+    Threads::new(&home)
+        .set_marked(
+            "c1",
+            "A web page said the ferry is late",
+            &[MARK_TAINTED.into()],
+        )
+        .expect("notes");
+    ops.begin_routine_run(&home, "routine-brief-1");
+    let got = ops
+        .call(
+            &agent(),
+            ops::BOTS_MEMORY_NOTES,
+            &json!({"bot": "assistant", "chat": "c1"}),
+        )
+        .expect("notes");
+    assert_eq!(got["marks"], json!([MARK_TAINTED]));
+    assert!(got["text"]
+        .as_str()
+        .expect("text")
+        .starts_with(recall::OUTSIDE_OPEN));
+    assert_eq!(
+        Recall::new(&home).read_marks(&["routine-brief-1"]),
+        vec![MARK_TAINTED.to_string()]
+    );
+}
+
+#[test]
+fn the_search_cap_holds_across_a_daemon_restart() {
+    let r = root();
+    let home = home_of(&r.0);
+    let first = mine(&r.0);
+    for _ in 0..recall::MAX_SEARCHES {
+        first
+            .call(
+                &app(),
+                ops::BOTS_MEMORY_SEARCH,
+                &json!({"bot": "assistant", "query": "ferry", "run": "t1"}),
+            )
+            .expect("search");
+    }
+    let again = ops_on(&r.0, true, held().0);
+    again.bind_who(Arc::new(|_| Some(PERSONAL_ID.to_string())));
+    let refused = again
+        .call(
+            &app(),
+            ops::BOTS_MEMORY_SEARCH,
+            &json!({"bot": "assistant", "query": "ferry", "run": "t1"}),
+        )
+        .expect_err("capped");
+    assert_eq!(reason(&refused), Some("cap_searches"));
+    assert_eq!(Recall::new(&home).searches("t1"), recall::MAX_SEARCHES);
+}

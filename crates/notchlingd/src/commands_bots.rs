@@ -644,7 +644,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot memory search",
         "notchling bot memory search <bot> <query> [--since <ms>] [--run <id>] [--org <organization>] [--json] [--socket <path>]",
-        "search a personal bot's own recall index of episodes and memory entries: at most 8 hits, each with its marks; a tainted hit comes back framed as outside data and marks the run that reads it",
+        "search a personal bot's own recall index of episodes and memory entries: at most 8 hits, each with its marks; a tainted hit comes back framed as outside data and marks the runs Notchling sees reading it (the running turn and routine runs; --run counts only from the app)",
         &[read("bots.memory.search")],
         "none",
         true,
@@ -664,7 +664,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot memory notes",
         "notchling bot memory notes <bot> [--chat <id>] [--org <organization>] [--json] [--socket <path>]",
-        "the notes a personal bot keeps for one conversation, the current one by default",
+        "the notes a personal bot keeps for one conversation, the current one by default, with their marks; tainted notes come back framed as outside data and mark the runs that read them",
         &[read("bots.memory.notes")],
         "none",
         true,
@@ -674,7 +674,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot memory notes set",
         "notchling bot memory notes set <bot> <text> [--chat <id>] [--org <organization>] [--json] [--socket <path>]",
-        "replace the notes a personal bot keeps for one conversation, at most 1,500 characters; empty text clears them",
+        "replace the notes a personal bot keeps for one conversation, at most 1,500 characters; empty text clears them; from an agent whose run read outside data it asks on a card first",
         &[acts("bots.memory.notes.set")],
         "none",
         true,

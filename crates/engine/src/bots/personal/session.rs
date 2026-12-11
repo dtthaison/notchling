@@ -184,18 +184,14 @@ impl Conversation {
     }
 
     pub fn scrub(&mut self, matches: &dyn Fn(&str) -> bool) -> Result<usize, TurnError> {
-        let all: Vec<Turn> = self
-            .turns
-            .iter()
-            .filter(|t| t.state != TurnState::Running)
-            .cloned()
-            .collect();
+        let all: Vec<Turn> = self.turns.clone();
         let mut gone = 0;
         let mut plain: std::collections::HashMap<String, Turn> = std::collections::HashMap::new();
         for t in all {
-            if matches(&t.text) || matches(&t.reply) {
+            let running = t.state == TurnState::Running;
+            if !running && (matches(&t.text) || matches(&t.reply)) {
                 gone += self.forget_turns(&t.id, 1)?;
-            } else if t.sent != t.text {
+            } else if t.sent != t.text && matches(&t.sent) {
                 let mut p = t.clone();
                 p.sent = p.text.clone();
                 plain.insert(p.id.clone(), p);

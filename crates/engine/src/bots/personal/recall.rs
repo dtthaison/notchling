@@ -25,6 +25,9 @@ const INDEX_FILE: &str = "chunks.json";
 const READS_FILE: &str = "reads.jsonl";
 const ACTIVE_DIR: &str = "active";
 const READS_KEEP: usize = 2000;
+const FULL_FILE: &str = "full";
+const SEARCHES_FILE: &str = "searches.json";
+pub const SEARCHES_KEEP: usize = 500;
 const RRF_K: f64 = 60.0;
 
 pub trait RecallEmbed: Send + Sync {
@@ -228,6 +231,13 @@ pub fn render_auto(hits: &[Hit], day: &dyn Fn(i64) -> String) -> String {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Searched {
+    run: String,
+    at: i64,
+    n: usize,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct ReadRow {
     run: String,
     at: i64,
@@ -261,10 +271,25 @@ impl Recall {
             .unwrap_or_default()
     }
 
+    pub fn full(&self) -> bool {
+        self.dir.join(FULL_FILE).exists()
+    }
+
     fn save(&self, chunks: &[Chunk]) -> Result<(), RecallError> {
+        let (_, bytes, full) = self.fit(chunks)?;
+        std::fs::create_dir_all(&self.dir)?;
+        if full {
+            write_atomic(&self.dir.join(FULL_FILE), b"1")?;
+        }
+        write_atomic(&self.dir.join(INDEX_FILE), &bytes)?;
+        Ok(())
+    }
+
+    fn fit(&self, chunks: &[Chunk]) -> Result<(Vec<Chunk>, Vec<u8>, bool), RecallError> {
         let mut chunks = chunks.to_vec();
         let mut bytes = serde_json::to_vec(&chunks).map_err(|e| RecallError::Io(e.to_string()))?;
-        if bytes.len() > self.cap {
+        let full = bytes.len() > self.cap;
+        if full {
             for c in chunks.iter_mut() {
                 c.model = None;
                 c.vector = None;
@@ -283,9 +308,7 @@ impl Recall {
             chunks.truncate(keep);
             bytes = serde_json::to_vec(&chunks).map_err(|e| RecallError::Io(e.to_string()))?;
         }
-        std::fs::create_dir_all(&self.dir)?;
-        write_atomic(&self.dir.join(INDEX_FILE), &bytes)?;
-        Ok(())
+        Ok((chunks, bytes, full))
     }
 
     fn fresh(&self, docs: &[SourceDoc]) -> (Vec<Chunk>, usize, usize, usize) {
@@ -338,6 +361,20 @@ impl Recall {
         embed: Option<&dyn RecallEmbed>,
     ) -> Result<Synced, RecallError> {
         let (mut out, added, removed, before) = self.fresh(docs);
+        if self.full() {
+            let (kept, bytes, _) = self.fit(&out)?;
+            let key = |c: &Chunk| (c.kind.clone(), c.source.clone(), c.hash.clone());
+            let was: BTreeSet<_> = self.chunks().iter().map(key).collect();
+            if kept.iter().map(key).collect::<BTreeSet<_>>() != was {
+                write_atomic(&self.dir.join(INDEX_FILE), &bytes)?;
+            }
+            return Ok(Synced {
+                added,
+                removed,
+                chunks: kept.len(),
+                failed: false,
+            });
+        }
         let mut embedded = false;
         let mut failed = false;
         if let Some(e) = embed {
@@ -382,6 +419,7 @@ impl Recall {
     }
 
     pub fn clear(&self) -> Result<(), RecallError> {
+        let _ = std::fs::remove_file(self.dir.join(FULL_FILE));
         match std::fs::remove_file(self.dir.join(INDEX_FILE)) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -590,7 +628,7 @@ impl Recall {
 
     pub fn begin_run(&self, run: &str, boot: &str) -> Result<(), RecallError> {
         std::fs::create_dir_all(self.dir.join(ACTIVE_DIR))?;
-        std::fs::write(self.run_file(run), format!("{boot}\n{run}"))?;
+        write_atomic(&self.run_file(run), format!("{boot}\n{run}").as_bytes())?;
         Ok(())
     }
 
@@ -603,9 +641,10 @@ impl Recall {
             let text = std::fs::read_to_string(f.path()).unwrap_or_default();
             match text.split_once('\n') {
                 Some((b, run)) if b == boot && !run.is_empty() => out.push(run.to_string()),
-                _ => {
+                Some((b, run)) if !b.is_empty() && !run.is_empty() => {
                     let _ = std::fs::remove_file(f.path());
                 }
+                _ => {}
             }
         }
         out.sort();
@@ -626,6 +665,65 @@ impl Recall {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e.into()),
         }
+    }
+
+    fn searched_rows(&self) -> Vec<Searched> {
+        std::fs::read(self.dir.join(SEARCHES_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    fn write_searched(&self, rows: &[Searched]) -> Result<(), RecallError> {
+        let bytes = serde_json::to_vec(rows).map_err(|e| RecallError::Io(e.to_string()))?;
+        std::fs::create_dir_all(&self.dir)?;
+        write_atomic(&self.dir.join(SEARCHES_FILE), &bytes)?;
+        Ok(())
+    }
+
+    pub fn searches(&self, run: &str) -> usize {
+        self.searched_rows()
+            .iter()
+            .find(|r| r.run == run)
+            .map_or(0, |r| r.n)
+    }
+
+    pub fn count_search(&self, run: &str, at: i64) -> Result<usize, RecallError> {
+        let mut rows = self.searched_rows();
+        let n = match rows.iter_mut().find(|r| r.run == run) {
+            Some(r) => {
+                r.n += 1;
+                r.at = at;
+                r.n
+            }
+            None => {
+                rows.push(Searched {
+                    run: run.to_string(),
+                    at,
+                    n: 1,
+                });
+                1
+            }
+        };
+        if rows.len() > SEARCHES_KEEP {
+            rows.sort_by_key(|r| std::cmp::Reverse(r.at));
+            rows.truncate(SEARCHES_KEEP);
+        }
+        self.write_searched(&rows)?;
+        Ok(n)
+    }
+
+    pub fn forget_searches(&self, runs: &[&str]) -> Result<(), RecallError> {
+        let rows = self.searched_rows();
+        let kept: Vec<Searched> = rows
+            .iter()
+            .filter(|r| !runs.contains(&r.run.as_str()))
+            .cloned()
+            .collect();
+        if kept.len() != rows.len() {
+            self.write_searched(&kept)?;
+        }
+        Ok(())
     }
 
     pub fn read_marks(&self, runs: &[&str]) -> Vec<String> {
