@@ -322,6 +322,11 @@ pub mod ops {
     pub const BOTS_MEMORY_EPISODES: &str = "bots.memory.episodes";
     pub const BOTS_MEMORY_EPISODE_GET: &str = "bots.memory.episode.get";
     pub const BOTS_MEMORY_EPISODE_FORGET: &str = "bots.memory.episode.forget";
+    pub const BOTS_MEMORY_SEARCH: &str = "bots.memory.search";
+    pub const BOTS_MEMORY_REBUILD: &str = "bots.memory.rebuild";
+    pub const BOTS_MEMORY_NOTES: &str = "bots.memory.notes";
+    pub const BOTS_MEMORY_NOTES_SET: &str = "bots.memory.notes.set";
+    pub const BOTS_MEMORY_FORGET: &str = "bots.memory.forget";
     pub const DELIVERY_METRICS: &str = "delivery.metrics";
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";

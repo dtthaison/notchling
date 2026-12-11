@@ -72,6 +72,33 @@ pub fn read_day(home: &BotHome, day: &str) -> Vec<Step> {
         .collect()
 }
 
+pub fn scrub(home: &BotHome, matches: &dyn Fn(&str) -> bool) -> io::Result<usize> {
+    let mut gone = 0;
+    for day in days(home) {
+        let steps = read_day(home, &day);
+        let kept: Vec<&Step> = steps.iter().filter(|s| !matches(&s.label)).collect();
+        if kept.len() == steps.len() {
+            continue;
+        }
+        gone += steps.len() - kept.len();
+        let path = dir(home).join(format!("{day}.jsonl"));
+        if kept.is_empty() {
+            std::fs::remove_file(&path)?;
+            continue;
+        }
+        let mut text = String::new();
+        for s in kept {
+            text.push_str(
+                &serde_json::to_string(s)
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
+            );
+            text.push('\n');
+        }
+        super::home::write_atomic(&path, text.as_bytes())?;
+    }
+    Ok(gone)
+}
+
 pub fn valid_day(day: &str) -> bool {
     let b = day.as_bytes();
     b.len() == 10
