@@ -703,7 +703,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "bot memory forget",
-        "notchling bot memory forget <bot> (--about <text> | --all) [--dry-run] [--org <organization>] [--json] [--socket <path>]",
+        "notchling bot memory forget <bot> [--about <text>] [--all] [--dry-run] [--org <organization>] [--json] [--socket <path>]",
         "forget every memory entry, episode and conversation note of a personal bot that mentions a topic, or all of them; its recall index follows; from an agent it asks on a card",
         &[acts("bots.memory.forget")],
         "request",
