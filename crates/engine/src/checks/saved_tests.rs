@@ -54,7 +54,6 @@ fn saved_is_the_median_minus_each_fix_turn() {
     assert_eq!(e.tokens, 80_000 + 90_000);
     assert_eq!(e.fixes, 3);
     assert!(e.estimate);
-    assert_eq!(e.method, METHOD);
 }
 
 #[test]
@@ -91,4 +90,15 @@ fn the_store_keeps_the_newest_samples_per_project() {
     assert_eq!(h.ci_fixes[0].tokens, 5);
     assert_eq!(h.gate_fixes, vec![at(0, 7)]);
     assert_eq!(store.history("/other"), History::default());
+}
+
+#[test]
+fn a_corrupt_file_is_kept_and_refuses_writes() {
+    let dir = temp("corrupt");
+    std::fs::create_dir_all(dir.join("checks")).unwrap();
+    std::fs::write(dir.join(FILE), b"{not json").unwrap();
+    let store = SavedStore::new(&dir);
+    assert!(store.record("/p", Kind::GateFix, at(0, 1)).is_err());
+    assert_eq!(std::fs::read(dir.join(FILE)).unwrap(), b"{not json");
+    assert_eq!(store.history("/p"), History::default());
 }

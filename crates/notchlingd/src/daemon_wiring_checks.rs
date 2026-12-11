@@ -54,6 +54,12 @@ impl Wired {
                 .map_err(|e| e.message)
         }));
         let every = self.every.clone();
+        checks.link_idle(Arc::new(move |row| {
+            every.agents(now_ms()).iter().any(|a| {
+                a.id == row && a.group == notchling_engine::sessions::AgentGroup::Completed
+            })
+        }));
+        let every = self.every.clone();
         checks.link_turn_tokens(Arc::new(move |row| {
             let path = every
                 .agents(now_ms())

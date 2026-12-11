@@ -8,7 +8,6 @@ pub const MIN_HISTORY: usize = 3;
 pub const MAX_SAMPLES: usize = 200;
 pub const MAX_PROJECTS: usize = 2_000;
 pub const WEEK_MS: i64 = 7 * 86_400_000;
-pub const METHOD: &str = "median tokens of a fix-after-CI-failure turn in this project, minus the tokens of each gate fix turn, summed over the last 7 days";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,7 +32,6 @@ pub struct Estimate {
     pub fixes: usize,
     pub baseline: u64,
     pub estimate: bool,
-    pub method: &'static str,
 }
 
 pub fn median(values: &[u64]) -> Option<u64> {
@@ -78,7 +76,6 @@ pub fn estimate(history: &History, now_ms: i64) -> Option<Estimate> {
         fixes: recent.len(),
         baseline,
         estimate: true,
-        method: METHOD,
     })
 }
 
@@ -109,21 +106,25 @@ impl SavedStore {
         }
     }
 
-    fn read(&self) -> BTreeMap<String, History> {
-        std::fs::read(&self.path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+    fn read(&self) -> Result<BTreeMap<String, History>, String> {
+        match std::fs::read(&self.path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(e) => Err(e.to_string()),
+        }
     }
 
     pub fn history(&self, project: &str) -> History {
         let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        self.read().remove(project).unwrap_or_default()
+        self.read()
+            .ok()
+            .and_then(|mut rows| rows.remove(project))
+            .unwrap_or_default()
     }
 
     pub fn record(&self, project: &str, kind: Kind, sample: Sample) -> Result<(), String> {
         let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut rows = self.read();
+        let mut rows = self.read()?;
         if !rows.contains_key(project) && rows.len() >= MAX_PROJECTS {
             return Err("too many projects with saved-token history".to_string());
         }

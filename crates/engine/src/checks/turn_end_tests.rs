@@ -87,24 +87,25 @@ fn a_codex_rollout_that_completes_its_turn_ends_once() {
     append(&path, META);
     append(&path, STARTED);
     let mut watch = TurnWatch::default();
-    assert!(watch.step(&[codex(&path)]).is_empty());
+    assert!(watch.step(&[codex(&path)], &no_marks()).is_empty());
     append(&path, MESSAGE);
-    assert!(watch.step(&[codex(&path)]).is_empty());
+    assert!(watch.step(&[codex(&path)], &no_marks()).is_empty());
     append(&path, COMPLETE);
-    let ended = watch.step(&[codex(&path)]);
+    let ended = watch.step(&[codex(&path)], &no_marks());
     assert_eq!(
         ended,
         vec![Ended {
             row: "codex:0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b".to_string(),
             tool: TurnTool::Codex,
             cwd: "/work/app".to_string(),
+            aborted: false,
         }]
     );
-    assert!(watch.step(&[codex(&path)]).is_empty());
+    assert!(watch.step(&[codex(&path)], &no_marks()).is_empty());
     append(&path, STARTED);
-    assert!(watch.step(&[codex(&path)]).is_empty());
+    assert!(watch.step(&[codex(&path)], &no_marks()).is_empty());
     append(&path, ABORTED);
-    assert_eq!(watch.step(&[codex(&path)]).len(), 1);
+    assert_eq!(watch.step(&[codex(&path)], &no_marks()).len(), 1);
 }
 
 #[test]
@@ -115,55 +116,59 @@ fn a_session_already_idle_at_the_first_look_never_ends_a_turn() {
     append(&path, STARTED);
     append(&path, COMPLETE);
     let mut watch = TurnWatch::default();
-    assert!(watch.step(&[codex(&path)]).is_empty());
-    assert!(watch.step(&[codex(&path)]).is_empty());
+    assert!(watch.step(&[codex(&path)], &no_marks()).is_empty());
+    assert!(watch.step(&[codex(&path)], &no_marks()).is_empty());
 }
 
 #[test]
 fn a_working_row_at_the_first_look_ends_its_turn_after_priming() {
     let mut watch = TurnWatch::default();
-    assert!(watch.step(&[agy("a1", true)]).is_empty());
-    let ended = watch.step(&[agy("a1", false)]);
+    assert!(watch.step(&[agy("a1", true)], &no_marks()).is_empty());
+    let ended = watch.step(&[agy("a1", false)], &no_marks());
     assert_eq!(
         ended,
         vec![Ended {
             row: "agy:a1".to_string(),
             tool: TurnTool::Antigravity,
             cwd: "/work/app".to_string(),
+            aborted: false,
         }]
     );
-    assert!(watch.step(&[agy("a1", false)]).is_empty());
+    assert!(watch.step(&[agy("a1", false)], &no_marks()).is_empty());
 }
 
 #[test]
 fn an_antigravity_session_that_drops_out_of_the_list_does_not_end_a_turn() {
     let mut watch = TurnWatch::default();
-    watch.step(&[agy("a1", true), agy("a2", true)]);
-    let ended = watch.step(&[agy("a2", false)]);
+    watch.step(&[agy("a1", true), agy("a2", true)], &no_marks());
+    let ended = watch.step(&[agy("a2", false)], &no_marks());
     assert_eq!(ended.len(), 1);
     assert_eq!(ended[0].row, "agy:a2");
-    assert!(watch.step(&[agy("a1", false)]).is_empty());
+    assert!(watch.step(&[agy("a1", false)], &no_marks()).is_empty());
 }
 
 #[test]
 fn waiting_for_input_holds_the_turn_open_until_it_completes() {
     let mut watch = TurnWatch::default();
     let mut waiting = agy("a1", true);
-    watch.step(&[waiting.clone()]);
+    watch.step(&[waiting.clone()], &no_marks());
     waiting.group = AgentGroup::NeedsInput;
-    assert!(watch.step(&[waiting]).is_empty());
-    assert_eq!(watch.step(&[agy("a1", false)]).len(), 1);
+    assert!(watch.step(&[waiting], &no_marks()).is_empty());
+    assert_eq!(watch.step(&[agy("a1", false)], &no_marks()).len(), 1);
 }
 
 #[test]
 fn claude_rows_and_rows_without_a_folder_are_left_to_the_stop_hook() {
     let mut watch = TurnWatch::default();
     let mut no_cwd = agy("a3", true);
-    watch.step(&[claude("s1", AgentGroup::Working), no_cwd.clone()]);
+    watch.step(
+        &[claude("s1", AgentGroup::Working), no_cwd.clone()],
+        &no_marks(),
+    );
     no_cwd.group = AgentGroup::Completed;
     no_cwd.cwd = String::new();
     assert!(watch
-        .step(&[claude("s1", AgentGroup::Completed), no_cwd])
+        .step(&[claude("s1", AgentGroup::Completed), no_cwd], &no_marks())
         .is_empty());
 }
 
@@ -202,13 +207,97 @@ fn a_codex_turn_costs_the_growth_of_its_total_tokens() {
         COMPLETE.to_string(),
     ]
     .join("\n");
-    assert_eq!(codex_turn_tokens(&two_turns), Some(15_500));
+    assert_eq!(codex_turn_tokens(&two_turns, true), Some(15_500));
     let first = [META.to_string(), STARTED.to_string(), tokens(12_000)].join("\n");
-    assert_eq!(codex_turn_tokens(&first), Some(12_000));
+    assert_eq!(codex_turn_tokens(&first, true), Some(12_000));
     let no_count = [META, STARTED, MESSAGE, COMPLETE].join("\n");
-    assert_eq!(codex_turn_tokens(&no_count), None);
-    assert_eq!(codex_turn_tokens(&tokens(5)), None);
-    assert_eq!(codex_turn_tokens("{cut line\nnot json"), None);
+    assert_eq!(codex_turn_tokens(&no_count, true), None);
+    assert_eq!(codex_turn_tokens(&tokens(5), true), None);
+    assert_eq!(codex_turn_tokens("{cut line\nnot json", true), None);
+}
+
+#[test]
+fn a_cut_tail_without_the_previous_count_has_no_turn_tokens() {
+    let cut = [STARTED.to_string(), tokens(900_000), COMPLETE.to_string()].join("\n");
+    assert_eq!(codex_turn_tokens(&cut, false), None);
+    assert_eq!(codex_turn_tokens(&cut, true), Some(900_000));
+    let reaches = [tokens(880_000), STARTED.to_string(), tokens(900_000)].join("\n");
+    assert_eq!(codex_turn_tokens(&reaches, false), Some(20_000));
+}
+
+fn no_marks() -> BTreeMap<String, Mark> {
+    BTreeMap::new()
+}
+
+fn marks(row: &str, at: u64, aborted: bool) -> BTreeMap<String, Mark> {
+    [(row.to_string(), Mark { at, aborted })]
+        .into_iter()
+        .collect()
+}
+
+#[test]
+fn a_turn_shorter_than_a_look_ends_by_its_transcript_mark() {
+    let mut watch = TurnWatch::default();
+    let idle = agy("a1", false);
+    assert!(watch
+        .step(std::slice::from_ref(&idle), &marks("agy:a1", 100, false))
+        .is_empty());
+    assert!(watch
+        .step(std::slice::from_ref(&idle), &marks("agy:a1", 100, false))
+        .is_empty());
+    let ended = watch.step(std::slice::from_ref(&idle), &marks("agy:a1", 250, false));
+    assert_eq!(ended.len(), 1);
+    assert!(!ended[0].aborted);
+    let stopped = watch.step(std::slice::from_ref(&idle), &marks("agy:a1", 400, true));
+    assert_eq!(stopped.len(), 1);
+    assert!(stopped[0].aborted);
+    let mut busy = idle.clone();
+    busy.group = AgentGroup::Working;
+    assert!(watch.step(&[busy], &marks("agy:a1", 500, false)).is_empty());
+}
+
+#[test]
+fn the_first_mark_of_a_known_row_ends_its_first_turn() {
+    let mut watch = TurnWatch::default();
+    let idle = agy("a1", false);
+    watch.step(std::slice::from_ref(&idle), &no_marks());
+    assert_eq!(watch.step(&[idle], &marks("agy:a1", 10, false)).len(), 1);
+}
+
+#[test]
+fn rows_of_other_machines_are_never_gated_here() {
+    let mut watch = TurnWatch::default();
+    let mut remote = agy("a1", true);
+    remote.node = Some(crate::sessions::NodeRef {
+        id: "m1".to_string(),
+        name: "m1".to_string(),
+        online: true,
+    });
+    watch.step(&[remote.clone()], &no_marks());
+    remote.group = AgentGroup::Completed;
+    assert!(watch.step(&[remote], &no_marks()).is_empty());
+}
+
+#[test]
+fn working_rows_are_kept_past_the_cap() {
+    let mut watch = TurnWatch::default();
+    let mut rows: Vec<Agent> = (0..MAX_WATCHED)
+        .map(|n| agy(&format!("idle{n:04}"), false))
+        .collect();
+    rows.push(agy("zz-busy", true));
+    watch.step(&rows, &no_marks());
+    let ended = watch.step(&[agy("zz-busy", false)], &no_marks());
+    assert_eq!(ended.len(), 1);
+}
+
+#[test]
+fn the_last_turn_end_names_its_place_and_kind() {
+    assert_eq!(last_turn_end(b"nothing"), None);
+    let done = format!("{STARTED}\n{COMPLETE}\n");
+    let (at, aborted) = last_turn_end(done.as_bytes()).unwrap();
+    assert!(!aborted && at > STARTED.len());
+    let stop = format!("{COMPLETE}\n{STARTED}\n{ABORTED}\n");
+    assert!(last_turn_end(stop.as_bytes()).unwrap().1);
 }
 
 #[test]

@@ -49,6 +49,8 @@ pub struct Gate {
     pub(crate) room: OnceLock<Arc<dyn Room>>,
     pub(crate) feed: OnceLock<crate::checks_turn_end::Feed>,
     pub(crate) turn_tokens: OnceLock<crate::checks_turn_end::TurnTokens>,
+    pub(crate) idle: OnceLock<crate::checks_turn_end::Idle>,
+    pub(crate) feed_wait: OnceLock<Duration>,
     pub(crate) fed: Mutex<std::collections::HashSet<String>>,
     pub(crate) saved: Option<SavedStore>,
 }
@@ -469,7 +471,6 @@ impl ChecksOps {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         let mut reply = json!({"projects": projects, "last": last, "cards": cards});
-        self.add_saved(&mut reply);
         if let Some(slot) = self.slot() {
             reply["slot"] = json!(slot);
         }

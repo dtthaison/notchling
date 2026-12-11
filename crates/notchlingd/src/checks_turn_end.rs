@@ -1,24 +1,32 @@
 use crate::checks_gate::{project_of, GATE_WAIT};
 use crate::checks_ops::ChecksOps;
 use notchling_engine::checks::gate::{Outcome, PassReason, ProjectGate};
-use notchling_engine::checks::saved::{estimate, Kind, Sample};
-use notchling_engine::checks::turn_end::{feedback_text, Ended, TurnTool, TurnWatch};
+use notchling_engine::checks::saved::{Kind, Sample};
+use notchling_engine::checks::turn_end::{
+    codex_turn_tokens, feedback_text, last_turn_end, Ended, Mark, TurnTool, TurnWatch,
+};
 use notchling_engine::sessions::Agent;
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
-use std::path::Path;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::time::Duration;
 
 pub const WATCH_EVERY: Duration = Duration::from_secs(3);
 pub const MAX_TURN_RUNS: usize = 8;
 pub const MAX_FED: usize = 512;
+pub const MAX_PENDING: usize = 64;
+pub const MAX_MARKS: usize = 256;
+pub const FEED_WAIT: Duration = Duration::from_secs(10);
+pub const TAIL_BYTES: u64 = 262_144;
 const FEEDBACK_ERROR: &str = "feedback is {\"codex\" or \"antigravity\": true or false}";
 
 pub type Feed = Arc<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
 pub type TurnTokens = Arc<dyn Fn(&str) -> Option<u64> + Send + Sync>;
 pub type Agents = Arc<dyn Fn() -> Vec<Agent> + Send + Sync>;
+pub type Idle = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 pub fn set_feedback(gate: &mut ProjectGate, arg: Option<&Value>) -> Result<(), ApiError> {
     let tools = match arg {
@@ -43,31 +51,133 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+pub struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[derive(Default)]
+pub struct Inflight {
+    running: Arc<AtomicUsize>,
+    pending: VecDeque<Ended>,
+}
+
+impl Inflight {
+    pub fn running(&self) -> usize {
+        self.running.load(Ordering::SeqCst)
+    }
+
+    pub fn pending(&self) -> usize {
+        self.pending.len()
+    }
+
+    pub fn take(&mut self, ended: Vec<Ended>) -> Vec<(Ended, Slot)> {
+        for turn in ended {
+            self.pending.retain(|t| t.row != turn.row);
+            if self.pending.len() >= MAX_PENDING {
+                self.pending.pop_front();
+            }
+            self.pending.push_back(turn);
+        }
+        let mut out = Vec::new();
+        while self.running() < MAX_TURN_RUNS {
+            let Some(turn) = self.pending.pop_front() else {
+                break;
+            };
+            self.running.fetch_add(1, Ordering::SeqCst);
+            out.push((turn, Slot(self.running.clone())));
+        }
+        out
+    }
+}
+
+#[derive(Default)]
+pub struct TurnMarks {
+    files: HashMap<PathBuf, (u64, Option<Mark>)>,
+}
+
+impl TurnMarks {
+    fn look(&mut self, path: &Path) -> Option<Mark> {
+        use std::io::{Read, Seek, SeekFrom};
+        let len = std::fs::metadata(path).ok()?.len();
+        let (seen, mark) = self.files.get(path).copied().unwrap_or((0, None));
+        if len == seen {
+            return mark;
+        }
+        let (seen, mark) = if len < seen { (0, None) } else { (seen, mark) };
+        let from = seen.max(len.saturating_sub(TAIL_BYTES));
+        let mut file = std::fs::File::open(path).ok()?;
+        file.seek(SeekFrom::Start(from)).ok()?;
+        let mut bytes = Vec::new();
+        file.take(len - from).read_to_end(&mut bytes).ok()?;
+        let mark = match last_turn_end(&bytes) {
+            Some((at, aborted)) => Some(Mark {
+                at: from + at as u64,
+                aborted,
+            }),
+            None => mark,
+        };
+        if self.files.len() >= MAX_MARKS && !self.files.contains_key(path) {
+            self.files.clear();
+        }
+        self.files.insert(path.to_path_buf(), (len, mark));
+        mark
+    }
+
+    pub fn update(&mut self, agents: &[Agent]) -> BTreeMap<String, Mark> {
+        agents
+            .iter()
+            .filter(|a| TurnTool::of(&a.id) == Some(TurnTool::Codex) && a.node.is_none())
+            .filter_map(|a| {
+                let path = a.transcript_path.as_deref()?;
+                Some((a.id.clone(), self.look(Path::new(path))?))
+            })
+            .collect()
+    }
+}
+
 impl ChecksOps {
     pub fn link_feed(&self, feed: Feed) {
         let _ = self.gate.feed.set(feed);
+    }
+
+    pub fn link_feed_wait(&self, wait: Duration) {
+        let _ = self.gate.feed_wait.set(wait);
+    }
+
+    pub fn link_idle(&self, idle: Idle) {
+        let _ = self.gate.idle.set(idle);
     }
 
     pub fn link_turn_tokens(&self, tokens: TurnTokens) {
         let _ = self.gate.turn_tokens.set(tokens);
     }
 
-    pub(crate) fn add_saved(&self, reply: &mut Value) {
-        let Some(store) = self.gate.saved.as_ref() else {
-            return;
-        };
-        let now = (self.clock)();
-        let Some(rows) = reply["projects"].as_array_mut() else {
-            return;
-        };
-        for row in rows {
-            let Some(project) = row["project"].as_str() else {
-                continue;
-            };
-            if let Some(saved) = estimate(&store.history(project), now) {
-                row["saved"] = json!(saved);
-            }
+    fn any_gate_on(&self) -> bool {
+        self.gate
+            .settings
+            .as_ref()
+            .is_some_and(|s| s.all().values().any(|g| g.on))
+    }
+
+    pub(crate) fn turn_tick(
+        &self,
+        watch: &mut TurnWatch,
+        marks: &mut TurnMarks,
+        agents: &dyn Fn() -> Vec<Agent>,
+    ) -> Vec<Ended> {
+        let acting = self.gate.link.get().is_some_and(|link| (link.acting)());
+        if !acting || !self.any_gate_on() {
+            *watch = TurnWatch::default();
+            *marks = TurnMarks::default();
+            return Vec::new();
         }
+        let rows = agents();
+        let seen = marks.update(&rows);
+        watch.step(&rows, &seen)
     }
 
     pub(crate) fn turn_ended(&self, ended: &Ended, wait: Duration) -> Option<Value> {
@@ -104,7 +214,7 @@ impl ChecksOps {
             self.record_fix(&project, session);
         }
         if let Outcome::Block { reason, .. } = &outcome {
-            if settings.feedback.contains(&ended.tool) {
+            if settings.feedback.contains(&ended.tool) && !ended.aborted {
                 self.send_failure(session, reason);
             }
         }
@@ -112,10 +222,24 @@ impl ChecksOps {
     }
 
     fn send_failure(&self, session: &str, reason: &str) {
-        let Some(feed) = self.gate.feed.get() else {
+        let (Some(feed), Some(idle)) = (self.gate.feed.get(), self.gate.idle.get()) else {
             return;
         };
-        if feed(session, &feedback_text(reason)).is_ok() {
+        if !idle(session) {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let (feed, row, text) = (feed.clone(), session.to_string(), feedback_text(reason));
+        let spawned = std::thread::Builder::new()
+            .name("checks-turn-feed".to_string())
+            .spawn(move || {
+                let _ = tx.send(feed(&row, &text));
+            });
+        if spawned.is_err() {
+            return;
+        }
+        let wait = self.gate.feed_wait.get().copied().unwrap_or(FEED_WAIT);
+        if let Ok(Ok(())) = rx.recv_timeout(wait) {
             let mut fed = lock(&self.gate.fed);
             if fed.len() >= MAX_FED {
                 fed.clear();
@@ -143,8 +267,6 @@ impl ChecksOps {
     }
 }
 
-pub const TAIL_BYTES: u64 = 262_144;
-
 pub fn codex_tail_tokens(path: &Path) -> Option<u64> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
@@ -153,44 +275,33 @@ pub fn codex_tail_tokens(path: &Path) -> Option<u64> {
         .ok()?;
     let mut tail = Vec::new();
     file.take(TAIL_BYTES).read_to_end(&mut tail).ok()?;
-    notchling_engine::checks::turn_end::codex_turn_tokens(&String::from_utf8_lossy(&tail))
+    codex_turn_tokens(&String::from_utf8_lossy(&tail), size <= TAIL_BYTES)
 }
 
 pub fn spawn_watch(checks: Weak<ChecksOps>, agents: Agents) {
-    let running = Arc::new(AtomicUsize::new(0));
     let _ = std::thread::Builder::new()
         .name("checks-turn-end".to_string())
         .spawn(move || {
             let mut watch = TurnWatch::default();
+            let mut marks = TurnMarks::default();
+            let mut inflight = Inflight::default();
             loop {
                 std::thread::sleep(WATCH_EVERY);
                 let Some(alive) = checks.upgrade() else {
                     return;
                 };
-                let on = alive.gate.link.get().is_some_and(|link| (link.acting)());
+                let ended = alive.turn_tick(&mut watch, &mut marks, &*agents);
                 drop(alive);
-                if !on {
-                    watch = TurnWatch::default();
-                    continue;
-                }
-                for ended in watch.step(&agents()) {
-                    if running.load(Ordering::SeqCst) >= MAX_TURN_RUNS {
-                        break;
-                    }
+                for (turn, slot) in inflight.take(ended) {
                     let checks = checks.clone();
-                    let count = running.clone();
-                    count.fetch_add(1, Ordering::SeqCst);
-                    let spawned = std::thread::Builder::new()
+                    let _ = std::thread::Builder::new()
                         .name("checks-turn-gate".to_string())
                         .spawn(move || {
+                            let _slot = slot;
                             if let Some(checks) = checks.upgrade() {
-                                checks.turn_ended(&ended, GATE_WAIT);
+                                checks.turn_ended(&turn, GATE_WAIT);
                             }
-                            count.fetch_sub(1, Ordering::SeqCst);
                         });
-                    if spawned.is_err() {
-                        running.fetch_sub(1, Ordering::SeqCst);
-                    }
                 }
             }
         });

@@ -46,26 +46,49 @@ pub struct Ended {
     pub row: String,
     pub tool: TurnTool,
     pub cwd: String,
+    pub aborted: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mark {
+    pub at: u64,
+    pub aborted: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Look {
+    working: bool,
+    mark: Option<u64>,
 }
 
 #[derive(Debug, Default)]
 pub struct TurnWatch {
-    working: BTreeMap<String, bool>,
+    rows: BTreeMap<String, Look>,
     primed: bool,
 }
 
 impl TurnWatch {
-    pub fn step(&mut self, agents: &[Agent]) -> Vec<Ended> {
+    pub fn step(&mut self, agents: &[Agent], marks: &BTreeMap<String, Mark>) -> Vec<Ended> {
         let mut ended = Vec::new();
-        let mut next = BTreeMap::new();
+        let mut working_rows = BTreeMap::new();
+        let mut idle_rows = BTreeMap::new();
         for agent in agents {
             let Some(tool) = TurnTool::of(&agent.id) else {
                 continue;
             };
-            let working = agent.group == AgentGroup::Working;
-            let was_working = self.working.get(&agent.id) == Some(&true);
+            if agent.node.is_some() {
+                continue;
+            }
+            let before = self.rows.get(&agent.id).copied();
+            let was_working = before.is_some_and(|b| b.working);
+            let mark = marks.get(&agent.id).copied();
+            let advanced = match (before.and_then(|b| b.mark), mark) {
+                (Some(old), Some(new)) => new.at > old,
+                (None, Some(_)) => before.is_some(),
+                _ => false,
+            };
             if self.primed
-                && was_working
+                && (was_working || advanced)
                 && agent.group == AgentGroup::Completed
                 && !agent.cwd.is_empty()
             {
@@ -73,16 +96,39 @@ impl TurnWatch {
                     row: agent.id.clone(),
                     tool,
                     cwd: agent.cwd.clone(),
+                    aborted: mark.is_some_and(|m| advanced && m.aborted),
                 });
             }
             let held = was_working && agent.group == AgentGroup::NeedsInput;
-            if next.len() < MAX_WATCHED {
-                next.insert(agent.id.clone(), working || held);
+            let look = Look {
+                working: agent.group == AgentGroup::Working || held,
+                mark: mark.map(|m| m.at),
+            };
+            if look.working {
+                working_rows.insert(agent.id.clone(), look);
+            } else {
+                idle_rows.insert(agent.id.clone(), look);
             }
         }
-        self.working = next;
+        let room = MAX_WATCHED.saturating_sub(working_rows.len());
+        working_rows.extend(idle_rows.into_iter().take(room));
+        self.rows = working_rows;
         self.primed = true;
         ended
+    }
+}
+
+pub fn last_turn_end(bytes: &[u8]) -> Option<(usize, bool)> {
+    let find = |word: &str| -> Option<usize> {
+        let needle = format!("\"type\":\"{word}\"");
+        let n = needle.as_bytes();
+        bytes.windows(n.len()).rposition(|w| w == n)
+    };
+    match (find("task_complete"), find("turn_aborted")) {
+        (Some(done), Some(stop)) if stop > done => Some((stop, true)),
+        (Some(done), _) => Some((done, false)),
+        (None, Some(stop)) => Some((stop, true)),
+        (None, None) => None,
     }
 }
 
@@ -98,7 +144,7 @@ fn total_tokens(line: &serde_json::Value) -> Option<u64> {
         .as_u64()
 }
 
-pub fn codex_turn_tokens(rollout_tail: &str) -> Option<u64> {
+pub fn codex_turn_tokens(rollout_tail: &str, from_file_start: bool) -> Option<u64> {
     let mut latest: Option<u64> = None;
     let mut at_start: Option<u64> = None;
     let mut in_turn: Option<u64> = None;
@@ -121,7 +167,12 @@ pub fn codex_turn_tokens(rollout_tail: &str) -> Option<u64> {
     if !started {
         return None;
     }
-    Some(in_turn?.saturating_sub(at_start.unwrap_or(0)))
+    let start = match at_start {
+        Some(start) => start,
+        None if from_file_start => 0,
+        None => return None,
+    };
+    Some(in_turn?.saturating_sub(start))
 }
 
 pub fn feedback_text(summary: &str) -> String {

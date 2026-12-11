@@ -116,12 +116,9 @@ fn row_text(row: &Value) -> String {
         .filter_map(Value::as_str)
         .collect();
     if !fed.is_empty() {
-        text.push_str(&format!("  failures sent to {}", fed.join(", ")));
-    }
-    if let Some(tokens) = row["saved"]["tokens"].as_u64() {
         text.push_str("  ");
-        text.push_str(&notchling_locale::inbox::checks_saved(
-            &notchling_engine::checks::saved::short(tokens),
+        text.push_str(&notchling_locale::inbox::checks_gate_feedback_tools(
+            &fed.join(", "),
         ));
     }
     text
@@ -241,14 +238,18 @@ mod tests {
     }
 
     #[test]
-    fn status_shows_feedback_and_the_estimate_only_when_there_is_one() {
+    fn status_shows_feedback_in_the_users_words_and_never_an_estimate() {
         let plain = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass", "feedback": []});
         assert_eq!(row_text(&plain), "/p  on  retries 3  on timeout pass");
         let both = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass",
-            "feedback": ["codex"], "saved": {"tokens": 120_400, "estimate": true}});
+            "feedback": ["codex", "antigravity"], "saved": {"tokens": 120_400, "estimate": true}});
         let text = row_text(&both);
-        assert!(text.contains("failures sent to codex"));
-        assert!(text.contains("120k"));
+        assert!(
+            text.ends_with(&notchling_locale::inbox::checks_gate_feedback_tools(
+                "codex, antigravity"
+            ))
+        );
+        assert!(!text.contains("120"));
     }
 
     #[test]

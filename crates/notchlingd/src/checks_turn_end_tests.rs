@@ -1,12 +1,13 @@
 use crate::checks_gate::GateLink;
 use crate::checks_ops::ChecksOps;
+use crate::checks_turn_end::{Inflight, TurnMarks, MAX_TURN_RUNS};
 use crate::op_group::OpGroup;
 use notchling_engine::checks::saved::{Kind, Sample, SavedStore};
-use notchling_engine::checks::turn_end::{Ended, TurnTool};
+use notchling_engine::checks::turn_end::{Ended, TurnTool, TurnWatch};
 use notchling_local_api::{ops, Caller, ClientKind, ErrorCode, Tier};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -29,10 +30,23 @@ struct Rig {
     dir: PathBuf,
     checks: Arc<ChecksOps>,
     acting: Arc<AtomicBool>,
+    idle: Arc<AtomicBool>,
     sent: Sent,
 }
 
 fn rig(name: &str) -> Rig {
+    let r = bare(name);
+    let into = r.sent.clone();
+    r.checks.link_feed(Arc::new(move |row, text| {
+        into.lock()
+            .unwrap()
+            .push((row.to_string(), text.to_string()));
+        Ok(())
+    }));
+    r
+}
+
+fn bare(name: &str) -> Rig {
     let dir = std::env::temp_dir().join(format!("nl-checks-turn-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("project").join(".notchling")).ok();
@@ -51,18 +65,15 @@ fn rig(name: &str) -> Rig {
         peer: Arc::new(|_, _| false),
     });
     let sent: Sent = Arc::default();
-    let into = sent.clone();
-    checks.link_feed(Arc::new(move |row, text| {
-        into.lock()
-            .unwrap()
-            .push((row.to_string(), text.to_string()));
-        Ok(())
-    }));
+    let idle = Arc::new(AtomicBool::new(true));
+    let i = idle.clone();
+    checks.link_idle(Arc::new(move |_| i.load(Ordering::SeqCst)));
     checks.link_turn_tokens(Arc::new(|row| (row == "codex:c1").then_some(12_000)));
     Rig {
         dir,
         checks,
         acting,
+        idle,
         sent,
     }
 }
@@ -85,6 +96,7 @@ impl Rig {
             row: row.to_string(),
             tool: TurnTool::of(row).unwrap(),
             cwd: self.project(),
+            aborted: false,
         }
     }
 
@@ -157,7 +169,7 @@ fn an_unapproved_set_passes_without_a_reply() {
 }
 
 #[test]
-fn the_estimate_is_hidden_without_history() {
+fn the_estimate_stays_hidden_until_a_ci_fix_source_exists() {
     let r = rig("hidden");
     r.set(json!({"on": true})).unwrap();
     assert!(r.status()["projects"][0].get("saved").is_none());
@@ -195,9 +207,7 @@ fn the_estimate_is_hidden_without_history() {
             },
         )
         .unwrap();
-    let saved = r.status()["projects"][0]["saved"].clone();
-    assert_eq!(saved["tokens"], 90_000);
-    assert_eq!(saved["estimate"], true);
+    assert!(r.status()["projects"][0].get("saved").is_none());
 }
 
 #[cfg(target_os = "macos")]
@@ -288,4 +298,136 @@ fn without_feedback_the_same_failure_gives_up_after_the_retries() {
     assert_eq!(second["gate"]["why"], "gave_up", "{second}");
     assert_eq!(second["gate"]["card"], true);
     assert!(r.sent().is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_interrupted_or_busy_session_gets_no_reply() {
+    let r = rig("aborted");
+    r.set(json!({"on": true, "feedback": {"codex": true}}))
+        .unwrap();
+    approve(&r);
+    let mut stopped = r.ended("codex:c1");
+    stopped.aborted = true;
+    let reply = r.checks.turn_ended(&stopped, WAIT).unwrap();
+    assert_eq!(reply["gate"]["verdict"], "block", "{reply}");
+    assert!(r.sent().is_empty());
+    r.idle.store(false, Ordering::SeqCst);
+    assert_eq!(r.turn("codex:c2").unwrap()["gate"]["verdict"], "block");
+    assert!(r.sent().is_empty());
+    r.idle.store(true, Ordering::SeqCst);
+    r.turn("codex:c3");
+    assert_eq!(r.sent().len(), 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_hung_reply_times_out_and_is_not_counted_as_sent() {
+    let r = bare("hung");
+    let (_keep, gate) = std::sync::mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    r.checks.link_feed(Arc::new(move |_, _| {
+        let _ = gate.lock().unwrap().recv();
+        Ok(())
+    }));
+    r.checks.link_feed_wait(Duration::from_millis(200));
+    r.set(json!({"on": true, "feedback": {"codex": true}}))
+        .unwrap();
+    approve(&r);
+    let started = std::time::Instant::now();
+    assert_eq!(r.turn("codex:c1").unwrap()["gate"]["verdict"], "block");
+    assert!(started.elapsed() < Duration::from_secs(20));
+    assert!(r.checks.gate.fed.lock().unwrap().is_empty());
+}
+
+fn ended(row: &str) -> Ended {
+    Ended {
+        row: row.to_string(),
+        tool: TurnTool::Codex,
+        cwd: "/work".to_string(),
+        aborted: false,
+    }
+}
+
+#[test]
+fn turns_past_the_run_cap_wait_in_the_queue() {
+    let mut inflight = Inflight::default();
+    let batch: Vec<Ended> = (0..MAX_TURN_RUNS + 3)
+        .map(|n| ended(&format!("codex:{n}")))
+        .collect();
+    let mut slots = inflight.take(batch);
+    assert_eq!(slots.len(), MAX_TURN_RUNS);
+    assert_eq!(inflight.pending(), 3);
+    assert!(inflight.take(Vec::new()).is_empty());
+    slots.truncate(MAX_TURN_RUNS - 2);
+    let next = inflight.take(Vec::new());
+    assert_eq!(next.len(), 2);
+    assert_eq!(inflight.pending(), 1);
+}
+
+#[test]
+fn a_run_that_panics_gives_its_slot_back() {
+    let mut inflight = Inflight::default();
+    let (turn, slot) = inflight.take(vec![ended("codex:a")]).pop().unwrap();
+    let joined = std::thread::spawn(move || {
+        let _slot = slot;
+        panic!("{}", turn.row);
+    })
+    .join();
+    assert!(joined.is_err());
+    assert_eq!(inflight.running(), 0);
+}
+
+#[test]
+fn no_session_scan_while_no_project_has_the_gate_on() {
+    let r = rig("noscan");
+    let mut watch = TurnWatch::default();
+    let mut marks = TurnMarks::default();
+    let scans = AtomicUsize::new(0);
+    let agents = || {
+        scans.fetch_add(1, Ordering::SeqCst);
+        Vec::new()
+    };
+    assert!(r
+        .checks
+        .turn_tick(&mut watch, &mut marks, &agents)
+        .is_empty());
+    assert_eq!(scans.load(Ordering::SeqCst), 0);
+    r.set(json!({"on": true})).unwrap();
+    r.checks.turn_tick(&mut watch, &mut marks, &agents);
+    assert_eq!(scans.load(Ordering::SeqCst), 1);
+    r.acting.store(false, Ordering::SeqCst);
+    r.checks.turn_tick(&mut watch, &mut marks, &agents);
+    assert_eq!(scans.load(Ordering::SeqCst), 1);
+}
+
+const META: &str = r#"{"timestamp":"2026-12-10T08:00:00Z","type":"session_meta","payload":{"id":"c1","cwd":"/work/app"}}"#;
+const STARTED: &str = r#"{"type":"event_msg","payload":{"type":"task_started"}}"#;
+const COMPLETE: &str = r#"{"type":"event_msg","payload":{"type":"task_complete"}}"#;
+
+#[test]
+fn a_codex_turn_shorter_than_a_look_is_still_gated() {
+    let r = rig("short");
+    r.set(json!({"on": true})).unwrap();
+    let rollout = r.dir.join("rollout.jsonl");
+    std::fs::write(&rollout, format!("{META}\n{STARTED}\n{COMPLETE}\n")).unwrap();
+    let row = || {
+        let mut agent =
+            notchling_engine::tools::codex::list::session(&rollout).expect("a codex row");
+        agent.cwd = r.project();
+        vec![agent]
+    };
+    let mut watch = TurnWatch::default();
+    let mut marks = TurnMarks::default();
+    assert!(r.checks.turn_tick(&mut watch, &mut marks, &row).is_empty());
+    assert!(r.checks.turn_tick(&mut watch, &mut marks, &row).is_empty());
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&rollout)
+        .unwrap();
+    std::io::Write::write_all(&mut file, format!("{STARTED}\n{COMPLETE}\n").as_bytes()).unwrap();
+    let ended = r.checks.turn_tick(&mut watch, &mut marks, &row);
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert_eq!(ended[0].row, "codex:c1");
+    assert!(r.checks.turn_tick(&mut watch, &mut marks, &row).is_empty());
 }
