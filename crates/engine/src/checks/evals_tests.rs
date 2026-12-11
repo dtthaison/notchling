@@ -346,3 +346,97 @@ fn the_store_keeps_updates_and_stops_running_runs() {
     assert_eq!(store.get("ev_2").unwrap().state, RunState::Declined);
     assert!(store.update("ev_9", |_| Ok(())).is_err());
 }
+
+#[test]
+fn errored_trials_make_the_verdict_unclear() {
+    let mut all_errored = arms(0, 0, 5, &[]);
+    for t in all_errored.iter_mut() {
+        t.error = Some("quota".to_string());
+    }
+    assert_eq!(decide(&all_errored, true), (Verdict::Unclear, None));
+    let mut one = arms(5, 0, 5, &["clippy:needless_borrow"]);
+    one[1].error = Some("worktree add failed".to_string());
+    assert_eq!(decide(&one, true), (Verdict::Unclear, None));
+}
+
+#[test]
+fn missing_token_counts_make_the_verdict_unclear() {
+    let mut silent = arms(5, 5, 5, &[]);
+    for t in silent.iter_mut().filter(|t| t.arm == Some(Arm::With)) {
+        t.tokens = None;
+    }
+    assert_eq!(decide(&silent, true), (Verdict::Unclear, None));
+    let mut one = arms(5, 0, 5, &["cargo-test:x"]);
+    one[0].tokens = None;
+    assert_eq!(decide(&one, true), (Verdict::Unclear, None));
+}
+
+#[test]
+fn fewer_than_five_trials_are_refused() {
+    for n in 1..MIN_TRIALS {
+        let text =
+            format!(r#"{{"task":"t","subject":"a.md","grade":{{"set":"fast"}},"trials":{n}}}"#);
+        assert!(parse("e", &text).is_err(), "{n}");
+        assert!(!valid_trials(n as u64));
+    }
+    assert!(valid_trials(MIN_TRIALS as u64));
+}
+
+#[test]
+fn prepare_never_writes_or_deletes_through_a_symlink() {
+    let dir = temp("symlink");
+    let tree = dir.join("tree");
+    let outside = dir.join("outside");
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::create_dir_all(outside.join("rules")).unwrap();
+    std::fs::write(outside.join("rules/a.md"), "KEEP").unwrap();
+    std::os::unix::fs::symlink(&outside, tree.join(".claude")).unwrap();
+    assert!(prepare(&tree, Arm::With, ".claude/rules/a.md", b"NEW").is_err());
+    assert_eq!(
+        std::fs::read_to_string(outside.join("rules/a.md")).unwrap(),
+        "KEEP"
+    );
+    assert!(prepare(&tree, Arm::Without, ".claude/rules/a.md", b"").is_err());
+    assert!(outside.join("rules/a.md").exists());
+    std::fs::create_dir_all(tree.join("docs")).unwrap();
+    std::os::unix::fs::symlink(outside.join("rules/a.md"), tree.join("docs/b.md")).unwrap();
+    assert!(prepare(&tree, Arm::With, "docs/b.md", b"NEW").is_err());
+    assert_eq!(
+        std::fs::read_to_string(outside.join("rules/a.md")).unwrap(),
+        "KEEP"
+    );
+}
+
+#[test]
+fn ancestor_rule_files_are_found_and_fakes_are_laid() {
+    let dir = temp("ancestors");
+    let below = dir.join("above/trials/run-with-0");
+    std::fs::create_dir_all(&below).unwrap();
+    assert!(ancestor_rules(&below).is_empty());
+    std::fs::write(dir.join("above/CLAUDE.md"), "PARENT RULE").unwrap();
+    assert_eq!(ancestor_rules(&below), vec![dir.join("above/CLAUDE.md")]);
+    let root = dir.join("project");
+    std::fs::create_dir_all(root.join("tests/fakes/bin")).unwrap();
+    std::fs::write(root.join("tests/fakes/bin/tool"), "fake").unwrap();
+    let tree = dir.join("tree");
+    std::fs::create_dir_all(&tree).unwrap();
+    lay_fakes(&root, &tree, &["tests/fakes".to_string()]).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(tree.join("tests/fakes/bin/tool")).unwrap(),
+        "fake"
+    );
+    assert!(lay_fakes(&root, &tree, &["tests/missing".to_string()]).is_err());
+}
+
+#[test]
+fn a_new_run_carries_no_english_model_text_and_the_eval_hash_tracks_changes() {
+    let eval = parse("no-comments", GOOD).unwrap();
+    let run = EvalRun::new("/p", &eval, "ev_1", 5, 1);
+    assert!(run.model.is_empty());
+    let one = eval_hash(&eval, b"rule one");
+    assert_eq!(one, eval_hash(&eval, b"rule one"));
+    assert_ne!(one, eval_hash(&eval, b"rule two"));
+    let mut other = eval.clone();
+    other.task = "Another task.".to_string();
+    assert_ne!(one, eval_hash(&other, b"rule one"));
+}

@@ -91,6 +91,21 @@ fn text_of(value: &Value, key: &str) -> Result<Option<String>, String> {
     }
 }
 
+pub fn valid_trials(n: u64) -> bool {
+    (MIN_TRIALS as u64..=MAX_TRIALS as u64).contains(&n)
+}
+
+pub fn trials_error() -> String {
+    format!("trials must be {MIN_TRIALS} to {MAX_TRIALS}")
+}
+
+pub fn eval_hash(eval: &EvalDef, body: &[u8]) -> String {
+    let mut bytes = serde_json::to_vec(eval).unwrap_or_default();
+    bytes.push(0x1f);
+    bytes.extend_from_slice(body);
+    super::config::sha256_hex(&bytes)
+}
+
 pub fn parse(id: &str, text: &str) -> Result<EvalDef, String> {
     if !valid_id(id) {
         return Err(format!(
@@ -128,8 +143,8 @@ pub fn parse(id: &str, text: &str) -> Result<EvalDef, String> {
     let trials = match value.get("trials") {
         None | Some(Value::Null) => DEFAULT_TRIALS,
         Some(v) => match v.as_u64() {
-            Some(n) if (1..=MAX_TRIALS as u64).contains(&n) => n as u32,
-            _ => return Err(format!("trials must be 1 to {MAX_TRIALS}")),
+            Some(n) if valid_trials(n) => n as u32,
+            _ => return Err(trials_error()),
         },
     };
     let fakes = match value.get("fakes") {
@@ -265,12 +280,80 @@ pub fn read_subject(root: &Path, subject: &str) -> Result<Vec<u8>, String> {
         .ok_or_else(|| format!("the subject {subject} is missing or larger than 256 KB"))
 }
 
+fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+pub fn no_symlink(base: &Path, rel: &str) -> Result<(), String> {
+    let mut walked = base.to_path_buf();
+    for part in Path::new(rel).components() {
+        walked.push(part);
+        if is_link(&walked) {
+            return Err(format!("{rel} goes through a symlink"));
+        }
+    }
+    Ok(())
+}
+
+pub const RULE_FILES: &[&str] = &["CLAUDE.md", "CLAUDE.local.md"];
+
+pub fn ancestor_rules(folder: &Path) -> Vec<PathBuf> {
+    folder
+        .ancestors()
+        .skip(1)
+        .flat_map(|dir| RULE_FILES.iter().map(move |f| dir.join(f)))
+        .filter(|p| std::fs::symlink_metadata(p).is_ok())
+        .collect()
+}
+
+fn copy_fake(src: &Path, dest: &Path, depth: usize) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(src).map_err(|e| e.to_string())?;
+    if meta.file_type().is_symlink() || depth > 16 {
+        return Ok(());
+    }
+    if meta.is_dir() {
+        std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+        for entry in std::fs::read_dir(src).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            copy_fake(&entry.path(), &dest.join(entry.file_name()), depth + 1)?;
+        }
+        return Ok(());
+    }
+    if is_link(dest) {
+        return Err(format!("{} is a symlink", dest.display()));
+    }
+    std::fs::copy(src, dest)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+pub fn lay_fakes(root: &Path, worktree: &Path, fakes: &[String]) -> Result<(), String> {
+    for fake in fakes {
+        if !relative_path(fake) {
+            return Err(format!("fake {fake} must be a path inside the project"));
+        }
+        no_symlink(root, fake).map_err(|e| format!("fake {e}"))?;
+        no_symlink(worktree, fake).map_err(|e| format!("fake {e}"))?;
+        let src = root.join(fake);
+        if std::fs::symlink_metadata(&src).is_err() {
+            return Err(format!("the fake {fake} is missing"));
+        }
+        let dest = worktree.join(fake);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        copy_fake(&src, &dest, 0)?;
+    }
+    Ok(())
+}
+
 pub fn prepare(worktree: &Path, arm: Arm, subject: &str, body: &[u8]) -> Result<(), String> {
     if !relative_path(subject) {
         return Err(format!(
             "subject {subject} must be a path inside the project"
         ));
     }
+    no_symlink(worktree, subject)?;
     let path = worktree.join(subject);
     match arm {
         Arm::With => {
@@ -448,7 +531,10 @@ pub fn toolable_print(trials: &[Trial]) -> Option<String> {
 pub fn decide(trials: &[Trial], checked: bool) -> (Verdict, Option<String>) {
     let with = tally(trials, Arm::With);
     let without = tally(trials, Arm::Without);
-    if !checked || with.trials < MIN_TRIALS || without.trials < MIN_TRIALS {
+    let unsure = trials
+        .iter()
+        .any(|t| t.error.is_some() || t.tokens.is_none());
+    if !checked || unsure || with.trials < MIN_TRIALS || without.trials < MIN_TRIALS {
         return (Verdict::Unclear, None);
     }
     let delta = with.rate() - without.rate();
@@ -518,6 +604,8 @@ pub struct EvalRun {
     pub trials: u32,
     pub model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eval_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     #[serde(default)]
     pub results: BTreeMap<String, Tally>,
@@ -549,7 +637,8 @@ impl EvalRun {
             state: RunState::Asked,
             arms: Arm::BOTH.to_vec(),
             trials,
-            model: "from role code".to_string(),
+            model: String::new(),
+            eval_hash: None,
             tool: None,
             results: BTreeMap::new(),
             verdict: None,

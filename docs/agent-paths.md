@@ -211,7 +211,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] [--tool <t> --code <c>] [--test <name>] [--job <job> [--step <step>]] [--guard-rule <id>] [--category <c> [--rule <id>]] [--line <text>] [--json] [--socket <path>]` | `checks.mistakes.record` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks mistakes write|not-now|never|ruled <fp> [<path>] [--tool <t>] [--rule <id>] [--json] [--socket <path>]` | `checks.mistakes.answer` (app, acts) | none | 0 1 2 3 4 |
 | `notchling checks evals [<path>] [--json] [--socket <path>]` | `checks.evals.list` (agent) | none | 0 1 2 3 4 |
-| `notchling checks eval <id> [<path>] [--trials <1-20>] [--json] [--socket <path>]` | `checks.evals.run` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling checks eval <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]` | `checks.evals.run` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.approval.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 
 ## Planned

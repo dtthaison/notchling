@@ -4,8 +4,9 @@ use crate::checks_ops::{project_path, ChecksOps};
 use crate::inbox_ops::Responder;
 use notchling_engine::checks::config::{self, sha256_hex};
 use notchling_engine::checks::evals::{
-    self, expected_tokens, grade, prepare, read_subject, run_id, trial_args, Arm, EvalDef, EvalRun,
-    RunState, Store, Trial, Verdict, MAX_TRIALS, TOOL,
+    self, ancestor_rules, eval_hash, expected_tokens, grade, lay_fakes, prepare, read_subject,
+    run_id, trial_args, trials_error, valid_trials, Arm, EvalDef, EvalRun, RunState, Store, Trial,
+    Verdict, TOOL,
 };
 use notchling_engine::checks::ledger::{guard_rule, tool_code, Example, Hit, Source};
 use notchling_engine::checks::runner::RunResult;
@@ -68,6 +69,11 @@ pub struct Evals {
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) grader: OnceLock<Arc<dyn Grader>>,
     pub(crate) jobs: Mutex<Vec<JoinHandle<()>>>,
+    pub(crate) trials_root: OnceLock<PathBuf>,
+}
+
+pub fn default_trials_root() -> PathBuf {
+    std::env::temp_dir().join("notchling-evals")
 }
 
 impl Evals {
@@ -198,8 +204,15 @@ impl Job {
         if let Some(parent) = folder.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
+        if let Some(rule) = ancestor_rules(folder).first() {
+            return Err(format!(
+                "{} sits above the trial folder and would load into both arms",
+                rule.display()
+            ));
+        }
         self.worktrees
             .add(&self.clone, branch, folder, &self.eval.start)?;
+        lay_fakes(&self.root, folder, &self.eval.fakes)?;
         prepare(folder, arm, &self.eval.subject, &self.body)?;
         let reason = format!("eval {} {} {n}", self.eval.id, arm.as_str());
         let args = trial_args(&self.model, &self.effort, folder, &self.prompt, &reason);
@@ -207,11 +220,15 @@ impl Job {
         let mut trial = trial_of(arm, n, code, &out, &err);
         if trial.error.is_none() {
             if let Some(set) = &self.eval.grade_set {
-                let result = self.grader.grade(&self.root, folder, set)?;
-                let graded = grade(&result, &self.eval.measure);
-                trial.pass = graded.pass;
-                trial.prints = graded.prints;
-                trial.measures = graded.measures;
+                match self.grader.grade(&self.root, folder, set) {
+                    Ok(result) => {
+                        let graded = grade(&result, &self.eval.measure);
+                        trial.pass = graded.pass;
+                        trial.prints = graded.prints;
+                        trial.measures = graded.measures;
+                    }
+                    Err(e) => trial.error = Some(e.chars().take(300).collect()),
+                }
             }
         }
         Ok(trial)
@@ -278,12 +295,8 @@ impl ChecksOps {
         let trials = match args.get("trials") {
             None | Some(Value::Null) => eval.trials,
             Some(v) => match v.as_u64() {
-                Some(n) if (1..=MAX_TRIALS as u64).contains(&n) => n as u32,
-                _ => {
-                    return Err(ApiError::bad_request(format!(
-                        "trials must be 1 to {MAX_TRIALS}"
-                    )))
-                }
+                Some(n) if valid_trials(n) => n as u32,
+                _ => return Err(ApiError::bad_request(trials_error())),
             },
         };
         let project = root.display().to_string();
@@ -293,13 +306,21 @@ impl ChecksOps {
                     .with_data(json!({"reason": "not_approved", "set": set}))
             })?;
         }
-        read_subject(&root, &eval.subject).map_err(ApiError::bad_request)?;
+        let body = read_subject(&root, &eval.subject).map_err(ApiError::bad_request)?;
+        let hash = eval_hash(&eval, &body);
         let store = self.evals_store()?;
-        if store
-            .runs(Some(&project))
-            .iter()
-            .any(|r| r.state == RunState::Running)
-        {
+        let runs = store.runs(Some(&project));
+        if caller.tier != Tier::App {
+            if let Some(asked) = runs.iter().find(|r| {
+                r.state == RunState::Asked
+                    && r.eval == eval.id
+                    && r.trials == trials
+                    && r.eval_hash.as_deref() == Some(hash.as_str())
+            }) {
+                return Ok(json!({"run": asked, "existing": true}));
+            }
+        }
+        if runs.iter().any(|r| r.state == RunState::Running) {
             return Err(
                 ApiError::new(ErrorCode::Unavailable, t::settings::checks_evals_busy())
                     .with_data(json!({"reason": "busy"})),
@@ -312,9 +333,17 @@ impl ChecksOps {
         let mut run = EvalRun::new(&project, &eval, &run_id(&eval.id, now), trials, now);
         run.tool = Some(pick.0.clone());
         run.model = pick.1.clone();
+        run.eval_hash = Some(hash);
         if caller.tier == Tier::App {
             store.put(run.clone()).map_err(ApiError::internal)?;
-            self.start_eval(&run.run)?;
+            if let Err(e) = self.start_eval(&run.run) {
+                let _ = store.update(&run.run, |r| {
+                    r.state = RunState::Failed;
+                    r.error = Some(e.message.clone());
+                    Ok(())
+                });
+                return Err(e);
+            }
         } else {
             let item = card_item(&eval, &run, now);
             run.card = Some(item.id.clone());
@@ -338,17 +367,34 @@ impl ChecksOps {
         let run = store
             .get(run_id)
             .ok_or_else(|| ApiError::bad_request(format!("no eval run {run_id}")))?;
-        if !matches!(run.state, RunState::Asked | RunState::Declined)
-            && !(run.state == RunState::Running && run.trial_rows.is_empty())
-        {
-            return Err(ApiError::bad_request(format!(
-                "eval run {run_id} is {}",
-                run.state.as_str()
-            )));
+        let startable = |state: RunState| matches!(state, RunState::Asked | RunState::Declined);
+        let not_startable = |state: RunState| format!("eval run {run_id} is {}", state.as_str());
+        if !startable(run.state) {
+            return Err(ApiError::bad_request(not_startable(run.state)));
         }
         let root = PathBuf::from(&run.project);
         let eval = evals::find(&root, &run.eval).map_err(ApiError::bad_request)?;
         let body = read_subject(&root, &eval.subject).map_err(ApiError::bad_request)?;
+        if run.eval_hash.as_deref() != Some(eval_hash(&eval, &body).as_str()) {
+            let changed = format!(
+                "the eval {} or its subject changed since it was asked",
+                run.eval
+            );
+            let _ = store.update(run_id, |r| {
+                if startable(r.state) {
+                    r.state = RunState::Failed;
+                    r.error = Some(changed.clone());
+                }
+                Ok(())
+            });
+            return Err(ApiError::bad_request(changed));
+        }
+        if let Some(set) = &eval.grade_set {
+            self.grader().ready(&root, set).map_err(|e| {
+                ApiError::new(ErrorCode::NeedsApproval, e)
+                    .with_data(json!({"reason": "not_approved", "set": set}))
+            })?;
+        }
         let launcher = self
             .mistakes
             .launcher
@@ -377,10 +423,18 @@ impl ChecksOps {
         let grader = self.grader();
         store
             .update(run_id, |r| {
+                if !startable(r.state) {
+                    return Err(not_startable(r.state));
+                }
                 r.state = RunState::Running;
                 Ok(())
             })
-            .map_err(ApiError::internal)?;
+            .map_err(ApiError::bad_request)?;
+        let trials_root = self
+            .evals
+            .trials_root
+            .get_or_init(default_trials_root)
+            .clone();
         let run_name = run.run.clone();
         let effort = launcher.pick(Some(TOOL)).map(|p| p.2).unwrap_or_default();
         let job = Job {
@@ -396,10 +450,12 @@ impl ChecksOps {
             grader,
         };
         let handle = std::thread::spawn(move || {
+            let mut rows: Vec<Trial> = Vec::new();
+            let mut lost: Option<String> = None;
             for n in 0..run.trials {
                 for arm in Arm::BOTH {
                     let slot = format!("{}-{}-{n}", run_name, arm.as_str());
-                    let folder = data_dir.join(WORKTREES).join(&slot);
+                    let folder = trials_root.join(&slot);
                     let branch = format!("notchling-eval/{slot}");
                     let trial = job
                         .trial(arm, n, &folder, &branch)
@@ -410,17 +466,34 @@ impl ChecksOps {
                             ..Trial::default()
                         });
                     job.worktrees.remove(&job.clone, &folder, &branch);
-                    let _ = store.update(&run_name, |r| {
+                    rows.push(trial.clone());
+                    if let Err(e) = store.update(&run_name, |r| {
                         r.trial_rows.push(trial);
                         Ok(())
-                    });
+                    }) {
+                        lost.get_or_insert(e);
+                    }
                 }
             }
-            let Ok(done) = store.update(&run_name, |r| {
+            let finished = store.update(&run_name, |r| {
+                r.trial_rows = rows;
                 r.finish();
+                if let Some(e) = &lost {
+                    r.state = RunState::Failed;
+                    r.error = Some(e.clone());
+                }
                 Ok(())
-            }) else {
-                return;
+            });
+            let done = match finished {
+                Ok(done) => done,
+                Err(e) => {
+                    let _ = store.update(&run_name, |r| {
+                        r.state = RunState::Failed;
+                        r.error = Some(e);
+                        Ok(())
+                    });
+                    return;
+                }
             };
             if done.verdict == Some(Verdict::Toolable) {
                 if let Some(card) = done

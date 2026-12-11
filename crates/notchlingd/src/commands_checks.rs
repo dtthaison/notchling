@@ -133,7 +133,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "checks eval",
-        "notchling checks eval <id> [<path>] [--trials <1-20>] [--json] [--socket <path>]",
+        "notchling checks eval <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]",
         "run an eval: the same task with and without its rule or skill, each run in its own worktree with a clean config through the Delegation pool's code pick, graded by an approved check set; an agent's run waits for Run It on an Inbox card since it spends tokens",
         &[acts("checks.evals.run")],
         "request",

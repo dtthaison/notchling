@@ -328,13 +328,16 @@ impl ChecksView {
         }
         cx.notify();
         let request = wire::eval_run(&project, &eval);
+        let eval_id = eval;
         cx.spawn(async move |this, cx| {
             let reply = cx
                 .background_executor()
                 .spawn(async move { actions.send_full(&request) })
                 .await;
             this.update(cx, |view, cx| {
-                view.model.eval_started(reply.map_err(|f| f.message));
+                view.model.eval_started(
+                    reply.map_err(|f| super::model::eval_failure(&eval_id, f.data.as_ref())),
+                );
                 view.load_sets(cx);
                 cx.notify();
             })

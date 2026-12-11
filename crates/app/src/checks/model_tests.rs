@@ -181,6 +181,8 @@ fn eval_rows_show_the_last_verdict_arms_and_tokens() {
     assert!(rows[0].runnable);
     assert_eq!(rows[1].dot, Dot::Missing);
     assert!(!rows[1].runnable);
+    assert_eq!(rows[1].line, t::settings::checks_evals_bad());
+    assert!(!rows[1].line.contains("task is required"));
     assert_eq!(rows[2].line, "");
     let running = json!({"evals": [{"id": "x", "eval": {"subject": "a"}}],
         "runs": [{"eval": "x", "state": "running"}]});
@@ -209,4 +211,20 @@ fn evals_belong_to_the_project_they_were_loaded_for() {
     model.eval_started(Err("no pool".to_string()));
     assert_eq!(model.eval_error.as_deref(), Some("no pool"));
     assert!(model.begin_eval());
+}
+
+#[test]
+fn eval_start_failures_show_words_from_the_locale() {
+    assert_eq!(
+        eval_failure("x", Some(&json!({"reason": "busy"}))),
+        t::settings::checks_evals_busy()
+    );
+    assert_eq!(
+        eval_failure("x", Some(&json!({"reason": "not_approved", "set": "fast"}))),
+        t::settings::checks_evals_not_approved("fast")
+    );
+    assert_eq!(
+        eval_failure("x", None),
+        t::settings::checks_evals_not_started("x")
+    );
 }

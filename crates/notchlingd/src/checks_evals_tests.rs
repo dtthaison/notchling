@@ -8,7 +8,7 @@ use notchling_engine::inbox::{ActionId, State};
 use notchling_local_api::{ops, Caller, ClientKind, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 const T0: i64 = 1_800_000_000_000;
@@ -92,8 +92,10 @@ impl crate::checks_mistakes_build::Picker for Pool {
 }
 
 struct FakeGrader {
-    approved: bool,
+    approved: AtomicBool,
+    fail: AtomicBool,
     graded: Mutex<Vec<(PathBuf, bool)>>,
+    faked: Mutex<Vec<bool>>,
 }
 
 fn step(verdict: Verdict, output: &str) -> StepResult {
@@ -110,7 +112,7 @@ fn step(verdict: Verdict, output: &str) -> StepResult {
 
 impl Grader for FakeGrader {
     fn ready(&self, _project: &Path, set: &str) -> Result<(), String> {
-        if self.approved {
+        if self.approved.load(Ordering::SeqCst) {
             Ok(())
         } else {
             Err(format!("{set} is not approved"))
@@ -118,6 +120,13 @@ impl Grader for FakeGrader {
     }
 
     fn grade(&self, _project: &Path, worktree: &Path, set: &str) -> Result<RunResult, String> {
+        self.faked
+            .lock()
+            .unwrap()
+            .push(worktree.join("tests/fakes/tool").exists());
+        if self.fail.load(Ordering::SeqCst) {
+            return Err("the gate is running checks".to_string());
+        }
         let has = worktree.join(SUBJECT).exists();
         self.graded
             .lock()
@@ -183,10 +192,13 @@ fn rig(name: &str, approved: bool) -> Rig {
     *trees.user_home.lock().unwrap() = Some(dir.join("home"));
     checks.link_builder(brain.clone(), trees.clone(), Arc::new(Pool));
     let grader = Arc::new(FakeGrader {
-        approved,
+        approved: AtomicBool::new(approved),
+        fail: AtomicBool::new(false),
         graded: Mutex::new(Vec::new()),
+        faked: Mutex::new(Vec::new()),
     });
     checks.link_evals(grader.clone());
+    let _ = checks.evals.trials_root.set(dir.join("trials"));
     let project = dir.join("project");
     std::fs::create_dir_all(project.join(".claude/rules")).unwrap();
     std::fs::write(project.join(SUBJECT), "Never borrow needlessly.").unwrap();
@@ -294,7 +306,7 @@ fn not_now_declines_and_the_user_runs_at_once() {
         .call(
             Tier::Agent,
             ops::CHECKS_EVALS_RUN,
-            json!({"path": r.project(), "eval": "no-borrow", "trials": 2}),
+            json!({"path": r.project(), "eval": "no-borrow", "trials": 5}),
         )
         .unwrap();
     let card = asked["run"]["card"].as_str().unwrap().to_string();
@@ -311,7 +323,7 @@ fn not_now_declines_and_the_user_runs_at_once() {
         .call(
             Tier::App,
             ops::CHECKS_EVALS_RUN,
-            json!({"path": r.project(), "eval": "no-borrow", "trials": 2}),
+            json!({"path": r.project(), "eval": "no-borrow", "trials": 5}),
         )
         .unwrap();
     assert_ne!(started["run"]["state"], "asked");
@@ -330,8 +342,8 @@ fn not_now_declines_and_the_user_runs_at_once() {
         .find(|run| run["state"] == "done")
         .unwrap()
         .clone();
-    assert_eq!(done["verdict"], "unclear");
-    assert_eq!(r.brain.seen.lock().unwrap().len(), 4);
+    assert_eq!(done["verdict"], "toolable");
+    assert_eq!(r.brain.seen.lock().unwrap().len(), 10);
 }
 
 #[test]
@@ -361,6 +373,15 @@ fn an_unapproved_grade_set_or_a_missing_eval_is_refused() {
         )
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::BadRequest);
+    r.grader.approved.store(true, Ordering::SeqCst);
+    let err = r
+        .call(
+            Tier::Agent,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "no-borrow", "trials": 4}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
     assert!(r.brain.seen.lock().unwrap().is_empty());
 }
 
@@ -371,4 +392,201 @@ fn only_known_fingerprints_become_prints() {
         Some("clippy:needless_borrow".to_string())
     );
     assert!(print_of("nothing").is_none());
+}
+
+fn ask(r: &Rig) -> String {
+    let reply = r
+        .call(
+            Tier::Agent,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "no-borrow"}),
+        )
+        .unwrap();
+    reply["run"]["run"].as_str().unwrap().to_string()
+}
+
+fn run_row(r: &Rig, run: &str) -> Value {
+    let list = r
+        .call(
+            Tier::Agent,
+            ops::CHECKS_EVALS_LIST,
+            json!({"path": r.project()}),
+        )
+        .unwrap();
+    list["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["run"] == run)
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn a_failed_grade_keeps_the_trial_cost_and_makes_the_verdict_unclear() {
+    let r = rig("grade-fails", true);
+    r.grader.fail.store(true, Ordering::SeqCst);
+    let reply = r
+        .call(
+            Tier::App,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "no-borrow"}),
+        )
+        .unwrap();
+    let run = reply["run"]["run"].as_str().unwrap().to_string();
+    r.wait();
+    let done = run_row(&r, &run);
+    assert_eq!(done["state"], "done");
+    assert_eq!(done["verdict"], "unclear");
+    assert_eq!(done["cost"]["tokens"], 10_000);
+    assert_eq!(done["cost"]["runnerSecs"], 120.0);
+}
+
+#[test]
+fn run_it_refuses_a_changed_eval() {
+    let r = rig("changed", true);
+    let run = ask(&r);
+    std::fs::write(
+        r.dir.join("project").join(SUBJECT),
+        "Borrow whenever you like.",
+    )
+    .unwrap();
+    r.inbox
+        .decide(&card_id(&run), ActionId::Choice1, "mac")
+        .ok();
+    r.wait();
+    assert!(r.brain.seen.lock().unwrap().is_empty());
+    let row = run_row(&r, &run);
+    assert_eq!(row["state"], "failed");
+    assert!(row["error"].as_str().unwrap().contains("changed"));
+}
+
+#[test]
+fn run_it_refuses_a_set_no_longer_approved() {
+    let r = rig("unapproved-later", true);
+    let run = ask(&r);
+    r.grader.approved.store(false, Ordering::SeqCst);
+    let err = r.checks.start_eval(&run).unwrap_err();
+    assert_eq!(err.code, ErrorCode::NeedsApproval);
+    r.wait();
+    assert!(r.brain.seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_run_starts_once() {
+    let r = rig("once", true);
+    let run = ask(&r);
+    r.checks.start_eval(&run).unwrap();
+    assert!(r.checks.start_eval(&run).is_err());
+    r.wait();
+    assert!(r.checks.start_eval(&run).is_err());
+    r.wait();
+    assert_eq!(r.brain.seen.lock().unwrap().len(), 10);
+}
+
+#[test]
+fn an_app_run_that_cannot_start_is_marked_failed() {
+    let r = rig("no-clone", true);
+    std::fs::remove_dir_all(r.dir.join("project/.git")).unwrap();
+    let err = r
+        .call(
+            Tier::App,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "no-borrow"}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    let list = r
+        .call(
+            Tier::Agent,
+            ops::CHECKS_EVALS_LIST,
+            json!({"path": r.project()}),
+        )
+        .unwrap();
+    let runs = list["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0]["state"], "failed");
+    assert!(runs[0]["error"].is_string());
+}
+
+#[test]
+fn trials_never_run_under_a_folder_with_rule_files() {
+    let r = rig("ancestor-rule", true);
+    let parent = r.dir.join("rules-above");
+    std::fs::create_dir_all(&parent).unwrap();
+    std::fs::write(parent.join("CLAUDE.md"), "PARENT RULE").unwrap();
+    let checks = ChecksOps::with_data(Arc::new(|| T0), Some(&r.dir.join("data-above")), None);
+    checks.link_builder(r.brain.clone(), r.trees.clone(), Arc::new(Pool));
+    checks.link_evals(r.grader.clone());
+    let _ = checks.evals.trials_root.set(parent.join("trials"));
+    let reply = checks
+        .call(
+            &caller(Tier::App),
+            ops::CHECKS_EVALS_RUN,
+            &json!({"path": r.project(), "eval": "no-borrow"}),
+        )
+        .unwrap();
+    let run = reply["run"]["run"].as_str().unwrap().to_string();
+    assert!(checks.wait_evals(std::time::Duration::from_secs(20)));
+    assert!(r.brain.seen.lock().unwrap().is_empty());
+    let list = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_EVALS_LIST,
+            &json!({"path": r.project()}),
+        )
+        .unwrap();
+    let done = &list["runs"][0];
+    assert_eq!(done["run"], json!(run));
+    assert_eq!(done["verdict"], "unclear");
+    assert!(done["trialRows"][0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("CLAUDE.md"));
+}
+
+#[test]
+fn the_default_trials_folder_is_outside_home() {
+    let root = crate::checks_evals::default_trials_root();
+    if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        assert!(!root.starts_with(PathBuf::from(home)));
+    }
+    assert!(notchling_engine::checks::evals::ancestor_rules(&root.join("x")).is_empty());
+}
+
+#[test]
+fn an_agent_asking_twice_gets_one_card() {
+    let r = rig("dedupe", true);
+    let first = ask(&r);
+    let second = ask(&r);
+    assert_eq!(first, second);
+    let cards = r
+        .inbox
+        .items()
+        .iter()
+        .filter(|i| i.id.starts_with(crate::checks_evals::CARD_PREFIX))
+        .count();
+    assert_eq!(cards, 1);
+}
+
+#[test]
+fn fakes_are_laid_into_both_arms() {
+    let r = rig("fakes", true);
+    let project = r.dir.join("project");
+    std::fs::create_dir_all(project.join("tests/fakes")).unwrap();
+    std::fs::write(project.join("tests/fakes/tool"), "#!/bin/sh\n").unwrap();
+    std::fs::write(
+        project.join(".notchling/evals/no-borrow/eval.json"),
+        format!(r#"{{"task":"Add a parser.","start":"main","subject":"{SUBJECT}","grade":{{"set":"fast"}},"fakes":["tests/fakes"]}}"#),
+    )
+    .unwrap();
+    r.call(
+        Tier::App,
+        ops::CHECKS_EVALS_RUN,
+        json!({"path": r.project(), "eval": "no-borrow"}),
+    )
+    .unwrap();
+    r.wait();
+    let faked = r.grader.faked.lock().unwrap().clone();
+    assert_eq!(faked, vec![true; 10]);
 }

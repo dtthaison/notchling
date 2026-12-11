@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks evals [<path>] [--json] [--socket <path>]\n       notchling checks eval <id> [<path>] [--trials <1-20>] [--json] [--socket <path>]\n       eval runs the same task with and without the eval's subject; an agent's run waits for the user's Run It on an Inbox card, since it spends tokens";
+pub const USAGE: &str = "Usage: notchling checks evals [<path>] [--json] [--socket <path>]\n       notchling checks eval <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]\n       eval runs the same task with and without the eval's subject; an agent's run waits for the user's Run It on an Inbox card, since it spends tokens";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {

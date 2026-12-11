@@ -1691,7 +1691,7 @@ settings-checks-evals-run = Run Eval
 settings-checks-evals-keep = Keep: it helps
 settings-checks-evals-drop = Drop: no measurable help
 settings-checks-evals-toolable = A check could do this
-settings-checks-evals-unclear = Unclear: too few runs
+settings-checks-evals-unclear = Unclear: too few clean runs
 
 # Shown on an eval graded only by a judge model.
 settings-checks-evals-judged = Judged, not checked
@@ -1701,6 +1701,12 @@ settings-checks-evals-asked = Waiting for Run It
 settings-checks-evals-running = Running
 settings-checks-evals-failed = Failed
 settings-checks-evals-declined = Not run
+
+# An eval.json that can't be read. The command shows what's wrong.
+settings-checks-evals-bad = This eval.json has a mistake. Run notchling checks evals to see it.
+
+# An eval run that didn't start for another reason. The command shows why.
+settings-checks-evals-not-started = The eval didn't start. Run notchling checks eval { $eval } to see why.
 
 # Under Check Sets when the project has no check file. .notchling/checks.json is a file name, kept as written.
 settings-checks-sets-none = This project has no .notchling/checks.json yet.

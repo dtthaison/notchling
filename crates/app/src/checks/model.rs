@@ -126,6 +126,17 @@ pub fn eval_line(run: &Value) -> (String, Dot) {
     (parts.join(" · "), dot)
 }
 
+pub fn eval_failure(eval: &str, data: Option<&Value>) -> String {
+    let data = data.cloned().unwrap_or(Value::Null);
+    match data["reason"].as_str() {
+        Some("busy") => t::settings::checks_evals_busy().to_owned(),
+        Some("not_approved") => {
+            t::settings::checks_evals_not_approved(data["set"].as_str().unwrap_or(""))
+        }
+        _ => t::settings::checks_evals_not_started(eval),
+    }
+}
+
 pub fn eval_rows(reply: &Value) -> Vec<EvalRow> {
     let runs: Vec<&Value> = reply["runs"].as_array().into_iter().flatten().collect();
     reply["evals"]
@@ -134,11 +145,11 @@ pub fn eval_rows(reply: &Value) -> Vec<EvalRow> {
         .flatten()
         .filter_map(|found| {
             let id = found["id"].as_str()?.to_owned();
-            if let Some(error) = found["error"].as_str() {
+            if found["error"].is_string() {
                 return Some(EvalRow {
                     id,
                     subject: String::new(),
-                    line: error.to_owned(),
+                    line: t::settings::checks_evals_bad().to_owned(),
                     dot: Dot::Missing,
                     runnable: false,
                 });
