@@ -73,12 +73,34 @@ fn find_text<'p>(
     needles: &[&str],
     files: &dyn Files,
 ) -> Option<Evidence> {
+    find_line(candidates, files, |line| {
+        needles.iter().any(|n| line.contains(n))
+    })
+}
+
+pub fn uncommented<'a>(line: &'a str, marker: &str) -> &'a str {
+    let mut from = 0;
+    while let Some(at) = line[from..].find(marker) {
+        let at = from + at;
+        if marker != "#" || at == 0 || line[..at].ends_with(char::is_whitespace) {
+            return &line[..at];
+        }
+        from = at + marker.len();
+    }
+    line
+}
+
+fn find_line<'p>(
+    candidates: impl Iterator<Item = &'p str>,
+    files: &dyn Files,
+    wanted: impl Fn(&str) -> bool,
+) -> Option<Evidence> {
     for path in candidates.take(MAX_READS_PER_RULE) {
         let Some(text) = files.read(path, MAX_READ) else {
             continue;
         };
         for (i, line) in text.lines().enumerate() {
-            if needles.iter().any(|n| line.contains(n)) {
+            if wanted(line) {
                 return Some(Evidence {
                     file: path.to_string(),
                     line: Some(i as u32 + 1),
@@ -116,6 +138,23 @@ fn hit(rule: &Rule, scope: &Scope, files: &dyn Files) -> Option<Evidence> {
             files,
         ),
         Src::Ci(needles) => find_text(scope.ci.iter().map(String::as_str), needles, files),
+        Src::CiLine(needles) => find_line(scope.ci.iter().map(String::as_str), files, |line| {
+            let code = uncommented(line, "#");
+            needles.iter().all(|n| code.contains(n))
+        }),
+        Src::Code(patterns, marker, needles) => find_line(
+            scope
+                .entries
+                .iter()
+                .filter(wanted)
+                .filter(|(_, rel)| matches(patterns, rel))
+                .map(|(path, _)| *path),
+            files,
+            |line| {
+                let code = uncommented(line, marker);
+                needles.iter().any(|n| code.contains(n))
+            },
+        ),
         Src::Language => scope.marker.map(|m| Evidence {
             file: m.to_string(),
             line: None,

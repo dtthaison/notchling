@@ -1,10 +1,13 @@
 use super::model::{Layer, Stack};
+use notchling_locale as t;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Src {
     Path(&'static str),
     Text(&'static str, &'static [&'static str]),
     Ci(&'static [&'static str]),
+    CiLine(&'static [&'static str]),
+    Code(&'static str, &'static str, &'static [&'static str]),
     Language,
     Later,
 }
@@ -76,6 +79,29 @@ const fn ci(stack: Option<Stack>, needles: &'static [&'static str]) -> Rule {
     Rule {
         stack,
         src: Src::Ci(needles),
+        full: true,
+        skip_tests: false,
+    }
+}
+
+const fn ci_line(stack: Option<Stack>, needles: &'static [&'static str]) -> Rule {
+    Rule {
+        stack,
+        src: Src::CiLine(needles),
+        full: true,
+        skip_tests: false,
+    }
+}
+
+const fn code(
+    stack: Option<Stack>,
+    pattern: &'static str,
+    marker: &'static str,
+    needles: &'static [&'static str],
+) -> Rule {
+    Rule {
+        stack,
+        src: Src::Code(pattern, marker, needles),
         full: true,
         skip_tests: false,
     }
@@ -217,8 +243,13 @@ pub const CATALOGUE: &[ItemDef] = &[
         Layer::Static,
         false,
         &[
-            text(SWIFT, "Package.swift", &["StrictConcurrency", "strict-concurrency=complete", "swift-tools-version:6", "swift-tools-version: 6"]),
-            text(SWIFT, "*.pbxproj", &["SWIFT_STRICT_CONCURRENCY = complete", "SWIFT_VERSION = 6"]),
+            code(
+                SWIFT,
+                "Package.swift",
+                "//",
+                &["(\"StrictConcurrency\")", "-strict-concurrency=complete"],
+            ),
+            code(SWIFT, "*.pbxproj", "//", &["SWIFT_STRICT_CONCURRENCY = complete;"]),
         ],
     ),
     item(
@@ -354,7 +385,7 @@ pub const CATALOGUE: &[ItemDef] = &[
         "race",
         Layer::Tests,
         false,
-        &[ci(GO, &["-race"])],
+        &[ci_line(GO, &["go test", " -race"])],
     ),
     repo(
         "contract",
@@ -510,4 +541,43 @@ pub const CATALOGUE: &[ItemDef] = &[
 
 pub fn item_def(id: &str) -> Option<&'static ItemDef> {
     CATALOGUE.iter().find(|d| d.id == id)
+}
+
+pub fn item_title(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "build-entry" => t::settings::checks_item_build_entry(),
+        "agent-index" => t::settings::checks_item_agent_index(),
+        "feature-map" => t::settings::checks_item_feature_map(),
+        "file-size-limit" => t::settings::checks_item_file_size_limit(),
+        "format" => t::settings::checks_item_format(),
+        "lint" => t::settings::checks_item_lint(),
+        "types" => t::settings::checks_item_types(),
+        "strict-concurrency" => t::settings::checks_item_strict_concurrency(),
+        "import-boundaries" => t::settings::checks_item_import_boundaries(),
+        "dead-code" => t::settings::checks_item_dead_code(),
+        "dependency-policy" => t::settings::checks_item_dependency_policy(),
+        "unit" => t::settings::checks_item_unit(),
+        "integration" => t::settings::checks_item_integration(),
+        "golden" => t::settings::checks_item_golden(),
+        "property" => t::settings::checks_item_property(),
+        "fuzz" => t::settings::checks_item_fuzz(),
+        "mutation" => t::settings::checks_item_mutation(),
+        "race" => t::settings::checks_item_race(),
+        "contract" => t::settings::checks_item_contract(),
+        "formal" => t::settings::checks_item_formal(),
+        "assertions" => t::settings::checks_item_assertions(),
+        "tracing" => t::settings::checks_item_tracing(),
+        "record-replay" => t::settings::checks_item_record_replay(),
+        "feature-flags" => t::settings::checks_item_feature_flags(),
+        "ci-gate" => t::settings::checks_item_ci_gate(),
+        "lockfile" => t::settings::checks_item_lockfile(),
+        "hermetic" => t::settings::checks_item_hermetic(),
+        "toolchain-pin" => t::settings::checks_item_toolchain_pin(),
+        "fast-loop" => t::settings::checks_item_fast_loop(),
+        "rules" => t::settings::checks_item_rules(),
+        "skills" => t::settings::checks_item_skills(),
+        "review" => t::settings::checks_item_review(),
+        "rules-evaluated" => t::settings::checks_item_rules_evaluated(),
+        _ => return None,
+    })
 }

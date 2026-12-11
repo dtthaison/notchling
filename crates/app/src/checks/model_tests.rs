@@ -170,15 +170,29 @@ fn upgrade_rows_merge_fitting_jobs_with_their_runs() {
     assert_eq!(rows[0].job, "rust.cargo-deny");
     assert_eq!(
         rows[0].line,
-        t::settings::checks_upgrades_line("dependency-policy", "S")
+        t::settings::checks_upgrades_line(t::settings::checks_item_dependency_policy(), "S")
     );
     assert_eq!(rows[0].state, Some(t::settings::checks_upgrades_running()));
     assert!(!rows[0].startable);
     assert!(rows[1].startable);
     assert_eq!(rows[1].state, None);
     assert_eq!(rows[2].job, "rust.insta-golden");
+    assert_eq!(rows[2].line, t::settings::checks_item_golden());
     assert_eq!(rows[2].state, Some(t::settings::checks_upgrades_filled()));
     assert!(!rows[2].startable);
+    let again = |state: &str| {
+        let reply = json!({
+            "jobs": [{"id": "rust.cargo-deny", "item": "dependency-policy", "size": "S"}],
+            "runs": [{"job": "rust.cargo-deny", "state": state, "error": "why"}]
+        });
+        upgrade_rows(&reply)[0].clone()
+    };
+    assert!(!again("filled").startable);
+    assert!(!again("asked").startable);
+    assert!(!again("landed").startable);
+    assert!(again("failed").startable);
+    assert!(again("unfilled").startable);
+    assert_eq!(again("failed").error.as_deref(), Some("why"));
     let mut model = ChecksModel::default();
     model.set_upgrades("/p", &reply);
     assert_eq!(model.upgrades_for.as_deref(), Some("/p"));

@@ -169,6 +169,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
             after: None,
             card: None,
             builder: Some(builder("agent/checks-rust-cargo-deny")),
+            error: None,
             updated_ms: T0,
         };
         settle(
@@ -283,6 +284,71 @@ fn the_store_runs_one_builder_per_job_and_marks_landed_heads() {
     assert_eq!(landed.len(), 1);
     assert_eq!(landed[0].state, JobState::Landed);
     assert_eq!(landed[0].builder.as_ref().and_then(|b| b.pull), Some(7));
+    assert!(store
+        .start_with("/p", deny, ItemState::Missing, T0 + 7, |_| builder("again"))
+        .is_err());
+    assert!(store.ask("/p", deny, ItemState::Missing, T0 + 7).is_err());
+    assert!(store.decline("/p", deny, T0 + 7).is_err());
+    let row = store.get("/p", &deny.id).unwrap_or_else(|| panic!("row"));
+    assert_eq!(row.state, JobState::Landed);
+    assert_eq!(row.builder.as_ref().and_then(|b| b.pull), Some(7));
+}
+
+#[test]
+fn a_filled_job_is_not_started_again_or_put_off() {
+    let dir = temp("filled");
+    let store = Jobs::new(&dir);
+    let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
+    store
+        .start_with("/p", deny, ItemState::Missing, T0, |_| builder("b"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut files = rust_repo();
+    files.push(("deny.toml", "[bans]\n"));
+    let outcome = Outcome {
+        code: 0,
+        head: Some("c".repeat(40)),
+        error: None,
+        after: Some(card_of(&files)),
+    };
+    let row = store
+        .finish("/p", deny, "b", outcome, T0 + 1)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(row.state, JobState::Filled);
+    assert!(store
+        .start_with("/p", deny, ItemState::Missing, T0 + 2, |_| builder("b2"))
+        .is_err());
+    assert!(store.ask("/p", deny, ItemState::Missing, T0 + 2).is_err());
+    assert!(store.decline("/p", deny, T0 + 2).is_err());
+    let row = store.get("/p", &deny.id).unwrap_or_else(|| panic!("row"));
+    assert_eq!(row.state, JobState::Filled);
+    assert_eq!(row.builder.map(|b| b.branch), Some("b".to_string()));
+}
+
+#[test]
+fn an_asked_row_holds_its_card_and_expires_with_it() {
+    let dir = temp("expire");
+    let store = Jobs::new(&dir);
+    let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
+    store
+        .ask("/p", deny, ItemState::Missing, T0)
+        .unwrap_or_else(|e| panic!("{e}"));
+    store
+        .set_card("/p", deny, "card")
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(store.ask("/p", deny, ItemState::Missing, T0 + 1).is_err());
+    assert_eq!(store.expire_asked(T0 + ASK_MS - 1), Ok(0));
+    assert_eq!(store.expire_asked(T0 + ASK_MS), Ok(1));
+    let row = store.get("/p", &deny.id).unwrap_or_else(|| panic!("row"));
+    assert_eq!(row.state, JobState::Declined);
+    assert!(row.error.is_some());
+    assert!(store
+        .ask("/p", deny, ItemState::Missing, T0 + ASK_MS)
+        .is_ok());
+    let row = store
+        .refuse("/p", deny, "no clone", T0 + ASK_MS)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(row.state, JobState::Failed);
+    assert_eq!(row.error.as_deref(), Some("no clone"));
 }
 
 #[test]
@@ -316,4 +382,49 @@ fn the_brief_names_the_project_the_item_and_the_acceptance_checks() {
         assert!(text.contains(accept.as_str()));
     }
     assert!(text.contains("/src/app/docs/map.md"));
+}
+
+type Tree = Vec<(&'static str, &'static str)>;
+
+#[test]
+fn the_new_jobs_flip_their_items_with_the_change_their_brief_asks_for() {
+    let ci = |run: &'static str| -> Tree {
+        vec![("go.mod", "module x\n"), (".github/workflows/ci.yml", run)]
+    };
+    let pkg = |extra: &'static str| -> Tree { vec![("Package.swift", extra)] };
+    let cases: Vec<(&str, Tree, Tree)> = vec![
+        (
+            "go.race-in-full",
+            ci("on: pull_request\nrun: go test ./...\n"),
+            ci("on: pull_request\nrun: go test -race ./...\n"),
+        ),
+        (
+            "swift.strict-concurrency",
+            pkg("// swift-tools-version:5.10\n"),
+            pkg("// swift-tools-version:5.10\n.enableUpcomingFeature(\"StrictConcurrency\")\n"),
+        ),
+        (
+            "swift.strict-concurrency",
+            vec![
+                ("Package.swift", "\n"),
+                ("App.xcodeproj/project.pbxproj", "SWIFT_VERSION = 5.0;\n"),
+            ],
+            vec![
+                ("Package.swift", "\n"),
+                (
+                    "App.xcodeproj/project.pbxproj",
+                    "SWIFT_STRICT_CONCURRENCY = complete;\n",
+                ),
+            ],
+        ),
+    ];
+    for (id, before, after) in cases {
+        let job = job(id).unwrap_or_else(|| panic!("{id}"));
+        let before = card_of(&before);
+        assert!(fits(job, &before), "{id}");
+        assert!(
+            flipped(item_state(job, &before), job, &card_of(&after)),
+            "{id}"
+        );
+    }
 }

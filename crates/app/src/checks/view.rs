@@ -18,6 +18,8 @@ use crate::sheets::agents::Page;
 use crate::sheets::settings_view::SettingsView;
 use crate::sheets::view::Acts;
 
+const UPGRADES_EVERY_SECS: u64 = 10;
+
 pub struct ChecksView {
     model: ChecksModel,
     sets: SetsModel,
@@ -273,39 +275,62 @@ impl ChecksView {
         let Some(actions) = self.actions.clone() else {
             return;
         };
-        self.model.upgrades_for = Some(project.clone());
+        if !self.model.begin_upgrades(&project) {
+            return;
+        }
         cx.spawn(async move |this, cx| {
             let request = wire::upgrades(&project);
             let reply = cx
                 .background_executor()
                 .spawn(async move { actions.read_full(&request) })
                 .await;
-            this.update(cx, |view, cx| {
-                if let Ok(reply) = reply {
-                    view.model.set_upgrades(&project, &reply);
-                }
-                view.model.upgrade_busy = false;
-                cx.notify();
-            })
-            .ok();
+            let again = this
+                .update(cx, |view, cx| {
+                    match reply {
+                        Ok(reply) => view.model.set_upgrades(&project, &reply),
+                        Err(e) => view.model.upgrades_failed(&project, &e.message),
+                    }
+                    cx.notify();
+                    view.model.upgrades_moving() && view.project().as_deref() == Some(&project)
+                })
+                .unwrap_or(false);
+            if again {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(UPGRADES_EVERY_SECS))
+                    .await;
+                this.update(cx, |view, cx| {
+                    if view.project().as_deref() == Some(&project) {
+                        view.load_upgrades(project, cx);
+                    }
+                })
+                .ok();
+            }
         })
         .detach();
     }
 
     fn start_upgrade(&mut self, job: String, cx: &mut Context<Self>) {
-        let (Some(actions), Some(project)) = (self.actions.clone(), self.project()) else {
+        let (Some(actions), Some(project)) =
+            (self.actions.clone(), self.model.upgrades_for.clone())
+        else {
             return;
         };
         self.model.upgrade_busy = true;
+        self.model.upgrade_error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let request = wire::upgrade_start(&project, &job);
-            let _ = cx
+            let sent = cx
                 .background_executor()
                 .spawn(async move { actions.send_full(&request) })
                 .await;
-            this.update(cx, |view, cx| view.load_upgrades(project, cx))
-                .ok();
+            this.update(cx, |view, cx| {
+                if let Err(e) = sent {
+                    view.model.upgrades_failed(&project, &e.message);
+                }
+                view.load_upgrades(project, cx);
+            })
+            .ok();
         })
         .detach();
     }
@@ -327,7 +352,11 @@ impl ChecksView {
                 Ink::TextFaint,
                 a,
             ));
-        if self.model.upgrades.is_empty() {
+        if let Some(error) = &self.model.upgrade_error {
+            body = body.child(label(error, TypeRole::Meta, Ink::TextMuted, a));
+        }
+        let shown = self.model.upgrades_for.is_some() && self.model.upgrades_for == self.project();
+        if shown && self.model.upgrades.is_empty() {
             body = body.child(label(
                 t::settings::checks_upgrades_none(),
                 TypeRole::Meta,
@@ -345,6 +374,9 @@ impl ChecksView {
                 .child(label(&row.line, TypeRole::Meta, Ink::TextFaint, a));
             if let Some(state) = row.state {
                 line = line.child(label(state, TypeRole::Meta, Ink::TextMuted, a));
+            }
+            if let Some(error) = &row.error {
+                line = line.child(label(error, TypeRole::Meta, Ink::TextFaint, a));
             }
             if row.startable {
                 let state = if self.model.upgrade_busy || self.actions.is_none() {
@@ -389,7 +421,7 @@ impl ChecksView {
                 return;
             };
             this.update(cx, |view, cx| {
-                if view.model.upgrades_for.as_deref() != Some(project.as_str()) {
+                if view.model.wants_upgrades(&project) {
                     view.load_upgrades(project.clone(), cx);
                 }
                 view.sets.begin_load(&project);

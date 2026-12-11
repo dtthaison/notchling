@@ -1,4 +1,5 @@
 use crate::contract::{self, Failure};
+use notchling_engine::checks::catalogue::item_title;
 use notchling_local_api::ops;
 use notchling_locale as t;
 use serde_json::{json, Value};
@@ -92,7 +93,10 @@ pub fn text_for(reply: &Value) -> String {
                 format!(
                     "{}  {}  {}",
                     j["id"].as_str().unwrap_or("?"),
-                    j["item"].as_str().unwrap_or("?"),
+                    j["item"]
+                        .as_str()
+                        .map(|i| item_title(i).unwrap_or(i))
+                        .unwrap_or("?"),
                     j["size"].as_str().unwrap_or("?"),
                 )
             })
@@ -112,7 +116,7 @@ pub fn text_for(reply: &Value) -> String {
     }
     let mut lines = vec![run_text(&reply["upgrade"])];
     if let Some(card) = reply["card"].as_str() {
-        lines.push(t::settings::checks_mistakes_card(card));
+        lines.push(t::settings::checks_upgrades_card(card));
     }
     lines.join("\n")
 }
@@ -190,7 +194,10 @@ mod tests {
             t::settings::checks_upgrades_none()
         );
         let text = text_for(&json!({"upgrade": {"job": "rust.x", "state": "asked"}, "card": "c1"}));
-        assert!(text.contains(&t::settings::checks_mistakes_card("c1")));
+        assert!(text.contains(&t::settings::checks_upgrades_card("c1")));
+        let jobs =
+            json!({"jobs": [{"id": "rust.cargo-deny", "item": "dependency-policy", "size": "S"}]});
+        assert!(text_for(&jobs).contains(t::settings::checks_item_dependency_policy()));
         assert!(text.starts_with("rust.x  asked"));
     }
 }

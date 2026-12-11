@@ -14,6 +14,19 @@ pub const ANY: &str = "any";
 pub const SIZES: [&str; 3] = ["S", "M", "L"];
 pub const MAX_BRIEF: usize = 600;
 pub const MAX_ROWS: usize = 2_000;
+pub const ASK_MS: i64 = 14 * 86_400_000;
+
+pub fn startable(row: &Row) -> Result<(), String> {
+    match row.state {
+        JobState::Running => Err(t::settings::checks_upgrades_busy().to_string()),
+        JobState::Filled | JobState::Landed => Err(t::settings::checks_upgrades_done().to_string()),
+        _ => Ok(()),
+    }
+}
+
+fn asked_out(row: &Row, now_ms: i64) -> bool {
+    row.state == JobState::Asked && now_ms - row.updated_ms >= ASK_MS
+}
 pub const BRANCH_PREFIX: &str = "agent/checks-";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -274,6 +287,8 @@ pub struct Row {
     pub card: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builder: Option<Builder>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     pub updated_ms: i64,
 }
 
@@ -308,7 +323,9 @@ pub fn settle(row: &mut Row, job: &Job, outcome: Outcome, now_ms: i64) {
         };
         builder.error = match row.state {
             JobState::Failed => outcome.error,
-            JobState::Unfilled => Some(format!("{} did not flip to present", job.item)),
+            JobState::Unfilled => outcome
+                .error
+                .or_else(|| Some(t::settings::checks_upgrades_unflipped(&job.item))),
             _ => None,
         };
     }
@@ -402,6 +419,7 @@ impl Jobs {
             after: None,
             card: None,
             builder: None,
+            error: None,
             updated_ms: 0,
         });
         change(row)?;
@@ -418,10 +436,12 @@ impl Jobs {
         now_ms: i64,
     ) -> Result<Row, String> {
         self.put(project, job, |row| {
-            if row.state == JobState::Running {
-                return Err("a builder is already on this job".to_string());
+            startable(row)?;
+            if row.state == JobState::Asked && row.card.is_some() && !asked_out(row, now_ms) {
+                return Err(t::settings::checks_upgrades_open().to_string());
             }
             row.state = JobState::Asked;
+            row.error = None;
             row.before = before;
             row.after = None;
             row.updated_ms = now_ms;
@@ -441,9 +461,8 @@ impl Jobs {
         F: FnOnce(&Row) -> Builder,
     {
         self.put(project, job, |row| {
-            if row.state == JobState::Running {
-                return Err("a builder is already on this job".to_string());
-            }
+            startable(row)?;
+            row.error = None;
             let builder = plan(row);
             row.state = if builder.state == BuildState::Running {
                 JobState::Running
@@ -460,10 +479,32 @@ impl Jobs {
 
     pub fn decline(&self, project: &str, job: &Job, now_ms: i64) -> Result<Row, String> {
         self.put(project, job, |row| {
-            if row.state == JobState::Running {
-                return Err("a builder is already on this job".to_string());
+            match row.state {
+                JobState::Asked | JobState::Failed | JobState::Unfilled | JobState::Declined => {}
+                JobState::Running => return Err(t::settings::checks_upgrades_busy().to_string()),
+                JobState::Filled | JobState::Landed => {
+                    return Err(t::settings::checks_upgrades_not_declinable().to_string())
+                }
             }
             row.state = JobState::Declined;
+            row.updated_ms = now_ms;
+            Ok(())
+        })
+    }
+
+    pub fn refuse(
+        &self,
+        project: &str,
+        job: &Job,
+        error: &str,
+        now_ms: i64,
+    ) -> Result<Row, String> {
+        self.put(project, job, |row| {
+            if row.state == JobState::Running {
+                return Err(t::settings::checks_upgrades_busy().to_string());
+            }
+            row.state = JobState::Failed;
+            row.error = Some(error.to_string());
             row.updated_ms = now_ms;
             Ok(())
         })
@@ -486,11 +527,27 @@ impl Jobs {
     ) -> Result<Row, String> {
         self.put(project, job, |row| {
             if row.builder.as_ref().is_none_or(|b| b.branch != branch) {
-                return Err("another builder took this job".to_string());
+                return Err(t::settings::checks_upgrades_taken().to_string());
             }
             settle(row, job, outcome, now_ms);
             Ok(())
         })
+    }
+
+    pub fn expire_asked(&self, now_ms: i64) -> Result<usize, String> {
+        let _held = self.guard();
+        let mut rows = self.load()?;
+        let mut expired = 0;
+        for row in rows.values_mut().filter(|r| asked_out(r, now_ms)) {
+            row.state = JobState::Declined;
+            row.error = Some(t::settings::checks_upgrades_expired().to_string());
+            row.updated_ms = now_ms;
+            expired += 1;
+        }
+        if expired > 0 {
+            self.write(&rows)?;
+        }
+        Ok(expired)
     }
 
     pub fn stop_running(&self, reason: &str) -> Result<usize, String> {

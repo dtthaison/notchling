@@ -50,6 +50,8 @@ pub struct ChecksModel {
     pub upgrades: Vec<UpgradeRow>,
     pub upgrades_for: Option<String>,
     pub upgrade_busy: bool,
+    pub upgrades_loading: Option<String>,
+    pub upgrade_error: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +61,7 @@ pub struct UpgradeRow {
     pub state: Option<&'static str>,
     pub dot: Dot,
     pub startable: bool,
+    pub error: Option<String>,
 }
 
 pub fn upgrade_state(state: &str) -> &'static str {
@@ -88,6 +91,23 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
             .and_then(|r| r.get("state").and_then(Value::as_str))
             .map(str::to_owned)
     };
+    let error_of = |job: &str| {
+        runs.iter()
+            .find(|r| r.get("job").and_then(Value::as_str) == Some(job))
+            .and_then(|r| {
+                r.get("error")
+                    .or_else(|| r.get("builder").and_then(|b| b.get("error")))
+                    .and_then(Value::as_str)
+            })
+            .map(str::to_owned)
+    };
+    let title = |item: &str| {
+        item_title(item)
+            .map(str::to_owned)
+            .unwrap_or_else(|| item.to_owned())
+    };
+    let startable =
+        |state: Option<&str>| matches!(state, None | Some("failed" | "unfilled" | "declined"));
     let dot_of = |state: Option<&str>| match state {
         Some("running" | "asked" | "filled") => Dot::Partial,
         Some("landed") => Dot::Good,
@@ -103,10 +123,11 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
         let state = run_of(id);
         rows.push(UpgradeRow {
             job: id.to_owned(),
-            line: t::settings::checks_upgrades_line(text("item"), text("size")),
+            line: t::settings::checks_upgrades_line(&title(text("item")), text("size")),
             state: state.as_deref().map(upgrade_state),
             dot: dot_of(state.as_deref()),
-            startable: state.as_deref() != Some("running"),
+            startable: startable(state.as_deref()),
+            error: error_of(id),
         });
     }
     for run in &runs {
@@ -120,10 +141,11 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
         let item = run.get("item").and_then(Value::as_str).unwrap_or("");
         rows.push(UpgradeRow {
             job: id.to_owned(),
-            line: item.to_owned(),
+            line: title(item),
             state: state.map(upgrade_state),
             dot: dot_of(state),
             startable: false,
+            error: error_of(id),
         });
     }
     rows
@@ -179,42 +201,7 @@ pub fn layer_title(layer: Layer) -> &'static str {
 }
 
 pub fn item_title(id: &str) -> Option<&'static str> {
-    Some(match id {
-        "build-entry" => t::settings::checks_item_build_entry(),
-        "agent-index" => t::settings::checks_item_agent_index(),
-        "feature-map" => t::settings::checks_item_feature_map(),
-        "file-size-limit" => t::settings::checks_item_file_size_limit(),
-        "format" => t::settings::checks_item_format(),
-        "lint" => t::settings::checks_item_lint(),
-        "types" => t::settings::checks_item_types(),
-        "strict-concurrency" => t::settings::checks_item_strict_concurrency(),
-        "import-boundaries" => t::settings::checks_item_import_boundaries(),
-        "dead-code" => t::settings::checks_item_dead_code(),
-        "dependency-policy" => t::settings::checks_item_dependency_policy(),
-        "unit" => t::settings::checks_item_unit(),
-        "integration" => t::settings::checks_item_integration(),
-        "golden" => t::settings::checks_item_golden(),
-        "property" => t::settings::checks_item_property(),
-        "fuzz" => t::settings::checks_item_fuzz(),
-        "mutation" => t::settings::checks_item_mutation(),
-        "race" => t::settings::checks_item_race(),
-        "contract" => t::settings::checks_item_contract(),
-        "formal" => t::settings::checks_item_formal(),
-        "assertions" => t::settings::checks_item_assertions(),
-        "tracing" => t::settings::checks_item_tracing(),
-        "record-replay" => t::settings::checks_item_record_replay(),
-        "feature-flags" => t::settings::checks_item_feature_flags(),
-        "ci-gate" => t::settings::checks_item_ci_gate(),
-        "lockfile" => t::settings::checks_item_lockfile(),
-        "hermetic" => t::settings::checks_item_hermetic(),
-        "toolchain-pin" => t::settings::checks_item_toolchain_pin(),
-        "fast-loop" => t::settings::checks_item_fast_loop(),
-        "rules" => t::settings::checks_item_rules(),
-        "skills" => t::settings::checks_item_skills(),
-        "review" => t::settings::checks_item_review(),
-        "rules-evaluated" => t::settings::checks_item_rules_evaluated(),
-        _ => return None,
-    })
+    notchling_engine::checks::catalogue::item_title(id)
 }
 
 pub fn layer_dot(state: LayerState) -> Dot {
@@ -458,10 +445,46 @@ impl ChecksModel {
             .collect();
     }
 
+    pub fn begin_upgrades(&mut self, project: &str) -> bool {
+        if self.upgrades_loading.as_deref() == Some(project) {
+            return false;
+        }
+        if self.upgrades_for.as_deref() != Some(project) {
+            self.upgrades.clear();
+            self.upgrades_for = None;
+            self.upgrade_error = None;
+        }
+        self.upgrades_loading = Some(project.to_owned());
+        true
+    }
+
+    pub fn wants_upgrades(&self, project: &str) -> bool {
+        self.upgrades_for.as_deref() != Some(project)
+            && self.upgrades_loading.as_deref() != Some(project)
+    }
+
     pub fn set_upgrades(&mut self, project: &str, reply: &Value) {
+        if self.upgrades_loading.as_deref() == Some(project) {
+            self.upgrades_loading = None;
+        }
         self.upgrades_for = Some(project.to_owned());
         self.upgrades = upgrade_rows(reply);
         self.upgrade_busy = false;
+    }
+
+    pub fn upgrades_failed(&mut self, project: &str, error: &str) {
+        if self.upgrades_loading.as_deref() == Some(project) {
+            self.upgrades_loading = None;
+        }
+        self.upgrade_busy = false;
+        self.upgrade_error = Some(error.to_owned());
+    }
+
+    pub fn upgrades_moving(&self) -> bool {
+        self.upgrades.iter().any(|r| {
+            r.state == Some(t::settings::checks_upgrades_running())
+                || r.state == Some(t::settings::checks_upgrades_asked())
+        })
     }
 
     pub fn mistakes_of(&self, project: &str) -> Vec<&MistakeRow> {
