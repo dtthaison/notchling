@@ -162,7 +162,8 @@ mod tests {
         assert_eq!(a.body, json!({"path": "/work"}));
         assert!(a.json);
         let a = p(true, &["app"]).unwrap();
-        assert_eq!(a.body, json!({"path": "/work/app"}));
+        let app = Path::new("/work").join("app").display().to_string();
+        assert_eq!(a.body, json!({ "path": app }));
         assert!(p(true, &["start", "x"]).is_err());
     }
 
