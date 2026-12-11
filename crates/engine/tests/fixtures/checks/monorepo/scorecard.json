@@ -24,6 +24,10 @@
           "state": "present"
         },
         {
+          "item": "strict-concurrency",
+          "state": "n.a."
+        },
+        {
           "item": "import-boundaries",
           "state": "missing"
         },
@@ -58,6 +62,10 @@
         {
           "item": "mutation",
           "state": "missing"
+        },
+        {
+          "item": "race",
+          "state": "n.a."
         },
         {
           "item": "assertions",
@@ -98,6 +106,10 @@
           "state": "present"
         },
         {
+          "item": "strict-concurrency",
+          "state": "n.a."
+        },
+        {
           "item": "import-boundaries",
           "state": "missing"
         },
@@ -132,6 +144,10 @@
         {
           "item": "mutation",
           "state": "missing"
+        },
+        {
+          "item": "race",
+          "state": "n.a."
         },
         {
           "item": "assertions",
@@ -172,6 +188,10 @@
           "state": "present"
         },
         {
+          "item": "strict-concurrency",
+          "state": "n.a."
+        },
+        {
           "item": "import-boundaries",
           "state": "missing"
         },
@@ -206,6 +226,10 @@
         {
           "item": "mutation",
           "state": "missing"
+        },
+        {
+          "item": "race",
+          "state": "n.a."
         },
         {
           "item": "assertions",
@@ -246,6 +270,10 @@
           "state": "present"
         },
         {
+          "item": "strict-concurrency",
+          "state": "n.a."
+        },
+        {
           "item": "import-boundaries",
           "state": "missing"
         },
@@ -280,6 +308,10 @@
         {
           "item": "mutation",
           "state": "missing"
+        },
+        {
+          "item": "race",
+          "state": "n.a."
         },
         {
           "item": "assertions",
@@ -403,6 +435,12 @@
           "packagesOf": 4
         },
         {
+          "item": "strict-concurrency",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
           "item": "import-boundaries",
           "core": false,
           "state": "missing",
@@ -493,6 +531,12 @@
           "evidence": [],
           "packagesWith": 0,
           "packagesOf": 4
+        },
+        {
+          "item": "race",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
         },
         {
           "item": "contract",

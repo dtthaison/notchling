@@ -117,6 +117,97 @@ fn a_typescript_config_without_strict_is_partial() {
 }
 
 #[test]
+fn race_and_strict_concurrency_read_commands_and_values_not_mentions() {
+    let ci = |run: &str| {
+        let card = card(&[("go.mod", "module x\n"), (".github/workflows/ci.yml", run)]);
+        item(&card, "race").state
+    };
+    assert_eq!(
+        ci("on: pull_request\n# go test -race ./...\n"),
+        ItemState::Missing
+    );
+    assert_eq!(
+        ci("on: pull_request\nrun: go build -race ./...\n"),
+        ItemState::Missing
+    );
+    assert_eq!(
+        ci("on: pull_request\nrun: go test ./... # -race later\n"),
+        ItemState::Missing
+    );
+    assert_eq!(
+        ci("on: pull_request\nrun: go test -race ./...\n"),
+        ItemState::Present
+    );
+    assert_eq!(
+        ci("on: pull_request\nrun: go test \\\n  -race ./...\n"),
+        ItemState::Present
+    );
+    assert_eq!(
+        ci("on: pull_request\nrun: go test \\\n  ./...\nrun: echo -race\n"),
+        ItemState::Missing
+    );
+    let swift = |text: &str| {
+        let card = card(&[("Package.swift", text)]);
+        item(&card, "strict-concurrency").state
+    };
+    let minimal = ".enableExperimentalFeature(\"StrictConcurrency=minimal\")\n";
+    assert_eq!(swift(minimal), ItemState::Missing);
+    let said = "// .enableUpcomingFeature(\"StrictConcurrency\")\n";
+    assert_eq!(swift(said), ItemState::Missing);
+    assert_eq!(swift("// swift-tools-version:6.0\n"), ItemState::Present);
+    assert_eq!(
+        swift("// swift-tools-version: 6.1\nlet p = 1\n"),
+        ItemState::Present
+    );
+    assert_eq!(swift("// swift-tools-version:5.9\n"), ItemState::Missing);
+    let later = "// swift-tools-version:5.9\n// swift-tools-version:6.0 soon\n";
+    assert_eq!(swift(later), ItemState::Missing);
+    let xcode = |setting: &str| {
+        let card = card(&[
+            ("Package.swift", "\n"),
+            ("App.xcodeproj/project.pbxproj", setting),
+        ]);
+        item(&card, "strict-concurrency").state
+    };
+    assert_eq!(xcode("SWIFT_VERSION = 6.0;\n"), ItemState::Present);
+    assert_eq!(xcode("SWIFT_VERSION = 5.0;\n"), ItemState::Missing);
+    let flags = ".unsafeFlags([\"-strict-concurrency=complete\"])\n";
+    assert_eq!(swift(flags), ItemState::Present);
+}
+
+#[test]
+fn race_and_strict_concurrency_flip_only_on_their_own_stack() {
+    let go = card(&[
+        ("go.mod", "module x\n"),
+        (".github/workflows/ci.yml", "on: pull_request\n"),
+    ]);
+    assert_eq!(item(&go, "race").state, ItemState::Missing);
+    assert_eq!(
+        item(&go, "strict-concurrency").state,
+        ItemState::NotApplicable
+    );
+    let raced = card(&[
+        ("go.mod", "module x\n"),
+        (
+            ".github/workflows/ci.yml",
+            "on: pull_request\nrun: go test -race ./...\n",
+        ),
+    ]);
+    assert_eq!(item(&raced, "race").state, ItemState::Present);
+    let swift = card(&[("Package.swift", "// swift-tools-version:5.9\n")]);
+    assert_eq!(item(&swift, "strict-concurrency").state, ItemState::Missing);
+    assert_eq!(item(&swift, "race").state, ItemState::NotApplicable);
+    let strict = card(&[(
+        "Package.swift",
+        "// swift-tools-version:5.9\n.enableUpcomingFeature(\"StrictConcurrency\")\n",
+    )]);
+    assert_eq!(
+        item(&strict, "strict-concurrency").state,
+        ItemState::Present
+    );
+}
+
+#[test]
 fn a_workspace_only_cargo_file_is_not_a_package() {
     let found = card(&[
         ("Cargo.toml", "[workspace]\nmembers = [\"a\"]\n"),

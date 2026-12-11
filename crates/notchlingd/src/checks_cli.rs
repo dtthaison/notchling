@@ -305,6 +305,12 @@ pub fn run(args: &[String]) -> i32 {
     if args.first().is_some_and(|a| a == "mistakes") {
         return crate::checks_mistakes_cli::run(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "upgrades") {
+        return crate::checks_upgrades_cli::run(true, &args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "upgrade") {
+        return crate::checks_upgrades_cli::run(false, &args[1..]);
+    }
     let json = contract::wants_json(args);
     if args.first().map(String::as_str) == Some("request-approval") {
         return ask(args);
