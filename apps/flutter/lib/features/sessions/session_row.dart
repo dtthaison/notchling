@@ -5,6 +5,7 @@ import '../../app/widgets/kit.dart';
 import '../../app/widgets/motion.dart';
 import '../../core/protocol/models.dart';
 import '../../l10n/app_localizations.dart';
+import 'bot_badge.dart';
 import 'node_label.dart';
 import 'status_style.dart';
 
@@ -151,6 +152,8 @@ class SessionRow extends StatelessWidget {
                                 const SizedBox(height: 1),
                                 Row(
                                   children: <Widget>[
+                                    if (session.bot != null)
+                                      BotBadgeSlot(bot: session.bot!),
                                     if (session.node != null)
                                       NodeLabelSlot(node: session.node!),
                                     if (session.control ==

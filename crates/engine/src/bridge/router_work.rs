@@ -44,6 +44,35 @@ fn number(body: &Body, key: &str) -> Option<Value> {
 }
 
 impl Router {
+    pub(crate) fn bots_read(&self, op: &str, body: &Body) -> Result<Value, BridgeFailure> {
+        let mut args = Body::new();
+        args.insert("bot".into(), needed(body, "bot")?.into());
+        put(&mut args, "organization", named(body, "organization")?);
+        if op == "bots.journal" {
+            put(&mut args, "day", named(body, "day")?);
+        }
+        self.backend.work(op, Value::Object(args))
+    }
+
+    pub(crate) fn bots_stop_all(
+        &self,
+        op: &str,
+        body: &Body,
+        connection: &Arc<Connection>,
+    ) -> Result<Value, BridgeFailure> {
+        let mut args = Body::new();
+        let done = named(body, "key").and_then(|key| {
+            put(&mut args, "key", key);
+            self.backend.work(op, Value::Object(args))
+        });
+        let line = match &done {
+            Ok(_) => op.to_string(),
+            Err(_) => format!("{op}:refused"),
+        };
+        self.audit(connection, &line, None, None);
+        done
+    }
+
     pub(crate) fn work_read(&self, op: &str, body: &Body) -> Result<Value, BridgeFailure> {
         let mut args = Body::new();
         match op {

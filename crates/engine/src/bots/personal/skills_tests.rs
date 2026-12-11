@@ -84,7 +84,7 @@ fn the_checks_refuse_hidden_characters_secrets_vault_references_and_sizes() {
 
 #[test]
 fn the_built_in_skills_pass_their_own_checks() {
-    for name in ["brief", "check-my-work"] {
+    for name in ["brief", "check-my-work", "morning-brief"] {
         let b = builtin(name).expect(name);
         assert!(b.warnings.is_empty(), "{name}: {:?}", b.warnings);
     }

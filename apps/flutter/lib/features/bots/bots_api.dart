@@ -77,6 +77,22 @@ extension BotsApi on BridgeClient {
     }, const Duration(seconds: 30));
     return data.integer('stopped', orElse: 0);
   }
+
+  Future<int> botsStopAll({required String key}) async {
+    final Json data = await request('bots.stopAll', <String, Object?>{
+      'key': key,
+    }, const Duration(seconds: 30));
+    return data.integer('stopped', orElse: 0);
+  }
+
+  Future<Json> botsMemory(String bot) async =>
+      request('bots.memory', <String, Object?>{'bot': bot});
+
+  Future<Json> botsJournal(String bot, {String? day}) async =>
+      request('bots.journal', <String, Object?>{
+        'bot': bot,
+        'day': ?day,
+      });
 }
 
 String freshBotKey() => newCommandKey();

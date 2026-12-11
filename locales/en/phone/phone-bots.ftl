@@ -368,3 +368,64 @@ phone-bots-verdict-changes = changes needed
 
 # A review verdict nothing here knows.
 phone-bots-verdict-other = no verdict
+
+# Button in the bots board's top bar that opens the personal bots screen.
+phone-bots-personal-open = Personal Bots
+
+# Title of the personal bots screen.
+phone-bots-personal-title = Personal Bots
+
+# Shown when the Mac is too old for personal bots or has none.
+phone-bots-personal-failed = This Mac can't show its personal bots.
+
+# Button that stops every personal bot's running answer.
+phone-bots-stop-all = Stop All
+
+# Question before Stop All.
+phone-bots-stop-all-confirm = Stop every personal bot that is answering now?
+
+# Button that leaves the question without stopping.
+phone-bots-stop-all-cancel = Cancel
+
+# Line after Stop All. $count is how many answers were stopped.
+phone-bots-stop-all-done = { $count ->
+    [one] Stopped { NUMBER($count) } answer
+   *[other] Stopped { NUMBER($count) } answers
+}
+
+# Heading over what the bot remembers.
+phone-bots-memory = Memory
+
+# Shown when the bot remembers nothing yet.
+phone-bots-memory-empty = Nothing remembered yet.
+
+# Heading over the bot's ended conversations and routine runs.
+phone-bots-episodes = Episodes
+
+# Under an episode. $count is how many turns it had.
+phone-bots-episode-turns = { $count ->
+    [one] { NUMBER($count) } turn
+   *[other] { NUMBER($count) } turns
+}
+
+# Heading over one day of the bot's journal.
+phone-bots-journal = Journal
+
+# Shown when the journal day is empty.
+phone-bots-journal-empty = Nothing happened this day.
+
+# Journal lines: what happened at that time. A routine's name may follow after a dot.
+phone-bots-step-routine-started = Routine started
+phone-bots-step-routine-ended = Routine ended
+phone-bots-step-routine-dropped = Routine skipped while the Mac slept
+phone-bots-step-routine-timed-out = Routine took too long and was stopped
+phone-bots-step-routine-retry = Routine will try again
+phone-bots-step-reminder = Reminder shown
+phone-bots-step-chat-started = Chat reply started
+phone-bots-step-chat-ended = Chat reply ended
+phone-bots-step-chat-refused = Chat message refused
+phone-bots-step-chat-stopped = Chat reply stopped
+phone-bots-step-chat-held = Chat reply held by a usage limit
+phone-bots-step-chat-failed = Chat reply failed
+# A journal line of a kind this phone does not know yet.
+phone-bots-step-other = Something else happened

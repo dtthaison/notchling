@@ -36,7 +36,7 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         | ops::BOTS_SOUL_REVERT_REQUEST
         | ops::BOTS_PERSONAL_INSTALL_REQUEST => Some(OpSpec::AGENT_ACTS),
         ops::BOTS_SKILL_INSTALL => Some(OpSpec::APP),
-        _ => None,
+        _ => super::routines_ops::spec(op),
     }
 }
 
@@ -222,7 +222,7 @@ impl PersonalOps {
             ops::BOTS_SOUL_PROPOSE => self.soul_propose(caller, args),
             ops::BOTS_SOUL_REVERT_REQUEST => self.soul_revert_request(caller, args),
             ops::BOTS_PERSONAL_INSTALL_REQUEST => self.install_request(caller, args),
-            _ => Err(bad("unknown op")),
+            _ => self.call_routines(caller, op, args),
         }
     }
 

@@ -226,6 +226,36 @@
       ],
       "additionalProperties": true
     },
+    "SessionBot": {
+      "type": "object",
+      "description": "The personal bot a session belongs to, with how the phone draws it. Sent only on a bot's session. Additive: an older Mac sends none, an older phone ignores it and lists the session as before.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The bot's name, its id in the store."
+        },
+        "title": {
+          "type": "string",
+          "description": "The name shown to the user."
+        },
+        "avatar": {
+          "type": "string",
+          "description": "One emoji or up to two letters from the soul."
+        },
+        "colour": {
+          "type": "string",
+          "description": "A #rrggbb colour from the soul."
+        },
+        "paused": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": true
+    },
     "SessionGate": {
       "type": "object",
       "description": "The last answer of Gate on Stop for this session: the project's fast checks run when the agent ends a turn. Sent only when the project has the gate on and it answered. Additive: an older Mac sends none, an older phone ignores it.",
@@ -448,6 +478,9 @@
         "folderGone": {
           "type": "boolean",
           "description": "True when the session's folder (cwd) no longer exists on the Mac that owns the session, so it cannot be replied to or resumed. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it."
+        },
+        "bot": {
+          "$ref": "#/$defs/SessionBot"
         },
         "gate": {
           "$ref": "#/$defs/SessionGate"
@@ -3386,6 +3419,15 @@
         },
         {
           "$ref": "#/$defs/OutputGetRequest"
+        },
+        {
+          "$ref": "#/$defs/BotsStopAllRequest"
+        },
+        {
+          "$ref": "#/$defs/BotsMemoryRequest"
+        },
+        {
+          "$ref": "#/$defs/BotsJournalRequest"
         }
       ]
     },
@@ -4831,6 +4873,290 @@
         }
       },
       "required": [],
+      "additionalProperties": true
+    },
+    "BotsStopAllRequest": {
+      "type": "object",
+      "description": "Stops every personal bot's running turn on this Mac. Needs only the bridge, like work.stop.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "bots.stopAll"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "additionalProperties": true
+    },
+    "BotsStopAllResponse": {
+      "type": "object",
+      "description": "How many turns were stopped. An older Mac answers invalid.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "stopped": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "stopped"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "BotMemoryEntry": {
+      "type": "object",
+      "description": "One line the bot remembers.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "core": {
+          "type": "boolean"
+        },
+        "at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "additionalProperties": true
+    },
+    "BotEpisode": {
+      "type": "object",
+      "description": "One ended conversation or routine run the bot remembers, newest first.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "when": {
+          "type": "integer"
+        },
+        "ended": {
+          "type": "integer"
+        },
+        "turns": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "marks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pinned": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "when"
+      ],
+      "additionalProperties": true
+    },
+    "BotsMemoryRequest": {
+      "type": "object",
+      "description": "What a personal bot remembers: its memory lines and its episodes.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "bots.memory"
+        },
+        "bot": {
+          "type": "string",
+          "description": "The personal bot's name."
+        },
+        "organization": {
+          "type": "string",
+          "description": "The bot's organization; Personal when left out."
+        }
+      },
+      "required": [
+        "op",
+        "bot"
+      ],
+      "additionalProperties": true
+    },
+    "BotsMemoryResponse": {
+      "type": "object",
+      "description": "The bot's memory. An older Mac answers invalid.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "bot": {
+              "type": "string"
+            },
+            "entries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BotMemoryEntry"
+              }
+            },
+            "episodes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BotEpisode"
+              }
+            }
+          },
+          "required": [
+            "bot",
+            "entries",
+            "episodes"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "BotJournalStep": {
+      "type": "object",
+      "description": "One step of a bot's journal.",
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "run": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "step"
+      ],
+      "additionalProperties": true
+    },
+    "BotsJournalRequest": {
+      "type": "object",
+      "description": "One day of a personal bot's journal.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "bots.journal"
+        },
+        "bot": {
+          "type": "string",
+          "description": "The personal bot's name."
+        },
+        "organization": {
+          "type": "string",
+          "description": "The bot's organization; Personal when left out."
+        },
+        "day": {
+          "type": "string",
+          "description": "YYYY-MM-DD; today when left out."
+        }
+      },
+      "required": [
+        "op",
+        "bot"
+      ],
+      "additionalProperties": true
+    },
+    "BotsJournalResponse": {
+      "type": "object",
+      "description": "The day's steps and the days kept. An older Mac answers invalid.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "bot": {
+              "type": "string"
+            },
+            "day": {
+              "type": "string"
+            },
+            "days": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BotJournalStep"
+              }
+            }
+          },
+          "required": [
+            "bot",
+            "day",
+            "steps"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
       "additionalProperties": true
     }
   }
