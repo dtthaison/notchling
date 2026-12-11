@@ -31,6 +31,13 @@ pub fn scan(project: &str) -> Request {
     }
 }
 
+pub fn mistakes() -> Request {
+    Request {
+        op: ops::CHECKS_MISTAKES_LIST,
+        args: json!({}),
+    }
+}
+
 pub fn config(project: &str) -> Request {
     Request {
         op: ops::CHECKS_CONFIG_GET,

@@ -28,6 +28,7 @@ pub struct StepReviewer {
     outputs: Arc<OutputStore>,
     clock: Arc<dyn Clock>,
     cancel: CancelToken,
+    mistakes: Option<std::path::PathBuf>,
 }
 
 fn fail(reason: &'static str) -> BuildFailure {
@@ -68,7 +69,13 @@ impl StepReviewer {
             outputs,
             clock,
             cancel,
+            mistakes: None,
         }
+    }
+
+    pub fn with_mistakes(mut self, data_dir: Option<std::path::PathBuf>) -> StepReviewer {
+        self.mistakes = data_dir;
+        self
     }
 
     pub fn pick_for(&self, writer: &ModelPick) -> Option<Pick> {
@@ -213,6 +220,16 @@ impl StepReview for StepReviewer {
         };
         let output = self.save(&request, &pick, &found);
         self.record(&request, &found, &output)?;
+        if let Some(data_dir) = &self.mistakes {
+            crate::checks_mistakes::note_review(
+                data_dir,
+                &request.item.project,
+                &request.head,
+                request.item.run.as_deref().unwrap_or_default(),
+                self.clock.now_ms(),
+                &found,
+            );
+        }
         let (must, should) = must_should(&found);
         Ok(StepReviewResult {
             pick: ModelPick {

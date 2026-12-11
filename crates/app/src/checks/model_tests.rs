@@ -134,3 +134,21 @@ fn gate_status_lists_projects_and_a_failed_flip_frees_the_button() {
     assert!(!model.gate_busy);
     assert_eq!(model.load, Load::Failed("no".into()));
 }
+
+#[test]
+fn mistakes_list_per_project_with_count_and_state() {
+    let model = renders::model();
+    let rows = model.mistakes_of("/Users/me/src/app");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].fingerprint, "clippy:needless_borrow");
+    assert_eq!(rows[0].dot, Dot::Partial);
+    assert!(rows[0]
+        .line
+        .contains(t::settings::checks_mistakes_proposed()));
+    assert!(rows[0].line.contains('5'));
+    assert_eq!(rows[1].dot, Dot::Muted);
+    assert!(model.mistakes_of("/elsewhere").is_empty());
+    let mut empty = ChecksModel::default();
+    empty.set_mistakes(&json!({"mistakes": [{"fingerprint": "x"}]}));
+    assert!(empty.mistakes.is_empty());
+}

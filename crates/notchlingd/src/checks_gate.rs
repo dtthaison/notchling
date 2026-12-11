@@ -277,6 +277,9 @@ impl ChecksOps {
                     self.gate.runs.finished(&project);
                     let mut book = self.book();
                     let outcome = book.record(session, &result, max);
+                    drop(book);
+                    self.feed_gate(&project, session, &result);
+                    let mut book = self.book();
                     if let (Outcome::Pass(PassReason::Green), Some(tree)) =
                         (&outcome, tree.as_deref())
                     {

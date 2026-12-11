@@ -334,6 +334,10 @@ pub mod ops {
     pub const CHECKS_GATE_STATUS: &str = "checks.gate.status";
     pub const CHECKS_GATE_SET: &str = "checks.gate.set";
     pub const CHECKS_GATE_PAUSE: &str = "checks.gate.pause";
+    pub const CHECKS_MISTAKES_LIST: &str = "checks.mistakes.list";
+    pub const CHECKS_MISTAKES_PROPOSE: &str = "checks.mistakes.propose";
+    pub const CHECKS_MISTAKES_RECORD: &str = "checks.mistakes.record";
+    pub const CHECKS_MISTAKES_ANSWER: &str = "checks.mistakes.answer";
     pub const CHECKS_APPROVAL_REQUEST: &str = "checks.approval.request";
     pub const DELIVERY_TRAIN_LOG: &str = "delivery.train.log";
     pub const DELIVERY_GATE_STATUS: &str = "delivery.gate.status";
