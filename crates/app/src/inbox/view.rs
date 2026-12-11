@@ -321,6 +321,9 @@ impl InboxPanelView {
                 cx.defer(move |cx| crate::mac::shell::open_chat_ask(cx, &session, &id));
             }
             Some(Target::Page(url)) => cx.open_url(&url),
+            Some(Target::FileEdit { consent, path }) => {
+                cx.defer(move |cx| crate::mac::shell::open_chat_file_edit(cx, &path, &consent));
+            }
             Some(Target::Settings { .. }) | None => {}
         }
     }

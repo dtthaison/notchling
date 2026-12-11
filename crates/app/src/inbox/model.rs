@@ -409,6 +409,7 @@ pub enum Target {
     Machines(String),
     Ask { id: String, session: String },
     Page(String),
+    FileEdit { consent: String, path: String },
 }
 
 pub fn target(open: &Value) -> Option<Target> {
@@ -417,6 +418,13 @@ pub fn target(open: &Value) -> Option<Target> {
     }
     if let Some(ticket) = open.get("vault_request").and_then(Value::as_str) {
         return Some(Target::Request(ticket.to_owned()));
+    }
+    if let Some(path) = open.get("file_edit").and_then(Value::as_str) {
+        let consent = open.get("consent").and_then(Value::as_str)?;
+        return Some(Target::FileEdit {
+            consent: consent.to_owned(),
+            path: path.to_owned(),
+        });
     }
     if let Some(machine) = open.get("machines").and_then(Value::as_str) {
         return Some(Target::Machines(machine.to_owned()));

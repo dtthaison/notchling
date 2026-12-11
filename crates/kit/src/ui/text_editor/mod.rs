@@ -127,6 +127,7 @@ pub struct TextEditor {
     preview: bool,
     veil: Veil,
     arrows_pass: bool,
+    enter_newline: bool,
     layout: Option<Layout>,
     scroll_top: Pixels,
     reveal_caret: bool,
@@ -168,6 +169,7 @@ impl TextEditor {
             preview: false,
             veil: Veil::default(),
             arrows_pass: false,
+            enter_newline: false,
             layout: None,
             scroll_top: px(0.0),
             reveal_caret: true,
@@ -213,6 +215,11 @@ impl TextEditor {
         self.edit.stop_history();
         self.layout = None;
         cx.notify();
+    }
+
+    pub fn newline_on_enter(mut self) -> TextEditor {
+        self.enter_newline = true;
+        self
     }
 
     pub fn arrows_pass(mut self) -> TextEditor {
@@ -380,6 +387,8 @@ impl TextEditor {
             "enter" => {
                 let key = if cmd || m.control || !self.multiline {
                     ReturnKey::Submit
+                } else if self.enter_newline {
+                    ReturnKey::Newline
                 } else {
                     return_key(m.shift, m.alt)
                 };

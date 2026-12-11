@@ -23,6 +23,7 @@ mod dialog_card;
 mod diff_panel;
 mod drop;
 mod file_actions;
+mod file_edit;
 mod file_view;
 mod folder_strip;
 #[cfg(test)]

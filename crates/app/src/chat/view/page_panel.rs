@@ -123,6 +123,8 @@ pub struct State {
     pub render_only: bool,
     pub(super) asked: u64,
     drawn_width: Cell<f32>,
+    pub(super) edit: Option<super::file_edit::EditState>,
+    pub(super) reveal: bool,
 }
 
 impl Default for State {
@@ -134,6 +136,8 @@ impl Default for State {
             render_only: false,
             asked: 0,
             drawn_width: Cell::new(DEFAULT_WIDTH),
+            edit: None,
+            reveal: false,
         }
     }
 }
@@ -355,6 +359,11 @@ impl ChatView {
         }
         self.page.web.borrow_mut().take();
         let mut page = shown(opens, self.page.render_only);
+        self.page.reveal = false;
+        let keeps_edit = matches!((&page.opens, self.page.edit.as_ref()), (Opens::File(path), Some(edit)) if *path == edit.path);
+        if !keeps_edit {
+            self.file_end_edit(cx);
+        }
         if !self.page.render_only
             && matches!(
                 page.opens,
@@ -455,6 +464,7 @@ impl ChatView {
     }
 
     pub(super) fn close_page(&mut self, cx: &mut Context<Self>) {
+        self.file_end_edit(cx);
         self.page.asked += 1;
         self.page.shown = None;
         self.page.web.borrow_mut().take();
@@ -548,6 +558,7 @@ const CHUNK_LINES: usize = 80;
 
 fn file_body(
     file: &FileState,
+    masked: bool,
     width: f32,
     markdown: &RefCell<MarkdownCache>,
     chat: WeakEntity<ChatView>,
@@ -557,7 +568,25 @@ fn file_body(
     let key = format!("file-panel-{}", file.path.display());
     let note = |text: &str, ink: Ink| label(text, TypeRole::Meta, ink, a).into_any_element();
     let mut cut = false;
+    let hidden = masked
+        .then(|| super::file_edit::shown_text(&file.loaded.body))
+        .flatten()
+        .map(notchling_engine::file_edit::mask_values);
     let content: AnyElement = match &file.loaded.body {
+        _ if hidden.is_some() => {
+            let text = hidden.unwrap_or_default();
+            div()
+                .w_full()
+                .kit_type(TypeRole::Mono)
+                .ink(Ink::Text, a)
+                .child(super::markdown::plain(
+                    &format!("{key}-masked"),
+                    &super::markdown::Sel::File,
+                    text.trim_end(),
+                    a,
+                ))
+                .into_any_element()
+        }
         Body::Markdown { text, cut: c } => {
             cut = *c;
             let folder = file_panel::folder_of(&file.path);
@@ -811,6 +840,63 @@ pub fn render(
         )
         .on_click(move |_, _, cx| cx.open_with_system(&path))
     });
+    let editing = shown.file.as_ref().and_then(|f| view.file_editing(&f.path));
+    let secret = shown
+        .file
+        .as_ref()
+        .is_some_and(|f| notchling_engine::file_edit::is_secret(&f.path));
+    let values_hidden = match editing {
+        Some(edit) => edit.values_hidden(cx),
+        None => !view.page.reveal,
+    };
+    let eye = secret.then(|| {
+        tool(
+            "page-panel-values",
+            if values_hidden {
+                Icon::Eye
+            } else {
+                Icon::EyeOff
+            },
+            if values_hidden {
+                t::chat::panel_show_values()
+            } else {
+                t::chat::panel_hide_values()
+            },
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_values(cx)))
+    });
+    let edit_tools: Vec<AnyElement> = match editing {
+        Some(_) => vec![
+            tool("page-panel-revert", Icon::Resume, t::chat::panel_revert())
+                .on_click(cx.listener(|this, _, _, cx| this.file_revert_edit(cx)))
+                .into_any_element(),
+            tool("page-panel-save", Icon::Check, t::chat::panel_save())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.file_save_edit(notchling_engine::file_edit::Overwrite::IfUnchanged, cx)
+                }))
+                .into_any_element(),
+            tool(
+                "page-panel-edit-done",
+                Icon::Done,
+                t::chat::panel_edit_done(),
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.file_end_edit(cx)))
+            .into_any_element(),
+        ],
+        None => shown
+            .file
+            .as_ref()
+            .filter(|f| {
+                !html_page && shown.diff.is_none() && super::file_edit::can_edit(&f.loaded.body)
+            })
+            .map(|_| {
+                tool("page-panel-edit", Icon::Edit, t::chat::panel_edit())
+                    .on_click(cx.listener(|this, _, window, cx| this.file_start_edit(window, cx)))
+                    .into_any_element()
+            })
+            .into_iter()
+            .collect(),
+    };
     let looks = shown
         .html
         .as_ref()
@@ -836,6 +922,8 @@ pub fn render(
         .child(mark)
         .child(title)
         .children(looks)
+        .children(eye)
+        .children(edit_tools)
         .children(refresh)
         .children(browser)
         .children(copy_path)
@@ -854,14 +942,18 @@ pub fn render(
     let page = match (shown.file.as_ref(), shown.diff.as_ref()) {
         _ if html_page => web_page(view, shown, a),
         (_, Some(diff)) => diff_panel::body(diff, cx.entity().downgrade(), a),
-        (Some(file), None) => file_body(
-            file,
-            width,
-            &view.parts.conversation.read(cx).s.markdown,
-            cx.entity().downgrade(),
-            a,
-            cx,
-        ),
+        (Some(file), None) => match view.file_editing(&file.path) {
+            Some(edit) => super::file_edit::body(edit, a, cx),
+            None => file_body(
+                file,
+                secret && !view.page.reveal,
+                width,
+                &view.parts.conversation.read(cx).s.markdown,
+                cx.entity().downgrade(),
+                a,
+                cx,
+            ),
+        },
         (None, None) => web_page(view, shown, a),
     };
 
