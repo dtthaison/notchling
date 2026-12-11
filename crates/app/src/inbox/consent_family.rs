@@ -7,6 +7,9 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 
 pub const MACHINES_APPLY: &str = "machines.apply";
+pub const SECRET_SHARE: &str = "bots.secret.share";
+pub const OWNER_ONLY: &str = "owner-only";
+const OWNER_ONLY_ARG: &str = "ownerTurnsOnly";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
@@ -209,6 +212,17 @@ impl FamilyApply {
         }
         out
     }
+}
+
+pub fn owner_only_choice(apply: &mut FamilyApply, toggled: &HashSet<String>) -> Option<bool> {
+    if apply.op != SECRET_SHARE || apply.args.get(OWNER_ONLY_ARG) != Some(&json!(false)) {
+        return None;
+    }
+    let on = toggled.contains(OWNER_ONLY);
+    if on {
+        apply.args[OWNER_ONLY_ARG] = json!(true);
+    }
+    Some(on)
 }
 
 pub fn toggled(unticked: &mut HashSet<String>, id: &str) {

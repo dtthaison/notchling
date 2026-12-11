@@ -337,3 +337,39 @@ fn an_own_request_expires_and_a_settled_or_short_one_raises_a_notice() {
     assert!(titles[1].contains("can now use notion-new"));
     assert!(!OWN_PREFIX_NOTICE.is_empty());
 }
+
+#[test]
+fn the_mac_may_keep_a_share_to_the_users_own_chats_but_not_widen_one() {
+    let r = root();
+    let cards = crate::setup_testkit::cards("personal-secret-narrow");
+    cards.who.lock().expect("who").organization = Some(PERSONAL_ID.to_string());
+    let (spawn, _jobs) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    ops.bind_broker(broker(&r.0));
+    let ask = |owner_only: bool| {
+        let opened = ops
+            .call(
+                &agent(),
+                ops::BOTS_SECRET_SHARE_REQUEST,
+                &json!({"bot": "assistant", "entry": "notion-assistant", "connector": "notion",
+                    "ownerTurnsOnly": owner_only}),
+            )
+            .expect("card");
+        let id = opened["card"]["request"]["id"]
+            .as_str()
+            .expect("id")
+            .to_string();
+        let row = cards.consent.get_row(&id).expect("row");
+        (id, row.change)
+    };
+    let (id, mut change) = ask(false);
+    assert_eq!(change["apply"]["args"]["ownerTurnsOnly"], false);
+    change["apply"]["args"]["ownerTurnsOnly"] = json!(true);
+    let done = allow(&ops, &change, &id).expect("allowed");
+    assert_eq!(done["ownerTurnsOnly"], true);
+    let (id, mut change) = ask(true);
+    change["apply"]["args"]["ownerTurnsOnly"] = json!(false);
+    let err = allow(&ops, &change, &id).expect_err("widened");
+    assert_eq!(reason(&err), Some("needs_consent"));
+}

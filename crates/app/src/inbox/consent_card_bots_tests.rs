@@ -235,3 +235,35 @@ fn a_share_card_names_the_bot_the_entry_the_connector_and_the_days() {
     assert!(shown.contains("assistant"));
     assert!(shown.contains("notion · 30 d"));
 }
+
+fn share_view(owner_only: bool) -> Value {
+    family(
+        "bot_change",
+        json!({"action": "secret_share", "apply": {"op": "bots.secret.share",
+                "args": {"request": "share-1", "ownerTurnsOnly": owner_only}}}),
+        json!([{"line": "consent-bots-secret-share",
+                "args": {"bot": "assistant", "text": "notion-read through notion"}}]),
+        Value::Null,
+    )
+}
+
+#[test]
+fn a_share_card_offers_only_my_own_chats_and_allow_sends_it() {
+    let view = share_view(false);
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    assert_eq!(card.owner_only, Some(false));
+    let apply = card.family_apply.as_ref().expect("apply");
+    assert_eq!(apply.request("c1", &[], None)["ownerTurnsOnly"], false);
+    let mut ticked = env();
+    ticked
+        .unticked
+        .insert(crate::inbox::consent_family::OWNER_ONLY.to_string());
+    let card = ConsentCard::build(&view, &ticked).expect("card");
+    assert_eq!(card.owner_only, Some(true));
+    let apply = card.family_apply.as_ref().expect("apply");
+    let sent = apply.request("c1", &[], None);
+    assert_eq!(sent["ownerTurnsOnly"], true);
+    assert_eq!(sent["request"], "share-1");
+    let asked = ConsentCard::build(&share_view(true), &env()).expect("card");
+    assert_eq!(asked.owner_only, None);
+}

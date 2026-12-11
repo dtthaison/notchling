@@ -221,7 +221,8 @@ impl PersonalOps {
         if caller.tier == Tier::App {
             return self.secret_share(&json!({"request": id}));
         }
-        let apply = json!({"op": ops::BOTS_SECRET_SHARE, "args": {"request": id}});
+        let apply = json!({"op": ops::BOTS_SECRET_SHARE,
+            "args": {"request": id, "ownerTurnsOnly": owner_only}});
         let stable = json!({"op": ops::BOTS_SECRET_SHARE_REQUEST, "bot": home.bot(),
             "organization": home.organization(), "entry": entry, "connector": connector});
         let row = self.card(
@@ -251,8 +252,14 @@ impl PersonalOps {
             bad("There is no such entry in the Vault.").with_reason("secret_not_found")
         })?;
         let now = (self.now)();
+        let narrow = args.get("ownerTurnsOnly").and_then(Value::as_bool) == Some(true);
         let rule = broker
             .change_book(|b| {
+                if narrow {
+                    if let Some(p) = b.pending.iter_mut().find(|p| p.id == id) {
+                        p.owner_turns_only = true;
+                    }
+                }
                 b.allow(
                     id,
                     &format!("card:{id}"),
@@ -265,7 +272,8 @@ impl PersonalOps {
             .map_err(secret_refused)?;
         Ok(
             json!({"applied": true, "rule": rule.id, "entry": rule.entry, "bot": rule.bot,
-            "connector": rule.connector, "untilMs": rule.until_ms}),
+            "connector": rule.connector, "untilMs": rule.until_ms,
+            "ownerTurnsOnly": rule.owner_turns_only}),
         )
     }
 
