@@ -298,9 +298,13 @@ pub fn no_symlink(base: &Path, rel: &str) -> Result<(), String> {
 pub const RULE_FILES: &[&str] = &["CLAUDE.md", "CLAUDE.local.md"];
 
 pub fn ancestor_rules(folder: &Path) -> Vec<PathBuf> {
-    folder
-        .ancestors()
-        .skip(1)
+    let mut dirs: Vec<PathBuf> = folder.ancestors().skip(1).map(Path::to_path_buf).collect();
+    if let Some(real) = folder.parent().and_then(|p| std::fs::canonicalize(p).ok()) {
+        dirs.extend(real.ancestors().map(Path::to_path_buf));
+    }
+    let mut seen = BTreeSet::new();
+    dirs.into_iter()
+        .filter(|dir| seen.insert(dir.clone()))
         .flat_map(|dir| RULE_FILES.iter().map(move |f| dir.join(f)))
         .filter(|p| std::fs::symlink_metadata(p).is_ok())
         .collect()

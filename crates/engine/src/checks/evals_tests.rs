@@ -408,13 +408,25 @@ fn prepare_never_writes_or_deletes_through_a_symlink() {
 }
 
 #[test]
+fn ancestor_rules_are_found_through_a_symlinked_trials_folder() {
+    let dir = temp("linked-trials");
+    std::fs::create_dir_all(dir.join("real/trials")).unwrap();
+    std::fs::write(dir.join("real/CLAUDE.md"), "PARENT RULE").unwrap();
+    std::os::unix::fs::symlink(dir.join("real/trials"), dir.join("link")).unwrap();
+    let folder = dir.join("link/run-with-0");
+    let found = ancestor_rules(&folder);
+    let real = std::fs::canonicalize(dir.join("real")).unwrap();
+    assert!(found.contains(&real.join("CLAUDE.md")), "{found:?}");
+}
+
+#[test]
 fn ancestor_rule_files_are_found_and_fakes_are_laid() {
     let dir = temp("ancestors");
     let below = dir.join("above/trials/run-with-0");
     std::fs::create_dir_all(&below).unwrap();
     assert!(ancestor_rules(&below).is_empty());
     std::fs::write(dir.join("above/CLAUDE.md"), "PARENT RULE").unwrap();
-    assert_eq!(ancestor_rules(&below), vec![dir.join("above/CLAUDE.md")]);
+    assert!(ancestor_rules(&below).contains(&dir.join("above/CLAUDE.md")));
     let root = dir.join("project");
     std::fs::create_dir_all(root.join("tests/fakes/bin")).unwrap();
     std::fs::write(root.join("tests/fakes/bin/tool"), "fake").unwrap();

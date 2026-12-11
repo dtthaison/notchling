@@ -311,11 +311,29 @@ impl ChecksOps {
         let store = self.evals_store()?;
         let runs = store.runs(Some(&project));
         if caller.tier != Tier::App {
+            let now = (self.clock)();
+            let items = self
+                .gate
+                .inbox
+                .get()
+                .map(|inbox| inbox.items())
+                .unwrap_or_default();
+            let open = |card: Option<&String>| {
+                card.is_some_and(|card| {
+                    items.iter().any(|i| {
+                        &i.id == card
+                            && i.state == CardState::Open
+                            && i.expires_ms.is_none_or(|at| at > now)
+                    })
+                })
+            };
             if let Some(asked) = runs.iter().find(|r| {
                 r.state == RunState::Asked
                     && r.eval == eval.id
                     && r.trials == trials
                     && r.eval_hash.as_deref() == Some(hash.as_str())
+                    && now - r.at_ms < CARD_DAYS_MS
+                    && open(r.card.as_ref())
             }) {
                 return Ok(json!({"run": asked, "existing": true}));
             }
@@ -495,7 +513,7 @@ impl ChecksOps {
                     return;
                 }
             };
-            if done.verdict == Some(Verdict::Toolable) {
+            if done.state == RunState::Done && done.verdict == Some(Verdict::Toolable) {
                 if let Some(card) = done
                     .fingerprint
                     .as_deref()

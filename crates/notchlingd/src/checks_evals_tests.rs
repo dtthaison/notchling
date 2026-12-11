@@ -32,14 +32,24 @@ fn temp(name: &str) -> PathBuf {
     std::fs::canonicalize(&dir).unwrap_or(dir)
 }
 
+type OnCall = Box<dyn Fn(usize) + Send + Sync>;
+
 #[derive(Default)]
 struct FakeBrain {
     seen: Mutex<Vec<Vec<String>>>,
+    on_call: Mutex<Option<OnCall>>,
 }
 
 impl crate::cluster_dispatch_delegate::DelegateRunner for FakeBrain {
     fn run(&self, args: &[String]) -> (i32, String, String) {
-        self.seen.lock().unwrap().push(args.to_vec());
+        let n = {
+            let mut seen = self.seen.lock().unwrap();
+            seen.push(args.to_vec());
+            seen.len()
+        };
+        if let Some(hook) = self.on_call.lock().unwrap().as_ref() {
+            hook(n);
+        }
         (
             0,
             r#"{"tool":"claude","ok":true,"seconds":12,"tokens":1000}"#.to_string(),
@@ -153,6 +163,7 @@ impl Grader for FakeGrader {
 
 struct Rig {
     dir: PathBuf,
+    now: Arc<AtomicI64>,
     checks: Arc<ChecksOps>,
     inbox: Arc<InboxOps>,
     brain: Arc<FakeBrain>,
@@ -212,6 +223,7 @@ fn rig(name: &str, approved: bool) -> Rig {
     std::fs::write(dir.join("home/.claude/CLAUDE.md"), "USER RULE").unwrap();
     Rig {
         dir,
+        now,
         checks,
         inbox,
         brain,
@@ -589,4 +601,90 @@ fn fakes_are_laid_into_both_arms() {
     r.wait();
     let faked = r.grader.faked.lock().unwrap().clone();
     assert_eq!(faked, vec![true; 10]);
+}
+
+#[test]
+fn an_agent_asking_after_the_card_expired_gets_a_new_card() {
+    let r = rig("expired", true);
+    let first = ask(&r);
+    r.now
+        .fetch_add(7 * 86_400_000 + 1, std::sync::atomic::Ordering::SeqCst);
+    let second = ask(&r);
+    assert_ne!(first, second);
+    let open = r
+        .inbox
+        .items()
+        .iter()
+        .any(|i| i.id == card_id(&second) && i.state == State::Open);
+    assert!(open);
+}
+
+fn set_mode(dir: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+fn rule_card_open(r: &Rig) -> bool {
+    let rule_card = crate::checks_mistakes::card_id(&r.project(), "clippy:needless_borrow");
+    r.inbox
+        .items()
+        .iter()
+        .any(|i| i.id == rule_card && i.state == State::Open)
+}
+
+#[test]
+fn a_lost_trial_row_fails_the_run_and_raises_no_check_card() {
+    let r = rig("lost-row", true);
+    let store_dir = r.dir.join("data/checks");
+    let hooked = store_dir.clone();
+    *r.brain.on_call.lock().unwrap() = Some(Box::new(move |n| match n {
+        1 => set_mode(&hooked, 0o555),
+        10 => set_mode(&hooked, 0o755),
+        _ => {}
+    }));
+    let reply = r
+        .call(
+            Tier::App,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "no-borrow"}),
+        )
+        .unwrap();
+    let run = reply["run"]["run"].as_str().unwrap().to_string();
+    r.wait();
+    set_mode(&store_dir, 0o755);
+    let row = run_row(&r, &run);
+    assert_eq!(row["state"], "failed");
+    assert!(row["error"].is_string());
+    assert_eq!(row["trialRows"].as_array().unwrap().len(), 10);
+    assert!(!rule_card_open(&r));
+}
+
+#[test]
+fn a_store_that_refuses_every_write_leaves_no_card_and_a_restart_fails_the_run() {
+    let r = rig("store-down", true);
+    let store_dir = r.dir.join("data/checks");
+    let hooked = store_dir.clone();
+    *r.brain.on_call.lock().unwrap() = Some(Box::new(move |n| {
+        if n == 1 {
+            set_mode(&hooked, 0o555);
+        }
+    }));
+    let reply = r
+        .call(
+            Tier::App,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "no-borrow"}),
+        )
+        .unwrap();
+    let run = reply["run"]["run"].as_str().unwrap().to_string();
+    r.wait();
+    set_mode(&store_dir, 0o755);
+    assert_eq!(run_row(&r, &run)["state"], "running");
+    assert!(!rule_card_open(&r));
+    r.checks
+        .evals_store()
+        .unwrap()
+        .stop_running("restarted")
+        .unwrap();
+    assert_eq!(run_row(&r, &run)["state"], "failed");
 }
