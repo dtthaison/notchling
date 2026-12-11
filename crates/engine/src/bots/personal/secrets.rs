@@ -123,6 +123,7 @@ pub struct UseAsk<'a> {
     pub tool: Option<&'a str>,
     pub machine: &'a str,
     pub initiator: Initiator,
+    pub tainted: bool,
     pub now_ms: i64,
 }
 
@@ -219,7 +220,7 @@ impl SecretBook {
                 Some(Refusal::Tool)
             } else if !rule.machines.iter().any(|m| m == ask.machine) {
                 Some(Refusal::Machine)
-            } else if rule.owner_turns_only && ask.initiator != Initiator::Owner {
+            } else if rule.owner_turns_only && (ask.initiator != Initiator::Owner || ask.tainted) {
                 Some(Refusal::OwnerTurnsOnly)
             } else {
                 None

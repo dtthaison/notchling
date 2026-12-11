@@ -22,6 +22,8 @@ fn each_gateway_process_is_one_masked_run_of_its_own_bot() {
     );
     assert_eq!(r.broker.granted_of("Personal", "assistant"), vec!["notion"]);
     assert!(r.broker.granted_of("Personal", "helper").is_empty());
+    turn(&r, "assistant", true, false);
+    turn(&r, "helper", true, false);
     let out = r
         .broker
         .gateway_call(
@@ -154,6 +156,7 @@ fn a_value_in_a_connector_answer_raises_one_leak_notice_and_ending_rules_warn() 
         "notion",
         false,
     );
+    turn(&r, "assistant", true, false);
     for _ in 0..2 {
         r.broker
             .gateway_call(
@@ -206,10 +209,12 @@ fn an_owner_only_secret_works_in_the_owner_chat_and_not_in_a_routine() {
         true,
     );
     let home = PathBuf::from("/data/bots/homes/Personal/assistant");
-    assert_eq!(search(&r, 900), Err("secret_owner_turns_only"));
-    r.broker.begin_turn(&home, true, "claude");
+    assert_eq!(search(&r, 900), Err(NOT_A_BOT_RUN));
+    r.broker.begin_turn(&home, true, "claude", false);
     assert!(search(&r, 900).is_ok());
-    r.broker.begin_turn(&home, false, "claude");
+    r.broker.end_turn(&home);
+    assert_eq!(search(&r, 900), Err(NOT_A_BOT_RUN));
+    r.broker.begin_turn(&home, false, "claude", false);
     assert_eq!(search(&r, 900), Err("secret_owner_turns_only"));
     assert_eq!(search(&r, 901), Err("secret_owner_turns_only"));
     r.broker.stop_bot("Personal", "assistant");
@@ -228,10 +233,78 @@ fn a_codex_or_antigravity_brain_is_refused_connectors_with_a_reason() {
     );
     let home = PathBuf::from("/data/bots/homes/Personal/assistant");
     for tool in ["codex", "agy"] {
-        r.broker.begin_turn(&home, true, tool);
+        r.broker.begin_turn(&home, true, tool, false);
         assert_eq!(search(&r, 950), Err(BRAIN_UNSUPPORTED), "{tool}");
     }
-    r.broker.begin_turn(&home, true, "claude");
+    r.broker.begin_turn(&home, true, "claude", false);
     assert!(search(&r, 950).is_ok());
     r.broker.stop_bot("Personal", "assistant");
+}
+
+fn turn(r: &Rig, bot: &str, owner: bool, resumed: bool) {
+    let home = PathBuf::from("/data/bots/homes/Personal").join(bot);
+    r.broker.begin_turn(&home, owner, "claude", resumed);
+}
+
+#[test]
+fn a_run_that_read_outside_text_stays_marked_in_the_resumed_conversation() {
+    let r = rig();
+    share(
+        &r.broker,
+        "s1",
+        "notion-assistant",
+        "assistant",
+        "notion",
+        false,
+    );
+    share(
+        &r.broker,
+        "s2",
+        "gmail-assistant",
+        "assistant",
+        "gmail",
+        false,
+    );
+    let home = PathBuf::from("/data/bots/homes/Personal/assistant");
+    turn(&r, "assistant", true, false);
+    r.broker
+        .gateway_call(
+            960,
+            "Personal",
+            "assistant",
+            "gmail",
+            "read_email",
+            json!({}),
+        )
+        .expect("read mail");
+    assert_eq!(r.broker.gateway_run(960).map(|(t, _)| t), Some(true));
+    r.broker.end_turn(&home);
+    assert_eq!(r.broker.gateway_run(960), None);
+    turn(&r, "assistant", true, true);
+    search(&r, 961).expect("search");
+    assert_eq!(r.broker.gateway_run(961).map(|(t, _)| t), Some(true));
+    r.broker.end_turn(&home);
+    turn(&r, "assistant", true, false);
+    search(&r, 962).expect("search");
+    assert_eq!(r.broker.gateway_run(962).map(|(t, _)| t), Some(false));
+    r.broker.stop_bot("Personal", "assistant");
+}
+
+#[test]
+fn a_process_that_moves_into_another_bots_home_keeps_its_first_bot() {
+    let homes = PathBuf::from("/data/bots/homes");
+    let tree = Tree {
+        cwd: HashMap::from([
+            (10, homes.join("Personal/assistant")),
+            (11, homes.join("Personal/helper")),
+        ]),
+        parent: HashMap::from([(11, 10), (10, 1)]),
+    };
+    let fence = BotRunFence::new(homes, Arc::new(tree));
+    assert_eq!(
+        fence.bot_of(11),
+        Some(("Personal".to_string(), "assistant".to_string()))
+    );
+    assert!(fence.descends_from(11, 10));
+    assert!(!fence.descends_from(10, 11));
 }

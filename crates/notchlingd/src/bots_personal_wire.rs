@@ -8,8 +8,8 @@ use notchling_engine::delegate::options::Tool;
 use serde_json::Value;
 
 use crate::bots_personal_brain::{
-    choices_of, hold_of, key_of, process_run, DelegateBrain, Procs, Run, POOL_TIMEOUT_SECS,
-    TURN_TIMEOUT_SECS,
+    choices_of, hold_of, key_of, process_run, DelegateBrain, Procs, Run, TurnEdge,
+    POOL_TIMEOUT_SECS, TURN_TIMEOUT_SECS,
 };
 use crate::bots_personal_ops::HoldSink;
 use crate::bots_personal_ops::PersonalOps;
@@ -91,11 +91,16 @@ pub fn bind_brain(
             prompts,
         )
         .with_gateway(own_exe())
-        .with_turns(Arc::new(
-            move |home: &std::path::Path, owner: bool, tool: &str| {
-                broker.begin_turn(home, owner, tool)
-            },
-        )),
+        .with_turns(Arc::new(move |edge: TurnEdge<'_>| match edge {
+            TurnEdge::Begin {
+                home,
+                owner,
+                tool,
+                resumed,
+            } => broker.begin_turn(home, owner, tool, resumed),
+            TurnEdge::Brain { home, pid } => broker.brain_started(home, pid),
+            TurnEdge::End { home } => broker.end_turn(home),
+        })),
     ));
     personal.bind_killer(Arc::new(move |home: &std::path::Path| {
         procs.kill(&key_of(home))

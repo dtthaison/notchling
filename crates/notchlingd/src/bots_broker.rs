@@ -10,11 +10,13 @@ use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const CALL_DEADLINE: Duration = Duration::from_secs(60);
+pub const STOP_POLL: Duration = Duration::from_millis(100);
 pub const MAX_LINE: usize = 4 * 1024 * 1024;
 pub const MCP_VERSION: &str = "2025-06-18";
 
@@ -108,6 +110,7 @@ pub struct RunCtx {
     pub granted: Vec<String>,
     pub marks: RunMarks,
     pub hits: BTreeSet<String>,
+    pub opened: u64,
     masks: MaskSet,
 }
 
@@ -129,18 +132,31 @@ impl RunCtx {
     }
 }
 
-struct Live {
-    child: Child,
+struct Chan {
     stdin: ChildStdin,
     lines: Receiver<String>,
-    entry: String,
     next: u64,
+    stopped: Arc<AtomicBool>,
+}
+
+#[derive(Clone)]
+struct Live {
+    child: Arc<Mutex<Child>>,
+    chan: Arc<Mutex<Chan>>,
+    stopped: Arc<AtomicBool>,
+    entry: String,
 }
 
 impl Live {
-    fn stop(mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    fn pid(&self) -> u32 {
+        self.child.lock().unwrap_or_else(|e| e.into_inner()).id()
     }
 }
 
@@ -155,6 +171,8 @@ pub struct Broker {
     live: Mutex<HashMap<Key, Live>>,
     pub(crate) runs: Mutex<HashMap<u32, RunCtx>>,
     pub(crate) turns: Mutex<HashMap<(String, String), crate::bots_gateway::TurnMark>>,
+    pub(crate) carried: Mutex<std::collections::HashSet<(String, String)>>,
+    opened: std::sync::atomic::AtomicU64,
     pub(crate) notices: std::sync::OnceLock<crate::bots_secret_notices::NoticeSink>,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
@@ -175,6 +193,8 @@ impl Broker {
             live: Mutex::new(HashMap::new()),
             runs: Mutex::new(HashMap::new()),
             turns: Mutex::new(HashMap::new()),
+            carried: Mutex::new(std::collections::HashSet::new()),
+            opened: std::sync::atomic::AtomicU64::new(0),
             notices: std::sync::OnceLock::new(),
             now,
         }
@@ -225,8 +245,86 @@ impl Broker {
             tool,
             machine: THIS_MAC,
             initiator: ctx.initiator,
+            tainted: ctx.marks.tainted,
             now_ms: (self.now)(),
         }
+    }
+
+    fn masks_for(&self, organization: &str, bot: &str) -> MaskSet {
+        let book = self.read_book();
+        let entries: BTreeSet<String> = book
+            .rules
+            .iter()
+            .filter(|r| r.organization == organization && r.bot == bot)
+            .map(|r| r.entry.clone())
+            .chain(book.owned_by(organization, bot))
+            .collect();
+        let values: Vec<(String, String)> = entries
+            .into_iter()
+            .filter_map(|e| self.source.value(&e).map(|v| (e, v)))
+            .collect();
+        let masks = MaskSet::new(&values);
+        for (_, v) in values {
+            wipe_string(v);
+        }
+        masks
+    }
+
+    fn checkout(
+        &self,
+        c: &Connector,
+        ctx: &RunCtx,
+        connector: &str,
+        tool: &str,
+        key: &Key,
+    ) -> Result<(UseRule, Live), BrokerError> {
+        let rule = {
+            let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
+            let rule = self.rule_for(&self.read_book(), ctx, connector, tool)?;
+            if let Some(l) = live.get(key) {
+                if l.entry == rule.entry {
+                    return Ok((rule, l.clone()));
+                }
+                if let Some(old) = live.remove(key) {
+                    old.stop();
+                }
+            }
+            rule
+        };
+        let started = self.start(c, &rule.entry)?;
+        let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
+        match self.rule_for(&self.read_book(), ctx, connector, tool) {
+            Ok(now) if now.entry == rule.entry => {}
+            Ok(_) => {
+                started.stop();
+                return Err(BrokerError::of("secret_rule_changed"));
+            }
+            Err(e) => {
+                started.stop();
+                return Err(e);
+            }
+        }
+        if let Some(l) = live.get(key).filter(|l| l.entry == rule.entry) {
+            let running = l.clone();
+            started.stop();
+            return Ok((rule, running));
+        }
+        if let Some(old) = live.insert(key.clone(), started.clone()) {
+            old.stop();
+        }
+        Ok((rule, started))
+    }
+
+    fn retire(&self, key: &Key, dead: &Live) {
+        let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
+        if live
+            .get(key)
+            .is_some_and(|l| Arc::ptr_eq(&l.child, &dead.child))
+        {
+            live.remove(key);
+        }
+        drop(live);
+        dead.stop();
     }
 
     pub fn open_run(
@@ -237,34 +335,23 @@ impl Broker {
         initiator: Initiator,
         granted: Vec<String>,
     ) -> RunCtx {
-        let book = self.read_book();
         let mut ctx = RunCtx {
             run: run.to_string(),
             organization: organization.to_string(),
             bot: bot.to_string(),
             initiator,
             granted,
-            marks: RunMarks::default(),
+            marks: RunMarks {
+                tainted: self.carried_taint(organization, bot),
+                ..RunMarks::default()
+            },
             hits: BTreeSet::new(),
+            opened: self
+                .opened
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             masks: MaskSet::new(&[]),
         };
-        let entries: BTreeSet<(String, String)> = book
-            .rules
-            .iter()
-            .filter(|r| r.organization == organization && r.bot == bot)
-            .map(|r| (r.entry.clone(), r.connector.clone()))
-            .collect();
-        let mut values = Vec::new();
-        for (entry, connector) in &entries {
-            let reach = book.check(&self.ask(&ctx, entry, connector, None)).is_ok();
-            if let Some(v) = reach.then(|| self.source.value(entry)).flatten() {
-                values.push((entry.clone(), v));
-            }
-        }
-        ctx.masks = MaskSet::new(&values);
-        for (_, v) in values {
-            wipe_string(v);
-        }
+        ctx.masks = self.masks_for(organization, bot);
         ctx
     }
 
@@ -304,38 +391,25 @@ impl Broker {
             Gate::Deny(code) => return Err(BrokerError::of(code)),
             Gate::Card => return Err(BrokerError::of("needs_card")),
         }
-        let book = self.read_book();
-        let rule = self.rule_for(&book, ctx, connector, tool)?;
         let key = (
             ctx.organization.clone(),
             ctx.bot.clone(),
             connector.to_string(),
         );
-        let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
-        if live.get(&key).is_some_and(|l| l.entry != rule.entry) {
-            if let Some(old) = live.remove(&key) {
-                old.stop();
-            }
-        }
-        if !live.contains_key(&key) {
-            let started = self.start(c, &rule.entry)?;
-            live.insert(key.clone(), started);
-        }
-        let answer = match live.get_mut(&key) {
-            Some(l) => self.request(
-                l,
+        let (rule, live) = self.checkout(c, ctx, connector, tool, &key)?;
+        let answer = {
+            let mut chan = live.chan.lock().unwrap_or_else(|e| e.into_inner());
+            self.request(
+                &mut chan,
                 "tools/call",
                 json!({"name": tool, "arguments": arguments}),
-            ),
-            None => Err(BrokerError::of("connector_not_running")),
+            )
         };
         if answer.is_err() {
-            if let Some(dead) = live.remove(&key) {
-                dead.stop();
-            }
+            self.retire(&key, &live);
         }
-        drop(live);
         let result = answer?;
+        ctx.masks = self.masks_for(&ctx.organization, &ctx.bot);
         let (masked, hits) = ctx.masks.mask_json(&result);
         ctx.hits.extend(hits);
         ctx.marks.after(c, c.class(tool));
@@ -388,15 +462,15 @@ impl Broker {
                 }
             }
         });
-        let mut live = Live {
-            child,
+        let stopped = Arc::new(AtomicBool::new(false));
+        let mut chan = Chan {
             stdin,
             lines: rx,
-            entry: entry.to_string(),
             next: 0,
+            stopped: Arc::clone(&stopped),
         };
         let init = self.request(
-            &mut live,
+            &mut chan,
             "initialize",
             json!({
                 "protocolVersion": MCP_VERSION,
@@ -404,19 +478,24 @@ impl Broker {
                 "clientInfo": {"name": "notchling-broker", "version": env!("CARGO_PKG_VERSION")},
             }),
         );
-        if let Err(e) = init {
+        let note = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+        let ready = init.and_then(|_| {
+            writeln!(chan.stdin, "{note}").map_err(|_| BrokerError::of("connector_closed"))
+        });
+        let live = Live {
+            child: Arc::new(Mutex::new(child)),
+            chan: Arc::new(Mutex::new(chan)),
+            stopped,
+            entry: entry.to_string(),
+        };
+        if let Err(e) = ready {
             live.stop();
             return Err(e);
-        }
-        let note = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
-        if writeln!(live.stdin, "{note}").is_err() {
-            live.stop();
-            return Err(BrokerError::of("connector_closed"));
         }
         Ok(live)
     }
 
-    fn request(&self, live: &mut Live, method: &str, params: Value) -> Result<Value, BrokerError> {
+    fn request(&self, live: &mut Chan, method: &str, params: Value) -> Result<Value, BrokerError> {
         live.next += 1;
         let id = live.next;
         let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
@@ -425,10 +504,16 @@ impl Broker {
             .map_err(|_| BrokerError::of("connector_closed"))?;
         let end = Instant::now() + self.deadline;
         loop {
+            if live.stopped.load(Ordering::SeqCst) {
+                return Err(BrokerError::of("connector_closed"));
+            }
             let left = end.saturating_duration_since(Instant::now());
-            let line = match live.lines.recv_timeout(left) {
+            if left.is_zero() {
+                return Err(BrokerError::of("connector_timeout"));
+            }
+            let line = match live.lines.recv_timeout(left.min(STOP_POLL)) {
                 Ok(l) => l,
-                Err(RecvTimeoutError::Timeout) => return Err(BrokerError::of("connector_timeout")),
+                Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => {
                     return Err(BrokerError::of("connector_closed"))
                 }
@@ -456,7 +541,7 @@ impl Broker {
             bot.to_string(),
             connector.to_string(),
         ))
-        .map(|l| l.child.id())
+        .map(Live::pid)
     }
 
     pub fn stop_entry(&self, organization: Option<&str>, bot: Option<&str>, entry: &str) -> usize {
@@ -470,10 +555,10 @@ impl Broker {
             })
             .map(|(k, _)| k.clone())
             .collect();
-        for k in &keys {
-            if let Some(l) = live.remove(k) {
-                l.stop();
-            }
+        let gone: Vec<Live> = keys.iter().filter_map(|k| live.remove(k)).collect();
+        drop(live);
+        for l in &gone {
+            l.stop();
         }
         keys.len()
     }

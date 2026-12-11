@@ -84,7 +84,23 @@ pub struct DelegateBrain {
     turns: Option<TurnSink>,
 }
 
-pub type TurnSink = Arc<dyn Fn(&Path, bool, &str) + Send + Sync>;
+pub enum TurnEdge<'a> {
+    Begin {
+        home: &'a Path,
+        owner: bool,
+        tool: &'a str,
+        resumed: bool,
+    },
+    Brain {
+        home: &'a Path,
+        pid: u32,
+    },
+    End {
+        home: &'a Path,
+    },
+}
+
+pub type TurnSink = Arc<dyn Fn(TurnEdge<'_>) + Send + Sync>;
 
 impl DelegateBrain {
     pub fn new(run: Run, procs: Procs, prompts: PathBuf) -> DelegateBrain {
@@ -199,7 +215,12 @@ impl Spawner for DelegateBrain {
         let token = self.procs.reserve(&key).ok_or_else(|| BUSY.to_string())?;
         let _ = std::fs::create_dir_all(&self.prompts);
         if let Some(sink) = &self.turns {
-            sink(req.home, req.owner, &pick.tool);
+            sink(TurnEdge::Begin {
+                home: req.home,
+                owner: req.owner,
+                tool: &pick.tool,
+                resumed: req.resume.is_some(),
+            });
         }
         match self.gateway.as_ref() {
             Some(exe) if pick.tool == gateway::GATEWAY_TOOL => {
@@ -213,13 +234,24 @@ impl Spawner for DelegateBrain {
         let out = match write_private(&prompt, req.prompt) {
             Ok(()) => {
                 let procs = self.procs.clone();
-                let started = |pid: u32| procs.started(&key, token, pid);
+                let started = |pid: u32| {
+                    if let Some(sink) = &self.turns {
+                        sink(TurnEdge::Brain {
+                            home: req.home,
+                            pid,
+                        });
+                    }
+                    procs.started(&key, token, pid)
+                };
                 (self.run)(&args_of(req, pick, &prompt), &started)
             }
             Err(e) => Err(e.to_string()),
         };
         let _ = std::fs::remove_file(&prompt);
         self.procs.release(&key, token);
+        if let Some(sink) = &self.turns {
+            sink(TurnEdge::End { home: req.home });
+        }
         let out = out?;
         let now = crate::acting_ops::now_ms();
         Ok(Box::new(Events(

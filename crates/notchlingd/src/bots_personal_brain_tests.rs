@@ -14,8 +14,10 @@ fn only_a_claude_brain_gets_the_gateway_and_every_turn_is_reported() {
     });
     let brain = DelegateBrain::new(run, Procs::default(), dir.join("prompts"))
         .with_gateway(Some(dir.join("notchling")))
-        .with_turns(Arc::new(move |_: &Path, owner: bool, tool: &str| {
-            sink.lock().expect("told").push((owner, tool.to_string()))
+        .with_turns(Arc::new(move |edge: TurnEdge<'_>| {
+            if let TurnEdge::Begin { owner, tool, .. } = edge {
+                sink.lock().expect("told").push((owner, tool.to_string()))
+            }
         }));
     let claude = pick("claude", ACTIVE_ACCOUNT);
     let _ = brain
@@ -40,7 +42,7 @@ use serde_json::json;
 
 use crate::bots_personal_brain::{
     args_of, choices_of, events_of, key_of, process_run, write_private, DelegateBrain, Procs, Run,
-    ACTIVE_ACCOUNT, BUSY, PROMPT_FILE,
+    TurnEdge, ACTIVE_ACCOUNT, BUSY, PROMPT_FILE,
 };
 use crate::bots_personal_wire::{brain_exe, hold_sink, pool_args, pool_from, tool_of, HoldSource};
 

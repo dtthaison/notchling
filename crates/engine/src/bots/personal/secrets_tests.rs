@@ -34,6 +34,7 @@ fn ask<'a>(entry: &'a str, bot: &'a str, connector: &'a str, now: i64) -> UseAsk
         tool: None,
         machine: THIS_MAC,
         initiator: Initiator::Owner,
+        tainted: false,
         now_ms: now,
     }
 }
@@ -135,6 +136,9 @@ fn owner_turns_only_refuses_every_other_initiator() {
     assert!(book
         .check(&ask("notion-assistant", "assistant", "notion", 1))
         .is_ok());
+    let mut read_outside = ask("notion-assistant", "assistant", "notion", 1);
+    read_outside.tainted = true;
+    assert_eq!(book.check(&read_outside), Err(Refusal::OwnerTurnsOnly));
 }
 
 #[test]

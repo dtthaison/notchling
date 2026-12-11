@@ -483,3 +483,96 @@ fn a_bot_run_cannot_call_any_vault_op() {
     assert!(fence.check(&caller(42, Tier::Agent), "bots.list").is_ok());
     assert!(fence.check(&caller(42, Tier::App), "vault.list").is_ok());
 }
+
+#[test]
+fn a_revoke_during_a_slow_call_stops_the_child_at_once_and_the_call_fails() {
+    let Rig { _dir, broker, .. } = rig();
+    let broker = Arc::new(broker);
+    share(
+        &broker,
+        "s1",
+        "notion-assistant",
+        "assistant",
+        "notion",
+        false,
+    );
+    let mut ctx = broker.open_run(
+        "run-9",
+        "Personal",
+        "assistant",
+        Initiator::Owner,
+        vec!["notion".to_string()],
+    );
+    broker
+        .call(&mut ctx, "notion", "API-get-self", json!({}))
+        .expect("call");
+    let pid = broker
+        .pid_of("Personal", "assistant", "notion")
+        .expect("running");
+    let slow = Arc::clone(&broker);
+    let waiting = std::thread::spawn(move || {
+        slow.call(&mut ctx, "notion", "API-get-self", json!({"q": "hang"}))
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    broker
+        .revoke("Personal", "assistant", Some("notion-assistant"), None)
+        .expect("revoke");
+    assert!(started.elapsed() < Duration::from_secs(2), "revoke waited");
+    assert!(gone(pid));
+    let answer = waiting.join().expect("thread");
+    assert!(answer.is_err());
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn a_rule_made_after_the_run_opened_is_still_masked() {
+    let r = rig();
+    let mut ctx = r.broker.open_run(
+        "run-10",
+        "Personal",
+        "assistant",
+        Initiator::Owner,
+        vec!["notion".to_string()],
+    );
+    share(
+        &r.broker,
+        "s1",
+        "notion-assistant",
+        "assistant",
+        "notion",
+        false,
+    );
+    let out = r
+        .broker
+        .call(&mut ctx, "notion", "API-get-self", json!({}))
+        .expect("call");
+    assert!(!text_of(&out).contains(TOKEN));
+    assert!(ctx.hits.contains("notion-assistant"));
+}
+
+#[test]
+fn an_owner_only_secret_is_refused_to_an_owner_run_that_read_outside_text() {
+    let r = rig();
+    share(
+        &r.broker,
+        "s1",
+        "notion-assistant",
+        "assistant",
+        "notion",
+        true,
+    );
+    let mut ctx = r.broker.open_run(
+        "run-11",
+        "Personal",
+        "assistant",
+        Initiator::Owner,
+        vec!["notion".to_string()],
+    );
+    ctx.marks.tainted = true;
+    let err = r
+        .broker
+        .call(&mut ctx, "notion", "API-get-self", json!({}))
+        .expect_err("tainted");
+    assert_eq!(err.code, "secret_owner_turns_only");
+}

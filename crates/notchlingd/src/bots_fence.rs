@@ -32,19 +32,35 @@ impl BotRunFence {
         })
     }
 
-    fn first_below(&self, pid: u32) -> Option<PathBuf> {
+    fn chain(&self, pid: u32) -> Vec<u32> {
         let mut seen = HashSet::new();
+        let mut out = Vec::new();
         let mut next = Some(pid);
         while let Some(p) = next.filter(|p| *p > 1 && seen.insert(*p)) {
-            if seen.len() > FENCE_DEPTH {
+            if out.len() >= FENCE_DEPTH {
                 break;
             }
-            if let Some(rel) = self.processes.cwd(p).and_then(|cwd| self.below_homes(&cwd)) {
-                return Some(rel);
-            }
+            out.push(p);
             next = self.processes.parent(p);
         }
-        None
+        out
+    }
+
+    fn first_below(&self, pid: u32) -> Option<PathBuf> {
+        self.chain(pid)
+            .into_iter()
+            .find_map(|p| self.processes.cwd(p).and_then(|cwd| self.below_homes(&cwd)))
+    }
+
+    fn outermost_below(&self, pid: u32) -> Option<PathBuf> {
+        self.chain(pid)
+            .into_iter()
+            .filter_map(|p| self.processes.cwd(p).and_then(|cwd| self.below_homes(&cwd)))
+            .last()
+    }
+
+    pub fn descends_from(&self, pid: u32, ancestor: u32) -> bool {
+        self.chain(pid).contains(&ancestor)
     }
 
     pub fn in_bot_run(&self, pid: u32) -> bool {
@@ -52,7 +68,7 @@ impl BotRunFence {
     }
 
     pub fn bot_of(&self, pid: u32) -> Option<(String, String)> {
-        let rel = self.first_below(pid)?;
+        let rel = self.outermost_below(pid)?;
         let mut parts = rel.components().filter_map(|c| match c {
             std::path::Component::Normal(n) => n.to_str().map(str::to_string),
             _ => None,
@@ -90,4 +106,10 @@ pub fn check(caller: &Caller, op: &str) -> Result<(), ApiError> {
 
 pub fn bot_of(caller: &Caller) -> Option<(String, String)> {
     FENCE.get()?.bot_of(caller.pid?)
+}
+
+pub fn descends_from(pid: u32, ancestor: u32) -> bool {
+    FENCE
+        .get()
+        .is_some_and(|fence| fence.descends_from(pid, ancestor))
 }

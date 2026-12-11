@@ -17,13 +17,15 @@ pub use notchling_engine::bots::personal::gateway::GATEWAY_TOOL;
 pub struct TurnMark {
     pub initiator: Initiator,
     pub confined: bool,
+    pub brain: Option<u32>,
 }
 
 impl Default for TurnMark {
     fn default() -> TurnMark {
         TurnMark {
             initiator: Initiator::Routine,
-            confined: true,
+            confined: false,
+            brain: None,
         }
     }
 }
@@ -43,7 +45,7 @@ fn not_a_bot_run() -> ApiError {
 }
 
 impl Broker {
-    pub fn begin_turn(&self, home: &std::path::Path, owner: bool, tool: &str) {
+    pub fn begin_turn(&self, home: &std::path::Path, owner: bool, tool: &str, resumed: bool) {
         let Some(key) = bot_of_home(home) else {
             return;
         };
@@ -54,17 +56,60 @@ impl Broker {
                 Initiator::Routine
             },
             confined: tool == GATEWAY_TOOL,
+            brain: None,
         };
+        if !resumed {
+            let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
+            carried.remove(&key);
+        }
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
         turns.insert(key, mark);
     }
 
-    pub fn turn_of(&self, organization: &str, bot: &str) -> TurnMark {
+    pub fn brain_started(&self, home: &std::path::Path, pid: u32) {
+        let Some(key) = bot_of_home(home) else {
+            return;
+        };
+        let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(mark) = turns.get_mut(&key) {
+            mark.brain = Some(pid);
+        }
+    }
+
+    pub fn end_turn(&self, home: &std::path::Path) {
+        let Some((organization, bot)) = bot_of_home(home) else {
+            return;
+        };
+        let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
+        turns.remove(&(organization.clone(), bot.clone()));
+        drop(turns);
+        let mut runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
+        let mine: Vec<u32> = runs
+            .iter()
+            .filter(|(_, c)| c.organization == organization && c.bot == bot)
+            .map(|(pid, _)| *pid)
+            .collect();
+        let tainted = mine
+            .iter()
+            .filter_map(|pid| runs.remove(pid))
+            .any(|c| c.marks.tainted);
+        drop(runs);
+        if tainted {
+            let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
+            carried.insert((organization, bot));
+        }
+    }
+
+    pub fn turn_of(&self, organization: &str, bot: &str) -> Option<TurnMark> {
         let turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
         turns
             .get(&(organization.to_string(), bot.to_string()))
             .copied()
-            .unwrap_or_default()
+    }
+
+    pub fn carried_taint(&self, organization: &str, bot: &str) -> bool {
+        let carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
+        carried.contains(&(organization.to_string(), bot.to_string()))
     }
 
     pub fn granted_of(&self, organization: &str, bot: &str) -> Vec<String> {
@@ -93,7 +138,9 @@ impl Broker {
         arguments: Value,
     ) -> Result<Value, BrokerError> {
         self.settle_own(organization, bot);
-        let turn = self.turn_of(organization, bot);
+        let turn = self.turn_of(organization, bot).ok_or(BrokerError {
+            code: NOT_A_BOT_RUN,
+        })?;
         if !turn.confined {
             return Err(BrokerError {
                 code: BRAIN_UNSUPPORTED,
@@ -106,7 +153,7 @@ impl Broker {
         });
         if fresh {
             if runs.len() >= MAX_RUNS {
-                if let Some(old) = runs.keys().min().copied() {
+                if let Some(old) = runs.iter().min_by_key(|(_, c)| c.opened).map(|(p, _)| *p) {
                     runs.remove(&old);
                 }
             }
@@ -143,6 +190,13 @@ pub fn tools_op(broker: &Broker, caller: &Caller) -> Result<Value, ApiError> {
 pub fn call_op(broker: &Broker, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
     let (organization, bot) = crate::bots_fence::bot_of(caller).ok_or_else(not_a_bot_run)?;
     let pid = caller.pid.ok_or_else(not_a_bot_run)?;
+    let brain = broker
+        .turn_of(&organization, &bot)
+        .and_then(|t| t.brain)
+        .ok_or_else(not_a_bot_run)?;
+    if !crate::bots_fence::descends_from(pid, brain) {
+        return Err(not_a_bot_run());
+    }
     let connector = args["connector"].as_str().unwrap_or("");
     let tool = args["tool"].as_str().unwrap_or("");
     let arguments = args.get("arguments").cloned().unwrap_or(json!({}));
