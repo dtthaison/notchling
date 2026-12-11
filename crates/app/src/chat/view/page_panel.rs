@@ -846,7 +846,7 @@ pub fn render(
         .as_ref()
         .is_some_and(|f| notchling_engine::file_edit::is_secret(&f.path));
     let values_hidden = match editing {
-        Some(edit) => edit.values_hidden(cx),
+        Some(edit) => edit.values_hidden(),
         None => !view.page.reveal,
     };
     let eye = secret.then(|| {
@@ -863,7 +863,7 @@ pub fn render(
                 t::chat::panel_hide_values()
             },
         )
-        .on_click(cx.listener(|this, _, _, cx| this.toggle_values(cx)))
+        .on_click(cx.listener(|this, _, window, cx| this.toggle_values(window, cx)))
     });
     let edit_tools: Vec<AnyElement> = match editing {
         Some(_) => vec![
@@ -943,7 +943,9 @@ pub fn render(
         _ if html_page => web_page(view, shown, a),
         (_, Some(diff)) => diff_panel::body(diff, cx.entity().downgrade(), a),
         (Some(file), None) => match view.file_editing(&file.path) {
-            Some(edit) => super::file_edit::body(edit, a, cx),
+            Some(edit) => {
+                super::file_edit::body(edit, f32::from(window.viewport_size().height), a, cx)
+            }
             None => file_body(
                 file,
                 secret && !view.page.reveal,

@@ -3029,60 +3029,62 @@ pub mod words {
             PANEL_EDIT.get()
         }
 
-        pub fn panel_edit_asked(reason: &str) -> String {
-            crate::format(Text(22912, 543), &[Arg::Str(reason)])
-        }
-
-        pub const PANEL_EDIT_BINARY: Text = Text(22912, 544);
+        pub const PANEL_EDIT_BINARY: Text = Text(22912, 543);
 
         pub fn panel_edit_binary() -> &'static str {
             PANEL_EDIT_BINARY.get()
         }
 
-        pub const PANEL_EDIT_CANCEL: Text = Text(22912, 545);
+        pub const PANEL_EDIT_CANCEL: Text = Text(22912, 544);
 
         pub fn panel_edit_cancel() -> &'static str {
             PANEL_EDIT_CANCEL.get()
         }
 
-        pub const PANEL_EDIT_CHANGED: Text = Text(22912, 546);
+        pub const PANEL_EDIT_CHANGED: Text = Text(22912, 545);
 
         pub fn panel_edit_changed() -> &'static str {
             PANEL_EDIT_CHANGED.get()
         }
 
-        pub const PANEL_EDIT_DONE: Text = Text(22912, 547);
+        pub const PANEL_EDIT_DONE: Text = Text(22912, 546);
 
         pub fn panel_edit_done() -> &'static str {
             PANEL_EDIT_DONE.get()
         }
 
         pub fn panel_edit_failed(why: &str) -> String {
-            crate::format(Text(22912, 548), &[Arg::Str(why)])
+            crate::format(Text(22912, 547), &[Arg::Str(why)])
         }
 
-        pub const PANEL_EDIT_GONE: Text = Text(22912, 549);
+        pub const PANEL_EDIT_GONE: Text = Text(22912, 548);
 
         pub fn panel_edit_gone() -> &'static str {
             PANEL_EDIT_GONE.get()
         }
 
-        pub const PANEL_EDIT_OVERWRITE: Text = Text(22912, 550);
+        pub const PANEL_EDIT_OVERWRITE: Text = Text(22912, 549);
 
         pub fn panel_edit_overwrite() -> &'static str {
             PANEL_EDIT_OVERWRITE.get()
         }
 
-        pub const PANEL_EDIT_RELOAD: Text = Text(22912, 551);
+        pub const PANEL_EDIT_RELOAD: Text = Text(22912, 550);
 
         pub fn panel_edit_reload() -> &'static str {
             PANEL_EDIT_RELOAD.get()
         }
 
-        pub const PANEL_EDIT_SAVED: Text = Text(22912, 552);
+        pub const PANEL_EDIT_SAVED: Text = Text(22912, 551);
 
         pub fn panel_edit_saved() -> &'static str {
             PANEL_EDIT_SAVED.get()
+        }
+
+        pub const PANEL_EDIT_SHOW_TO_EDIT: Text = Text(22912, 552);
+
+        pub fn panel_edit_show_to_edit() -> &'static str {
+            PANEL_EDIT_SHOW_TO_EDIT.get()
         }
 
         pub const PANEL_EDIT_TOO_BIG: Text = Text(22912, 553);
@@ -5335,7 +5337,6 @@ pub(super) const MODULE: Module = Module {
         "chat-panel-drop-folder",
         "chat-panel-drop-open",
         "chat-panel-edit",
-        "chat-panel-edit-asked",
         "chat-panel-edit-binary",
         "chat-panel-edit-cancel",
         "chat-panel-edit-changed",
@@ -5345,6 +5346,7 @@ pub(super) const MODULE: Module = Module {
         "chat-panel-edit-overwrite",
         "chat-panel-edit-reload",
         "chat-panel-edit-saved",
+        "chat-panel-edit-show-to-edit",
         "chat-panel-edit-too-big",
         "chat-panel-edit-unsaved",
         "chat-panel-file-cut",
@@ -6198,7 +6200,6 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Folders can't be opened here. Drop a file."),
             Body::Plain("Drop to Open"),
             Body::Plain("Edit"),
-            Body::Parts(&[Part::Lit("An agent asks you to edit this file: "), Part::Str(0)]),
             Body::Plain("This isn't a text file, so it can't be edited here."),
             Body::Plain("Cancel"),
             Body::Plain("This file changed on disk since you opened it."),
@@ -6208,6 +6209,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Save Anyway"),
             Body::Plain("Reload"),
             Body::Plain("Saved."),
+            Body::Plain("Press the eye to show the values and edit them."),
             Body::Plain("Only text files up to 1 MB can be edited here."),
             Body::Plain("Edited, not saved."),
             Body::Plain("Only the first 1 MB is shown. Open it in its app to read the rest."),

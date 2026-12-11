@@ -12,6 +12,15 @@ use super::ChatView;
 use crate::chat::file_panel::Body;
 
 const PAD: f32 = 16.0;
+const LINE: f32 = 18.0;
+const ABOVE: f32 = 150.0;
+const MIN_ROWS: usize = 3;
+
+pub fn editor_rows(window_height: f32) -> usize {
+    (((window_height - ABOVE).max(0.0)) / LINE)
+        .floor()
+        .max(MIN_ROWS as f32) as usize
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Note {
@@ -29,6 +38,7 @@ pub struct EditState {
     pub secret: bool,
     pub note: Note,
     pub consent: Option<String>,
+    revealed: bool,
 }
 
 impl EditState {
@@ -36,8 +46,8 @@ impl EditState {
         self.editor.read(cx).text() != self.original
     }
 
-    pub fn values_hidden(&self, cx: &gpui::App) -> bool {
-        self.editor.read(cx).is_masked()
+    pub fn values_hidden(&self) -> bool {
+        self.secret && !self.revealed
     }
 }
 
@@ -125,16 +135,11 @@ impl ChatView {
             }
         }
         let secret = opened.secret;
-        let editor = cx.new(|cx| {
-            let editor = TextEditor::new("", 0, cx).newline_on_enter();
-            if secret {
-                editor.masked()
-            } else {
-                editor
-            }
-        });
+        let editor = cx.new(|cx| TextEditor::new("", MIN_ROWS, cx).newline_on_enter());
         editor.update(cx, |editor, cx| editor.set_text(&opened.text, cx));
-        editor.read(cx).focus(window);
+        if !secret {
+            editor.read(cx).focus(window);
+        }
         self.page.edit = Some(EditState {
             path,
             editor,
@@ -143,6 +148,7 @@ impl ChatView {
             secret,
             note: Note::None,
             consent,
+            revealed: false,
         });
         cx.notify();
     }
@@ -198,12 +204,13 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn toggle_values(&mut self, cx: &mut Context<Self>) {
-        match self.page.edit.as_ref() {
+    pub(super) fn toggle_values(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.page.edit.as_mut() {
             Some(edit) if edit.secret => {
-                let hidden = edit.values_hidden(cx);
-                edit.editor
-                    .update(cx, |editor, cx| editor.set_masked(!hidden, cx));
+                edit.revealed = !edit.revealed;
+                if edit.revealed {
+                    edit.editor.read(cx).focus(window);
+                }
             }
             _ => self.page.reveal = !self.page.reveal,
         }
@@ -287,13 +294,43 @@ fn note_line(edit: &EditState, a: Appearance, cx: &mut Context<ChatView>) -> Opt
     }
 }
 
-pub fn body(edit: &EditState, a: Appearance, cx: &mut Context<ChatView>) -> AnyElement {
+pub fn body(
+    edit: &EditState,
+    window_height: f32,
+    a: Appearance,
+    cx: &mut Context<ChatView>,
+) -> AnyElement {
     let note = note_line(edit, a, cx);
+    let shown: AnyElement = if edit.values_hidden() {
+        let masked = file_edit::mask_values(edit.editor.read(cx).text());
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(label(
+                t::chat::panel_edit_show_to_edit(),
+                TypeRole::Meta,
+                Ink::TextMuted,
+                a,
+            ))
+            .child(super::markdown::plain(
+                "file-edit-masked",
+                &super::markdown::Sel::File,
+                masked.trim_end(),
+                a,
+            ))
+            .into_any_element()
+    } else {
+        let rows = editor_rows(window_height);
+        edit.editor
+            .update(cx, |editor, cx| editor.set_max_lines(rows, cx));
+        edit.editor.clone().into_any_element()
+    };
     div()
-        .id("file-edit-scroll")
         .flex_1()
         .min_h(px(0.0))
-        .overflow_y_scroll()
+        .overflow_hidden()
         .on_key_down(cx.listener(ChatView::file_edit_key))
         .child(
             div()
@@ -307,8 +344,9 @@ pub fn body(edit: &EditState, a: Appearance, cx: &mut Context<ChatView>) -> AnyE
                     div()
                         .w_full()
                         .kit_type(TypeRole::Mono)
+                        .line_height(px(LINE))
                         .ink(Ink::Text, a)
-                        .child(edit.editor.clone()),
+                        .child(shown),
                 ),
         )
         .into_any_element()

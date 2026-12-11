@@ -39,3 +39,11 @@ fn an_edit_card_opens_the_editor_with_its_consent() {
     );
     assert_eq!(target(&json!({"file_edit": "/tmp/fixture/.env"})), None);
 }
+
+#[test]
+fn the_editor_fits_the_window_so_its_own_scroll_follows_the_caret() {
+    assert_eq!(editor_rows(0.0), MIN_ROWS);
+    assert_eq!(editor_rows(ABOVE + LINE * 10.0), 10);
+    assert_eq!(editor_rows(ABOVE + LINE * 10.5), 10);
+    assert!(editor_rows(900.0) > editor_rows(600.0));
+}
