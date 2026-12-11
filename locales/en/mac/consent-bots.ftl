@@ -111,3 +111,5 @@ consent-bots-skill-remove = Remove this skill from { $bot }: { $text }
 consent-bots-routine-on = Turn on this routine of { $bot }: { $text }
 # What a request does: an agent asks your personal bot to forget an episode and the chat it came from. $bot is the bot's name, $text the episode's title.
 consent-bots-forget-episode = Make { $bot } forget this: { $text }
+# What a request does: an agent asks to let your personal bot use one Vault entry through one connector. Allow is on the Mac only. $bot is the bot's name, $text the entry, connector and end date.
+consent-bots-secret-share = Let { $bot } use this secret: { $text }

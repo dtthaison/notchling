@@ -75,6 +75,7 @@ pub enum BotChangeAction {
     SkillRemove,
     RoutineOn,
     ForgetEpisode,
+    SecretShare,
 }
 
 impl BotChangeAction {
@@ -95,6 +96,7 @@ impl BotChangeAction {
             Self::SkillRemove => "consent-bots-skill-remove",
             Self::RoutineOn => "consent-bots-routine-on",
             Self::ForgetEpisode => "consent-bots-forget-episode",
+            Self::SecretShare => "consent-bots-secret-share",
         }
     }
 }
@@ -473,6 +475,9 @@ pub fn daemon_only(name: &str) -> bool {
 }
 
 pub fn phone_may_allow(kind: &str, change: &serde_json::Value) -> bool {
+    if kind == BOT_CHANGE && change["action"] == "secret_share" {
+        return false;
+    }
     kind != PLAN
         || (change["outside"] != true && change["protected"].as_array().is_some_and(Vec::is_empty))
 }
