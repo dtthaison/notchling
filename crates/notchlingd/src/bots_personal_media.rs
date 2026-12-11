@@ -1,0 +1,330 @@
+use notchling_engine::bots::personal::media::pages::{self, Labels, MakePage, PageError, Pages};
+use notchling_engine::bots::personal::media::thumbs::{
+    self as thumbs, CodePreviewer, Preview, Previewer,
+};
+use notchling_engine::bots::personal::media::{
+    Item, Kind, MediaError, MediaStore, Origin, Put, Trust,
+};
+use notchling_engine::bots::personal::BotHome;
+use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_locale as t;
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use super::PersonalOps;
+use crate::bots_ops::{bad, text_of};
+
+const ID_USAGE: &str = "takes {\"bot\": text, \"id\": media id, \"organization\": text?}";
+const READ_USAGE: &str = "bots.media.read takes {\"bot\": text, \"id\": media id, \"offset\": bytes?, \"length\": bytes (at most 262144), \"organization\": text?}";
+const PUT_USAGE: &str = "bots.media.put takes {\"bot\": text, \"path\": absolute file path, \"caption\": text?, \"private\": bool?, \"organization\": text?}";
+const PAGE_USAGE: &str = "bots.page.make takes {\"bot\": text, \"title\": text, \"body\": text, \"media\": [media id]?, \"output\": text?, \"organization\": text?}";
+
+const THUMB_DEADLINE: Duration = Duration::from_secs(20);
+
+pub(crate) fn preview(kind: Kind, mime: &str, bytes: &[u8]) -> Preview {
+    let exe = std::env::current_exe().ok();
+    let own = exe
+        .as_deref()
+        .and_then(|p| p.file_name())
+        .is_some_and(|n| n == "notchling");
+    match exe.filter(|_| own) {
+        Some(exe) => preview_in_child(&exe, kind, mime, bytes).unwrap_or_else(Preview::icon),
+        None => CodePreviewer.preview(kind, mime, bytes),
+    }
+}
+
+fn preview_in_child(
+    exe: &std::path::Path,
+    kind: Kind,
+    mime: &str,
+    bytes: &[u8],
+) -> Option<Preview> {
+    if kind != Kind::Image {
+        return Some(CodePreviewer.preview(kind, mime, bytes));
+    }
+    if bytes.len() as u64 > thumbs::CHILD_MAX_INPUT {
+        return None;
+    }
+    let mut child = Command::new(exe)
+        .args([thumbs::CHILD_ARG, kind.as_str(), mime])
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let input = bytes.to_vec();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&input);
+    });
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let _ = (&mut stdout).take(64 * 1024 * 1024).read_to_end(&mut out);
+        out
+    });
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() < THUMB_DEADLINE => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let _ = writer.join();
+    let out = reader.join().ok()?;
+    thumbs::decode_preview(&out)
+}
+
+pub(super) fn spec(op: &str) -> Option<OpSpec> {
+    match op {
+        ops::BOTS_MEDIA_LIST
+        | ops::BOTS_MEDIA_GET
+        | ops::BOTS_MEDIA_READ
+        | ops::BOTS_MEDIA_THUMB
+        | ops::BOTS_PAGES => Some(OpSpec::AGENT_READ),
+        ops::BOTS_MEDIA_PIN | ops::BOTS_PAGE_MAKE => Some(OpSpec::AGENT_ACTS),
+        ops::BOTS_MEDIA_PUT => Some(OpSpec::APP),
+        _ => None,
+    }
+}
+
+pub(crate) fn media_refused(e: &MediaError) -> ApiError {
+    match e {
+        MediaError::Io(m) => ApiError::internal(m.clone()),
+        _ => bad(e.code()).with_reason(e.code()),
+    }
+}
+
+fn page_refused(e: &PageError) -> ApiError {
+    match e {
+        PageError::Media(m) => media_refused(m),
+        _ => bad(PAGE_USAGE).with_reason(e.code()),
+    }
+}
+
+pub(crate) fn item_value(i: &Item) -> Value {
+    json!({
+        "id": i.id,
+        "kind": i.kind.as_str(),
+        "mime": i.mime,
+        "size": i.size,
+        "sha256": i.sha256,
+        "width": i.width,
+        "height": i.height,
+        "durationMs": i.duration_ms,
+        "thumbId": i.thumb_id(),
+        "name": i.name,
+        "caption": i.caption,
+        "origin": i.origin,
+        "trust": i.trust,
+        "private": i.private,
+        "pinned": i.pinned,
+        "created": i.created,
+        "aiGenerated": i.ai_generated,
+        "provenance": i.provenance,
+    })
+}
+
+fn b64(bytes: &[u8]) -> String {
+    notchling_engine::bots::personal::media::to_base64(bytes)
+}
+
+impl PersonalOps {
+    pub(super) fn call_media(
+        &self,
+        caller: &Caller,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
+        match op {
+            ops::BOTS_MEDIA_LIST => self.media_list(caller, args),
+            ops::BOTS_MEDIA_GET => self.media_get(caller, args),
+            ops::BOTS_MEDIA_READ => self.media_read(caller, args),
+            ops::BOTS_MEDIA_THUMB => self.media_thumb(caller, args),
+            ops::BOTS_MEDIA_PIN => self.media_pin(caller, args),
+            ops::BOTS_MEDIA_PUT => self.media_put(caller, args),
+            ops::BOTS_PAGE_MAKE => self.page_make(caller, args),
+            ops::BOTS_PAGES => self.pages_list(caller, args),
+            _ => Err(bad("unknown op")),
+        }
+    }
+
+    fn media_of(&self, home: &BotHome) -> MediaStore {
+        MediaStore::for_bot(&self.data, home, None)
+    }
+
+    fn media_list(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
+        let kind = match text_of(args, "kind") {
+            Some(k) => {
+                Some(Kind::parse(k).ok_or_else(|| bad("kind is image, audio, video or file"))?)
+            }
+            None => None,
+        };
+        let store = self.media_of(&home);
+        let items: Vec<Value> = store.list(kind).into_iter().map(item_value).collect();
+        Ok(json!({
+            "bot": home.bot(),
+            "items": items,
+            "usedBytes": store.used_bytes(),
+            "maxBytes": store.max_bytes(),
+        }))
+    }
+
+    fn item(&self, caller: &Caller, args: &Value) -> Result<(BotHome, MediaStore, Item), ApiError> {
+        let (home, _) = self.open(caller, args)?;
+        let id = text_of(args, "id").ok_or_else(|| bad(ID_USAGE))?;
+        let store = self.media_of(&home);
+        let item = store
+            .get(id)
+            .cloned()
+            .ok_or_else(|| media_refused(&MediaError::NotFound))?;
+        Ok((home, store, item))
+    }
+
+    fn media_get(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (_, _, item) = self.item(caller, args)?;
+        Ok(json!({"item": item_value(&item)}))
+    }
+
+    fn media_read(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (_, store, item) = self.item(caller, args)?;
+        if item.private && caller.tier == Tier::Agent {
+            return Err(bad(t::bots::assistant_media_private()).with_reason("media_private"));
+        }
+        let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0);
+        let length = args
+            .get("length")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| bad(READ_USAGE))?;
+        let chunk = store
+            .read_chunk(&item.id, offset, length)
+            .map_err(|e| media_refused(&e))?;
+        Ok(json!({
+            "id": item.id,
+            "offset": chunk.offset,
+            "total": chunk.total,
+            "sha256": chunk.sha256,
+            "eof": chunk.eof,
+            "data": b64(&chunk.data),
+        }))
+    }
+
+    fn media_thumb(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (_, store, item) = self.item(caller, args)?;
+        let size = args
+            .get("size")
+            .and_then(Value::as_u64)
+            .and_then(|s| u32::try_from(s).ok());
+        let (size, bytes) = store.thumb(&item.id, size).map_err(|e| media_refused(&e))?;
+        Ok(json!({"id": item.id, "size": size, "mime": "image/webp", "data": b64(&bytes)}))
+    }
+
+    fn media_pin(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (_, mut store, item) = self.item(caller, args)?;
+        let pinned = args.get("pinned").and_then(Value::as_bool).unwrap_or(true);
+        let item = store.pin(&item.id, pinned).map_err(|e| media_refused(&e))?;
+        Ok(json!({"item": item_value(&item)}))
+    }
+
+    fn media_put(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
+        let path = text_of(args, "path")
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or_else(|| bad(PUT_USAGE))?;
+        let meta = std::fs::symlink_metadata(&path).map_err(|_| bad(PUT_USAGE))?;
+        if !meta.file_type().is_file() {
+            return Err(media_refused(&MediaError::NotRegular));
+        }
+        if meta.len() > Kind::Video.cap() {
+            return Err(media_refused(&MediaError::TooLarge {
+                kind: Kind::Video,
+                cap: Kind::Video.cap(),
+            }));
+        }
+        let bytes = std::fs::read(&path).map_err(|e| media_refused(&e.into()))?;
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_string);
+        let mut store = self.media_of(&home);
+        let mut put = Put::new(&bytes, Origin::Owner, Trust::Owner, (self.now)());
+        put.name = name.as_deref();
+        put.caption = text_of(args, "caption").unwrap_or("");
+        put.private = args.get("private").and_then(Value::as_bool).unwrap_or(true);
+        let done = store.put(put).map_err(|e| media_refused(&e))?;
+        let preview = preview(done.item.kind, &done.item.mime, &bytes);
+        let item = store
+            .set_preview(&done.item.id, &preview)
+            .unwrap_or(done.item);
+        Ok(json!({"item": item_value(&item), "evicted": done.evicted}))
+    }
+
+    fn pages_list(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
+        let pages = Pages::open(pages::pages_dir(
+            &self.data,
+            home.organization(),
+            home.bot(),
+        ));
+        Ok(json!({"bot": home.bot(), "pages": pages.rows()}))
+    }
+
+    fn page_make(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
+        let title = text_of(args, "title").ok_or_else(|| bad(PAGE_USAGE))?;
+        let body = text_of(args, "body").unwrap_or("");
+        let media: Vec<String> = match args.get("media") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(ids)) => ids
+                .iter()
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_string)
+                        .ok_or_else(|| bad(PAGE_USAGE))
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => return Err(bad(PAGE_USAGE)),
+        };
+        let mut store = self.media_of(&home);
+        let mut pages = Pages::open(pages::pages_dir(
+            &self.data,
+            home.organization(),
+            home.bot(),
+        ));
+        let soul_title = notchling_engine::bots::personal::current_soul(&home)
+            .ok()
+            .map(|s| s.name)
+            .unwrap_or_else(|| home.bot().to_string());
+        let labels = Labels {
+            ai_generated: t::bots::assistant_media_ai_generated().to_string(),
+            made_by: t::bots::assistant_page_made_by(&soul_title),
+        };
+        let row = pages
+            .make(
+                &mut store,
+                MakePage {
+                    title,
+                    body,
+                    media: &media,
+                    source_output: text_of(args, "output"),
+                    now: (self.now)(),
+                },
+                &labels,
+            )
+            .map_err(|e| page_refused(&e))?;
+        let path = pages.html_path(&row.id).map(|p| p.display().to_string());
+        Ok(json!({"page": row, "path": path}))
+    }
+}

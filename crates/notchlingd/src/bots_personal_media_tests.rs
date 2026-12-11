@@ -1,0 +1,140 @@
+use super::*;
+
+fn mine(dir: &std::path::Path) -> Arc<PersonalOps> {
+    let (spawn, _) = held();
+    let ops = installed(dir, spawn);
+    ops.bind_who(Arc::new(|_| Some(PERSONAL_ID.to_string())));
+    ops
+}
+
+fn give(ops: &PersonalOps, dir: &std::path::Path, name: &str, bytes: &[u8]) -> Value {
+    let path = dir.join("drop").join(name);
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    std::fs::write(&path, bytes).expect("write");
+    ops.call(
+        &app(),
+        ops::BOTS_MEDIA_PUT,
+        &json!({"bot": "assistant", "path": path.display().to_string(), "caption": "From me"}),
+    )
+    .expect("put")["item"]
+        .clone()
+}
+
+#[test]
+fn the_owner_gives_a_file_an_agent_lists_it_and_cannot_read_a_private_one() {
+    let r = root();
+    let ops = mine(&r.0);
+    let item = give(&ops, &r.0, "notes.txt", b"hello media");
+    assert_eq!(item["origin"], "owner");
+    assert_eq!(item["private"], true);
+    assert_eq!(item["aiGenerated"], false);
+    let id = item["id"].as_str().expect("id").to_string();
+    let listed = ops
+        .call(&agent(), ops::BOTS_MEDIA_LIST, &json!({"bot": "assistant"}))
+        .expect("list");
+    assert_eq!(listed["items"][0]["id"], id.as_str());
+    assert_eq!(listed["usedBytes"], 11);
+    let refused = ops
+        .call(
+            &agent(),
+            ops::BOTS_MEDIA_READ,
+            &json!({"bot": "assistant", "id": id, "length": 4}),
+        )
+        .expect_err("private");
+    assert_eq!(reason(&refused), Some("media_private"));
+    let part = ops
+        .call(
+            &app(),
+            ops::BOTS_MEDIA_READ,
+            &json!({"bot": "assistant", "id": id, "offset": 6, "length": 100}),
+        )
+        .expect("read");
+    let data =
+        notchling_engine::bots::personal::media::from_base64(part["data"].as_str().expect("data"))
+            .expect("b64");
+    assert_eq!(data, b"media");
+    assert_eq!(part["eof"], true);
+    assert_eq!(part["total"], 11);
+}
+
+#[test]
+fn an_agent_cannot_put_a_file_and_a_program_is_refused() {
+    let r = root();
+    let ops = mine(&r.0);
+    let path = r.0.join("x.png");
+    std::fs::write(&path, b"#!/bin/sh\necho hi\n").expect("write");
+    let args = json!({"bot": "assistant", "path": path.display().to_string()});
+    assert_eq!(
+        super::media_ops::spec(ops::BOTS_MEDIA_PUT),
+        Some(OpSpec::APP)
+    );
+    let err = ops
+        .call(&app(), ops::BOTS_MEDIA_PUT, &args)
+        .expect_err("refused");
+    assert_eq!(reason(&err), Some("media_refused"));
+}
+
+#[test]
+fn pin_and_a_local_page_that_holds_its_media() {
+    let r = root();
+    let ops = mine(&r.0);
+    let item = give(&ops, &r.0, "brief.md", b"# Brief\n\nhello");
+    let id = item["id"].as_str().expect("id").to_string();
+    let pinned = ops
+        .call(
+            &agent(),
+            ops::BOTS_MEDIA_PIN,
+            &json!({"bot": "assistant", "id": id, "pinned": true}),
+        )
+        .expect("pin");
+    assert_eq!(pinned["item"]["pinned"], true);
+    let page = ops
+        .call(
+            &agent(),
+            ops::BOTS_PAGE_MAKE,
+            &json!({"bot": "assistant", "title": "Morning", "body": "- one", "media": [id]}),
+        )
+        .expect("page");
+    let path = page["path"].as_str().expect("path");
+    let html = std::fs::read_to_string(path).expect("html");
+    assert!(html.contains("<li>one</li>"));
+    let pages = ops
+        .call(&agent(), ops::BOTS_PAGES, &json!({"bot": "assistant"}))
+        .expect("pages");
+    assert_eq!(pages["pages"][0]["title"], "Morning");
+}
+
+#[test]
+fn the_phone_reads_media_through_the_bridge_in_parts() {
+    let r = root();
+    let ops = mine(&r.0);
+    let item = give(&ops, &r.0, "notes.txt", b"0123456789");
+    let id = item["id"].as_str().expect("id").to_string();
+    let listed = crate::bridge_bots::call(Some(&ops), "media.list", &json!({"bot": "assistant"}))
+        .expect("list");
+    assert_eq!(listed["items"][0]["id"], id.as_str());
+    assert!(listed["items"][0].get("caption").is_none());
+    assert!(listed["items"][0].get("width").is_none());
+    let mut got = Vec::new();
+    let mut offset = 0;
+    loop {
+        let part = crate::bridge_bots::call(
+            Some(&ops),
+            "media.get",
+            &json!({"bot": "assistant", "mediaId": id, "offset": offset, "length": 4}),
+        )
+        .expect("get");
+        assert_eq!(part["mediaId"], id.as_str());
+        let data = notchling_engine::bots::personal::media::from_base64(
+            part["data"].as_str().expect("data"),
+        )
+        .expect("b64");
+        offset += data.len();
+        got.extend(data);
+        if part["eof"] == true {
+            assert_eq!(part["sha256"], item["sha256"]);
+            break;
+        }
+    }
+    assert_eq!(got, b"0123456789");
+}

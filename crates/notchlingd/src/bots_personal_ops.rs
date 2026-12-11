@@ -976,6 +976,9 @@ mod more;
 #[path = "bots_personal_routines.rs"]
 mod routines_ops;
 
+#[path = "bots_personal_media.rs"]
+mod media_ops;
+
 #[path = "bots_personal_runner.rs"]
 pub mod runner;
 

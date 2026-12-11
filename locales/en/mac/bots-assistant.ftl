@@ -238,3 +238,10 @@ bots-assistant-digest-remembered = { $count ->
     [one] Remembered 1 thing
    *[other] Remembered { $count } things
 }
+
+# A label on a picture, clip or sound a generator made. Shown on media tiles, pages and action cards.
+bots-assistant-media-ai-generated = AI-generated
+# The line under a local page's title. $bot is the bot's title, like Assistant.
+bots-assistant-page-made-by = Made by { $bot }
+# The bot refused to give an agent a private media item; the owner can fetch it.
+bots-assistant-media-private = This item is private. Open it in Notchling.

@@ -98,6 +98,62 @@ pub fn webp(img: &DynamicImage) -> Option<Vec<u8>> {
     Some(out.into_inner())
 }
 
+pub const CHILD_ARG: &str = "__media-thumb";
+pub const CHILD_MAX_INPUT: u64 = 25 * 1024 * 1024;
+
+pub fn encode(p: &Preview) -> Vec<u8> {
+    let thumbs: Vec<serde_json::Value> = p
+        .thumbs
+        .iter()
+        .map(|(size, data)| serde_json::json!({"size": size, "data": super::to_base64(data)}))
+        .collect();
+    serde_json::to_vec(&serde_json::json!({
+        "thumbs": thumbs,
+        "width": p.width,
+        "height": p.height,
+        "durationMs": p.duration_ms,
+        "unsupported": p.unsupported,
+    }))
+    .unwrap_or_default()
+}
+
+pub fn decode_preview(bytes: &[u8]) -> Option<Preview> {
+    let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let mut thumbs = Vec::new();
+    for t in v["thumbs"].as_array()? {
+        let size = u32::try_from(t["size"].as_u64()?).ok()?;
+        if !SIZES.contains(&size) {
+            return None;
+        }
+        let data = super::from_base64(t["data"].as_str()?)?;
+        if !data.starts_with(b"RIFF") {
+            return None;
+        }
+        thumbs.push((size, data));
+    }
+    let num = |k: &str| v[k].as_u64();
+    Some(Preview {
+        thumbs,
+        width: num("width").and_then(|n| u32::try_from(n).ok()),
+        height: num("height").and_then(|n| u32::try_from(n).ok()),
+        duration_ms: num("durationMs"),
+        unsupported: v["unsupported"].as_bool().unwrap_or(true),
+    })
+}
+
+pub fn serve(kind: &str, mime: &str, input: &mut impl std::io::Read) -> Vec<u8> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    let read = input.take(CHILD_MAX_INPUT + 1).read_to_end(&mut bytes);
+    let preview = match (read, Kind::parse(kind)) {
+        (Ok(n), Some(kind)) if (n as u64) <= CHILD_MAX_INPUT => {
+            CodePreviewer.preview(kind, mime, &bytes)
+        }
+        _ => Preview::icon(),
+    };
+    encode(&preview)
+}
+
 pub fn wav_duration(bytes: &[u8]) -> Option<u64> {
     if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return None;

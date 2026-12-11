@@ -244,6 +244,16 @@ impl From<sniff::SniffError> for MediaError {
     }
 }
 
+pub fn to_base64(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+pub fn from_base64(text: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(text).ok()
+}
+
 pub fn clean_name(name: Option<&str>, fallback: &str) -> String {
     let base = name
         .and_then(|n| n.rsplit(['/', '\\']).next())

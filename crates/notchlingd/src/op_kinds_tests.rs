@@ -67,6 +67,11 @@ const READS_BY_AGENTS: &[&str] = &[
     ops::BOTS_REMINDERS,
     ops::BOTS_MEMORY_EPISODES,
     ops::BOTS_MEMORY_EPISODE_GET,
+    ops::BOTS_MEDIA_LIST,
+    ops::BOTS_MEDIA_GET,
+    ops::BOTS_MEDIA_READ,
+    ops::BOTS_MEDIA_THUMB,
+    ops::BOTS_PAGES,
     ops::BOTS_SKILLS,
     ops::BOTS_SKILL_GET,
     ops::BOTS_LIST,
@@ -137,6 +142,11 @@ const OWN_QUIET: &[&str] = &[
     ops::BOTS_REMINDERS,
     ops::BOTS_MEMORY_EPISODES,
     ops::BOTS_MEMORY_EPISODE_GET,
+    ops::BOTS_MEDIA_LIST,
+    ops::BOTS_MEDIA_GET,
+    ops::BOTS_MEDIA_READ,
+    ops::BOTS_MEDIA_THUMB,
+    ops::BOTS_PAGES,
     ops::BOTS_SKILLS,
     ops::BOTS_SKILL_GET,
     ops::BOTS_LIST,
@@ -169,6 +179,9 @@ const OWN_QUIET: &[&str] = &[
 ];
 
 const NEVER_QUIET: &[&str] = &[
+    ops::BOTS_MEDIA_PIN,
+    ops::BOTS_MEDIA_PUT,
+    ops::BOTS_PAGE_MAKE,
     ops::BOTS_SKILL_PREVIEW,
     ops::BOTS_PUBLISH_PROBE,
     ops::BOTS_CHECKS_PROBE,

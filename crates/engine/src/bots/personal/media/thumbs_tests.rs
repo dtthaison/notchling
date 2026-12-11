@@ -61,6 +61,24 @@ fn other_kinds_show_an_icon() {
 }
 
 #[test]
+fn the_child_answer_round_trips_and_a_bad_one_is_refused() {
+    let bytes = png(600, 300);
+    let out = super::thumbs::serve("image", "image/png", &mut bytes.as_slice());
+    let p = super::thumbs::decode_preview(&out).unwrap();
+    assert_eq!((p.width, p.height), (Some(600), Some(300)));
+    assert_eq!(
+        p.thumbs.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+        vec![256, 1024]
+    );
+    let bad = br#"{"thumbs":[{"size":256,"data":"PHN2Zz4="}],"unsupported":false}"#;
+    assert!(super::thumbs::decode_preview(bad).is_none());
+    let odd = br#"{"thumbs":[{"size":9999,"data":"UklGRg=="}]}"#;
+    assert!(super::thumbs::decode_preview(odd).is_none());
+    let icon = super::thumbs::serve("program", "x", &mut b"MZ".as_slice());
+    assert!(super::thumbs::decode_preview(&icon).unwrap().unsupported);
+}
+
+#[test]
 fn a_wav_has_a_duration() {
     let rate: u32 = 8_000;
     let mut w = b"RIFF\0\0\0\0WAVEfmt ".to_vec();

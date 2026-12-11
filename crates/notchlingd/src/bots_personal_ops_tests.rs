@@ -985,3 +985,6 @@ mod more_tests;
 
 #[path = "bots_personal_routines_tests.rs"]
 mod routines_tests;
+
+#[path = "bots_personal_media_tests.rs"]
+mod media_tests;
