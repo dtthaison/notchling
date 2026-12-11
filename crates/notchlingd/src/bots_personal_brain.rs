@@ -200,6 +200,10 @@ impl Spawner for DelegateBrain {
             events_of(&out, req.resume.is_some(), now).into_iter(),
         )))
     }
+
+    fn stop(&self, home: &Path) -> bool {
+        self.procs.kill(&key_of(home))
+    }
 }
 
 pub fn process_run(exe: PathBuf, timeout_secs: u64) -> Run {

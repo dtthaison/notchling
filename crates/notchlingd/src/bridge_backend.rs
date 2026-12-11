@@ -118,6 +118,15 @@ impl Sources for DaemonSources {
                 session.pending = Some(prompt);
             }
         }
+        let badges = self.work.bot_badges();
+        for session in sessions.iter_mut().filter(|s| s.node.is_none()) {
+            if let Some((_, badge)) = badges
+                .iter()
+                .find(|(root, _)| std::path::Path::new(&session.cwd).starts_with(root))
+            {
+                session.bot = serde_json::from_value(badge.clone()).ok();
+            }
+        }
         let board = lock(&self.gate);
         for session in &mut sessions {
             session.gate = board.get(&session.id).cloned();

@@ -22,6 +22,7 @@ const WEEK_ROWS: [&str; 3] = ["building", "review", "parked"];
 pub struct WorkBridge {
     bots: OnceLock<Arc<BotsOps>>,
     outputs: OnceLock<Arc<OutputsOps>>,
+    personal: OnceLock<Arc<crate::bots_personal_ops::PersonalOps>>,
 }
 
 fn fail(e: ApiError) -> BridgeFailure {
@@ -92,6 +93,7 @@ impl WorkBridge {
         Arc::new(WorkBridge {
             bots: OnceLock::new(),
             outputs: OnceLock::new(),
+            personal: OnceLock::new(),
         })
     }
 
@@ -103,7 +105,18 @@ impl WorkBridge {
         let _ = self.outputs.set(outputs);
     }
 
+    pub fn bind_personal(&self, personal: Arc<crate::bots_personal_ops::PersonalOps>) {
+        let _ = self.personal.set(personal);
+    }
+
+    pub fn bot_badges(&self) -> Vec<(std::path::PathBuf, Value)> {
+        self.personal.get().map(|p| p.badges()).unwrap_or_default()
+    }
+
     pub fn call(&self, op: &str, args: Value) -> Result<Value, BridgeFailure> {
+        if op.starts_with("bots.") {
+            return crate::bridge_bots::call(self.personal.get().map(|p| p.as_ref()), op, &args);
+        }
         let bots = self
             .bots
             .get()

@@ -35,7 +35,10 @@ pub struct AwakeLoop {
     tick: Duration,
     stop: Mutex<Option<Sender<()>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    scheduled: std::sync::OnceLock<Scheduled>,
 }
+
+pub type Scheduled = Box<dyn Fn() -> bool + Send + Sync>;
 
 pub fn holds_for_real(layout: &Layout) -> bool {
     !layout.fixture
@@ -82,7 +85,12 @@ impl AwakeLoop {
             tick: TICK_EVERY,
             stop: Mutex::new(None),
             thread: Mutex::new(None),
+            scheduled: std::sync::OnceLock::new(),
         }
+    }
+
+    pub fn bind_scheduled(&self, scheduled: Scheduled) {
+        let _ = self.scheduled.set(scheduled);
     }
 
     pub fn for_daemon(
@@ -141,6 +149,7 @@ impl AwakeLoop {
             };
             lock(&self.state).apply(setting, || {
                 awake::busy(&(self.sources.agents)(), &(self.sources.work)())
+                    || self.scheduled.get().is_some_and(|f| f())
             })
         } else {
             lock(&self.state).release()

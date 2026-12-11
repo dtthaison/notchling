@@ -56,6 +56,9 @@ The answer's `data` depends on the op, so the schema names it `<Op>Response`. Th
 | `work.steer` | `itemId`, `text`, `forBot?`, `key?` | `noted`, `n?` |
 | `work.decide` | `itemId`, `action` (`approve`, `reject`, `park`, `retry`), `key?` | `state`, `formUrl?` |
 | `work.stop` | `itemId?`, `project?`, `all?`, `key?` | `stopped` |
+| `bots.stopAll` | `key?` | `stopped` |
+| `bots.memory` | `bot`, `organization?` | `bot`, `entries[]`, `episodes[]` |
+| `bots.journal` | `bot`, `organization?`, `day?` | `bot`, `day`, `days[]`, `steps[]` |
 | `work.outputs` | `itemId?`, `bot?`, `project?`, `before?` | `outputs[]`, `hasMore` |
 | `output.get` | `outputId` | `text`, `truncated`, `output?` |
 | `held.list` | | `entries[]`, `notices?[]` |
@@ -71,6 +74,8 @@ A `?` marks an optional field. "or `held`" is the answer a Standby gives instead
 A Notchling Agent session (`notchling agent`) is listed in `sessions.list` with `tool` `notchling`, an id that starts with `notchling:` and `control` `viewOnly`; `chat.get` reads its conversation and tool calls like a Codex session's. Until the Mac can answer these sessions, `session.message`, `session.sendNow`, `session.image.*` and `prompt.answer` refuse it as view only, and an older phone lists it as any unknown tool. No new field or op.
 
 A session whose folder (`cwd`) no longer exists on the Mac that owns it carries `folderGone: true` in `sessions.list` and in the sessions event; the field is left out otherwise, and an older Mac never sends it. The phone says on the row and in the conversation that the folder is missing, and does not offer to reply to or resume the session. A session on another machine of a cluster never carries it (that machine's own bridge does).
+
+A personal bot's session carries `bot`: the bot's `name`, and from its soul the `title`, `avatar` (an emoji or two letters) and `colour` (`#rrggbb`), plus `paused`. Other sessions leave it out. An older phone ignores it and shows the same list; an older Mac never sends it. `bots.memory` and `bots.journal` read a personal bot's memory lines, its episodes (newest first) and one day of its journal; `bots.stopAll` stops every personal bot's running turn and, like `work.stop`, needs only the bridge and is written to `remote-log.jsonl`. An older Mac, or one with no personal bots, answers `invalid` and the phone hides them.
 
 A session whose project has Gate on Stop turned on may carry `gate`: `{verdict, reason?, attempts, at?}`, the gate's last answer when the agent ended a turn (`pass`, `block` when the fast checks failed and the agent was sent back, `gave_up` after `maxRetries` failures, when an Inbox card asks the user). It is optional and additive: an older Mac never sends it, an older phone ignores it. The Mac fills it from the daemon's last gate answer for that session (kept in memory, so it is gone after a daemon restart).
 
