@@ -191,6 +191,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
             ),
         ],
         own_group: false,
+        stdin: None,
     };
     let process = match deps.codex.spawn(&spec) {
         Ok(p) => p,

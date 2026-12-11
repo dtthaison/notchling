@@ -510,6 +510,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             std::thread::spawn(job);
         }),
     );
+    crate::bots_personal_wire::bind_brain(&personal, layout, wired);
     personal.bind_consent(wired.consent.clone());
     personal.set_skill_home(layout.claude_dir.join("skills"));
     let _ = personal.reconcile();

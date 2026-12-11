@@ -2,11 +2,13 @@ use notchling_kit::Ink;
 use notchling_locale as t;
 use serde_json::json;
 
-use super::assistant::{SkillRow, SoulVersionRow, TurnRow};
+use super::assistant::{
+    current_from, new_chat_request, turns, Page, SkillRow, SoulVersionRow, TurnRow,
+};
 use super::assistant_page::{
-    can_revert, can_save_soul, can_say, change_of, current_version, fill_line, gauge_ink,
-    journal_day, journal_days, needs_fold, newer, older, skill_ink, skill_toggle_word, status_ink,
-    turn_ink, turn_word, Tab, CORES,
+    brain_label, can_revert, can_save_soul, can_say, change_of, current_version, fill_line,
+    gauge_ink, journal_day, journal_days, needs_fold, newer, older, skill_ink, skill_toggle_word,
+    starts_conversation, status_ink, turn_ink, turn_lines, turn_word, Tab, CORES,
 };
 use super::renders_assistant::{shown, VIEWS};
 
@@ -137,4 +139,48 @@ fn the_day_picker_steps_through_the_days_kept() {
     assert_eq!(newer(&days, "2026-11-06"), None);
     assert_eq!(older(&days, "2026-01-01"), None);
     assert!(journal_days(&json!({})).is_empty());
+}
+
+#[test]
+fn turns_read_their_notes_and_the_current_conversation() {
+    let v = json!({"currentFrom": "t2", "turns": [
+        {"id": "t1", "state": "answered", "note": "rebuilt"},
+        {"id": "t2", "state": "answered", "brain": "codex:a", "movedFrom": "claude:work", "movedUntil": 7_200_000},
+        {"id": "t3", "state": "answered", "brain": "claude:work", "back": true},
+        {"id": "t4", "state": "answered", "note": "renewed"},
+    ]});
+    let rows = turns(&v);
+    let clock = |at: i64| format!("at {at}");
+    assert_eq!(
+        turn_lines(&rows[0], &clock),
+        vec![t::bots::assistant_rebuilt().to_owned()]
+    );
+    assert_eq!(
+        turn_lines(&rows[1], &clock),
+        vec![t::bots::assistant_moved(
+            &brain_label("claude:work"),
+            "at 7200000"
+        )]
+    );
+    assert_eq!(
+        turn_lines(&rows[2], &clock),
+        vec![t::bots::assistant_back(&brain_label("claude:work"))]
+    );
+    assert_eq!(
+        turn_lines(&rows[3], &clock),
+        vec![t::bots::assistant_renewed().to_owned()]
+    );
+    assert!(turn_lines(&turn("answered"), &clock).is_empty());
+    let page = Page {
+        turns: rows.clone(),
+        current_from: current_from(&v),
+        ..Page::default()
+    };
+    assert!(starts_conversation(&page, &rows[1]));
+    assert!(!starts_conversation(&page, &rows[0]));
+    assert_eq!(current_from(&json!({"currentFrom": null})), None);
+    assert_eq!(
+        new_chat_request(&page.bot).op,
+        notchling_local_api::ops::BOTS_CHAT_NEW
+    );
 }

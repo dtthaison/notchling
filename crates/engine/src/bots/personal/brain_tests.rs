@@ -1,0 +1,134 @@
+use super::brain::{narrow, pick, BrainPick, Choice, Hold, Move};
+use super::def::{Brain, BrainTool, BrainUse};
+
+fn c(tool: &str, account: &str) -> Choice {
+    Choice {
+        tool: tool.into(),
+        account: account.into(),
+        model: "m".into(),
+        effort: "high".into(),
+        window: None,
+    }
+}
+
+fn hold(tool: &str, account: &str, until: i64) -> Hold {
+    Hold {
+        tool: tool.into(),
+        account: account.into(),
+        model: None,
+        until,
+    }
+}
+
+#[test]
+fn the_first_choice_serves_when_nothing_is_held() {
+    let got = pick(&[c("claude", "work"), c("codex", "a")], &[], None, 10);
+    assert_eq!(
+        got,
+        BrainPick::Use {
+            choice: Box::new(c("claude", "work")),
+            moved: Box::new(Move::Stay)
+        }
+    );
+}
+
+#[test]
+fn a_known_hold_switches_before_the_turn_and_says_what_moved() {
+    let got = pick(
+        &[c("claude", "work"), c("codex", "a")],
+        &[hold("claude", "work", 100)],
+        None,
+        10,
+    );
+    assert_eq!(
+        got,
+        BrainPick::Use {
+            choice: Box::new(c("codex", "a")),
+            moved: Box::new(Move::Took {
+                held: c("claude", "work"),
+                until: 100
+            })
+        }
+    );
+    let again = pick(
+        &[c("claude", "work"), c("codex", "a")],
+        &[hold("claude", "work", 100)],
+        Some("codex:a"),
+        20,
+    );
+    assert!(matches!(
+        again,
+        BrainPick::Use { ref moved, .. } if **moved == Move::Stay
+    ));
+}
+
+#[test]
+fn after_the_reset_the_run_goes_back_to_the_first_choice() {
+    let got = pick(
+        &[c("claude", "work"), c("codex", "a")],
+        &[hold("claude", "work", 100)],
+        Some("codex:a"),
+        100,
+    );
+    assert_eq!(
+        got,
+        BrainPick::Use {
+            choice: Box::new(c("claude", "work")),
+            moved: Box::new(Move::Back)
+        }
+    );
+}
+
+#[test]
+fn with_every_choice_held_the_bot_waits_for_the_first_reset() {
+    let got = pick(
+        &[c("claude", "work"), c("codex", "a")],
+        &[hold("claude", "work", 300), hold("codex", "a", 200)],
+        None,
+        10,
+    );
+    assert_eq!(got, BrainPick::Wait { until: 200 });
+    assert_eq!(pick(&[], &[], None, 10), BrainPick::NoBrain);
+}
+
+#[test]
+fn a_hold_on_another_model_leaves_the_choice_free() {
+    let mut h = hold("claude", "work", 100);
+    h.model = Some("other".into());
+    let got = pick(&[c("claude", "work")], &[h], None, 10);
+    assert!(matches!(
+        got,
+        BrainPick::Use { ref moved, .. } if **moved == Move::Stay
+    ));
+}
+
+fn brain(using: BrainUse, tools: &[(&str, &[&str])]) -> Brain {
+    Brain {
+        using,
+        role: "judge".into(),
+        routine_role: "read".into(),
+        tools: tools
+            .iter()
+            .map(|(name, accounts)| BrainTool {
+                name: (*name).into(),
+                accounts: accounts.iter().map(|a| (*a).into()).collect(),
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn delegation_use_keeps_the_pool_and_an_override_only_narrows_it() {
+    let pool = vec![c("claude", "work"), c("claude", "home"), c("codex", "a")];
+    assert_eq!(narrow(&pool, &brain(BrainUse::Delegation, &[])), pool);
+    let only = brain(
+        BrainUse::Override,
+        &[("codex", &[]), ("claude", &["home", "off-in-delegation"])],
+    );
+    assert_eq!(
+        narrow(&pool, &only),
+        vec![c("codex", "a"), c("claude", "home")]
+    );
+    let missing = brain(BrainUse::Override, &[("agy", &[])]);
+    assert!(narrow(&pool, &missing).is_empty());
+}

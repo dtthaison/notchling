@@ -86,6 +86,17 @@ impl QuotaOps {
             .map(|(_, provider)| provider.clone())
     }
 
+    pub(crate) fn record_hit(
+        &self,
+        tool: Tool,
+        report: notchling_engine::delegate::quota_switch::Report,
+        now: f64,
+    ) {
+        if let Some(provider) = self.source(tool) {
+            provider.quota.record(tool, report, now);
+        }
+    }
+
     pub(crate) fn hits(
         &self,
         tool: Tool,

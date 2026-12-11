@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use notchling_engine::bots::personal::journal;
+use notchling_engine::bots::personal::brain::{Choice, Hold};
 use notchling_engine::bots::personal::memory::{Core, MemError, Memory, Source, Written};
 use notchling_engine::bots::personal::soul::{ASSISTANT_DEF, ASSISTANT_SOUL};
 use notchling_engine::bots::personal::turns::{
-    conversation_path, Conversation, NoBrain, Spawner, Turn, TurnError, TurnRequest, TurnState,
+    conversation_path, Conversation, NoBrain, Spawner, Turn, TurnError,
 };
 use notchling_engine::bots::personal::{self as personal, BotHome, Install, PersonalError};
 use notchling_engine::bots::BotStore;
@@ -38,6 +38,13 @@ pub type Who = Arc<dyn Fn(&Caller) -> Option<String> + Send + Sync>;
 
 pub type Spawn = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
+pub type Pooled = (Vec<Choice>, Vec<Hold>);
+pub type Pool = Arc<dyn Fn(&str, i64) -> Result<Pooled, String> + Send + Sync>;
+
+pub type HoldSink = Arc<dyn Fn(&str, Option<i64>) + Send + Sync>;
+
+pub type Killer = Arc<dyn Fn(&std::path::Path) -> bool + Send + Sync>;
+
 type Shared = Arc<Mutex<Conversation>>;
 
 pub struct PersonalOps {
@@ -47,6 +54,9 @@ pub struct PersonalOps {
     now: Clock,
     spawn: Spawn,
     spawner: OnceLock<Arc<dyn Spawner>>,
+    pool: OnceLock<Pool>,
+    holds: OnceLock<HoldSink>,
+    killer: OnceLock<Killer>,
     who: OnceLock<Who>,
     consent: OnceLock<Arc<ConsentOps>>,
     conversations: Mutex<HashMap<String, Shared>>,
@@ -114,6 +124,21 @@ pub fn turn_json(t: &Turn) -> Value {
     if let Some(i) = &t.initiator {
         v["initiator"] = json!(i);
     }
+    if let Some(n) = &t.note {
+        v["note"] = json!(n);
+    }
+    if let Some(b) = &t.brain {
+        v["brain"] = json!(b);
+    }
+    if let Some(m) = &t.moved_from {
+        v["movedFrom"] = json!(m);
+    }
+    if let Some(u) = t.moved_until {
+        v["movedUntil"] = json!(u);
+    }
+    if t.back {
+        v["back"] = json!(true);
+    }
     v
 }
 
@@ -146,6 +171,9 @@ impl PersonalOps {
             now,
             spawn,
             spawner: OnceLock::new(),
+            pool: OnceLock::new(),
+            holds: OnceLock::new(),
+            killer: OnceLock::new(),
             who: OnceLock::new(),
             consent: OnceLock::new(),
             conversations: Mutex::new(HashMap::new()),
@@ -160,6 +188,18 @@ impl PersonalOps {
 
     pub fn bind_spawner(&self, spawner: Arc<dyn Spawner>) {
         let _ = self.spawner.set(spawner);
+    }
+
+    pub fn bind_pool(&self, pool: Pool) {
+        let _ = self.pool.set(pool);
+    }
+
+    pub fn bind_killer(&self, killer: Killer) {
+        let _ = self.killer.set(killer);
+    }
+
+    pub fn bind_holds(&self, holds: HoldSink) {
+        let _ = self.holds.set(holds);
     }
 
     pub fn bind_who(&self, who: Who) {
@@ -459,6 +499,15 @@ impl PersonalOps {
             return Ok(shown(self.consent()?, &row));
         }
         let initiator = text_of(args, "cardId").map(|_| "agent");
+        let pooled = {
+            let (home, st) =
+                personal::load(&self.store, &self.data, home.organization(), home.bot())
+                    .map_err(|e| refused(&e))?;
+            let def = personal::definition(&home).map_err(|e| refused(&e))?;
+            let (model, effort) = pick_of(&def);
+            personal::check_run(&home, &st, &model, &effort).map_err(|e| refused(&e))?;
+            self.pool_for(&def, (self.now)())?
+        };
         let lock = self.lock_of(&home)?;
         let held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
         let (home, st) = personal::load(&self.store, &self.data, home.organization(), home.bot())
@@ -487,8 +536,17 @@ impl PersonalOps {
             } else {
                 id
             };
-            c.begin_as(&id, text, &pins, now, initiator)
-                .map_err(|e| turn_refused(&e))?
+            let last = c.moved_brain(now).map(str::to_string);
+            let picked = self.brain_for(&def, pooled.as_ref(), last.as_deref(), now)?;
+            let t = c
+                .begin_as(&id, text, &pins, now, initiator)
+                .map_err(|e| turn_refused(&e))?;
+            match picked {
+                Some((choice, moved)) => c
+                    .set_brain(&t.id, &choice, turns::moved_of(&moved))
+                    .map_err(|e| turn_refused(&e))?,
+                None => t,
+            }
         };
         drop(held);
         let spawner = self.spawner();
@@ -496,7 +554,11 @@ impl PersonalOps {
         let bot = home.bot().to_string();
         let job_turn = turn.clone();
         let job_conv = conv.clone();
-        let job = move || drive(&job_conv, spawner.as_ref(), &home, &bot, &job_turn, &clock);
+        let sink = self.holds.get().cloned();
+        let job = move || {
+            turns::drive(&job_conv, spawner.as_ref(), &home, &bot, &job_turn, &clock);
+            turns::report_hold(&job_conv, &job_turn.id, sink.as_ref());
+        };
         if args.get("wait").and_then(Value::as_bool) == Some(true) {
             job();
             let c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
@@ -519,7 +581,16 @@ impl PersonalOps {
         let all = c.turns();
         let from = all.len().saturating_sub(limit);
         let turns: Vec<Value> = all[from..].iter().map(turn_json).collect();
-        Ok(json!({"turns": turns}))
+        let current = c.current((self.now)()).first().map(|t| t.id.clone());
+        Ok(json!({"turns": turns, "currentFrom": current}))
+    }
+
+    fn new_chat(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
+        let conv = self.conversation(&home)?;
+        let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
+        c.new_chat((self.now)()).map_err(|e| turn_refused(&e))?;
+        Ok(json!({"ok": true}))
     }
 
     fn stop_active(&self, home: &BotHome) -> Result<Option<Turn>, ApiError> {
@@ -528,9 +599,12 @@ impl PersonalOps {
         let Some(id) = c.running().map(|t| t.id.clone()) else {
             return Ok(None);
         };
-        c.stop(&id, (self.now)())
-            .map(Some)
-            .map_err(|e| turn_refused(&e))
+        let stopped = c.stop(&id, (self.now)()).map_err(|e| turn_refused(&e))?;
+        drop(c);
+        if let Some(kill) = self.killer.get() {
+            kill(home.root());
+        }
+        Ok(Some(stopped))
     }
 
     fn stop(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -779,92 +853,6 @@ fn pick_of(def: &personal::def::Definition) -> (String, String) {
     )
 }
 
-fn note(home: &BotHome, turn: &Turn, step: &str, label: &str, at: i64) {
-    let _ = journal::append(
-        home,
-        &journal::Step {
-            at,
-            run: turn.id.clone(),
-            trigger: "message".into(),
-            step: step.into(),
-            label: label.into(),
-        },
-    );
-}
-
-fn drive(
-    conv: &Shared,
-    spawner: &dyn Spawner,
-    home: &BotHome,
-    bot: &str,
-    turn: &Turn,
-    clock: &Clock,
-) {
-    note(home, turn, "started", "", clock());
-    run_turn(conv, spawner, home, bot, turn, clock);
-    let end = conv.lock().ok().and_then(|c| c.get(&turn.id).cloned());
-    if let Some(t) = end {
-        let state = serde_json::to_value(t.state)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_default();
-        note(
-            home,
-            turn,
-            &state,
-            t.reason.as_deref().unwrap_or(""),
-            clock(),
-        );
-    }
-}
-
-fn run_turn(
-    conv: &Shared,
-    spawner: &dyn Spawner,
-    home: &BotHome,
-    bot: &str,
-    turn: &Turn,
-    clock: &Clock,
-) {
-    let resume = match conv.lock() {
-        Ok(c)
-            if c.get(&turn.id)
-                .is_some_and(|t| t.state == TurnState::Running) =>
-        {
-            c.resume_for(turn)
-        }
-        _ => return,
-    };
-    let req = TurnRequest {
-        bot,
-        home: home.root(),
-        prompt: &turn.sent,
-        resume: resume.as_deref(),
-        config_hash: &turn.config_hash,
-    };
-    let mut run = match spawner.start(&req) {
-        Ok(r) => r,
-        Err(_) => {
-            if let Ok(mut c) = conv.lock() {
-                let _ = c.fail(&turn.id, "brain_unavailable", clock());
-            }
-            return;
-        }
-    };
-    while let Some(event) = run.next() {
-        let Ok(mut c) = conv.lock() else {
-            return;
-        };
-        match c.feed(&turn.id, event, clock()) {
-            Ok(t) if t.state == TurnState::Running => {}
-            _ => return,
-        }
-    }
-    if let Ok(mut c) = conv.lock() {
-        let _ = c.fail(&turn.id, "brain_exited", clock());
-    }
-}
-
 impl OpGroup for PersonalOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
@@ -874,6 +862,7 @@ impl OpGroup for PersonalOps {
             | ops::BOTS_SOUL_HISTORY
             | ops::BOTS_MEMORY_GET => Some(OpSpec::AGENT_READ),
             ops::BOTS_SAY
+            | ops::BOTS_CHAT_NEW
             | ops::BOTS_PERSONAL_STOP
             | ops::BOTS_PERSONAL_PAUSE
             | ops::BOTS_PERSONAL_REMOVE
@@ -893,6 +882,7 @@ impl OpGroup for PersonalOps {
             ops::BOTS_PERSONAL_INSTALL => self.install(args),
             ops::BOTS_SAY => self.say(caller, args),
             ops::BOTS_TURNS => self.turns(caller, args),
+            ops::BOTS_CHAT_NEW => self.new_chat(caller, args),
             ops::BOTS_PERSONAL_STOP => self.stop(caller, args),
             ops::BOTS_PERSONAL_REMOVE => self.remove(caller, args),
             ops::BOTS_PERSONAL_PAUSE => self.pause(caller, args, true),
@@ -958,6 +948,13 @@ fn masked(v: Value) -> Value {
 #[path = "bots_personal_more.rs"]
 mod more;
 
+#[path = "bots_personal_turns.rs"]
+mod turns;
+
 #[cfg(test)]
 #[path = "bots_personal_ops_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "bots_personal_chat_tests.rs"]
+mod chat_tests;

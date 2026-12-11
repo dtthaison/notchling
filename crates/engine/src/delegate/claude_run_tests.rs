@@ -60,7 +60,9 @@ fn a_read_only_job_runs_in_plan_mode_with_the_accounts_config_folder() {
     assert!(contains(&spec.args, &["--effort", "high"]));
     assert!(contains(&spec.args, &["--permission-mode", "plan"]));
     let prompt = format!("review this\n\n{NOTE_READ_ONLY}");
-    assert!(contains(&spec.args, &["--", prompt.as_str()]));
+    assert_eq!(spec.stdin.as_deref(), Some(prompt.as_str()));
+    assert!(!spec.args.iter().any(|a| a.contains("review this")));
+    assert!(!spec.args.contains(&"--".to_string()));
     assert!(spec.env.contains(&(
         "CLAUDE_CONFIG_DIR".to_string(),
         Some("/lanes/b".to_string())
@@ -83,7 +85,7 @@ fn a_long_job_is_told_its_deadline_before_the_footer() {
     options.timeout = Duration::from_secs(1800);
     run(&options, &rig.deps);
     let spec = rig.claude.specs().remove(0);
-    let prompt = spec.args.last().unwrap();
+    let prompt = spec.stdin.as_deref().unwrap();
     assert!(prompt.starts_with("review this\n\nNotchling deadline:"));
     assert!(prompt.ends_with(NOTE_READ_ONLY));
     assert!(prompt.contains("write a handoff as your final reply"));
@@ -282,8 +284,8 @@ fn answers_refused(id: &str) -> String {
     )
 }
 
-fn last_prompt(args: &[String]) -> String {
-    args.last().cloned().unwrap_or_default()
+fn last_prompt(options: &super::Options) -> String {
+    prompt_of(options)
 }
 
 #[test]
@@ -291,17 +293,17 @@ fn the_prompt_ends_with_a_note_for_each_mode() {
     let rig = rig(AcpFake::new());
     let mut options = rig.options(Tool::Claude, "change it");
     assert_eq!(
-        last_prompt(&arguments(&options)),
+        last_prompt(&options),
         format!("change it\n\n{NOTE_READ_ONLY}")
     );
     options.write = true;
     assert_eq!(
-        last_prompt(&arguments(&options)),
+        last_prompt(&options),
         format!("change it\n\n{NOTE_NO_COMMANDS}")
     );
     options.commands = vec!["cargo".into(), "rg".into(), "git status".into()];
     assert_eq!(
-        last_prompt(&arguments(&options)),
+        last_prompt(&options),
         "change it\n\nNotchling note: you may read and edit files, and run only these commands: cargo, rg, git status. Any other command is refused; leave it to the caller."
     );
 }

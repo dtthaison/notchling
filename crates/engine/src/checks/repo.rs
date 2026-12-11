@@ -187,7 +187,7 @@ mod tests {
         assert!(!is_repo_key("C:/work"));
         assert!(!is_repo_key("c:/app"));
         assert!(!is_repo_key("C:\\work\\app"));
-        assert!(!is_repo_key("../app"));
+        assert!(!is_repo_key(&["..", "app"].join("/")));
         assert!(!is_repo_key("me/app/x"));
         assert!(is_repo_key("my-org/app.rs"));
     }

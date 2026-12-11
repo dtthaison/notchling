@@ -8,6 +8,7 @@ fn sh(script: &str) -> TurnSpec {
         cwd: "/".into(),
         env: Vec::new(),
         own_group: false,
+        stdin: None,
     }
 }
 
@@ -26,6 +27,21 @@ fn out(text: &str) -> ToolLine {
         stream: Stream::Out,
         text: text.into(),
     }
+}
+
+#[test]
+fn the_prompt_reaches_the_tool_on_stdin() {
+    let mut spec = sh("cat");
+    spec.stdin = Some("a long prompt\nsecond line".into());
+    let process = RealSpawner.spawn(&spec).expect("starts");
+    let (lines, exit) = drain(&process);
+    assert_eq!(exit.code, Some(0));
+    let outs: Vec<String> = lines
+        .iter()
+        .filter(|l| l.stream == Stream::Out)
+        .map(|l| l.text.clone())
+        .collect();
+    assert_eq!(outs, vec!["a long prompt", "second line"]);
 }
 
 #[test]
@@ -110,6 +126,7 @@ fn a_program_that_is_not_there_is_a_spawn_error() {
         cwd: "/".into(),
         env: Vec::new(),
         own_group: false,
+        stdin: None,
     };
     assert!(RealSpawner.spawn(&spec).is_err());
     let mut spec = sh("true");
