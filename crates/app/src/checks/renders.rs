@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 
 pub const VIEWS: [ViewSpec; 1] = [ViewSpec {
     name: "checks",
-    size: (620.0, 2500.0),
-    about: "Settings > Checks: four check sets (approved with a passed run, changed since approval with a run of an earlier version, never approved, approved with a failed run) over a monorepo's scorecard by layer with dots, notes and evidence (made-up files)",
+    size: (620.0, 2800.0),
+    about: "Settings > Checks: four check sets (approved with a passed run, changed since approval with a run of an earlier version, never approved, approved with a failed run), an Upgrades card of the jobs that fit with one running, and a monorepo's scorecard by layer with dots, notes and evidence (made-up files)",
 }];
 
 pub fn files() -> MemFiles {
@@ -43,6 +43,22 @@ pub fn model() -> ChecksModel {
         {"project": "/Users/me/src/app", "fingerprint": "clippy:needless_borrow", "count": 5, "threshold": 3, "sessions": 4, "state": "proposed"},
         {"project": "/Users/me/src/app", "fingerprint": "cargo-test:parse::tests::bom", "count": 2, "threshold": 3, "sessions": 1, "state": "seen"}
     ]}));
+    let jobs: Vec<Value> = model
+        .card()
+        .map(notchling_engine::checks::upgrades::fitting)
+        .unwrap_or_default()
+        .into_iter()
+        .take(4)
+        .map(notchling_engine::checks::upgrades::job_json)
+        .collect();
+    let first = jobs
+        .first()
+        .and_then(|j| j.get("id").cloned())
+        .unwrap_or_default();
+    model.set_upgrades(
+        "/Users/me/src/app",
+        &json!({"jobs": jobs, "runs": [{"job": first, "item": "", "state": "running"}]}),
+    );
     model
 }
 

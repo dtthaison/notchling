@@ -73,12 +73,79 @@ fn find_text<'p>(
     needles: &[&str],
     files: &dyn Files,
 ) -> Option<Evidence> {
+    find_line(candidates, files, |line| {
+        needles.iter().any(|n| line.contains(n))
+    })
+}
+
+pub fn uncommented<'a>(line: &'a str, marker: &str) -> &'a str {
+    let mut from = 0;
+    while let Some(at) = line[from..].find(marker) {
+        let at = from + at;
+        if marker != "#" || at == 0 || line[..at].ends_with(char::is_whitespace) {
+            return &line[..at];
+        }
+        from = at + marker.len();
+    }
+    line
+}
+
+pub fn commands(text: &str) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut open: Option<(usize, String)> = None;
+    for (i, line) in text.lines().enumerate() {
+        let code = uncommented(line, "#").trim_end();
+        let (part, more) = match code.strip_suffix('\\') {
+            Some(head) => (head, true),
+            None => (code, false),
+        };
+        let (start, mut joined) = open.take().unwrap_or((i, String::new()));
+        joined.push(' ');
+        joined.push_str(part);
+        if more {
+            open = Some((start, joined));
+        } else {
+            out.push((start, joined));
+        }
+    }
+    out.extend(open);
+    out
+}
+
+fn find_command<'p>(
+    candidates: impl Iterator<Item = &'p str>,
+    needles: &[&str],
+    files: &dyn Files,
+) -> Option<Evidence> {
+    for path in candidates.take(MAX_READS_PER_RULE) {
+        let Some(text) = files.read(path, MAX_READ) else {
+            continue;
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        for (start, command) in commands(&text) {
+            if needles.iter().all(|n| command.contains(n)) {
+                return Some(Evidence {
+                    file: path.to_string(),
+                    line: Some(start as u32 + 1),
+                    text: Some(clip(lines.get(start).copied().unwrap_or(""))),
+                });
+            }
+        }
+    }
+    None
+}
+
+fn find_line<'p>(
+    candidates: impl Iterator<Item = &'p str>,
+    files: &dyn Files,
+    wanted: impl Fn(&str) -> bool,
+) -> Option<Evidence> {
     for path in candidates.take(MAX_READS_PER_RULE) {
         let Some(text) = files.read(path, MAX_READ) else {
             continue;
         };
         for (i, line) in text.lines().enumerate() {
-            if needles.iter().any(|n| line.contains(n)) {
+            if wanted(line) {
                 return Some(Evidence {
                     file: path.to_string(),
                     line: Some(i as u32 + 1),
@@ -116,6 +183,39 @@ fn hit(rule: &Rule, scope: &Scope, files: &dyn Files) -> Option<Evidence> {
             files,
         ),
         Src::Ci(needles) => find_text(scope.ci.iter().map(String::as_str), needles, files),
+        Src::CiLine(needles) => find_command(scope.ci.iter().map(String::as_str), needles, files),
+        Src::Header(patterns, needles) => scope
+            .entries
+            .iter()
+            .filter(wanted)
+            .filter(|(_, rel)| matches(patterns, rel))
+            .take(MAX_READS_PER_RULE)
+            .find_map(|(path, _)| {
+                let text = files.read(path, MAX_READ)?;
+                let first = text.lines().find(|l| !l.trim().is_empty())?;
+                let bare: String = first.chars().filter(|c| !c.is_whitespace()).collect();
+                needles
+                    .iter()
+                    .any(|n| bare.starts_with(n))
+                    .then(|| Evidence {
+                        file: path.to_string(),
+                        line: Some(1),
+                        text: Some(clip(first)),
+                    })
+            }),
+        Src::Code(patterns, marker, needles) => find_line(
+            scope
+                .entries
+                .iter()
+                .filter(wanted)
+                .filter(|(_, rel)| matches(patterns, rel))
+                .map(|(path, _)| *path),
+            files,
+            |line| {
+                let code = uncommented(line, marker);
+                needles.iter().any(|n| code.contains(n))
+            },
+        ),
         Src::Language => scope.marker.map(|m| Evidence {
             file: m.to_string(),
             line: None,

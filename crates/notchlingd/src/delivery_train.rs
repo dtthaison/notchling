@@ -246,6 +246,7 @@ impl Train {
                 let prs: Vec<u64> = members.iter().map(|(n, _)| *n).collect();
                 let _ = history::landed(&self.data_dir, &project, now, &prs, &sha);
                 crate::checks_mistakes::note_landed(&self.data_dir, &project, &members);
+                crate::checks_upgrades::note_landed(&self.data_dir, &project, &members, now as i64);
                 self.tell(|notices| notices.landed(&project, &prs, &sha));
             }
             if let (false, Some(reason)) = (was_held, state.holds.project.clone()) {
