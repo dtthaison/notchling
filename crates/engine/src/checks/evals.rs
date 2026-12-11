@@ -648,7 +648,7 @@ impl Store {
         let mut runs = self.load()?;
         runs.retain(|r| r.run != run.run);
         runs.push(run);
-        runs.sort_by(|a, b| a.at_ms.cmp(&b.at_ms));
+        runs.sort_by_key(|r| r.at_ms);
         let extra = runs.len().saturating_sub(MAX_RUNS);
         runs.drain(..extra);
         self.save(&runs)
