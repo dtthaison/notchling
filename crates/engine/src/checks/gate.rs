@@ -2,7 +2,8 @@ use super::config::sha256_hex;
 use super::runner::{RunResult, StepResult, Verdict};
 use notchling_locale as t;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use super::turn_end::TurnTool;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -35,6 +36,8 @@ pub struct ProjectGate {
     pub on_timeout: OnTimeout,
     #[serde(default)]
     pub headless: bool,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub feedback: BTreeSet<TurnTool>,
 }
 
 fn default_retries() -> u32 {
@@ -48,6 +51,7 @@ impl Default for ProjectGate {
             max_retries: MAX_RETRIES,
             on_timeout: OnTimeout::Pass,
             headless: false,
+            feedback: BTreeSet::new(),
         }
     }
 }
@@ -121,6 +125,7 @@ fn is_plain(gate: &ProjectGate) -> bool {
     gate.max_retries == plain.max_retries
         && gate.on_timeout == plain.on_timeout
         && gate.headless == plain.headless
+        && gate.feedback.is_empty()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

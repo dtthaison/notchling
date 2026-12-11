@@ -258,3 +258,22 @@ fn a_tree_counts_as_unchanged_only_after_it_passed() {
     assert!(book.unchanged("s", "t1"));
     assert!(!book.unchanged("s", "t2"));
 }
+
+#[test]
+fn feedback_is_opt_in_per_tool_and_kept_with_the_gate_off() {
+    use crate::checks::turn_end::TurnTool;
+    let dir = temp("feedback");
+    let settings = GateSettings::new(&dir);
+    assert!(settings.get("/p").feedback.is_empty());
+    let gate = ProjectGate {
+        feedback: [TurnTool::Codex].into_iter().collect(),
+        ..ProjectGate::default()
+    };
+    settings.put("/p", gate.clone()).unwrap();
+    assert_eq!(settings.get("/p"), gate);
+    assert!(!settings.get("/p").feedback.contains(&TurnTool::Antigravity));
+    let old: ProjectGate = serde_json::from_str(r#"{"on":true}"#).unwrap();
+    assert!(old.feedback.is_empty());
+    let text = serde_json::to_string(&ProjectGate::default()).unwrap();
+    assert!(!text.contains("feedback"));
+}
