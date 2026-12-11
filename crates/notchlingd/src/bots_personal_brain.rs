@@ -81,7 +81,10 @@ pub struct DelegateBrain {
     procs: Procs,
     prompts: PathBuf,
     gateway: Option<PathBuf>,
+    turns: Option<TurnSink>,
 }
+
+pub type TurnSink = Arc<dyn Fn(&Path, bool, &str) + Send + Sync>;
 
 impl DelegateBrain {
     pub fn new(run: Run, procs: Procs, prompts: PathBuf) -> DelegateBrain {
@@ -90,7 +93,13 @@ impl DelegateBrain {
             procs,
             prompts,
             gateway: None,
+            turns: None,
         }
+    }
+
+    pub fn with_turns(mut self, sink: TurnSink) -> DelegateBrain {
+        self.turns = Some(sink);
+        self
     }
 
     pub fn with_gateway(mut self, exe: Option<PathBuf>) -> DelegateBrain {
@@ -189,8 +198,14 @@ impl Spawner for DelegateBrain {
         let key = key_of(req.home);
         let token = self.procs.reserve(&key).ok_or_else(|| BUSY.to_string())?;
         let _ = std::fs::create_dir_all(&self.prompts);
-        if let Some(exe) = self.gateway.as_ref().filter(|_| pick.tool == "claude") {
-            let _ = gateway::write_mcp(req.home, &exe.to_string_lossy());
+        if let Some(sink) = &self.turns {
+            sink(req.home, req.owner, &pick.tool);
+        }
+        match self.gateway.as_ref() {
+            Some(exe) if pick.tool == gateway::GATEWAY_TOOL => {
+                let _ = gateway::write_mcp(req.home, &exe.to_string_lossy());
+            }
+            _ => gateway::remove_mcp(req.home),
         }
         let prompt = self
             .prompts

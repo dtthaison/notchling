@@ -154,6 +154,7 @@ pub struct Broker {
     book_lock: Mutex<()>,
     live: Mutex<HashMap<Key, Live>>,
     pub(crate) runs: Mutex<HashMap<u32, RunCtx>>,
+    pub(crate) turns: Mutex<HashMap<(String, String), crate::bots_gateway::TurnMark>>,
     pub(crate) notices: std::sync::OnceLock<crate::bots_secret_notices::NoticeSink>,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
@@ -173,6 +174,7 @@ impl Broker {
             book_lock: Mutex::new(()),
             live: Mutex::new(HashMap::new()),
             runs: Mutex::new(HashMap::new()),
+            turns: Mutex::new(HashMap::new()),
             notices: std::sync::OnceLock::new(),
             now,
         }

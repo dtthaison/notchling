@@ -73,7 +73,12 @@ pub fn brain_exe(_set: Option<std::ffi::OsString>) -> Option<PathBuf> {
     own_exe()
 }
 
-pub fn bind_brain(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
+pub fn bind_brain(
+    personal: &Arc<PersonalOps>,
+    layout: &Layout,
+    wired: &Wired,
+    broker: Arc<crate::bots_broker::Broker>,
+) {
     let Some(exe) = brain_exe(std::env::var_os(BRAIN_ENV)) else {
         return;
     };
@@ -85,7 +90,12 @@ pub fn bind_brain(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
             procs.clone(),
             prompts,
         )
-        .with_gateway(own_exe()),
+        .with_gateway(own_exe())
+        .with_turns(Arc::new(
+            move |home: &std::path::Path, owner: bool, tool: &str| {
+                broker.begin_turn(home, owner, tool)
+            },
+        )),
     ));
     personal.bind_killer(Arc::new(move |home: &std::path::Path| {
         procs.kill(&key_of(home))

@@ -510,12 +510,6 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             std::thread::spawn(job);
         }),
     );
-    crate::bots_personal_wire::bind_brain(&personal, layout, wired);
-    personal.bind_consent(wired.consent.clone());
-    crate::bots_fence::install(crate::bots_fence::BotRunFence::new(
-        notchling_engine::bots::personal::home::homes_root(&layout.data_dir),
-        Arc::new(crate::vault_caller::SystemProcesses),
-    ));
     let broker = Arc::new(crate::bots_broker::Broker::new(
         notchling_engine::bots::personal::secrets::book_path(&layout.data_dir),
         Arc::new(crate::bots_broker::VaultSource(wired.vault.clone())),
@@ -526,7 +520,13 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     broker.bind_notices(Arc::new(move |item| {
         inbox.raise(item, None);
     }));
-    personal.bind_broker(broker);
+    personal.bind_broker(broker.clone());
+    crate::bots_personal_wire::bind_brain(&personal, layout, wired, broker);
+    personal.bind_consent(wired.consent.clone());
+    crate::bots_fence::install(crate::bots_fence::BotRunFence::new(
+        notchling_engine::bots::personal::home::homes_root(&layout.data_dir),
+        Arc::new(crate::vault_caller::SystemProcesses),
+    ));
     personal.set_skill_home(layout.claude_dir.join("skills"));
     crate::bots_personal_wire::bind_routines(&personal, layout, wired);
     wired.bridge.work().bind_personal(personal.clone());

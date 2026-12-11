@@ -8,6 +8,7 @@ pub const SERVER: &str = "notchling";
 pub const MCP_FILE: &str = ".mcp.json";
 pub const SETTINGS_FILE: &str = ".claude/settings.json";
 pub const COMMAND: &[&str] = &["bot", "gateway"];
+pub const GATEWAY_TOOL: &str = "claude";
 pub const SEPARATOR: &str = "__";
 pub const PROTOCOL: &str = "2025-06-18";
 
@@ -43,6 +44,12 @@ pub fn write_mcp(home: &Path, exe: &str) -> io::Result<bool> {
         }
     }
     Ok(wrote)
+}
+
+pub fn remove_mcp(home: &Path) {
+    for name in [MCP_FILE, SETTINGS_FILE] {
+        let _ = std::fs::remove_file(home.join(name));
+    }
 }
 
 pub fn tool_name(connector: &str, tool: &str) -> String {

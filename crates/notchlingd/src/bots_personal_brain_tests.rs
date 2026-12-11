@@ -1,6 +1,39 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+#[test]
+fn only_a_claude_brain_gets_the_gateway_and_every_turn_is_reported() {
+    use notchling_engine::bots::personal::gateway::MCP_FILE;
+    let dir = temp("gateway-brain");
+    let home = dir.join("Personal").join("assistant");
+    std::fs::create_dir_all(&home).expect("home");
+    let told: Arc<Mutex<Vec<(bool, String)>>> = Arc::default();
+    let sink = told.clone();
+    let run: Run = Arc::new(|_: &[String], _: &(dyn Fn(u32) + Sync)| {
+        Ok(json!({"ok": true, "reply": "Yes."}).to_string())
+    });
+    let brain = DelegateBrain::new(run, Procs::default(), dir.join("prompts"))
+        .with_gateway(Some(dir.join("notchling")))
+        .with_turns(Arc::new(move |_: &Path, owner: bool, tool: &str| {
+            sink.lock().expect("told").push((owner, tool.to_string()))
+        }));
+    let claude = pick("claude", ACTIVE_ACCOUNT);
+    let _ = brain
+        .start(&req(&home, None, Some(&claude)))
+        .expect("claude");
+    assert!(home.join(MCP_FILE).is_file());
+    let codex = pick("codex", ACTIVE_ACCOUNT);
+    let mut routine = req(&home, None, Some(&codex));
+    routine.owner = false;
+    let _ = brain.start(&routine).expect("codex");
+    assert!(!home.join(MCP_FILE).exists());
+    assert_eq!(
+        *told.lock().expect("told"),
+        vec![(true, "claude".to_string()), (false, "codex".to_string())]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 use notchling_engine::bots::personal::brain::Choice;
 use notchling_engine::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
 use serde_json::json;
@@ -65,6 +98,7 @@ fn req<'a>(home: &'a Path, resume: Option<&'a str>, p: Option<&'a Choice>) -> Tu
         resume,
         config_hash: "h",
         pick: p,
+        owner: true,
     }
 }
 

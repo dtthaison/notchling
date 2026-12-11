@@ -1,6 +1,7 @@
+use crate::bots_broker_tests::Rig;
 use crate::bots_broker_tests::{caller, rig, share, Tree, TOKEN};
 use crate::bots_fence::BotRunFence;
-use crate::bots_gateway::{serve_lines, tools_op, NOT_A_BOT_RUN};
+use crate::bots_gateway::{serve_lines, tools_op, BRAIN_UNSUPPORTED, NOT_A_BOT_RUN};
 use notchling_engine::bots::personal::gateway::Upstream;
 use notchling_local_api::Tier;
 use serde_json::{json, Value};
@@ -177,5 +178,60 @@ fn a_value_in_a_connector_answer_raises_one_leak_notice_and_ending_rules_warn() 
     let last = told.lock().expect("told").last().cloned().expect("ending");
     assert!(last.id.starts_with(ENDING_PREFIX));
     assert!(last.title.contains('2'), "{}", last.title);
+    r.broker.stop_bot("Personal", "assistant");
+}
+
+fn search(r: &Rig, pid: u32) -> Result<Value, &'static str> {
+    r.broker
+        .gateway_call(
+            pid,
+            "Personal",
+            "assistant",
+            "notion",
+            "API-post-search",
+            json!({}),
+        )
+        .map_err(|e| e.code)
+}
+
+#[test]
+fn an_owner_only_secret_works_in_the_owner_chat_and_not_in_a_routine() {
+    let r = rig();
+    share(
+        &r.broker,
+        "s1",
+        "notion-assistant",
+        "assistant",
+        "notion",
+        true,
+    );
+    let home = PathBuf::from("/data/bots/homes/Personal/assistant");
+    assert_eq!(search(&r, 900), Err("secret_owner_turns_only"));
+    r.broker.begin_turn(&home, true, "claude");
+    assert!(search(&r, 900).is_ok());
+    r.broker.begin_turn(&home, false, "claude");
+    assert_eq!(search(&r, 900), Err("secret_owner_turns_only"));
+    assert_eq!(search(&r, 901), Err("secret_owner_turns_only"));
+    r.broker.stop_bot("Personal", "assistant");
+}
+
+#[test]
+fn a_codex_or_antigravity_brain_is_refused_connectors_with_a_reason() {
+    let r = rig();
+    share(
+        &r.broker,
+        "s1",
+        "notion-assistant",
+        "assistant",
+        "notion",
+        false,
+    );
+    let home = PathBuf::from("/data/bots/homes/Personal/assistant");
+    for tool in ["codex", "agy"] {
+        r.broker.begin_turn(&home, true, tool);
+        assert_eq!(search(&r, 950), Err(BRAIN_UNSUPPORTED), "{tool}");
+    }
+    r.broker.begin_turn(&home, true, "claude");
+    assert!(search(&r, 950).is_ok());
     r.broker.stop_bot("Personal", "assistant");
 }

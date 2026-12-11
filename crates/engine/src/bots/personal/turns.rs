@@ -120,6 +120,7 @@ pub struct TurnRequest<'a> {
     pub resume: Option<&'a str>,
     pub config_hash: &'a str,
     pub pick: Option<&'a super::brain::Choice>,
+    pub owner: bool,
 }
 
 pub trait BrainRun {
@@ -467,6 +468,7 @@ impl Conversation {
             resume: resume.as_deref(),
             config_hash: &turn.config_hash,
             pick: turn.pick.as_ref(),
+            owner: turn.initiator.is_none(),
         };
         let mut run = match spawner.start(&req) {
             Ok(r) => r,

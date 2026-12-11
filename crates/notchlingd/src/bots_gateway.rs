@@ -10,6 +10,29 @@ use std::time::Duration;
 pub const MAX_RUNS: usize = 32;
 pub const NOT_A_BOT_RUN: &str = "not_a_bot_run";
 pub const GATEWAY_TIMEOUT: Duration = Duration::from_secs(90);
+pub const BRAIN_UNSUPPORTED: &str = "connector_brain_unsupported";
+pub use notchling_engine::bots::personal::gateway::GATEWAY_TOOL;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TurnMark {
+    pub initiator: Initiator,
+    pub confined: bool,
+}
+
+impl Default for TurnMark {
+    fn default() -> TurnMark {
+        TurnMark {
+            initiator: Initiator::Routine,
+            confined: true,
+        }
+    }
+}
+
+pub fn bot_of_home(home: &std::path::Path) -> Option<(String, String)> {
+    let bot = home.file_name()?.to_str()?.to_string();
+    let organization = home.parent()?.file_name()?.to_str()?.to_string();
+    Some((organization, bot))
+}
 
 fn not_a_bot_run() -> ApiError {
     ApiError::new(
@@ -20,6 +43,30 @@ fn not_a_bot_run() -> ApiError {
 }
 
 impl Broker {
+    pub fn begin_turn(&self, home: &std::path::Path, owner: bool, tool: &str) {
+        let Some(key) = bot_of_home(home) else {
+            return;
+        };
+        let mark = TurnMark {
+            initiator: if owner {
+                Initiator::Owner
+            } else {
+                Initiator::Routine
+            },
+            confined: tool == GATEWAY_TOOL,
+        };
+        let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
+        turns.insert(key, mark);
+    }
+
+    pub fn turn_of(&self, organization: &str, bot: &str) -> TurnMark {
+        let turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
+        turns
+            .get(&(organization.to_string(), bot.to_string()))
+            .copied()
+            .unwrap_or_default()
+    }
+
     pub fn granted_of(&self, organization: &str, bot: &str) -> Vec<String> {
         let mut granted: Vec<String> = self
             .read_book()
@@ -46,11 +93,17 @@ impl Broker {
         arguments: Value,
     ) -> Result<Value, BrokerError> {
         self.settle_own(organization, bot);
+        let turn = self.turn_of(organization, bot);
+        if !turn.confined {
+            return Err(BrokerError {
+                code: BRAIN_UNSUPPORTED,
+            });
+        }
         let granted = self.granted_of(organization, bot);
         let mut runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
-        let fresh = runs
-            .get(&pid)
-            .is_none_or(|c| c.organization != organization || c.bot != bot);
+        let fresh = runs.get(&pid).is_none_or(|c| {
+            c.organization != organization || c.bot != bot || c.initiator != turn.initiator
+        });
         if fresh {
             if runs.len() >= MAX_RUNS {
                 if let Some(old) = runs.keys().min().copied() {
@@ -58,7 +111,7 @@ impl Broker {
                 }
             }
             let run = format!("gateway-{pid}");
-            let ctx = self.open_run(&run, organization, bot, Initiator::Routine, granted.clone());
+            let ctx = self.open_run(&run, organization, bot, turn.initiator, granted.clone());
             runs.insert(pid, ctx);
         }
         let ctx = runs.get_mut(&pid).ok_or(BrokerError {
