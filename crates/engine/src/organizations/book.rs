@@ -1,5 +1,6 @@
 use super::backup;
 use super::folders;
+use super::github_app::GithubApp;
 use super::kinds::{self, Kind, FIELD, KINDS};
 use super::migrate::MigrateError;
 use super::preview::{self, FolderPreview, Lookup};
@@ -220,6 +221,10 @@ impl Organizations {
         settings: Option<MachineSettings>,
     ) -> Result<(), EditError> {
         self.edit(|doc| doc.set_machine_settings(id, settings).map_err(|p| vec![p]))
+    }
+
+    pub fn set_github_app(&self, id: &str, app: Option<GithubApp>) -> Result<(), EditError> {
+        self.edit(|doc| doc.set_github_app(id, app).map_err(|p| vec![p]))
     }
 
     pub fn delete(&self, id: &str, registry: &RegistryFiles) -> Result<(), EditError> {

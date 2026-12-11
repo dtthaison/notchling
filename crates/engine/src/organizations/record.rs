@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
+use super::github_app::GithubApp;
+
 pub const DOC: &str = "organizations";
 pub const VERSION: i64 = 1;
 pub const PERSONAL_ID: &str = "personal";
@@ -47,6 +49,8 @@ pub struct Organization {
     pub order: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machines: Option<MachineSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_app: Option<GithubApp>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -61,6 +65,7 @@ impl Organization {
             folders: Vec::new(),
             order: None,
             machines: None,
+            github_app: None,
             extra: Map::new(),
         }
     }
@@ -99,6 +104,7 @@ pub enum Problem {
     FolderInvalid(String),
     FolderTaken { folder: String, by: String },
     ShadowInvalid(String),
+    GithubAppInvalid(String),
     NotEmpty(Counts),
 }
 
@@ -187,6 +193,9 @@ impl Document {
                     out.push(Problem::OwnerInvalid(owner.clone()));
                 }
             }
+            if let Some(why) = org.github_app.as_ref().and_then(GithubApp::problem) {
+                out.push(Problem::GithubAppInvalid(why));
+            }
             for folder in &org.folders {
                 match normalize_folder(folder) {
                     None => out.push(Problem::FolderInvalid(folder.clone())),
@@ -250,6 +259,7 @@ impl Document {
             folders: Vec::new(),
             order: Some(order),
             machines: None,
+            github_app: None,
             extra: Map::new(),
         });
         Ok(id)
@@ -292,6 +302,14 @@ impl Document {
         settings: Option<MachineSettings>,
     ) -> Result<(), Problem> {
         self.find_mut(id)?.machines = settings;
+        Ok(())
+    }
+
+    pub fn set_github_app(&mut self, id: &str, app: Option<GithubApp>) -> Result<(), Problem> {
+        if let Some(why) = app.as_ref().and_then(GithubApp::problem) {
+            return Err(Problem::GithubAppInvalid(why));
+        }
+        self.find_mut(id)?.github_app = app;
         Ok(())
     }
 

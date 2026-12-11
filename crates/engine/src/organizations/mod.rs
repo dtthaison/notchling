@@ -1,6 +1,7 @@
 pub mod backup;
 mod book;
 pub mod folders;
+pub mod github_app;
 pub mod kinds;
 mod migrate;
 mod preview;
@@ -9,6 +10,7 @@ mod view;
 
 pub use book::{EditError, Organizations};
 pub use folders::FolderMatch;
+pub use github_app::GithubApp;
 pub use kinds::{Kind, FIELD, KINDS};
 pub use migrate::{MigrateError, Report};
 pub use preview::{FolderPreview, Moved, Overlap, Relation};
@@ -24,6 +26,8 @@ mod tests_closed;
 mod tests_colors;
 #[cfg(test)]
 mod tests_folders;
+#[cfg(test)]
+mod tests_github_app;
 #[cfg(test)]
 mod tests_migrate;
 #[cfg(test)]
