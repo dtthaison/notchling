@@ -146,6 +146,10 @@ pub fn folder_for(data_dir: &Path, branch: &str) -> PathBuf {
 }
 
 pub fn delegate_args(pick: &Pick, folder: &Path, brief: &Path, fingerprint: &str) -> Vec<String> {
+    delegate_args_for(pick, folder, brief, format!("make {fingerprint} a check"))
+}
+
+pub fn delegate_args_for(pick: &Pick, folder: &Path, brief: &Path, reason: String) -> Vec<String> {
     let (tool, model, effort) = pick;
     let mut args = vec![tool.to_string(), "--model".to_string(), model.to_string()];
     if !effort.is_empty() {
@@ -159,7 +163,7 @@ pub fn delegate_args(pick: &Pick, folder: &Path, brief: &Path, fingerprint: &str
         "--folder".to_string(),
         folder.display().to_string(),
         "--reason".to_string(),
-        format!("make {fingerprint} a check"),
+        reason,
         "--prompt-file".to_string(),
         brief.display().to_string(),
         "--timeout".to_string(),

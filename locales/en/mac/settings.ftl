@@ -1660,6 +1660,30 @@ settings-checks-mistakes-ruled = Now a check
 settings-checks-mistakes-declined = Not now
 settings-checks-mistakes-never = Never
 
+# Heading of the upgrade jobs on the Checks page: ready-made jobs that fill a gap in the scorecard.
+settings-checks-upgrades-title = Upgrades
+
+# Under that heading: what the list is.
+settings-checks-upgrades-intro = Jobs that fill a gap in the scorecard. A builder makes the change on its own branch; it is done only when the scan shows the item present.
+
+# Shown when no upgrade job fits the project.
+settings-checks-upgrades-none = No upgrade fits this project.
+
+# Button on an upgrade job: start a builder for it.
+settings-checks-upgrades-start = Start Upgrade
+
+# An upgrade job's line. $item is the scorecard item it fills, $size is S, M or L.
+settings-checks-upgrades-line = Fills { $item } · Size { $size }
+
+# The state of an upgrade job that has run, shown after its id.
+settings-checks-upgrades-asked = Card raised
+settings-checks-upgrades-running = Builder working
+settings-checks-upgrades-failed = Builder failed
+settings-checks-upgrades-unfilled = Item still missing
+settings-checks-upgrades-filled = Ready for Delivery
+settings-checks-upgrades-landed = Landed
+settings-checks-upgrades-declined = Not now
+
 # Under Check Sets when the project has no check file. .notchling/checks.json is a file name, kept as written.
 settings-checks-sets-none = This project has no .notchling/checks.json yet.
 

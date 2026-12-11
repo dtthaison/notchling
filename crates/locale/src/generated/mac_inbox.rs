@@ -639,14 +639,64 @@ pub mod words {
             TITLE.get()
         }
 
-        pub const WORKER_SWITCH_GONE: Text = Text(196, 117);
+        pub const UPGRADE_BRIEF_ACCEPT: Text = Text(196, 117);
+
+        pub fn upgrade_brief_accept() -> &'static str {
+            UPGRADE_BRIEF_ACCEPT.get()
+        }
+
+        pub const UPGRADE_BRIEF_COMMIT: Text = Text(196, 118);
+
+        pub fn upgrade_brief_commit() -> &'static str {
+            UPGRADE_BRIEF_COMMIT.get()
+        }
+
+        pub fn upgrade_brief_flip(item: &str) -> String {
+            crate::format(Text(196, 119), &[Arg::Str(item)])
+        }
+
+        pub const UPGRADE_BRIEF_FULL: Text = Text(196, 120);
+
+        pub fn upgrade_brief_full() -> &'static str {
+            UPGRADE_BRIEF_FULL.get()
+        }
+
+        pub fn upgrade_brief_map(map: &str) -> String {
+            crate::format(Text(196, 121), &[Arg::Str(map)])
+        }
+
+        pub fn upgrade_brief_packages(packages: &str) -> String {
+            crate::format(Text(196, 122), &[Arg::Str(packages)])
+        }
+
+        pub fn upgrade_detail(item: &str, project: &str, size: &str) -> String {
+            crate::format(Text(196, 123), &[Arg::Str(item), Arg::Str(project), Arg::Str(size)])
+        }
+
+        pub const UPGRADE_NOT_NOW: Text = Text(196, 124);
+
+        pub fn upgrade_not_now() -> &'static str {
+            UPGRADE_NOT_NOW.get()
+        }
+
+        pub const UPGRADE_START: Text = Text(196, 125);
+
+        pub fn upgrade_start() -> &'static str {
+            UPGRADE_START.get()
+        }
+
+        pub fn upgrade_title(job: &str) -> String {
+            crate::format(Text(196, 126), &[Arg::Str(job)])
+        }
+
+        pub const WORKER_SWITCH_GONE: Text = Text(196, 127);
 
         pub fn worker_switch_gone() -> &'static str {
             WORKER_SWITCH_GONE.get()
         }
 
         pub fn worker_switch_title(switch: &str, machine: &str) -> String {
-            crate::format(Text(196, 118), &[Arg::Str(switch), Arg::Str(machine)])
+            crate::format(Text(196, 128), &[Arg::Str(switch), Arg::Str(machine)])
         }
     }
 }
@@ -771,6 +821,16 @@ pub(super) const MODULE: Module = Module {
         "inbox-tab-running",
         "inbox-tab-waiting",
         "inbox-title",
+        "inbox-upgrade-brief-accept",
+        "inbox-upgrade-brief-commit",
+        "inbox-upgrade-brief-flip",
+        "inbox-upgrade-brief-full",
+        "inbox-upgrade-brief-map",
+        "inbox-upgrade-brief-packages",
+        "inbox-upgrade-detail",
+        "inbox-upgrade-not-now",
+        "inbox-upgrade-start",
+        "inbox-upgrade-title",
         "inbox-worker-switch-gone",
         "inbox-worker-switch-title",
     ],
@@ -893,6 +953,16 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Running"),
             Body::Plain("Waiting"),
             Body::Plain("Inbox"),
+            Body::Plain("Done when:"),
+            Body::Plain("Commit the change on this branch. Notchling scans it and hands it to Delivery as a pull request."),
+            Body::Parts(&[Part::Lit("- Notchling scans the branch again and the scorecard item "), Part::Str(0), Part::Lit(" reads present; the job is not done until it does")]),
+            Body::Plain("- the project's full check set stays green"),
+            Body::Parts(&[Part::Lit("The project's map: "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("Packages: "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("Fills "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(". Size "), Part::Str(2), Part::Lit(". A builder makes the change on its own branch.")]),
+            Body::Plain("Not Now"),
+            Body::Plain("Start"),
+            Body::Parts(&[Part::Lit("Start upgrade? · "), Part::Str(0)]),
             Body::Plain("That machine is no longer in the cluster."),
             Body::Parts(&[Part::Str(0), Part::Lit(" on machine "), Part::Str(1)]),
         ]),

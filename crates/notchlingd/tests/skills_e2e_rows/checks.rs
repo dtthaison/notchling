@@ -91,6 +91,25 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .sub("[<path>]", "")
         .sub("[--rule <id>]", "")
         .parse_only("only the user answers the card"),
+        ex(GENERAL, "checks upgrades [<path>] [--json] [--socket <path>]")
+            .sub("[<path>]", "")
+            .parse_only("it scans the project folder"),
+        ex(
+            GENERAL,
+            "checks upgrade <job> [<path>] [--json] [--socket <path>]",
+        )
+        .sub("<job>", "rust.cargo-deny")
+        .sub("[<path>]", "")
+        .parse_only("it raises an Inbox card"),
+        ex(
+            GENERAL,
+            "checks upgrade start|not-now <job> [<path>] [--tool codex|agy|claude] [--json] [--socket <path>]",
+        )
+        .sub("start|not-now", "not-now")
+        .sub("<job>", "rust.cargo-deny")
+        .sub("[<path>]", "")
+        .sub("[--tool codex|agy|claude]", "")
+        .parse_only("only the user starts a builder"),
         ex(
             GENERAL,
             "checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
