@@ -39,12 +39,13 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .parse_only("it reads the gate's data folder"),
         ex(
             GENERAL,
-            "checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--json] [--socket <path>]",
+            "checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--json] [--socket <path>]",
         )
         .sub("on|off", "on")
         .sub("[<path>]", "")
         .sub("[--retries <1-5>]", "--retries 3")
         .sub("[--on-timeout pass|block]", "--on-timeout pass")
+        .sub("[--feedback codex|antigravity=on|off]", "--feedback codex=on")
         .parse_only("only the user turns the gate on"),
         ex(
             GENERAL,

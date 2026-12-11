@@ -40,6 +40,39 @@ impl Wired {
                     None => return,
                 }
             });
+        let outbox = self.outbox.clone();
+        checks.link_feed(Arc::new(move |row, text| {
+            outbox
+                .send(&crate::outbox_ops::SendArgs {
+                    id: row.to_string(),
+                    text: text.to_string(),
+                    clear_box: false,
+                    options: None,
+                    via: notchling_engine::outbox::Via::Agent,
+                })
+                .map(|_| ())
+                .map_err(|e| e.message)
+        }));
+        let every = self.every.clone();
+        checks.link_idle(Arc::new(move |row| {
+            every.agents(now_ms()).iter().any(|a| {
+                a.id == row && a.group == notchling_engine::sessions::AgentGroup::Completed
+            })
+        }));
+        let every = self.every.clone();
+        checks.link_turn_tokens(Arc::new(move |row| {
+            let path = every
+                .agents(now_ms())
+                .into_iter()
+                .find(|a| a.id == row)?
+                .transcript_path?;
+            crate::checks_turn_end::codex_tail_tokens(std::path::Path::new(&path))
+        }));
+        let every = self.every.clone();
+        crate::checks_turn_end::spawn_watch(
+            Arc::downgrade(&checks),
+            Arc::new(move || every.agents(now_ms())),
+        );
         let every = self.every.clone();
         crate::checks_mistakes::link_session_cwd(Arc::new(move |session| {
             let now_ms = std::time::SystemTime::now()
@@ -60,4 +93,11 @@ impl Wired {
         }));
         checks
     }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }

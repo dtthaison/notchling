@@ -11,6 +11,8 @@ pub mod model;
 pub mod packages;
 pub mod repo;
 pub mod runner;
+pub mod saved;
+pub mod turn_end;
 pub mod upgrades;
 
 use std::path::Path;
