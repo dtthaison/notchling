@@ -20,35 +20,83 @@ pub fn mcp_config(exe: &str) -> String {
     )
 }
 
-pub fn settings() -> String {
-    let config = json!({"enabledMcpjsonServers": [SERVER]});
-    format!(
+pub const ENABLED_KEY: &str = "enabledMcpjsonServers";
+
+pub fn settings_with(existing: Option<&str>, on: bool) -> Option<String> {
+    let mut config = match existing {
+        Some(text) => match serde_json::from_str::<Value>(text).ok()? {
+            Value::Object(map) => map,
+            _ => return None,
+        },
+        None => serde_json::Map::new(),
+    };
+    let mut names: Vec<Value> = config
+        .get(ENABLED_KEY)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    names.retain(|n| n.as_str() != Some(SERVER));
+    if on {
+        names.push(json!(SERVER));
+    }
+    if names.is_empty() {
+        config.remove(ENABLED_KEY);
+    } else {
+        config.insert(ENABLED_KEY.to_string(), Value::Array(names));
+    }
+    Some(format!(
         "{}\n",
-        serde_json::to_string_pretty(&config).unwrap_or_default()
-    )
+        serde_json::to_string_pretty(&Value::Object(config)).unwrap_or_default()
+    ))
+}
+
+fn put(path: &Path, want: &str) -> io::Result<bool> {
+    let current = std::fs::symlink_metadata(path)
+        .ok()
+        .filter(|m| m.file_type().is_file())
+        .and_then(|_| std::fs::read_to_string(path).ok());
+    if current.as_deref() == Some(want) {
+        return Ok(false);
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let _ = std::fs::remove_file(path);
+    write_atomic(path, want.as_bytes())?;
+    Ok(true)
+}
+
+fn current_settings(home: &Path) -> io::Result<Option<String>> {
+    let path = home.join(SETTINGS_FILE);
+    match std::fs::symlink_metadata(&path) {
+        Ok(m) if m.file_type().is_file() => std::fs::read_to_string(&path).map(Some),
+        Ok(_) => Err(io::Error::other("settings_not_a_file")),
+        Err(_) => Ok(None),
+    }
 }
 
 pub fn write_mcp(home: &Path, exe: &str) -> io::Result<bool> {
-    let mut wrote = false;
-    for (name, want) in [(MCP_FILE, mcp_config(exe)), (SETTINGS_FILE, settings())] {
-        let path = home.join(name);
-        let same = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file())
-            && std::fs::read_to_string(&path).is_ok_and(|t| t == want);
-        if !same {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            let _ = std::fs::remove_file(&path);
-            write_atomic(&path, want.as_bytes())?;
-            wrote = true;
-        }
-    }
-    Ok(wrote)
+    let existing = current_settings(home)?;
+    let settings = settings_with(existing.as_deref(), true)
+        .ok_or_else(|| io::Error::other("settings_unreadable"))?;
+    let mcp = put(&home.join(MCP_FILE), &mcp_config(exe))?;
+    let set = put(&home.join(SETTINGS_FILE), &settings)?;
+    Ok(mcp || set)
 }
 
 pub fn remove_mcp(home: &Path) {
-    for name in [MCP_FILE, SETTINGS_FILE] {
-        let _ = std::fs::remove_file(home.join(name));
+    let _ = std::fs::remove_file(home.join(MCP_FILE));
+    let Ok(Some(existing)) = current_settings(home) else {
+        return;
+    };
+    let Some(left) = settings_with(Some(&existing), false) else {
+        return;
+    };
+    let path = home.join(SETTINGS_FILE);
+    if left.trim() == "{}" {
+        let _ = std::fs::remove_file(path);
+    } else {
+        let _ = put(&path, &left);
     }
 }
 

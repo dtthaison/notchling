@@ -123,3 +123,32 @@ fn config_names_only_the_gateway_and_no_secret() {
     assert_eq!(settings["enabledMcpjsonServers"], json!([SERVER]));
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[test]
+fn the_gateway_touches_only_its_own_key_in_the_homes_settings() {
+    let data = temp_dir();
+    let home = data.join("assistant");
+    std::fs::create_dir_all(home.join(".claude")).expect("dir");
+    let mine = r#"{"permissions": {"allow": ["Read"]}, "enabledMcpjsonServers": ["other"]}"#;
+    std::fs::write(home.join(SETTINGS_FILE), mine).expect("write");
+    write_mcp(&home, "/Applications/Notchling.app/notchling").expect("write");
+    let read = || -> Value {
+        serde_json::from_str(&std::fs::read_to_string(home.join(SETTINGS_FILE)).expect("s"))
+            .expect("json")
+    };
+    let on = read();
+    assert_eq!(on["permissions"]["allow"], json!(["Read"]));
+    assert_eq!(on["enabledMcpjsonServers"], json!(["other", SERVER]));
+    remove_mcp(&home);
+    assert!(!home.join(MCP_FILE).exists());
+    let off = read();
+    assert_eq!(off["permissions"]["allow"], json!(["Read"]));
+    assert_eq!(off["enabledMcpjsonServers"], json!(["other"]));
+    std::fs::write(home.join(SETTINGS_FILE), "not json").expect("write");
+    assert!(write_mcp(&home, "/x/notchling").is_err());
+    assert_eq!(
+        std::fs::read_to_string(home.join(SETTINGS_FILE)).expect("s"),
+        "not json"
+    );
+    let _ = std::fs::remove_dir_all(&data);
+}
