@@ -164,7 +164,7 @@ pub fn shown(name: &str) -> Option<Shown> {
              "brain": "codex:active", "movedFrom": "claude:work", "movedUntil": NOW_MS + HOUR},
             {"id": "t2", "text": "What waits for me today?", "state": "answered",
              "reply": "Two things: the Inbox has a review card, and the dentist is at 15:00.",
-             "started": NOW_MS - HOUR, "initiator": "owner", "note": "rebuilt"},
+             "started": NOW_MS - HOUR, "initiator": "owner", "note": "rebuilt", "media": ["m2"]},
             {"id": "t1", "text": "Summarise the build failures since Monday.", "state": "refused",
              "reply": "", "reason": "This needs the repository, which I may not read.",
              "started": NOW_MS - DAY, "initiator": "agent"},

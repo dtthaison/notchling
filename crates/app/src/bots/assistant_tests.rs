@@ -243,3 +243,21 @@ fn the_media_shelf_reads_its_items_and_the_pin_request_flips_the_pin() {
     assert_eq!(media_remove_request(&bot, "m1").args["id"], "m1");
     assert_eq!(media(&json!({})), MediaShelf::default());
 }
+
+#[test]
+fn a_turn_shows_a_tile_per_media_id_and_a_gone_one_by_its_id() {
+    let rows = turns(
+        &json!({"turns": [{"id": "t1", "text": "look", "state": "answered", "media": ["m1", "m9"]}]}),
+    );
+    assert_eq!(rows[0].media, vec!["m1".to_string(), "m9".to_string()]);
+    let shelf = media(
+        &json!({"items": [{"id": "m1", "kind": "image", "name": "cat.png", "size": 1500, "aiGenerated": true}]}),
+    );
+    assert_eq!(
+        media_tiles(&rows[0], &shelf, "AI-generated"),
+        vec![
+            "cat.png · image · 1.5 KB · AI-generated".to_string(),
+            "m9".to_string()
+        ]
+    );
+}

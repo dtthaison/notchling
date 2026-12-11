@@ -6,8 +6,8 @@ use notchling_locale as t;
 
 use super::assistant::{
     approve_request, clear_foreign_request, drop_request, forget_request, journal_steps,
-    media_pin_request, media_remove_request, preview_shown, size_words, skill_remove_request,
-    skill_toggle_request, soul_revert_request, undo_request, Fact, Page,
+    media_pin_request, media_remove_request, media_tiles, preview_shown, size_words,
+    skill_remove_request, skill_toggle_request, soul_revert_request, undo_request, Fact, Page,
 };
 use super::assistant_page::{
     can_revert, can_save_soul, can_say, core_title, current_version, fill_line, gauge_ink,
@@ -199,6 +199,23 @@ impl AssistantView {
                     .child(wrap(&meta.join(" · "), TypeRole::Meta, Ink::TextMuted, a)),
             );
             c = c.child(label(&turn.text, TypeRole::Body, Ink::Text, a));
+            let tiles = media_tiles(turn, &page.media, t::bots::assistant_media_ai_generated());
+            if !tiles.is_empty() {
+                c = c.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(6.0))
+                        .children(tiles.iter().map(|tile| {
+                            card(a).px(px(8.0)).py(px(4.0)).child(label(
+                                tile,
+                                TypeRole::Meta,
+                                Ink::TextMuted,
+                                a,
+                            ))
+                        })),
+                );
+            }
             if !turn.reply.is_empty() {
                 c = c.child(label(&turn.reply, TypeRole::Body, Ink::TextMuted, a));
             }

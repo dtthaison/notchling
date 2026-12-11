@@ -46,6 +46,7 @@ pub struct TurnRow {
     pub moved_from: String,
     pub moved_until: Option<i64>,
     pub back: bool,
+    pub media: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -141,6 +142,23 @@ pub fn media(v: &Value) -> MediaShelf {
         used: v.get("usedBytes").and_then(Value::as_u64).unwrap_or(0),
         max: v.get("maxBytes").and_then(Value::as_u64).unwrap_or(0),
     }
+}
+
+pub fn media_tiles(turn: &TurnRow, shelf: &MediaShelf, ai: &str) -> Vec<String> {
+    turn.media
+        .iter()
+        .map(|id| match shelf.items.iter().find(|i| &i.id == id) {
+            Some(i) => {
+                let name = if i.name.is_empty() { &i.id } else { &i.name };
+                let mut parts = vec![name.clone(), i.kind.clone(), size_words(i.size)];
+                if i.ai_generated {
+                    parts.push(ai.to_string());
+                }
+                parts.join(" · ")
+            }
+            None => id.clone(),
+        })
+        .collect()
 }
 
 pub fn size_words(bytes: u64) -> String {
@@ -349,6 +367,16 @@ pub fn turns(v: &Value) -> Vec<TurnRow> {
             moved_from: text(t, "movedFrom"),
             moved_until: t.get("movedUntil").and_then(Value::as_i64),
             back: t.get("back").and_then(Value::as_bool) == Some(true),
+            media: t
+                .get("media")
+                .and_then(Value::as_array)
+                .map(|m| {
+                    m.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
         .collect()
 }
