@@ -21,6 +21,8 @@ while IFS= read -r line; do
   case "$line" in
     *'"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"fake","version":"0"}}}\n' "$id" ;;
     *'"hang"'*) sleep 30 ;;
+    *'"slow"'*) sleep 1
+       printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"slow"}]}}\n' "$id" ;;
     *) names=$(env | sed 's/=.*//' | tr '\n' ',')
        printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"body %s%s env %s"}]}}\n' "$id" "$NOTION_TOKEN" "$GMAIL_OAUTH_TOKEN" "$names" ;;
   esac

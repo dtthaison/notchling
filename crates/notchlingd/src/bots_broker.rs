@@ -213,23 +213,23 @@ impl Broker {
         Some(crate::hook_bots::fetch_gate_path(bots, organization, bot))
     }
 
-    pub(crate) fn write_gate(&self, ctx: &RunCtx) {
-        let Some(path) = self.gate_path(&ctx.organization, &ctx.bot) else {
+    pub(crate) fn write_gate(&self, organization: &str, bot: &str, marks: RunMarks) {
+        let Some(path) = self.gate_path(organization, bot) else {
             return;
         };
         let book = self.read_book();
         let mut listed: Vec<String> = book
             .rules
             .iter()
-            .filter(|r| r.organization == ctx.organization && r.bot == ctx.bot)
+            .filter(|r| r.organization == organization && r.bot == bot)
             .filter_map(|r| connectors::find(&r.connector))
             .flat_map(|c| c.hosts.iter().map(|h| h.to_string()))
             .collect();
         listed.sort();
         listed.dedup();
         let gate = FetchGate {
-            private: ctx.marks.private,
-            tainted: ctx.marks.tainted,
+            private: marks.private,
+            tainted: marks.tainted,
             listed,
         };
         let (Some(dir), Ok(text)) = (path.parent(), serde_json::to_vec(&gate)) else {
@@ -417,7 +417,6 @@ impl Broker {
         if ctx.marks.tainted {
             self.tell_tainted(&ctx);
         }
-        self.write_gate(&ctx);
         ctx
     }
 
@@ -487,7 +486,6 @@ impl Broker {
         if ctx.marks.tainted && !was {
             self.tell_tainted(ctx);
         }
-        self.write_gate(ctx);
         let tainted = ctx.marks.tainted.then_some(ctx.run.as_str());
         let now = (self.now)();
         let _ = self.change_book(|b| b.record_use(&rule.id, now, tainted));

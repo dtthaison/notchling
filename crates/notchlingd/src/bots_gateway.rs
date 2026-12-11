@@ -95,8 +95,8 @@ impl Broker {
         let key = (organization.clone(), bot.clone());
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
         let ended = turns.remove(&key);
-        drop(turns);
         self.drop_gate(&organization, &bot);
+        drop(turns);
         let mut runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
         runs.retain(|_, run| run.organization != organization || run.bot != bot);
         drop(runs);
@@ -122,6 +122,11 @@ impl Broker {
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(turn) = turns.get_mut(&key) {
             turn.marks = merged(turn.marks, marks);
+            let gate = RunMarks {
+                tainted: turn.marks.tainted || self.carried_taint(organization, bot),
+                ..turn.marks
+            };
+            self.write_gate(organization, bot, gate);
             return;
         }
         drop(turns);

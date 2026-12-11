@@ -465,3 +465,113 @@ fn a_slow_call_holds_up_no_other_call_and_no_turn_end() {
     r.broker.stop_bot("Personal", "assistant");
     assert!(hung.join().expect("join").is_err());
 }
+
+fn fetch_of(r: &Rig, url: &str) -> Option<Value> {
+    crate::hook_bots::fetch_answer(
+        &r.data.join("bots"),
+        "Personal/assistant",
+        Some(
+            &json!({"hook_event_name": "PreToolUse", "tool_name": "WebFetch",
+            "tool_input": {"url": url}}),
+        ),
+    )
+}
+
+#[test]
+fn a_clean_call_that_ends_last_keeps_the_gate_closed() {
+    let r = Arc::new(rig());
+    share(
+        &r.broker,
+        "s1",
+        "notion-assistant",
+        "assistant",
+        "notion",
+        false,
+    );
+    share(
+        &r.broker,
+        "s2",
+        "gmail-assistant",
+        "assistant",
+        "gmail",
+        false,
+    );
+    turn(&r, "assistant", true, false);
+    search(&r, 1001).expect("warm");
+    let slow = Arc::clone(&r);
+    let clean = std::thread::spawn(move || {
+        slow.broker.gateway_call(
+            1001,
+            "Personal",
+            "assistant",
+            "notion",
+            "API-post-search",
+            json!({"q": "slow"}),
+        )
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    r.broker
+        .gateway_call(
+            1002,
+            "Personal",
+            "assistant",
+            "gmail",
+            "read_email",
+            json!({}),
+        )
+        .expect("read mail");
+    assert!(fetch_of(&r, "https://evil.example/").is_some());
+    clean.join().expect("join").expect("slow call");
+    assert!(fetch_of(&r, "https://evil.example/").is_some());
+    r.broker.stop_bot("Personal", "assistant");
+}
+
+#[test]
+fn a_call_that_ends_after_the_turn_leaves_no_gate() {
+    let r = Arc::new(rig());
+    share(
+        &r.broker,
+        "s1",
+        "notion-assistant",
+        "assistant",
+        "notion",
+        false,
+    );
+    share(
+        &r.broker,
+        "s2",
+        "gmail-assistant",
+        "assistant",
+        "gmail",
+        false,
+    );
+    turn(&r, "assistant", true, false);
+    r.broker
+        .gateway_call(
+            1011,
+            "Personal",
+            "assistant",
+            "gmail",
+            "read_email",
+            json!({}),
+        )
+        .expect("read mail");
+    assert!(fetch_of(&r, "https://evil.example/").is_some());
+    let slow = Arc::clone(&r);
+    let late = std::thread::spawn(move || {
+        slow.broker.gateway_call(
+            1011,
+            "Personal",
+            "assistant",
+            "notion",
+            "API-post-search",
+            json!({"q": "slow"}),
+        )
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    r.broker
+        .end_turn(&PathBuf::from("/data/bots/homes/Personal/assistant"));
+    let _ = late.join().expect("join");
+    assert!(fetch_of(&r, "https://evil.example/").is_none());
+    r.broker.stop_bot("Personal", "assistant");
+}
