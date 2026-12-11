@@ -332,6 +332,12 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::BOTS_SECRET_SHARE, Home::Kind("vault.entry_changed")),
     (ops::BOTS_SECRET_REVOKE, Home::Kind("vault.entry_changed")),
     (ops::VAULT_USES, Home::Quiet),
+    (
+        ops::BOTS_SECRET_REQUEST,
+        Home::Kind("vault.secret_requested"),
+    ),
+    (ops::BOTS_CONNECTOR_TOOLS, Home::Quiet),
+    (ops::BOTS_CONNECTOR_CALL, Home::Called),
     (ops::BOTS_SKILLS, Home::Quiet),
     (ops::BOTS_SKILL_GET, Home::Quiet),
     (ops::BOTS_SKILL_PREVIEW, Home::Called),

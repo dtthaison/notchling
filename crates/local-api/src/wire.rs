@@ -308,6 +308,9 @@ pub mod ops {
     pub const BOTS_SECRET_SHARE: &str = "bots.secret.share";
     pub const BOTS_SECRET_REVOKE: &str = "bots.secret.revoke";
     pub const VAULT_USES: &str = "vault.uses";
+    pub const BOTS_SECRET_REQUEST: &str = "bots.secret.request";
+    pub const BOTS_CONNECTOR_TOOLS: &str = "bots.connector.tools";
+    pub const BOTS_CONNECTOR_CALL: &str = "bots.connector.call";
     pub const BOTS_SKILLS: &str = "bots.skills";
     pub const BOTS_SKILL_GET: &str = "bots.skill.get";
     pub const BOTS_SKILL_PREVIEW: &str = "bots.skill.preview";

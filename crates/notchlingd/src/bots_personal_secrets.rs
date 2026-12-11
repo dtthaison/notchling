@@ -19,13 +19,18 @@ const SHARE_USAGE: &str = "bots.secret.share.request takes {\"bot\": text, \"ent
 const APPLY_USAGE: &str = "bots.secret.share takes {\"request\": id}";
 const REVOKE_USAGE: &str =
     "bots.secret.revoke takes {\"bot\": text, \"entry\": text?, \"machine\": text?, \"organization\": text?}";
+const REQUEST_USAGE: &str = "bots.secret.request takes {\"bot\": text, \"name\": text, \"connector\": \"notion\" | \"gmail\", \"note\": text?, \"organization\": text?}";
+pub const OWN_PREFIX: &str = "own-";
 const USES_USAGE: &str = "vault.uses takes {\"entry\": text}";
 
 pub(super) fn spec(op: &str) -> Option<OpSpec> {
     match op {
         ops::BOTS_SECRET_LIST | ops::VAULT_USES => Some(OpSpec::AGENT_READ),
-        ops::BOTS_SECRET_SHARE_REQUEST | ops::BOTS_SECRET_REVOKE => Some(OpSpec::AGENT_ACTS),
+        ops::BOTS_SECRET_SHARE_REQUEST | ops::BOTS_SECRET_REVOKE | ops::BOTS_SECRET_REQUEST => {
+            Some(OpSpec::AGENT_ACTS)
+        }
         ops::BOTS_SECRET_SHARE => Some(OpSpec::APP),
+        ops::BOTS_CONNECTOR_TOOLS | ops::BOTS_CONNECTOR_CALL => Some(OpSpec::AGENT_READ),
         _ => None,
     }
 }
@@ -91,6 +96,9 @@ impl PersonalOps {
             ops::BOTS_SECRET_SHARE => self.secret_share(args),
             ops::BOTS_SECRET_REVOKE => self.secret_revoke(caller, args),
             ops::VAULT_USES => self.vault_uses(args),
+            ops::BOTS_SECRET_REQUEST => self.secret_request(caller, args),
+            ops::BOTS_CONNECTOR_TOOLS => crate::bots_gateway::tools_op(self.broker()?, caller),
+            ops::BOTS_CONNECTOR_CALL => crate::bots_gateway::call_op(self.broker()?, caller, args),
             _ => Err(bad("unknown op")),
         }
     }
@@ -100,6 +108,10 @@ impl PersonalOps {
         let bot = text_of(args, "bot");
         let entry = text_of(args, "entry");
         let broker = self.broker()?;
+        if let Some(bot) = bot {
+            broker.settle_own(&org, bot);
+        }
+        broker.tell_ending();
         let book = broker.read_book();
         let now = (self.now)();
         let rules: Vec<Value> = book
@@ -272,7 +284,95 @@ impl PersonalOps {
     }
 }
 
+impl PersonalOps {
+    fn secret_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
+        let name = text_of(args, "name").ok_or_else(|| bad(REQUEST_USAGE))?;
+        let connector = text_of(args, "connector").ok_or_else(|| bad(REQUEST_USAGE))?;
+        let c =
+            connectors::find(connector).ok_or_else(|| secret_refused(Refusal::UnknownConnector))?;
+        if !notchling_engine::vault::entry::valid_name(name) {
+            return Err(bad(REQUEST_USAGE));
+        }
+        let broker = self.broker()?;
+        let (organization, bot) = (home.organization(), home.bot());
+        let book = broker.read_book();
+        let taken = broker.has_entry(name)
+            || book.owners.contains_key(name)
+            || book.rules.iter().any(|r| r.entry == name);
+        if taken {
+            return Err(
+                bad("That name is in use. Share the entry instead, or pick a new name.")
+                    .with_reason("secret_name_taken"),
+            );
+        }
+        let now = (self.now)();
+        let id = format!(
+            "{OWN_PREFIX}{}",
+            &sha256_hex(format!("{organization}/{bot}/{name}/{connector}/{now}").as_bytes())[..16]
+        );
+        let request = ShareRequest {
+            id: id.clone(),
+            entry: name.to_string(),
+            organization: organization.to_string(),
+            bot: bot.to_string(),
+            connector: connector.to_string(),
+            days: default_days(c.read_only),
+            machines: vec![THIS_MAC.to_string()],
+            owner_turns_only: false,
+            at_ms: now,
+        };
+        broker
+            .change_book(|b| {
+                b.request_share(request)?;
+                b.own_for_bot(name, organization, bot);
+                Ok(())
+            })
+            .map_err(|e| ApiError::internal(e.to_string()))?
+            .map_err(secret_refused)?;
+        let note = text_of(args, "note")
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("For the bot {bot}, through {connector}."));
+        let form =
+            json!({"name": name, "kind": "token", "note": note, "reason": args.get("reason")});
+        let asked = broker
+            .source()
+            .ask_form(caller, &form)
+            .unwrap_or_else(|| Err(ApiError::internal("the Vault is not here")));
+        match asked {
+            Ok(reply) => Ok(json!({"request": id, "entry": name, "form": reply})),
+            Err(e) => {
+                let _ = broker.change_book(|b| {
+                    b.pending.retain(|p| p.id != id);
+                    b.owners.remove(name);
+                });
+                Err(e)
+            }
+        }
+    }
+}
+
 impl Broker {
+    pub fn settle_own(&self, organization: &str, bot: &str) -> usize {
+        let book = self.read_book();
+        let ready: Vec<(String, usize)> = book
+            .pending
+            .iter()
+            .filter(|p| {
+                p.id.starts_with(OWN_PREFIX) && p.organization == organization && p.bot == bot
+            })
+            .filter_map(|p| Some((p.id.clone(), self.value_len(&p.entry)?)))
+            .collect();
+        let now = self.now_ms();
+        let mut settled = 0;
+        for (id, len) in ready {
+            let card = format!("request:{id}");
+            let done = self.change_book(|b| b.allow(&id, &card, len, 1, now));
+            settled += usize::from(matches!(done, Ok(Ok(_))));
+        }
+        settled
+    }
+
     pub fn value_len(&self, entry: &str) -> Option<usize> {
         let v = self.source().value(entry)?;
         let n = v.len();

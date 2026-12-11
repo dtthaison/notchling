@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use notchling_engine::bots::personal::brain::{Choice, Hold};
+use notchling_engine::bots::personal::gateway;
 use notchling_engine::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::real::kill_group;
@@ -79,6 +80,7 @@ pub struct DelegateBrain {
     run: Run,
     procs: Procs,
     prompts: PathBuf,
+    gateway: Option<PathBuf>,
 }
 
 impl DelegateBrain {
@@ -87,7 +89,13 @@ impl DelegateBrain {
             run,
             procs,
             prompts,
+            gateway: None,
         }
+    }
+
+    pub fn with_gateway(mut self, exe: Option<PathBuf>) -> DelegateBrain {
+        self.gateway = exe;
+        self
     }
 }
 
@@ -181,6 +189,9 @@ impl Spawner for DelegateBrain {
         let key = key_of(req.home);
         let token = self.procs.reserve(&key).ok_or_else(|| BUSY.to_string())?;
         let _ = std::fs::create_dir_all(&self.prompts);
+        if let Some(exe) = self.gateway.as_ref().filter(|_| pick.tool == "claude") {
+            let _ = gateway::write_mcp(req.home, &exe.to_string_lossy());
+        }
         let prompt = self
             .prompts
             .join(format!("turn-{}-{token}.txt", std::process::id()));

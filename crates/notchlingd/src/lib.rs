@@ -81,6 +81,7 @@ pub mod bots_cost;
 pub mod bots_digest;
 pub mod bots_dispatch;
 pub mod bots_fence;
+pub mod bots_gateway;
 pub mod bots_issue;
 pub mod bots_loop;
 mod bots_marks_ops;
@@ -113,6 +114,7 @@ pub mod bots_review_ports;
 pub mod bots_review_real;
 pub mod bots_review_step;
 pub mod bots_reviews;
+pub mod bots_secret_notices;
 pub mod bots_session_stop;
 pub mod bots_verify;
 pub mod bots_verify_ops;
@@ -521,6 +523,8 @@ mod bots_broker_tests;
 mod bots_dispatch_tests;
 #[cfg(test)]
 mod bots_gate_tests;
+#[cfg(test)]
+mod bots_gateway_tests;
 #[cfg(test)]
 mod bots_personal_brain_tests;
 #[cfg(test)]

@@ -21,33 +21,43 @@ impl BotRunFence {
         BotRunFence { homes, processes }
     }
 
-    fn under_homes(&self, dir: &Path) -> bool {
+    fn below_homes(&self, dir: &Path) -> Option<PathBuf> {
         let plain = |p: &Path| standardize(&p.to_string_lossy());
         let homes = [plain(&self.homes), self.processes.resolve(&self.homes)];
         let dirs = [plain(dir), self.processes.resolve(dir)];
-        homes
-            .iter()
-            .flatten()
-            .any(|h| dirs.iter().flatten().any(|d| d.starts_with(h)))
+        homes.iter().flatten().find_map(|h| {
+            dirs.iter()
+                .flatten()
+                .find_map(|d| d.strip_prefix(h).ok().map(Path::to_path_buf))
+        })
     }
 
-    pub fn in_bot_run(&self, pid: u32) -> bool {
+    fn first_below(&self, pid: u32) -> Option<PathBuf> {
         let mut seen = HashSet::new();
         let mut next = Some(pid);
         while let Some(p) = next.filter(|p| *p > 1 && seen.insert(*p)) {
             if seen.len() > FENCE_DEPTH {
                 break;
             }
-            if self
-                .processes
-                .cwd(p)
-                .is_some_and(|cwd| self.under_homes(&cwd))
-            {
-                return true;
+            if let Some(rel) = self.processes.cwd(p).and_then(|cwd| self.below_homes(&cwd)) {
+                return Some(rel);
             }
             next = self.processes.parent(p);
         }
-        false
+        None
+    }
+
+    pub fn in_bot_run(&self, pid: u32) -> bool {
+        self.first_below(pid).is_some()
+    }
+
+    pub fn bot_of(&self, pid: u32) -> Option<(String, String)> {
+        let rel = self.first_below(pid)?;
+        let mut parts = rel.components().filter_map(|c| match c {
+            std::path::Component::Normal(n) => n.to_str().map(str::to_string),
+            _ => None,
+        });
+        Some((parts.next()?, parts.next()?))
     }
 
     pub fn check(&self, caller: &Caller, op: &str) -> Result<(), ApiError> {
@@ -76,4 +86,8 @@ pub fn check(caller: &Caller, op: &str) -> Result<(), ApiError> {
         Some(fence) => fence.check(caller, op),
         None => Ok(()),
     }
+}
+
+pub fn bot_of(caller: &Caller) -> Option<(String, String)> {
+    FENCE.get()?.bot_of(caller.pid?)
 }

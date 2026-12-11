@@ -5,6 +5,7 @@ pub mod connectors;
 pub mod def;
 pub mod digest;
 pub mod episodes;
+pub mod gateway;
 pub mod home;
 pub mod journal;
 pub mod masks;
@@ -30,6 +31,8 @@ mod check_kit_tests;
 mod def_tests;
 #[cfg(test)]
 mod episodes_tests;
+#[cfg(test)]
+mod gateway_tests;
 #[cfg(test)]
 mod home_tests;
 #[cfg(test)]

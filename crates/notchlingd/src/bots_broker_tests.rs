@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const TOKEN: &str = "ntn_PLANTED_7f3a9c21d4e8b6";
+pub(crate) const TOKEN: &str = "ntn_PLANTED_7f3a9c21d4e8b6";
 const GMAIL_TOKEN: &str = "ya29_PLANTED_gmail_55aa";
 
 const FAKE: &str = r#"#!/bin/sh
@@ -49,13 +49,13 @@ impl SecretSource for Values {
     }
 }
 
-struct Rig {
+pub(crate) struct Rig {
     _dir: tempfile::TempDir,
     data: PathBuf,
-    broker: Broker,
+    pub(crate) broker: Broker,
 }
 
-fn rig() -> Rig {
+pub(crate) fn rig() -> Rig {
     let dir = tempfile::tempdir().expect("temp");
     let data = dir.path().join("data");
     std::fs::create_dir_all(&data).expect("data");
@@ -79,7 +79,14 @@ fn rig() -> Rig {
     }
 }
 
-fn share(broker: &Broker, id: &str, entry: &str, bot: &str, connector: &str, owner_only: bool) {
+pub(crate) fn share(
+    broker: &Broker,
+    id: &str,
+    entry: &str,
+    bot: &str,
+    connector: &str,
+    owner_only: bool,
+) {
     broker
         .change_book(|b: &mut SecretBook| {
             b.request_share(ShareRequest {
@@ -411,9 +418,9 @@ fn a_silent_connector_times_out_and_is_stopped() {
     assert!(gone(pid));
 }
 
-struct Tree {
-    cwd: HashMap<u32, PathBuf>,
-    parent: HashMap<u32, u32>,
+pub(crate) struct Tree {
+    pub(crate) cwd: HashMap<u32, PathBuf>,
+    pub(crate) parent: HashMap<u32, u32>,
 }
 
 impl Processes for Tree {
@@ -431,7 +438,7 @@ impl Processes for Tree {
     }
 }
 
-fn caller(pid: u32, tier: Tier) -> Caller {
+pub(crate) fn caller(pid: u32, tier: Tier) -> Caller {
     Caller {
         tier,
         client: ClientKind::Cli,

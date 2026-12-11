@@ -23,6 +23,13 @@ pub trait SecretSource: Send + Sync {
     fn exists(&self, entry: &str) -> bool {
         self.value(entry).map(wipe_string).is_some()
     }
+    fn ask_form(
+        &self,
+        _caller: &notchling_local_api::Caller,
+        _args: &Value,
+    ) -> Option<Result<Value, notchling_local_api::ApiError>> {
+        None
+    }
 }
 
 pub struct VaultSource(pub Arc<crate::vault_ops::VaultOps>);
@@ -39,6 +46,17 @@ impl SecretSource for VaultSource {
 
     fn exists(&self, entry: &str) -> bool {
         matches!(self.0.store().entry(entry), Ok(Some(_)))
+    }
+
+    fn ask_form(
+        &self,
+        caller: &notchling_local_api::Caller,
+        args: &Value,
+    ) -> Option<Result<Value, notchling_local_api::ApiError>> {
+        Some(
+            self.0
+                .call(caller, notchling_local_api::ops::VAULT_REQUEST, args),
+        )
     }
 }
 
@@ -135,6 +153,8 @@ pub struct Broker {
     deadline: Duration,
     book_lock: Mutex<()>,
     live: Mutex<HashMap<Key, Live>>,
+    pub(crate) runs: Mutex<HashMap<u32, RunCtx>>,
+    pub(crate) notices: std::sync::OnceLock<crate::bots_secret_notices::NoticeSink>,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -152,6 +172,8 @@ impl Broker {
             deadline: CALL_DEADLINE,
             book_lock: Mutex::new(()),
             live: Mutex::new(HashMap::new()),
+            runs: Mutex::new(HashMap::new()),
+            notices: std::sync::OnceLock::new(),
             now,
         }
     }
@@ -159,6 +181,10 @@ impl Broker {
     pub fn with_deadline(mut self, deadline: Duration) -> Broker {
         self.deadline = deadline;
         self
+    }
+
+    pub fn now_ms(&self) -> i64 {
+        (self.now)()
     }
 
     pub fn source(&self) -> &Arc<dyn SecretSource> {

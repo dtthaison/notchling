@@ -79,11 +79,14 @@ pub fn bind_brain(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
     };
     let procs = Procs::default();
     let prompts = layout.data_dir.join("bots").join("prompts");
-    personal.bind_spawner(Arc::new(DelegateBrain::new(
-        process_run(exe.clone(), TURN_TIMEOUT_SECS + 60),
-        procs.clone(),
-        prompts,
-    )));
+    personal.bind_spawner(Arc::new(
+        DelegateBrain::new(
+            process_run(exe.clone(), TURN_TIMEOUT_SECS + 60),
+            procs.clone(),
+            prompts,
+        )
+        .with_gateway(own_exe()),
+    ));
     personal.bind_killer(Arc::new(move |home: &std::path::Path| {
         procs.kill(&key_of(home))
     }));

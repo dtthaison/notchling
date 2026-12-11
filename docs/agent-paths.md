@@ -181,6 +181,12 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot digest <bot> [--day <YYYY-MM-DD>] [--org <organization>] [--json] [--socket <path>]` | `bots.digest` (agent) | none | 0 1 2 3 4 |
 | `notchling bot memory forget-episode <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.memory.episode.forget` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot routine on|off <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.routine.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot secret list [<bot>] [--entry <name>] [--org <organization>] [--json] [--socket <path>]` | `bots.secret.list` (agent) | none | 0 1 2 3 4 |
+| `notchling bot secret share <bot> <entry> --connector notion|gmail [--days <n>] [--machine <m>] [--org <organization>] [--json] [--socket <path>]` | `bots.secret.share.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot secret revoke <bot> [<entry>] [--machine <m>] [--org <organization>] [--json] [--socket <path>]` | `bots.secret.revoke` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot secret request <bot> <name> --connector notion|gmail [--org <organization>] [--json] [--socket <path>]` | `bots.secret.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot gateway` | `bots.connector.tools` (agent), `bots.connector.call` (agent) | none | 0 1 2 3 4 |
+| `notchling bot secret uses <entry> [--json] [--socket <path>]` | `vault.uses` (agent) | none | 0 1 2 3 4 |
 | `notchling bot reminders <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.reminders` (agent) | none | 0 1 2 3 4 |
 | `notchling bot remind <bot> <text> --at <ms> [--org <organization>] [--json] [--socket <path>]` | `bots.reminder.add` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot reminder cancel <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.reminder.cancel` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
@@ -284,6 +290,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `bots.memory.apply` | Change a bot's memory | The owner decides a bot's soul, memory and resume. |
 | `bots.skill.install` | Give a bot a skill | The owner decides a bot's soul, memory and resume. |
 | `bots.memory.undo` | Undo a bot's memory change | The owner decides a bot's soul, memory and resume. |
+| `bots.secret.share` | Let a bot use a secret | Values never reach an agent. |
 
 ## Internal
 

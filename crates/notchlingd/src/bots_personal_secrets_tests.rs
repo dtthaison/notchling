@@ -177,3 +177,100 @@ fn the_secret_ops_have_the_narrowest_tier() {
         .expect_err("no broker");
     assert_eq!(reason(&err), Some("broker_unavailable"));
 }
+
+struct Later {
+    values: std::sync::Mutex<HashMap<String, String>>,
+    forms: std::sync::Mutex<Vec<Value>>,
+    refuse: bool,
+}
+
+impl SecretSource for Later {
+    fn value(&self, entry: &str) -> Option<String> {
+        self.values.lock().expect("values").get(entry).cloned()
+    }
+    fn ask_form(&self, _caller: &Caller, args: &Value) -> Option<Result<Value, ApiError>> {
+        self.forms.lock().expect("forms").push(args.clone());
+        Some(match self.refuse {
+            true => Err(ApiError::bad_request("vault off")),
+            false => Ok(json!({"state": "pending"})),
+        })
+    }
+}
+
+fn later(refuse: bool) -> Arc<Later> {
+    Arc::new(Later {
+        values: std::sync::Mutex::new(HashMap::from([(
+            "notion-assistant".to_string(),
+            TOKEN.to_string(),
+        )])),
+        forms: std::sync::Mutex::new(Vec::new()),
+        refuse,
+    })
+}
+
+fn with_source(dir: &std::path::Path, source: Arc<Later>) -> Arc<Broker> {
+    Arc::new(Broker::new(
+        dir.join("bots").join("secrets.json"),
+        source,
+        Arc::new(PinnedLauncher),
+        Arc::new(|| 1_000),
+    ))
+}
+
+fn ask_own(ops: &Arc<PersonalOps>, name: &str) -> Result<Value, ApiError> {
+    ops.call(
+        &app(),
+        ops::BOTS_SECRET_REQUEST,
+        &json!({"bot": "assistant", "name": name, "connector": "notion"}),
+    )
+}
+
+fn list_of(ops: &Arc<PersonalOps>) -> Value {
+    ops.call(&app(), ops::BOTS_SECRET_LIST, &json!({"bot": "assistant"}))
+        .expect("list")
+}
+
+#[test]
+fn a_bot_asks_for_its_own_secret_on_the_vault_form_and_keeps_it_until_revoked() {
+    let r = root();
+    let (spawn, _jobs) = held();
+    let ops = installed(&r.0, spawn);
+    let source = later(false);
+    ops.bind_broker(with_source(&r.0, source.clone()));
+    let asked = ask_own(&ops, "notion-bot").expect("asked");
+    assert!(asked["request"]
+        .as_str()
+        .is_some_and(|id| id.starts_with("own-")));
+    let forms = source.forms.lock().expect("forms").clone();
+    assert_eq!(forms.len(), 1);
+    assert_eq!(forms[0]["name"], "notion-bot");
+    let before = list_of(&ops);
+    assert_eq!(before["rules"].as_array().map(Vec::len), Some(0));
+    assert_eq!(before["owned"], json!(["notion-bot"]));
+    source
+        .values
+        .lock()
+        .expect("values")
+        .insert("notion-bot".into(), "ntn_saved_by_user_42".into());
+    let after = list_of(&ops);
+    let rules = after["rules"].as_array().expect("rules");
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0]["entry"], "notion-bot");
+    assert!(rules[0]["until_ms"].is_null());
+    assert!(!after.to_string().contains("ntn_saved_by_user_42"));
+    let taken = ask_own(&ops, "notion-assistant").expect_err("taken");
+    assert_eq!(reason(&taken), Some("secret_name_taken"));
+    assert_eq!(ops.spec(ops::BOTS_SECRET_REQUEST), Some(OpSpec::AGENT_ACTS));
+}
+
+#[test]
+fn a_refused_form_leaves_no_claim_behind() {
+    let r = root();
+    let (spawn, _jobs) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_broker(with_source(&r.0, later(true)));
+    assert!(ask_own(&ops, "notion-bot").is_err());
+    let list = list_of(&ops);
+    assert_eq!(list["owned"], json!([]));
+    assert_eq!(list["pending"], json!([]));
+}
