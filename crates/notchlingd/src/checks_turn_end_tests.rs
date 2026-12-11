@@ -431,3 +431,97 @@ fn a_codex_turn_shorter_than_a_look_is_still_gated() {
     assert_eq!(ended[0].row, "codex:c1");
     assert!(r.checks.turn_tick(&mut watch, &mut marks, &row).is_empty());
 }
+
+fn codex_rows(paths: &[PathBuf]) -> Vec<notchling_engine::sessions::Agent> {
+    paths
+        .iter()
+        .filter_map(|p| notchling_engine::tools::codex::list::session(p))
+        .collect()
+}
+
+fn rollout(dir: &std::path::Path, id: &str, body: &str) -> PathBuf {
+    let path = dir.join(format!("rollout-{id}.jsonl"));
+    let meta = META.replace("\"c1\"", &format!("\"{id}\""));
+    std::fs::write(&path, format!("{meta}\n{body}")).unwrap();
+    path
+}
+
+fn append(path: &std::path::Path, text: &str) {
+    let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+    std::io::Write::write_all(&mut file, text.as_bytes()).unwrap();
+}
+
+#[test]
+fn marks_of_listed_rows_are_kept_past_the_old_cap_and_gone_rows_are_dropped() {
+    let r = bare("marks-cap");
+    let paths: Vec<PathBuf> = (0..300)
+        .map(|n| {
+            rollout(
+                &r.dir,
+                &format!("m{n}"),
+                &format!("{STARTED}\n{COMPLETE}\n"),
+            )
+        })
+        .collect();
+    let rows = codex_rows(&paths);
+    assert_eq!(rows.len(), 300);
+    let mut marks = TurnMarks::default();
+    assert_eq!(marks.update(&rows).len(), 300);
+    assert_eq!(marks.tracked(), 300);
+    assert_eq!(marks.update(&rows[..10]).len(), 10);
+    assert_eq!(marks.tracked(), 10);
+}
+
+#[test]
+fn a_turn_end_line_written_in_two_parts_is_still_seen() {
+    let r = bare("half-line");
+    let path = rollout(&r.dir, "h1", &format!("{STARTED}\n"));
+    let rows = || codex_rows(std::slice::from_ref(&path));
+    let mut marks = TurnMarks::default();
+    assert!(marks.update(&rows()).is_empty());
+    let cut = COMPLETE.len() - 8;
+    append(&path, &COMPLETE[..cut]);
+    assert!(marks.update(&rows()).is_empty());
+    append(&path, &format!("{}\n", &COMPLETE[cut..]));
+    let seen = marks.update(&rows());
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(!seen.values().next().unwrap().aborted);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn stuck_replies_are_capped_and_a_late_one_still_counts_as_sent() {
+    let r = bare("stuck");
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c = calls.clone();
+    r.checks.link_feed(Arc::new(move |_, _| {
+        c.fetch_add(1, Ordering::SeqCst);
+        let _ = gate.lock().unwrap().recv();
+        Ok(())
+    }));
+    r.checks.link_feed_wait(Duration::from_millis(50));
+    r.set(json!({"on": true, "feedback": {"codex": true}}))
+        .unwrap();
+    approve(&r);
+    let cap = crate::checks_turn_end::MAX_FEEDING;
+    for n in 0..cap + 2 {
+        assert_eq!(
+            r.turn(&format!("codex:s{n}")).unwrap()["gate"]["verdict"],
+            "block"
+        );
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while calls.load(Ordering::SeqCst) < cap && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), cap);
+    assert!(r.checks.gate.fed.lock().unwrap().is_empty());
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while r.checks.gate.fed.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(r.checks.gate.fed.lock().unwrap().len(), 1);
+}

@@ -51,7 +51,8 @@ pub struct Gate {
     pub(crate) turn_tokens: OnceLock<crate::checks_turn_end::TurnTokens>,
     pub(crate) idle: OnceLock<crate::checks_turn_end::Idle>,
     pub(crate) feed_wait: OnceLock<Duration>,
-    pub(crate) fed: Mutex<std::collections::HashSet<String>>,
+    pub(crate) fed: Arc<Mutex<std::collections::HashSet<String>>>,
+    pub(crate) feeding: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) saved: Option<SavedStore>,
 }
 

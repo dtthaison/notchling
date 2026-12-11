@@ -8,7 +8,7 @@ use notchling_engine::checks::turn_end::{
 use notchling_engine::sessions::Agent;
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, Weak};
@@ -18,7 +18,8 @@ pub const WATCH_EVERY: Duration = Duration::from_secs(3);
 pub const MAX_TURN_RUNS: usize = 8;
 pub const MAX_FED: usize = 512;
 pub const MAX_PENDING: usize = 64;
-pub const MAX_MARKS: usize = 256;
+pub const MAX_MARKS: usize = notchling_engine::checks::turn_end::MAX_WATCHED;
+pub const MAX_FEEDING: usize = 4;
 pub const FEED_WAIT: Duration = Duration::from_secs(10);
 pub const TAIL_BYTES: u64 = 262_144;
 const FEEDBACK_ERROR: &str = "feedback is {\"codex\" or \"antigravity\": true or false}";
@@ -49,6 +50,14 @@ pub fn set_feedback(gate: &mut ProjectGate, arg: Option<&Value>) -> Result<(), A
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn mark_fed(fed: &Mutex<HashSet<String>>, row: String) {
+    let mut fed = lock(fed);
+    if fed.len() >= MAX_FED {
+        fed.clear();
+    }
+    fed.insert(row);
 }
 
 pub struct Slot(Arc<AtomicUsize>);
@@ -113,28 +122,35 @@ impl TurnMarks {
         file.seek(SeekFrom::Start(from)).ok()?;
         let mut bytes = Vec::new();
         file.take(len - from).read_to_end(&mut bytes).ok()?;
-        let mark = match last_turn_end(&bytes) {
+        let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let mark = match last_turn_end(&bytes[..whole]) {
             Some((at, aborted)) => Some(Mark {
                 at: from + at as u64,
                 aborted,
             }),
             None => mark,
         };
-        if self.files.len() >= MAX_MARKS && !self.files.contains_key(path) {
-            self.files.clear();
+        if self.files.len() < MAX_MARKS || self.files.contains_key(path) {
+            self.files
+                .insert(path.to_path_buf(), (from + whole as u64, mark));
         }
-        self.files.insert(path.to_path_buf(), (len, mark));
         mark
     }
 
+    pub fn tracked(&self) -> usize {
+        self.files.len()
+    }
+
     pub fn update(&mut self, agents: &[Agent]) -> BTreeMap<String, Mark> {
-        agents
+        let rows: Vec<(&str, &Path)> = agents
             .iter()
             .filter(|a| TurnTool::of(&a.id) == Some(TurnTool::Codex) && a.node.is_none())
-            .filter_map(|a| {
-                let path = a.transcript_path.as_deref()?;
-                Some((a.id.clone(), self.look(Path::new(path))?))
-            })
+            .filter_map(|a| Some((a.id.as_str(), Path::new(a.transcript_path.as_deref()?))))
+            .collect();
+        let listed: HashSet<&Path> = rows.iter().map(|(_, path)| *path).collect();
+        self.files.retain(|path, _| listed.contains(path.as_path()));
+        rows.into_iter()
+            .filter_map(|(id, path)| Some((id.to_string(), self.look(path)?)))
             .collect()
     }
 }
@@ -228,24 +244,29 @@ impl ChecksOps {
         if !idle(session) {
             return;
         }
+        let feeding = self.gate.feeding.clone();
+        if feeding.fetch_add(1, Ordering::SeqCst) >= MAX_FEEDING {
+            feeding.fetch_sub(1, Ordering::SeqCst);
+            return;
+        }
+        let slot = Slot(feeding);
         let (tx, rx) = mpsc::channel();
         let (feed, row, text) = (feed.clone(), session.to_string(), feedback_text(reason));
+        let fed = self.gate.fed.clone();
         let spawned = std::thread::Builder::new()
             .name("checks-turn-feed".to_string())
             .spawn(move || {
-                let _ = tx.send(feed(&row, &text));
+                let _slot = slot;
+                if feed(&row, &text).is_ok() {
+                    mark_fed(&fed, row);
+                }
+                let _ = tx.send(());
             });
         if spawned.is_err() {
             return;
         }
         let wait = self.gate.feed_wait.get().copied().unwrap_or(FEED_WAIT);
-        if let Ok(Ok(())) = rx.recv_timeout(wait) {
-            let mut fed = lock(&self.gate.fed);
-            if fed.len() >= MAX_FED {
-                fed.clear();
-            }
-            fed.insert(session.to_string());
-        }
+        let _ = rx.recv_timeout(wait);
     }
 
     fn record_fix(&self, project: &str, session: &str) {
