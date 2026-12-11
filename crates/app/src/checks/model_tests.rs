@@ -197,8 +197,10 @@ fn upgrade_rows_merge_fitting_jobs_with_their_runs() {
         .clone();
     assert!(!carded.startable);
     assert!(carded.waiting);
-    let mut polled = ChecksModel::default();
-    polled.upgrades = vec![again("asked")];
+    let mut polled = ChecksModel {
+        upgrades: vec![again("asked")],
+        ..Default::default()
+    };
     assert!(!polled.upgrades_moving());
     polled.upgrades = vec![carded, again("failed")];
     assert!(polled.upgrades_moving());
