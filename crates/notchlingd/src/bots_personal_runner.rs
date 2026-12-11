@@ -219,8 +219,10 @@ pub fn taint(read_web: bool) -> Vec<String> {
 }
 
 pub fn marks_of(fetched: Option<&Fetched>, home: &BotHome, turns: &[Turn]) -> Vec<String> {
+    let ids: Vec<&str> = turns.iter().map(|t| t.id.as_str()).collect();
+    let mut marks = notchling_engine::bots::personal::recall::Recall::new(home).read_marks(&ids);
     let Some(f) = fetched else {
-        return Vec::new();
+        return marks;
     };
     let may_have_read = turns.iter().any(|t| {
         t.session
@@ -228,7 +230,10 @@ pub fn marks_of(fetched: Option<&Fetched>, home: &BotHome, turns: &[Turn]) -> Ve
             .and_then(|s| f(home.root(), s))
             .is_none_or(|links| !links.is_empty())
     });
-    taint(may_have_read)
+    marks.extend(taint(may_have_read));
+    marks.sort();
+    marks.dedup();
+    marks
 }
 
 pub fn issue_line(issue: &check_kit::CheckIssue) -> String {

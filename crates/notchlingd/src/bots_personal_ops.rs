@@ -69,6 +69,7 @@ pub struct PersonalOps {
     skill_home: OnceLock<PathBuf>,
     notify: OnceLock<runner::Notify>,
     fetched: OnceLock<runner::Fetched>,
+    recall: OnceLock<recall_ops::RecallSource>,
 }
 
 fn refused(e: &PersonalError) -> ApiError {
@@ -188,6 +189,7 @@ impl PersonalOps {
             skill_home: OnceLock::new(),
             notify: OnceLock::new(),
             fetched: OnceLock::new(),
+            recall: OnceLock::new(),
         })
     }
 
@@ -554,6 +556,7 @@ impl PersonalOps {
             }
         };
         drop(held);
+        let turn = self.auto_recall(&home, &conv, turn);
         let spawner = self.spawner();
         let clock = self.now.clone();
         let bot = home.bot().to_string();
@@ -975,6 +978,9 @@ mod more;
 
 #[path = "bots_personal_routines.rs"]
 mod routines_ops;
+
+#[path = "bots_personal_recall.rs"]
+mod recall_ops;
 
 #[path = "bots_personal_runner.rs"]
 pub mod runner;

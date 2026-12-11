@@ -74,6 +74,14 @@ pub(super) fn drive(
     }
 }
 
+fn notes(
+    home: &BotHome,
+    c: &notchling_engine::bots::personal::turns::Conversation,
+    turn: &Turn,
+) -> String {
+    notchling_engine::bots::personal::threads::Threads::new(home).frame(&c.chat_of(turn))
+}
+
 fn run_turn(
     conv: &Shared,
     spawner: &dyn Spawner,
@@ -89,10 +97,10 @@ fn run_turn(
         {
             match c.plan_in(turn, turn.pick.as_ref().and_then(|p| p.window)) {
                 SessionPlan::Resume(s) => (turn.sent.clone(), Some(s)),
-                SessionPlan::Fresh => (turn.sent.clone(), None),
+                SessionPlan::Fresh => (format!("{}{}", notes(home, &c, turn), turn.sent), None),
                 SessionPlan::Rebuild { prompt, note, .. } => {
                     let _ = c.mark(&turn.id, note);
-                    (prompt, None)
+                    (format!("{}{prompt}", notes(home, &c, turn)), None)
                 }
             }
         }

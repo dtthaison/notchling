@@ -438,7 +438,7 @@ impl Recall {
 
     pub fn note_read(&self, run: &str, marks: &[String], at: i64) -> Result<(), RecallError> {
         let marks = clean_marks(marks);
-        if marks.is_empty() || run.is_empty() {
+        if run.is_empty() {
             return Ok(());
         }
         std::fs::create_dir_all(&self.dir)?;
@@ -454,6 +454,15 @@ impl Recall {
         let line = serde_json::to_string(&row).map_err(|e| RecallError::Io(e.to_string()))?;
         writeln!(f, "{line}")?;
         Ok(())
+    }
+
+    pub fn searches(&self, run: &str) -> usize {
+        std::fs::read_to_string(self.dir.join(READS_FILE))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<ReadRow>(l).ok())
+            .filter(|r| r.run == run)
+            .count()
     }
 
     pub fn read_marks(&self, runs: &[&str]) -> Vec<String> {

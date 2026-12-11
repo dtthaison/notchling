@@ -166,6 +166,23 @@ impl Conversation {
         rebuild(prior, turn, budget, REBUILT_NOTE)
     }
 
+    pub fn chat_of(&self, turn: &Turn) -> String {
+        self.prior(turn)
+            .first()
+            .map(|t| t.id.clone())
+            .unwrap_or_else(|| turn.id.clone())
+    }
+
+    pub fn preface(&mut self, id: &str, text: &str) -> Result<Turn, TurnError> {
+        let mut t = self.get(id).cloned().ok_or(TurnError::NotFound)?;
+        if text.trim().is_empty() {
+            return Ok(t);
+        }
+        t.sent = format!("{text}\n{}", t.sent);
+        self.save(t.clone())?;
+        Ok(t)
+    }
+
     pub fn mark(&mut self, id: &str, note: &str) -> Result<Turn, TurnError> {
         let mut t = self.get(id).cloned().ok_or(TurnError::NotFound)?;
         t.note = Some(note.to_string());

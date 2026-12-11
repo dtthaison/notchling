@@ -220,6 +220,26 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             args["id"] = json!(id);
             Ok(Plan::Call(ops::BOTS_MEMORY_EPISODE_GET, args))
         }
+        ["memory", "search", bot, text @ ..] if !text.is_empty() => {
+            let mut args = with(personal(scanned, bot), scanned, "run", "run");
+            args["query"] = json!(text.join(" "));
+            if let Some(since) = number(scanned, "since")? {
+                args["since"] = json!(since);
+            }
+            Ok(Plan::Call(ops::BOTS_MEMORY_SEARCH, args))
+        }
+        ["memory", "rebuild", bot] => {
+            Ok(Plan::Call(ops::BOTS_MEMORY_REBUILD, personal(scanned, bot)))
+        }
+        ["memory", "notes", "set", bot, text @ ..] => {
+            let mut args = with(personal(scanned, bot), scanned, "chat", "chat");
+            args["text"] = json!(text.join(" "));
+            Ok(Plan::Call(ops::BOTS_MEMORY_NOTES_SET, args))
+        }
+        ["memory", "notes", bot] => Ok(Plan::Call(
+            ops::BOTS_MEMORY_NOTES,
+            with(personal(scanned, bot), scanned, "chat", "chat"),
+        )),
         ["memory", "forget-episode", bot, id] => {
             let mut args = personal(scanned, bot);
             args["id"] = json!(id);
