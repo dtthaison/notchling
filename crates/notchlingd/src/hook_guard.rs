@@ -87,7 +87,7 @@ fn answer(
 }
 
 #[cfg(unix)]
-fn write_stdout(text: &[u8], deadline: Instant) {
+pub(crate) fn write_stdout(text: &[u8], deadline: Instant) {
     let Some(left) = deadline.checked_duration_since(Instant::now()) else {
         return;
     };
@@ -109,15 +109,15 @@ fn write_nonblocking(text: &[u8], deadline: Instant) {
 }
 
 #[cfg(not(unix))]
-fn write_stdout(_text: &[u8], _deadline: Instant) {}
+pub(crate) fn write_stdout(_text: &[u8], _deadline: Instant) {}
 
 #[cfg(unix)]
-fn read_stdin(limit: Duration) -> Option<Vec<u8>> {
+pub(crate) fn read_stdin(limit: Duration) -> Option<Vec<u8>> {
     read_fd_within(0, limit, MAX_INPUT + 1).filter(|input| input.len() as u64 <= MAX_INPUT)
 }
 
 #[cfg(not(unix))]
-fn read_stdin(_limit: Duration) -> Option<Vec<u8>> {
+pub(crate) fn read_stdin(_limit: Duration) -> Option<Vec<u8>> {
     None
 }
 

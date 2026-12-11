@@ -199,6 +199,7 @@ impl InstallOps {
                 prompt: Want::Leave,
                 pages: Want::Leave,
                 guard: Want::Remove,
+                gate: Want::Leave,
                 skills: Vec::new(),
                 with_swift_hooks: true,
             };

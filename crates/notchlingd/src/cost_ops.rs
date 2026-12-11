@@ -57,7 +57,10 @@ impl CostSetup {
         match &self.cache_data {
             Some(data) => Ledger::open(&data.join("daemon").join(FILE), roots, catalog)
                 .ok()
-                .map(|l| l.with_guard_dir(data.join(notchling_engine::guard::DIR))),
+                .map(|l| {
+                    l.with_guard_dir(data.join(notchling_engine::guard::DIR))
+                        .with_guard_sink(crate::checks_mistakes::guard_sink(data.clone()))
+                }),
             None => Ledger::in_memory(roots, catalog).ok(),
         }
     }

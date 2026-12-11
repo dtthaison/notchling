@@ -1,0 +1,205 @@
+use crate::contract::{self, Failure};
+use notchling_local_api::ops;
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub const USAGE: &str = "Usage: notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]\n       notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--json] [--socket <path>]\n       notchling checks gate pause|resume --session <id> [--json] [--socket <path>]";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Args {
+    pub op: &'static str,
+    pub body: Value,
+    pub json: bool,
+    pub socket: Option<PathBuf>,
+}
+
+fn usage() -> String {
+    USAGE.to_string()
+}
+
+pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
+    let mut rest = args.iter().peekable();
+    let verb = match rest.peek().map(|s| s.as_str()) {
+        Some(v @ ("status" | "on" | "off" | "pause" | "resume")) => {
+            rest.next();
+            v
+        }
+        _ => "status",
+    };
+    let op = match verb {
+        "on" | "off" => ops::CHECKS_GATE_SET,
+        "pause" | "resume" => ops::CHECKS_GATE_PAUSE,
+        _ => ops::CHECKS_GATE_STATUS,
+    };
+    let mut body = json!({});
+    let mut json_out = false;
+    let mut socket = None;
+    let mut path: Option<PathBuf> = None;
+    while let Some(arg) = rest.next() {
+        let mut value = || rest.next().cloned().ok_or_else(usage);
+        match arg.as_str() {
+            "--json" => json_out = true,
+            "--socket" => socket = Some(PathBuf::from(value()?)),
+            "--session" if op != ops::CHECKS_GATE_SET => body["session"] = json!(value()?),
+            "--retries" if op == ops::CHECKS_GATE_SET => {
+                let n: u64 = value()?.parse().map_err(|_| usage())?;
+                body["maxRetries"] = json!(n);
+            }
+            "--on-timeout" if op == ops::CHECKS_GATE_SET => body["onTimeout"] = json!(value()?),
+            flag if flag.starts_with("--") => return Err(usage()),
+            word if path.is_none() && op != ops::CHECKS_GATE_PAUSE => {
+                let p = Path::new(word);
+                path = Some(if p.is_absolute() {
+                    p.to_path_buf()
+                } else {
+                    cwd.join(p)
+                });
+            }
+            _ => return Err(usage()),
+        }
+    }
+    match op {
+        ops::CHECKS_GATE_SET => {
+            body["on"] = json!(verb == "on");
+            body["path"] = json!(path
+                .unwrap_or_else(|| cwd.to_path_buf())
+                .display()
+                .to_string());
+        }
+        ops::CHECKS_GATE_PAUSE => {
+            if body.get("session").is_none() {
+                return Err(usage());
+            }
+            body["paused"] = json!(verb == "pause");
+        }
+        _ => {
+            if let Some(path) = path {
+                body["path"] = json!(path.display().to_string());
+            }
+        }
+    }
+    Ok(Args {
+        op,
+        body,
+        json: json_out,
+        socket,
+    })
+}
+
+fn row_text(row: &Value) -> String {
+    format!(
+        "{}  {}  retries {}  on timeout {}",
+        row["project"].as_str().unwrap_or("?"),
+        if row["on"] == json!(true) {
+            "on"
+        } else {
+            "off"
+        },
+        row["maxRetries"],
+        row["onTimeout"].as_str().unwrap_or("pass"),
+    )
+}
+
+pub fn text_for(op: &str, reply: &Value) -> String {
+    match op {
+        ops::CHECKS_GATE_SET => row_text(&reply["project"]),
+        ops::CHECKS_GATE_PAUSE => format!(
+            "Gate {} for {}.",
+            if reply["paused"] == json!(true) {
+                "paused"
+            } else {
+                "resumed"
+            },
+            reply["session"].as_str().unwrap_or("?")
+        ),
+        _ => {
+            let mut lines: Vec<String> = reply["projects"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(row_text)
+                .collect();
+            if lines.is_empty() {
+                lines.push("Gate on Stop is off for every project.".to_string());
+            }
+            for last in reply["last"].as_array().into_iter().flatten() {
+                lines.push(format!(
+                    "  {}  {}  {}",
+                    last["at"].as_str().unwrap_or(""),
+                    last["verdict"].as_str().unwrap_or("?"),
+                    last["reason"]
+                        .as_str()
+                        .or_else(|| last["why"].as_str())
+                        .unwrap_or("")
+                ));
+            }
+            lines.join("\n")
+        }
+    }
+}
+
+pub fn run(args: &[String]) -> i32 {
+    let json_out = contract::wants_json(args);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let parsed = match parse(args, &cwd) {
+        Ok(p) => p,
+        Err(m) => return Failure::usage(m).report(json_out),
+    };
+    let mut client = match contract::connect(parsed.socket.as_deref()) {
+        Ok(c) => c,
+        Err(failure) => return failure.report(json_out),
+    };
+    match contract::call(&mut client, parsed.op, parsed.body.clone()) {
+        Ok(reply) => {
+            let shown = if parsed.json {
+                contract::pretty(&reply)
+            } else {
+                text_for(parsed.op, &reply)
+            };
+            let _ = writeln!(std::io::stdout(), "{shown}");
+            contract::OK
+        }
+        Err(failure) => failure.report(json_out),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(args: &[&str]) -> Result<Args, String> {
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        parse(&args, Path::new("/work"))
+    }
+
+    #[test]
+    fn status_is_the_default() {
+        let a = p(&[]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_GATE_STATUS);
+        assert_eq!(a.body, json!({}));
+        let a = p(&["status", "--session", "s1", "--json"]).unwrap();
+        assert_eq!(a.body, json!({"session": "s1"}));
+        assert!(a.json);
+    }
+
+    #[test]
+    fn on_and_off_name_the_project() {
+        let a = p(&["on", "--retries", "2", "--on-timeout", "block"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_GATE_SET);
+        assert_eq!(
+            a.body,
+            json!({"on": true, "path": "/work", "maxRetries": 2, "onTimeout": "block"})
+        );
+        let a = p(&["off", "/elsewhere"]).unwrap();
+        assert_eq!(a.body, json!({"on": false, "path": "/elsewhere"}));
+    }
+
+    #[test]
+    fn pause_needs_a_session() {
+        assert!(p(&["pause"]).is_err());
+        let a = p(&["resume", "--session", "s1"]).unwrap();
+        assert_eq!(a.body, json!({"session": "s1", "paused": false}));
+        assert!(p(&["on", "--session", "s1"]).is_err());
+    }
+}

@@ -31,6 +31,68 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .parse_only("only the user approves"),
         ex(
             GENERAL,
+            "checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]",
+        )
+        .sub("[status]", "status")
+        .sub("[<path>]", "")
+        .sub("[--session <id>]", "--session s1")
+        .parse_only("it reads the gate's data folder"),
+        ex(
+            GENERAL,
+            "checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--json] [--socket <path>]",
+        )
+        .sub("on|off", "on")
+        .sub("[<path>]", "")
+        .sub("[--retries <1-5>]", "--retries 3")
+        .sub("[--on-timeout pass|block]", "--on-timeout pass")
+        .parse_only("only the user turns the gate on"),
+        ex(
+            GENERAL,
+            "checks gate pause|resume --session <id> [--json] [--socket <path>]",
+        )
+        .sub("pause|resume", "pause")
+        .sub("<id>", "s1")
+        .parse_only("only the user pauses the gate"),
+        ex(
+            GENERAL,
+            "checks mistakes [list] [<path>] [--fingerprint <fp>] [--json] [--socket <path>]",
+        )
+        .sub("[list]", "list")
+        .sub("[<path>]", "")
+        .sub("[--fingerprint <fp>]", "")
+        .parse_only("it reads the ledger's data folder"),
+        ex(
+            GENERAL,
+            "checks mistakes propose <fp> [<path>] [--json] [--socket <path>]",
+        )
+        .sub("<fp>", "clippy:needless_borrow")
+        .sub("[<path>]", "")
+        .parse_only("it raises an Inbox card"),
+        ex(
+            GENERAL,
+            "checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] [--tool <t> --code <c>] [--test <name>] [--job <job> [--step <step>]] [--guard-rule <id>] [--category <c> [--rule <id>]] [--line <text>] [--json] [--socket <path>]",
+        )
+        .sub("[<path>]", "")
+        .sub("gate|ci|review|guard", "review")
+        .sub("[--session <id>]", "--session s1")
+        .sub("[--tool <t> --code <c>]", "")
+        .sub("[--test <name>]", "")
+        .sub("[--job <job> [--step <step>]]", "")
+        .sub("[--guard-rule <id>]", "")
+        .sub("[--category <c> [--rule <id>]]", "--category style")
+        .sub("[--line <text>]", "")
+        .parse_only("it writes the ledger"),
+        ex(
+            GENERAL,
+            "checks mistakes write|not-now|never|ruled <fp> [<path>] [--tool <t>] [--rule <id>] [--json] [--socket <path>]",
+        )
+        .sub("write|not-now|never|ruled", "never")
+        .sub("<fp>", "clippy:needless_borrow")
+        .sub("[<path>]", "")
+        .sub("[--rule <id>]", "")
+        .parse_only("only the user answers the card"),
+        ex(
+            GENERAL,
             "checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
         )
         .sub("[<path>]", "")

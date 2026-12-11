@@ -42,6 +42,48 @@ pub struct ChecksModel {
     pub chosen: Option<String>,
     pub load: Load,
     pub scanning: bool,
+    pub gate_on: std::collections::BTreeSet<String>,
+    pub gate_retries: std::collections::BTreeMap<String, u32>,
+    pub slot: Option<bool>,
+    pub gate_busy: bool,
+    pub mistakes: Vec<MistakeRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MistakeRow {
+    pub project: String,
+    pub fingerprint: String,
+    pub line: String,
+    pub dot: Dot,
+}
+
+pub fn mistake_state(state: &str) -> &'static str {
+    match state {
+        "proposed" => t::settings::checks_mistakes_proposed(),
+        "accepted" => t::settings::checks_mistakes_accepted(),
+        "ruled" => t::settings::checks_mistakes_ruled(),
+        "declined" => t::settings::checks_mistakes_declined(),
+        "never" => t::settings::checks_mistakes_never(),
+        _ => t::settings::checks_mistakes_seen(),
+    }
+}
+
+pub fn mistake_row(row: &Value) -> Option<MistakeRow> {
+    let num = |key: &str| row.get(key).and_then(Value::as_i64).unwrap_or(0);
+    let state = row.get("state").and_then(Value::as_str).unwrap_or("seen");
+    let count = t::settings::checks_mistakes_count(num("count"), num("threshold"), num("sessions"));
+    let dot = match state {
+        "proposed" | "accepted" => Dot::Partial,
+        "ruled" => Dot::Good,
+        "seen" if num("count") >= num("threshold") => Dot::Missing,
+        _ => Dot::Muted,
+    };
+    Some(MistakeRow {
+        project: row.get("project")?.as_str()?.to_owned(),
+        fingerprint: row.get("fingerprint")?.as_str()?.to_owned(),
+        line: t::settings::checks_mistakes_line(&count, mistake_state(state)),
+        dot,
+    })
 }
 
 pub fn layer_title(layer: Layer) -> &'static str {
@@ -245,5 +287,99 @@ impl ChecksModel {
 
     pub fn projects(&self) -> Vec<String> {
         self.cards.iter().map(|c| c.project.clone()).collect()
+    }
+
+    fn gate_row(&mut self, row: &Value) {
+        let Some(project) = row.get("project").and_then(Value::as_str) else {
+            return;
+        };
+        if let Some(retries) = row
+            .get("maxRetries")
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+        {
+            self.gate_retries.insert(project.to_owned(), retries);
+        }
+        if row.get("on").and_then(Value::as_bool) == Some(true) {
+            self.gate_on.insert(project.to_owned());
+        } else {
+            self.gate_on.remove(project);
+        }
+    }
+
+    pub fn set_gate(&mut self, reply: &Value) {
+        self.gate_on.clear();
+        for row in reply
+            .get("projects")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            self.gate_row(row);
+        }
+        self.slot = reply.get("slot").and_then(Value::as_bool);
+    }
+
+    pub fn gated(&mut self, reply: Result<Value, String>) {
+        self.gate_busy = false;
+        match reply {
+            Ok(reply) => {
+                if let Some(row) = reply.get("project") {
+                    self.gate_row(row);
+                }
+                if let Some(slot) = reply.get("slot").and_then(Value::as_bool) {
+                    self.slot = Some(slot);
+                }
+            }
+            Err(why) => self.load = Load::Failed(why),
+        }
+    }
+
+    pub fn gate_platform_note(unix: bool) -> Option<&'static str> {
+        (!unix).then(t::settings::checks_gate_unix_only)
+    }
+
+    pub fn gate_intro(&self) -> String {
+        let retries = self
+            .chosen
+            .as_deref()
+            .and_then(|project| self.gate_retries.get(project).copied())
+            .unwrap_or(notchling_engine::checks::gate::MAX_RETRIES);
+        t::settings::checks_gate_intro(retries)
+    }
+
+    pub fn gate_is_on(&self, project: &str) -> bool {
+        self.gate_on.contains(project)
+    }
+
+    pub fn begin_gate(&mut self) -> Option<(String, bool)> {
+        if self.gate_busy {
+            return None;
+        }
+        let project = self.chosen.clone()?;
+        self.gate_busy = true;
+        let on = !self.gate_is_on(&project);
+        Some((project, on))
+    }
+
+    pub fn needs_slot(&self) -> bool {
+        self.slot == Some(false) && !self.gate_on.is_empty()
+    }
+
+    pub fn set_mistakes(&mut self, reply: &Value) {
+        self.mistakes = reply
+            .get("mistakes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(mistake_row)
+            .collect();
+    }
+
+    pub fn mistakes_of(&self, project: &str) -> Vec<&MistakeRow> {
+        self.mistakes
+            .iter()
+            .filter(|m| m.project == project)
+            .collect()
     }
 }

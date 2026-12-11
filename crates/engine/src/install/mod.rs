@@ -15,7 +15,8 @@ pub use file::{
     apply, apply_expecting, before_hash, load, plan, text_hash, Applied, FileError, FilePlan, State,
 };
 pub use hooks::{
-    detect, plan_hooks, Category, Found, HookPlan, Refused, Slot, Want, Wanted, SLOTS,
+    detect, gate_slot_present, plan_hooks, Category, Found, HookPlan, Refused, Slot, Want, Wanted,
+    SLOTS,
 };
 pub use skills::{
     apply_skills, apply_skills_only, part_id, plan_skills, rendered, skill_texts, Action, Only,
@@ -25,6 +26,7 @@ pub use skills::{
 pub const PROMPT_HOOKS: &str = "prompt_hooks";
 pub const PAGE_HOOKS: &str = "page_hooks";
 pub const GUARD_HOOKS: &str = "guard_hooks";
+pub const GATE_HOOKS: &str = "gate_hooks";
 pub const VAULT_SKILL: &str = "notchling-vault";
 
 #[cfg(test)]
@@ -37,6 +39,8 @@ mod fence_slot_tests;
 mod file_tests;
 #[cfg(test)]
 mod fuzz_tests;
+#[cfg(test)]
+mod gate_slot_tests;
 #[cfg(test)]
 mod hooks_tests;
 #[cfg(test)]

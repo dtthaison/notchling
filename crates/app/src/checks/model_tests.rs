@@ -1,3 +1,4 @@
+use notchling_locale as t;
 use serde_json::json;
 
 use super::model::*;
@@ -74,4 +75,80 @@ fn a_failed_scan_says_why_and_an_empty_reply_chooses_nothing() {
     assert_eq!(empty.load, Load::Ready);
     assert!(empty.chosen.is_none());
     assert!(empty.begin_scan().is_none());
+}
+
+#[test]
+fn the_gate_is_off_until_turned_on_and_one_flip_at_a_time() {
+    let mut model = renders::model();
+    let project = model.chosen.clone().unwrap_or_default();
+    model.set_gate(&json!({"projects": [], "slot": false}));
+    assert!(!model.gate_is_on(&project));
+    assert!(!model.needs_slot());
+    assert_eq!(model.begin_gate(), Some((project.clone(), true)));
+    assert!(model.begin_gate().is_none());
+    model.gated(Ok(
+        json!({"project": {"project": project, "on": true}, "slot": false}),
+    ));
+    assert!(model.gate_is_on(&project));
+    assert!(model.needs_slot());
+    assert_eq!(model.begin_gate(), Some((project.clone(), false)));
+    model.gated(Ok(json!({"project": {"project": project, "on": false}})));
+    assert!(!model.gate_is_on(&project));
+    assert!(!model.needs_slot());
+}
+
+#[test]
+fn off_unix_the_gate_card_says_it_works_on_macos_and_linux_only() {
+    assert_eq!(ChecksModel::gate_platform_note(true), None);
+    assert_eq!(
+        ChecksModel::gate_platform_note(false),
+        Some(t::settings::checks_gate_unix_only())
+    );
+}
+
+#[test]
+fn the_gate_intro_names_the_projects_own_retries() {
+    let mut model = renders::model();
+    model.chosen = Some("/a".into());
+    assert_eq!(
+        model.gate_intro(),
+        t::settings::checks_gate_intro(notchling_engine::checks::gate::MAX_RETRIES)
+    );
+    model.set_gate(&json!({"projects": [{"project": "/a", "on": true, "maxRetries": 5}]}));
+    assert_eq!(model.gate_intro(), t::settings::checks_gate_intro(5u32));
+    assert!(model.gate_intro().contains('5'));
+}
+
+#[test]
+fn gate_status_lists_projects_and_a_failed_flip_frees_the_button() {
+    let mut model = renders::model();
+    model.set_gate(&json!({
+        "projects": [{"project": "/a", "on": true}, {"project": "/b", "on": false}],
+        "slot": true,
+    }));
+    assert!(model.gate_is_on("/a"));
+    assert!(!model.gate_is_on("/b"));
+    assert!(!model.needs_slot());
+    assert!(model.begin_gate().is_some());
+    model.gated(Err("no".into()));
+    assert!(!model.gate_busy);
+    assert_eq!(model.load, Load::Failed("no".into()));
+}
+
+#[test]
+fn mistakes_list_per_project_with_count_and_state() {
+    let model = renders::model();
+    let rows = model.mistakes_of("/Users/me/src/app");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].fingerprint, "clippy:needless_borrow");
+    assert_eq!(rows[0].dot, Dot::Partial);
+    assert!(rows[0]
+        .line
+        .contains(t::settings::checks_mistakes_proposed()));
+    assert!(rows[0].line.contains('5'));
+    assert_eq!(rows[1].dot, Dot::Muted);
+    assert!(model.mistakes_of("/elsewhere").is_empty());
+    let mut empty = ChecksModel::default();
+    empty.set_mistakes(&json!({"mistakes": [{"fingerprint": "x"}]}));
+    assert!(empty.mistakes.is_empty());
 }

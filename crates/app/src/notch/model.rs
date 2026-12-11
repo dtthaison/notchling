@@ -10,6 +10,7 @@ use super::ask::{self, AskCard};
 use super::blocking::BlockingCards;
 use crate::attention::Level;
 use crate::chat::asks::{AskFeed, AskRow};
+use crate::chat::gate_feed::{GateFeed, GateRow};
 use crate::chat::outbox::OutboxFeed;
 
 use super::layout::{
@@ -83,6 +84,7 @@ pub struct NotchModel {
     timed_close: Option<i64>,
     pub screen_h: f64,
     pub message_needs: HashSet<String>,
+    pub gate_failed: HashSet<String>,
     ask_rows: Vec<AskRow>,
     pub(super) ask_cards: HashMap<String, AskCard>,
     hovering: bool,
@@ -116,6 +118,7 @@ impl Default for NotchModel {
             timed_close: None,
             screen_h: DEFAULT_SCREEN_H,
             message_needs: HashSet::new(),
+            gate_failed: HashSet::new(),
             ask_rows: Vec::new(),
             ask_cards: HashMap::new(),
             hovering: false,
@@ -221,6 +224,15 @@ impl NotchModel {
             .agents
             .iter()
             .filter(|a| feed.needs_you(a))
+            .map(|a| a.id.clone())
+            .collect();
+    }
+
+    pub fn set_gates(&mut self, feed: &GateFeed) {
+        self.gate_failed = self
+            .agents
+            .iter()
+            .filter(|a| feed.of(a).is_some_and(GateRow::failed))
             .map(|a| a.id.clone())
             .collect();
     }

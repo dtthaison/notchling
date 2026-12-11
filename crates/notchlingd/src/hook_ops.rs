@@ -23,7 +23,7 @@ impl ActingOps {
             .collect()
     }
 
-    fn started_by_session(&self, pid: u32, session_id: &str) -> bool {
+    pub(crate) fn started_by_session(&self, pid: u32, session_id: &str) -> bool {
         if session_id.is_empty() {
             return false;
         }
