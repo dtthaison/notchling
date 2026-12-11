@@ -305,6 +305,9 @@ pub fn run(args: &[String]) -> i32 {
     if args.first().is_some_and(|a| a == "mistakes") {
         return crate::checks_mistakes_cli::run(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "eval" || a == "evals") {
+        return crate::checks_evals_cli::run(args);
+    }
     let json = contract::wants_json(args);
     if args.first().map(String::as_str) == Some("request-approval") {
         return ask(args);

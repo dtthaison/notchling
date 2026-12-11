@@ -91,6 +91,17 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .sub("[<path>]", "")
         .sub("[--rule <id>]", "")
         .parse_only("only the user answers the card"),
+        ex(GENERAL, "checks evals [<path>] [--json] [--socket <path>]")
+            .sub("[<path>]", "")
+            .parse_only("it reads the evals' data folder"),
+        ex(
+            GENERAL,
+            "checks eval <id> [<path>] [--trials <1-20>] [--json] [--socket <path>]",
+        )
+        .sub("<id>", "no-comments")
+        .sub("[<path>]", "")
+        .sub("[--trials <1-20>]", "--trials 5")
+        .parse_only("it raises an Inbox card and spends tokens"),
         ex(
             GENERAL,
             "checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",

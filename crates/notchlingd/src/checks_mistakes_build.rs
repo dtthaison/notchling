@@ -57,6 +57,7 @@ pub const BUILD_SECS: u64 = 3_600;
 pub trait Worktrees: Send + Sync {
     fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), String>;
     fn head(&self, folder: &Path) -> Option<String>;
+    fn remove(&self, _project: &Path, _folder: &Path, _branch: &str) {}
 }
 
 pub struct GitWorktrees;
@@ -116,6 +117,18 @@ impl Worktrees for GitWorktrees {
         let args: [&std::ffi::OsStr; 2] = ["rev-parse".as_ref(), "HEAD".as_ref()];
         let sha = git_within(folder, &args, GIT_SECS).ok()?.trim().to_string();
         (sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
+    }
+
+    fn remove(&self, project: &Path, folder: &Path, branch: &str) {
+        let args: [&std::ffi::OsStr; 4] = [
+            "worktree".as_ref(),
+            "remove".as_ref(),
+            "--force".as_ref(),
+            folder.as_os_str(),
+        ];
+        let _ = git_within(project, &args, GIT_SECS);
+        let args: [&std::ffi::OsStr; 3] = ["branch".as_ref(), "-D".as_ref(), branch.as_ref()];
+        let _ = git_within(project, &args, GIT_SECS);
     }
 }
 

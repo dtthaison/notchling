@@ -1660,6 +1660,48 @@ settings-checks-mistakes-ruled = Now a check
 settings-checks-mistakes-declined = Not now
 settings-checks-mistakes-never = Never
 
+# Heading of the evals on the Checks page: runs of the same task with and without a rule or skill.
+settings-checks-evals-title = Evals
+
+# Under that heading: what an eval is. .notchling/evals is a folder name, kept as written.
+settings-checks-evals-intro = Each eval in .notchling/evals runs a task with and without a rule or skill, and the project's checks grade it.
+
+# Shown when the project has no evals.
+settings-checks-evals-none = No evals yet.
+
+# An eval run's arms: $with and $without are passes out of runs, like 5/5 and 2/5.
+settings-checks-evals-arms = with { $with } · without { $without }
+
+# An eval run's token spend. $tokens is the count.
+settings-checks-evals-tokens = { NUMBER($tokens) } tokens
+
+# notchling checks eval, when an agent asked: $card is the Inbox card's id.
+settings-checks-evals-card = Waiting for Run It on card { $card }
+
+# The eval's grade set isn't approved on this Mac. $set is the set's name.
+settings-checks-evals-not-approved = The { $set } set isn't approved on this Mac. Approve it in Settings > Checks first.
+
+# An eval is already running for this project.
+settings-checks-evals-busy = An eval is already running here.
+
+# Button on an eval: run it now.
+settings-checks-evals-run = Run Eval
+
+# The verdict of an eval run.
+settings-checks-evals-keep = Keep: it helps
+settings-checks-evals-drop = Drop: no measurable help
+settings-checks-evals-toolable = A check could do this
+settings-checks-evals-unclear = Unclear: too few runs
+
+# Shown on an eval graded only by a judge model.
+settings-checks-evals-judged = Judged, not checked
+
+# The state of an eval run without a verdict yet.
+settings-checks-evals-asked = Waiting for Run It
+settings-checks-evals-running = Running
+settings-checks-evals-failed = Failed
+settings-checks-evals-declined = Not run
+
 # Under Check Sets when the project has no check file. .notchling/checks.json is a file name, kept as written.
 settings-checks-sets-none = This project has no .notchling/checks.json yet.
 

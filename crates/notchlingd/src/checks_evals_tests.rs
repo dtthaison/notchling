@@ -1,0 +1,374 @@
+use crate::acting_ops_tests::FakeRoom;
+use crate::checks_evals::{card_id, print_of, Grader};
+use crate::checks_ops::ChecksOps;
+use crate::inbox_ops::InboxOps;
+use crate::op_group::OpGroup;
+use notchling_engine::checks::runner::{RunResult, StepResult, Verdict};
+use notchling_engine::inbox::{ActionId, State};
+use notchling_local_api::{ops, Caller, ClientKind, ErrorCode, OpSpec, Tier};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
+
+const T0: i64 = 1_800_000_000_000;
+const SUBJECT: &str = ".claude/rules/no-borrow.md";
+
+fn caller(tier: Tier) -> Caller {
+    Caller {
+        tier,
+        client: ClientKind::Cli,
+        peer: None,
+        pid: Some(1),
+    }
+}
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("nl-checks-evals-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for sub in ["project/.git", "data", "inbox", "home/.claude/rules"] {
+        std::fs::create_dir_all(dir.join(sub)).ok();
+    }
+    std::fs::canonicalize(&dir).unwrap_or(dir)
+}
+
+#[derive(Default)]
+struct FakeBrain {
+    seen: Mutex<Vec<Vec<String>>>,
+}
+
+impl crate::cluster_dispatch_delegate::DelegateRunner for FakeBrain {
+    fn run(&self, args: &[String]) -> (i32, String, String) {
+        self.seen.lock().unwrap().push(args.to_vec());
+        (
+            0,
+            r#"{"tool":"claude","ok":true,"seconds":12,"tokens":1000}"#.to_string(),
+            String::new(),
+        )
+    }
+}
+
+#[derive(Default)]
+struct FakeTrees {
+    added: Mutex<Vec<(String, String)>>,
+    removed: Mutex<Vec<String>>,
+    user_home: Mutex<Option<PathBuf>>,
+}
+
+impl crate::checks_mistakes_build::Worktrees for FakeTrees {
+    fn add(&self, _project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), String> {
+        std::fs::create_dir_all(folder.join(".claude/rules")).map_err(|e| e.to_string())?;
+        std::fs::write(folder.join(SUBJECT), "Never borrow needlessly.")
+            .map_err(|e| e.to_string())?;
+        self.added
+            .lock()
+            .unwrap()
+            .push((branch.to_string(), base.to_string()));
+        Ok(())
+    }
+
+    fn head(&self, _folder: &Path) -> Option<String> {
+        None
+    }
+
+    fn remove(&self, _project: &Path, folder: &Path, branch: &str) {
+        let _ = std::fs::remove_dir_all(folder);
+        self.removed.lock().unwrap().push(branch.to_string());
+    }
+}
+
+struct Pool;
+
+impl crate::checks_mistakes_build::Picker for Pool {
+    fn picks(&self, _role: &str) -> Vec<crate::checks_mistakes_build::Pick> {
+        [
+            ("agy", "gemini-4-carbon", "high"),
+            ("claude", "opus", "high"),
+        ]
+        .iter()
+        .map(|(t, m, e)| (t.to_string(), m.to_string(), e.to_string()))
+        .collect()
+    }
+}
+
+struct FakeGrader {
+    approved: bool,
+    graded: Mutex<Vec<(PathBuf, bool)>>,
+}
+
+fn step(verdict: Verdict, output: &str) -> StepResult {
+    StepResult {
+        id: "clippy".to_string(),
+        layer: None,
+        verdict,
+        exit: Some(if verdict == Verdict::Pass { 0 } else { 1 }),
+        ms: 1,
+        output: output.to_string(),
+        output_cut: false,
+    }
+}
+
+impl Grader for FakeGrader {
+    fn ready(&self, _project: &Path, set: &str) -> Result<(), String> {
+        if self.approved {
+            Ok(())
+        } else {
+            Err(format!("{set} is not approved"))
+        }
+    }
+
+    fn grade(&self, _project: &Path, worktree: &Path, set: &str) -> Result<RunResult, String> {
+        let has = worktree.join(SUBJECT).exists();
+        self.graded
+            .lock()
+            .unwrap()
+            .push((worktree.to_path_buf(), has));
+        let s = if has {
+            step(Verdict::Pass, "ok")
+        } else {
+            step(
+                Verdict::Fail,
+                " --> src/a.rs:3:9\n  = note: `#[deny(clippy::needless_borrow)]` on by default\n",
+            )
+        };
+        Ok(RunResult {
+            set: set.to_string(),
+            verdict: s.verdict,
+            ms: 1,
+            sandboxed: true,
+            network: false,
+            steps: vec![s],
+        })
+    }
+}
+
+struct Rig {
+    dir: PathBuf,
+    checks: Arc<ChecksOps>,
+    inbox: Arc<InboxOps>,
+    brain: Arc<FakeBrain>,
+    trees: Arc<FakeTrees>,
+    grader: Arc<FakeGrader>,
+}
+
+impl Rig {
+    fn project(&self) -> String {
+        self.dir.join("project").display().to_string()
+    }
+
+    fn call(
+        &self,
+        tier: Tier,
+        op: &str,
+        args: Value,
+    ) -> Result<Value, notchling_local_api::ApiError> {
+        self.checks.call(&caller(tier), op, &args)
+    }
+
+    fn wait(&self) {
+        assert!(self.checks.wait_evals(std::time::Duration::from_secs(20)));
+    }
+}
+
+fn rig(name: &str, approved: bool) -> Rig {
+    let dir = temp(name);
+    let now = Arc::new(AtomicI64::new(T0));
+    let n = now.clone();
+    let clock: crate::checks_ops::Clock = Arc::new(move || n.load(Ordering::SeqCst));
+    let checks = ChecksOps::with_data(clock.clone(), Some(&dir.join("data")), None);
+    let inbox = InboxOps::with_clock(dir.join("inbox"), Arc::new(FakeRoom::default()), clock);
+    checks.link_inbox(inbox.clone());
+    let brain = Arc::new(FakeBrain::default());
+    let trees = Arc::new(FakeTrees::default());
+    *trees.user_home.lock().unwrap() = Some(dir.join("home"));
+    checks.link_builder(brain.clone(), trees.clone(), Arc::new(Pool));
+    let grader = Arc::new(FakeGrader {
+        approved,
+        graded: Mutex::new(Vec::new()),
+    });
+    checks.link_evals(grader.clone());
+    let project = dir.join("project");
+    std::fs::create_dir_all(project.join(".claude/rules")).unwrap();
+    std::fs::write(project.join(SUBJECT), "Never borrow needlessly.").unwrap();
+    let eval = project.join(".notchling/evals/no-borrow");
+    std::fs::create_dir_all(&eval).unwrap();
+    std::fs::write(
+        eval.join("eval.json"),
+        format!(r#"{{"task":"Add a parser.","start":"main","subject":"{SUBJECT}","grade":{{"set":"fast"}},"trials":5}}"#),
+    )
+    .unwrap();
+    std::fs::write(dir.join("home/.claude/CLAUDE.md"), "USER RULE").unwrap();
+    Rig {
+        dir,
+        checks,
+        inbox,
+        brain,
+        trees,
+        grader,
+    }
+}
+
+#[test]
+fn evals_ops_have_their_tiers() {
+    let r = rig("tiers", true);
+    assert_eq!(
+        r.checks.spec(ops::CHECKS_EVALS_LIST),
+        Some(OpSpec::AGENT_READ)
+    );
+    assert_eq!(
+        r.checks.spec(ops::CHECKS_EVALS_RUN),
+        Some(OpSpec::AGENT_ACTS)
+    );
+}
+
+#[test]
+fn an_agent_run_waits_for_run_it_then_a_toolable_verdict_raises_the_check_card() {
+    let r = rig("agent", true);
+    let reply = r
+        .call(
+            Tier::Agent,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "no-borrow"}),
+        )
+        .unwrap();
+    let run = reply["run"]["run"].as_str().unwrap().to_string();
+    assert_eq!(reply["run"]["state"], "asked");
+    assert_eq!(reply["run"]["model"], "opus");
+    assert_eq!(reply["run"]["tool"], "claude");
+    let card = card_id(&run);
+    assert_eq!(reply["run"]["card"], json!(card));
+    assert!(r.brain.seen.lock().unwrap().is_empty());
+    r.inbox.decide(&card, ActionId::Choice1, "mac").unwrap();
+    r.wait();
+    let seen = r.brain.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 10);
+    for args in &seen {
+        assert_eq!(args[0], "claude");
+        assert!(args.contains(&"--clean".to_string()));
+        assert!(!args.join(" ").contains("USER RULE"));
+    }
+    let graded = r.grader.graded.lock().unwrap().clone();
+    let with: Vec<bool> = graded
+        .iter()
+        .filter(|(p, _)| p.display().to_string().contains("-with-"))
+        .map(|(_, has)| *has)
+        .collect();
+    let without: Vec<bool> = graded
+        .iter()
+        .filter(|(p, _)| p.display().to_string().contains("-without-"))
+        .map(|(_, has)| *has)
+        .collect();
+    assert_eq!(with, vec![true; 5]);
+    assert_eq!(without, vec![false; 5]);
+    let added = r.trees.added.lock().unwrap().clone();
+    assert!(added.iter().all(|(_, base)| base == "main"));
+    assert_eq!(r.trees.removed.lock().unwrap().len(), 10);
+    let list = r
+        .call(
+            Tier::Agent,
+            ops::CHECKS_EVALS_LIST,
+            json!({"path": r.project()}),
+        )
+        .unwrap();
+    assert_eq!(list["evals"][0]["id"], "no-borrow");
+    let done = &list["runs"][0];
+    assert_eq!(done["state"], "done");
+    assert_eq!(done["verdict"], "toolable");
+    assert_eq!(done["fingerprint"], "clippy:needless_borrow");
+    assert_eq!(done["results"]["with"]["pass"], 5);
+    assert_eq!(done["results"]["without"]["pass"], 0);
+    assert_eq!(done["cost"]["tokens"], 10_000);
+    let rule_card = crate::checks_mistakes::card_id(&r.project(), "clippy:needless_borrow");
+    assert_eq!(done["card"], json!(rule_card));
+    assert!(r
+        .inbox
+        .items()
+        .iter()
+        .any(|i| i.id == rule_card && i.state == State::Open));
+}
+
+#[test]
+fn not_now_declines_and_the_user_runs_at_once() {
+    let r = rig("user", true);
+    let asked = r
+        .call(
+            Tier::Agent,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "no-borrow", "trials": 2}),
+        )
+        .unwrap();
+    let card = asked["run"]["card"].as_str().unwrap().to_string();
+    r.inbox.decide(&card, ActionId::Choice2, "mac").unwrap();
+    let list = r
+        .call(
+            Tier::Agent,
+            ops::CHECKS_EVALS_LIST,
+            json!({"path": r.project()}),
+        )
+        .unwrap();
+    assert_eq!(list["runs"][0]["state"], "declined");
+    let started = r
+        .call(
+            Tier::App,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "no-borrow", "trials": 2}),
+        )
+        .unwrap();
+    assert_ne!(started["run"]["state"], "asked");
+    r.wait();
+    let list = r
+        .call(
+            Tier::Agent,
+            ops::CHECKS_EVALS_LIST,
+            json!({"path": r.project()}),
+        )
+        .unwrap();
+    let done = list["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|run| run["state"] == "done")
+        .unwrap()
+        .clone();
+    assert_eq!(done["verdict"], "unclear");
+    assert_eq!(r.brain.seen.lock().unwrap().len(), 4);
+}
+
+#[test]
+fn an_unapproved_grade_set_or_a_missing_eval_is_refused() {
+    let r = rig("refused", false);
+    let err = r
+        .call(
+            Tier::App,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "no-borrow"}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::NeedsApproval);
+    let err = r
+        .call(
+            Tier::App,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "missing"}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    let err = r
+        .call(
+            Tier::App,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "no-borrow", "trials": 0}),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    assert!(r.brain.seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn only_known_fingerprints_become_prints() {
+    assert_eq!(
+        print_of("clippy:needless_borrow").map(|p| p.key),
+        Some("clippy:needless_borrow".to_string())
+    );
+    assert!(print_of("nothing").is_none());
+}

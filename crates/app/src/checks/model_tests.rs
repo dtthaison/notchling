@@ -152,3 +152,61 @@ fn mistakes_list_per_project_with_count_and_state() {
     empty.set_mistakes(&json!({"mistakes": [{"fingerprint": "x"}]}));
     assert!(empty.mistakes.is_empty());
 }
+
+#[test]
+fn eval_rows_show_the_last_verdict_arms_and_tokens() {
+    let reply = json!({
+        "evals": [
+            {"id": "no-comments", "eval": {"subject": ".claude/rules/no-comments.md"}},
+            {"id": "broken", "error": "task is required"},
+            {"id": "fresh", "eval": {"subject": "CLAUDE.md"}}
+        ],
+        "runs": [
+            {"eval": "no-comments", "state": "done", "verdict": "keep", "checked": true,
+             "results": {"with": {"pass": 5, "trials": 5}, "without": {"pass": 2, "trials": 5}},
+             "cost": {"tokens": 1200}},
+            {"eval": "no-comments", "state": "done", "verdict": "drop"}
+        ]
+    });
+    let rows = eval_rows(&reply);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].dot, Dot::Good);
+    assert!(rows[0].line.starts_with(t::settings::checks_evals_keep()));
+    assert!(rows[0]
+        .line
+        .contains(&t::settings::checks_evals_arms("5/5", "2/5")));
+    assert!(rows[0]
+        .line
+        .contains(&t::settings::checks_evals_tokens(1200u64)));
+    assert!(rows[0].runnable);
+    assert_eq!(rows[1].dot, Dot::Missing);
+    assert!(!rows[1].runnable);
+    assert_eq!(rows[2].line, "");
+    let running = json!({"evals": [{"id": "x", "eval": {"subject": "a"}}],
+        "runs": [{"eval": "x", "state": "running"}]});
+    let rows = eval_rows(&running);
+    assert!(!rows[0].runnable);
+    assert_eq!(rows[0].line, t::settings::checks_evals_running());
+    let judged = json!({"eval": "x", "state": "done", "verdict": "unclear", "checked": false, "judged": true});
+    assert!(eval_line(&judged)
+        .0
+        .contains(t::settings::checks_evals_judged()));
+}
+
+#[test]
+fn evals_belong_to_the_project_they_were_loaded_for() {
+    let mut model = ChecksModel::default();
+    model.set_evals(
+        "/a",
+        Ok(json!({"evals": [{"id": "x", "eval": {"subject": "a"}}]})),
+    );
+    assert_eq!(model.evals_of("/a").len(), 1);
+    assert!(model.evals_of("/b").is_empty());
+    model.set_evals("/b", Err("down".to_string()));
+    assert!(model.evals_of("/a").is_empty());
+    assert!(model.begin_eval());
+    assert!(!model.begin_eval());
+    model.eval_started(Err("no pool".to_string()));
+    assert_eq!(model.eval_error.as_deref(), Some("no pool"));
+    assert!(model.begin_eval());
+}

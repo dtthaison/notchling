@@ -58,3 +58,17 @@ pub fn run(project: &str, set: &str) -> Request {
         args: json!({ "path": project, "set": set }),
     }
 }
+
+pub fn evals(project: &str) -> Request {
+    Request {
+        op: ops::CHECKS_EVALS_LIST,
+        args: json!({ "path": project }),
+    }
+}
+
+pub fn eval_run(project: &str, eval: &str) -> Request {
+    Request {
+        op: ops::CHECKS_EVALS_RUN,
+        args: json!({ "path": project, "eval": eval }),
+    }
+}

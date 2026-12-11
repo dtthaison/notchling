@@ -128,6 +128,8 @@ pub mod chat_cli;
 pub mod chat_ops;
 pub mod checks_asks;
 pub mod checks_cli;
+pub mod checks_evals;
+pub mod checks_evals_cli;
 pub mod checks_gate;
 pub mod checks_gate_cli;
 pub mod checks_gate_run;

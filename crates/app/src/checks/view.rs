@@ -8,7 +8,7 @@ use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 use serde_json::Value;
 
-use super::model::{rows, stacks, summary, ChecksModel, Dot, LayerRow, Load};
+use super::model::{rows, stacks, summary, ChecksModel, Dot, EvalRow, LayerRow, Load};
 use super::renders::{model as fixture, sets as sets_fixture, VIEWS};
 use super::sets::{Approval, Doing, SetRow, SetsModel};
 use super::wire;
@@ -299,8 +299,121 @@ impl ChecksView {
                 cx.notify();
             })
             .ok();
+            let Ok(Some(actions)) = this.update(cx, |view, _| view.actions.clone()) else {
+                return;
+            };
+            let request = wire::evals(&project);
+            let reply = cx
+                .background_executor()
+                .spawn(async move { actions.read_full(&request) })
+                .await;
+            this.update(cx, |view, cx| {
+                view.model.set_evals(&project, reply.map_err(|f| f.message));
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
+    }
+
+    fn run_eval(&mut self, eval: String, cx: &mut Context<Self>) {
+        let Some(actions) = self.actions.clone() else {
+            return;
+        };
+        let Some(project) = self.project() else {
+            return;
+        };
+        if !self.model.begin_eval() {
+            return;
+        }
+        cx.notify();
+        let request = wire::eval_run(&project, &eval);
+        cx.spawn(async move |this, cx| {
+            let reply = cx
+                .background_executor()
+                .spawn(async move { actions.send_full(&request) })
+                .await;
+            this.update(cx, |view, cx| {
+                view.model.eval_started(reply.map_err(|f| f.message));
+                view.load_sets(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn eval_row(&self, i: usize, row: &EvalRow, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let state = if row.runnable && !self.model.eval_busy && self.actions.is_some() {
+            PartState::Rest
+        } else {
+            PartState::Disabled
+        };
+        let mut run = button(
+            ("checks-eval-run", i),
+            t::settings::checks_evals_run(),
+            ButtonKind::Secondary,
+            state,
+            a,
+        );
+        if state == PartState::Rest {
+            let id = row.id.clone();
+            run = run.on_click(cx.listener(move |this, _, _, cx| this.run_eval(id.clone(), cx)));
+        }
+        let mut words = div().flex().flex_col().gap(px(2.0)).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(dot(row.dot, a))
+                .child(label(&row.id, TypeRole::Label, Ink::Text, a))
+                .child(label(&row.subject, TypeRole::Meta, Ink::TextFaint, a)),
+        );
+        if !row.line.is_empty() {
+            words = words.child(label(&row.line, TypeRole::Meta, Ink::TextFaint, a));
+        }
+        div()
+            .flex()
+            .items_start()
+            .justify_between()
+            .gap(px(8.0))
+            .child(words)
+            .child(run)
+    }
+
+    fn evals_card(&self, project: &str, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(label(
+                t::settings::checks_evals_title(),
+                TypeRole::Heading,
+                Ink::Text,
+                a,
+            ))
+            .child(label(
+                t::settings::checks_evals_intro(),
+                TypeRole::Meta,
+                Ink::TextFaint,
+                a,
+            ));
+        let rows = self.model.evals_of(project);
+        if rows.is_empty() {
+            body = body.child(label(
+                t::settings::checks_evals_none(),
+                TypeRole::Meta,
+                Ink::TextMuted,
+                a,
+            ));
+        }
+        for (i, row) in rows.iter().enumerate() {
+            body = body.child(self.eval_row(i, row, a, cx));
+        }
+        if let Some(error) = &self.model.eval_error {
+            body = body.child(label(error, TypeRole::Meta, Ink::Needs, a));
+        }
+        card(a).p(px(SPACE[2])).child(body)
     }
 
     fn act(&mut self, name: &str, doing: Doing, cx: &mut Context<Self>) {
@@ -585,6 +698,7 @@ impl Render for ChecksView {
         );
         page = page.child(self.gate_card(&card.project, a, cx));
         page = page.child(self.mistakes_card(&card.project, a));
+        page = page.child(self.evals_card(&card.project, a, cx));
         if self.model.scanning {
             page = page.child(label(
                 t::settings::checks_scanning(),
