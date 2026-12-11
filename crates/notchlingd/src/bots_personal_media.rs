@@ -111,7 +111,7 @@ pub fn turn_json(t: &Turn) -> Value {
         ("brain", t.brain.as_ref().map(|b| json!(b))),
         ("movedFrom", t.moved_from.as_ref().map(|m| json!(m))),
         ("movedUntil", t.moved_until.map(|u| json!(u))),
-        ("back", t.back.then(|| json!(true))),
+        ("back", t.back.then_some(json!(true))),
         ("media", (!t.media.is_empty()).then(|| json!(t.media))),
     ];
     for (key, value) in optional {
