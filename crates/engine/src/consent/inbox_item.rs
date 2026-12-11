@@ -1,9 +1,9 @@
 use super::alerts::alert_actions;
 use super::kinds::{
     spec, ACCOUNT, AGENT_MCP, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP, CLUSTER, COST_PROFILE,
-    DELIVERY_TRAIN, DISPATCH, ENDPOINT, INSTALL, JOB, JOB_STOP, MACHINE, MODEL, OUTPUT_CHANGE,
-    PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE, WORK_APPROVE,
-    WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
+    DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, INSTALL, JOB, JOB_STOP, MACHINE, MODEL,
+    OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
+    WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use super::model::{AnswerOn, Consent};
 use crate::inbox::{Action, ActionId, Item, Kind, Place, Source, State};
@@ -184,6 +184,12 @@ fn account_title(row: &Consent, who: &str) -> String {
     }
 }
 
+fn file_name(path: &str) -> &str {
+    path.rsplit('/')
+        .find(|part| !part.is_empty())
+        .unwrap_or(path)
+}
+
 pub fn title_of(row: &Consent) -> String {
     let who = tool_label(&row.tool);
     let text = match row.kind.as_str() {
@@ -211,6 +217,7 @@ pub fn title_of(row: &Consent) -> String {
         CLAUDE_MCP => format!("{who} asks to change a Claude Code MCP server"),
         DELIVERY_TRAIN => format!("{who} asks to turn on the delivery train"),
         CHECKS_APPROVE => format!("{who} asks you to approve a check set"),
+        FILE_EDIT => format!("{who} asks you to edit {}", file_name(&row.target)),
         _ => format!("{who} asks for your yes"),
     };
     cut(&text, TITLE_CHARS)
@@ -234,6 +241,9 @@ pub fn detail_of(row: &Consent) -> String {
         }
         SECRET_REQUEST => {
             "Open the form on your Mac to add it. Its value never reaches the agent.".to_string()
+        }
+        FILE_EDIT => {
+            "Open it on your Mac to edit. The agent learns only whether you saved it.".to_string()
         }
         SESSION | SESSION_STOP => session_detail(row),
         DISPATCH | JOB | JOB_STOP => job_detail(row),
@@ -317,6 +327,9 @@ pub fn item(row: &Consent, raised_ms: i64) -> Item {
     let mut open = json!({"consent": row.id, "kind": row.kind});
     if row.kind == SECRET_REQUEST {
         open["vault_request"] = json!(row.id);
+    }
+    if row.kind == FILE_EDIT {
+        open["file_edit"] = json!(row.target);
     }
     if is_work_kind(&row.kind) {
         for (from, to) in [("item", "workItem"), ("project", "project")] {

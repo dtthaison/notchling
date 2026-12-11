@@ -1,8 +1,8 @@
 use super::kinds::{
     ACCOUNT, AGENT_MCP, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP, CLUSTER, COST_PROFILE,
-    DELIVERY_TRAIN, DISPATCH, ENDPOINT, INSTALL, JOB, JOB_STOP, MACHINE, MODEL, OUTPUT_CHANGE,
-    PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE, WORK_APPROVE,
-    WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
+    DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, INSTALL, JOB, JOB_STOP, MACHINE, MODEL,
+    OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
+    WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use super::model::Consent;
 use crate::inbox::AlertAction::{self, Allow, Cancel, Change, Deny, Open, OpenForm};
@@ -23,6 +23,7 @@ pub fn alert_actions(row: &Consent) -> Vec<AlertAction> {
             vec![Deny, Open, Change]
         }
         SECRET_REQUEST => vec![OpenForm, Cancel, Change],
+        FILE_EDIT => vec![Open, Cancel],
         _ => Vec::new(),
     }
 }

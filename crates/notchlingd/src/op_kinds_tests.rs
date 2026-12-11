@@ -197,6 +197,8 @@ const NEVER_QUIET: &[&str] = &[
     ops::AGENT_MCP_REQUEST,
     ops::DELIVERY_TRAIN_ASK,
     ops::CHECKS_APPROVAL_REQUEST,
+    ops::FILE_EDIT_REQUEST,
+    ops::FILE_EDIT_DONE,
     ops::CHECKS_RUN,
     ops::CHECKS_CONFIG_APPROVE,
     ops::CHECKS_GATE_REQUEST,

@@ -184,6 +184,7 @@ const ACTS: &[&str] = &[
     ops::CLAUDE_MCP_REQUEST,
     ops::DELIVERY_TRAIN_ASK,
     ops::CHECKS_APPROVAL_REQUEST,
+    ops::FILE_EDIT_REQUEST,
     ops::CHECKS_RUN,
     ops::CHECKS_MISTAKES_PROPOSE,
     ops::CHECKS_MISTAKES_RECORD,

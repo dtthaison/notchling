@@ -293,6 +293,8 @@ pub mod embed_ops;
 pub mod embed_paths;
 mod embed_scope;
 pub mod every_session;
+pub mod file_asks;
+pub mod file_cli;
 pub mod git_args;
 pub mod git_branch_list;
 pub mod git_cache;
@@ -886,6 +888,7 @@ pub fn run(command: Command) -> i32 {
         Command::Work { args } => work_cli::run(&args),
         Command::Project { args } => project_cli::run(&args),
         Command::Checks { args } => checks_cli::run(&args),
+        Command::File { args } => file_cli::run(&args),
         Command::Delivery { args } => delivery_cli::run(&args),
         Command::Outputs { args } => outputs_cli::run_list(&args),
         Command::Output { args } => outputs_cli::run(&args),

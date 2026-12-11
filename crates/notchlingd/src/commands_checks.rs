@@ -131,4 +131,14 @@ pub const ROWS: &[Row] = &[
         ACT_EXITS,
         "notchling",
     )),
+    waits(row(
+        "file edit-request",
+        "notchling file edit-request <path> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        "ask the user, on a card, to edit a text file in Chat's editor; the reply says only whether it was saved or cancelled, never the file's text",
+        &[acts("file.edit_request")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    )),
 ];
