@@ -33,6 +33,8 @@ pub use wire::BridgeFailure;
 #[cfg(test)]
 mod extras_tests;
 #[cfg(test)]
+mod fixtures_bot_tests;
+#[cfg(test)]
 mod fixtures_data;
 #[cfg(all(test, unix))]
 mod fixtures_tests;

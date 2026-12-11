@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import 'bots_notifier.dart';
 import 'bots_room_screen.dart';
 import 'bots_words.dart';
+import 'personal_bot_screen.dart';
 
 class BotsRow extends ConsumerWidget {
   const BotsRow({super.key});
@@ -98,6 +99,20 @@ class BotsBoardScreen extends ConsumerWidget {
       appBar: AppBar(
         backgroundColor: kit.sidebar,
         title: Text(l10n.phoneBotsTitle, style: kit.titleMd),
+        actions: <Widget>[
+          IconButton(
+            key: const ValueKey<String>('personal-bots'),
+            tooltip: l10n.phoneBotsPersonalOpen,
+            icon: const Icon(Icons.face_outlined),
+            onPressed: () => unawaited(
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => const PersonalBotScreen(),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
       body: SafeArea(child: _body(context, ref, l10n, board)),
     );

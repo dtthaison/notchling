@@ -107,3 +107,7 @@ consent-bots-soul-base = Made from version { $version }.
 consent-bots-personal-what = the built-in Assistant, with no grants and no triggers
 # What a request does: an agent asks to delete one skill of your personal bot. $bot is the bot's name, $text the skill's name.
 consent-bots-skill-remove = Remove this skill from { $bot }: { $text }
+# What a request does: an agent asks to turn on a routine of your personal bot. $bot is the bot's name, $text the routine's id.
+consent-bots-routine-on = Turn on this routine of { $bot }: { $text }
+# What a request does: an agent asks your personal bot to forget an episode and the chat it came from. $bot is the bot's name, $text the episode's title.
+consent-bots-forget-episode = Make { $bot } forget this: { $text }
