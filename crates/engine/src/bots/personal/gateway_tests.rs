@@ -129,7 +129,8 @@ fn the_gateway_touches_only_its_own_key_in_the_homes_settings() {
     let data = temp_dir();
     let home = data.join("assistant");
     std::fs::create_dir_all(home.join(".claude")).expect("dir");
-    let mine = r#"{"permissions": {"allow": ["Read"]}, "enabledMcpjsonServers": ["other"]}"#;
+    let mine = r#"{"permissions": {"allow": ["Read"]}, "enabledMcpjsonServers": ["other"],
+        "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]}]}}"#;
     std::fs::write(home.join(SETTINGS_FILE), mine).expect("write");
     write_mcp(&home, "/Applications/Notchling.app/notchling").expect("write");
     let read = || -> Value {
@@ -139,11 +140,29 @@ fn the_gateway_touches_only_its_own_key_in_the_homes_settings() {
     let on = read();
     assert_eq!(on["permissions"]["allow"], json!(["Read"]));
     assert_eq!(on["enabledMcpjsonServers"], json!(["other", SERVER]));
+    let pre = on["hooks"]["PreToolUse"].as_array().expect("pre");
+    assert_eq!(pre.len(), 2);
+    assert_eq!(pre[0]["hooks"][0]["command"], "mine");
+    assert_eq!(pre[1]["matcher"], "WebFetch");
+    let name = data.file_name().and_then(|n| n.to_str()).expect("name");
+    assert_eq!(
+        pre[1]["hooks"][0]["command"],
+        format!("'/Applications/Notchling.app/notchling' hook --bot-fetch {name}/assistant")
+    );
+    write_mcp(&home, "/Applications/Notchling.app/notchling").expect("again");
+    assert_eq!(
+        read()["hooks"]["PreToolUse"].as_array().map(Vec::len),
+        Some(2)
+    );
     remove_mcp(&home);
     assert!(!home.join(MCP_FILE).exists());
     let off = read();
     assert_eq!(off["permissions"]["allow"], json!(["Read"]));
     assert_eq!(off["enabledMcpjsonServers"], json!(["other"]));
+    assert_eq!(
+        off["hooks"],
+        json!({"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]}]})
+    );
     std::fs::write(home.join(SETTINGS_FILE), "not json").expect("write");
     assert!(write_mcp(&home, "/x/notchling").is_err());
     assert_eq!(

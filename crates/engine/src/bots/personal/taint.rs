@@ -1,4 +1,5 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::connectors::{Connector, ToolClass};
 use super::episodes::{MARK_PRIVATE, MARK_TAINTED};
@@ -86,4 +87,43 @@ impl RunMarks {
     pub fn memory_write_waits(&self) -> bool {
         self.tainted
     }
+}
+
+pub const FETCH_TOOL: &str = "WebFetch";
+pub const FETCH_FLAG: &str = "--bot-fetch";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FetchGate {
+    pub private: bool,
+    pub tainted: bool,
+    pub listed: Vec<String>,
+}
+
+pub fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => host.split(':').next().unwrap_or(""),
+    };
+    host.to_string()
+}
+
+pub fn fetch_verdict(gate: Option<&FetchGate>, event: &Value) -> Gate {
+    if event.get("tool_name").and_then(Value::as_str) != Some(FETCH_TOOL) {
+        return Gate::Allow;
+    }
+    let Some(gate) = gate else {
+        return Gate::Allow;
+    };
+    let url = event
+        .pointer("/tool_input/url")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let marks = RunMarks {
+        private: gate.private,
+        tainted: gate.tainted,
+    };
+    marks.web_fetch(&host_of(url), &gate.listed)
 }

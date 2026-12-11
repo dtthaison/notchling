@@ -83,6 +83,7 @@ impl Broker {
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
         turns.remove(&(organization.clone(), bot.clone()));
         drop(turns);
+        self.drop_gate(&organization, &bot);
         let mut runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
         let mine: Vec<u32> = runs
             .iter()

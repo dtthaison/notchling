@@ -3,7 +3,7 @@ use notchling_engine::bots::personal::masks::MaskSet;
 use notchling_engine::bots::personal::secrets::{
     Initiator, Refusal, SecretBook, UseAsk, UseRule, THIS_MAC,
 };
-use notchling_engine::bots::personal::taint::{Gate, RunMarks};
+use notchling_engine::bots::personal::taint::{FetchGate, Gate, RunMarks};
 use notchling_engine::vault::redact::wipe_string;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
@@ -208,6 +208,46 @@ impl Broker {
         let _ = self.tainted.set(sink);
     }
 
+    fn gate_path(&self, organization: &str, bot: &str) -> Option<PathBuf> {
+        let bots = self.book.parent()?;
+        Some(crate::hook_bots::fetch_gate_path(bots, organization, bot))
+    }
+
+    pub(crate) fn write_gate(&self, ctx: &RunCtx) {
+        let Some(path) = self.gate_path(&ctx.organization, &ctx.bot) else {
+            return;
+        };
+        let book = self.read_book();
+        let mut listed: Vec<String> = book
+            .rules
+            .iter()
+            .filter(|r| r.organization == ctx.organization && r.bot == ctx.bot)
+            .filter_map(|r| connectors::find(&r.connector))
+            .flat_map(|c| c.hosts.iter().map(|h| h.to_string()))
+            .collect();
+        listed.sort();
+        listed.dedup();
+        let gate = FetchGate {
+            private: ctx.marks.private,
+            tainted: ctx.marks.tainted,
+            listed,
+        };
+        let (Some(dir), Ok(text)) = (path.parent(), serde_json::to_vec(&gate)) else {
+            return;
+        };
+        let _ = std::fs::create_dir_all(dir);
+        let next = path.with_extension("next");
+        if std::fs::write(&next, text).is_ok() {
+            let _ = std::fs::rename(&next, &path);
+        }
+    }
+
+    pub(crate) fn drop_gate(&self, organization: &str, bot: &str) {
+        if let Some(path) = self.gate_path(organization, bot) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     fn tell_tainted(&self, ctx: &RunCtx) {
         if let Some(sink) = self.tainted.get() {
             sink(&ctx.organization, &ctx.bot);
@@ -369,6 +409,7 @@ impl Broker {
         if ctx.marks.tainted {
             self.tell_tainted(&ctx);
         }
+        self.write_gate(&ctx);
         ctx
     }
 
@@ -434,6 +475,7 @@ impl Broker {
         if ctx.marks.tainted && !was {
             self.tell_tainted(ctx);
         }
+        self.write_gate(ctx);
         let tainted = ctx.marks.tainted.then_some(ctx.run.as_str());
         let now = (self.now)();
         let _ = self.change_book(|b| b.record_use(&rule.id, now, tainted));

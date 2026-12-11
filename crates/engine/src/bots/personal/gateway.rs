@@ -1,5 +1,6 @@
 use super::connectors::{self, ToolClass};
 use super::home::write_atomic;
+use super::taint::{FETCH_FLAG, FETCH_TOOL};
 use serde_json::{json, Value};
 use std::io;
 use std::path::Path;
@@ -21,8 +22,10 @@ pub fn mcp_config(exe: &str) -> String {
 }
 
 pub const ENABLED_KEY: &str = "enabledMcpjsonServers";
+const HOOKS_KEY: &str = "hooks";
+const PRE_TOOL_USE: &str = "PreToolUse";
 
-pub fn settings_with(existing: Option<&str>, on: bool) -> Option<String> {
+pub fn settings_with(existing: Option<&str>, hook: Option<&str>) -> Option<String> {
     let mut config = match existing {
         Some(text) => match serde_json::from_str::<Value>(text).ok()? {
             Value::Object(map) => map,
@@ -36,7 +39,7 @@ pub fn settings_with(existing: Option<&str>, on: bool) -> Option<String> {
         .cloned()
         .unwrap_or_default();
     names.retain(|n| n.as_str() != Some(SERVER));
-    if on {
+    if hook.is_some() {
         names.push(json!(SERVER));
     }
     if names.is_empty() {
@@ -44,10 +47,66 @@ pub fn settings_with(existing: Option<&str>, on: bool) -> Option<String> {
     } else {
         config.insert(ENABLED_KEY.to_string(), Value::Array(names));
     }
+    with_fetch_hook(&mut config, hook)?;
     Some(format!(
         "{}\n",
         serde_json::to_string_pretty(&Value::Object(config)).unwrap_or_default()
     ))
+}
+
+fn ours(entry: &Value) -> bool {
+    entry
+        .get("hooks")
+        .and_then(Value::as_array)
+        .is_some_and(|hs| {
+            hs.iter().any(|h| {
+                h.get("command")
+                    .and_then(Value::as_str)
+                    .is_some_and(|c| c.contains(FETCH_FLAG))
+            })
+        })
+}
+
+fn with_fetch_hook(config: &mut serde_json::Map<String, Value>, hook: Option<&str>) -> Option<()> {
+    let mut hooks = match config.remove(HOOKS_KEY) {
+        Some(Value::Object(map)) => map,
+        None => serde_json::Map::new(),
+        Some(_) => return None,
+    };
+    let mut pre = match hooks.remove(PRE_TOOL_USE) {
+        Some(Value::Array(list)) => list,
+        None => Vec::new(),
+        Some(_) => return None,
+    };
+    pre.retain(|e| !ours(e));
+    if let Some(command) = hook {
+        pre.push(
+            json!({"matcher": FETCH_TOOL, "hooks": [{"type": "command", "command": command}]}),
+        );
+    }
+    if !pre.is_empty() {
+        hooks.insert(PRE_TOOL_USE.to_string(), Value::Array(pre));
+    }
+    if !hooks.is_empty() {
+        config.insert(HOOKS_KEY.to_string(), Value::Object(hooks));
+    }
+    Some(())
+}
+
+pub fn fetch_hook_command(home: &Path, exe: &str) -> Option<String> {
+    let bot = home.file_name()?.to_str()?;
+    let org = home.parent()?.file_name()?.to_str()?;
+    let safe = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    (safe(bot) && safe(org)).then(|| {
+        format!(
+            "'{}' hook {FETCH_FLAG} {org}/{bot}",
+            exe.replace('\'', "'\\''")
+        )
+    })
 }
 
 fn put(path: &Path, want: &str) -> io::Result<bool> {
@@ -77,7 +136,8 @@ fn current_settings(home: &Path) -> io::Result<Option<String>> {
 
 pub fn write_mcp(home: &Path, exe: &str) -> io::Result<bool> {
     let existing = current_settings(home)?;
-    let settings = settings_with(existing.as_deref(), true)
+    let hook = fetch_hook_command(home, exe).ok_or_else(|| io::Error::other("home_unnamed"))?;
+    let settings = settings_with(existing.as_deref(), Some(&hook))
         .ok_or_else(|| io::Error::other("settings_unreadable"))?;
     let mcp = put(&home.join(MCP_FILE), &mcp_config(exe))?;
     let set = put(&home.join(SETTINGS_FILE), &settings)?;
@@ -89,7 +149,7 @@ pub fn remove_mcp(home: &Path) {
     let Ok(Some(existing)) = current_settings(home) else {
         return;
     };
-    let Some(left) = settings_with(Some(&existing), false) else {
+    let Some(left) = settings_with(Some(&existing), None) else {
         return;
     };
     let path = home.join(SETTINGS_FILE);

@@ -1,5 +1,6 @@
 use crate::hook_fence::{read_fence, Seen};
 use crate::layout::Layout;
+use notchling_engine::bots::personal::taint::{fetch_verdict, FetchGate, Gate};
 use notchling_engine::bots::plan_fence::{
     decide, file_name, BotFence, Verdict, ALLOWED, BAD_INPUT, FENCE_DIR, NO_FENCE,
 };
@@ -13,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub const DECISION_BUDGET: Duration = Duration::from_secs(3);
 pub const TOO_SLOW: &str = "That check took too long, so the call is refused.";
 const MAX_INPUT: u64 = 16 * 1024 * 1024;
+const GATE_UNREADABLE: &str = "fetch_gate_unreadable";
 
 pub type Resolve = Arc<dyn Fn(&Path) -> Option<PathBuf> + Send + Sync>;
 
@@ -93,10 +95,40 @@ pub fn answer_with(
 }
 
 pub fn run(layout: &Layout, run: &str) -> i32 {
+    answer_stdin(|event| answer(event, &layout.data_dir, run))
+}
+
+pub fn fetch(layout: &Layout, bot: &str) -> i32 {
+    answer_stdin(|event| fetch_answer(&layout.data_dir.join("bots"), bot, event))
+}
+
+pub fn fetch_gate_path(bots: &Path, organization: &str, bot: &str) -> PathBuf {
+    bots.join("fetch")
+        .join(organization)
+        .join(format!("{bot}.json"))
+}
+
+pub fn fetch_answer(bots: &Path, key: &str, event: Option<&Value>) -> Option<Value> {
+    let event = event?;
+    let (organization, bot) = key.split_once('/')?;
+    let gate = match std::fs::read(fetch_gate_path(bots, organization, bot)) {
+        Ok(bytes) => match serde_json::from_slice::<FetchGate>(&bytes) {
+            Ok(g) => Some(g),
+            Err(_) => return Some(deny_value(GATE_UNREADABLE)),
+        },
+        Err(_) => None,
+    };
+    match fetch_verdict(gate.as_ref(), event) {
+        Gate::Deny(reason) => Some(deny_value(reason)),
+        _ => None,
+    }
+}
+
+fn answer_stdin(answer: impl Fn(Option<&Value>) -> Option<Value>) -> i32 {
     let mut input = Vec::new();
     let read = std::io::stdin().take(MAX_INPUT).read_to_end(&mut input);
     let event: Option<Value> = read.ok().and_then(|_| serde_json::from_slice(&input).ok());
-    if let Some(out) = answer(event.as_ref(), &layout.data_dir, run) {
+    if let Some(out) = answer(event.as_ref()) {
         if let Ok(text) = serde_json::to_vec(&out) {
             let mut stdout = std::io::stdout();
             let _ = stdout.write_all(&text);

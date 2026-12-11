@@ -51,7 +51,7 @@ impl SecretSource for Values {
 
 pub(crate) struct Rig {
     _dir: tempfile::TempDir,
-    data: PathBuf,
+    pub(crate) data: PathBuf,
     pub(crate) broker: Broker,
 }
 

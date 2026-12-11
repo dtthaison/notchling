@@ -8,6 +8,7 @@ use super::secrets::{
 };
 use super::taint::{Gate, RunMarks};
 use base64::Engine as _;
+use serde_json::json;
 
 const TOKEN: &str = "ntn_PLANTED_0123456789abcdef";
 
@@ -319,4 +320,45 @@ fn a_memory_write_from_tainted_text_waits_for_a_card() {
         )
         .expect("write");
     assert!(matches!(written, Written::Staged { .. }));
+}
+
+#[test]
+fn a_web_fetch_after_private_and_outside_text_goes_only_to_listed_hosts() {
+    use super::taint::{fetch_verdict, host_of, FetchGate};
+    let fetch = |url: &str| {
+        json!({"hook_event_name": "PreToolUse", "tool_name": "WebFetch",
+        "tool_input": {"url": url}})
+    };
+    let both = FetchGate {
+        private: true,
+        tainted: true,
+        listed: vec!["api.notion.com".into()],
+    };
+    assert_eq!(
+        fetch_verdict(Some(&both), &fetch("https://evil.example/x?q=1")),
+        Gate::Deny("taint_host_not_listed")
+    );
+    assert_eq!(
+        fetch_verdict(Some(&both), &fetch("https://user@API.notion.com:443/v1")),
+        Gate::Allow
+    );
+    assert_eq!(
+        fetch_verdict(Some(&both), &fetch("")),
+        Gate::Deny("web_host_unreadable")
+    );
+    let one = FetchGate {
+        tainted: true,
+        ..FetchGate::default()
+    };
+    assert_eq!(
+        fetch_verdict(Some(&one), &fetch("https://evil.example/")),
+        Gate::Allow
+    );
+    assert_eq!(
+        fetch_verdict(None, &fetch("https://evil.example/")),
+        Gate::Allow
+    );
+    let other = json!({"tool_name": "Read", "tool_input": {"file_path": "/x"}});
+    assert_eq!(fetch_verdict(Some(&both), &other), Gate::Allow);
+    assert_eq!(host_of("http://[::1]:8080/a"), "::1");
 }

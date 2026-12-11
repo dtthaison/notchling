@@ -951,7 +951,8 @@ pub fn run(command: Command) -> i32 {
             Some(l) => hook_gate::run(&l),
             None => 0,
         },
-        Command::HookBot { run } => match Layout::from_env(None) {
+        Command::HookBot { run, fetch } => match Layout::from_env(None) {
+            Some(l) if fetch => hook_bots::fetch(&l, &run),
             Some(l) => hook_bots::run(&l, &run),
             None => 0,
         },
