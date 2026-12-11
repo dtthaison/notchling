@@ -280,6 +280,13 @@ pub mod ops {
     pub const BOTS_PR_READY: &str = "bots.pr.ready";
     pub const BOTS_VERIFY: &str = "bots.verify";
     pub const BOTS_VERDICTS: &str = "bots.verdicts";
+    pub const GITHUB_APP_GET: &str = "github.app.get";
+    pub const GITHUB_APP_CHECK: &str = "github.app.check";
+    pub const GITHUB_PERMISSIONS: &str = "github.permissions";
+    pub const GITHUB_APP_CREATE: &str = "github.app.create";
+    pub const GITHUB_APP_CREATE_PASTE: &str = "github.app.create.paste";
+    pub const GITHUB_APP_LINK: &str = "github.app.link";
+    pub const GITHUB_APP_FORGET: &str = "github.app.forget";
     pub const BOTS_PROPOSE: &str = "bots.propose";
     pub const BOTS_INSTALL: &str = "bots.install";
     pub const BOTS_TRIGGER_ADD: &str = "bots.trigger.add";

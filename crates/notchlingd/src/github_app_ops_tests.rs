@@ -1,0 +1,392 @@
+use super::*;
+use crate::limits_ops_tests::TempDir;
+use notchling_engine::github::write::WriteResponse;
+use notchling_local_api::{ClientKind, Tier};
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
+
+const PEM: &str =
+    "-----BEGIN RSA PRIVATE KEY-----\nFAKEKEYBYTESnotreal0123456789\n-----END RSA PRIVATE KEY-----\n";
+const KEY_BYTES: &str = "FAKEKEYBYTESnotreal0123456789";
+const CLIENT_SECRET: &str = "fakeclientsecret0123456789abcdef";
+const WEBHOOK_SECRET: &str = "fakewebhooksecret0123456789abcdef";
+const JWT: &str = "fake.jwt.value";
+
+#[derive(Default)]
+struct FakeVault {
+    keys: Mutex<HashMap<(String, String), String>>,
+}
+
+impl KeyVault for FakeVault {
+    fn has(&self, org: &str, entry: &str) -> bool {
+        self.keys
+            .lock()
+            .unwrap()
+            .contains_key(&(org.into(), entry.into()))
+    }
+    fn save(&self, org: &str, entry: &str, pem: &Zeroizing<String>) -> Result<(), String> {
+        self.keys
+            .lock()
+            .unwrap()
+            .insert((org.into(), entry.into()), pem.to_string());
+        Ok(())
+    }
+    fn read(&self, org: &str, entry: &str) -> Result<Zeroizing<String>, String> {
+        self.keys
+            .lock()
+            .unwrap()
+            .get(&(org.into(), entry.into()))
+            .map(|k| Zeroizing::new(k.clone()))
+            .ok_or_else(|| "none".into())
+    }
+    fn remove(&self, org: &str, entry: &str) -> Result<(), String> {
+        self.keys
+            .lock()
+            .unwrap()
+            .remove(&(org.into(), entry.into()));
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct FakeCards(Mutex<Vec<Item>>);
+
+impl Cards for FakeCards {
+    fn raise(&self, item: Item) {
+        self.0.lock().unwrap().push(item);
+    }
+}
+
+struct FakeGitHub {
+    calls: Mutex<Vec<(String, String, String)>>,
+    permissions: Mutex<Value>,
+}
+
+impl WriteTransport for FakeGitHub {
+    fn send(
+        &self,
+        method: &'static str,
+        path: &str,
+        _body: Option<&Value>,
+        bearer: &str,
+    ) -> Result<WriteResponse, GhError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((method.into(), path.into(), bearer.into()));
+        let (status, body) = if path.starts_with("/app-manifests/") {
+            (
+                201,
+                json!({
+                    "id": 4242, "slug": "personal-notchling",
+                    "owner": {"login": "octo", "type": "User"},
+                    "client_id": "Iv1.fake", "client_secret": CLIENT_SECRET,
+                    "webhook_secret": WEBHOOK_SECRET, "pem": PEM,
+                }),
+            )
+        } else if path.starts_with("/app/installations") && bearer == JWT {
+            (
+                200,
+                json!([{"id": 7, "account": {"login": "octo", "type": "User"},
+                        "repository_selection": "all",
+                        "permissions": *self.permissions.lock().unwrap(),
+                        "suspended_at": null}]),
+            )
+        } else {
+            (401, json!({"message": "Bad credentials"}))
+        };
+        Ok(WriteResponse {
+            status,
+            body: body.to_string().into_bytes(),
+        })
+    }
+}
+
+struct Rig {
+    dir: TempDir,
+    ops: Arc<GithubAppOps>,
+    vault: Arc<FakeVault>,
+    cards: Arc<FakeCards>,
+    gh: Arc<FakeGitHub>,
+}
+
+fn rig(tag: &str) -> Rig {
+    let dir = TempDir::new(tag);
+    let data = dir.path("notchling");
+    std::fs::create_dir_all(&data).unwrap();
+    let vault = Arc::new(FakeVault::default());
+    let cards = Arc::new(FakeCards::default());
+    let gh = Arc::new(FakeGitHub {
+        calls: Mutex::default(),
+        permissions: Mutex::new(
+            json!({"metadata": "read", "issues": "read", "contents": "read",
+                                       "pull_requests": "write"}),
+        ),
+    });
+    let signer: Signer = Arc::new(|_app: &str, key: &str| {
+        if key == PEM {
+            Ok(Zeroizing::new(JWT.to_string()))
+        } else {
+            Err(GhError::Invalid("key"))
+        }
+    });
+    let ops = GithubAppOps::new(
+        Organizations::new(&data),
+        data,
+        vault.clone(),
+        gh.clone(),
+        cards.clone(),
+        signer,
+        Arc::new(|| 1_000),
+    );
+    Rig {
+        dir,
+        ops,
+        vault,
+        cards,
+        gh,
+    }
+}
+
+fn reason(e: &ApiError) -> Option<&str> {
+    e.data.as_ref().and_then(|d| d["reason"].as_str())
+}
+
+fn caller(tier: Tier) -> Caller {
+    Caller {
+        tier,
+        client: if tier == Tier::App {
+            ClientKind::App
+        } else {
+            ClientKind::Cli
+        },
+        peer: None,
+        pid: None,
+    }
+}
+
+impl Rig {
+    fn call(&self, op: &str, args: Value) -> Result<Value, ApiError> {
+        self.ops.call(&caller(Tier::App), op, &args)
+    }
+
+    fn files_hold(&self, needle: &str) -> bool {
+        fn walk(dir: &std::path::Path, needle: &[u8]) -> bool {
+            std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|e| {
+                    let p = e.path();
+                    if p.is_dir() {
+                        walk(&p, needle)
+                    } else {
+                        std::fs::read(&p)
+                            .map(|b| b.windows(needle.len()).any(|w| w == needle))
+                            .unwrap_or(false)
+                    }
+                })
+        }
+        walk(self.dir.root(), needle.as_bytes())
+    }
+}
+
+fn http_get(url: &str) -> String {
+    let rest = url.strip_prefix("http://").unwrap();
+    let (host, target) = rest.split_at(rest.find('/').unwrap());
+    let mut stream = TcpStream::connect(host).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    write!(stream, "GET {target} HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+    let mut out = String::new();
+    let _ = stream.read_to_string(&mut out);
+    out
+}
+
+fn wait_done(r: &Rig) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let got = r.call(ops::GITHUB_APP_GET, json!({})).unwrap();
+        if got["pending"]["state"] != "waiting" || Instant::now() > deadline {
+            return got;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn tiers_keep_create_link_and_forget_for_the_app() {
+    let r = rig("gh-tiers");
+    let g: &dyn OpGroup = r.ops.as_ref();
+    assert_eq!(g.spec(ops::GITHUB_APP_GET), Some(OpSpec::AGENT_READ));
+    assert_eq!(g.spec(ops::GITHUB_PERMISSIONS), Some(OpSpec::AGENT_READ));
+    assert_eq!(g.spec(ops::GITHUB_APP_CHECK), Some(OpSpec::AGENT_ACTS));
+    for op in [
+        ops::GITHUB_APP_CREATE,
+        ops::GITHUB_APP_CREATE_PASTE,
+        ops::GITHUB_APP_LINK,
+        ops::GITHUB_APP_FORGET,
+    ] {
+        assert_eq!(g.spec(op).map(|s| s.tier), Some(Tier::App), "{op}");
+    }
+}
+
+#[test]
+fn get_without_a_bot_says_none() {
+    let r = rig("gh-none");
+    let got = r
+        .ops
+        .call(&caller(Tier::Agent), ops::GITHUB_APP_GET, &json!({}))
+        .unwrap();
+    assert_eq!(got["app"], Value::Null);
+    assert_eq!(got["org"], "personal");
+}
+
+#[test]
+fn link_needs_the_key_in_the_vault_and_saves_nothing_without_it() {
+    let r = rig("gh-link-nokey");
+    let e = r
+        .call(
+            ops::GITHUB_APP_LINK,
+            json!({"appId": "4242", "keyEntry": "github-notchling-agents-app-key"}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&e), Some("no_key"));
+    assert_eq!(
+        r.call(ops::GITHUB_APP_GET, json!({})).unwrap()["app"],
+        Value::Null
+    );
+    assert!(r.gh.calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn link_lists_installations_and_cards_a_missing_permission_once() {
+    let r = rig("gh-link");
+    r.vault
+        .save(
+            "personal",
+            "github-notchling-agents-app-key",
+            &Zeroizing::new(PEM.into()),
+        )
+        .unwrap();
+    let got = r
+        .call(
+            ops::GITHUB_APP_LINK,
+            json!({"appId": "4242", "keyEntry": "github-notchling-agents-app-key"}),
+        )
+        .unwrap();
+    assert_eq!(got["app"]["madeBy"], "existing");
+    assert_eq!(got["installations"][0]["account"], "octo");
+    let missing = got["installations"][0]["missing"].as_array().unwrap();
+    assert_eq!(missing.len(), 2);
+    for gap in missing {
+        assert_eq!(gap["permission"], "issues");
+        assert_eq!(gap["access"], "write");
+    }
+    assert_eq!(r.cards.0.lock().unwrap().len(), 1);
+    r.ops
+        .call(&caller(Tier::Agent), ops::GITHUB_APP_CHECK, &json!({}))
+        .unwrap();
+    assert_eq!(r.cards.0.lock().unwrap().len(), 1);
+    let perms = r.call(ops::GITHUB_PERMISSIONS, json!({})).unwrap();
+    assert_eq!(perms["needed"]["issues"], "write");
+    assert!(!got.to_string().contains(KEY_BYTES));
+    assert!(!perms.to_string().contains(KEY_BYTES));
+}
+
+#[test]
+fn create_then_paste_puts_the_key_in_the_vault_and_nowhere_else() {
+    let r = rig("gh-create-paste");
+    let started = r
+        .call(ops::GITHUB_APP_CREATE, json!({"owner": "octo"}))
+        .unwrap();
+    let start = started["startUrl"].as_str().unwrap().to_string();
+    assert!(start.starts_with("http://127.0.0.1:"));
+    let page = http_get(&start);
+    assert!(page.starts_with("HTTP/1.1 200"));
+    assert!(page.contains("https://github.com/settings/apps/new?state="));
+    assert!(page.contains("&quot;active&quot;:false"));
+    let state = start.split("state=").nth(1).unwrap().to_string();
+    let wrong = r
+        .call(
+            ops::GITHUB_APP_CREATE_PASTE,
+            json!({"address": format!("http://127.0.0.1:1/github/app/done?code=c1&state={}", "0".repeat(64))}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&wrong), Some("wrong_state"));
+    let got = r
+        .call(
+            ops::GITHUB_APP_CREATE_PASTE,
+            json!({"address": format!("http://127.0.0.1:1/github/app/done?code=c1&state={state}")}),
+        )
+        .unwrap();
+    assert_eq!(got["pending"]["state"], "done");
+    assert_eq!(got["app"]["login"], "personal-notchling[bot]");
+    assert_eq!(got["app"]["keyEntry"], "github-personal-app-key");
+    assert_eq!(
+        r.vault
+            .read("personal", "github-personal-app-key")
+            .unwrap()
+            .as_str(),
+        PEM
+    );
+    let reply = got.to_string();
+    for secret in [KEY_BYTES, CLIENT_SECRET, WEBHOOK_SECRET] {
+        assert!(!reply.contains(secret));
+        assert!(!r.files_hold(secret), "{secret} on disk");
+    }
+    let conversion = r.gh.calls.lock().unwrap()[0].clone();
+    assert_eq!(conversion.1, "/app-manifests/c1/conversions");
+    assert_eq!(conversion.2, "");
+}
+
+#[test]
+fn create_finishes_when_github_comes_back_to_the_receiver() {
+    let r = rig("gh-create-loop");
+    let started = r.call(ops::GITHUB_APP_CREATE, json!({})).unwrap();
+    let start = started["startUrl"].as_str().unwrap().to_string();
+    let state = start.split("state=").nth(1).unwrap().to_string();
+    let port_end = start.find("/github").unwrap();
+    let done = format!(
+        "{}/github/app/done?code=c2&state={state}",
+        &start[..port_end]
+    );
+    let reply = http_get(&done);
+    assert!(reply.starts_with("HTTP/1.1 200"));
+    let got = wait_done(&r);
+    assert_eq!(got["pending"]["state"], "done");
+    assert_eq!(got["app"]["appId"], "4242");
+    assert!(r.call(ops::GITHUB_APP_CREATE, json!({})).is_err());
+}
+
+#[test]
+fn forget_clears_the_bot_and_removes_the_key_only_when_asked() {
+    let r = rig("gh-forget");
+    r.vault
+        .save("personal", "kept-key", &Zeroizing::new(PEM.into()))
+        .unwrap();
+    r.call(
+        ops::GITHUB_APP_LINK,
+        json!({"appId": "1", "keyEntry": "kept-key"}),
+    )
+    .unwrap();
+    let out = r.call(ops::GITHUB_APP_FORGET, json!({})).unwrap();
+    assert_eq!(out["keyRemoved"], false);
+    assert!(r.vault.has("personal", "kept-key"));
+    assert_eq!(
+        r.call(ops::GITHUB_APP_GET, json!({})).unwrap()["app"],
+        Value::Null
+    );
+    r.call(
+        ops::GITHUB_APP_LINK,
+        json!({"appId": "1", "keyEntry": "kept-key"}),
+    )
+    .unwrap();
+    let out = r
+        .call(ops::GITHUB_APP_FORGET, json!({"keepKey": false}))
+        .unwrap();
+    assert_eq!(out["keyRemoved"], true);
+    assert!(!r.vault.has("personal", "kept-key"));
+}

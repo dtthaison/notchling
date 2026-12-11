@@ -22,7 +22,6 @@ use crate::bots_plan_session::FenceDir;
 use crate::bots_plan_session_real::ClaudePlanSession;
 use crate::bots_ports::SystemClock;
 use crate::bots_publish::{AppIds, RealPublish, VaultKeys};
-use crate::bots_publish_config;
 use crate::bots_publish_ops::PublishOps;
 use crate::bots_publish_probe::{PublishProbe, StoreTargets};
 use crate::bots_real::InboxSetup;
@@ -46,6 +45,7 @@ use crate::delivery_train::asks::DeliveryTrainAsks;
 use crate::delivery_train::notes::{self, TrainNotes};
 use crate::delivery_train::ops::DeliveryTrainOps;
 use crate::delivery_train::{Train, TrainSweep};
+use crate::github_app_wiring;
 use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
@@ -58,6 +58,7 @@ use notchling_engine::control::RealLauncher;
 use notchling_engine::github::write::{AppClient, Https};
 use notchling_engine::github::{GhCli, GitHub};
 use notchling_engine::machines::process::ProcessRunner;
+use notchling_engine::organizations::Organizations;
 use notchling_platform::paths::Os;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -245,11 +246,13 @@ pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCard
     Arc::new(RealPlanCards::new(wired.consent.clone()))
 }
 
-fn bot_proposer(store: &Arc<BotStore>, wired: &Wired) -> Arc<dyn Proposer> {
+fn bot_proposer(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn Proposer> {
     let lookup = store.clone();
+    let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
+    let home = layout.home();
     let app_ids: AppIds = Arc::new(move |project| {
         let row = lookup.project_repo(project).ok().flatten()?;
-        bots_publish_config::app_id(Path::new(&row.root), &row.repo)
+        github_app_wiring::app_for(&orgs, &home, Path::new(&row.root), &row.repo)
     });
     Arc::new(BotProposer::new(
         AppClient::new(Arc::new(Https)),
@@ -262,9 +265,11 @@ fn real_publish(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Option
     let root = layout.data_dir.join("bots").join("publish");
     std::fs::create_dir_all(&root).ok()?;
     let lookup = store.clone();
+    let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
+    let home = layout.home();
     let app_ids: AppIds = Arc::new(move |project| {
         let row = lookup.project_repo(project).ok().flatten()?;
-        bots_publish_config::app_id(Path::new(&row.root), &row.repo)
+        github_app_wiring::app_for(&orgs, &home, Path::new(&row.root), &row.repo)
     });
     Some(Arc::new(RealPublish::new(
         store.clone(),
@@ -351,7 +356,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let projects = bot_project_repos(&store);
     let delivery = DeliveryOps::new(gh.clone(), layout.data_dir.clone(), projects.clone());
     let ops = ops.with_group(delivery.clone());
-    let proposer = bot_proposer(&store, wired);
+    let ops = ops.with_group(crate::github_app_vault::wire(&store, wired, layout));
+    let proposer = bot_proposer(&store, wired, layout);
     let ops = ops.with_group(DeliveryPropose::new(delivery.clone(), proposer.clone()));
     let ops = ops.with_group(DeliveryQuarantine::new(delivery, proposer));
     let host = Arc::new(crate::delivery_host::ConfiguredHost::new(

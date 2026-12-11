@@ -37,6 +37,8 @@ fn rig(tag: &str) -> (Root, Wired, Ops) {
 
 const READS_BY_AGENTS: &[&str] = &[
     ops::DELEGATE_QUOTA_STATUS,
+    ops::GITHUB_APP_GET,
+    ops::GITHUB_PERMISSIONS,
     ops::BOTS_PUBLISHES,
     ops::BOTS_CHECKS,
     ops::BOTS_MARKS,
@@ -95,6 +97,8 @@ const READS_BY_AGENTS: &[&str] = &[
 
 const OWN_QUIET: &[&str] = &[
     ops::DELEGATE_QUOTA_STATUS,
+    ops::GITHUB_APP_GET,
+    ops::GITHUB_PERMISSIONS,
     ops::BOTS_PUBLISHES,
     ops::BOTS_CHECKS,
     ops::BOTS_MARKS,
@@ -160,6 +164,11 @@ const OWN_QUIET: &[&str] = &[
 
 const NEVER_QUIET: &[&str] = &[
     ops::BOTS_SKILL_PREVIEW,
+    ops::GITHUB_APP_CHECK,
+    ops::GITHUB_APP_CREATE,
+    ops::GITHUB_APP_CREATE_PASTE,
+    ops::GITHUB_APP_LINK,
+    ops::GITHUB_APP_FORGET,
     ops::BOTS_PUBLISH_PROBE,
     ops::BOTS_CHECKS_PROBE,
     ops::BOTS_MARK_SET,

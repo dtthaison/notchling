@@ -657,6 +657,8 @@ const VERDICT: &str =
     "The rating is the user's measure of the reviewer: an agent would mark its own work useful.";
 
 const BOT: &str = "The owner decides a bot's soul, memory and resume.";
+const GITHUB_APP: &str =
+    "The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app.";
 
 pub const USER_ONLY: &[UserOnly] = &[
     only("session.permission", "Answer a permission prompt", PROMPT),
@@ -700,6 +702,18 @@ pub const USER_ONLY: &[UserOnly] = &[
     only("bots.memory.apply", "Change a bot's memory", BOT),
     only("bots.skill.install", "Give a bot a skill", BOT),
     only("bots.memory.undo", "Undo a bot's memory change", BOT),
+    only(
+        "github.app.create",
+        "Create the organization's GitHub App",
+        GITHUB_APP,
+    ),
+    only(
+        "github.app.create.paste",
+        "Finish creating the GitHub App",
+        GITHUB_APP,
+    ),
+    only("github.app.link", "Use an existing GitHub App", GITHUB_APP),
+    only("github.app.forget", "Forget the GitHub App", GITHUB_APP),
 ];
 
 pub struct Internal {
@@ -840,6 +854,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_machines::ROWS.iter())
         .chain(crate::commands_setup::ROWS.iter())
         .chain(crate::commands_bots::ROWS.iter())
+        .chain(crate::commands_github::ROWS.iter())
         .chain(crate::delivery_cli::commands::ROWS.iter())
         .chain(crate::commands_checks::ROWS.iter())
 }
