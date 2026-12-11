@@ -138,6 +138,8 @@ const READS: &[&str] = &[
     ops::CHECKS_SCAN,
     ops::CHECKS_SCORECARD,
     ops::CHECKS_CONFIG_GET,
+    ops::CHECKS_GATE_STATUS,
+    ops::CHECKS_MISTAKES_LIST,
     ops::DELIVERY_CONFIG_GET,
     ops::DELIVERY_CONFIG_PREVIEW,
     ops::DELIVERY_QUARANTINE_LIST,
@@ -196,6 +198,8 @@ const ACTS: &[&str] = &[
     ops::DELIVERY_TRAIN_ASK,
     ops::CHECKS_APPROVAL_REQUEST,
     ops::CHECKS_RUN,
+    ops::CHECKS_MISTAKES_PROPOSE,
+    ops::CHECKS_MISTAKES_RECORD,
     ops::CLUSTER_ADMIN_REQUEST,
     ops::ACCOUNTS_REQUEST,
     ops::JOBS_TAIL,
@@ -262,6 +266,7 @@ const ACTS: &[&str] = &[
 
 const HOOKS: &[&str] = &[
     ops::HOOK_REQUEST,
+    ops::CHECKS_GATE_REQUEST,
     ops::AGY_HOOK,
     ops::AGY_SIDECAR_TAKE,
     ops::AGY_SIDECAR_REPORT,

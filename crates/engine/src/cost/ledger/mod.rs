@@ -114,7 +114,10 @@ pub struct Ledger {
     catalog: Arc<Catalog>,
     zone: ZoneFn,
     guard_dir: Option<PathBuf>,
+    guard_sink: Option<GuardSink>,
 }
+
+pub type GuardSink = Arc<dyn Fn(&[crate::guard::spool::Logged]) + Send + Sync>;
 
 impl Ledger {
     pub fn open(
@@ -136,11 +139,17 @@ impl Ledger {
             catalog,
             zone: local_offset_secs,
             guard_dir: None,
+            guard_sink: None,
         }
     }
 
     pub fn with_guard_dir(mut self, dir: PathBuf) -> Ledger {
         self.guard_dir = Some(dir);
+        self
+    }
+
+    pub fn with_guard_sink(mut self, sink: GuardSink) -> Ledger {
+        self.guard_sink = Some(sink);
         self
     }
 
@@ -157,6 +166,11 @@ impl Ledger {
                 break;
             };
             total += added;
+            if let Some(sink) = &self.guard_sink {
+                for batch in &taken.batches {
+                    sink(&batch.rows);
+                }
+            }
             taken.done();
         }
         total

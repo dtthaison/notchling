@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use crate::chat::asks::{self, AskFeed};
 use crate::chat::data::DataRoot;
+use crate::chat::gate_feed::GateFeed;
 use crate::chat::outbox::{Bubble, OutboxFeed, OutboxRow};
 use crate::chat::reload_feed::ReloadFeed;
 use crate::tools::live::ToolLive;
@@ -95,6 +96,7 @@ pub struct View {
     pub outbox: OutboxFeed,
     pub asks: AskFeed,
     pub reloads: ReloadFeed,
+    pub gates: GateFeed,
     pub answered: HashSet<String>,
     pub link: Link,
     pub generation: u64,
@@ -127,6 +129,7 @@ struct State {
     outbox: OutboxFeed,
     asks: AskFeed,
     reloads: ReloadFeed,
+    gates: GateFeed,
     opens: Vec<PathBuf>,
     settings_opens: Vec<String>,
     catalog: HashMap<CatalogTool, Vec<ModelInfo>>,
@@ -228,6 +231,12 @@ impl Shared {
             topics::RELOAD_CHANGED => {
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 if state.reloads.apply(&event.data) {
+                    state.generation += 1;
+                }
+            }
+            topics::CHECKS_GATE => {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                if state.gates.apply(&event.data) {
                     state.generation += 1;
                 }
             }
@@ -352,6 +361,7 @@ impl SessionSource {
                     outbox: OutboxFeed::default(),
                     asks: AskFeed::default(),
                     reloads: ReloadFeed::default(),
+                    gates: GateFeed::default(),
                     opens: Vec::new(),
                     settings_opens: Vec::new(),
                     catalog: HashMap::new(),
@@ -405,6 +415,7 @@ impl SessionSource {
             outbox: state.outbox.clone(),
             asks: state.asks.clone(),
             reloads: state.reloads.clone(),
+            gates: state.gates.clone(),
             answered: state.answered.clone(),
             link: state.link,
             generation: state.generation,
@@ -471,6 +482,11 @@ impl SessionSource {
     pub fn reloads(&self) -> ReloadFeed {
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         state.reloads.clone()
+    }
+
+    pub fn gate(&self, agent: &Agent) -> Option<crate::chat::gate_feed::GateRow> {
+        let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.gates.of(agent).cloned()
     }
 
     pub fn absorb_reload(&self, id: &str, reply: &Value) {

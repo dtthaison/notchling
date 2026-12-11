@@ -17,6 +17,9 @@ pub const GUARD_FLAG: &str = "--guard";
 pub const GUARD_TOOLS: &str = "Bash|Read|Agent";
 pub const GUARD_START_EVENT: &str = "SubagentStart";
 pub const GUARD_STOP_EVENT: &str = "SubagentStop";
+pub const GATE_FLAG: &str = "--gate";
+pub const GATE_EVENT: &str = "Stop";
+pub const GATE_TIMEOUT: u64 = 75;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Want {
@@ -31,6 +34,7 @@ pub enum Category {
     Pages,
     Fence,
     Guard,
+    Gate,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -41,7 +45,7 @@ pub struct Slot {
     pub timeout: u64,
 }
 
-pub const SLOTS: [Slot; 9] = [
+pub const SLOTS: [Slot; 10] = [
     Slot {
         category: Category::Prompt,
         event: "PreToolUse",
@@ -96,6 +100,12 @@ pub const SLOTS: [Slot; 9] = [
         matcher: "*",
         timeout: GUARD_TIMEOUT,
     },
+    Slot {
+        category: Category::Gate,
+        event: GATE_EVENT,
+        matcher: "*",
+        timeout: GATE_TIMEOUT,
+    },
 ];
 
 #[derive(Clone, Debug)]
@@ -105,6 +115,7 @@ pub struct Wanted {
     pub pages: Want,
     pub fence: Want,
     pub guard: Want,
+    pub gate: Want,
 }
 
 impl Wanted {
@@ -114,6 +125,7 @@ impl Wanted {
             Category::Pages => self.pages,
             Category::Fence => self.fence,
             Category::Guard => self.guard,
+            Category::Gate => self.gate,
         }
     }
 
@@ -121,6 +133,7 @@ impl Wanted {
         match slot.category {
             Category::Fence => format!("{} {FENCE_FLAG}", self.command),
             Category::Guard => format!("{} {GUARD_FLAG}", self.command),
+            Category::Gate => format!("{} {GATE_FLAG}", self.command),
             _ => self.command.clone(),
         }
     }
@@ -258,6 +271,16 @@ fn open(text: &str) -> Result<(String, Node), Refused> {
 pub fn detect(text: &str) -> Result<Vec<Found>, Refused> {
     let (work, root) = open(text)?;
     Ok(survey(&root, &work).into_iter().map(|e| e.found).collect())
+}
+
+pub fn gate_slot_present(text: &str) -> bool {
+    open(text).is_ok_and(|(work, root)| {
+        survey(&root, &work).iter().any(|e| {
+            e.found.managed
+                && e.found.event == GATE_EVENT
+                && e.raw.trim_end().ends_with(&format!(" {GATE_FLAG}"))
+        })
+    })
 }
 
 fn describe(slot: &Slot) -> String {

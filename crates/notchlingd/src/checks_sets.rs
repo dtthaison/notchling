@@ -38,8 +38,9 @@ pub struct Sets {
     runs: Option<LastRuns>,
     last: Mutex<BTreeMap<(String, String), LastRun>>,
     running: Mutex<BTreeSet<String>>,
-    counter: AtomicU64,
 }
+
+static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 impl Sets {
     pub fn new(data_dir: Option<&Path>, socket: Option<&Path>, home: Option<&Path>) -> Sets {
@@ -59,7 +60,6 @@ impl Sets {
             sandbox: AtomicBool::new(sandbox_available()),
             last: Mutex::new(BTreeMap::new()),
             running: Mutex::new(BTreeSet::new()),
-            counter: AtomicU64::new(0),
         }
     }
 
@@ -274,9 +274,10 @@ impl ChecksOps {
     }
 
     pub(crate) fn run_op(&self, args: &Value) -> Result<Value, ApiError> {
-        let root = required_path(args, "checks.run")?;
+        let main = required_path(args, "checks.run")?;
         let name = set_name(args)?;
-        let project = root.display().to_string();
+        let project = main.display().to_string();
+        let root = worktree_of(args, &main)?;
         let loaded = config::load(&root);
         let (set, hash) = find(&loaded, &name)?;
         let approved = self.sets.approvals()?.get(&project, &name);
@@ -319,7 +320,7 @@ impl ChecksOps {
         let id = format!(
             "{}-{}",
             std::process::id(),
-            self.sets.counter.fetch_add(1, Ordering::Relaxed)
+            RUN_COUNTER.fetch_add(1, Ordering::Relaxed)
         );
         let temp = self.sets.temp_root.join(&id);
         std::fs::create_dir_all(&temp).map_err(|e| ApiError::internal(e.to_string()))?;
@@ -352,6 +353,28 @@ impl ChecksOps {
         }
         Ok(reply)
     }
+}
+
+fn same_place(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+pub(crate) fn worktree_of(args: &Value, main: &Path) -> Result<PathBuf, ApiError> {
+    let Some(path) = args.get("in").and_then(Value::as_str) else {
+        return Ok(main.to_path_buf());
+    };
+    let path = PathBuf::from(path);
+    let belongs = path.is_absolute()
+        && crate::delegate_checks::main_project(&path).is_some_and(|m| same_place(&m, main));
+    if !belongs {
+        return Err(ApiError::bad_request(
+            "checks.run takes `in` only for a worktree of `path`",
+        ));
+    }
+    Ok(path)
 }
 
 #[cfg(test)]

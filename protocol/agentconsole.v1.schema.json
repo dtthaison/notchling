@@ -256,6 +256,33 @@
       ],
       "additionalProperties": true
     },
+    "SessionGate": {
+      "type": "object",
+      "description": "The last answer of Gate on Stop for this session: the project's fast checks run when the agent ends a turn. Sent only when the project has the gate on and it answered. Additive: an older Mac sends none, an older phone ignores it.",
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "description": "pass, block (the checks failed and the agent was sent back) or gave_up (they failed maxRetries times; an Inbox card asks the user)."
+        },
+        "reason": {
+          "type": "string",
+          "description": "A short summary of the failing checks, when not pass."
+        },
+        "attempts": {
+          "type": "integer",
+          "description": "Failed attempts in this turn chain.",
+          "default": 0
+        },
+        "at": {
+          "type": "string",
+          "description": "When the gate answered, ISO 8601."
+        }
+      },
+      "required": [
+        "verdict"
+      ],
+      "additionalProperties": true
+    },
     "Takeover": {
       "type": "object",
       "description": "Whether the Mac can take a view-only session over. Only on view-only sessions.",
@@ -454,6 +481,9 @@
         },
         "bot": {
           "$ref": "#/$defs/SessionBot"
+        },
+        "gate": {
+          "$ref": "#/$defs/SessionGate"
         }
       },
       "required": [

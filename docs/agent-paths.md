@@ -15,7 +15,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --trust --json]` | none | none | 0 1 2 5 7 124 |
 | `notchling agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust] [--json]` | none | none | 0 1 2 |
 | `notchling agent mcp list|add|remove|import [<name>] [--url <url>] [--env KEY=${vault:<entry>}] [--header Name=${vault:<entry>}] [--from claude|codex|antigravity] [--replace] [--allow-http] [--home <folder>] [--json] [-- <command> [args]]` | none | none | 0 1 2 |
-| `notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --reason <text> --json] -- <prompt>` | `delegate.begin` (agent, acts), `delegate.end` (agent, acts), `delegate.quota` (agent, acts), `delegate.claude_account` (agent, acts), `delegate.claude_done` (agent, acts), `delegate.claude_started` (agent, acts), `delegate.agy_account` (agent, acts), `delegate.agy_done` (agent, acts) | none | 0 1 2 3 4 124 |
+| `notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --reason <text> --json --no-checks] -- <prompt>` | `delegate.begin` (agent, acts), `delegate.end` (agent, acts), `delegate.quota` (agent, acts), `delegate.claude_account` (agent, acts), `delegate.claude_done` (agent, acts), `delegate.claude_started` (agent, acts), `delegate.agy_account` (agent, acts), `delegate.agy_done` (agent, acts) | none | 0 1 2 3 4 124 |
 | `notchling delegate followup <session-id> [--tool <codex|agy|claude>] [--file <log>] [--machine <node>] [--model --effort --folder --write --map --timeout --account <id|email|auto> --json] -- <text>` | `delegate.followup` (agent, acts) | none | 0 1 2 3 4 124 |
 | `notchling delegate-models [codex|agy|claude] [--for <role>] [--json]` | `delegate.quota_status` (agent) | none | 0 1 2 3 4 |
 | `notchling models [check|update] [--json] [--no-skills] [--force]` | `models.check` (agent), `models.update` (agent, acts) | none | 0 1 2 3 4 |
@@ -216,6 +216,13 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling checks config [<path>] [--json] [--socket <path>]` | `checks.config.get` (agent) | none | 0 1 2 3 4 |
 | `notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]` | `checks.run` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]` | `checks.config.approve` (app, acts) | none | 0 1 2 3 4 |
+| `notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]` | `checks.gate.status` (agent) | none | 0 1 2 3 4 |
+| `notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--json] [--socket <path>]` | `checks.gate.set` (app, acts) | none | 0 1 2 3 4 |
+| `notchling checks gate pause|resume --session <id> [--json] [--socket <path>]` | `checks.gate.pause` (app, acts) | none | 0 1 2 3 4 |
+| `notchling checks mistakes [list] [<path>] [--fingerprint <fp>] [--json] [--socket <path>]` | `checks.mistakes.list` (agent) | none | 0 1 2 3 4 |
+| `notchling checks mistakes propose <fp> [<path>] [--json] [--socket <path>]` | `checks.mistakes.propose` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] [--tool <t> --code <c>] [--test <name>] [--job <job> [--step <step>]] [--guard-rule <id>] [--category <c> [--rule <id>]] [--line <text>] [--json] [--socket <path>]` | `checks.mistakes.record` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling checks mistakes write|not-now|never|ruled <fp> [<path>] [--tool <t>] [--rule <id>] [--json] [--socket <path>]` | `checks.mistakes.answer` (app, acts) | none | 0 1 2 3 4 |
 | `notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.approval.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 
 ## Planned
@@ -293,6 +300,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `consent.list` | app_ui |
 | `consent.opened` | app_ui |
 | `hook.request` | hook |
+| `checks.gate.request` | hook |
 | `session.question` | hook |
 | `agy.sidecar.take` | hook |
 | `agy.sidecar.report` | hook |
