@@ -49,6 +49,7 @@ pub fn run(
         Ok(depth) => depth,
         Err(message) => return usage_error(err, &message),
     };
+    deps.clean = parsed.clean;
     let options = parsed.options;
     let reason = parsed
         .reason
