@@ -192,6 +192,15 @@ fn file_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
+fn file_edit_detail(row: &Consent) -> String {
+    let rest = "Open it on your Mac to edit. The agent learns only whether you saved it.";
+    if row.change.get("outside") == Some(&Value::Bool(false)) {
+        format!("{} is in the session's folder. {rest}", row.target)
+    } else {
+        format!("{} is outside the session's folder. {rest}", row.target)
+    }
+}
+
 pub fn title_of(row: &Consent) -> String {
     let who = tool_label(&row.tool);
     let text = match row.kind.as_str() {
@@ -244,9 +253,7 @@ pub fn detail_of(row: &Consent) -> String {
         SECRET_REQUEST => {
             "Open the form on your Mac to add it. Its value never reaches the agent.".to_string()
         }
-        FILE_EDIT => {
-            "Open it on your Mac to edit. The agent learns only whether you saved it.".to_string()
-        }
+        FILE_EDIT => file_edit_detail(row),
         SESSION | SESSION_STOP => session_detail(row),
         DISPATCH | JOB | JOB_STOP => job_detail(row),
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE

@@ -2,7 +2,7 @@ use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, session_of, shown};
 use notchling_engine::consent::{Consent, FILE_EDIT};
-use notchling_engine::file_edit::{self, Refused};
+use notchling_engine::file_edit;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -12,11 +12,8 @@ pub const USAGE: &str = "file.edit_request takes {\"path\": an absolute file pat
 pub const DONE_USAGE: &str = "file.edit_done takes {\"consentId\": text, \"saved\": true|false}";
 const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
 const NO_REASON: &str = "Say why the user should edit the file (--reason).";
-const MISSING: &str = "There is no file at that path.";
-const FOLDER: &str = "That is a folder. Name a file.";
-const TOO_BIG: &str = "Only text files up to 1 MB can be edited in Chat.";
-const BINARY: &str = "That isn't a text file, so it can't be edited in Chat.";
-const UNREADABLE: &str = "That file can't be read.";
+const NOT_EDITABLE: &str =
+    "That path can't be edited in Chat. Name an existing text file up to 1 MB.";
 
 pub struct FileAsks {
     me: Weak<FileAsks>,
@@ -38,19 +35,27 @@ pub fn checked_path(args: &Value) -> Result<PathBuf, ApiError> {
     if !path.is_absolute() {
         return Err(bad(USAGE, "usage"));
     }
+    let path = std::fs::canonicalize(&path).map_err(|_| not_editable())?;
     editable(&path)?;
     Ok(path)
 }
 
+fn not_editable() -> ApiError {
+    bad(NOT_EDITABLE, "not_editable")
+}
+
 pub fn editable(path: &Path) -> Result<(), ApiError> {
-    match file_edit::open(path) {
-        Ok(_) => Ok(()),
-        Err(Refused::Missing) => Err(bad(MISSING, "missing")),
-        Err(Refused::Folder) => Err(bad(FOLDER, "folder")),
-        Err(Refused::TooBig(_)) => Err(bad(TOO_BIG, "too_big")),
-        Err(Refused::Binary) => Err(bad(BINARY, "binary")),
-        Err(Refused::Unreadable(_)) => Err(bad(UNREADABLE, "unreadable")),
-    }
+    file_edit::open(path)
+        .map(|_| ())
+        .map_err(|_| not_editable())
+}
+
+pub fn outside(path: &Path, folder: Option<&str>) -> bool {
+    let Some(folder) = folder.filter(|f| !f.is_empty()) else {
+        return true;
+    };
+    let folder = file_edit::real_path(Path::new(folder));
+    !path.starts_with(folder)
 }
 
 impl FileAsks {
@@ -93,6 +98,7 @@ impl FileAsks {
                 "action": "edit",
                 "path": shown_path,
                 "secret": file_edit::is_secret(&path),
+                "outside": outside(&path, who.folder.as_deref()),
             }),
             facts: json!([]),
             reason,

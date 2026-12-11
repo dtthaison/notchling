@@ -612,7 +612,11 @@ impl ChatView {
             async {}
         })
         .detach();
-        cx.on_release(|this, _| this.save_panels_now()).detach();
+        cx.on_release(|this, _| {
+            this.file_window_closed();
+            this.save_panels_now();
+        })
+        .detach();
         view.restore_drafts(cx);
         view.start_load(cx);
         cx.spawn(async move |this, cx| loop {

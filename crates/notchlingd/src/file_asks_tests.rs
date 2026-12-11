@@ -1,7 +1,7 @@
 use crate::acting_ops_tests::FakeRoom;
 use crate::consent_ops::ConsentOps;
 use crate::consent_testkit::{agent_caller, app_caller, call_op, consent, item_for};
-use crate::file_asks::{said, FileAsks};
+use crate::file_asks::{outside, said, FileAsks};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
@@ -165,14 +165,52 @@ fn a_cancel_reaches_the_agent_as_cancelled() {
 #[test]
 fn files_the_editor_cannot_take_are_refused() {
     let r = rig("refuse");
-    let ask = |path: String| reason(&r.ask(json!({"path": path, "reason": "why"})).unwrap_err());
-    assert_eq!(ask(r.path("blob.bin")), "binary");
-    assert_eq!(ask(r.path("none.txt")), "missing");
-    assert_eq!(ask(r.folder.display().to_string()), "folder");
-    assert_eq!(ask("relative.txt".to_string()), "usage");
+    let refusal = |path: String| r.ask(json!({"path": path, "reason": "why"})).unwrap_err();
     let big = r.folder.join("big.txt");
     std::fs::write(&big, vec![b'a'; 1024 * 1024 + 1]).ok();
-    assert_eq!(ask(big.display().to_string()), "too_big");
+    let refused: Vec<ApiError> = [
+        r.path("blob.bin"),
+        r.path("none.txt"),
+        r.folder.display().to_string(),
+        big.display().to_string(),
+    ]
+    .into_iter()
+    .map(refusal)
+    .collect();
+    for error in &refused {
+        assert_eq!(reason(error), "not_editable");
+        assert_eq!(error.message, refused[0].message);
+    }
+    assert_eq!(reason(&refusal("relative.txt".to_string())), "usage");
     let none = r.ask(json!({"path": r.path(".env")})).unwrap_err();
     assert_eq!(reason(&none), "no_reason");
+}
+
+#[test]
+fn the_card_names_the_resolved_path_and_whether_it_is_outside() {
+    let r = rig("resolved");
+    std::fs::create_dir_all(r.folder.join("sub")).ok();
+    let link = r.folder.join("sub/linked.env");
+    std::os::unix::fs::symlink(r.folder.join(".env"), &link).ok();
+    for asked in [r.path("sub/../.env"), link.display().to_string()] {
+        let reply = r
+            .ask(json!({"path": asked, "reason": "set the key", "key": asked}))
+            .expect("ask");
+        let id = reply["request"]["id"].as_str().unwrap().to_string();
+        let row = r.consent.get_row(&id).unwrap();
+        assert_eq!(row.target, r.path(".env"));
+        assert_eq!(row.change["path"], json!(r.path(".env")));
+        assert_eq!(row.change["outside"], true);
+        let item = item_for(&r.inbox, &id);
+        assert_eq!(item["open"]["file_edit"], json!(r.path(".env")));
+        assert!(item["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("{} is outside", r.path(".env"))));
+        r.done(&id, false).ok();
+    }
+    let env = r.folder.join(".env");
+    assert!(!outside(&env, Some(&r.folder.display().to_string())));
+    assert!(outside(&env, Some("/elsewhere")));
+    assert!(outside(&env, None));
 }

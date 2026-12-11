@@ -299,4 +299,15 @@ fn a_file_edit_card_opens_the_editor_on_the_mac_and_names_only_the_file() {
         "{}",
         shown.title
     );
+    assert!(
+        shown
+            .detail
+            .starts_with("/tmp/fixture/.env is outside the session's folder."),
+        "{}",
+        shown.detail
+    );
+    row.change["outside"] = json!(false);
+    assert!(item(&row, 5)
+        .detail
+        .starts_with("/tmp/fixture/.env is in the session's folder."));
 }

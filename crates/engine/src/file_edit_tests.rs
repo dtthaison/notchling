@@ -139,3 +139,133 @@ fn masking_hides_values_and_keeps_keys_and_comments() {
     );
     assert!(!masked.contains("fixture"));
 }
+
+#[test]
+fn key_bodies_are_masked_whole_even_when_a_line_ends_in_padding() {
+    let pem = "-----BEGIN PRIVATE KEY-----\nAbCdFIXTUREbody+/xyz\nQkFTRTY0Zml4dHVyZQ==\n-----END PRIVATE KEY-----\n";
+    let shown = masked(Path::new("tls.key"), pem);
+    assert_eq!(
+        shown,
+        "-----BEGIN PRIVATE KEY-----\n••••••••\n••••••••\n-----END PRIVATE KEY-----\n"
+    );
+    let bare = masked(Path::new("id_ed25519"), "QkFTRTY0Zml4dHVyZQ=\nFIXTURE:x\n");
+    assert_eq!(bare, "••••••••\n••••••••\n");
+    let env = "API_KEY=fixture\nQkFTRTY0Zml4dHVyZQ==\nAbCdEfFIXTURE=\nEMPTY=\n-----BEGIN CERT-----\nZml4dHVyZQ=\n-----END CERT-----\nNEXT=fixture\n";
+    let shown = masked(Path::new(".env"), env);
+    assert_eq!(
+        shown,
+        "API_KEY=••••••••\n••••••••\n••••••••\nEMPTY=\n-----BEGIN CERT-----\n••••••••\n-----END CERT-----\nNEXT=••••••••\n"
+    );
+    assert!(!shown.to_ascii_lowercase().contains("fixture"));
+    assert!(!shown.contains("Zml4"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_through_a_symlink_writes_the_target_and_keeps_the_link() {
+    let dir = folder("link");
+    let real = dir.join("shared.env");
+    fs::write(&real, "A=1\n").unwrap();
+    let link = dir.join(".env");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let opened = open(&link).unwrap();
+    let saved = save(&link, "A=2\n", &opened.stamp, Overwrite::IfUnchanged).unwrap();
+    assert!(matches!(saved, Saved::Saved(_)));
+    assert!(fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(fs::read_to_string(&real).unwrap(), "A=2\n");
+    assert_eq!(fs::read_to_string(&link).unwrap(), "A=2\n");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+}
+
+#[test]
+fn a_change_just_before_the_rename_is_not_overwritten() {
+    let dir = folder("race");
+    let path = dir.join("notes.txt");
+    fs::write(&path, "one\n").unwrap();
+    let opened = open(&path).unwrap();
+    let saved = save_with(
+        &path,
+        "mine\n",
+        &opened.stamp,
+        Overwrite::IfUnchanged,
+        || fs::write(&path, "two\n").unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved, Saved::ChangedOutside);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "two\n");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+}
+
+#[test]
+fn a_file_grown_past_the_cap_counts_as_changed_and_is_not_stamped() {
+    let dir = folder("grown");
+    let path = dir.join("log.txt");
+    fs::write(&path, "a").unwrap();
+    let opened = open(&path).unwrap();
+    fs::write(&path, vec![b'a'; (MAX_BYTES + 1) as usize]).unwrap();
+    assert!(changed_since(&path, &opened.stamp));
+    assert_eq!(stamp_of(&path), None);
+    let too_big = "a".repeat((MAX_BYTES + 1) as usize);
+    assert_eq!(
+        save(&path, &too_big, &opened.stamp, Overwrite::Anyway),
+        Err(Failed::TooBig)
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_save_keeps_extended_attributes() {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let dir = folder("xattr");
+    let path = dir.join("tagged.txt");
+    fs::write(&path, "a\n").unwrap();
+    let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+    let name = CString::new("com.notchling.test").unwrap();
+    let value = b"kept";
+    let set = unsafe {
+        libc::setxattr(
+            c_path.as_ptr(),
+            name.as_ptr(),
+            value.as_ptr().cast(),
+            value.len(),
+            0,
+            0,
+        )
+    };
+    assert_eq!(set, 0);
+    let opened = open(&path).unwrap();
+    save(&path, "b\n", &opened.stamp, Overwrite::IfUnchanged).unwrap();
+    let mut buf = [0u8; 16];
+    let got = unsafe {
+        libc::getxattr(
+            c_path.as_ptr(),
+            name.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            0,
+            0,
+        )
+    };
+    assert_eq!(got, 4);
+    assert_eq!(&buf[..4], b"kept");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "b\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_file_saves_and_stays_read_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = folder("readonly");
+    let path = dir.join("locked.txt");
+    fs::write(&path, "a\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    let opened = open(&path).unwrap();
+    save(&path, "b\n", &opened.stamp, Overwrite::IfUnchanged).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "b\n");
+    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o444);
+}

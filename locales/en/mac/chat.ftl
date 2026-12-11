@@ -909,10 +909,15 @@ chat-panel-edit-reload = Reload
 chat-panel-edit-too-big = Only text files up to 1 MB can be edited here.
 chat-panel-edit-binary = This isn't a text file, so it can't be edited here.
 chat-panel-edit-gone = This file is gone.
-chat-panel-edit-failed = Couldn't save: { $why }
+chat-panel-edit-no-folder = Couldn't save: this file has no folder.
+chat-panel-edit-no-permission = Couldn't save: you don't have permission to change this file.
+chat-panel-edit-write-failed = Couldn't save the file.
 chat-panel-edit-done = Done
 chat-panel-edit-show-to-edit = Press the eye to show the values and edit them.
-chat-panel-edit-cancel = Cancel
+chat-panel-edit-leave = This file has changes you haven't saved.
+chat-panel-edit-leave-save = Save
+chat-panel-edit-leave-discard = Discard
+chat-panel-edit-leave-keep = Keep Editing
 chat-panel-drop-open = Drop to Open
 chat-panel-drop-folder = Folders can't be opened here. Drop a file.
 # $line and $column say where the JSON stops making sense.

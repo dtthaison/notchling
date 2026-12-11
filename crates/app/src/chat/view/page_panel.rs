@@ -42,6 +42,19 @@ pub const ROWS_ENV: &str = "NOTCHLING_RENDER_FILE_ROWS";
 pub const HTML_ENV: &str = "NOTCHLING_RENDER_HTML";
 
 const HEADER: f32 = 36.0;
+const HEADER_PAD: (f32, f32) = (12.0, 6.0);
+const HEADER_GAP: f32 = 6.0;
+const MARK: f32 = 12.0;
+
+#[cfg(test)]
+pub(super) fn header_room(width: f32, tools: usize) -> f32 {
+    width
+        - HEADER_PAD.0
+        - HEADER_PAD.1
+        - MARK
+        - tools as f32 * notchling_kit::metric::ICON_BUTTON
+        - (tools + 1) as f32 * HEADER_GAP
+}
 
 struct PanelEdge;
 
@@ -357,13 +370,17 @@ impl ChatView {
             }
             _ => {}
         }
-        self.page.web.borrow_mut().take();
-        let mut page = shown(opens, self.page.render_only);
-        self.page.reveal = false;
-        let keeps_edit = matches!((&page.opens, self.page.edit.as_ref()), (Opens::File(path), Some(edit)) if *path == edit.path);
+        let keeps_edit = matches!((&opens, self.page.edit.as_ref()), (Opens::File(path), Some(edit)) if super::file_edit::same_file(path, &edit.path));
         if !keeps_edit {
+            let then = super::file_edit::Leave::Show(opens.clone(), url.to_owned());
+            if !self.file_may_leave(then, cx) {
+                return;
+            }
+            self.page.reveal = false;
             self.file_end_edit(cx);
         }
+        self.page.web.borrow_mut().take();
+        let mut page = shown(opens, self.page.render_only);
         if !self.page.render_only
             && matches!(
                 page.opens,
@@ -464,6 +481,9 @@ impl ChatView {
     }
 
     pub(super) fn close_page(&mut self, cx: &mut Context<Self>) {
+        if !self.file_may_leave(super::file_edit::Leave::Close, cx) {
+            return;
+        }
         self.file_end_edit(cx);
         self.page.asked += 1;
         self.page.shown = None;
@@ -571,7 +591,7 @@ fn file_body(
     let hidden = masked
         .then(|| super::file_edit::shown_text(&file.loaded.body))
         .flatten()
-        .map(notchling_engine::file_edit::mask_values);
+        .map(|text| notchling_engine::file_edit::masked(&file.path, text));
     let content: AnyElement = match &file.loaded.body {
         _ if hidden.is_some() => {
             let text = hidden.unwrap_or_default();
@@ -748,7 +768,7 @@ pub fn render(
     let mark = gate::tip_text(
         div().id("page-panel-mark").flex_shrink_0().child(icon(
             if is_file { Icon::File } else { Icon::Page },
-            12.0,
+            MARK,
             Ink::AccentText,
             a,
         )),
@@ -840,63 +860,8 @@ pub fn render(
         )
         .on_click(move |_, _, cx| cx.open_with_system(&path))
     });
-    let editing = shown.file.as_ref().and_then(|f| view.file_editing(&f.path));
-    let secret = shown
-        .file
-        .as_ref()
-        .is_some_and(|f| notchling_engine::file_edit::is_secret(&f.path));
-    let values_hidden = match editing {
-        Some(edit) => edit.values_hidden(),
-        None => !view.page.reveal,
-    };
-    let eye = secret.then(|| {
-        tool(
-            "page-panel-values",
-            if values_hidden {
-                Icon::Eye
-            } else {
-                Icon::EyeOff
-            },
-            if values_hidden {
-                t::chat::panel_show_values()
-            } else {
-                t::chat::panel_hide_values()
-            },
-        )
-        .on_click(cx.listener(|this, _, window, cx| this.toggle_values(window, cx)))
-    });
-    let edit_tools: Vec<AnyElement> = match editing {
-        Some(_) => vec![
-            tool("page-panel-revert", Icon::Resume, t::chat::panel_revert())
-                .on_click(cx.listener(|this, _, _, cx| this.file_revert_edit(cx)))
-                .into_any_element(),
-            tool("page-panel-save", Icon::Check, t::chat::panel_save())
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.file_save_edit(notchling_engine::file_edit::Overwrite::IfUnchanged, cx)
-                }))
-                .into_any_element(),
-            tool(
-                "page-panel-edit-done",
-                Icon::Done,
-                t::chat::panel_edit_done(),
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.file_end_edit(cx)))
-            .into_any_element(),
-        ],
-        None => shown
-            .file
-            .as_ref()
-            .filter(|f| {
-                !html_page && shown.diff.is_none() && super::file_edit::can_edit(&f.loaded.body)
-            })
-            .map(|_| {
-                tool("page-panel-edit", Icon::Edit, t::chat::panel_edit())
-                    .on_click(cx.listener(|this, _, window, cx| this.file_start_edit(window, cx)))
-                    .into_any_element()
-            })
-            .into_iter()
-            .collect(),
-    };
+    let file_tools = super::file_edit::header_tools(view, shown, html_page, a, cx);
+    let secret = file_tools.secret;
     let looks = shown
         .html
         .as_ref()
@@ -914,16 +879,15 @@ pub fn render(
     let header = div()
         .h(px(HEADER))
         .flex_shrink_0()
-        .pl(px(12.0))
-        .pr(px(6.0))
+        .pl(px(HEADER_PAD.0))
+        .pr(px(HEADER_PAD.1))
         .flex()
         .items_center()
-        .gap(px(6.0))
+        .gap(px(HEADER_GAP))
         .child(mark)
         .child(title)
         .children(looks)
-        .children(eye)
-        .children(edit_tools)
+        .children(file_tools.tools)
         .children(refresh)
         .children(browser)
         .children(copy_path)
@@ -943,9 +907,13 @@ pub fn render(
         _ if html_page => web_page(view, shown, a),
         (_, Some(diff)) => diff_panel::body(diff, cx.entity().downgrade(), a),
         (Some(file), None) => match view.file_editing(&file.path) {
-            Some(edit) => {
-                super::file_edit::body(edit, f32::from(window.viewport_size().height), a, cx)
-            }
+            Some(edit) => super::file_edit::body(
+                edit,
+                view.page.reveal,
+                f32::from(window.viewport_size().height),
+                a,
+                cx,
+            ),
             None => file_body(
                 file,
                 secret && !view.page.reveal,
