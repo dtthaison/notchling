@@ -1,0 +1,291 @@
+use crate::checks_ops::ChecksOps;
+use crate::checks_sets::{files_of, find, required_path, set_name, state_of};
+use crate::cited::Cited;
+use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
+use crate::op_group::OpGroup;
+use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
+use notchling_engine::checks::{card, config};
+use notchling_engine::consent::{Consent, CHECKS_APPROVE};
+use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::{Arc, Weak};
+
+pub const USAGE: &str = "checks.approval.request takes {\"path\": an absolute project folder, \"set\": the set name, \"reason\"?}";
+const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
+const ALREADY: &str = "That set is approved on this Mac already, so there is nothing to ask.";
+const TOO_LONG: &str =
+    "The set is too long to show in full on a card, and a card never hides a step or a file.";
+
+pub struct ChecksAsks {
+    me: Weak<ChecksAsks>,
+    consent: Arc<ConsentOps>,
+    checks: Arc<ChecksOps>,
+}
+
+pub fn cites(op: &str, args: &Value) -> bool {
+    op == ops::CHECKS_CONFIG_APPROVE && args.get("consentId").is_some_and(|id| !id.is_null())
+}
+
+fn bad(text: &str) -> ApiError {
+    ApiError::bad_request(text.to_string())
+}
+
+pub fn step_lines(steps: &[config::Step]) -> String {
+    steps
+        .iter()
+        .map(|s| format!("{}: {}", s.id, s.run.join(" ")))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+pub fn file_lines(files: &Value) -> String {
+    files
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|f| {
+                    let path = f["path"].as_str()?;
+                    Some(match f["sha256"].as_str() {
+                        Some(sha) => format!("{path} {sha}"),
+                        None => path.to_string(),
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default()
+}
+
+pub fn card_vars(project: &str, set: &config::ResolvedSet, hash: &str) -> Result<Value, ApiError> {
+    let vars = json!({
+        "project": project,
+        "set": set.name,
+        "hash": hash,
+        "steps": step_lines(&set.steps),
+        "files": file_lines(&files_of(set)),
+        "network": set.network,
+        "writes": set.writes.join(", "),
+        "env": set.env_pass.join(", "),
+    });
+    let limits = [
+        ("project", card::PROJECT),
+        ("set", card::SET),
+        ("hash", card::HASH),
+        ("steps", card::STEPS),
+        ("files", card::FILES),
+        ("writes", card::LIST),
+        ("env", card::LIST),
+    ];
+    for (key, max) in limits {
+        let text = vars[key].as_str().unwrap_or_default();
+        if !card::fits(text, max) {
+            return Err(
+                bad(TOO_LONG).with_data(json!({"reason": "too_long", "field": key, "max": max}))
+            );
+        }
+    }
+    Ok(vars)
+}
+
+impl ChecksAsks {
+    pub fn new(consent: Arc<ConsentOps>, checks: Arc<ChecksOps>) -> Arc<ChecksAsks> {
+        let asks = Arc::new_cyclic(|me| ChecksAsks {
+            me: me.clone(),
+            consent: consent.clone(),
+            checks,
+        });
+        consent.register(CHECKS_APPROVE, Arc::new(Apply(asks.me.clone())));
+        asks
+    }
+
+    fn request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let who = self.consent.who(caller);
+        session_of(&who)?;
+        let root = required_path(args, ops::CHECKS_APPROVAL_REQUEST)?;
+        let name = set_name(args)?;
+        let project = root.display().to_string();
+        let loaded = config::load(&root);
+        let (set, hash) = find(&loaded, &name)?;
+        let approved = self
+            .checks
+            .sets
+            .approvals_ref()
+            .and_then(|a| a.get(&project, &name));
+        let state = state_of(approved.as_ref(), hash);
+        if state == "approved" {
+            return Err(bad(ALREADY).with_reason("already_approved"));
+        }
+        let (reason, expires_in_ms, key) = options(args);
+        let inner = json!({"path": project, "set": name, "hash": hash});
+        let request = json!({"op": ops::CHECKS_APPROVAL_REQUEST, "project": project, "set": name, "hash": hash});
+        if !dry_run(args) {
+            if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
+                match self.consent.earlier(caller, CHECKS_APPROVE, key)? {
+                    Some(first) if first.request == request => {
+                        return Ok(shown(&self.consent, &first))
+                    }
+                    Some(_) => return Err(bad(KEY_REUSED).with_reason("key_reused")),
+                    None => {}
+                }
+            }
+        }
+        let files = files_of(set);
+        let vars = card_vars(&project, set, hash)?;
+        let opening = Opening {
+            parts: None,
+            kind: CHECKS_APPROVE,
+            target: format!("{project}#{name}"),
+            request,
+            change: json!({
+                "action": "approve",
+                "project": project,
+                "set": name,
+                "hash": hash,
+                "state": state,
+                "steps": set.steps,
+                "network": set.network,
+                "writes": set.writes,
+                "env": set.env_pass,
+                "files": files,
+                "apply": {"op": ops::CHECKS_CONFIG_APPROVE, "args": inner},
+            }),
+            facts: json!([fact("consent-checks-approve", vars)]),
+            reason,
+            expires_in_ms,
+            key,
+            retry_of: retry_of(args),
+        };
+        if dry_run(args) {
+            let would = self.consent.would(&opening)?;
+            return Ok(json!({"dryRun": true, "op": ops::CHECKS_APPROVAL_REQUEST,
+                "would": "ask", "change": opening.change, "request": would, "error": null}));
+        }
+        let opened = self.consent.open(caller, opening)?;
+        Ok(shown(&self.consent, opened.row()))
+    }
+
+    pub(crate) fn still_fits(&self, row: &Consent) -> Result<(), String> {
+        if row.change["action"].as_str() != Some("approve") {
+            return Err("that is not a check set request".to_string());
+        }
+        let project = row.change["project"].as_str().unwrap_or_default();
+        let name = row.change["set"].as_str().unwrap_or_default();
+        let shown_hash = row.change["hash"].as_str().unwrap_or_default();
+        let loaded = config::load(&PathBuf::from(project));
+        match find(&loaded, name) {
+            Ok((_, hash)) if hash == shown_hash => Ok(()),
+            Ok(_) => Err(format!("the {name} set changed since the card was shown")),
+            Err(e) => Err(e.message),
+        }
+    }
+
+    fn apply(
+        &self,
+        caller: &Caller,
+        op: &str,
+        args: &Value,
+        run: &dyn Fn(&Value) -> Result<Value, ApiError>,
+    ) -> Result<Value, ApiError> {
+        ConsentOps::app_only(caller)?;
+        let id = args
+            .get("consentId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad(USAGE))?;
+        let mut given = args.clone();
+        if let Some(map) = given.as_object_mut() {
+            map.remove("consentId");
+        }
+        let stored = self
+            .consent
+            .get_row(id)
+            .map_err(|_| forbidden("That request is gone.", "needs_consent"))?;
+        if stored.kind != CHECKS_APPROVE
+            || stored.change["apply"] != json!({"op": op, "args": given})
+        {
+            return Err(forbidden(
+                "That request is for something else.",
+                "needs_consent",
+            ));
+        }
+        let row = self
+            .consent
+            .take_for_app(caller, id, CHECKS_APPROVE, Some(&stored.target))?;
+        if let Err(why) = self.still_fits(&row) {
+            self.consent.withdraw_use(&row);
+            return Err(forbidden(&format!("It no longer fits: {why}."), "stale"));
+        }
+        match run(&given) {
+            Ok(result) => {
+                self.consent.finish_use(
+                    &row,
+                    Ok(json!({"action": "approve", "set": row.change["set"], "hash": row.change["hash"], "done": true})),
+                );
+                Ok(result)
+            }
+            Err(e) => {
+                self.consent.finish_use(&row, Err(e.message.clone()));
+                Err(e)
+            }
+        }
+    }
+}
+
+struct Apply(Weak<ChecksAsks>);
+
+impl Handler for Apply {
+    fn recheck(&self, row: &Consent) -> Result<(), String> {
+        match self.0.upgrade() {
+            Some(asks) => asks.still_fits(row),
+            None => Err("stopping".to_string()),
+        }
+    }
+}
+
+impl OpGroup for ChecksAsks {
+    fn spec(&self, op: &str) -> Option<OpSpec> {
+        match op {
+            ops::CHECKS_APPROVAL_REQUEST => Some(OpSpec::AGENT_ACTS),
+            _ => None,
+        }
+    }
+
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        match op {
+            ops::CHECKS_APPROVAL_REQUEST => self.request(caller, args),
+            other => Err(ApiError::internal(format!("{other} has no handler"))),
+        }
+    }
+}
+
+impl Cited for ChecksAsks {
+    fn claims(&self, op: &str, args: &Value) -> bool {
+        cites(op, args)
+    }
+
+    fn apply(
+        &self,
+        caller: &Caller,
+        op: &str,
+        args: &Value,
+        run: &dyn Fn(&Value) -> Result<Value, ApiError>,
+    ) -> Result<Value, ApiError> {
+        ChecksAsks::apply(self, caller, op, args, run)
+    }
+}
+
+pub fn wire(
+    ops: crate::daemon_wiring::Ops,
+    consent: Arc<ConsentOps>,
+    layout: &crate::layout::Layout,
+) -> crate::daemon_wiring::Ops {
+    let checks = ChecksOps::for_layout(layout);
+    let asks = ChecksAsks::new(consent, checks.clone());
+    ops.with_group(checks)
+        .with_group(asks.clone())
+        .with_cited(asks)
+}
+
+#[cfg(test)]
+#[path = "checks_asks_tests.rs"]
+mod checks_asks_tests;

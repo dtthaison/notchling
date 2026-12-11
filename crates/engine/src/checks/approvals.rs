@@ -81,3 +81,42 @@ impl Approvals {
         std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetState {
+    Approved,
+    Changed,
+    NotApproved,
+}
+
+impl SetState {
+    pub fn of(approved: Option<&Approval>, hash: &str) -> SetState {
+        match approved {
+            None => SetState::NotApproved,
+            Some(a) if a.hash == hash => SetState::Approved,
+            Some(_) => SetState::Changed,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SetState::Approved => "approved",
+            SetState::Changed => "changed",
+            SetState::NotApproved => "not_approved",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<SetState> {
+        match text {
+            "approved" => Some(SetState::Approved),
+            "changed" => Some(SetState::Changed),
+            "not_approved" => Some(SetState::NotApproved),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "approvals_tests.rs"]
+mod approvals_tests;

@@ -26,6 +26,8 @@ pub struct Socket {
 
 pub const SESSION_CALL_TIMEOUT: Duration = Duration::from_secs(60);
 pub const CODE_CALL_TIMEOUT: Duration = Duration::from_secs(300);
+pub const CHECKS_RUN_CALL_TIMEOUT: Duration =
+    Duration::from_secs(notchling_engine::checks::config::MAX_BUDGET_SECONDS + 60);
 pub const PROMOTE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const TAILSCALE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const MACHINES_APPLY_CALL_TIMEOUT: Duration = Duration::from_secs(3600);
@@ -77,6 +79,8 @@ pub fn call_timeout(op: &str) -> Duration {
         CLAUDE_MCP_CALL_TIMEOUT
     } else if op == api_ops::MODELS_UPDATE || op == api_ops::MODELS_CHECK {
         MODELS_CALL_TIMEOUT
+    } else if op == api_ops::CHECKS_RUN {
+        CHECKS_RUN_CALL_TIMEOUT
     } else if op == api_ops::DELIVERY_CONFIG_PROPOSE {
         DELIVERY_PROPOSE_CALL_TIMEOUT
     } else if op == api_ops::DELIVERY_METRICS
@@ -412,6 +416,14 @@ mod tests {
         }
         assert!(DELIVERY_CALL_TIMEOUT >= Duration::from_secs(150));
         assert_eq!(call_timeout(api_ops::DELIVERY_STATUS), CALL_TIMEOUT);
+    }
+
+    #[test]
+    fn a_check_run_waits_past_the_longest_budget_a_set_may_have() {
+        let longest = Duration::from_secs(notchling_engine::checks::config::MAX_BUDGET_SECONDS);
+        assert_eq!(call_timeout(api_ops::CHECKS_RUN), CHECKS_RUN_CALL_TIMEOUT);
+        assert!(CHECKS_RUN_CALL_TIMEOUT > longest);
+        assert_eq!(call_timeout(api_ops::CHECKS_CONFIG_GET), CALL_TIMEOUT);
     }
 
     #[test]
