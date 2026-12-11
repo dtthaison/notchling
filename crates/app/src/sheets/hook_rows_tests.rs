@@ -55,9 +55,10 @@ fn the_hooks_are_rows_with_their_text_and_command() {
             "PreToolUse · Bash|Read|Agent",
             "SubagentStart · *",
             "SubagentStop · *",
+            "Stop · *",
         ]
     );
-    assert_eq!(states(&shown), [HookState::Installed; 9]);
+    assert_eq!(states(&shown), [HookState::Installed; 10]);
     for (line, hook) in shown.lines().iter().zip(HOOKS) {
         assert_eq!(line.what, hook.what.get());
         assert_eq!(
@@ -83,14 +84,15 @@ fn a_hook_that_is_not_in_the_file_says_so_and_has_no_command() {
             HookState::Missing,
             HookState::Missing,
             HookState::Missing,
+            HookState::Missing,
         ]
     );
     let lines = shown.lines();
-    assert_eq!(lines.len(), 9);
+    assert_eq!(lines.len(), 10);
     assert!(lines[0].command.is_none() && lines[2].command.is_some());
     assert!(lines.iter().all(|l| l.what != t::settings::hooks_other()));
     let none = self::shown(vec![]);
-    assert_eq!(states(&none), [HookState::Missing; 9]);
+    assert_eq!(states(&none), [HookState::Missing; 10]);
 }
 
 #[test]
@@ -99,7 +101,7 @@ fn swift_and_unmanaged_entries_are_told_apart() {
         entry("PermissionRequest", "*", "swift", false),
         entry("PostToolUse", "Artifact", "notchling", false),
         entry("PreToolUse", "AskUserQuestion", "notchling", true),
-        entry("Stop", "*", "swift", false),
+        entry("Notification", "*", "swift", false),
     ]);
     assert_eq!(
         states(&shown),
@@ -113,26 +115,27 @@ fn swift_and_unmanaged_entries_are_told_apart() {
             HookState::Missing,
             HookState::Missing,
             HookState::Missing,
+            HookState::Missing,
             HookState::NotManaged,
             HookState::Swift,
         ]
     );
     let lines = shown.lines();
     assert_eq!(lines[0].command, None);
-    assert_eq!(lines[9].title, "PostToolUse · Artifact");
-    assert_eq!(lines[10].title, "Stop · *");
-    assert_eq!(lines[10].what, t::settings::hooks_other());
+    assert_eq!(lines[10].title, "PostToolUse · Artifact");
+    assert_eq!(lines[11].title, "Notification · *");
+    assert_eq!(lines[11].what, t::settings::hooks_other());
 }
 
 #[test]
 fn an_unknown_slot_still_gets_a_plain_line_and_a_cut_name() {
     let long = "X".repeat(100);
-    let shown = shown(vec![entry("Stop", &long, "notchling", true)]);
-    let line = shown.lines().remove(9);
-    assert_eq!(line.title, format!("Stop · {}", "X".repeat(40)));
+    let shown = shown(vec![entry("Notification", &long, "notchling", true)]);
+    let line = shown.lines().remove(10);
+    assert_eq!(line.title, format!("Notification · {}", "X".repeat(40)));
     assert_eq!(line.what, t::settings::hooks_other());
     let empty_matcher = shown_one(entry("PermissionRequest", "", "notchling", false));
-    assert_eq!(empty_matcher.lines()[9].title, "PermissionRequest · *");
+    assert_eq!(empty_matcher.lines()[10].title, "PermissionRequest · *");
 }
 
 fn shown_one(e: Value) -> HooksShown {
@@ -142,12 +145,12 @@ fn shown_one(e: Value) -> HooksShown {
 #[test]
 fn other_hooks_never_show() {
     let shown = shown(vec![
-        entry("Stop", "*", "other", false),
+        entry("Notification", "*", "other", false),
         entry("PermissionRequest", "*", "notchling", true),
     ]);
-    assert_eq!(shown.lines().len(), 9);
+    assert_eq!(shown.lines().len(), 10);
     assert_eq!(shown.lines()[0].state, HookState::Installed);
-    assert!(shown.lines().iter().all(|l| l.title != "Stop · *"));
+    assert!(shown.lines().iter().all(|l| l.title != "Notification · *"));
 }
 
 #[test]
@@ -179,7 +182,7 @@ fn a_detached_daemon_says_so_above_the_unchecked_rows() {
     let shown = HooksShown::from_plan(Err(DETACHED.to_owned()));
     assert_eq!(shown, HooksShown::Detached);
     assert_eq!(shown.status().as_deref(), Some(DETACHED));
-    assert_eq!(states(&shown), [HookState::Unknown; 9]);
+    assert_eq!(states(&shown), [HookState::Unknown; 10]);
 }
 
 #[test]
@@ -232,7 +235,7 @@ fn a_refused_file_shows_one_category_and_none_of_its_text() {
             format!("Claude Code's settings.json was left alone: it {category}.")
         );
         assert!(!status.contains("SECRET-TOKEN"));
-        assert_eq!(states(&shown), [HookState::Unknown; 9]);
+        assert_eq!(states(&shown), [HookState::Unknown; 10]);
     }
     let none = HooksShown::from_plan(Ok(facts("refused", None, vec![])));
     assert!(none.status().unwrap().ends_with("can't be read."));

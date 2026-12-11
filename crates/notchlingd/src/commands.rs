@@ -187,8 +187,8 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "delegate",
-        "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --reason <text> --json] -- <prompt>",
-        "hand a job to another tool and retry once after a quota switch (read-only unless --write); claude runs on a Claude account turned on in Settings, Delegation; agy --account runs a read-only job on a saved Antigravity login",
+        "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --reason <text> --json --no-checks] -- <prompt>",
+        "hand a job to another tool and retry once after a quota switch (read-only unless --write); a --write job of a project with an approved full set ends on it, a failure exits 1 with code checks_failed, a set that does not apply ends with code checks_skipped (exit 0), --no-checks skips it; a worktree uses its main project's approval; claude runs on a Claude account turned on in Settings, Delegation; agy --account runs a read-only job on a saved Antigravity login",
         &[
             acts("delegate.begin"),
             acts("delegate.end"),
@@ -722,6 +722,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("consent.list", "app_ui"),
     internal("consent.opened", "app_ui"),
     internal("hook.request", "hook"),
+    internal("checks.gate.request", "hook"),
     internal("session.question", "hook"),
     internal("agy.sidecar.take", "hook"),
     internal("agy.sidecar.report", "hook"),

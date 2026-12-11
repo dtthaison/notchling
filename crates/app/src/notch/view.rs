@@ -386,6 +386,17 @@ impl NotchView {
             .flex()
             .items_center()
             .gap(px(6.0))
+            .when(m.gate_failed.contains(&agent.id), |d| {
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("gate-dot-{}", agent.id)))
+                        .size(px(6.0))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(hsla(Ink::Needs.color(A)))
+                        .part("Checks Failed Dot", A, cx),
+                )
+            })
             .child(
                 text(agent.name.clone(), TypeRole::Heading, Ink::Text)
                     .flex_1()

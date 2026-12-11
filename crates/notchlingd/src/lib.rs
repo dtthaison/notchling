@@ -131,6 +131,12 @@ pub mod chat_cli;
 pub mod chat_ops;
 pub mod checks_asks;
 pub mod checks_cli;
+pub mod checks_gate;
+pub mod checks_gate_cli;
+pub mod checks_gate_run;
+pub mod checks_mistakes;
+pub mod checks_mistakes_build;
+pub mod checks_mistakes_cli;
 pub mod checks_ops;
 pub mod checks_sets;
 pub mod chrome_ops;
@@ -254,6 +260,7 @@ pub mod cost_setup_cli;
 pub mod daemon;
 pub mod daemon_wiring;
 pub mod daemon_wiring_bots;
+pub(crate) mod daemon_wiring_checks;
 pub(crate) mod daemon_wiring_embed;
 pub mod daemon_wiring_endpoints;
 pub mod daemon_wiring_install;
@@ -265,6 +272,7 @@ mod daemon_wiring_setup;
 pub mod daemon_wiring_updates;
 mod delegate_agy_cli;
 mod delegate_agy_ops;
+pub mod delegate_checks;
 mod delegate_claude_cli;
 mod delegate_claude_ops;
 mod delegate_claude_pids;
@@ -306,6 +314,7 @@ pub mod help_cli;
 pub mod hook;
 pub mod hook_bots;
 pub mod hook_fence;
+pub mod hook_gate;
 pub mod hook_guard;
 pub mod hook_ops;
 pub mod hook_output;
@@ -923,6 +932,10 @@ pub fn run(command: Command) -> i32 {
         },
         Command::HookGuard => match Layout::from_env(None) {
             Some(l) => hook_guard::run(&l),
+            None => 0,
+        },
+        Command::HookGate => match Layout::from_env(None) {
+            Some(l) => hook_gate::run(&l),
             None => 0,
         },
         Command::HookBot { run } => match Layout::from_env(None) {

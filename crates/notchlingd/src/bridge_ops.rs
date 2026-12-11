@@ -50,6 +50,7 @@ pub struct BridgeOps {
     replica: Arc<OnceLock<Replica>>,
     events: Option<Events>,
     work: Arc<crate::bridge_work::WorkBridge>,
+    gate: crate::checks_gate_run::GateBoard,
 }
 
 impl BridgeOps {
@@ -64,6 +65,7 @@ impl BridgeOps {
         let approvals = Arc::new(Approvals::new(room.clone(), setup.approval_wait));
         let cluster = PhoneCluster::none();
         let work = crate::bridge_work::WorkBridge::new();
+        let gate = crate::checks_gate_run::GateBoard::default();
         let backend = LiveBackend::new(
             DaemonSources {
                 sessions: sessions.clone(),
@@ -74,6 +76,7 @@ impl BridgeOps {
                 every,
                 cluster: cluster.clone(),
                 projects_dir: setup.projects_dir.clone(),
+                gate: gate.clone(),
             },
             DaemonActing {
                 ops: acting,
@@ -110,11 +113,16 @@ impl BridgeOps {
             }),
             events: None,
             work,
+            gate,
         }
     }
 
     pub fn work(&self) -> &Arc<crate::bridge_work::WorkBridge> {
         &self.work
+    }
+
+    pub fn gate_board(&self) -> crate::checks_gate_run::GateBoard {
+        self.gate.clone()
     }
 
     pub fn cluster(&self) -> Arc<PhoneCluster> {

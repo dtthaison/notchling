@@ -32,12 +32,18 @@ pub fn files() -> MemFiles {
 pub fn model() -> ChecksModel {
     let mut card = scan("/Users/me/src/app", &files(), &NoSpawn);
     card.scanned_at = Some("2026-12-09T09:00:00Z".to_owned());
-    ChecksModel {
+    let mut model = ChecksModel {
         chosen: Some(card.project.clone()),
         cards: vec![card],
         load: Load::Ready,
         scanning: false,
-    }
+        ..ChecksModel::default()
+    };
+    model.set_mistakes(&serde_json::json!({"mistakes": [
+        {"project": "/Users/me/src/app", "fingerprint": "clippy:needless_borrow", "count": 5, "threshold": 3, "sessions": 4, "state": "proposed"},
+        {"project": "/Users/me/src/app", "fingerprint": "cargo-test:parse::tests::bom", "count": 2, "threshold": 3, "sessions": 1, "state": "seen"}
+    ]}));
+    model
 }
 
 pub fn config() -> Value {

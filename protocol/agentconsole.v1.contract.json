@@ -200,6 +200,28 @@
    ],
    "additionalProperties": true
   },
+  "SessionGate": {
+   "type": "object",
+   "properties": {
+    "verdict": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    },
+    "attempts": {
+     "type": "integer",
+     "default": 0
+    },
+    "at": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "verdict"
+   ],
+   "additionalProperties": true
+  },
   "Takeover": {
    "type": "object",
    "properties": {
@@ -366,6 +388,12 @@
     },
     "node": {
      "$ref": "#/$defs/SessionNode"
+    },
+    "folderGone": {
+     "type": "boolean"
+    },
+    "gate": {
+     "$ref": "#/$defs/SessionGate"
     }
    },
    "required": [

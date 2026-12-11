@@ -20,6 +20,7 @@ use super::select::{self, Scope};
 use super::{mcp_section, repo_section, worktrees_ask, ChatView};
 use crate::chat::data::Tool;
 use crate::chat::format::short_path;
+use crate::chat::gate_feed::GateRow;
 use crate::chat::inspector::{
     agent_facts, fact_icon, fact_text, inspector_with_fan, AgentWords, Inspector, Mark, RunsIn,
     ShellRow, SubagentRow, TaskRow,
@@ -65,6 +66,7 @@ pub struct DetailsModel {
     pub reveal: bool,
     pub git: Option<Arc<GitSection>>,
     pub mcp: Option<Section>,
+    pub gate: Option<GateRow>,
 }
 
 #[cfg(test)]
@@ -113,6 +115,7 @@ fn model_with_fan(
         reveal: true,
         git,
         mcp: None,
+        gate: None,
     }
 }
 
@@ -133,6 +136,10 @@ pub(super) fn model(view: &ChatView, _: &App) -> DetailsModel {
     );
     model.reveal = !view.selected_refused(Action::Files);
     model.mcp = view.mcp_section();
+    model.gate = view.gate_preview.clone().or_else(|| {
+        view.selected_session()
+            .and_then(|s| view.source.gate(&s.agent))
+    });
     if let Some((path, meta)) = view
         .selected_session()
         .filter(|s| s.tool == Tool::Notchling)
@@ -179,6 +186,7 @@ pub fn render(m: &DetailsModel, a: Appearance, cx: &mut Context<ChatView>) -> An
         chat: cx.entity().downgrade(),
         git: m.git.clone(),
         mcp: m.mcp.clone(),
+        gate: m.gate.clone(),
     }
     .into_any_element()
 }
@@ -192,6 +200,7 @@ struct Panel {
     chat: WeakEntity<ChatView>,
     git: Option<Arc<GitSection>>,
     mcp: Option<Section>,
+    gate: Option<GateRow>,
 }
 
 impl RenderOnce for Panel {
@@ -302,6 +311,14 @@ impl RenderOnce for Panel {
                 mcp_section::content(mcp, &self.chat, a),
             ));
         }
+        if let Some(gate) = &self.gate {
+            sections.push((
+                "Checks",
+                "Gate Results",
+                t::chat::details_checks().to_owned(),
+                gate_content(gate, a),
+            ));
+        }
         let mut column = div()
             .id("inspector")
             .flex_1()
@@ -365,6 +382,19 @@ fn section(
         .child(header)
         .when(!folded, |d| d.child(content))
         .part_at(part, Corner::TopTrailing, a, cx)
+}
+
+fn gate_content(gate: &GateRow, a: Appearance) -> Div {
+    let shape = if gate.failed() {
+        Icon::Warning
+    } else {
+        Icon::Check
+    };
+    let mut rows = vec![fact_row("gate-line".to_owned(), shape, &gate.line(), a)];
+    if let Some(reason) = gate.reason.as_deref().filter(|r| !r.is_empty()) {
+        rows.push(fact_row("gate-reason".to_owned(), Icon::Warning, reason, a));
+    }
+    div().flex().flex_col().gap(px(6.0)).children(rows)
 }
 
 pub(super) fn empty(text: &str, a: Appearance) -> Div {

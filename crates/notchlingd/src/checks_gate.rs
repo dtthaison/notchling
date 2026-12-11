@@ -1,0 +1,534 @@
+use crate::acting_ops::Room;
+use crate::checks_gate_run::{post, GateBoard, Runs, Tree, Waited};
+use crate::checks_ops::{project_path, ChecksOps};
+use crate::inbox_ops::{InboxOps, Responder};
+use notchling_engine::bridge::model::SessionGate;
+use notchling_engine::checks::config::CONFIG_PATH;
+use notchling_engine::checks::gate::{
+    GateBook, GateSettings, OnTimeout, Outcome, PassReason, ProjectGate, RETRIES_RANGE,
+};
+use notchling_engine::checks::runner::RunResult;
+use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
+use notchling_local_api::{topics, ApiError, Caller, ClientKind, ErrorCode};
+use notchling_locale as t;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+pub const GATE_SET: &str = "fast";
+pub const GATE_WAIT: Duration = Duration::from_secs(60);
+pub const MAX_CARDS: usize = 64;
+pub const MAX_UP: usize = 32;
+pub const CARD_PREFIX: &str = "checks-gate:";
+const CARD_DAYS_MS: i64 = 7 * 86_400_000;
+
+pub type Peer = Arc<dyn Fn(u32, &str) -> bool + Send + Sync>;
+pub type Flag = Arc<dyn Fn() -> bool + Send + Sync>;
+
+#[derive(Clone)]
+pub struct GateLink {
+    pub acting: Flag,
+    pub peer: Peer,
+}
+
+#[derive(Default)]
+pub struct Gate {
+    pub(crate) settings: Option<GateSettings>,
+    pub(crate) book: Arc<Mutex<GateBook>>,
+    pub(crate) link: OnceLock<GateLink>,
+    pub(crate) inbox: OnceLock<Arc<InboxOps>>,
+    pub(crate) claude_settings: OnceLock<PathBuf>,
+    pub(crate) cards: Mutex<Vec<Value>>,
+    pub(crate) last: Mutex<Vec<Value>>,
+    pub(crate) runs: Runs,
+    pub(crate) tree: OnceLock<Tree>,
+    pub(crate) board: OnceLock<GateBoard>,
+    pub(crate) room: OnceLock<Arc<dyn Room>>,
+}
+
+impl Gate {
+    pub fn new(data_dir: Option<&Path>) -> Gate {
+        Gate {
+            settings: data_dir.map(GateSettings::new),
+            ..Gate::default()
+        }
+    }
+
+    fn settings(&self) -> Result<&GateSettings, ApiError> {
+        self.settings
+            .as_ref()
+            .ok_or_else(|| ApiError::internal("checks has no data folder"))
+    }
+
+    fn push(list: &Mutex<Vec<Value>>, row: Value, cap: usize) {
+        let mut rows = list.lock().unwrap_or_else(|e| e.into_inner());
+        rows.push(row);
+        if rows.len() > cap {
+            let cut = rows.len() - cap;
+            rows.drain(..cut);
+        }
+    }
+}
+
+fn lock_rows(rows: &Mutex<Vec<Value>>) -> std::sync::MutexGuard<'_, Vec<Value>> {
+    rows.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct PauseSession {
+    book: Arc<Mutex<GateBook>>,
+    session: String,
+}
+
+impl Responder for PauseSession {
+    fn answered(&self, _item: &Item, action: ActionId) -> bool {
+        match action {
+            ActionId::Stop => {
+                self.book
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .pause(&self.session, true);
+                true
+            }
+            ActionId::Done => true,
+            _ => false,
+        }
+    }
+}
+
+pub fn card_item(id: &str, session: &str, project: &str, detail: &str, created_ms: i64) -> Item {
+    let name = Path::new(project)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(project);
+    Item {
+        id: id.to_string(),
+        kind: Kind::ActionFailed,
+        title: t::inbox::checks_gate_title(name),
+        detail: detail.to_string(),
+        source: Source {
+            node: None,
+            session: Some(session.to_string()),
+            job: None,
+        },
+        created_ms,
+        expires_ms: Some(created_ms + CARD_DAYS_MS),
+        actions: vec![
+            Action {
+                id: ActionId::Stop,
+                label: t::inbox::checks_gate_pause().to_string(),
+                primary: true,
+            },
+            Action {
+                id: ActionId::Done,
+                label: t::inbox::checks_gate_dismiss().to_string(),
+                primary: false,
+            },
+        ],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+pub fn project_of(cwd: &Path) -> Option<PathBuf> {
+    let mut at = std::fs::canonicalize(cwd).ok()?;
+    loop {
+        if at.join(CONFIG_PATH).is_file() {
+            return Some(at);
+        }
+        if !at.pop() {
+            return None;
+        }
+    }
+}
+
+fn pass(why: PassReason) -> Value {
+    json!({"gate": {"verdict": "pass", "why": why.as_str()}})
+}
+
+fn reason_of(error: &ApiError) -> Option<String> {
+    error
+        .data
+        .as_ref()
+        .and_then(|d| d.get("reason"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+fn pass_for_error(error: &ApiError) -> PassReason {
+    match (error.code, reason_of(error).as_deref()) {
+        (_, Some("hash_changed")) => PassReason::HashChanged,
+        (ErrorCode::NeedsApproval, _) => PassReason::NotApproved,
+        (_, Some("no_sandbox")) => PassReason::NoSandbox,
+        (_, Some("busy")) => PassReason::Busy,
+        _ => PassReason::NoConfig,
+    }
+}
+
+impl ChecksOps {
+    pub fn link_gate(&self, link: GateLink) {
+        let _ = self.gate.link.set(link);
+    }
+
+    pub fn link_inbox(&self, inbox: Arc<InboxOps>) {
+        let _ = self.gate.inbox.set(inbox);
+    }
+
+    pub fn link_claude_settings(&self, path: PathBuf) {
+        let _ = self.gate.claude_settings.set(path);
+    }
+
+    fn slot(&self) -> Option<bool> {
+        let path = self.gate.claude_settings.get()?;
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        Some(notchling_engine::install::gate_slot_present(&text))
+    }
+
+    pub(crate) fn gate_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        if caller.client != ClientKind::Hook {
+            return Err(ApiError::new(
+                ErrorCode::Forbidden,
+                "checks.gate.request is only for `notchling hook --gate`",
+            ));
+        }
+        let event = args
+            .get("event")
+            .filter(|e| e.is_object())
+            .ok_or_else(|| ApiError::bad_request("checks.gate.request takes {\"event\": {...}}"))?;
+        let Some(link) = self.gate.link.get() else {
+            return Ok(pass(PassReason::Off));
+        };
+        if !(link.acting)() {
+            return Ok(pass(PassReason::Off));
+        }
+        if event.get("hook_event_name").and_then(Value::as_str) != Some("Stop") {
+            return Ok(pass(PassReason::Off));
+        }
+        let session = event
+            .get("session_id")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !caller.pid.is_some_and(|pid| (link.peer)(pid, session)) {
+            return Err(ApiError::new(
+                ErrorCode::Forbidden,
+                "checks.gate.request comes only from a hook the event's Claude Code session started",
+            ));
+        }
+        let Some(root) = event
+            .get("cwd")
+            .and_then(Value::as_str)
+            .map(Path::new)
+            .filter(|p| p.is_absolute())
+            .and_then(project_of)
+        else {
+            return Ok(self.quiet(session, "", event, PassReason::NoConfig));
+        };
+        let project = root.display().to_string();
+        let settings = self.gate.settings()?.get(&project);
+        if !settings.on {
+            return Ok(self.quiet(session, &project, event, PassReason::Off));
+        }
+        let wait = args
+            .get("waitMs")
+            .and_then(Value::as_u64)
+            .map(Duration::from_millis)
+            .map_or(GATE_WAIT, |w| w.min(GATE_WAIT));
+        let active = event
+            .get("stop_hook_active")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let max = settings.retries();
+        if let Some(why) = self.book().begin(session, active, max) {
+            if why == PassReason::Paused {
+                return Ok(self.quiet(session, &project, event, why));
+            }
+            return Ok(pass(why));
+        }
+        let tree = self.gate.tree.get().and_then(|tree| tree(&root));
+        let waited = match self.finished_run(&project, tree.as_deref()) {
+            Some(Waited::Done(result)) => Waited::Done(result),
+            Some(_) => self.gate_run(&project, tree.clone(), wait),
+            None => {
+                if let Some(tree) = tree.as_deref() {
+                    if self.book().unchanged(session, tree) {
+                        return Ok(self.answer(
+                            session,
+                            &project,
+                            event,
+                            Outcome::Pass(PassReason::Unchanged),
+                        ));
+                    }
+                }
+                self.gate_run(&project, tree.clone(), wait)
+            }
+        };
+        let outcome = match waited {
+            Waited::Busy => Outcome::Pass(PassReason::Busy),
+            Waited::Running => {
+                if self.gate.runs.timed_out(&project) {
+                    self.raise_slow(&project, wait.as_secs());
+                }
+                self.book()
+                    .timed_out(session, settings.on_timeout, wait.as_secs(), max)
+            }
+            Waited::Done(Err(error)) => return Ok(pass(pass_for_error(&error))),
+            Waited::Done(Ok(reply)) => match parse_result(&reply) {
+                Some(result) => {
+                    self.gate.runs.finished(&project);
+                    let mut book = self.book();
+                    let outcome = book.record(session, &result, max);
+                    drop(book);
+                    self.feed_gate(&project, session, &result);
+                    let mut book = self.book();
+                    if let (Outcome::Pass(PassReason::Green), Some(tree)) =
+                        (&outcome, tree.as_deref())
+                    {
+                        book.passed_at(session, tree);
+                    }
+                    outcome
+                }
+                None => Outcome::Pass(PassReason::NoConfig),
+            },
+        };
+        Ok(self.answer(session, &project, event, outcome))
+    }
+
+    pub fn link_tree(&self, tree: Tree) {
+        let _ = self.gate.tree.set(tree);
+    }
+
+    pub fn link_board(&self, board: GateBoard) {
+        let _ = self.gate.board.set(board);
+    }
+
+    pub fn link_room(&self, room: Arc<dyn Room>) {
+        let _ = self.gate.room.set(room);
+    }
+
+    fn quiet(&self, session: &str, project: &str, event: &Value, why: PassReason) -> Value {
+        let lit = lock_rows(&self.gate.last)
+            .iter()
+            .rev()
+            .find(|row| row["session"] == session)
+            .is_some_and(|row| row["verdict"] != "pass");
+        if lit {
+            return self.answer(session, project, event, Outcome::Pass(why));
+        }
+        pass(why)
+    }
+
+    fn note(&self, row: Value) {
+        if let Some(room) = self.gate.room.get() {
+            room.publish(topics::SESSIONS, topics::CHECKS_GATE, &row);
+        }
+        Gate::push(&self.gate.last, row, MAX_UP);
+    }
+
+    fn book(&self) -> std::sync::MutexGuard<'_, GateBook> {
+        self.gate.book.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn answer(&self, session: &str, project: &str, event: &Value, outcome: Outcome) -> Value {
+        let at = self.now_iso();
+        let row = |verdict: &str, extra: Value| {
+            let mut row =
+                json!({"at": at, "session": session, "project": project, "verdict": verdict});
+            if let (Some(row), Some(extra)) = (row.as_object_mut(), extra.as_object()) {
+                row.extend(extra.clone());
+            }
+            row
+        };
+        if let Some(board) = self.gate.board.get() {
+            let (verdict, reason, attempts) = match &outcome {
+                Outcome::Pass(_) => ("pass", None, 0),
+                Outcome::Block {
+                    reason, attempt, ..
+                } => ("block", Some(reason.clone()), *attempt),
+                Outcome::GaveUp {
+                    summary, attempts, ..
+                } => ("gave_up", Some(summary.clone()), *attempts),
+            };
+            post(
+                board,
+                session,
+                SessionGate {
+                    verdict: verdict.to_string(),
+                    reason,
+                    attempts: i64::from(attempts),
+                    at: Some(at.clone()),
+                },
+            );
+        }
+        match outcome {
+            Outcome::Pass(why) => {
+                self.note(row("pass", json!({"why": why.as_str()})));
+                pass(why)
+            }
+            Outcome::Block {
+                reason,
+                attempt,
+                fingerprint,
+            } => {
+                self.note(row(
+                    "block",
+                    json!({"reason": reason, "attempt": attempt, "fingerprint": fingerprint}),
+                ));
+                json!({"gate": {"verdict": "block", "reason": reason, "attempt": attempt}})
+            }
+            Outcome::GaveUp {
+                summary,
+                attempts,
+                card,
+            } => {
+                self.note(row(
+                    "gave_up",
+                    json!({"reason": summary, "attempt": attempts}),
+                ));
+                if card {
+                    let now = (self.clock)();
+                    let id = format!("{CARD_PREFIX}{session}:{now}");
+                    if let Some(inbox) = self.gate.inbox.get() {
+                        inbox.raise(
+                            card_item(&id, session, project, &summary, now),
+                            Some(Arc::new(PauseSession {
+                                book: self.gate.book.clone(),
+                                session: session.to_string(),
+                            })),
+                        );
+                    }
+                    Gate::push(
+                        &self.gate.cards,
+                        json!({
+                            "id": id,
+                            "kind": "checks_gate",
+                            "session": session,
+                            "project": project,
+                            "cwd": event.get("cwd"),
+                            "attempts": attempts,
+                            "detail": summary,
+                            "at": at,
+                        }),
+                        MAX_CARDS,
+                    );
+                }
+                json!({"gate": {"verdict": "pass", "why": PassReason::GaveUp.as_str(), "attempts": attempts, "card": card}})
+            }
+        }
+    }
+
+    pub(crate) fn gate_status(&self, args: &Value) -> Result<Value, ApiError> {
+        let settings = self.gate.settings()?;
+        let projects: Vec<Value> = match project_path(args)? {
+            Some(root) => {
+                let project = root.display().to_string();
+                vec![gate_row(&project, &settings.get(&project))]
+            }
+            None => settings
+                .all()
+                .iter()
+                .map(|(project, gate)| gate_row(project, gate))
+                .collect(),
+        };
+        let session = args.get("session").and_then(Value::as_str);
+        let last: Vec<Value> = self
+            .gate
+            .last
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|r| session.is_none_or(|s| r["session"] == s))
+            .cloned()
+            .collect();
+        let cards = self
+            .gate
+            .cards
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let mut reply = json!({"projects": projects, "last": last, "cards": cards});
+        if let Some(slot) = self.slot() {
+            reply["slot"] = json!(slot);
+        }
+        if let Some(session) = session {
+            if let Some(chain) = self.book().chain(session) {
+                reply["chain"] = json!(chain);
+            }
+        }
+        Ok(reply)
+    }
+
+    pub(crate) fn gate_set(&self, args: &Value) -> Result<Value, ApiError> {
+        let root = project_path(args)?.ok_or_else(|| {
+            ApiError::bad_request("checks.gate.set takes {\"path\": an absolute project folder, \"on\": true or false}")
+        })?;
+        let project = root.display().to_string();
+        let settings = self.gate.settings()?;
+        let mut gate = settings.get(&project);
+        match args.get("on") {
+            Some(Value::Bool(on)) => gate.on = *on,
+            None | Some(Value::Null) => {}
+            Some(_) => return Err(ApiError::bad_request("on is true or false")),
+        }
+        match args.get("maxRetries") {
+            None | Some(Value::Null) => {}
+            Some(v) => match v.as_u64() {
+                Some(n) if (RETRIES_RANGE.0 as u64..=RETRIES_RANGE.1 as u64).contains(&n) => {
+                    gate.max_retries = n as u32
+                }
+                _ => {
+                    return Err(ApiError::bad_request(format!(
+                        "maxRetries is {} to {}",
+                        RETRIES_RANGE.0, RETRIES_RANGE.1
+                    )))
+                }
+            },
+        }
+        match args.get("onTimeout").map(Value::as_str) {
+            None => {}
+            Some(Some("pass")) => gate.on_timeout = OnTimeout::Pass,
+            Some(Some("block")) => gate.on_timeout = OnTimeout::Block,
+            Some(_) => return Err(ApiError::bad_request("onTimeout is \"pass\" or \"block\"")),
+        }
+        settings
+            .put(&project, gate.clone())
+            .map_err(ApiError::internal)?;
+        let mut reply = json!({"project": gate_row(&project, &gate)});
+        if let Some(slot) = self.slot() {
+            reply["slot"] = json!(slot);
+        }
+        Ok(reply)
+    }
+
+    pub(crate) fn gate_pause(&self, args: &Value) -> Result<Value, ApiError> {
+        let Some(session) = args
+            .get("session")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty() && s.len() <= 128)
+        else {
+            return Err(ApiError::bad_request(
+                "checks.gate.pause takes {\"session\": a session id, \"paused\": true or false}",
+            ));
+        };
+        let paused = args.get("paused").and_then(Value::as_bool).unwrap_or(true);
+        self.book().pause(session, paused);
+        Ok(json!({"session": session, "paused": paused}))
+    }
+}
+
+fn gate_row(project: &str, gate: &ProjectGate) -> Value {
+    json!({
+        "project": project,
+        "on": gate.on,
+        "maxRetries": gate.retries(),
+        "onTimeout": gate.on_timeout,
+    })
+}
+
+fn parse_result(reply: &Value) -> Option<RunResult> {
+    let result = reply.get("run")?.get("result")?;
+    serde_json::from_value(result.clone()).ok()
+}
+
+#[cfg(test)]
+#[path = "checks_gate_tests.rs"]
+mod checks_gate_tests;

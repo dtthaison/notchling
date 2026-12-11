@@ -142,6 +142,25 @@ fn a_pushed_reload_change_reaches_the_view_and_an_older_one_is_dropped() {
 }
 
 #[test]
+fn a_gate_answer_on_the_stream_lands_in_the_view() {
+    let source = SessionSource::files();
+    let before = source.generation();
+    let gate = || Event {
+        event: topics::CHECKS_GATE.to_string(),
+        data: serde_json::json!({"session": "s1", "project": "/p", "verdict": "block", "reason": "Checks failed: test", "attempt": 1}),
+    };
+    source.shared.apply(gate());
+    assert!(source.generation() > before);
+    let view = source.view();
+    let row = view.gates.get("s1").unwrap();
+    assert_eq!(row.attempt, 1);
+    assert!(row.failed());
+    let now = source.generation();
+    source.shared.apply(gate());
+    assert_eq!(source.generation(), now);
+}
+
+#[test]
 fn a_lost_link_keeps_the_last_reload_feed_until_a_fresh_one_replaces_it() {
     let source = SessionSource::files();
     source.shared.apply(Event {

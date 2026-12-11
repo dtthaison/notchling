@@ -52,6 +52,7 @@ fn sources(ops: &Arc<ActingOps>) -> (DaemonSources, TempDir) {
         every: Arc::new(EverySession::none()),
         cluster: crate::bridge_cluster::PhoneCluster::none(),
         projects_dir: PathBuf::from("/nonexistent/projects"),
+        gate: Default::default(),
     };
     (sources, tmp)
 }

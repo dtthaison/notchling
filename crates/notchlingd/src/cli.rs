@@ -30,6 +30,7 @@ pub enum Command {
     },
     HookFence,
     HookGuard,
+    HookGate,
     HookBot {
         run: String,
     },
@@ -228,6 +229,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     }
     if args == ["hook", "--guard"] {
         return Ok(Command::HookGuard);
+    }
+    if args == ["hook", "--gate"] {
+        return Ok(Command::HookGate);
     }
     if let [hook, flag, run] = args.as_slice() {
         if hook == "hook" && flag == "--bot-run" {
@@ -683,6 +687,12 @@ mod tests {
         }
         assert!(usage().contains("notchling agy-sidecar"));
         assert!(usage().contains("notchling agy-hook"));
+    }
+
+    #[test]
+    fn the_gate_flag_is_a_command_of_its_own() {
+        assert_eq!(p(&["hook", "--gate"]), Ok(Command::HookGate));
+        assert!(p(&["hook", "--gate", "--socket", "/tmp/s.sock"]).is_err());
     }
 
     #[test]

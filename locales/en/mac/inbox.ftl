@@ -136,6 +136,58 @@ inbox-bots-stopped-title = A work item in { $project } was stopped
 inbox-bots-stopped-detail = The bots will not start it again until you resume it.
 # Button on that notice: let the bots work on the item again.
 inbox-bots-stopped-resume = Resume
+# Title of an Inbox card: Gate on Stop sent an agent back as many times as the project allows and its fast checks still fail. $project is the project's folder name.
+inbox-checks-gate-title = Checks still failing · { $project }
+# Button on that card: stop running the checks when this session's agent ends a turn.
+inbox-checks-gate-pause = Pause Gate for This Session
+# Button on that card: close it and leave the gate as it is.
+inbox-checks-gate-dismiss = Dismiss
+# Title of an Inbox card: the project's fast checks ran past Gate on Stop's wait three times in a row. $project is the project's folder name.
+inbox-checks-gate-slow-title = Fast checks too slow · { $project }
+# Detail of that card. $seconds is how long Gate on Stop waits.
+inbox-checks-gate-slow-detail = The fast set ran past { $seconds } s three times in a row, so agents ended their turns before it finished. Move the slowest step to the full set.
+# Gate on Stop: the reason given to the agent, and shown in Chat and on the card, when the fast checks fail. $steps lists the failing steps.
+inbox-checks-gate-failed = Checks failed: { $steps }
+# One failing step in that list. $step is its name and $verdict one of the five words below.
+inbox-checks-gate-step = { $step } { $verdict }
+# What happened to a step.
+inbox-checks-gate-passed = passed
+inbox-checks-gate-step-failed = failed
+inbox-checks-gate-timed-out = timed out
+inbox-checks-gate-could-not-run = could not run
+inbox-checks-gate-skipped = skipped
+# The reason given to the agent when the fast checks ran past their budget. $seconds is the budget.
+inbox-checks-gate-unfinished = Checks did not finish in { $seconds } s; run `notchling checks run fast` and fix what fails.
+# Title of an Inbox card: the same mistake came back often enough that a check could catch it. $fingerprint names the mistake, like clippy:needless_borrow.
+inbox-mistakes-title = Make it a check? · { $fingerprint }
+# Detail of that card. $count is how many times it failed, $sessions in how many sessions, $days over how many days.
+inbox-mistakes-detail = Failed { NUMBER($count) } times in { NUMBER($sessions) } sessions in { NUMBER($days) } days.
+# The proposal line on that card when Notchling knows a config change. $proposal is that change.
+inbox-mistakes-proposal = Proposal: { $proposal }
+# The proposal line on that card when no config change is known.
+inbox-mistakes-proposal-none = Proposal: a check with a bad example that fails, written by a builder.
+# Button on that card: start a builder that writes the check.
+inbox-mistakes-write = Write It
+# Button on that card: ask again after 30 days if it keeps happening.
+inbox-mistakes-not-now = Not Now
+# Button on that card: never ask about this mistake again.
+inbox-mistakes-never = Never
+# The brief a builder gets to turn a repeated mistake into a check. $fingerprint names the mistake and $project the project folder.
+inbox-mistakes-brief-goal = Turn the repeated mistake { $fingerprint } in { $project } into a lint rule or test that catches it.
+# A line of that brief: how often it happened. $count, $sessions and $days as in the card.
+inbox-mistakes-brief-seen = It failed { NUMBER($count) } times in { NUMBER($sessions) } sessions in { NUMBER($days) } days.
+# A line of that brief: the known config change. $proposal is that change.
+inbox-mistakes-brief-proposal = Start from this change: { $proposal }
+# Heading of the examples in that brief.
+inbox-mistakes-brief-examples = Examples:
+# Heading of the acceptance test in that brief.
+inbox-mistakes-brief-accept = Done when:
+# The acceptance test, one line each.
+inbox-mistakes-brief-bad = - a bad example that the new check fails on is committed with it
+inbox-mistakes-brief-main = - the check passes on main
+inbox-mistakes-brief-baseline = - today's existing hits are fixed or listed as a baseline
+# A line of that brief: where the project's map is. $map is a path.
+inbox-mistakes-brief-map = The project's map: { $map }
 # Title of an Inbox notice: Notchling could not read a tool's usage, so maintainer bots do not start model runs with it. $tool is the tool, such as Claude Code.
 inbox-bots-unreadable-title = Maintainer bots cannot read the usage of { $tool }
 # The line under that title: what happens next.

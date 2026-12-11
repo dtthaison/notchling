@@ -124,13 +124,13 @@ pub fn ancestors(start: Option<u32>, depth: usize) -> Vec<u32> {
 }
 
 #[cfg(unix)]
-fn parent_pid_of_self() -> Option<u32> {
+pub(crate) fn parent_pid_of_self() -> Option<u32> {
     // SAFETY: getppid takes nothing and can't fail.
     u32::try_from(unsafe { libc::getppid() }).ok()
 }
 
 #[cfg(not(unix))]
-fn parent_pid_of_self() -> Option<u32> {
+pub(crate) fn parent_pid_of_self() -> Option<u32> {
     None
 }
 

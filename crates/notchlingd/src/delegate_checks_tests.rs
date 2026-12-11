@@ -1,0 +1,144 @@
+use super::*;
+
+fn reply(verdict: &str) -> Value {
+    json!({"run": {"result": {
+        "set": "full",
+        "verdict": verdict,
+        "ms": 3000,
+        "sandboxed": true,
+        "network": false,
+        "steps": [{"id": "unit", "verdict": verdict, "ms": 3000, "exit": 1,
+                   "output": "test result: FAILED. 2 failed\n", "outputCut": false}]
+    }}})
+}
+
+#[test]
+fn a_passing_or_skipped_set_is_green() {
+    assert_eq!(ended_of(&reply("pass")), Some(Ended::Green));
+    assert_eq!(ended_of(&reply("skipped")), Some(Ended::Green));
+}
+
+#[test]
+fn a_failing_set_carries_its_summary() {
+    let Some(Ended::Failed(summary)) = ended_of(&reply("fail")) else {
+        panic!("not failed");
+    };
+    assert!(summary.starts_with("Checks failed: unit"), "{summary}");
+}
+
+#[test]
+fn no_result_or_no_checks_file_is_no_answer() {
+    assert_eq!(ended_of(&json!({})), None);
+    let dir = std::env::temp_dir().join(format!("nl-delegate-checks-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).ok();
+    let stop = AtomicBool::new(false);
+    assert_eq!(
+        run_full(&dir.join("no.sock"), &dir, Duration::from_secs(5), &stop),
+        None
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "nl-delegate-checks-{}-{}",
+        name,
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    plain(dir.canonicalize().unwrap())
+}
+
+fn project(dir: &Path) -> PathBuf {
+    let checks = dir.join(".notchling");
+    std::fs::create_dir_all(&checks).unwrap();
+    std::fs::write(checks.join("checks.json"), "{}").unwrap();
+    dir.to_path_buf()
+}
+
+#[test]
+fn a_stopped_job_or_no_time_left_skips_the_full_set_at_once() {
+    let dir = project(&temp("stop"));
+    let stop = AtomicBool::new(true);
+    let started = std::time::Instant::now();
+    assert_eq!(
+        run_full(&dir.join("no.sock"), &dir, Duration::from_secs(60), &stop),
+        Some(Ended::Skipped("stopped".into()))
+    );
+    let stop = AtomicBool::new(false);
+    assert_eq!(
+        run_full(&dir.join("no.sock"), &dir, Duration::ZERO, &stop),
+        Some(Ended::Skipped("timeout".into()))
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn no_daemon_or_a_refused_set_is_reported_as_skipped() {
+    let dir = project(&temp("skip"));
+    let stop = AtomicBool::new(false);
+    assert_eq!(
+        run_full(&dir.join("no.sock"), &dir, Duration::from_secs(5), &stop),
+        Some(Ended::Skipped("no_daemon".into()))
+    );
+    let refused = ApiError::new(notchling_local_api::ErrorCode::NeedsApproval, "x")
+        .with_data(json!({"reason": "not_approved"}));
+    assert_eq!(skipped_of(&refused), Ended::Skipped("not_approved".into()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_verbatim_drive_path_is_made_plain_for_git_and_approvals() {
+    let drive = PathBuf::from(r"C:\").join("work").join("app");
+    let verbatim = PathBuf::from(format!(r"\\?\{}", drive.display()));
+    assert_eq!(plain(verbatim), drive);
+    let share = PathBuf::from(r"\\?\UNC\host\share");
+    assert_eq!(plain(share.clone()), share);
+    let other = std::env::temp_dir().join("app");
+    assert_eq!(plain(other.clone()), other);
+}
+
+fn git_ok(dir: &Path, args: &[&str]) -> bool {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", dir.join("no-config"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+#[test]
+fn a_worktree_is_approved_as_its_main_project_and_runs_in_place() {
+    let dir = temp("worktree");
+    let main = dir.join("main");
+    std::fs::create_dir_all(&main).unwrap();
+    if !git_ok(&main, &["init", "-q"]) {
+        return;
+    }
+    project(&main.join("app"));
+    assert!(git_ok(&main, &["add", "."]));
+    assert!(git_ok(&main, &["commit", "-q", "-m", "one"]));
+    let tree = dir.join("tree");
+    assert!(git_ok(
+        &main,
+        &["worktree", "add", "-q", &tree.display().to_string()]
+    ));
+    let inside = tree.join("app");
+    assert_eq!(main_project(&inside), Some(main.join("app")));
+    assert_eq!(main_project(&main.join("app")), None);
+    let args = full_args(&inside);
+    assert_eq!(args["path"], main.join("app").display().to_string());
+    assert_eq!(args["in"], inside.display().to_string());
+    let ran = crate::checks_sets::worktree_of(&args, &main.join("app")).unwrap();
+    assert_eq!(ran, inside);
+    let elsewhere = json!({"in": dir.join("other").display().to_string()});
+    assert!(crate::checks_sets::worktree_of(&elsewhere, &main.join("app")).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}

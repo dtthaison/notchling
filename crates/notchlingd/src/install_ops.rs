@@ -144,6 +144,7 @@ struct Request {
     prompt: Want,
     pages: Want,
     guard: Want,
+    gate: Want,
     skills: Vec<(String, Want)>,
     with_swift_hooks: bool,
 }
@@ -189,7 +190,7 @@ impl InstallOps {
 
     fn noted_direction(request: &Request) -> Direction {
         let only_guard = request.prompt == Want::Leave && request.pages == Want::Leave;
-        if only_guard && request.guard == Want::Remove {
+        if only_guard && (request.guard == Want::Remove || request.gate == Want::Remove) {
             Direction::Remove
         } else {
             request.direction
@@ -282,6 +283,7 @@ impl InstallOps {
             install::PROMPT_HOOKS.into(),
             install::PAGE_HOOKS.into(),
             install::GUARD_HOOKS.into(),
+            install::GATE_HOOKS.into(),
         ];
         names.extend(self.setup.skills.iter().map(|s| s.name.clone()));
         let chosen: Vec<String> = match args.get("what") {
@@ -319,6 +321,7 @@ impl InstallOps {
             Want::Remove if parts::keep_guard(args) => Want::Leave,
             other => other,
         };
+        let gate = gate_want(want(install::GATE_HOOKS), self.gate_open(), cfg!(unix));
         let flag = args.get("with_swift_hooks");
         if flag.is_some_and(|f| !f.is_boolean() && !f.is_null()) {
             return Err(bad("with_swift_hooks is true or false"));
@@ -328,6 +331,7 @@ impl InstallOps {
             prompt: want(install::PROMPT_HOOKS),
             pages: want(install::PAGE_HOOKS),
             guard,
+            gate,
             skills: self
                 .setup
                 .skills
@@ -335,6 +339,15 @@ impl InstallOps {
                 .map(|s| (s.name.clone(), want(&s.name)))
                 .collect(),
             with_swift_hooks: flag.and_then(Value::as_bool).unwrap_or(false),
+        })
+    }
+
+    fn gate_open(&self) -> bool {
+        self.setup.guard_data.as_deref().is_some_and(|data| {
+            notchling_engine::checks::gate::GateSettings::new(data)
+                .all()
+                .values()
+                .any(|g| g.on)
         })
     }
 
@@ -357,6 +370,7 @@ impl InstallOps {
             pages: request.pages,
             fence: request.prompt,
             guard: request.guard,
+            gate: request.gate,
         })
     }
 
@@ -405,7 +419,8 @@ impl InstallOps {
             .collect();
         let hooks_asked = request.prompt != Want::Leave
             || request.pages != Want::Leave
-            || request.guard != Want::Leave;
+            || request.guard != Want::Leave
+            || request.gate != Want::Leave;
         let hooks_kept = only.is_none_or(|o| o.contains_key(parts::HOOKS));
         if hooks_asked && hooks_kept {
             let expect = only.and_then(|o| o.get(parts::HOOKS));
@@ -600,4 +615,11 @@ fn envelope(
         value["backup"] = json!(backup);
     }
     value
+}
+
+pub(crate) fn gate_want(asked: Want, open: bool, unix: bool) -> Want {
+    match (asked, open && unix) {
+        (Want::Install, false) => Want::Remove,
+        (other, _) => other,
+    }
 }
