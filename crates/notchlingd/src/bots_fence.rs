@@ -56,7 +56,7 @@ impl BotRunFence {
         self.chain(pid)
             .into_iter()
             .filter_map(|p| self.processes.cwd(p).and_then(|cwd| self.below_homes(&cwd)))
-            .last()
+            .next_back()
     }
 
     pub fn descends_from(&self, pid: u32, ancestor: u32) -> bool {

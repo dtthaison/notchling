@@ -50,7 +50,7 @@ impl AssistantView {
             Tab::Memory => self.memory_tab(page, a, cx),
             Tab::Skills => self
                 .skills_tab(page, a, cx)
-                .child(self.secrets_section(a, cx)),
+                .children(self.secrets_section(a, cx)),
             Tab::Journal => self.journal_tab(page, a, cx),
         }
     }

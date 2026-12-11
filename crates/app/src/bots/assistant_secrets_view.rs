@@ -42,10 +42,8 @@ impl AssistantView {
         .detach();
     }
 
-    pub(super) fn secrets_section(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
-        let Some(found) = &self.secrets else {
-            return div();
-        };
+    pub(super) fn secrets_section(&self, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
+        let found = self.secrets.as_ref()?;
         let mut out = div()
             .flex()
             .flex_col()
@@ -139,6 +137,6 @@ impl AssistantView {
             }
             out = out.child(title(t::bots::secrets_owned_title(), a)).child(b);
         }
-        out
+        Some(out)
     }
 }

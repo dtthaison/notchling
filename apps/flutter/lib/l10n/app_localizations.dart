@@ -2600,6 +2600,12 @@ abstract class AppL10n {
   /// **'Stop the bot using {entry}? Sharing it again needs the Mac.'**
   String phoneBotsSecretRevokeConfirm(String entry);
 
+  /// Shown when revoking a secret fails. $entry is the Vault entry's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t revoke {entry}. Try again.'**
+  String phoneBotsSecretRevokeFailed(String entry);
+
   /// Shown after a Revoke. $entry is the Vault entry's name.
   ///
   /// In en, this message translates to:

@@ -466,3 +466,5 @@ phone-bots-secret-revoke-confirm = Stop the bot using { $entry }? Sharing it aga
 # Shown after a Revoke.
 # $entry is the Vault entry's name.
 phone-bots-secret-revoked = Revoked { $entry }
+# Shown when revoking a secret fails. $entry is the Vault entry's name.
+phone-bots-secret-revoke-failed = Couldn't revoke { $entry }. Try again.

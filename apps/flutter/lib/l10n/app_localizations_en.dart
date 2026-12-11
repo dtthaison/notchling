@@ -1530,6 +1530,11 @@ class AppL10nEn extends AppL10n {
   }
 
   @override
+  String phoneBotsSecretRevokeFailed(String entry) {
+    return 'Couldn\'t revoke $entry. Try again.';
+  }
+
+  @override
   String phoneBotsSecretRevoked(String entry) {
     return 'Revoked $entry';
   }

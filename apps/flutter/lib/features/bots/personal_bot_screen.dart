@@ -333,7 +333,9 @@ class _PersonalBotScreenState extends ConsumerState<PersonalBotScreen> {
         SnackBar(content: Text(l10n.phoneBotsSecretRevoked(entry))),
       );
     } on BridgeException {
-      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.phoneBotsSecretRevokeFailed(entry))),
+      );
     }
     if (!mounted) return;
     setState(() => _busy = false);

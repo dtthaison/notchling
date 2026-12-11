@@ -2159,6 +2159,15 @@
       }
     }
   },
+  "phoneBotsSecretRevokeFailed": "Couldn't revoke {entry}. Try again.",
+  "@phoneBotsSecretRevokeFailed": {
+    "description": "Shown when revoking a secret fails. $entry is the Vault entry's name.",
+    "placeholders": {
+      "entry": {
+        "type": "String"
+      }
+    }
+  },
   "phoneBotsSecretRevoked": "Revoked {entry}",
   "@phoneBotsSecretRevoked": {
     "description": "Shown after a Revoke. $entry is the Vault entry's name.",
