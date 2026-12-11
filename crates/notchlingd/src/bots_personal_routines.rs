@@ -11,6 +11,7 @@ use super::PersonalOps;
 use crate::bots_ops::{bad, text_of};
 use crate::setup_cards::shown;
 use notchling_engine::consent::BotChangeAction;
+use notchling_locale as t;
 
 const ADD_USAGE: &str =
     "bots.reminder.add takes {\"bot\": text, \"text\": text, \"at\": ms since 1970, \"organization\": text?}";
@@ -42,14 +43,13 @@ fn reminder_refused(e: &ReminderError) -> ApiError {
     match e {
         ReminderError::Io(m) => ApiError::internal(m.clone()),
         ReminderError::Empty | ReminderError::TooLong => bad(ADD_USAGE).with_reason(e.code()),
-        ReminderError::NotFound => bad("No pending reminder has that id.").with_reason(e.code()),
-        ReminderError::Past => {
-            bad("A reminder's time must be in the future.").with_reason(e.code())
+        ReminderError::NotFound => {
+            bad(t::bots::assistant_reminder_not_found()).with_reason(e.code())
         }
-        ReminderError::TooFar => bad("A reminder is at most a year ahead.").with_reason(e.code()),
-        ReminderError::Full => bad(&format!(
-            "This bot has {} reminders waiting. Cancel one first.",
-            reminders::MAX_PENDING
+        ReminderError::Past => bad(t::bots::assistant_reminder_past()).with_reason(e.code()),
+        ReminderError::TooFar => bad(t::bots::assistant_reminder_too_far()).with_reason(e.code()),
+        ReminderError::Full => bad(&t::bots::assistant_reminder_full(
+            reminders::MAX_PENDING as i64,
         ))
         .with_reason(e.code()),
     }

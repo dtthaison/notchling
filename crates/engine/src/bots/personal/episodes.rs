@@ -301,7 +301,7 @@ impl Episodes {
             };
             match self.write(ep) {
                 Ok(ep) => out.push(ep),
-                Err(EpisodeError::Exists) => continue,
+                Err(EpisodeError::Exists) => self.note_written(&format!("chat:{}", first.id))?,
                 Err(e) => return Err(e),
             }
         }

@@ -123,7 +123,12 @@ void main() {
                   step: 'routine_started',
                   trigger: 'morning-brief',
                 ),
-                JournalLine(at: DateTime.utc(2026, 12, 10, 8), step: 'done'),
+                JournalLine(at: DateTime.utc(2026, 12, 10, 8), step: 'failed'),
+                JournalLine(at: DateTime.utc(2026, 12, 10, 9), step: 'parked'),
+                JournalLine(
+                  at: DateTime.utc(2026, 12, 10, 10),
+                  step: 'new_kind',
+                ),
               ],
             ),
             onStopAll: () {},
@@ -133,7 +138,10 @@ void main() {
       ),
     );
     expect(find.text('Routine started · morning-brief'), findsOneWidget);
-    expect(find.text('Chat reply ended'), findsOneWidget);
+    expect(find.text('Chat reply failed'), findsOneWidget);
+    expect(find.text('Chat reply held by a usage limit'), findsOneWidget);
+    expect(find.text('Something else happened'), findsOneWidget);
+    expect(find.text('Chat reply ended'), findsNothing);
     expect(find.textContaining('routine_started'), findsNothing);
     expect(find.text('14:00'), findsOneWidget);
     expect(find.text('hi → Hi.'), findsOneWidget);

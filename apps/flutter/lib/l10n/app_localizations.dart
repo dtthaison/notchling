@@ -2588,11 +2588,35 @@ abstract class AppL10n {
   /// **'Chat reply ended'**
   String get phoneBotsStepChatEnded;
 
+  /// No description provided for @phoneBotsStepChatFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat reply failed'**
+  String get phoneBotsStepChatFailed;
+
+  /// No description provided for @phoneBotsStepChatHeld.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat reply held by a usage limit'**
+  String get phoneBotsStepChatHeld;
+
+  /// No description provided for @phoneBotsStepChatRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat message refused'**
+  String get phoneBotsStepChatRefused;
+
   /// No description provided for @phoneBotsStepChatStarted.
   ///
   /// In en, this message translates to:
   /// **'Chat reply started'**
   String get phoneBotsStepChatStarted;
+
+  /// No description provided for @phoneBotsStepChatStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat reply stopped'**
+  String get phoneBotsStepChatStopped;
 
   /// The step a build item is at, on its row and in its room.
   ///
@@ -2641,6 +2665,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'No machine free'**
   String get phoneBotsStepNoMachine;
+
+  /// A journal line of a kind this phone does not know yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Something else happened'**
+  String get phoneBotsStepOther;
 
   /// The step a build item is at, on its row and in its room.
   ///

@@ -155,4 +155,5 @@ fn an_episode_left_from_a_crash_does_not_stop_later_ones_being_recorded() {
         .expect("later");
     assert_eq!(later.len(), 1);
     assert_eq!(later[0].source, "chat:t2");
+    assert!(eps.written().contains("chat:t1"));
 }

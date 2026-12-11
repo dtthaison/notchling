@@ -198,3 +198,10 @@ fn a_brief_runs_daily_for_two_weeks_with_no_stuck_run_and_no_repeated_notice() {
     assert_eq!(unique, started);
     assert!(!running(&rows, &r.id));
 }
+
+#[test]
+fn a_run_is_only_called_stale_after_every_attempt_could_have_used_its_deadline() {
+    use super::routines::{RUN_ATTEMPTS, RUN_DEADLINE_MS, STALE_RUN_MS};
+    assert_eq!(RUN_ATTEMPTS, super::check_kit::MAX_RETRIES as i64 + 1);
+    const { assert!(STALE_RUN_MS > RUN_DEADLINE_MS * RUN_ATTEMPTS) };
+}

@@ -423,3 +423,9 @@ phone-bots-step-routine-retry = Routine will try again
 phone-bots-step-reminder = Reminder shown
 phone-bots-step-chat-started = Chat reply started
 phone-bots-step-chat-ended = Chat reply ended
+phone-bots-step-chat-refused = Chat message refused
+phone-bots-step-chat-stopped = Chat reply stopped
+phone-bots-step-chat-held = Chat reply held by a usage limit
+phone-bots-step-chat-failed = Chat reply failed
+# A journal line of a kind this phone does not know yet.
+phone-bots-step-other = Something else happened

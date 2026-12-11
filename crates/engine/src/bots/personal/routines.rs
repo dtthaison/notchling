@@ -134,8 +134,9 @@ pub const OUTCOME_STALE: &str = "stale";
 pub const OUTCOME_ENDED: &str = "ended";
 pub const OUTCOME_TIMED_OUT: &str = "timed_out";
 pub const OUTCOME_RETRY: &str = "retry";
-pub const RUN_DEADLINE_MS: i64 = 30 * MINUTE_MS;
-pub const STALE_RUN_MS: i64 = RUN_DEADLINE_MS + 5 * MINUTE_MS;
+pub const RUN_DEADLINE_MS: i64 = 10 * MINUTE_MS;
+pub const RUN_ATTEMPTS: i64 = super::check_kit::MAX_RETRIES as i64 + 1;
+pub const STALE_RUN_MS: i64 = RUN_DEADLINE_MS * RUN_ATTEMPTS + 5 * MINUTE_MS;
 
 pub fn log_path(data: &Path, organization: &str, bot: &str) -> PathBuf {
     data.join("bots")

@@ -2143,7 +2143,11 @@
     "description": "The step a build item is at, on its row and in its room."
   },
   "phoneBotsStepChatEnded": "Chat reply ended",
+  "phoneBotsStepChatFailed": "Chat reply failed",
+  "phoneBotsStepChatHeld": "Chat reply held by a usage limit",
+  "phoneBotsStepChatRefused": "Chat message refused",
   "phoneBotsStepChatStarted": "Chat reply started",
+  "phoneBotsStepChatStopped": "Chat reply stopped",
   "phoneBotsStepChecking": "Checking",
   "@phoneBotsStepChecking": {
     "description": "The step a build item is at, on its row and in its room."
@@ -2175,6 +2179,10 @@
   "phoneBotsStepNoMachine": "No machine free",
   "@phoneBotsStepNoMachine": {
     "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepOther": "Something else happened",
+  "@phoneBotsStepOther": {
+    "description": "A journal line of a kind this phone does not know yet."
   },
   "phoneBotsStepProtected": "Protected files",
   "@phoneBotsStepProtected": {

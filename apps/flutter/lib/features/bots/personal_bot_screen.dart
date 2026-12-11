@@ -109,7 +109,12 @@ String stepWords(AppL10n l10n, String step) => switch (step) {
   'routine_retry' => l10n.phoneBotsStepRoutineRetry,
   'reminder_posted' => l10n.phoneBotsStepReminder,
   'started' => l10n.phoneBotsStepChatStarted,
-  _ => l10n.phoneBotsStepChatEnded,
+  'answered' => l10n.phoneBotsStepChatEnded,
+  'refused' => l10n.phoneBotsStepChatRefused,
+  'interrupted' => l10n.phoneBotsStepChatStopped,
+  'parked' => l10n.phoneBotsStepChatHeld,
+  'failed' => l10n.phoneBotsStepChatFailed,
+  _ => l10n.phoneBotsStepOther,
 };
 
 class PersonalBotView extends StatelessWidget {

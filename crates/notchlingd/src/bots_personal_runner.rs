@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use notchling_engine::bots::personal::episodes::MARK_TAINTED;
 use notchling_engine::bots::personal::turns::Turn;
@@ -74,25 +76,35 @@ pub struct Ran {
     pub issues: Vec<check_kit::CheckIssue>,
     pub limit: Option<Option<i64>>,
     pub read: Vec<String>,
+    pub unknown: bool,
+    pub timed_out: bool,
+}
+
+impl Ran {
+    pub fn marks(&self) -> Vec<String> {
+        taint(self.unknown || !self.read.is_empty())
+    }
 }
 
 struct Once {
     text: String,
     session: Option<String>,
     limit: Option<Option<i64>>,
+    timed_out: bool,
 }
 
 fn run_once(
     spawner: &dyn Spawner,
     home: &BotHome,
     req_prompt: &str,
-    hash: &str,
-    pick: Option<&Choice>,
+    (hash, pick): (&str, Option<&Choice>),
+    within: Duration,
 ) -> Once {
     let mut once = Once {
         text: String::new(),
         session: None,
         limit: None,
+        timed_out: false,
     };
     let req = TurnRequest {
         bot: home.bot(),
@@ -102,28 +114,39 @@ fn run_once(
         config_hash: hash,
         pick,
     };
-    let Ok(mut run) = spawner.start(&req) else {
-        return once;
-    };
-    let until = Instant::now() + Duration::from_millis(routines::RUN_DEADLINE_MS as u64);
-    while let Some(event) = run.next() {
-        if Instant::now() > until {
-            break;
-        }
-        match event {
-            BrainEvent::Accepted { session } => once.session = session,
-            BrainEvent::Text(s) => once.text.push_str(&s),
-            BrainEvent::Limit { reset_at } => {
-                once.limit = Some(reset_at);
-                break;
+    let fired = AtomicBool::new(false);
+    let (done, wait) = mpsc::channel::<()>();
+    std::thread::scope(|s| {
+        let fired = &fired;
+        s.spawn(move || {
+            if let Err(mpsc::RecvTimeoutError::Timeout) = wait.recv_timeout(within) {
+                fired.store(true, Ordering::SeqCst);
+                spawner.stop(home.root());
             }
-            BrainEvent::Done
-            | BrainEvent::Lost
-            | BrainEvent::Failed { .. }
-            | BrainEvent::Refused { .. } => break,
-            _ => {}
+        });
+        if let Ok(mut run) = spawner.start(&req) {
+            while let Some(event) = run.next() {
+                if fired.load(Ordering::SeqCst) {
+                    break;
+                }
+                match event {
+                    BrainEvent::Accepted { session } => once.session = session,
+                    BrainEvent::Text(s) => once.text.push_str(&s),
+                    BrainEvent::Limit { reset_at } => {
+                        once.limit = Some(reset_at);
+                        break;
+                    }
+                    BrainEvent::Done
+                    | BrainEvent::Lost
+                    | BrainEvent::Failed { .. }
+                    | BrainEvent::Refused { .. } => break,
+                    _ => {}
+                }
+            }
         }
-    }
+        let _ = done.send(());
+    });
+    once.timed_out = fired.load(Ordering::SeqCst);
     once
 }
 
@@ -135,59 +158,50 @@ pub fn run_routine(
     pick: Option<&Choice>,
     fetched: Option<&Fetched>,
 ) -> Ran {
+    let within = Duration::from_millis(routines::RUN_DEADLINE_MS as u64);
+    run_routine_within(spawner, home, routine, (hash, pick), fetched, within)
+}
+
+pub fn run_routine_within(
+    spawner: &dyn Spawner,
+    home: &BotHome,
+    routine: &Routine,
+    brain: (&str, Option<&Choice>),
+    fetched: Option<&Fetched>,
+    within: Duration,
+) -> Ran {
     let base = prompt_of(routine);
     let checked = routine.skills.iter().any(|s| s == "morning-brief");
     let mut prompt = base.clone();
     let mut attempt = 0;
     loop {
-        let once = run_once(spawner, home, &prompt, hash, pick);
-        if once.limit.is_some() || !checked {
-            let read = match (fetched, once.session.as_deref()) {
-                (Some(f), Some(session)) => f(home.root(), session).unwrap_or_default(),
-                _ => Vec::new(),
-            };
-            return Ran {
-                reply: once.text,
-                issues: Vec::new(),
-                limit: once.limit,
-                read,
-            };
-        }
+        let once = run_once(spawner, home, &prompt, brain, within);
         let read = match (fetched, once.session.as_deref()) {
             (Some(f), Some(session)) => f(home.root(), session),
             _ => None,
         };
-        let issues: Vec<_> = check_kit::check_brief(&once.text, read.as_deref().unwrap_or(&[]))
-            .into_iter()
-            .filter(|i| fetched.is_some() || !matches!(i, check_kit::CheckIssue::UnreadLink(_)))
-            .collect();
-        let unknowable = read.is_none()
-            && !issues.is_empty()
-            && issues
-                .iter()
-                .all(|i| matches!(i, check_kit::CheckIssue::UnreadLink(_)));
-        let verdict = if unknowable {
-            Verdict::EndWithIssues
-        } else {
-            check_kit::verdict(&issues, attempt)
-        };
+        let unknown = fetched.is_some() && read.is_none();
         let read = read.unwrap_or_default();
-        match verdict {
-            Verdict::Pass => {
-                return Ran {
-                    reply: once.text,
-                    read,
-                    ..Ran::default()
-                }
-            }
-            Verdict::EndWithIssues => {
-                return Ran {
-                    reply: once.text,
-                    issues,
-                    limit: None,
-                    read,
-                }
-            }
+        let ran = Ran {
+            reply: once.text,
+            limit: once.limit,
+            read,
+            unknown,
+            timed_out: once.timed_out,
+            issues: Vec::new(),
+        };
+        if ran.timed_out || ran.limit.is_some() || !checked {
+            return ran;
+        }
+        let issues: Vec<_> = check_kit::check_brief(&ran.reply, &ran.read)
+            .into_iter()
+            .filter(|i| {
+                fetched.is_some() && !unknown || !matches!(i, check_kit::CheckIssue::UnreadLink(_))
+            })
+            .collect();
+        match check_kit::verdict(&issues, attempt) {
+            Verdict::Pass => return ran,
+            Verdict::EndWithIssues => return Ran { issues, ..ran },
             Verdict::Again { .. } => {
                 attempt += 1;
                 prompt = format!("{base}\n\n{}", check_kit::feedback(&issues));
@@ -208,13 +222,13 @@ pub fn marks_of(fetched: Option<&Fetched>, home: &BotHome, turns: &[Turn]) -> Ve
     let Some(f) = fetched else {
         return Vec::new();
     };
-    let read_web = turns.iter().any(|t| {
+    let may_have_read = turns.iter().any(|t| {
         t.session
             .as_deref()
             .and_then(|s| f(home.root(), s))
-            .is_some_and(|links| !links.is_empty())
+            .is_none_or(|links| !links.is_empty())
     });
-    taint(read_web)
+    taint(may_have_read)
 }
 
 pub fn issue_line(issue: &check_kit::CheckIssue) -> String {
@@ -420,6 +434,72 @@ impl PersonalOps {
         })
     }
 
+    pub(super) fn settle(
+        &self,
+        home: &BotHome,
+        routine: &Routine,
+        (fire_at, started): (i64, i64),
+        pick: Option<&Choice>,
+        ran: Ran,
+    ) {
+        let now = (self.now)();
+        let title = t::bots::assistant_routine_title(home.bot(), &routine.id);
+        let id = routine_tick::run_id(&routine.id, fire_at);
+        if let Some(reset) = ran.limit {
+            if let (Some(choice), Some(sink)) = (pick, self.holds.get()) {
+                sink(&choice.key(), reset);
+            }
+            let _ = routine_tick::retry(&self.data, home, &routine.id, fire_at, now);
+            self.tell(BotNotice {
+                id,
+                title,
+                detail: t::bots::assistant_routine_limit().to_string(),
+                at: now,
+            });
+            return;
+        }
+        let mut detail = if ran.timed_out {
+            t::bots::assistant_routine_timed_out().to_string()
+        } else if ran.reply.trim().is_empty() {
+            t::bots::assistant_routine_empty().to_string()
+        } else {
+            ran.reply.clone()
+        };
+        if ran.unknown && !ran.timed_out {
+            detail = format!("{detail}\n\n{}", t::bots::assistant_routine_unchecked());
+        }
+        if !ran.issues.is_empty() {
+            let lines: Vec<String> = ran.issues.iter().map(issue_line).collect();
+            detail = format!(
+                "{detail}\n\n{}\n{}",
+                t::bots::assistant_routine_issues(),
+                lines.join("\n")
+            );
+        }
+        self.tell(BotNotice {
+            id,
+            title,
+            detail,
+            at: now,
+        });
+        let _ = routine_tick::finish(
+            &self.data,
+            home,
+            Finished {
+                routine: &routine.id,
+                fire_at,
+                started,
+                summary: &if ran.timed_out {
+                    String::new()
+                } else {
+                    clip(&ran.reply)
+                },
+                marks: ran.marks(),
+            },
+            now,
+        );
+    }
+
     pub fn bind_fetched(&self, fetched: Fetched) {
         let _ = self.fetched.set(fetched);
     }
@@ -478,53 +558,7 @@ impl PersonalOps {
                 pick.as_ref(),
                 me.fetched.get(),
             );
-            let now = (me.now)();
-            let title = t::bots::assistant_routine_title(home.bot(), &routine.id);
-            let id = routine_tick::run_id(&routine.id, fire_at);
-            if let Some(reset) = ran.limit {
-                if let (Some(choice), Some(sink)) = (pick.as_ref(), me.holds.get()) {
-                    sink(&choice.key(), reset);
-                }
-                let _ = routine_tick::retry(&me.data, &home, &routine.id, fire_at, now);
-                me.tell(BotNotice {
-                    id,
-                    title,
-                    detail: t::bots::assistant_routine_limit().to_string(),
-                    at: now,
-                });
-                return;
-            }
-            let mut detail = if ran.reply.trim().is_empty() {
-                t::bots::assistant_routine_empty().to_string()
-            } else {
-                ran.reply.clone()
-            };
-            if !ran.issues.is_empty() {
-                let lines: Vec<String> = ran.issues.iter().map(issue_line).collect();
-                detail = format!(
-                    "{detail}\n\n{}\n{}",
-                    t::bots::assistant_routine_issues(),
-                    lines.join("\n")
-                );
-            }
-            me.tell(BotNotice {
-                id,
-                title,
-                detail,
-                at: now,
-            });
-            let _ = routine_tick::finish(
-                &me.data,
-                &home,
-                Finished {
-                    routine: &routine.id,
-                    fire_at,
-                    started,
-                    summary: &clip(&ran.reply),
-                    marks: taint(!ran.read.is_empty()),
-                },
-                now,
-            );
+            me.settle(&home, &routine, (fire_at, started), pick.as_ref(), ran);
         };
         (self.spawn)(Box::new(job));
     }

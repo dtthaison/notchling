@@ -128,6 +128,10 @@ pub trait BrainRun {
 
 pub trait Spawner: Send + Sync {
     fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String>;
+
+    fn stop(&self, _home: &Path) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

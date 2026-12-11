@@ -1522,7 +1522,19 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsStepChatEnded => 'Chat reply ended';
 
   @override
+  String get phoneBotsStepChatFailed => 'Chat reply failed';
+
+  @override
+  String get phoneBotsStepChatHeld => 'Chat reply held by a usage limit';
+
+  @override
+  String get phoneBotsStepChatRefused => 'Chat message refused';
+
+  @override
   String get phoneBotsStepChatStarted => 'Chat reply started';
+
+  @override
+  String get phoneBotsStepChatStopped => 'Chat reply stopped';
 
   @override
   String get phoneBotsStepChecking => 'Checking';
@@ -1547,6 +1559,9 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get phoneBotsStepNoMachine => 'No machine free';
+
+  @override
+  String get phoneBotsStepOther => 'Something else happened';
 
   @override
   String get phoneBotsStepProtected => 'Protected files';

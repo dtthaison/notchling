@@ -140,14 +140,14 @@ fn a_link_the_run_did_not_read_sends_the_brief_back() {
         BrainEvent::Done,
     ]]);
     let ran = run_routine(&unknown, &home, &brief(), "h", None, Some(&fetched));
-    assert_eq!(
-        ran.issues,
-        vec![check_kit::CheckIssue::UnreadLink(
-            "https://example.com/t".into()
-        )]
-    );
+    assert!(ran.issues.is_empty());
+    assert!(ran.unknown);
+    assert_eq!(ran.marks(), vec![MARK_TAINTED.to_string()]);
     assert_eq!(unknown.sent().len(), 1);
-    assert!(issue_line(&ran.issues[0]).contains("https://example.com/t"));
+    assert!(issue_line(&check_kit::CheckIssue::UnreadLink(
+        "https://example.com/t".into()
+    ))
+    .contains("https://example.com/t"));
 }
 
 #[test]
@@ -287,4 +287,98 @@ fn reminders_wait_while_nothing_can_show_them() {
     let seen = caught(&ops);
     assert_eq!(ops.routine_pass(7_000).reminders, 1);
     assert_eq!(seen.lock().expect("seen")[0].detail, "Call the bank");
+}
+
+struct Stuck {
+    stopped: Arc<(Mutex<bool>, std::sync::Condvar)>,
+}
+
+impl Spawner for Stuck {
+    fn start(
+        &self,
+        _req: &TurnRequest<'_>,
+    ) -> Result<Box<dyn notchling_engine::bots::personal::turns::BrainRun>, String> {
+        let (lock, cv) = &*self.stopped;
+        let mut stopped = lock.lock().expect("lock");
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while !*stopped && std::time::Instant::now() < until {
+            stopped = cv
+                .wait_timeout(stopped, Duration::from_millis(50))
+                .expect("wait")
+                .0;
+        }
+        Err("killed".into())
+    }
+
+    fn stop(&self, _home: &Path) -> bool {
+        let (lock, cv) = &*self.stopped;
+        *lock.lock().expect("lock") = true;
+        cv.notify_all();
+        true
+    }
+}
+
+#[test]
+fn the_deadline_stops_a_brain_that_never_answers() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let (home, _) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
+    let stuck = Stuck {
+        stopped: Arc::new((Mutex::new(false), std::sync::Condvar::new())),
+    };
+    let began = std::time::Instant::now();
+    let ran = run_routine_within(
+        &stuck,
+        &home,
+        &brief(),
+        ("h", None),
+        None,
+        Duration::from_millis(100),
+    );
+    assert!(ran.timed_out);
+    assert!(began.elapsed() < Duration::from_secs(4));
+    assert!(*stuck.stopped.0.lock().expect("lock"));
+}
+
+#[test]
+fn a_timed_out_run_keeps_no_brief_and_an_unchecked_run_says_so_and_is_tainted() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let seen = caught(&ops);
+    let (home, _) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
+    ops.settle(
+        &home,
+        &brief(),
+        (2_000, 2_000),
+        None,
+        Ran {
+            reply: "Half a brief".into(),
+            timed_out: true,
+            ..Ran::default()
+        },
+    );
+    let eps = notchling_engine::bots::personal::episodes::Episodes::new(&home);
+    assert!(eps.list().is_empty());
+    ops.settle(
+        &home,
+        &brief(),
+        (3_000, 3_000),
+        None,
+        Ran {
+            reply: "- Rain. https://example.com/w".into(),
+            unknown: true,
+            ..Ran::default()
+        },
+    );
+    let list = eps.list();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].marks, vec![MARK_TAINTED.to_string()]);
+    let seen = seen.lock().expect("seen");
+    assert_eq!(seen[0].detail, t::bots::assistant_routine_timed_out());
+    assert!(!seen[0].detail.contains("Half a brief"));
+    assert!(seen[1]
+        .detail
+        .ends_with(t::bots::assistant_routine_unchecked()));
 }

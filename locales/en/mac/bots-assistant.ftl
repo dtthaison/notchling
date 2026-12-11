@@ -188,6 +188,14 @@ bots-assistant-journal-days = { $count ->
    *[other] { $day } · { $count } days kept
 }
 
+# Refusals when an agent or the owner adds or cancels a reminder. $count is how many may wait.
+bots-assistant-reminder-not-found = No pending reminder has that id.
+bots-assistant-reminder-past = A reminder's time must be in the future.
+bots-assistant-reminder-too-far = A reminder is at most a year ahead.
+bots-assistant-reminder-full = { $count ->
+    [one] This bot has 1 reminder waiting. Cancel it first.
+   *[other] This bot has { $count } reminders waiting. Cancel one first.
+}
 # Inbox notice when a reminder is due. $bot is the bot's name.
 bots-assistant-reminder-title = Reminder from { $bot }
 # Inbox notice when a routine ends. $bot is the bot's name, $routine the routine's id.
@@ -200,6 +208,10 @@ bots-assistant-routine-empty = This routine ended without a reply.
 bots-assistant-routine-retry = This routine could not start and tries again in a minute.
 # Inbox notice when a routine's brain hit its usage limit; it runs again on another brain or after the reset.
 bots-assistant-routine-limit = This routine hit a usage limit and runs again on another brain or after the reset.
+# Inbox notice when a routine's brain ran past its deadline and was stopped; nothing is kept from it.
+bots-assistant-routine-timed-out = This routine took too long and was stopped. Nothing from it was kept.
+# Added under a routine's reply when its brain's record could not be read, so Notchling could not check which pages it read.
+bots-assistant-routine-unchecked = Notchling could not check which pages this run read, so its links were not checked and it is remembered as possibly from the web.
 # Lines under a routine's reply that still fails its checks. $words and $items are counts, $max the most allowed, $text a placeholder, $url a link.
 bots-assistant-check-empty = The brief is empty.
 bots-assistant-check-too-long = The brief has { $words } words; the most is { $max }.

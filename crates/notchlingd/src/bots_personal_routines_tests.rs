@@ -31,6 +31,10 @@ fn reminders_are_added_listed_and_cancelled_by_an_agent_and_refused_in_the_past(
         )
         .expect_err("past");
     assert_eq!(reason(&past), Some("reminder_past"));
+    assert_eq!(
+        past.message,
+        notchling_locale::bots::assistant_reminder_past()
+    );
     ops.call(
         &agent(),
         ops::BOTS_REMINDER_CANCEL,
@@ -204,6 +208,17 @@ fn an_agent_turning_a_routine_on_raises_a_card_and_only_allow_turns_it_on() {
 
 #[test]
 fn a_chat_whose_brain_read_the_web_leaves_a_tainted_episode() {
+    chat_marks(Arc::new(|_root: &std::path::Path, session: &str| {
+        (session == "s9").then(|| vec!["https://example.com/p".to_string()])
+    }));
+}
+
+#[test]
+fn a_chat_whose_transcript_cannot_be_read_is_tainted_to_be_safe() {
+    chat_marks(Arc::new(|_root: &std::path::Path, _session: &str| None));
+}
+
+fn chat_marks(reader: crate::bots_personal_ops::runner::Fetched) {
     let r = root();
     let ops = mine(&r.0);
     ops.bind_spawner(Arc::new(FakeSpawner::new(vec![vec![
@@ -213,9 +228,7 @@ fn a_chat_whose_brain_read_the_web_leaves_a_tainted_episode() {
         BrainEvent::Text("It says hello.".into()),
         BrainEvent::Done,
     ]])));
-    ops.bind_fetched(Arc::new(|_root: &std::path::Path, session: &str| {
-        (session == "s9").then(|| vec!["https://example.com/p".to_string()])
-    }));
+    ops.bind_fetched(reader);
     let bot = json!({"bot": "assistant"});
     let said = json!({"bot": "assistant", "text": "read this page", "wait": true});
     ops.call(&app(), ops::BOTS_SAY, &said).expect("say");
