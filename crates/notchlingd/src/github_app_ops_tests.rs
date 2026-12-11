@@ -94,6 +94,12 @@ impl WriteTransport for FakeGitHub {
                     "permissions": {"metadata": "read", "administration": "write"},
                 }),
             )
+        } else if path == "/app" && bearer == JWT {
+            (
+                200,
+                json!({"id": 4242, "slug": "linked-notchling",
+                       "owner": {"login": "acme", "type": "Organization"}}),
+            )
         } else if path.starts_with("/app/installations") && bearer == JWT {
             (
                 200,
@@ -648,4 +654,71 @@ fn the_pasted_address_never_comes_back() {
             assert!(!text.contains(call), "{file} has {call}");
         }
     }
+}
+
+#[test]
+fn link_reads_the_slug_and_owner_from_github_with_the_jwt() {
+    let r = rig("gh-link-info");
+    linked(&r);
+    let got = r.call(ops::GITHUB_APP_GET, json!({})).unwrap();
+    assert_eq!(got["app"]["slug"], "linked-notchling");
+    assert_eq!(got["app"]["login"], "linked-notchling[bot]");
+    assert_eq!(got["app"]["owner"], "acme");
+    assert_eq!(got["app"]["ownerKind"], "organization");
+    assert_eq!(
+        got["app"]["permissionsUrl"],
+        "https://github.com/organizations/acme/settings/apps/linked-notchling/permissions"
+    );
+    assert!(got["app"]["installUrl"]
+        .as_str()
+        .unwrap()
+        .contains("linked-notchling"));
+    let calls = r.gh.calls.lock().unwrap().clone();
+    assert!(calls
+        .iter()
+        .any(|c| c.0 == "GET" && c.1 == "/app" && c.2 == JWT));
+}
+
+#[test]
+fn a_live_check_fills_what_a_migrated_app_lacks() {
+    let r = rig("gh-fill");
+    r.vault
+        .save("personal", "github-key", &Zeroizing::new(PEM.into()))
+        .unwrap();
+    let mut app = GithubApp::existing("4242", "github-key", 5);
+    app.login = Some("notchling-agents[bot]".into());
+    app.slug = Some("notchling-agents".into());
+    r.ops.orgs.set_github_app("personal", Some(app)).unwrap();
+    let got = r.call(ops::GITHUB_APP_CHECK, json!({})).unwrap();
+    assert_eq!(got["app"]["ownerKind"], "organization");
+    assert_eq!(got["app"]["owner"], "acme");
+    let before = r.gh.calls.lock().unwrap().len();
+    r.call(ops::GITHUB_APP_CHECK, json!({})).unwrap();
+    let calls = r.gh.calls.lock().unwrap().clone();
+    assert!(calls[before..].iter().all(|c| c.1 != "/app"));
+}
+
+#[test]
+fn two_flows_finishing_together_keep_one_bot() {
+    let r = rig("gh-cas");
+    let first = GithubApp::existing("1", "a-key", 1);
+    let second = GithubApp::existing("2", "b-key", 2);
+    let both: Vec<bool> = std::thread::scope(|scope| {
+        let a = scope.spawn(|| {
+            r.ops
+                .orgs
+                .set_github_app_if_none("personal", first.clone())
+                .unwrap()
+        });
+        let b = scope.spawn(|| {
+            r.ops
+                .orgs
+                .set_github_app_if_none("personal", second.clone())
+                .unwrap()
+        });
+        vec![a.join().unwrap(), b.join().unwrap()]
+    });
+    assert_eq!(both.iter().filter(|set| **set).count(), 1);
+    let kept = r.call(ops::GITHUB_APP_GET, json!({})).unwrap()["app"]["appId"].clone();
+    assert_eq!(kept, if both[0] { "1" } else { "2" });
 }

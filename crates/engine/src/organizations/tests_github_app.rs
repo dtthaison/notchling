@@ -81,3 +81,20 @@ fn forgetting_the_app_is_remembered_until_one_is_set_again() {
     assert!(!again.github_app_forgotten());
     assert!(!again.extra.contains_key(super::GITHUB_APP_FORGOTTEN));
 }
+
+#[test]
+fn setting_an_app_only_when_none_never_replaces_one() {
+    let mut doc = Document::personal_only();
+    assert!(doc.set_github_app_if_none(PERSONAL_ID, app()).unwrap());
+    let mut other = app();
+    other.app_id = "777".into();
+    assert!(!doc
+        .set_github_app_if_none(PERSONAL_ID, other.clone())
+        .unwrap());
+    assert_eq!(doc.find(PERSONAL_ID).unwrap().github_app, Some(app()));
+    assert!(!doc.fill_github_app(PERSONAL_ID, other).unwrap());
+    let mut filled = app();
+    filled.owner_kind = Some("organization".into());
+    assert!(doc.fill_github_app(PERSONAL_ID, filled.clone()).unwrap());
+    assert_eq!(doc.find(PERSONAL_ID).unwrap().github_app, Some(filled));
+}

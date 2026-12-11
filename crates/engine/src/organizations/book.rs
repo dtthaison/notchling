@@ -223,6 +223,14 @@ impl Organizations {
         self.edit(|doc| doc.set_machine_settings(id, settings).map_err(|p| vec![p]))
     }
 
+    pub fn set_github_app_if_none(&self, id: &str, app: GithubApp) -> Result<bool, EditError> {
+        self.edit(|doc| doc.set_github_app_if_none(id, app).map_err(|p| vec![p]))
+    }
+
+    pub fn fill_github_app(&self, id: &str, app: GithubApp) -> Result<bool, EditError> {
+        self.edit(|doc| doc.fill_github_app(id, app).map_err(|p| vec![p]))
+    }
+
     pub fn set_github_app(&self, id: &str, app: Option<GithubApp>) -> Result<(), EditError> {
         self.edit(|doc| doc.set_github_app(id, app).map_err(|p| vec![p]))
     }

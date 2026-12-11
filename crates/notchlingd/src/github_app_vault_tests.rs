@@ -1,7 +1,7 @@
 use super::tests::setup;
 use crate::event_assert::results;
 use crate::github_app_ops::KeyVault;
-use crate::github_app_vault::{release_for, same_org, RealKeyVault};
+use crate::github_app_vault::{key_in_org, release_for, same_org, RealKeyVault};
 use zeroize::Zeroizing;
 
 const PEM: &str =
@@ -46,4 +46,18 @@ fn the_release_names_its_own_identity() {
     assert!(!same_org(Some("acme"), "personal"));
     assert!(same_org(Some("acme"), "acme"));
     assert!(!same_org(None, "acme"));
+}
+
+#[test]
+fn the_migration_key_counts_only_in_its_own_organization() {
+    let s = setup("gh-app-vault-migrate", true);
+    let vault = RealKeyVault::new(s.ops.clone());
+    let name = crate::bots_publish::KEY_NAME;
+    assert!(!key_in_org(&s.ops, "personal", name));
+    vault
+        .save("acme", name, &Zeroizing::new(PEM.into()))
+        .unwrap();
+    assert!(key_in_org(&s.ops, "acme", name));
+    assert!(!key_in_org(&s.ops, "personal", name));
+    assert!(!key_in_org(&s.ops, "other", name));
 }

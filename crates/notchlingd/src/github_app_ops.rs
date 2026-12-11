@@ -2,7 +2,8 @@ use crate::github_app_receiver::{code_from_address, Outcome, Receiver};
 use crate::op_group::OpGroup;
 use notchling_engine::github::installs::{self, Row};
 use notchling_engine::github::manifest::{
-    self, convert, install_url, installations, new_app_url, new_state, permissions_url, OwnerKind,
+    self, app_info, convert, install_url, installations, new_app_url, new_state, permissions_url,
+    AppInfo, OwnerKind,
 };
 use notchling_engine::github::needs::{self, Feature, ManifestInput, Missing, STARTING};
 use notchling_engine::github::write::WriteTransport;
@@ -183,6 +184,14 @@ fn vault_off() -> ApiError {
     failed("Turn on the Secret Vault first: the bot's key is kept there.").with_reason("vault_off")
 }
 
+fn with_info(mut app: GithubApp, info: &AppInfo) -> GithubApp {
+    app.slug = Some(info.slug.clone());
+    app.login = Some(format!("{}[bot]", info.slug));
+    app.owner = Some(info.owner.clone());
+    app.owner_kind = Some(info.owner_kind.name().into());
+    app
+}
+
 fn org_of(args: &Value) -> &str {
     args.get("org")
         .and_then(Value::as_str)
@@ -263,12 +272,24 @@ impl GithubAppOps {
             .filter_map(|o| o.github_app.clone().map(|app| (o.id.clone(), app)))
             .collect();
         apps.iter()
-            .filter(|(org, app)| {
-                self.list_with(&app.app_id, org, &app.key_entry)
-                    .and_then(|found| self.store(org, app, &found))
-                    .is_ok()
-            })
+            .filter(|(org, app)| self.live(org, app).is_ok())
             .count()
+    }
+
+    fn live(&self, org: &str, app: &GithubApp) -> Result<(), ApiError> {
+        let want = app.slug.is_none() || app.owner.is_none() || app.owner_kind.is_none();
+        let (found, info) = self.lookup(&app.app_id, org, &app.key_entry, want)?;
+        let app = match info {
+            Some(info) => {
+                let filled = with_info(app.clone(), &info);
+                match self.orgs.fill_github_app(org, filled.clone()) {
+                    Ok(true) => filled,
+                    _ => app.clone(),
+                }
+            }
+            None => app.clone(),
+        };
+        self.store(org, &app, &found)
     }
 
     fn installation_json(&self, row: &Row, app: &GithubApp) -> Value {
@@ -334,12 +355,13 @@ impl GithubAppOps {
         }))
     }
 
-    fn list_with(
+    fn lookup(
         &self,
         app_id: &str,
         org: &str,
         entry: &str,
-    ) -> Result<Vec<manifest::Installation>, ApiError> {
+        want_info: bool,
+    ) -> Result<(Vec<manifest::Installation>, Option<AppInfo>), ApiError> {
         if !self.vault.has(org, entry) {
             return Err(failed("The key isn't in this organization's Vault.").with_reason("no_key"));
         }
@@ -349,9 +371,15 @@ impl GithubAppOps {
         let jwt = (self.signer)(app_id, &key)
             .map_err(|_| failed("The key couldn't sign for the App.").with_reason("bad_key"))?;
         drop(key);
-        installations(self.transport.as_ref(), &jwt).map_err(|e| {
+        let info = if want_info {
+            app_info(self.transport.as_ref(), &jwt).ok()
+        } else {
+            None
+        };
+        let found = installations(self.transport.as_ref(), &jwt).map_err(|e| {
             failed("GitHub didn't list the App's installations.").with_reason(gh_reason(&e))
-        })
+        })?;
+        Ok((found, info))
     }
 
     fn check(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -361,8 +389,7 @@ impl GithubAppOps {
             .ok_or_else(|| failed("This organization has no bot.").with_reason("no_app"))?;
         let live = caller.tier == Tier::App;
         if live {
-            let found = self.list_with(&app.app_id, org, &app.key_entry)?;
-            self.store(org, &app, &found)?;
+            self.live(org, &app)?;
         }
         let mut view = self.get(args)?;
         view["live"] = json!(live);
@@ -478,14 +505,18 @@ impl GithubAppOps {
         if !self.vault.ready() {
             return Err(vault_off());
         }
-        let found = self.list_with(app_id, org, entry)?;
-        if self.app(org)?.is_some() {
+        let (found, info) = self.lookup(app_id, org, entry, true)?;
+        let mut app = GithubApp::existing(app_id, entry, (self.clock)());
+        if let Some(info) = &info {
+            app = with_info(app, info);
+        }
+        let set = self
+            .orgs
+            .set_github_app_if_none(org, app.clone())
+            .map_err(crate::organizations_ops::fail)?;
+        if !set {
             return Err(has_app_error());
         }
-        let app = GithubApp::existing(app_id, entry, (self.clock)());
-        self.orgs
-            .set_github_app(org, Some(app.clone()))
-            .map_err(crate::organizations_ops::fail)?;
         self.store(org, &app, &found)?;
         self.get(args)
     }
@@ -672,9 +703,14 @@ impl GithubAppOps {
         let permissions = converted.permissions.clone();
         let owner = converted.owner.clone();
         drop(converted);
-        self.orgs
-            .set_github_app(org, Some(app.clone()))
-            .map_err(|_| "organization")?;
+        match self.orgs.set_github_app_if_none(org, app.clone()) {
+            Ok(true) => {}
+            Ok(false) => {
+                let _ = self.vault.remove(org, &entry);
+                return Err("has_app");
+            }
+            Err(_) => return Err("organization"),
+        }
         self.extra(org, &app, "app", &owner, &permissions);
         Ok(login)
     }

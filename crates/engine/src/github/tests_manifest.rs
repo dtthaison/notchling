@@ -173,3 +173,39 @@ fn the_form_page_escapes_the_manifest() {
     assert!(!page.contains("a\"<b>"));
     assert!(page.contains("&quot;name&quot;"));
 }
+
+#[test]
+fn app_info_reads_the_slug_and_owner_with_the_jwt() {
+    let t = Scripted {
+        calls: Mutex::default(),
+        status: 200,
+        body: json!({"id": 4242, "slug": "acme-notchling",
+                     "owner": {"login": "acme", "type": "Organization"}}),
+    };
+    let info = app_info(&t, "fake.jwt").unwrap();
+    assert_eq!(
+        info,
+        AppInfo {
+            slug: "acme-notchling".into(),
+            owner: "acme".into(),
+            owner_kind: OwnerKind::Organization,
+        }
+    );
+    let call = t.calls.lock().unwrap()[0].clone();
+    assert_eq!(
+        (call.0.as_str(), call.1.as_str(), call.2.as_str()),
+        ("GET", "/app", "fake.jwt")
+    );
+    let bad = Scripted {
+        calls: Mutex::default(),
+        status: 200,
+        body: json!({"slug": "bad slug", "owner": {"login": "acme", "type": "User"}}),
+    };
+    assert!(app_info(&bad, "fake.jwt").is_err());
+    let denied = Scripted {
+        calls: Mutex::default(),
+        status: 401,
+        body: json!({}),
+    };
+    assert_eq!(app_info(&denied, "fake.jwt"), Err(Error::Status(401)));
+}

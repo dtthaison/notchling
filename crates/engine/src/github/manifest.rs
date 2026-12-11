@@ -229,6 +229,42 @@ pub struct Installation {
     pub suspended: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppInfo {
+    pub slug: String,
+    pub owner: String,
+    pub owner_kind: OwnerKind,
+}
+
+pub fn app_info(transport: &dyn WriteTransport, jwt: &str) -> Result<AppInfo, Error> {
+    let response = transport.send("GET", "/app", None, jwt)?;
+    match response.status {
+        200 => {}
+        401 => return Err(Error::Status(401)),
+        404 => return Err(Error::NotFound),
+        other => return Err(Error::Status(other)),
+    }
+    let app: Value =
+        serde_json::from_slice(&response.body).map_err(|_| Error::Unreadable("GitHub App"))?;
+    let slug = app["slug"]
+        .as_str()
+        .filter(|s| crate::organizations::github_app::valid_slug(s))
+        .ok_or(Error::Unreadable("GitHub App slug"))?;
+    let owner = app["owner"]["login"]
+        .as_str()
+        .filter(|s| valid_owner(s))
+        .ok_or(Error::Unreadable("GitHub App owner"))?;
+    let owner_kind = app["owner"]["type"]
+        .as_str()
+        .and_then(OwnerKind::parse)
+        .ok_or(Error::Unreadable("GitHub App owner"))?;
+    Ok(AppInfo {
+        slug: slug.to_string(),
+        owner: owner.to_string(),
+        owner_kind,
+    })
+}
+
 pub fn installations(
     transport: &dyn WriteTransport,
     jwt: &str,

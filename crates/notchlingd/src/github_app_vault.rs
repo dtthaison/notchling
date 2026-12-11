@@ -35,12 +35,15 @@ pub fn same_org(found: Option<&str>, org: &str) -> bool {
 
 impl RealKeyVault {
     fn in_org(&self, org: &str, entry: &str) -> bool {
-        self.vault.is_on()
-            && matches!(
-                self.vault.store().entry(entry),
-                Ok(Some(found)) if same_org(found.organization.as_deref(), org)
-            )
+        self.vault.is_on() && key_in_org(&self.vault, org, entry)
     }
+}
+
+pub fn key_in_org(vault: &VaultOps, org: &str, entry: &str) -> bool {
+    matches!(
+        vault.store().entry(entry),
+        Ok(Some(found)) if same_org(found.organization.as_deref(), org)
+    )
 }
 
 pub fn release_for(org: &str) -> ReleaseFor {
@@ -127,7 +130,7 @@ pub fn wire(
         .map(|row| (row.root, row.repo))
         .collect();
     let index = wired.vault.clone();
-    let has_key = move |_org: &str| matches!(index.store().entry(KEY_NAME), Ok(Some(_)));
+    let has_key = move |org: &str| key_in_org(&index, org, KEY_NAME);
     github_app_wiring::migrate(
         &orgs,
         &layout.home(),

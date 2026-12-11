@@ -312,6 +312,28 @@ impl Document {
         Ok(())
     }
 
+    pub fn set_github_app_if_none(&mut self, id: &str, app: GithubApp) -> Result<bool, Problem> {
+        if self.find_mut(id)?.github_app.is_some() {
+            return Ok(false);
+        }
+        self.set_github_app(id, Some(app))?;
+        Ok(true)
+    }
+
+    pub fn fill_github_app(&mut self, id: &str, app: GithubApp) -> Result<bool, Problem> {
+        if let Some(why) = app.problem() {
+            return Err(Problem::GithubAppInvalid(why));
+        }
+        let org = self.find_mut(id)?;
+        match &org.github_app {
+            Some(now) if now.app_id == app.app_id && now.key_entry == app.key_entry => {
+                org.github_app = Some(app);
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
     pub fn set_github_app(&mut self, id: &str, app: Option<GithubApp>) -> Result<(), Problem> {
         if let Some(why) = app.as_ref().and_then(GithubApp::problem) {
             return Err(Problem::GithubAppInvalid(why));
