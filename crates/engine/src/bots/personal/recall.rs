@@ -23,7 +23,8 @@ pub const OUTSIDE_OPEN: &str = "<outside-data>";
 pub const OUTSIDE_CLOSE: &str = "</outside-data>";
 const INDEX_FILE: &str = "chunks.json";
 const READS_FILE: &str = "reads.jsonl";
-const ACTIVE_FILE: &str = "active-run";
+const ACTIVE_DIR: &str = "active";
+const READS_KEEP: usize = 2000;
 const RRF_K: f64 = 60.0;
 
 pub trait RecallEmbed: Send + Sync {
@@ -85,6 +86,7 @@ pub struct Synced {
     pub added: usize,
     pub removed: usize,
     pub chunks: usize,
+    pub failed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -179,12 +181,33 @@ fn clean_marks(marks: &[String]) -> Vec<String> {
     set.into_iter().collect()
 }
 
-pub fn framed(hit: &Hit) -> String {
-    if hit.marks.iter().any(|m| m == MARK_TAINTED) {
-        format!("{OUTSIDE_OPEN}\n{}\n{OUTSIDE_CLOSE}", hit.text)
-    } else {
-        hit.text.clone()
+pub fn defuse(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    for (i, c) in text.char_indices() {
+        if c == '<' {
+            let rest = lower[i + 1..].trim_start();
+            let rest = rest.strip_prefix('/').unwrap_or(rest).trim_start();
+            if rest.starts_with("outside-data") {
+                out.push('\u{2039}');
+                continue;
+            }
+        }
+        out.push(c);
     }
+    out
+}
+
+pub fn frame_marked(text: &str, marks: &[String]) -> String {
+    if marks.iter().any(|m| m == MARK_TAINTED) {
+        format!("{OUTSIDE_OPEN}\n{}\n{OUTSIDE_CLOSE}", defuse(text))
+    } else {
+        defuse(text)
+    }
+}
+
+pub fn framed(hit: &Hit) -> String {
+    frame_marked(&hit.text, &hit.marks)
 }
 
 pub fn render_auto(hits: &[Hit], day: &dyn Fn(i64) -> String) -> String {
@@ -194,7 +217,12 @@ pub fn render_auto(hits: &[Hit], day: &dyn Fn(i64) -> String) -> String {
     let mut out = String::from(AUTO_HEAD);
     out.push('\n');
     for h in hits {
-        out.push_str(&format!("- ({}, {}) {}\n", day(h.when), h.kind, h.text));
+        out.push_str(&format!(
+            "- ({}, {}) {}\n",
+            day(h.when),
+            h.kind,
+            defuse(&h.text)
+        ));
     }
     out
 }
@@ -208,11 +236,22 @@ struct ReadRow {
 
 pub struct Recall {
     dir: PathBuf,
+    cap: usize,
 }
 
 impl Recall {
     pub fn new(home: &BotHome) -> Recall {
-        Recall { dir: dir(home) }
+        Recall {
+            dir: dir(home),
+            cap: MAX_BYTES,
+        }
+    }
+
+    pub fn with_cap(home: &BotHome, cap: usize) -> Recall {
+        Recall {
+            dir: dir(home),
+            cap,
+        }
     }
 
     pub fn chunks(&self) -> Vec<Chunk> {
@@ -223,20 +262,33 @@ impl Recall {
     }
 
     fn save(&self, chunks: &[Chunk]) -> Result<(), RecallError> {
-        let bytes = serde_json::to_vec(chunks).map_err(|e| RecallError::Io(e.to_string()))?;
-        if bytes.len() > MAX_BYTES {
-            return Err(RecallError::Full);
+        let mut chunks = chunks.to_vec();
+        let mut bytes = serde_json::to_vec(&chunks).map_err(|e| RecallError::Io(e.to_string()))?;
+        if bytes.len() > self.cap {
+            for c in chunks.iter_mut() {
+                c.model = None;
+                c.vector = None;
+            }
+            chunks.sort_by_key(|c| std::cmp::Reverse(c.when));
+            let mut used = 2;
+            let mut keep = 0;
+            for c in &chunks {
+                let size = serde_json::to_vec(c).map(|b| b.len()).unwrap_or(usize::MAX) + 1;
+                if used + size > self.cap {
+                    break;
+                }
+                used += size;
+                keep += 1;
+            }
+            chunks.truncate(keep);
+            bytes = serde_json::to_vec(&chunks).map_err(|e| RecallError::Io(e.to_string()))?;
         }
         std::fs::create_dir_all(&self.dir)?;
         write_atomic(&self.dir.join(INDEX_FILE), &bytes)?;
         Ok(())
     }
 
-    pub fn sync(
-        &self,
-        docs: &[SourceDoc],
-        embed: Option<&dyn RecallEmbed>,
-    ) -> Result<Synced, RecallError> {
+    fn fresh(&self, docs: &[SourceDoc]) -> (Vec<Chunk>, usize, usize, usize) {
         let old = self.chunks();
         let before = old.len();
         let mut by_key: HashMap<(String, String), Chunk> =
@@ -273,8 +325,21 @@ impl Recall {
                 }
             }
         }
-        let removed = by_key.len();
+        (out, added, by_key.len(), before)
+    }
+
+    pub fn view(&self, docs: &[SourceDoc]) -> Vec<Chunk> {
+        self.fresh(docs).0
+    }
+
+    pub fn sync(
+        &self,
+        docs: &[SourceDoc],
+        embed: Option<&dyn RecallEmbed>,
+    ) -> Result<Synced, RecallError> {
+        let (mut out, added, removed, before) = self.fresh(docs);
         let mut embedded = false;
+        let mut failed = false;
         if let Some(e) = embed {
             let model = e.model();
             let need: Vec<usize> = (0..out.len())
@@ -282,12 +347,15 @@ impl Recall {
                 .collect();
             if !need.is_empty() {
                 let texts: Vec<&str> = need.iter().map(|&i| out[i].text.as_str()).collect();
-                if let Some(vectors) = e.index(&texts).filter(|v| v.len() == need.len()) {
-                    for (i, v) in need.into_iter().zip(vectors) {
-                        out[i].model = Some(model.clone());
-                        out[i].vector = Some(v);
+                match e.index(&texts).filter(|v| v.len() == need.len()) {
+                    Some(vectors) => {
+                        for (i, v) in need.into_iter().zip(vectors) {
+                            out[i].model = Some(model.clone());
+                            out[i].vector = Some(v);
+                        }
+                        embedded = true;
                     }
-                    embedded = true;
+                    None => failed = true,
                 }
             }
         }
@@ -298,6 +366,7 @@ impl Recall {
             added,
             removed,
             chunks: out.len(),
+            failed,
         })
     }
 
@@ -321,13 +390,12 @@ impl Recall {
     }
 
     fn ranked(
-        &self,
+        all: Vec<Chunk>,
         query: &str,
         since: Option<i64>,
         embed: Option<&dyn RecallEmbed>,
     ) -> (Vec<Chunk>, bool) {
-        let chunks: Vec<Chunk> = self
-            .chunks()
+        let chunks: Vec<Chunk> = all
             .into_iter()
             .filter(|c| since.is_none_or(|s| c.when >= s))
             .collect();
@@ -421,7 +489,16 @@ impl Recall {
         since: Option<i64>,
         embed: Option<&dyn RecallEmbed>,
     ) -> Found {
-        let (ranked, hybrid) = self.ranked(query, since, embed);
+        Self::search_in(self.chunks(), query, since, embed)
+    }
+
+    pub fn search_in(
+        chunks: Vec<Chunk>,
+        query: &str,
+        since: Option<i64>,
+        embed: Option<&dyn RecallEmbed>,
+    ) -> Found {
+        let (ranked, hybrid) = Self::ranked(chunks, query, since, embed);
         let hits = Self::take(ranked, MAX_HITS, MAX_CHARS);
         let marks: BTreeSet<String> = hits.iter().flat_map(|h| h.marks.clone()).collect();
         Found {
@@ -432,14 +509,36 @@ impl Recall {
     }
 
     pub fn auto(&self, query: &str, embed: Option<&dyn RecallEmbed>) -> Vec<Hit> {
-        let (ranked, _) = self.ranked(query, None, embed);
+        Self::auto_in(self.chunks(), query, embed)
+    }
+
+    pub fn auto_in(chunks: Vec<Chunk>, query: &str, embed: Option<&dyn RecallEmbed>) -> Vec<Hit> {
+        let (ranked, _) = Self::ranked(chunks, query, None, embed);
         let clean: Vec<Chunk> = ranked.into_iter().filter(|c| c.marks.is_empty()).collect();
         Self::take(clean, AUTO_HITS, AUTO_CHARS)
     }
 
+    fn rows(&self) -> Vec<ReadRow> {
+        std::fs::read_to_string(self.dir.join(READS_FILE))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<ReadRow>(l).ok())
+            .collect()
+    }
+
+    fn write_rows(&self, rows: &[ReadRow]) -> Result<(), RecallError> {
+        let mut text = String::new();
+        for r in rows {
+            text.push_str(&serde_json::to_string(r).map_err(|e| RecallError::Io(e.to_string()))?);
+            text.push('\n');
+        }
+        write_atomic(&self.dir.join(READS_FILE), text.as_bytes())?;
+        Ok(())
+    }
+
     pub fn note_read(&self, run: &str, marks: &[String], at: i64) -> Result<(), RecallError> {
         let marks = clean_marks(marks);
-        if run.is_empty() {
+        if run.is_empty() || marks.is_empty() {
             return Ok(());
         }
         std::fs::create_dir_all(&self.dir)?;
@@ -454,36 +553,79 @@ impl Recall {
         };
         let line = serde_json::to_string(&row).map_err(|e| RecallError::Io(e.to_string()))?;
         writeln!(f, "{line}")?;
-        Ok(())
-    }
-
-    pub fn begin_run(&self, run: &str) -> Result<(), RecallError> {
-        std::fs::create_dir_all(&self.dir)?;
-        write_atomic(&self.dir.join(ACTIVE_FILE), run.as_bytes())?;
-        Ok(())
-    }
-
-    pub fn active_run(&self) -> Option<String> {
-        std::fs::read_to_string(self.dir.join(ACTIVE_FILE))
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    }
-
-    pub fn end_run(&self, run: &str) -> Result<(), RecallError> {
-        if self.active_run().as_deref() == Some(run) {
-            std::fs::remove_file(self.dir.join(ACTIVE_FILE))?;
+        drop(f);
+        let rows = self.rows();
+        if rows.len() > READS_KEEP {
+            self.write_rows(&rows[rows.len() - READS_KEEP / 2..])?;
         }
         Ok(())
     }
 
-    pub fn searches(&self, run: &str) -> usize {
-        std::fs::read_to_string(self.dir.join(READS_FILE))
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|l| serde_json::from_str::<ReadRow>(l).ok())
-            .filter(|r| r.run == run)
-            .count()
+    pub fn forget_reads(&self, runs: &[&str]) -> Result<(), RecallError> {
+        let rows = self.rows();
+        let kept: Vec<ReadRow> = rows
+            .iter()
+            .filter(|r| !runs.contains(&r.run.as_str()))
+            .cloned()
+            .collect();
+        if kept.len() != rows.len() {
+            self.write_rows(&kept)?;
+        }
+        Ok(())
+    }
+
+    fn run_file(&self, run: &str) -> PathBuf {
+        let name: String = run
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        self.dir.join(ACTIVE_DIR).join(name)
+    }
+
+    pub fn begin_run(&self, run: &str, boot: &str) -> Result<(), RecallError> {
+        std::fs::create_dir_all(self.dir.join(ACTIVE_DIR))?;
+        std::fs::write(self.run_file(run), format!("{boot}\n{run}"))?;
+        Ok(())
+    }
+
+    pub fn active_runs(&self, boot: &str) -> Vec<String> {
+        let Ok(files) = std::fs::read_dir(self.dir.join(ACTIVE_DIR)) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for f in files.flatten() {
+            let text = std::fs::read_to_string(f.path()).unwrap_or_default();
+            match text.split_once('\n') {
+                Some((b, run)) if b == boot && !run.is_empty() => out.push(run.to_string()),
+                _ => {
+                    let _ = std::fs::remove_file(f.path());
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    pub fn end_run(&self, run: &str) -> Result<(), RecallError> {
+        match std::fs::remove_file(self.run_file(run)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn end_runs(&self) -> Result<(), RecallError> {
+        match std::fs::remove_dir_all(self.dir.join(ACTIVE_DIR)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
     }
 
     pub fn read_marks(&self, runs: &[&str]) -> Vec<String> {

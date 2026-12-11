@@ -183,6 +183,60 @@ impl Conversation {
         Ok(t)
     }
 
+    pub fn scrub(&mut self, matches: &dyn Fn(&str) -> bool) -> Result<usize, TurnError> {
+        let all: Vec<Turn> = self
+            .turns
+            .iter()
+            .filter(|t| t.state != TurnState::Running)
+            .cloned()
+            .collect();
+        let mut gone = 0;
+        let mut plain: std::collections::HashMap<String, Turn> = std::collections::HashMap::new();
+        for t in all {
+            if matches(&t.text) || matches(&t.reply) {
+                gone += self.forget_turns(&t.id, 1)?;
+            } else if t.sent != t.text {
+                let mut p = t.clone();
+                p.sent = p.text.clone();
+                plain.insert(p.id.clone(), p);
+            }
+        }
+        if plain.is_empty() {
+            return Ok(gone);
+        }
+        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
+        let mut kept = String::new();
+        let mut done: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for line in text.lines() {
+            let id = serde_json::from_str::<serde_json::Value>(line)
+                .ok()
+                .and_then(|v| v.get("id").and_then(|i| i.as_str()).map(str::to_string));
+            match id.and_then(|i| plain.get(&i)) {
+                Some(p) => {
+                    if done.insert(p.id.clone()) {
+                        kept.push_str(
+                            &serde_json::to_string(p).map_err(|e| TurnError::Io(e.to_string()))?,
+                        );
+                        kept.push('\n');
+                    }
+                }
+                None => {
+                    kept.push_str(line);
+                    kept.push('\n');
+                }
+            }
+        }
+        let tmp = self.path.with_extension("jsonl.tmp");
+        std::fs::write(&tmp, kept)?;
+        std::fs::rename(&tmp, &self.path)?;
+        for t in self.turns.iter_mut() {
+            if let Some(p) = plain.get(&t.id) {
+                *t = p.clone();
+            }
+        }
+        Ok(gone)
+    }
+
     pub fn mark(&mut self, id: &str, note: &str) -> Result<Turn, TurnError> {
         let mut t = self.get(id).cloned().ok_or(TurnError::NotFound)?;
         t.note = Some(note.to_string());

@@ -563,12 +563,35 @@ impl Memory {
         Ok(dropped)
     }
 
-    pub fn forget_archived(&mut self, matches: impl Fn(&str) -> bool) -> Result<usize, MemError> {
-        let n = self.store.archive.len();
-        self.store.archive.retain(|e| !matches(&e.text));
-        let gone = n - self.store.archive.len();
-        if gone > 0 {
-            self.save()?;
+    pub fn scrub(&mut self, matches: impl Fn(&str) -> bool) -> Result<usize, MemError> {
+        let mut gone = 0;
+        for list in [&mut self.store.staged, &mut self.store.archive] {
+            let n = list.len();
+            list.retain(|e| !matches(&e.text));
+            gone += n - list.len();
+        }
+        let n = self.store.foreign.len();
+        self.store.foreign.retain(|l| !matches(l));
+        gone += n - self.store.foreign.len();
+        for t in self.store.tombstones.iter_mut() {
+            if !t.text.is_empty() && matches(&t.text) {
+                t.text.clear();
+                gone += 1;
+            }
+        }
+        self.save()?;
+        let changes = self.changes();
+        if changes.iter().any(|c| matches(&c.text_before)) {
+            let mut text = String::new();
+            for mut c in changes {
+                if matches(&c.text_before) {
+                    c.text_before.clear();
+                    c.undoable = false;
+                }
+                text.push_str(&serde_json::to_string(&c).map_err(|e| MemError::Io(e.to_string()))?);
+                text.push('\n');
+            }
+            write_atomic(&self.dir.join("changes.jsonl"), text.as_bytes())?;
         }
         Ok(gone)
     }

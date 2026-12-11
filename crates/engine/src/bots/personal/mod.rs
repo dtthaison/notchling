@@ -35,6 +35,8 @@ mod journal_tests;
 #[cfg(test)]
 mod memory_tests;
 #[cfg(test)]
+mod recall_review_tests;
+#[cfg(test)]
 mod recall_tests;
 #[cfg(test)]
 mod reminders_tests;

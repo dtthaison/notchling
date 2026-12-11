@@ -77,6 +77,7 @@ pub enum BotChangeAction {
     ForgetEpisode,
     ForgetAbout,
     ForgetAll,
+    Notes,
 }
 
 impl BotChangeAction {
@@ -99,6 +100,7 @@ impl BotChangeAction {
             Self::ForgetEpisode => "consent-bots-forget-episode",
             Self::ForgetAbout => "consent-bots-forget-about",
             Self::ForgetAll => "consent-bots-forget-all",
+            Self::Notes => "consent-bots-notes",
         }
     }
 }
