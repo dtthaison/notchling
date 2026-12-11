@@ -66,6 +66,8 @@ pub fn find_binary(home: &Path, path: &str, is_file: impl Fn(&Path) -> bool) -> 
         .find(|candidate| is_file(candidate))
 }
 
+pub const CLEAN_ARGS: [&str; 3] = ["--setting-sources", "project,local", "--strict-mcp-config"];
+
 pub fn arguments(options: &Options) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-p".into(),
@@ -181,9 +183,13 @@ pub fn spec_with(
         (JOB_VARIABLE.into(), job),
     ];
     env.extend(scrubbed_names(present).into_iter().map(|name| (name, None)));
+    let mut args = arguments(options);
+    if deps.clean {
+        args.extend(CLEAN_ARGS.iter().map(|a| a.to_string()));
+    }
     TurnSpec {
         program,
-        args: arguments(options),
+        args,
         cwd: options.folder.clone(),
         env,
         own_group: true,

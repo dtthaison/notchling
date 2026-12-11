@@ -285,6 +285,8 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::CHECKS_MISTAKES_PROPOSE, Home::Called),
     (ops::CHECKS_MISTAKES_RECORD, Home::Called),
     (ops::CHECKS_MISTAKES_ANSWER, Home::Called),
+    (ops::CHECKS_EVALS_LIST, Home::Quiet),
+    (ops::CHECKS_EVALS_RUN, Home::Called),
     (ops::CHECKS_UPGRADES_LIST, Home::Quiet),
     (ops::CHECKS_UPGRADES_START, Home::Called),
     (ops::CHECKS_UPGRADES_ANSWER, Home::Called),

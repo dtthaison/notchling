@@ -3,6 +3,7 @@ pub mod card;
 pub mod catalogue;
 pub mod config;
 pub mod detect;
+pub mod evals;
 pub mod files;
 pub mod gate;
 pub mod last_runs;

@@ -427,284 +427,304 @@ pub mod words {
             EMPTY_WAITING.get()
         }
 
-        pub const KEYS_HINT: Text = Text(196, 78);
+        pub fn evals_detail(trials: impl Into<Num>, subject: &str, model: &str, tokens: impl Into<Num>) -> String {
+            crate::format(Text(196, 78), &[Arg::Num(trials.into()), Arg::Str(subject), Arg::Str(model), Arg::Num(tokens.into())])
+        }
+
+        pub const EVALS_NOT_NOW: Text = Text(196, 79);
+
+        pub fn evals_not_now() -> &'static str {
+            EVALS_NOT_NOW.get()
+        }
+
+        pub const EVALS_RUN: Text = Text(196, 80);
+
+        pub fn evals_run() -> &'static str {
+            EVALS_RUN.get()
+        }
+
+        pub fn evals_title(eval: &str) -> String {
+            crate::format(Text(196, 81), &[Arg::Str(eval)])
+        }
+
+        pub const KEYS_HINT: Text = Text(196, 82);
 
         pub fn keys_hint() -> &'static str {
             KEYS_HINT.get()
         }
 
         pub fn last_answer(title: &str, result: &str, ago: &str) -> String {
-            crate::format(Text(196, 79), &[Arg::Str(title), Arg::Str(result), Arg::Str(ago)])
+            crate::format(Text(196, 83), &[Arg::Str(title), Arg::Str(result), Arg::Str(ago)])
         }
 
-        pub const MACHINES_HINT: Text = Text(196, 80);
+        pub const MACHINES_HINT: Text = Text(196, 84);
 
         pub fn machines_hint() -> &'static str {
             MACHINES_HINT.get()
         }
 
-        pub const MISTAKES_BRIEF_ACCEPT: Text = Text(196, 81);
+        pub const MISTAKES_BRIEF_ACCEPT: Text = Text(196, 85);
 
         pub fn mistakes_brief_accept() -> &'static str {
             MISTAKES_BRIEF_ACCEPT.get()
         }
 
-        pub const MISTAKES_BRIEF_BAD: Text = Text(196, 82);
+        pub const MISTAKES_BRIEF_BAD: Text = Text(196, 86);
 
         pub fn mistakes_brief_bad() -> &'static str {
             MISTAKES_BRIEF_BAD.get()
         }
 
-        pub const MISTAKES_BRIEF_BASELINE: Text = Text(196, 83);
+        pub const MISTAKES_BRIEF_BASELINE: Text = Text(196, 87);
 
         pub fn mistakes_brief_baseline() -> &'static str {
             MISTAKES_BRIEF_BASELINE.get()
         }
 
-        pub const MISTAKES_BRIEF_EXAMPLES: Text = Text(196, 84);
+        pub const MISTAKES_BRIEF_EXAMPLES: Text = Text(196, 88);
 
         pub fn mistakes_brief_examples() -> &'static str {
             MISTAKES_BRIEF_EXAMPLES.get()
         }
 
         pub fn mistakes_brief_goal(fingerprint: &str, project: &str) -> String {
-            crate::format(Text(196, 85), &[Arg::Str(fingerprint), Arg::Str(project)])
+            crate::format(Text(196, 89), &[Arg::Str(fingerprint), Arg::Str(project)])
         }
 
-        pub const MISTAKES_BRIEF_MAIN: Text = Text(196, 86);
+        pub const MISTAKES_BRIEF_MAIN: Text = Text(196, 90);
 
         pub fn mistakes_brief_main() -> &'static str {
             MISTAKES_BRIEF_MAIN.get()
         }
 
         pub fn mistakes_brief_map(map: &str) -> String {
-            crate::format(Text(196, 87), &[Arg::Str(map)])
+            crate::format(Text(196, 91), &[Arg::Str(map)])
         }
 
         pub fn mistakes_brief_proposal(proposal: &str) -> String {
-            crate::format(Text(196, 88), &[Arg::Str(proposal)])
+            crate::format(Text(196, 92), &[Arg::Str(proposal)])
         }
 
         pub fn mistakes_brief_seen(count: impl Into<Num>, sessions: impl Into<Num>, days: impl Into<Num>) -> String {
-            crate::format(Text(196, 89), &[Arg::Num(count.into()), Arg::Num(sessions.into()), Arg::Num(days.into())])
+            crate::format(Text(196, 93), &[Arg::Num(count.into()), Arg::Num(sessions.into()), Arg::Num(days.into())])
         }
 
         pub fn mistakes_detail(count: impl Into<Num>, sessions: impl Into<Num>, days: impl Into<Num>) -> String {
-            crate::format(Text(196, 90), &[Arg::Num(count.into()), Arg::Num(sessions.into()), Arg::Num(days.into())])
+            crate::format(Text(196, 94), &[Arg::Num(count.into()), Arg::Num(sessions.into()), Arg::Num(days.into())])
         }
 
-        pub const MISTAKES_NEVER: Text = Text(196, 91);
+        pub const MISTAKES_NEVER: Text = Text(196, 95);
 
         pub fn mistakes_never() -> &'static str {
             MISTAKES_NEVER.get()
         }
 
-        pub const MISTAKES_NOT_NOW: Text = Text(196, 92);
+        pub const MISTAKES_NOT_NOW: Text = Text(196, 96);
 
         pub fn mistakes_not_now() -> &'static str {
             MISTAKES_NOT_NOW.get()
         }
 
         pub fn mistakes_proposal(proposal: &str) -> String {
-            crate::format(Text(196, 93), &[Arg::Str(proposal)])
+            crate::format(Text(196, 97), &[Arg::Str(proposal)])
         }
 
-        pub const MISTAKES_PROPOSAL_NONE: Text = Text(196, 94);
+        pub const MISTAKES_PROPOSAL_NONE: Text = Text(196, 98);
 
         pub fn mistakes_proposal_none() -> &'static str {
             MISTAKES_PROPOSAL_NONE.get()
         }
 
         pub fn mistakes_title(fingerprint: &str) -> String {
-            crate::format(Text(196, 95), &[Arg::Str(fingerprint)])
+            crate::format(Text(196, 99), &[Arg::Str(fingerprint)])
         }
 
-        pub const MISTAKES_WRITE: Text = Text(196, 96);
+        pub const MISTAKES_WRITE: Text = Text(196, 100);
 
         pub fn mistakes_write() -> &'static str {
             MISTAKES_WRITE.get()
         }
 
-        pub const NO_CHANNEL: Text = Text(196, 97);
+        pub const NO_CHANNEL: Text = Text(196, 101);
 
         pub fn no_channel() -> &'static str {
             NO_CHANNEL.get()
         }
 
-        pub const OPEN_CARD: Text = Text(196, 98);
+        pub const OPEN_CARD: Text = Text(196, 102);
 
         pub fn open_card() -> &'static str {
             OPEN_CARD.get()
         }
 
-        pub const PILL_APPLIED: Text = Text(196, 99);
+        pub const PILL_APPLIED: Text = Text(196, 103);
 
         pub fn pill_applied() -> &'static str {
             PILL_APPLIED.get()
         }
 
-        pub const PILL_APPLYING: Text = Text(196, 100);
+        pub const PILL_APPLYING: Text = Text(196, 104);
 
         pub fn pill_applying() -> &'static str {
             PILL_APPLYING.get()
         }
 
         pub fn pill_ends_in(left: &str) -> String {
-            crate::format(Text(196, 101), &[Arg::Str(left)])
+            crate::format(Text(196, 105), &[Arg::Str(left)])
         }
 
-        pub const PILL_FAILED: Text = Text(196, 102);
+        pub const PILL_FAILED: Text = Text(196, 106);
 
         pub fn pill_failed() -> &'static str {
             PILL_FAILED.get()
         }
 
         pub fn pill_failed_why(why: &str) -> String {
-            crate::format(Text(196, 103), &[Arg::Str(why)])
+            crate::format(Text(196, 107), &[Arg::Str(why)])
         }
 
-        pub const PILL_NO_END: Text = Text(196, 104);
+        pub const PILL_NO_END: Text = Text(196, 108);
 
         pub fn pill_no_end() -> &'static str {
             PILL_NO_END.get()
         }
 
-        pub const PILL_SENT_BACK: Text = Text(196, 105);
+        pub const PILL_SENT_BACK: Text = Text(196, 109);
 
         pub fn pill_sent_back() -> &'static str {
             PILL_SENT_BACK.get()
         }
 
-        pub const PILL_WITHDRAWN: Text = Text(196, 106);
+        pub const PILL_WITHDRAWN: Text = Text(196, 110);
 
         pub fn pill_withdrawn() -> &'static str {
             PILL_WITHDRAWN.get()
         }
 
-        pub const QUESTION_ANSWERED_IN_CHAT: Text = Text(196, 107);
+        pub const QUESTION_ANSWERED_IN_CHAT: Text = Text(196, 111);
 
         pub fn question_answered_in_chat() -> &'static str {
             QUESTION_ANSWERED_IN_CHAT.get()
         }
 
         pub fn question_answered_with(by: &str, answer: &str) -> String {
-            crate::format(Text(196, 108), &[Arg::Str(by), Arg::Str(answer)])
+            crate::format(Text(196, 112), &[Arg::Str(by), Arg::Str(answer)])
         }
 
-        pub const QUESTION_BY_MAIN: Text = Text(196, 109);
+        pub const QUESTION_BY_MAIN: Text = Text(196, 113);
 
         pub fn question_by_main() -> &'static str {
             QUESTION_BY_MAIN.get()
         }
 
-        pub const QUESTION_DISMISSED: Text = Text(196, 110);
+        pub const QUESTION_DISMISSED: Text = Text(196, 114);
 
         pub fn question_dismissed() -> &'static str {
             QUESTION_DISMISSED.get()
         }
 
         pub fn sent_back_note(note: &str) -> String {
-            crate::format(Text(196, 111), &[Arg::Str(note)])
+            crate::format(Text(196, 115), &[Arg::Str(note)])
         }
 
         pub fn stopped_for(age: &str) -> String {
-            crate::format(Text(196, 112), &[Arg::Str(age)])
+            crate::format(Text(196, 116), &[Arg::Str(age)])
         }
 
-        pub const TAB_DIDNT_WORK: Text = Text(196, 113);
+        pub const TAB_DIDNT_WORK: Text = Text(196, 117);
 
         pub fn tab_didnt_work() -> &'static str {
             TAB_DIDNT_WORK.get()
         }
 
-        pub const TAB_DONE: Text = Text(196, 114);
+        pub const TAB_DONE: Text = Text(196, 118);
 
         pub fn tab_done() -> &'static str {
             TAB_DONE.get()
         }
 
-        pub const TAB_INFO: Text = Text(196, 115);
+        pub const TAB_INFO: Text = Text(196, 119);
 
         pub fn tab_info() -> &'static str {
             TAB_INFO.get()
         }
 
-        pub const TAB_RUNNING: Text = Text(196, 116);
+        pub const TAB_RUNNING: Text = Text(196, 120);
 
         pub fn tab_running() -> &'static str {
             TAB_RUNNING.get()
         }
 
-        pub const TAB_WAITING: Text = Text(196, 117);
+        pub const TAB_WAITING: Text = Text(196, 121);
 
         pub fn tab_waiting() -> &'static str {
             TAB_WAITING.get()
         }
 
-        pub const TITLE: Text = Text(196, 118);
+        pub const TITLE: Text = Text(196, 122);
 
         pub fn title() -> &'static str {
             TITLE.get()
         }
 
-        pub const UPGRADE_BRIEF_ACCEPT: Text = Text(196, 119);
+        pub const UPGRADE_BRIEF_ACCEPT: Text = Text(196, 123);
 
         pub fn upgrade_brief_accept() -> &'static str {
             UPGRADE_BRIEF_ACCEPT.get()
         }
 
-        pub const UPGRADE_BRIEF_COMMIT: Text = Text(196, 120);
+        pub const UPGRADE_BRIEF_COMMIT: Text = Text(196, 124);
 
         pub fn upgrade_brief_commit() -> &'static str {
             UPGRADE_BRIEF_COMMIT.get()
         }
 
         pub fn upgrade_brief_flip(item: &str) -> String {
-            crate::format(Text(196, 121), &[Arg::Str(item)])
+            crate::format(Text(196, 125), &[Arg::Str(item)])
         }
 
-        pub const UPGRADE_BRIEF_FULL: Text = Text(196, 122);
+        pub const UPGRADE_BRIEF_FULL: Text = Text(196, 126);
 
         pub fn upgrade_brief_full() -> &'static str {
             UPGRADE_BRIEF_FULL.get()
         }
 
         pub fn upgrade_brief_map(map: &str) -> String {
-            crate::format(Text(196, 123), &[Arg::Str(map)])
+            crate::format(Text(196, 127), &[Arg::Str(map)])
         }
 
         pub fn upgrade_brief_packages(packages: &str) -> String {
-            crate::format(Text(196, 124), &[Arg::Str(packages)])
+            crate::format(Text(196, 128), &[Arg::Str(packages)])
         }
 
         pub fn upgrade_detail(item: &str, project: &str, size: &str) -> String {
-            crate::format(Text(196, 125), &[Arg::Str(item), Arg::Str(project), Arg::Str(size)])
+            crate::format(Text(196, 129), &[Arg::Str(item), Arg::Str(project), Arg::Str(size)])
         }
 
-        pub const UPGRADE_NOT_NOW: Text = Text(196, 126);
+        pub const UPGRADE_NOT_NOW: Text = Text(196, 130);
 
         pub fn upgrade_not_now() -> &'static str {
             UPGRADE_NOT_NOW.get()
         }
 
-        pub const UPGRADE_START: Text = Text(196, 127);
+        pub const UPGRADE_START: Text = Text(196, 131);
 
         pub fn upgrade_start() -> &'static str {
             UPGRADE_START.get()
         }
 
         pub fn upgrade_title(job: &str) -> String {
-            crate::format(Text(196, 128), &[Arg::Str(job)])
+            crate::format(Text(196, 132), &[Arg::Str(job)])
         }
 
-        pub const WORKER_SWITCH_GONE: Text = Text(196, 129);
+        pub const WORKER_SWITCH_GONE: Text = Text(196, 133);
 
         pub fn worker_switch_gone() -> &'static str {
             WORKER_SWITCH_GONE.get()
         }
 
         pub fn worker_switch_title(switch: &str, machine: &str) -> String {
-            crate::format(Text(196, 130), &[Arg::Str(switch), Arg::Str(machine)])
+            crate::format(Text(196, 134), &[Arg::Str(switch), Arg::Str(machine)])
         }
     }
 }
@@ -790,6 +810,10 @@ pub(super) const MODULE: Module = Module {
         "inbox-empty-info",
         "inbox-empty-running",
         "inbox-empty-waiting",
+        "inbox-evals-detail",
+        "inbox-evals-not-now",
+        "inbox-evals-run",
+        "inbox-evals-title",
         "inbox-keys-hint",
         "inbox-last-answer",
         "inbox-machines-hint",
@@ -924,6 +948,10 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("No news."),
             Body::Plain("Nothing is being applied."),
             Body::Plain("Nothing waits for you."),
+            Body::Parts(&[Part::Int(0), Part::Lit(" runs with "), Part::Str(1), Part::Lit(" and "), Part::Int(0), Part::Lit(" without, on "), Part::Str(2), Part::Lit(". About "), Part::Int(3), Part::Lit(" tokens.")]),
+            Body::Plain("Not Now"),
+            Body::Plain("Run It"),
+            Body::Parts(&[Part::Lit("Run eval "), Part::Str(0), Part::Lit("?")]),
             Body::Plain("↑ ↓ move · Return opens · ⌘D denies · Allow needs a click"),
             Body::Parts(&[Part::Lit("Last answer: "), Part::Str(0), Part::Lit(", "), Part::Str(1), Part::Lit(", "), Part::Str(2), Part::Lit(" ago")]),
             Body::Plain("Open Machines from the menu bar."),

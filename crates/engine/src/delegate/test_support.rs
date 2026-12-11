@@ -101,6 +101,7 @@ pub fn rig(agy: AcpFake) -> Rig {
         pool: None,
         reply_limits: true,
         confine: false,
+        clean: false,
         end_checks: None,
         tools_off: false,
     };
