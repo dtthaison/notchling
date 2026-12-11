@@ -160,6 +160,7 @@ fn msg(n: usize, role: wire::ChatRole, text: &str, offset_s: f64) -> ChatMessage
         steps: None,
         output: None,
         pastes: None,
+        media: None,
     }
 }
 

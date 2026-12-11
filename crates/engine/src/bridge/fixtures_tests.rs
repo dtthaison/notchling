@@ -180,6 +180,9 @@ fn work(run: &mut Run) {
         ("BotsStopAllRequest", "BotsStopAllResponse", "bots.stopAll"),
         ("BotsMemoryRequest", "BotsMemoryResponse", "bots.memory"),
         ("BotsJournalRequest", "BotsJournalResponse", "bots.journal"),
+        ("MediaListRequest", "MediaListResponse", "media.list"),
+        ("MediaThumbRequest", "MediaThumbResponse", "media.thumb"),
+        ("MediaGetRequest", "MediaGetResponse", "media.get"),
     ];
     for (request, response, op) in pairs {
         let canned = run.load(response)["data"].clone();

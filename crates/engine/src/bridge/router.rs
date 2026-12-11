@@ -294,6 +294,7 @@ impl Router {
             "work.stop" => self.work_act(op, body, connection),
             "bots.memory" => self.bots_read(op, body),
             "bots.journal" => self.bots_read(op, body),
+            "media.list" | "media.thumb" | "media.get" => self.bots_read(op, body),
             "bots.stopAll" => self.bots_stop_all(op, body, connection),
             "cluster.machines" => Ok(self.cluster_machines()),
             "cluster.promote" => self.cluster_promote(body, connection),

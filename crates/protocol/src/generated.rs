@@ -379,6 +379,9 @@ pub struct ChatMessage {
     /// Additive. On user messages: the full text of each pasted block, in the order of the [Pasted text] placeholders in text. Absent when there are none or the message was cut to fit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pastes: Option<Vec<String>>,
+    /// Additive. On a personal bot's messages: the media the message carries. Absent when there are none; an older phone shows the text alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<Vec<MediaRef>>,
 }
 
 /// A slash command a session can run.
@@ -2693,6 +2696,165 @@ pub struct BotsJournalResponseData {
     pub steps: Vec<BotJournalStep>,
 }
 
+/// What a media item is. A value the phone doesn't know is shown as a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MediaKind {
+    #[serde(rename = "image")]
+    Image,
+    #[serde(rename = "audio")]
+    Audio,
+    #[serde(rename = "video")]
+    Video,
+    #[serde(rename = "file")]
+    File,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Additive. A media item a personal bot made or received. Only this description travels in the chat; the bytes come from media.thumb and media.get.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaRef {
+    pub id: String,
+    pub kind: MediaKind,
+    /// Read from the bytes, never from the name.
+    pub mime: String,
+    /// Bytes of the original.
+    pub size: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<i64>,
+    /// Absent when the item has no thumbnail; the phone shows an icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb_id: Option<String>,
+    pub name: String,
+    /// Made by a generator. Shown as a label on the tile.
+    #[serde(default)]
+    pub ai_generated: bool,
+}
+
+/// A personal bot's media, newest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MediaListRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The personal bot's name.
+    pub bot: String,
+    /// The bot's organization; Personal when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<MediaKind>,
+}
+
+/// The bot's media and its storage. An older Mac answers invalid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MediaListResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: MediaListResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaListResponseData {
+    pub bot: String,
+    pub items: Vec<MediaRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_bytes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<i64>,
+}
+
+/// A media item's thumbnail, whole.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaThumbRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The personal bot's name.
+    pub bot: String,
+    /// The bot's organization; Personal when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    pub media_id: String,
+    /// 256 or 1024; the smallest when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
+}
+
+/// The thumbnail as base64 WebP. An older Mac answers invalid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MediaThumbResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: MediaThumbResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaThumbResponseData {
+    pub media_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
+    pub mime: String,
+    /// Base64.
+    pub data: String,
+}
+
+/// A part of a media item's bytes. Ask again from the next offset to resume.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaGetRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The personal bot's name.
+    pub bot: String,
+    /// The bot's organization; Personal when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    pub media_id: String,
+    #[serde(default)]
+    pub offset: i64,
+    /// At most 262144.
+    pub length: i64,
+}
+
+/// The part, the total size and the SHA-256 of the whole item, so the phone resumes and checks. An older Mac answers invalid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MediaGetResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: MediaGetResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaGetResponseData {
+    pub media_id: String,
+    pub offset: i64,
+    pub total: i64,
+    pub sha256: String,
+    pub eof: bool,
+    /// Base64.
+    pub data: String,
+}
+
 fn round<T: DeserializeOwned + Serialize>(value: &Value) -> Result<Value, serde_json::Error> {
     let typed: T = serde_json::from_value(value.clone())?;
     serde_json::to_value(typed)
@@ -2843,6 +3005,13 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "BotJournalStep" => round::<BotJournalStep>(value),
         "BotsJournalRequest" => round::<BotsJournalRequest>(value),
         "BotsJournalResponse" => round::<BotsJournalResponse>(value),
+        "MediaRef" => round::<MediaRef>(value),
+        "MediaListRequest" => round::<MediaListRequest>(value),
+        "MediaListResponse" => round::<MediaListResponse>(value),
+        "MediaThumbRequest" => round::<MediaThumbRequest>(value),
+        "MediaThumbResponse" => round::<MediaThumbResponse>(value),
+        "MediaGetRequest" => round::<MediaGetRequest>(value),
+        "MediaGetResponse" => round::<MediaGetResponse>(value),
         _ => return None,
     })
 }

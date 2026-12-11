@@ -48,8 +48,18 @@ impl Router {
         let mut args = Body::new();
         args.insert("bot".into(), needed(body, "bot")?.into());
         put(&mut args, "organization", named(body, "organization")?);
-        if op == "bots.journal" {
-            put(&mut args, "day", named(body, "day")?);
+        match op {
+            "bots.journal" => put(&mut args, "day", named(body, "day")?),
+            "media.list" => put(&mut args, "kind", named(body, "kind")?),
+            "media.thumb" | "media.get" => {
+                args.insert("mediaId".into(), needed(body, "mediaId")?.into());
+                for key in ["size", "offset", "length"] {
+                    if let Some(n) = number(body, key) {
+                        args.insert(key.into(), n);
+                    }
+                }
+            }
+            _ => {}
         }
         self.backend.work(op, Value::Object(args))
     }

@@ -1,0 +1,30 @@
+{
+  "data": {
+    "bot": "assistant",
+    "items": [
+      {
+        "aiGenerated": true,
+        "height": 1024,
+        "id": "m3f9a1c2b1",
+        "kind": "image",
+        "mime": "image/png",
+        "name": "lighthouse.png",
+        "size": 482113,
+        "thumbId": "m3f9a1c2b1.256",
+        "width": 1024
+      },
+      {
+        "aiGenerated": false,
+        "id": "m77c0d4e12",
+        "kind": "file",
+        "mime": "application/pdf",
+        "name": "receipt.pdf",
+        "size": 90211
+      }
+    ],
+    "maxBytes": 5368709120,
+    "usedBytes": 572324
+  },
+  "id": 94,
+  "ok": true
+}
