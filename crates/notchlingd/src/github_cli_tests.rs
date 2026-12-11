@@ -5,7 +5,7 @@ fn call(args: &[&str]) -> Result<(&'static str, serde_json::Value), String> {
     let raw: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     match plan(&scan(&raw, USAGE, &OWN).unwrap())? {
         Plan::Call(op, args) => Ok((op, args)),
-        Plan::Card(op, _) => panic!("{op} is a card"),
+        Plan::Card(op, body) => Ok((op, body)),
     }
 }
 
@@ -27,4 +27,25 @@ fn create_link_and_forget_are_not_commands() {
     for words in [&["app", "create"][..], &["app", "use"], &["app", "forget"]] {
         assert!(call(words).is_err());
     }
+}
+
+#[test]
+fn a_request_is_a_card_for_the_user() {
+    let (op, body) = call(&[
+        "app",
+        "request",
+        "create",
+        "--features",
+        "verifier",
+        "--org",
+        "work",
+    ])
+    .unwrap();
+    assert_eq!(op, ops::GITHUB_APP_REQUEST);
+    assert_eq!(body["action"], "create");
+    assert_eq!(body["args"], json!({"org": "work", "features": "verifier"}));
+    let (_, gone) = call(&["app", "request", "forget", "--vault-key", "remove"]).unwrap();
+    assert_eq!(gone["args"]["keepKey"], false);
+    assert!(call(&["app", "request", "link", "--vault-key", "remove"]).is_err());
+    assert!(call(&["app", "request", "delete"]).is_err());
 }

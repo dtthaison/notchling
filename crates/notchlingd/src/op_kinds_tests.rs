@@ -169,6 +169,8 @@ const NEVER_QUIET: &[&str] = &[
     ops::GITHUB_APP_CREATE_PASTE,
     ops::GITHUB_APP_LINK,
     ops::GITHUB_APP_FORGET,
+    ops::GITHUB_APP_REQUEST,
+    ops::GITHUB_APP_FLOW,
     ops::BOTS_PUBLISH_PROBE,
     ops::BOTS_CHECKS_PROBE,
     ops::BOTS_MARK_SET,

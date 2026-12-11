@@ -17,12 +17,20 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 use zeroize::Zeroizing;
 
 pub const CARD_PREFIX: &str = "github-app-missing:";
+pub const REFRESH_EVERY_MS: i64 = 60 * 60 * 1000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    Linked,
+    Ended,
+    Open,
+}
 const HOMEPAGE: &str = "https://github.com/dtthaison/notchling";
 
 pub trait KeyVault: Send + Sync {
@@ -74,6 +82,7 @@ pub struct GithubAppOps {
     signer: Signer,
     clock: Clock,
     pending: Mutex<HashMap<String, Pending>>,
+    last_refresh: AtomicI64,
     me: Weak<GithubAppOps>,
 }
 
@@ -189,6 +198,7 @@ impl GithubAppOps {
             signer,
             clock,
             pending: Mutex::default(),
+            last_refresh: AtomicI64::new(i64::MIN / 2),
             me: me.clone(),
         })
     }
@@ -204,6 +214,48 @@ impl GithubAppOps {
             .find(org)
             .ok_or_else(|| bad(format!("There is no organization {org}")))?;
         Ok(found.github_app.clone())
+    }
+
+    pub fn has_app(&self, org: &str) -> Result<bool, ApiError> {
+        Ok(self.app(org)?.is_some())
+    }
+
+    pub fn flow(&self, org: &str) -> Flow {
+        if matches!(self.app(org), Ok(Some(_))) {
+            return Flow::Linked;
+        }
+        match self.pending().get(org).map(|p| &p.phase) {
+            Some(Phase::Failed(_) | Phase::Expired) => Flow::Ended,
+            _ => Flow::Open,
+        }
+    }
+
+    pub fn refresh_due(&self, now_ms: i64) -> bool {
+        let last = self.last_refresh.load(Ordering::Relaxed);
+        if now_ms.saturating_sub(last) < REFRESH_EVERY_MS {
+            return false;
+        }
+        self.last_refresh
+            .compare_exchange(last, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    }
+
+    pub fn refresh_all(&self) -> usize {
+        let apps: Vec<(String, GithubApp)> = self
+            .orgs
+            .view()
+            .document()
+            .organizations
+            .iter()
+            .filter_map(|o| o.github_app.clone().map(|app| (o.id.clone(), app)))
+            .collect();
+        apps.iter()
+            .filter(|(org, app)| {
+                self.list_with(&app.app_id, org, &app.key_entry)
+                    .and_then(|found| self.store(org, app, &found))
+                    .is_ok()
+            })
+            .count()
     }
 
     fn installation_json(&self, row: &Row, app: &GithubApp) -> Value {
@@ -582,4 +634,4 @@ impl OpGroup for GithubAppOps {
 
 #[cfg(test)]
 #[path = "github_app_ops_tests.rs"]
-mod tests;
+pub(crate) mod tests;

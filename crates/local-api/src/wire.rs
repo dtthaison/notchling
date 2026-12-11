@@ -287,6 +287,8 @@ pub mod ops {
     pub const GITHUB_APP_CREATE_PASTE: &str = "github.app.create.paste";
     pub const GITHUB_APP_LINK: &str = "github.app.link";
     pub const GITHUB_APP_FORGET: &str = "github.app.forget";
+    pub const GITHUB_APP_REQUEST: &str = "github.app.request";
+    pub const GITHUB_APP_FLOW: &str = "github.app.flow";
     pub const BOTS_PROPOSE: &str = "bots.propose";
     pub const BOTS_INSTALL: &str = "bots.install";
     pub const BOTS_TRIGGER_ADD: &str = "bots.trigger.add";

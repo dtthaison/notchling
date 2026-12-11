@@ -19,5 +19,10 @@ pub(crate) fn github_rows() -> Vec<Example> {
             "github permissions [--org <organization>] [--json] [--socket <path>]",
         )
         .sub("[--org <organization>]", ""),
+        ex(
+            GENERAL,
+            "github app request create|link|forget [--org <organization>] [--features <list>] [--vault-key keep|remove] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--json]",
+        )
+        .parse_only("it asks the user on an Inbox card"),
     ]
 }

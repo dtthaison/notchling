@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-const PEM: &str =
+pub(crate) const PEM: &str =
     "-----BEGIN RSA PRIVATE KEY-----\nFAKEKEYBYTESnotreal0123456789\n-----END RSA PRIVATE KEY-----\n";
 const KEY_BYTES: &str = "FAKEKEYBYTESnotreal0123456789";
 const CLIENT_SECRET: &str = "fakeclientsecret0123456789abcdef";
@@ -14,7 +14,7 @@ const WEBHOOK_SECRET: &str = "fakewebhooksecret0123456789abcdef";
 const JWT: &str = "fake.jwt.value";
 
 #[derive(Default)]
-struct FakeVault {
+pub(crate) struct FakeVault {
     keys: Mutex<HashMap<(String, String), String>>,
 }
 
@@ -50,7 +50,7 @@ impl KeyVault for FakeVault {
 }
 
 #[derive(Default)]
-struct FakeCards(Mutex<Vec<Item>>);
+pub(crate) struct FakeCards(Mutex<Vec<Item>>);
 
 impl Cards for FakeCards {
     fn raise(&self, item: Item) {
@@ -58,7 +58,7 @@ impl Cards for FakeCards {
     }
 }
 
-struct FakeGitHub {
+pub(crate) struct FakeGitHub {
     calls: Mutex<Vec<(String, String, String)>>,
     permissions: Mutex<Value>,
 }
@@ -103,15 +103,15 @@ impl WriteTransport for FakeGitHub {
     }
 }
 
-struct Rig {
-    dir: TempDir,
-    ops: Arc<GithubAppOps>,
-    vault: Arc<FakeVault>,
-    cards: Arc<FakeCards>,
-    gh: Arc<FakeGitHub>,
+pub(crate) struct Rig {
+    pub(crate) dir: TempDir,
+    pub(crate) ops: Arc<GithubAppOps>,
+    pub(crate) vault: Arc<FakeVault>,
+    pub(crate) cards: Arc<FakeCards>,
+    pub(crate) gh: Arc<FakeGitHub>,
 }
 
-fn rig(tag: &str) -> Rig {
+pub(crate) fn rig(tag: &str) -> Rig {
     let dir = TempDir::new(tag);
     let data = dir.path("notchling");
     std::fs::create_dir_all(&data).unwrap();
@@ -167,7 +167,7 @@ fn caller(tier: Tier) -> Caller {
 }
 
 impl Rig {
-    fn call(&self, op: &str, args: Value) -> Result<Value, ApiError> {
+    pub(crate) fn call(&self, op: &str, args: Value) -> Result<Value, ApiError> {
         self.ops.call(&caller(Tier::App), op, &args)
     }
 
@@ -389,4 +389,52 @@ fn forget_clears_the_bot_and_removes_the_key_only_when_asked() {
         .unwrap();
     assert_eq!(out["keyRemoved"], true);
     assert!(!r.vault.has("personal", "kept-key"));
+}
+
+pub(crate) fn linked(r: &Rig) {
+    r.vault
+        .save("personal", "github-key", &Zeroizing::new(PEM.into()))
+        .unwrap();
+    r.call(
+        ops::GITHUB_APP_LINK,
+        json!({"appId": "4242", "keyEntry": "github-key"}),
+    )
+    .unwrap();
+}
+
+#[test]
+fn hourly_refresh_reads_installations_through_the_fake_client_only() {
+    let r = rig("gh-hourly");
+    assert_eq!(r.ops.refresh_all(), 0);
+    assert!(r.gh.calls.lock().unwrap().is_empty());
+    linked(&r);
+    let before = r.gh.calls.lock().unwrap().len();
+    *r.gh.permissions.lock().unwrap() = json!({"metadata": "read", "issues": "write",
+        "contents": "read", "pull_requests": "write"});
+    assert_eq!(r.ops.refresh_all(), 1);
+    let calls = r.gh.calls.lock().unwrap().clone();
+    assert_eq!(calls.len(), before + 1);
+    assert!(calls[before].1.starts_with("/app/installations"));
+    assert_eq!(calls[before].2, JWT);
+    let got = r.call(ops::GITHUB_APP_GET, json!({})).unwrap();
+    assert!(got["installations"][0]["missing"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn refresh_is_due_once_an_hour() {
+    let r = rig("gh-due");
+    assert!(r.ops.refresh_due(5_000));
+    assert!(!r.ops.refresh_due(5_000 + REFRESH_EVERY_MS - 1));
+    assert!(r.ops.refresh_due(5_000 + REFRESH_EVERY_MS));
+}
+
+#[test]
+fn flow_is_linked_once_the_bot_is_saved() {
+    let r = rig("gh-flow");
+    assert_eq!(r.ops.flow("personal"), Flow::Open);
+    linked(&r);
+    assert_eq!(r.ops.flow("personal"), Flow::Linked);
 }

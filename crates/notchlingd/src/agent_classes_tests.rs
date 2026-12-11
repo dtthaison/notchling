@@ -153,6 +153,7 @@ const READS: &[&str] = &[
 
 const ACTS: &[&str] = &[
     ops::GITHUB_APP_CHECK,
+    ops::GITHUB_APP_REQUEST,
     ops::BOTS_SKILL_PREVIEW,
     ops::PROJECTS_SET,
     ops::BOTS_SAY,

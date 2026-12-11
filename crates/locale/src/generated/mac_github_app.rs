@@ -5,164 +5,278 @@ pub mod words {
     pub mod github {
         use crate::{Arg, Num, Text};
 
-        pub const APP_ALL_GRANTED: Text = Text(49895, 0);
+        pub const APP_ADDRESS: Text = Text(49895, 0);
+
+        pub fn app_address() -> &'static str {
+            APP_ADDRESS.get()
+        }
+
+        pub const APP_ALL_GRANTED: Text = Text(49895, 1);
 
         pub fn app_all_granted() -> &'static str {
             APP_ALL_GRANTED.get()
         }
 
-        pub const APP_APP_ID: Text = Text(49895, 1);
+        pub const APP_APP_ID: Text = Text(49895, 2);
 
         pub fn app_app_id() -> &'static str {
             APP_APP_ID.get()
         }
 
-        pub const APP_CHECK: Text = Text(49895, 2);
+        pub const APP_ASKED: Text = Text(49895, 3);
+
+        pub fn app_asked() -> &'static str {
+            APP_ASKED.get()
+        }
+
+        pub const APP_CANCEL: Text = Text(49895, 4);
+
+        pub fn app_cancel() -> &'static str {
+            APP_CANCEL.get()
+        }
+
+        pub const APP_CHECK: Text = Text(49895, 5);
 
         pub fn app_check() -> &'static str {
             APP_CHECK.get()
         }
 
-        pub const APP_CONTINUE_BROWSER: Text = Text(49895, 3);
+        pub const APP_CONTINUE_BROWSER: Text = Text(49895, 6);
 
         pub fn app_continue_browser() -> &'static str {
             APP_CONTINUE_BROWSER.get()
         }
 
-        pub const APP_CREATE: Text = Text(49895, 4);
+        pub const APP_CREATE: Text = Text(49895, 7);
 
         pub fn app_create() -> &'static str {
             APP_CREATE.get()
         }
 
         pub fn app_created(login: &str) -> String {
-            crate::format(Text(49895, 5), &[Arg::Str(login)])
+            crate::format(Text(49895, 8), &[Arg::Str(login)])
         }
 
-        pub const APP_FEATURE_BUILDER: Text = Text(49895, 6);
+        pub const APP_EXPIRED: Text = Text(49895, 9);
+
+        pub fn app_expired() -> &'static str {
+            APP_EXPIRED.get()
+        }
+
+        pub fn app_failed(reason: &str) -> String {
+            crate::format(Text(49895, 10), &[Arg::Str(reason)])
+        }
+
+        pub const APP_FEATURE_BUILDER: Text = Text(49895, 11);
 
         pub fn app_feature_builder() -> &'static str {
             APP_FEATURE_BUILDER.get()
         }
 
-        pub const APP_FEATURE_CORE: Text = Text(49895, 7);
+        pub const APP_FEATURE_CORE: Text = Text(49895, 12);
 
         pub fn app_feature_core() -> &'static str {
             APP_FEATURE_CORE.get()
         }
 
-        pub const APP_FEATURE_MERGE_CARDS: Text = Text(49895, 8);
+        pub const APP_FEATURE_MERGE_CARDS: Text = Text(49895, 13);
 
         pub fn app_feature_merge_cards() -> &'static str {
             APP_FEATURE_MERGE_CARDS.get()
         }
 
-        pub const APP_FEATURE_REVIEWER: Text = Text(49895, 9);
+        pub const APP_FEATURE_REVIEWER: Text = Text(49895, 14);
 
         pub fn app_feature_reviewer() -> &'static str {
             APP_FEATURE_REVIEWER.get()
         }
 
-        pub const APP_FEATURE_VERIFIER: Text = Text(49895, 10);
+        pub const APP_FEATURE_VERIFIER: Text = Text(49895, 15);
 
         pub fn app_feature_verifier() -> &'static str {
             APP_FEATURE_VERIFIER.get()
         }
 
-        pub const APP_FEATURE_WORK_STATUS: Text = Text(49895, 11);
+        pub const APP_FEATURE_WORK_STATUS: Text = Text(49895, 16);
 
         pub fn app_feature_work_status() -> &'static str {
             APP_FEATURE_WORK_STATUS.get()
         }
 
-        pub const APP_FORGET: Text = Text(49895, 12);
+        pub const APP_FEATURES: Text = Text(49895, 17);
+
+        pub fn app_features() -> &'static str {
+            APP_FEATURES.get()
+        }
+
+        pub const APP_FORGET: Text = Text(49895, 18);
 
         pub fn app_forget() -> &'static str {
             APP_FORGET.get()
         }
 
-        pub const APP_GRANT: Text = Text(49895, 13);
+        pub const APP_FORGET_ASK: Text = Text(49895, 19);
+
+        pub fn app_forget_ask() -> &'static str {
+            APP_FORGET_ASK.get()
+        }
+
+        pub const APP_FORGET_KEEP: Text = Text(49895, 20);
+
+        pub fn app_forget_keep() -> &'static str {
+            APP_FORGET_KEEP.get()
+        }
+
+        pub const APP_FORGET_REMOVE: Text = Text(49895, 21);
+
+        pub fn app_forget_remove() -> &'static str {
+            APP_FORGET_REMOVE.get()
+        }
+
+        pub const APP_GRANT: Text = Text(49895, 22);
 
         pub fn app_grant() -> &'static str {
             APP_GRANT.get()
         }
 
-        pub const APP_HEADING: Text = Text(49895, 14);
+        pub const APP_HEADING: Text = Text(49895, 23);
 
         pub fn app_heading() -> &'static str {
             APP_HEADING.get()
         }
 
-        pub const APP_INSTALL: Text = Text(49895, 15);
+        pub const APP_INSTALL: Text = Text(49895, 24);
 
         pub fn app_install() -> &'static str {
             APP_INSTALL.get()
         }
 
-        pub const APP_KEY_ENTRY: Text = Text(49895, 16);
+        pub const APP_INSTALLATIONS: Text = Text(49895, 25);
+
+        pub fn app_installations() -> &'static str {
+            APP_INSTALLATIONS.get()
+        }
+
+        pub const APP_INTRO: Text = Text(49895, 26);
+
+        pub fn app_intro() -> &'static str {
+            APP_INTRO.get()
+        }
+
+        pub const APP_KEY_ENTRY: Text = Text(49895, 27);
 
         pub fn app_key_entry() -> &'static str {
             APP_KEY_ENTRY.get()
         }
 
+        pub const APP_LINK: Text = Text(49895, 28);
+
+        pub fn app_link() -> &'static str {
+            APP_LINK.get()
+        }
+
+        pub fn app_linked_id(id: &str) -> String {
+            crate::format(Text(49895, 29), &[Arg::Str(id)])
+        }
+
         pub fn app_missing_count(count: impl Into<Num>) -> String {
-            crate::format(Text(49895, 17), &[Arg::Num(count.into())])
+            crate::format(Text(49895, 30), &[Arg::Num(count.into())])
         }
 
         pub fn app_missing_detail(owner: &str) -> String {
-            crate::format(Text(49895, 18), &[Arg::Str(owner)])
+            crate::format(Text(49895, 31), &[Arg::Str(owner)])
         }
 
         pub fn app_missing_title(feature: &str, permission: &str, access: &str, owner: &str) -> String {
-            crate::format(Text(49895, 19), &[Arg::Str(feature), Arg::Str(permission), Arg::Str(access), Arg::Str(owner)])
+            crate::format(Text(49895, 32), &[Arg::Str(feature), Arg::Str(permission), Arg::Str(access), Arg::Str(owner)])
         }
 
-        pub const APP_NONE: Text = Text(49895, 20);
+        pub const APP_NO_INSTALLATIONS: Text = Text(49895, 33);
+
+        pub fn app_no_installations() -> &'static str {
+            APP_NO_INSTALLATIONS.get()
+        }
+
+        pub const APP_NONE: Text = Text(49895, 34);
 
         pub fn app_none() -> &'static str {
             APP_NONE.get()
         }
 
-        pub const APP_PASTE_ADDRESS: Text = Text(49895, 21);
+        pub const APP_ORGANIZATION: Text = Text(49895, 35);
+
+        pub fn app_organization() -> &'static str {
+            APP_ORGANIZATION.get()
+        }
+
+        pub fn app_owned_by(owner: &str) -> String {
+            crate::format(Text(49895, 36), &[Arg::Str(owner)])
+        }
+
+        pub const APP_OWNER: Text = Text(49895, 37);
+
+        pub fn app_owner() -> &'static str {
+            APP_OWNER.get()
+        }
+
+        pub const APP_OWNER_ORG: Text = Text(49895, 38);
+
+        pub fn app_owner_org() -> &'static str {
+            APP_OWNER_ORG.get()
+        }
+
+        pub const APP_OWNER_USER: Text = Text(49895, 39);
+
+        pub fn app_owner_user() -> &'static str {
+            APP_OWNER_USER.get()
+        }
+
+        pub const APP_PASTE_ADDRESS: Text = Text(49895, 40);
 
         pub fn app_paste_address() -> &'static str {
             APP_PASTE_ADDRESS.get()
         }
 
-        pub const APP_RECEIVER_CONTINUE: Text = Text(49895, 22);
+        pub const APP_RECEIVER_CONTINUE: Text = Text(49895, 41);
 
         pub fn app_receiver_continue() -> &'static str {
             APP_RECEIVER_CONTINUE.get()
         }
 
-        pub const APP_RECEIVER_DONE: Text = Text(49895, 23);
+        pub const APP_RECEIVER_DONE: Text = Text(49895, 42);
 
         pub fn app_receiver_done() -> &'static str {
             APP_RECEIVER_DONE.get()
         }
 
-        pub const APP_RECEIVER_TITLE: Text = Text(49895, 24);
+        pub const APP_RECEIVER_TITLE: Text = Text(49895, 43);
 
         pub fn app_receiver_title() -> &'static str {
             APP_RECEIVER_TITLE.get()
         }
 
-        pub const APP_SUSPENDED: Text = Text(49895, 25);
+        pub const APP_SUSPENDED: Text = Text(49895, 44);
 
         pub fn app_suspended() -> &'static str {
             APP_SUSPENDED.get()
         }
 
-        pub const APP_USE_EXISTING: Text = Text(49895, 26);
+        pub const APP_USE_EXISTING: Text = Text(49895, 45);
 
         pub fn app_use_existing() -> &'static str {
             APP_USE_EXISTING.get()
         }
 
-        pub const APP_WAITING: Text = Text(49895, 27);
+        pub const APP_WAITING: Text = Text(49895, 46);
 
         pub fn app_waiting() -> &'static str {
             APP_WAITING.get()
+        }
+
+        pub const APP_WORKING: Text = Text(49895, 47);
+
+        pub fn app_working() -> &'static str {
+            APP_WORKING.get()
         }
     }
 }
@@ -170,27 +284,46 @@ pub mod words {
 pub(super) const MODULE: Module = Module {
     id: 49895,
     keys: &[
+        "github-app-address",
         "github-app-all-granted",
         "github-app-app-id",
+        "github-app-asked",
+        "github-app-cancel",
         "github-app-check",
         "github-app-continue-browser",
         "github-app-create",
         "github-app-created",
+        "github-app-expired",
+        "github-app-failed",
         "github-app-feature-builder",
         "github-app-feature-core",
         "github-app-feature-merge-cards",
         "github-app-feature-reviewer",
         "github-app-feature-verifier",
         "github-app-feature-work-status",
+        "github-app-features",
         "github-app-forget",
+        "github-app-forget-ask",
+        "github-app-forget-keep",
+        "github-app-forget-remove",
         "github-app-grant",
         "github-app-heading",
         "github-app-install",
+        "github-app-installations",
+        "github-app-intro",
         "github-app-key-entry",
+        "github-app-link",
+        "github-app-linked-id",
         "github-app-missing-count",
         "github-app-missing-detail",
         "github-app-missing-title",
+        "github-app-no-installations",
         "github-app-none",
+        "github-app-organization",
+        "github-app-owned-by",
+        "github-app-owner",
+        "github-app-owner-org",
+        "github-app-owner-user",
         "github-app-paste-address",
         "github-app-receiver-continue",
         "github-app-receiver-done",
@@ -198,30 +331,50 @@ pub(super) const MODULE: Module = Module {
         "github-app-suspended",
         "github-app-use-existing",
         "github-app-waiting",
+        "github-app-working",
     ],
     tables: &[
         Table::Full(&[
+            Body::Plain("Address GitHub ended on"),
             Body::Plain("All permissions granted"),
             Body::Plain("App ID"),
+            Body::Plain("An agent asked for this. Finish here to tell it done."),
+            Body::Plain("Cancel"),
             Body::Plain("Check Again"),
             Body::Plain("Continue in Browser"),
             Body::Plain("Create Bot"),
             Body::Parts(&[Part::Lit("Bot created: "), Part::Str(0)]),
+            Body::Plain("The 15 minutes ran out. Try again."),
+            Body::Parts(&[Part::Lit("Creating the bot failed ("), Part::Str(0), Part::Lit("). Try again.")]),
             Body::Plain("Builder"),
             Body::Plain("Notchling"),
             Body::Plain("Merge Cards"),
             Body::Plain("Reviewer"),
             Body::Plain("Verifier"),
             Body::Plain("Work Status"),
+            Body::Plain("Features"),
             Body::Plain("Forget Bot"),
+            Body::Plain("Forget this bot? The App stays on GitHub."),
+            Body::Plain("Forget, Keep Key"),
+            Body::Plain("Forget and Remove Key"),
             Body::Plain("Grant on GitHub"),
             Body::Plain("GitHub"),
             Body::Plain("Install on GitHub"),
+            Body::Plain("Installations"),
+            Body::Plain("The bot posts on GitHub for this organization's projects. Its key stays in the Vault."),
             Body::Plain("Key in the Vault"),
+            Body::Plain("Link Bot"),
+            Body::Parts(&[Part::Lit("App ID "), Part::Str(0)]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("1 permission missing")]), (Cat::Other, &[Part::Int(0), Part::Lit(" permissions missing")])]),
             Body::Parts(&[Part::Lit("Its posts wait until the App's owner grants it on GitHub and "), Part::Str(0), Part::Lit(" accepts.")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" needs "), Part::Str(1), Part::Lit(": "), Part::Str(2), Part::Lit(" on "), Part::Str(3)]),
+            Body::Plain("Not installed anywhere yet"),
             Body::Plain("No bot yet"),
+            Body::Plain("Organization"),
+            Body::Parts(&[Part::Lit("Owned by "), Part::Str(0)]),
+            Body::Plain("Owner on GitHub"),
+            Body::Plain("GitHub Organization"),
+            Body::Plain("Personal Account"),
             Body::Plain("Paste the Address"),
             Body::Plain("Continue to GitHub"),
             Body::Plain("Done. You can close this tab."),
@@ -229,6 +382,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Suspended on GitHub"),
             Body::Plain("Use Existing Bot"),
             Body::Plain("Waiting for GitHub…"),
+            Body::Plain("Working…"),
         ]),
     ],
 };

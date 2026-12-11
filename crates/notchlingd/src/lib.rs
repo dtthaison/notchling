@@ -302,6 +302,7 @@ pub mod git_targets;
 pub mod git_view;
 pub mod git_work_reads;
 pub mod git_worktrees;
+pub mod github_app_asks;
 pub mod github_app_ops;
 pub mod github_app_receiver;
 pub mod github_app_vault;

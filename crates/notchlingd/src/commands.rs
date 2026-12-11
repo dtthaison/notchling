@@ -714,6 +714,11 @@ pub const USER_ONLY: &[UserOnly] = &[
     ),
     only("github.app.link", "Use an existing GitHub App", GITHUB_APP),
     only("github.app.forget", "Forget the GitHub App", GITHUB_APP),
+    only(
+        "github.app.flow",
+        "Open the GitHub App page after a card's yes",
+        GITHUB_APP,
+    ),
 ];
 
 pub struct Internal {

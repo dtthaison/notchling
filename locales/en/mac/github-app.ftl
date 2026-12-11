@@ -70,3 +70,43 @@ github-app-missing-count = { $count ->
 github-app-all-granted = All permissions granted
 # A row for a suspended installation.
 github-app-suspended = Suspended on GitHub
+# The line under the heading.
+github-app-intro = The bot posts on GitHub for this organization's projects. Its key stays in the Vault.
+# Label before the row of organizations to pick from.
+github-app-organization = Organization
+# Heading over the list of accounts the App is installed on.
+github-app-installations = Installations
+# Shown when the App is installed nowhere yet.
+github-app-no-installations = Not installed anywhere yet
+# Field label on the Create Bot form: the GitHub user or organization that will own the App.
+github-app-owner = Owner on GitHub
+# Choice on the Create Bot form: the owner is a personal GitHub account.
+github-app-owner-user = Personal Account
+# Choice on the Create Bot form: the owner is a GitHub organization.
+github-app-owner-org = GitHub Organization
+# Label before the features to turn on, on the Create Bot form.
+github-app-features = Features
+# Button: closes a form without doing anything.
+github-app-cancel = Cancel
+# Button on the Use Existing Bot form: links the App.
+github-app-link = Link Bot
+# Shown when the browser came back but GitHub's reply couldn't be used. $reason is a short code.
+github-app-failed = Creating the bot failed ({ $reason }). Try again.
+# Shown when nobody finished on GitHub in time.
+github-app-expired = The 15 minutes ran out. Try again.
+# The question before forgetting the bot.
+github-app-forget-ask = Forget this bot? The App stays on GitHub.
+# Choice when forgetting: keep the private key in the Vault.
+github-app-forget-keep = Forget, Keep Key
+# Choice when forgetting: remove the private key from the Vault too.
+github-app-forget-remove = Forget and Remove Key
+# Field label on the Paste the Address form.
+github-app-address = Address GitHub ended on
+# Line under the bot's name: who owns it on GitHub. $owner is the GitHub account.
+github-app-owned-by = Owned by { $owner }
+# Line under the bot's name for a bot linked by number. $id is the App ID.
+github-app-linked-id = App ID { $id }
+# Shown while a request runs.
+github-app-working = Working…
+# Shown when an agent's request opened this page. $action is what it asked, create or link.
+github-app-asked = An agent asked for this. Finish here to tell it done.

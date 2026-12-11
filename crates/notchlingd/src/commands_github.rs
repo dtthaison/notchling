@@ -1,4 +1,4 @@
-use crate::commands::{acts, read, row, Row, ACT_EXITS, READ_EXITS};
+use crate::commands::{acts, read, row, waits, Row, ACT_EXITS, READ_EXITS};
 
 pub const ROWS: &[Row] = &[
     row(
@@ -31,4 +31,14 @@ pub const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling",
     ),
+    waits(row(
+        "github app request",
+        "notchling github app request create|link|forget [--org <organization>] [--features <list>] [--vault-key keep|remove] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--json]",
+        "ask the user to create, link or forget the organization's GitHub bot; yes on the Mac opens Accounts \u{203a} GitHub for create and link, where the user finishes on GitHub; the agent hears only done or declined, never the App's key",
+        &[acts("github.app.request")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    )),
 ];

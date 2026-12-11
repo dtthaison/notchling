@@ -356,7 +356,17 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let projects = bot_project_repos(&store);
     let delivery = DeliveryOps::new(gh.clone(), layout.data_dir.clone(), projects.clone());
     let ops = ops.with_group(delivery.clone());
-    let ops = ops.with_group(crate::github_app_vault::wire(&store, wired, layout));
+    let github_app = crate::github_app_vault::wire(&store, wired, layout);
+    let github_asks = crate::github_app_asks::GithubAppAsks::new(
+        wired.consent.clone(),
+        github_app.clone(),
+        Arc::new(crate::acting_ops::now_ms),
+        crate::github_app_asks::background(),
+    );
+    let ops = ops
+        .with_group(github_app)
+        .with_group(github_asks.clone())
+        .with_cited(github_asks);
     let proposer = bot_proposer(&store, wired, layout);
     let ops = ops.with_group(DeliveryPropose::new(delivery.clone(), proposer.clone()));
     let ops = ops.with_group(DeliveryQuarantine::new(delivery, proposer));
