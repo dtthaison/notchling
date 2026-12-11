@@ -563,6 +563,16 @@ impl Memory {
         Ok(dropped)
     }
 
+    pub fn forget_archived(&mut self, matches: impl Fn(&str) -> bool) -> Result<usize, MemError> {
+        let n = self.store.archive.len();
+        self.store.archive.retain(|e| !matches(&e.text));
+        let gone = n - self.store.archive.len();
+        if gone > 0 {
+            self.save()?;
+        }
+        Ok(gone)
+    }
+
     pub fn clear_foreign(&mut self) -> Result<usize, MemError> {
         let n = self.store.foreign.len();
         if n > 0 {

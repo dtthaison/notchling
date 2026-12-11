@@ -457,6 +457,10 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-bots-forget-episode" => {
             t::consent::bots_forget_episode(&clean(args, "bot", 64)?, &arg(args, "text")?)
         }
+        "consent-bots-forget-about" => {
+            t::consent::bots_forget_about(&clean(args, "bot", 64)?, &arg(args, "text")?)
+        }
+        "consent-bots-forget-all" => t::consent::bots_forget_all(&clean(args, "bot", 64)?),
         "consent-bots-soul" => t::consent::bots_soul(&clean(args, "bot", 64)?, &arg(args, "text")?),
         "consent-bots-personal" => {
             t::consent::bots_personal(&clean(args, "bot", 64)?, &arg(args, "text")?)

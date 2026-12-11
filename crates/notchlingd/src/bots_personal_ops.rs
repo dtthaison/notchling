@@ -940,7 +940,8 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_SOUL_APPLY
             || op == ops::BOTS_PERSONAL_INSTALL
             || op == ops::BOTS_ROUTINE_SET
-            || op == ops::BOTS_MEMORY_EPISODE_FORGET)
+            || op == ops::BOTS_MEMORY_EPISODE_FORGET
+            || op == ops::BOTS_MEMORY_FORGET)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 

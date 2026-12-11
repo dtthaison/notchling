@@ -450,6 +450,9 @@ impl PersonalOps {
         let now = (self.now)();
         let title = t::bots::assistant_routine_title(home.bot(), &routine.id);
         let id = routine_tick::run_id(&routine.id, fire_at);
+        let recall = notchling_engine::bots::personal::recall::Recall::new(home);
+        let read = recall.read_marks(&[id.as_str()]);
+        let _ = recall.end_run(&id);
         if let Some(reset) = ran.limit {
             if let (Some(choice), Some(sink)) = (pick, self.holds.get()) {
                 sink(&choice.key(), reset);
@@ -499,7 +502,13 @@ impl PersonalOps {
                 } else {
                     clip(&ran.reply)
                 },
-                marks: ran.marks(),
+                marks: {
+                    let mut marks = ran.marks();
+                    marks.extend(read);
+                    marks.sort();
+                    marks.dedup();
+                    marks
+                },
             },
             now,
         );
@@ -555,6 +564,8 @@ impl PersonalOps {
         let me = self.clone();
         let job = move || {
             let spawner = me.spawner();
+            let _ = notchling_engine::bots::personal::recall::Recall::new(&home)
+                .begin_run(&routine_tick::run_id(&routine.id, fire_at));
             let ran = run_routine(
                 spawner.as_ref(),
                 &home,

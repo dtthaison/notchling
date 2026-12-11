@@ -1,5 +1,6 @@
 use super::*;
 use notchling_engine::bots::personal::episodes::{Episode, Episodes, MARK_TAINTED};
+use notchling_engine::bots::personal::threads::Threads;
 use notchling_engine::bots::personal::{recall, threads, BotHome};
 use serde_json::Value;
 
@@ -188,4 +189,62 @@ fn a_run_has_at_most_ten_searches() {
         )
         .expect("rebuild");
     assert_eq!(rebuilt["mode"], "keyword");
+}
+
+fn hits(ops: &PersonalOps, query: &str) -> usize {
+    search(ops, query, None)["hits"]
+        .as_array()
+        .map_or(0, Vec::len)
+}
+
+#[test]
+fn forget_about_and_forget_everything_clear_the_index() {
+    let r = root();
+    let ops = mine(&r.0);
+    planted(&r.0, "piano", &[], "Booked the piano lesson for Sunday");
+    planted(&r.0, "ferry", &[], "The ferry leaves at nine");
+    let fact = json!({"bot": "assistant", "text": "The owner plays the piano"});
+    let staged = ops
+        .call(&app(), ops::BOTS_MEMORY_PROPOSE, &fact)
+        .expect("propose");
+    let entry = staged["staged"].as_str().expect("entry").to_string();
+    ops.call(
+        &app(),
+        ops::BOTS_MEMORY_APPLY,
+        &json!({"bot": "assistant", "approve": entry}),
+    )
+    .expect("apply");
+    Threads::new(&home_of(&r.0))
+        .set("ferry", "Ask about the ferry on Friday")
+        .expect("notes");
+    assert_eq!(hits(&ops, "piano"), 2);
+    let cards = personal_cards("personal-memory-forget");
+    ops.bind_consent(cards.consent.clone());
+    let about = json!({"bot": "assistant", "about": "PIANO"});
+    let asked = ops
+        .call(&agent(), ops::BOTS_MEMORY_FORGET, &about)
+        .expect("ask");
+    assert_eq!(asked["applied"], false);
+    assert!(asked["card"].is_object());
+    assert_eq!(hits(&ops, "piano"), 2);
+    let dry = json!({"bot": "assistant", "about": "piano", "dryRun": true});
+    let listed = ops
+        .call(&app(), ops::BOTS_MEMORY_FORGET, &dry)
+        .expect("dry");
+    assert_eq!(listed["found"]["episodes"], json!(["piano"]));
+    assert_eq!(listed["found"]["entries"].as_array().map(Vec::len), Some(1));
+    let done = allow(&ops, &cards.consent, &asked["card"]).expect("allowed");
+    assert_eq!(done["applied"], true);
+    assert_eq!(hits(&ops, "piano"), 0);
+    assert_eq!(hits(&ops, "ferry"), 1);
+    let all = json!({"bot": "assistant", "all": true});
+    let wiped = ops
+        .call(&app(), ops::BOTS_MEMORY_FORGET, &all)
+        .expect("forget all");
+    assert_eq!(wiped["found"]["notes"], json!(["ferry"]));
+    assert_eq!(hits(&ops, "ferry"), 0);
+    assert!(recall::Recall::new(&home_of(&r.0)).chunks().is_empty());
+    assert_eq!(Threads::new(&home_of(&r.0)).get("ferry"), "");
+    let neither = json!({"bot": "assistant"});
+    assert!(ops.call(&app(), ops::BOTS_MEMORY_FORGET, &neither).is_err());
 }

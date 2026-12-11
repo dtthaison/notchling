@@ -81,6 +81,22 @@ impl Threads {
         }
     }
 
+    pub fn chats(&self) -> Vec<String> {
+        let Ok(files) = std::fs::read_dir(&self.dir) else {
+            return Vec::new();
+        };
+        let mut out: Vec<String> = files
+            .flatten()
+            .filter_map(|f| {
+                let name = f.file_name().to_string_lossy().into_owned();
+                name.strip_suffix(".md").map(str::to_string)
+            })
+            .filter(|c| valid(c))
+            .collect();
+        out.sort();
+        out
+    }
+
     pub fn frame(&self, chat: &str) -> String {
         let text = self.get(chat);
         if text.trim().is_empty() {

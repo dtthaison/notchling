@@ -23,6 +23,7 @@ pub const OUTSIDE_OPEN: &str = "<outside-data>";
 pub const OUTSIDE_CLOSE: &str = "</outside-data>";
 const INDEX_FILE: &str = "chunks.json";
 const READS_FILE: &str = "reads.jsonl";
+const ACTIVE_FILE: &str = "active-run";
 const RRF_K: f64 = 60.0;
 
 pub trait RecallEmbed: Send + Sync {
@@ -453,6 +454,26 @@ impl Recall {
         };
         let line = serde_json::to_string(&row).map_err(|e| RecallError::Io(e.to_string()))?;
         writeln!(f, "{line}")?;
+        Ok(())
+    }
+
+    pub fn begin_run(&self, run: &str) -> Result<(), RecallError> {
+        std::fs::create_dir_all(&self.dir)?;
+        write_atomic(&self.dir.join(ACTIVE_FILE), run.as_bytes())?;
+        Ok(())
+    }
+
+    pub fn active_run(&self) -> Option<String> {
+        std::fs::read_to_string(self.dir.join(ACTIVE_FILE))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn end_run(&self, run: &str) -> Result<(), RecallError> {
+        if self.active_run().as_deref() == Some(run) {
+            std::fs::remove_file(self.dir.join(ACTIVE_FILE))?;
+        }
         Ok(())
     }
 

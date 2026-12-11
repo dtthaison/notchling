@@ -270,18 +270,7 @@ impl PersonalOps {
             )?;
             return Ok(json!({"applied": false, "card": shown(self.consent()?, &row)}));
         }
-        let mut forgotten = 0;
-        if let Some(first) = ep.source.strip_prefix("chat:") {
-            let conv = self.conversation(&home)?;
-            let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
-            forgotten = c
-                .forget_turns(first, ep.turns)
-                .map_err(|e| super::turn_refused(&e))?;
-        }
-        store
-            .forget(id)
-            .map_err(|e| ApiError::internal(format!("{e:?}")))?;
-        self.forget_recall(&home, id, &ep.source);
+        let forgotten = self.drop_episode(&home, &ep)?;
         Ok(json!({"bot": home.bot(), "id": id, "turnsForgotten": forgotten}))
     }
 

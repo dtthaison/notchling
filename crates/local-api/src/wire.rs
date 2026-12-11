@@ -326,6 +326,7 @@ pub mod ops {
     pub const BOTS_MEMORY_REBUILD: &str = "bots.memory.rebuild";
     pub const BOTS_MEMORY_NOTES: &str = "bots.memory.notes";
     pub const BOTS_MEMORY_NOTES_SET: &str = "bots.memory.notes.set";
+    pub const BOTS_MEMORY_FORGET: &str = "bots.memory.forget";
     pub const DELIVERY_METRICS: &str = "delivery.metrics";
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";

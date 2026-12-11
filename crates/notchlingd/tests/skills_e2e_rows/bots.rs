@@ -85,6 +85,9 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--since <ms>]", "")
             .sub("[--run <id>]", ""),
         personal(ex(GENERAL, "bot memory rebuild <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot memory forget <bot> (--about <text> | --all) [--dry-run] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("(--about <text> | --all)", "--about dentist")
+            .sub("[--dry-run]", "--dry-run"),
         personal(ex(GENERAL, "bot memory notes <bot> [--chat <id>] [--org <organization>] [--json] [--socket <path>]"))
             .sub("[--chat <id>]", "")
             .parse_only(CHAT),
