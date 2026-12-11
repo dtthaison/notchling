@@ -7,6 +7,7 @@ pub enum Src {
     Text(&'static str, &'static [&'static str]),
     Ci(&'static [&'static str]),
     CiLine(&'static [&'static str]),
+    Header(&'static str, &'static [&'static str]),
     Code(&'static str, &'static str, &'static [&'static str]),
     Language,
     Later,
@@ -88,6 +89,19 @@ const fn ci_line(stack: Option<Stack>, needles: &'static [&'static str]) -> Rule
     Rule {
         stack,
         src: Src::CiLine(needles),
+        full: true,
+        skip_tests: false,
+    }
+}
+
+const fn header(
+    stack: Option<Stack>,
+    pattern: &'static str,
+    needles: &'static [&'static str],
+) -> Rule {
+    Rule {
+        stack,
+        src: Src::Header(pattern, needles),
         full: true,
         skip_tests: false,
     }
@@ -249,7 +263,13 @@ pub const CATALOGUE: &[ItemDef] = &[
                 "//",
                 &["(\"StrictConcurrency\")", "-strict-concurrency=complete"],
             ),
-            code(SWIFT, "*.pbxproj", "//", &["SWIFT_STRICT_CONCURRENCY = complete;"]),
+            header(SWIFT, "Package.swift", &["//swift-tools-version:6"]),
+            code(
+                SWIFT,
+                "*.pbxproj",
+                "//",
+                &["SWIFT_STRICT_CONCURRENCY = complete;", "SWIFT_VERSION = 6"],
+            ),
         ],
     ),
     item(

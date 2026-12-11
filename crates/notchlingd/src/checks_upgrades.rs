@@ -108,13 +108,7 @@ impl Responder for CardAnswer {
         };
         match action {
             ActionId::Choice1 => ops.start_job(&self.root, job, None).is_ok(),
-            ActionId::Choice2 => ops
-                .upgrade_jobs()
-                .and_then(|jobs| {
-                    jobs.decline(&self.root, job, (ops.clock)())
-                        .map_err(ApiError::bad_request)
-                })
-                .is_ok(),
+            ActionId::Choice2 => ops.decline_job(&self.root, job).is_ok(),
             _ => false,
         }
     }
@@ -285,16 +279,34 @@ impl ChecksOps {
         let answer = text_arg(args, "answer")?.unwrap_or("");
         let row = match answer {
             "start" => self.start_job(&root, job, text_arg(args, "tool")?)?,
-            "not_now" | "not-now" => self
-                .upgrade_jobs()?
-                .decline(&root, job, (self.clock)())
-                .map_err(ApiError::bad_request)?,
+            "not_now" | "not-now" => self.decline_job(&root, job)?,
             _ => return Err(ApiError::bad_request(t::settings::checks_upgrades_answer())),
         };
         if let Some(inbox) = self.gate.inbox.get() {
             inbox.withdraw(&card_id(&root, &job.id));
         }
         Ok(json!({"upgrade": row_json(&row)}))
+    }
+
+    pub(crate) fn decline_job(&self, root: &str, job: &'static Job) -> Result<Row, ApiError> {
+        let row = self
+            .upgrade_jobs()?
+            .decline(root, job, (self.clock)())
+            .map_err(ApiError::bad_request)?;
+        let trees = self
+            .mistakes
+            .launcher
+            .as_ref()
+            .and_then(|l| l.worktrees.get().cloned());
+        let made = row
+            .builder
+            .as_ref()
+            .zip(trees)
+            .zip(local_clone(Path::new(root)));
+        if let Some(((builder, trees), clone)) = made {
+            let _ = trees.remove(&clone, &builder.branch, Path::new(&builder.folder));
+        }
+        Ok(row)
     }
 
     pub(crate) fn start_job(
@@ -370,7 +382,10 @@ impl ChecksOps {
                 head: None,
                 pull: None,
             })
-            .map_err(ApiError::bad_request)?;
+            .map_err(|e| {
+                let _ = worktrees.remove(&clone, &branch, &folder);
+                ApiError::bad_request(e)
+            })?;
         let Some(builder) = row.builder.clone() else {
             return Ok(row);
         };

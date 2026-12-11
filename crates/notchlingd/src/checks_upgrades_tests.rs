@@ -537,3 +537,40 @@ fn a_card_start_that_fails_says_why_on_the_row() {
     assert_eq!(run["state"], "failed");
     assert!(run["error"].as_str().is_some_and(|e| !e.is_empty()));
 }
+
+#[test]
+fn not_now_on_an_unfilled_job_removes_its_worktree_and_branch() {
+    let r = rig("decline-tree", Some(("README.md", "hi\n")), 0, true);
+    start(&r).unwrap();
+    r.wait();
+    let run = r.run();
+    assert_eq!(run["state"], "unfilled");
+    let branch = run["builder"]["branch"].as_str().unwrap().to_string();
+    let folder = PathBuf::from(run["builder"]["folder"].as_str().unwrap());
+    assert!(folder.is_dir());
+    r.call(
+        ops::CHECKS_UPGRADES_ANSWER,
+        json!({"path": r.project(), "job": "rust.cargo-deny", "answer": "not_now"}),
+    )
+    .unwrap();
+    assert_eq!(r.run()["state"], "declined");
+    assert_eq!(r.trees.removed.lock().unwrap().clone(), vec![branch]);
+    assert!(!folder.exists());
+}
+
+#[test]
+fn a_start_the_store_refuses_after_the_worktree_exists_removes_it() {
+    let r = rig("store-refuses", Some(("deny.toml", "[bans]\n")), 0, true);
+    let file = r.dir.join("data/checks/upgrades.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "not json").unwrap();
+    assert!(start(&r).is_err());
+    let added = r.trees.added.lock().unwrap().clone();
+    assert_eq!(added.len(), 1);
+    assert_eq!(
+        r.trees.removed.lock().unwrap().clone(),
+        vec![added[0].0.clone()]
+    );
+    assert!(!added[0].1.exists());
+    assert!(r.builder.seen.lock().unwrap().is_empty());
+}

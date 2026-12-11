@@ -138,6 +138,14 @@ fn race_and_strict_concurrency_read_commands_and_values_not_mentions() {
         ci("on: pull_request\nrun: go test -race ./...\n"),
         ItemState::Present
     );
+    assert_eq!(
+        ci("on: pull_request\nrun: go test \\\n  -race ./...\n"),
+        ItemState::Present
+    );
+    assert_eq!(
+        ci("on: pull_request\nrun: go test \\\n  ./...\nrun: echo -race\n"),
+        ItemState::Missing
+    );
     let swift = |text: &str| {
         let card = card(&[("Package.swift", text)]);
         item(&card, "strict-concurrency").state
@@ -146,7 +154,23 @@ fn race_and_strict_concurrency_read_commands_and_values_not_mentions() {
     assert_eq!(swift(minimal), ItemState::Missing);
     let said = "// .enableUpcomingFeature(\"StrictConcurrency\")\n";
     assert_eq!(swift(said), ItemState::Missing);
-    assert_eq!(swift("// swift-tools-version:6.0\n"), ItemState::Missing);
+    assert_eq!(swift("// swift-tools-version:6.0\n"), ItemState::Present);
+    assert_eq!(
+        swift("// swift-tools-version: 6.1\nlet p = 1\n"),
+        ItemState::Present
+    );
+    assert_eq!(swift("// swift-tools-version:5.9\n"), ItemState::Missing);
+    let later = "// swift-tools-version:5.9\n// swift-tools-version:6.0 soon\n";
+    assert_eq!(swift(later), ItemState::Missing);
+    let xcode = |setting: &str| {
+        let card = card(&[
+            ("Package.swift", "\n"),
+            ("App.xcodeproj/project.pbxproj", setting),
+        ]);
+        item(&card, "strict-concurrency").state
+    };
+    assert_eq!(xcode("SWIFT_VERSION = 6.0;\n"), ItemState::Present);
+    assert_eq!(xcode("SWIFT_VERSION = 5.0;\n"), ItemState::Missing);
     let flags = ".unsafeFlags([\"-strict-concurrency=complete\"])\n";
     assert_eq!(swift(flags), ItemState::Present);
 }

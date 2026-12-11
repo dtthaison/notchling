@@ -188,7 +188,22 @@ fn upgrade_rows_merge_fitting_jobs_with_their_runs() {
         upgrade_rows(&reply)[0].clone()
     };
     assert!(!again("filled").startable);
-    assert!(!again("asked").startable);
+    assert!(again("asked").startable);
+    assert!(!again("asked").waiting);
+    let carded = upgrade_rows(&json!({
+        "jobs": [{"id": "rust.cargo-deny", "item": "dependency-policy", "size": "S"}],
+        "runs": [{"job": "rust.cargo-deny", "state": "asked", "card": "checks-upgrade:1"}]
+    }))[0]
+        .clone();
+    assert!(!carded.startable);
+    assert!(carded.waiting);
+    let mut polled = ChecksModel::default();
+    polled.upgrades = vec![again("asked")];
+    assert!(!polled.upgrades_moving());
+    polled.upgrades = vec![carded, again("failed")];
+    assert!(polled.upgrades_moving());
+    polled.upgrades = vec![again("running")];
+    assert!(polled.upgrades_moving());
     assert!(!again("landed").startable);
     assert!(again("failed").startable);
     assert!(again("unfilled").startable);

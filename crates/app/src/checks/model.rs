@@ -61,6 +61,7 @@ pub struct UpgradeRow {
     pub state: Option<&'static str>,
     pub dot: Dot,
     pub startable: bool,
+    pub waiting: bool,
     pub error: Option<String>,
 }
 
@@ -91,6 +92,16 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
             .and_then(|r| r.get("state").and_then(Value::as_str))
             .map(str::to_owned)
     };
+    let carded = |job: &str| {
+        runs.iter()
+            .find(|r| r.get("job").and_then(Value::as_str) == Some(job))
+            .is_some_and(|r| r.get("card").and_then(Value::as_str).is_some())
+    };
+    let waiting = |state: Option<&str>, card: bool| match state {
+        Some("running") => true,
+        Some("asked") => card,
+        _ => false,
+    };
     let error_of = |job: &str| {
         runs.iter()
             .find(|r| r.get("job").and_then(Value::as_str) == Some(job))
@@ -106,8 +117,11 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
             .map(str::to_owned)
             .unwrap_or_else(|| item.to_owned())
     };
-    let startable =
-        |state: Option<&str>| matches!(state, None | Some("failed" | "unfilled" | "declined"));
+    let startable = |state: Option<&str>, card: bool| match state {
+        None | Some("failed" | "unfilled" | "declined") => true,
+        Some("asked") => !card,
+        _ => false,
+    };
     let dot_of = |state: Option<&str>| match state {
         Some("running" | "asked" | "filled") => Dot::Partial,
         Some("landed") => Dot::Good,
@@ -126,7 +140,8 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
             line: t::settings::checks_upgrades_line(&title(text("item")), text("size")),
             state: state.as_deref().map(upgrade_state),
             dot: dot_of(state.as_deref()),
-            startable: startable(state.as_deref()),
+            startable: startable(state.as_deref(), carded(id)),
+            waiting: waiting(state.as_deref(), carded(id)),
             error: error_of(id),
         });
     }
@@ -145,6 +160,7 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
             state: state.map(upgrade_state),
             dot: dot_of(state),
             startable: false,
+            waiting: waiting(state, carded(id)),
             error: error_of(id),
         });
     }
@@ -481,10 +497,7 @@ impl ChecksModel {
     }
 
     pub fn upgrades_moving(&self) -> bool {
-        self.upgrades.iter().any(|r| {
-            r.state == Some(t::settings::checks_upgrades_running())
-                || r.state == Some(t::settings::checks_upgrades_asked())
-        })
+        self.upgrades.iter().any(|r| r.waiting)
     }
 
     pub fn mistakes_of(&self, project: &str) -> Vec<&MistakeRow> {
