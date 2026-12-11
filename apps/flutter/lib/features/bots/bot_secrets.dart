@@ -94,7 +94,10 @@ class BotSecretsSection extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text('${s.entry} · ${s.connector}', style: kit.bodySm),
+                      Text(
+                        <String>[s.entry, s.connector].join(' · '),
+                        style: kit.bodySm,
+                      ),
                       const SizedBox(height: Space.xs),
                       Text(
                         <String>[

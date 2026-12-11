@@ -927,7 +927,7 @@ impl OpGroup for PersonalOps {
         Ok(if caller.tier == Tier::App {
             out
         } else {
-            masked(out)
+            more::masked(out)
         })
     }
 }
@@ -957,24 +957,6 @@ impl Cited for PersonalOps {
         run: &dyn Fn(&Value) -> Result<Value, ApiError>,
     ) -> Result<Value, ApiError> {
         apply_card(self.consent()?, caller, op, args, run)
-    }
-}
-
-fn masked(v: Value) -> Value {
-    match v {
-        Value::Array(a) => Value::Array(a.into_iter().map(masked).collect()),
-        Value::Object(o) => Value::Object(
-            o.into_iter()
-                .map(|(k, v)| match v {
-                    Value::String(s) if matches!(k.as_str(), "text" | "reply" | "reason") => {
-                        let s = crate::search_redact::mask(&s);
-                        (k, Value::String(s))
-                    }
-                    v => (k, masked(v)),
-                })
-                .collect(),
-        ),
-        other => other,
     }
 }
 

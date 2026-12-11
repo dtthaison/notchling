@@ -706,3 +706,21 @@ impl PersonalOps {
         Ok(json!({"applied": false, "card": shown(self.consent()?, &row)}))
     }
 }
+
+pub(super) fn masked(v: Value) -> Value {
+    match v {
+        Value::Array(a) => Value::Array(a.into_iter().map(masked).collect()),
+        Value::Object(o) => Value::Object(
+            o.into_iter()
+                .map(|(k, v)| match v {
+                    Value::String(s) if matches!(k.as_str(), "text" | "reply" | "reason") => {
+                        let s = crate::search_redact::mask(&s);
+                        (k, Value::String(s))
+                    }
+                    v => (k, masked(v)),
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
