@@ -451,6 +451,12 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-bots-skill-remove" => {
             t::consent::bots_skill_remove(&clean(args, "bot", 64)?, &arg(args, "text")?)
         }
+        "consent-bots-routine-on" => {
+            t::consent::bots_routine_on(&clean(args, "bot", 64)?, &arg(args, "text")?)
+        }
+        "consent-bots-forget-episode" => {
+            t::consent::bots_forget_episode(&clean(args, "bot", 64)?, &arg(args, "text")?)
+        }
         "consent-bots-soul" => t::consent::bots_soul(&clean(args, "bot", 64)?, &arg(args, "text")?),
         "consent-bots-personal" => {
             t::consent::bots_personal(&clean(args, "bot", 64)?, &arg(args, "text")?)

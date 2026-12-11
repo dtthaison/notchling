@@ -395,3 +395,13 @@ pub fn cluster_machines() -> Vec<wire::ClusterMachine> {
         machine("4444444444444444", "pi", false, None),
     ]
 }
+
+pub fn bot_badge() -> notchling_protocol::generated::SessionBot {
+    notchling_protocol::generated::SessionBot {
+        name: "assistant".into(),
+        title: Some("Assistant".into()),
+        avatar: Some("A".into()),
+        colour: Some("#5b8def".into()),
+        paused: false,
+    }
+}

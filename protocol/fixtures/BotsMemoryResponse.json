@@ -1,0 +1,26 @@
+{
+  "data": {
+    "bot": "assistant",
+    "entries": [
+      {
+        "at": 1765400000000,
+        "core": true,
+        "id": "m1",
+        "text": "Prefers short answers."
+      }
+    ],
+    "episodes": [
+      {
+        "ended": 1765400600000,
+        "id": "chat-t1765400000000-1",
+        "marks": [],
+        "pinned": false,
+        "title": "- hello there → Hi.",
+        "turns": 1,
+        "when": 1765400000000
+      }
+    ]
+  },
+  "id": 92,
+  "ok": true
+}

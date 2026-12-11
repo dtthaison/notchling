@@ -401,6 +401,30 @@ class SessionNode {
   final bool online;
 }
 
+class BotBadge {
+  const BotBadge({required this.name, this.title, this.avatar, this.colour, this.paused = false});
+
+  static BotBadge? tryParse(Object? raw) {
+    if (raw is! Map<Object?, Object?>) return null;
+    final Json json = raw.cast<String, Object?>();
+    final String name = json.strOrNull('name') ?? '';
+    if (name.isEmpty) return null;
+    return BotBadge(
+      name: name,
+      title: json.strOrNull('title'),
+      avatar: json.strOrNull('avatar'),
+      colour: json.strOrNull('colour'),
+      paused: json['paused'] == true,
+    );
+  }
+
+  final String name;
+  final String? title;
+  final String? avatar;
+  final String? colour;
+  final bool paused;
+}
+
 class Session {
   const Session({
     required this.id,
@@ -420,6 +444,7 @@ class Session {
     this.node,
     this.tool = 'claude',
     this.folderGone = false,
+    this.bot,
   });
 
   factory Session.fromJson(Json json) {
@@ -450,6 +475,7 @@ class Session {
       node: SessionNode.tryParse(json['node']),
       tool: json.strOrNull('tool') ?? 'claude',
       folderGone: json['folderGone'] == true,
+      bot: BotBadge.tryParse(json['bot']),
     );
   }
 
@@ -477,6 +503,8 @@ class Session {
   final String tool;
 
   final bool folderGone;
+
+  final BotBadge? bot;
 
   int get runningSubagents => subagents.where((Subagent s) => s.running).length;
   bool get canMessage => control != SessionControl.viewOnly;
