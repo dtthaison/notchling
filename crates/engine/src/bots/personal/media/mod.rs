@@ -271,6 +271,36 @@ pub fn clean_name(name: Option<&str>, fallback: &str) -> String {
     cleaned.chars().take(NAME_MAX_CHARS).collect()
 }
 
+pub const MARK: &str = "[notchling-media ";
+
+pub fn marker(bot: &str, id: &str) -> String {
+    format!("{MARK}{bot}/{id}]")
+}
+
+pub fn markers(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(MARK) {
+        rest = &rest[at + MARK.len()..];
+        let Some(end) = rest.find(']') else { break };
+        let named = &rest[..end];
+        rest = &rest[end + 1..];
+        let Some((bot, id)) = named.split_once('/') else {
+            continue;
+        };
+        let fine = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 64
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        };
+        if fine(bot) && fine(id) && !out.iter().any(|(b, i)| b == bot && i == id) {
+            out.push((bot.to_string(), id.to_string()));
+        }
+    }
+    out
+}
+
 pub fn clean_caption(caption: &str) -> String {
     let one: String = caption
         .chars()

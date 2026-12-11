@@ -240,6 +240,15 @@ impl Conversation {
         Ok(t)
     }
 
+    pub fn set_media(&mut self, id: &str, media: &[String], bot: &str) -> Result<Turn, TurnError> {
+        let mut t = self.get(id).cloned().ok_or(TurnError::NotFound)?;
+        t.media = media.to_vec();
+        let marks: Vec<String> = media.iter().map(|m| super::media::marker(bot, m)).collect();
+        t.sent = format!("{}\n\n{}", t.sent, marks.join(" "));
+        self.save(t.clone())?;
+        Ok(t)
+    }
+
     pub fn set_brain(
         &mut self,
         id: &str,

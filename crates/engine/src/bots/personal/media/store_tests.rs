@@ -245,3 +245,21 @@ fn previews_are_written_once_per_blob() {
     let twin = s.put(put(&bytes, "twin.png", 2)).unwrap().item;
     assert_eq!(twin.thumbs, vec![256, 1024]);
 }
+
+#[test]
+fn markers_name_media_once_and_skip_what_is_not_an_id() {
+    let text = format!(
+        "look {} and {} {} [notchling-media ../x] [notchling-media a/b c] [notchling-media late",
+        super::marker("assistant", "m1"),
+        super::marker("assistant", "m2"),
+        super::marker("assistant", "m1"),
+    );
+    assert_eq!(
+        super::markers(&text),
+        vec![
+            ("assistant".to_string(), "m1".to_string()),
+            ("assistant".to_string(), "m2".to_string()),
+        ]
+    );
+    assert!(super::markers("plain").is_empty());
+}

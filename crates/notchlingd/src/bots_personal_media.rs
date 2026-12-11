@@ -6,6 +6,7 @@ use notchling_engine::bots::personal::media::thumbs::{
 use notchling_engine::bots::personal::media::{
     Item, Kind, MediaError, MediaStore, Origin, Put, Trust,
 };
+use notchling_engine::bots::personal::turns::{Conversation, Turn};
 use notchling_engine::bots::personal::BotHome;
 use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
@@ -88,6 +89,36 @@ fn preview_in_child(
     thumbs::decode_preview(&out)
 }
 
+pub fn turn_json(t: &Turn) -> Value {
+    let mut v = json!({
+        "id": t.id,
+        "text": t.text,
+        "state": t.state.as_str(),
+        "shown": t.shown(),
+        "reply": t.visible_reply(),
+        "started": t.started,
+        "soulVersion": t.soul_version,
+    });
+    let optional = [
+        ("ended", t.ended.map(|e| json!(e))),
+        ("reason", t.reason.as_ref().map(|r| json!(r))),
+        ("resetAt", t.reset_at.map(|r| json!(r))),
+        ("initiator", t.initiator.as_ref().map(|i| json!(i))),
+        ("note", t.note.as_ref().map(|n| json!(n))),
+        ("brain", t.brain.as_ref().map(|b| json!(b))),
+        ("movedFrom", t.moved_from.as_ref().map(|m| json!(m))),
+        ("movedUntil", t.moved_until.map(|u| json!(u))),
+        ("back", t.back.then(|| json!(true))),
+        ("media", (!t.media.is_empty()).then(|| json!(t.media))),
+    ];
+    for (key, value) in optional {
+        if let Some(value) = value {
+            v[key] = value;
+        }
+    }
+    v
+}
+
 pub(super) fn spec(op: &str) -> Option<OpSpec> {
     match op {
         ops::BOTS_MEDIA_LIST
@@ -165,6 +196,46 @@ impl PersonalOps {
             ops::BOTS_GENERATORS => self.generators(caller, args),
             _ => Err(bad("unknown op")),
         }
+    }
+
+    pub(super) fn said_media(&self, home: &BotHome, args: &Value) -> Result<Vec<String>, ApiError> {
+        let Some(list) = args.get("media") else {
+            return Ok(Vec::new());
+        };
+        let ids: Vec<String> = list
+            .as_array()
+            .ok_or_else(|| bad("media is a list of media ids"))?
+            .iter()
+            .map(|v| v.as_str().map(str::to_string))
+            .collect::<Option<_>>()
+            .ok_or_else(|| bad("media is a list of media ids"))?;
+        if ids.len() > 10 {
+            return Err(
+                bad("A message takes at most 10 media items.").with_reason("too_many_media")
+            );
+        }
+        let store = self.media_of(home);
+        for id in &ids {
+            store
+                .get(id)
+                .ok_or_else(|| media_refused(&MediaError::NotFound))?;
+        }
+        Ok(ids)
+    }
+
+    pub(super) fn with_media(
+        &self,
+        home: &BotHome,
+        conv: &std::sync::Mutex<Conversation>,
+        turn: Turn,
+        media: &[String],
+    ) -> Result<Turn, ApiError> {
+        if media.is_empty() {
+            return Ok(turn);
+        }
+        let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
+        c.set_media(&turn.id, media, home.bot())
+            .map_err(|e| ApiError::internal(e.code()))
     }
 
     fn media_of(&self, home: &BotHome) -> MediaStore {

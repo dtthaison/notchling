@@ -21,6 +21,58 @@ fn give(ops: &PersonalOps, dir: &std::path::Path, name: &str, bytes: &[u8]) -> V
 }
 
 #[test]
+fn a_message_carries_its_media_ids_and_the_brain_sees_markers_not_paths() {
+    let r = root();
+    let ops = mine(&r.0);
+    let item = give(&ops, &r.0, "plan.txt", b"the plan");
+    let id = item["id"].as_str().expect("id").to_string();
+    let refused = ops
+        .call(
+            &app(),
+            ops::BOTS_SAY,
+            &json!({"bot": "assistant", "text": "look", "media": ["nope"]}),
+        )
+        .expect_err("unknown");
+    assert_eq!(reason(&refused), Some("media_not_found"));
+    let said = ops
+        .call(
+            &app(),
+            ops::BOTS_SAY,
+            &json!({"bot": "assistant", "text": "look at this", "media": [id]}),
+        )
+        .expect("say");
+    assert_eq!(said["turn"]["media"], json!([id]));
+    let listed = ops
+        .call(&app(), ops::BOTS_TURNS, &json!({"bot": "assistant"}))
+        .expect("turns");
+    let last = listed["turns"]
+        .as_array()
+        .and_then(|t| t.last())
+        .expect("turn");
+    assert_eq!(last["media"], json!([id]));
+    assert_eq!(last["text"], "look at this");
+    let home = notchling_engine::bots::personal::load(&ops.store, &r.0, PERSONAL_ID, "assistant")
+        .expect("load")
+        .0;
+    let conv = ops.conversation(&home).expect("conversation");
+    let sent = conv
+        .lock()
+        .expect("lock")
+        .turns()
+        .last()
+        .expect("turn")
+        .sent
+        .clone();
+    assert!(
+        sent.ends_with(&notchling_engine::bots::personal::media::marker(
+            "assistant",
+            &id
+        ))
+    );
+    assert!(!sent.contains("drop"));
+}
+
+#[test]
 fn an_agents_remove_asks_on_a_card_and_the_owner_removes_at_once() {
     let r = root();
     let cards = personal_cards("media-remove");

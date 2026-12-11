@@ -106,45 +106,7 @@ fn turn_refused(e: &TurnError) -> ApiError {
     }
 }
 
-pub fn turn_json(t: &Turn) -> Value {
-    let mut v = json!({
-        "id": t.id,
-        "text": t.text,
-        "state": t.state.as_str(),
-        "shown": t.shown(),
-        "reply": t.visible_reply(),
-        "started": t.started,
-        "soulVersion": t.soul_version,
-    });
-    if let Some(e) = t.ended {
-        v["ended"] = json!(e);
-    }
-    if let Some(r) = &t.reason {
-        v["reason"] = json!(r);
-    }
-    if let Some(r) = t.reset_at {
-        v["resetAt"] = json!(r);
-    }
-    if let Some(i) = &t.initiator {
-        v["initiator"] = json!(i);
-    }
-    if let Some(n) = &t.note {
-        v["note"] = json!(n);
-    }
-    if let Some(b) = &t.brain {
-        v["brain"] = json!(b);
-    }
-    if let Some(m) = &t.moved_from {
-        v["movedFrom"] = json!(m);
-    }
-    if let Some(u) = t.moved_until {
-        v["movedUntil"] = json!(u);
-    }
-    if t.back {
-        v["back"] = json!(true);
-    }
-    v
-}
+pub use media_ops::turn_json;
 
 fn bot_json(home: &BotHome, st: &personal::BotState) -> Value {
     let soul = personal::current_soul(home).ok();
@@ -505,6 +467,7 @@ impl PersonalOps {
             )?;
             return Ok(shown(self.consent()?, &row));
         }
+        let media = self.said_media(&home, args)?;
         let initiator = text_of(args, "cardId").map(|_| "agent");
         let pooled = {
             let (home, st) =
@@ -555,6 +518,7 @@ impl PersonalOps {
                 None => t,
             }
         };
+        let turn = self.with_media(&home, &conv, turn, &media)?;
         drop(held);
         let turn = self.auto_recall(&home, &conv, turn);
         let spawner = self.spawner();
