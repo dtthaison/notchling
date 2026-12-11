@@ -244,6 +244,14 @@ impl InboxFeed {
         Ok(sign_in_of(apply, &reply))
     }
 
+    pub fn file_edit_done(&self, id: &str, saved: bool) -> Result<(), String> {
+        self.call(
+            ops::FILE_EDIT_DONE,
+            json!({"consentId": id, "saved": saved}),
+        )
+        .map(|_| ())
+    }
+
     pub fn consent_opened(&self, id: &str) -> Result<(), String> {
         self.call(ops::CONSENT_OPENED, json!({"consentId": id}))
             .map(|_| ())

@@ -1,8 +1,8 @@
 use super::alerts::alert_actions;
 use super::kinds::{
     spec, ACCOUNT, AGENT_MCP, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP, CLUSTER, COST_PROFILE,
-    DELIVERY_TRAIN, DISPATCH, ENDPOINT, GITHUB_APP, INSTALL, JOB, JOB_STOP, MACHINE, MODEL,
-    OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
+    DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP, INSTALL, JOB, JOB_STOP, MACHINE,
+    MODEL, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
     WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use super::model::{AnswerOn, Consent};
@@ -189,6 +189,21 @@ fn account_title(row: &Consent, who: &str) -> String {
     }
 }
 
+fn file_name(path: &str) -> &str {
+    path.rsplit('/')
+        .find(|part| !part.is_empty())
+        .unwrap_or(path)
+}
+
+fn file_edit_detail(row: &Consent) -> String {
+    let rest = "Open it on your Mac to edit. The agent learns only whether you saved it.";
+    if row.change.get("outside") == Some(&Value::Bool(false)) {
+        format!("{} is in the session's folder. {rest}", row.target)
+    } else {
+        format!("{} is outside the session's folder. {rest}", row.target)
+    }
+}
+
 pub fn title_of(row: &Consent) -> String {
     let who = tool_label(&row.tool);
     let text = match row.kind.as_str() {
@@ -216,6 +231,7 @@ pub fn title_of(row: &Consent) -> String {
         CLAUDE_MCP => format!("{who} asks to change a Claude Code MCP server"),
         DELIVERY_TRAIN => format!("{who} asks to turn on the delivery train"),
         CHECKS_APPROVE => format!("{who} asks you to approve a check set"),
+        FILE_EDIT => format!("{who} asks you to edit {}", file_name(&row.target)),
         GITHUB_APP => github_title(row, who),
         _ => format!("{who} asks for your yes"),
     };
@@ -250,6 +266,7 @@ pub fn detail_of(row: &Consent) -> String {
         SECRET_REQUEST => {
             "Open the form on your Mac to add it. Its value never reaches the agent.".to_string()
         }
+        FILE_EDIT => file_edit_detail(row),
         SESSION | SESSION_STOP => session_detail(row),
         DISPATCH | JOB | JOB_STOP => job_detail(row),
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE
@@ -331,6 +348,10 @@ pub fn item(row: &Consent, raised_ms: i64) -> Item {
     let mut open = json!({"consent": row.id, "kind": row.kind});
     if row.kind == SECRET_REQUEST {
         open["vault_request"] = json!(row.id);
+    }
+    if row.kind == FILE_EDIT {
+        open["file_edit"] = json!(row.target);
+        open["file_edit_secret"] = json!(row.change.get("secret") == Some(&Value::Bool(true)));
     }
     if is_work_kind(&row.kind) {
         for (from, to) in [("item", "workItem"), ("project", "project")] {

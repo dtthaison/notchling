@@ -739,6 +739,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("ask.list", "app_ui"),
     internal("consent.list", "app_ui"),
     internal("consent.opened", "app_ui"),
+    internal("file.edit_done", "app_ui"),
     internal("hook.request", "hook"),
     internal("checks.gate.request", "hook"),
     internal("session.question", "hook"),

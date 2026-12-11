@@ -130,5 +130,12 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .sub("<name>", "fast")
         .sub("[--reason <text>]", "--reason gate")
         .parse_only("it asks the user to approve the set"),
+        ex(
+            GENERAL,
+            "file edit-request <path> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        )
+        .sub("<path>", "/tmp/notchling-fixture/notes.txt")
+        .sub("<text>", "fix")
+        .parse_only("it asks the user to edit the file"),
     ]
 }

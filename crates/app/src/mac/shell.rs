@@ -633,6 +633,18 @@ pub fn open_chat_ask(cx: &mut App, session: &str, id: &str) {
     }
 }
 
+pub fn open_chat_file_edit(cx: &mut App, path: &str, consent: &str, secret: bool) {
+    open_chat(cx);
+    if let Some(handle) = chat_window(cx) {
+        let (path, consent) = (std::path::PathBuf::from(path), consent.to_owned());
+        handle
+            .update(cx, |view, window, cx| {
+                view.edit_asked(path, consent, secret, window, cx)
+            })
+            .ok();
+    }
+}
+
 pub fn open_chat_vault(cx: &mut App, ids: &[String]) -> bool {
     let openable = chat_window(cx).is_some() || cx.global::<Shell>().root.is_some();
     if !openable {

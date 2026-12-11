@@ -42,6 +42,9 @@ pub const ROWS_ENV: &str = "NOTCHLING_RENDER_FILE_ROWS";
 pub const HTML_ENV: &str = "NOTCHLING_RENDER_HTML";
 
 const HEADER: f32 = 36.0;
+const HEADER_PAD: (f32, f32) = (12.0, 6.0);
+const HEADER_GAP: f32 = 6.0;
+const MARK: f32 = 12.0;
 
 struct PanelEdge;
 
@@ -123,6 +126,9 @@ pub struct State {
     pub render_only: bool,
     pub(super) asked: u64,
     drawn_width: Cell<f32>,
+    pub(super) edit: Option<super::file_edit::EditState>,
+    pub(super) reveal: bool,
+    pub(super) draft_dir: Option<PathBuf>,
 }
 
 impl Default for State {
@@ -134,6 +140,9 @@ impl Default for State {
             render_only: false,
             asked: 0,
             drawn_width: Cell::new(DEFAULT_WIDTH),
+            edit: None,
+            reveal: false,
+            draft_dir: None,
         }
     }
 }
@@ -353,6 +362,15 @@ impl ChatView {
             }
             _ => {}
         }
+        let keeps_edit = matches!((&opens, self.page.edit.as_ref()), (Opens::File(path), Some(edit)) if super::file_edit::same_file(path, &edit.path));
+        if !keeps_edit {
+            let then = super::file_edit::Leave::Show(opens.clone(), url.to_owned());
+            if !self.file_may_leave(then, cx) {
+                return;
+            }
+            self.page.reveal = false;
+            self.file_end_edit(cx);
+        }
         self.page.web.borrow_mut().take();
         let mut page = shown(opens, self.page.render_only);
         if !self.page.render_only
@@ -455,6 +473,10 @@ impl ChatView {
     }
 
     pub(super) fn close_page(&mut self, cx: &mut Context<Self>) {
+        if !self.file_may_leave(super::file_edit::Leave::Close, cx) {
+            return;
+        }
+        self.file_end_edit(cx);
         self.page.asked += 1;
         self.page.shown = None;
         self.page.web.borrow_mut().take();
@@ -548,6 +570,7 @@ const CHUNK_LINES: usize = 80;
 
 fn file_body(
     file: &FileState,
+    masked: bool,
     width: f32,
     markdown: &RefCell<MarkdownCache>,
     chat: WeakEntity<ChatView>,
@@ -557,7 +580,25 @@ fn file_body(
     let key = format!("file-panel-{}", file.path.display());
     let note = |text: &str, ink: Ink| label(text, TypeRole::Meta, ink, a).into_any_element();
     let mut cut = false;
+    let hidden = masked
+        .then(|| super::file_edit::shown_text(&file.loaded.body))
+        .flatten()
+        .map(|text| notchling_engine::file_edit::masked(&file.path, text));
     let content: AnyElement = match &file.loaded.body {
+        _ if hidden.is_some() => {
+            let text = hidden.unwrap_or_default();
+            div()
+                .w_full()
+                .kit_type(TypeRole::Mono)
+                .ink(Ink::Text, a)
+                .child(super::markdown::plain(
+                    &format!("{key}-masked"),
+                    &super::markdown::Sel::File,
+                    text.trim_end(),
+                    a,
+                ))
+                .into_any_element()
+        }
         Body::Markdown { text, cut: c } => {
             cut = *c;
             let folder = file_panel::folder_of(&file.path);
@@ -719,7 +760,7 @@ pub fn render(
     let mark = gate::tip_text(
         div().id("page-panel-mark").flex_shrink_0().child(icon(
             if is_file { Icon::File } else { Icon::Page },
-            12.0,
+            MARK,
             Ink::AccentText,
             a,
         )),
@@ -811,6 +852,8 @@ pub fn render(
         )
         .on_click(move |_, _, cx| cx.open_with_system(&path))
     });
+    let file_tools = super::file_edit::header_tools(view, shown, html_page, a, cx);
+    let secret = file_tools.secret;
     let looks = shown
         .html
         .as_ref()
@@ -828,14 +871,15 @@ pub fn render(
     let header = div()
         .h(px(HEADER))
         .flex_shrink_0()
-        .pl(px(12.0))
-        .pr(px(6.0))
+        .pl(px(HEADER_PAD.0))
+        .pr(px(HEADER_PAD.1))
         .flex()
         .items_center()
-        .gap(px(6.0))
+        .gap(px(HEADER_GAP))
         .child(mark)
         .child(title)
         .children(looks)
+        .children(file_tools.tools)
         .children(refresh)
         .children(browser)
         .children(copy_path)
@@ -854,14 +898,24 @@ pub fn render(
     let page = match (shown.file.as_ref(), shown.diff.as_ref()) {
         _ if html_page => web_page(view, shown, a),
         (_, Some(diff)) => diff_panel::body(diff, cx.entity().downgrade(), a),
-        (Some(file), None) => file_body(
-            file,
-            width,
-            &view.parts.conversation.read(cx).s.markdown,
-            cx.entity().downgrade(),
-            a,
-            cx,
-        ),
+        (Some(file), None) => match view.file_editing(&file.path) {
+            Some(edit) => super::file_edit::body(
+                edit,
+                view.page.reveal,
+                f32::from(window.viewport_size().height),
+                a,
+                cx,
+            ),
+            None => file_body(
+                file,
+                secret && !view.page.reveal,
+                width,
+                &view.parts.conversation.read(cx).s.markdown,
+                cx.entity().downgrade(),
+                a,
+                cx,
+            ),
+        },
         (None, None) => web_page(view, shown, a),
     };
 

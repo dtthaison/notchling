@@ -368,6 +368,8 @@ pub mod ops {
     pub const CHECKS_UPGRADES_START: &str = "checks.upgrades.start";
     pub const CHECKS_UPGRADES_ANSWER: &str = "checks.upgrades.answer";
     pub const CHECKS_APPROVAL_REQUEST: &str = "checks.approval.request";
+    pub const FILE_EDIT_REQUEST: &str = "file.edit_request";
+    pub const FILE_EDIT_DONE: &str = "file.edit_done";
     pub const DELIVERY_TRAIN_LOG: &str = "delivery.train.log";
     pub const DELIVERY_GATE_STATUS: &str = "delivery.gate.status";
     pub const PROJECTS_LIST: &str = "projects.list";

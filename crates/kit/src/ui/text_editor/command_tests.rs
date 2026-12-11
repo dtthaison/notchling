@@ -155,3 +155,29 @@ fn a_shortcut_needs_command_alone_and_takes_either_case_of_the_letter() {
     assert_eq!(shortcut_letter("v"), "v");
     assert_eq!(shortcut_letter("enter"), "enter");
 }
+
+#[test]
+fn newline_on_enter_makes_a_plain_enter_a_new_line_and_command_enter_still_submits() {
+    use crate::text_edit::ReturnKey;
+    assert_eq!(
+        enter_key(false, true, true, false, false),
+        ReturnKey::Newline
+    );
+    assert_eq!(
+        enter_key(false, true, true, true, false),
+        ReturnKey::Newline
+    );
+    assert_eq!(enter_key(true, true, true, false, false), ReturnKey::Submit);
+    assert_eq!(
+        enter_key(false, false, true, false, false),
+        ReturnKey::Submit
+    );
+    assert_eq!(
+        enter_key(false, true, false, false, false),
+        ReturnKey::Submit
+    );
+    assert_eq!(
+        enter_key(false, true, false, true, false),
+        ReturnKey::Newline
+    );
+}

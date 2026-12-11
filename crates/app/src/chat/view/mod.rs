@@ -23,6 +23,7 @@ mod dialog_card;
 mod diff_panel;
 mod drop;
 mod file_actions;
+mod file_edit;
 mod file_view;
 mod folder_strip;
 #[cfg(test)]
@@ -611,7 +612,11 @@ impl ChatView {
             async {}
         })
         .detach();
-        cx.on_release(|this, _| this.save_panels_now()).detach();
+        cx.on_release(|this, cx| {
+            this.file_window_closed(cx);
+            this.save_panels_now();
+        })
+        .detach();
         view.restore_drafts(cx);
         view.start_load(cx);
         cx.spawn(async move |this, cx| loop {

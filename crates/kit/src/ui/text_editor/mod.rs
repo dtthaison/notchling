@@ -105,6 +105,22 @@ pub(crate) fn shortcut_letter(key: &str) -> String {
     key.to_ascii_lowercase()
 }
 
+pub(crate) fn enter_key(
+    command: bool,
+    multiline: bool,
+    newline_on_enter: bool,
+    shift: bool,
+    alt: bool,
+) -> ReturnKey {
+    if command || !multiline {
+        ReturnKey::Submit
+    } else if newline_on_enter {
+        ReturnKey::Newline
+    } else {
+        return_key(shift, alt)
+    }
+}
+
 pub fn single_line_text(text: &str, masked: bool) -> String {
     text.chars()
         .filter_map(|c| match c {
@@ -127,6 +143,7 @@ pub struct TextEditor {
     preview: bool,
     veil: Veil,
     arrows_pass: bool,
+    enter_newline: bool,
     layout: Option<Layout>,
     scroll_top: Pixels,
     reveal_caret: bool,
@@ -168,6 +185,7 @@ impl TextEditor {
             preview: false,
             veil: Veil::default(),
             arrows_pass: false,
+            enter_newline: false,
             layout: None,
             scroll_top: px(0.0),
             reveal_caret: true,
@@ -213,6 +231,20 @@ impl TextEditor {
         self.edit.stop_history();
         self.layout = None;
         cx.notify();
+    }
+
+    pub fn set_max_lines(&mut self, max_lines: usize, cx: &mut Context<Self>) {
+        if self.max_lines != max_lines && self.multiline {
+            self.max_lines = max_lines;
+            self.layout = None;
+            self.reveal_caret = true;
+            cx.notify();
+        }
+    }
+
+    pub fn newline_on_enter(mut self) -> TextEditor {
+        self.enter_newline = true;
+        self
     }
 
     pub fn arrows_pass(mut self) -> TextEditor {
@@ -378,11 +410,13 @@ impl TextEditor {
         let letter = shortcut_letter(&k.key);
         match letter.as_str() {
             "enter" => {
-                let key = if cmd || m.control || !self.multiline {
-                    ReturnKey::Submit
-                } else {
-                    return_key(m.shift, m.alt)
-                };
+                let key = enter_key(
+                    cmd || m.control,
+                    self.multiline,
+                    self.enter_newline,
+                    m.shift,
+                    m.alt,
+                );
                 match key {
                     ReturnKey::Newline => self.edit.insert("\n"),
                     ReturnKey::Submit => cx.emit(TextEditorEvent::Submit),
