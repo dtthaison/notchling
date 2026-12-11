@@ -187,3 +187,54 @@ bots-assistant-journal-days = { $count ->
     [one] { $day } · 1 day kept
    *[other] { $day } · { $count } days kept
 }
+
+# Refusals when an agent or the owner adds or cancels a reminder. $count is how many may wait.
+bots-assistant-reminder-not-found = No pending reminder has that id.
+bots-assistant-reminder-past = A reminder's time must be in the future.
+bots-assistant-reminder-too-far = A reminder is at most a year ahead.
+bots-assistant-reminder-full = { $count ->
+    [one] This bot has 1 reminder waiting. Cancel it first.
+   *[other] This bot has { $count } reminders waiting. Cancel one first.
+}
+# Inbox notice when a reminder is due. $bot is the bot's name.
+bots-assistant-reminder-title = Reminder from { $bot }
+# Inbox notice when a routine ends. $bot is the bot's name, $routine the routine's id.
+bots-assistant-routine-title = { $bot }: { $routine }
+# Added under a routine's reply when its checks still failed after the retries.
+bots-assistant-routine-issues = This reply still fails its checks:
+# Inbox notice when a routine ended without a reply.
+bots-assistant-routine-empty = This routine ended without a reply.
+# Inbox notice when a routine could not start its brain; it tries again at the next minute. The reason follows on the next line.
+bots-assistant-routine-retry = This routine could not start and tries again in a minute.
+# Inbox notice when a routine's brain hit its usage limit; it runs again on another brain or after the reset.
+bots-assistant-routine-limit = This routine hit a usage limit and runs again on another brain or after the reset.
+# Inbox notice when a routine's brain ran past its deadline and was stopped; nothing is kept from it.
+bots-assistant-routine-timed-out = This routine took too long and was stopped. Nothing from it was kept.
+# Added under a routine's reply when its brain's record could not be read, so Notchling could not check which pages it read.
+bots-assistant-routine-unchecked = Notchling could not check which pages this run read, so its links were not checked and it is remembered as possibly from the web.
+# Lines under a routine's reply that still fails its checks. $words and $items are counts, $max the most allowed, $text a placeholder, $url a link.
+bots-assistant-check-empty = The brief is empty.
+bots-assistant-check-too-long = The brief has { $words } words; the most is { $max }.
+bots-assistant-check-too-many = The brief has { $items } items; the most is { $max }.
+bots-assistant-check-placeholder = A placeholder is left in: { $text }
+bots-assistant-check-unread = This link was not read in the run: { $url }
+bots-assistant-check-bad-link = This link is not https: { $url }
+# Once-a-day Inbox notice. $bot is the bot's name.
+bots-assistant-digest-title = { $bot } today
+# Lines of the day's notice. $count is how many.
+bots-assistant-digest-routines = { $count ->
+    [one] 1 routine ran
+   *[other] { $count } routines ran
+}
+bots-assistant-digest-dropped = { $count ->
+    [one] 1 routine was skipped while the Mac slept
+   *[other] { $count } routines were skipped while the Mac slept
+}
+bots-assistant-digest-reminders = { $count ->
+    [one] 1 reminder
+   *[other] { $count } reminders
+}
+bots-assistant-digest-remembered = { $count ->
+    [one] Remembered 1 thing
+   *[other] Remembered { $count } things
+}

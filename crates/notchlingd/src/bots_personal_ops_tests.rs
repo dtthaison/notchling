@@ -982,3 +982,6 @@ fn the_start_up_pass_sweeps_old_staging_folders() {
 
 #[path = "bots_personal_more_tests.rs"]
 mod more_tests;
+
+#[path = "bots_personal_routines_tests.rs"]
+mod routines_tests;

@@ -6,6 +6,7 @@ const NODES: &str = "it needs a machine of the cluster";
 const STATE: &str = "it needs an installed bot and a work item";
 const BROKEN: &str = "it needs a bot record that cannot load";
 const SKILL: &str = "it needs a skill on the bot, which only the owner's card adds";
+const EPISODE: &str = "it needs an episode, which only an ended conversation makes";
 fn personal(row: Example) -> Example {
     row.sub("<bot>", "assistant")
         .sub("[--org <organization>]", "")
@@ -55,6 +56,29 @@ pub(crate) fn bots_rows() -> Vec<Example> {
         personal(ex(GENERAL, "bot journal <bot> [--day <YYYY-MM-DD>] [--run <id>] [--org <organization>] [--json] [--socket <path>]"))
             .sub("[--day <YYYY-MM-DD>]", "--day 2026-12-09")
             .sub("[--run <id>]", ""),
+        personal(ex(GENERAL, "bot digest <bot> [--day <YYYY-MM-DD>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("[--day <YYYY-MM-DD>]", "--day 2026-12-09"),
+        personal(ex(GENERAL, "bot routines <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot routine on|off <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("on|off", "off")
+            .sub("<id>", "morning-brief")
+            .parse_only("it needs a routine in the bot's bot.toml, which only the owner adds"),
+        personal(ex(GENERAL, "bot reminders <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot remind <bot> <text> --at <ms> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<text>", "'call the bank'")
+            .sub("<ms>", "4102444800000")
+            .parse_only("it needs a time less than a year from now"),
+        personal(ex(GENERAL, "bot reminder cancel <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<id>", "r1")
+            .parse_only("it needs a pending reminder"),
+        personal(ex(GENERAL, "bot memory episodes <bot> [--since <ms>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("[--since <ms>]", ""),
+        personal(ex(GENERAL, "bot memory episode <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<id>", "chat-t1")
+            .parse_only(EPISODE),
+        personal(ex(GENERAL, "bot memory forget-episode <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<id>", "chat-t1")
+            .parse_only(EPISODE),
         personal(ex(GENERAL, "bot soul propose <bot> --file <SOUL.md> [--org <organization>] [--json] [--socket <path>]"))
             .sub("<SOUL.md>", "SOUL.md")
             .parse_only("it needs a changed SOUL.md file beside the agent"),

@@ -175,6 +175,15 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot personal install [--org <organization>] [--json] [--socket <path>]` | `bots.personal.install.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot memory <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.memory.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot journal <bot> [--day <YYYY-MM-DD>] [--run <id>] [--org <organization>] [--json] [--socket <path>]` | `bots.journal` (agent) | none | 0 1 2 3 4 |
+| `notchling bot memory episodes <bot> [--since <ms>] [--org <organization>] [--json] [--socket <path>]` | `bots.memory.episodes` (agent) | none | 0 1 2 3 4 |
+| `notchling bot memory episode <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.memory.episode.get` (agent) | none | 0 1 2 3 4 |
+| `notchling bot routines <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.routines` (agent) | none | 0 1 2 3 4 |
+| `notchling bot digest <bot> [--day <YYYY-MM-DD>] [--org <organization>] [--json] [--socket <path>]` | `bots.digest` (agent) | none | 0 1 2 3 4 |
+| `notchling bot memory forget-episode <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.memory.episode.forget` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot routine on|off <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.routine.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot reminders <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.reminders` (agent) | none | 0 1 2 3 4 |
+| `notchling bot remind <bot> <text> --at <ms> [--org <organization>] [--json] [--socket <path>]` | `bots.reminder.add` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot reminder cancel <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.reminder.cancel` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot skills <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.skills` (agent) | none | 0 1 2 3 4 |
 | `notchling bot skill show <bot> <name> [--file <references/x.md>] [--org <organization>] [--json] [--socket <path>]` | `bots.skill.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot skill preview <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.preview` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
@@ -208,7 +217,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]` | `checks.run` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]` | `checks.config.approve` (app, acts) | none | 0 1 2 3 4 |
 | `notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]` | `checks.gate.status` (agent) | none | 0 1 2 3 4 |
-| `notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--json] [--socket <path>]` | `checks.gate.set` (app, acts) | none | 0 1 2 3 4 |
+| `notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--json] [--socket <path>]` | `checks.gate.set` (app, acts) | none | 0 1 2 3 4 |
 | `notchling checks gate pause|resume --session <id> [--json] [--socket <path>]` | `checks.gate.pause` (app, acts) | none | 0 1 2 3 4 |
 | `notchling checks mistakes [list] [<path>] [--fingerprint <fp>] [--json] [--socket <path>]` | `checks.mistakes.list` (agent) | none | 0 1 2 3 4 |
 | `notchling checks mistakes propose <fp> [<path>] [--json] [--socket <path>]` | `checks.mistakes.propose` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |

@@ -1,9 +1,15 @@
 pub mod brain;
 pub mod chat_view;
+pub mod check_kit;
 pub mod def;
+pub mod digest;
+pub mod episodes;
 pub mod home;
 pub mod journal;
 pub mod memory;
+pub mod reminders;
+pub mod routine_tick;
+pub mod routines;
 pub mod session;
 pub mod skills;
 pub mod soul;
@@ -15,13 +21,23 @@ mod brain_tests;
 #[cfg(test)]
 mod chat_view_tests;
 #[cfg(test)]
+mod check_kit_tests;
+#[cfg(test)]
 mod def_tests;
+#[cfg(test)]
+mod episodes_tests;
 #[cfg(test)]
 mod home_tests;
 #[cfg(test)]
 mod journal_tests;
 #[cfg(test)]
 mod memory_tests;
+#[cfg(test)]
+mod reminders_tests;
+#[cfg(test)]
+mod routine_tick_tests;
+#[cfg(test)]
+mod routines_tests;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]
