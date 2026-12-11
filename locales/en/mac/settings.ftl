@@ -1824,6 +1824,12 @@ settings-checks-item-mutation = Mutation Tests
 # Name of a check item: pinned API or message shapes, like Pact files or JSON Schema.
 settings-checks-item-contract = Contract Tests
 
+# Name of a check item: Go tests run with the race detector in CI.
+settings-checks-item-race = Race Detector
+
+# Name of a check item: Swift's full data-race checks at compile time.
+settings-checks-item-strict-concurrency = Strict Concurrency
+
 # Name of a check item: proofs or models, like TLA+, Lean or Kani.
 settings-checks-item-formal = Formal Methods
 

@@ -117,6 +117,38 @@ fn a_typescript_config_without_strict_is_partial() {
 }
 
 #[test]
+fn race_and_strict_concurrency_flip_only_on_their_own_stack() {
+    let go = card(&[
+        ("go.mod", "module x\n"),
+        (".github/workflows/ci.yml", "on: pull_request\n"),
+    ]);
+    assert_eq!(item(&go, "race").state, ItemState::Missing);
+    assert_eq!(
+        item(&go, "strict-concurrency").state,
+        ItemState::NotApplicable
+    );
+    let raced = card(&[
+        ("go.mod", "module x\n"),
+        (
+            ".github/workflows/ci.yml",
+            "on: pull_request\nrun: go test -race ./...\n",
+        ),
+    ]);
+    assert_eq!(item(&raced, "race").state, ItemState::Present);
+    let swift = card(&[("Package.swift", "// swift-tools-version:5.9\n")]);
+    assert_eq!(item(&swift, "strict-concurrency").state, ItemState::Missing);
+    assert_eq!(item(&swift, "race").state, ItemState::NotApplicable);
+    let strict = card(&[(
+        "Package.swift",
+        "// swift-tools-version:5.9\n.enableUpcomingFeature(\"StrictConcurrency\")\n",
+    )]);
+    assert_eq!(
+        item(&strict, "strict-concurrency").state,
+        ItemState::Present
+    );
+}
+
+#[test]
 fn a_workspace_only_cargo_file_is_not_a_package() {
     let found = card(&[
         ("Cargo.toml", "[workspace]\nmembers = [\"a\"]\n"),

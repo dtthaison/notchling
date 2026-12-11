@@ -213,6 +213,15 @@ pub const CATALOGUE: &[ItemDef] = &[
         ],
     ),
     item(
+        "strict-concurrency",
+        Layer::Static,
+        false,
+        &[
+            text(SWIFT, "Package.swift", &["StrictConcurrency", "strict-concurrency=complete", "swift-tools-version:6", "swift-tools-version: 6"]),
+            text(SWIFT, "*.pbxproj", &["SWIFT_STRICT_CONCURRENCY = complete", "SWIFT_VERSION = 6"]),
+        ],
+    ),
+    item(
         "import-boundaries",
         Layer::Static,
         false,
@@ -340,6 +349,12 @@ pub const CATALOGUE: &[ItemDef] = &[
             text(DART, "pubspec.yaml", &["mutation_test"]),
             path(SWIFT, "muter.conf.yml"),
         ],
+    ),
+    item(
+        "race",
+        Layer::Tests,
+        false,
+        &[ci(GO, &["-race"])],
     ),
     repo(
         "contract",
