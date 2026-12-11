@@ -1,8 +1,8 @@
 use super::alerts::alert_actions;
 use super::kinds::{
     spec, ACCOUNT, AGENT_MCP, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP, CLUSTER, COST_PROFILE,
-    DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, INSTALL, JOB, JOB_STOP, MACHINE, MODEL,
-    OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
+    DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP, INSTALL, JOB, JOB_STOP, MACHINE,
+    MODEL, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
     WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use super::model::{AnswerOn, Consent};
@@ -166,6 +166,9 @@ fn bot_title(row: &Consent, who: &str) -> String {
         Some("skill_remove") => format!("{who} asks to remove a skill from your bot"),
         Some("routine_on") => format!("{who} asks to turn on a routine of your bot"),
         Some("forget_episode") => format!("{who} asks your bot to forget a conversation"),
+        Some("forget_about") => notchling_locale::consent::bots_title_forget_about(who),
+        Some("forget_all") => notchling_locale::consent::bots_title_forget_all(who),
+        Some("notes") => notchling_locale::consent::bots_title_notes(who),
         _ => format!("{who} asks to set up a bot"),
     }
 }
@@ -229,9 +232,19 @@ pub fn title_of(row: &Consent) -> String {
         DELIVERY_TRAIN => format!("{who} asks to turn on the delivery train"),
         CHECKS_APPROVE => format!("{who} asks you to approve a check set"),
         FILE_EDIT => format!("{who} asks you to edit {}", file_name(&row.target)),
+        GITHUB_APP => github_title(row, who),
         _ => format!("{who} asks for your yes"),
     };
     cut(&text, TITLE_CHARS)
+}
+
+fn github_title(row: &Consent, who: &str) -> String {
+    match row.change.get("action").and_then(Value::as_str) {
+        Some("create") => format!("{who} asks to create a GitHub bot"),
+        Some("link") => format!("{who} asks to link a GitHub bot"),
+        Some("forget") => format!("{who} asks to forget the GitHub bot"),
+        _ => format!("{who} asks to change the GitHub bot"),
+    }
 }
 
 pub fn detail_of(row: &Consent) -> String {
@@ -258,9 +271,8 @@ pub fn detail_of(row: &Consent) -> String {
         DISPATCH | JOB | JOB_STOP => job_detail(row),
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE
         | WORK_APPROVE | WORK_REJECT | WORK_RETRY | WORK_PRIORITY | WORK_STEER | PLAN
-        | OUTPUT_CHANGE | ENDPOINT | AGENT_MCP | DELIVERY_TRAIN | CLAUDE_MCP | CHECKS_APPROVE => {
-            "Open the card on your Mac to read what it would do.".to_string()
-        }
+        | OUTPUT_CHANGE | ENDPOINT | AGENT_MCP | DELIVERY_TRAIN | CLAUDE_MCP | CHECKS_APPROVE
+        | GITHUB_APP => "Open the card on your Mac to read what it would do.".to_string(),
         _ => String::new(),
     };
     cut(&text, DETAIL_CHARS)

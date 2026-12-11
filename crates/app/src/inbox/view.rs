@@ -384,6 +384,10 @@ impl InboxPanelView {
         let sent = id.clone();
         let open_form = allow && app_applied && matches!(run, Run::Plain);
         let run = if allow { run } else { Run::Plain };
+        let github = match &run {
+            Run::Family(apply, _, _) => crate::accounts::github::flow_of(apply),
+            _ => None,
+        };
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -409,7 +413,11 @@ impl InboxPanelView {
                 view.family.forget(&id, cx);
                 match result {
                     Ok(Done::Note(Some(note))) => view.fail(&row_id, note),
-                    Ok(Done::Note(None)) => {}
+                    Ok(Done::Note(None)) => {
+                        if let Some(flow) = github {
+                            crate::accounts::window::open_github(cx, flow);
+                        }
+                    }
                     Ok(Done::Sign(sign)) => open_sign_in(sign, cx),
                     Ok(Done::Form) => {
                         if let Some(feed) = cx.try_global::<crate::mac::shell::AppSwitchFeed>() {

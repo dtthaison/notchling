@@ -7,7 +7,7 @@ fn words(list: &[&str]) -> Vec<String> {
 
 #[test]
 fn edit_request_takes_a_path_and_a_reason() {
-    let cwd = PathBuf::from("/work");
+    let cwd = std::env::temp_dir().join("work");
     let (body, scanned) = body(
         &words(&[
             "edit-request",
@@ -19,11 +19,13 @@ fn edit_request_takes_a_path_and_a_reason() {
         &cwd,
     )
     .unwrap();
-    assert_eq!(body["path"], "/work/.env");
+    assert_eq!(body["path"], cwd.join(".env").to_string_lossy().as_ref());
     assert_eq!(body["consent"]["reason"], "set the key");
     assert!(!scanned.flags.wait);
-    let (body, _) = body_of(&["edit-request", "/a/b.toml", "--reason", "x", "--dry-run"]);
-    assert_eq!(body["path"], "/a/b.toml");
+    let absolute = std::env::temp_dir().join("a").join("b.toml");
+    let shown = absolute.to_string_lossy().into_owned();
+    let (body, _) = body_of(&["edit-request", &shown, "--reason", "x", "--dry-run"]);
+    assert_eq!(body["path"], shown.as_str());
     assert_eq!(body["dryRun"], true);
 }
 

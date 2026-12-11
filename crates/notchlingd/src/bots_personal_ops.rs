@@ -69,6 +69,7 @@ pub struct PersonalOps {
     skill_home: OnceLock<PathBuf>,
     notify: OnceLock<runner::Notify>,
     fetched: OnceLock<runner::Fetched>,
+    recall_state: recall_ops::RecallState,
 }
 
 fn refused(e: &PersonalError) -> ApiError {
@@ -188,6 +189,7 @@ impl PersonalOps {
             skill_home: OnceLock::new(),
             notify: OnceLock::new(),
             fetched: OnceLock::new(),
+            recall_state: recall_ops::RecallState::default(),
         })
     }
 
@@ -554,6 +556,7 @@ impl PersonalOps {
             }
         };
         drop(held);
+        let turn = self.auto_recall(&home, &conv, turn);
         let spawner = self.spawner();
         let clock = self.now.clone();
         let bot = home.bot().to_string();
@@ -624,9 +627,8 @@ impl PersonalOps {
         };
         let stopped = c.stop(&id, (self.now)()).map_err(|e| turn_refused(&e))?;
         drop(c);
-        if let Some(kill) = self.killer.get() {
-            kill(home.root());
-        }
+        let _ = self.killer.get().map(|kill| kill(home.root()));
+        self.runs_killed(home);
         Ok(Some(stopped))
     }
 
@@ -937,7 +939,9 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_SOUL_APPLY
             || op == ops::BOTS_PERSONAL_INSTALL
             || op == ops::BOTS_ROUTINE_SET
-            || op == ops::BOTS_MEMORY_EPISODE_FORGET)
+            || op == ops::BOTS_MEMORY_EPISODE_FORGET
+            || op == ops::BOTS_MEMORY_FORGET
+            || op == ops::BOTS_MEMORY_NOTES_SET)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 
@@ -975,6 +979,9 @@ mod more;
 
 #[path = "bots_personal_routines.rs"]
 mod routines_ops;
+
+#[path = "bots_personal_recall.rs"]
+mod recall_ops;
 
 #[path = "bots_personal_runner.rs"]
 pub mod runner;

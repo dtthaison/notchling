@@ -88,46 +88,95 @@ pub fn tail_start_with(
     scan_limit: u64,
     max_line: usize,
 ) -> io::Result<u64> {
-    const BLOCK: u64 = 1 << 20;
+    tail_scan(path, size, budget, scan_limit, max_line).map(|(start, _)| start)
+}
+
+const LOOK_BLOCK: u64 = 1 << 20;
+
+pub fn tail_scan(
+    path: &str,
+    size: u64,
+    budget: u64,
+    scan_limit: u64,
+    max_line: usize,
+) -> io::Result<(u64, u64)> {
     if size <= budget {
-        return Ok(0);
+        return Ok((0, 0));
     }
     let after = |line_end: u64| if line_end >= size { size } else { line_end + 1 };
+    let block = budget.clamp(1 << 16, LOOK_BLOCK);
     let mut file = File::open(path)?;
     let floor = size.saturating_sub(scan_limit);
     let mut kept = 0u64;
     let mut line_end = size;
     let mut pos = size;
-    let mut buf = vec![0u8; BLOCK as usize];
+    let mut buf = vec![0u8; block as usize];
     while pos > floor {
-        let from = pos.saturating_sub(BLOCK).max(floor);
+        let from = pos.saturating_sub(block).max(floor);
         let len = (pos - from) as usize;
         file.seek(SeekFrom::Start(from))?;
         file.read_exact(&mut buf[..len])?;
-        for i in (0..len).rev() {
-            if buf[i] != b'\n' {
-                continue;
-            }
+        let mut rest = &buf[..len];
+        while let Some(i) = rest.iter().rposition(|&b| b == b'\n') {
+            rest = &rest[..i];
             let newline = from + i as u64;
             let length = line_end - (newline + 1);
             if length > 0 && length <= max_line as u64 {
                 kept += length + 1;
                 if kept > budget {
-                    return Ok(after(line_end));
+                    return Ok((after(line_end), size - from));
                 }
             }
             line_end = newline;
         }
         pos = from;
     }
+    let looked = size - pos;
     if pos > 0 {
-        return Ok(after(line_end));
+        return Ok((after(line_end), looked));
     }
     if line_end > max_line as u64 || kept + line_end < budget {
-        Ok(0)
+        Ok((0, looked))
     } else {
-        Ok(after(line_end))
+        Ok((after(line_end), looked))
     }
+}
+
+fn region_fits(
+    path: &str,
+    from: u64,
+    to: u64,
+    budget: u64,
+    max_line: usize,
+) -> io::Result<(bool, u64)> {
+    let mut file = File::open(path)?;
+    file.seek(SeekFrom::Start(from))?;
+    let mut buf = vec![0u8; (to - from).min(LOOK_BLOCK) as usize];
+    let mut kept = 0u64;
+    let mut line = 0u64;
+    let mut pos = from;
+    let count = |length: u64, kept: &mut u64| {
+        if length > 0 && length <= max_line as u64 {
+            *kept += length + 1;
+        }
+    };
+    while pos < to {
+        let want = (to - pos).min(buf.len() as u64) as usize;
+        file.read_exact(&mut buf[..want])?;
+        pos += want as u64;
+        let mut rest = &buf[..want];
+        while let Some(i) = rest.iter().position(|&b| b == b'\n') {
+            count(line + i as u64, &mut kept);
+            line = 0;
+            rest = &rest[i + 1..];
+        }
+        line += rest.len() as u64;
+        if kept > budget {
+            return Ok((false, pos - from));
+        }
+    }
+    count(line, &mut kept);
+    Ok((kept <= budget, to - from))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -147,7 +196,7 @@ struct Cursor<P, O> {
     offset: u64,
     modified: SystemTime,
     size: u64,
-    parser: P,
+    parser: Option<P>,
     output: O,
     used: u64,
     budget: u64,
@@ -163,13 +212,19 @@ pub struct Cursors<P: LineParser, O: Clone> {
     tail_bytes: u64,
     follows_chat: bool,
     limit: usize,
+    outputs: usize,
     long_line_scan: u64,
     line_cap: Option<usize>,
     floor: Option<Floor>,
     render: Box<dyn Fn(&P) -> O + Send + Sync>,
     state: Mutex<State<P, O>>,
     parsed: AtomicU64,
+    read: AtomicU64,
+    output_bytes: usize,
+    weigh: Option<Weigh<O>>,
 }
+
+type Weigh<O> = Box<dyn Fn(&O) -> usize + Send + Sync>;
 
 #[cfg(unix)]
 fn inode_of(meta: &fs::Metadata) -> u64 {
@@ -191,6 +246,7 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
             tail_bytes,
             follows_chat: false,
             limit,
+            outputs: limit,
             long_line_scan: 0,
             line_cap: None,
             floor: None,
@@ -200,11 +256,37 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
                 clock: 0,
             }),
             parsed: AtomicU64::new(0),
+            read: AtomicU64::new(0),
+            output_bytes: usize::MAX,
+            weigh: None,
         }
     }
 
     pub fn parsed_bytes(&self) -> u64 {
         self.parsed.load(Ordering::Relaxed)
+    }
+
+    pub fn read_bytes(&self) -> u64 {
+        self.read.load(Ordering::Relaxed)
+    }
+
+    fn count_read(&self, bytes: u64) {
+        self.read.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    pub fn weighing(
+        mut self,
+        output_bytes: usize,
+        weigh: impl Fn(&O) -> usize + Send + Sync + 'static,
+    ) -> Self {
+        self.output_bytes = output_bytes;
+        self.weigh = Some(Box::new(weigh));
+        self
+    }
+
+    pub fn keeping_outputs(mut self, outputs: usize) -> Self {
+        self.outputs = outputs.max(self.limit);
+        self
     }
 
     fn count_parsed(&self, bytes: u64) {
@@ -243,18 +325,21 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
     }
 
     fn fits_the_budget(&self, path: &str, size: u64, offset: u64, budget: u64) -> bool {
-        self.long_line_scan > 0
-            && tail_start_with(
-                path,
-                size,
-                budget,
-                self.long_line_scan,
-                self.line_cap.unwrap_or(MAX_LINE_BYTES),
-            )
-            .is_ok_and(|start| start <= offset)
+        if self.long_line_scan == 0 || size - offset > self.long_line_scan {
+            return false;
+        }
+        let cap = self.line_cap.unwrap_or(MAX_LINE_BYTES);
+        match region_fits(path, offset, size, budget, cap) {
+            Ok((fits, looked)) => {
+                self.count_read(looked);
+                fits
+            }
+            Err(_) => false,
+        }
     }
 
     fn feed(&self, parser: &mut P, path: &str, start: u64, end: u64, cut: bool) -> io::Result<u64> {
+        self.count_read(end.saturating_sub(start));
         let Some(cap) = self.line_cap else {
             let (lines, consumed) = read_chunk(path, start, end, cut)?;
             self.count_parsed(consumed);
@@ -273,8 +358,23 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
         Ok(done.span)
     }
 
+    pub fn held(&self) -> (usize, usize) {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let bytes = self.weigh.as_ref().map_or(0, |weigh| {
+            state.cursors.values().map(|c| weigh(&c.output)).sum()
+        });
+        (state.cursors.len(), bytes)
+    }
+
     pub fn read(&self, path: &str) -> Option<O> {
-        let meta = fs::metadata(path).ok()?;
+        let Ok(meta) = fs::metadata(path) else {
+            self.state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .cursors
+                .remove(path);
+            return None;
+        };
         let modified = meta.modified().ok()?;
         let size = meta.len();
         let inode = inode_of(&meta);
@@ -286,50 +386,50 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
         state.clock += 1;
         let clock = state.clock;
 
-        let reusable = match state.cursors.get(path) {
-            Some(c)
-                if c.budget == budget
-                    && c.floor == floor
-                    && c.inode == inode
-                    && c.offset <= size
-                    && (size - c.offset <= budget
-                        || self.fits_the_budget(path, size, c.offset, budget)) =>
-            {
-                if c.modified == modified && c.size == size {
-                    let output = c.output.clone();
-                    if let Some(c) = state.cursors.get_mut(path) {
-                        c.used = clock;
-                    }
-                    return Some(output);
-                }
-                true
+        let same = |c: &Cursor<P, O>| c.budget == budget && c.floor == floor && c.inode == inode;
+        if let Some(c) = state.cursors.get_mut(path) {
+            if same(c) && c.modified == modified && c.size == size && c.offset <= size {
+                c.used = clock;
+                return Some(c.output.clone());
             }
-            _ => false,
-        };
+        }
+
+        let reusable = state.cursors.get(path).is_some_and(|c| {
+            same(c)
+                && c.parser.is_some()
+                && c.offset <= size
+                && (size - c.offset <= budget || self.fits_the_budget(path, size, c.offset, budget))
+        });
 
         if reusable {
-            if let Some(mut cursor) = state.cursors.remove(path) {
-                if size > cursor.offset {
-                    if let Ok(consumed) =
-                        self.feed(&mut cursor.parser, path, cursor.offset, size, false)
-                    {
-                        cursor.offset += consumed;
+            if let Some(cursor) = state.cursors.get_mut(path) {
+                if let Some(parser) = cursor.parser.as_mut() {
+                    let fed = if size > cursor.offset {
+                        self.feed(parser, path, cursor.offset, size, false)
+                            .map(|consumed| cursor.offset += consumed)
+                            .is_ok()
+                    } else {
+                        true
+                    };
+                    if fed {
+                        cursor.modified = modified;
+                        cursor.size = size;
                     }
+                    cursor.output = (self.render)(parser);
+                    cursor.used = clock;
+                    return Some(cursor.output.clone());
                 }
-                cursor.modified = modified;
-                cursor.size = size;
-                cursor.output = (self.render)(&cursor.parser);
-                cursor.used = clock;
-                let output = cursor.output.clone();
-                state.cursors.insert(path.to_string(), cursor);
-                return Some(output);
             }
         }
 
         let aligned = (self.long_line_scan > 0)
             .then(|| {
                 let cap = self.line_cap.unwrap_or(MAX_LINE_BYTES);
-                tail_start_with(path, size, budget, self.long_line_scan, cap).ok()
+                let scanned = tail_scan(path, size, budget, self.long_line_scan, cap).ok();
+                scanned.map(|(start, looked)| {
+                    self.count_read(looked);
+                    start
+                })
             })
             .flatten();
         let (start, cut) = match aligned {
@@ -347,16 +447,6 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
         let mut parser = P::default();
         let consumed = self.feed(&mut parser, path, start, size, cut).ok()?;
         let output = (self.render)(&parser);
-        if !state.cursors.contains_key(path) && state.cursors.len() >= self.limit {
-            let oldest = state
-                .cursors
-                .iter()
-                .min_by_key(|(_, c)| c.used)
-                .map(|(k, _)| k.clone());
-            if let Some(oldest) = oldest {
-                state.cursors.remove(&oldest);
-            }
-        }
         state.cursors.insert(
             path.to_string(),
             Cursor {
@@ -364,14 +454,75 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
                 offset: start + consumed,
                 modified,
                 size,
-                parser,
+                parser: Some(parser),
                 output: output.clone(),
                 used: clock,
                 budget,
                 floor,
             },
         );
+        self.make_room(state, path);
         Some(output)
+    }
+
+    fn make_room(&self, state: &mut State<P, O>, keep: &str) {
+        let keeps_outputs = self.outputs > self.limit;
+        loop {
+            let parsers = state
+                .cursors
+                .values()
+                .filter(|c| c.parser.is_some())
+                .count();
+            if parsers <= self.limit {
+                break;
+            }
+            let others = state
+                .cursors
+                .iter()
+                .filter(|(k, c)| k.as_str() != keep && c.parser.is_some());
+            let victim = if keeps_outputs {
+                others.min_by_key(|(_, c)| (c.modified, c.used))
+            } else {
+                others.min_by_key(|(_, c)| (c.used, c.modified))
+            };
+            let Some(victim) = victim.map(|(k, _)| k.clone()) else {
+                break;
+            };
+            if keeps_outputs {
+                if let Some(c) = state.cursors.get_mut(&victim) {
+                    c.parser = None;
+                }
+            } else {
+                state.cursors.remove(&victim);
+            }
+        }
+        if let Some(weigh) = self.weigh.as_ref() {
+            let mut bytes: usize = state.cursors.values().map(|c| weigh(&c.output)).sum();
+            while bytes > self.output_bytes {
+                let oldest = state
+                    .cursors
+                    .iter()
+                    .filter(|(k, _)| k.as_str() != keep)
+                    .min_by_key(|(_, c)| c.used)
+                    .map(|(k, _)| k.clone());
+                let Some(removed) = oldest.and_then(|k| state.cursors.remove(&k)) else {
+                    break;
+                };
+                bytes = bytes.saturating_sub(weigh(&removed.output));
+            }
+        }
+        while state.cursors.len() > self.outputs {
+            let oldest = state
+                .cursors
+                .iter()
+                .filter(|(k, _)| k.as_str() != keep)
+                .min_by_key(|(_, c)| c.used)
+                .map(|(k, _)| k.clone());
+            let Some(oldest) = oldest else {
+                break;
+            };
+            state.cursors.remove(&oldest);
+        }
     }
 }
 
@@ -494,6 +645,65 @@ mod tests {
             vec!["cc", "dd", "ee"],
             "a new floor starts the read again"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_read_is_tried_again_on_the_next_tick() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("tail-failed-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("a.jsonl");
+        fs::write(&path, "aa\n").expect("write");
+        let p = path.to_string_lossy().into_owned();
+        let cursors = Cursors::new(1_000, 4, |c: &Lines| c.0.clone());
+        assert_eq!(cursors.read(&p).expect("read"), vec!["aa"]);
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .expect("open");
+        std::io::Write::write_all(&mut file, b"bb\n").expect("append");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o200)).expect("lock");
+        let failed = cursors.read(&p);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("unlock");
+        assert_eq!(failed.expect("read"), vec!["aa"]);
+        assert_eq!(
+            cursors.read(&p).expect("read"),
+            vec!["aa", "bb"],
+            "the lines a failed read missed come on the next one"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn kept_outputs_are_bounded_by_bytes_and_gone_files_are_dropped() {
+        let dir = std::env::temp_dir().join(format!("tail-weigh-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("dir");
+        let weigh = |lines: &Vec<String>| lines.iter().map(String::len).sum::<usize>();
+        let cursors = Cursors::new(1_000, 2, |c: &Lines| c.0.clone())
+            .keeping_outputs(100)
+            .weighing(250, weigh);
+        let paths: Vec<String> = (0..10)
+            .map(|n| {
+                let path = dir.join(format!("{n}.jsonl"));
+                fs::write(&path, format!("{}\n", "x".repeat(50))).expect("write");
+                path.to_string_lossy().into_owned()
+            })
+            .collect();
+        for p in &paths {
+            assert!(cursors.read(p).is_some());
+        }
+        let (entries, bytes) = cursors.held();
+        assert!(
+            bytes <= 250,
+            "kept outputs stay under the byte bound: {bytes}"
+        );
+        assert_eq!(entries, 5);
+
+        fs::remove_file(&paths[9]).expect("remove");
+        assert_eq!(cursors.read(&paths[9]), None);
+        assert_eq!(cursors.held().0, 4, "a gone file's entry is dropped");
         let _ = fs::remove_dir_all(&dir);
     }
 }

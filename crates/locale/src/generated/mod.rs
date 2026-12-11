@@ -22,6 +22,7 @@ mod mac_consent_checks;
 mod mac_consent_cost;
 mod mac_consent_delivery;
 mod mac_consent_endpoint;
+mod mac_consent_github;
 mod mac_consent_grant;
 mod mac_consent_install;
 mod mac_consent_machine;
@@ -34,6 +35,7 @@ mod mac_cost_report;
 mod mac_costs;
 mod mac_delegate;
 mod mac_delivery;
+mod mac_github_app;
 mod mac_inbox;
 mod mac_notch;
 mod mac_organizations;
@@ -72,6 +74,7 @@ pub mod words {
         pub use super::super::mac_consent_cost::words::consent::*;
         pub use super::super::mac_consent_delivery::words::consent::*;
         pub use super::super::mac_consent_endpoint::words::consent::*;
+        pub use super::super::mac_consent_github::words::consent::*;
         pub use super::super::mac_consent_grant::words::consent::*;
         pub use super::super::mac_consent_install::words::consent::*;
         pub use super::super::mac_consent_machine::words::consent::*;
@@ -85,6 +88,7 @@ pub mod words {
     pub use super::mac_costs::words::costs;
     pub use super::mac_delegate::words::delegate;
     pub use super::mac_delivery::words::delivery;
+    pub use super::mac_github_app::words::github;
     pub use super::mac_inbox::words::inbox;
     pub use super::mac_notch::words::notch;
     pub use super::mac_organizations::words::organizations;
@@ -121,6 +125,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_consent_cost::MODULE,
         mac_consent_delivery::MODULE,
         mac_consent_endpoint::MODULE,
+        mac_consent_github::MODULE,
         mac_consent_grant::MODULE,
         mac_consent_install::MODULE,
         mac_consent_machine::MODULE,
@@ -133,6 +138,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_costs::MODULE,
         mac_delegate::MODULE,
         mac_delivery::MODULE,
+        mac_github_app::MODULE,
         mac_inbox::MODULE,
         mac_notch::MODULE,
         mac_organizations::MODULE,

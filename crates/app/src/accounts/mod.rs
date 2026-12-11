@@ -2,6 +2,9 @@ pub mod agent;
 pub mod browse;
 pub mod cost;
 pub mod flows;
+pub mod github;
+#[cfg(test)]
+mod github_tests;
 pub mod limits;
 pub mod menu;
 pub mod model;
@@ -24,6 +27,8 @@ pub mod view_agent;
 pub mod view_cost;
 #[cfg(target_os = "macos")]
 pub mod view_details;
+#[cfg(target_os = "macos")]
+pub mod view_github;
 #[cfg(target_os = "macos")]
 pub mod view_list;
 #[cfg(target_os = "macos")]

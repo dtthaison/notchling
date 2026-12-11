@@ -1,0 +1,14 @@
+{
+  "default_events": [],
+  "default_permissions": {
+    "metadata": "read"
+  },
+  "hook_attributes": {
+    "active": false,
+    "url": "https://github.com/dtthaison/notchling"
+  },
+  "name": "personal-notchling",
+  "public": false,
+  "redirect_url": "http://127.0.0.1:49152/github/app/done",
+  "url": "https://github.com/dtthaison/notchling"
+}

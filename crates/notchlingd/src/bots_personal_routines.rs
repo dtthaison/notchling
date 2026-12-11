@@ -35,7 +35,7 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         | ops::BOTS_REMINDER_CANCEL
         | ops::BOTS_ROUTINE_SET
         | ops::BOTS_MEMORY_EPISODE_FORGET => Some(OpSpec::AGENT_ACTS),
-        _ => None,
+        _ => super::recall_ops::spec(op),
     }
 }
 
@@ -101,7 +101,7 @@ impl PersonalOps {
             ops::BOTS_MEMORY_EPISODES => self.episodes(caller, args),
             ops::BOTS_MEMORY_EPISODE_GET => self.episode_get(caller, args),
             ops::BOTS_MEMORY_EPISODE_FORGET => self.episode_forget(caller, args),
-            _ => Err(bad("unknown op")),
+            _ => self.call_recall(caller, op, args),
         }
     }
 
@@ -270,17 +270,7 @@ impl PersonalOps {
             )?;
             return Ok(json!({"applied": false, "card": shown(self.consent()?, &row)}));
         }
-        let mut forgotten = 0;
-        if let Some(first) = ep.source.strip_prefix("chat:") {
-            let conv = self.conversation(&home)?;
-            let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
-            forgotten = c
-                .forget_turns(first, ep.turns)
-                .map_err(|e| super::turn_refused(&e))?;
-        }
-        store
-            .forget(id)
-            .map_err(|e| ApiError::internal(format!("{e:?}")))?;
+        let forgotten = self.drop_episode(&home, &ep)?;
         Ok(json!({"bot": home.bot(), "id": id, "turnsForgotten": forgotten}))
     }
 

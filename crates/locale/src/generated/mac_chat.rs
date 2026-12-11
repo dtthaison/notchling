@@ -6250,7 +6250,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Copy Path"),
             Body::Plain("Folders can't be opened here. Drop a file."),
             Body::Plain("Drop to Open"),
-            Body::Plain("Edit"),
+            Body::Plain("Edit File"),
             Body::Plain("This isn't a text file, so it can't be edited here."),
             Body::Plain("This file changed on disk since you opened it."),
             Body::Plain("Done"),
