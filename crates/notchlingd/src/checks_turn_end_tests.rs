@@ -261,7 +261,7 @@ fn a_fed_back_failure_fixed_in_the_next_turn_counts_as_a_gate_fix() {
         .unwrap();
     approve(&r);
     assert_eq!(r.turn("codex:c1").unwrap()["gate"]["verdict"], "block");
-    std::fs::write(r.dir.join("project").join("fixed"), "").unwrap();
+    std::fs::create_dir(r.dir.join("project").join("fixed")).unwrap();
     let green = r.turn("codex:c1").unwrap();
     assert_eq!(green["gate"]["why"], "green", "{green}");
     let history = SavedStore::new(&r.dir.join("data")).history(&r.project());
