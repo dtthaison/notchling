@@ -174,8 +174,11 @@ pub struct Broker {
     pub(crate) carried: Mutex<std::collections::HashSet<(String, String)>>,
     opened: std::sync::atomic::AtomicU64,
     pub(crate) notices: std::sync::OnceLock<crate::bots_secret_notices::NoticeSink>,
+    tainted: std::sync::OnceLock<TaintSink>,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
+
+pub type TaintSink = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
 impl Broker {
     pub fn new(
@@ -196,7 +199,18 @@ impl Broker {
             carried: Mutex::new(std::collections::HashSet::new()),
             opened: std::sync::atomic::AtomicU64::new(0),
             notices: std::sync::OnceLock::new(),
+            tainted: std::sync::OnceLock::new(),
             now,
+        }
+    }
+
+    pub fn bind_tainted(&self, sink: TaintSink) {
+        let _ = self.tainted.set(sink);
+    }
+
+    fn tell_tainted(&self, ctx: &RunCtx) {
+        if let Some(sink) = self.tainted.get() {
+            sink(&ctx.organization, &ctx.bot);
         }
     }
 
@@ -352,6 +366,9 @@ impl Broker {
             masks: MaskSet::new(&[]),
         };
         ctx.masks = self.masks_for(organization, bot);
+        if ctx.marks.tainted {
+            self.tell_tainted(&ctx);
+        }
         ctx
     }
 
@@ -412,7 +429,11 @@ impl Broker {
         ctx.masks = self.masks_for(&ctx.organization, &ctx.bot);
         let (masked, hits) = ctx.masks.mask_json(&result);
         ctx.hits.extend(hits);
+        let was = ctx.marks.tainted;
         ctx.marks.after(c, c.class(tool));
+        if ctx.marks.tainted && !was {
+            self.tell_tainted(ctx);
+        }
         let tainted = ctx.marks.tainted.then_some(ctx.run.as_str());
         let now = (self.now)();
         let _ = self.change_book(|b| b.record_use(&rule.id, now, tainted));

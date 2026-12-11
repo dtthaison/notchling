@@ -7,7 +7,7 @@ use notchling_local_api::Tier;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 #[test]
 fn each_gateway_process_is_one_masked_run_of_its_own_bot() {
@@ -266,6 +266,11 @@ fn a_run_that_read_outside_text_stays_marked_in_the_resumed_conversation() {
         false,
     );
     let home = PathBuf::from("/data/bots/homes/Personal/assistant");
+    let told: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+    let sink = told.clone();
+    r.broker.bind_tainted(Arc::new(move |o: &str, b: &str| {
+        sink.lock().expect("told").push((o.into(), b.into()))
+    }));
     turn(&r, "assistant", true, false);
     r.broker
         .gateway_call(
@@ -278,6 +283,10 @@ fn a_run_that_read_outside_text_stays_marked_in_the_resumed_conversation() {
         )
         .expect("read mail");
     assert_eq!(r.broker.gateway_run(960).map(|(t, _)| t), Some(true));
+    assert_eq!(
+        *told.lock().expect("told"),
+        vec![("Personal".to_string(), "assistant".to_string())]
+    );
     r.broker.end_turn(&home);
     assert_eq!(r.broker.gateway_run(960), None);
     turn(&r, "assistant", true, true);

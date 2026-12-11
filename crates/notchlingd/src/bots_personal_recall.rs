@@ -143,6 +143,17 @@ impl PersonalOps {
         runs
     }
 
+    pub fn taint_live_runs(&self, organization: &str, bot: &str) {
+        let Ok(home) = BotHome::new(&self.data, organization, bot) else {
+            return;
+        };
+        let r = Recall::new(&home);
+        let marks = [notchling_engine::bots::personal::episodes::MARK_TAINTED.to_string()];
+        for run in self.live_runs(&home) {
+            let _ = r.note_read(&run, &marks, (self.now)());
+        }
+    }
+
     pub(super) fn begin_routine_run(&self, home: &BotHome, run: &str) {
         let _ = Recall::new(home).begin_run(run, &self.recall_state.boot);
     }

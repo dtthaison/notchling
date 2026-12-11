@@ -82,6 +82,12 @@ pub fn bind_brain(
     let Some(exe) = brain_exe(std::env::var_os(BRAIN_ENV)) else {
         return;
     };
+    let weak = Arc::downgrade(personal);
+    broker.bind_tainted(Arc::new(move |organization: &str, bot: &str| {
+        if let Some(p) = weak.upgrade() {
+            p.taint_live_runs(organization, bot);
+        }
+    }));
     let procs = Procs::default();
     let prompts = layout.data_dir.join("bots").join("prompts");
     personal.bind_spawner(Arc::new(
