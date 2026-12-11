@@ -219,10 +219,14 @@ fn fire_now(ops: &Arc<PersonalOps>) -> (BotHome, personal::BotState, Definition)
 }
 
 fn outcomes(ops: &Arc<PersonalOps>) -> Vec<String> {
-    routines::read_log(&routines::log_path(&ops.data, "Personal", "assistant"))
-        .into_iter()
-        .map(|f| f.outcome)
-        .collect()
+    routines::read_log(&routines::log_path(
+        &ops.data,
+        &personal::canonical_org("Personal"),
+        "assistant",
+    ))
+    .into_iter()
+    .map(|f| f.outcome)
+    .collect()
 }
 
 #[test]

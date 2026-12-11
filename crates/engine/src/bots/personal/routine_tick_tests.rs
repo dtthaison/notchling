@@ -54,12 +54,12 @@ fn two_weeks_of_briefs_with_a_night_asleep_leave_one_drop_line_and_one_episode_a
     let (home, _) = load(&data, "Personal", "assistant").expect("load");
     let d = def();
     routines::set_on(
-        &routines::on_path(&data, "Personal", "assistant"),
+        &routines::on_path(&data, home.organization(), home.bot()),
         "morning",
         true,
     )
     .expect("on");
-    let mut rem = Reminders::open(reminders::path(&data, "Personal", "assistant"));
+    let mut rem = Reminders::open(reminders::path(&data, home.organization(), home.bot()));
     rem.add("Water the plants", start() + 2 * HOUR_MS, start())
         .expect("add");
     let asleep = (start() + 3 * DAY - HOUR_MS, start() + 3 * DAY + 9 * HOUR_MS);
@@ -139,12 +139,12 @@ fn a_paused_bot_skips_its_routines_and_holds_reminders() {
     installed(&data);
     let (home, _) = load(&data, "Personal", "assistant").expect("load");
     routines::set_on(
-        &routines::on_path(&data, "Personal", "assistant"),
+        &routines::on_path(&data, home.organization(), home.bot()),
         "morning",
         true,
     )
     .expect("on");
-    let mut rem = Reminders::open(reminders::path(&data, "Personal", "assistant"));
+    let mut rem = Reminders::open(reminders::path(&data, home.organization(), home.bot()));
     rem.add("Stretch", start() + MINUTE_MS, start())
         .expect("add");
     let t = tick(
@@ -174,8 +174,9 @@ fn armed() -> (std::path::PathBuf, super::BotHome) {
     let data = temp_dir();
     installed(&data);
     let (home, _) = load(&data, "Personal", "assistant").expect("load");
+    assert_eq!(home.organization(), crate::organizations::PERSONAL_ID);
     routines::set_on(
-        &routines::on_path(&data, "Personal", "assistant"),
+        &routines::on_path(&data, home.organization(), home.bot()),
         "morning",
         true,
     )
@@ -189,7 +190,7 @@ fn a_run_that_never_ends_is_closed_at_the_next_tick_after_its_deadline() {
     let d = def();
     let first = tick(&data, &home, &d, false, start() - DAY, start() + MINUTE_MS).expect("tick");
     assert_eq!(first.fire.len(), 1);
-    let log = routines::log_path(&data, "Personal", "assistant");
+    let log = routines::log_path(&data, home.organization(), home.bot());
     let early = tick(
         &data,
         &home,
