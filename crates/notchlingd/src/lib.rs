@@ -139,6 +139,7 @@ pub mod checks_mistakes_build;
 pub mod checks_mistakes_cli;
 pub mod checks_ops;
 pub mod checks_sets;
+pub mod checks_turn_end;
 pub mod chrome_ops;
 pub mod cited;
 pub mod claude_mcp_cli;

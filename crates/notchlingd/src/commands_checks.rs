@@ -63,8 +63,8 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "checks gate on",
-        "notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--json] [--socket <path>]",
-        "turn Gate on Stop on or off for a project; the user's own command, an agent gets needs_approval and asks on an Ask card",
+        "notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--json] [--socket <path>]",
+        "turn Gate on Stop on or off for a project, and choose whether a Codex or Antigravity turn that ends with failing checks gets the failure as a queued reply; the user's own command, an agent gets needs_approval and asks on an Ask card",
         &[app("checks.gate.set")],
         "none",
         true,
