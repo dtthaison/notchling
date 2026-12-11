@@ -382,6 +382,7 @@ fn fewer_than_five_trials_are_refused() {
     assert!(valid_trials(MIN_TRIALS as u64));
 }
 
+#[cfg(unix)]
 #[test]
 fn prepare_never_writes_or_deletes_through_a_symlink() {
     let dir = temp("symlink");
@@ -407,6 +408,7 @@ fn prepare_never_writes_or_deletes_through_a_symlink() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn ancestor_rules_are_found_through_a_symlinked_trials_folder() {
     let dir = temp("linked-trials");

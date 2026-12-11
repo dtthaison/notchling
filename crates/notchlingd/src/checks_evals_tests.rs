@@ -557,6 +557,7 @@ fn trials_never_run_under_a_folder_with_rule_files() {
         .contains("CLAUDE.md"));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_default_trials_folder_is_outside_home() {
     let root = crate::checks_evals::default_trials_root();
@@ -619,11 +620,13 @@ fn an_agent_asking_after_the_card_expired_gets_a_new_card() {
     assert!(open);
 }
 
+#[cfg(unix)]
 fn set_mode(dir: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
+#[cfg(unix)]
 fn rule_card_open(r: &Rig) -> bool {
     let rule_card = crate::checks_mistakes::card_id(&r.project(), "clippy:needless_borrow");
     r.inbox
@@ -632,6 +635,7 @@ fn rule_card_open(r: &Rig) -> bool {
         .any(|i| i.id == rule_card && i.state == State::Open)
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lost_trial_row_fails_the_run_and_raises_no_check_card() {
     let r = rig("lost-row", true);
@@ -659,6 +663,7 @@ fn a_lost_trial_row_fails_the_run_and_raises_no_check_card() {
     assert!(!rule_card_open(&r));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_store_that_refuses_every_write_leaves_no_card_and_a_restart_fails_the_run() {
     let r = rig("store-down", true);
