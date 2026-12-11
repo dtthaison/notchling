@@ -245,3 +245,7 @@ bots-assistant-media-ai-generated = AI-generated
 bots-assistant-page-made-by = Made by { $bot }
 # The bot refused to give an agent a private media item; the owner can fetch it.
 bots-assistant-media-private = This item is private. Open it in Notchling.
+# Error when a personal bot's recall index has no room left.
+bots-assistant-recall-full = This bot's recall index is full.
+# Error when one bot run used all the memory searches it may make.
+bots-assistant-recall-cap = This run used all its memory searches.

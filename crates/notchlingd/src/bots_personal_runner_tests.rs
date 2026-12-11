@@ -386,3 +386,51 @@ fn a_timed_out_run_keeps_no_brief_and_an_unchecked_run_says_so_and_is_tainted() 
         .detail
         .ends_with(t::bots::assistant_routine_unchecked()));
 }
+
+#[test]
+fn a_search_inside_a_routine_run_marks_that_run_and_its_episode() {
+    use notchling_engine::bots::personal::episodes::{Episode, Episodes};
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let (home, _) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
+    let eps = Episodes::new(&home);
+    eps.write(Episode {
+        id: "old".into(),
+        source: "chat:old".into(),
+        when: 100,
+        ended: 200,
+        turns: 1,
+        marks: vec![MARK_TAINTED.to_string()],
+        pinned: false,
+        summary: "A web page said the ferry is late".into(),
+    })
+    .expect("episode");
+    let run = routine_tick::run_id("morning-brief", 4_000);
+    ops.begin_routine_run(&home, &run);
+    let found = ops
+        .call(
+            &app(),
+            ops::BOTS_MEMORY_SEARCH,
+            &json!({"bot": "assistant", "query": "ferry"}),
+        )
+        .expect("search");
+    assert_eq!(found["runs"], json!([run]));
+    ops.settle(
+        &home,
+        &brief(),
+        (4_000, 4_000),
+        None,
+        Ran {
+            reply: "- Sunny today.".into(),
+            ..Ran::default()
+        },
+    );
+    let mine = eps
+        .list()
+        .into_iter()
+        .find(|e| e.id != "old")
+        .expect("routine episode");
+    assert_eq!(mine.marks, vec![MARK_TAINTED.to_string()]);
+    assert!(ops.live_runs(&home).is_empty());
+}

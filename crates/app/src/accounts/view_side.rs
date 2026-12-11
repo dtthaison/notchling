@@ -79,6 +79,14 @@ impl AccountsView {
             a,
         )
         .on_click(cx.listener(|this, _, _, cx| this.show_cost(cx)));
+        let github = sidebar_item(
+            "accounts-filter-github",
+            t::github::app_heading(),
+            0,
+            self.tab == Tab::GitHub,
+            a,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.show_github(None, cx)));
         div()
             .flex_1()
             .min_h(px(0.0))
@@ -91,7 +99,8 @@ impl AccountsView {
                     .p(px(8.0))
                     .border_t(px(1.0))
                     .border_color(hsla(Ink::Hairline.color(a)))
-                    .child(cost),
+                    .child(cost)
+                    .child(github),
             )
             .into_any_element()
     }

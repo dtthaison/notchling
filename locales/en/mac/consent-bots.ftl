@@ -111,3 +111,15 @@ consent-bots-skill-remove = Remove this skill from { $bot }: { $text }
 consent-bots-routine-on = Turn on this routine of { $bot }: { $text }
 # What a request does: an agent asks your personal bot to forget an episode and the chat it came from. $bot is the bot's name, $text the episode's title.
 consent-bots-forget-episode = Make { $bot } forget this: { $text }
+# What a request does: an agent asks your personal bot to forget every memory, episode and note that mentions a topic. $bot is the bot's name, $text the topic.
+consent-bots-forget-about = Make { $bot } forget everything about: { $text }
+# What a request does: an agent asks your personal bot to forget all its memories, episodes and notes. Its soul and grants stay. $bot is the bot's name.
+consent-bots-forget-all = Make { $bot } forget everything. Its soul and grants stay.
+# What a request does: a bot run that read outside text asks to keep a note for the conversation. $bot is the bot's name, $text the note.
+consent-bots-notes = Keep this note for { $bot }'s conversation. It came from a run that read outside text: { $text }
+# Inbox title of a request to forget a topic. $who is the agent asking.
+consent-bots-title-forget-about = { $who } asks your bot to forget a topic
+# Inbox title of a request to forget everything. $who is the agent asking.
+consent-bots-title-forget-all = { $who } asks your bot to forget everything
+# Inbox title of a request to keep a conversation note from a run that read outside text. $who is the agent asking.
+consent-bots-title-notes = { $who } asks your bot to keep a note from outside text

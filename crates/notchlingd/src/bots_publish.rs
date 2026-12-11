@@ -39,7 +39,7 @@ pub trait Keys: Send + Sync {
     ) -> Result<Zeroizing<String>, Failure>;
 }
 
-pub type AppIds = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+pub type AppIds = Arc<dyn Fn(&str) -> Option<crate::github_app_wiring::AppRef> + Send + Sync>;
 
 pub struct VaultKeys {
     vault: Arc<VaultOps>,
@@ -76,7 +76,7 @@ impl Keys for VaultKeys {
         repo: &str,
         action: &str,
     ) -> Result<Zeroizing<String>, Failure> {
-        let id = (self.app_ids)(project).ok_or(Failure::Refused("no_app_id"))?;
+        let app = (self.app_ids)(project).ok_or(Failure::Refused("no_app_id"))?;
         let who = ReleaseFor {
             node_name: word("bots-publish-identity").to_string(),
             job: item.to_string(),
@@ -85,9 +85,9 @@ impl Keys for VaultKeys {
         };
         let key = self
             .vault
-            .release_key(&who, KEY_NAME, &|| Ok(()))
+            .release_key(&who, &app.key, &|| Ok(()))
             .map_err(|e| key_failure(&e))?;
-        AppClient::jwt(&id, &key).map_err(|_| Failure::Refused("key_invalid"))
+        AppClient::jwt(&app.id, &key).map_err(|_| Failure::Refused("key_invalid"))
     }
 }
 

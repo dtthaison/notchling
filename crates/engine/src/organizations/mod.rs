@@ -1,6 +1,7 @@
 pub mod backup;
 mod book;
 pub mod folders;
+pub mod github_app;
 pub mod kinds;
 mod migrate;
 mod preview;
@@ -9,12 +10,14 @@ mod view;
 
 pub use book::{EditError, Organizations};
 pub use folders::FolderMatch;
+pub use github_app::GithubApp;
 pub use kinds::{Kind, FIELD, KINDS};
 pub use migrate::{MigrateError, Report};
 pub use preview::{FolderPreview, Moved, Overlap, Relation};
 pub use record::{
     known_color, normalize_folder, valid_id, Counts, Document, MachineSettings, Organization,
-    Problem, Shadow, COLORS, DEFAULT_COLOR, DOC, NAME_MAX, PERSONAL_ID, PERSONAL_NAME, VERSION,
+    Problem, Shadow, COLORS, DEFAULT_COLOR, DOC, GITHUB_APP_FORGOTTEN, NAME_MAX, PERSONAL_ID,
+    PERSONAL_NAME, VERSION,
 };
 pub use view::{Gap, Resolved, Source, State, View};
 
@@ -24,6 +27,8 @@ mod tests_closed;
 mod tests_colors;
 #[cfg(test)]
 mod tests_folders;
+#[cfg(test)]
+mod tests_github_app;
 #[cfg(test)]
 mod tests_migrate;
 #[cfg(test)]

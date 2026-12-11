@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 pub fn project_folder(cwd: &str) -> String {
     cwd.chars()
@@ -27,6 +27,17 @@ pub fn project_folders(cwd: &str) -> Vec<String> {
 }
 
 pub fn find_transcript(projects_dir: &str, session_id: &str, cwd: &str) -> Option<String> {
+    find_transcript_at(projects_dir, session_id, cwd, Instant::now())
+}
+
+pub const WALK_MISS_TTL: Duration = Duration::from_secs(10);
+
+pub fn find_transcript_at(
+    projects_dir: &str,
+    session_id: &str,
+    cwd: &str,
+    now: Instant,
+) -> Option<String> {
     let file = format!("{session_id}.jsonl");
     for folder in project_folders(cwd) {
         let guess = Path::new(projects_dir).join(folder).join(&file);
@@ -34,16 +45,58 @@ pub fn find_transcript(projects_dir: &str, session_id: &str, cwd: &str) -> Optio
             return Some(guess.to_string_lossy().into_owned());
         }
     }
+    let key = format!("{projects_dir}\n{file}");
+    let walked = walked_cache();
+    let known = walked
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .cloned();
+    match known {
+        Some(Walked::Found(path)) if Path::new(&path).is_file() => return Some(path),
+        Some(Walked::Missed(at)) if now.saturating_duration_since(at) < WALK_MISS_TTL => {
+            return None
+        }
+        _ => {}
+    }
+    WALKS.with(|w| w.set(w.get() + 1));
     let mut dirs: Vec<_> = std::fs::read_dir(projects_dir)
         .ok()?
         .flatten()
         .map(|e| e.path())
         .collect();
     dirs.sort();
-    dirs.into_iter()
+    let found = dirs
+        .into_iter()
         .map(|d| d.join(&file))
         .find(|p| p.is_file())
-        .map(|p| p.to_string_lossy().into_owned())
+        .map(|p| p.to_string_lossy().into_owned());
+    let mut cache = walked.lock().unwrap_or_else(|e| e.into_inner());
+    if cache.len() > 2_000 {
+        cache.clear();
+    }
+    let entry = found.clone().map_or(Walked::Missed(now), Walked::Found);
+    cache.insert(key, entry);
+    found
+}
+
+#[derive(Clone)]
+enum Walked {
+    Found(String),
+    Missed(Instant),
+}
+
+thread_local! {
+    static WALKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+pub fn folder_walks_on_this_thread() -> u64 {
+    WALKS.with(std::cell::Cell::get)
+}
+
+fn walked_cache() -> &'static Mutex<HashMap<String, Walked>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Walked>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 pub fn find_in_folders(projects_dir: &str, ids: &[String], cwds: &[&str]) -> Option<String> {

@@ -57,14 +57,15 @@ fn preview_in_child(
         .ok()?;
     let mut stdin = child.stdin.take()?;
     let input = bytes.to_vec();
-    let writer = std::thread::spawn(move || {
+    std::thread::spawn(move || {
         let _ = stdin.write_all(&input);
     });
     let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
+    let (sent, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut out = Vec::new();
         let _ = (&mut stdout).take(64 * 1024 * 1024).read_to_end(&mut out);
-        out
+        let _ = sent.send(out);
     });
     let start = Instant::now();
     loop {
@@ -80,8 +81,7 @@ fn preview_in_child(
             }
         }
     }
-    let _ = writer.join();
-    let out = reader.join().ok()?;
+    let out = answer.recv_timeout(Duration::from_secs(5)).ok()?;
     thumbs::decode_preview(&out)
 }
 

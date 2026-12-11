@@ -137,6 +137,7 @@ pub mod checks_mistakes_build;
 pub mod checks_mistakes_cli;
 pub mod checks_ops;
 pub mod checks_sets;
+pub mod checks_turn_end;
 pub mod chrome_ops;
 pub mod cited;
 pub mod claude_mcp_cli;
@@ -223,6 +224,7 @@ pub mod commands_bots;
 pub mod commands_checks;
 pub mod commands_claude_mcp;
 pub mod commands_cluster;
+pub mod commands_github;
 mod commands_inbox;
 pub mod commands_jobs;
 pub mod commands_limits;
@@ -302,6 +304,12 @@ pub mod git_targets;
 pub mod git_view;
 pub mod git_work_reads;
 pub mod git_worktrees;
+pub mod github_app_asks;
+pub mod github_app_ops;
+pub mod github_app_receiver;
+pub mod github_app_vault;
+pub mod github_app_wiring;
+pub mod github_cli;
 pub mod grant_broker;
 pub mod grant_calls;
 pub mod grant_janitor;
@@ -886,6 +894,7 @@ pub fn run(command: Command) -> i32 {
         Command::Bot { args } => bots_cli::run(&args),
         Command::Work { args } => work_cli::run(&args),
         Command::Project { args } => project_cli::run(&args),
+        Command::Github { args } => github_cli::run(&args),
         Command::Checks { args } => checks_cli::run(&args),
         Command::Delivery { args } => delivery_cli::run(&args),
         Command::Outputs { args } => outputs_cli::run_list(&args),
