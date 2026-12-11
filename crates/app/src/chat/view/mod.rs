@@ -612,8 +612,8 @@ impl ChatView {
             async {}
         })
         .detach();
-        cx.on_release(|this, _| {
-            this.file_window_closed();
+        cx.on_release(|this, cx| {
+            this.file_window_closed(cx);
             this.save_panels_now();
         })
         .detach();

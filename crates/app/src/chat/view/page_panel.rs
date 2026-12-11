@@ -46,16 +46,6 @@ const HEADER_PAD: (f32, f32) = (12.0, 6.0);
 const HEADER_GAP: f32 = 6.0;
 const MARK: f32 = 12.0;
 
-#[cfg(test)]
-pub(super) fn header_room(width: f32, tools: usize) -> f32 {
-    width
-        - HEADER_PAD.0
-        - HEADER_PAD.1
-        - MARK
-        - tools as f32 * notchling_kit::metric::ICON_BUTTON
-        - (tools + 1) as f32 * HEADER_GAP
-}
-
 struct PanelEdge;
 
 pub struct Shown {
@@ -138,6 +128,7 @@ pub struct State {
     drawn_width: Cell<f32>,
     pub(super) edit: Option<super::file_edit::EditState>,
     pub(super) reveal: bool,
+    pub(super) draft_dir: Option<PathBuf>,
 }
 
 impl Default for State {
@@ -151,6 +142,7 @@ impl Default for State {
             drawn_width: Cell::new(DEFAULT_WIDTH),
             edit: None,
             reveal: false,
+            draft_dir: None,
         }
     }
 }

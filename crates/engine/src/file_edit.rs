@@ -139,7 +139,7 @@ pub fn open(path: &Path) -> Result<Opened, Refused> {
         path: path.to_path_buf(),
         text,
         stamp,
-        secret: is_secret(path),
+        secret: is_secret(path) || is_secret(&real_path(path)),
     })
 }
 
@@ -272,7 +272,15 @@ const DOTS: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2
 
 fn is_armor(line: &str) -> bool {
     let line = line.trim();
-    line.starts_with("-----BEGIN ") || line.starts_with("-----END ")
+    let label = line
+        .strip_prefix("-----BEGIN ")
+        .or_else(|| line.strip_prefix("-----END "))
+        .and_then(|rest| rest.strip_suffix("-----"));
+    label.is_some_and(|label| {
+        label
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == ' ')
+    })
 }
 
 fn key_like(key: &str) -> bool {
@@ -307,7 +315,11 @@ fn mask_line(body: &str, in_block: bool) -> String {
         return DOTS.to_owned();
     }
     if value.trim().is_empty() {
-        body.to_owned()
+        if key.contains(['_', '-', '.']) {
+            body.to_owned()
+        } else {
+            DOTS.to_owned()
+        }
     } else {
         format!("{key}{DOTS}")
     }
@@ -338,6 +350,50 @@ fn mask_text(text: &str, key_file: bool) -> String {
             format!("{shown}{end}")
         })
         .collect()
+}
+
+pub fn draft_path(data_dir: &Path, file: &Path) -> PathBuf {
+    let real = real_path(file);
+    let hash = hash_of(real.as_os_str().as_encoded_bytes());
+    let id: String = hash[..16].iter().map(|b| format!("{b:02x}")).collect();
+    data_dir.join("file-drafts").join(format!("{id}.json"))
+}
+
+pub fn save_draft(data_dir: &Path, file: &Path, text: &str) -> Result<(), Failed> {
+    let path = draft_path(data_dir, file);
+    let folder = path.parent().ok_or(Failed::NoFolder)?;
+    fs::create_dir_all(folder).map_err(Failed::io)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(folder, fs::Permissions::from_mode(0o700));
+    }
+    let body = serde_json::json!({
+        "path": real_path(file).to_string_lossy(),
+        "text": text,
+    })
+    .to_string();
+    let temp = temp_beside(&path).ok_or(Failed::NoFolder)?;
+    let written = write_temp(&temp, &path, &body, None)
+        .and_then(|()| fs::rename(&temp, &path).map_err(Failed::io));
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    written
+}
+
+pub fn load_draft(data_dir: &Path, file: &Path) -> Option<String> {
+    let body = fs::read_to_string(draft_path(data_dir, file)).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&body).ok()?;
+    let real = real_path(file);
+    if value.get("path")?.as_str()? != real.to_string_lossy() {
+        return None;
+    }
+    value.get("text")?.as_str().map(str::to_owned)
+}
+
+pub fn drop_draft(data_dir: &Path, file: &Path) {
+    let _ = fs::remove_file(draft_path(data_dir, file));
 }
 
 #[cfg(test)]

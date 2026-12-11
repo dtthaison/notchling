@@ -38,7 +38,7 @@ pub enum Leave {
     Show(Opens, String),
     Close,
     Done,
-    Ask(PathBuf, String),
+    Ask(PathBuf, String, bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +57,7 @@ pub struct EditState {
     pub note: Note,
     pub consents: Vec<String>,
     pub leaving: Option<Leave>,
+    pub draft: Option<String>,
 }
 
 impl EditState {
@@ -142,6 +143,7 @@ impl ChatView {
         &mut self,
         path: PathBuf,
         consent: String,
+        secret: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -154,6 +156,7 @@ impl ChatView {
             AskStep::Join => {
                 if let Some(edit) = self.page.edit.as_mut() {
                     join_consent(&mut edit.consents, consent);
+                    edit.secret |= secret;
                     edit.leaving = None;
                     let shown = edit.path.clone();
                     if self.shown_file_path().as_deref() != Some(shown.as_path()) {
@@ -163,11 +166,11 @@ impl ChatView {
                 cx.notify();
             }
             AskStep::Prompt => {
-                self.file_may_leave(Leave::Ask(path, consent), cx);
+                self.file_may_leave(Leave::Ask(path, consent, secret), cx);
             }
             AskStep::Open => {
                 self.show_page(Opens::File(path.clone()), "", window, cx);
-                self.file_edit_path(path, Some(consent), window, cx);
+                self.file_edit_path(path, Some(consent), secret, window, cx);
             }
         }
     }
@@ -189,7 +192,7 @@ impl ChatView {
             Leave::Show(opens, url) => self.show_page(opens, &url, window, cx),
             Leave::Close => self.close_page(cx),
             Leave::Done => self.file_end_edit(cx),
-            Leave::Ask(path, consent) => self.edit_asked(path, consent, window, cx),
+            Leave::Ask(path, consent, secret) => self.edit_asked(path, consent, secret, window, cx),
         }
     }
 
@@ -226,25 +229,72 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn file_window_closed(&mut self) {
-        if let Some(edit) = self.page.edit.take() {
-            for id in edit.consents {
-                self.file_report_edit(id, false);
+    pub(super) fn file_window_closed(&mut self, cx: &gpui::App) {
+        let Some(edit) = self.page.edit.take() else {
+            return;
+        };
+        if edit.unsaved(cx) {
+            if let Some(dir) = self.file_drafts_dir() {
+                let _ = file_edit::save_draft(&dir, &edit.path, edit.editor.read(cx).text());
             }
         }
+        for id in edit.consents {
+            self.file_report_edit(id, false);
+        }
+    }
+
+    fn file_drafts_dir(&self) -> Option<PathBuf> {
+        self.page.draft_dir.clone().or_else(|| {
+            self.root
+                .fixture
+                .is_none()
+                .then(|| self.root.data_dir.clone())
+        })
+    }
+
+    fn file_drop_draft(&self, path: &Path) {
+        if let Some(dir) = self.file_drafts_dir() {
+            file_edit::drop_draft(&dir, path);
+        }
+    }
+
+    fn file_restore_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.page.edit.as_mut() else {
+            return;
+        };
+        let Some(text) = edit.draft.take() else {
+            return;
+        };
+        edit.editor
+            .update(cx, |editor, cx| editor.set_text(&text, cx));
+        edit.editor.read(cx).focus(window);
+        let path = edit.path.clone();
+        self.file_drop_draft(&path);
+        cx.notify();
+    }
+
+    fn file_discard_draft(&mut self, cx: &mut Context<Self>) {
+        let Some(edit) = self.page.edit.as_mut() else {
+            return;
+        };
+        edit.draft = None;
+        let path = edit.path.clone();
+        self.file_drop_draft(&path);
+        cx.notify();
     }
 
     pub(super) fn file_start_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.shown_file_path() else {
             return;
         };
-        self.file_edit_path(path, None, window, cx);
+        self.file_edit_path(path, None, false, window, cx);
     }
 
     pub(super) fn file_edit_path(
         &mut self,
         path: PathBuf,
         consent: Option<String>,
+        secret: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -264,7 +314,14 @@ impl ChatView {
                 self.file_report_edit(id, false);
             }
         }
-        let secret = opened.secret;
+        let secret = opened.secret || secret;
+        let draft = self
+            .file_drafts_dir()
+            .and_then(|dir| file_edit::load_draft(&dir, &path));
+        if draft.as_deref() == Some(opened.text.as_str()) {
+            self.file_drop_draft(&path);
+        }
+        let draft = draft.filter(|text| *text != opened.text);
         let editor = cx.new(|cx| TextEditor::new("", MIN_ROWS, cx).newline_on_enter());
         editor.update(cx, |editor, cx| editor.set_text(&opened.text, cx));
         if !values_hidden(secret, self.page.reveal) {
@@ -279,6 +336,7 @@ impl ChatView {
             note: Note::None,
             consents: consent.into_iter().collect(),
             leaving: None,
+            draft,
         });
         cx.notify();
     }
@@ -294,9 +352,11 @@ impl ChatView {
                 edit.stamp = stamp;
                 edit.original = text;
                 edit.note = Note::Saved;
+                edit.draft = None;
                 for id in std::mem::take(&mut edit.consents) {
                     self.file_report_edit(id, true);
                 }
+                self.file_drop_draft(&path);
                 self.refresh_file(cx);
             }
             Ok(Saved::ChangedOutside) => edit.note = Note::Changed,
@@ -379,6 +439,9 @@ fn note_line(edit: &EditState, a: Appearance, cx: &mut Context<ChatView>) -> Opt
     let text = |words: &str, ink: Ink| label(words, TypeRole::Meta, ink, a).into_any_element();
     if edit.leaving.is_some() {
         return Some(leave_prompt(a, cx));
+    }
+    if edit.draft.is_some() {
+        return Some(draft_prompt(a, cx));
     }
     match &edit.note {
         Note::Changed => Some(
@@ -499,6 +562,48 @@ pub fn header_tools(
     HeaderTools { secret, tools }
 }
 
+fn draft_prompt(a: Appearance, cx: &mut Context<ChatView>) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(px(8.0))
+        .child(label(
+            t::chat::panel_edit_draft(),
+            TypeRole::Meta,
+            Ink::Needs,
+            a,
+        ))
+        .child(
+            div()
+                .flex()
+                .gap(px(8.0))
+                .child(
+                    button(
+                        "file-edit-draft-restore",
+                        t::chat::panel_edit_draft_restore(),
+                        ButtonKind::Primary,
+                        PartState::Rest,
+                        a,
+                    )
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.file_restore_draft(window, cx)),
+                    ),
+                )
+                .child(
+                    button(
+                        "file-edit-draft-discard",
+                        t::chat::panel_edit_leave_discard(),
+                        ButtonKind::Secondary,
+                        PartState::Rest,
+                        a,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.file_discard_draft(cx))),
+                ),
+        )
+        .into_any_element()
+}
+
 fn leave_prompt(a: Appearance, cx: &mut Context<ChatView>) -> AnyElement {
     let choice = |id: &'static str, words: &'static str, kind: ButtonKind| {
         button(id, words, kind, PartState::Rest, a)
@@ -610,3 +715,7 @@ pub fn body(
 #[cfg(test)]
 #[path = "file_edit_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "file_edit_flow_tests.rs"]
+mod flow_tests;

@@ -339,6 +339,7 @@ pub fn item(row: &Consent, raised_ms: i64) -> Item {
     }
     if row.kind == FILE_EDIT {
         open["file_edit"] = json!(row.target);
+        open["file_edit_secret"] = json!(row.change.get("secret") == Some(&Value::Bool(true)));
     }
     if is_work_kind(&row.kind) {
         for (from, to) in [("item", "workItem"), ("project", "project")] {

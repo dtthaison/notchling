@@ -131,11 +131,11 @@ fn a_secret_file_opens_marked_secret() {
 
 #[test]
 fn masking_hides_values_and_keeps_keys_and_comments() {
-    let text = "# a note\nAPI_KEY=fixture-value\nEMPTY=\n\nhost: fixture.example\nloose\r\n";
+    let text = "# a note\nAPI_KEY=fixture-value\nNO_VALUE=\nQKFTRTY0ZML4=\n\nhost: fixture.example\nloose\r\n";
     let masked = mask_values(text);
     assert_eq!(
         masked,
-        "# a note\nAPI_KEY=••••••••\nEMPTY=\n\nhost:••••••••\n••••••••\r\n"
+        "# a note\nAPI_KEY=••••••••\nNO_VALUE=\n••••••••\n\nhost:••••••••\n••••••••\r\n"
     );
     assert!(!masked.contains("fixture"));
 }
@@ -154,10 +154,60 @@ fn key_bodies_are_masked_whole_even_when_a_line_ends_in_padding() {
     let shown = masked(Path::new(".env"), env);
     assert_eq!(
         shown,
-        "API_KEY=••••••••\n••••••••\n••••••••\nEMPTY=\n-----BEGIN CERT-----\n••••••••\n-----END CERT-----\nNEXT=••••••••\n"
+        "API_KEY=••••••••\n••••••••\n••••••••\n••••••••\n-----BEGIN CERT-----\n••••••••\n-----END CERT-----\nNEXT=••••••••\n"
     );
     assert!(!shown.to_ascii_lowercase().contains("fixture"));
     assert!(!shown.contains("Zml4"));
+}
+
+#[test]
+fn an_armor_line_carrying_key_text_is_masked() {
+    let text = "-----BEGIN PRIVATE KEY-----QkFTRTY0Zml4dHVyZQ\n-----BEGIN CERT----- Zml4dHVyZQ\n-----END RSA PRIVATE KEY-----\n";
+    let shown = masked(Path::new(".env"), text);
+    assert_eq!(shown, "••••••••\n••••••••\n-----END RSA PRIVATE KEY-----\n");
+    assert!(!shown.contains("Zml4"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_with_a_secret_name_to_a_plain_target_opens_secret() {
+    let dir = folder("secret-link");
+    let real = dir.join("prod.txt");
+    fs::write(&real, "A=1\n").unwrap();
+    let link = dir.join(".env");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    assert!(open(&link).unwrap().secret);
+    assert!(!open(&real).unwrap().secret);
+    let named = dir.join("notes.txt");
+    let key = dir.join("id_rsa");
+    fs::write(&key, "k\n").unwrap();
+    std::os::unix::fs::symlink(&key, &named).unwrap();
+    assert!(open(&named).unwrap().secret);
+}
+
+#[test]
+fn a_draft_lives_in_the_data_folder_and_never_beside_the_file() {
+    let dir = folder("draft");
+    let work = dir.join("work");
+    let data = dir.join("data");
+    fs::create_dir_all(&work).unwrap();
+    let file = work.join(".env");
+    fs::write(&file, "A=1\n").unwrap();
+    assert_eq!(load_draft(&data, &file), None);
+    save_draft(&data, &file, "A=2\n").unwrap();
+    assert_eq!(load_draft(&data, &file).as_deref(), Some("A=2\n"));
+    assert_eq!(fs::read_dir(&work).unwrap().count(), 1);
+    let path = draft_path(&data, &file);
+    assert!(path.starts_with(&data));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    assert_eq!(load_draft(&data, &work.join("other.env")), None);
+    drop_draft(&data, &file);
+    assert_eq!(load_draft(&data, &file), None);
 }
 
 #[cfg(unix)]

@@ -187,6 +187,33 @@ fn files_the_editor_cannot_take_are_refused() {
 }
 
 #[test]
+fn a_secret_name_linked_to_a_plain_target_stays_secret() {
+    let r = rig("secret-link");
+    std::fs::create_dir_all(r.folder.join("config")).ok();
+    let real = r.folder.join("config/prod.txt");
+    std::fs::write(&real, format!("TOKEN={VALUE}\n")).ok();
+    let link = r.folder.join(".env.prod");
+    std::os::unix::fs::symlink(&real, &link).ok();
+    let reply = r
+        .ask(json!({"path": link.display().to_string(), "reason": "set the token"}))
+        .expect("ask");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.target, real.display().to_string());
+    assert_eq!(row.change["secret"], true);
+    let item = item_for(&r.inbox, &id);
+    assert_eq!(item["open"]["file_edit_secret"], true);
+    let plain = r
+        .ask(json!({"path": real.display().to_string(), "reason": "plain", "key": "plain"}))
+        .expect("ask");
+    let plain_id = plain["request"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        r.consent.get_row(&plain_id).unwrap().change["secret"],
+        false
+    );
+}
+
+#[test]
 fn the_card_names_the_resolved_path_and_whether_it_is_outside() {
     let r = rig("resolved");
     std::fs::create_dir_all(r.folder.join("sub")).ok();

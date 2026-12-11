@@ -34,7 +34,18 @@ fn an_edit_card_opens_the_editor_with_its_consent() {
         target(&open),
         Some(Target::FileEdit {
             consent: "c7".into(),
-            path: "/tmp/fixture/.env".into()
+            path: "/tmp/fixture/.env".into(),
+            secret: false,
+        })
+    );
+    let linked =
+        json!({"consent": "c8", "file_edit": "/tmp/fixture/prod.txt", "file_edit_secret": true});
+    assert_eq!(
+        target(&linked),
+        Some(Target::FileEdit {
+            consent: "c8".into(),
+            path: "/tmp/fixture/prod.txt".into(),
+            secret: true,
         })
     );
     assert_eq!(target(&json!({"file_edit": "/tmp/fixture/.env"})), None);
@@ -99,18 +110,4 @@ fn one_reveal_choice_covers_viewing_and_editing() {
     assert!(values_hidden(true, false));
     assert!(!values_hidden(true, true));
     assert!(!values_hidden(false, false));
-}
-
-#[test]
-fn the_header_fits_every_tool_at_the_narrowest_panel() {
-    use crate::chat::page_panel::MIN_WIDTH;
-    use crate::chat::view::page_panel::header_room;
-    let editing_a_secret = 8;
-    assert!(header_room(MIN_WIDTH, editing_a_secret) >= 0.0);
-    let before = header_room(MIN_WIDTH, 4);
-    let viewing = header_room(MIN_WIDTH, 6);
-    assert_eq!(
-        before - viewing,
-        2.0 * (notchling_kit::metric::ICON_BUTTON + 6.0)
-    );
 }

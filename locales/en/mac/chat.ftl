@@ -918,6 +918,8 @@ chat-panel-edit-leave = This file has changes you haven't saved.
 chat-panel-edit-leave-save = Save
 chat-panel-edit-leave-discard = Discard
 chat-panel-edit-leave-keep = Keep Editing
+chat-panel-edit-draft = You have changes to this file from when Chat was closed.
+chat-panel-edit-draft-restore = Restore
 chat-panel-drop-open = Drop to Open
 chat-panel-drop-folder = Folders can't be opened here. Drop a file.
 # $line and $column say where the JSON stops making sense.

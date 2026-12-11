@@ -24,7 +24,7 @@ fn bad(text: &str, reason: &str) -> ApiError {
     ApiError::bad_request(text.to_string()).with_reason(reason)
 }
 
-pub fn checked_path(args: &Value) -> Result<PathBuf, ApiError> {
+pub fn checked_path(args: &Value) -> Result<(PathBuf, bool), ApiError> {
     let path = args
         .get("path")
         .and_then(Value::as_str)
@@ -35,9 +35,10 @@ pub fn checked_path(args: &Value) -> Result<PathBuf, ApiError> {
     if !path.is_absolute() {
         return Err(bad(USAGE, "usage"));
     }
-    let path = std::fs::canonicalize(&path).map_err(|_| not_editable())?;
-    editable(&path)?;
-    Ok(path)
+    let real = std::fs::canonicalize(&path).map_err(|_| not_editable())?;
+    editable(&real)?;
+    let secret = file_edit::is_secret(&path) || file_edit::is_secret(&real);
+    Ok((real, secret))
 }
 
 fn not_editable() -> ApiError {
@@ -71,7 +72,7 @@ impl FileAsks {
     fn request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
         session_of(&who)?;
-        let path = checked_path(args)?;
+        let (path, secret) = checked_path(args)?;
         let (reason, expires_in_ms, key) = options(args);
         if reason.as_deref().is_none_or(|r| r.trim().is_empty()) {
             return Err(bad(NO_REASON, "no_reason"));
@@ -97,7 +98,7 @@ impl FileAsks {
             change: json!({
                 "action": "edit",
                 "path": shown_path,
-                "secret": file_edit::is_secret(&path),
+                "secret": secret,
                 "outside": outside(&path, who.folder.as_deref()),
             }),
             facts: json!([]),
