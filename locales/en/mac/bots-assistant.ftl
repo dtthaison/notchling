@@ -271,6 +271,12 @@ bots-assistant-media-ids = media is a list of media ids
 bots-assistant-media-kind-usage = kind is image, audio, video or file
 # Refused when a bot already keeps as many pages as it may. $count is the most it keeps.
 bots-assistant-pages-full = This bot keeps { $count } pages already. Remove one first.
+
+# Refused when the bot's pages already hold as much media as they may. $mb is that amount in megabytes, like 256.
+bots-assistant-pages-hold-full = Pages may hold at most { $mb } MB of media. Remove a page first.
+
+# Names a page on the card that asks to delete it. $title is the page's title.
+bots-assistant-page-named = Page: { $title }
 # The line under a local page's title. $bot is the bot's title, like Assistant.
 bots-assistant-page-made-by = Made by { $bot }
 # The bot refused to give an agent a private media item; the owner can fetch it.

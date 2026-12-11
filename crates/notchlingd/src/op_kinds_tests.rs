@@ -195,6 +195,7 @@ const OWN_QUIET: &[&str] = &[
 const NEVER_QUIET: &[&str] = &[
     ops::BOTS_MEDIA_PIN,
     ops::BOTS_MEDIA_REMOVE,
+    ops::BOTS_PAGE_REMOVE,
     ops::BOTS_MEDIA_PUT,
     ops::BOTS_PAGE_MAKE,
     ops::BOTS_SKILL_PREVIEW,

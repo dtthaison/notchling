@@ -39,11 +39,13 @@ pub enum PageError {
     TooManyMedia,
     NotFound,
     Full,
+    HoldsFull(u64),
     Media(MediaError),
 }
 
 pub const MAX_PAGES: usize = 100;
 pub const MAX_PAGES_BYTES: u64 = 256 * 1024 * 1024;
+pub const HOLD_SHARE: u64 = 4;
 
 pub fn page_id_ok(id: &str) -> bool {
     id.len() <= 32 && id.starts_with('p') && id.bytes().all(|b| b.is_ascii_alphanumeric())
@@ -57,6 +59,7 @@ impl PageError {
             PageError::TooManyMedia => "page_too_many_media",
             PageError::NotFound => "page_not_found",
             PageError::Full => "pages_full",
+            PageError::HoldsFull(_) => "pages_hold_full",
             PageError::Media(e) => e.code(),
         }
     }
@@ -237,6 +240,21 @@ impl Pages {
         &self.rows
     }
 
+    pub fn held_bytes(&self, store: &MediaStore, more: &[String]) -> u64 {
+        let mut ids: Vec<&str> = self
+            .rows
+            .iter()
+            .flat_map(|r| r.media.iter().map(String::as_str))
+            .chain(more.iter().map(String::as_str))
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.iter()
+            .filter_map(|id| store.get(id))
+            .map(|i| i.size)
+            .sum()
+    }
+
     pub fn get(&self, id: &str) -> Option<&PageRow> {
         self.rows.iter().find(|r| r.id == id)
     }
@@ -283,9 +301,15 @@ impl Pages {
             .iter()
             .map(|id| figure(store, id))
             .collect::<Result<Vec<_>, _>>()?;
+        if self.held_bytes(store, req.media) > store.max_bytes() / HOLD_SHARE {
+            return Err(PageError::HoldsFull(store.max_bytes() / HOLD_SHARE));
+        }
         let html = render(&title, req.body, &figures, labels);
         let sha = hex(&Sha256::digest(html.as_bytes()));
-        let id = format!("p{}{}", &sha[..8], self.rows.len() + 1);
+        let id = (self.rows.len() + 1..)
+            .map(|n| format!("p{}{n}", &sha[..8]))
+            .find(|id| self.get(id).is_none() && !self.dir.join(format!("{id}.html")).exists())
+            .ok_or(PageError::Full)?;
         write_atomic(&self.dir.join(format!("{id}.html")), html.as_bytes())?;
         for m in req.media {
             store.hold(m, &format!("page:{id}"))?;

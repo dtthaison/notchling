@@ -292,6 +292,109 @@ fn the_phone_reads_media_through_the_bridge_in_parts() {
 }
 
 #[test]
+fn puts_from_many_threads_at_once_all_land_in_the_rows() {
+    let r = root();
+    let ops = mine(&r.0);
+    let dir = r.0.clone();
+    let handles: Vec<_> = (0..8)
+        .map(|n| {
+            let ops = ops.clone();
+            let dir = dir.clone();
+            std::thread::spawn(move || {
+                give(
+                    &ops,
+                    &dir,
+                    &format!("f{n}.txt"),
+                    format!("file number {n}").as_bytes(),
+                )
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().expect("thread");
+    }
+    let listed = ops
+        .call(&app(), ops::BOTS_MEDIA_LIST, &json!({"bot": "assistant"}))
+        .expect("list");
+    assert_eq!(listed["items"].as_array().map(Vec::len), Some(8));
+    assert_eq!(
+        super::media_ops::with_media_lock(|| super::media_ops::with_media_lock(|| 7)),
+        7
+    );
+}
+
+#[test]
+fn an_agents_page_remove_asks_on_a_card_and_lets_go_of_its_media() {
+    let r = root();
+    let cards = personal_cards("page-remove");
+    let ops = mine(&r.0);
+    ops.bind_consent(cards.consent.clone());
+    let made = ops
+        .call(
+            &app(),
+            ops::BOTS_PAGE_MAKE,
+            &json!({"bot": "assistant", "title": "Brief", "body": "x"}),
+        )
+        .expect("page");
+    let id = made["page"]["id"].as_str().expect("id").to_string();
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_PAGE_REMOVE,
+            &json!({"bot": "assistant", "id": id}),
+        )
+        .expect("card");
+    assert_eq!(opened["applied"], false);
+    allow(&ops, &cards.consent, &opened["card"]).expect("applied");
+    let pages = ops
+        .call(&app(), ops::BOTS_PAGES, &json!({"bot": "assistant"}))
+        .expect("pages");
+    assert_eq!(pages["pages"], json!([]));
+    let missing = ops
+        .call(
+            &app(),
+            ops::BOTS_PAGE_REMOVE,
+            &json!({"bot": "assistant", "id": id}),
+        )
+        .expect_err("gone");
+    assert_eq!(reason(&missing), Some("page_not_found"));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_thumbnail_child_runs_under_cpu_and_memory_limits() {
+    let out = super::media_ops::limited(&mut std::process::Command::new("/bin/sh"))
+        .args(["-c", "ulimit -t; ulimit -d"])
+        .output()
+        .expect("sh");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], super::media_ops::CHILD_CPU_SECONDS.to_string());
+    if cfg!(target_os = "linux") {
+        assert_eq!(
+            lines[1],
+            (super::media_ops::CHILD_MEMORY_BYTES / 1024).to_string()
+        );
+    }
+}
+
+#[test]
+fn the_phone_bridge_reads_as_the_app_and_sees_private_media() {
+    assert_eq!(crate::bridge_backend::bridge_caller().tier, Tier::App);
+    let r = root();
+    let ops = mine(&r.0);
+    let item = give(&ops, &r.0, "secret.txt", b"owner only");
+    assert_eq!(item["private"], true);
+    let part = crate::bridge_bots::call(
+        Some(&ops),
+        "media.get",
+        &json!({"bot": "assistant", "mediaId": item["id"], "offset": 0, "length": 64}),
+    )
+    .expect("phone reads private media");
+    assert_eq!(part["eof"], true);
+}
+
+#[test]
 fn the_bots_loop_sweeps_old_media_and_keeps_what_is_pinned() {
     use notchling_engine::bots::personal::media::{DAY_MS, KEEP_DAYS};
     let r = root();
@@ -308,6 +411,8 @@ fn the_bots_loop_sweeps_old_media_and_keeps_what_is_pinned() {
     let (spawn, _) = held();
     let off = ops_on(&r.0, false, spawn);
     assert!(off.media_sweep(later).is_empty());
+    let wire = include_str!("bots_personal_wire.rs");
+    assert!(wire.contains("bots.add_sweep(Arc::new(crate::bots_personal_ops::MediaSweep("));
     let gone = ops.media_sweep(later);
     assert_eq!(gone, vec![old["id"].as_str().expect("id").to_string()]);
     let listed = ops

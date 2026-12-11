@@ -24,6 +24,7 @@ const ID_USAGE: &str = "takes {\"bot\": text, \"id\": media id, \"organization\"
 const READ_USAGE: &str = "bots.media.read takes {\"bot\": text, \"id\": media id, \"offset\": bytes?, \"length\": bytes (at most 262144), \"organization\": text?}";
 const PUT_USAGE: &str = "bots.media.put takes {\"bot\": text, \"path\": absolute file path, \"caption\": text?, \"private\": bool?, \"organization\": text?}";
 const PAGE_USAGE: &str = "bots.page.make takes {\"bot\": text, \"title\": text, \"body\": text, \"media\": [media id]?, \"output\": text?, \"organization\": text?}";
+const PAGE_REMOVE_USAGE: &str = "bots.page.remove takes {\"bot\": text, \"id\": page id, \"sha256\": text?, \"organization\": text?}";
 
 const THUMB_DEADLINE: Duration = Duration::from_secs(20);
 const MEDIA_PER_MESSAGE: usize = 10;
@@ -53,7 +54,7 @@ fn preview_in_child(
     if bytes.len() as u64 > thumbs::CHILD_MAX_INPUT {
         return None;
     }
-    let mut child = Command::new(exe)
+    let mut child = limited(&mut Command::new(exe))
         .args([thumbs::CHILD_ARG, kind.as_str(), mime])
         .env_clear()
         .stdin(Stdio::piped())
@@ -129,9 +130,10 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         | ops::BOTS_MEDIA_THUMB
         | ops::BOTS_PAGES => Some(OpSpec::AGENT_READ),
         ops::BOTS_GENERATORS => Some(OpSpec::AGENT_READ),
-        ops::BOTS_MEDIA_PIN | ops::BOTS_PAGE_MAKE | ops::BOTS_MEDIA_REMOVE => {
-            Some(OpSpec::AGENT_ACTS)
-        }
+        ops::BOTS_MEDIA_PIN
+        | ops::BOTS_PAGE_MAKE
+        | ops::BOTS_MEDIA_REMOVE
+        | ops::BOTS_PAGE_REMOVE => Some(OpSpec::AGENT_ACTS),
         ops::BOTS_MEDIA_PUT => Some(OpSpec::APP),
         _ => None,
     }
@@ -151,6 +153,11 @@ fn page_refused(e: &PageError) -> ApiError {
             &pages::MAX_PAGES.to_string(),
         ))
         .with_reason(e.code()),
+        PageError::HoldsFull(max) => bad(&t::bots::assistant_pages_hold_full(
+            &(max / 1_000_000).to_string(),
+        ))
+        .with_reason(e.code()),
+        PageError::NotFound => bad(PAGE_REMOVE_USAGE).with_reason(e.code()),
         _ => bad(PAGE_USAGE).with_reason(e.code()),
     }
 }
@@ -206,12 +213,61 @@ fn b64(bytes: &[u8]) -> String {
     notchling_engine::bots::personal::media::to_base64(bytes)
 }
 
+pub(crate) const CHILD_CPU_SECONDS: u64 = 15;
+pub(crate) const CHILD_MEMORY_BYTES: u64 = 2 << 30;
+
+pub(crate) fn limited(cmd: &mut Command) -> &mut Command {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let cap = |n: u64| libc::rlimit {
+            rlim_cur: n as libc::rlim_t,
+            rlim_max: n as libc::rlim_t,
+        };
+        let cpu = cap(CHILD_CPU_SECONDS);
+        let memory = cap(CHILD_MEMORY_BYTES);
+        unsafe {
+            cmd.pre_exec(move || {
+                libc::setrlimit(libc::RLIMIT_CPU, &cpu);
+                libc::setrlimit(libc::RLIMIT_DATA, &memory);
+                libc::setrlimit(libc::RLIMIT_AS, &memory);
+                Ok(())
+            });
+        }
+    }
+    cmd
+}
+
 pub struct MediaSweep(pub std::sync::Arc<PersonalOps>);
 
 impl crate::bots_loop::Sweep for MediaSweep {
     fn sweep(&self, now_ms: i64) {
         let _ = self.0.media_sweep(now_ms);
     }
+}
+
+static MEDIA_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+thread_local! {
+    static MEDIA_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+struct Unheld;
+
+impl Drop for Unheld {
+    fn drop(&mut self) {
+        MEDIA_HELD.with(|h| h.set(false));
+    }
+}
+
+pub(crate) fn with_media_lock<T>(f: impl FnOnce() -> T) -> T {
+    if MEDIA_HELD.with(std::cell::Cell::get) {
+        return f();
+    }
+    let _guard = MEDIA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    MEDIA_HELD.with(|h| h.set(true));
+    let _unheld = Unheld;
+    f()
 }
 
 impl PersonalOps {
@@ -222,13 +278,24 @@ impl PersonalOps {
         let Ok(all) = notchling_engine::bots::personal::list(&self.store, &self.data) else {
             return Vec::new();
         };
-        all.bots
-            .iter()
-            .flat_map(|(home, _)| self.media_of(home).sweep(now).unwrap_or_default())
-            .collect()
+        with_media_lock(|| {
+            all.bots
+                .iter()
+                .flat_map(|(home, _)| self.media_of(home).sweep(now).unwrap_or_default())
+                .collect()
+        })
     }
 
     pub(super) fn call_media(
+        &self,
+        caller: &Caller,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
+        with_media_lock(|| self.call_media_locked(caller, op, args))
+    }
+
+    fn call_media_locked(
         &self,
         caller: &Caller,
         op: &str,
@@ -243,6 +310,7 @@ impl PersonalOps {
             ops::BOTS_MEDIA_PUT => self.media_put(caller, args),
             ops::BOTS_PAGE_MAKE => self.page_make(caller, args),
             ops::BOTS_PAGES => self.pages_list(caller, args),
+            ops::BOTS_PAGE_REMOVE => self.page_remove(caller, args),
             ops::BOTS_MEDIA_REMOVE => self.media_remove(caller, args),
             ops::BOTS_GENERATORS => self.generators(caller, args),
             _ => Err(bad("unknown op")),
@@ -462,6 +530,44 @@ impl PersonalOps {
             .set_preview(&done.item.id, &preview)
             .unwrap_or(done.item);
         Ok(json!({"item": item_value(&item), "evicted": done.evicted}))
+    }
+
+    fn page_remove(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
+        let id = text_of(args, "id").ok_or_else(|| bad(PAGE_REMOVE_USAGE))?;
+        let mut pages = Pages::open(pages::pages_dir(
+            &self.data,
+            home.organization(),
+            home.bot(),
+        ));
+        let row = pages
+            .get(id)
+            .cloned()
+            .ok_or_else(|| page_refused(&PageError::NotFound))?;
+        if caller.tier != Tier::App {
+            self.switch.check()?;
+            let apply = json!({"op": ops::BOTS_PAGE_REMOVE, "args": {
+                "bot": home.bot(), "organization": home.organization(), "id": row.id,
+                "sha256": row.sha256}});
+            let card = self.card(
+                caller,
+                args,
+                BotChangeAction::MediaRemove,
+                (home.organization(), home.bot()),
+                apply.clone(),
+                apply,
+                &t::bots::assistant_page_named(&row.title),
+            )?;
+            return Ok(json!({"applied": false, "card": shown(self.consent()?, &card)}));
+        }
+        if text_of(args, "sha256").is_some_and(|sha| sha != row.sha256) {
+            return Err(page_refused(&PageError::NotFound));
+        }
+        let mut store = self.media_of(&home);
+        let gone = pages
+            .remove(&mut store, &row.id)
+            .map_err(|e| page_refused(&e))?;
+        Ok(json!({"applied": true, "page": gone}))
     }
 
     fn pages_list(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

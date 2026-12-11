@@ -341,6 +341,7 @@ pub mod ops {
     pub const BOTS_GENERATORS: &str = "bots.generators";
     pub const BOTS_PAGE_MAKE: &str = "bots.page.make";
     pub const BOTS_PAGES: &str = "bots.pages";
+    pub const BOTS_PAGE_REMOVE: &str = "bots.page.remove";
     pub const BOTS_MEMORY_SEARCH: &str = "bots.memory.search";
     pub const BOTS_MEMORY_REBUILD: &str = "bots.memory.rebuild";
     pub const BOTS_MEMORY_NOTES: &str = "bots.memory.notes";

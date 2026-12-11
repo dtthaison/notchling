@@ -129,6 +129,9 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--body-file <file>]", "")
             .sub("[--media <id,id>]", "--media m1")
             .parse_only(MEDIA),
+        personal(ex(GENERAL, "bot page remove <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<id>", "p1")
+            .parse_only("it needs a page, which only a bot run or the owner makes"),
         personal(ex(GENERAL, "bot soul propose <bot> --file <SOUL.md> [--org <organization>] [--json] [--socket <path>]"))
             .sub("<SOUL.md>", "SOUL.md")
             .parse_only("it needs a changed SOUL.md file beside the agent"),

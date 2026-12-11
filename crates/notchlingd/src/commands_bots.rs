@@ -862,6 +862,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "bot page remove",
+        "notchling bot page remove <bot> <id> [--org <organization>] [--json] [--socket <path>]",
+        "delete a local page a personal bot made and let go of its media; from an agent it asks on a card",
+        &[with_switch(acts("bots.page.remove"), "bots")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
+    row(
         "bot skills",
         "notchling bot skills <bot> [--org <organization>] [--json] [--socket <path>]",
         "a personal bot's skills with where each came from, whether the original changed, and the index the bot sees",

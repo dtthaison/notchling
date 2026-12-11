@@ -365,6 +365,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::BOTS_PAGES, Home::Quiet),
     (ops::BOTS_MEDIA_PIN, Home::Called),
     (ops::BOTS_MEDIA_REMOVE, Home::Called),
+    (ops::BOTS_PAGE_REMOVE, Home::Called),
     (ops::BOTS_MEDIA_PUT, Home::Called),
     (ops::BOTS_PAGE_MAKE, Home::Called),
     (ops::BOTS_MEMORY_SEARCH, Home::Quiet),

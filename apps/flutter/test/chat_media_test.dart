@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -118,8 +119,42 @@ void main() {
     final File done = await downloads.download(m, flaky);
     expect(done.readAsBytesSync(), file);
     expect(asked, <int>[0, 4, 8, 12]);
-    await downloads.done(done);
+    await downloads.release(m, done: done);
     expect(await downloads.held(m), 0);
+  });
+
+  test('two tiles share one download and the file stays until both let go', () async {
+    const MediaRef m = MediaRef(id: 'm7', kind: 'image', mime: 'image/png', size: 16, name: 'a.png', bot: 'assistant');
+    final MediaDownloads downloads = MediaDownloads(() => null, parts: () async => tmp);
+    final List<int> asked = <int>[];
+    final Future<File> one = downloads.fetch(m, server(file, asked: asked));
+    final Future<File> two = downloads.fetch(m, server(file, asked: asked));
+    final File a = await one;
+    final File b = await two;
+    expect(a.path, b.path);
+    expect(asked, <int>[0, 4, 8, 12]);
+    await downloads.release(m, done: a);
+    expect(b.readAsBytesSync(), file);
+    await downloads.release(m, done: b);
+    expect(b.existsSync(), isFalse);
+  });
+
+  test('a stopped download keeps its part until it is a day old', () async {
+    const MediaRef m = MediaRef(id: 'm8', kind: 'audio', mime: 'audio/mpeg', size: 16, name: 'a.mp3', bot: 'assistant');
+    final MediaDownloads downloads = MediaDownloads(() => null, parts: () async => tmp);
+    final File part = await downloads.partFile(m);
+    part.writeAsBytesSync(file.sublist(0, 4));
+    final File other = File(<String>[tmp.path, 'notes.txt'].join('/'))..writeAsStringSync('x');
+    expect(await downloads.cleanParts(now: DateTime.now().add(const Duration(hours: 1))), 0);
+    expect(part.existsSync(), isTrue);
+    final Future<File> going = downloads.fetch(m, (int offset, int length) => Completer<Map<String, Object?>>().future);
+    expect(await downloads.cleanParts(now: DateTime.now().add(const Duration(days: 2))), 0);
+    expect(part.existsSync(), isTrue);
+    await downloads.release(m);
+    expect(await downloads.cleanParts(now: DateTime.now().add(const Duration(days: 2))), 1);
+    expect(part.existsSync(), isFalse);
+    expect(other.existsSync(), isTrue);
+    unawaited(going.then((File _) {}, onError: (Object _) {}));
   });
 
   test('a bad hash or a broken part drops the file so the next try starts over', () async {

@@ -144,13 +144,13 @@ class MediaDownloads {
 
   final Map<String, Uint8List> _thumbs = <String, Uint8List>{};
   final Map<String, Future<File>> _inFlight = <String, Future<File>>{};
+  final Map<String, int> _users = <String, int>{};
 
   static String key(MediaRef m) => <String>[m.bot ?? '', m.id].join('/');
 
-  Future<File> partFile(MediaRef m) async {
-    final String name = key(m).replaceAll(RegExp('[^A-Za-z0-9_-]'), '_');
-    return File(<String>[(await _parts()).path, '$name.part'].join('/'));
-  }
+  static String _partName(String k) => '${k.replaceAll(RegExp('[^A-Za-z0-9_-]'), '_')}.part';
+
+  Future<File> partFile(MediaRef m) async => File(<String>[(await _parts()).path, _partName(key(m))].join('/'));
 
   Future<int> held(MediaRef m) async {
     final File f = await partFile(m);
@@ -163,18 +163,51 @@ class MediaDownloads {
     return client;
   }
 
-  Future<File> get(MediaRef m, {MediaProgress? onProgress}) {
-    final String k = key(m);
-    return _inFlight[k] ??= Future<File>(() {
-      final String? bot = m.bot;
-      if (bot == null) throw const BridgeException('invalid', '');
-      final BridgeClient client = _connected();
-      return download(
+  Future<File> get(MediaRef m, {MediaProgress? onProgress}) => fetch(
         m,
-        (int offset, int length) => client.mediaGet(bot, m.id, offset: offset, length: length),
+        (int offset, int length) {
+          final String? bot = m.bot;
+          if (bot == null) throw const BridgeException('invalid', '');
+          return _connected().mediaGet(bot, m.id, offset: offset, length: length);
+        },
         onProgress: onProgress,
       );
-    }).whenComplete(() => _inFlight.remove(k));
+
+  Future<File> fetch(MediaRef m, MediaPart read, {MediaProgress? onProgress}) {
+    final String k = key(m);
+    _users[k] = (_users[k] ?? 0) + 1;
+    return _inFlight[k] ??= Future<File>(() => download(m, read, onProgress: onProgress))
+        .whenComplete(() {
+      _inFlight.remove(k);
+    });
+  }
+
+  Future<void> release(MediaRef m, {File? done}) async {
+    final String k = key(m);
+    final int left = (_users[k] ?? 1) - 1;
+    if (left > 0) {
+      _users[k] = left;
+      return;
+    }
+    _users.remove(k);
+    if (done != null) await _drop(done);
+  }
+
+  Future<int> cleanParts({DateTime? now, Duration maxAge = const Duration(days: 1)}) async {
+    final Directory dir = await _parts();
+    if (!await dir.exists()) return 0;
+    final DateTime at = now ?? DateTime.now();
+    final Set<String> busy = _users.keys.map(_partName).toSet();
+    int gone = 0;
+    await for (final FileSystemEntity e in dir.list(followLinks: false)) {
+      final String name = e.uri.pathSegments.last;
+      if (e is! File || !name.endsWith('.part') || busy.contains(name)) continue;
+      if (at.difference(await e.lastModified()) > maxAge) {
+        await e.delete();
+        gone += 1;
+      }
+    }
+    return gone;
   }
 
   Future<File> download(MediaRef m, MediaPart read, {MediaProgress? onProgress}) async {
@@ -189,8 +222,6 @@ class MediaDownloads {
       rethrow;
     }
   }
-
-  Future<void> done(File part) => _drop(part);
 
   static Future<void> _drop(File part) async {
     if (await part.exists()) await part.delete();
@@ -212,7 +243,11 @@ class MediaDownloads {
 }
 
 final Provider<MediaDownloads> mediaDownloadsProvider =
-    Provider<MediaDownloads>((Ref ref) => MediaDownloads(() => ref.read(bridgeClientProvider)));
+    Provider<MediaDownloads>((Ref ref) {
+  final MediaDownloads downloads = MediaDownloads(() => ref.read(bridgeClientProvider));
+  unawaited(downloads.cleanParts().then((int _) {}, onError: (Object error) => debugPrint('MediaDownloads.cleanParts: $error')));
+  return downloads;
+});
 
 final Provider<Future<bool> Function()> onMobileDataProvider = Provider<Future<bool> Function()>(
   (Ref ref) => () async {
@@ -307,13 +342,13 @@ class _MediaTileState extends ConsumerState<MediaTile> {
       _progress = null;
     });
     final MediaDownloads downloads = ref.read(mediaDownloadsProvider);
+    File? fetched;
     try {
-      final File file = await downloads.get(m, onProgress: (int got, int total) {
+      final File file = fetched = await downloads.get(m, onProgress: (int got, int total) {
         if (mounted) setState(() => _progress = total <= 0 ? 1 : got / total);
       });
       if (opensOnPhone(m)) {
         final Uint8List bytes = await file.readAsBytes();
-        await downloads.done(file);
         if (!mounted) return;
         setState(() => _phase = MediaLoad.idle);
         unawaited(navigator.push(MaterialPageRoute<void>(
@@ -327,7 +362,6 @@ class _MediaTileState extends ConsumerState<MediaTile> {
       await dir.create(recursive: true);
       final String name = mediaFileName(m);
       await file.copy(<String>[dir.path, name].join('/'));
-      await downloads.done(file);
       if (mounted) setState(() => _phase = MediaLoad.idle);
       messenger?.showSnackBar(SnackBar(content: Text(l.chatMediaSaved(name))));
     } on MediaHashMismatch {
@@ -336,6 +370,8 @@ class _MediaTileState extends ConsumerState<MediaTile> {
     } on Exception catch (error) {
       debugPrint('MediaTile(${m.id}): $error');
       if (mounted) setState(() => _phase = MediaLoad.failed);
+    } finally {
+      await downloads.release(m, done: fetched);
     }
   }
 

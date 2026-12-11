@@ -132,6 +132,74 @@ fn a_bot_keeps_at_most_max_pages() {
 }
 
 #[test]
+fn media_pages_hold_counts_against_a_share_of_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = MediaStore::open(dir.path().join("m"), dir.path().join("r.json"), 4_000);
+    let a = store
+        .put(Put::new(&vec![b'a'; 600], Origin::Owner, Trust::Owner, 0))
+        .unwrap()
+        .item;
+    let b = store
+        .put(Put::new(&vec![b'b'; 600], Origin::Owner, Trust::Owner, 0))
+        .unwrap()
+        .item;
+    let mut pages = Pages::open(dir.path().join("pages"));
+    fn page(media: &[String]) -> MakePage<'_> {
+        MakePage {
+            title: "t",
+            body: "x",
+            media,
+            source_output: None,
+            now: 1,
+        }
+    }
+    let first = pages
+        .make(&mut store, page(std::slice::from_ref(&a.id)), &labels())
+        .unwrap();
+    pages
+        .make(&mut store, page(std::slice::from_ref(&a.id)), &labels())
+        .unwrap();
+    assert_eq!(pages.held_bytes(&store, &[]), 600);
+    let err = pages
+        .make(&mut store, page(std::slice::from_ref(&b.id)), &labels())
+        .unwrap_err();
+    assert_eq!(err.code(), "pages_hold_full");
+    pages.remove(&mut store, &first.id).unwrap();
+    assert_eq!(pages.held_bytes(&store, &[]), 600);
+}
+
+#[test]
+fn the_same_page_made_again_after_a_removal_gets_its_own_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = MediaStore::open(dir.path().join("m"), dir.path().join("r.json"), u64::MAX);
+    let mut pages = Pages::open(dir.path().join("pages"));
+    let mut make = |pages: &mut Pages| {
+        pages
+            .make(
+                &mut store,
+                MakePage {
+                    title: "same",
+                    body: "same",
+                    media: &[],
+                    source_output: None,
+                    now: 1,
+                },
+                &labels(),
+            )
+            .unwrap()
+    };
+    let one = make(&mut pages);
+    let two = make(&mut pages);
+    assert_ne!(one.id, two.id);
+    let mut store2 = MediaStore::open(dir.path().join("m"), dir.path().join("r.json"), u64::MAX);
+    pages.remove(&mut store2, &one.id).unwrap();
+    let three = make(&mut pages);
+    assert_ne!(three.id, two.id);
+    assert!(pages.html_path(&two.id).unwrap().exists());
+    assert!(pages.html_path(&three.id).unwrap().exists());
+}
+
+#[test]
 fn escape_covers_quotes() {
     assert_eq!(escape("a\"b'c&"), "a&quot;b&#39;c&amp;");
 }
