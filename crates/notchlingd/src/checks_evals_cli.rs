@@ -169,9 +169,10 @@ mod tests {
         assert!(a.json);
         let a = p(&["eval", "no-comments", "app", "--trials", "7"]).unwrap();
         assert_eq!(a.op, ops::CHECKS_EVALS_RUN);
+        let app = Path::new("/work").join("app").display().to_string();
         assert_eq!(
             a.body,
-            json!({"eval": "no-comments", "path": "/work/app", "trials": 7})
+            json!({"eval": "no-comments", "path": app, "trials": 7})
         );
         assert!(p(&["eval"]).is_err());
         assert!(p(&["evals", "--trials", "3"]).is_err());
