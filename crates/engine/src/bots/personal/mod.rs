@@ -9,6 +9,7 @@ pub mod gateway;
 pub mod home;
 pub mod journal;
 pub mod masks;
+pub mod media;
 pub mod memory;
 pub mod recall;
 pub mod reminders;

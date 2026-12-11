@@ -78,6 +78,8 @@ pub struct Turn {
     pub pick: Option<super::brain::Choice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<String>,
 }
 
 impl Turn {
@@ -313,6 +315,7 @@ impl Conversation {
             back: false,
             pick: None,
             context_tokens: None,
+            media: Vec::new(),
         };
         self.save(t.clone())?;
         Ok(t)

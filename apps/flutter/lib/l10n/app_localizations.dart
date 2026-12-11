@@ -603,6 +603,84 @@ abstract class AppL10n {
   /// **'Yellow'**
   String get chatMarkYellow;
 
+  /// A label on a picture, clip or sound a generator made, on its tile in the chat.
+  ///
+  /// In en, this message translates to:
+  /// **'AI-generated'**
+  String get chatMediaAi;
+
+  /// The button that agrees to a large download on mobile data.
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get chatMediaDownload;
+
+  /// Shown when a download stopped. Tapping the tile again goes on from where it stopped.
+  ///
+  /// In en, this message translates to:
+  /// **'The download stopped. Tap to go on.'**
+  String get chatMediaFailed;
+
+  /// Shown when a downloaded file did not match the Mac's copy.
+  ///
+  /// In en, this message translates to:
+  /// **'The download did not match. Try again.'**
+  String get chatMediaHashFailed;
+
+  /// The kind of a media item on its tile in the chat: a sound or voice clip.
+  ///
+  /// In en, this message translates to:
+  /// **'Sound'**
+  String get chatMediaKindAudio;
+
+  /// The kind of a media item on its tile in the chat: any other file.
+  ///
+  /// In en, this message translates to:
+  /// **'File'**
+  String get chatMediaKindFile;
+
+  /// The kind of a media item on its tile in the chat: a picture.
+  ///
+  /// In en, this message translates to:
+  /// **'Picture'**
+  String get chatMediaKindImage;
+
+  /// The kind of a media item on its tile in the chat: a video clip.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get chatMediaKindVideo;
+
+  /// Asked before a large download on mobile data. $size is the file size, like 24.0 MB.
+  ///
+  /// In en, this message translates to:
+  /// **'This file is {size}. Download it on mobile data?'**
+  String chatMediaMobileAsk(String size);
+
+  /// The button that turns down a large download on mobile data.
+  ///
+  /// In en, this message translates to:
+  /// **'Not Now'**
+  String get chatMediaNotNow;
+
+  /// Read aloud for a media tile; tapping downloads the file and opens it.
+  ///
+  /// In en, this message translates to:
+  /// **'Open {name}'**
+  String chatMediaOpen(String name);
+
+  /// Read aloud while a media file downloads. $percent is how much has arrived, like 40.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading, {percent}%'**
+  String chatMediaProgress(String percent);
+
+  /// Shown after a file that can't be shown on the phone is saved. $name is the file name.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved {name} to the app\'s files'**
+  String chatMediaSaved(String name);
+
   /// The Model button in the Chat composer, before a model is known.
   ///
   /// In en, this message translates to:

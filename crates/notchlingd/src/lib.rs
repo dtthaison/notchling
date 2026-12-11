@@ -133,6 +133,8 @@ pub mod chat_cli;
 pub mod chat_ops;
 pub mod checks_asks;
 pub mod checks_cli;
+pub mod checks_evals;
+pub mod checks_evals_cli;
 pub mod checks_gate;
 pub mod checks_gate_cli;
 pub mod checks_gate_run;
@@ -302,6 +304,8 @@ pub mod embed_ops;
 pub mod embed_paths;
 mod embed_scope;
 pub mod every_session;
+pub mod file_asks;
+pub mod file_cli;
 pub mod git_args;
 pub mod git_branch_list;
 pub mod git_cache;
@@ -527,14 +531,10 @@ mod ask_testkit;
 mod awake_follow_tests;
 #[cfg(test)]
 mod awake_loop_tests;
-#[cfg(all(test, unix))]
-mod bots_broker_tests;
 #[cfg(test)]
 mod bots_dispatch_tests;
 #[cfg(test)]
 mod bots_gate_tests;
-#[cfg(all(test, unix))]
-mod bots_gateway_tests;
 #[cfg(test)]
 mod bots_personal_brain_tests;
 #[cfg(test)]
@@ -906,6 +906,7 @@ pub fn run(command: Command) -> i32 {
         Command::Project { args } => project_cli::run(&args),
         Command::Github { args } => github_cli::run(&args),
         Command::Checks { args } => checks_cli::run(&args),
+        Command::File { args } => file_cli::run(&args),
         Command::Delivery { args } => delivery_cli::run(&args),
         Command::Outputs { args } => outputs_cli::run_list(&args),
         Command::Output { args } => outputs_cli::run(&args),
@@ -953,11 +954,7 @@ pub fn run(command: Command) -> i32 {
             Some(l) => hook_gate::run(&l),
             None => 0,
         },
-        Command::HookBot { run, fetch } => match Layout::from_env(None) {
-            Some(l) if fetch => hook_bots::fetch(&l, &run),
-            Some(l) => hook_bots::run(&l, &run),
-            None => 0,
-        },
+        Command::HookBot { run, fetch } => hook_bots::main(&run, fetch),
         Command::Hook { socket } => match Layout::from_env(socket.as_deref()) {
             Some(l) => hook::run(&l),
             None => 0,

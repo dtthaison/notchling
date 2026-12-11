@@ -740,6 +740,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("ask.list", "app_ui"),
     internal("consent.list", "app_ui"),
     internal("consent.opened", "app_ui"),
+    internal("file.edit_done", "app_ui"),
     internal("hook.request", "hook"),
     internal("checks.gate.request", "hook"),
     internal("session.question", "hook"),
@@ -860,6 +861,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_machines::ROWS.iter())
         .chain(crate::commands_setup::ROWS.iter())
         .chain(crate::commands_bots::ROWS.iter())
+        .chain(crate::commands_bots::secrets::ROWS.iter())
         .chain(crate::commands_github::ROWS.iter())
         .chain(crate::delivery_cli::commands::ROWS.iter())
         .chain(crate::commands_checks::ROWS.iter())

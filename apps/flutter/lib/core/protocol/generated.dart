@@ -790,6 +790,7 @@ class ChatMessage {
     this.steps,
     this.output,
     this.pastes,
+    this.media,
   });
 
   factory ChatMessage.fromJson(JsonMap json) => ChatMessage(
@@ -804,6 +805,7 @@ class ChatMessage {
     steps: _maybe(json, 'steps', (Object? v) => _asList<ToolStep>(v, (Object? e) => ToolStep.fromJson(_asMap(e)))),
     output: _maybe(json, 'output', _asString),
     pastes: _maybe(json, 'pastes', (Object? v) => _asList<String>(v, _asString)),
+    media: _maybe(json, 'media', (Object? v) => _asList<MediaRef>(v, (Object? e) => MediaRef.fromJson(_asMap(e)))),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -818,6 +820,7 @@ class ChatMessage {
     if (steps != null) 'steps': <Object?>[for (final ToolStep e in steps!) e.toJson()],
     if (output != null) 'output': output,
     if (pastes != null) 'pastes': pastes,
+    if (media != null) 'media': <Object?>[for (final MediaRef e in media!) e.toJson()],
   };
 
   final String id;
@@ -843,6 +846,9 @@ class ChatMessage {
 
   /// Additive. On user messages: the full text of each pasted block, in the order of the [Pasted text] placeholders in text. Absent when there are none or the message was cut to fit.
   final List<String>? pastes;
+
+  /// Additive. On a personal bot's messages: the media the message carries. Absent when there are none; an older phone shows the text alone.
+  final List<MediaRef>? media;
 }
 
 /// A slash command a session can run.
@@ -6793,6 +6799,402 @@ class BotsSecretsRevokeResponseData {
   final int revoked;
 }
 
+/// What a media item is. A value the phone doesn't know is shown as a file.
+enum MediaKind {
+  image('image'),
+  audio('audio'),
+  video('video'),
+  file('file'),
+  unknown('unknown');
+
+  const MediaKind(this.wire);
+
+  /// The value on the wire.
+  final String wire;
+
+  /// The case for a wire value; [unknown] for one this version does not know.
+  static MediaKind parse(String raw) {
+    for (final MediaKind value in MediaKind.values) {
+      if (value.wire == raw) return value;
+    }
+    return MediaKind.unknown;
+  }
+}
+
+/// Additive. A media item a personal bot made or received. Only this description travels in the chat; the bytes come from media.thumb and media.get.
+class MediaRef {
+  const MediaRef({
+    required this.id,
+    required this.kind,
+    required this.mime,
+    required this.size,
+    this.width,
+    this.height,
+    this.durationMs,
+    this.thumbId,
+    required this.name,
+    this.aiGenerated = false,
+    this.bot,
+  });
+
+  factory MediaRef.fromJson(JsonMap json) => MediaRef(
+    id: _need(json, 'id', _asString),
+    kind: _need(json, 'kind', (Object? v) => MediaKind.parse(_asString(v))),
+    mime: _need(json, 'mime', _asString),
+    size: _need(json, 'size', _asInt),
+    width: _maybe(json, 'width', _asInt),
+    height: _maybe(json, 'height', _asInt),
+    durationMs: _maybe(json, 'durationMs', _asInt),
+    thumbId: _maybe(json, 'thumbId', _asString),
+    name: _need(json, 'name', _asString),
+    aiGenerated: _maybe(json, 'aiGenerated', _asBool) ?? false,
+    bot: _maybe(json, 'bot', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'id': id,
+    'kind': kind.wire,
+    'mime': mime,
+    'size': size,
+    if (width != null) 'width': width,
+    if (height != null) 'height': height,
+    if (durationMs != null) 'durationMs': durationMs,
+    if (thumbId != null) 'thumbId': thumbId,
+    'name': name,
+    'aiGenerated': aiGenerated,
+    if (bot != null) 'bot': bot,
+  };
+
+  final String id;
+  final MediaKind kind;
+
+  /// Read from the bytes, never from the name.
+  final String mime;
+
+  /// Bytes of the original.
+  final int size;
+  final int? width;
+  final int? height;
+  final int? durationMs;
+
+  /// Absent when the item has no thumbnail; the phone shows an icon.
+  final String? thumbId;
+  final String name;
+
+  /// Made by a generator. Shown as a label on the tile.
+  final bool aiGenerated;
+
+  /// The personal bot that keeps the item, for media.thumb and media.get. Added with turn media; older Macs leave it out.
+  final String? bot;
+}
+
+/// A personal bot's media, newest first.
+class MediaListRequest {
+  const MediaListRequest({
+    this.id,
+    this.op = 'media.list',
+    required this.bot,
+    this.organization,
+    this.kind,
+  });
+
+  factory MediaListRequest.fromJson(JsonMap json) => MediaListRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    bot: _need(json, 'bot', _asString),
+    organization: _maybe(json, 'organization', _asString),
+    kind: _maybe(json, 'kind', (Object? v) => MediaKind.parse(_asString(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'bot': bot,
+    if (organization != null) 'organization': organization,
+    if (kind != null) 'kind': kind!.wire,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The personal bot's name.
+  final String bot;
+
+  /// The bot's organization; Personal when left out.
+  final String? organization;
+  final MediaKind? kind;
+}
+
+/// The bot's media and its storage. An older Mac answers invalid.
+class MediaListResponse {
+  const MediaListResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory MediaListResponse.fromJson(JsonMap json) => MediaListResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => MediaListResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final MediaListResponseData data;
+}
+
+/// The answer.
+class MediaListResponseData {
+  const MediaListResponseData({
+    required this.bot,
+    required this.items,
+    this.usedBytes,
+    this.maxBytes,
+  });
+
+  factory MediaListResponseData.fromJson(JsonMap json) => MediaListResponseData(
+    bot: _need(json, 'bot', _asString),
+    items: _need(json, 'items', (Object? v) => _asList<MediaRef>(v, (Object? e) => MediaRef.fromJson(_asMap(e)))),
+    usedBytes: _maybe(json, 'usedBytes', _asInt),
+    maxBytes: _maybe(json, 'maxBytes', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'bot': bot,
+    'items': <Object?>[for (final MediaRef e in items) e.toJson()],
+    if (usedBytes != null) 'usedBytes': usedBytes,
+    if (maxBytes != null) 'maxBytes': maxBytes,
+  };
+
+  final String bot;
+  final List<MediaRef> items;
+  final int? usedBytes;
+  final int? maxBytes;
+}
+
+/// A media item's thumbnail, whole.
+class MediaThumbRequest {
+  const MediaThumbRequest({
+    this.id,
+    this.op = 'media.thumb',
+    required this.bot,
+    this.organization,
+    required this.mediaId,
+    this.size,
+  });
+
+  factory MediaThumbRequest.fromJson(JsonMap json) => MediaThumbRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    bot: _need(json, 'bot', _asString),
+    organization: _maybe(json, 'organization', _asString),
+    mediaId: _need(json, 'mediaId', _asString),
+    size: _maybe(json, 'size', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'bot': bot,
+    if (organization != null) 'organization': organization,
+    'mediaId': mediaId,
+    if (size != null) 'size': size,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The personal bot's name.
+  final String bot;
+
+  /// The bot's organization; Personal when left out.
+  final String? organization;
+  final String mediaId;
+
+  /// 256 or 1024; the smallest when left out.
+  final int? size;
+}
+
+/// The thumbnail as base64 WebP. An older Mac answers invalid.
+class MediaThumbResponse {
+  const MediaThumbResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory MediaThumbResponse.fromJson(JsonMap json) => MediaThumbResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => MediaThumbResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final MediaThumbResponseData data;
+}
+
+/// The answer.
+class MediaThumbResponseData {
+  const MediaThumbResponseData({
+    required this.mediaId,
+    this.size,
+    required this.mime,
+    required this.data,
+  });
+
+  factory MediaThumbResponseData.fromJson(JsonMap json) => MediaThumbResponseData(
+    mediaId: _need(json, 'mediaId', _asString),
+    size: _maybe(json, 'size', _asInt),
+    mime: _need(json, 'mime', _asString),
+    data: _need(json, 'data', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'mediaId': mediaId,
+    if (size != null) 'size': size,
+    'mime': mime,
+    'data': data,
+  };
+
+  final String mediaId;
+  final int? size;
+  final String mime;
+
+  /// Base64.
+  final String data;
+}
+
+/// A part of a media item's bytes. Ask again from the next offset to resume.
+class MediaGetRequest {
+  const MediaGetRequest({
+    this.id,
+    this.op = 'media.get',
+    required this.bot,
+    this.organization,
+    required this.mediaId,
+    this.offset = 0,
+    required this.length,
+  });
+
+  factory MediaGetRequest.fromJson(JsonMap json) => MediaGetRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    bot: _need(json, 'bot', _asString),
+    organization: _maybe(json, 'organization', _asString),
+    mediaId: _need(json, 'mediaId', _asString),
+    offset: _maybe(json, 'offset', _asInt) ?? 0,
+    length: _need(json, 'length', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'bot': bot,
+    if (organization != null) 'organization': organization,
+    'mediaId': mediaId,
+    'offset': offset,
+    'length': length,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The personal bot's name.
+  final String bot;
+
+  /// The bot's organization; Personal when left out.
+  final String? organization;
+  final String mediaId;
+  final int offset;
+
+  /// At most 262144.
+  final int length;
+}
+
+/// The part, the total size and the SHA-256 of the whole item, so the phone resumes and checks. An older Mac answers invalid.
+class MediaGetResponse {
+  const MediaGetResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory MediaGetResponse.fromJson(JsonMap json) => MediaGetResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => MediaGetResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final MediaGetResponseData data;
+}
+
+/// The answer.
+class MediaGetResponseData {
+  const MediaGetResponseData({
+    required this.mediaId,
+    required this.offset,
+    required this.total,
+    required this.sha256,
+    required this.eof,
+    required this.data,
+  });
+
+  factory MediaGetResponseData.fromJson(JsonMap json) => MediaGetResponseData(
+    mediaId: _need(json, 'mediaId', _asString),
+    offset: _need(json, 'offset', _asInt),
+    total: _need(json, 'total', _asInt),
+    sha256: _need(json, 'sha256', _asString),
+    eof: _need(json, 'eof', _asBool),
+    data: _need(json, 'data', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'mediaId': mediaId,
+    'offset': offset,
+    'total': total,
+    'sha256': sha256,
+    'eof': eof,
+    'data': data,
+  };
+
+  final String mediaId;
+  final int offset;
+  final int total;
+  final String sha256;
+  final bool eof;
+
+  /// Base64.
+  final String data;
+}
+
 /// Parses a map as the type named by the key and writes it back.
 final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Function(JsonMap)>{
   'Subagent': (JsonMap json) => Subagent.fromJson(json).toJson(),
@@ -6942,4 +7344,11 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'BotsSecretsResponse': (JsonMap json) => BotsSecretsResponse.fromJson(json).toJson(),
   'BotsSecretsRevokeRequest': (JsonMap json) => BotsSecretsRevokeRequest.fromJson(json).toJson(),
   'BotsSecretsRevokeResponse': (JsonMap json) => BotsSecretsRevokeResponse.fromJson(json).toJson(),
+  'MediaRef': (JsonMap json) => MediaRef.fromJson(json).toJson(),
+  'MediaListRequest': (JsonMap json) => MediaListRequest.fromJson(json).toJson(),
+  'MediaListResponse': (JsonMap json) => MediaListResponse.fromJson(json).toJson(),
+  'MediaThumbRequest': (JsonMap json) => MediaThumbRequest.fromJson(json).toJson(),
+  'MediaThumbResponse': (JsonMap json) => MediaThumbResponse.fromJson(json).toJson(),
+  'MediaGetRequest': (JsonMap json) => MediaGetRequest.fromJson(json).toJson(),
+  'MediaGetResponse': (JsonMap json) => MediaGetResponse.fromJson(json).toJson(),
 };

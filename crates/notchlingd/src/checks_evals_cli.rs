@@ -1,0 +1,201 @@
+use crate::contract::{self, Failure};
+use notchling_local_api::ops;
+use notchling_locale as t;
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub const USAGE: &str = "Usage: notchling checks evals [<path>] [--json] [--socket <path>]\n       notchling checks eval <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]\n       eval runs the same task with and without the eval's subject; an agent's run waits for the user's Run It on an Inbox card, since it spends tokens";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Args {
+    pub op: &'static str,
+    pub body: Value,
+    pub json: bool,
+    pub socket: Option<PathBuf>,
+}
+
+fn usage() -> String {
+    USAGE.to_string()
+}
+
+pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
+    let mut rest = args.iter();
+    let op = match rest.next().map(String::as_str) {
+        Some("evals") => ops::CHECKS_EVALS_LIST,
+        Some("eval") => ops::CHECKS_EVALS_RUN,
+        _ => return Err(usage()),
+    };
+    let mut body = json!({});
+    let mut json_out = false;
+    let mut socket = None;
+    let mut words: Vec<String> = Vec::new();
+    while let Some(arg) = rest.next() {
+        let mut value = || rest.next().cloned().ok_or_else(usage);
+        match arg.as_str() {
+            "--json" => json_out = true,
+            "--socket" => socket = Some(PathBuf::from(value()?)),
+            "--trials" if op == ops::CHECKS_EVALS_RUN => {
+                let n: u64 = value()?.parse().map_err(|_| usage())?;
+                body["trials"] = json!(n);
+            }
+            flag if flag.starts_with("--") => return Err(usage()),
+            word => words.push(word.to_string()),
+        }
+    }
+    let mut words = words.into_iter();
+    if op == ops::CHECKS_EVALS_RUN {
+        body["eval"] = json!(words.next().ok_or_else(usage)?);
+    }
+    let path = match words.next() {
+        Some(word) if Path::new(&word).is_absolute() => PathBuf::from(word),
+        Some(word) => cwd.join(word),
+        None => cwd.to_path_buf(),
+    };
+    if words.next().is_some() {
+        return Err(usage());
+    }
+    body["path"] = json!(path.display().to_string());
+    Ok(Args {
+        op,
+        body,
+        json: json_out,
+        socket,
+    })
+}
+
+fn run_line(run: &Value) -> String {
+    let verdict = run["verdict"]
+        .as_str()
+        .unwrap_or_else(|| run["state"].as_str().unwrap_or("?"));
+    let pass = |arm: &str| {
+        let r = &run["results"][arm];
+        format!(
+            "{}/{}",
+            r["pass"].as_u64().unwrap_or(0),
+            r["trials"].as_u64().unwrap_or(0)
+        )
+    };
+    let mut line = format!(
+        "{}  {}  {}  {}",
+        run["eval"].as_str().unwrap_or("?"),
+        run["run"].as_str().unwrap_or(""),
+        verdict,
+        t::settings::checks_evals_arms(&pass("with"), &pass("without")),
+    );
+    if let Some(tokens) = run["cost"]["tokens"].as_u64().filter(|n| *n > 0) {
+        line.push_str(&format!("  {}", t::settings::checks_evals_tokens(tokens)));
+    }
+    if let Some(fp) = run["fingerprint"].as_str() {
+        line.push_str(&format!("  {fp}"));
+    }
+    line
+}
+
+pub fn text_for(reply: &Value) -> String {
+    if let Some(run) = reply.get("run") {
+        let mut lines = vec![run_line(run)];
+        if let Some(card) = run["card"].as_str().filter(|_| run["state"] == "asked") {
+            lines.push(t::settings::checks_evals_card(card));
+        }
+        return lines.join("\n");
+    }
+    let mut lines: Vec<String> = Vec::new();
+    for found in reply["evals"].as_array().into_iter().flatten() {
+        let id = found["id"].as_str().unwrap_or("?");
+        match found["error"].as_str() {
+            Some(error) => lines.push(format!("{id}  error: {error}")),
+            None => lines.push(format!(
+                "{id}  {}",
+                found["eval"]["subject"].as_str().unwrap_or("")
+            )),
+        }
+    }
+    if lines.is_empty() {
+        lines.push(t::settings::checks_evals_none().to_string());
+    }
+    let runs: Vec<String> = reply["runs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(run_line)
+        .collect();
+    if !runs.is_empty() {
+        lines.push(String::new());
+        lines.extend(runs);
+    }
+    lines.join("\n")
+}
+
+pub fn run(args: &[String]) -> i32 {
+    let json_out = contract::wants_json(args);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let parsed = match parse(args, &cwd) {
+        Ok(p) => p,
+        Err(m) => return Failure::usage(m).report(json_out),
+    };
+    let mut client = match contract::connect(parsed.socket.as_deref()) {
+        Ok(c) => c,
+        Err(failure) => return failure.report(json_out),
+    };
+    match contract::call(&mut client, parsed.op, parsed.body.clone()) {
+        Ok(reply) => {
+            let shown = if parsed.json {
+                contract::pretty(&reply)
+            } else {
+                text_for(&reply)
+            };
+            let _ = writeln!(std::io::stdout(), "{shown}");
+            contract::OK
+        }
+        Err(failure) => failure.report(json_out),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(args: &[&str]) -> Result<Args, String> {
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        parse(&args, Path::new("/work"))
+    }
+
+    #[test]
+    fn evals_lists_and_eval_runs_one() {
+        let a = p(&["evals", "--json"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_EVALS_LIST);
+        assert_eq!(a.body, json!({"path": "/work"}));
+        assert!(a.json);
+        let a = p(&["eval", "no-comments", "app", "--trials", "7"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_EVALS_RUN);
+        let app = Path::new("/work").join("app").display().to_string();
+        assert_eq!(
+            a.body,
+            json!({"eval": "no-comments", "path": app, "trials": 7})
+        );
+        assert!(p(&["eval"]).is_err());
+        assert!(p(&["evals", "--trials", "3"]).is_err());
+        assert!(p(&["eval", "x", "--trials", "many"]).is_err());
+        assert!(p(&["eval", "x", "/a", "/b"]).is_err());
+    }
+
+    #[test]
+    fn text_comes_from_the_locale() {
+        assert_eq!(
+            text_for(&json!({"evals": [], "runs": []})),
+            t::settings::checks_evals_none()
+        );
+        let run =
+            json!({"eval": "x", "run": "ev_1", "state": "asked", "card": "c1", "results": {}});
+        let text = text_for(&json!({"run": run}));
+        assert!(text.contains(&t::settings::checks_evals_card("c1")));
+        let done = json!({"eval": "x", "run": "ev_1", "state": "done", "verdict": "keep",
+            "results": {"with": {"pass": 5, "trials": 5}, "without": {"pass": 2, "trials": 5}},
+            "cost": {"tokens": 1200}});
+        let text = text_for(&json!({"evals": [], "runs": [done]}));
+        assert!(text.contains("keep"));
+        assert!(text.contains(&t::settings::checks_evals_arms("5/5", "2/5")));
+        assert!(text.contains(&t::settings::checks_evals_tokens(1200u64)));
+    }
+}

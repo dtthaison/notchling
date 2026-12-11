@@ -109,6 +109,9 @@ pub enum Command {
     Checks {
         args: Vec<String>,
     },
+    File {
+        args: Vec<String>,
+    },
     Delivery {
         args: Vec<String>,
     },
@@ -374,6 +377,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         }
         "checks" => {
             return Ok(Command::Checks {
+                args: args.collect(),
+            })
+        }
+        "file" => {
+            return Ok(Command::File {
                 args: args.collect(),
             })
         }

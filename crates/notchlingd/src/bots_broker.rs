@@ -693,3 +693,7 @@ pub fn contains_vault_ref(value: &Value) -> bool {
         _ => false,
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "bots_broker_tests.rs"]
+pub(crate) mod tests;

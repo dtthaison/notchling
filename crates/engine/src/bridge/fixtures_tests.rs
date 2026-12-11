@@ -124,12 +124,6 @@ impl Run {
     }
 }
 
-fn set_data(object: &mut Value, key: &str, value: Value) {
-    if let Some(data) = object.get_mut("data").and_then(Value::as_object_mut) {
-        data.insert(key.to_string(), value);
-    }
-}
-
 #[test]
 fn every_fixture_is_captured_or_accepted() {
     let mut run = Run {
@@ -168,22 +162,14 @@ fn every_fixture_is_captured_or_accepted() {
 
 fn work(run: &mut Run) {
     let phone = connect();
-    let pairs = [
-        ("WorkList", "work.list"),
-        ("WorkGet", "work.get"),
-        ("WorkSteer", "work.steer"),
-        ("WorkDecide", "work.decide"),
-        ("WorkStop", "work.stop"),
-        ("WorkOutputs", "work.outputs"),
-        ("OutputGet", "output.get"),
-        ("WorkProof", "work.proof"),
-        ("BotsStopAll", "bots.stopAll"),
-        ("BotsMemory", "bots.memory"),
-        ("BotsJournal", "bots.journal"),
-        ("BotsSecrets", "bots.secrets"),
-        ("BotsSecretsRevoke", "bots.secrets.revoke"),
-    ];
-    for (stem, op) in pairs {
+    let ops = "work.list work.get work.steer work.decide work.stop work.outputs output.get \
+               work.proof bots.stopAll bots.memory bots.journal bots.secrets bots.secrets.revoke \
+               media.list media.thumb media.get";
+    for op in ops.split_whitespace() {
+        let stem: String = op
+            .split('.')
+            .map(|p| p[..1].to_uppercase() + &p[1..])
+            .collect();
         let (request, response) = (format!("{stem}Request"), format!("{stem}Response"));
         let canned = run.load(&response)["data"].clone();
         phone
@@ -192,6 +178,13 @@ fn work(run: &mut Run) {
             .with(|s| s.work_replies.insert(op.to_string(), canned));
         run.round_trip(&phone, &request, json!({}), Some(&response));
     }
+    phone.rig.backend.with(|s| s.chat = vec![bot_media()]);
+    run.round_trip(
+        &phone,
+        "ChatGetRequest",
+        json!({}),
+        Some("ChatGetResponse.media"),
+    );
     let build = run.load("WorkGetResponse.build")["data"].clone();
     phone
         .rig

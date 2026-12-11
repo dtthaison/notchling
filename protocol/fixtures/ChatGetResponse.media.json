@@ -1,0 +1,31 @@
+{
+  "data": {
+    "hasMore": false,
+    "messages": [
+      {
+        "id": "0A000000-0000-4000-8000-000000000008",
+        "images": [],
+        "media": [
+          {
+            "aiGenerated": true,
+            "bot": "assistant",
+            "height": 1024,
+            "id": "m3f9a1c2b1",
+            "kind": "image",
+            "mime": "image/png",
+            "name": "lighthouse.png",
+            "size": 482113,
+            "thumbId": "m3f9a1c2b1.256",
+            "width": 1024
+          }
+        ],
+        "queued": false,
+        "role": "user",
+        "text": "Is this the lighthouse from the trip?\n\n[notchling-media assistant/m3f9a1c2b1]",
+        "time": 1793541465000
+      }
+    ]
+  },
+  "id": 4,
+  "ok": true
+}

@@ -47,6 +47,10 @@ pub struct ChecksModel {
     pub slot: Option<bool>,
     pub gate_busy: bool,
     pub mistakes: Vec<MistakeRow>,
+    pub evals: Vec<EvalRow>,
+    pub evals_project: Option<String>,
+    pub eval_busy: bool,
+    pub eval_error: Option<String>,
     pub upgrades: Vec<UpgradeRow>,
     pub upgrades_for: Option<String>,
     pub upgrade_busy: bool,
@@ -173,6 +177,118 @@ pub struct MistakeRow {
     pub fingerprint: String,
     pub line: String,
     pub dot: Dot,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EvalRow {
+    pub id: String,
+    pub subject: String,
+    pub line: String,
+    pub dot: Dot,
+    pub runnable: bool,
+}
+
+pub fn eval_verdict(verdict: &str) -> &'static str {
+    match verdict {
+        "keep" => t::settings::checks_evals_keep(),
+        "drop" => t::settings::checks_evals_drop(),
+        "toolable" => t::settings::checks_evals_toolable(),
+        _ => t::settings::checks_evals_unclear(),
+    }
+}
+
+pub fn eval_state(state: &str) -> &'static str {
+    match state {
+        "asked" => t::settings::checks_evals_asked(),
+        "running" => t::settings::checks_evals_running(),
+        "declined" => t::settings::checks_evals_declined(),
+        _ => t::settings::checks_evals_failed(),
+    }
+}
+
+fn arm_pass(run: &Value, arm: &str) -> String {
+    let r = &run["results"][arm];
+    format!(
+        "{}/{}",
+        r["pass"].as_u64().unwrap_or(0),
+        r["trials"].as_u64().unwrap_or(0)
+    )
+}
+
+pub fn eval_line(run: &Value) -> (String, Dot) {
+    let state = run["state"].as_str().unwrap_or("failed");
+    let Some(verdict) = run["verdict"].as_str().filter(|_| state == "done") else {
+        let dot = if state == "failed" {
+            Dot::Missing
+        } else {
+            Dot::Muted
+        };
+        return (eval_state(state).to_string(), dot);
+    };
+    let mut parts = vec![
+        eval_verdict(verdict).to_string(),
+        t::settings::checks_evals_arms(&arm_pass(run, "with"), &arm_pass(run, "without")),
+    ];
+    if let Some(tokens) = run["cost"]["tokens"].as_u64().filter(|n| *n > 0) {
+        parts.push(t::settings::checks_evals_tokens(tokens));
+    }
+    if run["checked"] == Value::Bool(false) && run["judged"] == Value::Bool(true) {
+        parts.push(t::settings::checks_evals_judged().to_string());
+    }
+    let dot = match verdict {
+        "keep" => Dot::Good,
+        "toolable" => Dot::Partial,
+        "drop" => Dot::Missing,
+        _ => Dot::Muted,
+    };
+    (parts.join(" · "), dot)
+}
+
+pub fn eval_failure(eval: &str, data: Option<&Value>) -> String {
+    let data = data.cloned().unwrap_or(Value::Null);
+    match data["reason"].as_str() {
+        Some("busy") => t::settings::checks_evals_busy().to_owned(),
+        Some("not_approved") => {
+            t::settings::checks_evals_not_approved(data["set"].as_str().unwrap_or(""))
+        }
+        _ => t::settings::checks_evals_not_started(eval),
+    }
+}
+
+pub fn eval_rows(reply: &Value) -> Vec<EvalRow> {
+    let runs: Vec<&Value> = reply["runs"].as_array().into_iter().flatten().collect();
+    reply["evals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|found| {
+            let id = found["id"].as_str()?.to_owned();
+            if found["error"].is_string() {
+                return Some(EvalRow {
+                    id,
+                    subject: String::new(),
+                    line: t::settings::checks_evals_bad().to_owned(),
+                    dot: Dot::Missing,
+                    runnable: false,
+                });
+            }
+            let last = runs
+                .iter()
+                .find(|r| r["eval"].as_str() == Some(id.as_str()));
+            let (line, dot) = match last {
+                Some(run) => eval_line(run),
+                None => (String::new(), Dot::Muted),
+            };
+            let running = last.is_some_and(|r| r["state"] == "running");
+            Some(EvalRow {
+                subject: found["eval"]["subject"].as_str().unwrap_or("").to_owned(),
+                id,
+                line,
+                dot,
+                runnable: !running,
+            })
+        })
+        .collect()
 }
 
 pub fn mistake_state(state: &str) -> &'static str {
@@ -459,6 +575,42 @@ impl ChecksModel {
             .flatten()
             .filter_map(mistake_row)
             .collect();
+    }
+
+    pub fn set_evals(&mut self, project: &str, reply: Result<Value, String>) {
+        match reply {
+            Ok(reply) => {
+                self.evals = eval_rows(&reply);
+                self.evals_project = Some(project.to_owned());
+            }
+            Err(_) if self.evals_project.as_deref() != Some(project) => {
+                self.evals.clear();
+                self.evals_project = Some(project.to_owned());
+            }
+            Err(_) => {}
+        }
+    }
+
+    pub fn evals_of(&self, project: &str) -> &[EvalRow] {
+        if self.evals_project.as_deref() == Some(project) {
+            &self.evals
+        } else {
+            &[]
+        }
+    }
+
+    pub fn begin_eval(&mut self) -> bool {
+        if self.eval_busy {
+            return false;
+        }
+        self.eval_busy = true;
+        self.eval_error = None;
+        true
+    }
+
+    pub fn eval_started(&mut self, reply: Result<Value, String>) {
+        self.eval_busy = false;
+        self.eval_error = reply.err();
     }
 
     pub fn begin_upgrades(&mut self, project: &str) -> bool {

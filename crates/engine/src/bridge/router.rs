@@ -265,6 +265,7 @@ impl Router {
             }
             "chat.get" => self.chat_get(body).map(|mut data| {
                 self.mark_stale(&mut data);
+                self.fill_media(&mut data);
                 data
             }),
             "viz.get" => self.viz_get(body),
@@ -294,6 +295,9 @@ impl Router {
             "work.stop" => self.work_act(op, body, connection),
             "bots.memory" => self.bots_read(op, body),
             "bots.journal" => self.bots_read(op, body),
+            "media.list" => self.bots_read(op, body),
+            "media.thumb" => self.bots_read(op, body),
+            "media.get" => self.bots_read(op, body),
             "bots.stopAll" => self.bots_stop_all(op, body, connection),
             "bots.secrets" => self.bots_read(op, body),
             "bots.secrets.revoke" => self.bots_revoke(op, body, connection),

@@ -401,7 +401,7 @@ impl ChecksOps {
             .ok_or_else(|| ApiError::internal("checks has no data folder"))
     }
 
-    fn raise_rule(&self, row: &Row) -> Option<String> {
+    pub(crate) fn raise_rule(&self, row: &Row) -> Option<String> {
         let ledger = self.mistakes.ledger.clone()?;
         let now = (self.clock)();
         let item = card_item(row, now);
@@ -436,6 +436,9 @@ impl ChecksOps {
             let _ = launcher.picker.set(picker);
             if let Some(ledger) = &self.mistakes.ledger {
                 let _ = ledger.stop_running("the daemon restarted while it ran");
+            }
+            if let Some(store) = &self.evals.store {
+                let _ = store.stop_running("the daemon restarted while it ran");
             }
             if let Some(jobs) = &self.upgrades.jobs {
                 let _ = jobs.stop_running("the daemon restarted while it ran");

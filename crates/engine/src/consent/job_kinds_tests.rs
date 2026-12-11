@@ -197,6 +197,7 @@ fn the_account_kind_is_for_the_mac_the_app_applies_it_and_keeps_a_result() {
             CLAUDE_MCP,
             DELIVERY_TRAIN,
             CHECKS_APPROVE,
+            FILE_EDIT,
             GITHUB_APP
         ]
     );
@@ -271,9 +272,48 @@ fn bot_change_titles_follow_the_action() {
         ("forget_about", "asks your bot to forget a topic"),
         ("forget_all", "asks your bot to forget everything"),
         ("notes", "asks your bot to keep a note from outside text"),
+        ("media_remove", "asks to delete an item your bot keeps"),
+        ("media_pin", "asks to pin or unpin an item your bot keeps"),
         ("install", "asks to set up a bot"),
     ] {
         let row = row_of(BOT_CHANGE, AnswerOn::Mac, json!({"action": action}));
         assert_eq!(title_of(&row), format!("Claude Code {words}"), "{action}");
     }
+}
+
+#[test]
+fn a_file_edit_card_opens_the_editor_on_the_mac_and_names_only_the_file() {
+    let kind = spec(FILE_EDIT).unwrap();
+    assert_eq!(kind.answer_on, AnswerOn::Mac);
+    assert_eq!(kind.applied_by, AppliedBy::App);
+    assert_eq!(kind.result, Outcome::None);
+    let mut row = row_of(
+        FILE_EDIT,
+        AnswerOn::Mac,
+        json!({"action": "edit", "path": "/tmp/fixture/.env", "secret": true}),
+    );
+    row.target = "/tmp/fixture/.env".to_string();
+    let shown = item(&row, 5);
+    let ids: Vec<ActionId> = shown.actions.iter().map(|a| a.id).collect();
+    assert_eq!(ids, vec![ActionId::Deny, ActionId::Open]);
+    assert_eq!(
+        shown.open.as_ref().unwrap()["file_edit"],
+        "/tmp/fixture/.env"
+    );
+    assert!(
+        shown.title.ends_with("asks you to edit .env"),
+        "{}",
+        shown.title
+    );
+    assert!(
+        shown
+            .detail
+            .starts_with("/tmp/fixture/.env is outside the session's folder."),
+        "{}",
+        shown.detail
+    );
+    row.change["outside"] = json!(false);
+    assert!(item(&row, 5)
+        .detail
+        .starts_with("/tmp/fixture/.env is in the session's folder."));
 }

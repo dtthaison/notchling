@@ -333,3 +333,7 @@ pub fn serve() -> i32 {
     let stdin = std::io::stdin();
     serve_lines(stdin.lock(), std::io::stdout().lock(), &Daemon)
 }
+
+#[cfg(all(test, unix))]
+#[path = "bots_gateway_tests.rs"]
+mod tests;

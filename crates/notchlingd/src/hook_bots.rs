@@ -94,6 +94,14 @@ pub fn answer_with(
     })
 }
 
+pub fn main(run: &str, fetch: bool) -> i32 {
+    match Layout::from_env(None) {
+        Some(l) if fetch => self::fetch(&l, run),
+        Some(l) => self::run(&l, run),
+        None => 0,
+    }
+}
+
 pub fn run(layout: &Layout, run: &str) -> i32 {
     answer_stdin(|event| answer(event, &layout.data_dir, run))
 }

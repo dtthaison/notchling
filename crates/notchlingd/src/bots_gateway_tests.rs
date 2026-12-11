@@ -1,5 +1,5 @@
-use crate::bots_broker_tests::Rig;
-use crate::bots_broker_tests::{caller, rig, share, Tree, TOKEN};
+use crate::bots_broker::tests::Rig;
+use crate::bots_broker::tests::{caller, rig, share, Tree, TOKEN};
 use crate::bots_fence::BotRunFence;
 use crate::bots_gateway::{serve_lines, tools_op, BRAIN_UNSUPPORTED, NOT_A_BOT_RUN};
 use notchling_engine::bots::personal::gateway::Upstream;

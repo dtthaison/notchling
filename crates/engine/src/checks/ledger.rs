@@ -26,6 +26,7 @@ pub enum Source {
     Ci,
     Review,
     Guard,
+    Eval,
 }
 
 impl Source {
@@ -35,6 +36,7 @@ impl Source {
             Source::Ci => "ci",
             Source::Review => "review",
             Source::Guard => "guard",
+            Source::Eval => "eval",
         }
     }
 
@@ -44,6 +46,7 @@ impl Source {
             "ci" => Some(Source::Ci),
             "review" => Some(Source::Review),
             "guard" => Some(Source::Guard),
+            "eval" => Some(Source::Eval),
             _ => None,
         }
     }

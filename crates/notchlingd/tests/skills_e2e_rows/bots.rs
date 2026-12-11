@@ -8,6 +8,7 @@ const BROKEN: &str = "it needs a bot record that cannot load";
 const SKILL: &str = "it needs a skill on the bot, which only the owner's card adds";
 const EPISODE: &str = "it needs an episode, which only an ended conversation makes";
 const CHAT: &str = "it needs a conversation with the bot, which only a turn starts";
+const MEDIA: &str = "it needs a media item, which only the owner or a bot run adds";
 fn personal(row: Example) -> Example {
     row.sub("<bot>", "assistant")
         .sub("[--org <organization>]", "")
@@ -96,6 +97,41 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("<text>", "'trains, not planes'")
             .sub("[--chat <id>]", "")
             .parse_only(CHAT),
+        personal(ex(GENERAL, "bot media <bot> [--kind image|audio|video|file] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("[--kind image|audio|video|file]", "--kind image"),
+        personal(ex(GENERAL, "bot media show <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<id>", "m1")
+            .parse_only(MEDIA),
+        personal(ex(GENERAL, "bot media get <bot> <id> [--offset <n>] [--length <n>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<id>", "m1")
+            .sub("[--offset <n>]", "--offset 0")
+            .sub("[--length <n>]", "")
+            .parse_only(MEDIA),
+        personal(ex(GENERAL, "bot media thumb <bot> <id> [--size 256|1024] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<id>", "m1")
+            .sub("[--size 256|1024]", "--size 256")
+            .parse_only(MEDIA),
+        personal(ex(GENERAL, "bot media pin|unpin <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("pin|unpin", "pin")
+            .sub("<id>", "m1")
+            .parse_only(MEDIA),
+        personal(ex(GENERAL, "bot media remove <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<id>", "m1")
+            .parse_only(MEDIA),
+        personal(ex(GENERAL, "bot generators <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot media add <bot> --file <path> [--caption <text>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<path>", "photo.png")
+            .sub("[--caption <text>]", "")
+            .parse_only("only the owner adds a file, from Chat or the phone"),
+        personal(ex(GENERAL, "bot pages <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot page make <bot> --title <text> [--body-file <file>] [--media <id,id>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<text>", "Trip")
+            .sub("[--body-file <file>]", "")
+            .sub("[--media <id,id>]", "--media m1")
+            .parse_only(MEDIA),
+        personal(ex(GENERAL, "bot page remove <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<id>", "p1")
+            .parse_only("it needs a page, which only a bot run or the owner makes"),
         personal(ex(GENERAL, "bot soul propose <bot> --file <SOUL.md> [--org <organization>] [--json] [--socket <path>]"))
             .sub("<SOUL.md>", "SOUL.md")
             .parse_only("it needs a changed SOUL.md file beside the agent"),

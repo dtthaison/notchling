@@ -186,15 +186,20 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot memory forget <bot> [--about <text>] [--all] [--dry-run] [--org <organization>] [--json] [--socket <path>]` | `bots.memory.forget` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot memory forget-episode <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.memory.episode.forget` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot routine on|off <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.routine.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling bot secret list [<bot>] [--entry <name>] [--org <organization>] [--json] [--socket <path>]` | `bots.secret.list` (agent) | none | 0 1 2 3 4 |
-| `notchling bot secret share <bot> <entry> --connector notion|gmail [--days <n>] [--machine <m>] [--org <organization>] [--json] [--socket <path>]` | `bots.secret.share.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling bot secret revoke <bot> [<entry>] [--machine <m>] [--org <organization>] [--json] [--socket <path>]` | `bots.secret.revoke` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
-| `notchling bot secret request <bot> <name> --connector notion|gmail [--org <organization>] [--json] [--socket <path>]` | `bots.secret.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling bot gateway` | `bots.connector.tools` (agent), `bots.connector.call` (agent) | none | 0 1 2 3 4 |
-| `notchling bot secret uses <entry> [--json] [--socket <path>]` | `vault.uses` (agent) | none | 0 1 2 3 4 |
 | `notchling bot reminders <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.reminders` (agent) | none | 0 1 2 3 4 |
 | `notchling bot remind <bot> <text> --at <ms> [--org <organization>] [--json] [--socket <path>]` | `bots.reminder.add` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot reminder cancel <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.reminder.cancel` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot media <bot> [--kind image|audio|video|file] [--org <organization>] [--json] [--socket <path>]` | `bots.media.list` (agent) | none | 0 1 2 3 4 |
+| `notchling bot media show <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.media.get` (agent) | none | 0 1 2 3 4 |
+| `notchling bot media get <bot> <id> [--offset <n>] [--length <n>] [--org <organization>] [--json] [--socket <path>]` | `bots.media.read` (agent) | none | 0 1 2 3 4 |
+| `notchling bot media thumb <bot> <id> [--size 256|1024] [--org <organization>] [--json] [--socket <path>]` | `bots.media.thumb` (agent) | none | 0 1 2 3 4 |
+| `notchling bot media pin|unpin <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.media.pin` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot media remove <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.media.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot generators <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.generators` (agent) | none | 0 1 2 3 4 |
+| `notchling bot media add <bot> --file <path> [--caption <text>] [--org <organization>] [--json] [--socket <path>]` | `bots.media.put` (app, acts) | none | 0 1 2 3 4 |
+| `notchling bot pages <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.pages` (agent) | none | 0 1 2 3 4 |
+| `notchling bot page make <bot> --title <text> [--body-file <file>] [--media <id,id>] [--org <organization>] [--json] [--socket <path>]` | `bots.page.make` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot page remove <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.page.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot skills <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.skills` (agent) | none | 0 1 2 3 4 |
 | `notchling bot skill show <bot> <name> [--file <references/x.md>] [--org <organization>] [--json] [--socket <path>]` | `bots.skill.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot skill preview <bot> --from <folder>|builtin:<name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.preview` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
@@ -203,6 +208,12 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot skill off <bot> <name> [--org <organization>] [--json] [--socket <path>]` | `bots.skill.off` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot memory propose <bot> <fact> [--core user|memory] [--org <organization>] [--json] [--socket <path>]` | `bots.memory.propose` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot remove <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.personal.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot secret list [<bot>] [--entry <name>] [--org <organization>] [--json] [--socket <path>]` | `bots.secret.list` (agent) | none | 0 1 2 3 4 |
+| `notchling bot secret share <bot> <entry> --connector notion|gmail [--days <n>] [--machine <m>] [--org <organization>] [--json] [--socket <path>]` | `bots.secret.share.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot secret revoke <bot> [<entry>] [--machine <m>] [--org <organization>] [--json] [--socket <path>]` | `bots.secret.revoke` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot secret request <bot> <name> --connector notion|gmail [--org <organization>] [--json] [--socket <path>]` | `bots.secret.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot gateway` | `bots.connector.tools` (agent), `bots.connector.call` (agent) | none | 0 1 2 3 4 |
+| `notchling bot secret uses <entry> [--json] [--socket <path>]` | `vault.uses` (agent) | none | 0 1 2 3 4 |
 | `notchling github app [--org <organization>] [--json] [--socket <path>]` | `github.app.get` (agent) | none | 0 1 2 3 4 |
 | `notchling github app check [--org <organization>] [--json] [--socket <path>]` | `github.app.check` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling github permissions [--org <organization>] [--json] [--socket <path>]` | `github.permissions` (agent) | none | 0 1 2 3 4 |
@@ -234,10 +245,13 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling checks mistakes propose <fp> [<path>] [--json] [--socket <path>]` | `checks.mistakes.propose` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] [--tool <t> --code <c>] [--test <name>] [--job <job> [--step <step>]] [--guard-rule <id>] [--category <c> [--rule <id>]] [--line <text>] [--json] [--socket <path>]` | `checks.mistakes.record` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks mistakes write|not-now|never|ruled <fp> [<path>] [--tool <t>] [--rule <id>] [--json] [--socket <path>]` | `checks.mistakes.answer` (app, acts) | none | 0 1 2 3 4 |
+| `notchling checks evals [<path>] [--json] [--socket <path>]` | `checks.evals.list` (agent) | none | 0 1 2 3 4 |
 | `notchling checks upgrades [<path>] [--json] [--socket <path>]` | `checks.upgrades.list` (agent) | none | 0 1 2 3 4 |
+| `notchling checks eval <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]` | `checks.evals.run` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks upgrade <job> [<path>] [--json] [--socket <path>]` | `checks.upgrades.start` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks upgrade start|not-now <job> [<path>] [--tool codex|agy|claude] [--json] [--socket <path>]` | `checks.upgrades.answer` (app, acts) | none | 0 1 2 3 4 |
 | `notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.approval.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling file edit-request <path> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `file.edit_request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 
 ## Planned
 
@@ -319,6 +333,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `ask.list` | app_ui |
 | `consent.list` | app_ui |
 | `consent.opened` | app_ui |
+| `file.edit_done` | app_ui |
 | `hook.request` | hook |
 | `checks.gate.request` | hook |
 | `session.question` | hook |

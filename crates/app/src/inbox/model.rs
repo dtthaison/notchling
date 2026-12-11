@@ -405,10 +405,21 @@ impl InboxModel {
 pub enum Target {
     Approval(String),
     Request(String),
-    Settings { page: String, tool: Option<String> },
+    Settings {
+        page: String,
+        tool: Option<String>,
+    },
     Machines(String),
-    Ask { id: String, session: String },
+    Ask {
+        id: String,
+        session: String,
+    },
     Page(String),
+    FileEdit {
+        consent: String,
+        path: String,
+        secret: bool,
+    },
 }
 
 pub fn target(open: &Value) -> Option<Target> {
@@ -417,6 +428,14 @@ pub fn target(open: &Value) -> Option<Target> {
     }
     if let Some(ticket) = open.get("vault_request").and_then(Value::as_str) {
         return Some(Target::Request(ticket.to_owned()));
+    }
+    if let Some(path) = open.get("file_edit").and_then(Value::as_str) {
+        let consent = open.get("consent").and_then(Value::as_str)?;
+        return Some(Target::FileEdit {
+            consent: consent.to_owned(),
+            path: path.to_owned(),
+            secret: open.get("file_edit_secret").and_then(Value::as_bool) == Some(true),
+        });
     }
     if let Some(machine) = open.get("machines").and_then(Value::as_str) {
         return Some(Target::Machines(machine.to_owned()));

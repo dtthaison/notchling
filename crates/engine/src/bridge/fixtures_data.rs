@@ -160,6 +160,7 @@ fn msg(n: usize, role: wire::ChatRole, text: &str, offset_s: f64) -> ChatMessage
         steps: None,
         output: None,
         pastes: None,
+        media: None,
     }
 }
 
@@ -232,6 +233,24 @@ pub fn compaction() -> ChatMessage {
     let mut m = msg(7, wire::ChatRole::Assistant, "Conversation compacted.", 0.0);
     m.kind = Some(wire::ChatKind::Compaction);
     m
+}
+
+pub fn set_data(object: &mut serde_json::Value, key: &str, value: serde_json::Value) {
+    if let Some(data) = object
+        .get_mut("data")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        data.insert(key.to_string(), value);
+    }
+}
+
+pub fn bot_media() -> ChatMessage {
+    msg(
+        8,
+        wire::ChatRole::User,
+        "Is this the lighthouse from the trip?\n\n[notchling-media assistant/m3f9a1c2b1]",
+        0.0,
+    )
 }
 
 pub fn commands() -> Vec<Command> {

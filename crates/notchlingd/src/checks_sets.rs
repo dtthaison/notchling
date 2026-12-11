@@ -367,8 +367,11 @@ pub(crate) fn worktree_of(args: &Value, main: &Path) -> Result<PathBuf, ApiError
         return Ok(main.to_path_buf());
     };
     let path = PathBuf::from(path);
+    let main_of_main = crate::delegate_checks::main_project(main);
     let belongs = path.is_absolute()
-        && crate::delegate_checks::main_project(&path).is_some_and(|m| same_place(&m, main));
+        && crate::delegate_checks::main_project(&path).is_some_and(|m| {
+            same_place(&m, main) || main_of_main.as_ref().is_some_and(|mm| same_place(&m, mm))
+        });
     if !belongs {
         return Err(ApiError::bad_request(
             "checks.run takes `in` only for a worktree of `path`",

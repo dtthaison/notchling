@@ -342,3 +342,42 @@ chat-folder-gone-notice = This session's folder is gone: { $path }
 
 # Shown in place of the message box when the session's folder no longer exists on the Mac, so it can't be replied to or resumed.
 chat-folder-gone-reason = Can't reply or resume: this session's folder is gone
+
+# A label on a picture, clip or sound a generator made, on its tile in the chat.
+chat-media-ai = AI-generated
+
+# Asked before a large download on mobile data. $size is the file size, like 24.0 MB.
+chat-media-mobile-ask = This file is { $size }. Download it on mobile data?
+
+# Shown when a downloaded file did not match the Mac's copy.
+chat-media-hash-failed = The download did not match. Try again.
+
+# Read aloud for a media tile; tapping downloads the file and opens it.
+chat-media-open = Open { $name }
+
+# The button that agrees to a large download on mobile data.
+chat-media-download = Download
+
+# The button that turns down a large download on mobile data.
+chat-media-not-now = Not Now
+
+# Shown after a file that can't be shown on the phone is saved. $name is the file name.
+chat-media-saved = Saved { $name } to the app's files
+
+# Shown when a download stopped. Tapping the tile again goes on from where it stopped.
+chat-media-failed = The download stopped. Tap to go on.
+
+# The kind of a media item on its tile in the chat: a picture.
+chat-media-kind-image = Picture
+
+# The kind of a media item on its tile in the chat: a sound or voice clip.
+chat-media-kind-audio = Sound
+
+# The kind of a media item on its tile in the chat: a video clip.
+chat-media-kind-video = Video
+
+# The kind of a media item on its tile in the chat: any other file.
+chat-media-kind-file = File
+
+# Read aloud while a media file downloads. $percent is how much has arrived, like 40.
+chat-media-progress = Downloading, { $percent }%

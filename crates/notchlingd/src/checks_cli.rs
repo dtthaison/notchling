@@ -305,6 +305,9 @@ pub fn run(args: &[String]) -> i32 {
     if args.first().is_some_and(|a| a == "mistakes") {
         return crate::checks_mistakes_cli::run(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "eval" || a == "evals") {
+        return crate::checks_evals_cli::run(args);
+    }
     if args.first().is_some_and(|a| a == "upgrades") {
         return crate::checks_upgrades_cli::run(true, &args[1..]);
     }

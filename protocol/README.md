@@ -59,6 +59,9 @@ The answer's `data` depends on the op, so the schema names it `<Op>Response`. Th
 | `bots.stopAll` | `key?` | `stopped` |
 | `bots.memory` | `bot`, `organization?` | `bot`, `entries[]`, `episodes[]` |
 | `bots.journal` | `bot`, `organization?`, `day?` | `bot`, `day`, `days[]`, `steps[]` |
+| `media.list` | `bot`, `organization?`, `kind?` | `bot`, `items[]` (`MediaRef`), `usedBytes?`, `maxBytes?` |
+| `media.thumb` | `bot`, `organization?`, `mediaId`, `size?` | `mediaId`, `size?`, `mime`, `data` (base64 WebP) |
+| `media.get` | `bot`, `organization?`, `mediaId`, `offset?`, `length` (at most 262144) | `mediaId`, `offset`, `total`, `sha256`, `eof`, `data` (base64) |
 | `work.outputs` | `itemId?`, `bot?`, `project?`, `before?` | `outputs[]`, `hasMore` |
 | `output.get` | `outputId` | `text`, `truncated`, `output?` |
 | `held.list` | | `entries[]`, `notices?[]` |
@@ -78,6 +81,8 @@ A session whose folder (`cwd`) no longer exists on the Mac that owns it carries 
 A personal bot's session carries `bot`: the bot's `name`, and from its soul the `title`, `avatar` (an emoji or two letters) and `colour` (`#rrggbb`), plus `paused`. Other sessions leave it out. An older phone ignores it and shows the same list; an older Mac never sends it. `bots.memory` and `bots.journal` read a personal bot's memory lines, its episodes (newest first) and one day of its journal; `bots.stopAll` stops every personal bot's running turn and, like `work.stop`, needs only the bridge and is written to `remote-log.jsonl`. An older Mac, or one with no personal bots, answers `invalid` and the phone hides them.
 
 `bots.secrets` lists the Vault entries a personal bot may use (`BotSecretRule`: `entry`, `connector`, `owner`, `until`, `lastUse`, `usesThisWeek`, `ownerTurnsOnly`, `tainted`) and the entries it owns; never a value. `bots.secrets.revoke` ends one use, or all of the bot's when `entry` is left out, and stops its connectors; like `bots.stopAll` it needs only the bridge and is written to `remote-log.jsonl`. Sharing stays on the Mac: the phone has no op for it. An older Mac answers `invalid` and the phone hides the list.
+
+A personal bot's message may carry `media`: a list of `MediaRef` (`id`, `kind`, `mime` read from the bytes, `size`, `width?`, `height?`, `durationMs?`, `thumbId?`, `name`, `aiGenerated`). Only the description travels; an older phone ignores the field and shows the text. `media.thumb` returns a thumbnail whole; `media.get` returns at most 256 KB from `offset` with the item's `total` and SHA-256, so the phone resumes after a drop and checks the whole file. The phone loads thumbnails by itself and a full file on a tap, and asks first above 20 MB on mobile data. `aiGenerated` items show the AI label. An older Mac answers `invalid`.
 
 A session whose project has Gate on Stop turned on may carry `gate`: `{verdict, reason?, attempts, at?}`, the gate's last answer when the agent ended a turn (`pass`, `block` when the fast checks failed and the agent was sent back, `gave_up` after `maxRetries` failures, when an Inbox card asks the user). It is optional and additive: an older Mac never sends it, an older phone ignores it. The Mac fills it from the daemon's last gate answer for that session (kept in memory, so it is gone after a daemon restart).
 

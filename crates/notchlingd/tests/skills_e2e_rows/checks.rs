@@ -92,6 +92,17 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .sub("[<path>]", "")
         .sub("[--rule <id>]", "")
         .parse_only("only the user answers the card"),
+        ex(GENERAL, "checks evals [<path>] [--json] [--socket <path>]")
+            .sub("[<path>]", "")
+            .parse_only("it reads the evals' data folder"),
+        ex(
+            GENERAL,
+            "checks eval <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]",
+        )
+        .sub("<id>", "no-comments")
+        .sub("[<path>]", "")
+        .sub("[--trials <5-20>]", "--trials 5")
+        .parse_only("it raises an Inbox card and spends tokens"),
         ex(GENERAL, "checks upgrades [<path>] [--json] [--socket <path>]")
             .sub("[<path>]", "")
             .parse_only("it scans the project folder"),
@@ -119,5 +130,12 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .sub("<name>", "fast")
         .sub("[--reason <text>]", "--reason gate")
         .parse_only("it asks the user to approve the set"),
+        ex(
+            GENERAL,
+            "file edit-request <path> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        )
+        .sub("<path>", "/tmp/notchling-fixture/notes.txt")
+        .sub("<text>", "fix")
+        .parse_only("it asks the user to edit the file"),
     ]
 }

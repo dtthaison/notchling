@@ -176,6 +176,14 @@ inbox-mistakes-write = Write It
 inbox-mistakes-not-now = Not Now
 # Button on that card: never ask about this mistake again.
 inbox-mistakes-never = Never
+# Title of an Inbox card: an agent asked to run an eval, which spends tokens. $eval is the eval's id, like no-comments.
+inbox-evals-title = Run eval { $eval }?
+# Detail of that card. $trials is how many runs each arm gets, $subject the rule or skill file tested, $tokens the expected token spend, $model the model that runs it.
+inbox-evals-detail = { NUMBER($trials) } runs with { $subject } and { NUMBER($trials) } without, on { $model }. About { NUMBER($tokens) } tokens.
+# Button on that card: start the eval.
+inbox-evals-run = Run It
+# Button on that card: don't run it.
+inbox-evals-not-now = Not Now
 # The brief a builder gets to turn a repeated mistake into a check. $fingerprint names the mistake and $project the project folder.
 inbox-mistakes-brief-goal = Turn the repeated mistake { $fingerprint } in { $project } into a lint rule or test that catches it.
 # A line of that brief: how often it happened. $count, $sessions and $days as in the card.
