@@ -21,6 +21,21 @@ settings-page-activity = Activity
 # Page in the Settings Sidebar: how each project's changes reach its default branch.
 settings-page-delivery = Delivery
 
+# Page in the Settings Sidebar: each project's scorecard and check sets, which sets are approved on this Mac, and their last run.
+settings-page-checks = Checks
+
+# Row on the Checks page: the project's scorecard of the seven layers.
+settings-checks-scorecard = Scorecard
+
+# Row on the Checks page: the check sets a project defines, each with its steps.
+settings-checks-sets = Check Sets
+
+# Row on the Checks page: whether each set is approved on this Mac.
+settings-checks-approval = Approval
+
+# Row on the Checks page: the last run of each set.
+settings-checks-last-run = Last Run
+
 # Page in the Settings Sidebar: every setting that is no longer at its default value. Its count is how many.
 settings-page-changed = Changed
 
@@ -1540,6 +1555,18 @@ settings-about-agent-share-claude-skills = Lets { -brand-notchling } Agent use y
 # Under Use Chrome.
 settings-about-claude-use-chrome = Starts new { -brand-claude-code } sessions with your Chrome.
 
+# Under Scorecard on the Checks page.
+settings-about-checks-scorecard = Shows which of the seven layers of checks each project has, and what is missing.
+
+# Under Check Sets on the Checks page.
+settings-about-checks-sets = Lists each project's check sets from .notchling/checks.json and the steps they run.
+
+# Under Approval on the Checks page.
+settings-about-checks-approval = Shows whether a set is approved on this Mac, changed since, or never approved.
+
+# Under Last Run on the Checks page.
+settings-about-checks-last-run = Shows each set's last run here: its result, when it ran and how long it took.
+
 # Under Keep Notchling's skills up to date.
 settings-about-skills-auto-update = Updates { -brand-notchling }'s skills and hooks when it starts.
 
@@ -1603,6 +1630,71 @@ settings-checks-gate-turn-off = Turn Off
 
 # Shown when a project has the gate on but Claude Code's Stop hook isn't installed yet.
 settings-checks-gate-needs-hook = Install Hook in Settings > Agents to add the Stop hook.
+
+# Under Check Sets when the project has no check file. .notchling/checks.json is a file name, kept as written.
+settings-checks-sets-none = This project has no .notchling/checks.json yet.
+
+# Under Check Sets when the sets couldn't be read; $why is the reason.
+settings-checks-sets-failed = Couldn't read the check sets: { $why }
+
+# A check set's state: this Mac approved its exact files.
+settings-checks-set-approved = Approved
+
+# A check set's state: approved once, then its files changed, so it must be approved again.
+settings-checks-set-changed = Changed Since Approval
+
+# A check set's state: never approved on this Mac.
+settings-checks-set-not-approved = Never Approved
+
+# A check set's state: the file has a mistake in this set, so it can't be approved or run.
+settings-checks-set-invalid = Can't Be Read
+
+# Button that approves a check set's exact files on this Mac.
+settings-checks-set-approve = Approve
+
+# Button that runs a check set now.
+settings-checks-set-run = Run
+
+# Shown on a check set while it is being approved.
+settings-checks-set-approving = Approving…
+
+# Shown on a check set while it runs.
+settings-checks-set-running = Running…
+
+# A check set's last run when it hasn't run on this Mac yet.
+settings-checks-set-never-run = Never run here
+# A check set's last run when it ran on an earlier version of the set, so its result is not this version's.
+settings-checks-set-last-run-earlier = Last run was on an earlier version
+
+# A check set's last run: $result is Passed, Failed and so on; $at is a date and time; $took is how long it took.
+settings-checks-set-last-run = Last run: { $result } · { $at } · { $took }
+
+# Approving a check set failed; $why is the reason.
+settings-checks-set-approve-failed = Couldn't approve: { $why }
+
+# Running a check set failed; $why is the reason.
+settings-checks-set-run-failed = Couldn't run: { $why }
+
+# Result of a check set's run.
+settings-checks-result-pass = Passed
+
+# Result of a check set's run.
+settings-checks-result-fail = Failed
+
+# Result of a check set's run: a step or the set took longer than allowed.
+settings-checks-result-timeout = Timed out
+
+# Result of a check set's run: a step couldn't start or was stopped.
+settings-checks-result-error = Error
+
+# Result of a check set's run: it didn't run.
+settings-checks-result-skipped = Skipped
+
+# How long a run took, under a minute; $seconds is like 4.2.
+settings-checks-took-seconds = { $seconds } s
+
+# How long a run took, a minute or more; $minutes and $seconds are whole numbers.
+settings-checks-took-minutes = { $minutes } min { $seconds } s
 
 # When the scorecard was read; $at is a date and time.
 settings-checks-scanned-at = Read { $at }

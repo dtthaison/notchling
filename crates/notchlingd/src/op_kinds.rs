@@ -272,6 +272,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::CHECKS_GATE_STATUS, Home::Quiet),
     (ops::CHECKS_GATE_SET, Home::Called),
     (ops::CHECKS_GATE_PAUSE, Home::Called),
+    (ops::CHECKS_APPROVAL_REQUEST, Home::Kind("agent.consent")),
     (ops::DELIVERY_METRICS, Home::Quiet),
     (ops::DELIVERY_STATUS, Home::Quiet),
     (ops::DELIVERY_CONFIG_GET, Home::Quiet),

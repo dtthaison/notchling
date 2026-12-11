@@ -205,6 +205,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]` | `checks.gate.status` (agent) | none | 0 1 2 3 4 |
 | `notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--json] [--socket <path>]` | `checks.gate.set` (app, acts) | none | 0 1 2 3 4 |
 | `notchling checks gate pause|resume --session <id> [--json] [--socket <path>]` | `checks.gate.pause` (app, acts) | none | 0 1 2 3 4 |
+| `notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.approval.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 
 ## Planned
 

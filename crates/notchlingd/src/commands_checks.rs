@@ -1,4 +1,4 @@
-use crate::commands::{acts, app, read, row, Row, ACT_EXITS, READ_EXITS};
+use crate::commands::{acts, app, read, row, waits, Row, ACT_EXITS, READ_EXITS};
 
 pub const ROWS: &[Row] = &[
     row(
@@ -81,4 +81,14 @@ pub const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling",
     ),
+    waits(row(
+        "checks request-approval",
+        "notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        "ask the user, on a card showing the set, its steps and the files hashed, to approve a check set on this Mac; Approve approves exactly the hash on the card, and an agent never approves a set itself",
+        &[acts("checks.approval.request")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    )),
 ];

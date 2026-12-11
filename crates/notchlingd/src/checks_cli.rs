@@ -1,10 +1,11 @@
 use crate::contract::{self, Failure};
+use crate::jobs_cli::{consent_of, scan_with_flags, through_card};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks scan|scorecard|config [<path>] [--json] [--socket <path>]\n       notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]\n       notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]\n       notchling checks gate [status|on|off|pause|resume] …";
+pub const USAGE: &str = "Usage: notchling checks scan|scorecard|config [<path>] [--json] [--socket <path>]\n       notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]\n       notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]\n       notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       request-approval puts a card in front of the user showing the set, its steps and the files hashed; Approve approves exactly that hash, and an agent never approves a set itself\n       notchling checks gate [status|on|off|pause|resume] …";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -254,11 +255,57 @@ pub fn text(reply: &Value) -> String {
     out.trim_end().to_string()
 }
 
+pub const ASK_OWN: [&str; 1] = ["--set"];
+
+pub fn ask_body(args: &[String], cwd: &Path) -> Result<(Value, crate::jobs_cli::Scanned), String> {
+    let scanned = scan_with_flags(args.get(1..).unwrap_or_default(), USAGE, &ASK_OWN, &[])?;
+    let Some(set) = scanned.one("set").map(str::to_string) else {
+        return Err(USAGE.to_string());
+    };
+    let path = match scanned.words.as_slice() {
+        [] => cwd.to_path_buf(),
+        [word] if Path::new(word).is_absolute() => PathBuf::from(word),
+        [word] => cwd.join(word),
+        _ => return Err(USAGE.to_string()),
+    };
+    let mut body =
+        json!({"path": path.display().to_string(), "set": set, "consent": consent_of(&scanned)});
+    if scanned.flags.dry_run {
+        body["dryRun"] = json!(true);
+    }
+    Ok((body, scanned))
+}
+
+fn ask(args: &[String]) -> i32 {
+    let json = contract::wants_json(args);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (body, scanned) = match ask_body(args, &cwd) {
+        Ok(parts) => parts,
+        Err(m) => return Failure::usage(m).report(json),
+    };
+    through_card(
+        ops::CHECKS_APPROVAL_REQUEST,
+        body,
+        &scanned,
+        USAGE,
+        |reply, _| {
+            let set = reply
+                .pointer("/result/set")
+                .and_then(Value::as_str)
+                .unwrap_or("the set");
+            format!("Done: {set} is approved on this Mac (the user said yes).")
+        },
+    )
+}
+
 pub fn run(args: &[String]) -> i32 {
     if args.first().is_some_and(|a| a == "gate") {
         return crate::checks_gate_cli::run(&args[1..]);
     }
     let json = contract::wants_json(args);
+    if args.first().map(String::as_str) == Some("request-approval") {
+        return ask(args);
+    }
     let cwd = std::env::current_dir().unwrap_or_default();
     let parsed = match parse(args, &cwd) {
         Ok(p) => p,

@@ -164,7 +164,11 @@ fn every_key_the_daemon_opens_lands_on_a_page() {
 fn every_row_sits_on_the_page_the_engine_names_for_its_key() {
     let on = |_: &str| Some(json!("notifyAndSwitch"));
     for (page, section) in every(&on) {
-        for row in section.rows.iter().filter(|r| !r.key.is_empty()) {
+        for row in section
+            .rows
+            .iter()
+            .filter(|r| !r.key.is_empty() && !CHECKS_ROWS.contains(&r.key))
+        {
             assert_eq!(
                 notchling_engine::settings::page_of(row.key),
                 Some(page.id()),
@@ -173,6 +177,28 @@ fn every_row_sits_on_the_page_the_engine_names_for_its_key() {
             );
         }
     }
+}
+
+#[test]
+fn the_checks_rows_are_on_checks_and_search_finds_them() {
+    let all = every(&none);
+    for key in CHECKS_ROWS {
+        assert_eq!(target(&all, key), Some(Page::Checks), "{key}");
+    }
+    let section = checks_section();
+    assert_eq!(section.title, t::settings::page_checks());
+    let titles: Vec<&str> = section.rows.iter().map(|r| r.title).collect();
+    assert_eq!(titles, ["Scorecard", "Check Sets", "Approval", "Last Run"]);
+    let hits: Vec<&str> = found(all, &|page, section, row| {
+        matches(page, section, row, "approved")
+    })
+    .into_iter()
+    .flat_map(|(_, s)| s.rows)
+    .map(|r| r.key)
+    .collect();
+    assert!(hits.contains(&"checksApproval"), "{hits:?}");
+    assert_eq!(Page::Checks.title(), "Checks");
+    assert_eq!(Page::from_id("checks"), Some(Page::Checks));
 }
 
 #[test]
