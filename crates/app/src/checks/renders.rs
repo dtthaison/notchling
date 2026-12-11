@@ -2,12 +2,14 @@ use notchling_engine::checks::files::MemFiles;
 use notchling_engine::checks::{scan, NoSpawn};
 
 use super::model::{ChecksModel, Load};
+use super::sets::{parse, SetsModel};
 use crate::views::ViewSpec;
+use serde_json::{json, Value};
 
 pub const VIEWS: [ViewSpec; 1] = [ViewSpec {
     name: "checks",
-    size: (620.0, 1700.0),
-    about: "the Checks section of Settings > Delivery: a monorepo's scorecard by layer with dots, notes and evidence (made-up files)",
+    size: (620.0, 2500.0),
+    about: "Settings > Checks: four check sets (approved with a passed run, changed since approval with a run of an earlier version, never approved, approved with a failed run) over a monorepo's scorecard by layer with dots, notes and evidence (made-up files)",
 }];
 
 pub fn files() -> MemFiles {
@@ -42,4 +44,54 @@ pub fn model() -> ChecksModel {
         {"project": "/Users/me/src/app", "fingerprint": "cargo-test:parse::tests::bom", "count": 2, "threshold": 3, "sessions": 1, "state": "seen"}
     ]}));
     model
+}
+
+pub fn config() -> Value {
+    json!({
+        "project": "/Users/me/src/app",
+        "found": true,
+        "sets": [
+            {
+                "name": "fast",
+                "hash": "a".repeat(64),
+                "state": "approved",
+                "steps": [
+                    {"id": "fmt", "run": ["cargo", "fmt", "--check"]},
+                    {"id": "lint", "run": ["cargo", "clippy", "--workspace"]},
+                ],
+                "lastRun": {"at": "2026-12-10T09:12:30Z", "hash": "a".repeat(64), "verdict": "pass", "ms": 4200, "sandboxed": true, "steps": []},
+            },
+            {
+                "name": "full",
+                "hash": "b".repeat(64),
+                "state": "changed",
+                "steps": [{"id": "test", "run": ["cargo", "test", "--workspace"]}],
+                "lastRun": {"at": "2026-12-09T18:00:00Z", "hash": "c".repeat(64), "verdict": "fail", "ms": 185000, "sandboxed": true, "steps": []},
+            },
+            {
+                "name": "phone",
+                "hash": "d".repeat(64),
+                "state": "not_approved",
+                "steps": [{"id": "test", "run": ["flutter", "test"]}],
+            },
+            {
+                "name": "nightly",
+                "hash": "e".repeat(64),
+                "state": "approved",
+                "steps": [{"id": "e2e", "run": ["tools/e2e.sh"]}],
+                "lastRun": {"at": "2026-12-09T18:00:00Z", "hash": "e".repeat(64), "verdict": "fail", "ms": 185000, "sandboxed": true, "steps": []},
+            },
+        ],
+    })
+}
+
+pub fn sets() -> SetsModel {
+    SetsModel {
+        project: Some("/Users/me/src/app".to_owned()),
+        sets: parse(&config()),
+        found: true,
+        load: Load::Ready,
+        busy: None,
+        note: None,
+    }
 }

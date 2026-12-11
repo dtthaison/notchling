@@ -378,13 +378,19 @@ impl AntigravityStore {
             );
             return Refreshed::Answered;
         };
-        let snapshot = match quota::fetch(
+        let known = self.others_of(&id);
+        let reading = quota::fetch_reading(
             self.deps.procs.as_ref(),
             self.deps.http.as_ref(),
             &self.paths.hub_dir,
-            email.as_deref(),
-            now,
-        ) {
+            quota::Ask {
+                expected_email: email.as_deref(),
+                known: &known,
+                now,
+            },
+        );
+        self.keep_others(&id, reading.others);
+        let snapshot = match reading.fetch {
             quota::Fetch::Got(snapshot) => snapshot,
             quota::Fetch::Foreign => {
                 self.forget_usage(&id);
@@ -431,18 +437,67 @@ impl AntigravityStore {
         let http = self.deps.http.clone();
         let hub_dir = self.paths.hub_dir.clone();
         let now = (self.deps.clock)();
+        let known = self.others_of(id);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(quota::fetch(
+            let _ = tx.send(quota::fetch_reading(
                 procs.as_ref(),
                 http.as_ref(),
                 &hub_dir,
-                Some(&email),
-                now,
+                quota::Ask {
+                    expected_email: Some(&email),
+                    known: &known,
+                    now,
+                },
             ));
         });
-        if let Ok(quota::Fetch::Got(snapshot)) = rx.recv_timeout(READ_BEFORE_LEAVING) {
+        let Ok(reading) = rx.recv_timeout(READ_BEFORE_LEAVING) else {
+            return;
+        };
+        self.keep_others(id, reading.others);
+        if let quota::Fetch::Got(snapshot) = reading.fetch {
             self.keep_snapshot(id, snapshot);
+        }
+    }
+
+    fn others_of(&self, id: &str) -> Vec<String> {
+        lock(&self.inner)
+            .accounts
+            .iter()
+            .filter(|a| a.id != id && !a.email.is_empty())
+            .map(|a| a.email.clone())
+            .collect()
+    }
+
+    fn keep_others(&self, id: &str, others: Vec<(String, quota::Snapshot)>) {
+        if others.is_empty() {
+            return;
+        }
+        let mut inner = lock(&self.inner);
+        let (mut usage_changed, mut book_changed) = (false, false);
+        for (email, snapshot) in others {
+            let Some(account) = inner
+                .accounts
+                .iter_mut()
+                .find(|a| a.id != id && a.email.eq_ignore_ascii_case(&email))
+            else {
+                continue;
+            };
+            let owner = account.id.clone();
+            if let Some(plan) = snapshot.plan {
+                book_changed |= account.plan.as_deref() != Some(plan.as_str());
+                account.plan = Some(plan);
+            }
+            if let Some(usage) = snapshot.usage {
+                inner.usage.insert(owner, usage);
+                usage_changed = true;
+            }
+        }
+        if book_changed {
+            self.save_book(&inner.accounts);
+        }
+        if usage_changed {
+            self.keep_usage(&inner.usage);
         }
     }
 

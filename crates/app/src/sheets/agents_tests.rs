@@ -67,6 +67,7 @@ fn the_page_and_tool_lists_keep_their_order() {
             Page::Permissions,
             Page::Organizations,
             Page::Delivery,
+            Page::Checks,
             Page::Activity
         ]
     );

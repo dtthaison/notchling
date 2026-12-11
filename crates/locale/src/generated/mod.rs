@@ -18,6 +18,7 @@ mod mac_chat;
 mod mac_cluster;
 mod mac_consent_bots;
 mod mac_consent_card;
+mod mac_consent_checks;
 mod mac_consent_cost;
 mod mac_consent_delivery;
 mod mac_consent_endpoint;
@@ -67,6 +68,7 @@ pub mod words {
         pub use super::super::consent::words::consent::*;
         pub use super::super::mac_consent_bots::words::consent::*;
         pub use super::super::mac_consent_card::words::consent::*;
+        pub use super::super::mac_consent_checks::words::consent::*;
         pub use super::super::mac_consent_cost::words::consent::*;
         pub use super::super::mac_consent_delivery::words::consent::*;
         pub use super::super::mac_consent_endpoint::words::consent::*;
@@ -115,6 +117,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_cluster::MODULE,
         mac_consent_bots::MODULE,
         mac_consent_card::MODULE,
+        mac_consent_checks::MODULE,
         mac_consent_cost::MODULE,
         mac_consent_delivery::MODULE,
         mac_consent_endpoint::MODULE,

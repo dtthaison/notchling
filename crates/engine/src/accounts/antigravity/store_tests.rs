@@ -646,6 +646,31 @@ mod stale_limits {
     }
 
     #[test]
+    fn an_answer_from_another_saved_account_after_switches_updates_that_accounts_numbers() {
+        const FULL: &str = r#"{"response":{"groups":[{"displayName":"G","buckets":[{"window":"weekly","remainingFraction":0,"resetTime":"2099-01-01T00:00:00Z"}]}]}}"#;
+        let rig = serving("other-saved");
+        rig.set_live(&fake_login("2", "b@example.com", "tb"));
+        rig.store.sync(false);
+        rig.set_live(&fake_login("1", "a@example.com", "ta"));
+        answer(&rig, "a@example.com", HALF);
+        rig.store.sync(false);
+        rig.at(500.0);
+        answer(&rig, "a@example.com", HALF);
+        answer(&rig, "a@example.com", FULL);
+        rig.store.switch_to("2").unwrap();
+        assert_eq!(rig.store.state().active_id.as_deref(), Some("2"));
+        let first = rig.store.usage_report("1").unwrap();
+        assert_eq!(first.bars()[0].percent, 100.0);
+        assert_eq!(first.fetched, 500.0);
+        assert!(rig.store.usage_report("2").is_none());
+        let quota = crate::delegate::quota::load(
+            &rig.root.join("state"),
+            crate::delegate::options::Tool::Agy,
+        );
+        assert!(quota.is_none_or(|q| q.pools.is_empty()));
+    }
+
+    #[test]
     fn a_status_without_an_email_is_not_stored_under_the_active_account() {
         let rig = serving("stale-noemail");
         rig.set_live(&fake_login("1", "a@example.com", "ta"));
