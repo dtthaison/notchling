@@ -79,7 +79,15 @@ fn notes(
     c: &notchling_engine::bots::personal::turns::Conversation,
     turn: &Turn,
 ) -> String {
-    notchling_engine::bots::personal::threads::Threads::new(home).frame(&c.chat_of(turn))
+    let chat = c.chat_of(turn);
+    let threads = notchling_engine::bots::personal::threads::Threads::new(home);
+    let marks = threads.marks(&chat);
+    let _ = notchling_engine::bots::personal::recall::Recall::new(home).note_read(
+        &turn.id,
+        &marks,
+        turn.started,
+    );
+    threads.frame(&chat)
 }
 
 fn run_turn(

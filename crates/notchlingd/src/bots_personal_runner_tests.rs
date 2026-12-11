@@ -390,7 +390,6 @@ fn a_timed_out_run_keeps_no_brief_and_an_unchecked_run_says_so_and_is_tainted() 
 #[test]
 fn a_search_inside_a_routine_run_marks_that_run_and_its_episode() {
     use notchling_engine::bots::personal::episodes::{Episode, Episodes};
-    use notchling_engine::bots::personal::recall::Recall;
     let r = root();
     let (spawn, _) = held();
     let ops = installed(&r.0, spawn);
@@ -408,7 +407,7 @@ fn a_search_inside_a_routine_run_marks_that_run_and_its_episode() {
     })
     .expect("episode");
     let run = routine_tick::run_id("morning-brief", 4_000);
-    Recall::new(&home).begin_run(&run).expect("begin");
+    ops.begin_routine_run(&home, &run);
     let found = ops
         .call(
             &app(),
@@ -416,7 +415,7 @@ fn a_search_inside_a_routine_run_marks_that_run_and_its_episode() {
             &json!({"bot": "assistant", "query": "ferry"}),
         )
         .expect("search");
-    assert_eq!(found["run"], json!(run));
+    assert_eq!(found["runs"], json!([run]));
     ops.settle(
         &home,
         &brief(),
@@ -433,5 +432,5 @@ fn a_search_inside_a_routine_run_marks_that_run_and_its_episode() {
         .find(|e| e.id != "old")
         .expect("routine episode");
     assert_eq!(mine.marks, vec![MARK_TAINTED.to_string()]);
-    assert_eq!(Recall::new(&home).active_run(), None);
+    assert!(ops.live_runs(&home).is_empty());
 }

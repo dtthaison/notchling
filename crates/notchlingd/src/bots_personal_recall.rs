@@ -1,9 +1,11 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use notchling_engine::bots::personal::episodes::{Episode, Episodes};
-use notchling_engine::bots::personal::journal::day_of;
+use notchling_engine::bots::personal::journal::{self, day_of};
 use notchling_engine::bots::personal::recall::{
-    self, core_docs, episode_doc, framed, render_auto, Recall, RecallEmbed, RecallError, SourceDoc,
+    self, core_docs, episode_doc, framed, render_auto, Chunk, Recall, RecallEmbed, RecallError,
+    SourceDoc,
 };
 use notchling_engine::bots::personal::threads::{self, ThreadError, Threads};
 use notchling_engine::bots::personal::turns::Turn;
@@ -15,8 +17,33 @@ use serde_json::{json, Value};
 use super::{PersonalOps, Shared};
 use crate::bots_ops::{bad, text_of};
 use crate::setup_cards::shown;
+use notchling_locale as t;
 
 pub type RecallSource = Arc<dyn Fn() -> Option<Arc<dyn RecallEmbed>> + Send + Sync>;
+
+const EMBED_BACKOFF_MS: i64 = 600_000;
+
+pub struct RecallState {
+    source: OnceLock<RecallSource>,
+    boot: String,
+    searches: Mutex<HashMap<String, usize>>,
+    embed_after: Mutex<i64>,
+}
+
+impl Default for RecallState {
+    fn default() -> RecallState {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        RecallState {
+            source: OnceLock::new(),
+            boot: format!("{}-{nanos}", std::process::id()),
+            searches: Mutex::new(HashMap::new()),
+            embed_after: Mutex::new(0),
+        }
+    }
+}
 
 const SEARCH_USAGE: &str = "bots.memory.search takes {\"bot\": text, \"query\": text, \"since\": ms since 1970?, \"run\": text?, \"organization\": text?}";
 const NOTES_USAGE: &str = "bots.memory.notes.set takes {\"bot\": text, \"text\": text, \"chat\": text?, \"organization\": text?}";
@@ -34,10 +61,8 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
 
 fn recall_refused(e: &RecallError) -> ApiError {
     match e {
-        RecallError::Full => {
-            ApiError::new(ErrorCode::Forbidden, "This bot's recall index is full.")
-                .with_reason(e.code())
-        }
+        RecallError::Full => ApiError::new(ErrorCode::Forbidden, t::bots::assistant_recall_full())
+            .with_reason(e.code()),
         RecallError::Io(m) => ApiError::internal(m.clone()),
     }
 }
@@ -66,11 +91,20 @@ fn mode(hybrid: bool) -> &'static str {
 
 impl PersonalOps {
     pub fn bind_recall(&self, source: RecallSource) {
-        let _ = self.recall.set(source);
+        let _ = self.recall_state.source.set(source);
     }
 
     fn recall_embed(&self) -> Option<Arc<dyn RecallEmbed>> {
-        self.recall.get().and_then(|f| f())
+        let after = self
+            .recall_state
+            .embed_after
+            .lock()
+            .map(|a| *a)
+            .unwrap_or(0);
+        if (self.now)() < after {
+            return None;
+        }
+        self.recall_state.source.get().and_then(|f| f())
     }
 
     fn recall_docs(&self, home: &BotHome) -> Vec<SourceDoc> {
@@ -81,16 +115,52 @@ impl PersonalOps {
         docs
     }
 
-    fn recall_synced(
-        &self,
-        home: &BotHome,
-        embed: Option<&dyn RecallEmbed>,
-    ) -> Result<(Recall, usize), ApiError> {
-        let r = Recall::new(home);
-        let synced = r
-            .sync(&self.recall_docs(home), embed)
+    fn recall_view(&self, home: &BotHome) -> Vec<Chunk> {
+        Recall::new(home).view(&self.recall_docs(home))
+    }
+
+    fn recall_sync(&self, home: &BotHome) -> Result<usize, ApiError> {
+        let embed = self.recall_embed();
+        let synced = Recall::new(home)
+            .sync(&self.recall_docs(home), embed.as_deref())
             .map_err(|e| recall_refused(&e))?;
-        Ok((r, synced.chunks))
+        if synced.failed {
+            if let Ok(mut after) = self.recall_state.embed_after.lock() {
+                *after = (self.now)() + EMBED_BACKOFF_MS;
+            }
+        }
+        Ok(synced.chunks)
+    }
+
+    pub(super) fn recall_tick(&self, home: &BotHome) {
+        let _ = self.recall_sync(home);
+    }
+
+    pub(super) fn live_runs(&self, home: &BotHome) -> Vec<String> {
+        let mut runs: Vec<String> = self.running_turn(home).into_iter().collect();
+        runs.extend(Recall::new(home).active_runs(&self.recall_state.boot));
+        runs.sort();
+        runs.dedup();
+        runs
+    }
+
+    pub(super) fn begin_routine_run(&self, home: &BotHome, run: &str) {
+        let _ = Recall::new(home).begin_run(run, &self.recall_state.boot);
+    }
+
+    pub(super) fn end_routine_run(&self, home: &BotHome, run: &str) -> Vec<String> {
+        let r = Recall::new(home);
+        let marks = r.read_marks(&[run]);
+        let _ = r.end_run(run);
+        let _ = r.forget_reads(&[run]);
+        if let Ok(mut counts) = self.recall_state.searches.lock() {
+            counts.remove(run);
+        }
+        marks
+    }
+
+    pub(super) fn runs_killed(&self, home: &BotHome) {
+        let _ = Recall::new(home).end_runs();
     }
 
     pub(super) fn call_recall(
@@ -131,25 +201,35 @@ impl PersonalOps {
         let (home, _) = self.open(caller, args)?;
         let query = text_of(args, "query").ok_or_else(|| bad(SEARCH_USAGE))?;
         let since = args.get("since").and_then(Value::as_i64);
-        let run = text_of(args, "run")
-            .map(str::to_string)
-            .or_else(|| self.running_turn(&home))
-            .or_else(|| Recall::new(&home).active_run());
-        let embed = self.recall_embed();
-        let (r, _) = self.recall_synced(&home, embed.as_deref())?;
-        if let Some(run) = &run {
-            if r.searches(run) >= recall::MAX_SEARCHES {
-                return Err(ApiError::new(
-                    ErrorCode::Forbidden,
-                    "This run used all its memory searches.",
-                )
-                .with_reason("cap_searches"));
+        let runs = match text_of(args, "run") {
+            Some(run) if caller.tier == Tier::App => vec![run.to_string()],
+            _ => self.live_runs(&home),
+        };
+        {
+            let counts = self
+                .recall_state
+                .searches
+                .lock()
+                .map_err(|_| ApiError::internal("lock"))?;
+            if runs
+                .iter()
+                .any(|r| counts.get(r).copied().unwrap_or(0) >= recall::MAX_SEARCHES)
+            {
+                return Err(
+                    ApiError::new(ErrorCode::Forbidden, t::bots::assistant_recall_cap())
+                        .with_reason("cap_searches"),
+                );
             }
         }
-        let found = r.search(query, since, embed.as_deref());
-        if let Some(run) = &run {
+        let embed = self.recall_embed();
+        let found = Recall::search_in(self.recall_view(&home), query, since, embed.as_deref());
+        let r = Recall::new(&home);
+        for run in &runs {
             r.note_read(run, &found.marks, (self.now)())
                 .map_err(|e| recall_refused(&e))?;
+            if let Ok(mut counts) = self.recall_state.searches.lock() {
+                *counts.entry(run.clone()).or_default() += 1;
+            }
         }
         let hits: Vec<Value> = found
             .hits
@@ -170,16 +250,17 @@ impl PersonalOps {
             "hits": hits,
             "marks": found.marks,
             "mode": mode(found.hybrid),
-            "run": run,
+            "runs": runs,
         }))
     }
 
     fn memory_rebuild(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (home, _) = self.open(caller, args)?;
         Recall::new(&home).clear().map_err(|e| recall_refused(&e))?;
-        let embed = self.recall_embed();
-        let (_, chunks) = self.recall_synced(&home, embed.as_deref())?;
-        Ok(json!({"bot": home.bot(), "chunks": chunks, "mode": mode(embed.is_some())}))
+        let chunks = self.recall_sync(&home)?;
+        Ok(
+            json!({"bot": home.bot(), "chunks": chunks, "mode": mode(self.recall_embed().is_some())}),
+        )
     }
 
     fn notes(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -202,10 +283,60 @@ impl PersonalOps {
             Some(c) => c.to_string(),
             None => self.chat_now(&home)?,
         };
+        let marks: Vec<String> = if caller.tier == Tier::App {
+            args.get("marks")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            self.run_marks(&home)
+        };
+        if caller.tier != Tier::App && !marks.is_empty() {
+            let apply = json!({"op": ops::BOTS_MEMORY_NOTES_SET, "args": {
+                "bot": home.bot(), "organization": home.organization(), "chat": chat,
+                "text": text, "marks": marks}});
+            let title: String = text.chars().take(120).collect();
+            let row = self.card(
+                caller,
+                args,
+                BotChangeAction::Notes,
+                (home.organization(), home.bot()),
+                apply.clone(),
+                apply,
+                &title,
+            )?;
+            return Ok(json!({"applied": false, "card": shown(self.consent()?, &row)}));
+        }
         let kept = Threads::new(&home)
-            .set(&chat, text)
+            .set_marked(&chat, text, &marks)
             .map_err(|e| thread_refused(&e))?;
-        Ok(json!({"bot": home.bot(), "chat": chat, "text": kept}))
+        Ok(json!({"bot": home.bot(), "chat": chat, "text": kept, "marks": marks}))
+    }
+
+    fn run_marks(&self, home: &BotHome) -> Vec<String> {
+        let runs = self.live_runs(home);
+        let ids: Vec<&str> = runs.iter().map(String::as_str).collect();
+        let mut marks = Recall::new(home).read_marks(&ids);
+        if let Ok(conv) = self.conversation(home) {
+            if let Ok(c) = conv.lock() {
+                if let Some(t) = c.running() {
+                    marks.extend(super::runner::marks_of(
+                        self.fetched.get(),
+                        home,
+                        std::slice::from_ref(t),
+                    ));
+                    marks.extend(Threads::new(home).marks(&c.chat_of(t)));
+                }
+            }
+        }
+        marks.sort();
+        marks.dedup();
+        marks
     }
 
     pub(super) fn auto_recall(&self, home: &BotHome, conv: &Shared, turn: Turn) -> Turn {
@@ -217,10 +348,8 @@ impl PersonalOps {
             return turn;
         }
         let embed = self.recall_embed();
-        let Ok((r, _)) = self.recall_synced(home, embed.as_deref()) else {
-            return turn;
-        };
-        let text = render_auto(&r.auto(&turn.text, embed.as_deref()), &day_of);
+        let hits = Recall::auto_in(self.recall_view(home), &turn.text, embed.as_deref());
+        let text = render_auto(&hits, &day_of);
         if text.is_empty() {
             return turn;
         }
@@ -331,24 +460,45 @@ impl PersonalOps {
                 json!({"applied": false, "card": shown(self.consent()?, &row), "found": listed}),
             );
         }
+        let gone = self.forget_parts(&home, &mut mem, &hit, &entries, &eps, &notes);
+        if about.is_none() {
+            let _ = Recall::new(&home).clear();
+        }
+        let chunks = self.recall_sync(&home);
+        let turns = gone?;
+        let chunks = chunks?;
+        Ok(json!({"applied": true, "found": listed, "turnsForgotten": turns, "chunks": chunks}))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn forget_parts(
+        &self,
+        home: &BotHome,
+        mem: &mut notchling_engine::bots::personal::memory::Memory,
+        hit: &dyn Fn(&str) -> bool,
+        entries: &[String],
+        eps: &[Episode],
+        notes: &[String],
+    ) -> Result<usize, ApiError> {
         let now = (self.now)();
-        for id in &entries {
+        for id in entries {
             mem.forget(id, now).map_err(|e| super::mem_refused(&e))?;
         }
-        mem.forget_archived(hit)
-            .map_err(|e| super::mem_refused(&e))?;
+        mem.scrub(hit).map_err(|e| super::mem_refused(&e))?;
+        journal::scrub(home, hit).map_err(|e| ApiError::internal(e.to_string()))?;
         let mut turns = 0;
-        for ep in &eps {
-            turns += self.drop_episode(&home, ep)?;
+        for ep in eps {
+            turns += self.drop_episode(home, ep)?;
         }
-        for chat in &notes {
+        {
+            let conv = self.conversation(home)?;
+            let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
+            turns += c.scrub(hit).map_err(|e| super::turn_refused(&e))?;
+        }
+        let threads = Threads::new(home);
+        for chat in notes {
             threads.forget(chat).map_err(|e| thread_refused(&e))?;
         }
-        if about.is_none() {
-            Recall::new(&home).clear().map_err(|e| recall_refused(&e))?;
-        }
-        let embed = self.recall_embed();
-        let (_, chunks) = self.recall_synced(&home, embed.as_deref())?;
-        Ok(json!({"applied": true, "found": listed, "turnsForgotten": turns, "chunks": chunks}))
+        Ok(turns)
     }
 }

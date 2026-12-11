@@ -69,7 +69,7 @@ pub struct PersonalOps {
     skill_home: OnceLock<PathBuf>,
     notify: OnceLock<runner::Notify>,
     fetched: OnceLock<runner::Fetched>,
-    recall: OnceLock<recall_ops::RecallSource>,
+    recall_state: recall_ops::RecallState,
 }
 
 fn refused(e: &PersonalError) -> ApiError {
@@ -189,7 +189,7 @@ impl PersonalOps {
             skill_home: OnceLock::new(),
             notify: OnceLock::new(),
             fetched: OnceLock::new(),
-            recall: OnceLock::new(),
+            recall_state: recall_ops::RecallState::default(),
         })
     }
 
@@ -627,9 +627,8 @@ impl PersonalOps {
         };
         let stopped = c.stop(&id, (self.now)()).map_err(|e| turn_refused(&e))?;
         drop(c);
-        if let Some(kill) = self.killer.get() {
-            kill(home.root());
-        }
+        let _ = self.killer.get().map(|kill| kill(home.root()));
+        self.runs_killed(home);
         Ok(Some(stopped))
     }
 
@@ -941,7 +940,8 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_PERSONAL_INSTALL
             || op == ops::BOTS_ROUTINE_SET
             || op == ops::BOTS_MEMORY_EPISODE_FORGET
-            || op == ops::BOTS_MEMORY_FORGET)
+            || op == ops::BOTS_MEMORY_FORGET
+            || op == ops::BOTS_MEMORY_NOTES_SET)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 

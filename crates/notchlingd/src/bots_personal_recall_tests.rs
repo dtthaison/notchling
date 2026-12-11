@@ -46,7 +46,8 @@ fn search(ops: &PersonalOps, query: &str, run: Option<&str>) -> Value {
     if let Some(run) = run {
         args["run"] = json!(run);
     }
-    ops.call(&agent(), ops::BOTS_MEMORY_SEARCH, &args)
+    let caller = if run.is_some() { app() } else { agent() };
+    ops.call(&caller, ops::BOTS_MEMORY_SEARCH, &args)
         .expect("search")
 }
 
@@ -175,7 +176,7 @@ fn a_run_has_at_most_ten_searches() {
     }
     let over = ops
         .call(
-            &agent(),
+            &app(),
             ops::BOTS_MEMORY_SEARCH,
             &json!({"bot": "assistant", "query": "anything", "run": "t1"}),
         )
