@@ -333,7 +333,7 @@ impl ChecksOps {
             ));
         };
         let clone = local_clone(Path::new(root)).ok_or_else(|| refuse(no_clone(root)))?;
-        let pick = launcher.pick(tool).map_err(&refuse)?;
+        let pick = launcher.pick(tool).map_err(refuse)?;
         if let Some(old) = previous.as_ref().and_then(|r| r.builder.as_ref()) {
             let _ = worktrees.remove(&clone, &old.branch, Path::new(&old.folder));
         }
@@ -347,7 +347,7 @@ impl ChecksOps {
         }
         worktrees
             .add(&clone, &branch, &folder, BASE)
-            .map_err(&refuse)?;
+            .map_err(refuse)?;
         let base = worktrees.head(&folder);
         let card = scan_dir(&folder);
         let before = item_state(job, &card);
