@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use notchling_engine::bots::personal::brain::{Choice, Hold};
+use notchling_engine::bots::personal::episodes::Episodes;
 use notchling_engine::bots::personal::memory::{Core, MemError, Memory, Source, Written};
 use notchling_engine::bots::personal::soul::{ASSISTANT_DEF, ASSISTANT_SOUL};
 use notchling_engine::bots::personal::turns::{
@@ -66,6 +67,8 @@ pub struct PersonalOps {
     unreconciled: Mutex<Option<String>>,
     sweep_errors: Mutex<Vec<String>>,
     skill_home: OnceLock<PathBuf>,
+    notify: OnceLock<runner::Notify>,
+    fetched: OnceLock<runner::Fetched>,
 }
 
 fn refused(e: &PersonalError) -> ApiError {
@@ -183,6 +186,8 @@ impl PersonalOps {
             unreconciled: Mutex::new(None),
             sweep_errors: Mutex::new(Vec::new()),
             skill_home: OnceLock::new(),
+            notify: OnceLock::new(),
+            fetched: OnceLock::new(),
         })
     }
 
@@ -555,8 +560,17 @@ impl PersonalOps {
         let job_turn = turn.clone();
         let job_conv = conv.clone();
         let sink = self.holds.get().cloned();
+        let fetched = self.fetched.get().cloned();
         let job = move || {
-            turns::drive(&job_conv, spawner.as_ref(), &home, &bot, &job_turn, &clock);
+            let marks = |t: &[Turn]| runner::marks_of(fetched.as_ref(), &home, t);
+            turns::drive(
+                &job_conv,
+                spawner.as_ref(),
+                (&home, &bot),
+                &job_turn,
+                &clock,
+                &marks,
+            );
             turns::report_hold(&job_conv, &job_turn.id, sink.as_ref());
         };
         if args.get("wait").and_then(Value::as_bool) == Some(true) {
@@ -589,8 +603,17 @@ impl PersonalOps {
         let (home, _) = self.open(caller, args)?;
         let conv = self.conversation(&home)?;
         let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
-        c.new_chat((self.now)()).map_err(|e| turn_refused(&e))?;
-        Ok(json!({"ok": true}))
+        let now = (self.now)();
+        c.new_chat(now).map_err(|e| turn_refused(&e))?;
+        let made = Episodes::new(&home)
+            .record_ended(
+                &c,
+                &|t: &[Turn]| runner::marks_of(self.fetched.get(), &home, t),
+                now,
+            )
+            .map(|v| v.len())
+            .unwrap_or(0);
+        Ok(json!({"ok": true, "episodes": made}))
     }
 
     fn stop_active(&self, home: &BotHome) -> Result<Option<Turn>, ApiError> {
@@ -912,7 +935,9 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_SKILL_INSTALL
             || op == ops::BOTS_SKILL_REMOVE
             || op == ops::BOTS_SOUL_APPLY
-            || op == ops::BOTS_PERSONAL_INSTALL)
+            || op == ops::BOTS_PERSONAL_INSTALL
+            || op == ops::BOTS_ROUTINE_SET
+            || op == ops::BOTS_MEMORY_EPISODE_FORGET)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 
@@ -947,6 +972,12 @@ fn masked(v: Value) -> Value {
 
 #[path = "bots_personal_more.rs"]
 mod more;
+
+#[path = "bots_personal_routines.rs"]
+mod routines_ops;
+
+#[path = "bots_personal_runner.rs"]
+pub mod runner;
 
 #[path = "bots_personal_turns.rs"]
 mod turns;

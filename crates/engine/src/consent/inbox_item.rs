@@ -164,6 +164,8 @@ fn bot_title(row: &Consent, who: &str) -> String {
         Some("soul") => format!("{who} asks to change how your bot talks"),
         Some("personal") => format!("{who} asks to set up your Assistant"),
         Some("skill_remove") => format!("{who} asks to remove a skill from your bot"),
+        Some("routine_on") => format!("{who} asks to turn on a routine of your bot"),
+        Some("forget_episode") => format!("{who} asks your bot to forget a conversation"),
         _ => format!("{who} asks to set up a bot"),
     }
 }

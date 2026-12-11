@@ -74,6 +74,8 @@ pub enum BotChangeAction {
     Soul,
     Personal,
     SkillRemove,
+    RoutineOn,
+    ForgetEpisode,
 }
 
 impl BotChangeAction {
@@ -92,6 +94,8 @@ impl BotChangeAction {
             Self::Soul => "consent-bots-soul",
             Self::Personal => "consent-bots-personal",
             Self::SkillRemove => "consent-bots-skill-remove",
+            Self::RoutineOn => "consent-bots-routine-on",
+            Self::ForgetEpisode => "consent-bots-forget-episode",
         }
     }
 }
