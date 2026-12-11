@@ -362,6 +362,9 @@ pub mod ops {
     pub const CHECKS_MISTAKES_PROPOSE: &str = "checks.mistakes.propose";
     pub const CHECKS_MISTAKES_RECORD: &str = "checks.mistakes.record";
     pub const CHECKS_MISTAKES_ANSWER: &str = "checks.mistakes.answer";
+    pub const CHECKS_UPGRADES_LIST: &str = "checks.upgrades.list";
+    pub const CHECKS_UPGRADES_START: &str = "checks.upgrades.start";
+    pub const CHECKS_UPGRADES_ANSWER: &str = "checks.upgrades.answer";
     pub const CHECKS_APPROVAL_REQUEST: &str = "checks.approval.request";
     pub const FILE_EDIT_REQUEST: &str = "file.edit_request";
     pub const FILE_EDIT_DONE: &str = "file.edit_done";
