@@ -291,7 +291,7 @@ fn a_virtual_workspace_gets_the_test_in_a_member_package() {
     let dir = root.path();
     std::fs::write(
         dir.join("Cargo.toml"),
-        "[workspace]\nmembers = [\"crates/*\"]\n",
+        "[workspace]\ndefault-members = [\"nothing\"]\nmembers = [\"crates/*\"]\n",
     )
     .unwrap();
     for (name, lib) in [("app", false), ("engine", true)] {

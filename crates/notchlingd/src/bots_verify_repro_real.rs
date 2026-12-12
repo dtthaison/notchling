@@ -422,9 +422,13 @@ pub fn member_dirs(dir: &Path) -> Vec<PathBuf> {
     let Some(manifest) = manifest_of(dir) else {
         return Vec::new();
     };
-    let listed = manifest
-        .split_once("members")
-        .and_then(|(_, rest)| rest.split_once('['))
+    let from_key: Vec<&str> = manifest
+        .lines()
+        .skip_while(|line| !line.trim_start().starts_with("members"))
+        .collect();
+    let from_key = from_key.join("\n");
+    let listed = from_key
+        .split_once('[')
         .and_then(|(_, rest)| rest.split_once(']'))
         .map_or("", |(inside, _)| inside);
     let mut found = Vec::new();
