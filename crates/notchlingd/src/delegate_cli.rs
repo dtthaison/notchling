@@ -188,7 +188,9 @@ pub fn run(args: &[String]) -> i32 {
     let stop = Arc::new(AtomicBool::new(false));
     stop_on_signals(stop.clone());
     let mut deps = real::deps(&folders, stop.clone());
-    deps.quota_switch = Some(quota_switch(&layout, &folders));
+    let quota = quota_switch(&layout, &folders);
+    deps.pool = Some(quota.clone());
+    deps.quota_switch = Some(quota);
     deps.end_checks = Some(crate::delegate_checks::end_checks(layout.socket.clone()));
     let reported = Arc::new(AtomicBool::new(false));
     let claimed = Arc::new(std::sync::Mutex::new(None));

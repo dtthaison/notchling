@@ -599,6 +599,7 @@ impl Wired {
             Arc::new(SessionJobs::new(acting.clone())),
         );
         let codex_store = stores.codex.clone();
+        limits.set_codex_store(stores.codex.clone());
         let idle_on = on.clone();
         limits.set_codex(
             Arc::new(ProviderLimits::new(on.clone(), stores.codex.clone())),

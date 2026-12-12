@@ -125,6 +125,10 @@ pub(super) fn watch(
 }
 
 pub fn run(options: &Options, deps: &Deps) -> Outcome {
+    run_in(options, deps, None)
+}
+
+pub(super) fn run_in(options: &Options, deps: &Deps, private: Option<&std::path::Path>) -> Outcome {
     let started = Instant::now();
     let since = SystemTime::now();
     let mut o = Outcome::new(Tool::Codex);
@@ -170,7 +174,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     } else {
         READ_ONLY
     };
-    let spec = TurnSpec {
+    let mut spec = TurnSpec {
         program: codex.clone(),
         args: arguments(
             &options.prompt,
@@ -193,6 +197,18 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         own_group: false,
         stdin: None,
     };
+    let home = private.unwrap_or(&deps.codex_home);
+    spec.env.push((
+        "CODEX_HOME".into(),
+        Some(home.to_string_lossy().into_owned()),
+    ));
+    if private.is_some() {
+        let index = if options.session.is_some() { 2 } else { 1 };
+        spec.args.splice(
+            index..index,
+            ["-c".into(), r#"cli_auth_credentials_store="file""#.into()],
+        );
+    }
     let process = match deps.codex.spawn(&spec) {
         Ok(p) => p,
         Err(e) => {
@@ -257,10 +273,15 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         );
     }
     if let Some(session) = &o.session {
-        o.media = media::session_media(&deps.codex_media_root, session, since)
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect();
+        let root = private.map(|dir| dir.join("generated_images"));
+        o.media = media::session_media(
+            root.as_ref().unwrap_or(&deps.codex_media_root),
+            session,
+            since,
+        )
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
     }
     o.seconds = started.elapsed().as_secs_f64();
     o.wrapped_up = handoff::wrapped_up(&o, options.timeout);

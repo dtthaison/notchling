@@ -112,5 +112,9 @@ pub trait QuotaSwitch: Send + Sync {
         wait: bool,
     ) -> Progress;
 
+    fn codex_home(&self, _account: &str, _finish: bool, _deadline: Instant) -> bool {
+        false
+    }
+
     fn cleared(&self, _tool: Tool, _account: &str, _model: &str, _deadline: Instant) {}
 }

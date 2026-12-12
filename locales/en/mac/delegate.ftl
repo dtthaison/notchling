@@ -187,3 +187,11 @@ delegate-pool-off = { $account }: turned off for delegated work
 
 # The reason a tool is skipped for a delegated job when every one of its accounts is turned off for delegated work.
 delegate-pool-all-off = every account is turned off for delegated work
+
+delegate-codex-home-failed = Couldn’t prepare the private Codex login for { $account }.
+delegate-codex-save-failed = Couldn’t save the renewed Codex login for { $account }.
+delegate-codex-full = { $account } has reached its usage limit.
+delegate-codex-unavailable = { $account } is unavailable for this run.
+delegate-codex-signed-out = { $account } needs to sign in again.
+delegate-codex-attempts = Accounts used in order: { $accounts }.
+delegate-codex-skipped = Skipped account. { $reason }

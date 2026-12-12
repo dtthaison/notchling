@@ -33,6 +33,7 @@ pub(crate) struct QuotaOps {
     data_dir: Option<PathBuf>,
     ids: Option<AccountIds>,
     codex_scope: Option<String>,
+    pub(crate) codex_store: std::sync::OnceLock<Arc<notchling_engine::accounts::codex::CodexStore>>,
     sources: Mutex<Vec<(Tool, Arc<ProviderQuota>)>>,
 }
 
@@ -144,6 +145,20 @@ impl QuotaOps {
         scope: Option<&str>,
         now: f64,
     ) -> Vec<PoolAccount> {
+        self.rows(tool, accounts, config, scope, now)
+            .into_iter()
+            .map(|(_, row)| row)
+            .collect()
+    }
+
+    fn rows(
+        &self,
+        tool: Tool,
+        accounts: &SwitchFlag,
+        config: &LimitConfig,
+        scope: Option<&str>,
+        now: f64,
+    ) -> Vec<(String, PoolAccount)> {
         let mode = config.mode(&match tool {
             Tool::Codex => CODEX,
             Tool::Agy => ANTIGRAVITY,
@@ -169,9 +184,32 @@ impl QuotaOps {
                 let off = !allowed.is_empty()
                     && !allowed.iter().any(|name| *name == info.id || *name == id);
                 let is_active = active.as_deref() == Some(info.id.as_str());
-                let report = provider.source.usage_report(&info.id);
+                let mut report = provider.source.usage_report(&info.id);
+                let mut hits = provider.quota.snapshot(info.id.clone(), now).hits;
+                let reached = tool == Tool::Codex && provider.source.quota_reached(&info.id);
+                if tool == Tool::Codex {
+                    if let Some(report) = &mut report {
+                        for group in &mut report.groups {
+                            group
+                                .bars
+                                .retain(|bar| bar.resets_at.is_none_or(|at| at > now));
+                        }
+                        if !reached
+                            && now - report.fetched
+                                <= notchling_engine::delegate::quota::FRESH_AGE_SECS
+                            && report.bars().next().is_some()
+                            && report
+                                .bars()
+                                .all(|bar| bar.percent < notchling_engine::delegate::pool::FULL_AT)
+                        {
+                            hits.retain(|hit| {
+                                hit.recorded_at.is_some_and(|at| at >= report.fetched)
+                            });
+                        }
+                    }
+                }
                 let mine = live.iter().filter(|(who, _)| *who == id);
-                Some(pool_account(Row {
+                let mut account = pool_account(Row {
                     jobs: mine.clone().count() as u32,
                     gemini_jobs: mine.filter(|(_, gemini)| *gemini).count() as u32,
                     id,
@@ -180,9 +218,13 @@ impl QuotaOps {
                     reachable: is_active || (mode == LimitMode::NotifyAndSwitch && info.switchable),
                     signed_out: info.needs_login,
                     report: report.as_ref(),
-                    hits: provider.quota.snapshot(info.id, now).hits,
-                }))
-                .map(|account| PoolAccount { off, ..account })
+                    hits,
+                });
+                if reached {
+                    account.session = Some(100.0);
+                }
+                account.off = off;
+                Some((info.id, account))
             })
             .collect()
     }
@@ -193,23 +235,7 @@ impl QuotaOps {
         config: &LimitConfig,
         now: f64,
     ) -> Vec<(String, PoolAccount)> {
-        let rows = self.pool(Tool::Agy, accounts, config, None, now);
-        let Some(provider) = self.source(Tool::Agy) else {
-            return Vec::new();
-        };
-        let raws: Vec<String> = provider
-            .source
-            .accounts()
-            .into_iter()
-            .map(|info| info.id)
-            .collect();
-        rows.into_iter()
-            .filter_map(|row| {
-                raws.iter()
-                    .find(|raw| self.account_ref(Tool::Agy, raw).as_deref() == Some(&row.id))
-                    .map(|raw| (raw.clone(), row))
-            })
-            .collect()
+        self.rows(Tool::Agy, accounts, config, None, now)
     }
 
     fn scope_matches(&self, tool: Tool, scope: Option<&str>) -> bool {
@@ -319,6 +345,39 @@ impl QuotaOps {
         let provider = scope_matches.then(|| self.source(tool)).flatten();
         match op {
             DELEGATE_QUOTA => {
+                if let Some(action) = args.get("codexHome") {
+                    let public = args["account"].as_str().ok_or_else(bad_report)?;
+                    let Some(provider) =
+                        provider.filter(|_| tool == Tool::Codex && accounts.is_on())
+                    else {
+                        return Ok(json!({"ok": false}));
+                    };
+                    let Some(store) = self.codex_store.get() else {
+                        return Ok(json!({"ok": false}));
+                    };
+                    let Some(account) = provider
+                        .source
+                        .accounts()
+                        .into_iter()
+                        .find(|a| self.account_ref(tool, &a.id).as_deref() == Some(public))
+                    else {
+                        return Ok(json!({"ok": false}));
+                    };
+                    let action = action.as_str().ok_or_else(bad_report)?;
+                    if action == "prepare" {
+                        let allowed = self
+                            .pool(tool, accounts, config, args["scope"].as_str(), now)
+                            .into_iter()
+                            .any(|a| a.id == public && !a.active && a.reachable && !a.off);
+                        if !allowed {
+                            return Ok(json!({"ok": false}));
+                        }
+                    }
+                    let ok = store
+                        .delegate_request(&account.id, public, action)
+                        .is_some();
+                    return Ok(json!({"ok": ok}));
+                }
                 if args["cleared"] == true {
                     let account = args
                         .get("account")
@@ -359,6 +418,19 @@ impl QuotaOps {
                 let entry = provider.quota.record(tool, report, now);
                 let progress = if mode == LimitMode::Notify {
                     Progress::Ignored
+                } else if tool == Tool::Codex {
+                    let rows: Vec<_> = self
+                        .rows(tool, accounts, config, args["scope"].as_str(), now)
+                        .into_iter()
+                        .map(|(id, row)| PoolAccount { id, ..row })
+                        .collect();
+                    let progress = notchling_engine::delegate::pool::codex_progress(
+                        &rows,
+                        entry.requested_model.as_deref().unwrap_or_default(),
+                        now,
+                    );
+                    provider.quota.finish(entry.id, progress.clone());
+                    progress
                 } else {
                     entry.progress
                 };

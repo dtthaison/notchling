@@ -197,3 +197,56 @@ fn an_add_names_the_account_its_own_sign_in_ended_on_not_the_login_in_use() {
     assert_eq!(rig.store.poll_add(), AddProgress::Cancelled);
     assert_eq!(rig.store.added_account(), Some(None));
 }
+
+#[test]
+fn delegate_recovers_a_last_refresh_change_and_does_not_overwrite_a_newer_login() {
+    let rig = rig("delegate-recover");
+    let id = "other:ws";
+    let old = big_login_for("other", "ws", "initial", 5000);
+    rig.live(&super::testkit::login(FUTURE));
+    save_split(&rig, id, &old);
+    let prepare = || rig.store.prepare_delegate(id, "second").unwrap();
+    prepare();
+    let path = rig.root.join("state/codex-delegates/second/auth.json");
+    let mut after: serde_json::Value = serde_json::from_slice(&old).unwrap();
+    after["last_refresh"] = "2026-12-12T01:02:03Z".into();
+    let after = serde_json::to_vec(&after).unwrap();
+    std::fs::write(&path, &after).unwrap();
+    prepare();
+    assert!(saved_copy(&rig, id).as_deref() == Some(&after));
+    assert!(std::fs::read(&path).unwrap() == after);
+    let newer = big_login_for("other", "ws", "replaced", 5000);
+    save_split(&rig, id, &newer);
+    assert!(rig.store.finish_delegate(id, "second").is_none());
+    assert!(saved_copy(&rig, id).as_deref() == Some(&newer));
+    prepare();
+    assert!(std::fs::read(&path).unwrap() == newer);
+    rig.store.finish_delegate(id, "second").unwrap();
+    assert!(!path.exists());
+}
+
+#[test]
+fn delegate_never_stages_the_live_login_or_saves_another_identity() {
+    let rig = rig("delegate-identity");
+    let id = "other:ws";
+    let old = big_login_for("other", "ws", "initial", 4000);
+    rig.live(&old);
+    save_split(&rig, id, &old);
+    assert!(rig.store.prepare_delegate(id, "second").is_none());
+    let active = super::testkit::login(FUTURE);
+    rig.live(&active);
+    rig.store.prepare_delegate(id, "second").unwrap();
+    let path = rig.root.join("state/codex-delegates/second/auth.json");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    std::fs::write(&path, &active).unwrap();
+    assert!(rig.store.finish_delegate(id, "second").is_none());
+    assert!(saved_copy(&rig, id).as_deref() == Some(&old));
+    assert!(std::fs::read(rig.auth()).unwrap() == active);
+}

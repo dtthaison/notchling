@@ -274,3 +274,135 @@ fn the_login_listing_needs_the_callers_codex_home_and_says_off_and_reachable() {
         vec![("first", true, false, true), ("second", false, true, false)]
     );
 }
+
+#[test]
+fn codex_hit_picks_again_after_no_room_without_an_idle_process_check() {
+    let (_tmp, flag, _, limits) = rig();
+    let accounts = Arc::new(Accounts(Mutex::new("first")));
+    limits.set_codex(accounts.clone(), Box::new(|| false));
+    flag.set(true);
+    limits
+        .call(
+            LIMITS_SET_MODE,
+            &json!({"provider":"codex","mode":"notifyAndSwitch"}),
+        )
+        .unwrap();
+    let report = |id: &str| {
+        limits
+            .call(
+                DELEGATE_QUOTA,
+                &json!({
+                    "tool":"codex", "account": id, "model":"gpt-6", "hit":{"label":"credits"}
+                }),
+            )
+            .unwrap()
+    };
+    let first = report("first");
+    assert_eq!(
+        first["progress"],
+        json!({"state":"switched","account":"second"})
+    );
+    let full = report("second");
+    assert_eq!(
+        full["progress"],
+        json!({"state":"noRoom","tried":["first","second"]})
+    );
+    let cleared = limits
+        .call(
+            DELEGATE_QUOTA,
+            &json!({
+                "tool":"codex", "account":"first", "model":"gpt-6", "cleared":true
+            }),
+        )
+        .unwrap();
+    assert_eq!(cleared["cleared"], true);
+    let later = report("second");
+    assert_ne!(later["id"], full["id"]);
+    assert_eq!(
+        later["progress"],
+        json!({"state":"switched","account":"first"})
+    );
+    assert_eq!(*accounts.0.lock().unwrap(), "first");
+}
+
+#[test]
+fn codex_home_requires_the_matching_scope_switch_and_locked_request() {
+    use crate::limits_sources::ProviderLimits;
+    use crate::providers_ops_tests::codex_login;
+    use notchling_engine::accounts::codex::store::delegate::{home, request};
+    use notchling_engine::accounts::codex::{CodexDeps, CodexPaths, CodexStore};
+    use notchling_engine::accounts::generic_password::FakeKeychain;
+    use notchling_engine::accounts::procs::{FakeApps, FakeProcs};
+    use notchling_engine::delegate::quota_switch::try_gate;
+    use notchling_engine::limits::mode::LimitMode;
+    use notchling_engine::providers::{AccountProvider, FakeHttp};
+    use std::fs;
+
+    let (tmp, flag, _, _) = rig();
+    flag.set(true);
+    let shared = tmp.path("codex");
+    fs::create_dir_all(&shared).unwrap();
+    let state = tmp.path("daemon/accounts");
+    let store = Arc::new(CodexStore::new(
+        CodexDeps {
+            keychain: Arc::new(FakeKeychain::new()),
+            http: Arc::new(FakeHttp::new()),
+            procs: Arc::new(FakeProcs::new()),
+            apps: Arc::new(FakeApps::new()),
+            clock: Arc::new(|| NOW),
+        },
+        CodexPaths {
+            home: shared.clone(),
+            state_dir: state.clone(),
+            data_dir: tmp.root().to_owned(),
+        },
+    ));
+    let second = codex_login("fixture", "other", "workspace");
+    let first = codex_login("fixture", "active", "workspace");
+    for data in [&second, &first] {
+        fs::write(shared.join("auth.json"), data).unwrap();
+        store.sync(true);
+    }
+    let ops = QuotaOps::open(tmp.root().to_owned(), &shared);
+    ops.register(
+        Tool::Codex,
+        Arc::new(ProviderLimits::new(flag.clone(), store.clone())),
+    );
+    assert!(ops.codex_store.set(store).is_ok());
+    let config = LimitConfig::in_memory();
+    let scope = codex_scope(&shared);
+    let rows = ops.pool(Tool::Codex, &flag, &config, Some(&scope), NOW);
+    let account = &rows.iter().find(|r| !r.active).unwrap().id;
+    assert!(account.starts_with("acct-"));
+    let dir = home(&state, account).unwrap();
+    let call = |scope: &str, action: &str| {
+        ops.call(
+            DELEGATE_QUOTA,
+            &json!({
+                "tool": "codex", "scope": scope, "account": account, "codexHome": action
+            }),
+            &flag,
+            &config,
+            NOW,
+        )
+        .unwrap()
+    };
+    let denied = json!({"ok":false});
+    assert!(request(&dir, false));
+    assert_eq!(call(&scope, "prepare"), denied);
+    config.set_mode(&CODEX, LimitMode::NotifyAndSwitch).unwrap();
+    assert_eq!(call(&scope, "prepare"), denied);
+    let _lock = try_gate(&dir, Tool::Codex, true).unwrap();
+    flag.set(false);
+    assert_eq!(call(&scope, "prepare"), denied);
+    flag.set(true);
+    assert_eq!(call("wrong", "prepare"), denied);
+    assert!(!dir.join("auth.json").exists());
+    assert_eq!(call(&scope, "prepare"), json!({"ok":true}));
+    assert!(fs::read(dir.join("auth.json")).unwrap() == second);
+    assert_eq!(call(&scope, "finish"), denied);
+    assert!(request(&dir, true));
+    assert_eq!(call(&scope, "finish"), json!({"ok":true}));
+    assert!(!dir.join("auth.json").exists());
+    assert!(fs::read(shared.join("auth.json")).unwrap() == first);
+}

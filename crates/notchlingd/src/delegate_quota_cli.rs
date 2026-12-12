@@ -59,6 +59,28 @@ impl QuotaSwitch for SocketQuota {
             .unwrap_or(Progress::Ignored)
     }
 
+    fn codex_home(&self, account: &str, finish: bool, deadline: Instant) -> bool {
+        let Some(mut client) = self.connect(deadline) else {
+            return false;
+        };
+        let left = deadline
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_secs(30));
+        if left.is_zero() {
+            return false;
+        }
+        client.set_timeout(left);
+        let args = self.args(
+            Tool::Codex,
+            json!({
+                "account": account, "codexHome": if finish { "finish" } else { "prepare" }
+            }),
+        );
+        client
+            .call(DELEGATE_QUOTA, args)
+            .is_ok_and(|reply| reply["ok"] == true)
+    }
+
     fn cleared(&self, tool: Tool, account: &str, model: &str, deadline: Instant) {
         let Some(mut client) = self.connect(deadline) else {
             return;

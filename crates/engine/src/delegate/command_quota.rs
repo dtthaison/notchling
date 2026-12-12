@@ -4,6 +4,7 @@ use super::super::outcome::Outcome;
 use super::super::quota::{self, Verdict};
 use super::super::quota_switch::{try_gate, AccountQuota, Progress, Report};
 use super::super::{agy_run, claude_run, codex_run};
+use super::codex_seat;
 use crate::transcript::util::now_secs;
 use std::fs::{File, TryLockError};
 use std::io::Write;
@@ -11,7 +12,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 pub(super) struct Prepared {
-    account: Option<AccountQuota>,
+    pub(super) account: Option<AccountQuota>,
+    pub(super) choice: codex_seat::Choice,
     gate: Option<File>,
 }
 
@@ -25,6 +27,7 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
     let mut prepared = Prepared {
         account: None,
         gate: None,
+        choice: Default::default(),
     };
     let Some(switch) = deps
         .quota_switch
@@ -52,11 +55,14 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
         }
     }
     prepared.account = switch.current(options.tool, deadline);
+    if options.tool == Tool::Codex {
+        codex_seat::select(options, deps, &mut prepared, deadline);
+    }
     Some(prepared)
 }
 
 pub(super) fn refusal(options: &Options, deps: &Deps, prepared: &Prepared) -> Option<String> {
-    if options.tool == Tool::Claude {
+    if options.tool == Tool::Claude || prepared.choice.private || prepared.choice.no_room {
         return None;
     }
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
@@ -99,18 +105,61 @@ pub(super) fn run(
     deadline: Instant,
     err: &mut dyn Write,
 ) -> Outcome {
+    let mut tried = Vec::new();
+    let mut attempts = Vec::new();
+    let mut skipped = Vec::new();
     let mut retried_on = None;
     let mut resumed = false;
     let mut restart: Option<Options> = None;
     loop {
         options.timeout = deadline.saturating_duration_since(Instant::now());
-        let mut outcome = if options.timeout.is_zero() {
+        let account_id = prepared
+            .account_id()
+            .filter(|_| options.tool == Tool::Codex);
+        for (id, why) in &prepared.choice.skipped {
+            if !tried.contains(id) {
+                tried.push(id.clone());
+            }
+            if !skipped.contains(why) {
+                skipped.push(why.clone());
+            }
+        }
+        let mut outcome = if prepared.choice.no_room {
+            let mut outcome = Outcome::new(options.tool);
+            outcome.model.clone_from(&options.model);
+            outcome.error = Some(notchling_locale::delegate::pool_none_has_room().into());
+            outcome.code = Some("no_room".into());
+            outcome
+        } else if options.timeout.is_zero() {
             let mut outcome = Outcome::new(options.tool);
             outcome.timed_out = true;
             outcome
         } else {
             match options.tool {
-                Tool::Codex => codex_run::run(&options, deps),
+                Tool::Codex => {
+                    if let Some(id) = &account_id {
+                        if let Some(recorder) = &deps.recorder {
+                            recorder.learned(Some(id), None, None);
+                        }
+                        if !tried.contains(id) {
+                            tried.push(id.clone());
+                        }
+                        attempts.push(id.clone());
+                    }
+                    if let Some(id) = account_id.as_deref().filter(|_| prepared.choice.private) {
+                        let out =
+                            codex_seat::run_private(&options, deps, id, deadline, &mut restart);
+                        if out.code.as_deref() == Some("login_prepare_failed") {
+                            attempts.pop();
+                            skipped.push(notchling_locale::delegate::codex_unavailable(id));
+                            retried_on = None;
+                        }
+                        resumed &= restart.is_some();
+                        out
+                    } else {
+                        codex_run::run(&options, deps)
+                    }
+                }
                 Tool::Claude => claude_run::run(&options, deps),
                 Tool::Agy => {
                     super::trust_folder(&options.folder, deps, err);
@@ -118,7 +167,7 @@ pub(super) fn run(
                 }
             }
         };
-        let Prepared { account, gate } = prepared;
+        let Prepared { account, gate, .. } = prepared;
         drop(gate);
         let prior_account = account.clone();
         let progress = report_hit(
@@ -127,7 +176,7 @@ pub(super) fn run(
             deps,
             account,
             deadline,
-            retried_on.is_none(),
+            retried_on.is_none() && options.tool != Tool::Codex,
         );
         if progress == Progress::Ignored
             && options.tool != Tool::Claude
@@ -147,7 +196,8 @@ pub(super) fn run(
             }
         }
         if let Some(restart) = restart.take() {
-            if super::super::continue_run::failed_to_resume(&outcome)
+            if outcome.code.is_none()
+                && super::super::continue_run::failed_to_resume(&outcome)
                 && progress == Progress::Ignored
                 && !deps.stop.load(Ordering::SeqCst)
                 && Instant::now() < deadline
@@ -157,6 +207,19 @@ pub(super) fn run(
                     resumed = false;
                     prepared = next;
                     continue;
+                }
+            }
+        }
+        if options.tool == Tool::Codex
+            && matches!(
+                progress,
+                Progress::Switched { .. } | Progress::NoRoom { .. }
+            )
+        {
+            if let Some(id) = &account_id {
+                let why = notchling_locale::delegate::codex_full(id);
+                if !skipped.contains(&why) {
+                    skipped.push(why);
                 }
             }
         }
@@ -183,22 +246,43 @@ pub(super) fn run(
                         retried_on = Some(account);
                         if let Some(again) = super::super::continue_run::resume(&options, &outcome)
                         {
-                            restart = Some(super::super::continue_run::restart(&options, &outcome));
-                            options = again;
-                            resumed = true;
+                            let fresh = super::super::continue_run::restart(&options, &outcome);
+                            if options.tool == Tool::Codex && !next.choice.private {
+                                options = fresh;
+                            } else {
+                                restart = Some(fresh);
+                                options = again;
+                                resumed = true;
+                            }
                         }
                         prepared = next;
                         continue;
                     }
                 }
             }
-        } else if let Progress::NoRoom { tried } = progress {
-            outcome.tried_accounts = tried;
+        } else if let Progress::NoRoom { tried: all } = progress {
+            if options.tool == Tool::Codex {
+                outcome.code = Some("no_room".into());
+                for id in all {
+                    if !tried.contains(&id) {
+                        skipped.push(notchling_locale::delegate::codex_unavailable(&id));
+                        tried.push(id);
+                    }
+                }
+            } else {
+                outcome.tried_accounts = all;
+            }
         } else if progress == Progress::Pending
             && retried_on.is_none()
             && Instant::now() >= deadline
         {
             outcome.timed_out = true;
+        }
+        if options.tool == Tool::Codex {
+            outcome.account = attempts.last().cloned();
+            outcome.attempt_accounts = attempts;
+            outcome.tried_accounts = tried;
+            outcome.skipped_accounts = skipped;
         }
         outcome.retried_on = retried_on;
         outcome.resumed = resumed && outcome.retried_on.is_some();

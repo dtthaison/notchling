@@ -20,6 +20,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+#[path = "delegate.rs"]
+pub mod delegate;
+
 pub const SERVICE: &str = "Notchling Codex";
 pub const APP_BUNDLE_ID: &str = "com.openai.codex";
 const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
@@ -312,6 +315,7 @@ impl CodexStore {
     }
 
     fn save_new_login(&self, scratch: &std::path::Path, code: i32) -> AddProgress {
+        let _op = lock(&self.op);
         let not_finished =
             || AddProgress::Failed(AccountError::new("Codex didn't finish signing in."));
         let data = match std::fs::read(auth_path(scratch)) {

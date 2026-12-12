@@ -165,3 +165,33 @@ fn the_own_services_are_the_stores_saved_copies() {
     assert!(!is_own(crate::accounts::antigravity::store::LIVE_SERVICE));
     assert!(!is_own(crate::vault::store::SERVICE));
 }
+
+#[test]
+fn a_failed_codex_rotation_leaves_the_previous_parts_readable() {
+    struct Interrupted(FakeKeychain);
+    impl Items for Interrupted {
+        fn get(&self, service: &str, name: &str) -> Result<Option<String>, KeychainError> {
+            Plain(&self.0).get(service, name)
+        }
+
+        fn put(&self, service: &str, name: &str, value: &str) -> Result<(), KeychainError> {
+            if name == "login" {
+                return Err(KeychainError::NotStored);
+            }
+            Plain(&self.0).put(service, name, value)
+        }
+
+        fn remove(&self, service: &str, name: &str) -> Result<bool, KeychainError> {
+            Plain(&self.0).remove(service, name)
+        }
+    }
+
+    let items = Interrupted(FakeKeychain::new());
+    let first = fake_value(5000);
+    let next = format!("other-{first}");
+    for (old, new) in [(&first, &next), (&next, &first)] {
+        rotate_codex(&Plain(&items.0), "login", old).unwrap();
+        assert!(rotate_codex(&items, "login", new).is_err());
+        assert!(read(&items, CODEX, "login").unwrap().as_ref() == Some(old));
+    }
+}

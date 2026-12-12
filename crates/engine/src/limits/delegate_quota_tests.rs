@@ -83,3 +83,23 @@ fn returns_false_when_nothing_matched() {
     );
     assert!(!quota.clear("first", Tool::Agy, "gemini-4-carbon", NOW + 120.0));
 }
+
+#[test]
+fn codex_reconsiders_a_finished_hit_but_coalesces_pending_reports() {
+    use crate::delegate::quota_switch::Progress;
+    let quota = DelegateQuota::default();
+    let hit = |now| quota.record(Tool::Codex, report("first", None, "limit", 3600.0), now);
+    let mut entry = hit(NOW);
+    for answer in [
+        Progress::Ignored,
+        Progress::NoRoom {
+            tried: vec!["first".into()],
+        },
+    ] {
+        quota.finish(entry.id, answer);
+        entry = hit(entry.at + 10.0);
+        assert_eq!(entry.progress, Progress::Pending);
+        assert_eq!(hit(entry.at + 1.0).id, entry.id);
+        assert_eq!(quota.hits(entry.at).len(), 1);
+    }
+}

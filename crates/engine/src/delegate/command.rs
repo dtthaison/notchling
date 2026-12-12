@@ -17,6 +17,9 @@ use std::time::Instant;
 pub const CHECKS_FAILED: &str = "checks_failed";
 pub const CHECKS_SKIPPED: &str = "checks_skipped";
 
+#[path = "codex_seat.rs"]
+mod codex_seat;
+
 #[path = "command_quota.rs"]
 mod quota_run;
 

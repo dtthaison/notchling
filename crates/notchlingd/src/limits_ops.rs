@@ -372,6 +372,13 @@ impl LimitsOps {
         });
     }
 
+    pub(crate) fn set_codex_store(
+        &self,
+        store: Arc<notchling_engine::accounts::codex::CodexStore>,
+    ) {
+        let _ = self.delegate_quota.codex_store.set(store);
+    }
+
     pub fn set_codex(
         &self,
         source: Arc<dyn ProviderSource>,

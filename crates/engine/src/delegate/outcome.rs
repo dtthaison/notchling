@@ -21,6 +21,8 @@ pub struct Outcome {
     pub tokens: Option<u64>,
     pub retried_on: Option<String>,
     pub tried_accounts: Vec<String>,
+    pub attempt_accounts: Vec<String>,
+    pub skipped_accounts: Vec<String>,
     pub account: Option<String>,
     pub reason: Option<String>,
     pub cost_usd: Option<f64>,
@@ -48,6 +50,8 @@ impl Outcome {
             tokens: None,
             retried_on: None,
             tried_accounts: Vec::new(),
+            attempt_accounts: Vec::new(),
+            skipped_accounts: Vec::new(),
             account: None,
             reason: None,
             cost_usd: None,
@@ -125,6 +129,14 @@ pub fn render(o: &Outcome) -> String {
             &o.tried_accounts.join(", "),
         ));
     }
+    if !o.attempt_accounts.is_empty() {
+        lines.push(notchling_locale::delegate::codex_attempts(
+            &o.attempt_accounts.join(", "),
+        ));
+    }
+    for why in &o.skipped_accounts {
+        lines.push(notchling_locale::delegate::codex_skipped(why));
+    }
     for (title, list) in [
         ("Generated:", &o.media),
         ("Copied to:", &o.copied),
@@ -176,6 +188,8 @@ pub fn from_json(text: &str) -> Option<Outcome> {
     o.copied = list("copied");
     o.declined = list("declined");
     o.tried_accounts = list("triedAccounts");
+    o.attempt_accounts = list("attemptAccounts");
+    o.skipped_accounts = list("skippedAccounts");
     o.seconds = object
         .get("seconds")
         .and_then(|v| v.as_f64())
@@ -233,6 +247,12 @@ pub fn to_json(o: &Outcome) -> String {
     }
     if !o.tried_accounts.is_empty() {
         d.insert("triedAccounts", json!(o.tried_accounts));
+    }
+    if !o.attempt_accounts.is_empty() {
+        d.insert("attemptAccounts", json!(o.attempt_accounts));
+    }
+    if !o.skipped_accounts.is_empty() {
+        d.insert("skippedAccounts", json!(o.skipped_accounts));
     }
     if o.timed_out {
         d.insert("timedOut", json!(true));

@@ -69,12 +69,16 @@ impl DelegateQuota {
         let label = report.hit.label.clone();
         let mut state = self.lock();
         state.entries.retain(|entry| entry.quota.expires_at > now);
-        if let Some(entry) = state.entries.iter().find(|entry| {
+        if let Some(index) = state.entries.iter().position(|entry| {
             entry.account == report.account
                 && entry.quota.model == quota.model
                 && entry.quota.out.pool == quota.out.pool
         }) {
-            return entry.clone();
+            let entry = &state.entries[index];
+            if tool != Tool::Codex || entry.progress == Progress::Pending {
+                return entry.clone();
+            }
+            state.entries.remove(index);
         }
         state.last_id += 1;
         let entry = Entry {

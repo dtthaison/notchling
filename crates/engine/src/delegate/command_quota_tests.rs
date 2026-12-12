@@ -75,6 +75,8 @@ struct Flow {
     accounts: Arc<Accounts>,
     quota: Arc<DelegateQuota>,
     watcher: Mutex<ProviderLimitWatcher>,
+    store: Mutex<Option<crate::accounts::codex::CodexStore>>,
+    mode: LimitMode,
     said: Arc<Mutex<Vec<String>>>,
     tick: (Mutex<()>, Condvar),
     reported: Mutex<Option<mpsc::Sender<Progress>>>,
@@ -115,7 +117,7 @@ impl Flow {
             setup,
             config,
             Box::new(|| 95),
-            Box::new(|| true),
+            Box::new(move || tool != Tool::Codex),
             Arc::new(move |text| notices.lock().unwrap().push(text.into())),
         )
         .with_delegate_quota(tool, quota.clone(), Some(dir));
@@ -124,12 +126,24 @@ impl Flow {
             accounts,
             quota,
             watcher: Mutex::new(watcher),
+            store: Mutex::new(None),
+            mode,
             said,
             tick: (Mutex::new(()), Condvar::new()),
             reported: Mutex::new(None),
             cleared: Mutex::new(Vec::new()),
         });
         rig.deps.quota_switch = Some(flow.clone());
+        if tool == Tool::Codex {
+            rig.deps.pool = Some(flow.clone());
+            let day = rig.deps.codex_home.join("sessions/2026/12/12");
+            std::fs::create_dir_all(&day).unwrap();
+            std::fs::write(
+                day.join("rollout-2026-12-12T01-02-03-019e-s1.jsonl"),
+                b"session",
+            )
+            .unwrap();
+        }
         flow
     }
 
@@ -175,6 +189,11 @@ impl QuotaSwitch for Flow {
         wait: bool,
     ) -> Progress {
         let id = self.quota.record(tool, report, self.now()).id;
+        if tool == Tool::Codex && self.mode == LimitMode::NotifyAndSwitch {
+            use crate::delegate::pool::{codex_progress, Pool};
+            let rows = self.accounts(tool, deadline);
+            self.quota.finish(id, codex_progress(&rows, "", self.now()));
+        }
         self.check();
         let progress = || self.quota.status(id, self.now());
         if let Some(sender) = self.reported.lock().unwrap().take() {
@@ -193,6 +212,16 @@ impl QuotaSwitch for Flow {
                 .unwrap();
         }
         progress()
+    }
+
+    fn codex_home(&self, account: &str, finish: bool, _: Instant) -> bool {
+        let store = self.store.lock().unwrap();
+        let Some(store) = &*store else { return true };
+        assert_eq!(account, "second");
+        let action = if finish { "finish" } else { "prepare" };
+        store
+            .delegate_request("other:ws", account, action)
+            .is_some()
     }
 
     fn cleared(&self, tool: Tool, account: &str, model: &str, _: Instant) {
@@ -524,7 +553,7 @@ fn an_individual_hit_excludes_the_account_for_only_that_model_until_reset() {
 }
 
 #[test]
-fn codex_credits_failure_switches_and_retries() {
+fn codex_credits_failure_retries_without_switching() {
     let mut rig = rig(AcpFake::new());
     let flow = Flow::new(
         Tool::Codex,
@@ -538,7 +567,7 @@ fn codex_credits_failure_switches_and_retries() {
     let ran = delegate(&rig, &["codex", "--", "review"], None);
     assert_eq!(ran.code, 0, "{}", ran.out);
     assert!(ran.out.contains("Retried once on account second"));
-    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["second"]);
+    assert!(flow.accounts.switches.lock().unwrap().is_empty());
     assert_eq!(rig.codex.specs().len(), 2);
 }
 
@@ -877,3 +906,6 @@ fn success_with_no_applying_hit_does_not_call_cleared() {
     assert!(flow.cleared.lock().unwrap().is_empty());
     assert_eq!(flow.quota.hits(flow.now()).len(), 1);
 }
+
+#[path = "command_codex_home_tests.rs"]
+mod codex_home;

@@ -51,7 +51,7 @@ impl ProviderLimitWatcher {
                 quota.finish(entry.id, Progress::Ignored);
                 continue;
             };
-            if mode == LimitMode::Notify {
+            if mode == LimitMode::Notify || tool == Tool::Codex {
                 self.announce_hit(from, &entry, now);
                 quota.finish(entry.id, Progress::Ignored);
                 continue;
@@ -103,7 +103,7 @@ impl ProviderLimitWatcher {
             quota.finish(entry.id, progress);
             return true;
         }
-        false
+        tool == Tool::Codex
     }
 
     fn announce_hit(&self, account: &ProviderAccountInfo, entry: &Entry, now: f64) {
