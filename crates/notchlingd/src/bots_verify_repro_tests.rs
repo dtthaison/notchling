@@ -309,3 +309,38 @@ fn the_kept_output_is_its_tail() {
     assert!(kept.ends_with("END"));
     assert!(kept.chars().count() <= TAIL_CHARS + 1);
 }
+
+struct Panics;
+
+impl ReproWriter for Panics {
+    fn write(&self, _dir: &Path, _brief: &str, _cancel: &CancelToken) -> Result<(), ReproError> {
+        panic!("writer broke")
+    }
+}
+
+#[test]
+fn a_panicking_writer_still_removes_the_tree() {
+    let trees = Arc::new(Trees::default());
+    let run = Arc::new(Run::new(&[], TestRun::Passed));
+    let repro = MacReproducer::new(trees.clone(), Arc::new(Panics), run, Arc::new(NoRemote));
+    let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        repro.reproduce(&request("mac"), &CancelToken::new())
+    }));
+    assert!(got.is_err());
+    assert_eq!(trees.removed.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn no_sandbox_means_no_verdict() {
+    let r = rig(&[(TEST_FILE, 20)], TestRun::NoSandbox, false);
+    let got = r.repro.reproduce(&request("mac"), &CancelToken::new());
+    assert_eq!(got, Err(ReproError::Unavailable));
+}
+
+#[test]
+fn the_kept_output_hides_secrets_and_markup() {
+    let kept = kept_output("left: ghp_abcdefghijklmnopqrstuvwxyz0123456789 <b>@someone</b>");
+    assert!(!kept.contains("ghp_abcdefghijklmnopqrstuvwxyz0123456789"));
+    assert!(!kept.contains("<b>"));
+    assert!(!kept.contains("@someone"));
+}

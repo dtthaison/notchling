@@ -33,6 +33,20 @@ class Refused(Exception):
     pass
 
 
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+UNSHARE = "/usr/bin/unshare"
+NO_NETWORK = "(version 1)\n(allow default)\n(deny network*)\n"
+
+
+def fenced(argv, platform=None, exists=os.path.exists):
+    platform = platform or sys.platform
+    if platform == "darwin" and exists(SANDBOX_EXEC):
+        return [SANDBOX_EXEC, "-p", NO_NETWORK, *argv]
+    if platform.startswith("linux") and exists(UNSHARE):
+        return [UNSHARE, "--user", "--map-root-user", "--net", *argv]
+    raise Refused("runner_error")
+
+
 class Deadline(Exception):
     pass
 
@@ -292,21 +306,21 @@ class Check:
         package = test["package"]
         is_cargo = test["kind"] == "cargo"
         if is_cargo:
-            outcome = self.call(["cargo", "test", "--offline", "--locked", "-p", package,
-                                 "--", "--exact", name])
+            outcome = self.call(fenced(["cargo", "test", "--offline", "--locked", "-p", package,
+                                        "--", "--exact", name]))
             prefix = b"test " + name.encode() + b" ... "
             markers = [line[len(prefix):] for line in outcome.output.splitlines() if line.startswith(prefix)]
         elif test["kind"] == "python":
             qualified = f"{package}.{name}"
-            outcome = self.call([sys.executable, "-m", "unittest", "-v", qualified])
+            outcome = self.call(fenced([sys.executable, "-m", "unittest", "-v", qualified]))
             markers = [line.rsplit(b" ... ", 1)[1] for line in outcome.output.splitlines()
                        if line.startswith(name.split(".")[-1].encode() + b" (" + package.encode())
                        and b" ... " in line]
         else:
             phone = self.repo / "apps/flutter"
             self.flutter_preface(phone)
-            outcome = self.call(["flutter", "test", "--no-pub", "--reporter", "json",
-                                 "--plain-name", name, package], phone)
+            outcome = self.call(fenced(["flutter", "test", "--no-pub", "--reporter", "json",
+                                        "--plain-name", name, package]), phone)
             markers = flutter_tests(outcome.output, name)
         valid = ((markers == [b"ok"] and outcome.code == 0)
                  or (markers == ([b"FAILED"] if is_cargo else [b"FAIL"])

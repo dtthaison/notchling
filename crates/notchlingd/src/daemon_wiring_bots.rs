@@ -223,7 +223,8 @@ fn build_verifier(
         std::env::var("PATH").unwrap_or_default(),
         std::env::var_os("CODEX_HOME").as_deref(),
     );
-    let work = layout.data_dir.join("bots").join("verify");
+    let work = std::env::temp_dir().join("notchling-verify");
+    let fence = crate::bots_verify_repro::real::fence_for(&real_home, &layout.data_dir);
     let reproducer = crate::bots_verify_repro::MacReproducer::new(
         Arc::new(crate::bots_verify_repro::real::GitTrees::new(
             Arc::new(ProcessRunner),
@@ -235,6 +236,7 @@ fn build_verifier(
         Arc::new(crate::bots_verify_repro::real::GitRun::new(
             Arc::new(ProcessRunner),
             work.join("scratch"),
+            fence,
         )),
         repro_remote(store, checks),
     );

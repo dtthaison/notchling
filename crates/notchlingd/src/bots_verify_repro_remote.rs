@@ -203,8 +203,24 @@ impl ClusterRemote {
                 &message,
             ],
         )?;
+        let fix = format!("No fix for issue {}", request.number);
+        self.line(
+            dir,
+            &[
+                "-c",
+                &name,
+                "-c",
+                &address,
+                "commit",
+                "--allow-empty",
+                "--no-verify",
+                "-q",
+                "-m",
+                &fix,
+            ],
+        )?;
         let sha = self.line(dir, &["rev-parse", "HEAD"])?;
-        let base = self.line(dir, &["rev-parse", "HEAD~1"])?;
+        let base = self.line(dir, &["rev-parse", "HEAD~2"])?;
         Some((sha, base))
     }
 

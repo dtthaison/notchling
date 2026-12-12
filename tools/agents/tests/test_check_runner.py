@@ -112,6 +112,27 @@ class Rig:
         return result, process
 
 
+class FenceTests(unittest.TestCase):
+    def test_a_repro_test_runs_without_network_or_not_at_all(self):
+        argv = ["cargo", "test"]
+        mac = runner.fenced(argv, "darwin", lambda path: True)
+        self.assertEqual(mac[:2], [runner.SANDBOX_EXEC, "-p"])
+        self.assertIn("(deny network*)", mac[2])
+        self.assertEqual(mac[3:], argv)
+        linux = runner.fenced(argv, "linux", lambda path: True)
+        self.assertEqual(linux[0], runner.UNSHARE)
+        self.assertIn("--net", linux)
+        self.assertEqual(linux[-2:], argv)
+        for platform in ("darwin", "linux", "win32"):
+            with self.assertRaises(runner.Refused):
+                runner.fenced(argv, platform, lambda path: False)
+
+    def test_every_repro_command_goes_through_the_fence(self):
+        source = Path(runner.__file__).read_text()
+        body = source[source.index("    def repro(self, kind, start):"):source.index("    def flutter_preface")]
+        self.assertEqual(body.count("self.call(fenced(["), 3)
+
+
 class RunJobTests(unittest.TestCase):
     def test_bundle_clone_exposes_the_head_and_base_refs_and_the_check_runs_offline(self):
         rig = Rig(self)

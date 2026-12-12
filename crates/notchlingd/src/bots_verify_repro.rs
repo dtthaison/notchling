@@ -1,7 +1,9 @@
 use crate::bots_recipe::CancelToken;
 use crate::bots_verify::{Ran, Repro, ReproError, ReproRequest, Reproducer};
+use notchling_engine::bots::outputs_scan::mask;
 use notchling_engine::bots::verify_settings::MAC;
 use notchling_engine::bots::write_fence::{looks_like_test, protected_path};
+use notchling_engine::github::scrub;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,6 +18,24 @@ pub enum TestRun {
     Failed { tail: String },
     Broken,
     TimedOut,
+    NoSandbox,
+}
+
+struct TreeGuard<'a> {
+    trees: &'a dyn ReproTrees,
+    request: &'a ReproRequest,
+    dir: PathBuf,
+}
+
+impl Drop for TreeGuard<'_> {
+    fn drop(&mut self) {
+        self.trees.remove(self.request, &self.dir);
+    }
+}
+
+pub fn kept_output(out: &str) -> String {
+    let (masked, _) = mask(out);
+    tail(&scrub(&masked, usize::MAX, None))
 }
 
 pub trait ReproTrees: Send + Sync {
@@ -142,9 +162,12 @@ impl MacReproducer {
         machine: Option<&str>,
     ) -> Result<Ran, ReproError> {
         let dir = self.trees.make(request)?;
-        let done = self.in_tree(&dir, request, cancel, machine);
-        self.trees.remove(request, &dir);
-        done
+        let guard = TreeGuard {
+            trees: self.trees.as_ref(),
+            request,
+            dir,
+        };
+        self.in_tree(&guard.dir, request, cancel, machine)
     }
 
     fn in_tree(
@@ -187,9 +210,10 @@ impl MacReproducer {
             },
             TestRun::Failed { tail: out } => Repro::Reproduced {
                 test,
-                how: tail(&out),
+                how: kept_output(&out),
             },
             TestRun::Broken | TestRun::TimedOut => return Err(ReproError::Failed),
+            TestRun::NoSandbox => return Err(ReproError::Unavailable),
         };
         Ok(Ran { repro, on })
     }

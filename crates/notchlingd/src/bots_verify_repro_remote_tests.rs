@@ -17,7 +17,7 @@ impl Runner for Git {
         self.calls.lock().unwrap().push(call.argv.clone());
         let out = match call.argv.last().map(String::as_str) {
             Some("HEAD") => SHA,
-            Some("HEAD~1") => BASE,
+            Some("HEAD~2") => BASE,
             _ => "",
         };
         CommandResult::new(0, out, "")
