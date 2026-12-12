@@ -198,6 +198,7 @@ fn live_of(tool: Tool, deps: &Deps) -> Live {
 }
 
 pub fn resolve(
+    tool: Tool,
     marked: &str,
     effort: &str,
     role: &str,
@@ -219,7 +220,7 @@ pub fn resolve(
         excluded(id) || replacement_effort(id).is_none_or(|level| roles.excluded(id, level, role))
     });
     if usable(marked) {
-        if !marked.starts_with("gpt-") {
+        if tool != Tool::Codex {
             let note = match (hint, family) {
                 (Some(to), _) => Some(format!("{to} replaces {marked} (the provider's hint)")),
                 (None, Newest::One(id, true)) => Some(format!("newer in family: {id}")),
@@ -289,7 +290,7 @@ pub fn resolve(
             format!("is not for {role}")
         } else if newer || hint.is_some() {
             "is gone".to_string()
-        } else if marked.starts_with("gpt-") {
+        } else if tool == Tool::Codex {
             "is not listed by this Codex yet".to_string()
         } else {
             "is not listed yet".to_string()
@@ -489,7 +490,7 @@ fn choose(
         } else {
             lives.of(tool, deps)
         };
-        let (model, effort, note) = resolve(&marked, &effort, role, tool_roles, live);
+        let (model, effort, note) = resolve(tool, &marked, &effort, role, tool_roles, live);
         let Some(model) = model else {
             continue;
         };

@@ -292,7 +292,7 @@ mod model_tests {
     fn persistent_falls_back_to_ultra_when_the_replacement_lacks_it() {
         let mut p = Profile::default();
         p.picks.insert(
-            (Role::Judge, Tool::Codex),
+            (Role::Code, Tool::Codex),
             Cell::new("gpt-6.3-astra", "persistent"),
         );
         let mut have = avail();
@@ -300,8 +300,133 @@ mod model_tests {
             id: "gpt-6.2-astra".into(),
             efforts: vec!["low".into(), "ultra".into()],
         }]);
-        let pick = resolve(&p, Role::Judge, Tool::Codex, &have).expect("cell");
+        let pick = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
         assert_eq!(pick.text(), "gpt-6.2-astra ultra");
+    }
+
+    fn offer(id: &str, efforts: &[&str]) -> Offer {
+        Offer {
+            id: id.into(),
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_user_not_for_written_for_a_role_view_name_applies_to_the_cost_profile() {
+        use crate::catalog::roles::Roles;
+        let root = json!({"codex": {"not_for": [
+            {"match": "gpt-6.3-astra", "roles": ["review-final"]}
+        ]}});
+        let mut have = avail().with_roles(Roles::parse(&root));
+        have.codex = Some(vec![
+            offer("gpt-6.3-astra", &["xhigh"]),
+            offer("gpt-6.2-astra", &["xhigh"]),
+        ]);
+        let p = Profile::default();
+        for role in [Role::Judge, Role::Hardest] {
+            let r = resolve(&p, role, Tool::Codex, &have).expect("cell");
+            assert_eq!(r.model.as_deref(), Some("gpt-6.2-astra"), "{role:?}");
+        }
+        let mut plain = avail();
+        plain.codex = have.codex.clone();
+        let r = resolve(&p, Role::Judge, Tool::Codex, &plain).expect("cell");
+        assert_eq!(r.model.as_deref(), Some("gpt-6.3-astra"));
+        let code = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
+        let baseline = resolve(&p, Role::Code, Tool::Codex, &plain).expect("cell");
+        assert_eq!(code.model, baseline.model);
+    }
+
+    #[test]
+    fn a_user_override_lifting_a_not_for_applies_to_the_cost_profile() {
+        use crate::catalog::roles::Roles;
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Judge, Tool::Codex),
+            Cell::new("gpt-6.3-astra", "ultra"),
+        );
+        let root = json!({"codex": {"not_for": [
+            {"effort": "ultra", "roles": ["review-final"]}
+        ]}});
+        let mut have = avail().with_roles(Roles::parse(&root));
+        have.codex = Some(vec![offer("gpt-6.3-astra", &["ultra", "high"])]);
+        let before = resolve(&p, Role::Judge, Tool::Codex, &have).expect("cell");
+        assert!(before.notes.iter().any(|n| n.code == "model-missing"));
+        have = have.with_roles(Roles::parse(&json!({})));
+        let after = resolve(&p, Role::Judge, Tool::Codex, &have).expect("cell");
+        assert_eq!(after.effort, "ultra");
+        assert!(after.notes.is_empty());
+    }
+
+    #[test]
+    fn antigravity_keeps_the_lowest_offered_effort_when_nothing_is_lower() {
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Code, Tool::Antigravity),
+            Cell::new("gemini-4-carbon", "low"),
+        );
+        let mut have = avail();
+        have.agy = Some(vec![offer("gemini-4-carbon", &["high", "xhigh"])]);
+        let r = resolve(&p, Role::Code, Tool::Antigravity, &have).expect("cell");
+        assert_eq!(r.model.as_deref(), Some("gemini-4-carbon"));
+        assert_eq!(r.effort, "high");
+        assert!(r.notes.iter().any(|n| n.code == "effort-clamped"));
+        assert!(!r.notes.iter().any(|n| n.code == "model-missing"));
+    }
+
+    #[test]
+    fn provider_hints_decide_the_cost_profile_replacement() {
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Code, Tool::Codex),
+            Cell::new("gpt-6.3-astra", "high"),
+        );
+        let mut have = avail();
+        have.codex = Some(vec![
+            offer("gpt-6.2-astra", &["high"]),
+            offer("gpt-6.1-astra", &["high"]),
+        ]);
+        let r = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
+        assert_eq!(r.model.as_deref(), Some("gpt-6.2-astra"));
+        let have = have.with_codex_hints(vec![("gpt-6.3-astra".into(), "gpt-6.1-astra".into())]);
+        let r = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
+        assert_eq!(r.model.as_deref(), Some("gpt-6.1-astra"));
+    }
+
+    #[test]
+    fn a_listed_model_with_no_usable_replacement_keeps_its_model_and_says_the_effort() {
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Code, Tool::Codex),
+            Cell::new("gpt-6.3-astra", "xhigh"),
+        );
+        let mut have = avail();
+        have.codex = Some(vec![offer("gpt-6.3-astra", &["medium", "high"])]);
+        let r = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
+        assert_eq!(r.model.as_deref(), Some("gpt-6.3-astra"));
+        assert_eq!(r.effort, "high");
+        assert!(r.notes.iter().any(|n| n.code == "effort-clamped"));
+        assert!(!r.notes.iter().any(|n| n.code == "model-missing"));
+    }
+
+    #[test]
+    fn codex_is_decided_by_the_tool_and_not_the_gpt_prefix() {
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Code, Tool::Antigravity),
+            Cell::new("gpt-oss-120b", "high"),
+        );
+        p.picks.insert(
+            (Role::Code, Tool::Codex),
+            Cell::new("codex-mini-latest", "high"),
+        );
+        let mut have = avail();
+        have.agy = Some(vec![offer("gpt-oss-120b", &["medium"])]);
+        have.codex = Some(vec![offer("codex-mini-latest", &["medium"])]);
+        let agy = resolve(&p, Role::Code, Tool::Antigravity, &have).expect("cell");
+        let codex = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
+        assert_eq!(agy.effort, "medium");
+        assert_eq!(codex.effort, "medium");
+        assert_eq!(codex.model.as_deref(), Some("codex-mini-latest"));
     }
 
     #[test]

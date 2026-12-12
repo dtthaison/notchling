@@ -124,6 +124,7 @@ impl CostProfileOps {
             live: Arc::new(move || live_of.live_models(Tool::Claude)),
             probe,
             codex_snapshot: Some(layout.state_dir().join(codex_models::SNAPSHOT)),
+            roles_file: Some(layout.state_dir().join("catalog.json")),
         };
         CostProfileOps::new(service, switch)
     }

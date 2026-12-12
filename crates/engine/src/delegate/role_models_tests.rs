@@ -138,9 +138,7 @@ fn a_listed_astra_with_nothing_lower_and_no_family_uses_its_lowest_effort() {
 
 #[test]
 fn the_role_views_and_the_cost_profile_give_the_same_pick() {
-    use crate::catalog::Tool;
-    use crate::cost_profile::model::{Profile, Role};
-    use crate::cost_profile::resolve::{resolve as cost, Available, Offer};
+    use crate::cost_profile::model::Role;
     let table: [&[(&str, &[&str])]; 9] = [
         &[("gpt-6.3-astra", &["medium", "high", "xhigh"])],
         &[("gpt-6.3-astra", &["medium", "high"])],
@@ -173,20 +171,83 @@ fn the_role_views_and_the_cost_profile_give_the_same_pick() {
             .strip_prefix("codex --model ")
             .and_then(|rest| rest.split_once(" --effort "))
             .unwrap();
-        let have = Available {
-            codex: Some(
-                listed
-                    .iter()
-                    .map(|(id, efforts)| Offer {
-                        id: (*id).into(),
-                        efforts: efforts.iter().map(|e| (*e).into()).collect(),
-                    })
-                    .collect(),
-            ),
-            ..Available::default()
-        };
-        let both = cost(&Profile::default(), Role::Judge, Tool::Codex, &have).unwrap();
-        assert_eq!(both.text(), format!("{model} {effort}"), "{listed:?}");
+        let both = cost_text(&rig, listed, Role::Judge);
+        assert_eq!(both, format!("{model} {effort}"), "{listed:?}");
+    }
+}
+
+fn cost_text(
+    rig: &Rig,
+    listed: &[(&str, &[&str])],
+    role: crate::cost_profile::model::Role,
+) -> String {
+    use crate::catalog::roles::Roles;
+    use crate::catalog::Tool;
+    use crate::cost_profile::model::Profile;
+    use crate::cost_profile::resolve::{resolve as cost, Available, Offer};
+    let have = Available {
+        codex: Some(
+            listed
+                .iter()
+                .map(|(id, efforts)| Offer {
+                    id: (*id).into(),
+                    efforts: efforts.iter().map(|e| (*e).into()).collect(),
+                })
+                .collect(),
+        ),
+        ..Available::default()
+    }
+    .with_roles(Roles::load(rig.deps.catalog_file.as_deref()))
+    .with_codex_hints(codex_hints_with(&rig.deps.codex_home, None));
+    cost(&Profile::default(), role, Tool::Codex, &have)
+        .unwrap()
+        .text()
+}
+
+#[test]
+fn the_parity_holds_with_user_exclusions_and_provider_hints() {
+    use crate::cost_profile::model::Role;
+    let listed: &[(&str, &[&str])] = &[
+        ("gpt-6.3-astra", &["medium", "high", "xhigh"]),
+        ("gpt-6.2-astra", &["medium", "high", "xhigh"]),
+        ("gpt-6.1-astra", &["medium", "high", "xhigh"]),
+    ];
+    let bodies = [
+        r#"{}"#,
+        r#"{"codex":{"not_for":[{"match":"gpt-6.3-astra","roles":["review-final"]}]}}"#,
+        r#"{"codex":{"not_for":[{"match":"astra","effort":"xhigh","roles":["review-final"]}]}}"#,
+        r#"{"codex":{"not_for":[{"match":"gpt-6.3","roles":["review"]}]}}"#,
+    ];
+    for hinted in [false, true] {
+        for body in bodies {
+            let mut cache = astra_cache(&listed[1..]);
+            if hinted {
+                let mut v: Value = serde_json::from_str(&cache).unwrap();
+                v["models"].as_array_mut().unwrap().push(json!({
+                    "slug": "gpt-6.3-astra",
+                    "visibility": "hide",
+                    "upgrade": "gpt-6.1-astra"
+                }));
+                cache = v.to_string();
+            } else {
+                cache = astra_cache(listed);
+            }
+            let rig = with(Some(&cache), None);
+            catalog(&rig, body);
+            let (code, text) = pick(&rig, "review-final");
+            let offered = if hinted { &listed[1..] } else { listed };
+            let cost = cost_text(&rig, offered, Role::Judge);
+            let line = text.lines().next().unwrap();
+            if code == 0 {
+                let want = line
+                    .strip_prefix("codex --model ")
+                    .unwrap()
+                    .replace(" --effort ", " ");
+                assert_eq!(cost, want, "{body} hinted={hinted}");
+            } else {
+                assert_ne!(cost, "", "{body}");
+            }
+        }
     }
 }
 

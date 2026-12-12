@@ -53,7 +53,14 @@ fn choice(
     let name = catalog_name(tool);
     let checked = !live.models.is_empty();
     let (model, effort, note) = if checked {
-        resolve(&pick.model, &pick.effort, role, roles.tool(name), live)
+        resolve(
+            tool,
+            &pick.model,
+            &pick.effort,
+            role,
+            roles.tool(name),
+            live,
+        )
     } else if roles.tool(name).excluded(&pick.model, &pick.effort, role) {
         (
             None,

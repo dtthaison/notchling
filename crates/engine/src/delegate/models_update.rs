@@ -218,6 +218,7 @@ pub fn suggestions(roles: &Roles, codex: &Live, agy: &Live) -> Vec<String> {
                         continue;
                     }
                     let (model, _, note) = resolve(
+                        step_tool,
                         &step.model,
                         &step.effort,
                         &ladder.role,
