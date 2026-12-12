@@ -1,5 +1,5 @@
 use crate::bots_recipe::CancelToken;
-use crate::bots_review_real::{confine, only_agy, reply_text};
+use crate::bots_review_real::{confine, reply_text};
 use crate::bots_verify::{ReproError, ReproRequest};
 use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
 use notchling_engine::catalog::roles::Roles;
@@ -41,8 +41,6 @@ fn call(argv: Vec<String>) -> Call {
     call
 }
 
-pub const DEFAULT_BASE: &str = "origin/main";
-
 pub struct GitTrees {
     runner: Arc<dyn Runner>,
     work_root: PathBuf,
@@ -71,6 +69,7 @@ impl GitTrees {
         let Ok(entries) = std::fs::read_dir(&self.work_root) else {
             return;
         };
+        let mut repos = std::collections::BTreeSet::new();
         for entry in entries.flatten() {
             let path = entry.path();
             let Ok(meta) = path.symlink_metadata() else {
@@ -78,6 +77,7 @@ impl GitTrees {
             };
             if meta.is_dir() {
                 if !owner_of(&path).exists() {
+                    repos.extend(common_dir(&path));
                     let _ = std::fs::remove_dir_all(&path);
                 }
                 continue;
@@ -89,33 +89,48 @@ impl GitTrees {
             else {
                 continue;
             };
-            let owner = std::fs::read_to_string(&path)
+            let Some(owner) = std::fs::read_to_string(&path)
                 .ok()
-                .and_then(|text| text.trim().parse::<u32>().ok());
-            if owner.is_some_and(notchling_engine::delegate::record::pid_alive) {
+                .and_then(|text| text.trim().parse::<u32>().ok())
+            else {
+                continue;
+            };
+            if notchling_engine::delegate::record::pid_alive(owner) {
                 continue;
             }
             if dir
                 .symlink_metadata()
                 .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
             {
+                repos.extend(common_dir(&dir));
                 let _ = std::fs::remove_dir_all(&dir);
             }
             let _ = std::fs::remove_file(&path);
         }
+        for repo in repos {
+            let dir = repo.to_string_lossy().into_owned();
+            self.runner.run(&call(vec![
+                "git".into(),
+                "--git-dir".into(),
+                dir,
+                "worktree".into(),
+                "prune".into(),
+            ]));
+        }
     }
 
-    fn base(&self, root: &Path) -> String {
+    fn base(&self, root: &Path) -> Option<String> {
         let named = self.runner.run(&call(git(
             root,
             &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
         )));
         let name = named.out.trim();
-        if named.code == 0 && name.starts_with("origin/") && !name.contains("..") {
-            name.to_string()
-        } else {
-            DEFAULT_BASE.to_string()
-        }
+        (named.code == 0
+            && name.len() > "origin/".len()
+            && name.starts_with("origin/")
+            && !name.contains("..")
+            && !name.starts_with('-'))
+        .then(|| name.to_string())
     }
 
     pub fn claim(&self, request: &ReproRequest) -> std::io::Result<PathBuf> {
@@ -126,26 +141,31 @@ impl GitTrees {
             .take(40)
             .collect();
         std::fs::create_dir_all(&self.work_root)?;
-        let (mut file, owner) = tempfile::Builder::new()
-            .prefix(&format!("{safe}-{}-", request.number))
-            .suffix(OWNER_SUFFIX)
-            .rand_bytes(12)
-            .tempfile_in(&self.work_root)?
-            .keep()
-            .map_err(|e| e.error)?;
-        let written = file.write_all(std::process::id().to_string().as_bytes());
-        let dir = owner
-            .to_str()
-            .and_then(|p| p.strip_suffix(OWNER_SUFFIX))
-            .map(PathBuf::from);
-        match (written, dir) {
-            (Ok(()), Some(dir)) if std::fs::create_dir(&dir).is_ok() => Ok(dir),
-            _ => {
-                let _ = std::fs::remove_file(&owner);
-                Err(std::io::Error::other("claim"))
-            }
+        let mut pending = tempfile::Builder::new()
+            .prefix(".claim-")
+            .tempfile_in(&self.work_root)?;
+        pending.write_all(std::process::id().to_string().as_bytes())?;
+        pending.as_file().sync_all()?;
+        let id = notchling_engine::bridge::net::crypto::uuid_v4()
+            .map_err(|_| std::io::Error::other("claim"))?;
+        let dir = self
+            .work_root
+            .join(format!("{safe}-{}-{}", request.number, &id[..12]));
+        let owner = owner_of(&dir);
+        pending.persist_noclobber(&owner).map_err(|e| e.error)?;
+        if let Err(error) = std::fs::create_dir(&dir) {
+            let _ = std::fs::remove_file(&owner);
+            return Err(error);
         }
+        Ok(dir)
     }
+}
+
+fn common_dir(tree: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(tree.join(".git")).ok()?;
+    let gitdir = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
+    let worktrees = gitdir.parent()?;
+    (worktrees.file_name()? == "worktrees").then(|| worktrees.parent().map(Path::to_path_buf))?
 }
 
 const OWNER_SUFFIX: &str = ".owner";
@@ -161,9 +181,9 @@ impl ReproTrees for GitTrees {
         let root = Path::new(&request.root);
         self.swept.call_once(|| self.sweep());
         self.runner.run(&call(git(root, &["worktree", "prune"])));
+        let base = self.base(root).ok_or(ReproError::Unavailable)?;
         let dir = self.claim(request).map_err(|_| ReproError::Unavailable)?;
         let path = dir.to_string_lossy().into_owned();
-        let base = self.base(root);
         let made = self.runner.run(&call(git(
             root,
             &["worktree", "add", "--detach", &path, &base],
@@ -427,15 +447,15 @@ impl ReproWriter for DelegateWriter {
         budget: Duration,
         cancel: &CancelToken,
     ) -> Result<(), ReproError> {
-        let stop = Arc::new(AtomicBool::new(false));
-        let mut deps = confine(real::deps(&self.folders, stop.clone()));
-        deps.network = false;
-        let roles = Roles::load(deps.catalog_file.as_deref());
-        let pick = only_agy(&role_models::find(ROLE, &roles, &deps).picks)
-            .or_else(|| {
-                only_agy(&role_models::find(crate::bots_review_real::ROLE, &roles, &deps).picks)
-            })
-            .ok_or(ReproError::Unavailable)?;
+        let probe = writer_deps(real::deps(&self.folders, Arc::new(AtomicBool::new(false))));
+        let roles = Roles::load(probe.catalog_file.as_deref());
+        let picks = writer_picks(
+            &role_models::find(ROLE, &roles, &probe).picks,
+            &role_models::find(crate::bots_review_real::ROLE, &roles, &probe).picks,
+        );
+        if picks.is_empty() {
+            return Err(ReproError::Unavailable);
+        }
         let private = tempfile::tempdir().map_err(|_| ReproError::Failed)?;
         let prompt = private.path().join(PROMPT_FILE);
         let empty = private.path().join("empty");
@@ -443,45 +463,80 @@ impl ReproWriter for DelegateWriter {
         std::fs::File::create_new(&prompt)
             .and_then(|mut file| file.write_all(brief.as_bytes()))
             .map_err(|_| ReproError::Failed)?;
-        let args = writer_args(&pick, &empty, &prompt, budget);
-        let ctx = Context {
-            cwd: &empty,
-            home: Some(&self.folders.home),
-            depth: None,
-            record: None,
-        };
-        let done = AtomicBool::new(false);
-        let over = AtomicBool::new(false);
         let started = std::time::Instant::now();
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while !done.load(Ordering::SeqCst) {
-                    if cancel.wait(WATCH_EVERY) {
-                        stop.store(true, Ordering::SeqCst);
-                        break;
+        for pick in &picks {
+            let left = budget.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                break;
+            }
+            let stop = Arc::new(AtomicBool::new(false));
+            let deps = writer_deps(real::deps(&self.folders, stop.clone()));
+            let args = writer_args(pick, &empty, &prompt, left);
+            let ctx = Context {
+                cwd: &empty,
+                home: Some(&self.folders.home),
+                depth: None,
+                record: None,
+            };
+            let done = AtomicBool::new(false);
+            let over = AtomicBool::new(false);
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    while !done.load(Ordering::SeqCst) {
+                        if cancel.wait(WATCH_EVERY) {
+                            stop.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                        if started.elapsed() >= budget {
+                            over.store(true, Ordering::SeqCst);
+                            stop.store(true, Ordering::SeqCst);
+                            break;
+                        }
                     }
-                    if started.elapsed() >= budget {
-                        over.store(true, Ordering::SeqCst);
-                        stop.store(true, Ordering::SeqCst);
-                        break;
-                    }
-                }
+                });
+                let code = command::run(&args, &ctx, deps, &mut out, &mut err);
+                done.store(true, Ordering::SeqCst);
+                code
             });
-            let code = command::run(&args, &ctx, deps, &mut out, &mut err);
-            done.store(true, Ordering::SeqCst);
-            code
-        });
-        if cancel.is_cancelled() {
-            return Err(ReproError::Cancelled);
+            if cancel.is_cancelled() {
+                return Err(ReproError::Cancelled);
+            }
+            if over.load(Ordering::SeqCst) {
+                return Err(ReproError::Failed);
+            }
+            if code != 0 {
+                continue;
+            }
+            let reply = reply_text(&String::from_utf8_lossy(&out), crate::acting_ops::now_ms())
+                .map_err(|_| ReproError::Failed)?;
+            return install_test(dir, test, &reply);
         }
-        if code != 0 || over.load(Ordering::SeqCst) {
-            return Err(ReproError::Failed);
-        }
-        let reply = reply_text(&String::from_utf8_lossy(&out), crate::acting_ops::now_ms())
-            .map_err(|_| ReproError::Failed)?;
-        install_test(dir, test, &reply)
+        Err(ReproError::Failed)
     }
+}
+
+pub fn writer_deps(
+    deps: notchling_engine::delegate::deps::Deps,
+) -> notchling_engine::delegate::deps::Deps {
+    let mut deps = confine(deps);
+    deps.network = false;
+    deps
+}
+
+pub fn writer_picks(
+    code: &[(String, String, String)],
+    review: &[(String, String, String)],
+) -> Vec<(String, String, String)> {
+    let mut picks: Vec<(String, String, String)> = Vec::new();
+    for pick in code.iter().chain(review) {
+        if pick.0 == crate::bots_review_real::TOOL
+            && !picks.iter().any(|p| p.0 == pick.0 && p.1 == pick.1)
+        {
+            picks.push(pick.clone());
+        }
+    }
+    picks
 }
 
 #[cfg(test)]

@@ -16,8 +16,7 @@ fn request() -> ReproRequest {
 
 #[test]
 fn the_tree_is_a_detached_worktree_of_the_projects_folder_and_goes_away_after() {
-    let runner = Arc::new(ScriptedRunner::new());
-    runner.on(|_| true, CommandResult::ok(""));
+    let runner = known_head();
     let work = std::env::temp_dir().join(format!("nl-repro-trees-{}", std::process::id()));
     let trees = GitTrees::new(runner.clone(), work.clone());
     let dir = trees.make(&request()).unwrap();
@@ -35,8 +34,7 @@ fn the_tree_is_a_detached_worktree_of_the_projects_folder_and_goes_away_after() 
 
 #[test]
 fn the_sweep_keeps_a_live_owners_tree_and_removes_a_dead_owners_tree() {
-    let runner = Arc::new(ScriptedRunner::new());
-    runner.on(|_| true, CommandResult::ok(""));
+    let runner = known_head();
     let work = std::env::temp_dir().join(format!("nl-repro-owners-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
     let live = work.join("other-daemon-4-aaaa");
@@ -49,10 +47,23 @@ fn the_sweep_keeps_a_live_owners_tree_and_removes_a_dead_owners_tree() {
     )
     .unwrap();
     std::fs::write(owner_of(&dead), "2147483000").unwrap();
-    let trees = GitTrees::new(runner, work.clone());
+    std::fs::write(
+        dead.join(".git"),
+        "gitdir: /nl-fixture/other/.git/worktrees/gone\n",
+    )
+    .unwrap();
+    let starting = work.join("starting-daemon-6-cccc");
+    std::fs::create_dir_all(&starting).unwrap();
+    std::fs::write(owner_of(&starting), "").unwrap();
+    let trees = GitTrees::new(runner.clone(), work.clone());
     let dir = trees.make(&request()).unwrap();
     assert!(live.is_dir() && owner_of(&live).is_file());
     assert!(!dead.exists() && !owner_of(&dead).exists());
+    assert!(starting.is_dir() && owner_of(&starting).is_file());
+    let texts: Vec<String> = runner.calls().iter().map(|c| c.text()).collect();
+    assert!(texts
+        .iter()
+        .any(|t| t.contains("--git-dir /nl-fixture/other/.git worktree prune")));
     assert_eq!(
         std::fs::read_to_string(owner_of(&dir)).unwrap(),
         std::process::id().to_string()
@@ -64,8 +75,7 @@ fn the_sweep_keeps_a_live_owners_tree_and_removes_a_dead_owners_tree() {
 
 #[test]
 fn two_projects_whose_names_clean_to_the_same_text_get_their_own_trees() {
-    let runner = Arc::new(ScriptedRunner::new());
-    runner.on(|_| true, CommandResult::ok(""));
+    let runner = known_head();
     let work = std::env::temp_dir().join(format!("nl-repro-unique-{}", std::process::id()));
     let trees = GitTrees::new(runner, work.clone());
     let mut dotted = request();
@@ -79,6 +89,33 @@ fn two_projects_whose_names_clean_to_the_same_text_get_their_own_trees() {
         trees.remove(&request(), dir);
     }
     let _ = std::fs::remove_dir_all(&work);
+}
+
+fn known_head() -> Arc<ScriptedRunner> {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(
+        |argv| argv.iter().any(|a| a == "symbolic-ref"),
+        CommandResult::ok("origin/main\n"),
+    );
+    runner.on(|_| true, CommandResult::ok(""));
+    runner
+}
+
+#[test]
+fn an_unknown_remote_default_branch_makes_no_tree() {
+    for head in [CommandResult::new(1, "", "fatal"), CommandResult::ok("\n")] {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.on(|argv| argv.iter().any(|a| a == "symbolic-ref"), head);
+        runner.on(|_| true, CommandResult::ok(""));
+        let work = std::env::temp_dir().join(format!("nl-repro-nohead-{}", std::process::id()));
+        let trees = GitTrees::new(runner.clone(), work.clone());
+        assert_eq!(trees.make(&request()), Err(ReproError::Unavailable));
+        assert!(!runner
+            .calls()
+            .iter()
+            .any(|c| c.text().contains("worktree add")));
+        let _ = std::fs::remove_dir_all(&work);
+    }
 }
 
 #[test]
@@ -258,6 +295,67 @@ fn writer_has_no_write_or_shell_capability() {
         Duration::from_secs(2),
     );
     assert!(!args.iter().any(|arg| arg == "--write"));
+}
+
+#[test]
+fn the_writer_falls_back_only_to_other_antigravity_models() {
+    let pick = |tool: &str, model: &str| (tool.to_string(), model.to_string(), "high".to_string());
+    let code = [
+        pick("codex", "gpt"),
+        pick("agy", "gemini-flash"),
+        pick("claude", "opus"),
+    ];
+    let review = [pick("agy", "gemini-flash"), pick("agy", "claude-in-agy")];
+    assert_eq!(
+        writer_picks(&code, &review),
+        vec![pick("agy", "gemini-flash"), pick("agy", "claude-in-agy")]
+    );
+    assert!(writer_picks(&[pick("codex", "gpt")], &[pick("claude", "opus")]).is_empty());
+}
+
+#[test]
+fn the_writer_runs_with_tools_off_and_no_network_and_no_shell_tool_accepts_that() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        home: root.path().join("home"),
+        codex_home: root.path().join("codex"),
+        antigravity: root.path().join("agy"),
+        claude_json: root.path().join("claude.json"),
+        path: String::new(),
+        network: true,
+        catalog_file: root.path().join("catalog.json"),
+        quota_dir: None,
+    };
+    let deps = writer_deps(real::deps(&folders, Arc::new(AtomicBool::new(false))));
+    assert!(deps.tools_off);
+    assert!(!deps.network);
+    for tool in ["codex", "claude"] {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let ctx = Context {
+            cwd: root.path(),
+            home: Some(&folders.home),
+            depth: None,
+            record: None,
+        };
+        let prompt = root.path().join("prompt.txt");
+        std::fs::write(&prompt, "x").unwrap();
+        let args = writer_args(
+            &(tool.to_string(), "m".to_string(), String::new()),
+            root.path(),
+            &prompt,
+            Duration::from_secs(5),
+        );
+        let code = command::run(&args, &ctx, deps.clone(), &mut out, &mut err);
+        assert_ne!(code, 0, "{tool}");
+        assert!(
+            String::from_utf8_lossy(&out).contains("shell")
+                || String::from_utf8_lossy(&err).contains("shell"),
+            "{tool}: {}{}",
+            String::from_utf8_lossy(&out),
+            String::from_utf8_lossy(&err)
+        );
+    }
 }
 
 #[test]
