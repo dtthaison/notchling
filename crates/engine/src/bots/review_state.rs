@@ -104,6 +104,15 @@ impl BotStore {
         Ok(row)
     }
 
+    pub fn projects_for_repo(&self, repo: &str) -> Result<Vec<String>, StoreError> {
+        let db = self.lock();
+        let mut stmt = db.prepare(
+            "SELECT project FROM bot_projects WHERE lower(repo) = lower(?1) ORDER BY project",
+        )?;
+        let rows = stmt.query_map(params![repo], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+    }
+
     pub fn project_for_repo(&self, repo: &str) -> Result<Option<ProjectRepo>, StoreError> {
         let project: Option<String> = self
             .lock()

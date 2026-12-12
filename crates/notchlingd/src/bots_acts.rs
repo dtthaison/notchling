@@ -1,4 +1,5 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
+use crate::bots_verify_repro::remote::project_organization;
 use notchling_engine::bots::issue_policy::Policy;
 use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_engine::bots::templates::{self, GRANT_TTL_MS};
@@ -394,6 +395,22 @@ impl BotsOps {
         )
     }
 
+    fn one_organization(&self, project: &str, repo: &str) -> Result<(), ApiError> {
+        let mine = project_organization(&self.store, project);
+        let others = self.store.projects_for_repo(repo).map_err(store_error)?;
+        if others
+            .iter()
+            .filter(|other| *other != project)
+            .any(|other| project_organization(&self.store, other) != mine)
+        {
+            return Err(bad(
+                "That repository already belongs to a project in another organization.",
+            )
+            .with_reason("repo_in_other_organization"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn mapping_of(
         &self,
         project: &str,
@@ -413,6 +430,7 @@ impl BotsOps {
                 .map(|k| k.repo.clone())
                 .ok_or_else(|| bad("Give the repository too.").with_reason("bad_value"))?,
         };
+        self.one_organization(project, &repo)?;
         let root = match root {
             Some(text) if root_ok(text) => text.to_string(),
             Some(_) => return Err(bad("The folder is an absolute path.").with_reason("bad_value")),

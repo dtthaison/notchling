@@ -891,6 +891,37 @@ fn projects_set_maps_the_repo_and_the_folder_for_the_reviewer() {
 }
 
 #[test]
+fn one_repository_is_refused_for_projects_in_two_organizations() {
+    let r = rig("repo-two-orgs", true);
+    let root = repo_root("/work/p");
+    for (project, organization) in [("a", "org-a"), ("b", "org-b"), ("c", "org-a")] {
+        r.app(
+            ops::BOTS_INSTALL,
+            json!({"template": "review-only", "project": project, "organization": organization}),
+        )
+        .unwrap();
+    }
+    r.app(
+        ops::PROJECTS_SET,
+        json!({"project": "a", "repo": "octo/hello", "root": root}),
+    )
+    .unwrap();
+    let e = r
+        .app(
+            ops::PROJECTS_SET,
+            json!({"project": "b", "repo": "Octo/Hello", "root": root}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(e), "repo_in_other_organization");
+    assert_eq!(r.store.project_repo("b").unwrap(), None);
+    r.app(
+        ops::PROJECTS_SET,
+        json!({"project": "c", "repo": "octo/hello", "root": root}),
+    )
+    .unwrap();
+}
+
+#[test]
 fn a_repository_proposal_opens_a_card_and_the_app_applies_it_once() {
     let r = rig("propose-repository", true);
     let root = repo_root("/work/p");
