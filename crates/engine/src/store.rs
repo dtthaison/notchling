@@ -8,7 +8,7 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 23;
+pub(crate) const SCHEMA: i64 = 23;
 
 #[path = "store_repair.rs"]
 mod repair;
@@ -997,3 +997,6 @@ mod store_v21_tests;
 #[cfg(test)]
 #[path = "store_v22_tests.rs"]
 mod store_v22_tests;
+#[cfg(test)]
+#[path = "store_v23_tests.rs"]
+mod store_v23_tests;
