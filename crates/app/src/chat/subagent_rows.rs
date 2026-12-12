@@ -31,6 +31,14 @@ impl Facts {
 }
 
 pub fn subagent_row(agent: &Subagent, read: Option<&Facts>) -> SubagentRow {
+    subagent_row_on(agent, read, None)
+}
+
+pub fn subagent_row_on(
+    agent: &Subagent,
+    read: Option<&Facts>,
+    machine: Option<&str>,
+) -> SubagentRow {
     let (status, word, mark) = match agent.status {
         SubagentStatus::Running => (Status::Working, t::chat::status_running(), Mark::Spinner),
         SubagentStatus::Completed => (
@@ -63,13 +71,14 @@ pub fn subagent_row(agent: &Subagent, read: Option<&Facts>) -> SubagentRow {
         .then_some(agent.agent_type.as_str());
     let handed_over = agent.origin.via == Via::Delegated;
     let parts = if handed_over {
-        [
+        vec![
             Some(word),
             Some(agent.agent_type.as_str()).filter(|t| !t.is_empty()),
+            machine.filter(|m| !m.is_empty()),
             (!model.is_empty()).then_some(model.as_str()),
         ]
     } else {
-        [
+        vec![
             Some(word),
             (!model.is_empty()).then_some(model.as_str()),
             kind,
@@ -196,12 +205,25 @@ impl<P: Peek> SubagentRows<P> {
     }
 
     pub fn rows(&mut self, agents: &[Subagent], shown: &[usize]) -> Vec<SubagentRow> {
+        self.rows_on(agents, shown, &HashMap::new())
+    }
+
+    pub fn rows_on(
+        &mut self,
+        agents: &[Subagent],
+        shown: &[usize],
+        machines: &HashMap<String, String>,
+    ) -> Vec<SubagentRow> {
         let rows = shown
             .iter()
             .filter_map(|&i| agents.get(i))
             .map(|agent| {
                 let facts = self.facts(agent);
-                subagent_row(agent, facts.as_ref())
+                subagent_row_on(
+                    agent,
+                    facts.as_ref(),
+                    machines.get(&agent.id).map(String::as_str),
+                )
             })
             .collect();
         self.kept

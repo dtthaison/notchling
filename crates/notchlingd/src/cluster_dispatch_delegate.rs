@@ -9,8 +9,9 @@ use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{
     self, take_machine, to_args, Parsed, Tool, MAX_REMOTE_TIMEOUT_SECS,
 };
+use notchling_engine::delegate::outcome::Outcome;
 use notchling_engine::delegate::real::{self, Folders};
-use notchling_engine::delegate::record::{self, Delegation};
+use notchling_engine::delegate::record::{self, Delegation, Recorder};
 use notchling_local_api::{ops, ApiError, Client, ClientError, ClientKind};
 use serde_json::{json, Value};
 use std::io::Write;
@@ -278,6 +279,7 @@ pub fn run_remote(
         Ok(reply) => reply,
         Err(e) => return Failure::from_client(Some(ops::CLUSTER_DISPATCH), e).emit(json, out, err),
     };
+    let machine_name = reply_machine(&status, &node, machine);
     if let (Some(warning), false) = (reply.get("warning").and_then(Value::as_str), json) {
         let _ = writeln!(err, "{warning}");
     }
@@ -290,12 +292,62 @@ pub fn run_remote(
             .emit(json, out, err);
     };
     let text = |name: &str| reply.get(name).and_then(Value::as_str).unwrap_or("");
+    let tagged = tag_machine(text("out"), &machine_name, json);
     delegate_cli::conclude(
         i32::try_from(code).unwrap_or(contract::FAILED),
-        (text("out"), text("err")),
+        (&tagged, text("err")),
         json,
         (out, err),
     )
+}
+
+fn reply_machine(status: &Value, node: &str, typed: &str) -> String {
+    status
+        .get("members")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|m| m.get("id").and_then(Value::as_str) == Some(node))
+        .and_then(|m| m.get("name").and_then(Value::as_str))
+        .filter(|n| !n.is_empty())
+        .unwrap_or(typed)
+        .to_owned()
+}
+
+pub fn tag_machine(out: &str, machine: &str, json: bool) -> String {
+    if !json {
+        return out.to_owned();
+    }
+    match serde_json::from_str::<Value>(out.trim()) {
+        Ok(Value::Object(mut object)) if !object.get("error").is_some_and(Value::is_object) => {
+            object.insert("machine".into(), Value::String(machine.to_owned()));
+            format!("{}\n", Value::Object(object))
+        }
+        _ => out.to_owned(),
+    }
+}
+
+pub fn remote_record(
+    machine: &str,
+    args: &[String],
+    (parent, parent_cwd): (&str, &str),
+    (cwd, home): (&Path, Option<&Path>),
+    (now, pid): (f64, u32),
+) -> Option<Delegation> {
+    if followup::wants(args) {
+        return None;
+    }
+    let parsed = options::parse(args, cwd, home).ok()?;
+    let mut record = Delegation::new(parent, parent_cwd, &parsed.options, now, pid);
+    record.machine = Some(machine.to_owned());
+    Some(record)
+}
+
+fn now_secs() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 pub fn run_machine(args: &[String]) -> Option<i32> {
@@ -319,15 +371,45 @@ pub fn run_machine(args: &[String]) -> Option<i32> {
         };
     client.set_timeout(DELEGATE_WAIT + Duration::from_secs(60));
     let mut call = |op: &str, args: Value| client.call(op, args);
-    Some(run_remote(
+    let parent = std::env::var(record::PARENT_VARIABLE)
+        .ok()
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty());
+    let recorder = parent.and_then(|parent| {
+        let record = remote_record(
+            &machine,
+            &rest,
+            (&parent, &cwd.to_string_lossy()),
+            (&cwd, Some(&home)),
+            (now_secs(), std::process::id()),
+        )?;
+        let tool = Tool::from_name(&record.tool)?;
+        Some((
+            Recorder::start(&layout.data_dir.join(record::FOLDER), record, now_secs()),
+            tool,
+        ))
+    });
+    let code = run_remote(
         &machine,
         &rest,
         (&cwd, Some(&home)),
         &mut call,
         (&mut std::io::stdout(), &mut std::io::stderr()),
-    ))
+    );
+    if let Some((recorder, tool)) = recorder {
+        let mut outcome = Outcome::new(tool);
+        if code != contract::OK {
+            outcome.error = Some(String::new());
+        }
+        recorder.finish(&outcome, false, now_secs());
+    }
+    Some(code)
 }
 
 #[cfg(test)]
 #[path = "cluster_dispatch_delegate_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cluster_dispatch_machine_tests.rs"]
+mod machine_tests;

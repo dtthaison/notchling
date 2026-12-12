@@ -232,6 +232,7 @@ fn record_of(tool: &str, model: &str, account: &str, ended: bool, pid: u32) -> r
         followups: 0,
         last_started: None,
         reason: None,
+        machine: None,
     }
 }
 

@@ -57,6 +57,8 @@ pub struct Delegation {
     pub last_started: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -98,6 +100,7 @@ impl Delegation {
             followups: 0,
             last_started: None,
             reason: None,
+            machine: None,
         }
     }
 

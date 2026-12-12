@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -8,6 +9,9 @@ use notchling_engine::delegate::record::Delegation;
 use notchling_engine::transcript::model::Timestamp;
 use notchling_engine::transcript::subagents::Subagent;
 use notchling_locale as t;
+
+use crate::cluster::model::ClusterModel;
+use notchling_engine::delegate::record::fold_followups;
 
 pub use notchling_engine::contract::flows::delegate_jobs::{folder, hidden, parent_ids, read};
 
@@ -35,6 +39,41 @@ fn parent_of(session: &str) -> SessionRef {
         finished: Arc::default(),
         session: session.to_owned(),
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Machines {
+    pub local: Option<String>,
+    pub count: usize,
+}
+
+impl Machines {
+    pub fn of(model: &ClusterModel) -> Machines {
+        let live: Vec<_> = model
+            .rows()
+            .into_iter()
+            .filter(|r| r.active && !r.removed && !r.pending)
+            .collect();
+        Machines {
+            local: live.iter().find(|r| r.me).map(|r| r.name.clone()),
+            count: live.len(),
+        }
+    }
+
+    fn label(&self, record: &Delegation) -> Option<String> {
+        match record.machine.as_deref().filter(|m| !m.is_empty()) {
+            Some(machine) => Some(machine.to_owned()),
+            None if self.count > 1 => self.local.clone().filter(|m| !m.is_empty()),
+            None => None,
+        }
+    }
+}
+
+pub fn machine_labels(records: &[Delegation], machines: &Machines) -> HashMap<String, String> {
+    fold_followups(records)
+        .iter()
+        .filter_map(|r| Some((format!("job:{}", r.id()), machines.label(r)?)))
+        .collect()
 }
 
 pub fn subagents(
@@ -79,3 +118,7 @@ pub fn subagent(
 #[cfg(test)]
 #[path = "delegated_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "delegated_machine_tests.rs"]
+mod machine_tests;
