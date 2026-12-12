@@ -148,3 +148,27 @@ fn the_client_buttons_stay_inside_their_card_beside_long_notes(cx: &mut TestAppC
     inside(cx, "client-update");
     inside(cx, "client-check");
 }
+
+#[gpui::test]
+fn the_mcp_buttons_stay_inside_their_card_at_every_width(cx: &mut TestAppContext) {
+    for width in [620.0, 480.0, 360.0] {
+        let name = "settings-agents-notchling";
+        let (_, vcx) = cx.add_window_view(move |_, cx| {
+            Host(build_render(name, cx).unwrap_or_else(|| panic!("{name} is not a render")))
+        });
+        vcx.simulate_resize(size(px(width), px(1100.0)));
+        vcx.update(|window, cx| {
+            window.draw(cx).clear();
+        });
+        let card = found(vcx, "mcp-card");
+        for part in ["mcp-add", "mcp-import", "mcp-claude-add"] {
+            let bounds = found(vcx, part);
+            assert!(
+                bounds.right() <= card.right(),
+                "at {width}: {part} ends at {:?}, the card at {:?}",
+                bounds.right(),
+                card.right()
+            );
+        }
+    }
+}
