@@ -211,6 +211,8 @@ const NEVER_QUIET: &[&str] = &[
     ops::BOTS_PUBLISH_PROBE,
     ops::BOTS_CHECKS_PROBE,
     ops::BOTS_MARK_SET,
+    ops::BOTS_VERIFY_SETTINGS_REQUEST,
+    ops::BOTS_VERIFY_SETTINGS_APPLY,
     ops::BOTS_GRANT_REQUEST,
     ops::BOTS_REPLAY,
     ops::BOTS_ISSUE_OPEN,

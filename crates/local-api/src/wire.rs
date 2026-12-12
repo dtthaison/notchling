@@ -281,6 +281,8 @@ pub mod ops {
     pub const BOTS_VERIFY: &str = "bots.verify";
     pub const BOTS_VERDICTS: &str = "bots.verdicts";
     pub const BOTS_VERIFY_SETTINGS_GET: &str = "bots.verify.settings.get";
+    pub const BOTS_VERIFY_SETTINGS_REQUEST: &str = "bots.verify.settings.request";
+    pub const BOTS_VERIFY_SETTINGS_APPLY: &str = "bots.verify.settings.apply";
     pub const GITHUB_APP_GET: &str = "github.app.get";
     pub const GITHUB_APP_CHECK: &str = "github.app.check";
     pub const GITHUB_PERMISSIONS: &str = "github.permissions";

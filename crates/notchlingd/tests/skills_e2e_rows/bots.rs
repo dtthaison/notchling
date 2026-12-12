@@ -222,6 +222,17 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--project <p>]", "")
             .setup(Setup::SwitchOn("bots"))
             .parse_only("it reads the project's open issues on GitHub"),
+        ex(GENERAL, "bot verify settings [--project <p>] [--post auto|ask|off] [--reproduce-on mac|<machine>] [--auto-queue on|off] [--cap <kind>=<n>]... [--trusted <login,login>] [--wait] [--dry-run] [--json] [--socket <path>]")
+            .sub("[--project <p>]", "")
+            .sub("[--post auto|ask|off]", "--post off")
+            .sub("[--reproduce-on mac|<machine>]", "")
+            .sub("[--auto-queue on|off]", "")
+            .sub("[--cap <kind>=<n>]...", "")
+            .sub("[--trusted <login,login>]", "")
+            .sub("[--wait]", "")
+            .sub("[--dry-run]", "")
+            .setup(Setup::SwitchOn("bots"))
+            .parse_only("it needs a project with a GitHub repository"),
         ex(GENERAL, "bot verdicts [--project <p>] [--limit <n>] [--json] [--socket <path>]")
             .sub("[--project <p>]", "")
             .sub("[--limit <n>]", "--limit 5"),

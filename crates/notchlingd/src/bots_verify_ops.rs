@@ -137,7 +137,7 @@ fn row_json(row: &VerdictRow) -> Value {
     })
 }
 
-fn refusal(why: Refusal) -> ApiError {
+pub(crate) fn refusal(why: Refusal) -> ApiError {
     match why {
         Refusal::NoProject => bad("There is no such project, or no repository is set up for it.")
             .with_reason("no_project"),
@@ -156,6 +156,8 @@ impl OpGroup for VerifyOps {
             ops::BOTS_VERIFY => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_VERDICTS => Some(OpSpec::AGENT_READ),
             ops::BOTS_VERIFY_SETTINGS_GET => Some(OpSpec::AGENT_READ),
+            ops::BOTS_VERIFY_SETTINGS_REQUEST => Some(OpSpec::AGENT_ACTS),
+            ops::BOTS_VERIFY_SETTINGS_APPLY => Some(OpSpec::APP),
             _ => None,
         }
     }
@@ -165,10 +167,15 @@ impl OpGroup for VerifyOps {
             ops::BOTS_VERIFY => self.verify(caller, args),
             ops::BOTS_VERDICTS => self.verdicts(caller, args),
             ops::BOTS_VERIFY_SETTINGS_GET => self.settings(caller, args),
+            ops::BOTS_VERIFY_SETTINGS_REQUEST => self.settings_request(caller, args),
+            ops::BOTS_VERIFY_SETTINGS_APPLY => self.settings_apply(caller, args),
             _ => Err(ApiError::bad_request("Unknown op.")),
         }
     }
 }
+
+#[path = "bots_verify_settings_ops.rs"]
+mod settings_change;
 
 #[cfg(test)]
 #[path = "bots_verify_ops_tests.rs"]

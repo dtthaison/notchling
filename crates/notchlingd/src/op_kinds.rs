@@ -310,6 +310,8 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::DELIVERY_GATE_STATUS, Home::Quiet),
     (ops::BOTS_VERDICTS, Home::Quiet),
     (ops::BOTS_VERIFY_SETTINGS_GET, Home::Quiet),
+    (ops::BOTS_VERIFY_SETTINGS_REQUEST, Home::Called),
+    (ops::BOTS_VERIFY_SETTINGS_APPLY, Home::Called),
     (ops::PROJECTS_LIST, Home::Quiet),
     (ops::PROJECTS_GET, Home::Quiet),
     (ops::WORK_LIST, Home::Quiet),

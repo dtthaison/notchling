@@ -215,24 +215,28 @@ pub mod words {
             BOTS_UNREADABLE.get()
         }
 
-        pub fn bots_work_approve(project: &str) -> String {
-            crate::format(Text(42804, 49), &[Arg::Str(project)])
+        pub fn bots_verify_settings(project: &str, text: &str) -> String {
+            crate::format(Text(42804, 49), &[Arg::Str(project), Arg::Str(text)])
         }
 
-        pub fn bots_work_priority(project: &str) -> String {
+        pub fn bots_work_approve(project: &str) -> String {
             crate::format(Text(42804, 50), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_reject(project: &str) -> String {
+        pub fn bots_work_priority(project: &str) -> String {
             crate::format(Text(42804, 51), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_retry(project: &str) -> String {
+        pub fn bots_work_reject(project: &str) -> String {
             crate::format(Text(42804, 52), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_steer(project: &str) -> String {
+        pub fn bots_work_retry(project: &str) -> String {
             crate::format(Text(42804, 53), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_steer(project: &str) -> String {
+            crate::format(Text(42804, 54), &[Arg::Str(project)])
         }
     }
 }
@@ -289,6 +293,7 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-title-media-remove",
         "consent-bots-title-notes",
         "consent-bots-unreadable",
+        "consent-bots-verify-settings",
         "consent-bots-work-approve",
         "consent-bots-work-priority",
         "consent-bots-work-reject",
@@ -346,6 +351,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(" asks to delete an item your bot keeps")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" asks your bot to keep a note from outside text")]),
             Body::Plain("This card can't be shown here. Update Notchling to answer it."),
+            Body::Parts(&[Part::Lit("Change the Verifier of "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Lets the bots start a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Raises the priority of a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Closes a work item in "), Part::Str(0)]),

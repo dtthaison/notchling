@@ -32,7 +32,7 @@ use crate::bots_replay_host::{trees_root, FileHost, ReplayBuilder};
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
-use crate::bots_verify::{thread_spawn as verify_spawn, NoReproducer, Verifier};
+use crate::bots_verify::{thread_spawn as verify_spawn, Verifier};
 use crate::bots_verify_ops::VerifyOps;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
@@ -200,6 +200,21 @@ fn build_verifier(store: &Arc<BotStore>, layout: &Layout, reads: Arc<dyn GitHub>
         std::env::var("PATH").unwrap_or_default(),
         std::env::var_os("CODEX_HOME").as_deref(),
     );
+    let work = layout.data_dir.join("bots").join("verify");
+    let reproducer = crate::bots_verify_repro::MacReproducer::new(
+        Arc::new(crate::bots_verify_repro::real::GitTrees::new(
+            Arc::new(ProcessRunner),
+            work.join("trees"),
+        )),
+        Arc::new(crate::bots_verify_repro::real::DelegateWriter::new(
+            folders.clone(),
+        )),
+        Arc::new(crate::bots_verify_repro::real::GitRun::new(
+            Arc::new(ProcessRunner),
+            work.join("scratch"),
+        )),
+        Arc::new(crate::bots_verify_repro::NoRemote),
+    );
     let judge = Arc::new(RealReviewer::new(
         folders,
         std::env::temp_dir().join("notchling-bots-verify"),
@@ -208,7 +223,7 @@ fn build_verifier(store: &Arc<BotStore>, layout: &Layout, reads: Arc<dyn GitHub>
         store.clone(),
         reads,
         judge,
-        Arc::new(NoReproducer),
+        Arc::new(reproducer),
         verify_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     )
@@ -281,7 +296,7 @@ fn app_ids(store: &Arc<BotStore>, layout: &Layout) -> AppIds {
 }
 
 fn app_reads(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn GitHub> {
-    let tokens = crate::github_read::AppReadTokens::new(
+    let tokens = crate::github_watch::read::AppReadTokens::new(
         store.clone(),
         app_ids(store, layout),
         Arc::new(VaultKeys::new(wired.vault.clone(), app_ids(store, layout))),
@@ -567,7 +582,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     wired.bridge.work().bind_personal(personal.clone());
     let _ = personal.reconcile();
     ops.with_group(merge_ops)
-        .with_group(verify_ops)
+        .with_group(verify_ops.clone())
+        .with_cited(verify_ops)
         .with_group(personal.clone())
         .with_cited(personal)
         .with_group(group.clone())
