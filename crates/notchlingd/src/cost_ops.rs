@@ -1,7 +1,7 @@
 use crate::layout::Layout;
 use notchling_engine::catalog::Catalog;
 use notchling_engine::cost::account_log::AccountSwitches;
-use notchling_engine::cost::ledger::{Ledger, FILE};
+use notchling_engine::cost::ledger::{GuardSink, Ledger, FILE};
 use notchling_engine::cost::summary::Summary;
 use notchling_engine::cost::tracker::{
     Root, ANTIGRAVITY, CLAUDE_CODE, CODEX, DESKTOP, NOTCHLING_AGENT,
@@ -47,8 +47,15 @@ impl CostSetup {
         CostService::with_ledger(self.tracker(), self.ledger())
     }
 
-    pub fn service_with(&self, switches: Arc<dyn AccountSwitches>) -> Arc<CostService> {
-        CostService::with_ledger(self.tracker().with_switches(switches), self.ledger())
+    pub fn service_with(
+        &self,
+        switches: Arc<dyn AccountSwitches>,
+        guard_sink: GuardSink,
+    ) -> Arc<CostService> {
+        let ledger = self
+            .ledger()
+            .map(|ledger| ledger.with_guard_sink(guard_sink));
+        CostService::with_ledger(self.tracker().with_switches(switches), ledger)
     }
 
     fn ledger(&self) -> Option<Ledger> {
@@ -57,10 +64,7 @@ impl CostSetup {
         match &self.cache_data {
             Some(data) => Ledger::open(&data.join("daemon").join(FILE), roots, catalog)
                 .ok()
-                .map(|l| {
-                    l.with_guard_dir(data.join(notchling_engine::guard::DIR))
-                        .with_guard_sink(crate::checks_mistakes::guard_sink(data.clone()))
-                }),
+                .map(|l| l.with_guard_dir(data.join(notchling_engine::guard::DIR))),
             None => Ledger::in_memory(roots, catalog).ok(),
         }
     }

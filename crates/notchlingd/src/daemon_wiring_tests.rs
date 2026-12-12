@@ -652,7 +652,13 @@ fn a_closed_wiring_is_freed_with_nothing_holding_its_parts() {
     let _ = std::fs::remove_dir_all(&root);
     let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
     let sessions = Arc::new(Mutex::new(json!([])));
-    let w = Wired::build(&layout, sessions, Arc::new(FakeRoom::default()), (0, 0));
+    let w = Wired::build(
+        &layout,
+        sessions.clone(),
+        Arc::new(FakeRoom::default()),
+        (0, 0),
+    );
+    let ops = w.ops(&layout, sessions, FirstScan::open(), Duration::ZERO);
     let mut held: Vec<(&str, Strong)> = Vec::new();
     macro_rules! watch {
         ($($part:ident),*) => {{
@@ -695,6 +701,7 @@ fn a_closed_wiring_is_freed_with_nothing_holding_its_parts() {
     );
     w.close();
     w.release();
+    drop(ops);
     drop(w);
     let _ = std::fs::remove_dir_all(&root);
     let alive: Vec<&str> = held

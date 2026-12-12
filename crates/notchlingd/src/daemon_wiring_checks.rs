@@ -1,7 +1,9 @@
 use crate::checks_gate::GateLink;
 use crate::checks_ops::ChecksOps;
 use crate::daemon_wiring::Wired;
+use crate::every_session::EverySession;
 use crate::layout::Layout;
+use notchling_engine::cost::ledger::GuardSink;
 use std::sync::Arc;
 
 impl Wired {
@@ -68,20 +70,31 @@ impl Wired {
                 .transcript_path?;
             crate::checks_turn_end::codex_tail_tokens(std::path::Path::new(&path))
         }));
-        let every = self.every.clone();
+        let every = Arc::downgrade(&self.every);
         crate::checks_turn_end::spawn_watch(
             Arc::downgrade(&checks),
-            Arc::new(move || every.agents(now_ms())),
+            Arc::new(move || {
+                every
+                    .upgrade()
+                    .map(|e| e.agents(now_ms()))
+                    .unwrap_or_default()
+            }),
         );
-        let every = self.every.clone();
-        crate::checks_mistakes::link_session_cwd(Arc::new(move |session| {
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or(0);
+        checks
+    }
+}
+
+pub(crate) fn guard_sink(layout: &Layout, every: &Arc<EverySession>) -> GuardSink {
+    let data_dir = layout.data_dir.clone();
+    let every = Arc::downgrade(every);
+    Arc::new(move |rows| {
+        let Some(every) = every.upgrade() else {
+            return;
+        };
+        crate::checks_mistakes::note_guard(&data_dir, rows, &|session| {
             let tail = format!(":{session}");
             every
-                .agents(now_ms)
+                .agents(now_ms())
                 .into_iter()
                 .find(|a| {
                     a.id == session
@@ -90,9 +103,8 @@ impl Wired {
                 })
                 .map(|a| a.cwd)
                 .filter(|cwd| !cwd.is_empty())
-        }));
-        checks
-    }
+        });
+    })
 }
 
 fn now_ms() -> i64 {
