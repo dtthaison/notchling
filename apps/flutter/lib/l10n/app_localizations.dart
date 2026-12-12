@@ -2073,17 +2073,77 @@ abstract class AppL10n {
   /// **'Waiting for the Mac to allow…'**
   String get pairingWaiting;
 
+  /// Button: allow this kind of action to this target for the rest of this chat (one day).
+  ///
+  /// In en, this message translates to:
+  /// **'Allow in This Chat'**
+  String get phoneBotsActionAllowChat;
+
+  /// Button: send this one action now.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow Once'**
+  String get phoneBotsActionAllowOnce;
+
   /// Button on an item.
   ///
   /// In en, this message translates to:
   /// **'Approve'**
   String get phoneBotsActionApprove;
 
+  /// Label before the people who get a copy of a mail.
+  ///
+  /// In en, this message translates to:
+  /// **'Cc'**
+  String get phoneBotsActionCc;
+
+  /// Button: refuse this action.
+  ///
+  /// In en, this message translates to:
+  /// **'Deny'**
+  String get phoneBotsActionDeny;
+
+  /// State of a draft: it did not go out.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft'**
+  String get phoneBotsActionDraft;
+
+  /// Button: change the text of the action before it goes.
+  ///
+  /// In en, this message translates to:
+  /// **'Change Text'**
+  String get phoneBotsActionEdit;
+
+  /// Shown when an answer to a card did not reach the Mac.
+  ///
+  /// In en, this message translates to:
+  /// **'The answer did not reach the Mac.'**
+  String get phoneBotsActionFailed;
+
+  /// Shown under the cards: standing grants are set only on the Mac.
+  ///
+  /// In en, this message translates to:
+  /// **'Standing grants are set on the Mac.'**
+  String get phoneBotsActionGrantsOnMac;
+
+  /// Line on a routine draft: how many problems a model from another family found. $count is the number.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Judge: {count} issue} other{Judge: {count} issues}}'**
+  String phoneBotsActionJudged(int count);
+
   /// Button on an item.
   ///
   /// In en, this message translates to:
   /// **'Park'**
   String get phoneBotsActionPark;
+
+  /// Label before the bot's plan for this action.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan'**
+  String get phoneBotsActionPlan;
 
   /// Button on an item.
   ///
@@ -2097,11 +2157,47 @@ abstract class AppL10n {
   /// **'Retry'**
   String get phoneBotsActionRetry;
 
+  /// Button in the text box: save the changed text.
+  ///
+  /// In en, this message translates to:
+  /// **'Save Text'**
+  String get phoneBotsActionSave;
+
   /// Button on an item.
   ///
   /// In en, this message translates to:
   /// **'Stop'**
   String get phoneBotsActionStop;
+
+  /// Label before the subject of a mail.
+  ///
+  /// In en, this message translates to:
+  /// **'Subject'**
+  String get phoneBotsActionSubject;
+
+  /// Label before the people a mail goes to.
+  ///
+  /// In en, this message translates to:
+  /// **'To'**
+  String get phoneBotsActionTo;
+
+  /// State of a card: the owner hasn't answered yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Waits for you'**
+  String get phoneBotsActionWaiting;
+
+  /// Heading over what the bot asks before it sends, deletes or spends.
+  ///
+  /// In en, this message translates to:
+  /// **'Actions'**
+  String get phoneBotsActions;
+
+  /// Shown when no action waits for an answer.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing waits for you.'**
+  String get phoneBotsActionsEmpty;
 
   /// The kind of a check.
   ///

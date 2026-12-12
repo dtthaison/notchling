@@ -1173,10 +1173,53 @@ class AppL10nEn extends AppL10n {
   String get pairingWaiting => 'Waiting for the Mac to allow…';
 
   @override
+  String get phoneBotsActionAllowChat => 'Allow in This Chat';
+
+  @override
+  String get phoneBotsActionAllowOnce => 'Allow Once';
+
+  @override
   String get phoneBotsActionApprove => 'Approve';
 
   @override
+  String get phoneBotsActionCc => 'Cc';
+
+  @override
+  String get phoneBotsActionDeny => 'Deny';
+
+  @override
+  String get phoneBotsActionDraft => 'Draft';
+
+  @override
+  String get phoneBotsActionEdit => 'Change Text';
+
+  @override
+  String get phoneBotsActionFailed => 'The answer did not reach the Mac.';
+
+  @override
+  String get phoneBotsActionGrantsOnMac =>
+      'Standing grants are set on the Mac.';
+
+  @override
+  String phoneBotsActionJudged(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Judge: $countString issues',
+      one: 'Judge: $countString issue',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get phoneBotsActionPark => 'Park';
+
+  @override
+  String get phoneBotsActionPlan => 'Plan';
 
   @override
   String get phoneBotsActionReject => 'Reject';
@@ -1185,7 +1228,25 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsActionRetry => 'Retry';
 
   @override
+  String get phoneBotsActionSave => 'Save Text';
+
+  @override
   String get phoneBotsActionStop => 'Stop';
+
+  @override
+  String get phoneBotsActionSubject => 'Subject';
+
+  @override
+  String get phoneBotsActionTo => 'To';
+
+  @override
+  String get phoneBotsActionWaiting => 'Waits for you';
+
+  @override
+  String get phoneBotsActions => 'Actions';
+
+  @override
+  String get phoneBotsActionsEmpty => 'Nothing waits for you.';
 
   @override
   String get phoneBotsCheckDocs => 'Docs checks';

@@ -393,6 +393,57 @@ phone-bots-stop-all-done = { $count ->
    *[other] Stopped { NUMBER($count) } answers
 }
 
+# Heading over what the bot asks before it sends, deletes or spends.
+phone-bots-actions = Actions
+
+# Shown when no action waits for an answer.
+phone-bots-actions-empty = Nothing waits for you.
+
+# Button: send this one action now.
+phone-bots-action-allow-once = Allow Once
+
+# Button: allow this kind of action to this target for the rest of this chat (one day).
+phone-bots-action-allow-chat = Allow in This Chat
+
+# Button: change the text of the action before it goes.
+phone-bots-action-edit = Change Text
+
+# Button in the text box: save the changed text.
+phone-bots-action-save = Save Text
+
+# Button: refuse this action.
+phone-bots-action-deny = Deny
+
+# State of a card: the owner hasn't answered yet.
+phone-bots-action-waiting = Waits for you
+
+# State of a draft: it did not go out.
+phone-bots-action-draft = Draft
+
+# Label before the people a mail goes to.
+phone-bots-action-to = To
+
+# Label before the people who get a copy of a mail.
+phone-bots-action-cc = Cc
+
+# Label before the subject of a mail.
+phone-bots-action-subject = Subject
+
+# Label before the bot's plan for this action.
+phone-bots-action-plan = Plan
+
+# Line on a routine draft: how many problems a model from another family found. $count is the number.
+phone-bots-action-judged = { $count ->
+    [one] Judge: { NUMBER($count) } issue
+   *[other] Judge: { NUMBER($count) } issues
+}
+
+# Shown under the cards: standing grants are set only on the Mac.
+phone-bots-action-grants-on-mac = Standing grants are set on the Mac.
+
+# Shown when an answer to a card did not reach the Mac.
+phone-bots-action-failed = The answer did not reach the Mac.
+
 # Heading over what the bot remembers.
 phone-bots-memory = Memory
 
