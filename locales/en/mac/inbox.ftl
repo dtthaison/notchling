@@ -273,8 +273,8 @@ inbox-github-watch-capped-detail = New issues are checked again tomorrow, or wit
 # Title of an Inbox card: a bug report from someone outside the project waits for a yes before the Verifier writes a test from its text and runs it. $number is the issue number; $repo is owner/name.
 inbox-github-verify-stranger-title = Try issue #{ $number } from outside { $repo }?
 # The line under that title. $title is the issue's title, written by someone outside the project.
-inbox-github-verify-stranger-detail = “{ $title }” comes from outside the project. Try It writes a test from its text and runs it in a sandbox.
-# Button on that card: write and run the test.
+inbox-github-verify-stranger-detail = “{ $title }” comes from outside the project. Try It lets the Verifier read and check it.
+# Button on that card: let the Verifier read the issue and check it.
 inbox-github-verify-stranger-allow = Try It
 # Button on that card: leave the issue unverified.
 inbox-github-verify-stranger-deny = Not Now

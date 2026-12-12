@@ -50,6 +50,8 @@ bots-verify-outcome-not-reproduced = Not reproduced
 bots-verify-outcome-needs-details = Needs details
 # Outcome of an issue check: it was not checked.
 bots-verify-outcome-unverified = Not checked
+# Outcome of an issue check: it comes from someone outside the project, so no model read it; a maintainer decides.
+bots-verify-outcome-needs-maintainer = Needs a maintainer
 # Outcome of an issue check: the requested feature fits the goals of the project.
 bots-verify-outcome-fits = Fits the goals
 # Outcome of an issue check: the requested feature does not fit the goals of the project.

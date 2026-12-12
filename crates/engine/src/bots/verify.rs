@@ -60,6 +60,7 @@ pub enum Outcome {
     NotReproduced,
     NeedsDetails,
     Unverified,
+    NeedsMaintainer,
     Fits,
     NoFit,
     Other,
@@ -67,12 +68,13 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    pub const ALL: [Outcome; 9] = [
+    pub const ALL: [Outcome; 10] = [
         Outcome::Duplicate,
         Outcome::Reproduced,
         Outcome::NotReproduced,
         Outcome::NeedsDetails,
         Outcome::Unverified,
+        Outcome::NeedsMaintainer,
         Outcome::Fits,
         Outcome::NoFit,
         Outcome::Other,
@@ -86,6 +88,7 @@ impl Outcome {
             Outcome::NotReproduced => "not_reproduced",
             Outcome::NeedsDetails => "needs_details",
             Outcome::Unverified => "unverified",
+            Outcome::NeedsMaintainer => "needs_maintainer",
             Outcome::Fits => "fits",
             Outcome::NoFit => "no_fit",
             Outcome::Other => "other",
@@ -106,6 +109,7 @@ pub struct Candidate {
     pub number: u64,
     pub title: String,
     pub at_secs: u64,
+    pub outside: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

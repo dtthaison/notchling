@@ -1037,7 +1037,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("The Verifier can't start it now: today's limit is reached or it is busy. Try again later."),
             Body::Plain("The issue or its project changed since this card. Verify it again to get a new card."),
             Body::Plain("Not Now"),
-            Body::Parts(&[Part::Lit("“"), Part::Str(0), Part::Lit("” comes from outside the project. Try It writes a test from its text and runs it in a sandbox.")]),
+            Body::Parts(&[Part::Lit("“"), Part::Str(0), Part::Lit("” comes from outside the project. Try It lets the Verifier read and check it.")]),
             Body::Parts(&[Part::Lit("Try issue #"), Part::Str(0), Part::Lit(" from outside "), Part::Str(1), Part::Lit("?")]),
             Body::Plain("GitHub could not be read. Try again later."),
             Body::Plain("New issues are checked again tomorrow, or with Verify Now."),

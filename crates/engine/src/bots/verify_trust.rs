@@ -123,6 +123,7 @@ pub fn confidence(outcome: Outcome, evidence: &Evidence) -> Confidence {
         | Outcome::NoFit
         | Outcome::Other
         | Outcome::Unverified
+        | Outcome::NeedsMaintainer
         | Outcome::Failed => false,
     };
     if high {

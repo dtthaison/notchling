@@ -83,63 +83,69 @@ pub mod words {
             VERIFY_OUTCOME_NEEDS_DETAILS.get()
         }
 
-        pub const VERIFY_OUTCOME_NO_FIT: Text = Text(53839, 14);
+        pub const VERIFY_OUTCOME_NEEDS_MAINTAINER: Text = Text(53839, 14);
+
+        pub fn verify_outcome_needs_maintainer() -> &'static str {
+            VERIFY_OUTCOME_NEEDS_MAINTAINER.get()
+        }
+
+        pub const VERIFY_OUTCOME_NO_FIT: Text = Text(53839, 15);
 
         pub fn verify_outcome_no_fit() -> &'static str {
             VERIFY_OUTCOME_NO_FIT.get()
         }
 
-        pub const VERIFY_OUTCOME_NOT_REPRODUCED: Text = Text(53839, 15);
+        pub const VERIFY_OUTCOME_NOT_REPRODUCED: Text = Text(53839, 16);
 
         pub fn verify_outcome_not_reproduced() -> &'static str {
             VERIFY_OUTCOME_NOT_REPRODUCED.get()
         }
 
-        pub const VERIFY_OUTCOME_OTHER: Text = Text(53839, 16);
+        pub const VERIFY_OUTCOME_OTHER: Text = Text(53839, 17);
 
         pub fn verify_outcome_other() -> &'static str {
             VERIFY_OUTCOME_OTHER.get()
         }
 
-        pub const VERIFY_OUTCOME_REPRODUCED: Text = Text(53839, 17);
+        pub const VERIFY_OUTCOME_REPRODUCED: Text = Text(53839, 18);
 
         pub fn verify_outcome_reproduced() -> &'static str {
             VERIFY_OUTCOME_REPRODUCED.get()
         }
 
-        pub const VERIFY_OUTCOME_UNVERIFIED: Text = Text(53839, 18);
+        pub const VERIFY_OUTCOME_UNVERIFIED: Text = Text(53839, 19);
 
         pub fn verify_outcome_unverified() -> &'static str {
             VERIFY_OUTCOME_UNVERIFIED.get()
         }
 
         pub fn verify_ran_on(machine: &str) -> String {
-            crate::format(Text(53839, 19), &[Arg::Str(machine)])
+            crate::format(Text(53839, 20), &[Arg::Str(machine)])
         }
 
-        pub const VERIFY_RAN_ON_MAC: Text = Text(53839, 20);
+        pub const VERIFY_RAN_ON_MAC: Text = Text(53839, 21);
 
         pub fn verify_ran_on_mac() -> &'static str {
             VERIFY_RAN_ON_MAC.get()
         }
 
         pub fn verify_ran_on_mac_offline(machine: &str) -> String {
-            crate::format(Text(53839, 21), &[Arg::Str(machine)])
+            crate::format(Text(53839, 22), &[Arg::Str(machine)])
         }
 
-        pub const VERIFY_REPORTER_COLLABORATOR: Text = Text(53839, 22);
+        pub const VERIFY_REPORTER_COLLABORATOR: Text = Text(53839, 23);
 
         pub fn verify_reporter_collaborator() -> &'static str {
             VERIFY_REPORTER_COLLABORATOR.get()
         }
 
-        pub const VERIFY_REPORTER_STRANGER: Text = Text(53839, 23);
+        pub const VERIFY_REPORTER_STRANGER: Text = Text(53839, 24);
 
         pub fn verify_reporter_stranger() -> &'static str {
             VERIFY_REPORTER_STRANGER.get()
         }
 
-        pub const VERIFY_VERDICTS: Text = Text(53839, 24);
+        pub const VERIFY_VERDICTS: Text = Text(53839, 25);
 
         pub fn verify_verdicts() -> &'static str {
             VERIFY_VERDICTS.get()
@@ -164,6 +170,7 @@ pub(super) const MODULE: Module = Module {
         "bots-verify-outcome-failed",
         "bots-verify-outcome-fits",
         "bots-verify-outcome-needs-details",
+        "bots-verify-outcome-needs-maintainer",
         "bots-verify-outcome-no-fit",
         "bots-verify-outcome-not-reproduced",
         "bots-verify-outcome-other",
@@ -192,6 +199,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Check failed"),
             Body::Plain("Fits the goals"),
             Body::Plain("Needs details"),
+            Body::Plain("Needs a maintainer"),
             Body::Plain("Does not fit"),
             Body::Plain("Not reproduced"),
             Body::Plain("Not a bug or feature"),
