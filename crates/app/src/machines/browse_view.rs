@@ -106,6 +106,7 @@ impl MachinesView {
             a,
         )
         .tab_index(0)
+        .debug_selector(|| "machines-sort".into())
         .on_click(cx.listener(|this, _, _, cx| {
             this.reverse = !this.reverse;
             cx.notify();

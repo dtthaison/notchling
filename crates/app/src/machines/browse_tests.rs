@@ -71,6 +71,31 @@ fn responsive_navigation_retains_selection_and_search(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn sorting_keeps_the_selection_and_disabled_controls_never_dispatch(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| MachinesView::fixed(model(Shown::Machines), cx));
+    cx.simulate_resize(size(px(960.), px(780.)));
+    draw(cx);
+    click(cx, "browse-row-vps-sing-1");
+    click(cx, "machines-sort");
+    view.read_with(cx, |v, _| {
+        assert!(v.reverse);
+        assert_eq!(v.browser.selected(), Some("vps-sing-1"));
+    });
+    click(cx, "machines-sort");
+    click(cx, "browse-row-m1");
+    assert!(view.read_with(cx, |v, _| v.model.off_reason().is_some()));
+    click(cx, "check-m1");
+    click(cx, "set-up-all-m1");
+    click(cx, "refresh");
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.browser.selected(), Some("m1"));
+        assert!(v.model.engine().running("m1").is_none());
+        assert!(v.model.sheet().is_none());
+        assert!(v.confirming.is_none());
+    });
+}
+
+#[gpui::test]
 fn overlays_close_before_search_and_never_confirm_removal(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| MachinesView::fixed(model(Shown::Machines), cx));
     cx.simulate_resize(size(px(900.), px(780.)));
