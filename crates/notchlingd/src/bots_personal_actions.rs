@@ -22,6 +22,7 @@ const DECIDE_USAGE: &str = "bots.action.decide takes {\"bot\": text, \"id\": act
 const REVOKE_USAGE: &str =
     "bots.action.grant.revoke takes {\"bot\": text, \"id\": grant id, \"organization\": text?}";
 const MAX_RUN_CHARS: usize = 128;
+pub const ACTION_NOTICE: &str = "bot-action:";
 
 pub(super) fn spec(op: &str) -> Option<OpSpec> {
     match op {
@@ -252,26 +253,43 @@ impl PersonalOps {
             installed_at: st.installed_at,
         };
         let sender = self.sender();
-        let (action, replayed) = {
+        let (mut action, replayed) = {
             let lock = self.lock_of(&home)?;
             let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
             let (mut l, g) = self.stores(&home)?;
-            let (mut a, replayed) = ledger::propose(&mut l, &g, sender.as_ref(), p, now)
-                .map_err(|e| action_refused(&e))?;
-            if !replayed && wants_judge(&a) {
-                let verdict = self
-                    .judge
-                    .get()
-                    .and_then(|j| j(&a))
-                    .filter(|v| different_family(&a.writer, &v.judge));
-                a = l
-                    .judged(&a.id, verdict, now)
-                    .map_err(|e| action_refused(&e))?;
-            }
-            (a, replayed)
+            ledger::propose(&mut l, &g, sender.as_ref(), p, now).map_err(|e| action_refused(&e))?
         };
+        if !replayed && wants_judge(&action) {
+            let verdict = self
+                .judge
+                .get()
+                .and_then(|j| j(&action))
+                .filter(|v| different_family(&action.writer, &v.judge));
+            let lock = self.lock_of(&home)?;
+            let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
+            let (mut l, _) = self.stores(&home)?;
+            action = l
+                .judged(&action.id, verdict, now)
+                .map_err(|e| action_refused(&e))?;
+        }
         if !replayed {
             self.journal_step(&home, &action, action.state.as_str());
+            if action.state.as_str() == "pending" {
+                self.tell(super::runner::BotNotice {
+                    id: format!(
+                        "{ACTION_NOTICE}{}/{}:{}",
+                        home.organization(),
+                        home.bot(),
+                        action.id
+                    ),
+                    title: notchling_locale::bots::assistant_action_notice_title(
+                        home.bot(),
+                        &action.tool,
+                    ),
+                    detail: notchling_locale::bots::assistant_action_notice_detail().to_string(),
+                    at: now,
+                });
+            }
         }
         Ok(json!({"action": action_json(&action, caller.tier == Tier::App), "replayed": replayed}))
     }

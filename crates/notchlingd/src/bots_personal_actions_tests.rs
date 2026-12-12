@@ -317,3 +317,57 @@ fn a_send_with_no_plan_is_refused() {
         .expect_err("plan");
     assert_eq!(reason(&e), Some("plan_needed"));
 }
+
+#[test]
+fn the_phone_answers_a_card_but_never_sets_a_standing_grant() {
+    let d = root();
+    let r = rig(&d.0);
+    r.after_shadow();
+    let id = propose(&r, &app(), &mail("run-phone"))["action"]["id"].clone();
+    let always = crate::bridge_bots::call(
+        Some(&r.ops),
+        "bots.actionDecide",
+        &json!({"bot": "assistant", "actionId": id, "answer": "always", "target": "*@example.com", "days": 7}),
+    );
+    assert!(always.is_err());
+    assert_eq!(r.sends(), 0);
+    let listed =
+        crate::bridge_bots::call(Some(&r.ops), "bots.actions", &json!({"bot": "assistant"}))
+            .expect("list");
+    assert_eq!(listed["actions"][0]["actionClass"], "send");
+    assert_eq!(listed["actions"][0]["payload"]["kind"], "mail");
+    let once = crate::bridge_bots::call(
+        Some(&r.ops),
+        "bots.actionDecide",
+        &json!({"bot": "assistant", "actionId": id, "answer": "allow_once"}),
+    )
+    .expect("allow once");
+    assert_eq!(once["action"]["state"], "sent");
+    assert_eq!(r.sends(), 1);
+    let grants = r
+        .ops
+        .call(&app(), ops::BOTS_ACTIONS, &json!({"bot": "assistant"}))
+        .expect("list");
+    assert_eq!(grants["grants"].as_array().map(Vec::len), Some(0));
+}
+
+#[test]
+fn a_waiting_card_raises_an_inbox_row_that_opens_the_actions_tab() {
+    let d = root();
+    let r = rig(&d.0);
+    r.after_shadow();
+    let told: Arc<std::sync::Mutex<Vec<crate::bots_personal_ops::runner::BotNotice>>> =
+        Arc::default();
+    let sink = told.clone();
+    r.ops
+        .bind_notify(Arc::new(move |n| sink.lock().expect("told").push(n)));
+    propose(&r, &app(), &mail("run-row"));
+    let mut routine = mail("run-quiet");
+    routine["initiator"] = json!("routine");
+    propose(&r, &app(), &routine);
+    let told = told.lock().expect("told");
+    assert_eq!(told.len(), 1);
+    let item = crate::bots_personal_wire::notice_item(&told[0]);
+    assert_eq!(item.open, Some(json!({"bot_actions": "assistant"})));
+    assert_eq!(item.actions[0].id, notchling_engine::inbox::ActionId::Open);
+}

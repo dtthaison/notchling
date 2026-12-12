@@ -108,7 +108,7 @@ fn turn_refused(e: &TurnError) -> ApiError {
     }
 }
 
-pub use actions_ops::ActionSweep;
+pub use actions_ops::{ActionSweep, Judge, ACTION_NOTICE};
 pub use media_ops::{turn_json, MediaSweep};
 
 fn bot_json(home: &BotHome, st: &personal::BotState) -> Value {

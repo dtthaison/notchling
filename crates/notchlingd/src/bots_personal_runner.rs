@@ -300,7 +300,7 @@ impl PersonalOps {
         let _ = self.notify.set(notify);
     }
 
-    fn tell(&self, n: BotNotice) {
+    pub(crate) fn tell(&self, n: BotNotice) {
         if let Some(f) = self.notify.get() {
             f(n);
         }

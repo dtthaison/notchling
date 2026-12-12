@@ -308,6 +308,12 @@ bots-assistant-action-save = Save Text
 bots-assistant-action-deny = Deny
 # Button: end a standing grant now.
 bots-assistant-action-revoke = Revoke
+# Inbox row title when the Assistant asks before it sends, deletes or spends. $bot is its name, $tool the tool it wants to use.
+bots-assistant-action-notice-title = { $bot } asks before { $tool }
+# Inbox row detail for a waiting action card.
+bots-assistant-action-notice-detail = Open the Actions tab of the Assistant to allow, change or deny it.
+# Inbox button that opens the Actions tab of the Assistant page.
+bots-assistant-action-notice-open = Open Actions
 # Headline of a card that sends something (a mail, a post).
 bots-assistant-action-class-send = Send
 # Headline of a card that deletes something.

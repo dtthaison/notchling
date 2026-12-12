@@ -86,6 +86,7 @@ pub mod bots_merge;
 pub mod bots_merge_ops;
 pub mod bots_ops;
 pub mod bots_personal_brain;
+pub mod bots_personal_judge;
 pub mod bots_personal_ops;
 pub mod bots_personal_wire;
 pub mod bots_plan;
@@ -533,6 +534,8 @@ mod bots_dispatch_tests;
 mod bots_gate_tests;
 #[cfg(test)]
 mod bots_personal_brain_tests;
+#[cfg(test)]
+mod bots_personal_judge_tests;
 #[cfg(test)]
 mod bots_review_tests;
 #[cfg(test)]
