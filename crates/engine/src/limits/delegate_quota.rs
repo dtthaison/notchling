@@ -20,6 +20,8 @@ pub struct Entry {
     pub at: f64,
     #[serde(default)]
     pub label: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsaid: bool,
 }
 
 pub fn show_hits(
@@ -147,6 +149,7 @@ impl DelegateQuota {
             progress: Progress::Pending,
             at: now,
             label,
+            unsaid: false,
         };
         state.entries.push(entry.clone());
         self.save(&state);
@@ -156,9 +159,46 @@ impl DelegateQuota {
     pub fn finish(&self, id: u64, progress: Progress) {
         let mut state = self.lock();
         if let Some(entry) = state.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.unsaid = matches!(progress, Progress::NoRoom { .. });
             entry.progress = progress;
             self.save(&state);
         }
+    }
+
+    pub fn unmoved(&self, account: &str, tool: Tool, model: &str, now: f64) -> bool {
+        let mut state = self.lock();
+        let mut found = false;
+        for entry in state.entries.iter_mut().filter(|entry| {
+            entry.account == account
+                && matches!(entry.progress, Progress::Switched { .. })
+                && entry.quota.applies(tool, model, now)
+        }) {
+            entry.unsaid = true;
+            found = true;
+        }
+        if found {
+            self.save(&state);
+        }
+        found
+    }
+
+    pub fn take_unsaid(&self, now: f64) -> Vec<Entry> {
+        let mut state = self.lock();
+        if !state.entries.iter().any(|entry| entry.unsaid) {
+            return Vec::new();
+        }
+        let taken = state
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.unsaid)
+            .map(|entry| {
+                entry.unsaid = false;
+                entry.clone()
+            })
+            .filter(|entry| entry.quota.expires_at > now)
+            .collect();
+        self.save(&state);
+        taken
     }
 
     pub fn status(&self, id: u64, now: f64) -> Progress {

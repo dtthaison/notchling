@@ -379,7 +379,7 @@ impl QuotaOps {
                         .is_some();
                     return Ok(json!({"ok": ok}));
                 }
-                if args["cleared"] == true {
+                if args["cleared"] == true || args["unmoved"] == true {
                     let account = args
                         .get("account")
                         .and_then(Value::as_str)
@@ -392,12 +392,18 @@ impl QuotaOps {
                     let Some(provider) = provider.filter(|_| accounts.is_on()) else {
                         return Ok(json!({"progress": Progress::Ignored}));
                     };
-                    let removed = provider
+                    let found = provider
                         .source
                         .accounts()
                         .into_iter()
-                        .find(|a| self.account_ref(tool, &a.id).as_deref() == Some(account))
-                        .is_some_and(|a| provider.quota.clear(&a.id, tool, model, now));
+                        .find(|a| self.account_ref(tool, &a.id).as_deref() == Some(account));
+                    if args["unmoved"] == true {
+                        let noted =
+                            found.is_some_and(|a| provider.quota.unmoved(&a.id, tool, model, now));
+                        return Ok(json!({"progress": Progress::Ignored, "unmoved": noted}));
+                    }
+                    let removed =
+                        found.is_some_and(|a| provider.quota.clear(&a.id, tool, model, now));
                     return Ok(json!({"progress": Progress::Ignored, "cleared": removed}));
                 }
                 let mut report: Report =

@@ -137,3 +137,31 @@ fn move_updates_only_the_exhausted_pool_until_reset() {
         }
     }
 }
+
+#[test]
+fn a_hit_with_no_room_or_a_failed_move_is_said_once() {
+    use crate::delegate::quota_switch::Progress;
+    let quota = DelegateQuota::default();
+    let full = quota.record(Tool::Codex, report("first", None, "limit", 3600.0), NOW);
+    quota.finish(
+        full.id,
+        Progress::NoRoom {
+            tried: vec!["first".into()],
+        },
+    );
+    let moved = quota.record(Tool::Codex, report("second", None, "limit", 3600.0), NOW);
+    quota.finish(
+        moved.id,
+        Progress::Switched {
+            account: "third".into(),
+        },
+    );
+    let said: Vec<_> = quota.take_unsaid(NOW).into_iter().map(|e| e.id).collect();
+    assert_eq!(said, vec![full.id]);
+    assert!(quota.take_unsaid(NOW).is_empty());
+    assert!(!quota.unmoved("first", Tool::Codex, "", NOW));
+    assert!(quota.unmoved("second", Tool::Codex, "", NOW));
+    let said: Vec<_> = quota.take_unsaid(NOW).into_iter().map(|e| e.id).collect();
+    assert_eq!(said, vec![moved.id]);
+    assert!(quota.take_unsaid(NOW).is_empty());
+}

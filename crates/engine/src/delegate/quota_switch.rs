@@ -141,4 +141,6 @@ pub trait QuotaSwitch: Send + Sync {
     }
 
     fn cleared(&self, _tool: Tool, _account: &str, _model: &str, _deadline: Instant) {}
+
+    fn unmoved(&self, _tool: Tool, _account: &str, _model: &str, _deadline: Instant) {}
 }

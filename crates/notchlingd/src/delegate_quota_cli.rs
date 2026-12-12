@@ -104,6 +104,21 @@ impl QuotaSwitch for SocketQuota {
         );
         let _ = client.call(DELEGATE_QUOTA, args);
     }
+
+    fn unmoved(&self, tool: Tool, account: &str, model: &str, deadline: Instant) {
+        let Some(mut client) = self.connect(deadline) else {
+            return;
+        };
+        let Some(timeout) = remaining(deadline) else {
+            return;
+        };
+        client.set_timeout(timeout);
+        let args = self.args(
+            tool,
+            json!({"account": account, "model": model, "unmoved": true}),
+        );
+        let _ = client.call(DELEGATE_QUOTA, args);
+    }
 }
 
 impl Pool for SocketQuota {

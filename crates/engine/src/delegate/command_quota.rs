@@ -109,6 +109,7 @@ pub(super) fn run(
     let mut retried_on = None;
     let mut resumed = false;
     let mut restart: Option<Options> = None;
+    let mut moving: Option<(String, String)> = None;
     loop {
         options.timeout = deadline.saturating_duration_since(Instant::now());
         let account_id = prepared.account_id();
@@ -147,6 +148,7 @@ pub(super) fn run(
                         }
                         attempts.push(id.clone());
                     }
+                    let moved_from = moving.take();
                     if let Some(id) = account_id.as_deref().filter(|_| prepared.choice.private) {
                         let out = private_seat::run_private(
                             &options,
@@ -157,6 +159,11 @@ pub(super) fn run(
                             err,
                         );
                         if out.code.as_deref() == Some("login_prepare_failed") {
+                            if let (Some(switch), Some((from, model))) =
+                                (&deps.quota_switch, moved_from)
+                            {
+                                switch.unmoved(options.tool, &from, &model, deadline);
+                            }
                             attempts.pop();
                             skipped.push(notchling_locale::delegate::codex_unavailable(id));
                             retried_on = None;
@@ -182,7 +189,7 @@ pub(super) fn run(
             && outcome.error.is_none()
             && !outcome.timed_out
         {
-            if let (Some(switch), Some(account)) = (&deps.quota_switch, prior_account) {
+            if let (Some(switch), Some(account)) = (&deps.quota_switch, &prior_account) {
                 let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
                 let model = outcome
                     .model
@@ -241,6 +248,12 @@ pub(super) fn run(
                     }) && Instant::now() < deadline
                     {
                         retried_on = Some(account);
+                        moving = prior_account.as_ref().map(|from| {
+                            (
+                                from.account.clone(),
+                                options.model.clone().unwrap_or_default(),
+                            )
+                        });
                         if let Some(again) = super::super::continue_run::resume(&options, &outcome)
                         {
                             let fresh = super::super::continue_run::restart(&options, &outcome);
@@ -256,6 +269,14 @@ pub(super) fn run(
                         continue;
                     }
                 }
+            }
+            if let (Some(switch), Some(from)) = (&deps.quota_switch, &prior_account) {
+                let model = outcome
+                    .model
+                    .as_deref()
+                    .or(options.model.as_deref())
+                    .unwrap_or_default();
+                switch.unmoved(options.tool, &from.account, model, deadline);
             }
         } else if let Progress::NoRoom { tried: all } = progress {
             outcome.code = Some("no_room".into());

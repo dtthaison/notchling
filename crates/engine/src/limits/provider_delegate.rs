@@ -33,16 +33,19 @@ impl ProviderLimitWatcher {
             return false;
         };
         let pending = quota.pending(now);
-        if pending.is_empty() {
+        let unsaid = quota.take_unsaid(now);
+        if pending.is_empty() && unsaid.is_empty() {
             return false;
         }
         let accounts = self.source.accounts();
-        for entry in pending {
+        for entry in pending.iter().chain(&unsaid) {
             if mode != LimitMode::Off {
                 if let Some(from) = accounts.iter().find(|a| a.id == entry.account) {
-                    self.announce_hit(from, &entry, now);
+                    self.announce_hit(from, entry, now);
                 }
             }
+        }
+        for entry in pending {
             quota.finish(entry.id, Progress::Ignored);
         }
         mode != LimitMode::Off

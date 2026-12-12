@@ -254,6 +254,11 @@ impl QuotaSwitch for Flow {
             .push((tool, account.to_owned(), model.to_owned()));
         self.quota.clear(account, tool, model, self.now());
     }
+
+    fn unmoved(&self, tool: Tool, account: &str, model: &str, _: Instant) {
+        self.quota.unmoved(account, tool, model, self.now());
+        self.check();
+    }
 }
 
 fn agy_responder(reply_text: impl Fn() -> String + Send + Sync + 'static) -> Responder {
@@ -326,6 +331,7 @@ fn agy_retries_once_in_a_private_home() {
     assert_eq!(rig.agy.spawned().len(), 2);
     flow.check();
     assert!(flow.accounts.switches.lock().unwrap().is_empty());
+    assert!(flow.said.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -634,6 +640,13 @@ fn no_room_reports_the_accounts_already_tried() {
         .contains("individual quota used up"));
     assert_eq!(rig.agy.spawned().len(), 1);
     assert!(flow.accounts.switches.lock().unwrap().is_empty());
+    flow.check();
+    let said = flow.said.lock().unwrap().clone();
+    assert_eq!(
+        said.iter().filter(|s| s.contains("first@")).count(),
+        1,
+        "{said:?}"
+    );
 }
 
 #[test]
@@ -667,6 +680,9 @@ fn a_locked_private_agy_login_uses_only_the_time_remaining_in_the_job() {
     drop(gate);
     flow.check();
     assert!(flow.accounts.switches.lock().unwrap().is_empty());
+    let said = flow.said.lock().unwrap().clone();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("first@"), "{said:?}");
 }
 
 #[test]

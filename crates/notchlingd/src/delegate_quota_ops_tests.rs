@@ -424,6 +424,49 @@ fn move_updates_agy_without_waiting_for_the_shared_login() {
 }
 
 #[test]
+fn a_hit_that_cannot_move_still_says_the_limit_was_reached() {
+    let (_tmp, flag, room, limits) = rig();
+    flag.set(true);
+    let accounts = Arc::new(Accounts(Mutex::new("first")));
+    limits.set_antigravity(accounts, Box::new(|| false));
+    limits
+        .call(
+            LIMITS_SET_MODE,
+            &json!({"provider":"antigravity","mode":"notifyAndSwitch"}),
+        )
+        .unwrap();
+    let said = |at: f64| {
+        limits.tick_at(at);
+        room.named("limits.notice")
+            .iter()
+            .map(|n| n["text"].as_str().unwrap_or_default().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let moved = limits.call(DELEGATE_QUOTA, &hit(&json!("first"))).unwrap();
+    assert_eq!(
+        moved["progress"],
+        json!({"state":"switched","account":"second"})
+    );
+    assert!(said(NOW).is_empty());
+    let unmoved = limits
+        .call(
+            DELEGATE_QUOTA,
+            &json!({"tool":"agy","account":"first","model":"gemini-4-carbon","unmoved":true}),
+        )
+        .unwrap();
+    assert_eq!(unmoved["unmoved"], true);
+    let notices = said(NOW + 1.0);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("first@"), "{notices:?}");
+    assert_eq!(said(NOW + 2.0).len(), 1);
+    let full = limits.call(DELEGATE_QUOTA, &hit(&json!("second"))).unwrap();
+    assert_eq!(full["progress"]["state"], "noRoom");
+    let notices = said(NOW + 3.0);
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert!(notices[1].contains("second@"), "{notices:?}");
+}
+
+#[test]
 fn move_updates_both_tools_full_windows_until_the_reported_reset() {
     let (_tmp, flag, _, limits) = rig();
     flag.set(true);
