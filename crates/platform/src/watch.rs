@@ -25,6 +25,7 @@ pub struct WatchConfig {
     pub poll: Duration,
     pub debounce: Duration,
     pub max_latency: Duration,
+    pub settle: bool,
 }
 
 impl Default for WatchConfig {
@@ -33,6 +34,7 @@ impl Default for WatchConfig {
             poll: Duration::from_secs(1),
             debounce: Duration::from_secs(2),
             max_latency: Duration::from_secs(5),
+            settle: false,
         }
     }
 }
@@ -236,7 +238,7 @@ fn stream_latency(config: &WatchConfig) -> Duration {
 
 #[cfg(target_os = "macos")]
 fn start_native(folders: &[PathBuf], config: WatchConfig) -> Option<(Watcher, Receiver<Batch>)> {
-    let first = scan(folders);
+    let first = config.settle.then(|| scan(folders));
     let (event_tx, event_rx) = mpsc::channel();
     let stream = fsevents::Stream::start(
         fsevents::real_roots(folders),
@@ -261,16 +263,20 @@ fn start_native(folders: &[PathBuf], config: WatchConfig) -> Option<(Watcher, Re
 #[cfg(target_os = "macos")]
 fn batch_events(
     folders: Vec<PathBuf>,
-    first: Snapshot,
+    first: Option<Snapshot>,
     config: WatchConfig,
     events: Receiver<fsevents::Event>,
     out: Sender<Batch>,
 ) {
     let mut roots_present = vec![true; folders.len()];
     let mut collector = Collector::new();
-    let mut last = first;
+    let mut last = first.unwrap_or_default();
     let started = Instant::now();
-    let mut settles: VecDeque<Instant> = SETTLE.iter().map(|after| started + *after).collect();
+    let mut settles: VecDeque<Instant> = if config.settle {
+        SETTLE.iter().map(|after| started + *after).collect()
+    } else {
+        VecDeque::new()
+    };
     let mut reported: BTreeMap<PathBuf, Option<(SystemTime, u64)>> = BTreeMap::new();
     loop {
         let wake = [collector.due_at(&config), settles.front().copied()]
@@ -328,6 +334,7 @@ mod tests {
         poll: Duration::from_millis(20),
         debounce: Duration::from_millis(80),
         max_latency: Duration::from_secs(2),
+        settle: true,
     };
     const WAIT: Duration = Duration::from_secs(5);
 
@@ -466,6 +473,7 @@ mod tests {
             poll: Duration::from_millis(20),
             debounce: Duration::from_millis(300),
             max_latency: Duration::from_millis(600),
+            settle: true,
         };
         let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], config).unwrap();
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -481,13 +489,13 @@ mod tests {
             })
         };
         let started = Instant::now();
-        let first = rx.recv_timeout(Duration::from_secs(4));
+        let first = rx.recv_timeout(Duration::from_secs(3));
         let waited = started.elapsed();
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
         writer.join().unwrap();
         let batch = first.expect("a batch although the writes never paused");
         assert!(batch.paths.contains(&file));
-        assert!(waited < Duration::from_secs(4), "{waited:?}");
+        assert!(waited < Duration::from_millis(1500), "{waited:?}");
     }
 
     #[test]
@@ -497,6 +505,7 @@ mod tests {
             poll: Duration::from_millis(20),
             debounce: Duration::from_millis(300),
             max_latency: Duration::from_secs(5),
+            settle: true,
         };
         let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], config).unwrap();
         fs::write(dir.path().join("f"), b"x").unwrap();
@@ -512,6 +521,7 @@ mod tests {
             poll: Duration::from_secs(30),
             debounce: Duration::from_secs(30),
             max_latency: Duration::from_secs(30),
+            settle: true,
         };
         let (watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], slow).unwrap();
         let started = Instant::now();
@@ -529,23 +539,63 @@ mod tests {
     }
 
     #[test]
-    fn a_burst_of_twenty_is_reported_within_a_deadline() {
+    fn a_burst_is_coalesced_into_one_batch() {
         let dir = TempDir::new();
-        let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], FAST).unwrap();
+        let config = WatchConfig {
+            debounce: Duration::from_millis(700),
+            ..FAST
+        };
+        let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], config).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
         let files: Vec<PathBuf> = (0..20).map(|i| dir.path().join(format!("f{i}"))).collect();
         for f in &files {
             fs::write(f, b"x").unwrap();
         }
-        let mut seen = BTreeSet::new();
-        let deadline = Instant::now() + WAIT;
-        while !files.iter().all(|f| seen.contains(f)) {
-            let left = deadline.saturating_duration_since(Instant::now());
-            seen.extend(
-                rx.recv_timeout(left)
-                    .expect("a file was never reported")
-                    .paths,
-            );
+        let batch = rx.recv_timeout(WAIT).unwrap();
+        assert!(files.iter().all(|f| batch.paths.contains(f)), "{batch:?}");
+        let extra = rx.recv_timeout(Duration::from_millis(300));
+        assert!(extra.is_err(), "{extra:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn settling_reports_a_gap_change_once_and_an_event_change_once() {
+        let dir = TempDir::new();
+        let (idle, gap, evented) = (
+            dir.path().join("idle"),
+            dir.path().join("gap"),
+            dir.path().join("evented"),
+        );
+        fs::write(&idle, b"x").unwrap();
+        let first = scan(&[dir.path().to_path_buf()]);
+        fs::write(&gap, b"x").unwrap();
+        fs::write(&evented, b"x").unwrap();
+        let (event_tx, event_rx) = mpsc::channel();
+        let (batch_tx, batch_rx) = mpsc::channel();
+        event_tx
+            .send(fsevents::Event {
+                paths: vec![evented.clone()],
+                rescan: false,
+            })
+            .unwrap();
+        let folders = vec![dir.path().to_path_buf()];
+        let thread = std::thread::spawn(move || {
+            batch_events(folders, Some(first), FAST, event_rx, batch_tx)
+        });
+        let mut counts: BTreeMap<PathBuf, usize> = BTreeMap::new();
+        let end = Instant::now() + Duration::from_millis(2500);
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            if let Ok(batch) = batch_rx.recv_timeout(left) {
+                for path in batch.paths {
+                    *counts.entry(path).or_default() += 1;
+                }
+            }
         }
+        drop(event_tx);
+        thread.join().unwrap();
+        assert_eq!(counts.get(&gap), Some(&1), "{counts:?}");
+        assert_eq!(counts.get(&evented), Some(&1), "{counts:?}");
+        assert_eq!(counts.get(&idle), None, "{counts:?}");
     }
 
     #[test]
@@ -603,6 +653,7 @@ mod tests {
             poll: Duration::from_millis(10),
             debounce: Duration::from_millis(100),
             max_latency: Duration::from_secs(1),
+            settle: false,
         };
         let t0 = Instant::now();
         let mut c = Collector::new();

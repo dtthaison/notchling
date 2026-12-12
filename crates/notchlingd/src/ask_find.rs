@@ -25,6 +25,7 @@ const WATCH: WatchConfig = WatchConfig {
     poll: Duration::from_millis(250),
     debounce: Duration::from_millis(100),
     max_latency: Duration::from_millis(300),
+    settle: false,
 };
 
 pub(crate) type Reader = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;

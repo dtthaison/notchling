@@ -10,6 +10,7 @@ pub fn watch_config() -> WatchConfig {
         poll: Duration::from_secs(1),
         debounce: Duration::from_millis(500),
         max_latency: Duration::from_secs(1),
+        settle: false,
     }
 }
 

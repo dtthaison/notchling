@@ -18,6 +18,7 @@ const WATCH: WatchConfig = WatchConfig {
     poll: Duration::from_secs(2),
     debounce: Duration::from_millis(300),
     max_latency: Duration::from_secs(2),
+    settle: false,
 };
 
 pub struct CodexChildren {
