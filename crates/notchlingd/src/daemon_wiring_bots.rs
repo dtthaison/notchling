@@ -192,7 +192,30 @@ pub fn recipes(
     bots_build_wire::with_builders(recipes, &parts)
 }
 
-fn build_verifier(store: &Arc<BotStore>, layout: &Layout, reads: Arc<dyn GitHub>) -> Arc<Verifier> {
+fn repro_remote(
+    store: &Arc<BotStore>,
+    checks: Option<&Arc<NodeChecks>>,
+) -> Arc<dyn crate::bots_verify_repro::ReproRemote> {
+    use crate::bots_verify_repro::remote::{organization_from_bots, ClusterRemote};
+    let Some(checks) = checks else {
+        return Arc::new(crate::bots_verify_repro::NoRemote);
+    };
+    let fleet = checks.clone();
+    Arc::new(ClusterRemote::new(
+        store.clone(),
+        checks.clone(),
+        organization_from_bots(store.clone()),
+        Arc::new(move |organization| fleet.machines(organization)),
+        Arc::new(ProcessRunner),
+    ))
+}
+
+fn build_verifier(
+    store: &Arc<BotStore>,
+    layout: &Layout,
+    reads: Arc<dyn GitHub>,
+    checks: Option<&Arc<NodeChecks>>,
+) -> Arc<Verifier> {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
         layout,
@@ -213,7 +236,12 @@ fn build_verifier(store: &Arc<BotStore>, layout: &Layout, reads: Arc<dyn GitHub>
             Arc::new(ProcessRunner),
             work.join("scratch"),
         )),
-        Arc::new(crate::bots_verify_repro::NoRemote),
+        repro_remote(store, checks),
+    );
+    let reproducer = crate::bots_verify_repro::caps::CappedReproducer::new(
+        Arc::new(reproducer),
+        store.clone(),
+        Arc::new(crate::acting_ops::now_ms),
     );
     let judge = Arc::new(RealReviewer::new(
         folders,
@@ -488,7 +516,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    let verifier = build_verifier(&store, layout, reads.clone());
+    let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref());
     if let Some(bots) = &made {
         bots.add_sweep(merge_cards.clone());
         bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));

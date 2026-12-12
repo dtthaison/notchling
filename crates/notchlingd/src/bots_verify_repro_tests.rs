@@ -63,25 +63,28 @@ impl ReproRun for Run {
 }
 
 struct Remote {
-    online: bool,
-    asked: AtomicU32,
+    place: Place,
+    answer: Option<TestRun>,
+    asked: Mutex<Vec<Vec<String>>>,
 }
 
 impl ReproRemote for Remote {
-    fn online(&self, _machine: &str) -> bool {
-        self.online
+    fn place(&self, _machine: &str, _request: &ReproRequest) -> Place {
+        self.place
     }
 
-    fn reproduce(
+    fn run(
         &self,
         _machine: &str,
+        _dir: &Path,
         _request: &ReproRequest,
+        files: &[String],
         _cancel: &CancelToken,
-    ) -> Result<Repro, ReproError> {
-        self.asked.fetch_add(1, Ordering::SeqCst);
-        Ok(Repro::NotReproduced {
-            why: "remote".into(),
-        })
+    ) -> Option<(TestRun, String)> {
+        self.asked.lock().unwrap().push(files.to_vec());
+        self.answer
+            .clone()
+            .map(|outcome| (outcome, "m1".to_string()))
     }
 }
 
@@ -106,12 +109,27 @@ struct Rig {
 }
 
 fn rig(changed: &[(&str, usize)], outcome: TestRun, online: bool) -> Rig {
+    let place = if online {
+        Place::Machine
+    } else {
+        Place::Offline
+    };
+    rig_at(changed, outcome, place, Some(TestRun::Passed))
+}
+
+fn rig_at(
+    changed: &[(&str, usize)],
+    outcome: TestRun,
+    place: Place,
+    answer: Option<TestRun>,
+) -> Rig {
     let trees = Arc::new(Trees::default());
     let writer = Arc::new(Writer::default());
     let run = Arc::new(Run::new(changed, outcome));
     let remote = Arc::new(Remote {
-        online,
-        asked: AtomicU32::new(0),
+        place,
+        answer,
+        asked: Mutex::default(),
     });
     let repro = MacReproducer::new(trees.clone(), writer.clone(), run.clone(), remote.clone())
         .with_deadline(Duration::from_secs(30));
@@ -205,15 +223,27 @@ fn a_writer_that_fails_still_removes_the_tree() {
 }
 
 #[test]
-fn a_marked_machine_that_is_online_reproduces_there() {
-    let r = rig(&[(TEST_FILE, 20)], TestRun::Passed, true);
+fn a_marked_machine_that_is_online_runs_the_test_written_here() {
+    let r = rig(
+        &[(TEST_FILE, 20)],
+        TestRun::Failed {
+            tail: "local".into(),
+        },
+        true,
+    );
     let ran = r
         .repro
         .reproduce(&request("m1"), &CancelToken::new())
         .unwrap();
     assert_eq!(ran.on, "m1");
-    assert_eq!(r.remote.asked.load(Ordering::SeqCst), 1);
-    assert_eq!(r.trees.made.load(Ordering::SeqCst), 0);
+    assert!(matches!(ran.repro, Repro::NotReproduced { .. }));
+    assert_eq!(
+        *r.remote.asked.lock().unwrap(),
+        vec![vec![TEST_FILE.to_string()]]
+    );
+    assert!(r.run.ran.lock().unwrap().is_empty());
+    assert_eq!(r.trees.made.load(Ordering::SeqCst), 1);
+    assert_eq!(r.trees.removed.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -224,8 +254,30 @@ fn an_offline_machine_falls_back_to_this_mac_and_says_so() {
         .reproduce(&request("m1"), &CancelToken::new())
         .unwrap();
     assert_eq!(ran.on, "mac (m1 offline)");
-    assert_eq!(r.remote.asked.load(Ordering::SeqCst), 0);
+    assert!(r.remote.asked.lock().unwrap().is_empty());
     assert_eq!(r.trees.made.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_machine_lost_during_the_run_falls_back_to_this_mac() {
+    let r = rig_at(&[(TEST_FILE, 20)], TestRun::Passed, Place::Machine, None);
+    let ran = r
+        .repro
+        .reproduce(&request("m1"), &CancelToken::new())
+        .unwrap();
+    assert_eq!(ran.on, "mac (m1 offline)");
+    assert_eq!(r.remote.asked.lock().unwrap().len(), 1);
+    assert_eq!(r.run.ran.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_machine_outside_the_organization_is_refused_and_nothing_runs() {
+    let r = rig_at(&[(TEST_FILE, 20)], TestRun::Passed, Place::Outside, None);
+    let got = r.repro.reproduce(&request("m9"), &CancelToken::new());
+    assert_eq!(got, Err(ReproError::Unavailable));
+    assert_eq!(r.trees.made.load(Ordering::SeqCst), 0);
+    assert!(r.remote.asked.lock().unwrap().is_empty());
+    assert!(r.writer.briefs.lock().unwrap().is_empty());
 }
 
 #[test]

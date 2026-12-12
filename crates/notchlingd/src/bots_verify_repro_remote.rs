@@ -1,0 +1,262 @@
+use crate::bots_build_ports::{BuildFailure, BuildItem, CheckRequest, Checks, ChecksResult};
+use crate::bots_recipe::CancelToken;
+use crate::bots_verify::ReproRequest;
+use crate::bots_verify_repro::{test_name, Place, ReproRemote, TestRun, DEADLINE};
+use notchling_engine::bots::check_job::MAX_FIRST_JOB;
+use notchling_engine::bots::marks::MarkKind;
+use notchling_engine::bots::placement::Machine;
+use notchling_engine::bots::proof::{
+    CheckKind, CheckLock, CheckResult, CheckTest, CheckV1, TestKind,
+};
+use notchling_engine::bots::BotStore;
+use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_engine::machines::runner::{Call, Runner};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+const GIT_TIMEOUT: Duration = Duration::from_secs(120);
+const AUTHOR: &str = "Notchling Verifier";
+const AUTHOR_ADDRESS: &str = "verifier@notchling.invalid";
+
+pub type Organizations = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+pub type Machines = Arc<dyn Fn(&str) -> Vec<Machine> + Send + Sync>;
+
+pub struct ClusterRemote {
+    store: Arc<BotStore>,
+    checks: Arc<dyn Checks>,
+    organization_of: Organizations,
+    machines: Machines,
+    runner: Arc<dyn Runner>,
+}
+
+pub fn organization_from_bots(store: Arc<BotStore>) -> Organizations {
+    Arc::new(move |project| {
+        store
+            .list_instances(Some(project), None)
+            .ok()?
+            .into_iter()
+            .map(|instance| instance.organization)
+            .find(|organization| !organization.is_empty())
+    })
+}
+
+fn git(dir: &Path, args: &[&str]) -> Call {
+    let mut argv = vec![
+        "/usr/bin/git".to_string(),
+        "-C".to_string(),
+        dir.to_string_lossy().into_owned(),
+    ];
+    argv.extend(args.iter().map(|a| a.to_string()));
+    let mut call = Call::new(argv, GIT_TIMEOUT);
+    call.env = vec![
+        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
+        ("GIT_OPTIONAL_LOCKS".into(), "0".into()),
+    ];
+    call
+}
+
+pub fn package_of(dir: &Path, file: &str) -> Option<String> {
+    let mut at = dir.join(file);
+    while at.pop() && at.starts_with(dir) {
+        let Ok(text) = std::fs::read_to_string(at.join("Cargo.toml")) else {
+            continue;
+        };
+        return package_name(&text);
+    }
+    None
+}
+
+pub fn package_name(manifest: &str) -> Option<String> {
+    let mut in_package = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("name") else {
+            continue;
+        };
+        if !in_package {
+            continue;
+        }
+        let Some(value) = rest.trim_start().strip_prefix('=') else {
+            continue;
+        };
+        let value = value.trim().trim_matches('"');
+        return (!value.is_empty()).then(|| value.to_string());
+    }
+    None
+}
+
+pub fn outcome_of(
+    machine: &str,
+    result: Result<ChecksResult, BuildFailure>,
+) -> Option<(TestRun, String)> {
+    let (result, node) = match result {
+        Ok(ChecksResult::Completed { result, node, .. }) => (result, node),
+        Ok(ChecksResult::Lost | ChecksResult::NoMachine) => return None,
+        Err(_) => return Some((TestRun::Broken, machine.to_string())),
+    };
+    let Some(step) = result
+        .steps
+        .iter()
+        .find(|step| step.name == CheckKind::ReproMain.as_str())
+    else {
+        return Some((TestRun::Broken, node));
+    };
+    let outcome = match step.result {
+        CheckResult::Fail => TestRun::Failed {
+            tail: step.log.clone(),
+        },
+        CheckResult::Pass => TestRun::Passed,
+        CheckResult::Timeout => TestRun::TimedOut,
+        CheckResult::Skip => TestRun::Broken,
+    };
+    Some((outcome, node))
+}
+
+impl ClusterRemote {
+    pub fn new(
+        store: Arc<BotStore>,
+        checks: Arc<dyn Checks>,
+        organization_of: Organizations,
+        machines: Machines,
+        runner: Arc<dyn Runner>,
+    ) -> ClusterRemote {
+        ClusterRemote {
+            store,
+            checks,
+            organization_of,
+            machines,
+            runner,
+        }
+    }
+
+    fn marked(&self, organization: &str, machine: &str) -> bool {
+        self.store
+            .marks(organization)
+            .unwrap_or_default()
+            .iter()
+            .any(|mark| mark.node == machine && mark.kind == MarkKind::Checks)
+    }
+
+    fn line(&self, dir: &Path, args: &[&str]) -> Option<String> {
+        let ran = self.runner.run(&git(dir, args));
+        (ran.code == 0).then(|| ran.out.trim().to_string())
+    }
+
+    fn commit(
+        &self,
+        dir: &Path,
+        request: &ReproRequest,
+        files: &[String],
+    ) -> Option<(String, String)> {
+        let mut add = vec!["add", "--"];
+        add.extend(files.iter().map(String::as_str));
+        self.line(dir, &add)?;
+        let name = format!("user.name={AUTHOR}");
+        let address = format!("user.email={AUTHOR_ADDRESS}");
+        let message = format!("Reproduce issue {}", request.number);
+        self.line(
+            dir,
+            &[
+                "-c",
+                &name,
+                "-c",
+                &address,
+                "commit",
+                "--no-verify",
+                "-q",
+                "-m",
+                &message,
+            ],
+        )?;
+        let sha = self.line(dir, &["rev-parse", "HEAD"])?;
+        let base = self.line(dir, &["rev-parse", "HEAD~1"])?;
+        Some((sha, base))
+    }
+
+    pub fn manifest(
+        organization: &str,
+        request: &ReproRequest,
+        package: &str,
+        sha: &str,
+        base: &str,
+    ) -> CheckV1 {
+        let identity = serde_json::json!([organization, request.project, request.number, sha]);
+        let digest = sha256_hex(identity.to_string().as_bytes());
+        CheckV1 {
+            job: digest[..MAX_FIRST_JOB].to_string(),
+            sha: sha.to_string(),
+            base: base.to_string(),
+            kinds: vec![CheckKind::ReproMain],
+            test: Some(CheckTest {
+                kind: TestKind::Cargo,
+                package: package.to_string(),
+                filter: test_name(request.number),
+            }),
+            timeout_s: DEADLINE.as_secs(),
+            lock: CheckLock {
+                cargo: None,
+                r#pub: None,
+            },
+        }
+    }
+}
+
+impl ReproRemote for ClusterRemote {
+    fn place(&self, machine: &str, request: &ReproRequest) -> Place {
+        let Some(organization) = (self.organization_of)(&request.project) else {
+            return Place::Outside;
+        };
+        if !self.marked(&organization, machine) {
+            return Place::Outside;
+        }
+        let online = (self.machines)(&organization)
+            .iter()
+            .any(|m| m.id == machine && m.online && m.worker);
+        if online {
+            Place::Machine
+        } else {
+            Place::Offline
+        }
+    }
+
+    fn run(
+        &self,
+        machine: &str,
+        dir: &Path,
+        request: &ReproRequest,
+        files: &[String],
+        cancel: &CancelToken,
+    ) -> Option<(TestRun, String)> {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        let organization = (self.organization_of)(&request.project)?;
+        let package = files.iter().find_map(|file| package_of(dir, file))?;
+        let (sha, base) = self.commit(dir, request, files)?;
+        let manifest = Self::manifest(&organization, request, &package, &sha, &base);
+        let item = BuildItem {
+            organization,
+            project: request.project.clone(),
+            item: format!("verify-{}", request.number),
+            run: None,
+        };
+        outcome_of(
+            machine,
+            self.checks.check(CheckRequest {
+                item,
+                repo: request.repo.clone(),
+                clone: dir.to_path_buf(),
+                attempt: 1,
+                manifest,
+            }),
+        )
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_verify_repro_remote_tests.rs"]
+mod tests;

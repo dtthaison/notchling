@@ -32,30 +32,41 @@ pub trait ReproRun: Send + Sync {
     fn run(&self, dir: &Path, test: &str, deadline: Duration) -> TestRun;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Machine,
+    Offline,
+    Outside,
+}
+
 pub trait ReproRemote: Send + Sync {
-    fn online(&self, machine: &str) -> bool;
-    fn reproduce(
+    fn place(&self, machine: &str, request: &ReproRequest) -> Place;
+    fn run(
         &self,
         machine: &str,
+        dir: &Path,
         request: &ReproRequest,
+        files: &[String],
         cancel: &CancelToken,
-    ) -> Result<Repro, ReproError>;
+    ) -> Option<(TestRun, String)>;
 }
 
 pub struct NoRemote;
 
 impl ReproRemote for NoRemote {
-    fn online(&self, _machine: &str) -> bool {
-        false
+    fn place(&self, _machine: &str, _request: &ReproRequest) -> Place {
+        Place::Offline
     }
 
-    fn reproduce(
+    fn run(
         &self,
         _machine: &str,
+        _dir: &Path,
         _request: &ReproRequest,
+        _files: &[String],
         _cancel: &CancelToken,
-    ) -> Result<Repro, ReproError> {
-        Err(ReproError::Unavailable)
+    ) -> Option<(TestRun, String)> {
+        None
     }
 }
 
@@ -124,9 +135,14 @@ impl MacReproducer {
         self
     }
 
-    fn here(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Repro, ReproError> {
+    fn here(
+        &self,
+        request: &ReproRequest,
+        cancel: &CancelToken,
+        machine: Option<&str>,
+    ) -> Result<Ran, ReproError> {
         let dir = self.trees.make(request)?;
-        let done = self.in_tree(&dir, request, cancel);
+        let done = self.in_tree(&dir, request, cancel, machine);
         self.trees.remove(request, &dir);
         done
     }
@@ -136,7 +152,8 @@ impl MacReproducer {
         dir: &Path,
         request: &ReproRequest,
         cancel: &CancelToken,
-    ) -> Result<Repro, ReproError> {
+        machine: Option<&str>,
+    ) -> Result<Ran, ReproError> {
         self.writer.write(dir, &brief(request), cancel)?;
         if cancel.is_cancelled() {
             return Err(ReproError::Cancelled);
@@ -152,46 +169,61 @@ impl MacReproducer {
             return Err(ReproError::Failed);
         }
         let test = test_name(request.number);
-        match self.run.run(dir, &test, self.deadline) {
-            TestRun::Passed => Ok(Repro::NotReproduced {
+        let files: Vec<String> = changed.into_iter().map(|(path, _)| path).collect();
+        let there = machine.and_then(|m| self.remote.run(m, dir, request, &files, cancel));
+        if cancel.is_cancelled() {
+            return Err(ReproError::Cancelled);
+        }
+        let (outcome, on) = match there {
+            Some(done) => done,
+            None => (
+                self.run.run(dir, &test, self.deadline),
+                machine.map_or_else(|| MAC.to_string(), offline),
+            ),
+        };
+        let repro = match outcome {
+            TestRun::Passed => Repro::NotReproduced {
                 why: format!("{test} passes on the base"),
-            }),
-            TestRun::Failed { tail: out } => Ok(Repro::Reproduced {
+            },
+            TestRun::Failed { tail: out } => Repro::Reproduced {
                 test,
                 how: tail(&out),
-            }),
-            TestRun::Broken | TestRun::TimedOut => Err(ReproError::Failed),
-        }
+            },
+            TestRun::Broken | TestRun::TimedOut => return Err(ReproError::Failed),
+        };
+        Ok(Ran { repro, on })
     }
+}
+
+fn offline(machine: &str) -> String {
+    format!("{MAC} ({machine} offline)")
 }
 
 impl Reproducer for MacReproducer {
     fn reproduce(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Ran, ReproError> {
         let machine = request.on.as_str();
         if machine.is_empty() || machine == MAC {
-            return self.here(request, cancel).map(|repro| Ran {
-                repro,
-                on: MAC.to_string(),
-            });
+            return self.here(request, cancel, None);
         }
-        if self.remote.online(machine) {
-            return self
-                .remote
-                .reproduce(machine, request, cancel)
-                .map(|repro| Ran {
-                    repro,
-                    on: machine.to_string(),
-                });
+        match self.remote.place(machine, request) {
+            Place::Outside => Err(ReproError::Unavailable),
+            Place::Offline => self.here(request, cancel, None).map(|ran| Ran {
+                on: offline(machine),
+                ..ran
+            }),
+            Place::Machine => self.here(request, cancel, Some(machine)),
         }
-        self.here(request, cancel).map(|repro| Ran {
-            repro,
-            on: format!("{MAC} ({machine} offline)"),
-        })
     }
 }
 
 #[path = "bots_verify_repro_real.rs"]
 pub mod real;
+
+#[path = "bots_verify_repro_caps.rs"]
+pub mod caps;
+
+#[path = "bots_verify_repro_remote.rs"]
+pub mod remote;
 
 #[cfg(test)]
 #[path = "bots_verify_repro_tests.rs"]
