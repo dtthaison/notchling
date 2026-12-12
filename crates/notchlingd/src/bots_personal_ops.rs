@@ -69,6 +69,8 @@ pub struct PersonalOps {
     skill_home: OnceLock<PathBuf>,
     notify: OnceLock<runner::Notify>,
     fetched: OnceLock<runner::Fetched>,
+    sender: OnceLock<Arc<dyn notchling_engine::bots::personal::action_ledger::Sender>>,
+    judge: OnceLock<actions_ops::Judge>,
     broker: OnceLock<Arc<crate::bots_broker::Broker>>,
     recall_state: recall_ops::RecallState,
 }
@@ -107,6 +109,7 @@ fn turn_refused(e: &TurnError) -> ApiError {
     }
 }
 
+pub use actions_ops::{ActionSweep, Judge, ACTION_NOTICE};
 pub use media_ops::{turn_json, MediaSweep};
 
 fn bot_json(home: &BotHome, st: &personal::BotState) -> Value {
@@ -154,6 +157,8 @@ impl PersonalOps {
             fetched: OnceLock::new(),
             broker: OnceLock::new(),
             recall_state: recall_ops::RecallState::default(),
+            sender: OnceLock::new(),
+            judge: OnceLock::new(),
         })
     }
 
@@ -864,7 +869,7 @@ impl OpGroup for PersonalOps {
             | ops::BOTS_SOUL_APPLY
             | ops::BOTS_MEMORY_APPLY
             | ops::BOTS_MEMORY_UNDO => Some(OpSpec::APP),
-            _ => more::spec(op),
+            _ => actions_ops::spec(op).or_else(|| more::spec(op)),
         }
     }
 
@@ -886,6 +891,7 @@ impl OpGroup for PersonalOps {
             ops::BOTS_MEMORY_PROPOSE => self.memory_write(caller, args, false),
             ops::BOTS_MEMORY_APPLY => self.memory_write(caller, args, true),
             ops::BOTS_MEMORY_UNDO => self.memory_undo(caller, args),
+            op if actions_ops::spec(op).is_some() => self.call_actions(caller, op, args),
             _ => self.call_more(caller, op, args),
         }?;
         Ok(if caller.tier == Tier::App {
@@ -927,6 +933,8 @@ impl Cited for PersonalOps {
     }
 }
 
+#[path = "bots_personal_actions.rs"]
+mod actions_ops;
 #[path = "bots_personal_media.rs"]
 mod media_ops;
 #[path = "bots_personal_more.rs"]

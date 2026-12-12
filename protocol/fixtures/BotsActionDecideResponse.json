@@ -1,0 +1,19 @@
+{
+  "data": {
+    "action": {
+      "actionClass": "send",
+      "at": 1765500000000,
+      "id": "act-1",
+      "initiator": "owner",
+      "judged": false,
+      "private": false,
+      "state": "failed",
+      "tainted": false,
+      "tool": "mail.send",
+      "why": "no_connector"
+    },
+    "paused": false
+  },
+  "id": 96,
+  "ok": true
+}

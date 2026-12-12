@@ -298,6 +298,8 @@ impl Router {
             "media.list" => self.bots_read(op, body),
             "media.thumb" => self.bots_read(op, body),
             "media.get" => self.bots_read(op, body),
+            "bots.actions" => self.bots_read(op, body),
+            "bots.actionDecide" => self.bots_action_decide(op, body, connection),
             "bots.stopAll" => self.bots_stop_all(op, body, connection),
             "bots.secrets" => self.bots_read(op, body),
             "bots.secrets.revoke" => self.bots_revoke(op, body, connection),

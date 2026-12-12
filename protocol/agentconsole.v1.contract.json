@@ -539,6 +539,12 @@
      "items": {
       "type": "string"
      }
+    },
+    "media": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/MediaRef"
+     }
     }
    },
    "required": [
@@ -3102,6 +3108,21 @@
     },
     {
      "$ref": "#/$defs/BotsSecretsRevokeRequest"
+    },
+    {
+     "$ref": "#/$defs/MediaListRequest"
+    },
+    {
+     "$ref": "#/$defs/MediaThumbRequest"
+    },
+    {
+     "$ref": "#/$defs/MediaGetRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsActionsRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsActionDecideRequest"
     }
    ]
   },
@@ -4835,6 +4856,553 @@
      "required": [
       "revoked"
      ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "MediaKind": {
+   "type": "string",
+   "enum": [
+    "image",
+    "audio",
+    "video",
+    "file"
+   ]
+  },
+  "MediaRef": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "kind": {
+     "$ref": "#/$defs/MediaKind"
+    },
+    "mime": {
+     "type": "string"
+    },
+    "size": {
+     "type": "integer"
+    },
+    "width": {
+     "type": "integer"
+    },
+    "height": {
+     "type": "integer"
+    },
+    "durationMs": {
+     "type": "integer"
+    },
+    "thumbId": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "aiGenerated": {
+     "type": "boolean",
+     "default": false
+    },
+    "bot": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "kind",
+    "mime",
+    "size",
+    "name"
+   ],
+   "additionalProperties": true
+  },
+  "MediaListRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "media.list"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "kind": {
+     "$ref": "#/$defs/MediaKind"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "MediaListResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "bot": {
+       "type": "string"
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/MediaRef"
+       }
+      },
+      "usedBytes": {
+       "type": "integer"
+      },
+      "maxBytes": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "bot",
+      "items"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "MediaThumbRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "media.thumb"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "mediaId": {
+     "type": "string"
+    },
+    "size": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "op",
+    "bot",
+    "mediaId"
+   ],
+   "additionalProperties": true
+  },
+  "MediaThumbResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "mediaId": {
+       "type": "string"
+      },
+      "size": {
+       "type": "integer"
+      },
+      "mime": {
+       "type": "string"
+      },
+      "data": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "mediaId",
+      "mime",
+      "data"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "MediaGetRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "media.get"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "mediaId": {
+     "type": "string"
+    },
+    "offset": {
+     "type": "integer",
+     "default": 0
+    },
+    "length": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "op",
+    "bot",
+    "mediaId",
+    "length"
+   ],
+   "additionalProperties": true
+  },
+  "MediaGetResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "mediaId": {
+       "type": "string"
+      },
+      "offset": {
+       "type": "integer"
+      },
+      "total": {
+       "type": "integer"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "eof": {
+       "type": "boolean"
+      },
+      "data": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "mediaId",
+      "offset",
+      "total",
+      "sha256",
+      "eof",
+      "data"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotActionPayload": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "mail",
+      "table",
+      "text"
+     ]
+    },
+    "to": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "cc": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "subject": {
+     "type": "string"
+    },
+    "body": {
+     "type": "string"
+    },
+    "columns": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "rows": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "kind"
+   ],
+   "additionalProperties": true
+  },
+  "BotActionVerdict": {
+   "type": "object",
+   "properties": {
+    "judge": {
+     "type": "string"
+    },
+    "family": {
+     "type": "string"
+    },
+    "issues": {
+     "type": "integer"
+    },
+    "notes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "judge",
+    "family",
+    "issues"
+   ],
+   "additionalProperties": true
+  },
+  "BotActionCard": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "tool": {
+     "type": "string"
+    },
+    "actionClass": {
+     "type": "string"
+    },
+    "target": {
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/BotActionPayload"
+    },
+    "payloadSha256": {
+     "type": "string"
+    },
+    "initiator": {
+     "type": "string"
+    },
+    "tainted": {
+     "type": "boolean"
+    },
+    "private": {
+     "type": "boolean"
+    },
+    "chat": {
+     "type": "string"
+    },
+    "plan": {
+     "type": "string"
+    },
+    "verdict": {
+     "$ref": "#/$defs/BotActionVerdict"
+    },
+    "judged": {
+     "type": "boolean"
+    },
+    "state": {
+     "type": "string"
+    },
+    "why": {
+     "type": "string"
+    },
+    "at": {
+     "type": "integer"
+    },
+    "expires": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "id",
+    "tool",
+    "actionClass",
+    "state"
+   ],
+   "additionalProperties": true
+  },
+  "BotsActionsRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.actions"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "BotsActionsResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "bot": {
+       "type": "string"
+      },
+      "actions": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/BotActionCard"
+       }
+      }
+     },
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotsActionDecideRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.actionDecide"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "actionId": {
+     "type": "string"
+    },
+    "answer": {
+     "type": "string",
+     "enum": [
+      "allow_once",
+      "allow_chat",
+      "edit",
+      "deny"
+     ]
+    },
+    "payload": {
+     "$ref": "#/$defs/BotActionPayload"
+    },
+    "expectedSha256": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "bot",
+    "actionId",
+    "answer"
+   ],
+   "additionalProperties": true
+  },
+  "BotsActionDecideResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "action": {
+       "$ref": "#/$defs/BotActionCard"
+      },
+      "paused": {
+       "type": "boolean"
+      }
+     },
      "additionalProperties": true
     }
    },

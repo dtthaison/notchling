@@ -59,6 +59,9 @@ pub struct AssistantView {
     journal_pick: JournalPick,
     pub(super) pending_skill: Option<SkillPreview>,
     pub(super) skill_all: bool,
+    pub(super) editing: Option<String>,
+    pub(super) action_text: Entity<TextEditor>,
+    pub(super) action_draft: String,
     pub(super) secrets: Option<super::assistant_secrets::Secrets>,
     _events: Vec<Subscription>,
 }
@@ -69,12 +72,17 @@ impl AssistantView {
     fn new(actions: Option<Arc<Actions>>, cx: &mut Context<Self>) -> AssistantView {
         let say = cx.new(|cx| TextEditor::new(t::bots::assistant_say_placeholder(), SAY_LINES, cx));
         let soul = cx.new(|cx| TextEditor::new("", SOUL_LINES, cx));
+        let action_text = cx.new(|cx| TextEditor::new("", SOUL_LINES, cx));
         let events = vec![
             cx.subscribe(&say, |this, _, event: &TextEditorEvent, cx| match event {
                 TextEditorEvent::Submit => this.send_say(cx),
                 TextEditorEvent::Changed => cx.notify(),
             }),
             cx.subscribe(&soul, |_, _, _: &TextEditorEvent, cx| cx.notify()),
+            cx.subscribe(&action_text, |this, editor, _: &TextEditorEvent, cx| {
+                this.action_draft = editor.read(cx).text().to_owned();
+                cx.notify();
+            }),
         ];
         AssistantView {
             actions,
@@ -96,6 +104,9 @@ impl AssistantView {
             journal_pick: JournalPick::default(),
             pending_skill: None,
             skill_all: false,
+            editing: None,
+            action_text,
+            action_draft: String::new(),
             secrets: None,
             _events: events,
         }
@@ -583,6 +594,11 @@ impl AssistantView {
                     .child(pause)
                     .child(stop),
             )
+    }
+
+    pub(super) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        cx.notify();
     }
 
     fn tabs(&self, a: Appearance, cx: &mut Context<Self>) -> Div {

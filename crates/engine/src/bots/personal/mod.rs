@@ -1,3 +1,5 @@
+pub mod action_ledger;
+pub mod actions;
 pub mod brain;
 pub mod chat_view;
 pub mod check_kit;
@@ -24,6 +26,10 @@ pub mod taint;
 pub mod threads;
 pub mod turns;
 
+#[cfg(test)]
+mod actions_review_tests;
+#[cfg(test)]
+mod actions_tests;
 #[cfg(test)]
 mod brain_tests;
 #[cfg(test)]

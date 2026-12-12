@@ -9,6 +9,8 @@ const SKILL: &str = "it needs a skill on the bot, which only the owner's card ad
 const EPISODE: &str = "it needs an episode, which only an ended conversation makes";
 const CHAT: &str = "it needs a conversation with the bot, which only a turn starts";
 const MEDIA: &str = "it needs a media item, which only the owner or a bot run adds";
+const ACTION_FILE: &str = "it needs a payload file that a bot run writes";
+const GRANT: &str = "it needs a standing grant, which only the owner gives on a card";
 fn personal(row: Example) -> Example {
     row.sub("<bot>", "assistant")
         .sub("[--org <organization>]", "")
@@ -119,6 +121,22 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("<id>", "m1")
             .parse_only(MEDIA),
         personal(ex(GENERAL, "bot generators <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot actions <bot> [--pending] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("[--pending]", "--pending"),
+        personal(ex(GENERAL, "bot action propose <bot> --run <id> --tool <name> --class <class> --target <text> --payload-file <file> [--plan <text>] [--chat <id>] [--tainted] [--private] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("[--plan <text>]", "")
+            .sub("[--chat <id>]", "")
+            .sub("<id>", "r1")
+            .sub("<name>", "gmail.send")
+            .sub("<class>", "send")
+            .sub("<text>", "ann@example.com")
+            .sub("<file>", "mail.json")
+            .sub("[--tainted]", "")
+            .sub("[--private]", "")
+            .parse_only(ACTION_FILE),
+        personal(ex(GENERAL, "bot action revoke <bot> <grant> [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<grant>", "g1")
+            .parse_only(GRANT),
         personal(ex(GENERAL, "bot media add <bot> --file <path> [--caption <text>] [--org <organization>] [--json] [--socket <path>]"))
             .sub("<path>", "photo.png")
             .sub("[--caption <text>]", "")

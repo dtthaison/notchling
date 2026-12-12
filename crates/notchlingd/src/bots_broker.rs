@@ -111,6 +111,7 @@ pub struct RunCtx {
     pub marks: RunMarks,
     pub hits: BTreeSet<String>,
     pub opened: u64,
+    pub approved: bool,
     masks: MaskSet,
 }
 
@@ -176,6 +177,7 @@ pub struct Broker {
     pub(crate) notices: std::sync::OnceLock<crate::bots_secret_notices::NoticeSink>,
     tainted: std::sync::OnceLock<TaintSink>,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    extra: Vec<&'static Connector>,
 }
 
 pub type TaintSink = Arc<dyn Fn(&str, &str) + Send + Sync>;
@@ -201,6 +203,7 @@ impl Broker {
             notices: std::sync::OnceLock::new(),
             tainted: std::sync::OnceLock::new(),
             now,
+            extra: Vec::new(),
         }
     }
 
@@ -222,7 +225,7 @@ impl Broker {
             .rules
             .iter()
             .filter(|r| r.organization == organization && r.bot == bot)
-            .filter_map(|r| connectors::find(&r.connector))
+            .filter_map(|r| self.connector(&r.connector))
             .flat_map(|c| c.hosts.iter().map(|h| h.to_string()))
             .collect();
         listed.sort();
@@ -252,6 +255,15 @@ impl Broker {
         if let Some(sink) = self.tainted.get() {
             sink(&ctx.organization, &ctx.bot);
         }
+    }
+
+    pub fn with_connectors(mut self, extra: Vec<&'static Connector>) -> Broker {
+        self.extra = extra;
+        self
+    }
+
+    pub fn connector(&self, id: &str) -> Option<&'static Connector> {
+        connectors::find(id).or_else(|| self.extra.iter().copied().find(|c| c.id == id))
     }
 
     pub fn with_deadline(mut self, deadline: Duration) -> Broker {
@@ -411,6 +423,7 @@ impl Broker {
             opened: self
                 .opened
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            approved: false,
             masks: MaskSet::new(&[]),
         };
         ctx.masks = self.masks_for(organization, bot);
@@ -446,14 +459,16 @@ impl Broker {
         tool: &str,
         arguments: Value,
     ) -> Result<Value, BrokerError> {
-        let c =
-            connectors::find(connector).ok_or(BrokerError::of(Refusal::UnknownConnector.code()))?;
+        let c = self
+            .connector(connector)
+            .ok_or(BrokerError::of(Refusal::UnknownConnector.code()))?;
         if contains_vault_ref(&arguments) {
             return Err(BrokerError::of("vault_reference_refused"));
         }
         match ctx.marks.tool_call(c, tool, ctx.granted(connector, tool)) {
             Gate::Allow => {}
             Gate::Deny(code) => return Err(BrokerError::of(code)),
+            Gate::Card if ctx.approved => {}
             Gate::Card => return Err(BrokerError::of("needs_card")),
         }
         let key = (

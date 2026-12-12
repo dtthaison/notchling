@@ -42,6 +42,15 @@ fn a_drift_row_names_the_machine_and_both_versions() {
 }
 
 #[test]
+fn a_bot_action_row_opens_the_actions_tab() {
+    assert_eq!(
+        target(&json!({"bot_actions": "assistant"})),
+        Some(Target::BotActions("assistant".to_string()))
+    );
+    assert_eq!(target(&json!({"bot_actions": 3})), None);
+}
+
+#[test]
 fn a_machines_target_is_not_a_settings_page() {
     assert_eq!(
         target(&json!({"machines": "m1"})),

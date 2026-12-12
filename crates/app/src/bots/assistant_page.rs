@@ -17,16 +17,18 @@ pub enum Tab {
     Skills,
     Journal,
     Media,
+    Actions,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] = [
+    pub const ALL: [Tab; 7] = [
         Tab::Conversation,
         Tab::Soul,
         Tab::Memory,
         Tab::Skills,
         Tab::Journal,
         Tab::Media,
+        Tab::Actions,
     ];
 
     pub fn key(self) -> &'static str {
@@ -37,6 +39,7 @@ impl Tab {
             Tab::Skills => "skills",
             Tab::Journal => "journal",
             Tab::Media => "media",
+            Tab::Actions => "actions",
         }
     }
 
@@ -48,6 +51,7 @@ impl Tab {
             Tab::Skills => t::bots::assistant_tab_skills(),
             Tab::Journal => t::bots::assistant_tab_journal(),
             Tab::Media => t::bots::assistant_tab_media(),
+            Tab::Actions => t::bots::assistant_tab_actions(),
         }
     }
 

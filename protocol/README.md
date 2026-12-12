@@ -62,6 +62,8 @@ The answer's `data` depends on the op, so the schema names it `<Op>Response`. Th
 | `media.list` | `bot`, `organization?`, `kind?` | `bot`, `items[]` (`MediaRef`), `usedBytes?`, `maxBytes?` |
 | `media.thumb` | `bot`, `organization?`, `mediaId`, `size?` | `mediaId`, `size?`, `mime`, `data` (base64 WebP) |
 | `media.get` | `bot`, `organization?`, `mediaId`, `offset?`, `length` (at most 262144) | `mediaId`, `offset`, `total`, `sha256`, `eof`, `data` (base64) |
+| `bots.actions` | `bot`, `organization?` | `bot`, `actions[]` (`BotActionCard`: `id`, `tool`, `actionClass`, `state`, `payload?` mail, table or text, `target?`, `plan?`, `initiator?`, `tainted?`, `private?`, `verdict?`, `why?`) |
+| `bots.actionDecide` | `bot`, `organization?`, `actionId`, `answer` (`allow_once`, `allow_chat`, `edit`, `deny`), `payload?` | `action`, `paused` |
 | `work.outputs` | `itemId?`, `bot?`, `project?`, `before?` | `outputs[]`, `hasMore` |
 | `output.get` | `outputId` | `text`, `truncated`, `output?` |
 | `held.list` | | `entries[]`, `notices?[]` |

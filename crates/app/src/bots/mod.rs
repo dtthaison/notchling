@@ -1,3 +1,4 @@
+pub mod action_cards;
 pub mod assistant;
 pub mod assistant_page;
 pub mod assistant_secrets;
@@ -16,6 +17,8 @@ mod schedule;
 pub mod verdicts;
 pub mod wire;
 
+#[cfg(target_os = "macos")]
+mod assistant_actions_tab;
 #[cfg(target_os = "macos")]
 mod assistant_tabs;
 
@@ -40,6 +43,8 @@ mod room_view;
 #[cfg(target_os = "macos")]
 pub mod view;
 
+#[cfg(test)]
+mod action_cards_tests;
 #[cfg(test)]
 mod assistant_tests;
 

@@ -1,0 +1,7 @@
+{
+  "actionId": "act-1",
+  "answer": "allow_once",
+  "bot": "assistant",
+  "id": 96,
+  "op": "bots.actionDecide"
+}
