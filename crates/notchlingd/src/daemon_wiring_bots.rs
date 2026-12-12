@@ -46,6 +46,8 @@ use crate::delivery_train::notes::{self, TrainNotes};
 use crate::delivery_train::ops::DeliveryTrainOps;
 use crate::delivery_train::{Train, TrainSweep};
 use crate::github_app_wiring;
+use crate::github_watch::GithubWatch;
+use crate::github_watch_inbox::InboxWatchNotices;
 use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
@@ -207,6 +209,25 @@ fn build_verifier(store: &Arc<BotStore>, layout: &Layout) -> Arc<Verifier> {
         Arc::new(NoReproducer),
         verify_spawn(),
         Arc::new(crate::acting_ops::now_ms),
+    )
+}
+
+fn github_watch(
+    store: &Arc<BotStore>,
+    verifier: &Arc<Verifier>,
+    wired: &Wired,
+    layout: &Layout,
+) -> Arc<GithubWatch> {
+    let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
+    let home = layout.home();
+    verifier.set_app_login(Arc::new(move |target| {
+        github_app_wiring::login_for(&orgs, &home, Path::new(&target.root))
+    }));
+    GithubWatch::new(
+        store.clone(),
+        Arc::new(GhCli::gh()),
+        verifier.clone(),
+        Arc::new(InboxWatchNotices::new(wired.inbox.clone())),
     )
 }
 
@@ -444,7 +465,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         bots.add_sweep(merge_cards.clone());
         bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
         bots.add_sweep(gate_sweep);
-        bots.add_sweep(verifier.clone());
+        bots.add_sweep(github_watch(&store, &verifier, wired, layout));
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
         bots.add_sweep(Arc::new(WorktreeSweep {

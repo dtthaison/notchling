@@ -258,3 +258,15 @@ inbox-bots-plan-settings-unsafe = The Planner cannot start because { $file } set
 inbox-bots-plan-question-title = The Planner has a question about an issue in { $project }
 # The line under that title: what to do.
 inbox-bots-plan-question-detail = Open the item in Bots, read the question and answer it with a note.
+# Title of an Inbox notice: GitHub refused the bots' sign-in for a repository, so the bots stop reading it. $repo is owner/name.
+inbox-github-watch-signed-out-title = The bot can't sign in to GitHub for { $repo }
+# The line under that title: what to do.
+inbox-github-watch-signed-out-detail = The bots stop reading this repository until the bot is checked again in Accounts.
+# Title of an Inbox notice: GitHub is slow or limited for a repository, so the bots read it less often. $repo is owner/name.
+inbox-github-watch-slowed-title = GitHub is busy for { $repo }
+# The line under that title: what happens next.
+inbox-github-watch-slowed-detail = The bots read it less often, at most once an hour, until GitHub answers again.
+# Title of an Inbox notice: the Verifier reached its daily limit for a repository. $repo is owner/name.
+inbox-github-watch-capped-title = The Verifier reached today's limit for { $repo }
+# The line under that title: what happens next.
+inbox-github-watch-capped-detail = New issues are checked again tomorrow, or with Verify Now.

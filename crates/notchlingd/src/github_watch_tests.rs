@@ -1,0 +1,205 @@
+use super::*;
+use crate::bots_verify::tests::{rig, Rig, NOW_MS, PROJECT, REPO};
+use notchling_engine::github::Error;
+use serde_json::{json, Value};
+
+const LIST: &str = "repos/octo/hello/issues?state=open";
+const SINCE: &str = "repos/octo/hello/issues?state=all";
+const OTHER: &str = r#"{"class":"other","missing":[]}"#;
+
+#[derive(Default)]
+struct Told {
+    said: Mutex<Vec<String>>,
+}
+
+impl WatchNotices for Told {
+    fn signed_out(&self, _project: &str, repo: &str) {
+        lock(&self.said).push(format!("signed_out {repo}"));
+    }
+    fn slowed(&self, _project: &str, repo: &str) {
+        lock(&self.said).push(format!("slowed {repo}"));
+    }
+    fn capped(&self, _project: &str, repo: &str) {
+        lock(&self.said).push(format!("capped {repo}"));
+    }
+}
+
+fn issue(number: u64, updated: &str, association: &str) -> Value {
+    json!({
+        "number": number,
+        "state": "open",
+        "title": format!("Issue {number} about something"),
+        "body": format!("Body {number}"),
+        "updated_at": updated,
+        "author_association": association,
+        "user": {"login": "someone"},
+        "labels": [],
+    })
+}
+
+fn watch(r: &Rig) -> (Arc<GithubWatch>, Arc<Told>) {
+    let told = Arc::new(Told::default());
+    let w = GithubWatch::new(
+        r.ops.store.clone(),
+        r.github.clone(),
+        r.verifier.clone(),
+        told.clone(),
+    );
+    (w, told)
+}
+
+#[test]
+fn two_ticks_that_get_not_modified_start_no_run_and_no_model_call() {
+    let r = rig("watch-304");
+    let (w, _) = watch(&r);
+    r.github.transport().ok(LIST, "[]", Some("\"e1\""));
+    let first = w.tick(NOW_MS);
+    assert_eq!(first.asked, 1);
+    assert!(first.started.is_empty());
+    let second = w.tick(NOW_MS + 300_000);
+    assert_eq!(second.asked, 1);
+    assert_eq!(second.not_modified, 1);
+    let third = w.tick(NOW_MS + 600_000);
+    assert_eq!(third.not_modified, 1);
+    assert!(r.judge.asked().is_empty());
+    assert!(r.numbers().is_empty());
+    let sent: Vec<String> = r
+        .github
+        .transport()
+        .requests()
+        .iter()
+        .filter_map(|q| q.etag.as_ref().map(|e| e.as_str().to_string()))
+        .collect();
+    assert_eq!(sent, ["\"e1\"", "\"e1\""]);
+}
+
+#[test]
+fn a_tick_before_the_interval_asks_github_nothing() {
+    let r = rig("watch-early");
+    let (w, _) = watch(&r);
+    r.github.transport().ok(LIST, "[]", Some("\"e1\""));
+    w.tick(NOW_MS);
+    assert_eq!(w.tick(NOW_MS + 60_000).asked, 0);
+    assert_eq!(r.github.transport().requests().len(), 1);
+}
+
+#[test]
+fn one_new_issue_starts_one_verifier_run_even_when_two_ticks_see_it() {
+    let r = rig("watch-new");
+    let (w, _) = watch(&r);
+    let list = Value::Array(vec![issue(5, "2026-12-01T10:00:00Z", "NONE")]).to_string();
+    r.github.transport().ok(LIST, &list, None);
+    r.github.transport().ok(SINCE, &list, None);
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    let first = w.tick(NOW_MS);
+    assert_eq!(first.events, ["issue.new:octo/hello#5"]);
+    assert_eq!(first.started, [(REPO.to_string(), 5)]);
+    let second = w.tick(NOW_MS + 300_000);
+    assert!(second.events.is_empty());
+    assert!(second.started.is_empty());
+    assert_eq!(r.judge.asked().len(), 1);
+    let row = r.stored(5).expect("a verdict");
+    assert_eq!(row.trust.as_deref(), Some("stranger"));
+    assert_eq!(row.confidence.as_deref(), Some("low"));
+}
+
+#[test]
+fn a_fresh_watcher_after_a_restart_does_not_verify_an_issue_twice() {
+    let r = rig("watch-restart");
+    let list = Value::Array(vec![issue(5, "2026-12-01T10:00:00Z", "MEMBER")]).to_string();
+    r.github.transport().ok(LIST, &list, None);
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    let (w, _) = watch(&r);
+    w.tick(NOW_MS);
+    assert_eq!(
+        r.stored(5).and_then(|row| row.trust),
+        Some("collaborator".into())
+    );
+    r.github.transport().ok(SINCE, &list, None);
+    r.ops
+        .store
+        .put_watch_state(REPO, "{\"since\":\"2026-12-01T09:00:00Z\"}")
+        .expect("reset");
+    let (again, _) = watch(&r);
+    let tick = again.tick(NOW_MS + 300_000);
+    assert_eq!(tick.events.len(), 1);
+    assert!(tick.started.is_empty());
+    assert_eq!(r.judge.asked().len(), 1);
+}
+
+#[test]
+fn an_edit_rechecks_only_an_issue_whose_verdict_asked_for_more() {
+    let r = rig("watch-edit");
+    let (w, _) = watch(&r);
+    r.put_verdict(5, "needs_details", NOW_MS - 1);
+    r.put_verdict(6, "reproduced", NOW_MS - 1);
+    let before = Value::Array(vec![
+        issue(5, "2026-12-01T10:00:00Z", "NONE"),
+        issue(6, "2026-12-01T10:00:00Z", "NONE"),
+    ])
+    .to_string();
+    let after = Value::Array(vec![
+        issue(5, "2026-12-02T10:00:00Z", "NONE"),
+        issue(6, "2026-12-02T10:00:00Z", "NONE"),
+    ])
+    .to_string();
+    r.github.transport().ok(LIST, &before, None);
+    r.github.transport().ok(SINCE, &after, None);
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    let first = w.tick(NOW_MS);
+    assert!(first.started.is_empty());
+    let second = w.tick(NOW_MS + 300_000);
+    assert_eq!(
+        second.events,
+        [
+            "issue.changed:octo/hello#5:2026-12-02T10:00:00Z",
+            "issue.changed:octo/hello#6:2026-12-02T10:00:00Z"
+        ]
+    );
+    assert_eq!(second.started, [(REPO.to_string(), 5)]);
+}
+
+#[test]
+fn the_daily_verdict_cap_holds_new_issues_with_one_notice() {
+    let r = rig("watch-cap");
+    let (w, told) = watch(&r);
+    let mut settings = r.ops.store.verify_settings(PROJECT).expect("settings");
+    settings.caps.insert("verdicts".into(), 1);
+    r.ops
+        .store
+        .put_verify_settings(PROJECT, &settings)
+        .expect("save");
+    let list = Value::Array(vec![
+        issue(5, "2026-12-01T10:00:00Z", "NONE"),
+        issue(6, "2026-12-01T10:00:01Z", "NONE"),
+        issue(7, "2026-12-01T10:00:02Z", "NONE"),
+    ])
+    .to_string();
+    r.github.transport().ok(LIST, &list, None);
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    let tick = w.tick(NOW_MS);
+    assert_eq!(tick.started, [(REPO.to_string(), 5)]);
+    assert_eq!(*lock(&told.said), ["capped octo/hello"]);
+}
+
+#[test]
+fn server_errors_slow_the_repository_with_one_notice_and_a_refusal_stops_it() {
+    let r = rig("watch-errors");
+    let (w, told) = watch(&r);
+    r.github.transport().fail(LIST, Error::Server(502));
+    w.tick(NOW_MS);
+    assert_eq!(w.tick(NOW_MS + 300_000).asked, 0);
+    w.tick(NOW_MS + 600_000);
+    assert_eq!(*lock(&told.said), ["slowed octo/hello"]);
+    let r = rig("watch-refused");
+    let (w, told) = watch(&r);
+    r.github.transport().fail(LIST, Error::Forbidden);
+    w.tick(NOW_MS);
+    assert_eq!(w.tick(NOW_MS + 3_600_000).asked, 0);
+    assert_eq!(*lock(&told.said), ["signed_out octo/hello"]);
+    assert!(r.judge.asked().is_empty());
+}

@@ -8,6 +8,11 @@ use notchling_engine::bots::verify::{
     classify_prompt, find_duplicate, fit_prompt, issue_hash, parse_classified, parse_fit, plain,
     Candidate, Class, Classified, Outcome, ParseError, BODY_CHARS, GOALS_CHARS,
 };
+use notchling_engine::bots::verify_settings::MAC;
+use notchling_engine::bots::verify_trust::{
+    confidence, never_matched, parse_same, parse_sure, protected_issue, same_prompt, trust_of,
+    Evidence,
+};
 use notchling_engine::bots::BotStore;
 use notchling_engine::github::{timestamp, GitHub, Issue, Repo};
 use std::collections::{HashSet, VecDeque};
@@ -50,6 +55,13 @@ pub struct ReproRequest {
     pub number: u64,
     pub title: String,
     pub body: String,
+    pub on: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ran {
+    pub repro: Repro,
+    pub on: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,17 +78,13 @@ pub enum ReproError {
 }
 
 pub trait Reproducer: Send + Sync {
-    fn reproduce(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Repro, ReproError>;
+    fn reproduce(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Ran, ReproError>;
 }
 
 pub struct NoReproducer;
 
 impl Reproducer for NoReproducer {
-    fn reproduce(
-        &self,
-        _request: &ReproRequest,
-        _cancel: &CancelToken,
-    ) -> Result<Repro, ReproError> {
+    fn reproduce(&self, _request: &ReproRequest, _cancel: &CancelToken) -> Result<Ran, ReproError> {
         Err(ReproError::Unavailable)
     }
 }
@@ -105,15 +113,15 @@ impl FakeReproducer {
 }
 
 impl Reproducer for FakeReproducer {
-    fn reproduce(
-        &self,
-        request: &ReproRequest,
-        _cancel: &CancelToken,
-    ) -> Result<Repro, ReproError> {
+    fn reproduce(&self, request: &ReproRequest, _cancel: &CancelToken) -> Result<Ran, ReproError> {
         lock(&self.seen).push(request.clone());
         lock(&self.script)
             .pop_front()
             .unwrap_or(Err(ReproError::Failed))
+            .map(|repro| Ran {
+                repro,
+                on: MAC.to_string(),
+            })
     }
 }
 
@@ -135,6 +143,8 @@ pub enum Refusal {
 
 type Key = (String, u64);
 
+pub type AppLogin = Arc<dyn Fn(&Target) -> Option<String> + Send + Sync>;
+
 pub struct Verifier {
     me: Weak<Verifier>,
     store: Arc<BotStore>,
@@ -144,6 +154,7 @@ pub struct Verifier {
     spawn: Spawn,
     now: Clock,
     flying: Mutex<HashSet<Key>>,
+    app_login: Mutex<Option<AppLogin>>,
 }
 
 impl Verifier {
@@ -164,7 +175,33 @@ impl Verifier {
             spawn,
             now,
             flying: Mutex::new(HashSet::new()),
+            app_login: Mutex::new(None),
         })
+    }
+
+    pub fn set_app_login(&self, login: AppLogin) {
+        *lock(&self.app_login) = Some(login);
+    }
+
+    fn trust(&self, target: &Target, issue: &Issue) -> &'static str {
+        let login = lock(&self.app_login).clone().and_then(|f| f(target));
+        let trusted = self
+            .store
+            .verify_settings(&target.project)
+            .map(|s| s.trusted)
+            .unwrap_or_default();
+        trust_of(
+            &issue.association,
+            &issue.author,
+            login.as_deref(),
+            &trusted,
+        )
+        .as_str()
+    }
+
+    fn rated(mut row: VerdictRow, outcome: Outcome, evidence: &Evidence) -> VerdictRow {
+        row.confidence = Some(confidence(outcome, evidence).as_str().to_string());
+        row
     }
 
     fn now(&self) -> i64 {
@@ -252,8 +289,12 @@ impl Verifier {
             missing: Vec::new(),
             test: None,
             issue_hash: issue_hash(&issue.title_hash, &issue.body_hash),
-            trust: None,
-            confidence: None,
+            trust: Some(self.trust(target, issue).to_string()),
+            confidence: Some(
+                confidence(outcome, &Evidence::default())
+                    .as_str()
+                    .to_string(),
+            ),
             ran_on: None,
             created_ms: self.now(),
         }
@@ -289,7 +330,7 @@ impl Verifier {
             Err(why) => return self.row(target, issue, Class::Other, Outcome::Failed, why),
         };
         match classified.class {
-            Class::Bug => self.bug(target, issue, classified, others, &cancel),
+            Class::Bug => self.bug(target, issue, classified, others, &pick, &cancel),
             Class::Feature | Class::Enhancement => {
                 self.fit(target, issue, classified.class, &pick, &cancel)
             }
@@ -303,19 +344,41 @@ impl Verifier {
         issue: &Issue,
         classified: Classified,
         others: &[Candidate],
+        pick: &Pick,
         cancel: &CancelToken,
     ) -> VerdictRow {
         let title = issue.title.expose();
         if let Some(of) = find_duplicate(issue.number, title, others) {
+            let other = others
+                .iter()
+                .find(|c| c.number == of)
+                .map(|c| c.title.as_str())
+                .unwrap_or_default();
+            let prompt = same_prompt(title, issue.body.expose(), other);
+            let evidence = Evidence {
+                duplicate_by_code: true,
+                duplicate_model_agrees: self.ask(pick, &prompt, cancel, parse_same) == Ok(true),
+                duplicate_recent: true,
+                ..Evidence::default()
+            };
             let mut row = self.row(target, issue, Class::Bug, Outcome::Duplicate, "");
             row.duplicate_of = Some(of);
-            return row;
+            return Self::rated(row, Outcome::Duplicate, &evidence);
         }
         if !classified.missing.is_empty() {
+            let evidence = Evidence {
+                missing: classified.missing.clone(),
+                ..Evidence::default()
+            };
             let mut row = self.row(target, issue, Class::Bug, Outcome::NeedsDetails, "");
             row.missing = classified.missing;
-            return row;
+            return Self::rated(row, Outcome::NeedsDetails, &evidence);
         }
+        let on = self
+            .store
+            .verify_settings(&target.project)
+            .map(|s| s.reproduce_on)
+            .unwrap_or_else(|_| MAC.to_string());
         let request = ReproRequest {
             project: target.project.clone(),
             repo: target.repo.full(),
@@ -323,21 +386,37 @@ impl Verifier {
             number: issue.number,
             title: title.to_string(),
             body: issue.body.expose().chars().take(BODY_CHARS).collect(),
+            on,
         };
         match self.reproducer.reproduce(&request, cancel) {
-            Ok(Repro::Reproduced { test, how }) => {
+            Ok(Ran {
+                repro: Repro::Reproduced { test, how },
+                on,
+            }) => {
                 let detail = plain(&how, DETAIL_CHARS);
                 let mut row = self.row(target, issue, Class::Bug, Outcome::Reproduced, &detail);
                 row.test = Some(plain(&test, TEST_CHARS));
+                row.ran_on = Some(plain(&on, DETAIL_CHARS));
+                let evidence = Evidence {
+                    failed_in_assertion: true,
+                    ..Evidence::default()
+                };
+                Self::rated(row, Outcome::Reproduced, &evidence)
+            }
+            Ok(Ran {
+                repro: Repro::NotReproduced { why },
+                on,
+            }) => {
+                let mut row = self.row(
+                    target,
+                    issue,
+                    Class::Bug,
+                    Outcome::NotReproduced,
+                    &plain(&why, DETAIL_CHARS),
+                );
+                row.ran_on = Some(plain(&on, DETAIL_CHARS));
                 row
             }
-            Ok(Repro::NotReproduced { why }) => self.row(
-                target,
-                issue,
-                Class::Bug,
-                Outcome::NotReproduced,
-                &plain(&why, DETAIL_CHARS),
-            ),
             Err(ReproError::Unavailable) => {
                 self.row(target, issue, Class::Bug, Outcome::Unverified, "")
             }
@@ -358,15 +437,24 @@ impl Verifier {
         let Some(goals) = goals_of(&target.root) else {
             return self.row(target, issue, class, Outcome::Unverified, "");
         };
-        let prompt = fit_prompt(issue.title.expose(), issue.body.expose(), &goals);
-        match self.ask(pick, &prompt, cancel, parse_fit) {
-            Ok(fit) => {
+        let (title, body) = (issue.title.expose(), issue.body.expose());
+        let prompt = fit_prompt(title, body, &goals);
+        let parse = |reply: &str| parse_fit(reply).map(|fit| (fit, parse_sure(reply)));
+        match self.ask(pick, &prompt, cancel, parse) {
+            Ok((fit, sure)) => {
                 let outcome = if fit.fits {
                     Outcome::Fits
                 } else {
                     Outcome::NoFit
                 };
-                self.row(target, issue, class, outcome, &fit.why)
+                let evidence = Evidence {
+                    judge_high: sure,
+                    touches_protected: protected_issue(title, body),
+                    never_matched: never_matched(title, &goals),
+                    ..Evidence::default()
+                };
+                let row = self.row(target, issue, class, outcome, &fit.why);
+                Self::rated(row, outcome, &evidence)
             }
             Err(why) => self.row(target, issue, class, Outcome::Failed, why),
         }
@@ -429,6 +517,14 @@ impl Verifier {
 
     pub fn start(&self, target: &Target, number: u64) -> Result<(), Refusal> {
         let issue = self.fetch(target, number)?;
+        self.start_issue(target, issue)
+    }
+
+    pub fn start_issue(&self, target: &Target, issue: Issue) -> Result<(), Refusal> {
+        if issue.is_pull_request || !issue.state.eq_ignore_ascii_case("open") {
+            return Err(Refusal::NotOpen);
+        }
+        let number = issue.number;
         if !self.claim(&target.repo, number) {
             return Err(Refusal::Busy);
         }
