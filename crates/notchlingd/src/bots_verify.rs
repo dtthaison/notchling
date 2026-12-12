@@ -148,7 +148,8 @@ pub type AppLogin = Arc<dyn Fn(&Target) -> Option<String> + Send + Sync>;
 
 pub trait StrangerAsk: Send + Sync {
     fn restore(&self) {}
-    fn ask(&self, target: &Target, issue: &Issue, on: &str);
+    fn reissue(&self, _id: &str, _value: &str) {}
+    fn ask(&self, target: &Target, issue: &Issue, on: &str, spend: &dyn Fn() -> bool);
 }
 
 pub struct Verifier {
@@ -195,6 +196,15 @@ impl Verifier {
         let ask = lock(&self.stranger_ask).clone();
         if let Some(ask) = ask {
             ask.restore();
+        }
+    }
+
+    fn give_back(&self, id: &str, value: &str) {
+        if self.store.remember_ask(id, value).is_err() {
+            return;
+        }
+        if let Some(ask) = lock(&self.stranger_ask).clone() {
+            ask.reissue(id, value);
         }
     }
 
@@ -401,17 +411,18 @@ impl Verifier {
         if !auto_queue && self.trust(target, issue) == Trust::Stranger.as_str() {
             let ask = lock(&self.stranger_ask).clone();
             let cap = settings_cap(&self.store, &target.project, "cards");
-            if let Some(ask) = ask.filter(|_| {
-                self.store
-                    .take_quota(
-                        &format!("cards:{}", target.project),
-                        "cards",
-                        cap,
-                        self.now(),
-                    )
-                    .unwrap_or(false)
-            }) {
-                ask.ask(target, issue, &on);
+            if let Some(ask) = ask {
+                let spend = || {
+                    self.store
+                        .take_quota(
+                            &format!("cards:{}", target.project),
+                            "cards",
+                            cap,
+                            self.now(),
+                        )
+                        .unwrap_or(false)
+                };
+                ask.ask(target, issue, &on, &spend);
             }
             return self.row(target, issue, Class::Bug, Outcome::Unverified, "");
         }
@@ -712,6 +723,9 @@ impl Verifier {
             if let Some(verifier) = me.upgrade() {
                 let token = verifier.token(&target.repo, number);
                 if token.is_cancelled() {
+                    if let Some((id, value)) = approval.as_ref().and_then(|a| a.ticket.as_ref()) {
+                        verifier.give_back(id, value);
+                    }
                     return;
                 }
                 if let Some(grant) = approval {

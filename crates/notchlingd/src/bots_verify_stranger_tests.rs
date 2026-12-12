@@ -11,8 +11,10 @@ struct Asked {
 }
 
 impl StrangerAsk for Asked {
-    fn ask(&self, _target: &Target, issue: &Issue, _on: &str) {
-        self.numbers.lock().unwrap().push(issue.number);
+    fn ask(&self, _target: &Target, issue: &Issue, _on: &str, spend: &dyn Fn() -> bool) {
+        if spend() {
+            self.numbers.lock().unwrap().push(issue.number);
+        }
     }
 }
 
@@ -168,7 +170,7 @@ fn a_restarted_responder_reissues_a_pending_question_only_once() {
     };
     r.put(14, "Paste crashes");
     let issue = r.verifier.fetch(&r.target(), 14).unwrap();
-    new().ask(&r.target(), &issue, "mac");
+    new().ask(&r.target(), &issue, "mac", &|| true);
     let old = inbox.own_items()[0].id.clone();
     inbox.withdraw(&old);
     let again = new();
@@ -211,7 +213,7 @@ fn a_try_it_that_cannot_start_says_why_on_its_card() {
     );
     r.put(14, "Paste crashes");
     let issue = r.verifier.fetch(&r.target(), 14).unwrap();
-    ask.ask(&r.target(), &issue, "mac");
+    ask.ask(&r.target(), &issue, "mac", &|| true);
     let id = inbox.own_items()[0].id.clone();
     on.store(false, Ordering::SeqCst);
     assert!(!inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
@@ -244,9 +246,89 @@ fn an_approved_first_try_is_not_a_recheck() {
     r.put(14, "Paste crashes");
     let issue = r.verifier.fetch(&r.target(), 14).unwrap();
     r.put_verdict(14, "unverified", NOW_MS - 10);
-    ask.ask(&r.target(), &issue, "mac");
+    ask.ask(&r.target(), &issue, "mac", &|| true);
     let id = inbox.own_items()[0].id.clone();
     r.repro.reply(passes());
     assert!(inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
+    inbox.close();
+}
+
+fn inbox_ask(r: &crate::bots_verify::tests::Rig, inbox: &Arc<InboxOps>, at: i64) -> InboxStrangerAsk {
+    InboxStrangerAsk::new(inbox.clone(), Arc::new(|| true), &r.verifier, Arc::new(move || at))
+}
+
+fn open_cards(inbox: &InboxOps) -> Vec<Item> {
+    inbox
+        .own_items()
+        .into_iter()
+        .filter(|i| i.state == State::Open)
+        .collect()
+}
+
+#[test]
+fn a_ticket_older_than_a_week_is_dropped_at_restart() {
+    let r = rig("try-old");
+    let inbox = InboxOps::new(
+        r.root.join("inbox"),
+        Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+    );
+    r.put(14, "Paste crashes");
+    let issue = r.verifier.fetch(&r.target(), 14).unwrap();
+    inbox_ask(&r, &inbox, NOW_MS).ask(&r.target(), &issue, "mac", &|| true);
+    inbox.withdraw(&inbox.own_items()[0].id.clone());
+    let week = 7 * 24 * 3600 * 1000;
+    inbox_ask(&r, &inbox, NOW_MS + week).restore();
+    assert_eq!(open_cards(&inbox).len(), 1);
+    inbox.withdraw(&open_cards(&inbox)[0].id.clone());
+    inbox_ask(&r, &inbox, NOW_MS + week + 1).restore();
+    assert!(open_cards(&inbox).is_empty());
+    assert!(r.ops.store.open_asks().unwrap().is_empty());
+    inbox.close();
+}
+
+#[test]
+fn the_card_quota_is_spent_only_after_the_ticket_is_written() {
+    let r = rig("try-spend");
+    let inbox = InboxOps::new(
+        r.root.join("inbox"),
+        Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+    );
+    r.put(14, "Paste crashes");
+    let issue = r.verifier.fetch(&r.target(), 14).unwrap();
+    let store = r.ops.store.clone();
+    let written = std::sync::atomic::AtomicBool::new(false);
+    inbox_ask(&r, &inbox, NOW_MS).ask(&r.target(), &issue, "mac", &|| {
+        written.store(!store.open_asks().unwrap().is_empty(), Ordering::SeqCst);
+        false
+    });
+    assert!(written.load(Ordering::SeqCst));
+    assert!(open_cards(&inbox).is_empty());
+    assert!(r.ops.store.open_asks().unwrap().is_empty());
+    inbox.close();
+}
+
+#[test]
+fn a_cancel_before_the_try_starts_gives_the_card_back() {
+    let r = crate::bots_verify::tests::rig_with("try-cancel", "maintainer", true);
+    let inbox = InboxOps::new(
+        r.root.join("inbox"),
+        Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+    );
+    let ask = Arc::new(inbox_ask(&r, &inbox, NOW_MS));
+    r.verifier.set_stranger_ask(ask.clone());
+    r.put(14, "Paste crashes");
+    let issue = r.verifier.fetch(&r.target(), 14).unwrap();
+    ask.ask(&r.target(), &issue, "mac", &|| true);
+    let first = open_cards(&inbox)[0].id.clone();
+    r.put(14, "Paste crashes");
+    assert!(inbox.decide(&first, ActionId::Allow, "mac").unwrap().answered);
+    assert!(r.ops.store.open_asks().unwrap().is_empty());
+    r.verifier.stop(None);
+    r.run_jobs();
+    assert!(r.repro.requests().is_empty());
+    assert_eq!(r.ops.store.open_asks().unwrap().len(), 1);
+    let again = open_cards(&inbox);
+    assert_eq!(again.len(), 1);
+    assert_ne!(again[0].id, first);
     inbox.close();
 }

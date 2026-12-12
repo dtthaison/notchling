@@ -54,7 +54,11 @@ struct Ticket {
     on: String,
     title: String,
     nonce: String,
+    #[serde(default)]
+    asked_ms: i64,
 }
+
+const TICKET_DAYS: i64 = 7;
 
 type Enabled = Arc<dyn Fn() -> bool + Send + Sync>;
 
@@ -217,6 +221,39 @@ impl InboxStrangerAsk {
         item.id = format!("{}:{id}", item.id);
         inbox.raise(item, Some(Arc::new(answer)));
     }
+
+    fn reissue_on(&self, inbox: &InboxOps, verifier: &Verifier, id: String, value: String) {
+        let Ok(t) = serde_json::from_str::<Ticket>(&value) else {
+            return;
+        };
+        if (self.now)().saturating_sub(t.asked_ms) > TICKET_DAYS * 24 * 3600 * 1000 {
+            let _ = verifier.store.dismiss_ask(&id, &value);
+            return;
+        }
+        let Ok(repo) = notchling_engine::github::Repo::parse(&t.repo) else {
+            return;
+        };
+        let grant = Approval {
+            target: Target {
+                project: t.project,
+                repo,
+                root: t.root,
+            },
+            organization: t.organization,
+            number: t.number,
+            revision: t.revision,
+            on: t.on,
+            enabled: self.enabled.clone(),
+            ticket: Some((id, value)),
+        };
+        let answer = Answer {
+            verifier: self.verifier.clone(),
+            grant,
+            used: AtomicBool::new(false),
+            why: std::sync::Mutex::new(None),
+        };
+        self.raise(inbox, answer, &t.title);
+    }
 }
 
 impl StrangerAsk for InboxStrangerAsk {
@@ -234,36 +271,18 @@ impl StrangerAsk for InboxStrangerAsk {
             return;
         }
         for (id, value) in rows {
-            let Ok(t) = serde_json::from_str::<Ticket>(&value) else {
-                continue;
-            };
-            let Ok(repo) = notchling_engine::github::Repo::parse(&t.repo) else {
-                continue;
-            };
-            let grant = Approval {
-                target: Target {
-                    project: t.project,
-                    repo,
-                    root: t.root,
-                },
-                organization: t.organization,
-                number: t.number,
-                revision: t.revision,
-                on: t.on,
-                enabled: self.enabled.clone(),
-                ticket: Some((id, value)),
-            };
-            let answer = Answer {
-                verifier: self.verifier.clone(),
-                grant,
-                used: AtomicBool::new(false),
-                why: std::sync::Mutex::new(None),
-            };
-            self.raise(&inbox, answer, &t.title);
+            self.reissue_on(&inbox, &verifier, id, value);
         }
     }
 
-    fn ask(&self, target: &Target, issue: &Issue, on: &str) {
+    fn reissue(&self, id: &str, value: &str) {
+        let (Some(inbox), Some(verifier)) = (self.inbox.upgrade(), self.verifier.upgrade()) else {
+            return;
+        };
+        self.reissue_on(&inbox, &verifier, id.to_string(), value.to_string());
+    }
+
+    fn ask(&self, target: &Target, issue: &Issue, on: &str, spend: &dyn Fn() -> bool) {
         let (Some(inbox), Some(verifier)) = (self.inbox.upgrade(), self.verifier.upgrade()) else {
             return;
         };
@@ -285,11 +304,16 @@ impl StrangerAsk for InboxStrangerAsk {
             on: on.into(),
             title: notchling_engine::github::scrub(issue.title.expose(), 160, None),
             nonce,
+            asked_ms: (self.now)(),
         };
         let Ok(value) = serde_json::to_string(&ticket) else {
             return;
         };
         if verifier.store.remember_ask(&id, &value).is_err() {
+            return;
+        }
+        if !spend() {
+            let _ = verifier.store.dismiss_ask(&id, &value);
             return;
         }
         answer.grant.ticket = Some((id, value));
