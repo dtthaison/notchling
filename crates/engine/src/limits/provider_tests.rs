@@ -404,3 +404,27 @@ fn the_view_for_limits_status_keeps_the_switch() {
     assert_eq!(seen.active_id.as_deref(), Some("me"));
     assert_eq!(seen.windows.len(), 2);
 }
+
+#[test]
+fn a_delegate_hit_in_notify_mode_does_not_hold_up_the_usage_notice() {
+    use crate::delegate::options::Tool;
+    use crate::limits::delegate_quota::DelegateQuota;
+    let fake = Fake::new(&[
+        ("me", report(96.0, 10.0, NOW)),
+        ("other", report(1.0, 1.0, NOW)),
+    ]);
+    let r = codex(fake, LimitMode::Notify, true);
+    let quota = Arc::new(DelegateQuota::default());
+    let mut watcher = r
+        .watcher
+        .with_delegate_quota(Tool::Codex, quota.clone(), None);
+    let hit = serde_json::from_value(serde_json::json!({
+        "account": "other", "model": null, "hit": {"label": "limit", "resetsIn": 3600.0}
+    }))
+    .unwrap();
+    quota.record(Tool::Codex, hit, NOW);
+    watcher.check(NOW);
+    let said = r.said.lock().unwrap().clone();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said.iter().any(|s| s.contains("at 96% of its 5-hour limit")), "{said:?}");
+}

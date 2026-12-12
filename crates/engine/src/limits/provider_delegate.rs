@@ -48,7 +48,7 @@ impl ProviderLimitWatcher {
         for entry in pending {
             quota.finish(entry.id, Progress::Ignored);
         }
-        mode != LimitMode::Off
+        false
     }
 
     fn announce_hit(&self, account: &ProviderAccountInfo, entry: &Entry, now: f64) {
