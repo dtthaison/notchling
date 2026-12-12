@@ -19,6 +19,13 @@ pub const MACHINES_VERSIONS_NO_DAEMON: &str = "machines-versions-no-daemon";
 pub const MACHINES_SELFUPDATE: &str = "machines-selfupdate";
 pub const MACHINES_DRIFT: &str = "machines-drift";
 pub const MACHINES_MARKS: &str = "machines-marks";
+pub const MACHINES_EMPTY: &str = "machines-empty";
+pub const MACHINES_LONG: &str = "machines-long";
+pub const MACHINES_960: &str = "machines-960";
+pub const MACHINES_800: &str = "machines-800";
+pub const MACHINES_720: &str = "machines-720";
+pub const MACHINES_500: &str = "machines-500";
+pub const MACHINES_REVIEW: &str = "machines-review";
 
 pub const WINDOW_SIZE: (f32, f32) = (900.0, 780.0);
 pub const WINDOW_MIN: (f32, f32) = (680.0, 460.0);
@@ -74,13 +81,41 @@ pub const VIEWS: [ViewSpec; 17] = [
         size: WINDOW_SIZE,
         about: "each machine's card with the bot work it is marked for: checks, models, publishing (made-up marks)",
     },
-    ViewSpec { name:"machines-empty",size:WINDOW_SIZE,about:"Empty registry" },
-    ViewSpec { name:"machines-long",size:WINDOW_SIZE,about:"Long names in the list and details" },
-    ViewSpec { name:"machines-960",size:(960.,780.),about:"Full sidebar, list and details" },
-    ViewSpec { name:"machines-800",size:(800.,780.),about:"Minimum three-pane widths" },
-    ViewSpec { name:"machines-720",size:(720.,780.),about:"Collapsed filters" },
-    ViewSpec { name:"machines-500",size:(500.,780.),about:"Single-pane list" },
-    ViewSpec { name:"machines-review",size:WINDOW_SIZE,about:"Morning review" },
+    ViewSpec {
+        name: MACHINES_EMPTY,
+        size: WINDOW_SIZE,
+        about: "no machines registered: the empty state with Add Machine",
+    },
+    ViewSpec {
+        name: MACHINES_LONG,
+        size: WINDOW_SIZE,
+        about: "a long machine name and host in the list and the details",
+    },
+    ViewSpec {
+        name: MACHINES_960,
+        size: (960.0, 780.0),
+        about: "960 wide: Sidebar, list and details side by side",
+    },
+    ViewSpec {
+        name: MACHINES_800,
+        size: (800.0, 780.0),
+        about: "800 wide: the side columns shrunk to their limits",
+    },
+    ViewSpec {
+        name: MACHINES_720,
+        size: (720.0, 780.0),
+        about: "720 wide: the Sidebar folded into a filter button",
+    },
+    ViewSpec {
+        name: MACHINES_500,
+        size: (500.0, 780.0),
+        about: "500 wide: one column, the list with details opened from it",
+    },
+    ViewSpec {
+        name: MACHINES_REVIEW,
+        size: WINDOW_SIZE,
+        about: "Ready to Merge selected: the morning review's details",
+    },
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,10 +138,10 @@ pub enum Shown {
 
 pub fn shown(name: &str) -> Option<Shown> {
     Some(match name {
-        "machines-empty" => Shown::Empty,
-        "machines-long" => Shown::Long,
-        "machines-960" | "machines-800" | "machines-720" | "machines-500" => Shown::Browse,
-        "machines-review" => Shown::Review,
+        MACHINES_EMPTY => Shown::Empty,
+        MACHINES_LONG => Shown::Long,
+        MACHINES_960 | MACHINES_800 | MACHINES_720 | MACHINES_500 => Shown::Browse,
+        MACHINES_REVIEW => Shown::Review,
         MACHINES => Shown::Machines,
         MACHINES_FIX => Shown::Fix,
         MACHINES_ADD => Shown::Add,
@@ -130,12 +165,15 @@ pub fn model(which: Shown) -> MachinesModel {
         Shown::Empty => model.machines.clear(),
         Shown::Long | Shown::Browse => {
             seed_versions(&model);
-            if which == Shown::Long {
-                model.machines[0].name =
-                    "build-macos-integration-worker-aarch64-staging-west".into();
-                model.machines[0].host =
-                    "build-macos-integration-worker-aarch64-staging-west.test".into();
-            }
+            let long = if which == Shown::Long {
+                0
+            } else {
+                model.machines.len() - 1
+            };
+            model.machines[long].name =
+                "build-macos-integration-worker-aarch64-staging-west".into();
+            model.machines[long].host =
+                "build-macos-integration-worker-aarch64-staging-west.test".into();
             model.machines[0].organization = Some("Studio".into());
             model.engine().show(
                 &model.machines[0].name,

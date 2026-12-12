@@ -290,6 +290,6 @@ impl MachinesView {
                 a,
             ))
             .child(label(&self.model.registry_path(), TypeRole::Mono, Ink::TextFaint, a))
-            .child(div().child(add))
+            .child(div().flex().child(add))
     }
 }
