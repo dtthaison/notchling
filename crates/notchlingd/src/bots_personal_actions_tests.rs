@@ -1,0 +1,301 @@
+use super::*;
+use notchling_engine::bots::personal::action_ledger::Sender;
+use notchling_engine::bots::personal::actions::{Action, Verdict, CARD_TIMEOUT_MS, DAY_MS};
+use notchling_local_api::ClientKind;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+
+struct Fake(AtomicUsize);
+
+impl Sender for Fake {
+    fn send(&self, _a: &Action) -> Result<String, String> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok("sent-1".into())
+    }
+}
+
+struct Rig {
+    ops: Arc<PersonalOps>,
+    clock: Arc<AtomicI64>,
+    sent: Arc<Fake>,
+}
+
+const START: i64 = 1_800_000_000_000;
+
+fn rig(dir: &std::path::Path) -> Rig {
+    let clock = Arc::new(AtomicI64::new(START));
+    let read = clock.clone();
+    let (spawn, _) = held();
+    let ops = PersonalOps::new(
+        dir.to_path_buf(),
+        Arc::new(BotStore::open(dir).expect("store")),
+        SwitchFlag::in_memory("bots", "Bots are off.", true),
+        Arc::new(move || read.load(Ordering::SeqCst)),
+        spawn,
+    );
+    ops.call(&app(), ops::BOTS_PERSONAL_INSTALL, &json!({}))
+        .expect("install");
+    ops.bind_who(Arc::new(|_| Some(PERSONAL_ID.to_string())));
+    let sent = Arc::new(Fake(AtomicUsize::new(0)));
+    ops.bind_sender(sent.clone());
+    Rig { ops, clock, sent }
+}
+
+impl Rig {
+    fn after_shadow(&self) {
+        self.clock.fetch_add(8 * DAY_MS, Ordering::SeqCst);
+    }
+
+    fn sends(&self) -> usize {
+        self.sent.0.load(Ordering::SeqCst)
+    }
+}
+
+fn agent_caller() -> Caller {
+    Caller {
+        tier: Tier::Agent,
+        client: ClientKind::Node,
+        peer: None,
+        pid: Some(7),
+    }
+}
+
+fn mail(run: &str) -> Value {
+    json!({
+        "bot": "assistant",
+        "run": run,
+        "tool": "gmail.send",
+        "class": "send",
+        "target": "ann@example.com",
+        "plan": "Answer Ann with the time.",
+        "chat": "c1",
+        "writer": "claude-sonnet",
+        "payload": {"kind": "mail", "to": ["ann@example.com"], "subject": "Hi", "body": "At 3."},
+    })
+}
+
+fn propose(r: &Rig, caller: &Caller, args: &Value) -> Value {
+    r.ops
+        .call(caller, ops::BOTS_ACTION_PROPOSE, args)
+        .expect("propose")
+}
+
+#[test]
+fn an_agent_cannot_call_bots_action_decide() {
+    let d = root();
+    let r = rig(&d.0);
+    assert_eq!(r.ops.spec(ops::BOTS_ACTION_DECIDE), Some(OpSpec::APP));
+    r.after_shadow();
+    let id = propose(&r, &app(), &mail("run-1"))["action"]["id"]
+        .as_str()
+        .expect("id")
+        .to_string();
+    let e = r
+        .ops
+        .call(
+            &agent_caller(),
+            ops::BOTS_ACTION_DECIDE,
+            &json!({"bot": "assistant", "id": id, "answer": "allow_once"}),
+        )
+        .expect_err("agent");
+    assert_eq!(reason(&e), Some("user_only"));
+    assert_eq!(r.sends(), 0);
+}
+
+#[test]
+fn an_agent_started_send_is_a_draft_and_never_sent() {
+    let d = root();
+    let r = rig(&d.0);
+    r.after_shadow();
+    let out = propose(&r, &agent_caller(), &mail("run-1"));
+    assert_eq!(out["action"]["state"], "draft");
+    assert_eq!(out["action"]["initiator"], "agent");
+    assert!(out["action"].get("payload").is_none());
+    let mut m = mail("run-2");
+    m["initiator"] = json!("routine");
+    let routine = propose(&r, &app(), &m);
+    assert_eq!(routine["action"]["state"], "draft");
+    assert_eq!(routine["action"]["why"], "unwatched");
+    assert_eq!(r.sends(), 0);
+}
+
+#[test]
+fn the_shadow_week_makes_an_owner_send_a_draft() {
+    let d = root();
+    let r = rig(&d.0);
+    let out = propose(&r, &app(), &mail("run-1"));
+    assert_eq!(out["action"]["state"], "draft");
+    assert_eq!(out["action"]["why"], "shadow");
+    assert_eq!(out["action"]["level"], "watch");
+}
+
+#[test]
+fn an_allowed_card_sends_once_and_a_replay_sends_nothing() {
+    let d = root();
+    let r = rig(&d.0);
+    r.after_shadow();
+    let out = propose(&r, &app(), &mail("run-1"));
+    assert_eq!(out["action"]["state"], "pending");
+    assert_eq!(out["action"]["payload"]["subject"], "Hi");
+    let id = out["action"]["id"].as_str().expect("id").to_string();
+    let decided = r
+        .ops
+        .call(
+            &app(),
+            ops::BOTS_ACTION_DECIDE,
+            &json!({"bot": "assistant", "id": id, "answer": "allow_once"}),
+        )
+        .expect("decide");
+    assert_eq!(decided["action"]["state"], "sent");
+    let again = propose(&r, &app(), &mail("run-1"));
+    assert_eq!(again["replayed"], true);
+    assert_eq!(again["action"]["id"], json!(id));
+    let twice = r
+        .ops
+        .call(
+            &app(),
+            ops::BOTS_ACTION_DECIDE,
+            &json!({"bot": "assistant", "id": id, "answer": "allow_once"}),
+        )
+        .expect_err("closed");
+    assert_eq!(reason(&twice), Some("not_open"));
+    assert_eq!(r.sends(), 1);
+}
+
+#[test]
+fn a_timed_out_card_leaves_a_draft_in_the_list() {
+    let d = root();
+    let r = rig(&d.0);
+    r.after_shadow();
+    propose(&r, &app(), &mail("run-1"));
+    r.clock.fetch_add(CARD_TIMEOUT_MS, Ordering::SeqCst);
+    let listed = r
+        .ops
+        .call(
+            &app(),
+            ops::BOTS_ACTIONS,
+            &json!({"bot": "assistant", "pending": true}),
+        )
+        .expect("list");
+    let a = &listed["actions"][0];
+    assert_eq!(a["state"], "draft");
+    assert_eq!(a["why"], "timed_out");
+    assert_eq!(a["payload"]["body"], "At 3.");
+    assert_eq!(r.sends(), 0);
+}
+
+#[test]
+fn three_denials_in_a_row_pause_the_bot() {
+    let d = root();
+    let r = rig(&d.0);
+    r.after_shadow();
+    let mut last = Value::Null;
+    for i in 0..3 {
+        let id = propose(&r, &app(), &mail(&format!("run-{i}")))["action"]["id"]
+            .as_str()
+            .expect("id")
+            .to_string();
+        last = r
+            .ops
+            .call(
+                &app(),
+                ops::BOTS_ACTION_DECIDE,
+                &json!({"bot": "assistant", "id": id, "answer": "deny"}),
+            )
+            .expect("deny");
+    }
+    assert_eq!(last["paused"], true);
+    let e = r
+        .ops
+        .call(&app(), ops::BOTS_ACTION_PROPOSE, &mail("run-9"))
+        .expect_err("paused");
+    assert_eq!(reason(&e), Some("bot_paused"));
+}
+
+#[test]
+fn an_always_grant_sends_the_next_matching_owner_send_without_a_card() {
+    let d = root();
+    let r = rig(&d.0);
+    r.after_shadow();
+    let id = propose(&r, &app(), &mail("run-1"))["action"]["id"]
+        .as_str()
+        .expect("id")
+        .to_string();
+    let too_long = r
+        .ops
+        .call(
+            &app(),
+            ops::BOTS_ACTION_DECIDE,
+            &json!({"bot": "assistant", "id": id, "answer": "always", "target": "*@example.com", "days": 30}),
+        )
+        .expect_err("days");
+    assert!(too_long.message.contains("bots.action.decide"));
+    let decided = r
+        .ops
+        .call(
+            &app(),
+            ops::BOTS_ACTION_DECIDE,
+            &json!({"bot": "assistant", "id": id, "answer": "always", "target": "*@example.com", "days": 7}),
+        )
+        .expect("always");
+    let grant = decided["grant"]["id"].as_str().expect("grant").to_string();
+    let next = propose(&r, &app(), &mail("run-2"));
+    assert_eq!(next["action"]["state"], "sent");
+    assert_eq!(next["action"]["grant"], json!(grant));
+    let agent_next = propose(&r, &agent_caller(), &mail("run-3"));
+    assert_eq!(agent_next["action"]["state"], "draft");
+    r.ops
+        .call(
+            &agent_caller(),
+            ops::BOTS_ACTION_GRANT_REVOKE,
+            &json!({"bot": "assistant", "id": grant}),
+        )
+        .expect("revoke");
+    let after = propose(&r, &app(), &mail("run-4"));
+    assert_eq!(after["action"]["state"], "pending");
+    assert_eq!(r.sends(), 2);
+}
+
+#[test]
+fn a_judge_of_the_writers_family_is_dropped_and_never_approves() {
+    let d = root();
+    let r = rig(&d.0);
+    r.ops.bind_judge(Arc::new(|a: &Action| {
+        let judge = if a.run == "run-same" {
+            "claude-opus"
+        } else {
+            "gpt-6"
+        };
+        Some(Verdict {
+            judge: judge.into(),
+            family: "x".into(),
+            issues: 2,
+            notes: vec![],
+        })
+    }));
+    let routine = |run: &str| {
+        let mut m = mail(run);
+        m["initiator"] = json!("routine");
+        m
+    };
+    let same = propose(&r, &app(), &routine("run-same"));
+    assert_eq!(same["action"]["judged"], false);
+    assert_eq!(same["action"]["state"], "draft");
+    let other = propose(&r, &app(), &routine("run-other"));
+    assert_eq!(other["action"]["judged"], true);
+    assert_eq!(other["action"]["verdict"]["issues"], 2);
+    assert_eq!(other["action"]["state"], "draft");
+    assert_eq!(r.sends(), 0);
+}
+
+#[test]
+fn a_send_with_no_plan_is_refused() {
+    let d = root();
+    let r = rig(&d.0);
+    let mut m = mail("run-1");
+    m["plan"] = json!("");
+    let e = r
+        .ops
+        .call(&app(), ops::BOTS_ACTION_PROPOSE, &m)
+        .expect_err("plan");
+    assert_eq!(reason(&e), Some("plan_needed"));
+}

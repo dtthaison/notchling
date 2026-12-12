@@ -75,6 +75,7 @@ const READS_BY_AGENTS: &[&str] = &[
     ops::BOTS_MEDIA_THUMB,
     ops::BOTS_GENERATORS,
     ops::BOTS_PAGES,
+    ops::BOTS_ACTIONS,
     ops::BOTS_MEMORY_SEARCH,
     ops::BOTS_MEMORY_NOTES,
     ops::BOTS_SKILLS,
@@ -157,6 +158,7 @@ const OWN_QUIET: &[&str] = &[
     ops::BOTS_MEDIA_THUMB,
     ops::BOTS_GENERATORS,
     ops::BOTS_PAGES,
+    ops::BOTS_ACTIONS,
     ops::BOTS_MEMORY_SEARCH,
     ops::BOTS_MEMORY_NOTES,
     ops::BOTS_SKILLS,
@@ -193,6 +195,9 @@ const OWN_QUIET: &[&str] = &[
 ];
 
 const NEVER_QUIET: &[&str] = &[
+    ops::BOTS_ACTION_PROPOSE,
+    ops::BOTS_ACTION_DECIDE,
+    ops::BOTS_ACTION_GRANT_REVOKE,
     ops::BOTS_MEDIA_PIN,
     ops::BOTS_MEDIA_REMOVE,
     ops::BOTS_PAGE_REMOVE,

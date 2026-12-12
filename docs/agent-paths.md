@@ -196,6 +196,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot media pin|unpin <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.media.pin` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot media remove <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.media.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot generators <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.generators` (agent) | none | 0 1 2 3 4 |
+| `notchling bot actions <bot> [--pending] [--org <organization>] [--json] [--socket <path>]` | `bots.actions` (agent) | none | 0 1 2 3 4 |
+| `notchling bot action propose <bot> --run <id> --tool <name> --class <class> --target <text> --payload-file <file> [--plan <text>] [--chat <id>] [--tainted] [--private] [--org <organization>] [--json] [--socket <path>]` | `bots.action.propose` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot action revoke <bot> <grant> [--org <organization>] [--json] [--socket <path>]` | `bots.action.grant.revoke` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot media add <bot> --file <path> [--caption <text>] [--org <organization>] [--json] [--socket <path>]` | `bots.media.put` (app, acts) | none | 0 1 2 3 4 |
 | `notchling bot pages <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.pages` (agent) | none | 0 1 2 3 4 |
 | `notchling bot page make <bot> --title <text> [--body-file <file>] [--media <id,id>] [--org <organization>] [--json] [--socket <path>]` | `bots.page.make` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
@@ -310,6 +313,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `bots.memory.apply` | Change a bot's memory | The owner decides a bot's soul, memory and resume. |
 | `bots.skill.install` | Give a bot a skill | The owner decides a bot's soul, memory and resume. |
 | `bots.memory.undo` | Undo a bot's memory change | The owner decides a bot's soul, memory and resume. |
+| `bots.action.decide` | Answer a bot's action card | The owner decides a bot's soul, memory and resume. |
 | `github.app.create` | Create the organization's GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `github.app.create.paste` | Finish creating the GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `github.app.link` | Use an existing GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
