@@ -69,6 +69,14 @@ class Deadline(Exception):
     pass
 
 
+class Stopped(Exception):
+    pass
+
+
+def on_stop(signum, frame):
+    raise Stopped()
+
+
 @dataclass
 class Process:
     code: int
@@ -98,12 +106,14 @@ def run_process(argv, cwd, env, deadline, max_output=MAX_OUTPUT):
                     output.extend(block[:keep])
                     clipped |= len(block) > keep
             code = child.wait(timeout=max(0, deadline - time.monotonic()))
-        except (Deadline, subprocess.TimeoutExpired):
+        except (Deadline, subprocess.TimeoutExpired, Stopped) as error:
             try:
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
             child.wait(timeout=5)
+            if isinstance(error, Stopped):
+                raise
             raise Deadline() from None
         if clipped:
             output.extend(b"\n[output truncated]\n")
@@ -546,10 +556,11 @@ def main(argv=None):
         if args.prefetch is not None and args.job is None and name != "notchling-agent" and os.geteuid() != 0:
             print(prefetch(args.prefetch, CACHE_ROOT, home))
         elif args.job is not None and args.prefetch is None and name == "notchling-agent":
+            signal.signal(signal.SIGTERM, on_stop)
             run_job(args.job, DROP_ROOT, CACHE_ROOT, home)
         else:
             raise Refused("runner_error")
-    except (Refused, Deadline, OSError, ValueError, subprocess.SubprocessError) as error:
+    except (Refused, Deadline, Stopped, OSError, ValueError, subprocess.SubprocessError) as error:
         print(str(error) if isinstance(error, Refused) else "runner_error", file=sys.stderr)
         return 1
     return 0

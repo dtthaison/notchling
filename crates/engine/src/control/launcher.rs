@@ -357,9 +357,21 @@ impl Launcher for RealLauncher {
     }
 }
 
+const STOP_GRACE: Duration = Duration::from_secs(10);
+
 fn stop_group(child: &mut std::process::Child) {
     #[cfg(unix)]
     if let Ok(pid) = libc::pid_t::try_from(child.id()) {
+        unsafe {
+            libc::kill(-pid, libc::SIGTERM);
+        }
+        let start = std::time::Instant::now();
+        while start.elapsed() < STOP_GRACE {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         unsafe {
             libc::kill(-pid, libc::SIGKILL);
         }

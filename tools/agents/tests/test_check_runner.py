@@ -336,6 +336,32 @@ class ProcessTests(unittest.TestCase):
             with self.assertRaises(ProcessLookupError):
                 os.kill(pid, 0)
 
+    def test_a_stop_kills_the_whole_process_group_and_is_not_a_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pidfile = Path(tmp) / "pid"
+            script = f"/bin/sleep 60 & echo $! > {pidfile}; wait"
+            previous = signal.signal(signal.SIGALRM, runner.on_stop)
+            try:
+                signal.setitimer(signal.ITIMER_REAL, 0.5)
+                start = time.monotonic()
+                with self.assertRaises(runner.Stopped):
+                    runner.run_process(["/bin/sh", "-c", script], tmp,
+                                       {"PATH": "/bin:/usr/bin"}, time.monotonic() + 30)
+                self.assertLess(time.monotonic() - start, 10)
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, previous)
+            pid = int(pidfile.read_text())
+            end = time.monotonic() + 5
+            while time.monotonic() < end:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.05)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid, 0)
+
     def test_output_is_clipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = runner.run_process(
