@@ -38,6 +38,10 @@ impl Token {
         Zeroizing::new(STANDARD.encode(value.as_bytes()))
     }
 
+    pub fn reveal(&self) -> Zeroizing<String> {
+        self.0.clone()
+    }
+
     pub fn appears_in(&self, text: &str) -> bool {
         text.contains(self.0.as_str()) || text.contains(self.basic().as_str())
     }

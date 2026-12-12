@@ -316,6 +316,7 @@ pub mod github_app_receiver;
 pub mod github_app_vault;
 pub mod github_app_wiring;
 pub mod github_cli;
+pub mod github_read;
 pub mod github_watch;
 pub mod github_watch_inbox;
 pub mod grant_broker;

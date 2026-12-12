@@ -104,6 +104,21 @@ impl BotStore {
         Ok(row)
     }
 
+    pub fn project_for_repo(&self, repo: &str) -> Result<Option<ProjectRepo>, StoreError> {
+        let project: Option<String> = self
+            .lock()
+            .query_row(
+                "SELECT project FROM bot_projects WHERE lower(repo) = lower(?1) ORDER BY project LIMIT 1",
+                params![repo],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match project {
+            Some(project) => self.project_repo(&project),
+            None => Ok(None),
+        }
+    }
+
     pub fn poll(&self, bot: &str, project: &str) -> Result<Poll, StoreError> {
         let db = self.lock();
         let row = db

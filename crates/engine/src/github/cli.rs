@@ -111,8 +111,16 @@ impl GhTransport {
     }
 
     fn call(&self, argv: Vec<String>) -> Result<Response, Error> {
+        self.call_as(argv, None)
+    }
+
+    fn call_as(&self, argv: Vec<String>, token: Option<&str>) -> Result<Response, Error> {
         let mut call = Call::new(argv, self.timeout);
         call.env = self.env.clone();
+        if let Some(token) = token {
+            call.env.push(("GH_TOKEN".into(), token.to_string()));
+            call.env.push(("GH_HOST".into(), "github.com".into()));
+        }
         let result = self.runner.run(&call);
         match result.code {
             TIMED_OUT => return Err(Error::Timeout),
@@ -147,6 +155,22 @@ impl Transport for GhTransport {
             return Err(Error::Invalid("the query is not read-only"));
         }
         self.call(self.graphql_argv(request))
+    }
+}
+
+impl GhTransport {
+    pub fn get_as(&self, request: &Request, token: Option<&str>) -> Result<Response, Error> {
+        if request.path.starts_with('-') || request.path.starts_with('/') {
+            return Err(Error::Invalid("path"));
+        }
+        self.call_as(self.argv(request), token)
+    }
+
+    pub fn graphql_as(&self, request: &GraphQl, token: Option<&str>) -> Result<Response, Error> {
+        if !request.read_only() {
+            return Err(Error::Invalid("the query is not read-only"));
+        }
+        self.call_as(self.graphql_argv(request), token)
     }
 }
 

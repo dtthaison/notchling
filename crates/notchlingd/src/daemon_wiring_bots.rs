@@ -58,7 +58,7 @@ use notchling_engine::consent::PLAN;
 use notchling_engine::control::launcher::claude_path;
 use notchling_engine::control::RealLauncher;
 use notchling_engine::github::write::{AppClient, Https};
-use notchling_engine::github::{GhCli, GitHub};
+use notchling_engine::github::{AppRead, GhCli, GitHub};
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::organizations::Organizations;
 use notchling_platform::paths::Os;
@@ -93,6 +93,7 @@ fn hook_command() -> String {
     notchling_engine::install::hook_command(&binary, Os::current())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn recipes(
     layout: &Layout,
     wired: &Wired,
@@ -101,6 +102,7 @@ pub fn recipes(
     worktrees: Arc<BotWorktrees>,
     builders: Option<BuilderEdges>,
     replay: &OnceLock<ReplayBuilder>,
+    reads: Arc<dyn GitHub>,
 ) -> Recipes {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -112,13 +114,13 @@ pub fn recipes(
     let work_dir = std::env::temp_dir().join("notchling-bots-review");
     let reviewer = Arc::new(RealReviewer::new(folders, work_dir));
     let heads = ReviewHeads::new(
-        Arc::new(GhCli::gh()),
+        reads.clone(),
         reviewer.clone(),
         Arc::new(OutputStore::new(&layout.data_dir)),
     )
     .with_notices(Arc::new(InboxSetup::new(wired.inbox.clone())));
     let digest = ReviewDigest::new(Arc::new(InboxDigest::new(wired.inbox.clone())));
-    let github: Arc<dyn GitHub> = Arc::new(GhCli::gh());
+    let github: Arc<dyn GitHub> = reads;
     let session = Arc::new(ClaudePlanSession::new(
         Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
             &real_home,
@@ -190,7 +192,7 @@ pub fn recipes(
     bots_build_wire::with_builders(recipes, &parts)
 }
 
-fn build_verifier(store: &Arc<BotStore>, layout: &Layout) -> Arc<Verifier> {
+fn build_verifier(store: &Arc<BotStore>, layout: &Layout, reads: Arc<dyn GitHub>) -> Arc<Verifier> {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
         layout,
@@ -204,7 +206,7 @@ fn build_verifier(store: &Arc<BotStore>, layout: &Layout) -> Arc<Verifier> {
     ));
     Verifier::new(
         store.clone(),
-        Arc::new(GhCli::gh()),
+        reads,
         judge,
         Arc::new(NoReproducer),
         verify_spawn(),
@@ -217,6 +219,7 @@ fn github_watch(
     verifier: &Arc<Verifier>,
     wired: &Wired,
     layout: &Layout,
+    reads: Arc<dyn GitHub>,
 ) -> Arc<GithubWatch> {
     let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
     let home = layout.home();
@@ -225,7 +228,7 @@ fn github_watch(
     }));
     GithubWatch::new(
         store.clone(),
-        Arc::new(GhCli::gh()),
+        reads,
         verifier.clone(),
         Arc::new(InboxWatchNotices::new(wired.inbox.clone())),
     )
@@ -267,14 +270,28 @@ pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCard
     Arc::new(RealPlanCards::new(wired.consent.clone()))
 }
 
-fn bot_proposer(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn Proposer> {
+fn app_ids(store: &Arc<BotStore>, layout: &Layout) -> AppIds {
     let lookup = store.clone();
     let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
     let home = layout.home();
-    let app_ids: AppIds = Arc::new(move |project| {
+    Arc::new(move |project| {
         let row = lookup.project_repo(project).ok().flatten()?;
         github_app_wiring::app_for(&orgs, &home, Path::new(&row.root), &row.repo)
-    });
+    })
+}
+
+fn app_reads(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn GitHub> {
+    let tokens = crate::github_read::AppReadTokens::new(
+        store.clone(),
+        app_ids(store, layout),
+        Arc::new(VaultKeys::new(wired.vault.clone(), app_ids(store, layout))),
+        Arc::new(Https),
+    );
+    Arc::new(AppRead::app(Arc::new(tokens)))
+}
+
+fn bot_proposer(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn Proposer> {
+    let app_ids = app_ids(store, layout);
     Arc::new(BotProposer::new(
         AppClient::new(Arc::new(Https)),
         Arc::new(VaultKeys::new(wired.vault.clone(), app_ids)),
@@ -285,13 +302,7 @@ fn bot_proposer(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dy
 fn real_publish(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Option<Arc<RealPublish>> {
     let root = layout.data_dir.join("bots").join("publish");
     std::fs::create_dir_all(&root).ok()?;
-    let lookup = store.clone();
-    let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
-    let home = layout.home();
-    let app_ids: AppIds = Arc::new(move |project| {
-        let row = lookup.project_repo(project).ok().flatten()?;
-        github_app_wiring::app_for(&orgs, &home, Path::new(&row.root), &row.repo)
-    });
+    let app_ids = app_ids(store, layout);
     Some(Arc::new(RealPublish::new(
         store.clone(),
         AppClient::new(Arc::new(Https)),
@@ -433,6 +444,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         },
     });
     let replay_builder = OnceLock::new();
+    let reads = app_reads(&store, wired, layout);
     let made = BotsLoop::for_daemon(
         layout,
         store.clone(),
@@ -448,6 +460,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             worktrees.clone(),
             builders,
             &replay_builder,
+            reads.clone(),
         ),
         plan_cards,
     );
@@ -460,12 +473,12 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    let verifier = build_verifier(&store, layout);
+    let verifier = build_verifier(&store, layout, reads.clone());
     if let Some(bots) = &made {
         bots.add_sweep(merge_cards.clone());
         bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
         bots.add_sweep(gate_sweep);
-        bots.add_sweep(github_watch(&store, &verifier, wired, layout));
+        bots.add_sweep(github_watch(&store, &verifier, wired, layout, reads));
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
         bots.add_sweep(Arc::new(WorktreeSweep {
