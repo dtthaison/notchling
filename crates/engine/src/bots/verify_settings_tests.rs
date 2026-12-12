@@ -22,15 +22,19 @@ fn a_project_with_nothing_saved_asks_on_the_mac_with_the_default_caps() {
 #[test]
 fn settings_are_kept_per_project_and_bad_saved_json_reads_as_default() {
     let s = BotStore::in_memory_for_tests();
-    let mut next = VerifySettings::default();
-    next.post = Post::Auto;
-    next.reproduce_on = "m1".into();
+    let mut next = VerifySettings {
+        post: Post::Auto,
+        reproduce_on: "m1".into(),
+        ..VerifySettings::default()
+    };
     next.caps.insert("verdicts".into(), 5);
     s.put_verify_settings("p", &next).unwrap();
     assert_eq!(s.verify_settings("p").unwrap(), next);
     assert_eq!(s.verify_settings("q").unwrap(), VerifySettings::default());
-    let mut broken = VerifySettings::default();
-    broken.reproduce_on = "no spaces allowed".into();
+    let broken = VerifySettings {
+        reproduce_on: "no spaces allowed".into(),
+        ..VerifySettings::default()
+    };
     s.put_verify_settings("p", &broken).unwrap();
     assert_eq!(s.verify_settings("p").unwrap(), VerifySettings::default());
 }
