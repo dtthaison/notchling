@@ -16,11 +16,11 @@ use super::assistant_page::{
 };
 use super::assistant_view::AssistantView;
 
-fn section(title: &str, a: Appearance) -> Div {
+pub(super) fn section(title: &str, a: Appearance) -> Div {
     label(title, TypeRole::Section, Ink::TextFaint, a)
 }
 
-fn boxed(a: Appearance) -> Div {
+pub(super) fn boxed(a: Appearance) -> Div {
     card(a)
         .px(px(12.0))
         .py(px(10.0))
@@ -29,7 +29,7 @@ fn boxed(a: Appearance) -> Div {
         .gap(px(8.0))
 }
 
-fn wrap(text: &str, role: TypeRole, ink: Ink, a: Appearance) -> Div {
+pub(super) fn wrap(text: &str, role: TypeRole, ink: Ink, a: Appearance) -> Div {
     div()
         .flex_1()
         .min_w(px(0.0))
@@ -51,6 +51,7 @@ impl AssistantView {
             Tab::Skills => self.skills_tab(page, a, cx),
             Tab::Journal => self.journal_tab(page, a, cx),
             Tab::Media => self.media_tab(page, a, cx),
+            Tab::Actions => self.actions_tab(page, window, a, cx),
         }
     }
 

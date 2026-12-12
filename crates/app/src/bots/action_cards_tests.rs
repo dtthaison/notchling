@@ -1,0 +1,118 @@
+use serde_json::json;
+
+use super::action_cards::*;
+use super::assistant::BotRow;
+
+fn bot() -> BotRow {
+    BotRow {
+        bot: "assistant".into(),
+        organization: "personal".into(),
+        ..BotRow::default()
+    }
+}
+
+fn listed() -> Approvals {
+    approvals(&json!({"actions": [
+        {"id": "a1", "tool": "gmail.send", "class": "send", "state": "pending",
+         "initiator": "owner", "target": "ann@example.com", "chat": "c1", "plan": "Reply.",
+         "tainted": true, "private": true,
+         "payload": {"kind": "mail", "to": ["ann@example.com"], "cc": ["bo@example.com"],
+                     "subject": "Hi", "body": "At 3."}},
+        {"id": "a2", "tool": "notion.rows", "class": "send", "state": "draft",
+         "initiator": "routine", "why": "timed_out", "target": "notion:tasks",
+         "judged": true, "verdict": {"issues": 2},
+         "payload": {"kind": "table", "columns": ["Task", "Due"], "rows": [["Pay", "Mon"]]}},
+        {"id": "a3", "tool": "drive.delete", "class": "destroy", "state": "draft",
+         "initiator": "agent", "why": "unwatched", "target": "file-1", "summary": {"kind": "text"}},
+        {"id": "a4", "tool": "gmail.send", "class": "send", "state": "sent",
+         "initiator": "owner", "target": "x@example.com",
+         "payload": {"kind": "text", "text": "done"}},
+    ], "grants": [{"id": "g1", "tool": "gmail.send", "class": "send",
+                   "target": "*@example.com", "until": 5}]}))
+}
+
+#[test]
+fn a_mail_shows_as_a_mail_and_triage_as_a_table() {
+    let a = listed();
+    assert_eq!(
+        a.cards[0].shown,
+        Shown::Mail {
+            to: vec!["ann@example.com".into()],
+            cc: vec!["bo@example.com".into()],
+            subject: "Hi".into(),
+            body: "At 3.".into(),
+        }
+    );
+    assert_eq!(
+        a.cards[1].shown,
+        Shown::Table {
+            columns: vec!["Task".into(), "Due".into()],
+            rows: vec![vec!["Pay".into(), "Mon".into()]],
+        }
+    );
+    assert_eq!(a.cards[2].shown, Shown::Hidden);
+    assert_eq!(a.grants[0].target, "*@example.com");
+}
+
+#[test]
+fn the_buttons_follow_the_class_the_chat_and_the_payload() {
+    let a = listed();
+    assert_eq!(
+        answers(&a.cards[0]),
+        vec![
+            Answer::AllowOnce,
+            Answer::AllowChat,
+            Answer::Always,
+            Answer::Edit,
+            Answer::Deny
+        ]
+    );
+    assert_eq!(
+        answers(&a.cards[1]),
+        vec![Answer::AllowOnce, Answer::Always, Answer::Deny]
+    );
+    assert_eq!(answers(&a.cards[2]), vec![Answer::AllowOnce, Answer::Deny]);
+    assert!(answers(&a.cards[3]).is_empty());
+}
+
+#[test]
+fn always_asks_for_the_domain_for_seven_days() {
+    let a = listed();
+    let r = decide_request(&bot(), &a.cards[0], Answer::Always, "");
+    assert_eq!(r.op, "bots.action.decide");
+    assert_eq!(r.args["target"], "*@example.com");
+    assert_eq!(r.args["days"], GRANT_DAYS);
+    assert_eq!(suggested_pattern("notion:tasks"), "notion:tasks");
+}
+
+#[test]
+fn an_edit_keeps_the_mail_and_changes_only_its_body() {
+    let a = listed();
+    let r = decide_request(&bot(), &a.cards[0], Answer::Edit, "At 4.");
+    assert_eq!(r.args["answer"], "edit");
+    assert_eq!(r.args["payload"]["to"][0], "ann@example.com");
+    assert_eq!(r.args["payload"]["subject"], "Hi");
+    assert_eq!(r.args["payload"]["body"], "At 4.");
+    assert!(edited_payload(&a.cards[0].shown, "  ").is_none());
+    assert!(edited_payload(&a.cards[1].shown, "x").is_none());
+}
+
+#[test]
+fn a_routine_draft_says_whether_it_was_judged() {
+    let a = listed();
+    assert!(judge_line(&a.cards[0]).is_none());
+    assert!(judge_line(&a.cards[1]).is_some_and(|l| l.contains('2')));
+    let mut b = a.cards[1].clone();
+    b.judged = false;
+    assert_eq!(
+        judge_line(&b).as_deref(),
+        Some(notchling_locale::bots::assistant_action_not_judged())
+    );
+    assert_eq!(meta(&a.cards[0]).len(), 3);
+}
+
+#[test]
+fn the_list_asks_for_open_actions_and_revoke_names_the_grant() {
+    assert_eq!(actions_request(&bot()).args["pending"], true);
+    assert_eq!(revoke_request(&bot(), "g1").args["id"], "g1");
+}

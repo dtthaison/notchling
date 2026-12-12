@@ -34,7 +34,8 @@ fn tabs_round_trip_and_read_from_messages() {
             "Memory",
             "Skills",
             "Journal",
-            "Media"
+            "Media",
+            "Actions"
         ]
     );
 }

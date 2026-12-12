@@ -285,3 +285,63 @@ bots-assistant-media-private = This item is private. Open it in Notchling.
 bots-assistant-recall-full = This bot's recall index is full.
 # Error when one bot run used all the memory searches it may make.
 bots-assistant-recall-cap = This run used all its memory searches.
+
+## Actions
+
+# Tab of the Assistant page that lists what the Assistant wants to send, delete or spend, and its drafts.
+bots-assistant-tab-actions = Actions
+# Shown on the Actions tab when nothing waits for an answer.
+bots-assistant-actions-empty = Nothing waits for you.
+# Section title above the standing grants on the Actions tab.
+bots-assistant-actions-grants = Standing Grants
+# Button: send this one action now.
+bots-assistant-action-allow-once = Allow Once
+# Button: allow this kind of action to this target for the rest of this chat (one day).
+bots-assistant-action-allow-chat = Allow in This Chat
+# Button: allow this kind of action to targets like this one for 7 days, without asking.
+bots-assistant-action-always = Always for This Target
+# Button: put the action's text in the box below to change it.
+bots-assistant-action-edit = Change Text
+# Button: save the changed text of an action.
+bots-assistant-action-save = Save Text
+# Button: refuse this action.
+bots-assistant-action-deny = Deny
+# Button: end a standing grant now.
+bots-assistant-action-revoke = Revoke
+# Headline of a card that sends something (a mail, a post).
+bots-assistant-action-class-send = Send
+# Headline of a card that deletes something.
+bots-assistant-action-class-destroy = Delete
+# Headline of a card that costs money.
+bots-assistant-action-class-spend = Spend
+# Headline of a card that makes a draft.
+bots-assistant-action-class-draft = Draft
+# Headline of any other card.
+bots-assistant-action-class-other = Action
+# State of a card: the owner hasn't answered yet.
+bots-assistant-action-waiting = Waits for you
+# State of a draft made in the bot's first week, when it only drafts.
+bots-assistant-action-draft-shadow = Draft: first week, drafts only
+# State of a draft whose card nobody answered in a day.
+bots-assistant-action-draft-timed-out = Draft: the card timed out
+# State of a draft from a routine or an agent, when nobody was watching.
+bots-assistant-action-draft-unwatched = Draft: nobody was watching
+# Pill: the run read outside text, such as a web page or a mail.
+bots-assistant-action-tainted = Read outside text
+# Pill: the run read private data.
+bots-assistant-action-private = Read private data
+# Field label of a mail on a card: who it goes to.
+bots-assistant-action-mail-to = To
+# Field label of a mail on a card: who gets a copy.
+bots-assistant-action-mail-cc = Cc
+# Field label of a mail on a card: its subject.
+bots-assistant-action-mail-subject = Subject
+# Label above the short plan the bot wrote before a send.
+bots-assistant-action-plan = Plan
+# Line on a routine draft: another model checked it. $count is how many issues it found.
+bots-assistant-action-judged = { $count ->
+    [one] Judge: 1 issue
+   *[other] Judge: { $count } issues
+}
+# Line on a routine draft that no other model checked.
+bots-assistant-action-not-judged = Not judged
