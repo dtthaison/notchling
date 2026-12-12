@@ -703,8 +703,8 @@ pub fn skills_models(shown: Shown) -> Option<(SkillsShown, ModelsShown)> {
     );
     let mut last = choice(
         "codex",
-        "gpt-6-astra",
-        Some("gpt-6-astra"),
+        "gpt-6.3-astra",
+        Some("gpt-6.3-astra"),
         "xhigh",
         "built_in",
     );

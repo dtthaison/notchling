@@ -72,6 +72,7 @@ fn rig_probing(tag: &str, on: bool, probe: Arc<dyn Probe + Send + Sync>) -> Rig 
         live: Arc::new(Vec::new),
         probe,
         codex_snapshot: None,
+        roles_file: None,
     };
     let switch = SwitchFlag::in_memory(crate::switches::INSTALL, INSTALL_OFF, on);
     let cost = Arc::new(CostProfileOps::new(service, switch.clone()));

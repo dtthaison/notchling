@@ -28,6 +28,7 @@ fn service(rig: &Rig) -> Service {
         live: Arc::new(Vec::new),
         probe: Arc::new(Fake::all()),
         codex_snapshot: None,
+        roles_file: None,
     }
 }
 

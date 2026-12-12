@@ -43,6 +43,7 @@ fn guarded(tag: &str) -> Rig {
         live: Arc::new(Vec::new),
         probe: Arc::new(Yes),
         codex_snapshot: None,
+        roles_file: None,
     };
     let cost =
         Arc::new(CostProfileOps::new(service, switch.clone()).with_after(guard_after(install)));

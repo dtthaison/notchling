@@ -40,7 +40,7 @@ fn the_table_reads_every_role_and_tool() {
     let p = balanced();
     assert_eq!(p.rows.len(), 7);
     assert_eq!(p.cell("code", 0).unwrap().text(), "sonnet high");
-    assert_eq!(p.cell("judge", 1).unwrap().text(), "gpt-6-astra xhigh");
+    assert_eq!(p.cell("judge", 1).unwrap().text(), "gpt-6.3-astra xhigh");
     assert_eq!(p.cell("image", 1).unwrap().text(), "- low");
     assert!(p.cell("image", 0).is_none());
     assert!(p.cell("review", 1).is_none());

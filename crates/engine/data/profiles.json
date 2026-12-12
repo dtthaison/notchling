@@ -12,8 +12,8 @@
         "read": { "claude": "haiku low", "codex": "gpt-6-luna low", "agy": "gemini-4-hydrogen low" },
         "code": { "claude": "sonnet medium", "codex": "gpt-6-luna medium", "agy": "gemini-4-hydrogen medium" },
         "fix": { "claude": "sonnet high", "codex": "gpt-6-sol medium", "agy": "gemini-4-hydrogen high" },
-        "judge": { "claude": "opus high", "codex": "gpt-6-astra high", "agy": "gemini-4-argon high" },
-        "hardest": { "claude": "opus xhigh", "codex": "gpt-6-astra xhigh", "agy": "gemini-4-argon high" },
+        "judge": { "claude": "opus high", "codex": "gpt-6.3-astra high", "agy": "gemini-4-argon high" },
+        "hardest": { "claude": "opus xhigh", "codex": "gpt-6.3-astra xhigh", "agy": "gemini-4-argon high" },
         "review": { "claude": "sonnet high", "agy": "gemini-4-hydrogen high" },
         "image": { "codex": "- low", "agy": "- low" }
       },
@@ -34,8 +34,8 @@
         "read": { "claude": "haiku medium", "codex": "gpt-6-luna medium", "agy": "gemini-4-hydrogen low" },
         "code": { "claude": "sonnet high", "codex": "gpt-6-sol medium", "agy": "gemini-4-hydrogen medium" },
         "fix": { "claude": "sonnet xhigh", "codex": "gpt-6-sol high", "agy": "gemini-4-hydrogen high" },
-        "judge": { "claude": "opus xhigh", "codex": "gpt-6-astra xhigh", "agy": "gemini-4-argon high" },
-        "hardest": { "claude": "fable xhigh", "codex": "gpt-6-astra xhigh", "agy": "gemini-4-argon xhigh" },
+        "judge": { "claude": "opus xhigh", "codex": "gpt-6.3-astra xhigh", "agy": "gemini-4-argon high" },
+        "hardest": { "claude": "fable xhigh", "codex": "gpt-6.3-astra xhigh", "agy": "gemini-4-argon xhigh" },
         "review": { "claude": "sonnet high", "agy": "gemini-4-hydrogen high" },
         "image": { "codex": "- low", "agy": "- low" }
       },
@@ -55,10 +55,10 @@
       "cells": {
         "read": { "claude": "sonnet medium", "codex": "gpt-6-sol medium", "agy": "gemini-4-hydrogen medium" },
         "code": { "claude": "sonnet xhigh", "codex": "gpt-6-sol high", "agy": "gemini-4-hydrogen high" },
-        "fix": { "claude": "opus high", "codex": "gpt-6-astra high", "agy": "gemini-4-hydrogen xhigh" },
-        "judge": { "claude": "opus xhigh", "codex": "gpt-6-astra xhigh", "agy": "gemini-4-argon xhigh" },
-        "hardest": { "claude": "fable xhigh", "codex": "gpt-6-astra xhigh", "agy": "gemini-4-argon xhigh" },
-        "review": { "claude": "sonnet high", "codex": "gpt-6-astra high", "agy": "gemini-4-hydrogen high" },
+        "fix": { "claude": "opus high", "codex": "gpt-6.3-astra high", "agy": "gemini-4-hydrogen xhigh" },
+        "judge": { "claude": "opus xhigh", "codex": "gpt-6.3-astra xhigh", "agy": "gemini-4-argon xhigh" },
+        "hardest": { "claude": "fable xhigh", "codex": "gpt-6.3-astra xhigh", "agy": "gemini-4-argon xhigh" },
+        "review": { "claude": "sonnet high", "codex": "gpt-6.3-astra high", "agy": "gemini-4-hydrogen high" },
         "image": { "codex": "- medium", "agy": "- medium" }
       },
       "habits": {

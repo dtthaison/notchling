@@ -143,6 +143,26 @@ fn live_of(models: &[&str], hints: &[(&str, &str)], efforts: &[(&str, &[&str])])
 }
 
 #[test]
+fn a_suggestion_prints_the_marked_effort_and_names_the_replacement_effort() {
+    let roles = Roles::built_in();
+    let codex = live_of(
+        &["gpt-6.4-astra"],
+        &[],
+        &[("gpt-6.4-astra", &["medium", "high"])],
+    );
+    let agy = live_of(&[], &[], &[]);
+    let lines = suggestions(&roles, &codex, &agy);
+    assert!(
+        lines.iter().any(
+            |l| l.starts_with("review-final: codex gpt-6.3-astra at xhigh:")
+                && l.contains("using gpt-6.4-astra at high")
+                && l.ends_with("consider marking gpt-6.4-astra at high")
+        ),
+        "{lines:?}"
+    );
+}
+
+#[test]
 fn role_suggestions_name_a_gone_or_newer_model_and_change_nothing() {
     let roles = Roles::built_in();
     let before = roles.clone();
@@ -160,8 +180,9 @@ fn role_suggestions_name_a_gone_or_newer_model_and_change_nothing() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("review-final: codex gpt-6-astra")
-                && l.contains("newer in family: gpt-6.2-astra")),
+            .any(|l| l.starts_with("review-final: codex gpt-6.3-astra")
+                && l.contains("is not listed by this Codex yet; using gpt-6.2-astra")
+                && !l.contains("consider marking")),
         "{lines:?}"
     );
     assert_eq!(roles, before, "the roles are never rewritten");

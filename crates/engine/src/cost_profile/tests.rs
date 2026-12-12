@@ -220,6 +220,216 @@ mod model_tests {
     }
 
     #[test]
+    fn astra_profile_uses_the_newest_available_version_and_supported_effort() {
+        for (version, effort) in [("6.2", "xhigh"), ("6.3", "xhigh"), ("6.2", "high")] {
+            let model = format!("gpt-{version}-astra");
+            let mut have = avail();
+            have.codex = Some(vec![
+                Offer {
+                    id: "gpt-6-astra".into(),
+                    efforts: vec![],
+                },
+                Offer {
+                    id: model.clone(),
+                    efforts: vec!["ultra".into(), effort.into(), "medium".into()],
+                },
+            ]);
+            for role in [Role::Judge, Role::Hardest] {
+                let pick = resolve(&Profile::default(), role, Tool::Codex, &have).expect("cell");
+                assert_eq!(pick.text(), format!("{model} {effort}"));
+            }
+        }
+    }
+
+    fn codex_offers(models: &[(&str, &[&str])]) -> Available {
+        let mut have = avail();
+        have.codex = Some(
+            models
+                .iter()
+                .map(|(id, efforts)| Offer {
+                    id: (*id).into(),
+                    efforts: efforts.iter().map(|e| (*e).into()).collect(),
+                })
+                .collect(),
+        );
+        have
+    }
+
+    #[test]
+    fn no_astra_listed_keeps_the_marked_model_and_never_borrows_another_family() {
+        let have = codex_offers(&[("gpt-6-luna", &["xhigh"]), ("gpt-6.2-sol", &["xhigh"])]);
+        let pick = resolve(&Profile::default(), Role::Judge, Tool::Codex, &have).expect("cell");
+        assert_eq!(pick.text(), "gpt-6.3-astra xhigh");
+        assert!(pick.notes.iter().any(|n| n.code == "model-missing"));
+    }
+
+    #[test]
+    fn a_family_member_without_a_supported_lower_effort_is_skipped() {
+        let have = codex_offers(&[
+            ("gpt-6-astra", &["medium", "xhigh"]),
+            ("gpt-6.2-astra", &["ultra"]),
+        ]);
+        let pick = resolve(&Profile::default(), Role::Judge, Tool::Codex, &have).expect("cell");
+        assert_eq!(pick.text(), "gpt-6-astra xhigh");
+    }
+
+    #[test]
+    fn an_astra_mini_never_stands_in_for_astra() {
+        let have = codex_offers(&[("gpt-6-astra", &[]), ("gpt-6.3-astra-mini", &["xhigh"])]);
+        let pick = resolve(&Profile::default(), Role::Hardest, Tool::Codex, &have).expect("cell");
+        assert_eq!(pick.text(), "gpt-6-astra xhigh");
+    }
+
+    #[test]
+    fn a_listed_astra_without_xhigh_drops_to_its_nearest_lower_effort() {
+        let have = codex_offers(&[("gpt-6.3-astra", &["medium", "high"])]);
+        let pick = resolve(&Profile::default(), Role::Judge, Tool::Codex, &have).expect("cell");
+        assert_eq!(pick.text(), "gpt-6.3-astra high");
+        assert!(pick.notes.iter().any(|n| n.code == "effort-clamped"));
+    }
+
+    #[test]
+    fn persistent_falls_back_to_ultra_when_the_replacement_lacks_it() {
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Code, Tool::Codex),
+            Cell::new("gpt-6.3-astra", "persistent"),
+        );
+        let mut have = avail();
+        have.codex = Some(vec![Offer {
+            id: "gpt-6.2-astra".into(),
+            efforts: vec!["low".into(), "ultra".into()],
+        }]);
+        let pick = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
+        assert_eq!(pick.text(), "gpt-6.2-astra ultra");
+    }
+
+    fn offer(id: &str, efforts: &[&str]) -> Offer {
+        Offer {
+            id: id.into(),
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_user_not_for_written_for_a_role_view_name_applies_to_the_cost_profile() {
+        use crate::catalog::roles::Roles;
+        let root = json!({"codex": {"not_for": [
+            {"match": "gpt-6.3-astra", "roles": ["review-final"]}
+        ]}});
+        let mut have = avail().with_roles(Roles::parse(&root));
+        have.codex = Some(vec![
+            offer("gpt-6.3-astra", &["xhigh"]),
+            offer("gpt-6.2-astra", &["xhigh"]),
+        ]);
+        let p = Profile::default();
+        for role in [Role::Judge, Role::Hardest] {
+            let r = resolve(&p, role, Tool::Codex, &have).expect("cell");
+            assert_eq!(r.model.as_deref(), Some("gpt-6.2-astra"), "{role:?}");
+        }
+        let mut plain = avail();
+        plain.codex = have.codex.clone();
+        let r = resolve(&p, Role::Judge, Tool::Codex, &plain).expect("cell");
+        assert_eq!(r.model.as_deref(), Some("gpt-6.3-astra"));
+        let code = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
+        let baseline = resolve(&p, Role::Code, Tool::Codex, &plain).expect("cell");
+        assert_eq!(code.model, baseline.model);
+    }
+
+    #[test]
+    fn a_user_override_lifting_a_not_for_applies_to_the_cost_profile() {
+        use crate::catalog::roles::Roles;
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Judge, Tool::Codex),
+            Cell::new("gpt-6.3-astra", "ultra"),
+        );
+        let root = json!({"codex": {"not_for": [
+            {"effort": "ultra", "roles": ["review-final"]}
+        ]}});
+        let mut have = avail().with_roles(Roles::parse(&root));
+        have.codex = Some(vec![offer("gpt-6.3-astra", &["ultra", "high"])]);
+        let before = resolve(&p, Role::Judge, Tool::Codex, &have).expect("cell");
+        assert!(before.notes.iter().any(|n| n.code == "model-missing"));
+        have = have.with_roles(Roles::parse(&json!({})));
+        let after = resolve(&p, Role::Judge, Tool::Codex, &have).expect("cell");
+        assert_eq!(after.effort, "ultra");
+        assert!(after.notes.is_empty());
+    }
+
+    #[test]
+    fn antigravity_keeps_the_lowest_offered_effort_when_nothing_is_lower() {
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Code, Tool::Antigravity),
+            Cell::new("gemini-4-carbon", "low"),
+        );
+        let mut have = avail();
+        have.agy = Some(vec![offer("gemini-4-carbon", &["high", "xhigh"])]);
+        let r = resolve(&p, Role::Code, Tool::Antigravity, &have).expect("cell");
+        assert_eq!(r.model.as_deref(), Some("gemini-4-carbon"));
+        assert_eq!(r.effort, "high");
+        assert!(r.notes.iter().any(|n| n.code == "effort-clamped"));
+        assert!(!r.notes.iter().any(|n| n.code == "model-missing"));
+    }
+
+    #[test]
+    fn provider_hints_decide_the_cost_profile_replacement() {
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Code, Tool::Codex),
+            Cell::new("gpt-6.3-astra", "high"),
+        );
+        let mut have = avail();
+        have.codex = Some(vec![
+            offer("gpt-6.2-astra", &["high"]),
+            offer("gpt-6.1-astra", &["high"]),
+        ]);
+        let r = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
+        assert_eq!(r.model.as_deref(), Some("gpt-6.2-astra"));
+        let have = have.with_codex_hints(vec![("gpt-6.3-astra".into(), "gpt-6.1-astra".into())]);
+        let r = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
+        assert_eq!(r.model.as_deref(), Some("gpt-6.1-astra"));
+    }
+
+    #[test]
+    fn a_listed_model_with_no_usable_replacement_keeps_its_model_and_says_the_effort() {
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Code, Tool::Codex),
+            Cell::new("gpt-6.3-astra", "xhigh"),
+        );
+        let mut have = avail();
+        have.codex = Some(vec![offer("gpt-6.3-astra", &["medium", "high"])]);
+        let r = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
+        assert_eq!(r.model.as_deref(), Some("gpt-6.3-astra"));
+        assert_eq!(r.effort, "high");
+        assert!(r.notes.iter().any(|n| n.code == "effort-clamped"));
+        assert!(!r.notes.iter().any(|n| n.code == "model-missing"));
+    }
+
+    #[test]
+    fn codex_is_decided_by_the_tool_and_not_the_gpt_prefix() {
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Code, Tool::Antigravity),
+            Cell::new("gpt-oss-120b", "high"),
+        );
+        p.picks.insert(
+            (Role::Code, Tool::Codex),
+            Cell::new("codex-mini-latest", "high"),
+        );
+        let mut have = avail();
+        have.agy = Some(vec![offer("gpt-oss-120b", &["medium"])]);
+        have.codex = Some(vec![offer("codex-mini-latest", &["medium"])]);
+        let agy = resolve(&p, Role::Code, Tool::Antigravity, &have).expect("cell");
+        let codex = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
+        assert_eq!(agy.effort, "medium");
+        assert_eq!(codex.effort, "medium");
+        assert_eq!(codex.model.as_deref(), Some("codex-mini-latest"));
+    }
+
+    #[test]
     fn codex_picks_follow_the_live_list_and_clamp_the_effort() {
         let offers = |ids: &[(&str, &[&str])]| {
             Some(
@@ -245,7 +455,8 @@ mod model_tests {
         assert!(r.notes.iter().any(|n| n.code == "effort-clamped"));
         have.codex = offers(&[("other-model", &[])]);
         let r = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
-        assert_eq!(r.model.as_deref(), Some("other-model"));
+        assert_eq!(r.model.as_deref(), Some("gpt-6-sol"));
+        assert!(r.notes.iter().any(|n| n.code == "model-missing"));
         have.codex = None;
         let r = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
         assert_eq!(r.model.as_deref(), Some("gpt-6-sol"));

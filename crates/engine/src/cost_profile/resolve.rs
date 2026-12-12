@@ -1,12 +1,22 @@
 use super::model::{Cell, Profile, Role, CLAUDE_EFFORTS, CLAUDE_FAMILIES};
 use super::presets::data;
+use crate::catalog::roles::Roles;
 use crate::catalog::Tool;
 use crate::catalog::{Catalog, LiveModel, Tier};
-use crate::delegate::family::{self, Newest};
+use crate::delegate::options::Tool as RunTool;
+use crate::delegate::role_models::{self, Live};
 use crate::tools::codex::models::Model as CodexModel;
 use std::collections::BTreeMap;
 
-const EFFORT_LADDER: [&str; 6] = ["low", "medium", "high", "xhigh", "max", "ultra"];
+const EFFORT_LADDER: [&str; 7] = [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+    "persistent",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
@@ -19,6 +29,8 @@ pub struct Available {
     pub claude: Option<BTreeMap<String, String>>,
     pub codex: Option<Vec<Offer>>,
     pub agy: Option<Vec<Offer>>,
+    pub roles: Roles,
+    pub codex_hints: Vec<(String, String)>,
 }
 
 pub fn claude_family(id: &str) -> Option<&str> {
@@ -49,7 +61,19 @@ impl Available {
             claude: Some(newest),
             codex: None,
             agy: None,
+            roles: Roles::built_in(),
+            codex_hints: Vec::new(),
         }
+    }
+
+    pub fn with_roles(mut self, roles: Roles) -> Available {
+        self.roles = roles;
+        self
+    }
+
+    pub fn with_codex_hints(mut self, hints: Vec<(String, String)>) -> Available {
+        self.codex_hints = hints;
+        self
     }
 
     pub fn with_codex(mut self, models: &[CodexModel]) -> Available {
@@ -167,21 +191,54 @@ fn claude_cell(role: Role, cell: &Cell, avail: &Available) -> Resolved {
     }
 }
 
-fn clamp_effort(effort: &str, offered: &[String]) -> Option<String> {
-    if offered.is_empty() || offered.iter().any(|e| e == effort) {
-        return None;
-    }
-    let at = |e: &str| EFFORT_LADDER.iter().position(|x| *x == e).unwrap_or(0);
-    let want = at(effort);
-    offered
-        .iter()
-        .filter(|e| at(e) <= want)
-        .max_by_key(|e| at(e))
-        .or_else(|| offered.iter().min_by_key(|e| at(e)))
-        .cloned()
+fn effort_level(effort: &str) -> usize {
+    EFFORT_LADDER.iter().position(|e| *e == effort).unwrap_or(0)
 }
 
-fn other_cell(cell: &Cell, offers: &Option<Vec<Offer>>) -> Resolved {
+pub(crate) fn supported_effort<'a>(effort: &'a str, offered: &'a [String]) -> Option<&'a str> {
+    if offered.is_empty() || offered.iter().any(|e| e == effort) {
+        return Some(effort);
+    }
+    let want = effort_level(effort);
+    offered
+        .iter()
+        .filter(|e| effort_level(e) < want)
+        .max_by_key(|e| effort_level(e))
+        .map(String::as_str)
+}
+
+pub(crate) fn lowest_effort(offered: &[String]) -> Option<&str> {
+    offered
+        .iter()
+        .min_by_key(|e| effort_level(e))
+        .map(String::as_str)
+}
+
+fn view_role(role: Role) -> &'static str {
+    match role {
+        Role::Judge | Role::Hardest => "review-final",
+        other => other.name(),
+    }
+}
+
+fn offered_level(offer: &Offer, level: &str) -> String {
+    supported_effort(level, &offer.efforts)
+        .or_else(|| lowest_effort(&offer.efforts))
+        .unwrap_or(level)
+        .to_string()
+}
+
+fn other_cell(role: Role, tool: Tool, cell: &Cell, avail: &Available) -> Resolved {
+    let (offers, run_tool, roles_name, hints) = if tool == Tool::Codex {
+        (
+            &avail.codex,
+            RunTool::Codex,
+            "codex",
+            avail.codex_hints.clone(),
+        )
+    } else {
+        (&avail.agy, RunTool::Agy, "antigravity", Vec::new())
+    };
     let mut notes = Vec::new();
     let mut model = cell.model.clone();
     let mut effort = cell.effort.clone();
@@ -194,21 +251,52 @@ fn other_cell(cell: &Cell, offers: &Option<Vec<Offer>>) -> Resolved {
         };
     };
     if let Some(want) = model.clone() {
-        if !offers.iter().any(|o| o.id == want) {
-            let ids: Vec<String> = offers.iter().map(|o| o.id.clone()).collect();
-            let to = match family::newest(&want, &ids, |_| false) {
-                Newest::One(id, _) => Some(id.to_string()),
-                Newest::Nothing => ids.first().cloned(),
-            };
-            if let Some(to) = to {
-                notes.push(note("model-missing", format!("{want} -> {to}")));
+        let live = Live {
+            models: offers.iter().map(|o| o.id.clone()).collect(),
+            hints,
+            efforts: offers
+                .iter()
+                .map(|o| (o.id.clone(), o.efforts.clone()))
+                .collect(),
+        };
+        let (to, level, _) = role_models::resolve(
+            run_tool,
+            &want,
+            &effort,
+            view_role(role),
+            avail.roles.tool(roles_name),
+            &live,
+        );
+        match to {
+            Some(to) => {
+                let level = match offers.iter().find(|o| o.id == to) {
+                    Some(offer) if tool != Tool::Codex => offered_level(offer, &level),
+                    _ => level,
+                };
+                if to != want {
+                    notes.push(note("model-missing", format!("{want} -> {to}")));
+                }
+                if level != effort {
+                    notes.push(note("effort-clamped", format!("{effort} -> {level}")));
+                }
                 model = Some(to);
+                effort = level;
             }
-        }
-        if let Some(offer) = offers.iter().find(|o| Some(&o.id) == model.as_ref()) {
-            if let Some(to) = clamp_effort(&effort, &offer.efforts) {
-                notes.push(note("effort-clamped", format!("{effort} -> {to}")));
-                effort = to;
+            None => {
+                let kept = offers.iter().find(|o| o.id == want).and_then(|offer| {
+                    let level = offered_level(offer, &effort);
+                    let roles = avail.roles.tool(roles_name);
+                    (!roles.excluded(&want, &level, view_role(role))).then_some(level)
+                });
+                match kept {
+                    Some(level) => {
+                        if level != effort {
+                            notes.push(note("effort-clamped", format!("{effort} -> {level}")));
+                            effort = level;
+                        }
+                    }
+                    None => notes.push(note("model-missing", want)),
+                }
             }
         }
     }
@@ -228,8 +316,7 @@ pub fn resolve(profile: &Profile, role: Role, tool: Tool, avail: &Available) -> 
     let cell = profile.cell(role, tool)?;
     let mut resolved = match tool {
         Tool::Claude => claude_cell(role, &cell, avail),
-        Tool::Codex => other_cell(&cell, &avail.codex),
-        Tool::Antigravity => other_cell(&cell, &avail.agy),
+        Tool::Codex | Tool::Antigravity => other_cell(role, tool, &cell, avail),
         Tool::Notchling => return None,
     };
     resolved.own = own;
