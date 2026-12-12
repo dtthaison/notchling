@@ -201,7 +201,12 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(div().flex_1().child(editor_field(&editor, false, a)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(editor_field(&editor, false, a)),
+                    )
                     .child(
                         button(
                             "mcp-add",
@@ -210,8 +215,16 @@ impl SettingsView {
                             state,
                             a,
                         )
+                        .debug_selector(|| "mcp-add".to_owned())
                         .on_click(cx.listener(|this, _, _, cx| this.add_mcp(cx))),
-                    )
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
                     .child(
                         button(
                             "mcp-import",
@@ -220,20 +233,20 @@ impl SettingsView {
                             state,
                             a,
                         )
+                        .debug_selector(|| "mcp-import".to_owned())
                         .on_click(cx.listener(|this, _, _, cx| this.import_mcp(cx))),
-                    ),
-            )
-            .child(
-                div().child(
-                    button(
-                        "mcp-claude-add",
-                        t::settings::mcp_claude_add(),
-                        ButtonKind::Ghost,
-                        PartState::Rest,
-                        a,
                     )
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenMcpAdd))),
-                ),
+                    .child(
+                        button(
+                            "mcp-claude-add",
+                            t::settings::mcp_claude_add(),
+                            ButtonKind::Ghost,
+                            PartState::Rest,
+                            a,
+                        )
+                        .debug_selector(|| "mcp-claude-add".to_owned())
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenMcpAdd))),
+                    ),
             );
         if let Some((text, failed)) = &self.mcp.result {
             let ink = if *failed { Ink::Needs } else { Ink::TextFaint };
@@ -249,7 +262,13 @@ impl SettingsView {
                 Ink::TextFaint,
                 a,
             ))
-            .child(card(a).flex().flex_col().child(body))
+            .child(
+                card(a)
+                    .flex()
+                    .flex_col()
+                    .debug_selector(|| "mcp-card".to_owned())
+                    .child(body),
+            )
             .child(label(
                 t::settings::mcp_note(),
                 TypeRole::Meta,

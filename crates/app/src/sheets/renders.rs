@@ -19,7 +19,7 @@ use crate::accounts::menu::targets;
 use crate::accounts::renders::{snapshot, Shown as AccountsShown};
 use crate::cluster::model::ClusterModel;
 
-pub const VIEWS: [ViewSpec; 40] = [
+pub const VIEWS: [ViewSpec; 41] = [
     ViewSpec {
         name: "banner",
         size: (620.0, 260.0),
@@ -114,6 +114,11 @@ pub const VIEWS: [ViewSpec; 40] = [
         name: "settings-agents-codex",
         size: (620.0, 1100.0),
         about: "the Agents page's Codex tab: its network row and What Notchling Can Do for Codex (fixture data)",
+    },
+    ViewSpec {
+        name: "settings-agents-notchling",
+        size: (620.0, 1100.0),
+        about: "the Agents page's Notchling Agent tab: MCP Servers with the field, Add, Import from Claude Code and Add Claude Code MCP Server inside the card",
     },
     ViewSpec {
         name: "settings-agents-antigravity",
@@ -243,6 +248,7 @@ pub enum Shown {
     SettingsAgentsEmpty,
     SettingsAgentsDetached,
     SettingsAgentsCodex,
+    SettingsAgentsNotchling,
     SettingsAgentsAntigravity,
     SettingsAgentsClient,
     SettingsAgentsClientFailed,
@@ -287,6 +293,7 @@ pub fn shown(name: &str) -> Option<Shown> {
         "settings-agents-empty" => Shown::SettingsAgentsEmpty,
         "settings-agents-detached" => Shown::SettingsAgentsDetached,
         "settings-agents-codex" => Shown::SettingsAgentsCodex,
+        "settings-agents-notchling" => Shown::SettingsAgentsNotchling,
         "settings-agents-antigravity" => Shown::SettingsAgentsAntigravity,
         "settings-agents-client" => Shown::SettingsAgentsClient,
         "settings-agents-client-failed" => Shown::SettingsAgentsClientFailed,
@@ -333,6 +340,7 @@ pub fn acting(shown: Shown) -> Acting {
         | Shown::SettingsAgentsEmpty
         | Shown::SettingsAgentsDetached
         | Shown::SettingsAgentsCodex
+        | Shown::SettingsAgentsNotchling
         | Shown::SettingsAgentsAntigravity
         | Shown::SettingsAgentsClient
         | Shown::SettingsAgentsClientFailed
@@ -511,6 +519,7 @@ pub fn page(shown: Shown) -> Page {
         | Shown::SettingsAgentsEmpty
         | Shown::SettingsAgentsDetached
         | Shown::SettingsAgentsCodex
+        | Shown::SettingsAgentsNotchling
         | Shown::SettingsAgentsAntigravity
         | Shown::SettingsAgentsClient
         | Shown::SettingsAgentsClientFailed
@@ -530,6 +539,7 @@ pub fn page(shown: Shown) -> Page {
 pub fn tool(shown: Shown) -> super::agents::Tool {
     match shown {
         Shown::SettingsAgentsCodex => super::agents::Tool::Codex,
+        Shown::SettingsAgentsNotchling => super::agents::Tool::NotchlingAgent,
         Shown::SettingsAgentsAntigravity => super::agents::Tool::Antigravity,
         _ => super::agents::Tool::ClaudeCode,
     }
