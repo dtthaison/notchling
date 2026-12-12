@@ -92,6 +92,7 @@ pub struct Answer {
     verifier: Weak<Verifier>,
     grant: Approval,
     used: AtomicBool,
+    why: std::sync::Mutex<Option<String>>,
 }
 
 impl Answer {
@@ -114,6 +115,7 @@ impl Answer {
                 enabled,
             },
             used: AtomicBool::new(false),
+            why: std::sync::Mutex::new(None),
         }
     }
 }
@@ -131,34 +133,52 @@ impl Responder for Answer {
                     .is_some_and(|v| v.store.dismiss_ask(id, value).unwrap_or(false))
             });
         }
-        if action != ActionId::Allow {
+        if action != ActionId::Allow || !MAY_ALLOW.contains(&by) {
             return false;
         }
-        if !MAY_ALLOW.contains(&by) {
-            return false;
+        match self.try_it() {
+            Ok(()) => true,
+            Err(why) => {
+                *self.why.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.to_string());
+                false
+            }
         }
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+}
+
+impl Answer {
+    fn try_it(&self) -> Result<(), &'static str> {
         let Some(verifier) = self.verifier.upgrade() else {
-            return false;
+            return Err(t::inbox::github_verify_stranger_unavailable());
         };
         let grant = &self.grant;
-        if self.used.load(Ordering::Acquire) || !grant.active(&verifier) {
-            return false;
+        if self.used.load(Ordering::Acquire) {
+            return Err(t::inbox::github_verify_stranger_busy());
+        }
+        if !grant.active(&verifier) {
+            return Err(t::inbox::github_verify_stranger_changed());
         }
         let Ok(issue) = verifier.fetch(&grant.target, grant.number) else {
-            return false;
+            return Err(t::inbox::github_verify_stranger_unavailable());
         };
-        if !grant.valid(&verifier, &grant.target, &issue) || self.used.swap(true, Ordering::AcqRel)
-        {
-            return false;
+        if !grant.valid(&verifier, &grant.target, &issue) {
+            return Err(t::inbox::github_verify_stranger_changed());
+        }
+        if self.used.swap(true, Ordering::AcqRel) {
+            return Err(t::inbox::github_verify_stranger_busy());
         }
         if verifier
             .dispatch(&grant.target, issue, Some(grant.clone()), None)
             .is_err()
         {
             self.used.store(false, Ordering::Release);
-            return false;
+            return Err(t::inbox::github_verify_stranger_busy());
         }
-        true
+        Ok(())
     }
 }
 
@@ -237,6 +257,7 @@ impl StrangerAsk for InboxStrangerAsk {
                 verifier: self.verifier.clone(),
                 grant,
                 used: AtomicBool::new(false),
+                why: std::sync::Mutex::new(None),
             };
             self.raise(&inbox, answer, &t.title);
         }

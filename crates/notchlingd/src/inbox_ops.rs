@@ -36,6 +36,10 @@ pub trait Responder: Send + Sync {
     fn answered_with(&self, item: &Item, action: ActionId, by: &str, _note: Option<&str>) -> bool {
         self.answered_by(item, action, by)
     }
+
+    fn refusal_note(&self) -> Option<String> {
+        None
+    }
 }
 
 type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -858,6 +862,10 @@ impl InboxOps {
         let responder = inner.responders.get(id).cloned();
         if let Some(responder) = responder {
             if !responder.answered_with(&current, action, by, note) {
+                if let Some(why) = responder.refusal_note() {
+                    let changes: Vec<Change> = inner.book.set_note(id, &why).into_iter().collect();
+                    inner.send(changes);
+                }
                 return Ok(refused(&current));
             }
         }

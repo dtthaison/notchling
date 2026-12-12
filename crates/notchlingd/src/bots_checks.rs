@@ -303,11 +303,10 @@ impl NodeChecks {
     pub(crate) fn status(&self, organization: &str) -> Value {
         let mut status = self.fleet.status();
         if let Some(members) = status["members"].as_array_mut() {
-            members.retain(|m| {
-                m.get("organization").filter(|o| !o.is_null()).map_or(
-                    organization == notchling_engine::organizations::PERSONAL_ID,
-                    |owner| owner == organization,
-                )
+            members.retain(|m| match m.get("organization") {
+                None => organization == notchling_engine::organizations::PERSONAL_ID,
+                Some(Value::String(owner)) => owner == organization,
+                Some(_) => false,
             });
         }
         status
@@ -607,6 +606,9 @@ impl NodeChecks {
             .set_checks_running(&item.organization, &manifest.job);
         let waited = self.wait(&node, &manifest.job, manifest.timeout_s, cancel);
         if matches!(waited, Waited::Unconfirmed) {
+            let _ =
+                self.store
+                    .finish_checks(key, &manifest.job, |_| "lost", &[], &[], (self.now)());
             return Err(failure("worker_unconfirmed"));
         }
         if matches!(waited, Waited::Lost) || cancel.is_some_and(CancelToken::is_cancelled) {

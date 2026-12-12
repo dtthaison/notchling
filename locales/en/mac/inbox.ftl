@@ -278,3 +278,9 @@ inbox-github-verify-stranger-detail = “{ $title }” comes from outside the pr
 inbox-github-verify-stranger-allow = Try It
 # Button on that card: leave the issue unverified.
 inbox-github-verify-stranger-deny = Not Now
+# Note on that card after Try It: the issue's text, project or settings changed since the card, or the bots are off.
+inbox-github-verify-stranger-changed = The issue or its project changed since this card. Verify it again to get a new card.
+# Note on that card after Try It: today's limit is reached or the issue is being checked now.
+inbox-github-verify-stranger-busy = The Verifier can't start it now: today's limit is reached or it is busy. Try again later.
+# Note on that card after Try It: the issue could not be read from GitHub.
+inbox-github-verify-stranger-unavailable = GitHub could not be read. Try again later.

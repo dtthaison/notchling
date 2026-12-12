@@ -488,6 +488,25 @@ fn a_cancel_waits_for_worker_confirmation_without_a_retry() {
 }
 
 #[test]
+fn an_unconfirmed_cancel_leaves_no_running_row() {
+    let r = rig("unconfirmed", &[("w1", true)], &["w1"]);
+    r.fleet
+        .script
+        .lock()
+        .unwrap()
+        .insert("chk-1".into(), VecDeque::from(["running", "lost"]));
+    let cancel = crate::bots_recipe::CancelToken::new();
+    cancel.cancel();
+    let failed = r
+        .checks
+        .check_until(request(vec![CheckKind::Full]), &cancel)
+        .unwrap_err();
+    assert_eq!(failed.reason, "worker_unconfirmed");
+    assert_eq!(r.store.running_checks("w1").unwrap(), 0);
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
 fn a_node_that_stops_answering_is_lost() {
     let r = rig("silent", &[("w1", true)], &["w1"]);
     *r.fleet.status_fails.lock().unwrap() = true;
@@ -694,9 +713,9 @@ fn a_mark_never_admits_a_worker_from_another_organization() {
 }
 
 #[test]
-fn a_member_without_a_known_organization_is_personal_only() {
+fn a_member_whose_organization_is_unknown_takes_no_ones_checks() {
     let r = rig("null-fleet", &[("w1", true)], &["w1"]);
     r.fleet.status.lock().unwrap()["members"][1]["organization"] = Value::Null;
-    assert!(r.checks.machines(PERSONAL_ID).iter().any(|m| m.id == "w1"));
+    assert!(!r.checks.machines(PERSONAL_ID).iter().any(|m| m.id == "w1"));
     assert!(!r.checks.machines("elsewhere").iter().any(|m| m.id == "w1"));
 }

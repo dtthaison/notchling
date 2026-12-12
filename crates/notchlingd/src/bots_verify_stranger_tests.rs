@@ -193,3 +193,60 @@ fn a_restarted_responder_reissues_a_pending_question_only_once() {
     assert!(r.ops.store.open_asks().unwrap().is_empty());
     inbox.close();
 }
+
+#[test]
+fn a_try_it_that_cannot_start_says_why_on_its_card() {
+    let r = rig("try-why");
+    let inbox = InboxOps::new(
+        r.root.join("inbox"),
+        Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+    );
+    let on = Arc::new(AtomicBool::new(true));
+    let switch = on.clone();
+    let ask = InboxStrangerAsk::new(
+        inbox.clone(),
+        Arc::new(move || switch.load(Ordering::SeqCst)),
+        &r.verifier,
+        Arc::new(|| NOW_MS),
+    );
+    r.put(14, "Paste crashes");
+    let issue = r.verifier.fetch(&r.target(), 14).unwrap();
+    ask.ask(&r.target(), &issue, "mac");
+    let id = inbox.own_items()[0].id.clone();
+    on.store(false, Ordering::SeqCst);
+    assert!(!inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
+    let card = inbox.own_items().into_iter().find(|i| i.id == id).unwrap();
+    assert_eq!(card.state, State::Open);
+    assert_eq!(
+        card.note.as_deref(),
+        Some(t::inbox::github_verify_stranger_changed())
+    );
+    assert!(r.repro.requests().is_empty());
+    inbox.close();
+}
+
+#[test]
+fn an_approved_first_try_is_not_a_recheck() {
+    let r = rig("try-first");
+    let mut settings = r.ops.store.verify_settings(PROJECT).unwrap();
+    settings.caps.insert("rechecks".into(), 0);
+    r.ops.store.put_verify_settings(PROJECT, &settings).unwrap();
+    let inbox = InboxOps::new(
+        r.root.join("inbox"),
+        Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+    );
+    let ask = InboxStrangerAsk::new(
+        inbox.clone(),
+        Arc::new(|| true),
+        &r.verifier,
+        Arc::new(|| NOW_MS),
+    );
+    r.put(14, "Paste crashes");
+    let issue = r.verifier.fetch(&r.target(), 14).unwrap();
+    r.put_verdict(14, "unverified", NOW_MS - 10);
+    ask.ask(&r.target(), &issue, "mac");
+    let id = inbox.own_items()[0].id.clone();
+    r.repro.reply(passes());
+    assert!(inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
+    inbox.close();
+}
