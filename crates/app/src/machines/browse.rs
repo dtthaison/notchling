@@ -83,6 +83,7 @@ impl Reach {
     }
 }
 
+#[derive(Clone)]
 pub struct Row {
     pub id: String,
     pub title: String,
@@ -236,6 +237,35 @@ pub struct Browser {
     pub rows: Vec<Row>,
     pub organizations: BTreeMap<String, usize>,
     pub filters: Vec<(Filter, usize)>,
+    pub organization: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Registry {
+    key: Option<(u64, u64, bool, Vec<Machine>)>,
+    list: Vec<Registered>,
+    pub builds: usize,
+}
+
+impl Registry {
+    fn get(&mut self, model: &MachinesModel) -> &[Registered] {
+        let key = (
+            model.engine().revision(),
+            model.changes(),
+            model.can_act(),
+            model.machines.clone(),
+        );
+        if self.key.as_ref() != Some(&key) {
+            self.list = model
+                .machines
+                .iter()
+                .map(|machine| Registered::new(model, machine))
+                .collect();
+            self.key = Some(key);
+            self.builds += 1;
+        }
+        &self.list
+    }
 }
 
 impl Browser {
@@ -246,14 +276,28 @@ impl Browser {
         query: &str,
         reverse: bool,
     ) -> Self {
+        Self::cached(&mut Registry::default(), model, filter, org, query, reverse)
+    }
+
+    pub fn cached(
+        registry: &mut Registry,
+        model: &MachinesModel,
+        filter: Filter,
+        org: Option<&str>,
+        query: &str,
+        reverse: bool,
+    ) -> Self {
         let query = query.trim().to_lowercase();
+        let registered = registry.get(model);
         let mut organizations = BTreeMap::new();
-        let mut machines = BTreeMap::new();
-        for machine in &model.machines {
-            let reg = Registered::new(model, machine);
+        for reg in registered {
             *organizations.entry(reg.organization.clone()).or_insert(0) += 1;
+        }
+        let org = org.filter(|o| organizations.contains_key(*o));
+        let mut machines = BTreeMap::new();
+        for reg in registered {
             if org.is_none_or(|o| reg.organization == o) {
-                machines.insert(machine.name.as_str(), reg);
+                machines.insert(reg.row.id.as_str(), reg);
             }
         }
         let mut filters = [
@@ -315,7 +359,7 @@ impl Browser {
                 && (matches(&query, &m.search)
                     || filter == Filter::Jobs && (matches(&query, &m.repos) || jobs.contains(name)))
             {
-                rows.push(m.row);
+                rows.push(m.row.clone());
             }
         }
         rows.sort_by(|x, y| x.order.cmp(&y.order).then_with(|| x.id.cmp(&y.id)));
@@ -326,6 +370,7 @@ impl Browser {
             rows,
             organizations,
             filters,
+            organization: org.map(str::to_owned),
         }
     }
 }
@@ -447,5 +492,45 @@ mod tests {
         assert!(!Browser::new(&model, Filter::Jobs, None, "me/app", false)
             .rows
             .is_empty());
+    }
+
+    #[test]
+    fn a_gone_organization_stops_filtering_and_rows_are_built_once_per_change() {
+        use notchling_engine::machines::step::CheckResult;
+        let mut model = model(Shown::Machines);
+        model.machines[0].organization = Some("studio".into());
+        let mut registry = Registry::default();
+        let page = Browser::cached(
+            &mut registry,
+            &model,
+            Filter::All,
+            Some("studio"),
+            "",
+            false,
+        );
+        assert_eq!(page.organization.as_deref(), Some("studio"));
+        assert_eq!(page.rows.len(), 1);
+        Browser::cached(&mut registry, &model, Filter::Online, None, "m", true);
+        assert_eq!(registry.builds, 1);
+        model.machines[0].organization = None;
+        let page = Browser::cached(
+            &mut registry,
+            &model,
+            Filter::All,
+            Some("studio"),
+            "",
+            false,
+        );
+        assert_eq!(page.organization, None);
+        assert_eq!(page.rows.len(), model.machines.len());
+        assert_eq!(registry.builds, 2);
+        model
+            .engine()
+            .show("m1", StepId::NODE_JOINED, CheckResult::fail("no"));
+        Browser::cached(&mut registry, &model, Filter::All, None, "", false);
+        assert_eq!(registry.builds, 3);
+        model.set_update_banner(None);
+        Browser::cached(&mut registry, &model, Filter::All, None, "", false);
+        assert_eq!(registry.builds, 4);
     }
 }

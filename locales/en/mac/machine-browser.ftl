@@ -13,6 +13,7 @@ machine-browser-needs-you = Needs You
 machine-browser-stuck = Stuck
 machine-browser-search = Search machines and jobs…
 machine-browser-empty = No matches. Try another filter or search.
+machine-browser-pick = Select a row to see its details.
 machine-browser-reset = Show All Machines
 machine-browser-pending = Pending
 machine-browser-unknown = Unknown

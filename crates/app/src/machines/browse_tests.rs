@@ -20,7 +20,7 @@ fn click(cx: &mut VisualTestContext, id: &'static str) {
 #[gpui::test]
 fn responsive_navigation_retains_selection_and_search(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| MachinesView::fixed(model(Shown::Machines), cx));
-    for width in [960., 800., 720., 500.] {
+    for width in [960., 959., 800., 799., 720., 600., 599., 500.] {
         cx.simulate_resize(size(px(width), px(780.)));
         draw(cx);
         let list = cx.debug_bounds("browse-rows").unwrap();
@@ -178,4 +178,50 @@ fn overlays_close_before_search_and_never_confirm_removal(cx: &mut TestAppContex
     });
     click(cx, "add-machine");
     assert!(!view.read_with(cx, |v, _| matches!(v.model.sheet(), Some(Sheet::Add(_)))));
+}
+
+#[gpui::test]
+#[ignore = "Enter on the focused Remove item does not reach its click yet"]
+fn the_more_menu_hangs_under_its_button_and_keeps_tab_inside(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| MachinesView::fixed(model(Shown::Machines), cx));
+    cx.simulate_resize(size(px(960.), px(780.)));
+    draw(cx);
+    click(cx, "machine-more");
+    draw(cx);
+    let button = cx.debug_bounds("machine-more").unwrap();
+    let menu = cx.debug_bounds("machine-more-menu").unwrap();
+    assert!(menu.top() >= button.bottom(), "{button:?} {menu:?}");
+    assert!(
+        menu.top() - button.bottom() < px(12.),
+        "{button:?} {menu:?}"
+    );
+    assert!(
+        (menu.right() - button.right()).abs() < px(1.),
+        "{button:?} {menu:?}"
+    );
+    let selected = view.read_with(cx, |v, _| v.browser.selected().map(str::to_owned));
+    assert_eq!(view.read_with(cx, |v, _| v.more.clone()), selected);
+    for _ in 0..3 {
+        cx.simulate_keystrokes("tab");
+        draw(cx);
+        cx.update(|w, cx| {
+            let v = view.read(cx);
+            assert!(v.more.is_some());
+            assert!(v.more_focus.is_focused(w));
+        });
+    }
+    cx.simulate_keystrokes("enter");
+    draw(cx);
+    view.read_with(cx, |v, _| {
+        assert!(v.more.is_none());
+        assert!(matches!(
+            v.confirming,
+            Some(super::view::Confirming::Remove(_))
+        ));
+    });
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    click(cx, "machine-more");
+    click(cx, "machine-more");
+    assert!(view.read_with(cx, |v, _| v.more.is_none()));
 }

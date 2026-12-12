@@ -9,6 +9,7 @@ pub struct Selection {
     ids: Vec<String>,
     index: Option<usize>,
     opened: bool,
+    filled: bool,
 }
 
 impl Selection {
@@ -30,8 +31,10 @@ impl Selection {
         if kept.is_none() {
             self.opened = false;
         }
+        let first_fill = !self.filled && !ids.is_empty();
+        self.filled |= first_fill;
         self.ids = ids;
-        self.index = kept.or_else(|| (!self.ids.is_empty()).then_some(0));
+        self.index = kept.or_else(|| first_fill.then_some(0));
         self.index
     }
 
@@ -45,7 +48,11 @@ impl Selection {
     }
 
     pub fn advance(&mut self, forward: bool) -> Option<usize> {
-        let i = self.index?;
+        let Some(i) = self.index else {
+            let last = self.ids.len().checked_sub(1)?;
+            self.index = Some(if forward { 0 } else { last });
+            return self.index;
+        };
         let next = if forward {
             (i + 1).min(self.ids.len() - 1)
         } else {
@@ -77,15 +84,35 @@ mod tests {
         assert!(s.opened());
         assert_eq!(s.selected(), Some("b"));
         assert_eq!(s.refresh(vec!["b".into(), "a".into()]), None);
-        assert_eq!(s.refresh(vec!["a".into()]), Some(0));
+        assert_eq!(s.refresh(vec!["a".into()]), None);
         assert!(!s.opened());
-        assert_eq!(s.selected(), Some("a"));
+        assert_eq!(s.selected(), None);
+        assert_eq!(s.refresh(vec!["a".into(), "c".into()]), None);
+        assert_eq!(s.selected(), None);
         assert!(!s.select("b"));
+        assert!(s.select("a"));
         s.refresh(vec![]);
         s.open();
         assert!(!s.opened());
         assert_eq!(s.selected(), None);
         assert_eq!(s.advance(true), None);
+    }
+
+    #[test]
+    fn a_list_filled_from_empty_selects_its_first_row() {
+        let mut s = Selection::default();
+        assert_eq!(s.refresh(vec![]), None);
+        assert_eq!(s.refresh(vec!["a".into(), "b".into()]), Some(0));
+        assert_eq!(s.selected(), Some("a"));
+        s.refresh(vec!["b".into()]);
+        assert_eq!(s.selected(), None);
+        s.refresh(vec![]);
+        assert_eq!(s.refresh(vec!["c".into(), "d".into()]), None);
+        assert_eq!(s.selected(), None);
+        assert_eq!(s.advance(false), Some(1));
+        assert_eq!(s.selected(), Some("d"));
+        s.refresh(vec!["c".into()]);
+        assert_eq!(s.advance(true), Some(0));
     }
 
     #[test]

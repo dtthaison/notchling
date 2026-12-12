@@ -30,10 +30,12 @@ impl MachinesModel {
             }
             Err(why) if why == "nothing to set up" => {
                 self.outcomes.insert(machine.to_owned(), FixLine::note(why));
+                self.touch();
             }
             Err(why) => {
                 self.outcomes
                     .insert(machine.to_owned(), FixLine::of(&FixOutcome::fail(why)));
+                self.touch();
             }
         }
     }
@@ -60,6 +62,7 @@ impl MachinesModel {
                     machine.to_owned(),
                     FixLine::fail(format!("waits for {blocker}")),
                 );
+                self.touch();
                 return;
             }
         }
@@ -158,6 +161,7 @@ impl MachinesModel {
             _ => {
                 self.outcomes
                     .insert(done.machine.clone(), FixLine::of(outcome));
+                self.touch();
             }
         }
     }

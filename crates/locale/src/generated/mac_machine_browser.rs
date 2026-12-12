@@ -223,157 +223,163 @@ pub mod words {
             BROWSER_PENDING.get()
         }
 
-        pub const BROWSER_READY: Text = Text(17809, 39);
+        pub const BROWSER_PICK: Text = Text(17809, 39);
+
+        pub fn browser_pick() -> &'static str {
+            BROWSER_PICK.get()
+        }
+
+        pub const BROWSER_READY: Text = Text(17809, 40);
 
         pub fn browser_ready() -> &'static str {
             BROWSER_READY.get()
         }
 
-        pub const BROWSER_REFRESH: Text = Text(17809, 40);
+        pub const BROWSER_REFRESH: Text = Text(17809, 41);
 
         pub fn browser_refresh() -> &'static str {
             BROWSER_REFRESH.get()
         }
 
-        pub const BROWSER_REGISTERED: Text = Text(17809, 41);
+        pub const BROWSER_REGISTERED: Text = Text(17809, 42);
 
         pub fn browser_registered() -> &'static str {
             BROWSER_REGISTERED.get()
         }
 
-        pub const BROWSER_REMOVE: Text = Text(17809, 42);
+        pub const BROWSER_REMOVE: Text = Text(17809, 43);
 
         pub fn browser_remove() -> &'static str {
             BROWSER_REMOVE.get()
         }
 
-        pub const BROWSER_REMOVE_BUTTON: Text = Text(17809, 43);
+        pub const BROWSER_REMOVE_BUTTON: Text = Text(17809, 44);
 
         pub fn browser_remove_button() -> &'static str {
             BROWSER_REMOVE_BUTTON.get()
         }
 
         pub fn browser_remove_title(name: &str) -> String {
-            crate::format(Text(17809, 44), &[Arg::Str(name)])
+            crate::format(Text(17809, 45), &[Arg::Str(name)])
         }
 
-        pub const BROWSER_RENAME: Text = Text(17809, 45);
+        pub const BROWSER_RENAME: Text = Text(17809, 46);
 
         pub fn browser_rename() -> &'static str {
             BROWSER_RENAME.get()
         }
 
-        pub const BROWSER_RENEW: Text = Text(17809, 46);
+        pub const BROWSER_RENEW: Text = Text(17809, 47);
 
         pub fn browser_renew() -> &'static str {
             BROWSER_RENEW.get()
         }
 
-        pub const BROWSER_RESET: Text = Text(17809, 47);
+        pub const BROWSER_RESET: Text = Text(17809, 48);
 
         pub fn browser_reset() -> &'static str {
             BROWSER_RESET.get()
         }
 
         pub fn browser_results(count: impl Into<Num>) -> String {
-            crate::format(Text(17809, 48), &[Arg::Num(count.into())])
+            crate::format(Text(17809, 49), &[Arg::Num(count.into())])
         }
 
-        pub const BROWSER_RUNNING: Text = Text(17809, 49);
+        pub const BROWSER_RUNNING: Text = Text(17809, 50);
 
         pub fn browser_running() -> &'static str {
             BROWSER_RUNNING.get()
         }
 
         pub fn browser_running_step(step: &str) -> String {
-            crate::format(Text(17809, 50), &[Arg::Str(step)])
+            crate::format(Text(17809, 51), &[Arg::Str(step)])
         }
 
-        pub const BROWSER_SD_WORKER: Text = Text(17809, 51);
+        pub const BROWSER_SD_WORKER: Text = Text(17809, 52);
 
         pub fn browser_sd_worker() -> &'static str {
             BROWSER_SD_WORKER.get()
         }
 
-        pub const BROWSER_SEARCH: Text = Text(17809, 52);
+        pub const BROWSER_SEARCH: Text = Text(17809, 53);
 
         pub fn browser_search() -> &'static str {
             BROWSER_SEARCH.get()
         }
 
-        pub const BROWSER_SECRETS: Text = Text(17809, 53);
+        pub const BROWSER_SECRETS: Text = Text(17809, 54);
 
         pub fn browser_secrets() -> &'static str {
             BROWSER_SECRETS.get()
         }
 
-        pub const BROWSER_SEND_AGAIN: Text = Text(17809, 54);
+        pub const BROWSER_SEND_AGAIN: Text = Text(17809, 55);
 
         pub fn browser_send_again() -> &'static str {
             BROWSER_SEND_AGAIN.get()
         }
 
-        pub const BROWSER_SET_UP: Text = Text(17809, 55);
+        pub const BROWSER_SET_UP: Text = Text(17809, 56);
 
         pub fn browser_set_up() -> &'static str {
             BROWSER_SET_UP.get()
         }
 
-        pub const BROWSER_SET_UP_ALL: Text = Text(17809, 56);
+        pub const BROWSER_SET_UP_ALL: Text = Text(17809, 57);
 
         pub fn browser_set_up_all() -> &'static str {
             BROWSER_SET_UP_ALL.get()
         }
 
-        pub const BROWSER_SETUP: Text = Text(17809, 57);
+        pub const BROWSER_SETUP: Text = Text(17809, 58);
 
         pub fn browser_setup() -> &'static str {
             BROWSER_SETUP.get()
         }
 
-        pub const BROWSER_SORT_ASCENDING: Text = Text(17809, 58);
+        pub const BROWSER_SORT_ASCENDING: Text = Text(17809, 59);
 
         pub fn browser_sort_ascending() -> &'static str {
             BROWSER_SORT_ASCENDING.get()
         }
 
-        pub const BROWSER_SORT_DESCENDING: Text = Text(17809, 59);
+        pub const BROWSER_SORT_DESCENDING: Text = Text(17809, 60);
 
         pub fn browser_sort_descending() -> &'static str {
             BROWSER_SORT_DESCENDING.get()
         }
 
-        pub const BROWSER_STUCK: Text = Text(17809, 60);
+        pub const BROWSER_STUCK: Text = Text(17809, 61);
 
         pub fn browser_stuck() -> &'static str {
             BROWSER_STUCK.get()
         }
 
-        pub const BROWSER_TOOL_UPDATES: Text = Text(17809, 61);
+        pub const BROWSER_TOOL_UPDATES: Text = Text(17809, 62);
 
         pub fn browser_tool_updates() -> &'static str {
             BROWSER_TOOL_UPDATES.get()
         }
 
-        pub const BROWSER_TOOLS: Text = Text(17809, 62);
+        pub const BROWSER_TOOLS: Text = Text(17809, 63);
 
         pub fn browser_tools() -> &'static str {
             BROWSER_TOOLS.get()
         }
 
-        pub const BROWSER_UNKNOWN: Text = Text(17809, 63);
+        pub const BROWSER_UNKNOWN: Text = Text(17809, 64);
 
         pub fn browser_unknown() -> &'static str {
             BROWSER_UNKNOWN.get()
         }
 
-        pub const BROWSER_UPDATES: Text = Text(17809, 64);
+        pub const BROWSER_UPDATES: Text = Text(17809, 65);
 
         pub fn browser_updates() -> &'static str {
             BROWSER_UPDATES.get()
         }
 
-        pub const BROWSER_WORKERS: Text = Text(17809, 65);
+        pub const BROWSER_WORKERS: Text = Text(17809, 66);
 
         pub fn browser_workers() -> &'static str {
             BROWSER_WORKERS.get()
@@ -423,6 +429,7 @@ pub(super) const MODULE: Module = Module {
         "machine-browser-organizations",
         "machine-browser-overview",
         "machine-browser-pending",
+        "machine-browser-pick",
         "machine-browser-ready",
         "machine-browser-refresh",
         "machine-browser-registered",
@@ -492,6 +499,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Organizations"),
             Body::Plain("Overview"),
             Body::Plain("Pending"),
+            Body::Plain("Select a row to see its details."),
             Body::Plain("Ready to Merge"),
             Body::Plain("Refresh"),
             Body::Plain("Registered"),

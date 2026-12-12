@@ -88,30 +88,6 @@ pub struct Parts {
     pub daemon: Option<Arc<dyn crate::actions::Transport>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tab {
-    Machines,
-    Jobs,
-}
-
-impl Tab {
-    pub const ALL: [Tab; 2] = [Tab::Machines, Tab::Jobs];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Tab::Machines => "Machines",
-            Tab::Jobs => "Jobs",
-        }
-    }
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Tab::Machines => "machines",
-            Tab::Jobs => "jobs",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sheet {
     Fix(FixPrompt),
@@ -142,7 +118,6 @@ pub struct MachinesModel {
     pub parts: Parts,
     pub asks: AdminAsks,
     pub(super) pending: Option<PendingAdmin>,
-    pub tab: Tab,
     pub registry: RegistryState,
     registry_path: String,
     pub machines: Vec<Machine>,
@@ -171,6 +146,7 @@ pub struct MachinesModel {
     marks: Marks,
     pub(super) masters: BTreeMap<String, Option<bool>>,
     pub(super) update_banner: Option<super::model_updates::Updates>,
+    changes: u64,
 }
 
 impl MachinesModel {
@@ -179,7 +155,6 @@ impl MachinesModel {
             parts,
             asks: AdminAsks::default(),
             pending: None,
-            tab: Tab::Machines,
             registry: RegistryState::Missing,
             registry_path: String::new(),
             machines: Vec::new(),
@@ -208,6 +183,7 @@ impl MachinesModel {
             marks: Marks::default(),
             masters: BTreeMap::new(),
             update_banner: None,
+            changes: 0,
         };
         model.refresh_machines();
         model.refresh_vault();
@@ -219,8 +195,17 @@ impl MachinesModel {
         self.mac.as_ref()
     }
 
+    pub(super) fn touch(&mut self) {
+        self.changes += 1;
+    }
+
+    pub fn changes(&self) -> u64 {
+        self.changes
+    }
+
     pub fn set_mac_versions(&mut self, answer: Result<MacSide, MacVersionsError>) {
         self.mac = Some(answer);
+        self.touch();
     }
 
     pub fn marks(&self) -> &Marks {
@@ -503,6 +488,7 @@ impl MachinesModel {
             list.len() != before
         });
         self.outcomes.remove(machine);
+        self.touch();
         if removed.is_ok() {
             self.parts.engine.forget(machine);
         }

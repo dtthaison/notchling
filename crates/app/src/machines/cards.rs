@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::browse_view::button;
-use gpui::{div, prelude::*, px, App, Context, Div, SharedString};
+use gpui::{deferred, div, prelude::*, px, relative, App, Context, Deferred, Div, SharedString};
 use notchling_engine::machines::forms::abilities_line;
 use notchling_engine::machines::names::short_host;
 use notchling_engine::machines::registry::{AdminAccess, Machine};
@@ -9,8 +9,8 @@ use notchling_engine::machines::step::{CheckResult, SetupStep, StepFix, StepId};
 use notchling_engine::machines::steps_repo::offers_replace;
 use notchling_engine::versions::{Mark, Tool};
 use notchling_kit::metric::RADIUS_SM;
-use notchling_kit::metric::{SIDE_PADDING, SPACE, TITLE_BAR};
-use notchling_kit::part::{ButtonKind, PartState};
+use notchling_kit::metric::{MENU_GAP, SPACE};
+use notchling_kit::part::{button_focus_look, ButtonKind, PartState};
 use notchling_kit::ui::{icon, icon_button, label, menu_panel, BrowseSheet, KitPart, KitStyled};
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale::{cluster, machine as t};
@@ -256,6 +256,10 @@ impl MachinesView {
                 cx.notify();
             }))
         });
+        let all = match &self.shown_focus {
+            Some(shown) => all.track_focus(shown),
+            None => all,
+        };
         let all = off_tip(all, off, a);
         let more = gate::tip_text(
             icon_button(
@@ -266,15 +270,26 @@ impl MachinesView {
                 a,
             )
             .tab_index(0)
+            .focus(move |s| s.look(&button_focus_look(ButtonKind::Ghost, a)))
             .debug_selector(|| "machine-more".into()),
             t::browser_more().into(),
             a,
         )
         .on_click(cx.listener(move |this, _, window, cx| {
-            this.more = Some(name.clone());
-            window.focus(&this.focus);
+            if this.more.as_deref() == Some(name.as_str()) {
+                this.more = None;
+                window.focus(&this.focus);
+            } else {
+                this.more = Some(name.clone());
+                window.focus(&this.more_focus);
+            }
             cx.notify();
         }));
+        let more = div()
+            .relative()
+            .flex_shrink_0()
+            .child(more)
+            .children(self.more_menu(&machine.name, a, cx));
         div()
             .flex()
             .flex_col()
@@ -311,8 +326,19 @@ impl MachinesView {
             )
     }
 
-    pub(super) fn more_menu(&self, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
-        let name = self.more.clone()?;
+    pub(super) fn more_open(&self) -> bool {
+        self.more.is_some()
+            && self.model.sheet().is_none()
+            && self.confirming.is_none()
+            && self.model.diff.is_none()
+            && !self.add_to_open()
+    }
+
+    fn more_menu(&self, name: &str, a: Appearance, cx: &mut Context<Self>) -> Option<Deferred> {
+        if self.more.as_deref() != Some(name) {
+            return None;
+        }
+        let name = name.to_owned();
         let remove = button(
             SharedString::from(format!("remove-{name}")),
             t::browser_remove(),
@@ -320,33 +346,47 @@ impl MachinesView {
             PartState::Rest,
             a,
         )
-        .on_click(cx.listener(move |this, _, _, cx| {
+        .track_focus(&self.more_focus)
+        .on_click(cx.listener(move |this, _, window, cx| {
             this.more = None;
             this.confirming = Some(Confirming::Remove(name.clone()));
+            window.focus(&this.focus);
             cx.notify();
         }));
         Some(
-            div()
-                .absolute()
-                .inset_0()
-                .occlude()
-                .flex()
-                .items_start()
-                .justify_end()
-                .pt(px(TITLE_BAR + SIDE_PADDING))
-                .pr(px(SIDE_PADDING))
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.more = None;
-                        cx.notify();
-                    }),
-                )
-                .child(
-                    menu_panel(a)
-                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(remove),
-                ),
+            deferred(
+                div()
+                    .absolute()
+                    .top(relative(1.0))
+                    .right(px(0.0))
+                    .pt(px(MENU_GAP))
+                    .child(
+                        div()
+                            .id("machine-more-click-away")
+                            .absolute()
+                            .top(px(-4000.0))
+                            .left(px(-4000.0))
+                            .size(px(8000.0))
+                            .occlude()
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    this.more = None;
+                                    window.focus(&this.focus);
+                                    cx.notify();
+                                }),
+                            ),
+                    )
+                    .child(
+                        menu_panel(a)
+                            .debug_selector(|| "machine-more-menu".into())
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation()
+                            })
+                            .child(remove),
+                    ),
+            )
+            .with_priority(1),
         )
     }
 

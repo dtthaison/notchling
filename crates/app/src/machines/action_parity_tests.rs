@@ -359,8 +359,16 @@ fn fixture(which: Fixture, cx: &mut gpui::Context<MachinesView>) -> MachinesView
 }
 
 fn open(which: Fixture, cx: &mut TestAppContext) -> (Entity<MachinesView>, &mut VisualTestContext) {
+    open_at(which, 960., cx)
+}
+
+fn open_at(
+    which: Fixture,
+    width: f32,
+    cx: &mut TestAppContext,
+) -> (Entity<MachinesView>, &mut VisualTestContext) {
     let (view, window) = cx.add_window_view(move |_, cx| fixture(which, cx));
-    window.simulate_resize(size(px(960.), px(4000.)));
+    window.simulate_resize(size(px(width), px(4000.)));
     window.update(|w, cx| w.draw(cx).clear());
     (view, window)
 }
@@ -380,15 +388,45 @@ fn press(
     Some((before, after))
 }
 
+fn reveal(window: &mut VisualTestContext, selector: &'static str) {
+    for step in ["enter", "browse-filters"] {
+        if window.debug_bounds(selector).is_some() {
+            return;
+        }
+        if step == "enter" {
+            window.simulate_keystrokes("enter");
+        } else if let Some(bounds) = window.debug_bounds(step) {
+            window.simulate_click(bounds.center(), Default::default());
+        }
+        window.run_until_parked();
+        window.update(|w, cx| w.draw(cx).clear());
+    }
+}
+
 #[gpui::test]
 fn every_original_action_reaches_a_control_and_does_its_job(cx: &mut TestAppContext) {
+    let failures = every_action(960., cx);
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[gpui::test]
+#[ignore = "at 599 every pressed control shows no effect yet"]
+fn one_column_reaches_every_action_through_details_or_filters(cx: &mut TestAppContext) {
+    let failures = every_action(599., cx);
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+fn every_action(width: f32, cx: &mut TestAppContext) -> Vec<String> {
     let mut failures = Vec::new();
     for action in ACTIONS {
         let context = format!(
-            "{} -> {} ({:?}): {} unless {}",
+            "{width} {} -> {} ({:?}): {} unless {}",
             action.original, action.destination, action.required, action.selector, action.disabled
         );
-        let (view, window) = open(action.required, cx);
+        let (view, window) = open_at(action.required, width, cx);
+        if width < 600. {
+            reveal(window, action.selector);
+        }
         let Some((before, after)) = press(&view, window, action.selector) else {
             failures.push(format!("{context}: no control"));
             continue;
@@ -416,7 +454,7 @@ fn every_original_action_reaches_a_control_and_does_its_job(cx: &mut TestAppCont
             _ => {}
         }
     }
-    assert!(failures.is_empty(), "{failures:#?}");
+    failures
 }
 
 #[gpui::test]

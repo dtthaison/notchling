@@ -93,6 +93,7 @@ impl MachinesModel {
 
     pub fn set_update_banner(&mut self, text: Option<Updates>) {
         self.update_banner = text;
+        self.touch();
     }
 
     pub fn update_banner(&self) -> Option<&str> {

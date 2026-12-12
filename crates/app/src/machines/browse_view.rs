@@ -194,13 +194,15 @@ impl MachinesView {
                 width - columns.sidebar.unwrap_or_default() - crate::chat::panels::COLUMN_MIN;
             *details = space.clamp(*details, layout::THREE_PART.0 / 2.0);
         }
-        let page = Browser::new(
+        let page = Browser::cached(
+            &mut self.registry,
             &self.model,
             self.filter,
             self.organization.as_deref(),
             self.browser.query(cx),
             self.reverse,
         );
+        self.organization = page.organization.clone();
         self.browser
             .refresh(page.rows.iter().map(|row| row.id.clone()).collect());
         let sidebar = self.sidebar(&page, a, cx);
@@ -227,7 +229,12 @@ impl MachinesView {
                     .into_any_element()
                 }),
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let empty = if rows.is_empty() {
+            self.no_results(a, cx)
+        } else {
+            div().child(label(t::browser_pick(), TypeRole::Body, Ink::TextMuted, a))
+        };
         if self
             .more
             .as_deref()
@@ -239,8 +246,7 @@ impl MachinesView {
             .add_to_overlay(a, cx)
             .or_else(|| self.diff_overlay(a, cx))
             .or_else(|| self.confirm_overlay(a, cx))
-            .or_else(|| self.sheet_overlay(a, cx))
-            .or_else(|| self.more_menu(a, cx));
+            .or_else(|| self.sheet_overlay(a, cx));
         let content = BrowseContent {
             columns,
             header: self.top_bar(a, cx),
@@ -248,7 +254,7 @@ impl MachinesView {
             sidebar,
             list: Some(BrowseList { toolbar, rows }),
             details: self.selected_details(a, cx),
-            empty: self.no_results(a, cx),
+            empty,
             overlay,
         };
         self.browser

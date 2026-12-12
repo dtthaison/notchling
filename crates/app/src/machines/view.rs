@@ -18,7 +18,7 @@ use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 
 use super::browse::Filter;
 use super::forms::AddForm;
-use super::model::{MachinesModel, Parts, Run, Sheet, Tab};
+use super::model::{MachinesModel, Parts, Run, Sheet};
 use super::renders;
 use crate::vault::pick_view::PickEvent;
 
@@ -38,6 +38,9 @@ pub struct MachinesView {
     pub(super) organization: Option<String>,
     pub(super) reverse: bool,
     pub(super) more: Option<String>,
+    pub(super) registry: super::browse::Registry,
+    pub(super) more_focus: FocusHandle,
+    pub(super) shown_focus: Option<FocusHandle>,
     pub(super) focus: FocusHandle,
     pub(super) editors: super::editors::Editors,
     pub(super) typing: Option<String>,
@@ -90,17 +93,16 @@ impl MachinesView {
     fn over(model: MachinesModel, fixed: bool, cx: &mut Context<Self>) -> Self {
         MachinesView {
             seen_revision: model.engine().revision(),
-            filter: if model.tab == Tab::Jobs {
-                Filter::Jobs
-            } else {
-                Filter::All
-            },
+            filter: Filter::All,
             organization: None,
             reverse: false,
             more: None,
+            registry: Default::default(),
             browser: BrowseSheet::new(notchling_locale::machine::browser_search(), cx),
             model,
             focus: cx.focus_handle(),
+            more_focus: cx.focus_handle(),
+            shown_focus: None,
             editors: Default::default(),
             typing: None,
             notes: BTreeMap::new(),
@@ -457,6 +459,8 @@ impl MachinesView {
             if !self.tab_sheet(window, k.modifiers.shift, cx) {
                 return;
             }
+        } else if self.more_open() && k.key == "tab" {
+            window.focus(&self.more_focus);
         } else if sheet || popup {
             return;
         } else if k.key == "escape" && self.editors.focused(window, cx).is_some() {
@@ -512,7 +516,11 @@ impl MachinesView {
 impl Render for MachinesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let a = window_appearance(window);
-        if !self.focus.contains_focused(window, cx) {
+        if let Some(shown) = &self.shown_focus {
+            window.focus(shown);
+        } else if !self.focus.contains_focused(window, cx)
+            && !(self.more.is_some() && self.more_focus.is_focused(window))
+        {
             window.focus(&self.focus);
         }
         if self.model.sheet().is_none() {
@@ -545,9 +553,9 @@ pub fn build_render(name: &str, cx: &mut App) -> Option<AnyView> {
     Some(
         cx.new(|cx| {
             let mut view = MachinesView::fixed(model, cx);
-            if which == renders::Shown::Review {
-                view.filter =
-                    Filter::Morning(notchling_engine::machines::morning::MorningKind::Ready);
+            view.filter = renders::filter(which);
+            if which == renders::Shown::Focus {
+                view.shown_focus = Some(cx.focus_handle());
             }
             view
         })
