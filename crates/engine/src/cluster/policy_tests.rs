@@ -141,6 +141,7 @@ fn every_rule_names_a_known_op() {
         "check.start",
         "check.status",
         "check.tools",
+        "check.stop",
         "snap.offer",
         "snap.part",
         "snap.commit",

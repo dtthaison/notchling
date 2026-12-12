@@ -37,6 +37,7 @@ impl LaunchOutput {
 pub enum LaunchError {
     Spawn(String),
     Timeout(u64),
+    Stopped,
     Unsupported,
 }
 
@@ -45,6 +46,7 @@ impl std::fmt::Display for LaunchError {
         match self {
             LaunchError::Spawn(why) => write!(f, "couldn't start it: {why}"),
             LaunchError::Timeout(secs) => write!(f, "didn't finish in {secs} s"),
+            LaunchError::Stopped => f.write_str("stopped"),
             LaunchError::Unsupported => f.write_str("not supported here"),
         }
     }
@@ -71,6 +73,19 @@ pub trait Launcher: Send + Sync {
             out.output.truncate(cut);
         }
         Ok((out, capped))
+    }
+
+    fn run_capped_until(
+        &self,
+        command: &Command,
+        timeout: Duration,
+        max_bytes: usize,
+        stop: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(LaunchOutput, bool), LaunchError> {
+        if stop() {
+            return Err(LaunchError::Stopped);
+        }
+        self.run_capped(command, timeout, max_bytes)
     }
 
     fn run_pty(&self, script: &PtyScript) -> Result<bool, LaunchError>;
@@ -136,6 +151,39 @@ impl Launcher for FakeLauncher {
         lock(&self.outputs)
             .pop_front()
             .unwrap_or_else(|| Ok(LaunchOutput::ok("")))
+    }
+
+    fn run_capped_until(
+        &self,
+        command: &Command,
+        timeout: Duration,
+        max_bytes: usize,
+        stop: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(LaunchOutput, bool), LaunchError> {
+        lock(&self.calls).push(Call::Run(command.keys_only(), timeout));
+        let delay = *lock(&self.delay);
+        let start = std::time::Instant::now();
+        loop {
+            if stop() {
+                return Err(LaunchError::Stopped);
+            }
+            if start.elapsed() >= delay {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut out = lock(&self.outputs)
+            .pop_front()
+            .unwrap_or_else(|| Ok(LaunchOutput::ok("")))?;
+        let capped = out.output.len() > max_bytes;
+        if capped {
+            let mut cut = max_bytes;
+            while !out.output.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            out.output.truncate(cut);
+        }
+        Ok((out, capped))
     }
 
     fn run_pty(&self, script: &PtyScript) -> Result<bool, LaunchError> {
@@ -257,7 +305,7 @@ impl Launcher for RealLauncher {
         let files =
             OutputFiles::create(&self.temp_dir).map_err(|e| LaunchError::Spawn(e.to_string()))?;
         let (out_path, err_path) = (files.out.1.clone(), files.err.1.clone());
-        let result = self.run_to_files(name, command, timeout, None, files);
+        let result = self.run_to_files(name, command, timeout, None, files, None);
         let _ = std::fs::remove_file(&out_path);
         let _ = std::fs::remove_file(&err_path);
         result.map(|(out, _)| out)
@@ -275,7 +323,30 @@ impl Launcher for RealLauncher {
         let files =
             OutputFiles::create(&self.temp_dir).map_err(|e| LaunchError::Spawn(e.to_string()))?;
         let (out_path, err_path) = (files.out.1.clone(), files.err.1.clone());
-        let result = self.run_to_files(name, command, timeout, Some(max_bytes), files);
+        let result = self.run_to_files(name, command, timeout, Some(max_bytes), files, None);
+        let _ = std::fs::remove_file(&out_path);
+        let _ = std::fs::remove_file(&err_path);
+        result
+    }
+
+    fn run_capped_until(
+        &self,
+        command: &Command,
+        timeout: Duration,
+        max_bytes: usize,
+        stop: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(LaunchOutput, bool), LaunchError> {
+        let Some(name) = command.argv.first() else {
+            return Err(LaunchError::Spawn("empty command".to_string()));
+        };
+        if stop() {
+            return Err(LaunchError::Stopped);
+        }
+        let files =
+            OutputFiles::create(&self.temp_dir).map_err(|e| LaunchError::Spawn(e.to_string()))?;
+        let (out_path, err_path) = (files.out.1.clone(), files.err.1.clone());
+        let result =
+            self.run_to_files(name, command, timeout, Some(max_bytes), files, Some(stop));
         let _ = std::fs::remove_file(&out_path);
         let _ = std::fs::remove_file(&err_path);
         result
@@ -286,6 +357,17 @@ impl Launcher for RealLauncher {
     }
 }
 
+fn stop_group(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    if let Ok(pid) = libc::pid_t::try_from(child.id()) {
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 impl RealLauncher {
     fn run_to_files(
         &self,
@@ -294,6 +376,7 @@ impl RealLauncher {
         timeout: Duration,
         max_bytes: Option<usize>,
         files: OutputFiles,
+        stop: Option<&(dyn Fn() -> bool + Sync)>,
     ) -> Result<(LaunchOutput, bool), LaunchError> {
         let OutputFiles {
             out: (out, out_path),
@@ -327,6 +410,11 @@ impl RealLauncher {
         for (key, value) in &command.secret_env {
             process.env(key, value.expose());
         }
+        #[cfg(unix)]
+        if stop.is_some() {
+            use std::os::unix::process::CommandExt;
+            process.process_group(0);
+        }
         let mut child = process
             .spawn()
             .map_err(|e| LaunchError::Spawn(e.to_string()))?;
@@ -347,6 +435,10 @@ impl RealLauncher {
                     let _ = child.wait();
                     over = true;
                     break 0;
+                }
+                Ok(None) if stop.is_some_and(|stop| stop()) => {
+                    stop_group(&mut child);
+                    return Err(LaunchError::Stopped);
                 }
                 Ok(None) if start.elapsed() >= timeout => {
                     let _ = child.kill();
@@ -432,6 +524,43 @@ mod tests {
             assert!(capped);
             assert_eq!(got.output.len(), 1000);
         }
+    }
+
+    #[test]
+    fn a_stopped_run_kills_the_program_and_its_children() {
+        let dir = scratch("stop");
+        let marker = dir.join("late");
+        let script = format!("(sleep 1; touch {}) & sleep 30", marker.display());
+        let command = Command::new(&["/bin/sh", "-c", &script]);
+        let flag = std::sync::atomic::AtomicBool::new(false);
+        let started = Instant::now();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(200));
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            });
+            let got = real().run_capped_until(&command, Duration::from_secs(20), 1000, &|| {
+                flag.load(std::sync::atomic::Ordering::SeqCst)
+            });
+            assert!(matches!(got, Err(LaunchError::Stopped)));
+        });
+        assert!(started.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_run_stopped_before_it_starts_never_spawns() {
+        let fake = FakeLauncher::new();
+        let got = real().run_capped_until(
+            &Command::new(&["/bin/sh", "-c", "exit 0"]),
+            Duration::from_secs(5),
+            100,
+            &|| true,
+        );
+        assert!(matches!(got, Err(LaunchError::Stopped)));
+        let got = fake.run_capped_until(&Command::new(&["x"]), Duration::from_secs(5), 100, &|| true);
+        assert!(matches!(got, Err(LaunchError::Stopped)));
     }
 
     #[test]

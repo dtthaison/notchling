@@ -1,5 +1,5 @@
 use crate::bots_checks_node::{
-    job_arg, CheckNode, NODE_CHECK_START, NODE_CHECK_STATUS, NODE_CHECK_TOOLS,
+    job_arg, CheckNode, NODE_CHECK_START, NODE_CHECK_STATUS, NODE_CHECK_STOP, NODE_CHECK_TOOLS,
 };
 use crate::cluster_blobs::{
     is_real_file, private_dir, remove_plain, sweep_old, Blobs, NODE_PUT, NODE_PUT_END, OUTGOING_DIR,
@@ -381,6 +381,7 @@ impl WorkspaceCalls {
             NODE_CHECK_START
                 | NODE_CHECK_STATUS
                 | NODE_CHECK_TOOLS
+                | NODE_CHECK_STOP
                 | ops::CLUSTER_JOB_FILES
                 | ops::WORKSPACE_REMOVE
         ) {
@@ -419,6 +420,7 @@ impl WorkspaceCalls {
                 NODE_CHECK_START => checks.start(args),
                 NODE_CHECK_STATUS => checks.status(args),
                 NODE_CHECK_TOOLS => Ok(checks.tools()),
+                NODE_CHECK_STOP => checks.stop(args),
                 ops::CLUSTER_JOB_FILES => checks.files(args),
                 _ => Err(ApiError::internal("Unknown workspace operation.")),
             }

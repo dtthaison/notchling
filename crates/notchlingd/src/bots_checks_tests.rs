@@ -21,6 +21,7 @@ pub(crate) struct FakeFleet {
     pub bad_path: Mutex<bool>,
     pub push_fails: Mutex<bool>,
     pub status_fails: Mutex<bool>,
+    pub stop_ignored: Mutex<bool>,
 }
 
 pub(crate) fn status_of(extra: &[(&str, bool)]) -> Value {
@@ -94,6 +95,15 @@ impl Fleet for FakeFleet {
                 let job = manifest["job"].as_str().unwrap_or_default().to_string();
                 self.manifests.lock().unwrap().insert(job, manifest);
                 Ok(json!({"state": "running"}))
+            }
+            NODE_CHECK_STOP => {
+                if !*self.stop_ignored.lock().unwrap() {
+                    self.script
+                        .lock()
+                        .unwrap()
+                        .insert(job, VecDeque::from(["stopped"]));
+                }
+                Ok(json!({"state": "stopping"}))
             }
             NODE_CHECK_STATUS => {
                 if *self.status_fails.lock().unwrap() {
@@ -482,7 +492,44 @@ fn a_cancel_waits_for_worker_confirmation_without_a_retry() {
         ChecksResult::Lost
     );
     assert_eq!(r.fleet.ops_called(NODE_CHECK_START).len(), 1);
-    assert_eq!(r.fleet.ops_called(NODE_CHECK_STATUS).len(), 2);
+    assert_eq!(r.fleet.ops_called(NODE_CHECK_STOP).len(), 1);
+    assert_eq!(r.fleet.ops_called(NODE_CHECK_STATUS).len(), 1);
+    assert_eq!(r.store.running_checks("w1").unwrap(), 0);
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn a_cancel_sends_a_stop_and_releases_only_after_the_node_confirms() {
+    let r = rig("stopsent", &[("w1", true)], &["w1"]);
+    *r.fleet.stop_ignored.lock().unwrap() = true;
+    r.fleet
+        .script
+        .lock()
+        .unwrap()
+        .insert("chk-1".into(), VecDeque::from(["running", "running", "stopped"]));
+    let cancel = crate::bots_recipe::CancelToken::new();
+    cancel.cancel();
+    assert_eq!(
+        r.checks
+            .check_until(request(vec![CheckKind::Full]), &cancel)
+            .unwrap(),
+        ChecksResult::Lost
+    );
+    let ops: Vec<String> = r
+        .fleet
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|c| c.1.clone())
+        .filter(|op| op != "cluster.push" && op != NODE_CHECK_TOOLS)
+        .collect();
+    let stop = ops.iter().position(|op| op == NODE_CHECK_STOP).expect("stop sent");
+    let removed = ops.iter().rposition(|op| op == "workspace.remove").expect("removed");
+    let confirmed = ops.iter().rposition(|op| op == NODE_CHECK_STATUS).expect("status");
+    assert!(stop < confirmed && confirmed < removed, "{ops:?}");
+    assert_eq!(r.fleet.ops_called(NODE_CHECK_STATUS).len(), 3);
+    assert_eq!(r.fleet.ops_called(NODE_CHECK_STOP).len(), 1);
     assert_eq!(r.store.running_checks("w1").unwrap(), 0);
     let _ = std::fs::remove_dir_all(&r.dir);
 }
@@ -495,6 +542,7 @@ fn an_unconfirmed_cancel_leaves_no_running_row() {
         .lock()
         .unwrap()
         .insert("chk-1".into(), VecDeque::from(["running", "lost"]));
+    *r.fleet.stop_ignored.lock().unwrap() = true;
     let cancel = crate::bots_recipe::CancelToken::new();
     cancel.cancel();
     let failed = r

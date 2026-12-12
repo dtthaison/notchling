@@ -150,6 +150,7 @@ pub const RULES: &[Rule] = &[
     home_node("check.start"),
     home_node("check.status"),
     home_node("check.tools"),
+    home_node("check.stop"),
     home_node("cluster.job.files"),
     rule("cluster.job.files", MEMBER, OriginTier::Node, None, true),
     home_node("workspace.remove"),

@@ -19,7 +19,9 @@ use notchling_local_api::ApiError;
 use serde_json::{json, Value};
 
 use crate::bots_build_ports::{BuildFailure, CheckRequest, Checks, ChecksResult};
-use crate::bots_checks_node::{NODE_CHECK_START, NODE_CHECK_STATUS, NODE_CHECK_TOOLS};
+use crate::bots_checks_node::{
+    NODE_CHECK_START, NODE_CHECK_STATUS, NODE_CHECK_STOP, NODE_CHECK_TOOLS,
+};
 use crate::bots_marks_ops::machines_of;
 use crate::bots_recipe::CancelToken;
 
@@ -28,6 +30,7 @@ pub(crate) const LOG_KIND: &str = "check_log";
 const STATUS_FAILURES: u32 = 3;
 const FILES_PER_CALL: usize = 8;
 const WAIT_GRACE_S: u64 = 60;
+const STOP_WAIT_S: u64 = 60;
 const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
 
 pub(crate) trait Fleet: Send + Sync {
@@ -363,9 +366,21 @@ impl NodeChecks {
     }
 
     fn wait(&self, node: &str, job: &str, timeout_s: u64, cancel: Option<&CancelToken>) -> Waited {
-        let deadline = Instant::now() + Duration::from_secs(timeout_s + WAIT_GRACE_S);
+        let mut deadline = Instant::now() + Duration::from_secs(timeout_s + WAIT_GRACE_S);
         let mut failures = 0;
+        let mut stop_sent = false;
         loop {
+            if !stop_sent && cancel.is_some_and(CancelToken::is_cancelled) {
+                if let Ok(reply) = self.fleet.call(node, NODE_CHECK_STOP, json!({"job": job})) {
+                    stop_sent = true;
+                    deadline = deadline.min(Instant::now() + Duration::from_secs(STOP_WAIT_S));
+                    match reply["state"].as_str() {
+                        Some("stopped") => return Waited::Lost,
+                        Some("lost") => return Waited::Unconfirmed,
+                        _ => {}
+                    }
+                }
+            }
             match self
                 .fleet
                 .call(node, NODE_CHECK_STATUS, json!({"job": job}))
@@ -376,6 +391,7 @@ impl NodeChecks {
                         Some("done") => return Waited::Done,
                         Some("timeout") => return Waited::Timeout,
                         Some("failed") => return Waited::Failed,
+                        Some("stopped") => return Waited::Lost,
                         Some("lost") if cancel.is_some_and(CancelToken::is_cancelled) => {
                             return Waited::Unconfirmed
                         }

@@ -719,6 +719,7 @@ fn only_a_cluster_node_may_call_the_check_and_remove_ops() {
         "check.start",
         "check.status",
         "check.tools",
+        "check.stop",
     ] {
         for tier in [OriginTier::App, OriginTier::Agent] {
             let origin = Origin {

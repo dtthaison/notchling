@@ -298,3 +298,48 @@ fn a_real_check_needs_its_bundle_under_the_job_name_and_puts_it_in_the_drop_fold
     );
     assert!(r.blobs.finished("chk-9").is_err());
 }
+
+struct Held;
+
+impl Launcher for Held {
+    fn run(&self, _command: &Command, _timeout: Duration) -> Result<LaunchOutput, LaunchError> {
+        Ok(LaunchOutput::ok(""))
+    }
+
+    fn run_capped_until(
+        &self,
+        _command: &Command,
+        _timeout: Duration,
+        _max_bytes: usize,
+        stop: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(LaunchOutput, bool), LaunchError> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !stop() {
+            if Instant::now() > deadline {
+                return Ok((LaunchOutput::ok(""), false));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err(LaunchError::Stopped)
+    }
+
+    fn run_pty(&self, _script: &PtyScript) -> Result<bool, LaunchError> {
+        Ok(true)
+    }
+}
+
+#[test]
+fn a_stop_ends_a_running_check_and_only_then_may_its_folder_go() {
+    let r = rig("stop", false);
+    let node = CheckNode::new(r.root.clone(), Arc::new(Held), r.blobs.clone());
+    node.start(&json!({"manifest": manifest("probe-9", vec![CheckKind::SelfTest])}))
+        .unwrap();
+    assert_eq!(node.status(&json!({"job": "probe-9"})).unwrap()["state"], "running");
+    assert!(node.remove("probe-9").is_err());
+    assert_eq!(node.stop(&json!({"job": "probe-9"})).unwrap()["state"], "stopping");
+    wait_state(&node, "probe-9", "stopped");
+    assert_eq!(node.stop(&json!({"job": "probe-9"})).unwrap()["state"], "stopped");
+    assert!(node.remove("probe-9").unwrap());
+    assert_eq!(node.stop(&json!({"job": "probe-9"})).unwrap()["state"], "lost");
+    assert!(node.stop(&json!({"job": "../x"})).is_err());
+}
