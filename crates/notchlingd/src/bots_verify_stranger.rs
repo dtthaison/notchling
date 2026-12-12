@@ -43,17 +43,17 @@ pub fn stranger_item(repo: &str, number: u64, title: &str, created_ms: i64) -> I
     }
 }
 
-#[derive(serde::Serialize,serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Ticket {
-    project:String,
-    root:String,
-    repo:String,
-    organization:String,
-    number:u64,
-    revision:String,
-    on:String,
-    title:String,
-    nonce:String,
+    project: String,
+    root: String,
+    repo: String,
+    organization: String,
+    number: u64,
+    revision: String,
+    on: String,
+    title: String,
+    nonce: String,
 }
 
 type Enabled = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -65,7 +65,7 @@ pub(super) struct Approval {
     number: u64,
     revision: String,
     pub(super) on: String,
-    pub(super) ticket:Option<(String,String)>,
+    pub(super) ticket: Option<(String, String)>,
     enabled: Enabled,
 }
 
@@ -110,7 +110,7 @@ impl Answer {
                 number: issue.number,
                 revision: issue_hash(&issue.title_hash, &issue.body_hash),
                 on: on.to_string(),
-                ticket:None,
+                ticket: None,
                 enabled,
             },
             used: AtomicBool::new(false),
@@ -125,9 +125,15 @@ impl Responder for Answer {
 
     fn answered_by(&self, _item: &Item, action: ActionId, by: &str) -> bool {
         if action == ActionId::Deny {
-            return self.grant.ticket.as_ref().is_none_or(|(id,value)| self.verifier.upgrade().is_some_and(|v|v.store.dismiss_ask(id,value).unwrap_or(false)));
+            return self.grant.ticket.as_ref().is_none_or(|(id, value)| {
+                self.verifier
+                    .upgrade()
+                    .is_some_and(|v| v.store.dismiss_ask(id, value).unwrap_or(false))
+            });
         }
-        if action != ActionId::Allow {return false;}
+        if action != ActionId::Allow {
+            return false;
+        }
         if !MAY_ALLOW.contains(&by) {
             return false;
         }
@@ -176,54 +182,97 @@ impl InboxStrangerAsk {
             enabled,
             verifier: Arc::downgrade(verifier),
             now,
-            restored:AtomicBool::new(false),
+            restored: AtomicBool::new(false),
         }
     }
 }
 
 impl InboxStrangerAsk {
-    fn raise(&self,inbox:&InboxOps,answer:Answer,title:&str) {
-        let grant=&answer.grant;
-        let mut item=stranger_item(&grant.target.repo.full(),grant.number,title,(self.now)());
-        let Ok(id)=notchling_engine::bridge::net::crypto::uuid_v4() else {return};
-        item.id=format!("{}:{id}",item.id);
-        inbox.raise(item,Some(Arc::new(answer)));
+    fn raise(&self, inbox: &InboxOps, answer: Answer, title: &str) {
+        let grant = &answer.grant;
+        let mut item = stranger_item(&grant.target.repo.full(), grant.number, title, (self.now)());
+        let Ok(id) = notchling_engine::bridge::net::crypto::uuid_v4() else {
+            return;
+        };
+        item.id = format!("{}:{id}", item.id);
+        inbox.raise(item, Some(Arc::new(answer)));
     }
 }
 
 impl StrangerAsk for InboxStrangerAsk {
     fn restore(&self) {
-        if self.restored.load(Ordering::Acquire) || !(self.enabled)() {return;}
-        let (Some(inbox),Some(verifier))=(self.inbox.upgrade(),self.verifier.upgrade()) else {return;};
-        let Ok(rows)=verifier.store.open_asks() else{return;};
-        if self.restored.swap(true,Ordering::AcqRel) {return;}
-        for (id,value) in rows {
-            let Ok(t)=serde_json::from_str::<Ticket>(&value) else {continue};
-            let Ok(repo)=notchling_engine::github::Repo::parse(&t.repo) else {continue};
-            let grant=Approval {
-                target:Target{project:t.project,repo,root:t.root},
-                organization:t.organization,number:t.number,revision:t.revision,on:t.on,
-                enabled:self.enabled.clone(),ticket:Some((id,value)),
+        if self.restored.load(Ordering::Acquire) || !(self.enabled)() {
+            return;
+        }
+        let (Some(inbox), Some(verifier)) = (self.inbox.upgrade(), self.verifier.upgrade()) else {
+            return;
+        };
+        let Ok(rows) = verifier.store.open_asks() else {
+            return;
+        };
+        if self.restored.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        for (id, value) in rows {
+            let Ok(t) = serde_json::from_str::<Ticket>(&value) else {
+                continue;
             };
-            let answer=Answer{verifier:self.verifier.clone(),grant,used:AtomicBool::new(false)};
-            self.raise(&inbox,answer,&t.title);
+            let Ok(repo) = notchling_engine::github::Repo::parse(&t.repo) else {
+                continue;
+            };
+            let grant = Approval {
+                target: Target {
+                    project: t.project,
+                    repo,
+                    root: t.root,
+                },
+                organization: t.organization,
+                number: t.number,
+                revision: t.revision,
+                on: t.on,
+                enabled: self.enabled.clone(),
+                ticket: Some((id, value)),
+            };
+            let answer = Answer {
+                verifier: self.verifier.clone(),
+                grant,
+                used: AtomicBool::new(false),
+            };
+            self.raise(&inbox, answer, &t.title);
         }
     }
 
-    fn ask(&self, target:&Target,issue:&Issue,on:&str){
-        let (Some(inbox),Some(verifier))=(self.inbox.upgrade(),self.verifier.upgrade()) else {return;};
-        let Ok(nonce)=notchling_engine::bridge::net::crypto::uuid_v4() else{return;};
-        let mut answer=Answer::new(&verifier,target.clone(),issue,on,self.enabled.clone());
-        let id=issue_hash(&target.project,&stranger_id(&target.repo.full(),issue.number));
-        let ticket=Ticket {
-            project:target.project.clone(),root:target.root.clone(),repo:target.repo.full(),organization:answer.grant.organization.clone(),
-            number:issue.number,revision:answer.grant.revision.clone(),on:on.into(),
-            title:notchling_engine::github::scrub(issue.title.expose(),160,None),nonce,
+    fn ask(&self, target: &Target, issue: &Issue, on: &str) {
+        let (Some(inbox), Some(verifier)) = (self.inbox.upgrade(), self.verifier.upgrade()) else {
+            return;
         };
-        let Ok(value)=serde_json::to_string(&ticket) else{return;};
-        if verifier.store.remember_ask(&id,&value).is_err() {return;}
-        answer.grant.ticket=Some((id,value));
-        self.raise(&inbox,answer,&ticket.title);
+        let Ok(nonce) = notchling_engine::bridge::net::crypto::uuid_v4() else {
+            return;
+        };
+        let mut answer = Answer::new(&verifier, target.clone(), issue, on, self.enabled.clone());
+        let id = issue_hash(
+            &target.project,
+            &stranger_id(&target.repo.full(), issue.number),
+        );
+        let ticket = Ticket {
+            project: target.project.clone(),
+            root: target.root.clone(),
+            repo: target.repo.full(),
+            organization: answer.grant.organization.clone(),
+            number: issue.number,
+            revision: answer.grant.revision.clone(),
+            on: on.into(),
+            title: notchling_engine::github::scrub(issue.title.expose(), 160, None),
+            nonce,
+        };
+        let Ok(value) = serde_json::to_string(&ticket) else {
+            return;
+        };
+        if verifier.store.remember_ask(&id, &value).is_err() {
+            return;
+        }
+        answer.grant.ticket = Some((id, value));
+        self.raise(&inbox, answer, &ticket.title);
     }
 }
 

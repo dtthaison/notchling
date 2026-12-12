@@ -692,3 +692,11 @@ fn a_mark_never_admits_a_worker_from_another_organization() {
     assert!(!r.checks.machines(PERSONAL_ID).iter().any(|m| m.id == "w1"));
     assert!(r.checks.machines("elsewhere").iter().any(|m| m.id == "w1"));
 }
+
+#[test]
+fn a_member_without_a_known_organization_is_personal_only() {
+    let r = rig("null-fleet", &[("w1", true)], &["w1"]);
+    r.fleet.status.lock().unwrap()["members"][1]["organization"] = Value::Null;
+    assert!(r.checks.machines(PERSONAL_ID).iter().any(|m| m.id == "w1"));
+    assert!(!r.checks.machines("elsewhere").iter().any(|m| m.id == "w1"));
+}

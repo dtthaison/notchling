@@ -154,23 +154,42 @@ fn stranger_cards_and_try_it_respect_caps() {
 #[test]
 fn a_restarted_responder_reissues_a_pending_question_only_once() {
     let r = rig("try-restart");
-    let inbox=InboxOps::new(r.root.join("inbox"),Arc::new(crate::acting_ops_tests::FakeRoom::default()));
-    let new = || InboxStrangerAsk::new(inbox.clone(),Arc::new(||true),&r.verifier,Arc::new(||NOW_MS));
-    r.put(14,"Paste crashes");
-    let issue=r.verifier.fetch(&r.target(),14).unwrap();
-    new().ask(&r.target(),&issue,"mac");
-    let old=inbox.own_items()[0].id.clone();
+    let inbox = InboxOps::new(
+        r.root.join("inbox"),
+        Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+    );
+    let new = || {
+        InboxStrangerAsk::new(
+            inbox.clone(),
+            Arc::new(|| true),
+            &r.verifier,
+            Arc::new(|| NOW_MS),
+        )
+    };
+    r.put(14, "Paste crashes");
+    let issue = r.verifier.fetch(&r.target(), 14).unwrap();
+    new().ask(&r.target(), &issue, "mac");
+    let old = inbox.own_items()[0].id.clone();
     inbox.withdraw(&old);
-    let again=new();
+    let again = new();
     again.restore();
     again.restore();
-    let open:Vec<_>=inbox.own_items().into_iter().filter(|i|i.state==State::Open).collect();
-    assert_eq!(open.len(),1);
-    assert_ne!(old,open[0].id);
-    r.put(14,"Paste crashes");
+    let open: Vec<_> = inbox
+        .own_items()
+        .into_iter()
+        .filter(|i| i.state == State::Open)
+        .collect();
+    assert_eq!(open.len(), 1);
+    assert_ne!(old, open[0].id);
+    r.put(14, "Paste crashes");
     r.repro.reply(passes());
-    assert!(inbox.decide(&open[0].id,ActionId::Allow,"mac").unwrap().answered);
-    assert_eq!(r.repro.requests().len(),1);
+    assert!(
+        inbox
+            .decide(&open[0].id, ActionId::Allow, "mac")
+            .unwrap()
+            .answered
+    );
+    assert_eq!(r.repro.requests().len(), 1);
     assert!(r.ops.store.open_asks().unwrap().is_empty());
     inbox.close();
 }

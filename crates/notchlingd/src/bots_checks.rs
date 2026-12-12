@@ -304,7 +304,7 @@ impl NodeChecks {
         let mut status = self.fleet.status();
         if let Some(members) = status["members"].as_array_mut() {
             members.retain(|m| {
-                m.get("organization").map_or(
+                m.get("organization").filter(|o| !o.is_null()).map_or(
                     organization == notchling_engine::organizations::PERSONAL_ID,
                     |owner| owner == organization,
                 )

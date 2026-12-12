@@ -197,8 +197,10 @@ impl Verifier {
     }
 
     pub(crate) fn restore_asks(&self) {
-        let ask=lock(&self.stranger_ask).clone();
-        if let Some(ask)=ask {ask.restore();}
+        let ask = lock(&self.stranger_ask).clone();
+        if let Some(ask) = ask {
+            ask.restore();
+        }
     }
 
     pub fn set_stranger_ask(&self, ask: Arc<dyn StrangerAsk>) {
@@ -624,7 +626,7 @@ impl Verifier {
         target: &Target,
         issue: &Issue,
         pending: Option<(&mut RepoWatch, i64)>,
-        ask:Option<&(String,String)>,
+        ask: Option<&(String, String)>,
     ) -> Result<(), Refusal> {
         let number = issue.number;
         let repo = target.repo.full();
@@ -674,7 +676,7 @@ impl Verifier {
         let quota = (!reserved).then_some((who.as_str(), settings.cap("verdicts"), now));
         if !self
             .store
-            .commit_verification(&repo, before.as_deref(), &next.to_json(), quota,ask)
+            .commit_verification(&repo, before.as_deref(), &next.to_json(), quota, ask)
             .unwrap_or(false)
         {
             return Err(Refusal::Busy);
@@ -700,7 +702,12 @@ impl Verifier {
             return Err(Refusal::Busy);
         }
         let hold = Hold::new(self.me.clone(), &target.repo, number);
-        self.admit(target, &issue, pending,approval.as_ref().and_then(|a|a.ticket.as_ref()))?;
+        self.admit(
+            target,
+            &issue,
+            pending,
+            approval.as_ref().and_then(|a| a.ticket.as_ref()),
+        )?;
         let me = self.me.clone();
         let target = target.clone();
         (self.spawn)(Box::new(move || {
