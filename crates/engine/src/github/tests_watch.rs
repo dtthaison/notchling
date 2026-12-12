@@ -236,3 +236,21 @@ fn rechecks_are_counted_spaced_and_capped() {
     );
     assert_eq!(watch.recheck_room(9, 0, 0), RecheckRoom::Spent);
 }
+
+#[test]
+fn overflow_never_evicts_a_pending_claim() {
+    let mut watch = RepoWatch::default();
+    for n in 1..=KNOWN_MAX as u64 + 1 {
+        watch.queue(
+            &Event {
+                kind: EventKind::IssueNew,
+                repo: "o/r".into(),
+                number: n,
+                updated_at: "a".into(),
+            },
+            false,
+        );
+    }
+    watch.fresh("o/r", &[], None, 0, EVERY);
+    assert_eq!(watch.pending.len(), KNOWN_MAX + 1);
+}

@@ -97,18 +97,25 @@ fn the_watch_state_is_kept_per_repository_in_any_case() {
 }
 
 #[test]
-fn a_reproduction_is_allowed_per_issue_in_any_case() {
-    let s = BotStore::in_memory_for_tests();
-    assert!(!s.reproduce_allowed("O/R", 7));
-    s.allow_reproduce("O/R", 7).unwrap();
-    assert!(s.reproduce_allowed("o/r", 7));
-    assert!(!s.reproduce_allowed("o/r", 8));
-}
-
-#[test]
 fn post_words_parse_back() {
     for post in [Post::Auto, Post::Ask, Post::Off] {
         assert_eq!(Post::parse(post.as_str()), Some(post));
     }
     assert_eq!(Post::parse("always"), None);
+}
+
+#[test]
+fn claim_and_quota_commit_together_or_neither_does() {
+    let s = BotStore::in_memory_for_tests();
+    let quota = Some(("verdicts:p", 1, 4));
+    assert!(!s
+        .save_watch("o/r", Some("stale"), "claimed", quota)
+        .unwrap());
+    assert_eq!(s.quota_used("verdicts:p", "verdicts", 4).unwrap(), 0);
+    assert!(s.save_watch("o/r", None, "claimed", quota).unwrap());
+    assert!(!s
+        .save_watch("o/r", Some("claimed"), "second", quota)
+        .unwrap());
+    assert_eq!(s.watch_state("o/r").unwrap().as_deref(), Some("claimed"));
+    assert_eq!(s.quota_used("verdicts:p", "verdicts", 4).unwrap(), 1);
 }

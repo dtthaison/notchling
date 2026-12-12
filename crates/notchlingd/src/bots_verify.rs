@@ -14,8 +14,9 @@ use notchling_engine::bots::verify_trust::{
     protected_issue, same_prompt, trust_of, Evidence, Trust,
 };
 use notchling_engine::bots::BotStore;
+use notchling_engine::github::watch::RepoWatch;
 use notchling_engine::github::{timestamp, GitHub, Issue, Repo};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
@@ -43,12 +44,17 @@ pub fn thread_spawn() -> Spawn {
     })
 }
 
+fn settings_cap(store: &BotStore, project: &str, kind: &str) -> u32 {
+    store.verify_settings(project).map_or(0, |s| s.cap(kind))
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReproRequest {
+    pub pinned: bool,
     pub project: String,
     pub repo: String,
     pub root: String,
@@ -125,7 +131,7 @@ impl Reproducer for FakeReproducer {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub project: String,
     pub repo: Repo,
@@ -146,7 +152,8 @@ type Key = (String, u64);
 pub type AppLogin = Arc<dyn Fn(&Target) -> Option<String> + Send + Sync>;
 
 pub trait StrangerAsk: Send + Sync {
-    fn ask(&self, target: &Target, number: u64, title: &str);
+    fn restore(&self) {}
+    fn ask(&self, target: &Target, issue: &Issue, on: &str);
 }
 
 pub struct Verifier {
@@ -157,7 +164,7 @@ pub struct Verifier {
     reproducer: Arc<dyn Reproducer>,
     spawn: Spawn,
     now: Clock,
-    flying: Mutex<HashSet<Key>>,
+    flying: Mutex<HashMap<Key, (String, CancelToken)>>,
     app_login: Mutex<Option<AppLogin>>,
     stranger_ask: Mutex<Option<Arc<dyn StrangerAsk>>>,
 }
@@ -179,7 +186,7 @@ impl Verifier {
             reproducer,
             spawn,
             now,
-            flying: Mutex::new(HashSet::new()),
+            flying: Mutex::new(HashMap::new()),
             app_login: Mutex::new(None),
             stranger_ask: Mutex::new(None),
         })
@@ -189,16 +196,13 @@ impl Verifier {
         *lock(&self.app_login) = Some(login);
     }
 
-    pub fn set_stranger_ask(&self, ask: Arc<dyn StrangerAsk>) {
-        *lock(&self.stranger_ask) = Some(ask);
+    pub(crate) fn restore_asks(&self) {
+        let ask=lock(&self.stranger_ask).clone();
+        if let Some(ask)=ask {ask.restore();}
     }
 
-    fn needs_a_yes(&self, target: &Target, issue: &Issue, auto_queue: bool) -> bool {
-        self.trust(target, issue) == Trust::Stranger.as_str()
-            && !auto_queue
-            && !self
-                .store
-                .reproduce_allowed(&target.repo.full(), issue.number)
+    pub fn set_stranger_ask(&self, ask: Arc<dyn StrangerAsk>) {
+        *lock(&self.stranger_ask) = Some(ask);
     }
 
     fn trust(&self, target: &Target, issue: &Issue) -> &'static str {
@@ -338,7 +342,10 @@ impl Verifier {
     }
 
     pub fn verify_issue(&self, target: &Target, issue: &Issue, others: &[Candidate]) -> VerdictRow {
-        let cancel = CancelToken::new();
+        let cancel = self.token(&target.repo, issue.number);
+        if cancel.is_cancelled() {
+            return self.row(target, issue, Class::Other, Outcome::Failed, REPRO_FAILED);
+        }
         let Some(pick) = only_agy(&self.judge.picks(ROLE)) else {
             return self.row(target, issue, Class::Other, Outcome::Failed, NO_PICK);
         };
@@ -393,15 +400,38 @@ impl Verifier {
         }
         let settings = self.store.verify_settings(&target.project).ok();
         let auto_queue = settings.as_ref().is_some_and(|s| s.auto_queue);
-        if self.needs_a_yes(target, issue, auto_queue) {
+        let on = settings.map_or_else(|| MAC.to_string(), |s| s.reproduce_on);
+        if !auto_queue && self.trust(target, issue) == Trust::Stranger.as_str() {
             let ask = lock(&self.stranger_ask).clone();
-            if let Some(ask) = ask {
-                ask.ask(target, issue.number, title);
+            let cap = settings_cap(&self.store, &target.project, "cards");
+            if let Some(ask) = ask.filter(|_| {
+                self.store
+                    .take_quota(
+                        &format!("cards:{}", target.project),
+                        "cards",
+                        cap,
+                        self.now(),
+                    )
+                    .unwrap_or(false)
+            }) {
+                ask.ask(target, issue, &on);
             }
             return self.row(target, issue, Class::Bug, Outcome::Unverified, "");
         }
-        let on = settings.map_or_else(|| MAC.to_string(), |s| s.reproduce_on);
+        self.reproduce(target, issue, on, false, cancel)
+    }
+
+    fn reproduce(
+        &self,
+        target: &Target,
+        issue: &Issue,
+        on: String,
+        pinned: bool,
+        cancel: &CancelToken,
+    ) -> VerdictRow {
+        let title = issue.title.expose();
         let request = ReproRequest {
+            pinned,
             project: target.project.clone(),
             repo: target.repo.full(),
             root: target.root.clone(),
@@ -410,6 +440,9 @@ impl Verifier {
             body: issue.body.expose().chars().take(BODY_CHARS).collect(),
             on,
         };
+        if cancel.is_cancelled() {
+            return self.row(target, issue, Class::Bug, Outcome::Failed, REPRO_FAILED);
+        }
         match self.reproducer.reproduce(&request, cancel) {
             Ok(Ran {
                 repro: Repro::Reproduced { test, how },
@@ -482,7 +515,7 @@ impl Verifier {
         }
     }
 
-    fn fetch(&self, target: &Target, number: u64) -> Result<Issue, Refusal> {
+    pub(crate) fn fetch(&self, target: &Target, number: u64) -> Result<Issue, Refusal> {
         let issue = self
             .github
             .issue(&target.repo, number, None)
@@ -530,12 +563,37 @@ impl Verifier {
         Ok(self.judge_and_store(target, &issue))
     }
 
-    fn claim(&self, repo: &Repo, number: u64) -> bool {
-        lock(&self.flying).insert((repo.full().to_ascii_lowercase(), number))
+    fn claim(&self, target: &Target, number: u64) -> bool {
+        let mut live = lock(&self.flying);
+        let key = (target.repo.full().to_ascii_lowercase(), number);
+        let std::collections::hash_map::Entry::Vacant(slot) = live.entry(key) else {
+            return false;
+        };
+        slot.insert((target.project.clone(), CancelToken::new()));
+        true
+    }
+
+    fn token(&self, repo: &Repo, number: u64) -> CancelToken {
+        lock(&self.flying)
+            .get(&(repo.full().to_ascii_lowercase(), number))
+            .map(|(_, t)| t.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn stop(&self, project: Option<&str>) -> usize {
+        let tokens: Vec<_> = lock(&self.flying)
+            .values()
+            .filter(|(p, t)| project.is_none_or(|id| id == p) && !t.is_cancelled())
+            .map(|(_, t)| t.clone())
+            .collect();
+        for token in &tokens {
+            token.cancel();
+        }
+        tokens.len()
     }
 
     pub fn flying(&self, repo: &Repo, number: u64) -> bool {
-        lock(&self.flying).contains(&(repo.full().to_ascii_lowercase(), number))
+        lock(&self.flying).contains_key(&(repo.full().to_ascii_lowercase(), number))
     }
 
     fn release(&self, repo: &Repo, number: u64) {
@@ -548,20 +606,118 @@ impl Verifier {
     }
 
     pub fn start_issue(&self, target: &Target, issue: Issue) -> Result<(), Refusal> {
+        self.dispatch(target, issue, None, None)
+    }
+
+    pub(crate) fn start_pending(
+        &self,
+        target: &Target,
+        issue: Issue,
+        watch: &mut RepoWatch,
+        now: i64,
+    ) -> Result<(), Refusal> {
+        self.dispatch(target, issue, None, Some((watch, now)))
+    }
+
+    fn admit(
+        &self,
+        target: &Target,
+        issue: &Issue,
+        pending: Option<(&mut RepoWatch, i64)>,
+        ask:Option<&(String,String)>,
+    ) -> Result<(), Refusal> {
+        let number = issue.number;
+        let repo = target.repo.full();
+        let settings = self
+            .store
+            .verify_settings(&target.project)
+            .map_err(|_| Refusal::Busy)?;
+        let (before, mut next, now) = match &pending {
+            Some((watch, now)) => (Some(watch.to_json()), (**watch).clone(), *now),
+            None => {
+                let before = self.store.watch_state(&repo).map_err(|_| Refusal::Busy)?;
+                let state = before
+                    .as_deref()
+                    .map(RepoWatch::from_json)
+                    .unwrap_or_default();
+                (before, state, self.now())
+            }
+        };
+        let mut reserved = false;
+        let recheck = if pending.is_some() {
+            let p = next.pending.get_mut(&number).ok_or(Refusal::Busy)?;
+            let revision = issue_hash(&issue.title_hash, &issue.body_hash);
+            reserved = p.reserved && (p.revision.is_empty() || p.revision == revision);
+            p.reserved = reserved;
+            p.revision = revision;
+            p.updated_at = issue.updated_at.clone();
+            p.recheck
+        } else {
+            self.store
+                .verdict(&repo, number)
+                .map_err(|_| Refusal::Busy)?
+                .is_some()
+        };
+        if recheck
+            && !reserved
+            && next.recheck_room(number, settings.cap("rechecks"), now)
+                != notchling_engine::github::watch::RecheckRoom::Go
+        {
+            return Err(Refusal::Busy);
+        }
+        if pending.is_some() {
+            next.begin(number, now);
+        } else if recheck {
+            next.count_recheck(number, now);
+        }
+        let who = crate::github_watch::verdicts_key(&target.project);
+        let quota = (!reserved).then_some((who.as_str(), settings.cap("verdicts"), now));
+        if !self
+            .store
+            .commit_verification(&repo, before.as_deref(), &next.to_json(), quota,ask)
+            .unwrap_or(false)
+        {
+            return Err(Refusal::Busy);
+        }
+        if let Some((watch, _)) = pending {
+            *watch = next;
+        }
+        Ok(())
+    }
+
+    fn dispatch(
+        &self,
+        target: &Target,
+        issue: Issue,
+        approval: Option<stranger::Approval>,
+        pending: Option<(&mut RepoWatch, i64)>,
+    ) -> Result<(), Refusal> {
         if issue.is_pull_request || !issue.state.eq_ignore_ascii_case("open") {
             return Err(Refusal::NotOpen);
         }
         let number = issue.number;
-        if !self.claim(&target.repo, number) {
+        if !self.claim(target, number) {
             return Err(Refusal::Busy);
         }
         let hold = Hold::new(self.me.clone(), &target.repo, number);
+        self.admit(target, &issue, pending,approval.as_ref().and_then(|a|a.ticket.as_ref()))?;
         let me = self.me.clone();
         let target = target.clone();
         (self.spawn)(Box::new(move || {
             let _hold = hold;
             if let Some(verifier) = me.upgrade() {
-                verifier.judge_and_store(&target, &issue);
+                let token = verifier.token(&target.repo, number);
+                if token.is_cancelled() {
+                    return;
+                }
+                if let Some(grant) = approval {
+                    if grant.valid(&verifier, &target, &issue) {
+                        let row = verifier.reproduce(&target, &issue, grant.on, true, &token);
+                        let _ = verifier.store.put_verdict(&row);
+                    }
+                } else {
+                    verifier.judge_and_store(&target, &issue);
+                }
             }
         }));
         Ok(())
@@ -603,7 +759,7 @@ impl Verifier {
             if claimed.len() >= PER_SWEEP {
                 break;
             }
-            if self.claim(&target.repo, number) {
+            if self.claim(target, number) {
                 claimed.push(Hold::new(self.me.clone(), &target.repo, number));
             }
         }

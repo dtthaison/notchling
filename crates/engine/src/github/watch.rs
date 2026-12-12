@@ -71,6 +71,10 @@ pub enum Failure {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pending {
+    #[serde(default)]
+    pub revision: String,
+    #[serde(default)]
+    pub reserved: bool,
     pub updated_at: String,
     #[serde(default)]
     pub recheck: bool,
@@ -192,12 +196,6 @@ impl RepoWatch {
             };
             self.known.remove(&oldest);
         }
-        while self.pending.len() > KNOWN_MAX {
-            let Some(last) = self.pending.keys().next_back().copied() else {
-                break;
-            };
-            self.pending.remove(&last);
-        }
         events.sort_by(|a, b| a.number.cmp(&b.number).then(a.kind.cmp(&b.kind)));
         events
     }
@@ -247,6 +245,8 @@ impl RepoWatch {
         self.pending.insert(
             event.number,
             Pending {
+                revision: String::new(),
+                reserved: false,
                 updated_at: event.updated_at.clone(),
                 recheck,
                 started_ms: None,
@@ -270,11 +270,19 @@ impl RepoWatch {
             return;
         };
         pending.started_ms = Some(now_ms);
-        if pending.recheck {
-            let done = self.rechecks.entry(number).or_default();
-            done.count += 1;
-            done.last_ms = now_ms;
+        if pending.reserved {
+            return;
         }
+        pending.reserved = true;
+        if pending.recheck {
+            self.count_recheck(number, now_ms);
+        }
+    }
+
+    pub fn count_recheck(&mut self, number: u64, now_ms: i64) {
+        let done = self.rechecks.entry(number).or_default();
+        done.count += 1;
+        done.last_ms = now_ms;
     }
 
     pub fn recheck_room(&self, number: u64, cap: u32, now_ms: i64) -> RecheckRoom {

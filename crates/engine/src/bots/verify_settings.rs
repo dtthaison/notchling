@@ -19,13 +19,8 @@ pub const CAP_KINDS: [(&str, u32); 7] = [
 ];
 pub const CAP_MAX: u32 = 1_000;
 const SETTINGS_KEY: &str = "bots.verify.settings:";
+const ASK_PREFIX:&str="bots.verify.ask:";
 const WATCH_KEY: &str = "github.watch:";
-const ALLOW_KEY: &str = "bots.verify.allow:";
-
-fn allow_key(repo: &str, number: u64) -> String {
-    format!("{ALLOW_KEY}{}#{number}", repo.to_ascii_lowercase())
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Post {
@@ -184,15 +179,59 @@ impl BotStore {
         .map_err(StoreError::Db)
     }
 
-    pub fn allow_reproduce(&self, repo: &str, number: u64) -> Result<(), StoreError> {
-        store::set_meta(&self.lock(), &allow_key(repo, number), "yes").map_err(StoreError::Db)
+    pub fn remember_ask(&self,id:&str,value:&str)->Result<(),StoreError> {
+        store::set_meta(&self.lock(),&format!("{ASK_PREFIX}{id}"),value).map_err(StoreError::Db)
     }
 
-    pub fn reproduce_allowed(&self, repo: &str, number: u64) -> bool {
-        store::meta(&self.lock(), &allow_key(repo, number))
-            .ok()
-            .flatten()
-            .is_some_and(|v| v == "yes")
+    pub fn open_asks(&self)->Result<Vec<(String,String)>,StoreError> {
+        let db=self.lock();
+        let mut query=db.prepare("SELECT key,value FROM meta WHERE key GLOB 'bots.verify.ask:*'")?;
+        let rows=query.query_map([],|r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?;
+        let mut out=Vec::new();
+        for row in rows {
+            let (key,value)=row?;
+            if let Some(id)=key.strip_prefix(ASK_PREFIX){out.push((id.to_string(),value));}
+        }
+        Ok(out)
+    }
+
+    fn remove_ask(db:&rusqlite::Connection,id:&str,value:&str)->Result<bool,StoreError> {
+        Ok(db.execute("DELETE FROM meta WHERE key=?1 AND value=?2",rusqlite::params![format!("{ASK_PREFIX}{id}"),value])?==1)
+    }
+
+    pub fn dismiss_ask(&self,id:&str,value:&str)->Result<bool,StoreError> {
+        Self::remove_ask(&self.lock(),id,value)
+    }
+
+    pub fn save_watch(&self,repo:&str,expected:Option<&str>,next:&str,quota:Option<(&str,u32,i64)>)->Result<bool,StoreError>{
+        self.commit_verification(repo,expected,next,quota,None)
+    }
+
+    pub fn commit_verification(
+        &self,
+        repo: &str,
+        expected: Option<&str>,
+        next: &str,
+        quota: Option<(&str, u32, i64)>,
+        ask: Option<&(String,String)>,
+    ) -> Result<bool, StoreError> {
+        let key = format!("{WATCH_KEY}{}", repo.to_ascii_lowercase());
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if store::meta(&tx, &key).map_err(StoreError::Db)?.as_deref() != expected {
+            return Ok(false);
+        }
+        if let Some((id,value))=ask {
+            if !Self::remove_ask(&tx,id,value)? {return Ok(false);}
+        }
+        if let Some((who, cap, now)) = quota {
+            if !Self::reserve_quota(&tx, who, "verdicts", cap, now)? {
+                return Ok(false);
+            }
+        }
+        store::set_meta(&tx, &key, next).map_err(StoreError::Db)?;
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn put_watch_state(&self, repo: &str, json: &str) -> Result<(), StoreError> {

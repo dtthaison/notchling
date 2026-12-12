@@ -104,14 +104,13 @@ impl VerifyOps {
             return Ok(());
         }
         let store = &self.bots.store;
-        let marks = store
-            .marks(&project_organization(store, project))
-            .map_err(store_error)?;
+        let org = project_organization(store, project);
+        let marks = store.marks(&org).map_err(store_error)?;
         let status = self
             .bots
             .checks
             .get()
-            .map(|checks| checks.status())
+            .map(|checks| checks.status(&org))
             .unwrap_or(Value::Null);
         match machine_refusal(&status, &marks, machine) {
             Some((text, reason)) => Err(refuse(text, reason)),

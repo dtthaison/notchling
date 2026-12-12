@@ -995,3 +995,6 @@ fn a_repository_proposal_checks_the_folder_as_the_form_does_and_as_the_card_show
         .unwrap();
     assert_eq!(out["state"], "waiting", "{out}");
 }
+
+#[path = "bots_ops_ownership_tests.rs"]
+mod ownership;

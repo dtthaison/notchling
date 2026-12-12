@@ -92,6 +92,7 @@ impl GithubWatch {
     }
 
     pub fn tick(&self, now_ms: i64) -> Tick {
+        self.verifier.restore_asks();
         let mut tick = Tick::default();
         for target in self.verifier.targets() {
             self.tick_repo(&target, now_ms, &mut tick);
@@ -101,18 +102,20 @@ impl GithubWatch {
 
     fn tick_repo(&self, target: &Target, now_ms: i64, tick: &mut Tick) {
         let repo = target.repo.full();
-        let mut watch = self
-            .store
-            .watch_state(&repo)
-            .ok()
-            .flatten()
-            .map(|text| RepoWatch::from_json(&text))
+        let Ok(previous) = self.store.watch_state(&repo) else {
+            return;
+        };
+        let mut watch = previous
+            .as_deref()
+            .map(RepoWatch::from_json)
             .unwrap_or_default();
         if !watch.due(now_ms) {
             return;
         }
+        self.settle(target, &mut watch);
         let every = every_ms(None);
         tick.asked += 1;
+        let mut batch = None;
         let page =
             self.github
                 .issues_since(&target.repo, watch.since.as_deref(), watch.etag.as_ref());
@@ -120,12 +123,15 @@ impl GithubWatch {
             Ok(Page::NotModified { .. }) => {
                 tick.not_modified += 1;
                 watch.not_modified(now_ms, every);
-                self.drain(target, &mut watch, &[], now_ms, tick);
+                batch = Some(Vec::new());
             }
             Ok(Page::Fresh { value, etag, .. }) => {
+                let cursor = (watch.since.clone(), watch.etag.clone());
                 let events = watch.fresh(&repo, &value, etag, now_ms, every);
-                self.sort(target, &mut watch, &events, &value, tick);
-                self.drain(target, &mut watch, &value, now_ms, tick);
+                if !self.sort(target, &mut watch, &events, &value, tick) {
+                    (watch.since, watch.etag) = cursor;
+                }
+                batch = Some(value);
             }
             Err(error) => match watch.failed(&error, now_ms, every) {
                 Failure::SignedOut { notice: true } => {
@@ -135,7 +141,15 @@ impl GithubWatch {
                 _ => {}
             },
         }
-        let _ = self.store.put_watch_state(&repo, &watch.to_json());
+        if self
+            .store
+            .save_watch(&repo, previous.as_deref(), &watch.to_json(), None)
+            .unwrap_or(false)
+        {
+            if let Some(issues) = batch {
+                self.drain(target, &mut watch, &issues, now_ms, tick);
+            }
+        }
     }
 
     fn sort(
@@ -145,18 +159,32 @@ impl GithubWatch {
         events: &[Event],
         issues: &[Issue],
         tick: &mut Tick,
-    ) {
+    ) -> bool {
         for event in events {
+            if watch
+                .pending
+                .get(&event.number)
+                .is_some_and(|p| p.started_ms.is_some())
+                || (watch.pending.len() >= notchling_engine::github::watch::KNOWN_MAX
+                    && !watch.pending.contains_key(&event.number))
+            {
+                return false;
+            }
             tick.events.push(event.key());
             let Some(issue) = issues.iter().find(|i| i.number == event.number) else {
                 continue;
             };
             match self.want(target, event, issue) {
                 Want::Skip => watch.skip(event),
-                Want::New => watch.queue(event, false),
-                Want::Recheck => watch.queue(event, true),
+                want => {
+                    watch.queue(event, matches!(want, Want::Recheck));
+                    if let Some(pending) = watch.pending.get_mut(&event.number) {
+                        pending.revision = issue_hash(&issue.title_hash, &issue.body_hash);
+                    }
+                }
             }
         }
+        true
     }
 
     fn settle(&self, target: &Target, watch: &mut RepoWatch) {
@@ -170,18 +198,32 @@ impl GithubWatch {
             if self.verifier.flying(&target.repo, number) {
                 continue;
             }
-            let done = self
-                .store
-                .verdict(&repo, number)
-                .ok()
-                .flatten()
-                .is_some_and(|row| row.created_ms >= at);
+            let done =
+                self.store
+                    .verdict(&repo, number)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|row| {
+                        row.created_ms >= at
+                            && watch.pending.get(&number).is_some_and(|p| {
+                                p.revision.is_empty() || p.revision == row.issue_hash
+                            })
+                    });
             if done {
                 watch.settle(number);
             } else if let Some(pending) = watch.pending.get_mut(&number) {
                 pending.started_ms = None;
+                pending.reserved = true;
             }
         }
+    }
+
+    fn skip_pending(&self, target: &Target, watch: &mut RepoWatch, number: u64) -> bool {
+        let before = watch.to_json();
+        watch.settle(number);
+        self.store
+            .save_watch(&target.repo.full(), Some(&before), &watch.to_json(), None)
+            .unwrap_or(false)
     }
 
     fn drain(
@@ -192,7 +234,6 @@ impl GithubWatch {
         now_ms: i64,
         tick: &mut Tick,
     ) {
-        self.settle(target, watch);
         let settings = self
             .store
             .verify_settings(&target.project)
@@ -206,33 +247,40 @@ impl GithubWatch {
             .map(|(number, p)| (*number, p.recheck))
             .collect();
         for (number, recheck) in waiting {
-            if recheck {
+            let reserved = watch.pending[&number].reserved;
+            if recheck && !reserved {
                 match watch.recheck_room(number, settings.cap(RECHECKS), now_ms) {
                     RecheckRoom::Go => {}
                     RecheckRoom::Wait => continue,
                     RecheckRoom::Spent => {
-                        watch.settle(number);
+                        if !self.skip_pending(target, watch, number) {
+                            return;
+                        }
                         continue;
                     }
                 }
             }
             let used = self.store.quota_used(&who, VERDICTS, now_ms).unwrap_or(cap);
-            if used >= cap {
+            if !reserved && used >= cap {
                 self.notices.capped(&target.project, &target.repo.full());
                 return;
             }
-            let started = match issues.iter().find(|i| i.number == number) {
-                Some(issue) => self.verifier.start_issue(target, issue.clone()),
-                None => self.verifier.start(target, number),
+            let issue = match issues.iter().find(|i| i.number == number) {
+                Some(issue) => Ok(issue.clone()),
+                None => self.verifier.fetch(target, number),
             };
+            let started =
+                issue.and_then(|issue| self.verifier.start_pending(target, issue, watch, now_ms));
             match started {
                 Ok(()) => {
-                    let _ = self.store.take_quota(&who, VERDICTS, cap, now_ms);
-                    watch.begin(number, now_ms);
                     tick.started.push((target.repo.full(), number));
                 }
                 Err(Refusal::Busy | Refusal::Github) => {}
-                Err(_) => watch.settle(number),
+                Err(_) => {
+                    if !self.skip_pending(target, watch, number) {
+                        return;
+                    }
+                }
             }
         }
     }

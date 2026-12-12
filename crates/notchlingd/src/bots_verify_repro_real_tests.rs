@@ -3,6 +3,7 @@ use notchling_engine::machines::runner::{CommandResult, ScriptedRunner};
 
 fn request() -> ReproRequest {
     ReproRequest {
+        pinned: false,
         project: "my project".into(),
         repo: "owner/name".into(),
         root: "/nl-fixture/root".into(),
@@ -51,20 +52,39 @@ fn numstat_counts_added_and_removed_lines_and_binary_files_count_as_too_many() {
 
 #[test]
 fn a_failing_test_reproduces_but_a_compile_error_or_no_test_is_broken() {
-    assert_eq!(classify(Verdict::Pass, ""), TestRun::Passed);
-    assert_eq!(classify(Verdict::Timeout, ""), TestRun::TimedOut);
+    let test = "repro_issue_9";
     assert_eq!(
-        classify(Verdict::Fail, "test repro_issue_9 ... FAILED"),
+        classify(test, Verdict::Timeout, None, ""),
+        TestRun::TimedOut
+    );
+    for output in [
+        "running 0 tests",
+        "assertion failed",
+        "test repro_issue_9 ... FAILED",
+        "test other ... FAILED",
+    ] {
+        assert_eq!(
+            classify(test, Verdict::Fail, Some(101), output),
+            TestRun::Broken
+        );
+    }
+    let output =
+        "test repro_issue_9 ... FAILED\nprivate text\ntest result: FAILED. 0 passed; 1 failed";
+    assert_eq!(
+        classify(test, Verdict::Fail, Some(101), output),
         TestRun::Failed {
-            tail: "test repro_issue_9 ... FAILED".into()
+            tail: super::super::failure_evidence(test)
         }
     );
     assert_eq!(
-        classify(Verdict::Fail, "error[E0425]: cannot find value"),
-        TestRun::Broken
+        classify(
+            test,
+            Verdict::Pass,
+            Some(0),
+            "test repro_issue_9 ... ok\ntest result: ok. 1 passed; 0 failed"
+        ),
+        TestRun::Passed
     );
-    assert_eq!(classify(Verdict::Fail, "running 0 tests"), TestRun::Broken);
-    assert_eq!(classify(Verdict::Error, ""), TestRun::Broken);
 }
 
 #[test]
@@ -74,23 +94,21 @@ fn only_cargo_projects_have_a_test_command_and_it_never_fetches() {
     assert_eq!(test_argv(&dir, "repro_issue_9"), None);
     std::fs::write(dir.join("Cargo.toml"), "[package]\n").unwrap();
     let argv = test_argv(&dir, "repro_issue_9").unwrap();
-    assert_eq!(argv, vec!["cargo", "test", "--offline", "repro_issue_9"]);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_writer_writes_only_in_the_tree() {
-    let pick = ("codex".to_string(), "m".to_string(), "high".to_string());
-    let args = writer_args(
-        &pick,
-        Path::new("/nl-fixture/tree"),
-        Path::new("/nl-fixture/p.txt"),
-        Duration::from_secs(480),
+    assert_eq!(
+        argv,
+        vec![
+            "cargo",
+            "test",
+            "--offline",
+            "--locked",
+            "--test",
+            "repro_issue_9",
+            "--",
+            "--exact",
+            "repro_issue_9"
+        ]
     );
-    let text = args.join(" ");
-    assert!(text.contains("--timeout 480"));
-    assert!(text.starts_with("codex --model m --effort high --write --folder /nl-fixture/tree"));
-    assert!(text.ends_with("--prompt-file /nl-fixture/p.txt"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -150,9 +168,62 @@ fn a_test_never_runs_without_a_sandbox_and_reads_are_fenced() {
 }
 
 #[test]
-fn each_run_has_its_own_prompt_file_in_its_tree() {
-    let one = prompt_path(Path::new("/nl-fixture/trees/a-1-7"));
-    let two = prompt_path(Path::new("/nl-fixture/trees/b-2-7"));
-    assert_ne!(one, two);
-    assert!(one.starts_with("/nl-fixture/trees/a-1-7"));
+fn only_one_new_named_test_can_be_installed() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let valid = r##"{"source":"#[test] fn repro_issue_9() {}"}"##;
+    for bad in [
+        "cargo test",
+        r##"{"source":"#[test] fn repro_issue_9() {}","command":"build"}"##,
+        r##"{"source":"#[test] fn other() {}"}"##,
+    ] {
+        assert!(install_test(dir, "repro_issue_9", bad).is_err());
+    }
+    install_test(dir, "repro_issue_9", valid).unwrap();
+    assert!(install_test(dir, "repro_issue_9", valid).is_err());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("tests/repro_issue_9.rs")).unwrap(),
+        "#[test] fn repro_issue_9() {}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_writer_cannot_follow_a_tests_link() {
+    let root = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(root.path(), root.path().join("tests")).unwrap();
+    assert!(install_test(
+        root.path(),
+        "repro_issue_9",
+        r##"{"source":"#[test] fn repro_issue_9() {}"}"##
+    )
+    .is_err());
+}
+
+#[test]
+fn writer_has_no_write_or_shell_capability() {
+    let pick = ("agy".into(), "test".into(), "high".into());
+    let args = writer_args(
+        &pick,
+        Path::new("empty"),
+        Path::new("prompt"),
+        Duration::from_secs(2),
+    );
+    assert!(!args.iter().any(|arg| arg == "--write"));
+}
+
+#[test]
+fn scratch_is_private_and_per_invocation() {
+    let base = tempfile::tempdir().unwrap();
+    let one = private_run(base.path()).unwrap();
+    let two = private_run(base.path()).unwrap();
+    assert_ne!(one.path(), two.path());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            one.path().metadata().unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
 }

@@ -271,10 +271,11 @@ fn github_watch(
     verifier.set_app_login(Arc::new(move |target| {
         github_app_wiring::login_for(&orgs, &home, Path::new(&target.root))
     }));
+    let switch = wired.switches.bots.clone();
     verifier.set_stranger_ask(Arc::new(
         crate::bots_verify::stranger::InboxStrangerAsk::new(
             wired.inbox.clone(),
-            store.clone(),
+            Arc::new(move || switch.is_on()),
             verifier,
             Arc::new(crate::acting_ops::now_ms),
         ),
@@ -394,6 +395,7 @@ fn node_checks(
         Arc::new(ClusterFleet::new(
             node.clone(),
             wired.cluster.check_peers.clone(),
+            notchling_engine::machines::registry::RegistryFiles::single(&layout.data_dir),
         )),
         outputs.clone(),
         Arc::new(GitBundler::new(
@@ -528,6 +530,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     );
     let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref());
     if let Some(bots) = &made {
+        bots.dispatcher().bind_verifier(&verifier);
         bots.add_sweep(merge_cards.clone());
         bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
         bots.add_sweep(gate_sweep);

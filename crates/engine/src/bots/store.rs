@@ -211,7 +211,22 @@ impl BotStore {
     }
 
     pub fn upsert_instance(&self, i: &Instance) -> Result<(), StoreError> {
-        self.lock().execute(
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if super::review_state::owner(&tx, &i.project)?.is_some_and(|org| org != i.organization) {
+            return Err(StoreError::Db("repo_in_other_organization".into()));
+        }
+        let repo: Option<String> = tx
+            .query_row(
+                "SELECT repo FROM bot_projects WHERE project=?1",
+                [&i.project],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(repo) = repo {
+            super::review_state::require_owner(&tx, &repo, &i.project, &i.organization)?;
+        }
+        tx.execute(
             "INSERT INTO bot_instances
                  (bot, project, organization, level, follow, template_id, template_version, template_hash)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -229,6 +244,7 @@ impl BotStore {
                 i.template.hash
             ],
         )?;
+        tx.commit()?;
         Ok(())
     }
 

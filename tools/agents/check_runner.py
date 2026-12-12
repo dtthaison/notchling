@@ -34,16 +34,33 @@ class Refused(Exception):
 
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
-UNSHARE = "/usr/bin/unshare"
-NO_NETWORK = "(version 1)\n(allow default)\n(deny network*)\n"
+BWRAP = "/usr/bin/bwrap"
+SYSTEM = ("/bin", "/usr/bin", "/usr/lib", "/usr/libexec", "/usr/share", "/lib", "/lib64",
+          "/System/Library", "/Library/Developer/CommandLineTools", "/Applications/Xcode.app/Contents/Developer")
 
 
-def fenced(argv, platform=None, exists=os.path.exists):
+def fenced(argv, platform=None, exists=os.path.exists, *, scratch=None, reads=()):
     platform = platform or sys.platform
+    allowed = [p for p in SYSTEM if exists(p)] + [str(p) for p in reads if exists(p)]
     if platform == "darwin" and exists(SANDBOX_EXEC):
-        return [SANDBOX_EXEC, "-p", NO_NETWORK, *argv]
-    if platform.startswith("linux") and exists(UNSHARE):
-        return [UNSHARE, "--user", "--map-root-user", "--net", *argv]
+        profile = ["(version 1)", "(deny default)", "(deny network*)", "(allow process-exec process-fork)",
+                   "(allow sysctl-read)", "(allow file-read* file-write* (literal \"/dev/null\"))",
+                   "(allow file-read* (literal \"/dev/urandom\") (literal \"/dev/random\"))"]
+        args = [SANDBOX_EXEC]
+        for i, path in enumerate(allowed):
+            args.extend(["-D", f"R{i}={path}"])
+            profile.append(f'(allow file-read* (subpath (param "R{i}")))')
+        if scratch:
+            args.extend(["-D", f"WORK={scratch.resolve()}"])
+            profile.append('(allow file-read* file-write* (subpath (param "WORK")))')
+        return [*args, "-p", "\n".join(profile), *argv]
+    if platform.startswith("linux") and exists(BWRAP):
+        args = [BWRAP, "--die-with-parent", "--unshare-all", "--dev", "/dev", "--proc", "/proc"]
+        for path in allowed:
+            args.extend(["--ro-bind", path, path])
+        if scratch:
+            args.extend(["--bind", str(scratch), str(scratch)])
+        return [*args, "--", *argv]
     raise Refused("runner_error")
 
 
@@ -205,6 +222,9 @@ class Check:
 
     def step(self, name, status, output, start):
         log = name + ".log"
+        if name.startswith("repro_"):
+            identity = self.manifest["test"]["filter"]
+            output = json.dumps({"test": identity, "result": status, "step": name}, separators=(",", ":")).encode()
         put(self.out, log, output[:MAX_OUTPUT].decode("utf-8", "replace").encode()[:MAX_OUTPUT]
             .decode("utf-8", "ignore").encode())
         self.steps.append({"name": name, "result": status,
@@ -288,7 +308,8 @@ class Check:
         base, sha = self.manifest["base"], self.manifest["sha"]
         line = self.git("rev-list", "--first-parent", "--reverse", f"{base}..{sha}",
                         why="repro_unclear").decode("ascii").splitlines()
-        if len(line) < 2 or not SHA.fullmatch(line[0]):
+        only_main = self.manifest["kinds"] == ["repro_main"]
+        if len(line) < (1 if only_main else 2) or not SHA.fullmatch(line[0]):
             raise Refused("repro_unclear")
         parents = self.git("rev-list", "--parents", "-n", "1", line[0]).decode("ascii").split()
         if parents != [line[0], base]:
@@ -296,6 +317,15 @@ class Check:
         if lock_hashes(self.repo, line[0], self.env, self.deadline, self.process) != self.manifest["lock"]:
             raise Refused("needs_network")
         return line[0]
+
+    def confined(self, argv, cwd=None):
+        home = Path(self.env["HOME"])
+        reads = [home / ".cargo/bin", home / ".rustup/toolchains", home / ".rustup/settings.toml",
+                 Path(self.env["PUB_CACHE"]).parent, Path("/opt/notchling/flutter")]
+        private = self.scratch / "home"
+        private.mkdir(exist_ok=True)
+        env = dict(self.env, HOME=str(private))
+        return self.process(fenced(argv, scratch=self.scratch, reads=reads), cwd or self.repo, env, self.deadline)
 
     def repro(self, kind, start):
         test = self.manifest["test"]
@@ -306,21 +336,21 @@ class Check:
         package = test["package"]
         is_cargo = test["kind"] == "cargo"
         if is_cargo:
-            outcome = self.call(fenced(["cargo", "test", "--offline", "--locked", "-p", package,
-                                        "--", "--exact", name]))
+            outcome = self.confined(["cargo", "test", "--offline", "--locked", "-p", package,
+                                        "--", "--exact", name])
             prefix = b"test " + name.encode() + b" ... "
             markers = [line[len(prefix):] for line in outcome.output.splitlines() if line.startswith(prefix)]
         elif test["kind"] == "python":
             qualified = f"{package}.{name}"
-            outcome = self.call(fenced([sys.executable, "-m", "unittest", "-v", qualified]))
+            outcome = self.confined([sys.executable, "-m", "unittest", "-v", qualified])
             markers = [line.rsplit(b" ... ", 1)[1] for line in outcome.output.splitlines()
                        if line.startswith(name.split(".")[-1].encode() + b" (" + package.encode())
                        and b" ... " in line]
         else:
             phone = self.repo / "apps/flutter"
-            self.flutter_preface(phone)
-            outcome = self.call(fenced(["flutter", "test", "--no-pub", "--reporter", "json",
-                                        "--plain-name", name, package]), phone)
+            self.flutter_preface(phone, confined=True)
+            outcome = self.confined(["flutter", "test", "--no-pub", "--reporter", "json",
+                                        "--plain-name", name, package], phone)
             markers = flutter_tests(outcome.output, name)
         valid = ((markers == [b"ok"] and outcome.code == 0)
                  or (markers == ([b"FAILED"] if is_cargo else [b"FAIL"])
@@ -331,11 +361,12 @@ class Check:
         result = "pass" if outcome.code == 0 else "fail"
         self.step(kind, result, f"{revision}\n".encode() + outcome.output, start)
 
-    def flutter_preface(self, phone):
+    def flutter_preface(self, phone, confined=False):
         for folder in ("assets/viz/vendor", "assets/viz/fonts", "assets/models"):
             (phone / folder).mkdir(parents=True, exist_ok=True)
         (phone / "assets/models/ggml-small-q5_1.bin").touch()
-        fetched = self.call(["flutter", "pub", "get", "--offline", "--enforce-lockfile"], phone)
+        run = self.confined if confined else self.call
+        fetched = run(["flutter", "pub", "get", "--offline", "--enforce-lockfile"], phone)
         if fetched.code:
             raise Refused("needs_network")
 

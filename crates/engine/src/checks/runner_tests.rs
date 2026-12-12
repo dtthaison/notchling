@@ -414,3 +414,39 @@ fn a_secret_name_is_never_passed_even_if_listed() {
         "{out}"
     );
 }
+
+#[test]
+fn repro_sandbox_denies_reads_by_default() {
+    let dir = temp("allowlist");
+    let mut s = set(&[], 10, false);
+    s.name = "repro".into();
+    let cmd = command(&s, &["cargo".into()], &plan(&dir, true), &[], &path_only);
+    let profile = cmd
+        .get_args()
+        .filter_map(|a| a.to_str())
+        .find(|a| a.contains("(version 1)"))
+        .unwrap();
+    assert!(profile.contains("(deny file-read*)") || profile.contains("(deny default)"));
+    assert!(profile.contains("(allow file-read*"));
+}
+
+#[cfg(unix)]
+#[test]
+fn step_output_cannot_be_replaced_by_the_child() {
+    let dir = temp("output-fd");
+    let s = set(
+        &[(
+            "test",
+            &[
+                "/bin/sh",
+                "-c",
+                r#"echo original; rm -f "$TMPDIR/step-0.log"; echo replaced > "$TMPDIR/step-0.log""#,
+            ],
+            None,
+        )],
+        5,
+        false,
+    );
+    let result = run_set(&s, &plan(&dir, false), &path_only, &ok);
+    assert_eq!(result.steps[0].output.trim(), "original");
+}

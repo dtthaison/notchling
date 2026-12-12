@@ -466,13 +466,13 @@ fn two_lost_jobs_leave_the_row_lost_and_retry_only_once() {
 }
 
 #[test]
-fn a_cancel_stops_the_wait_without_a_retry() {
+fn a_cancel_waits_for_worker_confirmation_without_a_retry() {
     let r = rig("cancel", &[("w1", true)], &["w1"]);
     r.fleet
         .script
         .lock()
         .unwrap()
-        .insert("chk-1".into(), VecDeque::from(["running"]));
+        .insert("chk-1".into(), VecDeque::from(["running", "done"]));
     let cancel = crate::bots_recipe::CancelToken::new();
     cancel.cancel();
     assert_eq!(
@@ -482,8 +482,8 @@ fn a_cancel_stops_the_wait_without_a_retry() {
         ChecksResult::Lost
     );
     assert_eq!(r.fleet.ops_called(NODE_CHECK_START).len(), 1);
-    let rows = r.store.checks(PERSONAL_ID, "w1", None, None, 10).unwrap();
-    assert_eq!(rows[0].state, "lost");
+    assert_eq!(r.fleet.ops_called(NODE_CHECK_STATUS).len(), 2);
+    assert_eq!(r.store.running_checks("w1").unwrap(), 0);
     let _ = std::fs::remove_dir_all(&r.dir);
 }
 
@@ -683,4 +683,12 @@ fn the_sent_manifest_hashes_lockfile_bytes_at_the_checked_commit() {
         json!({"cargo": sha256_hex(cargo), "pub": sha256_hex(pub_lock)})
     );
     let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn a_mark_never_admits_a_worker_from_another_organization() {
+    let r = rig("other-fleet", &[("w1", true)], &["w1"]);
+    r.fleet.status.lock().unwrap()["members"][1]["organization"] = json!("elsewhere");
+    assert!(!r.checks.machines(PERSONAL_ID).iter().any(|m| m.id == "w1"));
+    assert!(r.checks.machines("elsewhere").iter().any(|m| m.id == "w1"));
 }

@@ -74,6 +74,7 @@ impl Fixture {
 
 fn request(project: &str) -> ReproRequest {
     ReproRequest {
+        pinned: false,
         project: project.into(),
         repo: "o/r".into(),
         root: "/nl-fixture/root".into(),

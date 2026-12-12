@@ -112,6 +112,7 @@ fn rig(answer: Result<ChecksResult, BuildFailure>, online: bool) -> Rig {
 
 fn request(project: &str) -> ReproRequest {
     ReproRequest {
+        pinned: false,
         project: project.into(),
         repo: "owner/name".into(),
         root: "/nl-fixture/p".into(),
@@ -178,7 +179,7 @@ fn the_test_commit_goes_through_the_cluster_dispatch_as_a_repro_main_check() {
         got,
         Some((
             TestRun::Failed {
-                tail: "assertion failed".into()
+                tail: super::super::failure_evidence(&test_name(request("p").number))
             },
             "m1".to_string()
         ))

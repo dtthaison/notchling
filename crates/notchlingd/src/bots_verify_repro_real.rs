@@ -1,4 +1,5 @@
 use crate::bots_recipe::CancelToken;
+use crate::bots_review_real::{confine, only_agy, reply_text};
 use crate::bots_verify::{ReproError, ReproRequest};
 use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
 use notchling_engine::catalog::roles::Roles;
@@ -9,6 +10,7 @@ use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::role_models;
 use notchling_engine::machines::runner::{Call, Runner};
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -147,31 +149,47 @@ pub fn numstat(text: &str) -> Vec<(String, usize)> {
         .collect()
 }
 
-pub fn classify(verdict: Verdict, output: &str) -> TestRun {
-    match verdict {
-        Verdict::Pass => TestRun::Passed,
-        Verdict::Timeout => TestRun::TimedOut,
-        Verdict::Fail if broken(output) => TestRun::Broken,
-        Verdict::Fail => TestRun::Failed {
-            tail: output.to_string(),
-        },
-        Verdict::Error | Verdict::Skipped => TestRun::Broken,
+fn classify(test: &str, verdict: Verdict, code: Option<i32>, output: &str) -> TestRun {
+    let marker = format!("test {test} ... ");
+    let mut results = output.lines().filter_map(|line| line.strip_prefix(&marker));
+    let result = results.next();
+    if results.next().is_some() {
+        return TestRun::Broken;
     }
-}
-
-fn broken(output: &str) -> bool {
-    output.contains("could not compile")
-        || output.contains("error[E")
-        || output.contains("running 0 tests")
-        || output.contains("no test target matches")
+    match (verdict, code, result) {
+        (Verdict::Timeout, _, _) => TestRun::TimedOut,
+        (Verdict::Pass, Some(0), Some("ok"))
+            if output.contains("test result: ok. 1 passed; 0 failed") =>
+        {
+            TestRun::Passed
+        }
+        (Verdict::Fail, Some(101), Some("FAILED"))
+            if output.contains("test result: FAILED. 0 passed; 1 failed") =>
+        {
+            TestRun::Failed {
+                tail: super::failure_evidence(test),
+            }
+        }
+        _ => TestRun::Broken,
+    }
 }
 
 pub fn test_argv(dir: &Path, test: &str) -> Option<Vec<String>> {
     dir.join("Cargo.toml").is_file().then(|| {
-        ["cargo", "test", "--offline", test]
-            .iter()
-            .map(|s| s.to_string())
-            .collect()
+        [
+            "cargo",
+            "test",
+            "--offline",
+            "--locked",
+            "--test",
+            test,
+            "--",
+            "--exact",
+            test,
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
     })
 }
 
@@ -180,6 +198,17 @@ pub struct GitRun {
     scratch: PathBuf,
     deny: Vec<PathBuf>,
     sandbox: bool,
+}
+
+fn private_run(root: &Path) -> std::io::Result<tempfile::TempDir> {
+    std::fs::create_dir_all(root)?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    builder.prefix("run-").tempdir_in(root)
 }
 
 impl GitRun {
@@ -228,10 +257,24 @@ impl ReproRun for GitRun {
         let Some(argv) = test_argv(dir, test) else {
             return TestRun::Broken;
         };
-        let home = self.scratch.join("home");
-        let temp = self.scratch.join("tmp");
-        if std::fs::create_dir_all(&home).is_err() || std::fs::create_dir_all(&temp).is_err() {
+        let Ok(scratch) = private_run(&self.scratch) else {
             return TestRun::Broken;
+        };
+        let temp = scratch.path().to_path_buf();
+        let home = temp.clone();
+        #[cfg(unix)]
+        if let Some(user) = std::env::var_os("HOME") {
+            let cargo = temp.join(".cargo");
+            if std::fs::create_dir_all(&cargo).is_err() {
+                return TestRun::Broken;
+            }
+            for cache in ["registry", "git"] {
+                let source = Path::new(&user).join(".cargo").join(cache);
+                if source.is_dir() && std::os::unix::fs::symlink(source, cargo.join(cache)).is_err()
+                {
+                    return TestRun::Broken;
+                }
+            }
         }
         let set = ResolvedSet {
             name: "repro".into(),
@@ -242,7 +285,7 @@ impl ReproRun for GitRun {
                 layer: None,
                 timeout_seconds: Some(deadline.as_secs()),
             }],
-            env_pass: vec!["PATH".into(), "CARGO_HOME".into(), "RUSTUP_HOME".into()],
+            env_pass: vec![],
             network: false,
             writes: vec![],
             scripts: BTreeMap::new(),
@@ -257,7 +300,7 @@ impl ReproRun for GitRun {
             &|name| std::env::var(name).ok(),
             &|| cancel.is_cancelled(),
         );
-        classify(step.verdict, &step.output)
+        classify(test, step.verdict, step.exit, &step.output)
     }
 }
 
@@ -283,7 +326,6 @@ pub fn writer_args(
         args.extend(["--effort".into(), effort.clone()]);
     }
     args.extend([
-        "--write".into(),
         "--folder".into(),
         dir.to_string_lossy().into_owned(),
         "--timeout".into(),
@@ -295,31 +337,66 @@ pub fn writer_args(
     args
 }
 
-pub fn prompt_path(dir: &Path) -> PathBuf {
-    dir.join(PROMPT_FILE)
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TestFile {
+    source: String,
+}
+
+fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
+    let TestFile { source } = serde_json::from_str(reply).map_err(|_| ReproError::Failed)?;
+    if source.len() > 64 * 1024
+        || source.lines().count() > super::MAX_LINES
+        || !source.contains(&format!("fn {test}("))
+        || !source.contains("#[test]")
+        || source.contains('\0')
+    {
+        return Err(ReproError::Failed);
+    }
+    let tests = dir.join("tests");
+    match std::fs::create_dir(&tests) {
+        Ok(()) => (),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::AlreadyExists
+                && tests.symlink_metadata().is_ok_and(|m| m.is_dir()) =>
+        {
+            ()
+        }
+        Err(_) => return Err(ReproError::Failed),
+    }
+    std::fs::File::create_new(tests.join(format!("{test}.rs")))
+        .and_then(|mut f| f.write_all(source.as_bytes()))
+        .map_err(|_| ReproError::Failed)
 }
 
 impl ReproWriter for DelegateWriter {
     fn write(
         &self,
         dir: &Path,
+        test: &str,
         brief: &str,
         budget: Duration,
         cancel: &CancelToken,
     ) -> Result<(), ReproError> {
         let stop = Arc::new(AtomicBool::new(false));
-        let deps = real::deps(&self.folders, stop.clone());
+        let mut deps = confine(real::deps(&self.folders, stop.clone()));
+        deps.network = false;
         let roles = Roles::load(deps.catalog_file.as_deref());
-        let pick = role_models::find(ROLE, &roles, &deps)
-            .picks
-            .into_iter()
-            .next()
+        let pick = only_agy(&role_models::find(ROLE, &roles, &deps).picks)
+            .or_else(|| {
+                only_agy(&role_models::find(crate::bots_review_real::ROLE, &roles, &deps).picks)
+            })
             .ok_or(ReproError::Unavailable)?;
-        let prompt = prompt_path(dir);
-        std::fs::write(&prompt, brief).map_err(|_| ReproError::Failed)?;
-        let args = writer_args(&pick, dir, &prompt, budget);
+        let private = tempfile::tempdir().map_err(|_| ReproError::Failed)?;
+        let prompt = private.path().join(PROMPT_FILE);
+        let empty = private.path().join("empty");
+        std::fs::create_dir(&empty).map_err(|_| ReproError::Failed)?;
+        std::fs::File::create_new(&prompt)
+            .and_then(|mut file| file.write_all(brief.as_bytes()))
+            .map_err(|_| ReproError::Failed)?;
+        let args = writer_args(&pick, &empty, &prompt, budget);
         let ctx = Context {
-            cwd: dir,
+            cwd: &empty,
             home: Some(&self.folders.home),
             depth: None,
             record: None,
@@ -346,14 +423,15 @@ impl ReproWriter for DelegateWriter {
             done.store(true, Ordering::SeqCst);
             code
         });
-        let _ = std::fs::remove_file(&prompt);
         if cancel.is_cancelled() {
             return Err(ReproError::Cancelled);
         }
         if code != 0 || over.load(Ordering::SeqCst) {
             return Err(ReproError::Failed);
         }
-        Ok(())
+        let reply = reply_text(&String::from_utf8_lossy(&out), crate::acting_ops::now_ms())
+            .map_err(|_| ReproError::Failed)?;
+        install_test(dir, test, &reply)
     }
 }
 

@@ -121,6 +121,7 @@ pub fn package_name(manifest: &str) -> Option<String> {
 }
 
 pub fn outcome_of(
+    test: &str,
     machine: &str,
     result: Result<ChecksResult, BuildFailure>,
 ) -> Option<(TestRun, String)> {
@@ -138,7 +139,7 @@ pub fn outcome_of(
     };
     let outcome = match step.result {
         CheckResult::Fail => TestRun::Failed {
-            tail: step.log.clone(),
+            tail: super::failure_evidence(test),
         },
         CheckResult::Pass => TestRun::Passed,
         CheckResult::Timeout => TestRun::TimedOut,
@@ -292,6 +293,7 @@ impl ReproRemote for ClusterRemote {
             run: None,
         };
         outcome_of(
+            &test_name(request.number),
             machine,
             self.checks.check_until(
                 CheckRequest {

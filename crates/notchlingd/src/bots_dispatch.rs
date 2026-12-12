@@ -159,6 +159,7 @@ pub struct Dispatcher {
     inner: Mutex<Inner>,
     idle: Condvar,
     pub(crate) generation: AtomicU64,
+    verifier: OnceLock<std::sync::Weak<crate::bots_verify::Verifier>>,
     session_stop: OnceLock<Arc<dyn SessionStop>>,
     bot_filter: OnceLock<BotFilter>,
     renewal: OnceLock<Renewal>,
@@ -183,10 +184,15 @@ impl Dispatcher {
             inner: Mutex::new(Inner::default()),
             idle: Condvar::new(),
             generation: AtomicU64::new(0),
+            verifier: OnceLock::new(),
             session_stop: OnceLock::new(),
             bot_filter: OnceLock::new(),
             renewal: OnceLock::new(),
         })
+    }
+
+    pub(crate) fn bind_verifier(&self, verifier: &Arc<crate::bots_verify::Verifier>) {
+        let _ = self.verifier.set(Arc::downgrade(verifier));
     }
 
     pub fn bind_session_stop(&self, stop: Arc<dyn SessionStop>) {

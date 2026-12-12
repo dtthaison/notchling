@@ -155,6 +155,42 @@ pub fn write_targets(
     Ok(out)
 }
 
+fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut profile = String::from(
+        r#"(version 1)
+(deny default)
+(deny network*)
+(allow process-exec process-fork)
+(allow sysctl-read)
+(allow file-read* (subpath (param "PROJECT")) (subpath (param "TEMP"))
+    (subpath "/bin") (subpath "/usr/bin") (subpath "/usr/lib") (subpath "/usr/libexec")
+    (subpath "/usr/share") (subpath "/System/Library") (subpath "/Library/Developer/CommandLineTools")
+    (subpath "/Applications/Xcode.app/Contents/Developer") (literal "/dev/urandom") (literal "/dev/random"))
+(allow file-write* (subpath (param "TEMP")))
+(allow file-read* file-write* (literal "/dev/null"))
+"#,
+    );
+    if let Some(home) = env("HOME") {
+        for (i, rel) in [
+            ".cargo/bin",
+            ".cargo/registry",
+            ".cargo/git",
+            ".rustup/toolchains",
+            ".rustup/settings.toml",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let path = Path::new(&home).join(rel);
+            if path.is_absolute() && path.canonicalize().is_ok_and(|real| real == path) {
+                cmd.arg("-D").arg(format!("R{i}={}", path.display()));
+                profile.push_str(&format!("(allow file-read* (subpath (param \"R{i}\")))\n"));
+            }
+        }
+    }
+    profile
+}
+
 pub fn command(
     set: &ResolvedSet,
     argv: &[String],
@@ -183,8 +219,12 @@ pub fn command(
         for (i, d) in plan.deny.iter().enumerate() {
             cmd.arg("-D").arg(format!("D{i}={}", real(d).display()));
         }
-        cmd.arg("-p")
-            .arg(profile(writes.len(), plan.deny.len(), set.network));
+        let policy = if set.name == "repro" {
+            repro_profile(&mut cmd, env)
+        } else {
+            profile(writes.len(), plan.deny.len(), set.network)
+        };
+        cmd.arg("-p").arg(policy);
         cmd.args(argv);
         cmd
     } else {
@@ -199,6 +239,15 @@ pub fn command(
         }
         if let Some(value) = env(name) {
             cmd.env(name, value);
+        }
+    }
+    if set.name == "repro" {
+        cmd.env("HOME", &temp)
+            .env("CARGO_HOME", temp.join(".cargo"))
+            .env("CARGO_TARGET_DIR", temp.join("target"));
+        if let Some(home) = env("HOME") {
+            cmd.env("RUSTUP_HOME", Path::new(&home).join(".rustup"));
+            cmd.env("PATH", format!("{home}/.cargo/bin:/usr/bin:/bin"));
         }
     }
     cmd.env("TMPDIR", &temp);
@@ -259,15 +308,28 @@ pub fn run_step_until(
         output,
         output_cut: cut,
     };
-    let log_path = plan.temp.join(format!("step-{index}.log"));
-    let Ok(log) = std::fs::File::create(&log_path) else {
+    let Ok(id) = crate::bridge::net::crypto::uuid_v4() else {
+        return done(Verdict::Error, None, String::new(), false);
+    };
+    let path = plan.temp.join(format!("step-{id}.log"));
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let Ok(mut log) = options.open(&path) else {
         return done(Verdict::Error, None, "no output file".to_string(), false);
     };
-    let Ok(err) = log.try_clone() else {
-        return done(Verdict::Error, None, "no output file".to_string(), false);
+    if std::fs::remove_file(&path).is_err() {
+        return done(Verdict::Error, None, String::new(), false);
+    }
+    let (Ok(out), Ok(err)) = (log.try_clone(), log.try_clone()) else {
+        return done(Verdict::Error, None, String::new(), false);
     };
     let mut cmd = command(set, &step.run, plan, writes, env);
-    cmd.stdout(Stdio::from(log)).stderr(Stdio::from(err));
+    cmd.stdout(Stdio::from(out)).stderr(Stdio::from(err));
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -298,11 +360,7 @@ pub fn run_step_until(
     if status.is_some() {
         kill_group(pid);
     }
-    let (output, cut) = match std::fs::File::open(&log_path) {
-        Ok(mut f) => tail(&mut f),
-        Err(_) => (String::new(), false),
-    };
-    let _ = std::fs::remove_file(&log_path);
+    let (output, cut) = tail(&mut log);
     match status {
         None => done(Verdict::Timeout, None, output, cut),
         Some(s) if s.success() => done(Verdict::Pass, Some(0), output, cut),

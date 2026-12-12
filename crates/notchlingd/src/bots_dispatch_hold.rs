@@ -346,7 +346,15 @@ impl Dispatcher {
         }
     }
 
+    fn stop_verifier(&self, project: Option<&str>) -> usize {
+        self.verifier
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+            .map_or(0, |v| v.stop(project))
+    }
+
     pub fn stop_all(&self) {
+        self.stop_verifier(None);
         self.generation.fetch_add(1, Ordering::SeqCst);
         let stopped: Vec<(String, Live)> = self.lock().live.drain().collect();
         self.end_stopped(stopped);
@@ -389,7 +397,7 @@ impl Dispatcher {
                 .filter_map(|id| inner.live.remove(&id).map(|l| (id, l)))
                 .collect()
         };
-        let count = stopped.len();
+        let count = stopped.len() + self.stop_verifier(Some(project));
         self.end_stopped(stopped);
         count
     }

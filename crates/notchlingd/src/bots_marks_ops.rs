@@ -194,13 +194,6 @@ impl BotsOps {
             kind,
             at_once,
         };
-        let status = self.checks.get().map(|c| c.status()).unwrap_or(Value::Null);
-        let known = status["members"]
-            .as_array()
-            .is_some_and(|m| m.iter().any(|m| m["id"] == json!(node)));
-        if on && !known {
-            return Err(bad("There is no such machine.").with_reason("no_machine"));
-        }
         let org = if caller.tier == Tier::App {
             text_of(args, "organization")
                 .unwrap_or(PERSONAL_ID)
@@ -208,6 +201,17 @@ impl BotsOps {
         } else {
             self.mark_org(caller)
         };
+        let status = self
+            .checks
+            .get()
+            .map(|c| c.status(&org))
+            .unwrap_or(Value::Null);
+        let known = status["members"]
+            .as_array()
+            .is_some_and(|m| m.iter().any(|m| m["id"] == json!(node)));
+        if on && !known {
+            return Err(bad("There is no such machine.").with_reason("no_machine"));
+        }
         let marks = self.store.marks(&org).map_err(store_error)?;
         let publisher = is_publisher(&status, &marks, node);
         mark.validate(on, publisher)

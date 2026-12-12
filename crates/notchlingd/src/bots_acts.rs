@@ -136,6 +136,18 @@ impl BotsOps {
             return Err(bad(&format!("The template has no bot {missing}.")).with_reason("no_bot"));
         }
         let organization = text_of(args, "organization").unwrap_or(PERSONAL_ID);
+        if self
+            .store
+            .list_instances(Some(&project), None)
+            .map_err(store_error)?
+            .iter()
+            .any(|i| i.organization != organization)
+        {
+            return Err(bad(
+                "That repository already belongs to a project in another organization.",
+            )
+            .with_reason("repo_in_other_organization"));
+        }
         let card = text_of(args, "cardId").unwrap_or("app").to_string();
         let now = self.now();
         let pairs = template.instances(&project, organization, &only);

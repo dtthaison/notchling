@@ -873,3 +873,14 @@ fn nothing_is_ever_written_to_github() {
         .all(|request| request.key().starts_with("repos/octo/hello/issues")));
     assert!(transport.graphql_requests().is_empty());
 }
+
+#[test]
+fn manual_verify_obeys_the_verdict_cap() {
+    let r = rig("verify-cap");
+    let mut settings = r.ops.store.verify_settings(PROJECT).unwrap();
+    settings.caps.insert("verdicts".into(), 0);
+    r.ops.store.put_verify_settings(PROJECT, &settings).unwrap();
+    r.put(9, "Issue");
+    assert!(r.verifier.start(&r.target(), 9).is_err());
+    assert!(r.stored(9).is_none());
+}

@@ -119,6 +119,7 @@ pub fn repo_path(repo: &Repo, tail: &str) -> String {
 }
 
 struct Cached {
+    organization: String,
     repo: Repo,
     until: Instant,
     token: Arc<Token>,
@@ -196,9 +197,25 @@ impl AppClient {
     where
         E: From<Error>,
     {
+        self.token_for("", repo, keep_for, jwt, gate)
+    }
+
+    pub fn token_for<E>(
+        &self,
+        organization: &str,
+        repo: &Repo,
+        keep_for: Duration,
+        jwt: impl FnOnce() -> Result<Zeroizing<String>, E>,
+        gate: impl Fn() -> Result<(), E>,
+    ) -> Result<Arc<Token>, E>
+    where
+        E: From<Error>,
+    {
         gate()?;
         if let Some(entry) = locked(&self.cache).as_ref().filter(|entry| {
-            entry.repo == *repo && entry.until.saturating_duration_since(Instant::now()) > keep_for
+            entry.organization == organization
+                && entry.repo == *repo
+                && entry.until.saturating_duration_since(Instant::now()) > keep_for
         }) {
             return Ok(entry.token.clone());
         }
@@ -245,6 +262,7 @@ impl AppClient {
         }
         gate()?;
         *locked(&self.cache) = Some(Cached {
+            organization: organization.to_string(),
             repo: repo.clone(),
             until,
             token: token.clone(),

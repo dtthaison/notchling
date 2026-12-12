@@ -299,3 +299,73 @@ fn server_errors_slow_the_repository_with_one_notice_and_a_refusal_stops_it() {
     assert_eq!(*lock(&told.said), ["signed_out octo/hello"]);
     assert!(r.judge.asked().is_empty());
 }
+
+#[test]
+fn edit_before_settlement_is_a_change() {
+    let r = rig("watch-early-edit");
+    let (w, _) = watch(&r);
+    let first = issue(5, "2026-12-01T10:00:00Z", "MEMBER");
+    let mut edited = issue(5, "2026-12-02T10:00:00Z", "MEMBER");
+    edited["body"] = serde_json::json!("new steps");
+    r.github
+        .transport()
+        .ok(LIST, &Value::Array(vec![first]).to_string(), None)
+        .ok(SINCE, &Value::Array(vec![edited]).to_string(), None);
+    r.lists(&[], &[]);
+    r.say(r#"{"class":"bug","missing":["steps"]}"#);
+    w.tick(NOW_MS);
+    assert_eq!(r.stored(5).unwrap().outcome, "needs_details");
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    let next = w.tick(NOW_MS + 300_000);
+    assert_eq!(
+        next.events,
+        ["issue.changed:octo/hello#5:2026-12-02T10:00:00Z"]
+    );
+    assert_eq!(next.started.len(), 1);
+}
+
+#[test]
+fn interrupted_last_recheck_keeps_its_reservation() {
+    let r = rig("watch-reserved");
+    let (w, _) = watch(&r);
+    let mut settings = r.ops.store.verify_settings(PROJECT).unwrap();
+    settings.caps.insert("rechecks".into(), 1);
+    settings.caps.insert("verdicts".into(), 1);
+    r.ops.store.put_verify_settings(PROJECT, &settings).unwrap();
+    let mut state = RepoWatch::default();
+    state.queue(
+        &Event {
+            kind: EventKind::IssueChanged,
+            repo: REPO.into(),
+            number: 5,
+            updated_at: "2026-12-01T10:00:00Z".into(),
+        },
+        true,
+    );
+    state.begin(5, NOW_MS - 1);
+    assert!(r
+        .ops
+        .store
+        .save_watch(
+            REPO,
+            None,
+            &state.to_json(),
+            Some((&verdicts_key(PROJECT), 1, NOW_MS - 1))
+        )
+        .unwrap());
+    r.github.transport().ok(LIST, "[]", None);
+    r.put(5, "Retry");
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    assert_eq!(w.tick(NOW_MS).started.len(), 1);
+    let state = RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap());
+    assert_eq!(state.rechecks[&5].count, 1);
+    assert_eq!(
+        r.ops
+            .store
+            .quota_used(&verdicts_key(PROJECT), VERDICTS, NOW_MS)
+            .unwrap(),
+        1
+    );
+}

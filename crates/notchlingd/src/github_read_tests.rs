@@ -94,3 +94,17 @@ fn reads_ask_only_for_read_permissions() {
         assert_eq!(level, "read");
     }
 }
+
+#[test]
+fn app_clients_do_not_cross_an_organization_or_key_change() {
+    let r = rig();
+    let repo = repo("owner/name");
+    let mut app = AppRef {
+        id: "1".into(),
+        key: "k".into(),
+    };
+    let first = r.tokens.client(&repo, "a", &app);
+    assert!(!Arc::ptr_eq(&first, &r.tokens.client(&repo, "b", &app)));
+    app.key.push('x');
+    assert!(!Arc::ptr_eq(&first, &r.tokens.client(&repo, "a", &app)));
+}

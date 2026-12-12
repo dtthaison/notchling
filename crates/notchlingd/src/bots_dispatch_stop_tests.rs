@@ -150,3 +150,19 @@ fn run_ids_do_not_carry_the_project_name() {
     let id = runs_of(&r, "secret-project:reviewer:r")[0].id.clone();
     assert!(!id.contains("secret"));
 }
+
+#[test]
+fn project_stop_reaches_the_verifier_before_its_job_runs() {
+    use crate::bots_verify::tests::{rig_with, PROJECT};
+    let r = rig(Recipes::new());
+    let v = rig_with("verify-stop", "maintainer", true);
+    r.dispatcher.bind_verifier(&v.verifier);
+    v.put(7, "reproduction");
+    v.verifier.start(&v.target(), 7).unwrap();
+    assert_eq!(r.dispatcher.stop_project("elsewhere"), 0);
+    assert_eq!(r.dispatcher.stop_project(PROJECT), 1);
+    assert!(v.verifier.flying(&v.target().repo, 7));
+    v.run_jobs();
+    assert!(v.stored(7).is_none());
+    assert!(!v.verifier.flying(&v.target().repo, 7));
+}

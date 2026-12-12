@@ -10,12 +10,14 @@ use zeroize::Zeroizing;
 
 const KEEP_FOR: Duration = Duration::from_secs(5 * 60);
 
+type ClientKey = (String, String, String, String);
+
 pub struct AppReadTokens {
     store: Arc<BotStore>,
     app_ids: AppIds,
     keys: Arc<dyn Keys>,
     transport: Arc<dyn WriteTransport>,
-    clients: Mutex<HashMap<String, Arc<AppClient>>>,
+    clients: Mutex<HashMap<ClientKey, Arc<AppClient>>>,
 }
 
 pub fn read_permissions() -> serde_json::Value {
@@ -38,11 +40,21 @@ impl AppReadTokens {
         }
     }
 
-    fn client(&self, repo: &Repo) -> Arc<AppClient> {
+    fn client(
+        &self,
+        repo: &Repo,
+        org: &str,
+        app: &crate::github_app_wiring::AppRef,
+    ) -> Arc<AppClient> {
         self.clients
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .entry(repo.full().to_lowercase())
+            .entry((
+                org.to_string(),
+                repo.full().to_lowercase(),
+                app.id.clone(),
+                app.key.clone(),
+            ))
             .or_insert_with(|| {
                 Arc::new(
                     AppClient::new(self.transport.clone()).with_permissions(read_permissions()),
@@ -54,18 +66,29 @@ impl AppReadTokens {
 
 impl ReadTokens for AppReadTokens {
     fn token(&self, repo: &Repo) -> Option<Result<Zeroizing<String>, Error>> {
-        let row = self.store.project_for_repo(&repo.full()).ok().flatten()?;
-        (self.app_ids)(&row.project)?;
         let full = repo.full();
-        let token = self.client(repo).token(
+        let (project, org) = match self.store.repo_owner(&full) {
+            Ok(mapping) => mapping?,
+            Err(_) => return Some(Err(Error::Unavailable("repository ownership"))),
+        };
+        let app = (self.app_ids)(&project)?;
+        let token = self.client(repo, &org, &app).token(
             repo,
             KEEP_FOR,
             || {
                 self.keys
-                    .jwt(&row.project, "github-read", &full, "read")
+                    .jwt(&project, "github-read", &full, "read")
                     .map_err(|_| Error::Unavailable("app key not released"))
             },
-            || Ok::<(), Error>(()),
+            || {
+                if self.store.repo_owner(&full).ok().flatten().as_ref()
+                    != Some(&(project.clone(), org.clone()))
+                    || (self.app_ids)(&project).as_ref() != Some(&app)
+                {
+                    return Err(Error::Unavailable("repository ownership"));
+                }
+                Ok(())
+            },
         );
         Some(token.map(|t| t.reveal()))
     }

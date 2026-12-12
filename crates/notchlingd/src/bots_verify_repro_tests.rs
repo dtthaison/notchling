@@ -30,6 +30,7 @@ impl ReproWriter for Writer {
     fn write(
         &self,
         _dir: &Path,
+        _test: &str,
         brief: &str,
         budget: Duration,
         _cancel: &CancelToken,
@@ -104,6 +105,7 @@ impl ReproRemote for Remote {
 
 fn request(on: &str) -> ReproRequest {
     ReproRequest {
+        pinned: false,
         project: "p".into(),
         repo: "owner/name".into(),
         root: "/nl-fixture/p".into(),
@@ -330,6 +332,7 @@ impl ReproWriter for Panics {
     fn write(
         &self,
         _dir: &Path,
+        _test: &str,
         _brief: &str,
         _budget: Duration,
         _cancel: &CancelToken,
