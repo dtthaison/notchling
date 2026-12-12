@@ -231,5 +231,8 @@ pub fn bind_routines(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired
         bots.add_sweep(Arc::new(crate::bots_personal_ops::MediaSweep(
             personal.clone(),
         )));
+        bots.add_sweep(Arc::new(crate::bots_personal_ops::ActionSweep(
+            personal.clone(),
+        )));
     }
 }

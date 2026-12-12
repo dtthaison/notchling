@@ -162,6 +162,24 @@ fn an_allowed_card_sends_once_and_a_replay_sends_nothing() {
 }
 
 #[test]
+fn the_loop_sweep_turns_a_timed_out_card_into_a_draft() {
+    let d = root();
+    let r = rig(&d.0);
+    r.after_shadow();
+    propose(&r, &app(), &mail("run-1"));
+    let now = r.clock.load(Ordering::SeqCst);
+    assert_eq!(r.ops.actions_sweep(now), 0);
+    assert_eq!(r.ops.actions_sweep(now + CARD_TIMEOUT_MS), 1);
+    assert_eq!(r.ops.actions_sweep(now + CARD_TIMEOUT_MS), 0);
+    let listed = r
+        .ops
+        .call(&app(), ops::BOTS_ACTIONS, &json!({"bot": "assistant"}))
+        .expect("list");
+    assert_eq!(listed["actions"][0]["state"], "draft");
+    assert_eq!(r.sends(), 0);
+}
+
+#[test]
 fn a_timed_out_card_leaves_a_draft_in_the_list() {
     let d = root();
     let r = rig(&d.0);

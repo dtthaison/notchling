@@ -351,6 +351,37 @@ impl PersonalOps {
         let gone = g.revoke(id).map_err(|e| action_refused(&e))?;
         Ok(json!({"revoked": gone.as_ref().map(grant_json)}))
     }
+
+    pub fn actions_sweep(&self, now: i64) -> usize {
+        let Ok(all) = personal::list(&self.store, &self.data) else {
+            return 0;
+        };
+        let mut n = 0;
+        for (home, _) in &all.bots {
+            let Ok(lock) = self.lock_of(home) else {
+                continue;
+            };
+            let Ok(_held) = lock.lock() else {
+                continue;
+            };
+            let Ok((mut l, _)) = self.stores(home) else {
+                continue;
+            };
+            for a in l.expire(now).unwrap_or_default() {
+                self.journal_step(home, &a, "timed_out");
+                n += 1;
+            }
+        }
+        n
+    }
+}
+
+pub struct ActionSweep(pub Arc<PersonalOps>);
+
+impl crate::bots_loop::Sweep for ActionSweep {
+    fn sweep(&self, now_ms: i64) {
+        let _ = self.0.actions_sweep(now_ms);
+    }
 }
 
 fn different_family(writer: &str, judge: &str) -> bool {
