@@ -91,7 +91,7 @@ impl MachinesView {
         if let Some(note) = self.model.unreadable_note() {
             let again = button(
                 "check-again",
-                "Check again",
+                t::browser_check_again(),
                 ButtonKind::Secondary,
                 PartState::Rest,
                 a,
@@ -115,7 +115,7 @@ impl MachinesView {
         if let Some(note) = &self.model.migration_note {
             let dismiss = button(
                 "dismiss-migration",
-                "Dismiss",
+                t::browser_dismiss(),
                 ButtonKind::Ghost,
                 PartState::Rest,
                 a,
@@ -135,7 +135,7 @@ impl MachinesView {
         if let Some(rename) = self.model.rename_banner() {
             let go = button(
                 "rename-secrets",
-                "Rename",
+                t::browser_rename(),
                 ButtonKind::Primary,
                 PartState::Rest,
                 a,
@@ -239,7 +239,7 @@ impl MachinesView {
         if self.model.engine().save_refused() {
             column = column.child(marked(
                 Icon::Warning,
-                "What the checks found was not saved: machines.json can't be written.",
+                t::browser_not_saved(),
                 TypeRole::Label,
                 Ink::TextMuted,
                 a,
@@ -282,14 +282,24 @@ impl MachinesView {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .child(label("No machines yet", TypeRole::Title, Ink::Text, a))
             .child(label(
-                "Machines are the Macs and servers that do Notchling's overnight jobs. Add one by its Tailscale name; Notchling checks it and lists what it still needs.",
+                t::browser_empty_title(),
+                TypeRole::Title,
+                Ink::Text,
+                a,
+            ))
+            .child(label(
+                t::browser_empty_body(),
                 TypeRole::Body,
                 Ink::TextMuted,
                 a,
             ))
-            .child(label(&self.model.registry_path(), TypeRole::Mono, Ink::TextFaint, a))
+            .child(label(
+                &self.model.registry_path(),
+                TypeRole::Mono,
+                Ink::TextFaint,
+                a,
+            ))
             .child(div().flex().child(add))
     }
 }

@@ -14,6 +14,7 @@ use super::pieces::FixPrompt;
 use super::view::{busy_line, marked, mono_lines, state_icon, state_mark, text_line, MachinesView};
 use crate::sheets::header::{card_title, close_button};
 use crate::vault::pick_view::pick_block;
+use notchling_locale::machine as t;
 
 fn state(enabled: bool) -> PartState {
     if enabled {
@@ -411,7 +412,12 @@ impl MachinesView {
             .flex_wrap()
             .items_center()
             .gap(px(14.0))
-            .child(label("Kinds", TypeRole::Label, Ink::TextMuted, a));
+            .child(label(
+                t::browser_kinds(),
+                TypeRole::Label,
+                Ink::TextMuted,
+                a,
+            ));
         for kind in form.kinds() {
             let k = (*kind).to_owned();
             kinds = kinds.child(checkbox(
@@ -476,7 +482,7 @@ impl MachinesView {
                 .debug_selector(|| "job-close".into()),
             ))
             .child(label(
-                &format!("on {}", form.draft.machine),
+                &t::browser_job_on(&form.draft.machine),
                 TypeRole::Meta,
                 Ink::TextMuted,
                 a,

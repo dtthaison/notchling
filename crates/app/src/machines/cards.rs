@@ -139,7 +139,7 @@ impl MachinesView {
                 .map_or(id.raw().to_owned(), |s| s.title);
             activity = activity.child(busy_line(
                 SharedString::from(format!("running-{}", machine.name)),
-                &format!("Running {title}…"),
+                &t::browser_running_step(&title),
                 TypeRole::Label,
                 Ink::TextMuted,
                 a,
@@ -178,10 +178,14 @@ impl MachinesView {
         for (key, title, access) in [
             (
                 "sudo",
-                format!("sudo as {}", machine.user),
+                t::browser_admin_sudo(&machine.user),
                 AdminAccess::Sudo,
             ),
-            ("root-ssh", "root over SSH".to_owned(), AdminAccess::RootSsh),
+            (
+                "root-ssh",
+                t::browser_admin_root().to_owned(),
+                AdminAccess::RootSsh,
+            ),
         ] {
             let name = machine.name.clone();
             let kind = if machine.admin() == access {
@@ -207,10 +211,7 @@ impl MachinesView {
         if machine.admin() == AdminAccess::RootSsh {
             body = body.child(marked(
                 Icon::Warning,
-                &format!(
-                    "Admin steps run as root over SSH on {}.",
-                    short_host(&machine.host)
-                ),
+                &t::browser_admin_root_warning(short_host(&machine.host)),
                 TypeRole::Label,
                 Ink::AccentText,
                 a,
@@ -593,7 +594,7 @@ impl MachinesView {
             StepFix::Run(_) if failed => {
                 let set_up = button(
                     SharedString::from(format!("set-up-{}-{}", machine.name, step.id.raw())),
-                    "Set up",
+                    t::browser_set_up(),
                     ButtonKind::Secondary,
                     acting_state(busy, off),
                     a,
@@ -611,7 +612,11 @@ impl MachinesView {
                 let open = self.how_to.get(&machine.name) == Some(&step.id);
                 let how = button(
                     SharedString::from(format!("how-to-{}-{}", machine.name, step.id.raw())),
-                    if open { "Hide" } else { "How to…" },
+                    if open {
+                        t::browser_hide()
+                    } else {
+                        t::browser_how_to()
+                    },
                     ButtonKind::Ghost,
                     PartState::Rest,
                     a,
@@ -646,7 +651,7 @@ impl MachinesView {
             let can_send = row.can_send && !busy && off.is_none();
             let send = button(
                 SharedString::from(format!("send-{}-{}", machine.name, row.id())),
-                "Send again",
+                t::browser_send_again(),
                 ButtonKind::Ghost,
                 state(!can_send),
                 a,
@@ -662,7 +667,7 @@ impl MachinesView {
             let name = row.usage.name.clone();
             let renew = button(
                 SharedString::from(format!("renew-{}-{}", machine.name, row.id())),
-                "Renew…",
+                t::browser_renew(),
                 ButtonKind::Ghost,
                 PartState::Rest,
                 a,
@@ -716,7 +721,7 @@ impl MachinesView {
                 a,
             ))
             .child(label(
-                &format!("Log ({} lines)", lines.len()),
+                &t::browser_log(lines.len()),
                 TypeRole::Label,
                 Ink::TextMuted,
                 a,
@@ -749,7 +754,7 @@ impl MachinesView {
         let confirming = self.confirming.clone()?;
         let alert = match &confirming {
             Confirming::Remove(name) => Alert {
-                title: format!("Remove {name} from Notchling?"),
+                title: t::browser_remove_title(name),
                 message: remove_note(
                     &self
                         .model
@@ -759,19 +764,25 @@ impl MachinesView {
                         .map(|(_, title, _)| title)
                         .collect::<Vec<_>>(),
                 ),
-                button: "Remove".into(),
+                button: t::browser_remove_button().into(),
                 destructive: true,
             },
             Confirming::Close(item) => Alert {
-                title: format!("Close {} #{} as not planned?", item.repo, item.issue),
+                title: t::browser_close_title(&t::browser_issue(
+                    &item.repo,
+                    &item.issue.to_string(),
+                )),
                 message: String::new(),
-                button: "Close the issue".into(),
+                button: t::browser_close_button().into(),
                 destructive: true,
             },
             Confirming::Drop(item) => Alert {
-                title: format!("Drop {} #{}?", item.repo, item.issue),
-                message: "This closes the issue as not planned.".into(),
-                button: "Drop it".into(),
+                title: t::browser_drop_title(&t::browser_issue(
+                    &item.repo,
+                    &item.issue.to_string(),
+                )),
+                message: t::browser_drop_message().into(),
+                button: t::browser_drop_button().into(),
                 destructive: true,
             },
         };
@@ -783,12 +794,22 @@ impl MachinesView {
                     Confirming::Close(item) => {
                         let item = item.clone();
                         let i = item.clone();
-                        this.perform(&item, Some("Closed"), move |acts| acts.close(&i), cx);
+                        this.perform(
+                            &item,
+                            Some(t::browser_closed()),
+                            move |acts| acts.close(&i),
+                            cx,
+                        );
                     }
                     Confirming::Drop(item) => {
                         let item = item.clone();
                         let i = item.clone();
-                        this.perform(&item, Some("Dropped"), move |acts| acts.drop_item(&i), cx);
+                        this.perform(
+                            &item,
+                            Some(t::browser_dropped()),
+                            move |acts| acts.drop_item(&i),
+                            cx,
+                        );
                     }
                 }
             }

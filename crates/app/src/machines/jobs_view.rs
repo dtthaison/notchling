@@ -6,6 +6,7 @@ use notchling_engine::machines::registry::{Machine, SdWorkerSettings};
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{card, label, KitStyled};
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
+use notchling_locale::machine as t;
 
 use super::forms::JobForm;
 use super::model::Sheet;
@@ -65,14 +66,19 @@ impl MachinesView {
                     .elide()
                     .w_full(),
             )
-            .child(label("sd worker", TypeRole::Meta, Ink::TextMuted, a))
+            .child(label(
+                t::browser_sd_worker(),
+                TypeRole::Meta,
+                Ink::TextMuted,
+                a,
+            ))
             .child(div().flex_1());
         let name = machine.name.clone();
         let draft = JobDraft::of(machine);
         if machine.sd_worker().is_some() {
             let edit = button(
                 SharedString::from(format!("edit-job-{}", machine.name)),
-                "Edit…",
+                t::browser_edit(),
                 ButtonKind::Secondary,
                 PartState::Rest,
                 a,
@@ -84,7 +90,7 @@ impl MachinesView {
         } else {
             let add = button(
                 SharedString::from(format!("add-job-{}", machine.name)),
-                "Add sd worker job…",
+                t::browser_add_job(),
                 ButtonKind::Primary,
                 PartState::Rest,
                 a,
@@ -151,7 +157,7 @@ impl MachinesView {
                     .elide()
                     .max_w_full()
             }))
-            .child(label("Running", TypeRole::Label, Ink::Text, a))
+            .child(label(t::browser_running(), TypeRole::Label, Ink::Text, a))
             .child(control)
     }
 }

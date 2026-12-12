@@ -129,7 +129,16 @@ impl MachinesView {
                 Ink::TextMuted,
                 a,
             ))
-            .child(gate::tip_text(sort, t::browser_sort().into(), a))
+            .child(gate::tip_text(
+                sort,
+                if self.reverse {
+                    t::browser_sort_descending()
+                } else {
+                    t::browser_sort_ascending()
+                }
+                .into(),
+                a,
+            ))
     }
 
     fn no_results(&self, a: Appearance, cx: &mut Context<Self>) -> Div {

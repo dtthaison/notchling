@@ -17,193 +17,363 @@ pub mod words {
             BROWSER_ADD.get()
         }
 
-        pub const BROWSER_ADMINISTRATION: Text = Text(17809, 2);
+        pub const BROWSER_ADD_JOB: Text = Text(17809, 2);
+
+        pub fn browser_add_job() -> &'static str {
+            BROWSER_ADD_JOB.get()
+        }
+
+        pub const BROWSER_ADMIN_ROOT: Text = Text(17809, 3);
+
+        pub fn browser_admin_root() -> &'static str {
+            BROWSER_ADMIN_ROOT.get()
+        }
+
+        pub fn browser_admin_root_warning(host: &str) -> String {
+            crate::format(Text(17809, 4), &[Arg::Str(host)])
+        }
+
+        pub fn browser_admin_sudo(user: &str) -> String {
+            crate::format(Text(17809, 5), &[Arg::Str(user)])
+        }
+
+        pub const BROWSER_ADMINISTRATION: Text = Text(17809, 6);
 
         pub fn browser_administration() -> &'static str {
             BROWSER_ADMINISTRATION.get()
         }
 
-        pub const BROWSER_ALL: Text = Text(17809, 3);
+        pub const BROWSER_ALL: Text = Text(17809, 7);
 
         pub fn browser_all() -> &'static str {
             BROWSER_ALL.get()
         }
 
-        pub const BROWSER_CAPABILITIES: Text = Text(17809, 4);
+        pub const BROWSER_CAPABILITIES: Text = Text(17809, 8);
 
         pub fn browser_capabilities() -> &'static str {
             BROWSER_CAPABILITIES.get()
         }
 
-        pub const BROWSER_CHECK: Text = Text(17809, 5);
+        pub const BROWSER_CHECK: Text = Text(17809, 9);
 
         pub fn browser_check() -> &'static str {
             BROWSER_CHECK.get()
         }
 
-        pub const BROWSER_EMPTY: Text = Text(17809, 6);
+        pub const BROWSER_CHECK_AGAIN: Text = Text(17809, 10);
+
+        pub fn browser_check_again() -> &'static str {
+            BROWSER_CHECK_AGAIN.get()
+        }
+
+        pub const BROWSER_CLOSE_BUTTON: Text = Text(17809, 11);
+
+        pub fn browser_close_button() -> &'static str {
+            BROWSER_CLOSE_BUTTON.get()
+        }
+
+        pub fn browser_close_title(issue: &str) -> String {
+            crate::format(Text(17809, 12), &[Arg::Str(issue)])
+        }
+
+        pub const BROWSER_CLOSED: Text = Text(17809, 13);
+
+        pub fn browser_closed() -> &'static str {
+            BROWSER_CLOSED.get()
+        }
+
+        pub const BROWSER_DISMISS: Text = Text(17809, 14);
+
+        pub fn browser_dismiss() -> &'static str {
+            BROWSER_DISMISS.get()
+        }
+
+        pub const BROWSER_DROP_BUTTON: Text = Text(17809, 15);
+
+        pub fn browser_drop_button() -> &'static str {
+            BROWSER_DROP_BUTTON.get()
+        }
+
+        pub const BROWSER_DROP_MESSAGE: Text = Text(17809, 16);
+
+        pub fn browser_drop_message() -> &'static str {
+            BROWSER_DROP_MESSAGE.get()
+        }
+
+        pub fn browser_drop_title(issue: &str) -> String {
+            crate::format(Text(17809, 17), &[Arg::Str(issue)])
+        }
+
+        pub const BROWSER_DROPPED: Text = Text(17809, 18);
+
+        pub fn browser_dropped() -> &'static str {
+            BROWSER_DROPPED.get()
+        }
+
+        pub const BROWSER_EDIT: Text = Text(17809, 19);
+
+        pub fn browser_edit() -> &'static str {
+            BROWSER_EDIT.get()
+        }
+
+        pub const BROWSER_EMPTY: Text = Text(17809, 20);
 
         pub fn browser_empty() -> &'static str {
             BROWSER_EMPTY.get()
         }
 
-        pub fn browser_issue(repo: &str, number: &str) -> String {
-            crate::format(Text(17809, 7), &[Arg::Str(repo), Arg::Str(number)])
+        pub const BROWSER_EMPTY_BODY: Text = Text(17809, 21);
+
+        pub fn browser_empty_body() -> &'static str {
+            BROWSER_EMPTY_BODY.get()
         }
 
-        pub const BROWSER_JOBS: Text = Text(17809, 8);
+        pub const BROWSER_EMPTY_TITLE: Text = Text(17809, 22);
+
+        pub fn browser_empty_title() -> &'static str {
+            BROWSER_EMPTY_TITLE.get()
+        }
+
+        pub const BROWSER_HIDE: Text = Text(17809, 23);
+
+        pub fn browser_hide() -> &'static str {
+            BROWSER_HIDE.get()
+        }
+
+        pub const BROWSER_HOW_TO: Text = Text(17809, 24);
+
+        pub fn browser_how_to() -> &'static str {
+            BROWSER_HOW_TO.get()
+        }
+
+        pub fn browser_issue(repo: &str, number: &str) -> String {
+            crate::format(Text(17809, 25), &[Arg::Str(repo), Arg::Str(number)])
+        }
+
+        pub fn browser_job_on(machine: &str) -> String {
+            crate::format(Text(17809, 26), &[Arg::Str(machine)])
+        }
+
+        pub const BROWSER_JOBS: Text = Text(17809, 27);
 
         pub fn browser_jobs() -> &'static str {
             BROWSER_JOBS.get()
         }
 
-        pub const BROWSER_MORE: Text = Text(17809, 9);
+        pub const BROWSER_KINDS: Text = Text(17809, 28);
+
+        pub fn browser_kinds() -> &'static str {
+            BROWSER_KINDS.get()
+        }
+
+        pub fn browser_log(count: impl Into<Num>) -> String {
+            crate::format(Text(17809, 29), &[Arg::Num(count.into())])
+        }
+
+        pub const BROWSER_MORE: Text = Text(17809, 30);
 
         pub fn browser_more() -> &'static str {
             BROWSER_MORE.get()
         }
 
         pub fn browser_name(name: &str, state: &str) -> String {
-            crate::format(Text(17809, 10), &[Arg::Str(name), Arg::Str(state)])
+            crate::format(Text(17809, 31), &[Arg::Str(name), Arg::Str(state)])
         }
 
-        pub const BROWSER_NEEDS_ACTION: Text = Text(17809, 11);
+        pub const BROWSER_NEEDS_ACTION: Text = Text(17809, 32);
 
         pub fn browser_needs_action() -> &'static str {
             BROWSER_NEEDS_ACTION.get()
         }
 
-        pub const BROWSER_NEEDS_YOU: Text = Text(17809, 12);
+        pub const BROWSER_NEEDS_YOU: Text = Text(17809, 33);
 
         pub fn browser_needs_you() -> &'static str {
             BROWSER_NEEDS_YOU.get()
         }
 
-        pub const BROWSER_NOT_JOINED: Text = Text(17809, 13);
+        pub const BROWSER_NOT_JOINED: Text = Text(17809, 34);
 
         pub fn browser_not_joined() -> &'static str {
             BROWSER_NOT_JOINED.get()
         }
 
-        pub const BROWSER_ORGANIZATIONS: Text = Text(17809, 14);
+        pub const BROWSER_NOT_SAVED: Text = Text(17809, 35);
+
+        pub fn browser_not_saved() -> &'static str {
+            BROWSER_NOT_SAVED.get()
+        }
+
+        pub const BROWSER_ORGANIZATIONS: Text = Text(17809, 36);
 
         pub fn browser_organizations() -> &'static str {
             BROWSER_ORGANIZATIONS.get()
         }
 
-        pub const BROWSER_OVERVIEW: Text = Text(17809, 15);
+        pub const BROWSER_OVERVIEW: Text = Text(17809, 37);
 
         pub fn browser_overview() -> &'static str {
             BROWSER_OVERVIEW.get()
         }
 
-        pub const BROWSER_PENDING: Text = Text(17809, 16);
+        pub const BROWSER_PENDING: Text = Text(17809, 38);
 
         pub fn browser_pending() -> &'static str {
             BROWSER_PENDING.get()
         }
 
-        pub const BROWSER_READY: Text = Text(17809, 17);
+        pub const BROWSER_READY: Text = Text(17809, 39);
 
         pub fn browser_ready() -> &'static str {
             BROWSER_READY.get()
         }
 
-        pub const BROWSER_REFRESH: Text = Text(17809, 18);
+        pub const BROWSER_REFRESH: Text = Text(17809, 40);
 
         pub fn browser_refresh() -> &'static str {
             BROWSER_REFRESH.get()
         }
 
-        pub const BROWSER_REGISTERED: Text = Text(17809, 19);
+        pub const BROWSER_REGISTERED: Text = Text(17809, 41);
 
         pub fn browser_registered() -> &'static str {
             BROWSER_REGISTERED.get()
         }
 
-        pub const BROWSER_REMOVE: Text = Text(17809, 20);
+        pub const BROWSER_REMOVE: Text = Text(17809, 42);
 
         pub fn browser_remove() -> &'static str {
             BROWSER_REMOVE.get()
         }
 
-        pub const BROWSER_RESET: Text = Text(17809, 21);
+        pub const BROWSER_REMOVE_BUTTON: Text = Text(17809, 43);
+
+        pub fn browser_remove_button() -> &'static str {
+            BROWSER_REMOVE_BUTTON.get()
+        }
+
+        pub fn browser_remove_title(name: &str) -> String {
+            crate::format(Text(17809, 44), &[Arg::Str(name)])
+        }
+
+        pub const BROWSER_RENAME: Text = Text(17809, 45);
+
+        pub fn browser_rename() -> &'static str {
+            BROWSER_RENAME.get()
+        }
+
+        pub const BROWSER_RENEW: Text = Text(17809, 46);
+
+        pub fn browser_renew() -> &'static str {
+            BROWSER_RENEW.get()
+        }
+
+        pub const BROWSER_RESET: Text = Text(17809, 47);
 
         pub fn browser_reset() -> &'static str {
             BROWSER_RESET.get()
         }
 
         pub fn browser_results(count: impl Into<Num>) -> String {
-            crate::format(Text(17809, 22), &[Arg::Num(count.into())])
+            crate::format(Text(17809, 48), &[Arg::Num(count.into())])
         }
 
-        pub const BROWSER_RUNNING: Text = Text(17809, 23);
+        pub const BROWSER_RUNNING: Text = Text(17809, 49);
 
         pub fn browser_running() -> &'static str {
             BROWSER_RUNNING.get()
         }
 
-        pub const BROWSER_SEARCH: Text = Text(17809, 24);
+        pub fn browser_running_step(step: &str) -> String {
+            crate::format(Text(17809, 50), &[Arg::Str(step)])
+        }
+
+        pub const BROWSER_SD_WORKER: Text = Text(17809, 51);
+
+        pub fn browser_sd_worker() -> &'static str {
+            BROWSER_SD_WORKER.get()
+        }
+
+        pub const BROWSER_SEARCH: Text = Text(17809, 52);
 
         pub fn browser_search() -> &'static str {
             BROWSER_SEARCH.get()
         }
 
-        pub const BROWSER_SECRETS: Text = Text(17809, 25);
+        pub const BROWSER_SECRETS: Text = Text(17809, 53);
 
         pub fn browser_secrets() -> &'static str {
             BROWSER_SECRETS.get()
         }
 
-        pub const BROWSER_SET_UP_ALL: Text = Text(17809, 26);
+        pub const BROWSER_SEND_AGAIN: Text = Text(17809, 54);
+
+        pub fn browser_send_again() -> &'static str {
+            BROWSER_SEND_AGAIN.get()
+        }
+
+        pub const BROWSER_SET_UP: Text = Text(17809, 55);
+
+        pub fn browser_set_up() -> &'static str {
+            BROWSER_SET_UP.get()
+        }
+
+        pub const BROWSER_SET_UP_ALL: Text = Text(17809, 56);
 
         pub fn browser_set_up_all() -> &'static str {
             BROWSER_SET_UP_ALL.get()
         }
 
-        pub const BROWSER_SETUP: Text = Text(17809, 27);
+        pub const BROWSER_SETUP: Text = Text(17809, 57);
 
         pub fn browser_setup() -> &'static str {
             BROWSER_SETUP.get()
         }
 
-        pub const BROWSER_SORT: Text = Text(17809, 28);
+        pub const BROWSER_SORT_ASCENDING: Text = Text(17809, 58);
 
-        pub fn browser_sort() -> &'static str {
-            BROWSER_SORT.get()
+        pub fn browser_sort_ascending() -> &'static str {
+            BROWSER_SORT_ASCENDING.get()
         }
 
-        pub const BROWSER_STUCK: Text = Text(17809, 29);
+        pub const BROWSER_SORT_DESCENDING: Text = Text(17809, 59);
+
+        pub fn browser_sort_descending() -> &'static str {
+            BROWSER_SORT_DESCENDING.get()
+        }
+
+        pub const BROWSER_STUCK: Text = Text(17809, 60);
 
         pub fn browser_stuck() -> &'static str {
             BROWSER_STUCK.get()
         }
 
-        pub const BROWSER_TOOL_UPDATES: Text = Text(17809, 30);
+        pub const BROWSER_TOOL_UPDATES: Text = Text(17809, 61);
 
         pub fn browser_tool_updates() -> &'static str {
             BROWSER_TOOL_UPDATES.get()
         }
 
-        pub const BROWSER_TOOLS: Text = Text(17809, 31);
+        pub const BROWSER_TOOLS: Text = Text(17809, 62);
 
         pub fn browser_tools() -> &'static str {
             BROWSER_TOOLS.get()
         }
 
-        pub const BROWSER_UNKNOWN: Text = Text(17809, 32);
+        pub const BROWSER_UNKNOWN: Text = Text(17809, 63);
 
         pub fn browser_unknown() -> &'static str {
             BROWSER_UNKNOWN.get()
         }
 
-        pub const BROWSER_UPDATES: Text = Text(17809, 33);
+        pub const BROWSER_UPDATES: Text = Text(17809, 64);
 
         pub fn browser_updates() -> &'static str {
             BROWSER_UPDATES.get()
         }
 
-        pub const BROWSER_WORKERS: Text = Text(17809, 34);
+        pub const BROWSER_WORKERS: Text = Text(17809, 65);
 
         pub fn browser_workers() -> &'static str {
             BROWSER_WORKERS.get()
@@ -216,18 +386,40 @@ pub(super) const MODULE: Module = Module {
     keys: &[
         "machine-browser-activity",
         "machine-browser-add",
+        "machine-browser-add-job",
+        "machine-browser-admin-root",
+        "machine-browser-admin-root-warning",
+        "machine-browser-admin-sudo",
         "machine-browser-administration",
         "machine-browser-all",
         "machine-browser-capabilities",
         "machine-browser-check",
+        "machine-browser-check-again",
+        "machine-browser-close-button",
+        "machine-browser-close-title",
+        "machine-browser-closed",
+        "machine-browser-dismiss",
+        "machine-browser-drop-button",
+        "machine-browser-drop-message",
+        "machine-browser-drop-title",
+        "machine-browser-dropped",
+        "machine-browser-edit",
         "machine-browser-empty",
+        "machine-browser-empty-body",
+        "machine-browser-empty-title",
+        "machine-browser-hide",
+        "machine-browser-how-to",
         "machine-browser-issue",
+        "machine-browser-job-on",
         "machine-browser-jobs",
+        "machine-browser-kinds",
+        "machine-browser-log",
         "machine-browser-more",
         "machine-browser-name",
         "machine-browser-needs-action",
         "machine-browser-needs-you",
         "machine-browser-not-joined",
+        "machine-browser-not-saved",
         "machine-browser-organizations",
         "machine-browser-overview",
         "machine-browser-pending",
@@ -235,14 +427,23 @@ pub(super) const MODULE: Module = Module {
         "machine-browser-refresh",
         "machine-browser-registered",
         "machine-browser-remove",
+        "machine-browser-remove-button",
+        "machine-browser-remove-title",
+        "machine-browser-rename",
+        "machine-browser-renew",
         "machine-browser-reset",
         "machine-browser-results",
         "machine-browser-running",
+        "machine-browser-running-step",
+        "machine-browser-sd-worker",
         "machine-browser-search",
         "machine-browser-secrets",
+        "machine-browser-send-again",
+        "machine-browser-set-up",
         "machine-browser-set-up-all",
         "machine-browser-setup",
-        "machine-browser-sort",
+        "machine-browser-sort-ascending",
+        "machine-browser-sort-descending",
         "machine-browser-stuck",
         "machine-browser-tool-updates",
         "machine-browser-tools",
@@ -254,18 +455,40 @@ pub(super) const MODULE: Module = Module {
         Table::Full(&[
             Body::Plain("Activity"),
             Body::Plain("Add Machine…"),
+            Body::Plain("Add sd worker job…"),
+            Body::Plain("root over SSH"),
+            Body::Parts(&[Part::Lit("Admin steps run as root over SSH on "), Part::Str(0), Part::Lit(".")]),
+            Body::Parts(&[Part::Lit("sudo as "), Part::Str(0)]),
             Body::Plain("Administration"),
             Body::Plain("All Machines"),
             Body::Plain("Capabilities"),
             Body::Plain("Check"),
+            Body::Plain("Check again"),
+            Body::Plain("Close the issue"),
+            Body::Parts(&[Part::Lit("Close "), Part::Str(0), Part::Lit(" as not planned?")]),
+            Body::Plain("Closed"),
+            Body::Plain("Dismiss"),
+            Body::Plain("Drop it"),
+            Body::Plain("This closes the issue as not planned."),
+            Body::Parts(&[Part::Lit("Drop "), Part::Str(0), Part::Lit("?")]),
+            Body::Plain("Dropped"),
+            Body::Plain("Edit…"),
             Body::Plain("No matches. Try another filter or search."),
+            Body::Plain("Machines are the Macs and servers that do Notchling's overnight jobs. Add one by its Tailscale name; Notchling checks it and lists what it still needs."),
+            Body::Plain("No machines yet"),
+            Body::Plain("Hide"),
+            Body::Plain("How to…"),
             Body::Parts(&[Part::Str(0), Part::Lit(" #"), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("on "), Part::Str(0)]),
             Body::Plain("Jobs"),
+            Body::Plain("Kinds"),
+            Body::Plural(0, &[(Cat::One, &[Part::Lit("Log (one line)")]), (Cat::Other, &[Part::Lit("Log ("), Part::Int(0), Part::Lit(" lines)")])]),
             Body::Plain("More"),
             Body::Parts(&[Part::Str(0), Part::Lit(" · "), Part::Str(1)]),
             Body::Plain("Needs Action"),
             Body::Plain("Needs You"),
             Body::Plain("Not Joined"),
+            Body::Plain("What the checks found was not saved: machines.json can't be written."),
             Body::Plain("Organizations"),
             Body::Plain("Overview"),
             Body::Plain("Pending"),
@@ -273,14 +496,23 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Refresh"),
             Body::Plain("Registered"),
             Body::Plain("Remove…"),
+            Body::Plain("Remove"),
+            Body::Parts(&[Part::Lit("Remove "), Part::Str(0), Part::Lit(" from Notchling?")]),
+            Body::Plain("Rename"),
+            Body::Plain("Renew…"),
             Body::Plain("Show All Machines"),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("One result")]), (Cat::Other, &[Part::Int(0), Part::Lit(" results")])]),
             Body::Plain("Running"),
+            Body::Parts(&[Part::Lit("Running "), Part::Str(0), Part::Lit("…")]),
+            Body::Plain("sd worker"),
             Body::Plain("Search machines and jobs…"),
             Body::Plain("Secrets"),
+            Body::Plain("Send again"),
+            Body::Plain("Set up"),
             Body::Plain("Set Up All"),
             Body::Plain("Setup"),
-            Body::Plain("Sort by Name"),
+            Body::Plain("Sorted A to Z"),
+            Body::Plain("Sorted Z to A"),
             Body::Plain("Stuck"),
             Body::Plain("Tool Versions"),
             Body::Plain("Tools"),
