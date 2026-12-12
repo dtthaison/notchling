@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+use std::collections::VecDeque;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,6 +13,8 @@ use crate::{Error, Result};
 mod fsevents;
 
 const MAX_DEPTH: usize = 32;
+#[cfg(target_os = "macos")]
+const SETTLE: [Duration; 2] = [Duration::from_millis(300), Duration::from_millis(1500)];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Batch {
@@ -23,6 +27,7 @@ pub struct WatchConfig {
     pub poll: Duration,
     pub debounce: Duration,
     pub max_latency: Duration,
+    pub settle: bool,
 }
 
 impl Default for WatchConfig {
@@ -31,6 +36,7 @@ impl Default for WatchConfig {
             poll: Duration::from_secs(1),
             debounce: Duration::from_secs(2),
             max_latency: Duration::from_secs(5),
+            settle: false,
         }
     }
 }
@@ -217,12 +223,24 @@ fn poll(
 }
 
 #[cfg(target_os = "macos")]
+fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    meta.is_file().then(|| {
+        (
+            meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+            meta.len(),
+        )
+    })
+}
+
+#[cfg(target_os = "macos")]
 fn stream_latency(config: &WatchConfig) -> Duration {
     (config.debounce / 4).clamp(Duration::from_millis(10), Duration::from_millis(500))
 }
 
 #[cfg(target_os = "macos")]
 fn start_native(folders: &[PathBuf], config: WatchConfig) -> Option<(Watcher, Receiver<Batch>)> {
+    let first = config.settle.then(|| scan(folders));
     let (event_tx, event_rx) = mpsc::channel();
     let stream = fsevents::Stream::start(
         fsevents::real_roots(folders),
@@ -233,7 +251,7 @@ fn start_native(folders: &[PathBuf], config: WatchConfig) -> Option<(Watcher, Re
     let folders = folders.to_vec();
     let thread = std::thread::Builder::new()
         .name("notchling-watch".into())
-        .spawn(move || batch_events(folders, config, event_rx, batch_tx))
+        .spawn(move || batch_events(folders, first, config, event_rx, batch_tx))
         .ok()?;
     Some((
         Watcher {
@@ -247,19 +265,37 @@ fn start_native(folders: &[PathBuf], config: WatchConfig) -> Option<(Watcher, Re
 #[cfg(target_os = "macos")]
 fn batch_events(
     folders: Vec<PathBuf>,
+    first: Option<Snapshot>,
     config: WatchConfig,
     events: Receiver<fsevents::Event>,
     out: Sender<Batch>,
 ) {
     let mut roots_present = vec![true; folders.len()];
     let mut collector = Collector::new();
+    let mut last = first.unwrap_or_default();
+    let started = Instant::now();
+    let mut settles: VecDeque<Instant> = if config.settle {
+        SETTLE.iter().map(|after| started + *after).collect()
+    } else {
+        VecDeque::new()
+    };
+    let mut reported: BTreeMap<PathBuf, Option<(SystemTime, u64)>> = BTreeMap::new();
     loop {
-        let got = match collector.due_at(&config) {
+        let wake = [collector.due_at(&config), settles.front().copied()]
+            .into_iter()
+            .flatten()
+            .min();
+        let got = match wake {
             Some(at) => events.recv_timeout(at.saturating_duration_since(Instant::now())),
             None => events.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match got {
             Ok(event) => {
+                if !settles.is_empty() {
+                    for path in &event.paths {
+                        reported.insert(path.clone(), file_stamp(path));
+                    }
+                }
                 let now_present: Vec<bool> = folders.iter().map(|f| f.is_dir()).collect();
                 let roots_changed = now_present != roots_present;
                 roots_present = now_present;
@@ -267,6 +303,21 @@ fn batch_events(
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
+        }
+        while settles.front().is_some_and(|at| Instant::now() >= *at) {
+            settles.pop_front();
+            let next = scan(&folders);
+            let missed: BTreeSet<PathBuf> = diff(&last, &next)
+                .into_iter()
+                .filter(|path| reported.get(path) != Some(&next.get(path).copied()))
+                .collect();
+            if settles.is_empty() {
+                reported = BTreeMap::new();
+                last = Snapshot::new();
+            } else {
+                last = next;
+            }
+            collector.add(missed, false, Instant::now());
         }
         if let Some(batch) = collector.take_if_due(Instant::now(), &config) {
             if out.send(batch).is_err() {
@@ -285,11 +336,25 @@ mod tests {
         poll: Duration::from_millis(20),
         debounce: Duration::from_millis(80),
         max_latency: Duration::from_secs(2),
+        settle: true,
     };
     const WAIT: Duration = Duration::from_secs(5);
 
     fn stamp(secs: u64, len: u64) -> (SystemTime, u64) {
         (SystemTime::UNIX_EPOCH + Duration::from_secs(secs), len)
+    }
+
+    fn until_seen(rx: &Receiver<Batch>, file: &Path) -> Batch {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let batch = rx
+                .recv_timeout(left)
+                .unwrap_or_else(|_| panic!("{} was never reported", file.display()));
+            if batch.paths.contains(file) {
+                return batch;
+            }
+        }
     }
 
     #[test]
@@ -326,9 +391,7 @@ mod tests {
         let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], FAST).unwrap();
         let file = dir.path().join("sub/new.txt");
         fs::write(&file, b"hi").unwrap();
-        let batch = rx.recv_timeout(WAIT).unwrap();
-        assert!(batch.paths.contains(&file));
-        assert!(!batch.rescan);
+        assert!(!until_seen(&rx, &file).rescan);
     }
 
     #[test]
@@ -338,9 +401,30 @@ mod tests {
         fs::write(&file, b"one").unwrap();
         let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], FAST).unwrap();
         fs::write(&file, b"longer content").unwrap();
-        assert!(rx.recv_timeout(WAIT).unwrap().paths.contains(&file));
+        until_seen(&rx, &file);
         fs::remove_file(&file).unwrap();
-        assert!(rx.recv_timeout(WAIT).unwrap().paths.contains(&file));
+        until_seen(&rx, &file);
+    }
+
+    #[test]
+    fn a_write_right_after_start_is_reported() {
+        for _ in 0..8 {
+            let dir = TempDir::new();
+            fs::create_dir_all(dir.path().join("sub")).unwrap();
+            let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], FAST).unwrap();
+            let file = dir.path().join("sub/new.txt");
+            fs::write(&file, b"hi").unwrap();
+            let deadline = Instant::now() + WAIT;
+            let mut seen = BTreeSet::new();
+            while !seen.contains(&file) {
+                let left = deadline.saturating_duration_since(Instant::now());
+                seen.extend(
+                    rx.recv_timeout(left)
+                        .expect("the first write was missed")
+                        .paths,
+                );
+            }
+        }
     }
 
     #[test]
@@ -352,10 +436,15 @@ mod tests {
             fs::write(f, b"x").unwrap();
         }
         let mut seen = BTreeSet::new();
-        while seen.len() < files.len() {
-            seen.extend(rx.recv_timeout(WAIT).unwrap().paths);
+        let deadline = Instant::now() + WAIT;
+        while !files.iter().all(|f| seen.contains(f)) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            seen.extend(
+                rx.recv_timeout(left)
+                    .expect("a file was never reported")
+                    .paths,
+            );
         }
-        assert!(files.iter().all(|f| seen.contains(f)));
     }
 
     #[test]
@@ -386,6 +475,7 @@ mod tests {
             poll: Duration::from_millis(20),
             debounce: Duration::from_millis(300),
             max_latency: Duration::from_millis(600),
+            settle: true,
         };
         let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], config).unwrap();
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -401,7 +491,7 @@ mod tests {
             })
         };
         let started = Instant::now();
-        let first = rx.recv_timeout(Duration::from_millis(1500));
+        let first = rx.recv_timeout(Duration::from_secs(3));
         let waited = started.elapsed();
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
         writer.join().unwrap();
@@ -417,11 +507,12 @@ mod tests {
             poll: Duration::from_millis(20),
             debounce: Duration::from_millis(300),
             max_latency: Duration::from_secs(5),
+            settle: true,
         };
         let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], config).unwrap();
         fs::write(dir.path().join("f"), b"x").unwrap();
         let started = Instant::now();
-        rx.recv_timeout(WAIT).unwrap();
+        until_seen(&rx, &dir.path().join("f"));
         assert!(started.elapsed() >= Duration::from_millis(280));
     }
 
@@ -432,12 +523,13 @@ mod tests {
             poll: Duration::from_secs(30),
             debounce: Duration::from_secs(30),
             max_latency: Duration::from_secs(30),
+            settle: true,
         };
         let (watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], slow).unwrap();
         let started = Instant::now();
         drop(watcher);
         assert!(started.elapsed() < Duration::from_secs(5));
-        assert!(rx.recv().is_err());
+        assert_eq!(rx.recv_timeout(WAIT), Err(RecvTimeoutError::Disconnected));
     }
 
     #[cfg(target_os = "macos")]
@@ -451,14 +543,61 @@ mod tests {
     #[test]
     fn a_burst_is_coalesced_into_one_batch() {
         let dir = TempDir::new();
-        let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], FAST).unwrap();
+        let config = WatchConfig {
+            debounce: Duration::from_millis(700),
+            ..FAST
+        };
+        let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], config).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
         let files: Vec<PathBuf> = (0..20).map(|i| dir.path().join(format!("f{i}"))).collect();
         for f in &files {
             fs::write(f, b"x").unwrap();
         }
         let batch = rx.recv_timeout(WAIT).unwrap();
         assert!(files.iter().all(|f| batch.paths.contains(f)), "{batch:?}");
-        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+        let extra = rx.recv_timeout(Duration::from_millis(300));
+        assert!(extra.is_err(), "{extra:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn settling_reports_a_gap_change_once_and_an_event_change_once() {
+        let dir = TempDir::new();
+        let (idle, gap, evented) = (
+            dir.path().join("idle"),
+            dir.path().join("gap"),
+            dir.path().join("evented"),
+        );
+        fs::write(&idle, b"x").unwrap();
+        let first = scan(&[dir.path().to_path_buf()]);
+        fs::write(&gap, b"x").unwrap();
+        fs::write(&evented, b"x").unwrap();
+        let (event_tx, event_rx) = mpsc::channel();
+        let (batch_tx, batch_rx) = mpsc::channel();
+        event_tx
+            .send(fsevents::Event {
+                paths: vec![evented.clone()],
+                rescan: false,
+            })
+            .unwrap();
+        let folders = vec![dir.path().to_path_buf()];
+        let thread = std::thread::spawn(move || {
+            batch_events(folders, Some(first), FAST, event_rx, batch_tx)
+        });
+        let mut counts: BTreeMap<PathBuf, usize> = BTreeMap::new();
+        let end = Instant::now() + Duration::from_millis(2500);
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            if let Ok(batch) = batch_rx.recv_timeout(left) {
+                for path in batch.paths {
+                    *counts.entry(path).or_default() += 1;
+                }
+            }
+        }
+        drop(event_tx);
+        thread.join().unwrap();
+        assert_eq!(counts.get(&gap), Some(&1), "{counts:?}");
+        assert_eq!(counts.get(&evented), Some(&1), "{counts:?}");
+        assert_eq!(counts.get(&idle), None, "{counts:?}");
     }
 
     #[test]
@@ -476,9 +615,7 @@ mod tests {
         }
         let file = kept.join("after.txt");
         fs::write(&file, b"x").unwrap();
-        let batch = rx.recv_timeout(WAIT).unwrap();
-        assert!(batch.paths.contains(&file), "{batch:?}");
-        assert!(!batch.rescan);
+        assert!(!until_seen(&rx, &file).rescan);
     }
 
     #[test]
@@ -507,7 +644,7 @@ mod tests {
         let (_watcher, rx) = start_polling(vec![watched.clone()], FAST).unwrap();
         let file = watched.join("f.txt");
         fs::write(&file, b"hi").unwrap();
-        assert!(rx.recv_timeout(WAIT).unwrap().paths.contains(&file));
+        until_seen(&rx, &file);
         fs::remove_dir_all(&watched).unwrap();
         assert!(rx.recv_timeout(WAIT).unwrap().rescan);
     }
@@ -518,6 +655,7 @@ mod tests {
             poll: Duration::from_millis(10),
             debounce: Duration::from_millis(100),
             max_latency: Duration::from_secs(1),
+            settle: false,
         };
         let t0 = Instant::now();
         let mut c = Collector::new();
