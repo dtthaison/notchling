@@ -48,11 +48,44 @@ struct FakeBuilder {
     commit: bool,
     messy: bool,
     seen: Mutex<Vec<Vec<String>>>,
+    gate: Gate,
+}
+
+struct Gate {
+    open: Mutex<bool>,
+    changed: std::sync::Condvar,
+}
+
+impl Gate {
+    fn new(open: bool) -> Self {
+        Gate {
+            open: Mutex::new(open),
+            changed: std::sync::Condvar::new(),
+        }
+    }
+
+    fn set(&self, open: bool) {
+        *self.open.lock().unwrap() = open;
+        self.changed.notify_all();
+    }
+
+    fn pass(&self) {
+        let (open, _) = self
+            .changed
+            .wait_timeout_while(
+                self.open.lock().unwrap(),
+                std::time::Duration::from_secs(20),
+                |open| !*open,
+            )
+            .unwrap();
+        assert!(*open, "gate never opened");
+    }
 }
 
 impl crate::cluster_dispatch_delegate::DelegateRunner for FakeBuilder {
     fn run(&self, args: &[String]) -> (i32, String, String) {
         self.seen.lock().unwrap().push(args.to_vec());
+        self.gate.pass();
         let folder = args
             .iter()
             .position(|a| a == "--folder")
@@ -249,6 +282,7 @@ fn rig_with(
         commit,
         messy,
         seen: Mutex::new(Vec::new()),
+        gate: Gate::new(true),
     });
     let trees = Arc::new(CopyTrees::default());
     checks.link_builder(builder.clone(), trees.clone(), Arc::new(Pool));
@@ -344,6 +378,7 @@ fn an_agent_start_raises_a_card_and_start_on_it_runs_the_builder_until_the_item_
 #[test]
 fn a_builder_that_leaves_the_item_missing_is_not_done() {
     let r = rig("unfilled", Some(("README.md", "hi\n")), 0, true);
+    r.builder.gate.set(false);
     let out = r
         .checks
         .call(
@@ -353,6 +388,7 @@ fn a_builder_that_leaves_the_item_missing_is_not_done() {
         )
         .unwrap();
     assert_eq!(out["upgrade"]["state"], "running");
+    r.builder.gate.set(true);
     r.wait();
     let run = r.run();
     assert_eq!(run["state"], "unfilled");
