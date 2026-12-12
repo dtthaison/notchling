@@ -72,7 +72,7 @@ pub(crate) fn test_service(dir: &Path) -> Service {
         roots,
         data_dir: data,
         catalog: Arc::new(Catalog::built_in()),
-        live: Arc::new(|_| Vec::new()),
+        live: Arc::new(Vec::new),
         probe: Arc::new(Yes),
         codex_snapshot: None,
     }

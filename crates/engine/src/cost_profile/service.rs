@@ -23,7 +23,7 @@ pub struct UndoPart {
     pub now: Option<String>,
 }
 
-pub type Live = Arc<dyn Fn(Tool) -> Vec<LiveModel> + Send + Sync>;
+pub type Live = Arc<dyn Fn() -> Vec<LiveModel> + Send + Sync>;
 
 pub struct Service {
     pub roots: ToolRoots,
@@ -65,15 +65,9 @@ impl Service {
     }
 
     pub fn available(&self) -> Available {
-        let live = (self.live)(Tool::Claude);
+        let live = (self.live)();
         let models = codex_models::load_with(&self.roots.codex, self.codex_snapshot.as_deref());
-        let agy: Vec<_> = (self.live)(Tool::Antigravity)
-            .into_iter()
-            .map(|m| (m.id, m.efforts))
-            .collect();
-        Available::from_catalog(&self.catalog, &live)
-            .with_codex(&models)
-            .with_agy(&agy)
+        Available::from_catalog(&self.catalog, &live).with_codex(&models)
     }
 
     pub fn manifest(&self) -> Result<Manifest, String> {
