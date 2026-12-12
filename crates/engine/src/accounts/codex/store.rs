@@ -79,6 +79,16 @@ struct Inner {
     last_saved: Option<Vec<u8>>,
     add: Option<AddFlow>,
     added: Option<String>,
+    left_at: HashMap<String, f64>,
+}
+
+impl Inner {
+    fn set_active(&mut self, id: Option<String>, now: f64) {
+        if let Some(previous) = self.active.take().filter(|p| id.as_ref() != Some(p)) {
+            self.left_at.insert(previous, now);
+        }
+        self.active = id;
+    }
 }
 
 pub struct CodexStore {
@@ -178,7 +188,7 @@ impl CodexStore {
         let live = std::fs::read(auth_path(&self.paths.home)).ok();
         let who = live.as_deref().and_then(login::identity);
         let (Some(live), Some(who)) = (live, who) else {
-            lock(&self.inner).active = None;
+            lock(&self.inner).set_active(None, self.now());
             return None;
         };
         let unchanged = lock(&self.inner).last_saved.as_deref() == Some(live.as_slice());
@@ -201,7 +211,8 @@ impl CodexStore {
                 organization: None,
             }),
         }
-        inner.active = Some(who.id.clone());
+        let now = self.now();
+        inner.set_active(Some(who.id.clone()), now);
         if inner.accounts != before {
             self.save_book(&inner.accounts);
         }
@@ -600,7 +611,8 @@ impl CodexStore {
         {
             let mut inner = lock(&self.inner);
             inner.last_saved = Some(login.to_vec());
-            inner.active = Some(id.to_string());
+            let now = self.now();
+            inner.set_active(Some(id.to_string()), now);
         }
         if self.running_work().server {
             if let Some(codex) = self.codex_binary() {

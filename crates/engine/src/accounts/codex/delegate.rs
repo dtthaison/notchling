@@ -22,6 +22,29 @@ pub fn request(dir: &Path, finish: bool, nonce: &str) -> bool {
     .is_ok()
 }
 
+fn seconds(etime: &str) -> Option<f64> {
+    let (days, rest) = match etime.split_once('-') {
+        Some((days, rest)) => (days.parse::<f64>().ok()?, rest),
+        None => (0.0, etime),
+    };
+    let mut total = 0.0;
+    for part in rest.split(':') {
+        total = total * 60.0 + part.parse::<f64>().ok()?;
+    }
+    Some(days * 86_400.0 + total)
+}
+
+fn codex_started(ps: &str, now: f64) -> impl Iterator<Item = f64> + '_ {
+    ps.lines().filter_map(move |line| {
+        let mut words = line.split_whitespace();
+        let etime = words.next()?;
+        let program = words.next()?;
+        (program.rsplit('/').next() == Some("codex"))
+            .then(|| seconds(etime).map(|s| now - s))
+            .flatten()
+    })
+}
+
 const SEAT_FILES: [&str; 4] = ["auth.json", "login.sha256", "delegate.run", "login.id"];
 
 enum Rotation {
@@ -201,6 +224,17 @@ impl CodexStore {
         }
         if dir.canonicalize().ok()? == shared.canonicalize().ok()? {
             return None;
+        }
+        let left = lock(&self.inner).left_at.get(id).copied();
+        if let Some(left) = left {
+            let ps = self.deps.procs.capture(
+                "/bin/ps",
+                &["-axo", "etime=,command="],
+                std::time::Duration::from_secs(10),
+            )?;
+            if codex_started(&ps, self.now()).any(|at| at < left + 2.0) {
+                return None;
+            }
         }
         let mut saved = self.saved(id)?;
         if login::identity(&saved)?.id != id {

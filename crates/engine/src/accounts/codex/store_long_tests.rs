@@ -268,6 +268,28 @@ fn move_updates_the_private_codex_seats_usage_even_without_rotation() {
     assert!(rig.store.usage_report("user-1:ws-1").is_none());
 }
 
+#[test]
+fn a_codex_started_while_the_shared_home_held_the_login_keeps_its_seat_closed() {
+    for (ps, open) in [
+        ("  10:00 /usr/local/bin/codex exec x\n", false),
+        ("  10:00 /bin/zsh\n", true),
+    ] {
+        let rig = Rig::new(
+            &format!("delegate-old-codex-{open}"),
+            FakeProcs::new().answer("/bin/ps -axo etime=,command=", ps),
+            FakeApps::new().running(APP_BUNDLE_ID),
+        );
+        let id = "other:ws";
+        let login = big_login_for("other", "ws", "rt-old", 4000);
+        save_split(&rig, id, &login);
+        rig.live(&login);
+        rig.store.sync(true);
+        rig.live(&big_login_for("user-1", "ws-1", "rt-a", 4000));
+        rig.store.sync(true);
+        assert_eq!(rig.store.prepare_delegate(id, "second").is_some(), open);
+    }
+}
+
 fn seated(tag: &str) -> (Rig, &'static str, Vec<u8>, PathBuf) {
     let rig = rig(tag);
     let id = "other:ws";
