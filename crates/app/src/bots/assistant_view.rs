@@ -593,6 +593,11 @@ impl AssistantView {
             )
     }
 
+    pub(super) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        cx.notify();
+    }
+
     fn tabs(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
         let on: Handler<AssistantView, String> = Rc::new(|this, key, cx| {
             this.tab = Tab::from_key(&key);
