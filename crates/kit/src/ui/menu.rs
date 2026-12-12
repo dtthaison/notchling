@@ -50,7 +50,6 @@ pub fn menu_row(id: impl Into<SharedString>, a: Appearance) -> Stateful<Div> {
 fn row_base(id: SharedString) -> Stateful<Div> {
     div()
         .id(id)
-        .w_full()
         .px(px(MENU_ROW_X))
         .py(px(MENU_ROW_Y))
         .rounded(px(RADIUS_SM))
