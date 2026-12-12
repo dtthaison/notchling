@@ -384,11 +384,45 @@ impl ReadsOps {
             (Tool::Codex, Kind::Codex, ProviderId::CODEX),
             (Tool::Agy, Kind::Antigravity, ProviderId::ANTIGRAVITY),
         ] {
-            let ready = self
-                .active_in(kind, active(provider).as_deref(), &org)
-                .then(|| quota::readiness(quota::load(&self.quota_dir, tool).as_ref(), tool, now));
+            let active_id = active(provider);
+            let entries = self.limits.delegate_hits(tool, now);
+            let ready = self.active_in(kind, active_id.as_deref(), &org).then(|| {
+                let mut cached = quota::load(&self.quota_dir, tool);
+                for entry in entries.iter().filter(|entry| {
+                    Some(&entry.account) == active_id.as_ref() && entry.quota.model.is_none()
+                }) {
+                    let usage = cached.get_or_insert_with(|| quota::Quota {
+                        signed_in: true,
+                        fetched: entry.at,
+                        pools: Vec::new(),
+                        reached: None,
+                    });
+                    let name = &entry.quota.out.pool;
+                    let index = usage
+                        .pools
+                        .iter()
+                        .position(|pool| {
+                            tool == Tool::Codex || quota::pool_matches(name, &pool.name)
+                        })
+                        .unwrap_or_else(|| {
+                            usage.pools.push(quota::Pool {
+                                name: name.clone(),
+                                windows: Vec::new(),
+                            });
+                            usage.pools.len() - 1
+                        });
+                    usage.pools[index].windows.push(Window {
+                        label: entry.label.clone(),
+                        percent: 100.0,
+                        resets_at: Some(entry.quota.expires_at),
+                        projected: false,
+                    });
+                    usage.fetched = usage.fetched.max(entry.at);
+                }
+                quota::readiness(cached.as_ref(), tool, now)
+            });
             let mut value = self.tool_value(ready);
-            let hits = self.hits_value(self.limits.delegate_hits(tool, now), kind, provider, &org);
+            let hits = self.hits_value(entries, kind, provider, &org);
             let accounts = self.accounts_value(tool, kind, provider, &org, scope);
             if let Some(map) = value.as_object_mut() {
                 map.insert("hits".into(), hits);

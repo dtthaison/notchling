@@ -1,4 +1,4 @@
 ---
 kind: fix
 ---
-Delegated Codex jobs can continue on another login with room without changing the login other sessions use.
+Delegated Codex and Antigravity jobs can use another login with room and update both usage readings while other sessions keep their login.

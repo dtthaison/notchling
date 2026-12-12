@@ -5,14 +5,13 @@ use notchling_local_api::wire::ops::{DELEGATE_QUOTA, DELEGATE_QUOTA_STATUS};
 use notchling_local_api::{Client, ClientKind};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const CALL: Duration = Duration::from_secs(1);
-const POLL: Duration = Duration::from_millis(250);
 
 pub(crate) struct SocketQuota {
     pub socket: PathBuf,
+    pub home: PathBuf,
     pub codex_scope: String,
 }
 
@@ -47,16 +46,26 @@ impl QuotaSwitch for SocketQuota {
         serde_json::from_value(reply).ok()
     }
 
-    fn report(
-        &self,
-        tool: Tool,
-        report: Report,
-        deadline: Instant,
-        stop: &AtomicBool,
-        wait: bool,
-    ) -> Progress {
-        self.report_and_wait(tool, report, deadline, stop, wait)
+    fn report(&self, tool: Tool, report: Report, deadline: Instant) -> Progress {
+        self.send_report(tool, report, deadline)
             .unwrap_or(Progress::Ignored)
+    }
+
+    fn agy_home(
+        &self,
+        account: &str,
+        options: &notchling_engine::delegate::options::Options,
+        deps: &mut notchling_engine::delegate::deps::Deps,
+    ) -> Result<notchling_engine::delegate::quota_switch::AgyFinish, String> {
+        crate::delegate_agy_cli::private_home(&self.socket, &self.home, account, options, deps)
+    }
+
+    fn agy_reading(&self, id: &str, claim: &str, left: Duration) {
+        let _ =
+            crate::delegate_agy_cli::socket_call(&self.socket, left.min(Duration::from_secs(12)))(
+                notchling_local_api::wire::ops::DELEGATE_AGY_DONE,
+                json!({"id":id,"claim":claim,"reading":true}),
+            );
     }
 
     fn codex_home(&self, account: &str, finish: bool, deadline: Instant) -> bool {
@@ -118,43 +127,12 @@ impl Pool for SocketQuota {
 }
 
 impl SocketQuota {
-    fn report_and_wait(
-        &self,
-        tool: Tool,
-        report: Report,
-        deadline: Instant,
-        stop: &AtomicBool,
-        wait: bool,
-    ) -> Option<Progress> {
+    fn send_report(&self, tool: Tool, report: Report, deadline: Instant) -> Option<Progress> {
         let mut client = self.connect(deadline)?;
         let args = self.args(tool, serde_json::to_value(report).ok()?);
         client.set_timeout(remaining(deadline)?);
         let mut reply = client.call(DELEGATE_QUOTA, args).ok()?;
-        let mut progress: Progress = serde_json::from_value(reply["progress"].take()).ok()?;
-        if !wait || progress != Progress::Pending {
-            return Some(progress);
-        }
-        let id = reply.get("id").and_then(Value::as_u64)?;
-        while progress == Progress::Pending && !stop.load(Ordering::SeqCst) {
-            let Some(left) = remaining(deadline) else {
-                break;
-            };
-            std::thread::park_timeout(POLL.min(left));
-            let Some(left) = remaining(deadline) else {
-                break;
-            };
-            if stop.load(Ordering::SeqCst) {
-                break;
-            }
-            client.set_timeout(left);
-            let status = client.call(DELEGATE_QUOTA_STATUS, self.args(tool, json!({"id": id})));
-            match status {
-                Ok(reply) => progress = serde_json::from_value(reply).ok()?,
-                Err(_) if remaining(deadline).is_none() => break,
-                Err(_) => return None,
-            }
-        }
-        Some(progress)
+        serde_json::from_value(reply["progress"].take()).ok()
     }
 }
 

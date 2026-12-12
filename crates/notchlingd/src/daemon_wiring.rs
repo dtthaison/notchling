@@ -584,6 +584,7 @@ impl Wired {
                 crate::daemon_wiring_checks::guard_sink(layout, &every),
             );
         let limits = LimitsOps::for_daemon(layout, on.clone(), room.clone(), cost, inbox.clone());
+        providers.attach_limits(&limits);
         limits.set_claude(
             Arc::new(
                 ClaudeLimits::new(on.clone(), claude_store)

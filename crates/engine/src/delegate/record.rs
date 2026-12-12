@@ -383,7 +383,7 @@ impl Recorder {
             r.skipped_accounts.clone_from(&outcome.skipped_accounts);
             r.retried_on.clone_from(&outcome.retried_on);
             r.timed_out = outcome.timed_out;
-            if outcome.tool == super::options::Tool::Codex {
+            if outcome.tool != super::options::Tool::Claude && outcome.account.is_some() {
                 r.account.clone_from(&outcome.account);
             }
             r.ended = Some(now);

@@ -103,6 +103,7 @@ fn the_cli_claims_runs_in_the_private_home_and_releases_with_its_claim() {
 
 fn login(id: &str, home: &Path) -> AgyTarget {
     AgyTarget {
+        program: None,
         id: id.to_string(),
         email: format!("{id}@example.com"),
         home: home.to_path_buf(),
@@ -289,6 +290,7 @@ fn a_private_home_turns_off_switching_the_active_login_on_a_limit() {
     let mut deps = deps_in(&root);
     deps.quota_switch = Some(std::sync::Arc::new(
         crate::delegate_quota_cli::SocketQuota {
+            home: root.join("home"),
             socket: root.join("no.sock"),
             codex_scope: String::new(),
         },
@@ -390,6 +392,7 @@ fn the_workspace_is_trusted_in_the_private_settings_and_never_in_the_real_ones()
     std::fs::write(home.join(".claude.json"), claude_json.to_string()).unwrap();
     let mut deps = deps_in(&root);
     let target = AgyTarget {
+        program: None,
         id: "2".into(),
         email: "b@example.com".into(),
         home: root.join("staged/home"),
@@ -655,4 +658,28 @@ fn a_temporary_name_is_random_and_a_stale_one_of_ours_is_removed() {
         names,
         vec![".file.nl-fresh".to_string(), "file".to_string()]
     );
+}
+
+#[test]
+fn move_updates_only_the_requested_agy_conversation_in_the_private_home() {
+    let root = scratch("resume-only");
+    let real = root.join("real");
+    let private = root.join("private");
+    for dir in ["brain/session", "conversations", "brain/unrelated"] {
+        std::fs::create_dir_all(real.join(dir)).unwrap();
+    }
+    std::fs::create_dir_all(&private).unwrap();
+    for file in [
+        "brain/session/page",
+        "conversations/session.pb",
+        "conversations/other.pb",
+        "brain/unrelated/page",
+    ] {
+        std::fs::write(real.join(file), file).unwrap();
+    }
+    seed_conversation(&real, &private, "session");
+    assert!(private.join("brain/session/page").exists());
+    assert!(private.join("conversations/session.pb").exists());
+    assert!(!private.join("conversations/other.pb").exists());
+    assert!(!private.join("brain/unrelated").exists());
 }

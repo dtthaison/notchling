@@ -4,7 +4,7 @@ use super::super::outcome::Outcome;
 use super::super::quota::{self, Verdict};
 use super::super::quota_switch::{try_gate, AccountQuota, Progress, Report};
 use super::super::{agy_run, claude_run, codex_run};
-use super::codex_seat;
+use super::private_seat;
 use crate::transcript::util::now_secs;
 use std::fs::{File, TryLockError};
 use std::io::Write;
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 pub(super) struct Prepared {
     pub(super) account: Option<AccountQuota>,
-    pub(super) choice: codex_seat::Choice,
+    pub(super) choice: private_seat::Choice,
     gate: Option<File>,
 }
 
@@ -55,9 +55,7 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
         }
     }
     prepared.account = switch.current(options.tool, deadline);
-    if options.tool == Tool::Codex {
-        codex_seat::select(options, deps, &mut prepared, deadline);
-    }
+    private_seat::select(options, deps, &mut prepared, deadline);
     Some(prepared)
 }
 
@@ -113,9 +111,12 @@ pub(super) fn run(
     let mut restart: Option<Options> = None;
     loop {
         options.timeout = deadline.saturating_duration_since(Instant::now());
-        let account_id = prepared
-            .account_id()
-            .filter(|_| options.tool == Tool::Codex);
+        let account_id = prepared.account_id();
+        if let Some(id) = &account_id {
+            if !prepared.choice.private && !tried.contains(id) {
+                tried.push(id.clone());
+            }
+        }
         for (id, why) in &prepared.choice.skipped {
             if !tried.contains(id) {
                 tried.push(id.clone());
@@ -136,7 +137,7 @@ pub(super) fn run(
             outcome
         } else {
             match options.tool {
-                Tool::Codex => {
+                Tool::Codex | Tool::Agy => {
                     if let Some(id) = &account_id {
                         if let Some(recorder) = &deps.recorder {
                             recorder.learned(Some(id), None, None);
@@ -147,8 +148,14 @@ pub(super) fn run(
                         attempts.push(id.clone());
                     }
                     if let Some(id) = account_id.as_deref().filter(|_| prepared.choice.private) {
-                        let out =
-                            codex_seat::run_private(&options, deps, id, deadline, &mut restart);
+                        let out = private_seat::run_private(
+                            &options,
+                            deps,
+                            id,
+                            deadline,
+                            &mut restart,
+                            err,
+                        );
                         if out.code.as_deref() == Some("login_prepare_failed") {
                             attempts.pop();
                             skipped.push(notchling_locale::delegate::codex_unavailable(id));
@@ -156,28 +163,20 @@ pub(super) fn run(
                         }
                         resumed &= restart.is_some();
                         out
+                    } else if options.tool == Tool::Agy {
+                        super::trust_folder(&options.folder, deps, err);
+                        agy_run::run(&options, deps, err)
                     } else {
                         codex_run::run(&options, deps)
                     }
                 }
                 Tool::Claude => claude_run::run(&options, deps),
-                Tool::Agy => {
-                    super::trust_folder(&options.folder, deps, err);
-                    agy_run::run(&options, deps, err)
-                }
             }
         };
         let Prepared { account, gate, .. } = prepared;
         drop(gate);
         let prior_account = account.clone();
-        let progress = report_hit(
-            &options,
-            &mut outcome,
-            deps,
-            account,
-            deadline,
-            retried_on.is_none() && options.tool != Tool::Codex,
-        );
+        let progress = report_hit(&options, &mut outcome, deps, account, deadline);
         if progress == Progress::Ignored
             && options.tool != Tool::Claude
             && outcome.error.is_none()
@@ -210,12 +209,10 @@ pub(super) fn run(
                 }
             }
         }
-        if options.tool == Tool::Codex
-            && matches!(
-                progress,
-                Progress::Switched { .. } | Progress::NoRoom { .. }
-            )
-        {
+        if matches!(
+            progress,
+            Progress::Switched { .. } | Progress::NoRoom { .. }
+        ) {
             if let Some(id) = &account_id {
                 let why = notchling_locale::delegate::codex_full(id);
                 if !skipped.contains(&why) {
@@ -261,24 +258,15 @@ pub(super) fn run(
                 }
             }
         } else if let Progress::NoRoom { tried: all } = progress {
-            if options.tool == Tool::Codex {
-                outcome.code = Some("no_room".into());
-                for id in all {
-                    if !tried.contains(&id) {
-                        skipped.push(notchling_locale::delegate::codex_unavailable(&id));
-                        tried.push(id);
-                    }
+            outcome.code = Some("no_room".into());
+            for id in all {
+                if !tried.contains(&id) {
+                    skipped.push(notchling_locale::delegate::codex_unavailable(&id));
+                    tried.push(id);
                 }
-            } else {
-                outcome.tried_accounts = all;
             }
-        } else if progress == Progress::Pending
-            && retried_on.is_none()
-            && Instant::now() >= deadline
-        {
-            outcome.timed_out = true;
         }
-        if options.tool == Tool::Codex {
+        if options.tool != Tool::Claude {
             outcome.account = attempts.last().cloned();
             outcome.attempt_accounts = attempts;
             outcome.tried_accounts = tried;
@@ -297,7 +285,6 @@ fn report_hit(
     deps: &Deps,
     account: Option<AccountQuota>,
     deadline: Instant,
-    wait: bool,
 ) -> Progress {
     if !deps.reply_limits
         || options.tool == Tool::Claude
@@ -333,8 +320,6 @@ fn report_hit(
                 hit,
             },
             deadline,
-            &deps.stop,
-            wait,
         );
     }
     if let Some(source) = &deps.quota {

@@ -85,21 +85,55 @@ fn returns_false_when_nothing_matched() {
 }
 
 #[test]
-fn codex_reconsiders_a_finished_hit_but_coalesces_pending_reports() {
+fn private_seats_reconsider_finished_hits_but_coalesce_pending_reports() {
     use crate::delegate::quota_switch::Progress;
+    for tool in [Tool::Codex, Tool::Agy] {
+        let quota = DelegateQuota::default();
+        let hit = |now| quota.record(tool, report("first", None, "limit", 3600.0), now);
+        let mut entry = hit(NOW);
+        for answer in [
+            Progress::Ignored,
+            Progress::NoRoom {
+                tried: vec!["first".into()],
+            },
+        ] {
+            quota.finish(entry.id, answer);
+            entry = hit(entry.at + 10.0);
+            assert_eq!(entry.progress, Progress::Pending);
+            assert_eq!(hit(entry.at + 1.0).id, entry.id);
+            assert_eq!(quota.hits(entry.at).len(), 1);
+        }
+    }
+}
+
+#[test]
+fn move_updates_only_the_exhausted_pool_until_reset() {
+    use crate::limits::report::{BarKind, UsageReport};
     let quota = DelegateQuota::default();
-    let hit = |now| quota.record(Tool::Codex, report("first", None, "limit", 3600.0), now);
-    let mut entry = hit(NOW);
-    for answer in [
-        Progress::Ignored,
-        Progress::NoRoom {
-            tried: vec!["first".into()],
-        },
-    ] {
-        quota.finish(entry.id, answer);
-        entry = hit(entry.at + 10.0);
-        assert_eq!(entry.progress, Progress::Pending);
-        assert_eq!(hit(entry.at + 1.0).id, entry.id);
-        assert_eq!(quota.hits(entry.at).len(), 1);
+    let hit = quota.record(
+        Tool::Agy,
+        report("first", Some("claude-sonnet-5"), "weekly", 60.0),
+        NOW,
+    );
+    let base = UsageReport::from_groups(vec![(Some("Gemini Models".into()), vec![])], NOW + 1.0);
+    for (now, want) in [(NOW + 1.0, 2), (NOW + 60.0, 1)] {
+        let mut report = Some(base.clone());
+        super::show_hits(
+            &mut report,
+            std::slice::from_ref(&hit),
+            "first",
+            Tool::Agy,
+            now,
+        );
+        let report = report.unwrap();
+        assert!(report.groups[0].bars.is_empty());
+        assert_eq!(report.groups.len(), want);
+        if want == 2 {
+            let bar = &report.groups[1].bars[0];
+            assert_eq!(
+                (bar.kind, bar.percent, bar.resets_at),
+                (BarKind::Week, 100.0, Some(NOW + 60.0))
+            );
+        }
     }
 }

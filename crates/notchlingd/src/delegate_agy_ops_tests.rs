@@ -37,6 +37,7 @@ impl AgyClaims for FakeClaims {
             .unwrap()
             .push((id.to_string(), claim.clone()));
         Ok(Staged {
+            program: "/fake/agy".into(),
             id: id.to_string(),
             email: format!("{id}@example.com"),
             root: PathBuf::from("/data/agy-delegate/r"),

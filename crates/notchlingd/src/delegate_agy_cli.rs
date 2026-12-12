@@ -15,6 +15,7 @@ const EMPTY_SETTINGS: &str = "{}\n";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AgyTarget {
+    pub program: Option<String>,
     pub id: String,
     pub email: String,
     pub home: PathBuf,
@@ -62,6 +63,7 @@ pub(crate) fn target_of(reply: &Value) -> Result<Option<AgyTarget>, Failure> {
     let text = |key: &str| reply.get(key).and_then(Value::as_str).map(str::to_string);
     match (text("id"), text("email"), text("home"), text("claim")) {
         (Some(id), Some(email), Some(home), Some(claim)) => Ok(Some(AgyTarget {
+            program: text("program"),
             id,
             email,
             home: PathBuf::from(home),
@@ -161,11 +163,20 @@ pub(crate) fn seat(
     })
 }
 
-pub(crate) fn release(call: &mut Call<'_>, target: &AgyTarget) {
-    let _ = call(
-        DELEGATE_AGY_DONE,
-        json!({"id": target.id, "claim": target.claim}),
-    );
+pub(crate) fn release(call: &mut Call<'_>, target: &AgyTarget) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let Ok(reply) = call(
+            DELEGATE_AGY_DONE,
+            json!({"id":target.id,"claim":target.claim}),
+        ) else {
+            return false;
+        };
+        if reply["code"] != "busy" || std::time::Instant::now() >= deadline {
+            return reply["ok"] == true;
+        }
+        std::thread::park_timeout(Duration::from_millis(25));
+    }
 }
 
 fn refused_link(path: &Path) -> std::io::Error {
@@ -341,7 +352,7 @@ pub(crate) fn finish(
     target: &AgyTarget,
     places: &Places<'_>,
     note: &mut dyn std::io::Write,
-) {
+) -> bool {
     let scoped_agy = moved(places.agy_dir, places.real_home, &target.home);
     let (_, errors) = keep_run_files(&scoped_agy, places.agy_dir);
     if !errors.is_empty() {
@@ -351,7 +362,7 @@ pub(crate) fn finish(
             notchling_locale::delegate::agy_files_not_kept(&errors.join("; "))
         );
     }
-    release(call, target);
+    release(call, target)
 }
 
 pub(crate) fn prepare(
@@ -461,6 +472,84 @@ pub(crate) fn follow(
     }
 }
 
+fn seed_conversation(real: &Path, private: &Path, session: &str) {
+    if !notchling_engine::tools::codex::plan::valid_session_id(session) {
+        return;
+    }
+    for folder in RUN_FILES {
+        let from = real.join(folder);
+        let to = private.join(folder);
+        if !std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_dir()) || enter_dir(&to).is_err() {
+            continue;
+        }
+        let source = from.join(session);
+        if std::fs::symlink_metadata(&source).is_ok_and(|m| m.is_dir()) {
+            copy_tree(&source, private, &to.join(session), &mut Vec::new());
+        }
+        if folder == "conversations" {
+            for ext in ["pb", "db"] {
+                let file = source.with_extension(ext);
+                if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+                    let _ = copy_new(&file, private, &to.join(session).with_extension(ext));
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn private_home(
+    socket: &Path,
+    home: &Path,
+    account: &str,
+    options: &notchling_engine::delegate::options::Options,
+    deps: &mut Deps,
+) -> Result<notchling_engine::delegate::quota_switch::AgyFinish, String> {
+    let agy_dir = deps
+        .agy_media_root
+        .parent()
+        .ok_or_else(|| notchling_locale::delegate::agy_not_prepared().to_string())?
+        .to_owned();
+    let cargo = std::env::var_os("CARGO_HOME").map(PathBuf::from);
+    let places = Places {
+        real_home: home,
+        agy_dir: &agy_dir,
+        cargo_home: cargo.as_deref(),
+    };
+    let job = Job {
+        base: Vec::new(),
+        account: account.to_owned(),
+        model: options.model.clone(),
+        timeout: options.timeout,
+    };
+    let mut call = socket_call(socket, options.timeout.min(CALL));
+    let target = prepare(&mut call, deps, &job, &places)
+        .map_err(|e| e.message)?
+        .ok_or_else(|| notchling_locale::delegate::agy_not_prepared().to_string())?;
+    let scoped = moved(&agy_dir, home, &target.home);
+    if let Some(id) = &options.session {
+        seed_conversation(&agy_dir, &scoped, id);
+    }
+    let socket = socket.to_owned();
+    let home = home.to_owned();
+    Ok(Box::new(move |out, note| {
+        let places = Places {
+            real_home: &home,
+            agy_dir: &agy_dir,
+            cargo_home: None,
+        };
+        let saved = finish(&mut socket_call(&socket, CALL), &target, &places, note);
+        for media in &mut out.media {
+            if let Ok(relative) = Path::new(media).strip_prefix(&scoped) {
+                let dest = agy_dir.join(relative);
+                if dest.is_file() {
+                    *media = dest.to_string_lossy().into_owned();
+                }
+            }
+        }
+        saved
+    }))
+}
+
 fn moved(path: &Path, real_home: &Path, scoped_home: &Path) -> PathBuf {
     match path.strip_prefix(real_home) {
         Ok(rest) => scoped_home.join(rest),
@@ -522,7 +611,17 @@ pub(crate) fn point_at(
         })
         .map_err(|_| Failure::failed(notchling_locale::delegate::agy_not_prepared()))?;
     deps.agy_home = Some(target.home.clone());
-    deps.quota_switch = None;
+    if let Some(binary) = &target.program {
+        deps.agy_binary = Some(binary.clone());
+    }
+    if let Some(switch) = deps.quota_switch.take() {
+        let id = target.id.clone();
+        let claim = target.claim.clone();
+        deps.agy_reading = Some(std::sync::Arc::new(move |left| {
+            switch.agy_reading(&id, &claim, left)
+        }));
+    }
+    deps.quota = None;
     deps.agy_media_root = scoped_agy.join("brain");
     deps.agy_trust = deps.agy_trust.take().map(|files| Files {
         claude_json: files.claude_json,

@@ -22,6 +22,9 @@ fn refused(code: &str, message: &str) -> Value {
 pub(crate) trait AgyClaims: Send + Sync {
     fn claim(&self, id: &str, holder: Holder) -> Result<Staged, RefreshError>;
     fn release(&self, id: &str, claim: &str) -> Result<Value, RefreshError>;
+    fn reading(&self, _id: &str, _claim: &str) -> bool {
+        false
+    }
     fn claimed(&self) -> Vec<String>;
     fn sweep(&self, now: f64) -> Vec<String>;
 }
@@ -69,6 +72,9 @@ impl AgyClaims for AntigravityStore {
         self.delegate_release_with(id, claim, &alive)
     }
 
+    fn reading(&self, id: &str, claim: &str) -> bool {
+        self.delegate_reading(id, claim, &alive)
+    }
     fn claimed(&self) -> Vec<String> {
         self.delegated()
     }
@@ -176,7 +182,7 @@ pub(crate) fn account(
     };
     match claims.claim(&raw, holder_of(args, now, &start_of)) {
         Ok(staged) => Ok(json!({
-            "active": false,
+            "active": false,"program":staged.program,
             "id": staged.id,
             "email": staged.email,
             "home": staged.home.to_string_lossy(),
@@ -198,6 +204,9 @@ pub(crate) fn done(
     let Some(claims) = claims else {
         return Err(ApiError::internal("no antigravity store"));
     };
+    if args["reading"] == true {
+        return Ok(json!({"ok":claims.reading(id,claim)}));
+    }
     let result = claims.release(id, claim);
     claims.sweep(now);
     match result {

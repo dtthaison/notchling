@@ -250,3 +250,20 @@ fn delegate_never_stages_the_live_login_or_saves_another_identity() {
     assert!(saved_copy(&rig, id).as_deref() == Some(&old));
     assert!(std::fs::read(rig.auth()).unwrap() == active);
 }
+
+#[test]
+fn move_updates_the_private_codex_seats_usage_even_without_rotation() {
+    let rig = rig("delegate-usage");
+    let id = "other:ws";
+    rig.live(&super::testkit::login(FUTURE));
+    save_split(&rig, id, &big_login_for("other", "ws", "initial", 4000));
+    rig.store.prepare_delegate(id, "second").unwrap();
+    rig.http.ok(
+        200,
+        r#"{"rate_limit":{"primary_window":{"used_percent":27,"limit_window_seconds":18000}}}"#,
+    );
+    rig.store.finish_delegate(id, "second").unwrap();
+    assert_eq!(rig.http.calls(), 1);
+    assert_eq!(rig.store.usage_report(id).unwrap().bars()[0].percent, 27.0);
+    assert!(rig.store.usage_report("user-1:ws-1").is_none());
+}

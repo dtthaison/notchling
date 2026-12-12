@@ -203,7 +203,8 @@ impl QuotaOps {
                                 .all(|bar| bar.percent < notchling_engine::delegate::pool::FULL_AT)
                         {
                             hits.retain(|hit| {
-                                hit.recorded_at.is_some_and(|at| at >= report.fetched)
+                                hit.out.resets_at.is_some()
+                                    || hit.recorded_at.is_some_and(|at| at >= report.fetched)
                             });
                         }
                     }
@@ -418,21 +419,20 @@ impl QuotaOps {
                 let entry = provider.quota.record(tool, report, now);
                 let progress = if mode == LimitMode::Notify {
                     Progress::Ignored
-                } else if tool == Tool::Codex {
+                } else {
                     let rows: Vec<_> = self
                         .rows(tool, accounts, config, args["scope"].as_str(), now)
                         .into_iter()
                         .map(|(id, row)| PoolAccount { id, ..row })
                         .collect();
-                    let progress = notchling_engine::delegate::pool::codex_progress(
+                    let progress = notchling_engine::delegate::pool::seat_progress(
+                        tool,
                         &rows,
                         entry.requested_model.as_deref().unwrap_or_default(),
                         now,
                     );
                     provider.quota.finish(entry.id, progress.clone());
                     progress
-                } else {
-                    entry.progress
                 };
                 Ok(json!({"id": entry.id, "progress": self.public_progress(tool, progress)}))
             }

@@ -251,6 +251,41 @@ pub fn fetch_reading(
     Reading { fetch, others }
 }
 
+pub(super) fn delegate_usage(
+    procs: &dyn Procs,
+    http: &dyn HttpClient,
+    pid: u32,
+    expected: &str,
+    now: f64,
+) -> Option<GroupedUsage> {
+    let ask = Ask {
+        expected_email: Some(expected),
+        known: &[],
+        now,
+    };
+    match fetch_from(procs, http, &pid.to_string(), None, ask) {
+        Tried::Got(snapshot) => snapshot.usage,
+        _ => None,
+    }
+}
+
+pub(super) fn other_logins(procs: &dyn Procs, http: &dyn HttpClient, target: &str) -> bool {
+    let Some(out) = procs.capture(PGREP, &["-x", "agy"], SHELL_TIMEOUT) else {
+        return false;
+    };
+    let pids = parse_pids(&out);
+    !pids.is_empty()
+        && pids.iter().all(|pid| {
+            ports(procs, pid)
+                .into_iter()
+                .find_map(|port| {
+                    let status = post(http, "GetUserStatus", port, None)?;
+                    parse_status(&status).0
+                })
+                .is_some_and(|email| !email.is_empty() && !email.eq_ignore_ascii_case(target))
+        })
+}
+
 fn fetch_from(
     procs: &dyn Procs,
     http: &dyn HttpClient,

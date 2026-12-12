@@ -222,13 +222,14 @@ pub fn rank(
     }
 }
 
-pub fn codex_progress(
+pub fn seat_progress(
+    tool: Tool,
     accounts: &[PoolAccount],
     model: &str,
     now: f64,
 ) -> super::quota_switch::Progress {
     use super::quota_switch::Progress;
-    match rank(Tool::Codex, model, accounts, None, true, now).best {
+    match rank(tool, model, accounts, None, true, now).best {
         Some(seat) => Progress::Switched { account: seat.id },
         None => Progress::NoRoom {
             tried: accounts.iter().map(|a| a.id.clone()).collect(),

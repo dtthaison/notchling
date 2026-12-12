@@ -244,33 +244,39 @@ impl CodexStore {
             } else {
                 self.saved(&account.id)
             };
-            let Some(access) = login.and_then(|l| login::access(&l, now)) else {
-                continue;
-            };
-            let Some(data) = self.fetch_usage(&access) else {
-                continue;
-            };
-            let (plan, usage) = login::usage(&data, now);
-            let mut inner = lock(&self.inner);
-            inner.fetched.insert(account.id.clone(), now);
-            match standing(&data) {
-                Some(s) => {
-                    inner.standing.insert(account.id.clone(), s);
-                }
-                None => {
-                    inner.standing.remove(&account.id);
-                }
+            if let Some(login) = login {
+                self.read_usage(&account.id, &login, now);
             }
-            if let Some(u) = usage {
-                inner.usage.insert(account.id.clone(), u);
+        }
+    }
+
+    fn read_usage(&self, id: &str, login: &[u8], now: f64) {
+        let Some(access) = login::access(login, now) else {
+            return;
+        };
+        let Some(data) = self.fetch_usage(&access) else {
+            return;
+        };
+        let (plan, usage) = login::usage(&data, now);
+        let mut inner = lock(&self.inner);
+        inner.fetched.insert(id.to_owned(), now);
+        match standing(&data) {
+            Some(s) => {
+                inner.standing.insert(id.to_owned(), s);
             }
-            if let Some(plan) = plan {
-                if let Some(a) = inner.accounts.iter_mut().find(|a| a.id == account.id) {
-                    if a.plan.as_ref() != Some(&plan) {
-                        a.plan = Some(plan);
-                        let accounts = inner.accounts.clone();
-                        self.save_book(&accounts);
-                    }
+            None => {
+                inner.standing.remove(id);
+            }
+        }
+        if let Some(u) = usage {
+            inner.usage.insert(id.to_owned(), u);
+        }
+        if let Some(plan) = plan {
+            if let Some(a) = inner.accounts.iter_mut().find(|a| a.id == id) {
+                if a.plan.as_ref() != Some(&plan) {
+                    a.plan = Some(plan);
+                    let accounts = inner.accounts.clone();
+                    self.save_book(&accounts);
                 }
             }
         }

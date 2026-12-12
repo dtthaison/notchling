@@ -546,6 +546,7 @@ pub fn models(args: &[String]) -> i32 {
 
 pub(crate) fn quota_switch(layout: &Layout, folders: &Folders) -> Arc<SocketQuota> {
     Arc::new(SocketQuota {
+        home: folders.home.clone(),
         socket: layout.socket.clone(),
         codex_scope: crate::delegate_quota_ops::codex_scope(&folders.codex_home),
     })

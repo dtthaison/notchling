@@ -43,6 +43,7 @@ impl Holder {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Staged {
+    pub program: PathBuf,
     pub id: String,
     pub email: String,
     pub root: PathBuf,
@@ -111,6 +112,7 @@ impl AntigravityStore {
         let live_before = self.read_login();
         let token = claim_token(|bytes| SystemRandom::new().fill(bytes).is_ok())?;
         let staged = Staged {
+            program,
             id: id.to_string(),
             email: account.email,
             root: home.root().to_path_buf(),
@@ -162,6 +164,47 @@ impl AntigravityStore {
         let mut ids: Vec<String> = lock(&self.inner).delegated.keys().cloned().collect();
         ids.sort();
         ids
+    }
+
+    pub fn delegate_reading(&self, id: &str, token: &str, alive: Alive<'_>) -> bool {
+        let (root, email) = {
+            let inner = lock(&self.inner);
+            let Some(claim) = inner.delegated.get(id).filter(|c| c.token == token) else {
+                return false;
+            };
+            let Some(account) = login::account_in(&claim.saved) else {
+                return false;
+            };
+            (claim.root.clone(), account.email)
+        };
+        let Some(child) = scoped_home::children(&root)
+            .into_iter()
+            .rev()
+            .find(|child| {
+                alive(&Proc {
+                    group: false,
+                    ..*child
+                })
+            })
+        else {
+            return false;
+        };
+        let Some(usage) = quota::delegate_usage(
+            self.deps.procs.as_ref(),
+            self.deps.http.as_ref(),
+            child.pid,
+            &email,
+            (self.deps.clock)(),
+        ) else {
+            return false;
+        };
+        let mut inner = lock(&self.inner);
+        if !inner.delegated.get(id).is_some_and(|c| c.token == token) {
+            return false;
+        }
+        inner.usage.insert(id.into(), usage);
+        self.keep_usage(&inner.usage);
+        true
     }
 
     pub fn delegate_release(&self, id: &str, claim: &str) -> Result<Value, RefreshError> {

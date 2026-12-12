@@ -22,6 +22,64 @@ pub struct Entry {
     pub label: String,
 }
 
+pub fn show_hits(
+    report: &mut Option<super::report::UsageReport>,
+    hits: &[Entry],
+    account: &str,
+    tool: Tool,
+    now: f64,
+) {
+    use super::report::{Bar, BarKind, Group, UsageReport};
+    use crate::delegate::quota::pool_matches;
+    for hit in hits
+        .iter()
+        .filter(|h| h.account == account && h.quota.expires_at > now)
+    {
+        let report = report.get_or_insert_with(|| UsageReport {
+            groups: Vec::new(),
+            fetched: hit.at,
+        });
+        let pool = &hit.quota.out.pool;
+        let position = report.groups.iter().position(|g| {
+            tool == Tool::Codex || g.name.as_deref().is_some_and(|n| pool_matches(pool, n))
+        });
+        let index = position.unwrap_or_else(|| {
+            report.groups.push(Group {
+                name: Some(pool.clone()),
+                bars: Vec::new(),
+            });
+            report.groups.len() - 1
+        });
+        let bars = &mut report.groups[index].bars;
+        let (kind, label) = if let Some(model) = hit.quota.model.as_deref() {
+            (BarKind::Other, model)
+        } else if matches!(hit.label.as_str(), "weekly" | "week" | "Week") {
+            (BarKind::Week, "Week")
+        } else {
+            (BarKind::Session, "5h")
+        };
+        let until = hit.quota.expires_at;
+        if let Some(bar) = bars
+            .iter_mut()
+            .find(|b| b.kind == kind && (kind != BarKind::Other || b.label == label))
+        {
+            if bar.percent < 100.0 || bar.resets_at.is_none_or(|at| at < until) {
+                bar.percent = 100.0;
+                bar.resets_at = Some(until);
+                bar.projected = false;
+            }
+        } else {
+            bars.push(Bar {
+                kind,
+                label: label.into(),
+                percent: 100.0,
+                resets_at: Some(until),
+                projected: false,
+            });
+        }
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct State {
     last_id: u64,
@@ -75,7 +133,7 @@ impl DelegateQuota {
                 && entry.quota.out.pool == quota.out.pool
         }) {
             let entry = &state.entries[index];
-            if tool != Tool::Codex || entry.progress == Progress::Pending {
+            if tool == Tool::Claude || entry.progress == Progress::Pending {
                 return entry.clone();
             }
             state.entries.remove(index);

@@ -4,8 +4,26 @@ use crate::limits::logic::DEFAULT_BLOCK;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, TryLockError};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 use std::time::Instant;
+
+pub(crate) fn seat_dir(state: &Path, tool: Tool, account: &str) -> Option<std::path::PathBuf> {
+    if account.is_empty()
+        || !account
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return None;
+    }
+    let root = state.join(format!("{}-delegates", tool.raw()));
+    let dir = root.join(account);
+    for path in [state, &root, &dir] {
+        notchling_platform::files::ensure_private_dir(path).ok()?;
+        if !std::fs::symlink_metadata(path).ok()?.is_dir() {
+            return None;
+        }
+    }
+    Some(dir)
+}
 
 pub fn try_gate(dir: &Path, tool: Tool, exclusive: bool) -> Result<File, TryLockError> {
     notchling_platform::files::ensure_private_dir(dir)
@@ -100,17 +118,23 @@ pub struct Report {
     pub hit: Detected,
 }
 
+pub type AgyFinish = Box<dyn FnOnce(&mut super::outcome::Outcome, &mut dyn std::io::Write) -> bool>;
+
 pub trait QuotaSwitch: Send + Sync {
     fn current(&self, tool: Tool, deadline: Instant) -> Option<AccountQuota>;
 
-    fn report(
+    fn report(&self, tool: Tool, report: Report, deadline: Instant) -> Progress;
+
+    fn agy_home(
         &self,
-        tool: Tool,
-        report: Report,
-        deadline: Instant,
-        stop: &AtomicBool,
-        wait: bool,
-    ) -> Progress;
+        _account: &str,
+        _options: &super::options::Options,
+        _deps: &mut super::deps::Deps,
+    ) -> Result<AgyFinish, String> {
+        Err(notchling_locale::delegate::agy_not_prepared().to_string())
+    }
+
+    fn agy_reading(&self, _id: &str, _claim: &str, _left: std::time::Duration) {}
 
     fn codex_home(&self, _account: &str, _finish: bool, _deadline: Instant) -> bool {
         false

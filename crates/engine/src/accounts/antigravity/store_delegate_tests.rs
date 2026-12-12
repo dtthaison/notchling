@@ -40,9 +40,16 @@ fn bin() -> PathBuf {
 }
 
 fn setup(tag: &str, verified: bool) -> Rig {
-    let rig = Rig::with_procs(
+    setup_with(tag,verified,FakeProcs::new().answer(PS,""))
+}
+
+fn setup_with(tag:&str,verified:bool,procs:FakeProcs)->Rig{
+    let rig=Rig::with_procs(
         tag,
-        FakeProcs::new().binary("agy", &bin()).answer(PS, ""),
+        procs.binary("agy",&bin()).answer(
+                "/usr/sbin/lsof -nP -a -p 5151 -iTCP -sTCP:LISTEN",
+                "TCP 127.0.0.1:5000 (LISTEN)",
+            ),
         FakeApps::new(),
     );
     let mut rig = rig;
@@ -442,4 +449,43 @@ fn a_child_that_cannot_be_noted_fails_closed() {
     assert!(scoped_home::note_child(Path::new("/"), 1, 1).is_err());
     let missing = root.join("not-made/home");
     assert!(scoped_home::note_child(&missing, 1, 1).is_err());
+}
+
+#[test]
+fn move_updates_only_the_verified_agy_childs_usage() {
+    let rig = setup("reading", true);
+    let staged = rig.store.delegate_claim("2").unwrap();
+    scoped_home::note_child(&staged.home, 5151, 22).unwrap();
+    let alive = |child: &Proc| child.pid == 5151 && child.start == Some(22) && !child.group;
+    assert!(!rig.store.delegate_reading("2", "other", &alive));
+    assert!(!rig.store.delegate_reading("2", &staged.claim, &|_| false));
+    assert_eq!(rig.http.calls(), 0);
+    rig.http
+        .ok(200, r#"{"userStatus":{"email":"other@example.invalid"}}"#);
+    assert!(!rig.store.delegate_reading("2", &staged.claim, &alive));
+    rig.http.ok(
+        200,
+        &json!({"userStatus":{"email":staged.email}}).to_string(),
+    );
+    rig.http.ok(200,r#"{"response":{"groups":[{"displayName":"Gemini Models","buckets":[{"window":"fiveHour","remainingFraction":0.75}]}]}}"#);
+    assert!(rig.store.delegate_reading("2", &staged.claim, &alive));
+    rig.store
+        .delegate_release_with("2", &staged.claim, &|_| false)
+        .unwrap();
+    let usage = rig.store.usage_report("2").unwrap();
+    assert_eq!(usage.groups[0].bars[0].percent, 25.0);
+    assert!(rig.store.usage_report("1").is_none());
+    assert!(rig.live().as_deref() == Some(a_login().as_str()));
+}
+
+#[test]
+fn a_live_agy_on_another_login_does_not_block_a_private_claim(){
+    let rig=setup_with("other-live",true,FakeProcs::new().answer(PS,"01:20:00 /fake/agy acp").answer("/usr/bin/pgrep -x agy","5151"));
+    let status=|login:&str|json!({"userStatus":{"email":login::account_in(login).unwrap().email}}).to_string();
+    rig.http.ok(200,&status(&b_login()));
+    assert_eq!(rig.store.delegate_claim("2").err(),Some(RefreshError::InUse));
+    rig.http.ok(200,&status(&a_login()));
+    let job=rig.store.delegate_claim("2").unwrap();
+    rig.store.delegate_release("2",&job.claim).unwrap();
+    assert!(rig.live().as_deref()==Some(a_login().as_str()));
 }

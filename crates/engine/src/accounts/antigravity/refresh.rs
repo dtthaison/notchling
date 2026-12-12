@@ -283,6 +283,7 @@ impl AntigravityStore {
         {
             return Err(RefreshError::Cooldown);
         }
+        let email = target.email.clone();
         let left = inner.left_at.get(id).copied();
         drop(inner);
         let Some(ps) = self
@@ -297,7 +298,10 @@ impl AntigravityStore {
             None => !started.is_empty(),
             Some(at) => started.iter().any(|s| *s < at + 2.0),
         };
-        if in_use {
+        if in_use
+            && (cooldown
+                || !quota::other_logins(self.deps.procs.as_ref(), self.deps.http.as_ref(), &email))
+        {
             return Err(RefreshError::InUse);
         }
         if self.deps.procs.find_binary("agy").is_none() {

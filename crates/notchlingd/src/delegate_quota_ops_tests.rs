@@ -61,7 +61,7 @@ fn hit(account: &Value) -> Value {
 }
 
 #[test]
-fn the_agent_op_reports_a_fact_and_the_watcher_completes_it() {
+fn the_agent_op_names_a_private_seat_and_keeps_the_shared_login() {
     let (_tmp, flag, _, limits) = rig();
     assert_eq!(limits.spec(DELEGATE_QUOTA), Some(OpSpec::AGENT_ACTS));
     assert_eq!(limits.spec(DELEGATE_QUOTA_STATUS), Some(OpSpec::AGENT_READ));
@@ -94,15 +94,10 @@ fn the_agent_op_reports_a_fact_and_the_watcher_completes_it() {
     let report = limits
         .call(DELEGATE_QUOTA, &hit(&initial["account"]))
         .unwrap();
-    assert_eq!(report["progress"]["state"], "pending");
+    assert_eq!(report["progress"]["state"], "switched");
     assert_eq!(accounts.active_id().as_deref(), Some("first"));
-    assert_eq!(
-        limits
-            .call(DELEGATE_QUOTA, &hit(&initial["account"]))
-            .unwrap(),
-        report
-    );
     limits.tick_at(NOW);
+    assert_eq!(accounts.active_id().as_deref(), Some("first"));
     let status = limits
         .call(
             DELEGATE_QUOTA_STATUS,
@@ -405,4 +400,102 @@ fn codex_home_requires_the_matching_scope_switch_and_locked_request() {
     assert_eq!(call(&scope, "finish"), json!({"ok":true}));
     assert!(!dir.join("auth.json").exists());
     assert!(fs::read(shared.join("auth.json")).unwrap() == first);
+}
+
+#[test]
+fn move_updates_agy_without_waiting_for_the_shared_login() {
+    let (_tmp, flag, _, limits) = rig();
+    flag.set(true);
+    let accounts = Arc::new(Accounts(Mutex::new("first")));
+    limits.set_antigravity(accounts.clone(), Box::new(|| false));
+    limits
+        .call(
+            LIMITS_SET_MODE,
+            &json!({"provider":"antigravity","mode":"notifyAndSwitch"}),
+        )
+        .unwrap();
+    let reply = limits.call(DELEGATE_QUOTA, &hit(&json!("first"))).unwrap();
+    assert_eq!(
+        reply["progress"],
+        json!({"state":"switched","account":"second"})
+    );
+    limits.tick_at(NOW);
+    assert_eq!(accounts.active_id().as_deref(), Some("first"));
+}
+
+#[test]
+fn move_updates_both_tools_full_windows_until_the_reported_reset() {
+    let (_tmp, flag, _, limits) = rig();
+    flag.set(true);
+    for tool in [Tool::Codex, Tool::Agy] {
+        let accounts = Arc::new(Accounts(Mutex::new("first")));
+        let name = if tool == Tool::Codex {
+            limits.set_codex(accounts, Box::new(|| false));
+            "codex"
+        } else {
+            limits.set_antigravity(accounts, Box::new(|| false));
+            "antigravity"
+        };
+        limits
+            .call(
+                LIMITS_SET_MODE,
+                &json!({"provider":name,"mode":"notifyAndSwitch"}),
+            )
+            .unwrap();
+        let mut report = hit(&json!("first"));
+        report["tool"] = json!(tool.raw());
+        report["hit"]["label"] = json!("shared");
+        limits.call(DELEGATE_QUOTA, &report).unwrap();
+        let rows = limits.delegate_reports(tool, None);
+        let first = rows
+            .iter()
+            .find(|a| a.active)
+            .unwrap()
+            .report
+            .as_ref()
+            .unwrap();
+        assert!(first
+            .bars()
+            .any(|w| w.percent == 100.0 && w.resets_at == Some(NOW + 16860.0)));
+        assert!(rows
+            .iter()
+            .find(|a| !a.active)
+            .unwrap()
+            .report
+            .as_ref()
+            .unwrap()
+            .bars()
+            .all(|w| w.percent == 61.0));
+    }
+}
+
+#[test]
+fn move_updates_the_provider_usage_seen_by_accounts_and_the_notch() {
+    use crate::providers_ops_tests::{codex_login, Rig};
+    use notchling_engine::accounts::procs::{FakeApps, FakeProcs};
+    let p = Rig::new("move-usage", true, FakeProcs::new(), FakeApps::new());
+    let (_tmp, flag, _, limits) = rig();
+    flag.set(true);
+    let limits = Arc::new(limits);
+    limits.set_codex(Arc::new(Accounts(Mutex::new("first"))), Box::new(|| false));
+    p.ops.attach_limits(&limits);
+    std::fs::write(p.codex_auth(), codex_login("a@example.invalid", "u1", "w1")).unwrap();
+    p.http.ok(
+        200,
+        r#"{"rate_limit":{"primary_window":{"used_percent":42,"limit_window_seconds":18000}}}"#,
+    );
+    limits.record_hit(
+        Tool::Codex,
+        serde_json::from_value(hit(&json!("u1:w1"))).unwrap(),
+        NOW,
+    );
+    let r = p
+        .call(
+            notchling_local_api::ops::PROVIDERS_USAGE,
+            json!({"provider":"codex","refresh":true}),
+        )
+        .unwrap();
+    let window = &r["reports"]["u1:w1"]["groups"][0]["bars"][0];
+    assert_eq!(window["percent"], 100.0);
+    assert_eq!(window["resets_at"], NOW + 16860.0);
 }

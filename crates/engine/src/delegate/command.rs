@@ -20,6 +20,9 @@ pub const CHECKS_SKIPPED: &str = "checks_skipped";
 #[path = "codex_seat.rs"]
 mod codex_seat;
 
+#[path = "private_seat.rs"]
+mod private_seat;
+
 #[path = "command_quota.rs"]
 mod quota_run;
 

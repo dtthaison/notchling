@@ -9,8 +9,8 @@ use crate::limits::sources::{ProviderAccountInfo, ProviderSource};
 use crate::limits::{ProviderLimitWatcher, Setup};
 use crate::tools::acp::fake::{FakeHandle, Responder};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const NOW: u64 = 1_800_000_000;
@@ -78,7 +78,6 @@ struct Flow {
     store: Mutex<Option<crate::accounts::codex::CodexStore>>,
     mode: LimitMode,
     said: Arc<Mutex<Vec<String>>>,
-    tick: (Mutex<()>, Condvar),
     reported: Mutex<Option<mpsc::Sender<Progress>>>,
     cleared: Mutex<Vec<(Tool, String, String)>>,
 }
@@ -129,13 +128,14 @@ impl Flow {
             store: Mutex::new(None),
             mode,
             said,
-            tick: (Mutex::new(()), Condvar::new()),
             reported: Mutex::new(None),
             cleared: Mutex::new(Vec::new()),
         });
         rig.deps.quota_switch = Some(flow.clone());
-        if tool == Tool::Codex {
+        if tool == Tool::Codex || mode == LimitMode::NotifyAndSwitch {
             rig.deps.pool = Some(flow.clone());
+        }
+        if tool == Tool::Codex {
             let day = rig.deps.codex_home.join("sessions/2026/12/12");
             std::fs::create_dir_all(&day).unwrap();
             std::fs::write(
@@ -152,9 +152,7 @@ impl Flow {
     }
 
     fn check(&self) {
-        let _tick = self.tick.0.lock().unwrap();
         self.watcher.lock().unwrap().check(self.now());
-        self.tick.1.notify_all();
     }
 
     fn record(&self, account: &str, hit: Detected) -> u64 {
@@ -180,38 +178,47 @@ impl QuotaSwitch for Flow {
         })
     }
 
-    fn report(
-        &self,
-        tool: Tool,
-        report: Report,
-        deadline: Instant,
-        stop: &AtomicBool,
-        wait: bool,
-    ) -> Progress {
-        let id = self.quota.record(tool, report, self.now()).id;
-        if tool == Tool::Codex && self.mode == LimitMode::NotifyAndSwitch {
-            use crate::delegate::pool::{codex_progress, Pool};
+    fn report(&self, tool: Tool, report: Report, deadline: Instant) -> Progress {
+        let entry = self.quota.record(tool, report, self.now());
+        let id = entry.id;
+        if self.mode == LimitMode::NotifyAndSwitch {
+            use crate::delegate::pool::{seat_progress, Pool};
             let rows = self.accounts(tool, deadline);
-            self.quota.finish(id, codex_progress(&rows, "", self.now()));
+            self.quota.finish(
+                id,
+                seat_progress(
+                    tool,
+                    &rows,
+                    entry.requested_model.as_deref().unwrap_or_default(),
+                    self.now(),
+                ),
+            );
         }
         self.check();
         let progress = || self.quota.status(id, self.now());
         if let Some(sender) = self.reported.lock().unwrap().take() {
             sender.send(progress()).unwrap();
         }
-        if wait {
-            let guard = self.tick.0.lock().unwrap();
-            let _ = self
-                .tick
-                .1
-                .wait_timeout_while(
-                    guard,
-                    deadline.saturating_duration_since(Instant::now()).min(WAIT),
-                    |_| progress() == Progress::Pending && !stop.load(Ordering::SeqCst),
-                )
-                .unwrap();
-        }
         progress()
+    }
+
+    fn agy_home(
+        &self,
+        account: &str,
+        _: &crate::delegate::options::Options,
+        deps: &mut crate::delegate::deps::Deps,
+    ) -> Result<crate::delegate::quota_switch::AgyFinish, String> {
+        let dir = deps
+            .quota
+            .as_ref()
+            .unwrap()
+            .dir
+            .join("agy-delegates")
+            .join(account)
+            .join("home");
+        std::fs::create_dir_all(&dir).unwrap();
+        deps.agy_home = Some(dir);
+        Ok(Box::new(|_, _| true))
     }
 
     fn codex_home(&self, account: &str, finish: bool, _: Instant) -> bool {
@@ -287,7 +294,7 @@ fn agy_rig() -> Rig {
 }
 
 #[test]
-fn agy_switches_and_retries_once() {
+fn agy_retries_once_in_a_private_home() {
     let mut rig = agy_rig();
     let flow = Flow::new(
         Tool::Agy,
@@ -302,7 +309,7 @@ fn agy_switches_and_retries_once() {
     assert_eq!(out["reply"], "Looks fine.");
     assert_eq!(rig.agy.spawned().len(), 2);
     flow.check();
-    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["second"]);
+    assert!(flow.accounts.switches.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -371,7 +378,7 @@ fn agy_restarts_with_a_handoff_when_the_conversation_cannot_be_loaded() {
     let text = prompt[0]["params"]["prompt"][0]["text"].as_str().unwrap();
     assert!(text.contains("review"), "{text}");
     assert!(text.contains("git status"), "{text}");
-    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["second"]);
+    assert!(flow.accounts.switches.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -483,7 +490,7 @@ fn notify_reports_the_hit_without_switching_or_retrying() {
 }
 
 #[test]
-fn busy_waits_for_the_other_job_and_switches_on_the_next_tick() {
+fn agy_resumes_while_the_other_job_is_still_running() {
     let mut hitting = agy_rig();
     let flow = Flow::new(
         Tool::Agy,
@@ -508,16 +515,28 @@ fn busy_waits_for_the_other_job_and_switches_on_the_next_tick() {
         let busy = thread.spawn(|| agy(&other));
         started_rx.recv_timeout(WAIT).unwrap();
         let job = thread.spawn(|| agy(&hitting));
-        assert_eq!(reported_rx.recv_timeout(WAIT).unwrap(), Progress::Pending);
+        assert_eq!(
+            reported_rx.recv_timeout(WAIT).unwrap(),
+            Progress::Switched {
+                account: "second".into()
+            }
+        );
+        let ran = job.join().unwrap();
+        assert_eq!(ran.code, 0, "{}", ran.out);
+        let out: Value = serde_json::from_str(&ran.out).unwrap();
+        assert_eq!(out["attemptAccounts"], json!(["first", "second"]));
+        assert_eq!(out["resumed"], true);
+        assert!(hitting.agy.envs()[1]
+            .iter()
+            .any(|(k, v)| k == "HOME" && v.ends_with("second/home")));
         assert!(flow.accounts.switches.lock().unwrap().is_empty());
         release_tx.send(()).unwrap();
         assert_eq!(busy.join().unwrap().code, 0);
         flow.accounts.now.fetch_add(10, Ordering::SeqCst);
         flow.check();
-        assert_eq!(job.join().unwrap().code, 0);
     });
     flow.check();
-    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["second"]);
+    assert!(flow.accounts.switches.lock().unwrap().is_empty());
     assert_eq!(hitting.agy.spawned().len(), 2);
 }
 
@@ -531,9 +550,20 @@ fn an_individual_hit_excludes_the_account_for_only_that_model_until_reset() {
         &mut rig,
     );
     let hit = quota::detect(LINE).unwrap();
+    use crate::delegate::pool::{seat_progress, Pool};
+    let pick = |id: &str| {
+        assert_eq!(
+            seat_progress(
+                Tool::Agy,
+                &flow.accounts(Tool::Agy, Instant::now() + WAIT),
+                MODEL,
+                flow.now()
+            ),
+            Progress::Switched { account: id.into() }
+        )
+    };
     let first = flow.record("first", hit.clone());
-    flow.check();
-    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["third"]);
+    pick("third");
     let prior = flow.quota.snapshot("first".into(), flow.now());
     assert!(prior.blocked(Tool::Agy, MODEL, flow.now()).is_some());
     assert!(prior
@@ -541,15 +571,10 @@ fn an_individual_hit_excludes_the_account_for_only_that_model_until_reset() {
         .is_none());
     assert_eq!(flow.record("first", hit.clone()), first);
     flow.record("third", hit.clone());
-    flow.check();
-    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["third", "second"]);
+    pick("second");
     flow.accounts.now.fetch_add(RESET_DELAY, Ordering::SeqCst);
     flow.record("second", hit);
-    flow.check();
-    assert_eq!(
-        *flow.accounts.switches.lock().unwrap(),
-        ["third", "second", "first"]
-    );
+    pick("first");
 }
 
 #[test]
@@ -596,7 +621,7 @@ fn no_room_reports_the_accounts_already_tried() {
 }
 
 #[test]
-fn a_pending_switch_uses_only_the_time_remaining_in_the_job() {
+fn a_locked_private_agy_login_uses_only_the_time_remaining_in_the_job() {
     let mut rig = agy_rig();
     let flow = Flow::new(
         Tool::Agy,
@@ -605,9 +630,14 @@ fn a_pending_switch_uses_only_the_time_remaining_in_the_job() {
         &mut rig,
     );
     let gate = crate::delegate::quota_switch::try_gate(
-        &rig.deps.quota.as_ref().unwrap().dir,
+        &rig.deps
+            .quota
+            .as_ref()
+            .unwrap()
+            .dir
+            .join("agy-delegates/second"),
         Tool::Agy,
-        false,
+        true,
     )
     .unwrap();
     let ran = delegate(
@@ -620,7 +650,7 @@ fn a_pending_switch_uses_only_the_time_remaining_in_the_job() {
     assert!(flow.accounts.switches.lock().unwrap().is_empty());
     drop(gate);
     flow.check();
-    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["second"]);
+    assert!(flow.accounts.switches.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -697,7 +727,7 @@ impl QuotaSwitch for LegacyAccount {
         Some(self.0.clone())
     }
 
-    fn report(&self, _: Tool, _: Report, _: Instant, _: &AtomicBool, _: bool) -> Progress {
+    fn report(&self, _: Tool, _: Report, _: Instant) -> Progress {
         Progress::Ignored
     }
 }
@@ -909,3 +939,6 @@ fn success_with_no_applying_hit_does_not_call_cleared() {
 
 #[path = "command_codex_home_tests.rs"]
 mod codex_home;
+
+#[path = "command_agy_home_tests.rs"]
+mod agy_home;

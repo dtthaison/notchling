@@ -84,6 +84,9 @@ struct FakeProcess {
 }
 
 impl ToolProcess for FakeProcess {
+    fn pid(&self) -> Option<u32> {
+        Some(std::process::id())
+    }
     fn write_line(&mut self, line: &str) -> io::Result<()> {
         if self.handle.killed() || self.handle.input_closed() {
             return Err(io::Error::new(io::ErrorKind::BrokenPipe, "killed"));

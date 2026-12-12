@@ -3,29 +3,14 @@ use crate::accounts::chunked::{rotate_codex, Plain};
 use crate::delegate::options::Tool;
 use crate::delegate::quota_switch::try_gate;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use notchling_platform::files::{ensure_private_dir, write_private_no_follow};
+use notchling_platform::files::write_private_no_follow;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 pub fn home(state: &Path, account: &str) -> Option<PathBuf> {
-    if account.is_empty()
-        || !account
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    {
-        return None;
-    }
-    let root = state.join("codex-delegates");
-    let dir = root.join(account);
-    for path in [state, &root, &dir] {
-        ensure_private_dir(path).ok()?;
-        if !fs::symlink_metadata(path).ok()?.is_dir() {
-            return None;
-        }
-    }
-    Some(dir)
+    crate::delegate::quota_switch::seat_dir(state, Tool::Codex, account)
 }
 
 pub fn request(dir: &Path, finish: bool) -> bool {
@@ -124,9 +109,12 @@ impl CodexStore {
         if read_file(&marker)? != Sha256::digest(&saved).as_slice() {
             return None;
         }
-        self.save_rotation(id, &dir, saved)?;
+        let saved = self.save_rotation(id, &dir, saved)?;
         fs::remove_file(marker).ok()?;
-        fs::remove_file(auth_path(&dir)).ok()
+        fs::remove_file(auth_path(&dir)).ok()?;
+        drop(_op);
+        self.read_usage(id, &saved, self.now());
+        Some(())
     }
 
     fn save_rotation(&self, id: &str, dir: &Path, saved: Vec<u8>) -> Option<Vec<u8>> {
