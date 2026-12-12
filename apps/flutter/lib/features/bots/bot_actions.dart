@@ -190,9 +190,10 @@ class _Card extends StatelessWidget {
         TextSpan(
           children: <InlineSpan>[
             TextSpan(
-              text: '$label  ',
+              text: label,
               style: kit.meta.copyWith(color: kit.textMuted),
             ),
+            const WidgetSpan(child: SizedBox(width: Space.sm)),
             TextSpan(text: value, style: kit.bodySm),
           ],
         ),
