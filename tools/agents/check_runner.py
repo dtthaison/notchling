@@ -40,7 +40,7 @@ SYSTEM = ("/bin", "/usr/bin", "/usr/lib", "/usr/libexec", "/usr/share", "/lib", 
           "/System/Library", "/Library/Developer/CommandLineTools", "/Applications/Xcode.app/Contents/Developer")
 
 
-def fenced(argv, platform=None, exists=os.path.exists, *, scratch=None, reads=()):
+def fenced(argv, platform=None, exists=os.path.exists, *, writes=(), reads=()):
     platform = platform or sys.platform
     allowed = [p for p in SYSTEM if exists(p)] + [str(p) for p in reads if exists(p)]
     if platform == "darwin" and exists(SANDBOX_EXEC):
@@ -51,16 +51,16 @@ def fenced(argv, platform=None, exists=os.path.exists, *, scratch=None, reads=()
         for i, path in enumerate(allowed):
             args.extend(["-D", f"R{i}={path}"])
             profile.append(f'(allow file-read* (subpath (param "R{i}")))')
-        if scratch:
-            args.extend(["-D", f"WORK={scratch.resolve()}"])
-            profile.append('(allow file-read* file-write* (subpath (param "WORK")))')
+        for i, path in enumerate(writes):
+            args.extend(["-D", f"W{i}={Path(path).resolve()}"])
+            profile.append(f'(allow file-read* file-write* (subpath (param "W{i}")))')
         return [*args, "-p", "\n".join(profile), *argv]
     if platform.startswith("linux") and exists(BWRAP):
         args = [BWRAP, "--die-with-parent", "--unshare-all", "--dev", "/dev", "--proc", "/proc"]
         for path in allowed:
             args.extend(["--ro-bind", path, path])
-        if scratch:
-            args.extend(["--bind", str(scratch), str(scratch)])
+        for path in writes:
+            args.extend(["--bind", str(path), str(path)])
         return [*args, "--", *argv]
     raise Refused("runner_error")
 
@@ -327,9 +327,17 @@ class Check:
         reads = [home / ".cargo/bin", home / ".rustup/toolchains", home / ".rustup/settings.toml",
                  Path(self.env["PUB_CACHE"]).parent, Path("/opt/notchling/flutter")]
         private = self.scratch / "home"
-        private.mkdir(exist_ok=True)
-        env = dict(self.env, HOME=str(private))
-        return self.process(fenced(argv, scratch=self.scratch, reads=reads), cwd or self.repo, env, self.deadline)
+        temp = self.scratch / "tmp"
+        target = self.scratch / "target"
+        writes = [private, temp, target]
+        phone = self.repo / "apps/flutter"
+        if phone.is_dir():
+            writes.extend([phone / ".dart_tool", phone / "build"])
+        for path in writes:
+            path.mkdir(parents=True, exist_ok=True)
+        env = dict(self.env, HOME=str(private), TMPDIR=str(temp))
+        return self.process(fenced(argv, writes=writes, reads=[*reads, self.repo]), cwd or self.repo, env,
+                            self.deadline)
 
     def repro(self, kind, start):
         test = self.manifest["test"]

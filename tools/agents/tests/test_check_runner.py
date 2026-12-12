@@ -134,6 +134,37 @@ class FenceTests(unittest.TestCase):
             finally:
                 os.close(fd)
 
+    def test_the_repo_and_its_git_folder_are_read_only_in_the_fence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            scratch = Path(tmp)
+            repo = scratch / "repo"
+            (repo / ".git").mkdir(parents=True)
+            seen = {}
+
+            def process(argv, cwd, env, deadline):
+                seen["argv"] = argv
+                seen["env"] = env
+                return runner.Process(0, b"")
+
+            home = scratch / "real-home"
+            check = runner.Check("job", scratch, None, {"timeoutS": 5}, scratch, scratch, home, process)
+            check.env["PUB_CACHE"] = str(scratch / "cache" / "pub")
+            check.confined(["cargo", "test"])
+            argv = seen["argv"]
+            if argv[0] == runner.SANDBOX_EXEC:
+                profile = argv[argv.index("-p") + 1]
+                bound = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in argv if "=" in a and a[:1] in "RW"}
+                writable = {v for k, v in bound.items() if k.startswith("W")}
+                self.assertIn('(allow file-read* file-write* (subpath (param "W0")))', profile)
+            else:
+                writable = {argv[i + 1] for i, a in enumerate(argv) if a == "--bind"}
+            resolved = {str(Path(p).resolve()) for p in writable}
+            self.assertNotIn(str(repo.resolve()), resolved)
+            self.assertNotIn(str(scratch.resolve()), resolved)
+            self.assertFalse(any(str((repo / ".git").resolve()).startswith(p) for p in resolved))
+            self.assertIn(str((scratch / "target").resolve()), resolved)
+            self.assertEqual(seen["env"]["TMPDIR"], str(scratch / "tmp"))
+
     def test_a_repro_test_runs_without_network_or_not_at_all(self):
         argv = ["cargo", "test"]
         mac = runner.fenced(argv, "darwin", lambda path: True)
