@@ -126,6 +126,18 @@ pub fn button_look(kind: ButtonKind, state: PartState, appearance: Appearance) -
     }
 }
 
+pub fn button_focus_look(kind: ButtonKind, appearance: Appearance) -> Look {
+    let rest = button_look(kind, PartState::Rest, appearance);
+    Look {
+        border: rest.border.map(|b| Border {
+            color: Ink::Accent.color(appearance),
+            width: b.width,
+        }),
+        ring: None,
+        ..button_look(kind, PartState::Hover, appearance)
+    }
+}
+
 pub fn row_look(state: PartState, focused: bool, appearance: Appearance) -> Look {
     let ink = |i: Ink| i.color(appearance);
     let fill = match state {
@@ -253,6 +265,30 @@ mod tests {
                 Ink::OnAccent.color(a)
             );
             assert_eq!(button_look(ButtonKind::Primary, Rest, a).border, None);
+        }
+    }
+
+    #[test]
+    fn focus_keeps_each_kinds_text_and_edge_width() {
+        for a in Appearance::ALL {
+            for kind in [
+                ButtonKind::Primary,
+                ButtonKind::Secondary,
+                ButtonKind::Ghost,
+            ] {
+                let rest = button_look(kind, Rest, a);
+                let focus = button_focus_look(kind, a);
+                assert_eq!(focus.text, rest.text);
+                assert_eq!(focus.ring, None);
+                assert_eq!(focus.edge().map(|b| b.width), rest.edge().map(|b| b.width));
+                assert!(focus.fill.is_some_and(|f| f.a > 0.0) || kind == ButtonKind::Ghost);
+            }
+            assert_eq!(
+                button_focus_look(ButtonKind::Primary, a)
+                    .fill
+                    .map(|f| f.with_alpha(1.0)),
+                Some(Ink::Accent.color(a))
+            );
         }
     }
 

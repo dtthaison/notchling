@@ -324,11 +324,7 @@ impl BrowseSheet {
                 let row = list_row(key.clone(), mark, &title, &subtitle, selected, a)
                     .debug_selector(|| key.to_string())
                     .tab_index(0)
-                    .children(trailing.map(|child| {
-                        div()
-                            .child(child)
-                            .on_mouse_up(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    }))
+                    .children(trailing)
                     .on_click(cx.listener(move |view, _, _, cx| {
                         let sheet = get(view);
                         if sheet.selected() != Some(&id) {

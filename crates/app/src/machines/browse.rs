@@ -89,6 +89,7 @@ pub struct Row {
     pub subtitle: String,
     pub mark: Icon,
     pub flag: Option<Icon>,
+    order: (String, i64),
 }
 
 struct Registered {
@@ -96,6 +97,8 @@ struct Registered {
     organization: String,
     reach: Reach,
     joined: bool,
+    not_joined: bool,
+    job: bool,
     warning: bool,
     update: bool,
     tools: bool,
@@ -118,9 +121,9 @@ impl Registered {
             results.get(&StepId::REACHABLE).map(|r| &r.state),
             model.can_act(),
         );
-        let joined = results
-            .get(&StepId::NODE_JOINED)
-            .is_some_and(|r| r.state.is_pass());
+        let join = results.get(&StepId::NODE_JOINED).map(|r| &r.state);
+        let joined = join.is_some_and(CheckState::is_pass);
+        let not_joined = m.node.is_some() && join.is_some_and(CheckState::is_fail);
         let warning = results.values().any(|r| r.state.is_fail()) && model.can_act()
             || model
                 .outcomes
@@ -141,7 +144,7 @@ impl Registered {
         };
         let role = if m.sd_worker().is_some() || joined {
             cluster::role_worker()
-        } else if m.node.is_some() {
+        } else if not_joined {
             t::browser_not_joined()
         } else {
             t::browser_registered()
@@ -174,7 +177,7 @@ impl Registered {
             .map(|r| r.github.clone())
             .collect();
         let mut fields = vec![role, os, state];
-        if m.node.is_some() && !joined && role != t::browser_not_joined() {
+        if not_joined && role != t::browser_not_joined() {
             fields.push(t::browser_not_joined());
         }
         let flag = if model.engine().running(&m.name).is_some() {
@@ -184,17 +187,21 @@ impl Registered {
         } else {
             warning.then_some(Icon::Warning)
         };
+        let job = m.sd_worker().is_some();
         Self {
             row: Row {
                 id: m.name.clone(),
+                order: (m.name.to_lowercase(), 0),
                 title: m.name,
                 subtitle: fields.join(" · "),
                 mark,
                 flag,
             },
+            job,
             organization,
             reach,
             joined,
+            not_joined,
             warning,
             update,
             tools,
@@ -209,11 +216,18 @@ impl Registered {
             Filter::Online => self.reach == Reach::Online,
             Filter::Offline => self.reach == Reach::Offline,
             Filter::Joined => self.joined,
-            Filter::NotJoined => !self.joined,
+            Filter::NotJoined => self.not_joined,
             Filter::NeedsAction => self.warning,
             Filter::Updates => self.update,
             Filter::Tools => self.tools,
             Filter::Morning(_) => false,
+        }
+    }
+
+    fn counts(&self, filter: Filter) -> bool {
+        match filter {
+            Filter::Jobs => self.job,
+            _ => self.accepts(filter),
         }
     }
 }
@@ -254,7 +268,7 @@ impl Browser {
             Filter::Jobs,
         ]
         .into_iter()
-        .map(|f| (f, machines.values().filter(|r| r.accepts(f)).count()))
+        .map(|f| (f, machines.values().filter(|r| r.counts(f)).count()))
         .collect::<Vec<_>>();
         let mut rows = Vec::new();
         let mut jobs = BTreeSet::new();
@@ -290,6 +304,7 @@ impl Browser {
                             MorningKind::Stuck => Icon::Warning,
                         },
                         flag: None,
+                        order: (item.repo.to_lowercase(), item.issue),
                     });
                 }
             }
@@ -303,7 +318,7 @@ impl Browser {
                 rows.push(m.row);
             }
         }
-        rows.sort_by_cached_key(|r| (r.title.to_lowercase(), r.id.clone()));
+        rows.sort_by(|x, y| x.order.cmp(&y.order).then_with(|| x.id.cmp(&y.id)));
         if reverse {
             rows.reverse();
         }
@@ -341,6 +356,73 @@ mod tests {
                 .rows
                 .is_empty()
         );
+    }
+
+    fn count(page: &Browser, filter: Filter) -> usize {
+        page.filters.iter().find(|(f, _)| *f == filter).unwrap().1
+    }
+
+    #[test]
+    fn not_joined_needs_a_failed_join_check_and_unknown_stays_apart() {
+        use notchling_engine::machines::registry::NodeSettings;
+        use notchling_engine::machines::step::CheckResult;
+        let mut model = model(Shown::Machines);
+        for m in &mut model.machines {
+            m.node = Some(NodeSettings::default());
+        }
+        let ids = |model: &MachinesModel| {
+            Browser::new(model, Filter::NotJoined, None, "", false)
+                .rows
+                .into_iter()
+                .map(|r| r.id)
+                .collect::<Vec<_>>()
+        };
+        assert!(ids(&model).is_empty());
+        model
+            .engine()
+            .show("m1", StepId::NODE_JOINED, CheckResult::fail("no"));
+        assert_eq!(ids(&model), ["m1"]);
+        let page = Browser::new(&model, Filter::All, None, "", false);
+        assert_eq!(count(&page, Filter::NotJoined), 1);
+        let other = page.rows.iter().find(|r| r.id != "m1").unwrap();
+        assert!(!other.subtitle.contains(t::browser_not_joined()));
+        model.machines[0].node = None;
+        assert!(ids(&model).is_empty());
+    }
+
+    #[test]
+    fn issues_sort_by_number_and_worker_jobs_count_machines_with_a_job() {
+        let mut model = model(Shown::Review);
+        let mut ten = model.items[0].clone();
+        ten.id = "ten".into();
+        ten.issue = 10;
+        let mut nine = ten.clone();
+        nine.id = "nine".into();
+        nine.issue = 9;
+        model.items.extend([ten, nine]);
+        let ids = |reverse| {
+            Browser::new(
+                &model,
+                Filter::Morning(MorningKind::Ready),
+                None,
+                "",
+                reverse,
+            )
+            .rows
+            .into_iter()
+            .map(|r| r.id)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(false), ["nine", "ten", "42"]);
+        assert_eq!(ids(true), ["42", "ten", "nine"]);
+        let page = Browser::new(&model, Filter::Jobs, None, "", false);
+        let with_job = model
+            .machines
+            .iter()
+            .filter(|m| m.sd_worker().is_some())
+            .count();
+        assert_eq!(count(&page, Filter::Jobs), with_job);
+        assert_eq!(page.rows.len(), model.machines.len());
     }
 
     #[test]

@@ -454,7 +454,9 @@ impl MachinesView {
             }
             window.focus(&self.focus);
         } else if sheet && k.key == "tab" && plain {
-            self.tab_sheet(window, k.modifiers.shift, cx);
+            if !self.tab_sheet(window, k.modifiers.shift, cx) {
+                return;
+            }
         } else if sheet || popup {
             return;
         } else if k.key == "escape" && self.editors.focused(window, cx).is_some() {

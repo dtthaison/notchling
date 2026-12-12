@@ -1,6 +1,7 @@
 use gpui::{div, prelude::*, px, Context, Div, ElementId, SharedString, Stateful, Window};
 use notchling_engine::machines::morning::MorningEntry;
 use notchling_kit::metric::{SIDE_PADDING, SPACE};
+use notchling_kit::part::button_focus_look;
 use notchling_kit::ui::{
     self, icon, icon_button, label, sidebar_heading, BrowseContent, BrowseList, BrowseRow,
     BrowseSheet, KitStyled,
@@ -23,11 +24,10 @@ pub(super) fn button(
     let id = id.into();
     ui::button(id.clone(), title, kind, state, a)
         .debug_selector(|| id.to_string())
-        .flex_shrink_0()
         .when(state != PartState::Disabled, |b| {
             b.tab_index(0).focus(move |s| {
-                s.bg(ui::hsla(Ink::AccentWash.color(a)))
-                    .kit_type(TypeRole::Label)
+                s.kit_type(TypeRole::Label)
+                    .look(&button_focus_look(kind, a))
             })
         })
 }

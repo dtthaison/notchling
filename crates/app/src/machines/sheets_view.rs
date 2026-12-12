@@ -57,13 +57,7 @@ pub(crate) fn checkbox<V: 'static>(
             ))
         });
     div()
-        .debug_selector(|| {
-            if id.starts_with("kind-") {
-                "job-kind".into()
-            } else {
-                id.to_string()
-            }
-        })
+        .debug_selector(|| id.to_string())
         .id(id)
         .flex()
         .items_center()

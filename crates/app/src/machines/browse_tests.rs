@@ -1,4 +1,4 @@
-use gpui::{px, size, TestAppContext, VisualTestContext};
+use gpui::{div, prelude::*, px, size, TestAppContext, VisualTestContext};
 
 use super::browse::Filter;
 use super::model::Sheet;
@@ -68,6 +68,68 @@ fn responsive_navigation_retains_selection_and_search(cx: &mut TestAppContext) {
         assert!(v.browser.query(cx).is_empty());
         assert!(v.model.sheet().is_none());
     });
+}
+
+struct Host {
+    inner: gpui::Entity<MachinesView>,
+    seen: Vec<String>,
+}
+
+impl gpui::Render for Host {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .on_key_down(cx.listener(|host, e: &gpui::KeyDownEvent, _, _| {
+                host.seen.push(e.keystroke.key.clone())
+            }))
+            .child(self.inner.clone())
+    }
+}
+
+fn hosted(which: Shown, cx: &mut TestAppContext) -> (gpui::Entity<Host>, &mut VisualTestContext) {
+    let (host, cx) = cx.add_window_view(|_, cx| Host {
+        inner: cx.new(|cx| MachinesView::fixed(model(which), cx)),
+        seen: vec![],
+    });
+    cx.simulate_resize(size(px(960.), px(780.)));
+    draw(cx);
+    draw(cx);
+    (host, cx)
+}
+
+#[gpui::test]
+fn tab_in_a_sheet_stops_only_when_a_field_takes_it(cx: &mut TestAppContext) {
+    let (host, cx) = hosted(Shown::Add, cx);
+    cx.simulate_keystrokes("tab");
+    draw(cx);
+    assert!(host.read_with(cx, |h, _| h.seen.is_empty()));
+    let (host, cx) = hosted(Shown::Fix, cx);
+    cx.simulate_keystrokes("tab");
+    draw(cx);
+    assert_eq!(host.read_with(cx, |h, _| h.seen.clone()), ["tab"]);
+}
+
+#[gpui::test]
+fn a_rows_status_mark_selects_its_row(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        MachinesView::fixed(model(super::renders::shown("machines-960").unwrap()), cx)
+    });
+    cx.simulate_resize(size(px(960.), px(780.)));
+    draw(cx);
+    assert_ne!(
+        view.read_with(cx, |v, _| v.browser.selected().map(str::to_owned)),
+        Some("m1".into())
+    );
+    let row = cx.debug_bounds("browse-row-m1").unwrap();
+    cx.simulate_click(
+        gpui::point(row.right() - px(24.), row.center().y),
+        Default::default(),
+    );
+    draw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.browser.selected().map(str::to_owned)),
+        Some("m1".into())
+    );
 }
 
 #[gpui::test]
