@@ -2073,12 +2073,6 @@ abstract class AppL10n {
   /// **'Waiting for the Mac to allow…'**
   String get pairingWaiting;
 
-  /// Button: allow this kind of action to this target for the rest of this chat (one day).
-  ///
-  /// In en, this message translates to:
-  /// **'Allow in This Chat'**
-  String get phoneBotsActionAllowChat;
-
   /// Button: send this one action now.
   ///
   /// In en, this message translates to:

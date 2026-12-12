@@ -553,7 +553,10 @@ fn the_judge_is_never_of_the_writers_family() {
     assert_eq!(pick_judge("gpt-6", &pool).as_deref(), Some("claude-opus"));
     let same: Vec<String> = vec!["claude-opus".into(), "fable".into()];
     assert_eq!(pick_judge("claude-sonnet", &same), None);
-    assert_eq!(pick_judge("mystery-model", &pool), None);
+    assert_eq!(
+        pick_judge("mystery-model", &pool).as_deref(),
+        Some("claude-opus")
+    );
     for writer in ["claude-x", "gpt-x", "gemini-x"] {
         if let Some(j) = pick_judge(writer, &pool) {
             assert_ne!(family_of(&j), family_of(writer));

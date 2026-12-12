@@ -61,6 +61,22 @@ fn io_err(e: impl std::fmt::Display) -> ActionError {
     ActionError::Io(e.to_string())
 }
 
+#[cfg(unix)]
+fn tighten(file: &std::fs::File) -> Result<(), ActionError> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = file.metadata().map_err(io_err)?.permissions().mode();
+    if mode & 0o077 != 0 {
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(io_err)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn tighten(_file: &std::fs::File) -> Result<(), ActionError> {
+    Ok(())
+}
+
 impl Ledger {
     pub fn open(path: PathBuf) -> Result<Ledger, ActionError> {
         let file = match std::fs::File::open(&path) {
@@ -74,6 +90,7 @@ impl Ledger {
             }
             Err(e) => return Err(io_err(e)),
         };
+        tighten(&file)?;
         let mut rows = Vec::new();
         let mut bytes = 0u64;
         for line in io::BufReader::new(file).lines() {
@@ -96,7 +113,9 @@ impl Ledger {
             .current()
             .into_iter()
             .filter(|a| {
-                a.state.open() || a.state.went_out() || a.at.saturating_add(KEEP_CLOSED_MS) > now
+                a.state == State::Pending
+                    || a.state.went_out()
+                    || a.at.saturating_add(KEEP_CLOSED_MS) > now
             })
             .map(|a| a.id)
             .collect();
@@ -410,6 +429,18 @@ pub fn propose_begin(
         }
     }
     ledger.admit(p.initiator, &p.payload, now)?;
+    let earlier = ledger.current();
+    let earlier = earlier
+        .iter()
+        .filter(|a| !p.run.is_empty() && a.run == p.run);
+    let (tainted, private) = earlier.fold((p.tainted, p.private), |(t, s), a| {
+        (t || a.tainted, s || a.private)
+    });
+    let p = Proposal {
+        tainted,
+        private,
+        ..p
+    };
     let lvl = level(p.installed_at, now);
     let live = grants.live(now);
     let r = route(&Ask {
@@ -604,7 +635,7 @@ pub fn decide_begin(
 ) -> Result<Decided, ActionError> {
     let mut a = ledger.get(id).ok_or(ActionError::Unknown)?;
     let stale = seen.is_some_and(|s| s != a.payload_sha256);
-    if stale || (answer.allows() && seen.is_none()) {
+    if answer != Answer::Deny && (stale || (answer.allows() && seen.is_none())) {
         return Err(ActionError::Stale);
     }
     if answer == Answer::Retry {

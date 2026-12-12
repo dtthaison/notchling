@@ -1609,10 +1609,6 @@
   "@pairingWaiting": {
     "description": "Shown in pairing with a Mac."
   },
-  "phoneBotsActionAllowChat": "Allow in This Chat",
-  "@phoneBotsActionAllowChat": {
-    "description": "Button: allow this kind of action to this target for the rest of this chat (one day)."
-  },
   "phoneBotsActionAllowOnce": "Allow Once",
   "@phoneBotsActionAllowOnce": {
     "description": "Button: send this one action now."

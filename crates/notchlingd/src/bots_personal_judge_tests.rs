@@ -77,7 +77,33 @@ fn the_judge_is_never_of_the_writers_family() {
     assert_eq!(pick("gpt-6.2-sol", &p).expect("pick").tool, "claude");
     let same = vec![choice("claude", "claude-opus")];
     assert!(pick("claude-sonnet", &same).is_none());
-    assert!(pick("", &p).is_none());
+    assert_eq!(pick("", &p).expect("pick").tool, "claude");
+    assert_eq!(pick("mystery-model", &p).expect("pick").tool, "claude");
+    let unknown = vec![
+        choice("other", "mystery-judge"),
+        choice("codex", "gpt-6.3-astra"),
+    ];
+    assert_eq!(pick("mystery-model", &unknown).expect("pick").tool, "codex");
+}
+
+#[test]
+fn a_judge_without_a_model_id_is_named_by_its_tool() {
+    let c = choice("agy", "");
+    let out = r#"{"ok": true, "reply": "{\"issues\": 0, \"notes\": []}"}"#;
+    let v = verdict_of(out, &c).expect("verdict");
+    assert_eq!(v.judge, "agy");
+    assert_eq!(v.family, "google");
+}
+
+#[test]
+fn families_know_the_tool_and_company_words() {
+    use notchling_engine::bots::personal::actions::family_of;
+    assert_eq!(family_of("agy"), Some("google"));
+    assert_eq!(family_of("antigravity"), Some("google"));
+    assert_eq!(family_of("google/gemini-4-carbon"), Some("google"));
+    assert_eq!(family_of("openai/gpt-6.2-sol"), Some("openai"));
+    assert_eq!(family_of("anthropic"), Some("anthropic"));
+    assert_eq!(family_of("agyx"), None);
 }
 
 #[test]
@@ -168,9 +194,11 @@ fn the_judge_runs_notchling_delegate_read_only_with_another_family() {
     let v = judge(&draft("claude-sonnet")).expect("verdict");
     assert_eq!(v.judge, "gpt-6.3-astra");
     assert_eq!(v.payload_sha256, "h");
-    assert!(judge(&draft("")).is_none());
+    let unknown = judge(&draft("")).expect("an unknown writer is judged");
+    assert_eq!(unknown.judge, "claude-opus");
     let calls = seen.lock().expect("log");
-    assert_eq!(calls.len(), 1);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[1][1], "claude");
     assert_eq!(calls[0][0], "delegate");
     assert_eq!(calls[0][1], "codex");
     assert!(!calls[0].iter().any(|a| a == "--write"));

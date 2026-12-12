@@ -86,6 +86,26 @@ fn the_buttons_follow_the_class_the_chat_and_the_payload() {
     lost.state = "failed".into();
     lost.why = "unknown".into();
     assert_eq!(answers(&lost), vec![Answer::Retry]);
+    let mut refused = a.cards[0].clone();
+    refused.state = "failed".into();
+    refused.why = "no_connector".into();
+    assert_eq!(answers(&refused), vec![Answer::Retry]);
+}
+
+#[test]
+fn a_table_over_the_cap_is_counted_before_anything_is_cut() {
+    let rows: Vec<_> = (0..=MAX_TABLE_ROWS_SHOWN)
+        .map(|i| json!([i.to_string()]))
+        .collect();
+    let a = approvals(&json!({"actions": [
+        {"id": "t1", "tool": "notion.rows", "class": "send", "state": "pending",
+         "initiator": "owner", "target": "notion:tasks", "payloadSha256": "s",
+         "payload": {"kind": "table", "columns": ["N"], "rows": rows}}]}));
+    match &a.cards[0].shown {
+        Shown::Table { rows, .. } => assert_eq!(rows.len(), MAX_TABLE_ROWS_SHOWN + 1),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(answers(&a.cards[0]), vec![Answer::Deny]);
 }
 
 #[test]

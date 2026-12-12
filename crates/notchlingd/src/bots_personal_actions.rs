@@ -302,12 +302,12 @@ impl PersonalOps {
         } else {
             begun.action
         };
-        if !replayed && wants_judge(&action) && !action.private {
+        if !replayed && wants_judge(&action) && !action.private && !action.tainted {
             let verdict = self
                 .judge
                 .get()
                 .and_then(|j| j(&action))
-                .filter(|v| different_family(&action.writer, &v.judge));
+                .filter(|v| different_family(&action.writer, &v.family));
             let lock = self.lock_of(&home)?;
             let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
             let (mut l, _) = self.stores(&home)?;
@@ -341,7 +341,7 @@ impl PersonalOps {
         if caller.tier != Tier::App {
             return Err(ApiError::new(
                 ErrorCode::Forbidden,
-                "Only the owner answers an action card, in Notchling.",
+                notchling_locale::bots::assistant_action_error_owner(),
             )
             .with_reason("user_only"));
         }
@@ -493,7 +493,7 @@ impl crate::bots_loop::Sweep for ActionSweep {
 }
 
 fn lost(a: &Action) -> bool {
-    a.state == State::Failed && a.why == "unknown"
+    a.state == State::Failed
 }
 
 fn as_seen(mut a: Action, now: i64) -> Action {
@@ -505,9 +505,6 @@ fn as_seen(mut a: Action, now: i64) -> Action {
     a
 }
 
-fn different_family(writer: &str, judge: &str) -> bool {
-    match (family_of(writer), family_of(judge)) {
-        (Some(w), Some(j)) => w != j,
-        _ => false,
-    }
+fn different_family(writer: &str, judge_family: &str) -> bool {
+    !judge_family.is_empty() && family_of(writer) != Some(judge_family)
 }

@@ -32,9 +32,9 @@ fn family(c: &Choice) -> Option<&'static str> {
 }
 
 pub fn pick(writer: &str, pool: &[Choice]) -> Option<Choice> {
-    let mine = family_of(writer)?;
+    let mine = family_of(writer);
     pool.iter()
-        .find(|c| family(c).is_some_and(|f| f != mine))
+        .find(|c| family(c).is_some_and(|f| Some(f) != mine))
         .cloned()
 }
 
@@ -122,7 +122,11 @@ pub fn verdict_of(out: &str, pick: &Choice) -> Option<Verdict> {
     }
     let (issues, notes) = strict_reply(v["reply"].as_str()?)?;
     Some(Verdict {
-        judge: pick.model.clone(),
+        judge: if pick.model.is_empty() {
+            pick.tool.clone()
+        } else {
+            pick.model.clone()
+        },
         family: family(pick)?.to_string(),
         issues,
         notes,

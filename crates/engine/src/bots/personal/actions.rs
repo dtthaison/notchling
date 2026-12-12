@@ -299,9 +299,12 @@ impl Payload {
 fn address(a: &str) -> bool {
     let a = a.trim();
     a.len() <= 254
-        && !a.chars().any(|c| c.is_whitespace() || c.is_control())
-        && a.split_once('@')
-            .is_some_and(|(user, host)| !user.is_empty() && host.contains('.'))
+        && !a
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, ',' | ';' | '<' | '>'))
+        && a.split_once('@').is_some_and(|(user, host)| {
+            !user.is_empty() && host.contains('.') && !host.contains('@')
+        })
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -721,6 +724,11 @@ const FAMILIES: &[(&str, &str)] = &[
     ("o4", "openai"),
     ("gemini", "google"),
     ("gemma", "google"),
+    ("google", "google"),
+    ("agy", "google"),
+    ("antigravity", "google"),
+    ("openai", "openai"),
+    ("anthropic", "anthropic"),
     ("deepseek", "deepseek"),
     ("qwen", "qwen"),
     ("llama", "meta"),
@@ -741,9 +749,9 @@ pub fn family_of(model: &str) -> Option<&'static str> {
 }
 
 pub fn pick_judge(writer: &str, pool: &[String]) -> Option<String> {
-    let mine = family_of(writer)?;
+    let mine = family_of(writer);
     pool.iter()
-        .find(|m| family_of(m).is_some_and(|f| f != mine))
+        .find(|m| family_of(m).is_some_and(|f| Some(f) != mine))
         .cloned()
 }
 

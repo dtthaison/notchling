@@ -296,14 +296,14 @@ fn a_judge_of_the_writers_family_is_dropped_and_never_approves() {
     let d = root();
     let r = rig(&d.0);
     r.ops.bind_judge(Arc::new(|a: &Action| {
-        let judge = if a.run == "run-same" {
-            "claude-opus"
+        let (judge, family) = if a.run == "run-same" {
+            ("claude-opus", "anthropic")
         } else {
-            "gpt-6"
+            ("gpt-6", "openai")
         };
         Some(Verdict {
             judge: judge.into(),
-            family: "x".into(),
+            family: family.into(),
             issues: 2,
             notes: vec![],
             payload_sha256: a.payload_sha256.clone(),
@@ -322,6 +322,33 @@ fn a_judge_of_the_writers_family_is_dropped_and_never_approves() {
     assert_eq!(other["action"]["verdict"]["issues"], 2);
     assert_eq!(other["action"]["state"], "draft");
     assert_eq!(r.sends(), 0);
+}
+
+#[test]
+fn a_tainted_or_private_draft_is_never_shown_to_the_judge() {
+    let d = root();
+    let r = rig(&d.0);
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = asked.clone();
+    r.ops.bind_judge(Arc::new(move |a: &Action| {
+        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(Verdict {
+            judge: "gpt-6".into(),
+            family: "openai".into(),
+            issues: 0,
+            notes: vec![],
+            payload_sha256: a.payload_sha256.clone(),
+        })
+    }));
+    for (run, flag) in [("run-t", "tainted"), ("run-p", "private")] {
+        let mut m = mail(run);
+        m["initiator"] = json!("routine");
+        m[flag] = json!(true);
+        let out = propose(&r, &app(), &m);
+        assert_eq!(out["action"]["judged"], false, "{flag}");
+        assert_eq!(out["action"]["state"], "draft", "{flag}");
+    }
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
 #[test]

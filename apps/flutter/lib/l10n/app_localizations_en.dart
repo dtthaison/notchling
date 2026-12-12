@@ -1173,9 +1173,6 @@ class AppL10nEn extends AppL10n {
   String get pairingWaiting => 'Waiting for the Mac to allow…';
 
   @override
-  String get phoneBotsActionAllowChat => 'Allow in This Chat';
-
-  @override
   String get phoneBotsActionAllowOnce => 'Allow Once';
 
   @override

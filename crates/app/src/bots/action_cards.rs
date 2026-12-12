@@ -265,7 +265,7 @@ pub fn shown_whole(shown: &Shown) -> bool {
 }
 
 pub fn answers(card: &ActionCard) -> Vec<Answer> {
-    if card.state == "failed" && card.why == "unknown" && shown_whole(&card.shown) {
+    if card.state == "failed" && shown_whole(&card.shown) && !card.sha.is_empty() {
         return vec![Answer::Retry];
     }
     if card.state != "pending" && card.state != "draft" {
