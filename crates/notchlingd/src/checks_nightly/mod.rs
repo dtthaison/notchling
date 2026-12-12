@@ -90,6 +90,19 @@ impl Nightly {
         Ok(found.organization)
     }
 
+    fn org_name(&self, id: &str) -> String {
+        let Ok(store) = self.store() else {
+            return id.to_owned();
+        };
+        Organizations::new(&store.data)
+            .with_home(&self.home)
+            .view()
+            .organizations()
+            .iter()
+            .find(|o| o.id == id)
+            .map_or_else(|| id.to_owned(), |o| o.name.clone())
+    }
+
     pub fn scope(&self, root: &Path) -> Result<Scope, ApiError> {
         Ok(Scope {
             org: self.org(root)?,

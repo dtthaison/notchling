@@ -21,6 +21,7 @@ struct Fake {
     other: AtomicBool,
     mismatch: AtomicBool,
     ack: AtomicBool,
+    conditions: Mutex<Option<Value>>,
 }
 
 impl remote::Fleet for Fake {
@@ -62,7 +63,13 @@ impl remote::Fleet for Fake {
                 "findings":[Finding::Mutant{file:"src/lib.rs".into(),function:"parse".into()},Finding::Fuzz{target:"parse".into(),hash:sha256_hex(INPUT)}]}),
             );
         }
-        Some(json!({"localMs":2*HOUR,"os":"linux","idle":true,"onPower":true}))
+        Some(
+            self.conditions
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or(json!({"localMs":2*HOUR,"os":"linux","idle":true,"onPower":true})),
+        )
     }
 }
 
@@ -84,6 +91,18 @@ struct Rig {
     http: Arc<FakeHttp>,
 }
 
+fn answer(http: &FakeHttp) {
+    http.ok(
+        200,
+        r#"{"full_name":"acme/demo","fork":false,"default_branch":"release"}"#,
+    );
+    http.ok(
+        200,
+        &json!({"ref":"refs/heads/release","object":{"type":"commit","sha":"a".repeat(40)}})
+            .to_string(),
+    );
+}
+
 fn rig() -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().canonicalize().unwrap();
@@ -102,15 +121,7 @@ fn rig() -> Rig {
     ops.link_inbox(inbox.clone());
     let fleet = Arc::new(Fake::default());
     let http = Arc::new(FakeHttp::new());
-    http.ok(
-        200,
-        r#"{"full_name":"acme/demo","fork":false,"default_branch":"release"}"#,
-    );
-    http.ok(
-        200,
-        &json!({"ref":"refs/heads/release","object":{"type":"commit","sha":"a".repeat(40)}})
-            .to_string(),
-    );
+    answer(&http);
     assert!(ops
         .nightly
         .runtime
@@ -198,10 +209,82 @@ fn dispatch_and_receive_without_a_branch_or_crash_in_status_and_digest_once_per_
     let items = r.inbox.items();
     assert_eq!(items.len(), 1);
     assert!(items[0].detail.contains("acme/demo"));
+    assert!(items[0]
+        .title
+        .contains(notchling_engine::organizations::PERSONAL_NAME));
     assert!(!items[0].detail.contains(&hash));
-    assert!(Store::new(&store.data).morning(0).unwrap().is_empty());
+    assert!(Store::new(&store.data)
+        .morning(0, false)
+        .unwrap()
+        .is_empty());
     r.ops.morning(7 * HOUR, 7 * HOUR);
     assert_eq!(r.inbox.items()[0].created_ms, 6 * HOUR);
+}
+
+#[test]
+fn window_idle_and_power_rules_on_a_fake_clock() {
+    let r = rig();
+    r.approve();
+    let at = |local: i64, idle: bool, power: bool| {
+        *r.fleet.conditions.lock().unwrap() =
+            Some(json!({"localMs":local,"os":"linux","idle":idle,"onPower":power}));
+    };
+    let sent = || r.fleet.sent.lock().unwrap().clone();
+    for (local, idle, power, manual) in [
+        (12 * HOUR, true, true, false),
+        (HOUR - 1, true, true, false),
+        (6 * HOUR, true, true, false),
+        (2 * HOUR, false, true, false),
+        (2 * HOUR, true, false, false),
+        (12 * HOUR, false, true, true),
+        (12 * HOUR, true, false, true),
+    ] {
+        at(local, idle, power);
+        assert_eq!(
+            r.ops.schedule(&r.root, manual).unwrap()["reason"],
+            "no_eligible_machine"
+        );
+    }
+    assert_eq!(r.http.calls(), 0);
+    at(12 * HOUR, true, true);
+    r.ops.schedule(&r.root, true).unwrap();
+    assert!(sent()[0].manual);
+    answer(&r.http);
+    at(HOUR, true, true);
+    r.ops.schedule(&r.root, false).unwrap();
+    assert_eq!(sent().len(), 2);
+    assert!(!sent()[1].manual);
+    at(5 * HOUR, true, true);
+    assert_eq!(
+        r.ops.schedule(&r.root, false).unwrap()["reason"],
+        "no_eligible_machine"
+    );
+    answer(&r.http);
+    at(24 * HOUR + HOUR, true, true);
+    r.ops.schedule(&r.root, false).unwrap();
+    assert_eq!(sent().len(), 3);
+    assert_eq!(r.http.calls(), 6);
+}
+
+#[test]
+fn digest_waits_for_pending_runs_until_nine_then_once() {
+    let r = rig();
+    r.approve();
+    r.ops.schedule(&r.root, false).unwrap();
+    let store = r.ops.nightly.store().unwrap();
+    let mut done = store.pending().unwrap()[0].clone();
+    done.job = "older".into();
+    assert!(store.reserve(&done).unwrap());
+    done.state = "pass".into();
+    done.finished_ms = Some(3 * HOUR);
+    store.finish(&done).unwrap();
+    r.ops.morning(6 * HOUR, 6 * HOUR);
+    r.ops.morning(8 * HOUR, 8 * HOUR);
+    assert!(r.inbox.items().is_empty());
+    r.ops.morning(9 * HOUR, 9 * HOUR);
+    assert_eq!(r.inbox.items().len(), 1);
+    r.ops.morning(10 * HOUR, 10 * HOUR);
+    assert_eq!(r.inbox.items().len(), 1);
 }
 
 #[test]

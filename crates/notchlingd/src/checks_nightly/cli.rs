@@ -2,6 +2,7 @@ use crate::contract::{self, Failure};
 use notchling_engine::checks::nightly::Window;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -57,7 +58,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
     client.set_timeout(Duration::from_secs(120));
     match contract::call(&mut client, op, body) {
         Ok(reply) => {
-            println!("{}", contract::pretty(&reply));
+            let _ = writeln!(std::io::stdout(), "{}", contract::pretty(&reply));
             contract::OK
         }
         Err(f) => f.report(json),

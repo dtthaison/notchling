@@ -102,7 +102,7 @@ impl Store {
         rows.collect::<Result<_, _>>().map_err(sql_text)
     }
 
-    pub fn morning(&self, day: i64) -> Result<BTreeMap<String, Vec<Run>>, String> {
+    pub fn morning(&self, day: i64, hold: bool) -> Result<BTreeMap<String, Vec<Run>>, String> {
         let mut db = open(&self.data)?;
         let tx = db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -110,9 +110,10 @@ impl Store {
         let mut groups = BTreeMap::<String, Vec<Run>>::new();
         {
             let mut stmt=tx.prepare("SELECT row_json FROM checks_runs WHERE trigger='nightly' AND finished_ms IS NOT NULL AND digest_day IS NULL
-             AND organization NOT IN (SELECT organization FROM checks_runs WHERE digest_day=?)
+             AND organization NOT IN (SELECT organization FROM checks_runs WHERE digest_day=?1)
+             AND (?2=0 OR organization NOT IN (SELECT organization FROM checks_runs WHERE trigger='nightly' AND finished_ms IS NULL))
              ORDER BY started_ms").map_err(sql_text)?;
-            let rows = stmt.query_map([day], read).map_err(sql_text)?;
+            let rows = stmt.query_map(params![day, hold], read).map_err(sql_text)?;
             for row in rows {
                 let run = row.map_err(sql_text)?;
                 groups

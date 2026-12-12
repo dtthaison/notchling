@@ -97,7 +97,8 @@ impl ChecksOps {
     }
 
     pub(super) fn morning(&self, now: i64, local: i64) {
-        if !(6..12).contains(&(local.rem_euclid(DAY_MS) / 3_600_000)) {
+        let hour = local.rem_euclid(DAY_MS) / 3_600_000;
+        if !(6..12).contains(&hour) {
             return;
         }
         let Some(inbox) = self.gate.inbox.get() else {
@@ -107,16 +108,17 @@ impl ChecksOps {
             return;
         };
         let day = local.div_euclid(DAY_MS);
-        let Ok(groups) = store.morning(day) else {
+        let Ok(groups) = store.morning(day, hour < 9) else {
             return;
         };
         for (org, runs) in groups {
-            inbox.raise(digest(&org, &runs, day, now), None);
+            let name = self.nightly.org_name(&org);
+            inbox.raise(digest(&org, &name, &runs, day, now), None);
         }
     }
 }
 
-fn digest(org: &str, runs: &[Run], day: i64, now: i64) -> Item {
+fn digest(org: &str, name: &str, runs: &[Run], day: i64, now: i64) -> Item {
     let mut projects = BTreeMap::new();
     for run in runs {
         let (jobs, failed, missed, crashes) = projects.entry(&run.repo).or_insert((0, 0, 0, 0));
@@ -141,7 +143,7 @@ fn digest(org: &str, runs: &[Run], day: i64, now: i64) -> Item {
     Item {
         id: format!("checks-nightly:{org}:{day}"),
         kind: Kind::Notice,
-        title: t::nightly_title(org),
+        title: t::nightly_title(name),
         detail,
         created_ms: now,
         expires_ms: Some(now + 7 * DAY_MS),
