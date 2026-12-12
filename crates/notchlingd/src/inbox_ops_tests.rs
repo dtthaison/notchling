@@ -608,3 +608,36 @@ fn a_live_change_reaches_the_tap() {
     assert!(!r.ops.set_live("a", None));
     assert_eq!(seen.lock().unwrap().len(), 2);
 }
+
+struct Reenters(Mutex<Option<Arc<InboxOps>>>);
+
+impl Responder for Reenters {
+    fn answered(&self, _item: &Item, _action: ActionId) -> bool {
+        let ops = self.0.lock().unwrap().clone();
+        if let Some(ops) = ops {
+            ops.raise(item("asked-inside"), None);
+            assert!(ops
+                .call(&app(), ops::INBOX_ANSWER, &serde_json::json!([]))
+                .is_err());
+        }
+        true
+    }
+}
+
+#[test]
+fn a_responder_may_use_the_inbox_while_it_decides() {
+    let r = rig();
+    let responder = Arc::new(Reenters(Mutex::new(Some(r.ops.clone()))));
+    r.ops.raise(item("outer"), Some(responder.clone()));
+    let ops = r.ops.clone();
+    let (done, waited) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(answer(&ops, "outer", "allow"));
+    });
+    let out = waited
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the answer never came back");
+    *responder.0.lock().unwrap() = None;
+    assert_eq!(out["answered"], true);
+    assert_eq!(out["state"], "answered");
+}

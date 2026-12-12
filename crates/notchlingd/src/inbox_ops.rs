@@ -25,6 +25,10 @@ const LEAVE_WAIT: Duration = Duration::from_secs(5);
 const ANSWERED_BY: &str = "mac";
 const MAY_ALLOW: [&str; 2] = ["mac", "phone"];
 pub(crate) const NO_SUCH_ITEM: &str = "No such inbox item.";
+const BEING_ANSWERED: &str = "That item is being answered.";
+
+#[path = "inbox_ops_decide.rs"]
+mod decide;
 
 pub trait Responder: Send + Sync {
     fn answered(&self, item: &Item, action: ActionId) -> bool;
@@ -60,6 +64,7 @@ struct Inner {
     mirrors: Mirrors,
     tap: Option<Tap>,
     kept_home: HashSet<String>,
+    deciding: HashSet<String>,
 }
 
 impl Inner {
@@ -326,6 +331,7 @@ impl InboxOps {
             mirrors: Mirrors::default(),
             tap: None,
             kept_home: HashSet::new(),
+            deciding: HashSet::new(),
         };
         let ops = InboxOps {
             clock,
@@ -822,66 +828,6 @@ impl InboxOps {
             None => id.to_string(),
         };
         self.decide_own(&id, action, by, note, on_this_mac)
-    }
-
-    fn decide_own(
-        &self,
-        id: &str,
-        action: ActionId,
-        by: &str,
-        note: Option<&str>,
-        on_this_mac: bool,
-    ) -> Result<InboxOutcome, ApiError> {
-        let now = (self.clock)();
-        let mut inner = lock(&self.inner);
-        let current = inner
-            .book
-            .items()
-            .into_iter()
-            .find(|item| item.id == id)
-            .ok_or_else(|| ApiError::new(ErrorCode::Failed, NO_SUCH_ITEM))?;
-        if !on_this_mac && current.stays_on_node() {
-            return Err(ApiError::new(ErrorCode::Failed, NO_SUCH_ITEM));
-        }
-        if current.state != State::Open {
-            return Ok(refused(&current));
-        }
-        if !current.actions.iter().any(|offered| offered.id == action) {
-            return Err(bad("The item doesn't offer that action."));
-        }
-        if allows_secret(&current, action) && !MAY_ALLOW.contains(&by) {
-            let what = match current.kind {
-                Kind::NodeJoin => "a machine into the cluster",
-                _ => "a secret",
-            };
-            return Err(ApiError::new(
-                ErrorCode::Forbidden,
-                format!("Only the Mac or a paired phone may allow {what}."),
-            ));
-        }
-        let responder = inner.responders.get(id).cloned();
-        if let Some(responder) = responder {
-            if !responder.answered_with(&current, action, by, note) {
-                if let Some(why) = responder.refusal_note() {
-                    let changes: Vec<Change> = inner.book.set_note(id, &why).into_iter().collect();
-                    inner.send(changes);
-                }
-                return Ok(refused(&current));
-            }
-        }
-        match inner.book.answer_noted(id, action, by, note, now) {
-            Ok(change) => {
-                inner.note(std::slice::from_ref(&change));
-                inner.send(vec![change]);
-                inner.responders.remove(id);
-                Ok(InboxOutcome {
-                    answered: true,
-                    state: State::Answered,
-                    answer: Some(action),
-                })
-            }
-            Err(_) => Ok(refused(&current)),
-        }
     }
 
     fn answer(&self, args: &Value, from_node: bool) -> Result<Value, ApiError> {

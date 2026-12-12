@@ -31,6 +31,7 @@ const STATUS_FAILURES: u32 = 3;
 const FILES_PER_CALL: usize = 8;
 const WAIT_GRACE_S: u64 = 60;
 const STOP_WAIT_S: u64 = 60;
+const HOLD_GRACE_MS: i64 = 60_000;
 const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
 
 pub(crate) trait Fleet: Send + Sync {
@@ -327,7 +328,7 @@ impl NodeChecks {
                     .and_then(|reply| serde_json::from_value(reply["tools"].clone()).ok())
                     .unwrap_or_default()
             },
-            |node| self.store.running_checks(node).unwrap_or(0),
+            |node| self.store.busy_checks(node, (self.now)()).unwrap_or(0),
         )
     }
 
@@ -622,6 +623,16 @@ impl NodeChecks {
             .set_checks_running(&item.organization, &manifest.job);
         let waited = self.wait(&node, &manifest.job, manifest.timeout_s, cancel);
         if matches!(waited, Waited::Unconfirmed) {
+            let now = (self.now)();
+            let run_ms = i64::try_from(manifest.timeout_s)
+                .unwrap_or(i64::MAX)
+                .saturating_mul(1000);
+            let _ = self.store.hold_checks(
+                &node,
+                &manifest.job,
+                now,
+                now.saturating_add(run_ms).saturating_add(HOLD_GRACE_MS),
+            );
             let _ =
                 self.store
                     .finish_checks(key, &manifest.job, |_| "lost", &[], &[], (self.now)());

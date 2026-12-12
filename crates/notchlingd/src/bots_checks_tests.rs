@@ -27,7 +27,7 @@ pub(crate) struct FakeFleet {
 pub(crate) fn status_of(extra: &[(&str, bool)]) -> Value {
     let mut members = vec![json!({"id": "mac", "state": "active", "online": true})];
     for (id, online) in extra {
-        members.push(json!({"id": id, "state": "active", "online": online}));
+        members.push(json!({"id": id, "state": "active", "online": online, "sandbox": 1}));
     }
     json!({"me": "mac", "cluster": {"home": "mac"}, "members": members})
 }
@@ -559,6 +559,27 @@ fn an_unconfirmed_cancel_leaves_no_running_row() {
         .unwrap_err();
     assert_eq!(failed.reason, "worker_unconfirmed");
     assert_eq!(r.store.running_checks("w1").unwrap(), 0);
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn an_unconfirmed_cancel_holds_the_workers_place_until_the_job_deadline() {
+    let r = rig("unconfirmed-hold", &[("w1", true)], &["w1"]);
+    r.fleet
+        .script
+        .lock()
+        .unwrap()
+        .insert("chk-1".into(), VecDeque::from(["running", "lost"]));
+    *r.fleet.stop_ignored.lock().unwrap() = true;
+    let cancel = crate::bots_recipe::CancelToken::new();
+    cancel.cancel();
+    let failed = r
+        .checks
+        .check_until(request(vec![CheckKind::Full]), &cancel)
+        .unwrap_err();
+    assert_eq!(failed.reason, "worker_unconfirmed");
+    assert_eq!(r.store.busy_checks("w1", 0).unwrap(), 1);
+    assert_eq!(r.store.busy_checks("w1", i64::MAX).unwrap(), 0);
     let _ = std::fs::remove_dir_all(&r.dir);
 }
 

@@ -11,8 +11,8 @@ struct Asked {
 }
 
 impl StrangerAsk for Asked {
-    fn ask(&self, _target: &Target, issue: &Issue, _on: &str, spend: &dyn Fn() -> bool) {
-        if spend() {
+    fn ask(&self, _target: &Target, issue: &Issue, _on: &str, cards: u32) {
+        if cards > 0 {
             self.numbers.lock().unwrap().push(issue.number);
         }
     }
@@ -50,16 +50,18 @@ fn a_strangers_bug_waits_for_a_yes_and_a_collaborators_runs_at_once() {
 }
 
 #[test]
-fn auto_queue_or_an_allow_lets_a_strangers_bug_run() {
+fn auto_queue_still_asks_and_only_an_allow_lets_a_strangers_bug_run() {
     let r = rig("verify-stranger-yes");
-    r.verifier.set_stranger_ask(Arc::new(Asked::default()));
+    let asked = Arc::new(Asked::default());
+    r.verifier.set_stranger_ask(asked.clone());
     let mut settings = r.ops.store.verify_settings(PROJECT).unwrap();
     settings.auto_queue = true;
     r.ops.store.put_verify_settings(PROJECT, &settings).unwrap();
     r.say(BUG);
     r.repro.reply(passes());
     r.verifier.verify_issue(&r.target(), &stranger(12), &[]);
-    assert_eq!(r.repro.requests().len(), 1);
+    assert!(r.repro.requests().is_empty());
+    assert_eq!(*asked.numbers.lock().unwrap(), vec![12]);
     settings.auto_queue = false;
     r.ops.store.put_verify_settings(PROJECT, &settings).unwrap();
     r.put(14, "Paste crashes");
@@ -72,8 +74,8 @@ fn auto_queue_or_an_allow_lets_a_strangers_bug_run() {
     r.say(BUG);
     r.repro.reply(passes());
     assert!(answer.answered_by(&item, ActionId::Allow, "mac"));
-    assert_eq!(r.repro.requests().len(), 2);
-    assert_eq!(r.repro.requests()[1].number, 14);
+    assert_eq!(r.repro.requests().len(), 1);
+    assert_eq!(r.repro.requests()[0].number, 14);
 }
 
 #[test]
@@ -170,7 +172,7 @@ fn a_restarted_responder_reissues_a_pending_question_only_once() {
     };
     r.put(14, "Paste crashes");
     let issue = r.verifier.fetch(&r.target(), 14).unwrap();
-    new().ask(&r.target(), &issue, "mac", &|| true);
+    new().ask(&r.target(), &issue, "mac", 1);
     let old = inbox.own_items()[0].id.clone();
     inbox.withdraw(&old);
     let again = new();
@@ -213,7 +215,7 @@ fn a_try_it_that_cannot_start_says_why_on_its_card() {
     );
     r.put(14, "Paste crashes");
     let issue = r.verifier.fetch(&r.target(), 14).unwrap();
-    ask.ask(&r.target(), &issue, "mac", &|| true);
+    ask.ask(&r.target(), &issue, "mac", 1);
     let id = inbox.own_items()[0].id.clone();
     on.store(false, Ordering::SeqCst);
     assert!(!inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
@@ -246,7 +248,7 @@ fn an_approved_first_try_is_not_a_recheck() {
     r.put(14, "Paste crashes");
     let issue = r.verifier.fetch(&r.target(), 14).unwrap();
     r.put_verdict(14, "unverified", NOW_MS - 10);
-    ask.ask(&r.target(), &issue, "mac", &|| true);
+    ask.ask(&r.target(), &issue, "mac", 1);
     let id = inbox.own_items()[0].id.clone();
     r.repro.reply(passes());
     assert!(inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
@@ -283,7 +285,7 @@ fn a_ticket_older_than_a_week_is_dropped_at_restart() {
     );
     r.put(14, "Paste crashes");
     let issue = r.verifier.fetch(&r.target(), 14).unwrap();
-    inbox_ask(&r, &inbox, NOW_MS).ask(&r.target(), &issue, "mac", &|| true);
+    inbox_ask(&r, &inbox, NOW_MS).ask(&r.target(), &issue, "mac", 1);
     inbox.withdraw(&inbox.own_items()[0].id.clone());
     let week = 7 * 24 * 3600 * 1000;
     inbox_ask(&r, &inbox, NOW_MS + week).restore();
@@ -296,7 +298,7 @@ fn a_ticket_older_than_a_week_is_dropped_at_restart() {
 }
 
 #[test]
-fn the_card_quota_is_spent_only_after_the_ticket_is_written() {
+fn the_ticket_and_the_card_quota_are_written_together() {
     let r = rig("try-spend");
     let inbox = InboxOps::new(
         r.root.join("inbox"),
@@ -304,15 +306,16 @@ fn the_card_quota_is_spent_only_after_the_ticket_is_written() {
     );
     r.put(14, "Paste crashes");
     let issue = r.verifier.fetch(&r.target(), 14).unwrap();
-    let store = r.ops.store.clone();
-    let written = std::sync::atomic::AtomicBool::new(false);
-    inbox_ask(&r, &inbox, NOW_MS).ask(&r.target(), &issue, "mac", &|| {
-        written.store(!store.open_asks().unwrap().is_empty(), Ordering::SeqCst);
-        false
-    });
-    assert!(written.load(Ordering::SeqCst));
+    let ask = inbox_ask(&r, &inbox, NOW_MS);
+    ask.ask(&r.target(), &issue, "mac", 0);
     assert!(open_cards(&inbox).is_empty());
     assert!(r.ops.store.open_asks().unwrap().is_empty());
+    let who = format!("cards:{PROJECT}");
+    assert_eq!(r.ops.store.quota_used(&who, "cards", NOW_MS).unwrap(), 0);
+    ask.ask(&r.target(), &issue, "mac", 1);
+    assert_eq!(open_cards(&inbox).len(), 1);
+    assert_eq!(r.ops.store.open_asks().unwrap().len(), 1);
+    assert_eq!(r.ops.store.quota_used(&who, "cards", NOW_MS).unwrap(), 1);
     inbox.close();
 }
 
@@ -327,7 +330,7 @@ fn a_cancel_before_the_try_starts_gives_the_card_back() {
     r.verifier.set_stranger_ask(ask.clone());
     r.put(14, "Paste crashes");
     let issue = r.verifier.fetch(&r.target(), 14).unwrap();
-    ask.ask(&r.target(), &issue, "mac", &|| true);
+    ask.ask(&r.target(), &issue, "mac", 1);
     let first = open_cards(&inbox)[0].id.clone();
     r.put(14, "Paste crashes");
     assert!(
@@ -344,5 +347,24 @@ fn a_cancel_before_the_try_starts_gives_the_card_back() {
     let again = open_cards(&inbox);
     assert_eq!(again.len(), 1);
     assert_ne!(again[0].id, first);
+    inbox.close();
+}
+
+#[test]
+fn a_card_older_than_a_week_cannot_start_a_try() {
+    let r = rig("try-expired");
+    let inbox = InboxOps::new(
+        r.root.join("inbox"),
+        Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+    );
+    r.put(14, "Paste crashes");
+    let issue = r.verifier.fetch(&r.target(), 14).unwrap();
+    inbox_ask(&r, &inbox, NOW_MS).ask(&r.target(), &issue, "mac", 1);
+    let id = inbox.own_items()[0].id.clone();
+    r.clock
+        .store(NOW_MS + 7 * 24 * 3600 * 1000 + 1, Ordering::SeqCst);
+    r.put(14, "Paste crashes");
+    assert!(!inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
+    assert!(r.repro.requests().is_empty());
     inbox.close();
 }

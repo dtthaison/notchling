@@ -243,7 +243,7 @@ fn a_run_that_left_no_verdict_is_started_again_after_a_restart() {
 }
 
 #[test]
-fn started_runs_count_against_the_day_and_a_spent_recheck_is_skipped() {
+fn started_runs_count_against_the_day_and_an_unsettled_run_keeps_its_reserved_recheck() {
     let r = rig("watch-rechecks");
     let (w, _) = watch(&r);
     let mut settings = r.ops.store.verify_settings(PROJECT).expect("settings");
@@ -276,14 +276,14 @@ fn started_runs_count_against_the_day_and_a_spent_recheck_is_skipped() {
     r.put_verdict(5, "needs_details", NOW_MS + 300_001);
     let second = w.tick(NOW_MS + 3_600_000);
     assert_eq!(second.events.len(), 1);
-    assert!(second.started.is_empty());
+    assert_eq!(second.started, [(REPO.to_string(), 5)]);
     let state = RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap());
-    assert!(state.pending.is_empty());
-    assert_eq!(state.known[&5], "2026-12-03T10:00:00Z");
+    assert!(state.pending[&5].reserved);
+    assert_eq!(state.pending[&5].updated_at, "2026-12-03T10:00:00Z");
 }
 
 #[test]
-fn server_errors_slow_the_repository_with_one_notice_and_a_refusal_stops_it() {
+fn server_errors_slow_the_repository_with_one_notice_and_a_refusal_waits_an_hour() {
     let r = rig("watch-errors");
     let (w, told) = watch(&r);
     r.github.transport().fail(LIST, Error::Server(502));
@@ -295,7 +295,8 @@ fn server_errors_slow_the_repository_with_one_notice_and_a_refusal_stops_it() {
     let (w, told) = watch(&r);
     r.github.transport().fail(LIST, Error::Forbidden);
     w.tick(NOW_MS);
-    assert_eq!(w.tick(NOW_MS + 3_600_000).asked, 0);
+    assert_eq!(w.tick(NOW_MS + 3_599_999).asked, 0);
+    assert_eq!(w.tick(NOW_MS + 3_600_000).asked, 1);
     assert_eq!(*lock(&told.said), ["signed_out octo/hello"]);
     assert!(r.judge.asked().is_empty());
 }

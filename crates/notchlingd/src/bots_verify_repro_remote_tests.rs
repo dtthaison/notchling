@@ -345,3 +345,26 @@ fn printed_text_before_the_tests_own_panic_is_not_evidence() {
         &printed_only
     ));
 }
+
+#[test]
+fn a_marked_machine_without_a_verified_sandbox_is_refused() {
+    let marks = [Mark {
+        node: "m1".into(),
+        kind: MarkKind::Checks,
+        at_once: 1,
+    }];
+    let member = |sandbox: u64| json!([["id", "m1"], ["sandbox", sandbox]]);
+    let status = |sandbox: u64| {
+        let fields: serde_json::Map<String, Value> = member(sandbox)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pair| (pair[0].as_str().unwrap().to_string(), pair[1].clone()))
+            .collect();
+        let mut status = serde_json::Map::new();
+        status.insert("members".into(), Value::Array(vec![Value::Object(fields)]));
+        Value::Object(status)
+    };
+    assert_eq!(machine_refusal(&status(0), &marks, "m1"), Some(REMOTE_OFF));
+    assert_eq!(machine_refusal(&status(1), &marks, "m1"), None);
+}

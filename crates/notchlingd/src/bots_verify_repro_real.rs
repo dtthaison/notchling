@@ -248,20 +248,13 @@ fn classify(test: &str, verdict: Verdict, code: Option<i32>, output: &str) -> Te
 
 pub fn test_argv(dir: &Path, test: &str) -> Option<Vec<String>> {
     dir.join("Cargo.toml").is_file().then(|| {
-        [
-            "cargo",
-            "test",
-            "--offline",
-            "--locked",
-            "--test",
-            test,
-            "--",
-            "--exact",
-            test,
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
+        let package = installed_in(dir, test);
+        let mut argv = vec!["cargo", "test", "--offline", "--locked"];
+        if let Some(package) = package.as_deref() {
+            argv.extend(["-p", package]);
+        }
+        argv.extend(["--test", test, "--", "--exact", test]);
+        argv.iter().map(|s| s.to_string()).collect()
     })
 }
 
@@ -413,10 +406,73 @@ pub fn writer_args(
 #[serde(deny_unknown_fields)]
 struct TestFile {
     source: String,
+    #[serde(default)]
+    package: Option<String>,
+}
+
+fn manifest_of(dir: &Path) -> Option<String> {
+    std::fs::read_to_string(dir.join("Cargo.toml")).ok()
+}
+
+fn name_of(dir: &Path) -> Option<String> {
+    manifest_of(dir).and_then(|text| super::remote::package_name(&text))
+}
+
+pub fn member_dirs(dir: &Path) -> Vec<PathBuf> {
+    let Some(manifest) = manifest_of(dir) else {
+        return Vec::new();
+    };
+    let listed = manifest
+        .split_once("members")
+        .and_then(|(_, rest)| rest.split_once('['))
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map_or("", |(inside, _)| inside);
+    let mut found = Vec::new();
+    for entry in listed.split(',') {
+        let entry = entry.trim().trim_matches('"');
+        if entry.is_empty() || entry.starts_with('/') || entry.split('/').any(|p| p == "..") {
+            continue;
+        }
+        match entry.strip_suffix("/*") {
+            Some(parent) => {
+                let Ok(children) = std::fs::read_dir(dir.join(parent)) else {
+                    continue;
+                };
+                found.extend(children.flatten().map(|child| child.path()));
+            }
+            None => found.push(dir.join(entry)),
+        }
+    }
+    found.retain(|at| at.symlink_metadata().is_ok_and(|m| m.is_dir()) && name_of(at).is_some());
+    found.sort();
+    found
+}
+
+pub fn package_dir(dir: &Path, wanted: Option<&str>) -> Option<PathBuf> {
+    if manifest_of(dir).is_none() || name_of(dir).is_some() {
+        return Some(dir.to_path_buf());
+    }
+    let members = member_dirs(dir);
+    match wanted {
+        Some(wanted) => members
+            .into_iter()
+            .find(|at| name_of(at).as_deref() == Some(wanted)),
+        None => members
+            .into_iter()
+            .find(|at| at.join("src").join("lib.rs").is_file()),
+    }
+}
+
+fn installed_in(dir: &Path, test: &str) -> Option<String> {
+    member_dirs(dir)
+        .into_iter()
+        .find(|at| at.join("tests").join(format!("{test}.rs")).is_file())
+        .and_then(|at| name_of(&at))
 }
 
 fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
-    let TestFile { source } = serde_json::from_str(reply).map_err(|_| ReproError::Failed)?;
+    let TestFile { source, package } =
+        serde_json::from_str(reply).map_err(|_| ReproError::Failed)?;
     if source.len() > 64 * 1024
         || source.lines().count() > super::MAX_LINES
         || !source.contains(&format!("fn {test}("))
@@ -425,7 +481,8 @@ fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
     {
         return Err(ReproError::Failed);
     }
-    let tests = dir.join("tests");
+    let home = package_dir(dir, package.as_deref()).ok_or(ReproError::Failed)?;
+    let tests = home.join("tests");
     match std::fs::create_dir(&tests) {
         Ok(()) => (),
         Err(e)
@@ -439,6 +496,10 @@ fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
 }
 
 impl ReproWriter for DelegateWriter {
+    fn enforced(&self) -> bool {
+        enforces_tools_off(crate::bots_review_real::TOOL)
+    }
+
     fn write(
         &self,
         dir: &Path,
@@ -514,6 +575,12 @@ impl ReproWriter for DelegateWriter {
         }
         Err(ReproError::Failed)
     }
+}
+
+const ENFORCING: &[&str] = &[];
+
+pub fn enforces_tools_off(tool: &str) -> bool {
+    ENFORCING.contains(&tool)
 }
 
 pub fn writer_deps(

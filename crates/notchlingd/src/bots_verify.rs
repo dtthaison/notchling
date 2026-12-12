@@ -79,6 +79,10 @@ pub enum ReproError {
 }
 
 pub trait Reproducer: Send + Sync {
+    fn ready(&self) -> bool {
+        true
+    }
+
     fn reproduce(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Ran, ReproError>;
 }
 
@@ -149,7 +153,7 @@ pub type AppLogin = Arc<dyn Fn(&Target) -> Option<String> + Send + Sync>;
 pub trait StrangerAsk: Send + Sync {
     fn restore(&self) {}
     fn reissue(&self, _id: &str, _value: &str) {}
-    fn ask(&self, target: &Target, issue: &Issue, on: &str, spend: &dyn Fn() -> bool);
+    fn ask(&self, target: &Target, issue: &Issue, on: &str, cards: u32);
 }
 
 pub struct Verifier {
@@ -406,23 +410,15 @@ impl Verifier {
             return Self::rated(row, Outcome::NeedsDetails, &evidence);
         }
         let settings = self.store.verify_settings(&target.project).ok();
-        let auto_queue = settings.as_ref().is_some_and(|s| s.auto_queue);
         let on = settings.map_or_else(|| MAC.to_string(), |s| s.reproduce_on);
-        if !auto_queue && self.trust(target, issue) == Trust::Stranger.as_str() {
+        if !self.reproducer.ready() {
+            return self.row(target, issue, Class::Bug, Outcome::Unverified, "");
+        }
+        if self.trust(target, issue) == Trust::Stranger.as_str() {
             let ask = lock(&self.stranger_ask).clone();
             let cap = settings_cap(&self.store, &target.project, "cards");
             if let Some(ask) = ask {
-                let spend = || {
-                    self.store
-                        .take_quota(
-                            &format!("cards:{}", target.project),
-                            "cards",
-                            cap,
-                            self.now(),
-                        )
-                        .unwrap_or(false)
-                };
-                ask.ask(target, issue, &on, &spend);
+                ask.ask(target, issue, &on, cap);
             }
             return self.row(target, issue, Class::Bug, Outcome::Unverified, "");
         }
@@ -730,8 +726,13 @@ impl Verifier {
                 }
                 if let Some(grant) = approval {
                     if grant.valid(&verifier, &target, &issue) {
-                        let row = verifier.reproduce(&target, &issue, grant.on, true, &token);
+                        let row =
+                            verifier.reproduce(&target, &issue, grant.on.clone(), true, &token);
+                        let unavailable = row.outcome == Outcome::Unverified.as_str();
                         let _ = verifier.store.put_verdict(&row);
+                        if let (true, Some((id, value))) = (unavailable, grant.ticket.as_ref()) {
+                            verifier.give_back(id, value);
+                        }
                     }
                 } else {
                     verifier.judge_and_store(&target, &issue);

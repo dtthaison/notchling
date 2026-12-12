@@ -59,6 +59,7 @@ struct Ticket {
 }
 
 const TICKET_DAYS: i64 = 7;
+const TICKET_MS: i64 = TICKET_DAYS * 24 * 3600 * 1000;
 
 type Enabled = Arc<dyn Fn() -> bool + Send + Sync>;
 
@@ -70,12 +71,14 @@ pub(super) struct Approval {
     revision: String,
     pub(super) on: String,
     pub(super) ticket: Option<(String, String)>,
+    asked_ms: i64,
     enabled: Enabled,
 }
 
 impl Approval {
     fn active(&self, verifier: &Verifier) -> bool {
         (self.enabled)()
+            && verifier.now().saturating_sub(self.asked_ms) <= TICKET_MS
             && verifier.targets().contains(&self.target)
             && project_organization(&verifier.store, &self.target.project) == self.organization
             && verifier
@@ -116,6 +119,7 @@ impl Answer {
                 revision: issue_hash(&issue.title_hash, &issue.body_hash),
                 on: on.to_string(),
                 ticket: None,
+                asked_ms: verifier.now(),
                 enabled,
             },
             used: AtomicBool::new(false),
@@ -243,6 +247,7 @@ impl InboxStrangerAsk {
             number: t.number,
             revision: t.revision,
             on: t.on,
+            asked_ms: t.asked_ms,
             enabled: self.enabled.clone(),
             ticket: Some((id, value)),
         };
@@ -282,7 +287,7 @@ impl StrangerAsk for InboxStrangerAsk {
         self.reissue_on(&inbox, &verifier, id.to_string(), value.to_string());
     }
 
-    fn ask(&self, target: &Target, issue: &Issue, on: &str, spend: &dyn Fn() -> bool) {
+    fn ask(&self, target: &Target, issue: &Issue, on: &str, cards: u32) {
         let (Some(inbox), Some(verifier)) = (self.inbox.upgrade(), self.verifier.upgrade()) else {
             return;
         };
@@ -309,13 +314,15 @@ impl StrangerAsk for InboxStrangerAsk {
         let Ok(value) = serde_json::to_string(&ticket) else {
             return;
         };
-        if verifier.store.remember_ask(&id, &value).is_err() {
+        let who = format!("cards:{}", target.project);
+        if !verifier
+            .store
+            .remember_ask_within(&id, &value, (&who, "cards", cards), ticket.asked_ms)
+            .unwrap_or(false)
+        {
             return;
         }
-        if !spend() {
-            let _ = verifier.store.dismiss_ask(&id, &value);
-            return;
-        }
+        answer.grant.asked_ms = ticket.asked_ms;
         answer.grant.ticket = Some((id, value));
         self.raise(&inbox, answer, &ticket.title);
     }

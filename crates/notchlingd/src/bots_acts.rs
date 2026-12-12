@@ -96,29 +96,59 @@ fn trigger_id(bot: &str, project: &str, recipe: &str, now: i64) -> String {
 }
 
 impl BotsOps {
-    pub(crate) fn stop(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+    pub(crate) fn stop(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let all = args.get("all").and_then(Value::as_bool) == Some(true);
         let project = text_of(args, "project");
-        match (all, project) {
-            (true, None) => {
+        match (all, project, self.organization(caller)) {
+            (true, None, None) => {
                 let count = self.store.set_paused(None, true).map_err(store_error)?;
                 let was_on = self.switch.set(false);
                 Ok(json!({"stopped": count, "switch": "off", "changed": was_on}))
             }
-            (false, Some(project)) => {
-                let count = self
+            (true, None, Some(organization)) => {
+                let mut projects: Vec<String> = self
                     .store
-                    .set_paused(Some(project), true)
-                    .map_err(store_error)?;
-                let cancelled = self
-                    .stopper
-                    .get()
-                    .map(|s| s.stop_project(project))
-                    .unwrap_or(0);
+                    .list_instances(None, None)
+                    .map_err(store_error)?
+                    .into_iter()
+                    .map(|i| i.project)
+                    .collect();
+                projects.sort();
+                projects.dedup();
+                let (mut count, mut cancelled) = (0, 0);
+                for project in projects {
+                    if self.sees(caller, &project)? {
+                        let (paused, ended) = self.stop_one(&project)?;
+                        count += paused;
+                        cancelled += ended;
+                    }
+                }
+                Ok(json!({
+                    "stopped": count,
+                    "organization": organization,
+                    "cancelled": cancelled,
+                }))
+            }
+            (false, Some(project), _) => {
+                self.visible(caller, project)?;
+                let (count, cancelled) = self.stop_one(project)?;
                 Ok(json!({"stopped": count, "project": project, "cancelled": cancelled}))
             }
             _ => Err(bad(STOP_USAGE)),
         }
+    }
+
+    fn stop_one(&self, project: &str) -> Result<(usize, usize), ApiError> {
+        let count = self
+            .store
+            .set_paused(Some(project), true)
+            .map_err(store_error)?;
+        let cancelled = self
+            .stopper
+            .get()
+            .map(|s| s.stop_project(project))
+            .unwrap_or(0);
+        Ok((count, cancelled))
     }
 
     pub(crate) fn install(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

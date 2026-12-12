@@ -63,15 +63,24 @@ pub fn machine_refusal(
 ) -> Option<(&'static str, &'static str)> {
     let member = status["members"]
         .as_array()
-        .is_some_and(|members| members.iter().any(|m| m["id"] == json!(machine)));
-    if !member {
+        .and_then(|members| members.iter().find(|m| m["id"] == json!(machine)));
+    let Some(member) = member else {
         return Some(OUTSIDE);
-    }
+    };
     let marked = marks
         .iter()
         .any(|mark| mark.node == machine && mark.kind == MarkKind::Checks);
-    (!marked).then_some(UNMARKED)
+    if !marked {
+        return Some(UNMARKED);
+    }
+    let sandbox = member["sandbox"].as_u64().unwrap_or(0);
+    (sandbox < u64::from(super::MIN_SANDBOX)).then_some(REMOTE_OFF)
 }
+
+pub const REMOTE_OFF: (&str, &str) = (
+    "remote_reproduction_off",
+    "Reproduction runs only on this Mac for now.",
+);
 
 fn git(dir: &Path, args: &[&str]) -> Call {
     let mut argv = vec![

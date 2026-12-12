@@ -174,12 +174,16 @@ impl GithubWatch {
             let Some(issue) = issues.iter().find(|i| i.number == event.number) else {
                 continue;
             };
+            let revision = issue_hash(&issue.title_hash, &issue.body_hash);
+            if watch.holds(event, &revision) {
+                continue;
+            }
             match self.want(target, event, issue) {
                 Want::Skip => watch.skip(event),
                 want => {
                     watch.queue(event, matches!(want, Want::Recheck));
                     if let Some(pending) = watch.pending.get_mut(&event.number) {
-                        pending.revision = issue_hash(&issue.title_hash, &issue.body_hash);
+                        pending.revision = revision;
                     }
                 }
             }

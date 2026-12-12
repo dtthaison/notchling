@@ -45,6 +45,10 @@ pub trait ReproTrees: Send + Sync {
 }
 
 pub trait ReproWriter: Send + Sync {
+    fn enforced(&self) -> bool {
+        false
+    }
+
     fn write(
         &self,
         dir: &Path,
@@ -68,6 +72,10 @@ pub enum Place {
 }
 
 pub trait ReproRemote: Send + Sync {
+    fn sandbox(&self, _machine: &str) -> u32 {
+        0
+    }
+
     fn place(&self, machine: &str, request: &ReproRequest) -> Place;
     fn run(
         &self,
@@ -284,12 +292,23 @@ fn offline(machine: &str) -> String {
 }
 
 pub const OFFLINE: &str = "offline:";
+pub const MIN_SANDBOX: u32 = 1;
 
 impl Reproducer for MacReproducer {
+    fn ready(&self) -> bool {
+        self.writer.enforced()
+    }
+
     fn reproduce(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Ran, ReproError> {
+        if !self.writer.enforced() {
+            return Err(ReproError::Unavailable);
+        }
         let machine = request.on.as_str();
         if machine.is_empty() || machine == MAC {
             return self.here(request, cancel, None);
+        }
+        if self.remote.sandbox(machine) < MIN_SANDBOX {
+            return Err(ReproError::Unavailable);
         }
         match self.remote.place(machine, request) {
             Place::Outside => Err(ReproError::Unavailable),

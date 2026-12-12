@@ -286,6 +286,40 @@ fn the_writer_cannot_follow_a_tests_link() {
 }
 
 #[test]
+fn a_virtual_workspace_gets_the_test_in_a_member_package() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/*\"]\n",
+    )
+    .unwrap();
+    for (name, lib) in [("app", false), ("engine", true)] {
+        let at = dir.join("crates").join(name);
+        std::fs::create_dir_all(at.join("src")).unwrap();
+        std::fs::write(
+            at.join("Cargo.toml"),
+            format!("[package]\nname = \"demo-{name}\"\n"),
+        )
+        .unwrap();
+        if lib {
+            std::fs::write(at.join("src/lib.rs"), "").unwrap();
+        }
+    }
+    let first = r##"{"source":"#[test] fn repro_issue_9() {}"}"##;
+    install_test(dir, "repro_issue_9", first).unwrap();
+    assert!(dir.join("crates/engine/tests/repro_issue_9.rs").is_file());
+    assert!(!dir.join("tests").exists());
+    let argv = test_argv(dir, "repro_issue_9").unwrap();
+    assert!(argv.windows(2).any(|w| w == ["-p", "demo-engine"]));
+    let named = r##"{"source":"#[test] fn repro_issue_8() {}","package":"demo-app"}"##;
+    install_test(dir, "repro_issue_8", named).unwrap();
+    assert!(dir.join("crates/app/tests/repro_issue_8.rs").is_file());
+    let unknown = r##"{"source":"#[test] fn repro_issue_7() {}","package":"nothing"}"##;
+    assert!(install_test(dir, "repro_issue_7", unknown).is_err());
+}
+
+#[test]
 fn writer_has_no_write_or_shell_capability() {
     let pick = ("agy".into(), "test".into(), "high".into());
     let args = writer_args(
@@ -371,5 +405,12 @@ fn scratch_is_private_and_per_invocation() {
             one.path().metadata().unwrap().permissions().mode() & 0o777,
             0o700
         );
+    }
+}
+
+#[test]
+fn no_delegate_tool_enforces_tools_off_today() {
+    for tool in [crate::bots_review_real::TOOL, "codex", "claude"] {
+        assert!(!enforces_tools_off(tool), "{tool}");
     }
 }

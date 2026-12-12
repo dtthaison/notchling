@@ -24,9 +24,14 @@ struct Writer {
     briefs: Mutex<Vec<String>>,
     budgets: Mutex<Vec<Duration>>,
     fail: bool,
+    loose: bool,
 }
 
 impl ReproWriter for Writer {
+    fn enforced(&self) -> bool {
+        !self.loose
+    }
+
     fn write(
         &self,
         _dir: &Path,
@@ -81,9 +86,14 @@ struct Remote {
     place: Place,
     answer: Option<TestRun>,
     asked: Mutex<Vec<Vec<String>>>,
+    sandbox: u32,
 }
 
 impl ReproRemote for Remote {
+    fn sandbox(&self, _machine: &str) -> u32 {
+        self.sandbox
+    }
+
     fn place(&self, _machine: &str, _request: &ReproRequest) -> Place {
         self.place
     }
@@ -146,6 +156,7 @@ fn rig_at(
         place,
         answer,
         asked: Mutex::default(),
+        sandbox: MIN_SANDBOX,
     });
     let repro = MacReproducer::new(trees.clone(), writer.clone(), run.clone(), remote.clone())
         .with_deadline(Duration::from_secs(30));
@@ -329,6 +340,10 @@ fn the_kept_output_is_its_tail() {
 struct Panics;
 
 impl ReproWriter for Panics {
+    fn enforced(&self) -> bool {
+        true
+    }
+
     fn write(
         &self,
         _dir: &Path,
@@ -400,4 +415,46 @@ fn a_cancel_during_the_test_is_cancelled_not_a_verdict() {
     let got = repro.reproduce(&request("mac"), &CancelToken::new());
     assert_eq!(got, Err(ReproError::Cancelled));
     assert_eq!(trees.removed.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_writer_that_cannot_enforce_tools_off_writes_nothing_and_runs_nothing() {
+    let trees = Arc::new(Trees::default());
+    let writer = Arc::new(Writer {
+        loose: true,
+        ..Writer::default()
+    });
+    let run = Arc::new(Run::new(&[(TEST_FILE, 20)], TestRun::Passed));
+    let repro = MacReproducer::new(
+        trees.clone(),
+        writer.clone(),
+        run.clone(),
+        Arc::new(NoRemote),
+    );
+    assert!(!repro.ready());
+    let got = repro.reproduce(&request("mac"), &CancelToken::new());
+    assert_eq!(got, Err(ReproError::Unavailable));
+    assert_eq!(trees.made.load(Ordering::SeqCst), 0);
+    assert!(writer.briefs.lock().unwrap().is_empty());
+    assert!(run.ran.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_machine_without_a_verified_sandbox_runs_nothing_anywhere() {
+    let trees = Arc::new(Trees::default());
+    let writer = Arc::new(Writer::default());
+    let run = Arc::new(Run::new(&[(TEST_FILE, 20)], TestRun::Passed));
+    let remote = Arc::new(Remote {
+        place: Place::Machine,
+        answer: Some(TestRun::Passed),
+        asked: Mutex::default(),
+        sandbox: 0,
+    });
+    let repro = MacReproducer::new(trees.clone(), writer.clone(), run.clone(), remote.clone());
+    let got = repro.reproduce(&request("m1"), &CancelToken::new());
+    assert_eq!(got, Err(ReproError::Unavailable));
+    assert_eq!(trees.made.load(Ordering::SeqCst), 0);
+    assert!(remote.asked.lock().unwrap().is_empty());
+    assert!(writer.briefs.lock().unwrap().is_empty());
+    assert!(run.ran.lock().unwrap().is_empty());
 }
