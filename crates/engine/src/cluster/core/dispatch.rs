@@ -363,6 +363,9 @@ impl NodeCore {
         out: &mut Vec<Effect>,
     ) {
         match serde_json::from_value::<DispatchArgs>(args.clone()) {
+            Ok(a) if a.spec.args.get("nightly").is_some() => {
+                self.finish(target, Err(refusal("forbidden", "nightly_home_only")), out)
+            }
             Ok(a) => self.dispatch_here(target, a.key, a.spec, origin.tier, out),
             Err(_) => self.finish(target, Err(refusal("bad_args", "not a dispatch")), out),
         }

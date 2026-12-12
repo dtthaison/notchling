@@ -28,6 +28,8 @@ pub struct Step {
     pub layer: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout_seconds: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machines: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -244,7 +246,17 @@ fn parse_step(value: &Value, at: &str, unknown: &mut Vec<String>) -> Result<Step
                 .ok_or_else(|| format!("{at}.timeoutSeconds must be 1 to {MAX_BUDGET_SECONDS}"))?,
         ),
     };
+    let machines = match map.get("machines") {
+        None => None,
+        Some(v) => Some(
+            v.as_str()
+                .filter(|s| crate::machines::forms::name_problem(s).is_none())
+                .ok_or_else(|| format!("{at}.machines must be an OS or a machine name"))?
+                .to_owned(),
+        ),
+    };
     Ok(Step {
+        machines,
         id,
         run,
         layer,
@@ -383,7 +395,11 @@ pub fn parse(text: &str) -> Result<ChecksFile, String> {
             if parent == name {
                 return Err(format!("sets.{name} extends itself"));
             }
-            if base.extends.is_some() {
+            if base.extends.is_some()
+                && !(name == "nightly"
+                    && parent == "full"
+                    && base.extends.as_deref() == Some("fast"))
+            {
                 return Err(format!(
                     "sets.{name} extends {parent}, which extends another set; extends is one level"
                 ));
@@ -501,10 +517,16 @@ pub fn resolve(
     let mut steps = Vec::new();
     if let Some(parent) = &def.extends {
         if let Some(base) = file.sets.get(parent) {
+            if let Some(first) = base.extends.as_ref().and_then(|first| file.sets.get(first)) {
+                steps.extend(first.steps.iter().cloned());
+            }
             steps.extend(base.steps.iter().cloned());
         }
     }
     steps.extend(def.steps.iter().cloned());
+    if steps.len() > MAX_STEPS {
+        return Err(format!("sets.{name} has too many steps"));
+    }
     let mut seen = std::collections::BTreeSet::new();
     for step in &steps {
         if !seen.insert(step.id.clone()) {
@@ -530,7 +552,11 @@ pub fn resolve(
     }
     Ok(ResolvedSet {
         name: name.to_string(),
-        budget_seconds: def.budget_seconds.unwrap_or(DEFAULT_BUDGET_SECONDS),
+        budget_seconds: def.budget_seconds.unwrap_or(if name == "nightly" {
+            MAX_BUDGET_SECONDS
+        } else {
+            DEFAULT_BUDGET_SECONDS
+        }),
         steps,
         env_pass: file.env_pass.clone(),
         network: file.network,
@@ -544,6 +570,19 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn canonical_step(s: &Step) -> Value {
+    let mut step = json!({
+        "id": s.id,
+        "layer": s.layer,
+        "run": s.run,
+        "timeoutSeconds": s.timeout_seconds,
+    });
+    if let Some(machine) = &s.machines {
+        step["machines"] = json!(machine);
+    }
+    step
+}
+
 pub fn canonical(set: &ResolvedSet) -> String {
     let value = json!({
         "budgetSeconds": set.budget_seconds,
@@ -551,12 +590,7 @@ pub fn canonical(set: &ResolvedSet) -> String {
         "name": set.name,
         "network": set.network,
         "scripts": set.scripts,
-        "steps": set.steps.iter().map(|s| json!({
-            "id": s.id,
-            "layer": s.layer,
-            "run": s.run,
-            "timeoutSeconds": s.timeout_seconds,
-        })).collect::<Vec<_>>(),
+        "steps": set.steps.iter().map(canonical_step).collect::<Vec<_>>(),
         "version": 1,
         "writes": set.writes,
     });

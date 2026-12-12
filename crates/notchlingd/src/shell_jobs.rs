@@ -48,6 +48,7 @@ struct Entry {
 }
 
 struct Inner {
+    nightly: Arc<crate::checks_nightly::worker::Worker>,
     data: PathBuf,
     reporter: Arc<dyn Reporter>,
     grants: OnceLock<ShellGrants>,
@@ -267,6 +268,7 @@ impl ShellJobs {
     pub fn new(data: PathBuf, reporter: Arc<dyn Reporter>) -> Arc<ShellJobs> {
         Arc::new(ShellJobs {
             inner: Arc::new(Inner {
+                nightly: Arc::default(),
                 data,
                 reporter,
                 grants: OnceLock::new(),
@@ -309,6 +311,28 @@ impl ShellJobs {
 
     fn grace(&self) -> Duration {
         Duration::from_millis(self.inner.grace_ms.load(Ordering::SeqCst))
+    }
+
+    pub(crate) fn nightly_query(&self, owner: &str, args: &Value) -> Result<Value, ApiError> {
+        let busy = lock(&self.inner.jobs)
+            .values()
+            .any(|job| job.ended.is_none());
+        self.inner.nightly.query(owner, args, busy)
+    }
+
+    pub(crate) fn nightly_run(&self, owner: &str, args: &Value) -> Result<Value, ApiError> {
+        if lock(&self.inner.jobs)
+            .values()
+            .any(|job| job.ended.is_none())
+        {
+            return Err(failed("busy"));
+        }
+        self.inner.nightly.start(
+            owner,
+            args,
+            self.inner.data.clone(),
+            self.inner.reporter.clone(),
+        )
     }
 
     pub fn run(&self, args: &Value) -> Result<Value, ApiError> {

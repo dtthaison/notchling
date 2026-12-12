@@ -16,6 +16,7 @@ pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 pub struct ChecksOps {
     kept: Mutex<BTreeMap<String, Scorecard>>,
     pub(crate) clock: Clock,
+    pub(crate) nightly: crate::checks_nightly::Nightly,
     pub(crate) sets: crate::checks_sets::Sets,
     pub(crate) gate: crate::checks_gate::Gate,
     pub(crate) mistakes: crate::checks_mistakes::Mistakes,
@@ -46,6 +47,7 @@ impl ChecksOps {
         Arc::new_cyclic(|me| ChecksOps {
             kept: Mutex::new(BTreeMap::new()),
             clock,
+            nightly: crate::checks_nightly::Nightly::new(data_dir, home),
             sets: crate::checks_sets::Sets::new(data_dir, socket, home),
             gate: crate::checks_gate::Gate::new(data_dir),
             mistakes: crate::checks_mistakes::Mistakes::new(data_dir),
@@ -154,6 +156,8 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_SCAN | ops::CHECKS_SCORECARD | ops::CHECKS_CONFIG_GET => {
                 Some(OpSpec::AGENT_READ)
             }
+            ops::CHECKS_NIGHTLY_STATUS => Some(OpSpec::AGENT_READ),
+            ops::CHECKS_NIGHTLY_RUN_NOW | ops::CHECKS_NIGHTLY_WINDOW => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_RUN => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_GATE_STATUS => Some(OpSpec::AGENT_READ),
             ops::CHECKS_MISTAKES_LIST => Some(OpSpec::AGENT_READ),
@@ -176,6 +180,9 @@ impl OpGroup for ChecksOps {
         match op {
             ops::CHECKS_CONFIG_GET => self.config_op(args),
             ops::CHECKS_CONFIG_APPROVE => self.approve_op(caller, args),
+            ops::CHECKS_NIGHTLY_STATUS => self.nightly_status(args),
+            ops::CHECKS_NIGHTLY_RUN_NOW => self.nightly_run(caller, args),
+            ops::CHECKS_NIGHTLY_WINDOW => self.nightly_window(caller, args),
             ops::CHECKS_RUN => self.run_op(args),
             ops::CHECKS_GATE_REQUEST => self.gate_request(caller, args),
             ops::CHECKS_GATE_STATUS => self.gate_status(args),

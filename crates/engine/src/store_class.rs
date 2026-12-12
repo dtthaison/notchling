@@ -11,6 +11,8 @@ pub fn table_class(name: &str) -> Option<Class> {
         | "drafts"
         | "docs"
         | "outbox"
+        | "checks_runs"
+        | "checks_windows"
         | "asks"
         | "consents"
         | "bot_instances"

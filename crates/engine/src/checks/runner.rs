@@ -248,14 +248,26 @@ pub fn run_step(
         output_cut: cut,
     };
     let log_path = plan.temp.join(format!("step-{index}.log"));
-    let Ok(log) = std::fs::File::create(&log_path) else {
+    let Ok(mut log) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&log_path)
+    else {
         return done(Verdict::Error, None, "no output file".to_string(), false);
+    };
+    let fail = |output: String| {
+        let _ = std::fs::remove_file(&log_path);
+        done(Verdict::Error, None, output, false)
     };
     let Ok(err) = log.try_clone() else {
-        return done(Verdict::Error, None, "no output file".to_string(), false);
+        return fail("no output file".to_string());
     };
     let mut cmd = command(set, &step.run, plan, writes, env);
-    cmd.stdout(Stdio::from(log)).stderr(Stdio::from(err));
+    let Ok(out) = log.try_clone() else {
+        return fail("no output file".to_string());
+    };
+    cmd.stdout(Stdio::from(out)).stderr(Stdio::from(err));
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -263,7 +275,7 @@ pub fn run_step(
     }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => return done(Verdict::Error, None, format!("could not start: {e}"), false),
+        Err(e) => return fail(format!("could not start: {e}")),
     };
     let pid = child.id();
     let status = loop {
@@ -286,10 +298,7 @@ pub fn run_step(
     if status.is_some() {
         kill_group(pid);
     }
-    let (output, cut) = match std::fs::File::open(&log_path) {
-        Ok(mut f) => tail(&mut f),
-        Err(_) => (String::new(), false),
-    };
+    let (output, cut) = tail(&mut log);
     let _ = std::fs::remove_file(&log_path);
     match status {
         None => done(Verdict::Timeout, None, output, cut),

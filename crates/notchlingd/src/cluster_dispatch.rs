@@ -16,7 +16,8 @@ use std::time::Duration;
 
 pub const NODE_SHELL_RUN: &str = "shell.run";
 pub const NODE_DELEGATE_RUN: &str = "delegate.run";
-pub const NODE_OPS: [&str; 2] = [NODE_SHELL_RUN, NODE_DELEGATE_RUN];
+use crate::checks_nightly::worker::WORKER as NIGHTLY_WORKER;
+pub const NODE_OPS: [&str; 3] = [NODE_SHELL_RUN, NODE_DELEGATE_RUN, NIGHTLY_WORKER];
 pub const JOBS_TOPIC: &str = "jobs";
 pub const JOB_STATE: &str = "job.state";
 
@@ -333,6 +334,22 @@ impl DispatchOps {
             args
         };
         let (key, spec) = build(args, tier)?;
+        self.submit(key, spec, tier)
+    }
+
+    pub(crate) fn nightly(&self, node: &str, key: &str, task: Value) -> Result<Value, ApiError> {
+        let node = NodeId::parse(node).ok_or_else(|| bad("unknown_node"))?;
+        let spec = JobSpec {
+            node,
+            tool: Tool::Shell,
+            cwd: "/".into(),
+            args: json!({"nightly":task}),
+            secrets: Vec::new(),
+        };
+        self.submit(key.into(), spec, OriginTier::App)
+    }
+
+    fn submit(&self, key: String, spec: JobSpec, tier: OriginTier) -> Result<Value, ApiError> {
         let within = if spec.is_delegate() {
             DELEGATE_WAIT + LOCAL_WAIT
         } else if spec.secrets.is_empty() {
@@ -423,6 +440,13 @@ impl DispatchCalls {
 impl LocalCalls for DispatchCalls {
     fn call(&self, op: &str, args: &Value, origin: &Origin) -> Result<Value, ApiError> {
         match op {
+            NIGHTLY_WORKER if origin.tier != OriginTier::Node => {
+                Err(ApiError::new(ErrorCode::Forbidden, "node_only"))
+            }
+            NIGHTLY_WORKER => self.shells.nightly_query(origin.node.as_str(), args),
+            NODE_SHELL_RUN if args.get("nightly").is_some() => {
+                self.shells.nightly_run(origin.node.as_str(), args)
+            }
             NODE_SHELL_RUN => self.shells.run(args),
             ops::SHELL_STOP => self.shells.stop(args),
             NODE_DELEGATE_RUN => self.delegate(args),

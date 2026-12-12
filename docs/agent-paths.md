@@ -233,6 +233,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]` | `delivery.train.resume` (app, acts) | none | 0 1 2 3 4 |
 | `notchling delivery train ask --reason <text> [--project <owner/repo>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `delivery.train.ask` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]` | `delivery.train.log` (agent) | none | 0 1 2 3 4 |
+| `notchling checks nightly status [<path>] [--json] [--socket <path>]` | `checks.nightly.status` (agent) | none | 0 1 2 3 4 |
+| `notchling checks nightly run-now [<path>] [--json] [--socket <path>]` | `checks.nightly.run_now` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling checks nightly window <HH:MM-HH:MM> [<path>] [--json] [--socket <path>]` | `checks.nightly.window` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks scan [<path>] [--json] [--socket <path>]` | `checks.scan` (agent) | none | 0 1 2 3 4 |
 | `notchling checks scorecard [<path>] [--json] [--socket <path>]` | `checks.scorecard` (agent) | none | 0 1 2 3 4 |
 | `notchling checks config [<path>] [--json] [--socket <path>]` | `checks.config.get` (agent) | none | 0 1 2 3 4 |

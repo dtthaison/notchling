@@ -17,7 +17,7 @@ fn a_database_at_21_gets_the_skill_table_at_22() {
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("version");
-    assert_eq!(version, 22);
+    assert_eq!(version, super::SCHEMA);
     assert_eq!(shape(&old), shape(&fresh));
     old.execute(
         "INSERT INTO bot_skills (organization, bot, name, description, source, origin, sha256,
@@ -68,3 +68,6 @@ fn a_database_at_21_imports_the_skill_rows_kept_in_files() {
         .expect("count");
     assert_eq!(n, 1, "a row whose name is not a slug is not imported");
 }
+
+#[path = "store_v23_tests.rs"]
+mod store_v23_tests;
