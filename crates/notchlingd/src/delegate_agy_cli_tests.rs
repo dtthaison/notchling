@@ -683,3 +683,29 @@ fn move_updates_only_the_requested_agy_conversation_in_the_private_home() {
     assert!(!private.join("conversations/other.pb").exists());
     assert!(!private.join("brain/unrelated").exists());
 }
+
+#[test]
+fn a_busy_store_is_asked_again_until_the_claim_is_made() {
+    let mut asked = 0;
+    let mut call = |_: &str, _: Value| -> Result<Value, Failure> {
+        asked += 1;
+        Ok(if asked < 3 {
+            json!({"refused": {"code": "busy", "message": "busy", "ask": ""}})
+        } else {
+            staged_reply(Path::new("/d/home"))
+        })
+    };
+    let seat = seat(&mut call, ("2", None), &[], Duration::from_secs(5)).unwrap();
+    assert!(matches!(seat, Seat::Login(target) if target.id == "2"));
+    assert_eq!(asked, 3);
+}
+
+#[test]
+fn a_store_that_stays_busy_refuses_within_the_jobs_time() {
+    let started = std::time::Instant::now();
+    let mut call = |_: &str, _: Value| -> Result<Value, Failure> {
+        Ok(json!({"refused": {"code": "busy", "message": "busy", "ask": ""}}))
+    };
+    assert!(seat(&mut call, ("2", None), &[], Duration::from_millis(200)).is_err());
+    assert!(started.elapsed() < Duration::from_secs(5));
+}

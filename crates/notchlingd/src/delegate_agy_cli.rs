@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub(crate) const CALL: Duration = Duration::from_secs(30);
+const CLAIM_BUSY_WAIT: Duration = Duration::from_secs(10);
 const EMPTY_SETTINGS: &str = "{}\n";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -150,7 +151,18 @@ pub(crate) fn seat(
     skip: &[String],
     lease: Duration,
 ) -> Result<Seat, Failure> {
-    let reply = call(DELEGATE_AGY_ACCOUNT, ask_args(account, model, skip, lease))?;
+    let deadline = std::time::Instant::now() + lease.min(CLAIM_BUSY_WAIT);
+    let reply = loop {
+        let reply = call(DELEGATE_AGY_ACCOUNT, ask_args(account, model, skip, lease))?;
+        if reply["refused"]["code"] != "busy" || std::time::Instant::now() >= deadline {
+            break reply;
+        }
+        std::thread::park_timeout(
+            deadline
+                .saturating_duration_since(std::time::Instant::now())
+                .min(Duration::from_millis(50)),
+        );
+    };
     Ok(match target_of(&reply)? {
         Some(target) => Seat::Login(target),
         None => Seat::Active(
