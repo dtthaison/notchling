@@ -446,6 +446,10 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
                 with(json!({"number": number}), scanned, "project", "project"),
             ))
         }
+        ["verify", "settings"] => {
+            let args = with(json!({}), scanned, "project", "project");
+            Ok(Plan::Call(ops::BOTS_VERIFY_SETTINGS_GET, args))
+        }
         ["verify", n] => {
             let number = n.parse::<u64>().ok().filter(|n| *n > 0).ok_or_else(usage)?;
             Ok(Plan::Call(

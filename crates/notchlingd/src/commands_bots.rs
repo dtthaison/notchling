@@ -132,6 +132,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "bot verify settings",
+        "notchling bot verify settings [--project <p>] [--json] [--socket <path>]",
+        "the Verifier's settings for a project: whether it posts (auto, ask or off; nothing is posted yet), where it reproduces bugs (this Mac or a machine), auto-queue, its daily caps and the trusted reporters",
+        &[read("bots.verify.settings.get")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
         "bot verdicts",
         "notchling bot verdicts [--project <p>] [--limit <n>] [--json] [--socket <path>]",
         "what the Verifier decided about the latest issues, newest first: class, outcome, the evidence it found (model text), the duplicate it named and the details it found missing",

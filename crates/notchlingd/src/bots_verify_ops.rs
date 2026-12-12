@@ -43,6 +43,28 @@ impl VerifyOps {
         Ok(json!({"project": target.project, "number": number, "state": "working"}))
     }
 
+    fn settings(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let target = self
+            .verifier
+            .pick(text_of(args, "project"))
+            .map_err(refusal)?;
+        self.bots.visible(caller, &target.project)?;
+        let settings = self
+            .bots
+            .store
+            .verify_settings(&target.project)
+            .map_err(store_error)?;
+        Ok(json!({
+            "project": target.project,
+            "repo": target.repo.full(),
+            "post": settings.post.as_str(),
+            "reproduceOn": settings.reproduce_on,
+            "autoQueue": settings.auto_queue,
+            "caps": settings.all_caps(),
+            "trusted": settings.trusted,
+        }))
+    }
+
     fn verdicts(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let limit = match args.get("limit") {
             None | Some(Value::Null) => LIMIT_DEFAULT,
@@ -133,6 +155,7 @@ impl OpGroup for VerifyOps {
         match op {
             ops::BOTS_VERIFY => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_VERDICTS => Some(OpSpec::AGENT_READ),
+            ops::BOTS_VERIFY_SETTINGS_GET => Some(OpSpec::AGENT_READ),
             _ => None,
         }
     }
@@ -141,6 +164,7 @@ impl OpGroup for VerifyOps {
         match op {
             ops::BOTS_VERIFY => self.verify(caller, args),
             ops::BOTS_VERDICTS => self.verdicts(caller, args),
+            ops::BOTS_VERIFY_SETTINGS_GET => self.settings(caller, args),
             _ => Err(ApiError::bad_request("Unknown op.")),
         }
     }

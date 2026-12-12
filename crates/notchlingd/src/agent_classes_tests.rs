@@ -157,6 +157,7 @@ const READS: &[&str] = &[
     ops::DELIVERY_TRAIN_LOG,
     ops::DELIVERY_GATE_STATUS,
     ops::BOTS_VERDICTS,
+    ops::BOTS_VERIFY_SETTINGS_GET,
     ops::PROJECTS_LIST,
     ops::PROJECTS_GET,
     ops::WORK_LIST,
