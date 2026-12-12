@@ -258,3 +258,10 @@ inbox-bots-plan-settings-unsafe = The Planner cannot start because { $file } set
 inbox-bots-plan-question-title = The Planner has a question about an issue in { $project }
 # The line under that title: what to do.
 inbox-bots-plan-question-detail = Open the item in Bots, read the question and answer it with a note.
+
+inbox-nightly-title = Nightly checks · { $organization }
+inbox-nightly-summary = { $repo } · Jobs { NUMBER($jobs) } · Failed { NUMBER($failed) } · Surviving mutants { NUMBER($missed) } · Fuzz crashes { NUMBER($crashes) }
+inbox-nightly-window-title = Change the Nightly Window?
+inbox-nightly-window-detail = Run checks for { $project } from { $start } to { $end } in each machine’s local time, only when idle and on power.
+inbox-nightly-apply = Change Window
+inbox-nightly-scope = { $project } · { $org } · { $repo } · nightly on cluster machines from the default branch

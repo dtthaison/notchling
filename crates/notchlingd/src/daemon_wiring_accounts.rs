@@ -46,7 +46,7 @@ impl Ops {
 }
 
 impl Wired {
-    pub(super) fn cluster_asks_for(
+    pub(crate) fn cluster_asks_for(
         &self,
         layout: &Layout,
     ) -> Arc<crate::cluster_asks::ClusterAsks> {

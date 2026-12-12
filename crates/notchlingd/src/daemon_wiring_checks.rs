@@ -14,6 +14,19 @@ impl Wired {
             peer: Arc::new(move |pid, session| peer.started_by_session(pid, session)),
         });
         checks.link_inbox(self.inbox.clone());
+        if !layout.fixture {
+            let cluster = self.switches.cluster.clone();
+            let acting = self.acting.clone();
+            checks.link_nightly(crate::checks_nightly::Runtime {
+                enabled: Arc::new(move || cluster.is_on() && acting.is_on()),
+                http: Arc::new(notchling_engine::providers::http_real::TlsHttp),
+                fleet: Arc::new(crate::checks_nightly::remote::Live {
+                    admin: self.cluster_asks_for(layout).admin.clone(),
+                    dispatch: self.cluster.dispatch.clone(),
+                    peers: self.cluster.check_peers.clone(),
+                }),
+            });
+        }
         checks.link_claude_settings(layout.claude_dir.join("settings.json"));
         checks.link_tree(std::sync::Arc::new(crate::checks_gate_run::git_tree));
         checks.link_board(self.bridge.gate_board());

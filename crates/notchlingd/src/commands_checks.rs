@@ -1,6 +1,9 @@
 use crate::commands::{acts, app, read, row, waits, Row, ACT_EXITS, READ_EXITS};
 
 pub const ROWS: &[Row] = &[
+    row("checks nightly status","notchling checks nightly status [<path>] [--json] [--socket <path>]","show the nightly window, eligible machines and recent results for this project",&[read("checks.nightly.status")],"none",true,READ_EXITS,"notchling"),
+    row("checks nightly run-now","notchling checks nightly run-now [<path>] [--json] [--socket <path>]","start approved nightly checks on idle machines on power in this organization, even outside the window",&[acts("checks.nightly.run_now")],"none",true,ACT_EXITS,"notchling"),
+    row("checks nightly window","notchling checks nightly window <HH:MM-HH:MM> [<path>] [--json] [--socket <path>]","set the nightly window in worker local time after the user agrees in the Inbox",&[acts("checks.nightly.window")],"request",true,ACT_EXITS,"notchling"),
     row(
         "checks scan",
         "notchling checks scan [<path>] [--json] [--socket <path>]",

@@ -381,6 +381,9 @@ pub mod ops {
     pub const CHECKS_MISTAKES_PROPOSE: &str = "checks.mistakes.propose";
     pub const CHECKS_MISTAKES_RECORD: &str = "checks.mistakes.record";
     pub const CHECKS_MISTAKES_ANSWER: &str = "checks.mistakes.answer";
+    pub const CHECKS_NIGHTLY_STATUS: &str = "checks.nightly.status";
+    pub const CHECKS_NIGHTLY_RUN_NOW: &str = "checks.nightly.run_now";
+    pub const CHECKS_NIGHTLY_WINDOW: &str = "checks.nightly.window";
     pub const CHECKS_EVALS_LIST: &str = "checks.evals.list";
     pub const CHECKS_EVALS_RUN: &str = "checks.evals.run";
     pub const CHECKS_UPGRADES_LIST: &str = "checks.upgrades.list";

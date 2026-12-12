@@ -99,7 +99,7 @@ fn a_database_at_17_gets_the_issue_tables_at_18() {
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("version");
-    assert_eq!(version, 22);
+    assert_eq!(version, super::SCHEMA);
     assert_eq!(shape(&old), shape(&fresh));
     assert_eq!(
         names(&old, "index", "sqlite_autoindex_%"),

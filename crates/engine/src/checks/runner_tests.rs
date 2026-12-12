@@ -21,6 +21,7 @@ fn set(steps: &[(&str, &[&str], Option<u64>)], budget: u64, network: bool) -> Re
             .map(|(id, run, t)| Step {
                 id: id.to_string(),
                 run: run.iter().map(|a| a.to_string()).collect(),
+                machines: None,
                 layer: None,
                 timeout_seconds: *t,
             })
@@ -393,4 +394,18 @@ fn a_secret_name_is_never_passed_even_if_listed() {
         !out.contains("NOTCHLING_SOCKET") && !out.contains("GH_TOKEN"),
         "{out}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_step_cannot_redirect_a_later_output_file() {
+    let dir = temp("log-link");
+    let target = dir.join("target");
+    std::fs::write(&target, "unchanged").unwrap();
+    let plan = plan(&dir, false);
+    std::os::unix::fs::symlink(&target, plan.temp.join("step-0.log")).unwrap();
+    let set = set(&[("echo", &["/bin/echo", "data"], Some(2))], 3, false);
+    let result = run_set(&set, &plan, &|_| None, &|| Ok(()));
+    assert_eq!(result.verdict, Verdict::Error);
+    assert_eq!(std::fs::read_to_string(target).unwrap(), "unchanged");
 }

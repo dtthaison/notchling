@@ -122,6 +122,7 @@ pub const RULES: &[Rule] = &[
     home_app("agy.open"),
     home_node_id("agy.send"),
     home_app_id("agy.send"),
+    home_node("check.nightly"),
     home_node("shell.run"),
     home_app("shell.run"),
     home_node_id("shell.stop"),

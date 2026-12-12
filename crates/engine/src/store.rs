@@ -8,7 +8,7 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 22;
+const SCHEMA: i64 = 23;
 
 #[path = "store_repair.rs"]
 mod repair;
@@ -449,8 +449,7 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              organization TEXT NOT NULL, node TEXT NOT NULL, kind TEXT NOT NULL,
              at_once INTEGER NOT NULL DEFAULT 1, set_ms INTEGER NOT NULL,
              PRIMARY KEY (organization, node, kind));
-         CREATE TABLE IF NOT EXISTS work_requests (
-             caller TEXT NOT NULL,
+         CREATE TABLE IF NOT EXISTS work_requests (caller TEXT NOT NULL,
              op TEXT NOT NULL,
              key TEXT NOT NULL,
              args_sha TEXT NOT NULL,
@@ -459,7 +458,8 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              PRIMARY KEY (caller, op, key));",
         )
     })?;
-    let finished = add_missing_columns(db)
+    let finished = crate::checks::nightly::create_tables(db)
+        .and_then(|()| add_missing_columns(db))
         .and_then(|()| if version < 16 { backfill(db) } else { Ok(()) })
         .and_then(|()| repair::personal_bots(db, version))
         .and_then(|()| repair::skill_rows(db, version))
