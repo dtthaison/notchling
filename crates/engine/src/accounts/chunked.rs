@@ -160,16 +160,28 @@ fn write_parts(
         if chunks.len() > MAX_PARTS {
             return Err(KeychainError::TooLong);
         }
-        for (i, chunk) in chunks.iter().enumerate() {
-            items.put(
-                service,
-                &part_name(account, start + i),
-                &STANDARD.encode(chunk),
-            )?;
-        }
         let prefix = if alternate { ALTERNATE } else { HEADER };
         let header = format!("{prefix}{}:{}", chunks.len(), sha_hex(value.as_bytes()));
-        items.put(service, account, &header)?;
+        let written = chunks
+            .iter()
+            .enumerate()
+            .try_for_each(|(i, chunk)| {
+                items.put(
+                    service,
+                    &part_name(account, start + i),
+                    &STANDARD.encode(chunk),
+                )
+            })
+            .and_then(|()| items.put(service, account, &header));
+        if let Err(e) = written {
+            if start != old {
+                remove_parts(items, service, account, start, 0, 0);
+            }
+            return Err(e);
+        }
+        if start != old {
+            remove_parts(items, service, account, start, chunks.len(), 0);
+        }
         chunks.len()
     };
     if read(items, service, account)?.as_deref() != Some(value) {
