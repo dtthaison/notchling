@@ -1,4 +1,3 @@
-use crate::bots_loop::Sweep;
 pub use crate::bots_merge::{Clock, Spawn};
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::{Delegate, Pick};
@@ -21,15 +20,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 pub const BOT: &str = "verifier";
-pub const EVERY_MS: i64 = 600_000;
-pub const PER_SWEEP: usize = 3;
-pub const RETRY_FAILED_MS: i64 = 3_600_000;
 pub const CLOSED_WINDOW_SECS: u64 = 90 * 86_400;
 pub const DETAIL_CHARS: usize = 300;
 pub const TEST_CHARS: usize = 120;
 const GOALS_FILE: &str = "docs/goals.md";
 const OFF: &str = "off";
-const FAILED: &str = "failed";
 const NO_PICK: &str = "no_model";
 const JUDGE_FAILED: &str = "judge_failed";
 const UNPARSABLE: &str = "unparsable";
@@ -655,10 +650,12 @@ impl Verifier {
             p.updated_at = issue.updated_at.clone();
             p.recheck
         } else {
-            self.store
-                .verdict(&repo, number)
-                .map_err(|_| Refusal::Busy)?
-                .is_some()
+            ask.is_none()
+                && self
+                    .store
+                    .verdict(&repo, number)
+                    .map_err(|_| Refusal::Busy)?
+                    .is_some()
         };
         if recheck
             && !reserved
@@ -729,62 +726,6 @@ impl Verifier {
         }));
         Ok(())
     }
-
-    fn due(&self, target: &Target, now_ms: i64) -> Vec<u64> {
-        let Ok(states) = self.store.verdict_states(&target.repo.full()) else {
-            return Vec::new();
-        };
-        let Some(open) = self
-            .github
-            .open_issues(&target.repo, None)
-            .ok()
-            .and_then(|page| page.fresh())
-        else {
-            return Vec::new();
-        };
-        let mut numbers: Vec<u64> = open
-            .iter()
-            .filter(|issue| !issue.is_pull_request)
-            .map(|issue| issue.number)
-            .filter(
-                |number| match states.iter().find(|(seen, _, _)| seen == number) {
-                    None => true,
-                    Some((_, outcome, at)) => {
-                        outcome == FAILED && now_ms.saturating_sub(*at) >= RETRY_FAILED_MS
-                    }
-                },
-            )
-            .collect();
-        numbers.sort_unstable();
-        numbers.dedup();
-        numbers
-    }
-
-    fn sweep_project(&self, target: &Target, now_ms: i64) {
-        let mut claimed = Vec::new();
-        for number in self.due(target, now_ms) {
-            if claimed.len() >= PER_SWEEP {
-                break;
-            }
-            if self.claim(target, number) {
-                claimed.push(Hold::new(self.me.clone(), &target.repo, number));
-            }
-        }
-        if claimed.is_empty() {
-            return;
-        }
-        let me = self.me.clone();
-        let target = target.clone();
-        (self.spawn)(Box::new(move || {
-            let Some(verifier) = me.upgrade() else {
-                return;
-            };
-            for hold in claimed {
-                let _ = verifier.verify_one(&target, hold.number);
-                drop(hold);
-            }
-        }));
-    }
 }
 
 struct Hold {
@@ -815,18 +756,6 @@ fn goals_of(root: &str) -> Option<String> {
     let text = std::fs::read_to_string(Path::new(root).join(GOALS_FILE)).ok()?;
     let goals: String = text.chars().take(GOALS_CHARS).collect();
     (!goals.trim().is_empty()).then_some(goals)
-}
-
-impl Sweep for Verifier {
-    fn sweep(&self, now_ms: i64) {
-        for target in self.targets() {
-            self.sweep_project(&target, now_ms);
-        }
-    }
-
-    fn every_ms(&self) -> i64 {
-        EVERY_MS
-    }
 }
 
 #[cfg(test)]
