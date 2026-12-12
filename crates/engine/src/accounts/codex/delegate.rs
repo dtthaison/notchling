@@ -13,9 +13,31 @@ pub fn home(state: &Path, account: &str) -> Option<PathBuf> {
     crate::delegate::quota_switch::seat_dir(state, Tool::Codex, account)
 }
 
-pub fn request(dir: &Path, finish: bool) -> bool {
+pub fn request(dir: &Path, finish: bool, nonce: &str) -> bool {
     let action = if finish { "finish" } else { "prepare" };
-    write_private_no_follow(&dir.join("delegate.request"), action.as_bytes()).is_ok()
+    write_private_no_follow(
+        &dir.join("delegate.request"),
+        format!("{action}:{nonce}").as_bytes(),
+    )
+    .is_ok()
+}
+
+const SEAT_FILES: [&str; 4] = ["auth.json", "login.sha256", "delegate.run", "login.id"];
+
+enum Rotation {
+    Unusable,
+    Keychain,
+}
+
+fn remove_seat_files(dir: &Path) -> Option<()> {
+    for name in SEAT_FILES {
+        if let Err(e) = fs::remove_file(dir.join(name)) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return None;
+            }
+        }
+    }
+    Some(())
 }
 
 fn read_file(path: &Path) -> Option<Vec<u8>> {
@@ -56,10 +78,85 @@ fn renewed(before: &[u8], after: &[u8]) -> Option<bool> {
 }
 
 impl CodexStore {
-    pub fn delegate_request(&self, id: &str, account: &str, action: &str) -> Option<()> {
+    fn seat_root(&self) -> PathBuf {
+        self.paths.state_dir.join(format!("{}-delegates", Tool::Codex.raw()))
+    }
+
+    fn seat_dirs(&self) -> Vec<PathBuf> {
+        fs::read_dir(self.seat_root())
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .filter(|path| fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub(super) fn seats_of(&self, id: &str) -> Vec<PathBuf> {
+        self.seat_dirs()
+            .into_iter()
+            .filter(|dir| {
+                read_file(&dir.join("login.id")).as_deref() == Some(id.as_bytes())
+                    || read_file(&auth_path(dir))
+                        .and_then(|auth| login::identity(&auth))
+                        .is_some_and(|who| who.id == id)
+            })
+            .collect()
+    }
+
+    pub(super) fn hold_seats(&self, id: &str) -> Result<Vec<fs::File>, ()> {
+        let mut held = Vec::new();
+        for dir in self.seats_of(id) {
+            let gate = try_gate(&dir, Tool::Codex, true).map_err(|_| ())?;
+            self.recover_seat(&dir).ok_or(())?;
+            held.push(gate);
+        }
+        Ok(held)
+    }
+
+    pub(super) fn sweep_seats(&self) {
+        for dir in self.seat_dirs() {
+            if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
+                let _ = self.recover_seat(&dir);
+            }
+        }
+    }
+
+    pub(super) fn forget_seats(&self, id: &str) {
+        for dir in self.seats_of(id) {
+            if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
+                let _ = remove_seat_files(&dir);
+            }
+        }
+    }
+
+    fn recover_seat(&self, dir: &Path) -> Option<()> {
+        let Some(after) = read_file(&auth_path(dir)) else {
+            return remove_seat_files(dir);
+        };
+        let id = read_file(&dir.join("login.id"))
+            .and_then(|id| String::from_utf8(id).ok())
+            .or_else(|| login::identity(&after).map(|who| who.id))?;
+        if let Some(saved) = self.saved(&id) {
+            if read_file(&dir.join("login.sha256")).as_deref()
+                == Some(Sha256::digest(&saved).as_slice())
+            {
+                if let Err(Rotation::Keychain) = self.save_rotation(&id, dir, saved) {
+                    return None;
+                }
+            }
+        }
+        remove_seat_files(dir)
+    }
+
+    pub fn delegate_request(&self, id: &str, account: &str, action: &str, nonce: &str) -> Option<()> {
+        let _op = lock(&self.op);
         let dir = home(&self.paths.state_dir, account)?;
         let request = dir.join("delegate.request");
-        if read_file(&request)? != action.as_bytes()
+        if nonce.is_empty()
+            || read_file(&request)? != format!("{action}:{nonce}").as_bytes()
             || !matches!(
                 try_gate(&dir, Tool::Codex, true),
                 Err(fs::TryLockError::WouldBlock)
@@ -69,21 +166,39 @@ impl CodexStore {
         }
         fs::remove_file(request).ok()?;
         match action {
-            "prepare" => self.prepare_delegate(id, account),
-            "finish" => self.finish_delegate(id, account),
+            "prepare" => self.prepare_locked(id, &dir, nonce),
+            "finish" => {
+                let saved = self.finish_locked(id, &dir, nonce)?;
+                drop(_op);
+                self.read_usage(id, &saved, self.now());
+                Some(())
+            }
             _ => None,
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn prepare_delegate(&self, id: &str, account: &str) -> Option<()> {
         let _op = lock(&self.op);
+        self.prepare_locked(id, &home(&self.paths.state_dir, account)?, "test")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn finish_delegate(&self, id: &str, account: &str) -> Option<()> {
+        let op = lock(&self.op);
+        let saved = self.finish_locked(id, &home(&self.paths.state_dir, account)?, "test")?;
+        drop(op);
+        self.read_usage(id, &saved, self.now());
+        Some(())
+    }
+
+    fn prepare_locked(&self, id: &str, dir: &Path, nonce: &str) -> Option<()> {
         let shared = &self.paths.home;
         if lock(&self.inner).active.as_deref() == Some(id)
             || login::identity(&fs::read(auth_path(shared)).ok()?)?.id == id
         {
             return None;
         }
-        let dir = home(&self.paths.state_dir, account)?;
         if dir.canonicalize().ok()? == shared.canonicalize().ok()? {
             return None;
         }
@@ -91,50 +206,61 @@ impl CodexStore {
         if login::identity(&saved)?.id != id {
             return None;
         }
+        write_private_no_follow(&dir.join("delegate.run"), nonce.as_bytes()).ok()?;
+        write_private_no_follow(&dir.join("login.id"), id.as_bytes()).ok()?;
         let marker = dir.join("login.sha256");
         if read_file(&marker).as_deref() == Some(Sha256::digest(&saved).as_slice()) {
-            saved = self.save_rotation(id, &dir, saved)?;
+            match self.save_rotation(id, dir, saved.clone()) {
+                Ok(after) => saved = after,
+                Err(Rotation::Unusable) => {}
+                Err(Rotation::Keychain) => return None,
+            }
         }
-        copy_settings(shared, &dir)?;
-        write_private_no_follow(&auth_path(&dir), &saved).ok()?;
+        copy_settings(shared, dir)?;
+        write_private_no_follow(&auth_path(dir), &saved).ok()?;
         write_private_no_follow(&marker, &Sha256::digest(&saved)).ok()?;
         Some(())
     }
 
-    pub(crate) fn finish_delegate(&self, id: &str, account: &str) -> Option<()> {
-        let _op = lock(&self.op);
-        let dir = home(&self.paths.state_dir, account)?;
+    fn finish_locked(&self, id: &str, dir: &Path, nonce: &str) -> Option<Vec<u8>> {
+        if read_file(&dir.join("delegate.run"))? != nonce.as_bytes() {
+            return None;
+        }
         let saved = self.saved(id)?;
         let marker = dir.join("login.sha256");
         if read_file(&marker)? != Sha256::digest(&saved).as_slice() {
             return None;
         }
-        let saved = self.save_rotation(id, &dir, saved)?;
-        fs::remove_file(marker).ok()?;
-        fs::remove_file(auth_path(&dir)).ok()?;
-        drop(_op);
-        self.read_usage(id, &saved, self.now());
-        Some(())
+        let saved = match self.save_rotation(id, dir, saved) {
+            Ok(saved) => saved,
+            Err(Rotation::Keychain) => return None,
+            Err(Rotation::Unusable) => {
+                remove_seat_files(dir)?;
+                return None;
+            }
+        };
+        remove_seat_files(dir)?;
+        Some(saved)
     }
 
-    fn save_rotation(&self, id: &str, dir: &Path, saved: Vec<u8>) -> Option<Vec<u8>> {
-        let after = read_file(&auth_path(dir))?;
+    fn save_rotation(&self, id: &str, dir: &Path, saved: Vec<u8>) -> Result<Vec<u8>, Rotation> {
+        let after = read_file(&auth_path(dir)).ok_or(Rotation::Unusable)?;
         if saved == after {
-            return Some(saved);
+            return Ok(saved);
         }
-        if login::identity(&after)?.id != id {
-            return None;
+        if login::identity(&after).is_none_or(|who| who.id != id) {
+            return Err(Rotation::Unusable);
         }
-        if !renewed(&saved, &after)? {
-            return Some(saved);
+        if !renewed(&saved, &after).ok_or(Rotation::Unusable)? {
+            return Ok(saved);
         }
         rotate_codex(
             &Plain(self.deps.keychain.as_ref()),
             id,
             &STANDARD.encode(&after),
         )
-        .ok()?;
+        .map_err(|_| Rotation::Keychain)?;
         lock(&self.inner).fetched.remove(id);
-        Some(after)
+        Ok(after)
     }
 }

@@ -418,6 +418,7 @@ impl AccountProvider for CodexStore {
 
     fn sync(&self, force: bool) {
         let _op = lock(&self.op);
+        self.sweep_seats();
         self.capture();
         self.read_limits(force);
         self.write_quota();
@@ -537,6 +538,7 @@ impl AccountProvider for CodexStore {
 
     fn remove(&self, id: &str) {
         let _op = lock(&self.op);
+        self.forget_seats(id);
         let _ = chunked::delete(&Plain(self.deps.keychain.as_ref()), SERVICE, id);
         let mut inner = lock(&self.inner);
         inner.accounts.retain(|a| a.id != id);
@@ -564,6 +566,11 @@ impl AccountProvider for CodexStore {
 
 impl CodexStore {
     fn switch_locked(&self, id: &str) -> Result<(), AccountError> {
+        let _seats = self.hold_seats(id).map_err(|()| {
+            AccountError::new(
+                "A delegated run is using this account's login, so the account wasn't changed. Try again when it ends.",
+            )
+        })?;
         self.capture();
         self.live_is_saved()?;
         let login = self

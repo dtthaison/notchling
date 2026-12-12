@@ -267,3 +267,91 @@ fn move_updates_the_private_codex_seats_usage_even_without_rotation() {
     assert_eq!(rig.store.usage_report(id).unwrap().bars()[0].percent, 27.0);
     assert!(rig.store.usage_report("user-1:ws-1").is_none());
 }
+
+fn seated(tag: &str) -> (Rig, &'static str, Vec<u8>, PathBuf) {
+    let rig = rig(tag);
+    let id = "other:ws";
+    let old = big_login_for("other", "ws", "rt-old", 4000);
+    rig.live(&big_login_for("user-1", "ws-1", "rt-a", 4000));
+    save_split(&rig, id, &old);
+    rig.store.prepare_delegate(id, "second").unwrap();
+    let dir = super::store::delegate::home(&rig.root.join("state"), "second").unwrap();
+    (rig, id, old, dir)
+}
+
+#[test]
+fn a_late_request_from_another_run_never_touches_the_seat() {
+    use super::store::delegate::request;
+    use crate::delegate::options::Tool;
+    use crate::delegate::quota_switch::try_gate;
+    let (rig, id, old, dir) = seated("delegate-nonce");
+    rig.store.finish_delegate(id, "second").unwrap();
+    let _gate = try_gate(&dir, Tool::Codex, true).unwrap();
+    assert!(request(&dir, false, "b"));
+    assert!(rig
+        .store
+        .delegate_request(id, "second", "prepare", "a")
+        .is_none());
+    rig.store
+        .delegate_request(id, "second", "prepare", "b")
+        .unwrap();
+    assert!(request(&dir, true, "a"));
+    assert!(rig
+        .store
+        .delegate_request(id, "second", "finish", "a")
+        .is_none());
+    assert!(std::fs::read(dir.join("auth.json")).unwrap() == old);
+    assert!(request(&dir, true, "b"));
+    rig.store
+        .delegate_request(id, "second", "finish", "b")
+        .unwrap();
+    assert!(!dir.join("auth.json").exists());
+}
+
+#[test]
+fn prepare_replaces_an_unusable_private_login() {
+    let (rig, id, old, dir) = seated("delegate-heal");
+    let other = big_login_for("user-1", "ws-1", "rt-x", 4000);
+    for broken in [b"not json".as_slice(), other.as_slice()] {
+        std::fs::write(dir.join("auth.json"), broken).unwrap();
+        rig.store.prepare_delegate(id, "second").unwrap();
+        assert!(std::fs::read(dir.join("auth.json")).unwrap() == old);
+        assert!(saved_copy(&rig, id).as_deref() == Some(old.as_slice()));
+    }
+    std::fs::remove_file(dir.join("auth.json")).unwrap();
+    rig.store.prepare_delegate(id, "second").unwrap();
+    assert!(std::fs::read(dir.join("auth.json")).unwrap() == old);
+}
+
+#[test]
+fn a_leftover_seat_is_saved_back_then_removed_and_removing_the_account_clears_it() {
+    let (rig, id, _, dir) = seated("delegate-sweep");
+    let renewed = big_login_for("other", "ws", "rt-new", 4000);
+    std::fs::write(dir.join("auth.json"), &renewed).unwrap();
+    rig.store.sync(true);
+    assert!(saved_copy(&rig, id).as_deref() == Some(renewed.as_slice()));
+    assert!(!dir.join("auth.json").exists());
+    assert!(!dir.join("login.sha256").exists());
+    rig.store.prepare_delegate(id, "second").unwrap();
+    rig.store.remove(id);
+    assert!(!dir.join("auth.json").exists());
+}
+
+#[test]
+fn the_shared_login_never_moves_to_a_login_a_seat_holds() {
+    use crate::delegate::options::Tool;
+    use crate::delegate::quota_switch::try_gate;
+    let (rig, id, _, dir) = seated("delegate-switch");
+    let live = std::fs::read(rig.auth()).unwrap();
+    let gate = try_gate(&dir, Tool::Codex, true).unwrap();
+    assert!(rig.store.switch_to(id).is_err());
+    assert!(std::fs::read(rig.auth()).unwrap() == live);
+    drop(gate);
+    let renewed = big_login_for("other", "ws", "rt-new", 4000);
+    std::fs::write(dir.join("auth.json"), &renewed).unwrap();
+    rig.store.switch_to(id).unwrap();
+    assert!(std::fs::read(rig.auth()).unwrap() == renewed);
+    assert!(saved_copy(&rig, id).as_deref() == Some(renewed.as_slice()));
+    assert!(!dir.join("auth.json").exists());
+    assert!(rig.store.prepare_delegate(id, "second").is_none());
+}

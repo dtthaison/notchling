@@ -8,7 +8,9 @@ use notchling_locale::delegate as words;
 use notchling_platform::files::{ensure_private_dir, write_private_no_follow};
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NONCE: AtomicU64 = AtomicU64::new(0);
 use std::time::{Duration, Instant};
 
 fn copy_session(shared: &Path, private: &Path, id: &str) -> Option<()> {
@@ -48,7 +50,25 @@ pub(super) fn run(
     let Some(switch) = &deps.quota_switch else {
         return failure();
     };
-    if !request(dir, false) || !switch.codex_home(account, false, deadline) {
+    let nonce = format!(
+        "{:x}-{:x}-{:x}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+        NONCE.fetch_add(1, Ordering::SeqCst)
+    );
+    let finish = || {
+        request(dir, true, &nonce)
+            && switch.codex_home(
+                account,
+                true,
+                &nonce,
+                Instant::now() + Duration::from_secs(30),
+            )
+    };
+    if !request(dir, false, &nonce) || !switch.codex_home(account, false, &nonce, deadline) {
+        finish();
         return failure();
     }
     let mut next = options.clone();
@@ -67,9 +87,7 @@ pub(super) fn run(
     } else {
         codex_run::run_in(&next, deps, Some(dir))
     };
-    if !request(dir, true)
-        || !switch.codex_home(account, true, Instant::now() + Duration::from_secs(30))
-    {
+    if !finish() {
         out.error = Some(words::codex_save_failed(account));
         out.code = Some("login_save_failed".into());
     }

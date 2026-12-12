@@ -136,7 +136,7 @@ pub trait QuotaSwitch: Send + Sync {
 
     fn agy_reading(&self, _id: &str, _claim: &str, _left: std::time::Duration) {}
 
-    fn codex_home(&self, _account: &str, _finish: bool, _deadline: Instant) -> bool {
+    fn codex_home(&self, _account: &str, _finish: bool, _nonce: &str, _deadline: Instant) -> bool {
         false
     }
 

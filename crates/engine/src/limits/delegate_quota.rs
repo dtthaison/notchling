@@ -24,6 +24,26 @@ pub struct Entry {
     pub unsaid: bool,
 }
 
+pub fn cleared_by_reading(
+    tool: Tool,
+    report: Option<&super::report::UsageReport>,
+    hit: &ModelQuota,
+    now: f64,
+) -> bool {
+    let Some(report) = report.filter(|_| tool == Tool::Codex) else {
+        return false;
+    };
+    let mut live = report
+        .bars()
+        .filter(|bar| bar.resets_at.is_none_or(|at| at > now))
+        .peekable();
+    hit.out.resets_at.is_none()
+        && hit.recorded_at.is_none_or(|at| at < report.fetched)
+        && now - report.fetched <= crate::delegate::quota::FRESH_AGE_SECS
+        && live.peek().is_some()
+        && live.all(|bar| bar.percent < crate::delegate::pool::FULL_AT)
+}
+
 pub fn show_hits(
     report: &mut Option<super::report::UsageReport>,
     hits: &[Entry],
@@ -33,10 +53,12 @@ pub fn show_hits(
 ) {
     use super::report::{Bar, BarKind, Group, UsageReport};
     use crate::delegate::quota::pool_matches;
-    for hit in hits
-        .iter()
-        .filter(|h| h.account == account && h.quota.expires_at > now)
-    {
+    let reading = report.clone();
+    for hit in hits.iter().filter(|h| {
+        h.account == account
+            && h.quota.expires_at > now
+            && !cleared_by_reading(tool, reading.as_ref(), &h.quota, now)
+    }) {
         let report = report.get_or_insert_with(|| UsageReport {
             groups: Vec::new(),
             fetched: hit.at,

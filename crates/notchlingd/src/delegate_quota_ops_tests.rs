@@ -370,11 +370,12 @@ fn codex_home_requires_the_matching_scope_switch_and_locked_request() {
     let account = &rows.iter().find(|r| !r.active).unwrap().id;
     assert!(account.starts_with("acct-"));
     let dir = home(&state, account).unwrap();
-    let call = |scope: &str, action: &str| {
+    let call_as = |scope: &str, action: &str, nonce: &str| {
         ops.call(
             DELEGATE_QUOTA,
             &json!({
-                "tool": "codex", "scope": scope, "account": account, "codexHome": action
+                "tool": "codex", "scope": scope, "account": account, "codexHome": action,
+                "nonce": nonce
             }),
             &flag,
             &config,
@@ -382,8 +383,9 @@ fn codex_home_requires_the_matching_scope_switch_and_locked_request() {
         )
         .unwrap()
     };
+    let call = |scope: &str, action: &str| call_as(scope, action, "n1");
     let denied = json!({"ok":false});
-    assert!(request(&dir, false));
+    assert!(request(&dir, false, "n1"));
     assert_eq!(call(&scope, "prepare"), denied);
     config.set_mode(&CODEX, LimitMode::NotifyAndSwitch).unwrap();
     assert_eq!(call(&scope, "prepare"), denied);
@@ -396,7 +398,10 @@ fn codex_home_requires_the_matching_scope_switch_and_locked_request() {
     assert_eq!(call(&scope, "prepare"), json!({"ok":true}));
     assert!(fs::read(dir.join("auth.json")).unwrap() == second);
     assert_eq!(call(&scope, "finish"), denied);
-    assert!(request(&dir, true));
+    assert!(request(&dir, true, "late"));
+    assert_eq!(call_as(&scope, "finish", "late"), denied);
+    assert!(dir.join("auth.json").exists());
+    assert!(request(&dir, true, "n1"));
     assert_eq!(call(&scope, "finish"), json!({"ok":true}));
     assert!(!dir.join("auth.json").exists());
     assert!(fs::read(shared.join("auth.json")).unwrap() == first);

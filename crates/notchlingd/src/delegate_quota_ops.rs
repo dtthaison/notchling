@@ -194,17 +194,14 @@ impl QuotaOps {
                                 .bars
                                 .retain(|bar| bar.resets_at.is_none_or(|at| at > now));
                         }
-                        if !reached
-                            && now - report.fetched
-                                <= notchling_engine::delegate::quota::FRESH_AGE_SECS
-                            && report.bars().next().is_some()
-                            && report
-                                .bars()
-                                .all(|bar| bar.percent < notchling_engine::delegate::pool::FULL_AT)
-                        {
+                        if !reached {
                             hits.retain(|hit| {
-                                hit.out.resets_at.is_some()
-                                    || hit.recorded_at.is_some_and(|at| at >= report.fetched)
+                                !notchling_engine::limits::delegate_quota::cleared_by_reading(
+                                    tool,
+                                    Some(report),
+                                    hit,
+                                    now,
+                                )
                             });
                         }
                     }
@@ -375,7 +372,12 @@ impl QuotaOps {
                         }
                     }
                     let ok = store
-                        .delegate_request(&account.id, public, action)
+                        .delegate_request(
+                            &account.id,
+                            public,
+                            action,
+                            args["nonce"].as_str().unwrap_or_default(),
+                        )
                         .is_some();
                     return Ok(json!({"ok": ok}));
                 }

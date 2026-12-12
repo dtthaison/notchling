@@ -237,13 +237,13 @@ impl QuotaSwitch for Flow {
         }))
     }
 
-    fn codex_home(&self, account: &str, finish: bool, _: Instant) -> bool {
+    fn codex_home(&self, account: &str, finish: bool, nonce: &str, _: Instant) -> bool {
         let store = self.store.lock().unwrap();
         let Some(store) = &*store else { return true };
         assert_eq!(account, "second");
         let action = if finish { "finish" } else { "prepare" };
         store
-            .delegate_request("other:ws", account, action)
+            .delegate_request("other:ws", account, action, nonce)
             .is_some()
     }
 

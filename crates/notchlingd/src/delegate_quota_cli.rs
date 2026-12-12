@@ -68,7 +68,7 @@ impl QuotaSwitch for SocketQuota {
             );
     }
 
-    fn codex_home(&self, account: &str, finish: bool, deadline: Instant) -> bool {
+    fn codex_home(&self, account: &str, finish: bool, nonce: &str, deadline: Instant) -> bool {
         let Some(mut client) = self.connect(deadline) else {
             return false;
         };
@@ -82,7 +82,8 @@ impl QuotaSwitch for SocketQuota {
         let args = self.args(
             Tool::Codex,
             json!({
-                "account": account, "codexHome": if finish { "finish" } else { "prepare" }
+                "account": account, "codexHome": if finish { "finish" } else { "prepare" },
+                "nonce": nonce
             }),
         );
         client
