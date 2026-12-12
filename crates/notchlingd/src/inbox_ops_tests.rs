@@ -641,3 +641,46 @@ fn a_responder_may_use_the_inbox_while_it_decides() {
     assert_eq!(out["answered"], true);
     assert_eq!(out["state"], "answered");
 }
+
+struct Slow {
+    entered: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    go: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+
+impl Responder for Slow {
+    fn answered(&self, _item: &Item, _action: ActionId) -> bool {
+        if let Some(entered) = self.entered.lock().unwrap().take() {
+            let _ = entered.send(());
+        }
+        if let Some(go) = self.go.lock().unwrap().take() {
+            let _ = go.recv_timeout(Duration::from_secs(20));
+        }
+        true
+    }
+}
+
+#[test]
+fn a_second_answer_waits_for_the_first_and_sees_its_result() {
+    let r = rig();
+    let (entered, inside) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel();
+    let slow = Arc::new(Slow {
+        entered: Mutex::new(Some(entered)),
+        go: Mutex::new(Some(wait)),
+    });
+    r.ops.raise(item("a"), Some(slow));
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| answer(&r.ops, "a", "allow"));
+        inside
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the responder never ran");
+        let second = scope.spawn(|| answer(&r.ops, "a", "deny"));
+        std::thread::sleep(Duration::from_millis(50));
+        go.send(()).unwrap();
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_eq!(first["answered"], true);
+    assert_eq!(second["answered"], false);
+    assert_eq!(second["state"], "answered");
+    assert_eq!(second["answer"], "allow");
+}

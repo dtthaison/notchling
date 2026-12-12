@@ -1,5 +1,7 @@
 use super::*;
 
+const DECIDE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl InboxOps {
     pub(super) fn decide_own(
         &self,
@@ -11,8 +13,17 @@ impl InboxOps {
     ) -> Result<InboxOutcome, ApiError> {
         let now = (self.clock)();
         let mut inner = lock(&self.inner);
-        if inner.deciding.contains(id) {
-            return Err(ApiError::new(ErrorCode::Failed, BEING_ANSWERED));
+        let waited = std::time::Instant::now();
+        while inner.deciding.contains(id) {
+            let left = DECIDE_WAIT.saturating_sub(waited.elapsed());
+            if left.is_zero() {
+                return Err(ApiError::new(ErrorCode::Failed, BEING_ANSWERED));
+            }
+            inner = self
+                .decided
+                .wait_timeout(inner, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
         }
         let current = inner
             .book
@@ -51,6 +62,7 @@ impl InboxOps {
             };
             inner = lock(&self.inner);
             inner.deciding.remove(id);
+            self.decided.notify_all();
             if !accepted {
                 if let Some(why) = why {
                     let changes: Vec<Change> = inner.book.set_note(id, &why).into_iter().collect();
