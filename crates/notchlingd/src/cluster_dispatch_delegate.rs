@@ -355,16 +355,13 @@ pub fn run_recorded(
         Some(i32::try_from(code).unwrap_or(contract::FAILED)),
         text("out"),
     );
-    let shown = if plain {
-        notchling_engine::delegate::outcome::plain_from_json(text("out"))
-            .or_else(|| error_message(text("out")))
-    } else {
-        None
-    };
-    let tagged = tag_machine(shown.as_deref().unwrap_or(text("out")), &machine_name, json);
+    let shown = if plain { plain_view(text("out")) } else { None };
+    let (shown_out, shown_err) = shown.unwrap_or_else(|| (text("out").to_owned(), String::new()));
+    let tagged = tag_machine(&shown_out, &machine_name, json);
+    let tagged_err = format!("{shown_err}{}", text("err"));
     delegate_cli::conclude(
         i32::try_from(code).unwrap_or(contract::FAILED),
-        (&tagged, text("err")),
+        (&tagged, &tagged_err),
         json,
         (out, err),
     )
@@ -414,10 +411,54 @@ pub fn remote_record(
     Some(record)
 }
 
-fn error_message(out: &str) -> Option<String> {
-    let value = serde_json::from_str::<Value>(out.trim()).ok()?;
-    let message = value.get("error")?.get("message")?.as_str()?;
-    Some(format!("{message}\n"))
+const CUT_MARK: &str = "[output cut at";
+
+fn cut_reply(out: &str) -> Option<String> {
+    let marker = out.lines().rev().find(|l| l.starts_with(CUT_MARK))?;
+    let start = out.find("\"reply\":\"")? + "\"reply\":\"".len();
+    let mut reply = String::new();
+    let mut chars = out[start..].chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => break,
+            '\\' => match chars.next() {
+                Some('n') => reply.push('\n'),
+                Some('t') => reply.push('\t'),
+                Some('r') => {}
+                Some('u') => {
+                    let code: String = chars.by_ref().take(4).collect();
+                    let decoded = u32::from_str_radix(&code, 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                        .unwrap_or('\u{fffd}');
+                    reply.push(decoded);
+                }
+                Some(other) => reply.push(other),
+                None => break,
+            },
+            '\n' => break,
+            other => reply.push(other),
+        }
+    }
+    let reply = reply.trim_end_matches(['\n', '\\']).to_owned();
+    Some(format!("{reply}\n{marker}\n"))
+}
+
+fn plain_view(out: &str) -> Option<(String, String)> {
+    if let Some(text) = notchling_engine::delegate::outcome::plain_from_json(out) {
+        return Some((text, String::new()));
+    }
+    let value = serde_json::from_str::<Value>(out.trim()).ok();
+    if let Some(message) = value
+        .as_ref()
+        .and_then(|v| v.get("error")?.get("message")?.as_str())
+    {
+        return Some((String::new(), format!("{message}\n")));
+    }
+    if value.is_none() {
+        return cut_reply(out).map(|text| (text, String::new()));
+    }
+    None
 }
 
 fn now_secs() -> f64 {

@@ -145,6 +145,7 @@ fn nothing_is_recorded_without_a_parent_session_or_for_a_node_that_is_not_there(
 struct Plain {
     code: i32,
     out: String,
+    err: String,
     sent: Vec<String>,
     records: Vec<Delegation>,
 }
@@ -186,6 +187,7 @@ fn plain_run(recording: bool, reply: Value) -> Plain {
     Plain {
         code,
         out: String::from_utf8(out).unwrap(),
+        err: String::from_utf8(err).unwrap(),
         sent,
         records: record::read_all(&dir),
     }
@@ -221,4 +223,55 @@ fn without_json_the_worker_is_asked_for_json_and_the_user_still_sees_plain_text(
     let unrecorded = plain_run(false, reply);
     assert!(!unrecorded.sent.contains(&"--json".to_string()));
     assert!(unrecorded.records.is_empty());
+}
+
+fn reply_of(exit: i64, out: &str, err: &str) -> Value {
+    json!({"job": "j", "state": "failed", "exit": exit, "out": out, "err": err})
+}
+
+#[test]
+fn a_failed_outcome_prints_as_plain_text_with_stderr_passed_through() {
+    use notchling_engine::delegate::options::Tool;
+    use notchling_engine::delegate::outcome::{render, to_json, Outcome};
+    let mut outcome = Outcome::new(Tool::Agy);
+    outcome.error = Some("boom".into());
+    outcome.seconds = 3.0;
+    let out = format!("{}\n", to_json(&outcome));
+    let got = plain_run(true, reply_of(1, &out, "worker noise\n"));
+    assert_eq!(got.code, 1);
+    assert!(got.out.starts_with(&render(&outcome)), "{}", got.out);
+    assert!(!got.out.contains("\"tool\""), "{}", got.out);
+    assert!(got.err.contains("worker noise"), "{}", got.err);
+    assert_eq!(got.records[0].outcome, Some(End::Failed));
+}
+
+#[test]
+fn an_out_that_is_not_json_is_printed_as_it_came() {
+    let got = plain_run(true, reply_of(0, "just some text\n", ""));
+    assert_eq!(got.code, 0);
+    assert_eq!(got.out, "just some text\n");
+}
+
+#[test]
+fn a_reply_cut_in_the_middle_of_the_json_shows_its_reply_text_and_the_cut_note() {
+    let cut = "{\"copied\":[],\"ok\":true,\"reply\":\"First line\\nsecond \\\"quoted\\\" line and more te\n[output cut at 256 KB]\n";
+    let got = plain_run(true, reply_of(0, cut, ""));
+    assert_eq!(got.code, 0);
+    assert!(
+        got.out
+            .starts_with("First line\nsecond \"quoted\" line and more te\n"),
+        "{}",
+        got.out
+    );
+    assert!(got.out.ends_with("[output cut at 256 KB]\n"), "{}", got.out);
+    assert!(!got.out.contains("\"reply\""), "{}", got.out);
+}
+
+#[test]
+fn an_error_object_from_the_worker_goes_to_stderr_in_plain_mode() {
+    let object = json!({"error": {"exit": 2, "code": "bad_request", "message": "Nope."}});
+    let got = plain_run(true, reply_of(2, &format!("{object}\n"), ""));
+    assert_ne!(got.code, 0);
+    assert!(got.err.contains("Nope."), "{}", got.err);
+    assert!(!got.out.contains("bad_request"), "{}", got.out);
 }
