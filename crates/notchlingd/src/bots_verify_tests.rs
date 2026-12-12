@@ -94,6 +94,7 @@ pub(crate) fn issue(number: u64, title: &str, body: &str) -> Issue {
         is_pull_request: false,
         state: "open".into(),
         author: "someone".into(),
+        association: "NONE".into(),
         labels: Vec::new(),
         updated_at: "2026-12-01T10:00:00Z".into(),
         title_hash: "title-hash".into(),
@@ -208,6 +209,9 @@ impl Rig {
             missing: Vec::new(),
             test: None,
             issue_hash: "old".into(),
+            trust: None,
+            confidence: None,
+            ran_on: None,
             created_ms,
         };
         self.ops.store.put_verdict(&row).expect("verdict");

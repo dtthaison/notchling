@@ -252,6 +252,9 @@ impl Verifier {
             missing: Vec::new(),
             test: None,
             issue_hash: issue_hash(&issue.title_hash, &issue.body_hash),
+            trust: None,
+            confidence: None,
+            ran_on: None,
             created_ms: self.now(),
         }
     }

@@ -38,6 +38,9 @@ fn row(project: &str, number: u64, created_ms: i64) -> VerdictRow {
         missing: Vec::new(),
         test: None,
         issue_hash: "hash".into(),
+        trust: None,
+        confidence: None,
+        ran_on: None,
         created_ms,
     }
 }

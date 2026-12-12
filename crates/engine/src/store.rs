@@ -546,6 +546,9 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("bot_outputs", "generated", "INTEGER DEFAULT 0"),
     ("bot_outputs", "check_id", "TEXT"),
     ("bot_instances", "plan_shortcut", "INTEGER DEFAULT 0"),
+    ("bot_verdicts", "trust", "TEXT"),
+    ("bot_verdicts", "confidence", "TEXT"),
+    ("bot_verdicts", "ran_on", "TEXT"),
 ];
 
 fn backfill(db: &Connection) -> Result<(), String> {

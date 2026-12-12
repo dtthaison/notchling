@@ -11,6 +11,7 @@ pub mod poll;
 pub mod rate;
 pub mod scrub;
 pub mod types;
+pub mod watch;
 mod wire;
 pub mod write;
 pub mod write_fake;
@@ -42,3 +43,5 @@ mod tests_rate;
 mod tests_scrub;
 #[cfg(test)]
 mod tests_types;
+#[cfg(test)]
+mod tests_watch;

@@ -106,6 +106,12 @@ fn row_json(row: &VerdictRow) -> Value {
         "test": row.test.as_deref().map(|test| shown(test, TEST_SHOWN)),
         "createdMs": row.created_ms,
         "trust": "model",
+        "reporter": row.trust,
+        "confidence": row.confidence,
+        "ranOn": row.ran_on,
+        "post": Value::Null,
+        "commentUrl": Value::Null,
+        "status": Value::Null,
     })
 }
 

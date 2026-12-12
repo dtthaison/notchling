@@ -39,6 +39,7 @@ pub struct Issue {
     pub is_pull_request: bool,
     pub state: String,
     pub author: String,
+    pub association: String,
     pub labels: Vec<String>,
     pub updated_at: String,
     pub title_hash: String,
