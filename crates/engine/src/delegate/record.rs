@@ -57,6 +57,10 @@ pub struct Delegation {
     pub last_started: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch: Option<String>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -98,13 +102,18 @@ impl Delegation {
             followups: 0,
             last_started: None,
             reason: None,
+            machine: None,
+            dispatch: None,
         }
     }
 
     pub fn file_name(&self) -> String {
         match &self.session {
             Some(session) if plain_id(session) => format!("{}-{session}.json", self.tool),
-            _ => format!("{}-pending-{}.json", self.tool, self.pid),
+            _ => match self.dispatch.as_deref().filter(|d| plain_id(d)) {
+                Some(key) => format!("{}-remote-{key}.json", self.tool),
+                None => format!("{}-pending-{}.json", self.tool, self.pid),
+            },
         }
     }
 
@@ -319,6 +328,20 @@ impl Recorder {
             }
             if let Some(e) = effort {
                 r.effort = Some(e.to_string());
+            }
+        });
+    }
+
+    pub fn learned(&self, account: Option<&str>, model: Option<&str>, effort: Option<&str>) {
+        self.save(|r| {
+            if let Some(account) = account.filter(|a| !a.is_empty()) {
+                r.account = Some(account.to_string());
+            }
+            if let Some(model) = model.filter(|m| !m.is_empty()) {
+                r.model = Some(model.to_string());
+            }
+            if let Some(effort) = effort.filter(|e| !e.is_empty()) {
+                r.effort = Some(effort.to_string());
             }
         });
     }

@@ -9,8 +9,9 @@ use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{
     self, take_machine, to_args, Parsed, Tool, MAX_REMOTE_TIMEOUT_SECS,
 };
+use notchling_engine::delegate::outcome::Outcome;
 use notchling_engine::delegate::real::{self, Folders};
-use notchling_engine::delegate::record::{self, Delegation};
+use notchling_engine::delegate::record::{self, Delegation, Recorder};
 use notchling_local_api::{ops, ApiError, Client, ClientError, ClientKind};
 use serde_json::{json, Value};
 use std::io::Write;
@@ -225,12 +226,48 @@ fn followup_list(rest: &[String], cwd: &Path, home: Option<&Path>) -> Result<Vec
     Ok(list)
 }
 
+pub struct Recording {
+    pub dir: PathBuf,
+    pub parent: String,
+    pub parent_cwd: String,
+    pub pid: u32,
+}
+
 pub fn run_remote(
+    machine: &str,
+    rest: &[String],
+    places: (&Path, Option<&Path>),
+    call: &mut Call<'_>,
+    io: (&mut dyn Write, &mut dyn Write),
+) -> i32 {
+    run_recorded(machine, rest, places, call, io, None)
+}
+
+fn settle(started: Option<&(Recorder, Tool)>, exit: Option<i32>, out: &str) {
+    let Some((recorder, tool)) = started else {
+        return;
+    };
+    let mut outcome = Outcome::new(*tool);
+    let Some(exit) = exit else {
+        recorder.finish(&outcome, true, now_secs());
+        return;
+    };
+    let reported = serde_json::from_str::<Value>(out.trim()).unwrap_or(Value::Null);
+    let field = |name: &str| reported.get(name).and_then(Value::as_str);
+    recorder.learned(field("account"), field("model"), field("effort"));
+    if exit != contract::OK {
+        outcome.error = Some(String::new());
+    }
+    recorder.finish(&outcome, false, now_secs());
+}
+
+pub fn run_recorded(
     machine: &str,
     rest: &[String],
     (cwd, home): (&Path, Option<&Path>),
     call: &mut Call<'_>,
     (out, err): (&mut dyn Write, &mut dyn Write),
+    recording: Option<&Recording>,
 ) -> i32 {
     let json = contract::wants_json(rest);
     let list = if followup::wants(rest) {
@@ -271,17 +308,40 @@ pub fn run_remote(
                 .unwrap_or(0)
         )
     });
+    let machine_name = reply_machine(&status, &node, machine);
+    let plain = recording.is_some() && !json && !followup::wants(rest);
+    let mut list = list;
+    if plain {
+        let at = list.len().saturating_sub(2);
+        list.insert(at, "--json".to_string());
+    }
+    let started = recording.and_then(|at| {
+        let record = remote_record(
+            &machine_name,
+            &key,
+            rest,
+            (&at.parent, &at.parent_cwd),
+            (cwd, home),
+            (now_secs(), at.pid),
+        )?;
+        let tool = Tool::from_name(&record.tool)?;
+        Some((Recorder::start(&at.dir, record, now_secs()), tool))
+    });
     let reply = match call(
         ops::CLUSTER_DISPATCH,
         json!({"node": node, "delegate": list, "key": key}),
     ) {
         Ok(reply) => reply,
-        Err(e) => return Failure::from_client(Some(ops::CLUSTER_DISPATCH), e).emit(json, out, err),
+        Err(e) => {
+            settle(started.as_ref(), None, "");
+            return Failure::from_client(Some(ops::CLUSTER_DISPATCH), e).emit(json, out, err);
+        }
     };
     if let (Some(warning), false) = (reply.get("warning").and_then(Value::as_str), json) {
         let _ = writeln!(err, "{warning}");
     }
     let Some(code) = reply.get("exit").and_then(Value::as_i64) else {
+        settle(started.as_ref(), None, "");
         let job = reply.get("job").and_then(Value::as_str).unwrap_or("");
         let state = reply.get("state").and_then(Value::as_str).unwrap_or("");
         return Failure::failed("The job has not finished.")
@@ -290,12 +350,122 @@ pub fn run_remote(
             .emit(json, out, err);
     };
     let text = |name: &str| reply.get(name).and_then(Value::as_str).unwrap_or("");
+    settle(
+        started.as_ref(),
+        Some(i32::try_from(code).unwrap_or(contract::FAILED)),
+        text("out"),
+    );
+    let shown = if plain { plain_view(text("out")) } else { None };
+    let (shown_out, shown_err) = shown.unwrap_or_else(|| (text("out").to_owned(), String::new()));
+    let tagged = tag_machine(&shown_out, &machine_name, json);
+    let tagged_err = format!("{shown_err}{}", text("err"));
     delegate_cli::conclude(
         i32::try_from(code).unwrap_or(contract::FAILED),
-        (text("out"), text("err")),
+        (&tagged, &tagged_err),
         json,
         (out, err),
     )
+}
+
+fn reply_machine(status: &Value, node: &str, typed: &str) -> String {
+    status
+        .get("members")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|m| m.get("id").and_then(Value::as_str) == Some(node))
+        .and_then(|m| m.get("name").and_then(Value::as_str))
+        .filter(|n| !n.is_empty())
+        .unwrap_or(typed)
+        .to_owned()
+}
+
+pub fn tag_machine(out: &str, machine: &str, json: bool) -> String {
+    if !json {
+        return out.to_owned();
+    }
+    match serde_json::from_str::<Value>(out.trim()) {
+        Ok(Value::Object(mut object)) if !object.get("error").is_some_and(Value::is_object) => {
+            object.insert("machine".into(), Value::String(machine.to_owned()));
+            format!("{}\n", Value::Object(object))
+        }
+        _ => out.to_owned(),
+    }
+}
+
+pub fn remote_record(
+    machine: &str,
+    key: &str,
+    args: &[String],
+    (parent, parent_cwd): (&str, &str),
+    (cwd, home): (&Path, Option<&Path>),
+    (now, pid): (f64, u32),
+) -> Option<Delegation> {
+    if followup::wants(args) {
+        return None;
+    }
+    let parsed = options::parse(args, cwd, home).ok()?;
+    let mut record = Delegation::new(parent, parent_cwd, &parsed.options, now, pid);
+    record.machine = Some(machine.to_owned());
+    record.dispatch = Some(key.to_owned());
+    Some(record)
+}
+
+const CUT_MARK: &str = "[output cut at";
+
+fn cut_reply(out: &str) -> Option<String> {
+    let marker = out.lines().rev().find(|l| l.starts_with(CUT_MARK))?;
+    let start = out.find("\"reply\":\"")? + "\"reply\":\"".len();
+    let mut reply = String::new();
+    let mut chars = out[start..].chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => break,
+            '\\' => match chars.next() {
+                Some('n') => reply.push('\n'),
+                Some('t') => reply.push('\t'),
+                Some('r') => {}
+                Some('u') => {
+                    let code: String = chars.by_ref().take(4).collect();
+                    let decoded = u32::from_str_radix(&code, 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                        .unwrap_or('\u{fffd}');
+                    reply.push(decoded);
+                }
+                Some(other) => reply.push(other),
+                None => break,
+            },
+            '\n' => break,
+            other => reply.push(other),
+        }
+    }
+    let reply = reply.trim_end_matches(['\n', '\\']).to_owned();
+    Some(format!("{reply}\n{marker}\n"))
+}
+
+fn plain_view(out: &str) -> Option<(String, String)> {
+    if let Some(text) = notchling_engine::delegate::outcome::plain_from_json(out) {
+        return Some((text, String::new()));
+    }
+    let value = serde_json::from_str::<Value>(out.trim()).ok();
+    if let Some(message) = value
+        .as_ref()
+        .and_then(|v| v.get("error")?.get("message")?.as_str())
+    {
+        return Some((String::new(), format!("{message}\n")));
+    }
+    if value.is_none() {
+        return cut_reply(out).map(|text| (text, String::new()));
+    }
+    None
+}
+
+fn now_secs() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 pub fn run_machine(args: &[String]) -> Option<i32> {
@@ -319,15 +489,31 @@ pub fn run_machine(args: &[String]) -> Option<i32> {
         };
     client.set_timeout(DELEGATE_WAIT + Duration::from_secs(60));
     let mut call = |op: &str, args: Value| client.call(op, args);
-    Some(run_remote(
+    let recording = std::env::var(record::PARENT_VARIABLE)
+        .ok()
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty())
+        .map(|parent| Recording {
+            dir: layout.data_dir.join(record::FOLDER),
+            parent,
+            parent_cwd: cwd.to_string_lossy().into_owned(),
+            pid: std::process::id(),
+        });
+    let code = run_recorded(
         &machine,
         &rest,
         (&cwd, Some(&home)),
         &mut call,
         (&mut std::io::stdout(), &mut std::io::stderr()),
-    ))
+        recording.as_ref(),
+    );
+    Some(code)
 }
 
 #[cfg(test)]
 #[path = "cluster_dispatch_delegate_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cluster_dispatch_machine_tests.rs"]
+mod machine_tests;

@@ -232,6 +232,8 @@ fn record_of(tool: &str, model: &str, account: &str, ended: bool, pid: u32) -> r
         followups: 0,
         last_started: None,
         reason: None,
+        machine: None,
+        dispatch: None,
     }
 }
 
@@ -270,6 +272,25 @@ fn live_delegated_jobs_are_counted_per_tool_and_account() {
         ]
     );
     assert_eq!(ops.live_jobs(Tool::Codex, NOW).len(), 1);
+}
+
+#[test]
+fn a_job_on_another_machine_never_counts_against_this_macs_pool() {
+    let tmp = TempDir::new("pool-remote");
+    let dir = tmp.path("data");
+    let folder = dir.join(record::FOLDER);
+    let mut remote = record_of(
+        "agy",
+        "gemini-4-carbon",
+        "theirs",
+        false,
+        std::process::id(),
+    );
+    remote.machine = Some("m1".into());
+    remote.dispatch = Some("d-1".into());
+    record::write(&folder, &remote).unwrap();
+    let ops = QuotaOps::open(dir, &tmp.path("codex"));
+    assert!(ops.live_jobs(Tool::Agy, NOW).is_empty());
 }
 
 fn off_flags(delegate_dir: &std::path::Path, tmp: &TempDir, list: Option<Value>) -> Vec<bool> {
