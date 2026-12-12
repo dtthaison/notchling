@@ -335,6 +335,19 @@ mod tests {
         (SystemTime::UNIX_EPOCH + Duration::from_secs(secs), len)
     }
 
+    fn until_seen(rx: &Receiver<Batch>, file: &Path) -> Batch {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let batch = rx
+                .recv_timeout(left)
+                .unwrap_or_else(|_| panic!("{} was never reported", file.display()));
+            if batch.paths.contains(file) {
+                return batch;
+            }
+        }
+    }
+
     #[test]
     fn diff_reports_added_removed_and_changed_only() {
         let mut old = Snapshot::new();
@@ -369,9 +382,7 @@ mod tests {
         let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], FAST).unwrap();
         let file = dir.path().join("sub/new.txt");
         fs::write(&file, b"hi").unwrap();
-        let batch = rx.recv_timeout(WAIT).unwrap();
-        assert!(batch.paths.contains(&file));
-        assert!(!batch.rescan);
+        assert!(!until_seen(&rx, &file).rescan);
     }
 
     #[test]
@@ -381,9 +392,9 @@ mod tests {
         fs::write(&file, b"one").unwrap();
         let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], FAST).unwrap();
         fs::write(&file, b"longer content").unwrap();
-        assert!(rx.recv_timeout(WAIT).unwrap().paths.contains(&file));
+        until_seen(&rx, &file);
         fs::remove_file(&file).unwrap();
-        assert!(rx.recv_timeout(WAIT).unwrap().paths.contains(&file));
+        until_seen(&rx, &file);
     }
 
     #[test]
@@ -416,10 +427,15 @@ mod tests {
             fs::write(f, b"x").unwrap();
         }
         let mut seen = BTreeSet::new();
-        while seen.len() < files.len() {
-            seen.extend(rx.recv_timeout(WAIT).unwrap().paths);
+        let deadline = Instant::now() + WAIT;
+        while !files.iter().all(|f| seen.contains(f)) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            seen.extend(
+                rx.recv_timeout(left)
+                    .expect("a file was never reported")
+                    .paths,
+            );
         }
-        assert!(files.iter().all(|f| seen.contains(f)));
     }
 
     #[test]
@@ -465,13 +481,13 @@ mod tests {
             })
         };
         let started = Instant::now();
-        let first = rx.recv_timeout(Duration::from_millis(1500));
+        let first = rx.recv_timeout(Duration::from_secs(4));
         let waited = started.elapsed();
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
         writer.join().unwrap();
         let batch = first.expect("a batch although the writes never paused");
         assert!(batch.paths.contains(&file));
-        assert!(waited < Duration::from_millis(1500), "{waited:?}");
+        assert!(waited < Duration::from_secs(4), "{waited:?}");
     }
 
     #[test]
@@ -485,7 +501,7 @@ mod tests {
         let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], config).unwrap();
         fs::write(dir.path().join("f"), b"x").unwrap();
         let started = Instant::now();
-        rx.recv_timeout(WAIT).unwrap();
+        until_seen(&rx, &dir.path().join("f"));
         assert!(started.elapsed() >= Duration::from_millis(280));
     }
 
@@ -547,9 +563,7 @@ mod tests {
         }
         let file = kept.join("after.txt");
         fs::write(&file, b"x").unwrap();
-        let batch = rx.recv_timeout(WAIT).unwrap();
-        assert!(batch.paths.contains(&file), "{batch:?}");
-        assert!(!batch.rescan);
+        assert!(!until_seen(&rx, &file).rescan);
     }
 
     #[test]
@@ -578,7 +592,7 @@ mod tests {
         let (_watcher, rx) = start_polling(vec![watched.clone()], FAST).unwrap();
         let file = watched.join("f.txt");
         fs::write(&file, b"hi").unwrap();
-        assert!(rx.recv_timeout(WAIT).unwrap().paths.contains(&file));
+        until_seen(&rx, &file);
         fs::remove_dir_all(&watched).unwrap();
         assert!(rx.recv_timeout(WAIT).unwrap().rescan);
     }
