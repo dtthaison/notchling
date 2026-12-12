@@ -353,9 +353,35 @@ impl Verifier {
     }
 
     pub fn verify_issue(&self, target: &Target, issue: &Issue, others: &[Candidate]) -> VerdictRow {
+        self.verify_as(target, issue, others, false)
+    }
+
+    fn outsider(&self, target: &Target, issue: &Issue) -> VerdictRow {
+        let on = self
+            .store
+            .verify_settings(&target.project)
+            .map_or_else(|_| MAC.to_string(), |s| s.reproduce_on);
+        let ask = lock(&self.stranger_ask).clone();
+        if let Some(ask) = ask {
+            let cap = settings_cap(&self.store, &target.project, "cards");
+            ask.ask(target, issue, &on, cap);
+        }
+        self.row(target, issue, Class::Other, Outcome::NeedsMaintainer, "")
+    }
+
+    fn verify_as(
+        &self,
+        target: &Target,
+        issue: &Issue,
+        others: &[Candidate],
+        allowed: bool,
+    ) -> VerdictRow {
         let cancel = self.token(&target.repo, issue.number);
         if cancel.is_cancelled() {
             return self.row(target, issue, Class::Other, Outcome::Failed, REPRO_FAILED);
+        }
+        if !allowed && self.trust(target, issue) == Trust::Stranger.as_str() {
+            return self.outsider(target, issue);
         }
         let Some(pick) = only_agy(&self.judge.picks(ROLE)) else {
             return self.row(target, issue, Class::Other, Outcome::Failed, NO_PICK);
@@ -366,7 +392,16 @@ impl Verifier {
             Err(why) => return self.row(target, issue, Class::Other, Outcome::Failed, why),
         };
         match classified.class {
-            Class::Bug => self.bug(target, issue, classified, others, &pick, &cancel),
+            Class::Bug => match self.bug(target, issue, classified, others, &pick, &cancel) {
+                Some(row) => row,
+                None => {
+                    let on = self
+                        .store
+                        .verify_settings(&target.project)
+                        .map_or_else(|_| MAC.to_string(), |s| s.reproduce_on);
+                    self.reproduce(target, issue, on, allowed, &cancel)
+                }
+            },
             Class::Feature | Class::Enhancement => {
                 self.fit(target, issue, classified.class, &pick, &cancel)
             }
@@ -382,7 +417,7 @@ impl Verifier {
         others: &[Candidate],
         pick: &Pick,
         cancel: &CancelToken,
-    ) -> VerdictRow {
+    ) -> Option<VerdictRow> {
         let title = issue.title.expose();
         if let Some(of) = find_duplicate(issue.number, title, others) {
             let found = others.iter().find(|c| c.number == of);
@@ -392,13 +427,14 @@ impl Verifier {
             let prompt = same_prompt(title, issue.body.expose(), other);
             let evidence = Evidence {
                 duplicate_by_code: true,
-                duplicate_model_agrees: self.ask(pick, &prompt, cancel, parse_same) == Ok(true),
+                duplicate_model_agrees: found.is_some_and(|c| !c.outside)
+                    && self.ask(pick, &prompt, cancel, parse_same) == Ok(true),
                 duplicate_recent: recent,
                 ..Evidence::default()
             };
             let mut row = self.row(target, issue, Class::Bug, Outcome::Duplicate, "");
             row.duplicate_of = Some(of);
-            return Self::rated(row, Outcome::Duplicate, &evidence);
+            return Some(Self::rated(row, Outcome::Duplicate, &evidence));
         }
         if !classified.missing.is_empty() {
             let evidence = Evidence {
@@ -407,22 +443,12 @@ impl Verifier {
             };
             let mut row = self.row(target, issue, Class::Bug, Outcome::NeedsDetails, "");
             row.missing = classified.missing;
-            return Self::rated(row, Outcome::NeedsDetails, &evidence);
+            return Some(Self::rated(row, Outcome::NeedsDetails, &evidence));
         }
-        let settings = self.store.verify_settings(&target.project).ok();
-        let on = settings.map_or_else(|| MAC.to_string(), |s| s.reproduce_on);
         if !self.reproducer.ready() {
-            return self.row(target, issue, Class::Bug, Outcome::Unverified, "");
+            return Some(self.row(target, issue, Class::Bug, Outcome::Unverified, ""));
         }
-        if self.trust(target, issue) == Trust::Stranger.as_str() {
-            let ask = lock(&self.stranger_ask).clone();
-            let cap = settings_cap(&self.store, &target.project, "cards");
-            if let Some(ask) = ask {
-                ask.ask(target, issue, &on, cap);
-            }
-            return self.row(target, issue, Class::Bug, Outcome::Unverified, "");
-        }
-        self.reproduce(target, issue, on, false, cancel)
+        None
     }
 
     fn reproduce(
@@ -532,7 +558,8 @@ impl Verifier {
         Ok(issue)
     }
 
-    fn others(&self, repo: &Repo, own: u64) -> Option<Vec<Candidate>> {
+    fn others(&self, target: &Target, own: u64) -> Option<Vec<Candidate>> {
+        let repo = &target.repo;
         let open = self.github.open_issues(repo, None).ok()?.fresh()?;
         let closed = self.github.closed_issues(repo, None).ok()?.fresh()?;
         let now = u64::try_from(self.now() / 1000).unwrap_or(0);
@@ -548,14 +575,19 @@ impl Verifier {
                     number: issue.number,
                     title: issue.title.expose().to_string(),
                     at_secs: timestamp(&issue.updated_at).unwrap_or(0),
+                    outside: self.trust(target, &issue) == Trust::Stranger.as_str(),
                 })
                 .collect(),
         )
     }
 
     fn judge_and_store(&self, target: &Target, issue: &Issue) -> VerdictRow {
-        let row = match self.others(&target.repo, issue.number) {
-            Some(others) => self.verify_issue(target, issue, &others),
+        self.judge_as(target, issue, false)
+    }
+
+    fn judge_as(&self, target: &Target, issue: &Issue, allowed: bool) -> VerdictRow {
+        let row = match self.others(target, issue.number) {
+            Some(others) => self.verify_as(target, issue, &others, allowed),
             None => self.row(target, issue, Class::Other, Outcome::Failed, GITHUB_FAILED),
         };
         let _ = self.store.put_verdict(&row);
@@ -726,10 +758,9 @@ impl Verifier {
                 }
                 if let Some(grant) = approval {
                     if grant.valid(&verifier, &target, &issue) {
-                        let row =
-                            verifier.reproduce(&target, &issue, grant.on.clone(), true, &token);
-                        let unavailable = row.outcome == Outcome::Unverified.as_str();
-                        let _ = verifier.store.put_verdict(&row);
+                        let row = verifier.judge_as(&target, &issue, true);
+                        let unavailable = row.outcome == Outcome::Unverified.as_str()
+                            && verifier.reproducer.ready();
                         if let (true, Some((id, value))) = (unavailable, grant.ticket.as_ref()) {
                             verifier.give_back(id, value);
                         }

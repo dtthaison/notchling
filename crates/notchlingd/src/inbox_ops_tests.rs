@@ -684,3 +684,82 @@ fn a_second_answer_waits_for_the_first_and_sees_its_result() {
     assert_eq!(second["state"], "answered");
     assert_eq!(second["answer"], "allow");
 }
+
+struct PanicsOnce(std::sync::atomic::AtomicBool);
+
+impl Responder for PanicsOnce {
+    fn answered(&self, _item: &Item, _action: ActionId) -> bool {
+        assert!(self.0.swap(true, Ordering::SeqCst), "the responder failed");
+        true
+    }
+}
+
+#[test]
+fn a_responder_that_panics_leaves_the_item_answerable() {
+    let r = rig();
+    let responder = Arc::new(PanicsOnce(std::sync::atomic::AtomicBool::new(false)));
+    r.ops.raise(item("a"), Some(responder));
+    let ops = r.ops.clone();
+    let crashed = std::thread::spawn(move || ops.decide("a", ActionId::Allow, "mac")).join();
+    assert!(crashed.is_err());
+    let started = Instant::now();
+    let out = r.ops.decide("a", ActionId::Allow, "mac").unwrap();
+    assert!(out.answered);
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+type Act = Box<dyn Fn(&Arc<InboxOps>) + Send + Sync>;
+
+struct Acts {
+    ops: Mutex<Option<Arc<InboxOps>>>,
+    act: Act,
+}
+
+impl Responder for Acts {
+    fn answered(&self, _item: &Item, _action: ActionId) -> bool {
+        let ops = self.ops.lock().unwrap().take();
+        if let Some(ops) = ops {
+            (self.act)(&ops);
+        }
+        true
+    }
+}
+
+fn acts(r: &Rig, act: impl Fn(&Arc<InboxOps>) + Send + Sync + 'static) -> Arc<Acts> {
+    Arc::new(Acts {
+        ops: Mutex::new(Some(r.ops.clone())),
+        act: Box::new(act),
+    })
+}
+
+#[test]
+fn an_item_withdrawn_while_its_responder_runs_reports_what_the_inbox_holds() {
+    let r = rig();
+    let responder = acts(&r, |ops| ops.withdraw("a"));
+    r.ops.raise(item("a"), Some(responder));
+    let out = r.ops.decide("a", ActionId::Allow, "mac").unwrap();
+    assert!(out.answered);
+    assert_ne!(out.state, State::Open);
+}
+
+#[test]
+fn an_item_raised_again_while_its_responder_runs_keeps_its_new_responder() {
+    let r = rig();
+    let calls = Arc::new(Calls::default());
+    let next = calls.clone();
+    let responder = acts(&r, move |ops| {
+        ops.raise(item("a"), Some(next.clone()));
+    });
+    r.ops.raise(item("a"), Some(responder));
+    let first = r.ops.decide("a", ActionId::Allow, "mac").unwrap();
+    assert!(first.answered);
+    let open = r.ops.items().into_iter().find(|i| i.id == "a").unwrap();
+    assert_eq!(open.state, State::Open);
+    assert!(calls.0.lock().unwrap().is_empty());
+    let second = r.ops.decide("a", ActionId::Deny, "mac").unwrap();
+    assert!(second.answered);
+    assert_eq!(
+        *calls.0.lock().unwrap(),
+        vec![("a".to_string(), ActionId::Deny)]
+    );
+}

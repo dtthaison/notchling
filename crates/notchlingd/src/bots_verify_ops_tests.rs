@@ -91,7 +91,7 @@ fn verify_answers_at_once_and_the_verdict_shows_in_verdicts() {
     assert_eq!(rows[0]["test"], Value::Null);
     assert_eq!(rows[0]["createdMs"], NOW_MS);
     assert_eq!(rows[0]["trust"], "model");
-    assert_eq!(rows[0]["reporter"], "stranger");
+    assert_eq!(rows[0]["reporter"], "collaborator");
     assert_eq!(rows[0]["confidence"], "low");
     assert_eq!(rows[0]["ranOn"], Value::Null);
     assert_eq!(rows[0]["post"], Value::Null);

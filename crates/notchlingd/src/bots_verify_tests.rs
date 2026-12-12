@@ -111,6 +111,7 @@ fn issue_json(number: u64, title: &str, state: &str, updated: &str, pull: bool) 
         "title": title,
         "body": format!("Body of {number}"),
         "updated_at": updated,
+        "author_association": "MEMBER",
         "user": {"login": "someone"},
         "labels": [],
     });
@@ -223,6 +224,7 @@ fn earlier(number: u64, title: &str) -> Candidate {
         number,
         title: title.into(),
         at_secs: u64::MAX,
+        outside: false,
     }
 }
 
@@ -769,4 +771,17 @@ fn manual_verify_obeys_the_verdict_cap() {
     r.put(9, "Issue");
     assert!(r.verifier.start(&r.target(), 9).is_err());
     assert!(r.stored(9).is_none());
+}
+
+#[test]
+fn an_outsiders_title_is_never_put_to_the_duplicate_question() {
+    let r = rig("verify-dup-outside");
+    r.put(12, "Paste crashes on an empty clipboard");
+    let issue = r.verifier.fetch(&r.target(), 12).unwrap();
+    let mut other = earlier(7, "Paste crashes on an empty clipboard");
+    other.outside = true;
+    r.say(BUG);
+    let row = r.verifier.verify_issue(&r.target(), &issue, &[other]);
+    assert_eq!(row.outcome, "duplicate");
+    assert_eq!(r.judge.asked().len(), 1);
 }

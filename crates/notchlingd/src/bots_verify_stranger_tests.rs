@@ -35,9 +35,9 @@ fn a_strangers_bug_waits_for_a_yes_and_a_collaborators_runs_at_once() {
     let r = rig("verify-stranger");
     let asked = Arc::new(Asked::default());
     r.verifier.set_stranger_ask(asked.clone());
-    r.say(BUG);
     let row = r.verifier.verify_issue(&r.target(), &stranger(12), &[]);
-    assert_eq!(row.outcome, "unverified");
+    assert_eq!(row.outcome, "needs_maintainer");
+    assert!(r.judge.asked().is_empty());
     assert!(r.repro.requests().is_empty());
     assert_eq!(*asked.numbers.lock().unwrap(), [12]);
     r.say(BUG);
@@ -186,6 +186,8 @@ fn a_restarted_responder_reissues_a_pending_question_only_once() {
     assert_eq!(open.len(), 1);
     assert_ne!(old, open[0].id);
     r.put(14, "Paste crashes");
+    r.lists(&[], &[]);
+    r.say(BUG);
     r.repro.reply(passes());
     assert!(
         inbox
@@ -367,4 +369,20 @@ fn a_card_older_than_a_week_cannot_start_a_try() {
     assert!(!inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
     assert!(r.repro.requests().is_empty());
     inbox.close();
+}
+
+#[test]
+fn an_outsiders_issue_makes_no_model_call_and_needs_a_maintainer() {
+    let r = rig("verify-outsider-quiet");
+    let asked = Arc::new(Asked::default());
+    r.verifier.set_stranger_ask(asked.clone());
+    let row = r.verifier.verify_issue(&r.target(), &stranger(12), &[]);
+    assert_eq!(row.outcome, "needs_maintainer");
+    assert_eq!(
+        row.trust.as_deref(),
+        Some(notchling_engine::bots::verify_trust::Trust::Stranger.as_str())
+    );
+    assert!(r.judge.asked().is_empty());
+    assert!(r.repro.requests().is_empty());
+    assert_eq!(*asked.numbers.lock().unwrap(), vec![12]);
 }

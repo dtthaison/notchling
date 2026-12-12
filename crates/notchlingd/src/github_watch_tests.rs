@@ -93,7 +93,7 @@ fn a_tick_before_the_interval_asks_github_nothing() {
 fn one_new_issue_starts_one_verifier_run_even_when_two_ticks_see_it() {
     let r = rig("watch-new");
     let (w, _) = watch(&r);
-    let list = Value::Array(vec![issue(5, "2026-12-01T10:00:00Z", "NONE")]).to_string();
+    let list = Value::Array(vec![issue(5, "2026-12-01T10:00:00Z", "MEMBER")]).to_string();
     r.github.transport().ok(LIST, &list, None);
     r.github.transport().ok(SINCE, &list, None);
     r.lists(&[], &[]);
@@ -106,7 +106,7 @@ fn one_new_issue_starts_one_verifier_run_even_when_two_ticks_see_it() {
     assert!(second.started.is_empty());
     assert_eq!(r.judge.asked().len(), 1);
     let row = r.stored(5).expect("a verdict");
-    assert_eq!(row.trust.as_deref(), Some("stranger"));
+    assert_eq!(row.trust.as_deref(), Some("collaborator"));
     assert_eq!(row.confidence.as_deref(), Some("low"));
 }
 
@@ -142,13 +142,13 @@ fn an_edit_rechecks_only_an_issue_whose_verdict_asked_for_more() {
     r.put_verdict(5, "needs_details", NOW_MS - 1);
     r.put_verdict(6, "reproduced", NOW_MS - 1);
     let before = Value::Array(vec![
-        issue(5, "2026-12-01T10:00:00Z", "NONE"),
-        issue(6, "2026-12-01T10:00:00Z", "NONE"),
+        issue(5, "2026-12-01T10:00:00Z", "MEMBER"),
+        issue(6, "2026-12-01T10:00:00Z", "MEMBER"),
     ])
     .to_string();
     let after = Value::Array(vec![
-        issue(5, "2026-12-02T10:00:00Z", "NONE"),
-        issue(6, "2026-12-02T10:00:00Z", "NONE"),
+        issue(5, "2026-12-02T10:00:00Z", "MEMBER"),
+        issue(6, "2026-12-02T10:00:00Z", "MEMBER"),
     ])
     .to_string();
     r.github.transport().ok(LIST, &before, None);
@@ -179,9 +179,9 @@ fn the_daily_verdict_cap_holds_new_issues_with_one_notice() {
         .put_verify_settings(PROJECT, &settings)
         .expect("save");
     let list = Value::Array(vec![
-        issue(5, "2026-12-01T10:00:00Z", "NONE"),
-        issue(6, "2026-12-01T10:00:01Z", "NONE"),
-        issue(7, "2026-12-01T10:00:02Z", "NONE"),
+        issue(5, "2026-12-01T10:00:00Z", "MEMBER"),
+        issue(6, "2026-12-01T10:00:01Z", "MEMBER"),
+        issue(7, "2026-12-01T10:00:02Z", "MEMBER"),
     ])
     .to_string();
     r.github.transport().ok(LIST, &list, None);
@@ -253,7 +253,7 @@ fn started_runs_count_against_the_day_and_an_unsettled_run_keeps_its_reserved_re
         .put_verify_settings(PROJECT, &settings)
         .expect("save");
     r.put_verdict(5, "needs_details", NOW_MS - 1);
-    let edit = |at: &str| Value::Array(vec![issue(5, at, "NONE")]).to_string();
+    let edit = |at: &str| Value::Array(vec![issue(5, at, "MEMBER")]).to_string();
     r.github
         .transport()
         .ok(LIST, &edit("2026-12-01T10:00:00Z"), None);
@@ -369,4 +369,17 @@ fn interrupted_last_recheck_keeps_its_reservation() {
             .unwrap(),
         1
     );
+}
+
+#[test]
+fn an_outsiders_new_issue_is_stored_without_a_model_call() {
+    let r = rig("watch-outsider");
+    let (w, _told) = watch(&r);
+    let list = Value::Array(vec![issue(5, "2026-12-01T10:00:00Z", "NONE")]).to_string();
+    r.github.transport().ok(LIST, &list, None);
+    r.lists(&[], &[]);
+    let first = w.tick(NOW_MS);
+    assert_eq!(first.started, [(REPO.to_string(), 5)]);
+    assert!(r.judge.asked().is_empty());
+    assert_eq!(r.stored(5).expect("a verdict").outcome, "needs_maintainer");
 }

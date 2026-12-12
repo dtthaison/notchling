@@ -64,7 +64,7 @@ struct Inner {
     mirrors: Mirrors,
     tap: Option<Tap>,
     kept_home: HashSet<String>,
-    deciding: HashSet<String>,
+    deciding: HashMap<String, bool>,
 }
 
 impl Inner {
@@ -332,7 +332,7 @@ impl InboxOps {
             mirrors: Mirrors::default(),
             tap: None,
             kept_home: HashSet::new(),
-            deciding: HashSet::new(),
+            deciding: HashMap::new(),
         };
         let ops = InboxOps {
             clock,
@@ -449,6 +449,9 @@ impl InboxOps {
             });
             if let (true, Some(responder)) = (open, responder) {
                 inner.responders.insert(id.clone(), responder);
+            }
+            if let (true, Some(again)) = (open, inner.deciding.get_mut(&id)) {
+                *again = true;
             }
             inner.forget(&changes);
             inner.note(&changes);
