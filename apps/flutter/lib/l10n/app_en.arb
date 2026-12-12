@@ -2280,6 +2280,76 @@
       }
     }
   },
+  "phoneBotsSecretForever": "Until you revoke it",
+  "@phoneBotsSecretForever": {
+    "description": "A secret the bot owns: its use never ends by itself."
+  },
+  "phoneBotsSecretOwnerOnly": "Your turns only",
+  "@phoneBotsSecretOwnerOnly": {
+    "description": "Tag: the bot may use this secret only in turns you start."
+  },
+  "phoneBotsSecretRevoke": "Revoke",
+  "@phoneBotsSecretRevoke": {
+    "description": "Button that ends the bot's use of one secret."
+  },
+  "phoneBotsSecretRevokeConfirm": "Stop the bot using {entry}? Sharing it again needs the Mac.",
+  "@phoneBotsSecretRevokeConfirm": {
+    "description": "Question before Revoke. $entry is the Vault entry's name.",
+    "placeholders": {
+      "entry": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsSecretRevokeFailed": "Couldn't revoke {entry}. Try again.",
+  "@phoneBotsSecretRevokeFailed": {
+    "description": "Shown when revoking a secret fails. $entry is the Vault entry's name.",
+    "placeholders": {
+      "entry": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsSecretRevoked": "Revoked {entry}",
+  "@phoneBotsSecretRevoked": {
+    "description": "Shown after a Revoke. $entry is the Vault entry's name.",
+    "placeholders": {
+      "entry": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsSecretTainted": "Used after outside text",
+  "@phoneBotsSecretTainted": {
+    "description": "Tag: a run that had read outside text used this secret."
+  },
+  "phoneBotsSecretUntil": "Until {date}",
+  "@phoneBotsSecretUntil": {
+    "description": "When the bot's use of a secret ends. $date is a short date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsSecretUses": "{count, plural, one{Used once this week} other{Used {count} times this week}}",
+  "@phoneBotsSecretUses": {
+    "description": "How often the bot used a secret in the last 7 days. $count is the number of uses.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "phoneBotsSecrets": "Secrets",
+  "@phoneBotsSecrets": {
+    "description": "Heading of the list of Vault secrets a personal bot may use."
+  },
+  "phoneBotsSecretsEmpty": "This bot uses no secrets.",
+  "@phoneBotsSecretsEmpty": {
+    "description": "Under Secrets when the bot may use none."
+  },
   "phoneBotsStepBudget": "Budget used",
   "@phoneBotsStepBudget": {
     "description": "The step a build item is at, on its row and in its room."

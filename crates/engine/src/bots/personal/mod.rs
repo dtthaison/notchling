@@ -3,21 +3,26 @@ pub mod actions;
 pub mod brain;
 pub mod chat_view;
 pub mod check_kit;
+pub mod connectors;
 pub mod def;
 pub mod digest;
 pub mod episodes;
+pub mod gateway;
 pub mod home;
 pub mod journal;
+pub mod masks;
 pub mod media;
 pub mod memory;
 pub mod recall;
 pub mod reminders;
 pub mod routine_tick;
 pub mod routines;
+pub mod secrets;
 pub mod session;
 pub mod skills;
 pub mod soul;
 pub mod state;
+pub mod taint;
 pub mod threads;
 pub mod turns;
 
@@ -33,6 +38,8 @@ mod check_kit_tests;
 mod def_tests;
 #[cfg(test)]
 mod episodes_tests;
+#[cfg(test)]
+mod gateway_tests;
 #[cfg(test)]
 mod home_tests;
 #[cfg(test)]
@@ -51,6 +58,8 @@ mod reminders_tests;
 mod routine_tick_tests;
 #[cfg(test)]
 mod routines_tests;
+#[cfg(test)]
+mod secrets_tests;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]

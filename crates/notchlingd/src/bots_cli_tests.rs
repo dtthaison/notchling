@@ -469,3 +469,23 @@ fn phase_three_bot_commands_route_to_the_reserved_ops() {
         assert!(body["consent"].is_object());
     }
 }
+
+#[test]
+fn a_share_may_be_kept_to_the_users_own_chats() {
+    assert_eq!(
+        call(&[
+            "secret",
+            "share",
+            "assistant",
+            "notion-assistant",
+            "--connector",
+            "notion",
+            "--owner-only"
+        ]),
+        (
+            ops::BOTS_SECRET_SHARE_REQUEST,
+            json!({"bot": "assistant", "entry": "notion-assistant", "connector": "notion",
+                "ownerTurnsOnly": true})
+        )
+    );
+}

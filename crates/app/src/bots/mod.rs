@@ -1,6 +1,7 @@
 pub mod action_cards;
 pub mod assistant;
 pub mod assistant_page;
+pub mod assistant_secrets;
 pub mod build;
 pub mod issue_pick;
 pub mod items;
@@ -20,6 +21,9 @@ pub mod wire;
 mod assistant_actions_tab;
 #[cfg(target_os = "macos")]
 mod assistant_tabs;
+
+#[cfg(target_os = "macos")]
+mod assistant_secrets_view;
 
 #[cfg(target_os = "macos")]
 pub mod assistant_view;
@@ -46,6 +50,9 @@ mod assistant_tests;
 
 #[cfg(test)]
 mod assistant_page_tests;
+
+#[cfg(test)]
+mod assistant_secrets_tests;
 
 #[cfg(all(test, target_os = "macos"))]
 mod assistant_view_tests;

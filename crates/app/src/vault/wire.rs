@@ -81,6 +81,10 @@ impl Call {
         Call::new(ops::VAULT_REQUEST_CANCEL, json!({ "id": id }))
     }
 
+    pub fn uses(entry: &str) -> Call {
+        Call::new(ops::VAULT_USES, json!({ "entry": entry }))
+    }
+
     pub fn consent_get(id: &str) -> Call {
         Call::new(ops::CONSENT_GET, json!({ "id": id }))
     }

@@ -140,11 +140,18 @@ impl PersonalOps {
         let _ = self.judge.set(judge);
     }
 
-    fn sender(&self) -> Arc<dyn Sender> {
-        self.sender
-            .get()
-            .cloned()
-            .unwrap_or_else(|| Arc::new(NoConnector))
+    fn sender(&self, home: &BotHome) -> Arc<dyn Sender> {
+        if let Some(s) = self.sender.get() {
+            return s.clone();
+        }
+        match self.broker.get() {
+            Some(broker) => Arc::new(crate::bots_action_sender::BrokerSender {
+                broker: broker.clone(),
+                organization: home.organization().to_string(),
+                bot: home.bot().to_string(),
+            }),
+            None => Arc::new(NoConnector),
+        }
     }
 
     pub(super) fn call_actions(
@@ -252,7 +259,7 @@ impl PersonalOps {
             writer: text_of(args, "writer").unwrap_or("").to_string(),
             installed_at: st.installed_at,
         };
-        let sender = self.sender();
+        let sender = self.sender(&home);
         let (mut action, replayed) = {
             let lock = self.lock_of(&home)?;
             let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
@@ -330,7 +337,7 @@ impl PersonalOps {
             }
             _ => return Err(bad(DECIDE_USAGE)),
         };
-        let sender = self.sender();
+        let sender = self.sender(&home);
         let decided = {
             let lock = self.lock_of(&home)?;
             let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;

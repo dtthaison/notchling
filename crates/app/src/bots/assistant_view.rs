@@ -62,6 +62,7 @@ pub struct AssistantView {
     pub(super) editing: Option<String>,
     pub(super) action_text: Entity<TextEditor>,
     pub(super) action_draft: String,
+    pub(super) secrets: Option<super::assistant_secrets::Secrets>,
     _events: Vec<Subscription>,
 }
 
@@ -106,6 +107,7 @@ impl AssistantView {
             editing: None,
             action_text,
             action_draft: String::new(),
+            secrets: None,
             _events: events,
         }
     }
@@ -180,6 +182,7 @@ impl AssistantView {
                         view.loaded(personal, page, cx);
                         view.error = None;
                         view.load_journal(cx);
+                        view.load_secrets(cx);
                     }
                     Err(reason) => view.error = Some(reason),
                 }

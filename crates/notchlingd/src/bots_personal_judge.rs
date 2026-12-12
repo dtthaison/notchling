@@ -106,3 +106,7 @@ pub fn delegate_judge(run: Run, pool: Pool, dir: PathBuf) -> Judge {
         verdict_of(&out.ok()?, &choice)
     })
 }
+
+#[cfg(test)]
+#[path = "bots_personal_judge_tests.rs"]
+mod tests;

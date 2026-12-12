@@ -72,6 +72,7 @@ pub struct VaultSheetView {
     _search_events: Subscription,
     pub(super) filter: Filter,
     pub(super) selected: Option<String>,
+    pub(super) uses: Option<(String, crate::bots::assistant_secrets::WhoUses)>,
     focus_search: Cell<bool>,
 }
 
@@ -143,6 +144,7 @@ impl VaultSheetView {
             _search_events: search_events,
             filter: Filter::All,
             selected: None,
+            uses: None,
             focus_search: Cell::new(true),
         };
         view.refresh(cx);
@@ -196,6 +198,7 @@ impl VaultSheetView {
             _search_events: search_events,
             filter: Filter::All,
             selected: None,
+            uses: None,
             focus_search: Cell::new(true),
             seen_vault: 0,
             fixed: Some((today, feed.switches())),
@@ -245,6 +248,7 @@ impl VaultSheetView {
         self.selected = Some(name.to_owned());
         self.revealed.hide_all();
         self.drop_pending();
+        self.load_uses(name, cx);
         cx.notify();
     }
 

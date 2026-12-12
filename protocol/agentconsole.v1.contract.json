@@ -200,6 +200,28 @@
    ],
    "additionalProperties": true
   },
+  "SessionBot": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "avatar": {
+     "type": "string"
+    },
+    "colour": {
+     "type": "string"
+    },
+    "paused": {
+     "type": "boolean",
+     "default": false
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "additionalProperties": true
+  },
   "SessionGate": {
    "type": "object",
    "properties": {
@@ -392,6 +414,9 @@
     "folderGone": {
      "type": "boolean"
     },
+    "bot": {
+     "$ref": "#/$defs/SessionBot"
+    },
     "gate": {
      "$ref": "#/$defs/SessionGate"
     }
@@ -513,6 +538,12 @@
      "type": "array",
      "items": {
       "type": "string"
+     }
+    },
+    "media": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/MediaRef"
      }
     }
    },
@@ -3062,6 +3093,36 @@
     },
     {
      "$ref": "#/$defs/OutputGetRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsStopAllRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsMemoryRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsJournalRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsSecretsRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsSecretsRevokeRequest"
+    },
+    {
+     "$ref": "#/$defs/MediaListRequest"
+    },
+    {
+     "$ref": "#/$defs/MediaThumbRequest"
+    },
+    {
+     "$ref": "#/$defs/MediaGetRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsActionsRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsActionDecideRequest"
     }
    ]
   },
@@ -4378,6 +4439,971 @@
     }
    },
    "required": [],
+   "additionalProperties": true
+  },
+  "BotsStopAllRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.stopAll"
+    },
+    "key": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op"
+   ],
+   "additionalProperties": true
+  },
+  "BotsStopAllResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "stopped": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "stopped"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotMemoryEntry": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "text": {
+     "type": "string"
+    },
+    "core": {
+     "type": "boolean"
+    },
+    "at": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "id",
+    "text"
+   ],
+   "additionalProperties": true
+  },
+  "BotEpisode": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "when": {
+     "type": "integer"
+    },
+    "ended": {
+     "type": "integer"
+    },
+    "turns": {
+     "type": "integer"
+    },
+    "marks": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "pinned": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "id",
+    "when"
+   ],
+   "additionalProperties": true
+  },
+  "BotsMemoryRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.memory"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "BotsMemoryResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "bot": {
+       "type": "string"
+      },
+      "entries": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/BotMemoryEntry"
+       }
+      },
+      "episodes": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/BotEpisode"
+       }
+      }
+     },
+     "required": [
+      "bot",
+      "entries",
+      "episodes"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotJournalStep": {
+   "type": "object",
+   "properties": {
+    "at": {
+     "type": "integer"
+    },
+    "run": {
+     "type": "string"
+    },
+    "trigger": {
+     "type": "string"
+    },
+    "step": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "at",
+    "step"
+   ],
+   "additionalProperties": true
+  },
+  "BotsJournalRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.journal"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "day": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "BotsJournalResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "bot": {
+       "type": "string"
+      },
+      "day": {
+       "type": "string"
+      },
+      "days": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "steps": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/BotJournalStep"
+       }
+      }
+     },
+     "required": [
+      "bot",
+      "day",
+      "steps"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotSecretRule": {
+   "type": "object",
+   "properties": {
+    "entry": {
+     "type": "string"
+    },
+    "connector": {
+     "type": "string"
+    },
+    "owner": {
+     "type": "string"
+    },
+    "until": {
+     "type": "number"
+    },
+    "lastUse": {
+     "type": "number"
+    },
+    "usesThisWeek": {
+     "type": "integer",
+     "default": 0
+    },
+    "ownerTurnsOnly": {
+     "type": "boolean",
+     "default": false
+    },
+    "tainted": {
+     "type": "boolean",
+     "default": false
+    }
+   },
+   "required": [
+    "entry",
+    "connector"
+   ],
+   "additionalProperties": true
+  },
+  "BotsSecretsRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.secrets"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "BotsSecretsResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "bot": {
+       "type": "string"
+      },
+      "rules": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/BotSecretRule"
+       }
+      },
+      "owned": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "bot",
+      "rules"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotsSecretsRevokeRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.secrets.revoke"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "entry": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "key": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "BotsSecretsRevokeResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "revoked": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "revoked"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "MediaKind": {
+   "type": "string",
+   "enum": [
+    "image",
+    "audio",
+    "video",
+    "file"
+   ]
+  },
+  "MediaRef": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "kind": {
+     "$ref": "#/$defs/MediaKind"
+    },
+    "mime": {
+     "type": "string"
+    },
+    "size": {
+     "type": "integer"
+    },
+    "width": {
+     "type": "integer"
+    },
+    "height": {
+     "type": "integer"
+    },
+    "durationMs": {
+     "type": "integer"
+    },
+    "thumbId": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "aiGenerated": {
+     "type": "boolean",
+     "default": false
+    },
+    "bot": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "kind",
+    "mime",
+    "size",
+    "name"
+   ],
+   "additionalProperties": true
+  },
+  "MediaListRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "media.list"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "kind": {
+     "$ref": "#/$defs/MediaKind"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "MediaListResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "bot": {
+       "type": "string"
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/MediaRef"
+       }
+      },
+      "usedBytes": {
+       "type": "integer"
+      },
+      "maxBytes": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "bot",
+      "items"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "MediaThumbRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "media.thumb"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "mediaId": {
+     "type": "string"
+    },
+    "size": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "op",
+    "bot",
+    "mediaId"
+   ],
+   "additionalProperties": true
+  },
+  "MediaThumbResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "mediaId": {
+       "type": "string"
+      },
+      "size": {
+       "type": "integer"
+      },
+      "mime": {
+       "type": "string"
+      },
+      "data": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "mediaId",
+      "mime",
+      "data"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "MediaGetRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "media.get"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "mediaId": {
+     "type": "string"
+    },
+    "offset": {
+     "type": "integer",
+     "default": 0
+    },
+    "length": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "op",
+    "bot",
+    "mediaId",
+    "length"
+   ],
+   "additionalProperties": true
+  },
+  "MediaGetResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "mediaId": {
+       "type": "string"
+      },
+      "offset": {
+       "type": "integer"
+      },
+      "total": {
+       "type": "integer"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "eof": {
+       "type": "boolean"
+      },
+      "data": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "mediaId",
+      "offset",
+      "total",
+      "sha256",
+      "eof",
+      "data"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotActionPayload": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "mail",
+      "table",
+      "text"
+     ]
+    },
+    "to": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "cc": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "subject": {
+     "type": "string"
+    },
+    "body": {
+     "type": "string"
+    },
+    "columns": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "rows": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "kind"
+   ],
+   "additionalProperties": true
+  },
+  "BotActionVerdict": {
+   "type": "object",
+   "properties": {
+    "judge": {
+     "type": "string"
+    },
+    "family": {
+     "type": "string"
+    },
+    "issues": {
+     "type": "integer"
+    },
+    "notes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "judge",
+    "family",
+    "issues"
+   ],
+   "additionalProperties": true
+  },
+  "BotActionCard": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "tool": {
+     "type": "string"
+    },
+    "actionClass": {
+     "type": "string"
+    },
+    "target": {
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/BotActionPayload"
+    },
+    "initiator": {
+     "type": "string"
+    },
+    "tainted": {
+     "type": "boolean"
+    },
+    "private": {
+     "type": "boolean"
+    },
+    "chat": {
+     "type": "string"
+    },
+    "plan": {
+     "type": "string"
+    },
+    "verdict": {
+     "$ref": "#/$defs/BotActionVerdict"
+    },
+    "judged": {
+     "type": "boolean"
+    },
+    "state": {
+     "type": "string"
+    },
+    "why": {
+     "type": "string"
+    },
+    "at": {
+     "type": "integer"
+    },
+    "expires": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "id",
+    "tool",
+    "actionClass",
+    "state"
+   ],
+   "additionalProperties": true
+  },
+  "BotsActionsRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.actions"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "BotsActionsResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "bot": {
+       "type": "string"
+      },
+      "actions": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/BotActionCard"
+       }
+      }
+     },
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotsActionDecideRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.actionDecide"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "actionId": {
+     "type": "string"
+    },
+    "answer": {
+     "type": "string",
+     "enum": [
+      "allow_once",
+      "allow_chat",
+      "edit",
+      "deny"
+     ]
+    },
+    "payload": {
+     "$ref": "#/$defs/BotActionPayload"
+    }
+   },
+   "required": [
+    "op",
+    "bot",
+    "actionId",
+    "answer"
+   ],
+   "additionalProperties": true
+  },
+  "BotsActionDecideResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "action": {
+       "$ref": "#/$defs/BotActionCard"
+      },
+      "paused": {
+       "type": "boolean"
+      }
+     },
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
    "additionalProperties": true
   }
  }

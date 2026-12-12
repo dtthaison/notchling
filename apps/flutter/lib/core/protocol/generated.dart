@@ -6567,6 +6567,238 @@ class BotsJournalResponseData {
   final List<BotJournalStep> steps;
 }
 
+/// One Vault entry a personal bot may use through one connector. Never a value.
+class BotSecretRule {
+  const BotSecretRule({
+    required this.entry,
+    required this.connector,
+    this.owner,
+    this.until,
+    this.lastUse,
+    this.usesThisWeek = 0,
+    this.ownerTurnsOnly = false,
+    this.tainted = false,
+  });
+
+  factory BotSecretRule.fromJson(JsonMap json) => BotSecretRule(
+    entry: _need(json, 'entry', _asString),
+    connector: _need(json, 'connector', _asString),
+    owner: _maybe(json, 'owner', _asString),
+    until: _maybe(json, 'until', _asDouble),
+    lastUse: _maybe(json, 'lastUse', _asDouble),
+    usesThisWeek: _maybe(json, 'usesThisWeek', _asInt) ?? 0,
+    ownerTurnsOnly: _maybe(json, 'ownerTurnsOnly', _asBool) ?? false,
+    tainted: _maybe(json, 'tainted', _asBool) ?? false,
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'entry': entry,
+    'connector': connector,
+    if (owner != null) 'owner': owner,
+    if (until != null) 'until': until,
+    if (lastUse != null) 'lastUse': lastUse,
+    'usesThisWeek': usesThisWeek,
+    'ownerTurnsOnly': ownerTurnsOnly,
+    'tainted': tainted,
+  };
+
+  /// The Vault entry's name.
+  final String entry;
+
+  /// notion or gmail.
+  final String connector;
+
+  /// personal, bot (the bot owns it) or organization.
+  final String? owner;
+
+  /// When the use ends, ms since the epoch. Left out when it lasts until revoked.
+  final double? until;
+
+  /// The last use, ms since the epoch.
+  final double? lastUse;
+  final int usesThisWeek;
+
+  /// Only in turns the owner started.
+  final bool ownerTurnsOnly;
+
+  /// A run that read outside text used it.
+  final bool tainted;
+}
+
+/// The Vault entries a personal bot may use, with who owns each and how it was used. Read only.
+class BotsSecretsRequest {
+  const BotsSecretsRequest({
+    this.id,
+    this.op = 'bots.secrets',
+    required this.bot,
+    this.organization,
+  });
+
+  factory BotsSecretsRequest.fromJson(JsonMap json) => BotsSecretsRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    bot: _need(json, 'bot', _asString),
+    organization: _maybe(json, 'organization', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'bot': bot,
+    if (organization != null) 'organization': organization,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The personal bot's name.
+  final String bot;
+
+  /// The bot's organization; Personal when left out.
+  final String? organization;
+}
+
+/// The bot's secret rules. An older Mac answers invalid.
+class BotsSecretsResponse {
+  const BotsSecretsResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory BotsSecretsResponse.fromJson(JsonMap json) => BotsSecretsResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => BotsSecretsResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final BotsSecretsResponseData data;
+}
+
+/// The answer.
+class BotsSecretsResponseData {
+  const BotsSecretsResponseData({
+    required this.bot,
+    required this.rules,
+    this.owned,
+  });
+
+  factory BotsSecretsResponseData.fromJson(JsonMap json) => BotsSecretsResponseData(
+    bot: _need(json, 'bot', _asString),
+    rules: _need(json, 'rules', (Object? v) => _asList<BotSecretRule>(v, (Object? e) => BotSecretRule.fromJson(_asMap(e)))),
+    owned: _maybe(json, 'owned', (Object? v) => _asList<String>(v, _asString)),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'bot': bot,
+    'rules': <Object?>[for (final BotSecretRule e in rules) e.toJson()],
+    if (owned != null) 'owned': owned,
+  };
+
+  final String bot;
+  final List<BotSecretRule> rules;
+
+  /// Entries the bot owns.
+  final List<String>? owned;
+}
+
+/// Ends a personal bot's use of one Vault entry, or of all of them when entry is left out, and stops its connectors. Needs only the bridge, like bots.stopAll; written to remote-log.jsonl.
+class BotsSecretsRevokeRequest {
+  const BotsSecretsRevokeRequest({
+    this.id,
+    this.op = 'bots.secrets.revoke',
+    required this.bot,
+    this.entry,
+    this.organization,
+    this.key,
+  });
+
+  factory BotsSecretsRevokeRequest.fromJson(JsonMap json) => BotsSecretsRevokeRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    bot: _need(json, 'bot', _asString),
+    entry: _maybe(json, 'entry', _asString),
+    organization: _maybe(json, 'organization', _asString),
+    key: _maybe(json, 'key', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'bot': bot,
+    if (entry != null) 'entry': entry,
+    if (organization != null) 'organization': organization,
+    if (key != null) 'key': key,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The personal bot's name.
+  final String bot;
+
+  /// The Vault entry; all of the bot's entries when left out.
+  final String? entry;
+
+  /// The bot's organization; Personal when left out.
+  final String? organization;
+  final String? key;
+}
+
+/// How many uses ended. An older Mac answers invalid.
+class BotsSecretsRevokeResponse {
+  const BotsSecretsRevokeResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory BotsSecretsRevokeResponse.fromJson(JsonMap json) => BotsSecretsRevokeResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => BotsSecretsRevokeResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final BotsSecretsRevokeResponseData data;
+}
+
+/// The answer.
+class BotsSecretsRevokeResponseData {
+  const BotsSecretsRevokeResponseData({
+    required this.revoked,
+  });
+
+  factory BotsSecretsRevokeResponseData.fromJson(JsonMap json) => BotsSecretsRevokeResponseData(
+    revoked: _need(json, 'revoked', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'revoked': revoked,
+  };
+
+  final int revoked;
+}
+
 /// What a media item is. A value the phone doesn't know is shown as a file.
 enum MediaKind {
   image('image'),
@@ -7438,6 +7670,11 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'BotJournalStep': (JsonMap json) => BotJournalStep.fromJson(json).toJson(),
   'BotsJournalRequest': (JsonMap json) => BotsJournalRequest.fromJson(json).toJson(),
   'BotsJournalResponse': (JsonMap json) => BotsJournalResponse.fromJson(json).toJson(),
+  'BotSecretRule': (JsonMap json) => BotSecretRule.fromJson(json).toJson(),
+  'BotsSecretsRequest': (JsonMap json) => BotsSecretsRequest.fromJson(json).toJson(),
+  'BotsSecretsResponse': (JsonMap json) => BotsSecretsResponse.fromJson(json).toJson(),
+  'BotsSecretsRevokeRequest': (JsonMap json) => BotsSecretsRevokeRequest.fromJson(json).toJson(),
+  'BotsSecretsRevokeResponse': (JsonMap json) => BotsSecretsRevokeResponse.fromJson(json).toJson(),
   'MediaRef': (JsonMap json) => MediaRef.fromJson(json).toJson(),
   'MediaListRequest': (JsonMap json) => MediaListRequest.fromJson(json).toJson(),
   'MediaListResponse': (JsonMap json) => MediaListResponse.fromJson(json).toJson(),

@@ -14,6 +14,7 @@ import '../connection/connection.dart';
 import '../sessions/bot_badge.dart';
 import '../sessions/sessions_notifier.dart';
 import 'bot_actions.dart';
+import 'bot_secrets.dart';
 import 'bots_api.dart';
 
 class MemoryLine {
@@ -129,10 +130,14 @@ class PersonalBotView extends StatelessWidget {
     this.actions,
     this.onAnswer,
     this.answerFailed = false,
+    this.secrets,
+    this.onRevoke,
   });
 
   final PersonalBotData data;
   final VoidCallback onStopAll;
+  final List<SecretRuleLine>? secrets;
+  final ValueChanged<String>? onRevoke;
   final int? stopped;
   final bool busy;
   final DateTime Function(DateTime) shown;
@@ -185,6 +190,13 @@ class PersonalBotView extends StatelessWidget {
             failed: answerFailed,
           ),
         ],
+        if (secrets != null)
+          BotSecretsSection(
+            secrets: secrets!,
+            busy: busy,
+            shown: shown,
+            onRevoke: onRevoke ?? (_) {},
+          ),
         heading(l10n.phoneBotsMemory),
         if (data.memory.isEmpty) muted(l10n.phoneBotsMemoryEmpty),
         for (final MemoryLine m in data.memory)
@@ -269,6 +281,7 @@ class _PersonalBotScreenState extends ConsumerState<PersonalBotScreen> {
   String? _key;
   List<ActionCard>? _actions;
   bool _answerFailed = false;
+  List<SecretRuleLine>? _secrets;
 
   @override
   void initState() {
@@ -292,7 +305,60 @@ class _PersonalBotScreenState extends ConsumerState<PersonalBotScreen> {
     } on BridgeException {
       if (!mounted) return;
       setState(() => _failed = true);
+      return;
     }
+    await _loadSecrets(client, bot);
+  }
+
+  Future<void> _loadSecrets(BridgeClient client, BotBadge bot) async {
+    try {
+      final List<SecretRuleLine> rows = parseSecrets(
+        await client.botsSecrets(bot.name),
+      );
+      if (!mounted) return;
+      setState(() => _secrets = rows);
+    } on BridgeException {
+      if (!mounted) return;
+      setState(() => _secrets = null);
+    }
+  }
+
+  Future<void> _revoke(String entry) async {
+    final AppL10n l10n = AppL10n.of(context);
+    final bool? yes = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        content: Text(l10n.phoneBotsSecretRevokeConfirm(entry)),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.phoneBotsStopAllCancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.phoneBotsSecretRevoke),
+          ),
+        ],
+      ),
+    );
+    final BridgeClient? client = ref.read(bridgeClientProvider);
+    final PersonalBotData? data = _data;
+    if (yes != true || client == null || data == null || !mounted) return;
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await client.botsSecretsRevoke(data.bot.name, entry, key: freshBotKey());
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.phoneBotsSecretRevoked(entry))),
+      );
+    } on BridgeException {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.phoneBotsSecretRevokeFailed(entry))),
+      );
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _loadSecrets(client, data.bot);
   }
 
   Future<void> _loadActions(BridgeClient client, String bot) async {
@@ -391,6 +457,8 @@ class _PersonalBotScreenState extends ConsumerState<PersonalBotScreen> {
                 onAnswer: (ActionCard c, String a, Json? p) =>
                     unawaited(_answer(c, a, p)),
                 onStopAll: () => unawaited(_stopAll()),
+                secrets: _secrets,
+                onRevoke: (String entry) => unawaited(_revoke(entry)),
               ),
       ),
     );

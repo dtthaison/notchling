@@ -53,9 +53,11 @@ pub mod ask_wiring;
 pub mod attach;
 pub mod awake_loop;
 pub mod awake_ops;
+pub mod bots_action_sender;
 pub mod bots_acts;
 pub mod bots_asks;
 pub mod bots_bind;
+pub mod bots_broker;
 pub mod bots_build;
 pub mod bots_build_budget;
 pub mod bots_build_budget_real;
@@ -79,6 +81,8 @@ pub mod bots_commit;
 pub mod bots_cost;
 pub mod bots_digest;
 pub mod bots_dispatch;
+pub mod bots_fence;
+pub mod bots_gateway;
 pub mod bots_issue;
 pub mod bots_loop;
 mod bots_marks_ops;
@@ -112,6 +116,7 @@ pub mod bots_review_ports;
 pub mod bots_review_real;
 pub mod bots_review_step;
 pub mod bots_reviews;
+pub mod bots_secret_notices;
 pub mod bots_session_stop;
 pub mod bots_verify;
 pub mod bots_verify_ops;
@@ -535,8 +540,6 @@ mod bots_gate_tests;
 #[cfg(test)]
 mod bots_personal_brain_tests;
 #[cfg(test)]
-mod bots_personal_judge_tests;
-#[cfg(test)]
 mod bots_review_tests;
 #[cfg(test)]
 mod bridge_models_tests;
@@ -953,10 +956,7 @@ pub fn run(command: Command) -> i32 {
             Some(l) => hook_gate::run(&l),
             None => 0,
         },
-        Command::HookBot { run } => match Layout::from_env(None) {
-            Some(l) => hook_bots::run(&l, &run),
-            None => 0,
-        },
+        Command::HookBot { run, fetch } => hook_bots::main(&run, fetch),
         Command::Hook { socket } => match Layout::from_env(socket.as_deref()) {
             Some(l) => hook::run(&l),
             None => 0,

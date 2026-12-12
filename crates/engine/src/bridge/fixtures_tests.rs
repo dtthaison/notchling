@@ -162,13 +162,21 @@ fn every_fixture_is_captured_or_accepted() {
 
 fn work(run: &mut Run) {
     let phone = connect();
-    for (request, response, op) in WORK_PAIRS.iter().copied() {
-        let canned = run.load(response)["data"].clone();
+    let ops = "work.list work.get work.steer work.decide work.stop work.outputs output.get \
+               work.proof bots.stopAll bots.memory bots.journal bots.secrets bots.secrets.revoke \
+               media.list media.thumb media.get bots.actions bots.actionDecide";
+    for op in ops.split_whitespace() {
+        let stem: String = op
+            .split('.')
+            .map(|p| p[..1].to_uppercase() + &p[1..])
+            .collect();
+        let (request, response) = (format!("{stem}Request"), format!("{stem}Response"));
+        let canned = run.load(&response)["data"].clone();
         phone
             .rig
             .backend
             .with(|s| s.work_replies.insert(op.to_string(), canned));
-        run.round_trip(&phone, request, json!({}), Some(response));
+        run.round_trip(&phone, &request, json!({}), Some(&response));
     }
     phone.rig.backend.with(|s| s.chat = vec![bot_media()]);
     run.round_trip(

@@ -424,26 +424,3 @@ pub fn bot_badge() -> notchling_protocol::generated::SessionBot {
         paused: false,
     }
 }
-
-pub const WORK_PAIRS: &[(&str, &str, &str)] = &[
-    ("WorkListRequest", "WorkListResponse", "work.list"),
-    ("WorkGetRequest", "WorkGetResponse", "work.get"),
-    ("WorkSteerRequest", "WorkSteerResponse", "work.steer"),
-    ("WorkDecideRequest", "WorkDecideResponse", "work.decide"),
-    ("WorkStopRequest", "WorkStopResponse", "work.stop"),
-    ("WorkOutputsRequest", "WorkOutputsResponse", "work.outputs"),
-    ("OutputGetRequest", "OutputGetResponse", "output.get"),
-    ("WorkProofRequest", "WorkProofResponse", "work.proof"),
-    ("BotsStopAllRequest", "BotsStopAllResponse", "bots.stopAll"),
-    ("BotsMemoryRequest", "BotsMemoryResponse", "bots.memory"),
-    ("BotsJournalRequest", "BotsJournalResponse", "bots.journal"),
-    ("MediaListRequest", "MediaListResponse", "media.list"),
-    ("MediaThumbRequest", "MediaThumbResponse", "media.thumb"),
-    ("MediaGetRequest", "MediaGetResponse", "media.get"),
-    ("BotsActionsRequest", "BotsActionsResponse", "bots.actions"),
-    (
-        "BotsActionDecideRequest",
-        "BotsActionDecideResponse",
-        "bots.actionDecide",
-    ),
-];

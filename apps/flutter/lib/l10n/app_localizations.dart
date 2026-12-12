@@ -2750,6 +2750,72 @@ abstract class AppL10n {
   /// **'{count, plural, one{{count} item waits for you} other{{count} items wait for you}}'**
   String phoneBotsRowWaiting(int count);
 
+  /// A secret the bot owns: its use never ends by itself.
+  ///
+  /// In en, this message translates to:
+  /// **'Until you revoke it'**
+  String get phoneBotsSecretForever;
+
+  /// Tag: the bot may use this secret only in turns you start.
+  ///
+  /// In en, this message translates to:
+  /// **'Your turns only'**
+  String get phoneBotsSecretOwnerOnly;
+
+  /// Button that ends the bot's use of one secret.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke'**
+  String get phoneBotsSecretRevoke;
+
+  /// Question before Revoke. $entry is the Vault entry's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the bot using {entry}? Sharing it again needs the Mac.'**
+  String phoneBotsSecretRevokeConfirm(String entry);
+
+  /// Shown when revoking a secret fails. $entry is the Vault entry's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t revoke {entry}. Try again.'**
+  String phoneBotsSecretRevokeFailed(String entry);
+
+  /// Shown after a Revoke. $entry is the Vault entry's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoked {entry}'**
+  String phoneBotsSecretRevoked(String entry);
+
+  /// Tag: a run that had read outside text used this secret.
+  ///
+  /// In en, this message translates to:
+  /// **'Used after outside text'**
+  String get phoneBotsSecretTainted;
+
+  /// When the bot's use of a secret ends. $date is a short date.
+  ///
+  /// In en, this message translates to:
+  /// **'Until {date}'**
+  String phoneBotsSecretUntil(String date);
+
+  /// How often the bot used a secret in the last 7 days. $count is the number of uses.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Used once this week} other{Used {count} times this week}}'**
+  String phoneBotsSecretUses(int count);
+
+  /// Heading of the list of Vault secrets a personal bot may use.
+  ///
+  /// In en, this message translates to:
+  /// **'Secrets'**
+  String get phoneBotsSecrets;
+
+  /// Under Secrets when the bot may use none.
+  ///
+  /// In en, this message translates to:
+  /// **'This bot uses no secrets.'**
+  String get phoneBotsSecretsEmpty;
+
   /// The step a build item is at, on its row and in its room.
   ///
   /// In en, this message translates to:

@@ -371,3 +371,123 @@ fn a_waiting_card_raises_an_inbox_row_that_opens_the_actions_tab() {
     assert_eq!(item.open, Some(json!({"bot_actions": "assistant"})));
     assert_eq!(item.actions[0].id, notchling_engine::inbox::ActionId::Open);
 }
+
+#[cfg(unix)]
+mod through_broker {
+    use super::*;
+    use crate::bots_broker::tests::{Fake as FakeMcp, FAKE};
+    use crate::bots_broker::{Broker, SecretSource};
+    use notchling_engine::bots::personal::connectors::{Connector, ToolClass};
+    use notchling_engine::bots::personal::secrets::{SecretBook, ShareRequest};
+
+    static OUTBOX: Connector = Connector {
+        id: "outbox",
+        program: "outbox-mcp",
+        args: &[],
+        package: "outbox-mcp@0.0.0",
+        secret_var: "NOTION_TOKEN",
+        hosts: &[],
+        private: true,
+        read_only: false,
+        tools: &[("send_mail", ToolClass::Send)],
+    };
+
+    struct Token;
+
+    impl SecretSource for Token {
+        fn value(&self, entry: &str) -> Option<String> {
+            entry
+                .ends_with("-assistant")
+                .then(|| "tok_PLANTED_outbox_91".to_string())
+        }
+    }
+
+    fn broker(dir: &std::path::Path) -> Arc<Broker> {
+        std::fs::create_dir_all(dir).expect("dir");
+        let script = dir.join("fake-mcp.sh");
+        std::fs::write(&script, FAKE).expect("script");
+        let broker = Broker::new(
+            dir.join("secrets.json"),
+            Arc::new(Token),
+            Arc::new(FakeMcp { script }),
+            Arc::new(|| 1_000),
+        )
+        .with_deadline(std::time::Duration::from_secs(5))
+        .with_connectors(vec![&OUTBOX]);
+        for (id, connector) in [("s1", "outbox"), ("s2", "gmail")] {
+            broker
+                .change_book(|b: &mut SecretBook| {
+                    b.request_share(ShareRequest {
+                        id: id.to_string(),
+                        entry: format!("{connector}-assistant"),
+                        organization: PERSONAL_ID.to_string(),
+                        bot: "assistant".to_string(),
+                        connector: connector.to_string(),
+                        days: 14,
+                        machines: Vec::new(),
+                        owner_turns_only: false,
+                        at_ms: 0,
+                    })
+                    .expect("request");
+                    b.allow(id, "card-1", 20, 14, 0).expect("allow");
+                })
+                .expect("book");
+        }
+        Arc::new(broker)
+    }
+
+    fn ops(dir: &std::path::Path, broker: Arc<Broker>) -> (Arc<PersonalOps>, Arc<AtomicI64>) {
+        let clock = Arc::new(AtomicI64::new(START + 8 * DAY_MS));
+        let read = clock.clone();
+        let (spawn, _) = held();
+        let ops = PersonalOps::new(
+            dir.to_path_buf(),
+            Arc::new(BotStore::open(dir).expect("store")),
+            SwitchFlag::in_memory("bots", "Bots are off.", true),
+            Arc::new(move || read.load(Ordering::SeqCst)),
+            spawn,
+        );
+        clock.store(START, Ordering::SeqCst);
+        ops.call(&app(), ops::BOTS_PERSONAL_INSTALL, &json!({}))
+            .expect("install");
+        clock.store(START + 8 * DAY_MS, Ordering::SeqCst);
+        ops.bind_who(Arc::new(|_| Some(PERSONAL_ID.to_string())));
+        ops.bind_broker(broker);
+        (ops, clock)
+    }
+
+    fn decide_once(ops: &PersonalOps, id: &Value) -> Value {
+        ops.call(
+            &app(),
+            ops::BOTS_ACTION_DECIDE,
+            &json!({"bot": "assistant", "id": id, "answer": "allow_once"}),
+        )
+        .expect("decide")
+    }
+
+    #[test]
+    fn an_allowed_card_sends_through_the_connector_once_and_a_read_only_one_refuses() {
+        let d = root();
+        let (ops, _clock) = ops(&d.0, broker(&d.0.join("broker")));
+        let mut m = mail("run-out");
+        m["tool"] = json!("outbox.send_mail");
+        let card = propose_with(&ops, &m);
+        assert_eq!(card["action"]["state"], "pending");
+        let sent = decide_once(&ops, &card["action"]["id"]);
+        assert_eq!(sent["action"]["state"], "sent", "{sent}");
+        let again = propose_with(&ops, &m);
+        assert_eq!(again["replayed"], true);
+        assert_eq!(again["action"]["state"], "sent");
+        let mut g = mail("run-gmail");
+        g["tool"] = json!("gmail.send_email");
+        let card = propose_with(&ops, &g);
+        let failed = decide_once(&ops, &card["action"]["id"]);
+        assert_eq!(failed["action"]["state"], "failed");
+        assert_eq!(failed["action"]["why"], "connector_read_only");
+    }
+
+    fn propose_with(ops: &PersonalOps, args: &Value) -> Value {
+        ops.call(&app(), ops::BOTS_ACTION_PROPOSE, args)
+            .expect("propose")
+    }
+}

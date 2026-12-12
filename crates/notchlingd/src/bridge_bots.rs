@@ -75,6 +75,15 @@ pub fn call(
             let got = run(personal, ops::BOTS_ACTION_DECIDE, &a)?;
             Ok(json!({"action": action_card(&got["action"]), "paused": got["paused"]}))
         }
+        "bots.secrets" => secrets(personal, args),
+        "bots.secrets.revoke" => {
+            let mut a = scoped(args);
+            if let Some(entry) = args.get("entry").filter(|v| v.is_string()) {
+                a["entry"] = entry.clone();
+            }
+            let got = run(personal, ops::BOTS_SECRET_REVOKE, &a)?;
+            Ok(json!({"revoked": got["revoked"]}))
+        }
         "media.list" => {
             let mut a = scoped(args);
             if let Some(kind) = args.get("kind").filter(|v| v.is_string()) {
@@ -115,6 +124,32 @@ pub fn call(
         }
         other => Err(BridgeFailure::invalid(format!("No such op \"{other}\"."))),
     }
+}
+
+fn secret_rule(r: &Value) -> Value {
+    let mut out = json!({
+        "entry": r["entry"],
+        "connector": r["connector"],
+        "owner": r["owner"]["kind"],
+        "usesThisWeek": r["uses_this_week"],
+        "ownerTurnsOnly": r["owner_turns_only"],
+        "tainted": r["tainted"],
+    });
+    for (from, to) in [("until_ms", "until"), ("last_use_ms", "lastUse")] {
+        if let Some(v) = r.get(from).filter(|v| v.is_number()) {
+            out[to] = v.clone();
+        }
+    }
+    out
+}
+
+fn secrets(personal: &PersonalOps, args: &Value) -> Result<Value, BridgeFailure> {
+    let got = run(personal, ops::BOTS_SECRET_LIST, &scoped(args))?;
+    let rules: Vec<Value> = got["rules"]
+        .as_array()
+        .map(|rows| rows.iter().map(secret_rule).collect())
+        .unwrap_or_default();
+    Ok(json!({"bot": args["bot"], "rules": rules, "owned": got["owned"]}))
 }
 
 fn media_ref(item: &Value) -> Value {
