@@ -367,8 +367,21 @@ fn open_at(
     width: f32,
     cx: &mut TestAppContext,
 ) -> (Entity<MachinesView>, &mut VisualTestContext) {
-    let (view, window) = cx.add_window_view(move |_, cx| fixture(which, cx));
-    window.simulate_resize(size(px(width), px(4000.)));
+    let bounds = gpui::Bounds::new(gpui::Point::default(), size(px(width), px(4000.)));
+    let handle = cx
+        .update(|cx| {
+            cx.open_window(
+                gpui::WindowOptions {
+                    window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
+                    ..Default::default()
+                },
+                move |_, cx| gpui::AppContext::new(cx, |cx| fixture(which, cx)),
+            )
+        })
+        .unwrap();
+    let view = handle.root(cx).unwrap();
+    let window = VisualTestContext::from_window(*handle, cx).into_mut();
+    window.run_until_parked();
     window.update(|w, cx| w.draw(cx).clear());
     (view, window)
 }
@@ -388,10 +401,16 @@ fn press(
     Some((before, after))
 }
 
-fn reveal(window: &mut VisualTestContext, selector: &'static str) {
-    for step in ["enter", "browse-filters"] {
+fn reveal(view: &Entity<MachinesView>, window: &mut VisualTestContext, selector: &'static str) {
+    let more = window.update(|_, cx| view.update(cx, |v, _| v.more.take()));
+    let steps: &[&str] = if more.is_some() {
+        &["enter"]
+    } else {
+        &["enter", "browse-filters"]
+    };
+    for &step in steps {
         if window.debug_bounds(selector).is_some() {
-            return;
+            break;
         }
         if step == "enter" {
             window.simulate_keystrokes("enter");
@@ -400,6 +419,12 @@ fn reveal(window: &mut VisualTestContext, selector: &'static str) {
         }
         window.run_until_parked();
         window.update(|w, cx| w.draw(cx).clear());
+    }
+    if more.is_some() {
+        window.update(|w, cx| {
+            view.update(cx, |v, _| v.more = more);
+            w.draw(cx).clear();
+        });
     }
 }
 
@@ -410,7 +435,6 @@ fn every_original_action_reaches_a_control_and_does_its_job(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-#[ignore = "at 599 every pressed control shows no effect yet"]
 fn one_column_reaches_every_action_through_details_or_filters(cx: &mut TestAppContext) {
     let failures = every_action(599., cx);
     assert!(failures.is_empty(), "{failures:#?}");
@@ -425,7 +449,7 @@ fn every_action(width: f32, cx: &mut TestAppContext) -> Vec<String> {
         );
         let (view, window) = open_at(action.required, width, cx);
         if width < 600. {
-            reveal(window, action.selector);
+            reveal(&view, window, action.selector);
         }
         let Some((before, after)) = press(&view, window, action.selector) else {
             failures.push(format!("{context}: no control"));

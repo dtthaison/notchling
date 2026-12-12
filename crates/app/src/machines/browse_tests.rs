@@ -181,7 +181,6 @@ fn overlays_close_before_search_and_never_confirm_removal(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-#[ignore = "Enter on the focused Remove item does not reach its click yet"]
 fn the_more_menu_hangs_under_its_button_and_keeps_tab_inside(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| MachinesView::fixed(model(Shown::Machines), cx));
     cx.simulate_resize(size(px(960.), px(780.)));
@@ -211,6 +210,9 @@ fn the_more_menu_hangs_under_its_button_and_keeps_tab_inside(cx: &mut TestAppCon
         });
     }
     cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
     draw(cx);
     view.read_with(cx, |v, _| {
         assert!(v.more.is_none());
