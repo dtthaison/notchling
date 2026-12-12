@@ -241,6 +241,53 @@ mod model_tests {
         }
     }
 
+    fn codex_offers(models: &[(&str, &[&str])]) -> Available {
+        let mut have = avail();
+        have.codex = Some(
+            models
+                .iter()
+                .map(|(id, efforts)| Offer {
+                    id: (*id).into(),
+                    efforts: efforts.iter().map(|e| (*e).into()).collect(),
+                })
+                .collect(),
+        );
+        have
+    }
+
+    #[test]
+    fn no_astra_listed_keeps_the_marked_model_and_never_borrows_another_family() {
+        let have = codex_offers(&[("gpt-6-luna", &["xhigh"]), ("gpt-6.2-sol", &["xhigh"])]);
+        let pick = resolve(&Profile::default(), Role::Judge, Tool::Codex, &have).expect("cell");
+        assert_eq!(pick.text(), "gpt-6.3-astra xhigh");
+        assert!(pick.notes.iter().any(|n| n.code == "model-missing"));
+    }
+
+    #[test]
+    fn a_family_member_without_a_supported_lower_effort_is_skipped() {
+        let have = codex_offers(&[
+            ("gpt-6-astra", &["medium", "xhigh"]),
+            ("gpt-6.2-astra", &["ultra"]),
+        ]);
+        let pick = resolve(&Profile::default(), Role::Judge, Tool::Codex, &have).expect("cell");
+        assert_eq!(pick.text(), "gpt-6-astra xhigh");
+    }
+
+    #[test]
+    fn an_astra_mini_never_stands_in_for_astra() {
+        let have = codex_offers(&[("gpt-6-astra", &[]), ("gpt-6.3-astra-mini", &["xhigh"])]);
+        let pick = resolve(&Profile::default(), Role::Hardest, Tool::Codex, &have).expect("cell");
+        assert_eq!(pick.text(), "gpt-6-astra xhigh");
+    }
+
+    #[test]
+    fn a_listed_astra_without_xhigh_drops_to_its_nearest_lower_effort() {
+        let have = codex_offers(&[("gpt-6.3-astra", &["medium", "high"])]);
+        let pick = resolve(&Profile::default(), Role::Judge, Tool::Codex, &have).expect("cell");
+        assert_eq!(pick.text(), "gpt-6.3-astra high");
+        assert!(pick.notes.iter().any(|n| n.code == "effort-clamped"));
+    }
+
     #[test]
     fn persistent_falls_back_to_ultra_when_the_replacement_lacks_it() {
         let mut p = Profile::default();
@@ -283,7 +330,8 @@ mod model_tests {
         assert!(r.notes.iter().any(|n| n.code == "effort-clamped"));
         have.codex = offers(&[("other-model", &[])]);
         let r = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
-        assert_eq!(r.model.as_deref(), Some("other-model"));
+        assert_eq!(r.model.as_deref(), Some("gpt-6-sol"));
+        assert!(r.notes.iter().any(|n| n.code == "model-missing"));
         have.codex = None;
         let r = resolve(&p, Role::Code, Tool::Codex, &have).expect("cell");
         assert_eq!(r.model.as_deref(), Some("gpt-6-sol"));

@@ -51,6 +51,99 @@ fn astra_review_uses_the_newest_available_version_and_supported_effort() {
     }
 }
 
+fn astra_cache(models: &[(&str, &[&str])]) -> String {
+    let list: Vec<Value> = models
+        .iter()
+        .map(|(slug, efforts)| {
+            let levels: Vec<Value> = efforts.iter().map(|e| json!({"effort": e})).collect();
+            json!({"slug": slug, "visibility": "list", "supported_reasoning_levels": levels})
+        })
+        .collect();
+    json!({"models": list}).to_string()
+}
+
+#[test]
+fn an_older_astra_is_not_listed_yet_and_a_lowered_effort_is_named() {
+    let cache = astra_cache(&[("gpt-6.2-astra", &["medium", "high"])]);
+    let rig = with(Some(&cache), None);
+    let (code, text) = pick(&rig, "review-final");
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(
+        text,
+        "codex --model gpt-6.2-astra --effort high\nnote: gpt-6.3-astra is not listed by this Codex yet; using gpt-6.2-astra at high (same family)\n"
+    );
+}
+
+#[test]
+fn an_older_astra_with_the_same_effort_names_no_effort() {
+    let cache = astra_cache(&[("gpt-6-astra", &["medium", "xhigh"])]);
+    let rig = with(Some(&cache), None);
+    assert_eq!(
+        pick(&rig, "review-final"),
+        (
+            0,
+            "codex --model gpt-6-astra --effort xhigh\nnote: gpt-6.3-astra is not listed by this Codex yet; using gpt-6-astra (same family)\n"
+                .into()
+        )
+    );
+}
+
+#[test]
+fn a_listed_astra_without_xhigh_keeps_the_marked_effort() {
+    let cache = astra_cache(&[
+        ("gpt-6.3-astra", &["medium", "high"]),
+        ("gpt-6.2-astra", &["xhigh"]),
+    ]);
+    let rig = with(Some(&cache), None);
+    assert_eq!(
+        pick(&rig, "review-final"),
+        (0, "codex --model gpt-6.3-astra --effort xhigh\n".into())
+    );
+}
+
+#[test]
+fn no_astra_at_all_gives_no_codex_model() {
+    let cache = astra_cache(&[("gpt-6-luna", &["xhigh"]), ("gpt-6.2-sol", &["xhigh"])]);
+    let rig = with(Some(&cache), None);
+    let (code, text) = pick(&rig, "review-final");
+    assert_eq!(code, 1, "{text}");
+    assert!(text.starts_with("no model for review-final"), "{text}");
+}
+
+#[test]
+fn an_astra_mini_never_stands_in_for_astra() {
+    let cache = astra_cache(&[
+        ("gpt-6-astra", &["xhigh"]),
+        ("gpt-6.3-astra-mini", &["xhigh"]),
+    ]);
+    let rig = with(Some(&cache), None);
+    let (code, text) = pick(&rig, "review-final");
+    assert_eq!(code, 0, "{text}");
+    assert!(text.starts_with("codex --model gpt-6-astra --effort xhigh\n"));
+    assert!(!text.contains("mini"), "{text}");
+}
+
+#[test]
+fn a_replacement_for_a_role_excluded_model_gets_an_effort_it_offers() {
+    let cache = astra_cache(&[
+        ("gpt-6.3-astra", &["medium"]),
+        ("gpt-6.2-astra", &["medium", "high"]),
+    ]);
+    let rig = with(Some(&cache), None);
+    catalog(
+        &rig,
+        r#"{"codex":{"not_for":[{"match":"gpt-6.3-astra","effort":"xhigh","roles":["review-final"]}]}}"#,
+    );
+    assert_eq!(
+        pick(&rig, "review-final"),
+        (
+            0,
+            "codex --model gpt-6.2-astra --effort high\nnote: gpt-6.3-astra is not for review-final; using gpt-6.2-astra at high (same family)\n"
+                .into()
+        )
+    );
+}
+
 #[test]
 fn missing_antigravity_pick_uses_the_nearest_lower_effort_unless_excluded() {
     let rig = with(None, Some("gemini-4.2-hydrogen-low\tH\ngemini-4.2-hydrogen-medium\tH\ngemini-4.2-hydrogen-xhigh\tH\n"));

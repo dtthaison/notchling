@@ -322,9 +322,8 @@ fn role_picks_are_suggested_and_never_applied() {
     let report = call(&rig, ops::MODELS_UPDATE, json!({}));
     let lines = strings(&report["suggestions"]);
     assert!(
-        lines
-            .iter()
-            .any(|l| l.contains("gpt-6.3-astra") && l.contains("is gone; using gpt-6.2-astra")),
+        lines.iter().any(|l| l.contains("gpt-6.3-astra")
+            && l.contains("is not listed by this Codex yet; using gpt-6.2-astra")),
         "{lines:?}"
     );
     assert!(

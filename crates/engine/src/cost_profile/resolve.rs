@@ -218,13 +218,18 @@ fn other_cell(cell: &Cell, offers: &Option<Vec<Offer>>) -> Resolved {
     if let Some(want) = model.clone() {
         if !offers.iter().any(|o| o.id == want) {
             let ids: Vec<String> = offers.iter().map(|o| o.id.clone()).collect();
-            let to = match family::newest(&want, &ids, |_| false) {
-                Newest::One(id, _) => Some(id.to_string()),
-                Newest::Nothing => ids.first().cloned(),
+            let unsupported = |id: &str| {
+                offers
+                    .iter()
+                    .find(|o| o.id == id)
+                    .is_some_and(|o| supported_effort(&effort, &o.efforts).is_none())
             };
-            if let Some(to) = to {
-                notes.push(note("model-missing", format!("{want} -> {to}")));
-                model = Some(to);
+            match family::newest(&want, &ids, unsupported) {
+                Newest::One(id, _) => {
+                    notes.push(note("model-missing", format!("{want} -> {id}")));
+                    model = Some(id.to_string());
+                }
+                Newest::Nothing => notes.push(note("model-missing", want.clone())),
             }
         }
         if let Some(offer) = offers.iter().find(|o| Some(&o.id) == model.as_ref()) {

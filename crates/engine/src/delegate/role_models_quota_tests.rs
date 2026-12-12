@@ -7,7 +7,7 @@ use crate::tools::acp::fake::FakeSpawner as AcpFake;
 use std::sync::Arc;
 
 pub(super) const ASTRA_NOTE: &str =
-    "note: gpt-6.3-astra is gone; using gpt-6-astra (same family)\n";
+    "note: gpt-6.3-astra is not listed by this Codex yet; using gpt-6-astra (same family)\n";
 pub(super) const NOW: f64 = 1_794_400_000.0;
 const CARD: &str = include_str!("testdata/agy-card.json");
 const CODEX: &str = r#"{"models":[{"slug":"gpt-6-astra","priority":1,"visibility":"list"},

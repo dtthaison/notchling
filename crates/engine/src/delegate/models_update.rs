@@ -1,4 +1,5 @@
 use super::agy_pick;
+use super::family;
 use super::options::Tool as RunTool;
 use super::role_models::{catalog_name, codex_hints, hints_of, resolve, Live};
 use super::role_view;
@@ -145,6 +146,14 @@ pub fn unpriced(catalog: &Catalog, tool: Tool, live: &[LiveModel]) -> Vec<String
         .collect()
 }
 
+fn keeps_built_in(choice: &role_view::Choice, replacement: &str) -> bool {
+    choice.source != role_view::Source::Override
+        && match (family::parse(replacement), family::parse(&choice.marked)) {
+            (Some(to), Some(marked)) => to.same(&marked) && to.version < marked.version,
+            _ => false,
+        }
+}
+
 pub fn suggestions(roles: &Roles, codex: &Live, agy: &Live) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut add = |line: String| {
@@ -157,9 +166,13 @@ pub fn suggestions(roles: &Roles, codex: &Live, agy: &Live) -> Vec<String> {
         for choice in &view.choices {
             if choice.model.as_deref() != Some(choice.marked.as_str()) {
                 let line = match (&choice.model, &choice.note) {
+                    (Some(m), Some(note)) if keeps_built_in(choice, m) => format!(
+                        "{}: {} {} at {}: {note}",
+                        view.role, choice.tool, choice.marked, choice.marked_effort
+                    ),
                     (Some(m), Some(note)) => format!(
-                        "{}: {} {} at {}: {note}; consider marking {m}",
-                        view.role, choice.tool, choice.marked, choice.effort
+                        "{}: {} {} at {}: {note}; consider marking {m} at {}",
+                        view.role, choice.tool, choice.marked, choice.marked_effort, choice.effort
                     ),
                     (None, Some(note)) => {
                         format!("{}: {} {}: {note}", view.role, choice.tool, choice.marked)
@@ -173,16 +186,16 @@ pub fn suggestions(roles: &Roles, codex: &Live, agy: &Live) -> Vec<String> {
             } else if let Some(note) = &choice.note {
                 add(format!(
                     "{}: {} {} at {}: {note}",
-                    view.role, choice.tool, choice.marked, choice.effort
+                    view.role, choice.tool, choice.marked, choice.marked_effort
                 ));
             }
             if choice.tool == "antigravity"
                 && choice.checked
-                && !agy_pick::offers(&choice.marked, &choice.effort, &agy.efforts)
+                && !agy_pick::offers(&choice.marked, &choice.marked_effort, &agy.efforts)
             {
                 add(format!(
                     "{}: antigravity {} no longer offers effort {}",
-                    view.role, choice.marked, choice.effort
+                    view.role, choice.marked, choice.marked_effort
                 ));
             }
         }

@@ -208,13 +208,7 @@ pub fn resolve(
         .map(|(_, to)| to.as_str())
         .filter(|to| usable(to));
     let present = here(marked);
-    let replacement_effort = |id: &str| {
-        if present {
-            Some(effort)
-        } else {
-            live.replacement_effort(id, effort)
-        }
-    };
+    let replacement_effort = |id: &str| live.replacement_effort(id, effort);
     let family = family::newest(marked, &live.models, |id| {
         excluded(id) || replacement_effort(id).is_none_or(|level| roles.excluded(id, level, role))
     });
@@ -226,10 +220,23 @@ pub fn resolve(
         };
         return (Some(marked.to_string()), effort.to_string(), note);
     }
-    let why = if present {
-        format!("is not for {role}")
-    } else {
-        "is gone".to_string()
+    let at = |level: &str| {
+        if level == effort {
+            String::new()
+        } else {
+            format!(" at {level}")
+        }
+    };
+    let why = |newer: bool| {
+        if present {
+            format!("is not for {role}")
+        } else if newer || hint.is_some() {
+            "is gone".to_string()
+        } else if marked.starts_with("gpt-") {
+            "is not listed by this Codex yet".to_string()
+        } else {
+            "is not listed yet".to_string()
+        }
     };
     if let Some((to, level)) = hint.and_then(|to| {
         replacement_effort(to)
@@ -240,19 +247,26 @@ pub fn resolve(
             Some(to.to_string()),
             level.to_string(),
             Some(format!(
-                "{marked} {why}; using {to} (the provider's replacement)"
+                "{marked} {}; using {to}{} (the provider's replacement)",
+                why(true),
+                at(level)
             )),
         );
     }
     match family {
-        Newest::One(id, newer) => (
-            Some(id.to_string()),
-            replacement_effort(id).unwrap_or(effort).to_string(),
-            Some(format!(
-                "{marked} {why}; using {id} (same family{})",
-                if newer { ", newer" } else { "" }
-            )),
-        ),
+        Newest::One(id, newer) => {
+            let level = replacement_effort(id).unwrap_or(effort);
+            (
+                Some(id.to_string()),
+                level.to_string(),
+                Some(format!(
+                    "{marked} {}; using {id}{} (same family{})",
+                    why(newer),
+                    at(level),
+                    if newer { ", newer" } else { "" }
+                )),
+            )
+        }
         Newest::Nothing => (None, effort.to_string(), None),
     }
 }
