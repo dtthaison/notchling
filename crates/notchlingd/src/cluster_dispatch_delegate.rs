@@ -309,6 +309,12 @@ pub fn run_recorded(
         )
     });
     let machine_name = reply_machine(&status, &node, machine);
+    let plain = recording.is_some() && !json && !followup::wants(rest);
+    let mut list = list;
+    if plain {
+        let at = list.len().saturating_sub(2);
+        list.insert(at, "--json".to_string());
+    }
     let started = recording.and_then(|at| {
         let record = remote_record(
             &machine_name,
@@ -349,7 +355,13 @@ pub fn run_recorded(
         Some(i32::try_from(code).unwrap_or(contract::FAILED)),
         text("out"),
     );
-    let tagged = tag_machine(text("out"), &machine_name, json);
+    let shown = if plain {
+        notchling_engine::delegate::outcome::plain_from_json(text("out"))
+            .or_else(|| error_message(text("out")))
+    } else {
+        None
+    };
+    let tagged = tag_machine(shown.as_deref().unwrap_or(text("out")), &machine_name, json);
     delegate_cli::conclude(
         i32::try_from(code).unwrap_or(contract::FAILED),
         (&tagged, text("err")),
@@ -400,6 +412,12 @@ pub fn remote_record(
     record.machine = Some(machine.to_owned());
     record.dispatch = Some(key.to_owned());
     Some(record)
+}
+
+fn error_message(out: &str) -> Option<String> {
+    let value = serde_json::from_str::<Value>(out.trim()).ok()?;
+    let message = value.get("error")?.get("message")?.as_str()?;
+    Some(format!("{message}\n"))
 }
 
 fn now_secs() -> f64 {

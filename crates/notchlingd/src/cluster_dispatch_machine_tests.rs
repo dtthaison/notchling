@@ -141,3 +141,84 @@ fn nothing_is_recorded_without_a_parent_session_or_for_a_node_that_is_not_there(
     assert_ne!(code, 0);
     assert!(typo.is_empty());
 }
+
+struct Plain {
+    code: i32,
+    out: String,
+    sent: Vec<String>,
+    records: Vec<Delegation>,
+}
+
+fn plain_run(recording: bool, reply: Value) -> Plain {
+    let tmp = TempDir::new("remote-plain");
+    let dir = tmp.path("delegations");
+    let at = recording.then(|| Recording {
+        dir: dir.clone(),
+        parent: "parent".into(),
+        parent_cwd: "/here".into(),
+        pid: std::process::id(),
+    });
+    let mut sent: Vec<String> = Vec::new();
+    let mut call = |op: &str, args: Value| -> Result<Value, ClientError> {
+        match op {
+            ops::CLUSTER_STATUS => Ok(status()),
+            _ => {
+                sent = args["delegate"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_str().unwrap().to_owned())
+                    .collect();
+                Ok(reply.clone())
+            }
+        }
+    };
+    let rest = strings(&["agy", "--folder", "/srv/w", "--", "Look at it"]);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = run_recorded(
+        "m1",
+        &rest,
+        (Path::new("/here"), None),
+        &mut call,
+        (&mut out, &mut err),
+        at.as_ref(),
+    );
+    Plain {
+        code,
+        out: String::from_utf8(out).unwrap(),
+        sent,
+        records: record::read_all(&dir),
+    }
+}
+
+#[test]
+fn without_json_the_worker_is_asked_for_json_and_the_user_still_sees_plain_text() {
+    use notchling_engine::delegate::options::Tool;
+    use notchling_engine::delegate::outcome::{render, to_json, Outcome};
+    let mut outcome = Outcome::new(Tool::Agy);
+    outcome.model = Some("gemini-4-carbon".into());
+    outcome.effort = Some("high".into());
+    outcome.account = Some("them@example.com".into());
+    outcome.session = Some("s1".into());
+    outcome.tokens = Some(1200);
+    outcome.seconds = 7.0;
+    outcome.reply = "All fine.".into();
+    let reply = json!({
+        "job": "j", "state": "done", "exit": 0, "err": "",
+        "out": format!("{}\n", to_json(&outcome)),
+    });
+    let got = plain_run(true, reply.clone());
+    assert_eq!(got.code, 0);
+    assert!(got.sent.contains(&"--json".to_string()), "{:?}", got.sent);
+    assert_eq!(got.sent[got.sent.len() - 2], "--");
+    assert_eq!(got.out, format!("{}\n", render(&outcome)));
+    assert!(!got.out.contains('{'), "{}", got.out);
+    let one = &got.records[0];
+    assert_eq!(one.account.as_deref(), Some("them@example.com"));
+    assert_eq!(one.model.as_deref(), Some("gemini-4-carbon"));
+    assert_eq!(one.effort.as_deref(), Some("high"));
+
+    let unrecorded = plain_run(false, reply);
+    assert!(!unrecorded.sent.contains(&"--json".to_string()));
+    assert!(unrecorded.records.is_empty());
+}
