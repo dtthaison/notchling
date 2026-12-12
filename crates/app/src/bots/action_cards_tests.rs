@@ -15,12 +15,12 @@ fn listed() -> Approvals {
     approvals(&json!({"actions": [
         {"id": "a1", "tool": "gmail.send", "class": "send", "state": "pending",
          "initiator": "owner", "target": "ann@example.com", "chat": "c1", "plan": "Reply.",
-         "tainted": true, "private": true,
+         "tainted": true, "private": true, "payloadSha256": "s1",
          "payload": {"kind": "mail", "to": ["ann@example.com"], "cc": ["bo@example.com"],
                      "subject": "Hi", "body": "At 3."}},
         {"id": "a2", "tool": "notion.rows", "class": "send", "state": "draft",
          "initiator": "routine", "why": "timed_out", "target": "notion:tasks",
-         "judged": true, "verdict": {"issues": 2},
+         "judged": true, "verdict": {"issues": 2}, "payloadSha256": "s2",
          "payload": {"kind": "table", "columns": ["Task", "Due"], "rows": [["Pay", "Mon"]]}},
         {"id": "a3", "tool": "drive.delete", "class": "destroy", "state": "draft",
          "initiator": "agent", "why": "unwatched", "target": "file-1", "summary": {"kind": "text"}},
@@ -67,12 +67,33 @@ fn the_buttons_follow_the_class_the_chat_and_the_payload() {
             Answer::Deny
         ]
     );
+    assert_eq!(answers(&a.cards[1]), vec![Answer::Deny]);
+    assert_eq!(answers(&a.cards[2]), vec![Answer::Deny]);
+    assert!(answers(&a.cards[3]).is_empty());
+    let mut fresh = a.cards[1].clone();
+    fresh.why = String::new();
     assert_eq!(
-        answers(&a.cards[1]),
+        answers(&fresh),
         vec![Answer::AllowOnce, Answer::Always, Answer::Deny]
     );
-    assert_eq!(answers(&a.cards[2]), vec![Answer::AllowOnce, Answer::Deny]);
-    assert!(answers(&a.cards[3]).is_empty());
+    let mut big = fresh.clone();
+    big.shown = Shown::Table {
+        columns: vec!["a".into()],
+        rows: vec![vec!["x".into()]; MAX_TABLE_ROWS_SHOWN + 1],
+    };
+    assert_eq!(answers(&big), vec![Answer::Deny]);
+    let mut lost = a.cards[0].clone();
+    lost.state = "failed".into();
+    lost.why = "unknown".into();
+    assert_eq!(answers(&lost), vec![Answer::Retry]);
+}
+
+#[test]
+fn every_answer_names_the_version_the_owner_read() {
+    let a = listed();
+    assert_eq!(a.cards[0].sha, "s1");
+    let r = decide_request(&bot(), &a.cards[0], Answer::AllowOnce, "");
+    assert_eq!(r.args["expectedSha256"], "s1");
 }
 
 #[test]
@@ -83,6 +104,8 @@ fn always_asks_for_the_domain_for_seven_days() {
     assert_eq!(r.args["target"], "*@example.com");
     assert_eq!(r.args["days"], GRANT_DAYS);
     assert_eq!(suggested_pattern("notion:tasks"), "notion:tasks");
+    assert_eq!(suggested_pattern("ann@gmail.com"), "ann@gmail.com");
+    assert_eq!(suggested_pattern("ann@icloud.com"), "ann@icloud.com");
 }
 
 #[test]

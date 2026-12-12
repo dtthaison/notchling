@@ -386,6 +386,7 @@ class _PersonalBotScreenState extends ConsumerState<PersonalBotScreen> {
         card.id,
         answer,
         payload: payload,
+        expectedSha256: card.sha,
       );
     } on BridgeException {
       if (mounted) setState(() => _answerFailed = true);

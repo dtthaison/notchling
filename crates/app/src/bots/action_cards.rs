@@ -40,6 +40,7 @@ pub struct ActionCard {
     pub judged: bool,
     pub issues: Option<u64>,
     pub shown: Shown,
+    pub sha: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +65,7 @@ pub enum Answer {
     Always,
     Edit,
     Deny,
+    Retry,
 }
 
 impl Answer {
@@ -74,6 +76,7 @@ impl Answer {
             Answer::Always => "always",
             Answer::Edit => "edit",
             Answer::Deny => "deny",
+            Answer::Retry => "retry",
         }
     }
 
@@ -84,6 +87,7 @@ impl Answer {
             Answer::Always => t::bots::assistant_action_always(),
             Answer::Edit => t::bots::assistant_action_edit(),
             Answer::Deny => t::bots::assistant_action_deny(),
+            Answer::Retry => t::bots::assistant_action_retry(),
         }
     }
 }
@@ -162,6 +166,7 @@ pub fn approvals(v: &Value) -> Approvals {
                 judged: flag(a, "judged"),
                 issues: a.pointer("/verdict/issues").and_then(Value::as_u64),
                 shown: shown(a.get("payload")),
+                sha: text(a, "payloadSha256"),
             })
             .collect(),
         grants: rows("grants")
@@ -191,16 +196,14 @@ pub fn actions_request(bot: &BotRow) -> Request {
 }
 
 pub fn suggested_pattern(target: &str) -> String {
-    match target.rsplit_once('@') {
-        Some((_, host)) if host.contains('.') => format!("*@{host}"),
-        _ => target.to_string(),
-    }
+    notchling_engine::bots::personal::actions::suggest_pattern(target)
 }
 
 pub fn decide_request(bot: &BotRow, card: &ActionCard, answer: Answer, edited: &str) -> Request {
     let mut a = args(bot);
     a["id"] = json!(card.id);
     a["answer"] = json!(answer.key());
+    a["expectedSha256"] = json!(card.sha);
     match answer {
         Answer::Always => {
             a["target"] = json!(suggested_pattern(&card.target));
@@ -253,9 +256,23 @@ fn grantable(class: &str) -> bool {
     !matches!(class, "destroy" | "spend")
 }
 
+pub fn shown_whole(shown: &Shown) -> bool {
+    match shown {
+        Shown::Hidden => false,
+        Shown::Table { rows, .. } => rows.len() <= MAX_TABLE_ROWS_SHOWN,
+        _ => true,
+    }
+}
+
 pub fn answers(card: &ActionCard) -> Vec<Answer> {
+    if card.state == "failed" && card.why == "unknown" && shown_whole(&card.shown) {
+        return vec![Answer::Retry];
+    }
     if card.state != "pending" && card.state != "draft" {
         return Vec::new();
+    }
+    if !shown_whole(&card.shown) || card.why == "timed_out" || card.sha.is_empty() {
+        return vec![Answer::Deny];
     }
     let mut out = vec![Answer::AllowOnce];
     if card.chat.is_some() && grantable(&card.class) {

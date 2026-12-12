@@ -7277,6 +7277,7 @@ class BotActionCard {
     required this.actionClass,
     this.target,
     this.payload,
+    this.payloadSha256,
     this.initiator,
     this.tainted,
     this.private,
@@ -7296,6 +7297,7 @@ class BotActionCard {
     actionClass: _need(json, 'actionClass', _asString),
     target: _maybe(json, 'target', _asString),
     payload: _maybe(json, 'payload', (Object? v) => BotActionPayload.fromJson(_asMap(v))),
+    payloadSha256: _maybe(json, 'payloadSha256', _asString),
     initiator: _maybe(json, 'initiator', _asString),
     tainted: _maybe(json, 'tainted', _asBool),
     private: _maybe(json, 'private', _asBool),
@@ -7315,6 +7317,7 @@ class BotActionCard {
     'actionClass': actionClass,
     if (target != null) 'target': target,
     if (payload != null) 'payload': payload!.toJson(),
+    if (payloadSha256 != null) 'payloadSha256': payloadSha256,
     if (initiator != null) 'initiator': initiator,
     if (tainted != null) 'tainted': tainted,
     if (private != null) 'private': private,
@@ -7335,6 +7338,9 @@ class BotActionCard {
   final String actionClass;
   final String? target;
   final BotActionPayload? payload;
+
+  /// The hash of the payload shown. Send it back as expectedSha256 with an answer.
+  final String? payloadSha256;
 
   /// owner, routine, agent, child or outside.
   final String? initiator;
@@ -7433,7 +7439,7 @@ class BotsActionsResponseData {
   final List<BotActionCard>? actions;
 }
 
-/// The owner answers an action card. The phone never sets a standing grant.
+/// The owner answers an action card. The phone answers only allow_once, edit or deny; the Mac refuses allow_chat from the phone, so it never sets a grant.
 class BotsActionDecideRequest {
   const BotsActionDecideRequest({
     this.id,
@@ -7443,6 +7449,7 @@ class BotsActionDecideRequest {
     required this.actionId,
     required this.answer,
     this.payload,
+    this.expectedSha256,
   });
 
   factory BotsActionDecideRequest.fromJson(JsonMap json) => BotsActionDecideRequest(
@@ -7453,6 +7460,7 @@ class BotsActionDecideRequest {
     actionId: _need(json, 'actionId', _asString),
     answer: _need(json, 'answer', _asString),
     payload: _maybe(json, 'payload', (Object? v) => BotActionPayload.fromJson(_asMap(v))),
+    expectedSha256: _maybe(json, 'expectedSha256', _asString),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -7463,6 +7471,7 @@ class BotsActionDecideRequest {
     'actionId': actionId,
     'answer': answer,
     if (payload != null) 'payload': payload!.toJson(),
+    if (expectedSha256 != null) 'expectedSha256': expectedSha256,
   };
 
   final Object? id;
@@ -7476,6 +7485,9 @@ class BotsActionDecideRequest {
   final String actionId;
   final String answer;
   final BotActionPayload? payload;
+
+  /// The payloadSha256 of the card the owner read. An allow without it, or with an older one, is refused as stale.
+  final String? expectedSha256;
 }
 
 /// The action after the answer. An older Mac answers invalid.

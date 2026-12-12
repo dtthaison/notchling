@@ -48,7 +48,9 @@ void main() {
 
   test('the_phone_never_offers_a_standing_grant', () {
     expect(phoneAnswers.contains('always'), isFalse);
+    expect(phoneAnswers.contains('allow_chat'), isFalse);
     final List<ActionCard> cards = parseActionCards(_fixture());
+    expect(cards[0].sha, isNotEmpty);
     expect(answersFor(cards[0]), <String>['allow_once', 'edit', 'deny']);
     expect(answersFor(cards[1]), isEmpty);
     final ActionCard inChat = parseActionCard(<String, Object?>{
@@ -56,9 +58,40 @@ void main() {
       'tool': 'mail.send',
       'state': 'pending',
       'chat': 'c1',
+      'payloadSha256': 'h',
       'payload': <String, Object?>{'kind': 'table'},
     })!;
-    expect(answersFor(inChat), <String>['allow_once', 'allow_chat', 'deny']);
+    expect(answersFor(inChat), <String>['allow_once', 'deny']);
+  });
+
+  test('a_card_the_phone_cannot_show_whole_offers_only_deny', () {
+    ActionCard card(Json payload, {String sha = 'h'}) =>
+        parseActionCard(<String, Object?>{
+          'id': 'a',
+          'tool': 'mail.send',
+          'state': 'pending',
+          'payloadSha256': sha,
+          'payload': payload,
+        })!;
+    expect(answersFor(card(<String, Object?>{})), <String>['deny']);
+    expect(
+      answersFor(card(<String, Object?>{'kind': 'post', 'text': 'x'})),
+      <String>['deny'],
+    );
+    expect(
+      answersFor(card(<String, Object?>{'kind': 'text', 'text': 'x'}, sha: '')),
+      <String>['deny'],
+    );
+    final ActionCard big = card(<String, Object?>{
+      'kind': 'table',
+      'columns': <String>['a'],
+      'rows': List<List<String>>.generate(
+        maxTableRows + 1,
+        (int i) => <String>['$i'],
+      ),
+    });
+    expect(big.rows.length, maxTableRows);
+    expect(answersFor(big), <String>['deny']);
   });
 
   testWidgets('a_mail_card_shows_the_mail_and_answers_once', (

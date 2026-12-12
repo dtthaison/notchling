@@ -94,6 +94,7 @@ extension BotsApi on BridgeClient {
     String actionId,
     String answer, {
     Json? payload,
+    String? expectedSha256,
   }) async {
     if (!phoneAnswers.contains(answer)) {
       throw ArgumentError.value(answer, 'answer');
@@ -103,6 +104,7 @@ extension BotsApi on BridgeClient {
       'actionId': actionId,
       'answer': answer,
       'payload': ?payload,
+      'expectedSha256': ?expectedSha256,
     }, const Duration(seconds: 30));
   }
 

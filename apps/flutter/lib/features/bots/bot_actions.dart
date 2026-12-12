@@ -6,12 +6,9 @@ import '../../l10n/app_localizations.dart';
 
 const int maxTableRows = 50;
 
-const Set<String> phoneAnswers = <String>{
-  'allow_once',
-  'allow_chat',
-  'edit',
-  'deny',
-};
+const Set<String> phoneAnswers = <String>{'allow_once', 'edit', 'deny'};
+
+const Set<String> shownKinds = <String>{'mail', 'table', 'text'};
 
 class ActionCard {
   const ActionCard({
@@ -31,6 +28,8 @@ class ActionCard {
     this.chat,
     this.initiator = '',
     this.issues,
+    this.sha = '',
+    this.totalRows = 0,
   });
 
   final String id;
@@ -49,10 +48,18 @@ class ActionCard {
   final String? chat;
   final String initiator;
   final int? issues;
+  final String sha;
+  final int totalRows;
 
   bool get waiting => state == 'pending';
 
-  bool get editable => waiting && (kind == 'mail' || kind == 'text');
+  bool get shownWhole =>
+      shownKinds.contains(kind) &&
+      sha.isNotEmpty &&
+      (kind != 'table' || totalRows <= maxTableRows);
+
+  bool get editable =>
+      waiting && shownWhole && (kind == 'mail' || kind == 'text');
 
   Json edited(String changed) => switch (kind) {
     'mail' => <String, Object?>{
@@ -106,6 +113,8 @@ ActionCard? parseActionCard(Object? raw) {
     issues: v is Map<String, Object?> && v['issues'] is num
         ? (v['issues'] as num).toInt()
         : null,
+    sha: j.strOrNull('payloadSha256') ?? '',
+    totalRows: rawRows is List ? rawRows.length : 0,
   );
 }
 
@@ -116,8 +125,7 @@ List<ActionCard> parseActionCards(Json data) {
 }
 
 List<String> answersFor(ActionCard card) => <String>[
-  if (card.waiting) 'allow_once',
-  if (card.waiting && card.chat != null) 'allow_chat',
+  if (card.waiting && card.shownWhole) 'allow_once',
   if (card.editable) 'edit',
   if (card.waiting) 'deny',
 ];
@@ -201,7 +209,6 @@ class _Card extends StatelessWidget {
     );
     String word(String answer) => switch (answer) {
       'allow_once' => l10n.phoneBotsActionAllowOnce,
-      'allow_chat' => l10n.phoneBotsActionAllowChat,
       'edit' => l10n.phoneBotsActionEdit,
       _ => l10n.phoneBotsActionDeny,
     };
