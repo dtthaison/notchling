@@ -12,6 +12,18 @@ bots-verify-line = #{ $number } · { $class } · { $outcome }
 bots-verify-duplicate-of = Same as #{ $number }
 # Note under a checked issue that lacks details. $items is a list of what is missing, such as version, steps.
 bots-verify-missing = Missing: { $items }
+# Under a checked issue: the person who opened it can push to the repository.
+bots-verify-reporter-collaborator = From a collaborator
+# Under a checked issue: the person who opened it is not a collaborator of the repository.
+bots-verify-reporter-stranger = From outside the project
+# Under a checked issue: code checked the evidence, so the verdict could go out without asking.
+bots-verify-confidence-high = Confident
+# Under a checked issue: the verdict needs a person to look before anything goes out.
+bots-verify-confidence-low = Not confident
+# Under a checked issue: the bug was tried on this Mac.
+bots-verify-ran-on-mac = Tried on this Mac
+# Under a checked issue: where the bug was tried. $machine is a machine name, sometimes with a reason.
+bots-verify-ran-on = Tried on { $machine }
 
 ## Classes
 

@@ -25,7 +25,7 @@ use super::model::{
 use super::repo_form::{check, request as repo_request, FormError};
 use super::reviews::{finding_line, precision_line, rateable, summary_line, ReviewRow, Reviews};
 use super::room::RoomState;
-use super::verdicts::{verdict_line, verdict_note, Verdicts};
+use super::verdicts::{verdict_facts, verdict_line, verdict_note, Verdicts};
 use super::wire;
 use crate::accounts::view_rows::{segmented_full, Handler};
 use crate::acting::Request;
@@ -557,6 +557,13 @@ impl BotsView {
                 .child(label(&verdict_line(row), TypeRole::Body, Ink::Text, a))
                 .children(
                     verdict_note(row).map(|note| label(&note, TypeRole::Meta, Ink::TextMuted, a)),
+                )
+                .child(
+                    div().flex().gap(px(8.0)).children(
+                        verdict_facts(row)
+                            .iter()
+                            .map(|fact| label(fact, TypeRole::Meta, Ink::TextMuted, a)),
+                    ),
                 )
         }))
     }

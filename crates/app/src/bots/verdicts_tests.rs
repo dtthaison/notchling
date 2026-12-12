@@ -228,3 +228,29 @@ fn fetch_asks_for_the_verdicts_of_each_project_and_survives_a_failure() {
     assert_eq!(raw.verdicts.len(), 1);
     assert_eq!(raw.verdicts[0].0, "p");
 }
+
+#[test]
+fn reporter_confidence_and_place_show_as_words_and_unknown_words_are_dropped() {
+    let mut value = row(4, "bug", "reproduced");
+    value["reporter"] = json!("collaborator");
+    value["confidence"] = json!("high");
+    value["ranOn"] = json!("mac");
+    let mut other = row(5, "bug", "not_reproduced");
+    other["reporter"] = json!("stranger");
+    other["confidence"] = json!("low");
+    other["ranOn"] = json!("m1");
+    let mut odd = row(6, "bug", "failed");
+    odd["reporter"] = json!("admin");
+    odd["confidence"] = json!("certain");
+    let rows = verdicts_of(&json!({"verdicts": [value, other, odd]})).rows;
+    assert_eq!(
+        verdict_facts(&rows[0]),
+        ["From a collaborator", "Confident", "Tried on this Mac"]
+    );
+    assert_eq!(
+        verdict_facts(&rows[1]),
+        ["From outside the project", "Not confident", "Tried on m1"]
+    );
+    assert!(verdict_facts(&rows[2]).is_empty());
+    assert!(verdict_facts(&verdicts_of(&reply()).rows[0]).is_empty());
+}
