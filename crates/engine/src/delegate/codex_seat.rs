@@ -13,8 +13,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static NONCE: AtomicU64 = AtomicU64::new(0);
 use std::time::{Duration, Instant};
 
-fn copy_session(shared: &Path, private: &Path, id: &str) -> Option<()> {
-    let sessions = shared.join("sessions");
+fn modified(path: &Path) -> Option<std::time::SystemTime> {
+    fs::symlink_metadata(path).ok()?.modified().ok()
+}
+
+pub(super) fn copy_session(from: &Path, to: &Path, id: &str, private: bool) -> Option<()> {
+    let sessions = from.join("sessions");
     let source = find_rollout(&sessions, id)?;
     let metadata = fs::symlink_metadata(&source).ok()?;
     if !metadata.is_file()
@@ -26,16 +30,30 @@ fn copy_session(shared: &Path, private: &Path, id: &str) -> Option<()> {
     {
         return None;
     }
-    let mut dir = private.to_owned();
-    for part in source.parent()?.strip_prefix(shared).ok()?.iter() {
+    let mut dir = to.to_owned();
+    for part in source.parent()?.strip_prefix(from).ok()?.iter() {
         dir.push(part);
-        ensure_private_dir(&dir).ok()?;
+        if private {
+            ensure_private_dir(&dir).ok()?;
+        } else {
+            fs::create_dir_all(&dir).ok()?;
+        }
         if !fs::symlink_metadata(&dir).ok()?.is_dir() {
             return None;
         }
     }
-    let dest = dir.join(source.file_name()?);
-    write_private_no_follow(&dest, &fs::read(source).ok()?).ok()
+    let name = source.file_name()?.to_str()?;
+    let dest = dir.join(name);
+    let target = find_rollout(&to.join("sessions"), id).unwrap_or_else(|| dest.clone());
+    if modified(&target).is_some_and(|at| Some(at) >= metadata.modified().ok()) {
+        return Some(());
+    }
+    if fs::symlink_metadata(&target).is_ok_and(|m| !m.is_file()) {
+        return None;
+    }
+    let part = target.with_file_name(format!(".{name}.part"));
+    write_private_no_follow(&part, &fs::read(&source).ok()?).ok()?;
+    fs::rename(&part, &target).ok()
 }
 
 pub(super) fn run(
@@ -73,8 +91,9 @@ pub(super) fn run(
     }
     let mut next = options.clone();
     if let Some(session) = options.session.as_deref() {
-        if (restart.is_some() || find_rollout(&dir.join("sessions"), session).is_none())
-            && copy_session(&deps.codex_home, dir, session).is_none()
+        let have = find_rollout(&dir.join("sessions"), session).is_some();
+        if copy_session(&deps.codex_home, dir, session, true).is_none()
+            && (restart.is_some() || !have)
         {
             next = restart
                 .take()
@@ -87,9 +106,16 @@ pub(super) fn run(
     } else {
         codex_run::run_in(&next, deps, Some(dir))
     };
+    if let Some(session) = out.session.as_deref().or(next.session.as_deref()) {
+        let _ = copy_session(dir, &deps.codex_home, session, false);
+    }
     if !finish() {
         out.error = Some(words::codex_save_failed(account));
         out.code = Some("login_save_failed".into());
     }
     out
 }
+
+#[cfg(test)]
+#[path = "codex_seat_tests.rs"]
+mod tests;
