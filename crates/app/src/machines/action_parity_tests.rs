@@ -1,44 +1,18 @@
-use gpui::{px, size, App, Entity, TestAppContext, VisualTestContext, Window};
-use notchling_engine::machines::actions::MorningActions;
-use notchling_engine::machines::merge::MergeOutcome;
-use notchling_engine::machines::morning::{MorningEntry, MorningItem, MorningKind};
-use notchling_engine::machines::registry::{AdminAccess, RegistryState};
-use notchling_engine::machines::status::NeedsYouEntry;
-use notchling_engine::machines::step::{CheckResult, StepId};
-use notchling_engine::vault::entry::{Kind, VaultEntry};
-use std::sync::Arc;
+use super::editors::Key;
+use super::forms::{AddField, JobField, RepoField};
+use super::parity_fixtures::Operation;
+use gpui::{px, App, Entity, TestAppContext, VisualTestContext, Window};
+use notchling_engine::machines::engine_plan::PlanKind;
+use notchling_engine::machines::registry::AdminAccess;
+use notchling_engine::machines::runner::OFF;
+use notchling_engine::machines::step::StepId;
+use Operation::*;
 
 use super::browse::Filter;
-use super::forms::AddForm;
 use super::model::Sheet;
-use super::model_tests::{mac, off_world, with_job};
-use super::renders::{model, Shown};
+use super::model_tests::{mac, with_job};
+use super::parity_fixtures::{open, open_at, Fixture};
 use super::view::MachinesView;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Fixture {
-    ClusterRequest,
-    Machine,
-    RootSsh,
-    HowToOpen,
-    Off,
-    Empty,
-    Unreadable,
-    More,
-    Jobs,
-    NoJob,
-    Ready,
-    Idle,
-    Sending,
-    NeedsYou,
-    Stuck,
-    Diff,
-    Adding,
-    Draft,
-    Secrets,
-    Fix,
-    Editing,
-}
 
 #[derive(Clone, Copy, Debug)]
 enum Confirmation {
@@ -47,14 +21,44 @@ enum Confirmation {
     Destructive,
 }
 
+fn issue(verb: &str, flags: &[&str]) -> Operation {
+    Issue(
+        [verb, "1", "-R", "me/app"]
+            .into_iter()
+            .chain(flags.iter().copied())
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
+fn requeue(label: &str) -> Operation {
+    issue(
+        "edit",
+        &["--add-label", "sd:queued", "--remove-label", label],
+    )
+}
+
+fn reply(text: &str, label: &str) -> Vec<Operation> {
+    vec![
+        issue("comment", &["--body", &format!("notchling: {text}")]),
+        requeue(label),
+    ]
+}
+
 type Effect = fn(&MachinesView, &Window, &App) -> bool;
+enum Expected {
+    Local(Effect),
+    Dispatch(fn() -> Vec<Operation>),
+    Both(Effect, fn() -> Vec<Operation>),
+}
+use Expected::*;
 
 struct Action {
     original: &'static str,
     destination: &'static str,
     required: Fixture,
     selector: &'static str,
-    effect: Effect,
+    effect: Expected,
     confirmation: Confirmation,
     disabled: &'static str,
 }
@@ -68,16 +72,8 @@ macro_rules! actions {
     };
 }
 
-fn changed(_: &MachinesView, _: &Window, _: &App) -> bool {
-    true
-}
-
-fn sheet_is(v: &MachinesView, prefix: &str) -> bool {
-    format!("{:?}", v.model.sheet()).starts_with(prefix)
-}
-
-fn focused_is(v: &MachinesView, window: &Window, cx: &App, key: &str) -> bool {
-    format!("{:?}", v.editors.focused(window, cx)).contains(key)
+fn plan(v: &MachinesView, machine: &str, kind: PlanKind) -> bool {
+    matches!(v.model.sheet(), Some(Sheet::Fix(p)) if p.plan.machine == machine && p.plan.kind == kind)
 }
 
 fn admin_is(v: &MachinesView, access: AdminAccess) -> bool {
@@ -86,79 +82,83 @@ fn admin_is(v: &MachinesView, access: AdminAccess) -> bool {
 
 #[rustfmt::skip]
 actions![
-    ("Cluster request", "add_to_overlay", ClusterRequest, "add-to-again", |v, _, _| v.add_to.epoch == 2, Direct, "refused only"),
-    ("Cluster request", "add_to_overlay", ClusterRequest, "add-to-close", |v, _, _| !v.add_to_open(), Direct, "always available"),
-    ("Tabs", "sidebar", Machine, "worker-jobs", |v, _, _| v.filter == Filter::Jobs, Direct, "always available"),
-    ("Tabs", "sidebar", Jobs, "all-machines", |v, _, _| v.filter == Filter::All, Direct, "always available"),
-    ("Tabs", "top_bar", Machine, "refresh", changed, Direct, "acting off"),
-    ("Machines", "top_bar", Machine, "add-machine", |v, _, _| sheet_is(v, "Some(Add("), Direct, "add_block"),
-    ("Machines", "empty", Empty, "add-first-machine", |v, _, _| sheet_is(v, "Some(Add("), Direct, "add_block"),
-    ("Machines", "banners", Unreadable, "check-again", changed, Direct, "unreadable only"),
-    ("Machines", "banners", Machine, "dismiss-migration", |v, _, _| v.model.migration_note.is_none(), Direct, "migration only"),
-    ("Machines", "banners", Machine, "rename-secrets", changed, Direct, "legacy names only"),
-    ("Machines", "banners", Machine, "update-offer", |v, _, _| v.model.sheet().is_some(), Plan, "busy"),
-    ("Machine", "administration", Machine, "admin-m1-root-ssh", |v, _, _| admin_is(v, AdminAccess::RootSsh), Direct, "always available"),
-    ("Machine", "administration", RootSsh, "admin-m1-sudo", |v, _, _| admin_is(v, AdminAccess::Sudo), Direct, "always available"),
-    ("Machine", "card_header", Machine, "check-m1", changed, Direct, "busy or acting off"),
-    ("Machine", "card_header", Machine, "set-up-all-m1", |v, _, _| v.model.sheet().is_some(), Plan, "busy or acting off"),
-    ("Machine", "card_header", Machine, "machine-more", |v, _, _| v.more.as_deref() == Some("m1"), Direct, "always available"),
-    ("Machine", "more_menu", More, "remove-m1", |v, _, _| matches!(v.confirming, Some(super::view::Confirming::Remove(_))), Destructive, "confirmation required"),
-    ("Machine", "node_row", Machine, "cluster-node-m1", |v, _, _| v.model.machine("m1").is_some_and(|m| m.node.is_some()), Direct, "busy or registry unreadable"),
-    ("Machine", "node_row", Machine, "join-cluster-m1", changed, Plan, "busy or registry unreadable"),
-    ("Machine", "node_row", Machine, "add-to-cluster-m1", |v, _, _| v.add_to_open(), Direct, "busy, unreadable or already open"),
-    ("Machine", "step_action", Machine, "set-up-m1-stays-awake", |v, _, _| v.model.sheet().is_some(), Plan, "busy or acting off"),
-    ("Machine", "step_action", Machine, "replace-key", |v, _, _| v.model.sheet().is_some(), Plan, "busy, acting off or not offered"),
-    ("Machine", "step_action", Machine, "how-to-m1-reachable", |v, _, _| v.how_to.contains_key("m1"), Direct, "failed manual step only"),
-    ("Machine", "step_action", HowToOpen, "how-to-m1-reachable", |v, _, _| !v.how_to.contains_key("m1"), Direct, "open instructions only"),
-    ("Machine", "secrets", Secrets, "send-again", |v, _, _| v.model.sheet().is_some(), Plan, "entry missing, busy or acting off"),
-    ("Machine", "secrets", Machine, "renew", changed, Direct, "usage only"),
-    ("Machine", "log", Machine, "log-toggle", |v, _, _| !v.log_open.is_empty(), Direct, "empty log"),
-    ("Add", "add_field", Adding, "add-field-Name", |v, w, cx| focused_is(v, w, cx, "Name"), Direct, "draft only"),
-    ("Add", "add_field", Adding, "add-field-Host", |v, w, cx| focused_is(v, w, cx, "Host"), Direct, "draft only"),
-    ("Add", "add_field", Adding, "add-field-User", |v, w, cx| focused_is(v, w, cx, "User"), Direct, "draft only"),
-    ("Add", "add_sheet", Draft, "add-check", changed, Direct, "invalid, unreadable or checking"),
-    ("Add", "add_sheet", Adding, "add-close", |v, _, _| v.model.sheet().is_none(), Direct, "always available"),
-    ("Fix", "fix_sheet", Fix, "fix-password", |v, w, cx| focused_is(v, w, cx, "Password"), Direct, "password required only"),
-    ("Fix", "fix_sheet", Fix, "fix-vault-use", |v, _, _| v.model.vault_pick.is_open(), Direct, "password required only"),
-    ("Fix", "fix_sheet", Fix, "fix-close", |v, _, _| v.model.sheet().is_none(), Direct, "always available"),
-    ("Jobs", "running_switch", Jobs, "running-m1", |v, _, _| v.model.sheet().is_some(), Plan, "busy, blocked or unknown"),
-    ("Jobs", "job_card", Jobs, "edit-job-m1", |v, _, _| sheet_is(v, "Some(Job("), Direct, "existing job only"),
-    ("Jobs", "job_card", NoJob, "add-job-m2", |v, _, _| sheet_is(v, "Some(Job("), Direct, "no job only"),
-    ("Job editor", "repo_fields", Editing, "job-field-0-Github", |v, w, cx| focused_is(v, w, cx, "Github"), Direct, "repository required"),
-    ("Job editor", "repo_fields", Editing, "job-field-0-LocalPath", |v, w, cx| focused_is(v, w, cx, "LocalPath"), Direct, "repository required"),
-    ("Job editor", "repo_fields", Editing, "job-field-0-CheckCommand", |v, w, cx| focused_is(v, w, cx, "CheckCommand"), Direct, "repository required"),
-    ("Job editor", "repo_fields", Editing, "job-field-0-MachinePath", |v, w, cx| focused_is(v, w, cx, "MachinePath"), Direct, "repository required"),
-    ("Job editor", "repo_fields", Editing, "job-field-0-VerifySkill", |v, w, cx| focused_is(v, w, cx, "VerifySkill"), Direct, "repository required"),
-    ("Job editor", "job_sheet", Editing, "add-repo", |v, _, _| job_repos(v) == 2, Direct, "always available"),
-    ("Job editor", "repo_fields", Editing, "remove-repo-0", |v, _, _| job_repos(v) == 0, Direct, "repository required"),
-    ("Job editor", "job_sheet", Editing, "job-field-health", |v, w, cx| focused_is(v, w, cx, "Health"), Direct, "draft only"),
-    ("Job editor", "job_sheet", Editing, "token-all-repos", changed, Direct, "draft only"),
-    ("Job editor", "job_sheet", Editing, "job-save", changed, Direct, "invalid draft"),
-    ("Job editor", "job_sheet", Editing, "job-close", |v, _, _| v.model.sheet().is_none(), Direct, "always available"),
-    ("Ready", "ready_card", Ready, "diff-item", |v, _, _| v.model.diff.is_some(), Direct, "always available"),
-    ("Diff", "diff_overlay", Diff, "diff-close", |v, _, _| v.model.diff.is_none(), Direct, "always available"),
-    ("Ready", "ready_card", Ready, "send-back-item", |v, _, _| v.sending_back.contains("item"), Direct, "running or done"),
-    ("Ready", "ready_card", Sending, "note-item", |v, w, cx| focused_is(v, w, cx, "Note"), Direct, "send back only"),
-    ("Ready", "ready_card", Ready, "close-item", |v, _, _| matches!(v.confirming, Some(super::view::Confirming::Close(_))), Destructive, "running or done"),
-    ("Ready", "ready_card", Ready, "retry-push-item", changed, Direct, "requires checked unpushed merge and idle"),
-    ("Ready", "ready_card", Ready, "undo-merge-item", changed, Direct, "requires undoable merge and idle"),
-    ("Ready", "ready_card", Idle, "merge-item", changed, Direct, "running or done"),
-    ("Needs You", "needs_you_card", NeedsYou, "option-0-item", changed, Direct, "running or done"),
-    ("Needs You", "needs_you_card", NeedsYou, "note-item", |v, w, cx| focused_is(v, w, cx, "Note"), Direct, "needs input"),
-    ("Needs You", "needs_you_card", NeedsYou, "use-recommended-item", changed, Direct, "no recommendation, running or done"),
-    ("Needs You", "needs_you_card", NeedsYou, "close-item", |v, _, _| matches!(v.confirming, Some(super::view::Confirming::Close(_))), Destructive, "running or done"),
-    ("Stuck", "stuck_card", Stuck, "retry-item", changed, Direct, "running or done"),
-    ("Stuck", "stuck_card", Stuck, "drop-item", |v, _, _| matches!(v.confirming, Some(super::view::Confirming::Drop(_))), Destructive, "running or done"),
+    ("Cluster request", "add_to_overlay", ClusterRequest, "add-to-again", Local(|v, _, _| v.add_to.epoch == 2), Direct, "refused only"),
+    ("Cluster request", "add_to_overlay", ClusterRequest, "add-to-close", Local(|v, _, _| !v.add_to_open()), Direct, "always available"),
+    ("Tabs", "sidebar", Machine, "worker-jobs", Local(|v, _, _| v.filter == Filter::Jobs), Direct, "always available"),
+    ("Tabs", "sidebar", Jobs, "all-machines", Local(|v, _, _| v.filter == Filter::All), Direct, "always available"),
+    ("Tabs", "top_bar", Machine, "refresh", Dispatch(|| vec![Refresh]), Direct, "acting off"),
+    ("Machines", "top_bar", Machine, "add-machine", Local(|v, _, _| matches!(v.model.sheet(), Some(Sheet::Add(_)))), Direct, "add_block"),
+    ("Machines", "empty", Empty, "add-first-machine", Local(|v, _, _| matches!(v.model.sheet(), Some(Sheet::Add(_)))), Direct, "add_block"),
+    ("Machines", "banners", Unreadable, "check-again", Dispatch(|| vec![Refresh]), Direct, "unreadable only"),
+    ("Machines", "banners", Machine, "dismiss-migration", Local(|v, _, _| v.model.migration_note.is_none()), Direct, "migration only"),
+    ("Machines", "banners", Machine, "rename-secrets", Dispatch(|| vec![Rename("sd-worker-m1".into(), "m1-github-issues".into())]), Direct, "legacy names only"),
+    ("Machines", "banners", Machine, "update-offer", Local(|v, _, _| plan(v, "", PlanKind::Update("claude-worker".into()))), Plan, "busy"),
+    ("Machine", "administration", Machine, "admin-m1-root-ssh", Both(|v, _, _| admin_is(v, AdminAccess::RootSsh), || vec![Save]), Direct, "always available"),
+    ("Machine", "administration", RootSsh, "admin-m1-sudo", Both(|v, _, _| admin_is(v, AdminAccess::Sudo), || vec![Save]), Direct, "always available"),
+    ("Machine", "card_header", Machine, "check-m1", Dispatch(|| vec![Check("m1".into())]), Direct, "busy or acting off"),
+    ("Machine", "card_header", Machine, "set-up-all-m1", Local(|v, _, _| plan(v, "m1", PlanKind::SetUpAll)), Plan, "busy or acting off"),
+    ("Machine", "card_header", Machine, "machine-more", Local(|v, _, _| v.more.as_deref() == Some("m1")), Direct, "always available"),
+    ("Machine", "more_menu", More, "remove-m1", Local(|v, _, _| matches!(v.confirming, Some(super::view::Confirming::Remove(_)))), Destructive, "confirmation required"),
+    ("Machine", "node_row", Machine, "cluster-node-m1", Both(|v, _, _| v.model.machine("m1").is_some_and(|m| m.node.is_some()), || vec![Save, Check("m1".into())]), Direct, "busy or registry unreadable"),
+    ("Machine", "node_row", Joining, "join-cluster-m1", Both(|v, _, _| plan(v,"m1",PlanKind::SetUpAll) && v.model.machine("m1").is_some_and(|m| m.node.is_some()), || vec![Save]), Plan, "busy or registry unreadable"),
+    ("Machine", "node_row", Machine, "add-to-cluster-m1", Local(|v, _, _| v.add_to_open()), Direct, "busy, unreadable or already open"),
+    ("Machine", "step_action", Machine, "set-up-m1-stays-awake", Local(|v, _, _| plan(v,"m1",PlanKind::Fix(StepId::STAYS_AWAKE))), Plan, "busy or acting off"),
+    ("Machine", "step_action", Machine, "replace-key", Local(|v, _, _| plan(v,"m1",PlanKind::Replace(StepId::deploy_key("me/app")))), Plan, "busy, acting off or not offered"),
+    ("Machine", "step_action", Machine, "how-to-m1-reachable", Local(|v, _, _| v.how_to.contains_key("m1")), Direct, "failed manual step only"),
+    ("Machine", "step_action", HowToOpen, "how-to-m1-reachable", Local(|v, _, _| !v.how_to.contains_key("m1")), Direct, "open instructions only"),
+    ("Machine", "secrets", Secrets, "send-again", Local(|v, _, _| plan(v,"m1",PlanKind::SendAgain(v.model.secret_rows(&with_job(mac("m1")))[1].usage.clone()))), Plan, "entry missing, busy or acting off"),
+    ("Machine", "secrets", Machine, "renew", Dispatch(|| vec![Renew("m1-github-issues".into())]), Direct, "usage only"),
+    ("Machine", "log", Machine, "log-toggle", Local(|v, _, _| !v.log_open.is_empty()), Direct, "empty log"),
+    ("Add", "add_field", Adding, "add-field-Name", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Add(AddField::Name))), Direct, "draft only"),
+    ("Add", "add_field", Adding, "add-field-Host", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Add(AddField::Host))), Direct, "draft only"),
+    ("Add", "add_field", Adding, "add-field-User", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Add(AddField::User))), Direct, "draft only"),
+    ("Add", "add_sheet", Draft, "add-check", Both(|v, _, _| matches!(v.model.sheet(), Some(Sheet::Add(f)) if f.check.as_ref().is_some_and(|c| c.inputs == f.inputs())), || vec![DraftCheckFor(vec!["m3".into(), "m3.test".into(), "agent".into()])]), Direct, "invalid, unreadable or checking"),
+    ("Add", "add_sheet", Adding, "add-close", Local(|v, _, _| v.model.sheet().is_none()), Direct, "always available"),
+    ("Fix", "fix_sheet", Fix, "fix-password", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Password)), Direct, "password required only"),
+    ("Fix", "fix_sheet", Fix, "fix-vault-use", Local(|v, _, _| v.model.vault_pick.is_open()), Direct, "password required only"),
+    ("Fix", "fix_sheet", Fix, "fix-close", Local(|v, _, _| v.model.sheet().is_none()), Direct, "always available"),
+    ("Jobs", "running_switch", Jobs, "running-m1", Local(|v, _, _| plan(v,"m1",PlanKind::Running(false))), Plan, "busy, blocked or unknown"),
+    ("Jobs", "job_card", Jobs, "edit-job-m1", Local(|v, _, _| matches!(v.model.sheet(), Some(Sheet::Job(_)))), Direct, "existing job only"),
+    ("Jobs", "job_card", NoJob, "add-job-m2", Local(|v, _, _| matches!(v.model.sheet(), Some(Sheet::Job(_)))), Direct, "no job only"),
+    ("Job editor", "repo_fields", Editing, "job-field-0-Github", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Job(JobField::Repo(0, RepoField::Github)))), Direct, "repository required"),
+    ("Job editor", "repo_fields", Editing, "job-field-0-LocalPath", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Job(JobField::Repo(0, RepoField::LocalPath)))), Direct, "repository required"),
+    ("Job editor", "repo_fields", Editing, "job-field-0-CheckCommand", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Job(JobField::Repo(0, RepoField::CheckCommand)))), Direct, "repository required"),
+    ("Job editor", "repo_fields", Editing, "job-field-0-MachinePath", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Job(JobField::Repo(0, RepoField::MachinePath)))), Direct, "repository required"),
+    ("Job editor", "repo_fields", Editing, "job-field-0-VerifySkill", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Job(JobField::Repo(0, RepoField::VerifySkill)))), Direct, "repository required"),
+    ("Job editor", "job_sheet", Editing, "add-repo", Local(|v, _, _| job_repos(v) == 2), Direct, "always available"),
+    ("Job editor", "repo_fields", Editing, "remove-repo-0", Local(|v, _, _| job_repos(v) == 0), Direct, "repository required"),
+    ("Job editor", "job_sheet", Editing, "job-field-health", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Job(JobField::Health))), Direct, "draft only"),
+    ("Job editor", "job_sheet", Editing, "token-all-repos", Local(|v, _, _| matches!(v.model.sheet(), Some(Sheet::Job(f)) if f.draft.token_all_repos)), Direct, "draft only"),
+    ("Job editor", "job_sheet", Editing, "job-save", Both(|v, _, _| v.model.sheet().is_none() && v.model.machine("m1").and_then(|m| m.sd_worker().cloned()).is_some_and(|job| job.health_url.as_deref() == Some("https://m1.test/health")), || vec![Save]), Direct, "invalid draft"),
+    ("Job editor", "job_sheet", Editing, "job-close", Local(|v, _, _| v.model.sheet().is_none()), Direct, "always available"),
+    ("Ready", "ready_card", Ready, "diff-item", Local(|v, _, _| v.model.diff.is_some()), Direct, "always available"),
+    ("Diff", "diff_overlay", Diff, "diff-close", Local(|v, _, _| v.model.diff.is_none()), Direct, "always available"),
+    ("Ready", "ready_card", Ready, "send-back-item", Local(|v, _, _| v.sending_back.contains("item")), Direct, "running or done"),
+    ("Ready", "ready_card", Sending, "note-item", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Note("item".into()))), Direct, "send back only"),
+    ("Ready", "ready_card", Ready, "close-item", Local(|v, _, _| matches!(v.confirming, Some(super::view::Confirming::Close(_)))), Destructive, "running or done"),
+    ("Ready", "ready_card", Ready, "retry-push-item", Dispatch(|| vec![RetryPush]), Direct, "requires checked unpushed merge and idle"),
+    ("Ready", "ready_card", Ready, "undo-merge-item", Dispatch(|| vec![UndoMerge]), Direct, "requires undoable merge and idle"),
+    ("Ready", "ready_card", Idle, "merge-item", Dispatch(|| vec![Merge]), Direct, "running or done"),
+    ("Needs You", "needs_you_card", NeedsYou, "option-0-item", Dispatch(|| reply("a", "sd:needs-you")), Direct, "running or done"),
+    ("Needs You", "needs_you_card", NeedsYou, "note-item", Local(|v, w, cx| v.editors.focused(w, cx) == Some(Key::Note("item".into()))), Direct, "needs input"),
+    ("Needs You", "needs_you_card", NeedsYou, "use-recommended-item", Dispatch(|| reply("use recommended", "sd:needs-you")), Direct, "no recommendation, running or done"),
+    ("Needs You", "needs_you_card", NeedsYou, "close-item", Local(|v, _, _| matches!(v.confirming, Some(super::view::Confirming::Close(_)))), Destructive, "running or done"),
+    ("Stuck", "stuck_card", Stuck, "retry-item", Dispatch(|| vec![requeue("sd:stuck")]), Direct, "running or done"),
+    ("Stuck", "stuck_card", Stuck, "drop-item", Local(|v, _, _| matches!(v.confirming, Some(super::view::Confirming::Drop(_)))), Destructive, "running or done"),
+    ("Add", "add_sheet", Checked, "add-add", Both(|v, _, _| v.model.sheet().is_none() && v.model.machine("m3").is_some_and(|m| m.host == "m3.test" && m.user == "agent"), || vec![Save, Check("m3".into())]), Direct, "no matching successful check"),
+    ("Fix", "fix_sheet", Authorized, "fix-run", Both(|v, _, _| v.model.sheet().is_none(), || vec![Run("m1".into(), PlanKind::Fix(StepId::STAYS_AWAKE))]), Direct, "admin password missing"),
+    ("Ready", "ready_card", SendNote, "send-item", Both(|v, _, _| !v.notes.contains_key("item") && !v.sending_back.contains("item"), || reply("revise", "sd:ready")), Direct, "empty note"),
+    ("Needs You", "needs_you_card", AnswerNote, "answer-item", Both(|v, _, _| !v.notes.contains_key("item"), || reply("proceed", "sd:needs-you")), Direct, "empty answer"),
 ];
 
 const INERT: &[(Fixture, &str, &str)] = &[
-    (Fixture::Off, "refresh", "acting off"),
-    (Fixture::Off, "check-m1", "acting off"),
-    (Fixture::Off, "set-up-all-m1", "acting off"),
-    (Fixture::Adding, "add-add", "no matching successful check"),
-    (Fixture::Fix, "fix-run", "admin password missing"),
-    (Fixture::Sending, "send-item", "empty note"),
-    (Fixture::NeedsYou, "answer-item", "empty answer"),
+    (Fixture::Off, "refresh", OFF),
+    (Fixture::Off, "check-m1", OFF),
+    (Fixture::Off, "set-up-all-m1", OFF),
+    (Fixture::Draft, "add-add", "Check these details first."),
+    (Fixture::Fix, "fix-run", "Enter the admin password."),
+    (Fixture::Sending, "send-item", "Enter a note."),
+    (Fixture::NeedsYou, "answer-item", "Enter an answer."),
 ];
 
 fn job_repos(v: &MachinesView) -> usize {
@@ -168,237 +168,39 @@ fn job_repos(v: &MachinesView) -> usize {
     }
 }
 
-fn snapshot(v: &MachinesView, window: &Window, cx: &App) -> String {
-    let m = &v.model;
-    let e = m.engine();
-    format!(
-        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{:?}",
-        v.filter,
-        v.more,
-        v.typing,
-        v.notes,
-        v.sending_back,
-        v.confirming,
-        v.log_open,
-        v.how_to,
-        m.sheet(),
-        m.diff.is_some(),
-        v.add_to.epoch,
-        v.add_to.run.is_some(),
-        m.migration_note,
-        m.rename_note,
-        m.notice,
-        m.machines,
-        e.revision(),
-        m.names().iter().map(|n| e.running(n)).collect::<Vec<_>>(),
-        m.parts.actions.running(),
-        m.parts.actions.notes(),
-        m.parts.actions.outcomes(),
-        m.parts.actions.last_error("item"),
-        v.editors.focused(window, cx),
-        m.vault_pick.is_open(),
-        m.items,
-        m.outcomes.keys().collect::<Vec<_>>(),
-        m.registry,
-    )
-}
-
-fn fixture(which: Fixture, cx: &mut gpui::Context<MachinesView>) -> MachinesView {
-    use Fixture::*;
-    let m1 = with_job(mac("m1"));
-    let machines = match which {
-        Empty | Unreadable => vec![],
-        NoJob => vec![mac("m2")],
-        _ => vec![m1.clone()],
-    };
-    let mut data = match which {
-        Adding => model(Shown::Add),
-        Fix => model(Shown::Fix),
-        Editing => model(Shown::JobSheet),
-        Off => model(Shown::Machines),
-        _ => off_world(machines).model,
-    };
-    if which == Unreadable {
-        data.registry = RegistryState::Unreadable("fixture".into());
-    }
-    if matches!(which, Empty | Unreadable | Draft) {
-        data.parts.off = None;
-    }
-    if which == Draft {
-        data.open_sheet(Sheet::Add(Box::new(AddForm {
-            name: "m3".into(),
-            host: "m3.test".into(),
-            user: "agent".into(),
-            ..AddForm::new()
-        })));
-    }
-    if matches!(which, Machine | RootSsh | HowToOpen | Secrets | Jobs) {
-        data.parts.off = None;
-        data.engine()
-            .show("m1", StepId::REACHABLE, CheckResult::pass("ok"));
-        data.engine()
-            .show("m1", StepId::RUNNING, CheckResult::pass("ok"));
-        data.request_toggle("m1", false);
-        data.confirm().unwrap().execute(data.engine());
-        data.migration_note = Some("fixture".into());
-        data.vault_entries = vec![
-            VaultEntry::new("sd-worker-m1", Kind::Token),
-            VaultEntry::new("claude-worker", Kind::Token),
-        ];
-        data.engine().vault_value_changed("claude-worker");
-        if !matches!(which, Secrets | Jobs) {
-            data.engine()
-                .show("m1", StepId::REACHABLE, CheckResult::fail("fixture"));
-        }
-        data.engine()
-            .show("m1", StepId::STAYS_AWAKE, CheckResult::fail("fixture"));
-        data.engine().show(
-            "m1",
-            StepId::deploy_key("me/app"),
-            CheckResult::pass("fixture"),
-        );
-        if which == RootSsh {
-            data.set_admin("m1", AdminAccess::RootSsh);
-        }
-        if which == Secrets {
-            let names: Vec<String> = data
-                .secret_rows(&m1)
-                .into_iter()
-                .map(|r| r.usage.name)
-                .collect();
-            data.vault_entries = names
-                .iter()
-                .map(|n| VaultEntry::new(n, Kind::Token))
-                .collect();
-        }
-        if which == Jobs {
-            data.engine()
-                .show("m1", StepId::RUNNING, CheckResult::pass("ok"));
-        }
-    }
-    let morning = match which {
-        Ready | Idle | Sending | Diff => {
-            Some((MorningKind::Ready, MorningEntry::Ready(Default::default())))
-        }
-        NeedsYou => Some((
-            MorningKind::NeedsYou,
-            MorningEntry::NeedsYou(NeedsYouEntry {
-                options: vec!["a".into()],
-                recommend: Some("a".into()),
+fn press(window: &mut VisualTestContext, selector: &'static str) -> Option<()> {
+    let mut bounds = window.debug_bounds(selector)?;
+    if let Some(details) = window.debug_bounds("browse-details") {
+        if bounds.bottom() > details.bottom() && bounds.center().x >= details.left() {
+            window.simulate_event(gpui::ScrollWheelEvent {
+                position: details.center(),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(
+                    px(0.),
+                    details.center().y - bounds.center().y,
+                )),
                 ..Default::default()
-            }),
-        )),
-        Stuck => Some((MorningKind::Stuck, MorningEntry::Stuck(Default::default()))),
-        _ => None,
-    };
-    let filter = if let Some((kind, entry)) = morning {
-        let item = MorningItem {
-            id: "item".into(),
-            kind,
-            entry,
-            machine: "m1".into(),
-            repo: "me/app".into(),
-            issue: 1,
-            title: "fixture".into(),
-            comment: None,
-        };
-        if which == Ready {
-            let actions = MorningActions::new(
-                data.parts.runner.clone(),
-                move || vec![m1.clone()],
-                std::env::temp_dir(),
-            )
-            .with_merge(Arc::new(|_, _, _, _| MergeOutcome {
-                merged: true,
-                checked: true,
-                ..Default::default()
-            }));
-            actions.merge(&item);
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-            while actions.is_running(&item.id) {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "the merge never ended"
-                );
-                std::thread::yield_now();
-            }
-            data.parts.actions = Arc::new(actions);
+            });
+            window.run_until_parked();
+            window.update(|w, cx| w.draw(cx).clear());
+            bounds = window.debug_bounds(selector)?;
         }
-        if which == Diff {
-            data.show_diff(&item);
-        }
-        data.items = vec![item];
-        Filter::Morning(kind)
-    } else if matches!(which, Jobs | NoJob | Editing) {
-        Filter::Jobs
-    } else {
-        Filter::All
-    };
-    let mut view = MachinesView::fixed(data, cx);
-    view.filter = filter;
-    if which == ClusterRequest {
-        view.add_to
-            .begin(crate::cluster::add_by::Target::Machine("m1".into()));
-        view.add_to
-            .run
-            .as_mut()
-            .unwrap()
-            .answered(Err("fixture".into()));
     }
-    if which == More {
-        view.more = Some("m1".into());
-    }
-    if which == Sending {
-        view.sending_back.insert("item".into());
-    }
-    if which == HowToOpen {
-        view.how_to.insert("m1".into(), StepId::REACHABLE);
-    }
-    view.fixed = which == Off;
-    view
-}
-
-fn open(which: Fixture, cx: &mut TestAppContext) -> (Entity<MachinesView>, &mut VisualTestContext) {
-    open_at(which, 960., cx)
-}
-
-fn open_at(
-    which: Fixture,
-    width: f32,
-    cx: &mut TestAppContext,
-) -> (Entity<MachinesView>, &mut VisualTestContext) {
-    let bounds = gpui::Bounds::new(gpui::Point::default(), size(px(width), px(4000.)));
-    let handle = cx
-        .update(|cx| {
-            cx.open_window(
-                gpui::WindowOptions {
-                    window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
-                    ..Default::default()
-                },
-                move |_, cx| gpui::AppContext::new(cx, |cx| fixture(which, cx)),
-            )
-        })
-        .unwrap();
-    let view = handle.root(cx).unwrap();
-    let window = VisualTestContext::from_window(*handle, cx).into_mut();
-    window.run_until_parked();
-    window.update(|w, cx| w.draw(cx).clear());
-    (view, window)
-}
-
-fn press(
-    view: &Entity<MachinesView>,
-    window: &mut VisualTestContext,
-    selector: &'static str,
-) -> Option<(String, String)> {
-    let before = window.update(|w, cx| snapshot(view.read(cx), w, cx));
-    let bounds = window.debug_bounds(selector)?;
     assert!(bounds.size.width > px(0.) && bounds.size.height > px(0.));
+    window.update(|w, _| {
+        let size = w.viewport_size();
+        let center = bounds.center();
+        assert!(
+            center.x >= px(0.)
+                && center.x < size.width
+                && center.y >= px(0.)
+                && center.y < size.height,
+            "{selector} outside {size:?}: {bounds:?}"
+        );
+    });
     window.simulate_click(bounds.center(), Default::default());
     window.run_until_parked();
     window.update(|w, cx| w.draw(cx).clear());
-    let after = window.update(|w, cx| snapshot(view.read(cx), w, cx));
-    Some((before, after))
+    Some(())
 }
 
 fn reveal(view: &Entity<MachinesView>, window: &mut VisualTestContext, selector: &'static str) {
@@ -415,6 +217,17 @@ fn reveal(view: &Entity<MachinesView>, window: &mut VisualTestContext, selector:
         if step == "enter" {
             window.simulate_keystrokes("enter");
         } else if let Some(bounds) = window.debug_bounds(step) {
+            window.update(|w, _| {
+                let size = w.viewport_size();
+                let center = bounds.center();
+                assert!(
+                    center.x >= px(0.)
+                        && center.x < size.width
+                        && center.y >= px(0.)
+                        && center.y < size.height,
+                    "{selector} outside {size:?}: {bounds:?}"
+                );
+            });
             window.simulate_click(bounds.center(), Default::default());
         }
         window.run_until_parked();
@@ -440,6 +253,10 @@ fn one_column_reaches_every_action_through_details_or_filters(cx: &mut TestAppCo
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+fn operations(view: &Entity<MachinesView>, window: &mut VisualTestContext) -> Vec<Operation> {
+    window.update(|_, cx| view.update(cx, |v, _| v.recording.as_mut().unwrap().take_operations()))
+}
+
 fn every_action(width: f32, cx: &mut TestAppContext) -> Vec<String> {
     let mut failures = Vec::new();
     for action in ACTIONS {
@@ -447,35 +264,87 @@ fn every_action(width: f32, cx: &mut TestAppContext) -> Vec<String> {
             "{width} {} -> {} ({:?}): {} unless {}",
             action.original, action.destination, action.required, action.selector, action.disabled
         );
-        let (view, window) = open_at(action.required, width, cx);
-        if width < 600. {
-            reveal(&view, window, action.selector);
-        }
-        let Some((before, after)) = press(&view, window, action.selector) else {
-            failures.push(format!("{context}: no control"));
-            continue;
+        let paths: &[bool] = match action.confirmation {
+            Confirmation::Direct => &[false],
+            _ => &[false, true],
         };
-        let done = window.update(|w, cx| (action.effect)(view.read(cx), w, cx));
-        if before == after || !done {
-            failures.push(format!("{context}: no effect"));
-            continue;
-        }
-        let ran = window.update(|_, cx| {
-            let m = &view.read(cx).model;
-            m.names().iter().any(|n| m.engine().running(n).is_some())
-        });
-        match action.confirmation {
-            Confirmation::Plan if ran => failures.push(format!("{context}: ran before confirming")),
-            Confirmation::Destructive => {
-                let gone = window.update(|_, cx| {
-                    let v = view.read(cx);
-                    v.model.machines.is_empty() || v.model.parts.actions.is_running("item")
-                });
-                if gone {
-                    failures.push(format!("{context}: acted before confirming"));
-                }
+        for &yes in paths {
+            let (view, window) = open_at(action.required, width, cx);
+            if width < 600. {
+                reveal(&view, window, action.selector);
             }
-            _ => {}
+            let (effect, expected) = match action.effect {
+                Local(check) => (Some(check), vec![]),
+                Dispatch(ops) => (None, ops()),
+                Both(check, ops) => (Some(check), ops()),
+            };
+            let matches = |window: &mut VisualTestContext| {
+                effect.is_some_and(|check| window.update(|w, cx| check(view.read(cx), w, cx)))
+            };
+            assert!(!matches(window), "{context} already satisfied before click");
+            assert!(
+                operations(&view, window).is_empty(),
+                "{context} acted before click"
+            );
+            if press(window, action.selector).is_none() {
+                failures.push(format!("{context}: no control"));
+                break;
+            }
+            let actual = operations(&view, window);
+            if actual != expected || effect.is_some() && !matches(window) {
+                failures.push(format!(
+                    "{context}: wrong result, expected {expected:?}, got {actual:?}"
+                ));
+                break;
+            }
+            let mut expected = vec![];
+            let next = match action.confirmation {
+                Confirmation::Direct => continue,
+                Confirmation::Plan => {
+                    let (machine, kind) = window.update(|w, cx| {
+                        view.update(cx, |v, cx| {
+                            let Some(Sheet::Fix(prompt)) = v.model.sheet() else {
+                                panic!("{context}: no plan")
+                            };
+                            let target = (prompt.plan.machine.clone(), prompt.plan.kind.clone());
+                            if yes && prompt.needs_password() {
+                                v.model.password_field().unwrap().push('x');
+                                cx.notify();
+                            }
+                            w.focus(&v.focus);
+                            target
+                        })
+                    });
+                    if yes {
+                        expected.push(Run(machine, kind));
+                        "fix-run"
+                    } else {
+                        "fix-close"
+                    }
+                }
+                Confirmation::Destructive if yes => {
+                    if action.selector == "remove-m1" {
+                        expected.push(Save);
+                    } else {
+                        expected.push(issue("close", &["--reason", "not planned"]));
+                    }
+                    "alert-confirm"
+                }
+                Confirmation::Destructive => "alert-cancel",
+            };
+            window.update(|w, cx| w.draw(cx).clear());
+            press(window, next).unwrap_or_else(|| panic!("{context}: no {next}"));
+            let actual = operations(&view, window);
+            let closed = view.read_with(window, |v, _| {
+                v.confirming.is_none()
+                    && v.model.sheet().is_none()
+                    && (action.selector != "remove-m1" || v.model.machine("m1").is_none() == yes)
+            });
+            if !closed || actual != expected {
+                failures.push(format!(
+                    "{context} -> {next}: closed {closed}, expected {expected:?}, got {actual:?}"
+                ));
+            }
         }
     }
     failures
@@ -498,17 +367,40 @@ fn every_job_kind_toggles_on_its_own(cx: &mut TestAppContext) {
         };
         let was = has(window);
         let selector: &'static str = Box::leak(format!("kind-{kind}").into_boxed_str());
-        press(&view, window, selector).unwrap_or_else(|| panic!("no {selector}"));
+        press(window, selector).unwrap_or_else(|| panic!("no {selector}"));
         assert_ne!(has(window), was, "{selector}");
+        assert!(operations(&view, window).is_empty(), "{selector}");
     }
 }
 
 #[gpui::test]
-fn disabled_controls_do_nothing(cx: &mut TestAppContext) {
+fn disabled_controls_explain_why_and_do_not_dispatch(cx: &mut TestAppContext) {
     for &(which, selector, why) in INERT {
         let (view, window) = open(which, cx);
-        let (before, after) =
-            press(&view, window, selector).unwrap_or_else(|| panic!("{which:?}: no {selector}"));
-        assert_eq!(before, after, "{which:?}: {selector} acted though {why}");
+        let reason = |window: &mut VisualTestContext| {
+            view.read_with(window, |v, _| match selector {
+                "refresh" | "check-m1" | "set-up-all-m1" => v.model.off_reason(),
+                "add-add" => match v.model.sheet() {
+                    Some(Sheet::Add(form)) => form.add_block(&v.model.names(), v.model.can_add()),
+                    _ => None,
+                },
+                "fix-run" => match v.model.sheet() {
+                    Some(Sheet::Fix(p)) => p.run_block(v.model.password_ready()),
+                    _ => None,
+                },
+                "send-item" | "answer-item" => v.note_block(&v.model.items[0]),
+                _ => panic!("uncovered {selector}"),
+            })
+        };
+        assert_eq!(reason(window), Some(why), "{selector}");
+        press(window, selector).unwrap_or_else(|| panic!("{which:?}: no {selector}"));
+        assert_eq!(reason(window), Some(why), "{selector}");
+        assert_eq!(operations(&view, window), [], "{selector}");
+        view.read_with(window, |v, _| {
+            assert!(v.confirming.is_none());
+            if which == Fixture::Off {
+                assert!(v.model.sheet().is_none());
+            }
+        });
     }
 }

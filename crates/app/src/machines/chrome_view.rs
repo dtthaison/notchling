@@ -218,7 +218,7 @@ impl MachinesView {
             });
             column = column.child(Self::banner(
                 Icon::Send,
-                &format!("{} has a new value.", offer.secret),
+                &t::browser_new_value(&offer.secret),
                 Ink::AccentText,
                 Some(update),
                 a,

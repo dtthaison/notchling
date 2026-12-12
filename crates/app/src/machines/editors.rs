@@ -18,6 +18,7 @@ pub(super) enum Key {
 
 #[derive(Default)]
 pub(super) struct Editors {
+    pub(super) controls: RefCell<notchling_kit::ui::FocusCycle>,
     map: RefCell<HashMap<Key, (Entity<TextEditor>, Subscription)>>,
     want: RefCell<Option<Key>>,
     now: RefCell<Option<Key>>,
@@ -153,43 +154,6 @@ impl MachinesView {
             }
         }
         cx.notify();
-    }
-
-    pub(super) fn tab_sheet(&mut self, window: &Window, back: bool, cx: &gpui::App) -> bool {
-        let at = self.editors.focused(window, cx);
-        let next = match self.model.sheet_mut() {
-            Some(Sheet::Add(form)) => {
-                let from = match at {
-                    Some(Key::Add(field)) => Some(field),
-                    _ => None,
-                };
-                Some(Key::Add(if back {
-                    form.tab_back_from(from)
-                } else {
-                    form.tab_from(from)
-                }))
-            }
-            Some(Sheet::Job(form)) => {
-                let from = match at {
-                    Some(Key::Job(field)) => Some(field),
-                    _ => None,
-                };
-                if back {
-                    form.tab_back_from(from)
-                } else {
-                    form.tab_from(from)
-                }
-                .map(Key::Job)
-            }
-            _ => None,
-        };
-        match next {
-            Some(key) => {
-                self.editors.want(key);
-                true
-            }
-            None => false,
-        }
     }
 
     pub(super) fn want_sheet_focus(&self) {

@@ -50,6 +50,8 @@ pub mod model_vault;
 pub mod morning_view;
 #[cfg(target_os = "macos")]
 pub mod node_view;
+#[cfg(all(test, target_os = "macos"))]
+mod parity_fixtures;
 pub mod pieces;
 #[cfg(test)]
 mod pieces_tests;

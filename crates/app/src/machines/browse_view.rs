@@ -4,7 +4,7 @@ use notchling_kit::metric::{SIDE_PADDING, SPACE};
 use notchling_kit::part::button_focus_look;
 use notchling_kit::ui::{
     self, icon, icon_button, label, sidebar_heading, BrowseContent, BrowseList, BrowseRow,
-    BrowseSheet, KitStyled,
+    KitStyled,
 };
 use notchling_kit::{Appearance, ButtonKind, Icon, Ink, PartState, TypeRole};
 use notchling_locale::{cluster, machine as t};
@@ -28,6 +28,7 @@ pub(super) fn button(
             b.tab_index(0).focus(move |s| {
                 s.kit_type(TypeRole::Label)
                     .look(&button_focus_look(kind, a))
+                    .focus_ring(a)
             })
         })
 }
@@ -36,12 +37,13 @@ impl MachinesView {
     pub(super) fn choose(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.filter = filter;
         self.typing = None;
-        self.browser.close_filters();
+        self.browser.filter_chosen();
         self.browser.reset_detail();
         cx.notify();
     }
 
-    fn sidebar(&self, page: &Browser, a: Appearance, cx: &mut Context<Self>) -> Div {
+    fn sidebar(&mut self, page: &Browser, a: Appearance, cx: &mut Context<Self>) -> Div {
+        self.browser.begin_filters();
         let mut column = div().flex().flex_col();
         for &(filter, count) in &page.filters {
             if filter == Filter::Jobs {
@@ -55,18 +57,20 @@ impl MachinesView {
                 _ => format!("machines-{filter:?}"),
             };
             column = column.child(
-                BrowseSheet::filter(
-                    SharedString::from(key.clone()),
-                    filter.title(),
-                    count,
-                    self.filter == filter,
-                    a,
-                )
-                .debug_selector(|| key)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    window.focus(&this.focus);
-                    this.choose(filter, cx);
-                })),
+                self.browser
+                    .filter(
+                        SharedString::from(key.clone()),
+                        filter.title(),
+                        count,
+                        self.filter == filter,
+                        a,
+                        cx,
+                    )
+                    .debug_selector(|| key)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        window.focus(&this.focus);
+                        this.choose(filter, cx);
+                    })),
             );
         }
         if !page.organizations.is_empty() {
@@ -75,18 +79,20 @@ impl MachinesView {
                 let selected = self.organization.as_ref() == Some(org);
                 let name = org.clone();
                 column = column.child(
-                    BrowseSheet::filter(
-                        SharedString::from(format!("machines-org-{org}")),
-                        org,
-                        *count,
-                        selected,
-                        a,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.organization = (!selected).then(|| name.clone());
-                        window.focus(&this.focus);
-                        this.choose(this.filter, cx);
-                    })),
+                    self.browser
+                        .filter(
+                            SharedString::from(format!("machines-org-{org}")),
+                            org,
+                            *count,
+                            selected,
+                            a,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.organization = (!selected).then(|| name.clone());
+                            window.focus(&this.focus);
+                            this.choose(this.filter, cx);
+                        })),
                 );
             }
         }
@@ -106,6 +112,7 @@ impl MachinesView {
             a,
         )
         .tab_index(0)
+        .focus(move |s| s.focus_ring(a))
         .debug_selector(|| "machines-sort".into())
         .on_click(cx.listener(|this, _, _, cx| {
             this.reverse = !this.reverse;
@@ -186,7 +193,12 @@ impl MachinesView {
         })
     }
 
-    pub(super) fn browse(&mut self, window: &Window, a: Appearance, cx: &mut Context<Self>) -> Div {
+    pub(super) fn browse(
+        &mut self,
+        window: &mut Window,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let width = f32::from(window.viewport_size().width);
         let mut columns = layout::columns(width, true, true);
         if let Some(details) = &mut columns.details {

@@ -2,6 +2,7 @@ use gpui::{div, prelude::*, px, Context, Div};
 use notchling_kit::metric::{RADIUS_CARD, SPINNER_SMALL};
 use notchling_kit::ui::{card, label, scrollable, spinner};
 use notchling_kit::{Appearance, Ink, TypeRole};
+use notchling_locale::machine as t;
 
 use super::view::MachinesView;
 use crate::sheets::header::close_button;
@@ -29,7 +30,7 @@ impl MachinesView {
                         .gap(px(8.0))
                         .child(spinner("diff-fetching", SPINNER_SMALL, Ink::Working, a))
                         .child(label(
-                            "Fetching the branch…",
+                            t::browser_fetch_branch(),
                             TypeRole::Body,
                             Ink::TextMuted,
                             a,
@@ -65,7 +66,7 @@ impl MachinesView {
                 }
                 if all.len() > LIMIT {
                     lines = lines.child(label(
-                        &format!("… cut at {LIMIT} lines"),
+                        &t::browser_diff_limit(&LIMIT.to_string()),
                         TypeRole::Meta,
                         Ink::TextMuted,
                         a,
@@ -99,7 +100,7 @@ impl MachinesView {
                                 .items_center()
                                 .child(
                                     label(
-                                        &format!("Diff · {}", diff.title),
+                                        &t::browser_diff_title(&diff.title),
                                         TypeRole::Heading,
                                         Ink::Text,
                                         a,

@@ -173,7 +173,7 @@ fn the_fix_sheet_shows_the_commands_and_asks_for_what_the_plan_needs() {
         &m,
     );
     assert_eq!(p.text(), "brew install x");
-    assert_eq!(p.intro(), "These commands run on worker@m1.test:");
+    assert_eq!(p.intro(), "These commands run on worker@m1.test.");
     assert!(p.needs_password() && !p.can_run(false) && p.can_run(true));
     assert_eq!(p.warning(), None);
 

@@ -19,6 +19,8 @@ use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use super::browse::Filter;
 use super::forms::AddForm;
 use super::model::{MachinesModel, Parts, Run, Sheet};
+#[cfg(test)]
+use super::parity_fixtures::{Operation, Recording};
 use super::renders;
 use crate::vault::pick_view::PickEvent;
 
@@ -32,6 +34,8 @@ pub enum Confirming {
 }
 
 pub struct MachinesView {
+    #[cfg(test)]
+    pub(super) recording: Option<Recording>,
     pub model: MachinesModel,
     pub(super) browser: BrowseSheet,
     pub(super) filter: Filter,
@@ -92,6 +96,8 @@ impl MachinesView {
 
     fn over(model: MachinesModel, fixed: bool, cx: &mut Context<Self>) -> Self {
         MachinesView {
+            #[cfg(test)]
+            recording: None,
             seen_revision: model.engine().revision(),
             filter: Filter::All,
             organization: None,
@@ -176,6 +182,10 @@ impl MachinesView {
     }
 
     pub(super) fn refresh_all(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if let Some(recording) = &mut self.recording {
+            recording.dispatched.push(Operation::Refresh);
+        }
         self.reload(cx);
         if self.fixed {
             return;
@@ -191,6 +201,10 @@ impl MachinesView {
     }
 
     pub(super) fn check(&mut self, machine: &str, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if let Some(recording) = &mut self.recording {
+            recording.dispatched.push(Operation::Check(machine.into()));
+        }
         if self.fixed {
             return;
         }
@@ -262,6 +276,13 @@ impl MachinesView {
     }
 
     fn run(&mut self, run: Run, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if let Some(recording) = &mut self.recording {
+            recording
+                .dispatched
+                .push(Operation::Run(run.machine.clone(), run.kind.clone()));
+            return;
+        }
         if self.fixed {
             return;
         }
@@ -371,6 +392,12 @@ impl MachinesView {
         if !form.can_check(&existing, can_add) {
             return;
         }
+        #[cfg(test)]
+        if let Some(recording) = &mut self.recording {
+            recording
+                .dispatched
+                .push(Operation::DraftCheckFor(form.inputs()));
+        }
         form.checking = true;
         let (name, host, user) = (form.name.clone(), form.host.clone(), form.user.clone());
         let engine = self.model.parts.engine.clone();
@@ -456,7 +483,12 @@ impl MachinesView {
             }
             window.focus(&self.focus);
         } else if sheet && k.key == "tab" && plain {
-            if !self.tab_sheet(window, k.modifiers.shift, cx) {
+            if !self
+                .editors
+                .controls
+                .borrow()
+                .advance(window, k.modifiers.shift)
+            {
                 return;
             }
         } else if self.more_open() && k.key == "tab" {

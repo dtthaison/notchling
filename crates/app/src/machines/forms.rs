@@ -1,6 +1,7 @@
 use notchling_engine::machines::forms::{
     job_problems, machine_problems, JobDraft, JobRepoDraft, KIND_CHOICES,
 };
+use notchling_locale::machine as t;
 
 use super::pieces::DraftCheck;
 
@@ -16,38 +17,20 @@ impl AddField {
 
     pub fn title(self) -> &'static str {
         match self {
-            AddField::Name => "Name",
-            AddField::Host => "Host",
-            AddField::User => "User",
+            AddField::Name => t::browser_name_field(),
+            AddField::Host => t::browser_host(),
+            AddField::User => t::browser_user(),
         }
     }
 
     pub fn placeholder(self) -> &'static str {
         match self {
             AddField::Name => "m1",
-            AddField::Host => "m1 or m1.tail1234.ts.net",
+            AddField::Host => t::browser_host_example(),
             AddField::User => "worker",
         }
     }
-
-    fn next(self) -> AddField {
-        match self {
-            AddField::Name => AddField::Host,
-            AddField::Host => AddField::User,
-            AddField::User => AddField::Name,
-        }
-    }
-
-    fn previous(self) -> AddField {
-        match self {
-            AddField::Name => AddField::User,
-            AddField::Host => AddField::Name,
-            AddField::User => AddField::Host,
-        }
-    }
 }
-
-pub const ADD_INTRO: &str = "Name it (m1), give its Tailscale name or address, and the user the worker runs as. Check only reads from the machine.";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AddForm {
@@ -95,20 +78,6 @@ impl AddForm {
         }
     }
 
-    pub fn tab_from(&mut self, from: Option<AddField>) -> AddField {
-        let next = from.or(self.focus).map_or(AddField::Name, AddField::next);
-        self.focus = Some(next);
-        next
-    }
-
-    pub fn tab_back_from(&mut self, from: Option<AddField>) -> AddField {
-        let back = from
-            .or(self.focus)
-            .map_or(AddField::User, AddField::previous);
-        self.focus = Some(back);
-        back
-    }
-
     fn changed(&mut self) {
         self.check = None;
         self.error = None;
@@ -133,12 +102,25 @@ impl AddForm {
     }
 
     pub fn can_add(&self, existing: &[String], can_add: bool) -> bool {
-        self.check
+        self.add_block(existing, can_add).is_none()
+    }
+
+    pub fn add_block(&self, existing: &[String], can_add: bool) -> Option<&'static str> {
+        if !can_add {
+            Some(t::browser_unreadable())
+        } else if self.checking {
+            Some(t::browser_checking())
+        } else if !self.form_ok(existing) {
+            Some(t::browser_complete_fields())
+        } else if self
+            .check
             .as_ref()
-            .is_some_and(|c| c.reachable && c.inputs == self.inputs())
-            && self.form_ok(existing)
-            && can_add
-            && !self.checking
+            .is_none_or(|c| !c.reachable || c.inputs != self.inputs())
+        {
+            Some(t::browser_check_first())
+        } else {
+            None
+        }
     }
 
     pub fn checked(&mut self, check: DraftCheck) {
@@ -169,11 +151,11 @@ impl RepoField {
 
     pub fn title(self) -> &'static str {
         match self {
-            RepoField::Github => "Repository",
-            RepoField::LocalPath => "Checkout here",
-            RepoField::CheckCommand => "Check command",
-            RepoField::MachinePath => "Machine path",
-            RepoField::VerifySkill => "Verify skill",
+            RepoField::Github => t::browser_repository(),
+            RepoField::LocalPath => t::browser_checkout(),
+            RepoField::CheckCommand => t::browser_check_command(),
+            RepoField::MachinePath => t::browser_machine_path(),
+            RepoField::VerifySkill => t::browser_verify_skill(),
         }
     }
 
@@ -182,8 +164,8 @@ impl RepoField {
             RepoField::Github => "owner/name",
             RepoField::LocalPath => "/Users/you/code/name",
             RepoField::CheckCommand => "just check-affected",
-            RepoField::MachinePath => "default ~/src/<name>",
-            RepoField::VerifySkill => ".claude/skills/verify/SKILL.md (optional)",
+            RepoField::MachinePath => t::browser_default_path(),
+            RepoField::VerifySkill => t::browser_skill_path(),
         }
     }
 }
@@ -193,9 +175,6 @@ pub enum JobField {
     Repo(usize, RepoField),
     Health,
 }
-
-pub const HEALTH_PLACEHOLDER: &str = "https://example.com/health (optional)";
-pub const ALL_REPOS_NOTE: &str = "Token scope then accepts other private repos. The token still needs Issues read/write only and no code access.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JobForm {
@@ -216,9 +195,9 @@ impl JobForm {
 
     pub fn title(&self) -> &'static str {
         if self.draft.is_new {
-            "Add sd Worker Job"
+            t::browser_add_worker()
         } else {
-            "Edit sd Worker Job"
+            t::browser_edit_worker()
         }
     }
 
@@ -248,15 +227,6 @@ impl JobForm {
         }
     }
 
-    pub fn fields(&self) -> Vec<JobField> {
-        let mut out = Vec::new();
-        for i in 0..self.draft.repos.len() {
-            out.extend(RepoField::ALL.iter().map(|f| JobField::Repo(i, *f)));
-        }
-        out.push(JobField::Health);
-        out
-    }
-
     pub fn set_text(&mut self, field: JobField, text: &str) {
         if self.text(field) == text {
             return;
@@ -265,30 +235,6 @@ impl JobForm {
             *current = text.to_owned();
             self.error = None;
         }
-    }
-
-    pub fn tab_from(&mut self, from: Option<JobField>) -> Option<JobField> {
-        let fields = self.fields();
-        let at = from
-            .or(self.focus)
-            .and_then(|f| fields.iter().position(|x| *x == f));
-        self.focus = fields
-            .get(at.map_or(0, |i| (i + 1) % fields.len()))
-            .copied();
-        self.focus
-    }
-
-    pub fn tab_back_from(&mut self, from: Option<JobField>) -> Option<JobField> {
-        let fields = self.fields();
-        let at = from
-            .or(self.focus)
-            .and_then(|f| fields.iter().position(|x| *x == f));
-        self.focus = fields
-            .get(at.map_or(fields.len().saturating_sub(1), |i| {
-                (i + fields.len() - 1) % fields.len()
-            }))
-            .copied();
-        self.focus
     }
 
     pub fn add_repo(&mut self) {
@@ -344,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn add_form_types_tabs_and_refuses_until_checked() {
+    fn add_form_refuses_until_checked() {
         let mut f = AddForm::new();
         let existing = vec!["m2".to_string()];
         assert!(
@@ -352,16 +298,8 @@ mod tests {
             "nothing typed, nothing said"
         );
         type_text(&mut f, AddField::Name, "m1");
-        assert_eq!(f.tab_from(None), AddField::Host);
         type_text(&mut f, AddField::Host, "m1.test");
-        assert_eq!(f.tab_from(None), AddField::User);
         type_text(&mut f, AddField::User, "worker");
-        assert_eq!(f.tab_from(Some(AddField::User)), AddField::Name);
-        assert_eq!(f.tab_back_from(Some(AddField::Name)), AddField::User);
-        assert_eq!(f.tab_back_from(Some(AddField::User)), AddField::Host);
-        assert_eq!(f.tab_back_from(None), AddField::Name);
-        f.focus = None;
-        assert_eq!(f.tab_back_from(None), AddField::User);
         assert_eq!(
             (f.name.as_str(), f.host.as_str(), f.user.as_str()),
             ("m1", "m1.test", "worker")
@@ -415,13 +353,10 @@ mod tests {
         f.add_repo();
         assert_eq!(f.focus, Some(JobField::Repo(0, RepoField::Github)));
         f.set_text(JobField::Repo(0, RepoField::Github), "me/app");
-        f.tab_from(None);
-        assert_eq!(f.focus, Some(JobField::Repo(0, RepoField::LocalPath)));
         f.set_text(
             JobField::Repo(0, RepoField::LocalPath),
             "/Users/me/code/app",
         );
-        f.tab_from(None);
         f.set_text(JobField::Repo(0, RepoField::CheckCommand), "just check");
         assert!(f.can_save(), "{:?}", f.problems());
         f.toggle_kind("ios");
@@ -430,20 +365,8 @@ mod tests {
         assert!(!f.has_kind("ios"));
         f.toggle_all_repos();
         assert!(f.draft.token_all_repos);
-        f.focus = Some(JobField::Repo(0, RepoField::VerifySkill));
-        f.tab_from(None);
-        assert_eq!(f.focus, Some(JobField::Health));
         f.set_text(JobField::Health, "ftp://x");
         assert_eq!(f.problems(), ["Health URL: http or https"]);
-        f.tab_from(Some(JobField::Health));
-        assert_eq!(f.focus, Some(JobField::Repo(0, RepoField::Github)));
-        assert_eq!(f.tab_back_from(None), Some(JobField::Health));
-        assert_eq!(
-            f.tab_back_from(Some(JobField::Health)),
-            Some(JobField::Repo(0, RepoField::VerifySkill))
-        );
-        f.focus = None;
-        assert_eq!(f.tab_back_from(None), Some(JobField::Health));
         f.remove_repo(0);
         assert!(f.draft.repos.is_empty() && f.focus.is_none());
         assert_eq!(

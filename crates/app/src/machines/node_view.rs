@@ -79,12 +79,17 @@ impl MachinesView {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(label("Cluster Node", TypeRole::Label, Ink::Text, a))
+            .child(label(
+                t::machine::browser_cluster_node(),
+                TypeRole::Label,
+                Ink::Text,
+                a,
+            ))
             .child(control);
         if !on {
             let join = button(
                 SharedString::from(format!("join-cluster-{}", machine.name)),
-                "Join Cluster",
+                t::machine::browser_join_cluster(),
                 ButtonKind::Secondary,
                 if enabled {
                     PartState::Rest

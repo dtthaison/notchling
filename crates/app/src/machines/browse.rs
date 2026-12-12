@@ -122,9 +122,13 @@ impl Registered {
             results.get(&StepId::REACHABLE).map(|r| &r.state),
             model.can_act(),
         );
-        let join = results.get(&StepId::NODE_JOINED).map(|r| &r.state);
-        let joined = join.is_some_and(CheckState::is_pass);
-        let not_joined = m.node.is_some() && join.is_some_and(CheckState::is_fail);
+        let join = results.get(&StepId::NODE_JOINED);
+        let joined = join.is_some_and(|r| r.state.is_pass());
+        let not_joined = m.node.is_some()
+            && join.is_some_and(|r| {
+                r.state.is_fail()
+                    && (r.detected.node.is_some() || r.detected.other_cluster.is_some())
+            });
         let warning = results.values().any(|r| r.state.is_fail()) && model.can_act()
             || model
                 .outcomes
@@ -180,6 +184,8 @@ impl Registered {
         let mut fields = vec![role, os, state];
         if not_joined && role != t::browser_not_joined() {
             fields.push(t::browser_not_joined());
+        } else if m.node.is_some() && !not_joined && join.is_some_and(|r| r.state.is_fail()) {
+            fields.push(t::browser_cluster_unknown());
         }
         let flag = if model.engine().running(&m.name).is_some() {
             Some(Icon::Working)
@@ -408,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn not_joined_needs_a_failed_join_check_and_unknown_stays_apart() {
+    fn not_joined_requires_an_answer_from_the_remote_service() {
         use notchling_engine::machines::registry::NodeSettings;
         use notchling_engine::machines::step::CheckResult;
         let mut model = model(Shown::Machines);
@@ -423,9 +429,31 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert!(ids(&model).is_empty());
-        model
-            .engine()
-            .show("m1", StepId::NODE_JOINED, CheckResult::fail("no"));
+        model.engine().show(
+            "m1",
+            StepId::NODE_JOINED,
+            CheckResult::fail("the Notchling service there didn't answer"),
+        );
+        assert!(ids(&model).is_empty());
+        let page = Browser::new(&model, Filter::All, None, "", false);
+        let row = page.rows.iter().find(|r| r.id == "m1").unwrap();
+        assert!(!row.subtitle.contains(t::browser_not_joined()));
+        assert!(row.subtitle.contains(t::browser_cluster_unknown()));
+        let detected = notchling_engine::machines::step::Detected {
+            node: Some("1234567890abcdef".into()),
+            ..Default::default()
+        };
+        model.engine().show(
+            "m1",
+            StepId::NODE_JOINED,
+            CheckResult::cant_tell("joining").detected(detected.clone()),
+        );
+        assert!(ids(&model).is_empty());
+        model.engine().show(
+            "m1",
+            StepId::NODE_JOINED,
+            CheckResult::fail("not in a cluster yet").detected(detected),
+        );
         assert_eq!(ids(&model), ["m1"]);
         let page = Browser::new(&model, Filter::All, None, "", false);
         assert_eq!(count(&page, Filter::NotJoined), 1);

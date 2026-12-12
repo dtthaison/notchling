@@ -270,7 +270,10 @@ impl MachinesView {
                 a,
             )
             .tab_index(0)
-            .focus(move |s| s.look(&button_focus_look(ButtonKind::Ghost, a)))
+            .focus(move |s| {
+                s.look(&button_focus_look(ButtonKind::Ghost, a))
+                    .focus_ring(a)
+            })
             .debug_selector(|| "machine-more".into()),
             t::browser_more().into(),
             a,
@@ -459,7 +462,9 @@ impl MachinesView {
         cx: &mut Context<Self>,
     ) -> Div {
         let (mark, ink) = state_mark(result.map(|r| &r.state));
-        let text = result.map_or("checking…".to_owned(), |r| r.state.text().to_owned());
+        let text = result.map_or(t::browser_checking().to_owned(), |r| {
+            r.state.text().to_owned()
+        });
         let mut column = div()
             .flex()
             .flex_col()

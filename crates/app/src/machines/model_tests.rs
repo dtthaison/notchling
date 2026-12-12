@@ -347,7 +347,7 @@ fn set_up_shows_the_steps_exact_commands_and_runs_nothing_until_confirmed() {
         display,
         "the sheet shows the Fix's own commands"
     );
-    assert_eq!(prompt.intro(), "These commands run on worker@m1.test:");
+    assert_eq!(prompt.intro(), "These commands run on worker@m1.test.");
     assert!(w.runner.calls().is_empty(), "showing a plan runs nothing");
 
     w.model.cancel_sheet();

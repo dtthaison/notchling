@@ -18,7 +18,7 @@ pub(super) fn switch(id: SharedString, on: bool, enabled: bool, a: Appearance) -
         .debug_selector(|| id.to_string())
         .id(id)
         .flex_shrink_0()
-        .when(enabled, |s| s.tab_index(0))
+        .when(enabled, |s| s.tab_index(0).focus(move |s| s.focus_ring(a)))
         .w(px(32.0))
         .h(px(18.0))
         .p(px(2.0))
@@ -181,24 +181,18 @@ fn settings(job: &SdWorkerSettings, a: Appearance) -> Div {
         ));
     }
     let kinds = if job.kinds.is_empty() {
-        "none".to_owned()
+        t::browser_none().to_owned()
     } else {
         job.kinds.join(", ")
     };
-    let health = job
-        .health_url
-        .as_ref()
-        .map(|h| format!(" · health {h}"))
-        .unwrap_or_default();
-    column = column.child(label(
-        &format!("kinds: {kinds}{health}"),
-        TypeRole::Meta,
-        Ink::TextMuted,
-        a,
-    ));
+    let summary = match &job.health_url {
+        Some(url) => t::browser_kinds_health(&kinds, url),
+        None => t::browser_kinds_summary(&kinds),
+    };
+    column = column.child(label(&summary, TypeRole::Meta, Ink::TextMuted, a));
     if job.token_all_repos == Some(true) {
         column = column.child(label(
-            "token may reach all repositories",
+            t::browser_token_scope(),
             TypeRole::Meta,
             Ink::TextMuted,
             a,
@@ -206,7 +200,7 @@ fn settings(job: &SdWorkerSettings, a: Appearance) -> Div {
     }
     if let Some(day) = &job.token_expires {
         column = column.child(label(
-            &format!("token expires {day}"),
+            &t::browser_token_expires(day),
             TypeRole::Meta,
             Ink::TextMuted,
             a,

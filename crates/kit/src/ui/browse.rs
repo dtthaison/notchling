@@ -43,6 +43,7 @@ pub struct BrowseSheet {
     detail_scroll: ScrollHandle,
     search: Option<Entity<TextEditor>>,
     filters_open: bool,
+    filters: super::FocusCycle,
     single: bool,
 }
 
@@ -98,7 +99,15 @@ impl BrowseSheet {
         self.detail_scroll = ScrollHandle::new();
     }
 
-    pub fn close_filters(&mut self) {
+    pub fn begin_filters(&mut self) {
+        self.filters.begin();
+    }
+
+    pub fn focused_filter(&self, window: &Window) -> Option<&ElementId> {
+        self.filters.focused(window)
+    }
+
+    pub fn filter_chosen(&mut self) {
         self.filters_open = false;
         self.selection.back();
     }
@@ -107,6 +116,9 @@ impl BrowseSheet {
         let k = &event.keystroke;
         let plain = !k.modifiers.platform && !k.modifiers.control && !k.modifiers.alt;
         match k.key.as_str() {
+            "tab" if self.filters_open => {
+                self.filters.advance(window, k.modifiers.shift);
+            }
             "tab" if plain => {
                 if k.modifiers.shift {
                     window.focus_prev();
@@ -114,7 +126,7 @@ impl BrowseSheet {
                     window.focus_next();
                 }
             }
-            "escape" if self.filters_open => self.close_filters(),
+            "escape" if self.filters_open => self.filters_open = false,
             _ if self.filters_open => return false,
             "f" if k.modifiers.platform => {
                 let Some(search) = &self.search else {
@@ -141,13 +153,18 @@ impl BrowseSheet {
     }
 
     pub fn filter(
+        &mut self,
         id: impl Into<ElementId>,
         title: &str,
         count: usize,
         selected: bool,
         a: Appearance,
+        cx: &App,
     ) -> Stateful<Div> {
-        sidebar_item(id, title, count, selected, a).tab_index(0)
+        self.filters.button(
+            sidebar_item(id, title, count, selected, a).focus(move |s| s.focus_ring(a)),
+            cx,
+        )
     }
 
     pub fn section(title: &str, body: Div, a: Appearance) -> Div {
@@ -184,6 +201,7 @@ impl BrowseSheet {
                 )
                 .debug_selector(|| "browse-filters".into())
                 .tab_index(0)
+                .focus(move |s| s.focus_ring(a))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     get(view).filters_open = true;
                     cx.notify();
@@ -206,6 +224,7 @@ impl BrowseSheet {
                         a,
                     )
                     .tab_index(0)
+                    .focus(move |s| s.focus_ring(a))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         let sheet = get(view);
                         sheet.clear(cx);
@@ -226,7 +245,7 @@ impl BrowseSheet {
         content: BrowseContent,
         get: fn(&mut V) -> &mut Self,
         a: Appearance,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<V>,
     ) -> Div {
         let BrowseContent {
@@ -278,6 +297,7 @@ impl BrowseSheet {
                     )
                     .debug_selector(|| "browse-back".into())
                     .tab_index(0)
+                    .focus(move |s| s.focus_ring(a))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         get(v).selection.back();
                         cx.notify();
@@ -362,6 +382,9 @@ impl BrowseSheet {
         }
         sheet = sheet.child(sheet_columns(sidebar, main.into_any_element(), right, a));
         if self.filters_open {
+            if self.focused_filter(window).is_none() {
+                self.filters.advance(window, false);
+            }
             sheet = sheet.child(
                 div()
                     .id("browse-filter-menu")
@@ -371,7 +394,7 @@ impl BrowseSheet {
                     .on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(move |view, _, _, cx| {
-                            get(view).close_filters();
+                            get(view).filters_open = false;
                             cx.notify();
                         }),
                     )

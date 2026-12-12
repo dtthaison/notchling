@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, px, size, TestAppContext, VisualTestContext};
+use gpui::{px, size, TestAppContext, VisualTestContext};
 
 use super::browse::Filter;
 use super::model::Sheet;
@@ -70,43 +70,179 @@ fn responsive_navigation_retains_selection_and_search(cx: &mut TestAppContext) {
     });
 }
 
-struct Host {
-    inner: gpui::Entity<MachinesView>,
-    seen: Vec<String>,
-}
-
-impl gpui::Render for Host {
-    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .on_key_down(cx.listener(|host, e: &gpui::KeyDownEvent, _, _| {
-                host.seen.push(e.keystroke.key.clone())
-            }))
-            .child(self.inner.clone())
-    }
-}
-
-fn hosted(which: Shown, cx: &mut TestAppContext) -> (gpui::Entity<Host>, &mut VisualTestContext) {
-    let (host, cx) = cx.add_window_view(|_, cx| Host {
-        inner: cx.new(|cx| MachinesView::fixed(model(which), cx)),
-        seen: vec![],
-    });
+fn cycle(which: Shown, controls: &[&str], cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| MachinesView::fixed(model(which), cx));
     cx.simulate_resize(size(px(960.), px(780.)));
     draw(cx);
     draw(cx);
-    (host, cx)
+    for (key, expected) in [
+        ("tab", controls.to_vec()),
+        (
+            "shift-tab",
+            controls
+                .iter()
+                .rev()
+                .skip(1)
+                .copied()
+                .chain([controls[controls.len() - 1]])
+                .collect(),
+        ),
+    ] {
+        for id in expected {
+            cx.simulate_keystrokes(key);
+            draw(cx);
+            cx.update(|w, cx| {
+                let v = view.read(cx);
+                let focused = v
+                    .editors
+                    .controls
+                    .borrow()
+                    .focused(w)
+                    .map(ToString::to_string);
+                assert_eq!(focused.as_deref(), Some(id), "{key} should focus {id}");
+                assert_eq!(v.editors.focused(w, cx).is_some(), id.contains("-field-"));
+            });
+        }
+    }
 }
 
 #[gpui::test]
-fn tab_in_a_sheet_stops_only_when_a_field_takes_it(cx: &mut TestAppContext) {
-    let (host, cx) = hosted(Shown::Add, cx);
+fn add_and_job_tab_across_visible_enabled_controls(cx: &mut TestAppContext) {
+    cycle(
+        Shown::Add,
+        &[
+            "add-close",
+            "add-field-Name",
+            "add-field-Host",
+            "add-field-User",
+        ],
+        cx,
+    );
+    cycle(
+        Shown::JobSheet,
+        &[
+            "job-close",
+            "job-field-0-Github",
+            "job-field-0-LocalPath",
+            "job-field-0-CheckCommand",
+            "job-field-0-MachinePath",
+            "job-field-0-VerifySkill",
+            "remove-repo-0",
+            "add-repo",
+            "kind-ios",
+            "kind-backend",
+            "job-field-health",
+            "token-all-repos",
+            "job-save",
+        ],
+        cx,
+    );
+}
+
+#[gpui::test]
+fn add_includes_check_and_add_only_when_enabled(cx: &mut TestAppContext) {
+    use super::parity_fixtures::{open, Fixture};
+    for (fixture, last) in [(Fixture::Draft, "add-check"), (Fixture::Checked, "add-add")] {
+        let (view, cx) = open(fixture, cx);
+        click(cx, "add-field-User");
+        let mut order = vec!["add-check"];
+        if last == "add-add" {
+            order.push(last);
+        }
+        order.push("add-close");
+        for id in order {
+            cx.simulate_keystrokes("tab");
+            draw(cx);
+            cx.update(|w, cx| {
+                assert_eq!(
+                    view.read(cx)
+                        .editors
+                        .controls
+                        .borrow()
+                        .focused(w)
+                        .unwrap()
+                        .to_string(),
+                    id
+                )
+            });
+        }
+        cx.simulate_keystrokes("shift-tab");
+        draw(cx);
+        cx.update(|w, cx| {
+            assert_eq!(
+                view.read(cx)
+                    .editors
+                    .controls
+                    .borrow()
+                    .focused(w)
+                    .unwrap()
+                    .to_string(),
+                last
+            )
+        });
+    }
+}
+
+#[test]
+fn machine_messages_keep_the_dynamic_values() {
+    use notchling_locale::machine as t;
+    assert_eq!(
+        t::browser_admin_password("worker", "m1.test"),
+        "Admin password for worker@m1.test"
+    );
+    assert_eq!(t::browser_new_value("example"), "example has a new value.");
+    assert_eq!(
+        t::browser_kinds_health("ios", "example"),
+        "Kinds: ios · Health: example"
+    );
+    assert_eq!(t::browser_token_expires("Friday"), "Token expires Friday");
+    assert_eq!(t::browser_checking(), "Checking…");
+    assert_eq!(t::browser_run(), "Run");
+}
+
+#[gpui::test]
+fn filters_wrap_focus_and_escape_preserves_one_column_details(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| MachinesView::fixed(model(Shown::Machines), cx));
+    cx.simulate_resize(size(px(599.), px(780.)));
+    draw(cx);
+    cx.simulate_keystrokes("enter");
+    draw(cx);
+    click(cx, "browse-filters");
+    for (key, expected) in [
+        ("shift-tab", None),
+        ("tab", Some("all-machines")),
+        ("tab", Some("machines-Online")),
+    ] {
+        cx.simulate_keystrokes(key);
+        draw(cx);
+        cx.update(|w, cx| {
+            let v = view.read(cx);
+            let id = v
+                .browser
+                .focused_filter(w)
+                .expect("focus escaped Filters")
+                .to_string();
+            match expected {
+                Some(expected) => assert_eq!(id, expected),
+                None => assert!(id.starts_with("machines-org-"), "{id}"),
+            }
+        });
+    }
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    click(cx, "machine-more");
+    view.read_with(cx, |v, _| assert!(v.more.is_some()));
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    click(cx, "browse-filters");
     cx.simulate_keystrokes("tab");
     draw(cx);
-    assert!(host.read_with(cx, |h, _| h.seen.is_empty()));
-    let (host, cx) = hosted(Shown::Fix, cx);
-    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
     draw(cx);
-    assert_eq!(host.read_with(cx, |h, _| h.seen.clone()), ["tab"]);
+    view.read_with(cx, |v, _| assert_eq!(v.filter, Filter::Online));
 }
 
 #[gpui::test]
@@ -226,4 +362,22 @@ fn the_more_menu_hangs_under_its_button_and_keeps_tab_inside(cx: &mut TestAppCon
     click(cx, "machine-more");
     click(cx, "machine-more");
     assert!(view.read_with(cx, |v, _| v.more.is_none()));
+}
+
+#[gpui::test]
+fn focus_does_not_resize_the_primary_action(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| MachinesView::fixed(model(Shown::Focus), cx));
+    cx.simulate_resize(size(px(960.), px(780.)));
+    draw(cx);
+    click(cx, "browse-row-m1");
+    let before = cx.debug_bounds("set-up-all-m1").unwrap();
+    cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.shown_focus = Some(cx.focus_handle());
+            cx.notify();
+        })
+    });
+    draw(cx);
+    cx.update(|w, cx| assert!(view.read(cx).shown_focus.as_ref().unwrap().is_focused(w)));
+    assert_eq!(before, cx.debug_bounds("set-up-all-m1").unwrap());
 }

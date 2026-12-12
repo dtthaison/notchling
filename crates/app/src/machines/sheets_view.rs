@@ -1,14 +1,12 @@
 use super::browse_view::button;
-use gpui::{div, prelude::*, px, Context, Div, SharedString, Stateful};
+use gpui::{div, prelude::*, px, Context, Div, Focusable, SharedString, Stateful};
 use notchling_kit::metric::{RADIUS_CARD, RADIUS_MD};
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{card, editor_field, hsla, icon, label, scrollable, KitStyled};
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 
 use super::editors::Key;
-use super::forms::{
-    AddField, AddForm, JobField, JobForm, RepoField, ADD_INTRO, ALL_REPOS_NOTE, HEALTH_PLACEHOLDER,
-};
+use super::forms::{AddField, AddForm, JobField, JobForm, RepoField};
 use super::model::Sheet;
 use super::pieces::FixPrompt;
 use super::view::{busy_line, marked, mono_lines, state_icon, state_mark, text_line, MachinesView};
@@ -73,7 +71,12 @@ pub(crate) fn checkbox<V: 'static>(
 }
 
 impl MachinesView {
+    fn sheet_control(&self, button: Stateful<Div>, cx: &gpui::App) -> Stateful<Div> {
+        self.editors.controls.borrow_mut().button(button, cx)
+    }
+
     pub(super) fn sheet_overlay(&self, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
+        self.editors.controls.borrow_mut().begin();
         let (width, body) = match self.model.sheet()? {
             Sheet::Fix(prompt) => (600.0, self.fix_sheet(prompt, a, cx)),
             Sheet::Add(form) => (520.0, self.add_sheet(form, a, cx)),
@@ -154,7 +157,7 @@ impl MachinesView {
         } else if prompt.needs_password() {
             let editor = self.editor(
                 Key::Password,
-                &format!("Admin password for {}@{}", prompt.user, prompt.host),
+                &t::browser_admin_password(&prompt.user, &prompt.host),
                 true,
                 self.model.password_text(),
                 cx,
@@ -186,11 +189,21 @@ impl MachinesView {
                 column = column.child(text_line(error, TypeRole::Label, Ink::Expired, a));
             }
         }
-        let can_run = prompt.can_run(self.model.password_ready());
-        let run = button("fix-run", "Run", ButtonKind::Primary, state(can_run), a)
-            .when(can_run, |b| {
-                b.on_click(cx.listener(|this, _, _, cx| this.confirm_sheet(cx)))
-            });
+        let blocked = prompt.run_block(self.model.password_ready());
+        let can_run = blocked.is_none();
+        let run = button(
+            "fix-run",
+            t::browser_run(),
+            ButtonKind::Primary,
+            state(can_run),
+            a,
+        )
+        .when_some(blocked, |b, why| {
+            crate::mac::gate::tip_text(b, why.into(), a)
+        })
+        .when(can_run, |b| {
+            b.on_click(cx.listener(|this, _, _, cx| this.confirm_sheet(cx)))
+        });
         column.child(Self::footer(vec![run], None))
     }
 
@@ -209,6 +222,11 @@ impl MachinesView {
             form.text(which),
             cx,
         );
+        let id = SharedString::from(format!("add-field-{which:?}"));
+        self.editors
+            .controls
+            .borrow_mut()
+            .push(id.clone(), editor.focus_handle(cx));
         div()
             .flex()
             .items_center()
@@ -216,7 +234,7 @@ impl MachinesView {
             .child(row_label(which.title(), 48.0, a))
             .child(
                 div()
-                    .id(SharedString::from(format!("add-field-{which:?}")))
+                    .id(id)
                     .debug_selector(|| format!("add-field-{which:?}"))
                     .flex_1()
                     .child(editor_field(&editor, self.editors.is_focus(&key), a).w_full()),
@@ -231,13 +249,20 @@ impl MachinesView {
             .flex_col()
             .gap(px(12.0))
             .child(card_title(
-                label("Add Machine", TypeRole::Title, Ink::Text, a),
+                label(t::browser_add_title(), TypeRole::Title, Ink::Text, a),
                 close_button("add-close", a, cx, |this: &mut Self, _, cx| {
                     this.cancel_sheet(cx)
                 })
-                .debug_selector(|| "add-close".into()),
+                .debug_selector(|| "add-close".into())
+                .focus(move |s| s.focus_ring(a))
+                .map(|b| self.sheet_control(b, cx)),
             ))
-            .child(text_line(ADD_INTRO, TypeRole::Body, Ink::TextMuted, a));
+            .child(text_line(
+                t::browser_add_intro(),
+                TypeRole::Body,
+                Ink::TextMuted,
+                a,
+            ));
         for which in AddField::ALL {
             column = column.child(self.add_field(form, which, a, cx));
         }
@@ -285,7 +310,7 @@ impl MachinesView {
         let checking = form.checking.then(|| {
             busy_line(
                 "add-checking",
-                "Checking…",
+                t::browser_checking(),
                 TypeRole::Meta,
                 Ink::TextMuted,
                 a,
@@ -294,19 +319,31 @@ impl MachinesView {
         let can_check = form.can_check(&existing, can_add);
         let check = button(
             "add-check",
-            "Check",
+            t::browser_check(),
             ButtonKind::Secondary,
             state(can_check),
             a,
         )
         .when(can_check, |b| {
-            b.on_click(cx.listener(|this, _, _, cx| this.check_draft(cx)))
+            self.sheet_control(b, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.check_draft(cx)))
         });
-        let may_add = form.can_add(&existing, can_add);
-        let add = button("add-add", "Add", ButtonKind::Primary, state(may_add), a)
-            .when(may_add, |b| {
-                b.on_click(cx.listener(|this, _, _, cx| this.add_machine(cx)))
-            });
+        let blocked = form.add_block(&existing, can_add);
+        let may_add = blocked.is_none();
+        let add = button(
+            "add-add",
+            t::browser_add_button(),
+            ButtonKind::Primary,
+            state(may_add),
+            a,
+        )
+        .when_some(blocked, |b, why| {
+            crate::mac::gate::tip_text(b, why.into(), a)
+        })
+        .when(may_add, |b| {
+            self.sheet_control(b, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.add_machine(cx)))
+        });
         column.child(Self::footer(vec![check, add], checking))
     }
 
@@ -325,6 +362,10 @@ impl MachinesView {
             JobField::Health => "job-field-health".to_owned(),
             JobField::Repo(i, f) => format!("job-field-{i}-{f:?}"),
         };
+        self.editors
+            .controls
+            .borrow_mut()
+            .push(SharedString::from(id.clone()), editor.focus_handle(cx));
         div()
             .flex()
             .items_center()
@@ -365,7 +406,7 @@ impl MachinesView {
         }
         let remove = button(
             SharedString::from(format!("remove-repo-{index}")),
-            "Remove repository",
+            t::browser_remove_repo(),
             ButtonKind::Ghost,
             PartState::Rest,
             a,
@@ -376,10 +417,16 @@ impl MachinesView {
             }
             cx.notify();
         }));
-        column.child(div().child(remove))
+        column.child(div().child(self.sheet_control(remove, cx)))
     }
 
     fn job_sheet(&self, form: &JobForm, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let close = close_button("job-close", a, cx, |this: &mut Self, _, cx| {
+            this.cancel_sheet(cx)
+        })
+        .debug_selector(|| "job-close".into())
+        .focus(move |s| s.focus_ring(a))
+        .map(|b| self.sheet_control(b, cx));
         let mut body = div()
             .id("job-sheet-body")
             .min_h(px(200.0))
@@ -393,7 +440,7 @@ impl MachinesView {
         }
         let add_repo = button(
             "add-repo",
-            "Add repository",
+            t::browser_add_repo(),
             ButtonKind::Secondary,
             PartState::Rest,
             a,
@@ -406,7 +453,7 @@ impl MachinesView {
             this.want_sheet_focus();
             cx.notify();
         }));
-        body = body.child(div().child(add_repo));
+        body = body.child(div().child(self.sheet_control(add_repo, cx)));
         let mut kinds = div()
             .flex()
             .flex_wrap()
@@ -420,26 +467,30 @@ impl MachinesView {
             ));
         for kind in form.kinds() {
             let k = (*kind).to_owned();
-            kinds = kinds.child(checkbox(
-                SharedString::from(format!("kind-{kind}")),
-                kind,
-                form.has_kind(kind),
-                a,
-                cx,
-                move |this, _| {
-                    if let Some(Sheet::Job(form)) = this.model.sheet_mut() {
-                        form.toggle_kind(&k);
-                    }
-                },
-            ));
+            kinds = kinds.child(
+                checkbox(
+                    SharedString::from(format!("kind-{kind}")),
+                    kind,
+                    form.has_kind(kind),
+                    a,
+                    cx,
+                    move |this, _| {
+                        if let Some(Sheet::Job(form)) = this.model.sheet_mut() {
+                            form.toggle_kind(&k);
+                        }
+                    },
+                )
+                .focus(move |s| s.focus_ring(a))
+                .map(|b| self.sheet_control(b, cx)),
+            );
         }
         body = body
             .child(kinds)
             .child(self.job_field(
                 form,
                 JobField::Health,
-                "Health URL",
-                HEALTH_PLACEHOLDER,
+                t::browser_health_url(),
+                t::browser_health_placeholder(),
                 a,
                 cx,
             ))
@@ -448,23 +499,32 @@ impl MachinesView {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(checkbox(
-                        "token-all-repos".into(),
-                        "Token may reach all repositories",
-                        form.draft.token_all_repos,
+                    .child(
+                        checkbox(
+                            "token-all-repos".into(),
+                            t::browser_token_scope(),
+                            form.draft.token_all_repos,
+                            a,
+                            cx,
+                            |this, _| {
+                                if let Some(Sheet::Job(form)) = this.model.sheet_mut() {
+                                    form.toggle_all_repos();
+                                }
+                            },
+                        )
+                        .focus(move |s| s.focus_ring(a))
+                        .map(|b| self.sheet_control(b, cx)),
+                    )
+                    .child(text_line(
+                        t::browser_all_repos_note(),
+                        TypeRole::Meta,
+                        Ink::TextMuted,
                         a,
-                        cx,
-                        |this, _| {
-                            if let Some(Sheet::Job(form)) = this.model.sheet_mut() {
-                                form.toggle_all_repos();
-                            }
-                        },
-                    ))
-                    .child(text_line(ALL_REPOS_NOTE, TypeRole::Meta, Ink::TextMuted, a)),
+                    )),
             );
         if let Some(day) = &form.draft.token_expires {
             body = body.child(label(
-                &format!("Token expires {day} (set by the token check)"),
+                &t::browser_token_checked(day),
                 TypeRole::Meta,
                 Ink::TextMuted,
                 a,
@@ -476,10 +536,7 @@ impl MachinesView {
             .gap(px(12.0))
             .child(card_title(
                 label(form.title(), TypeRole::Title, Ink::Text, a),
-                close_button("job-close", a, cx, |this: &mut Self, _, cx| {
-                    this.cancel_sheet(cx)
-                })
-                .debug_selector(|| "job-close".into()),
+                close,
             ))
             .child(label(
                 &t::browser_job_on(&form.draft.machine),
@@ -495,10 +552,17 @@ impl MachinesView {
             column = column.child(text_line(error, TypeRole::Meta, Ink::Expired, a));
         }
         let can_save = form.can_save();
-        let save = button("job-save", "Save", ButtonKind::Primary, state(can_save), a)
-            .when(can_save, |b| {
-                b.on_click(cx.listener(|this, _, _, cx| this.save_job(cx)))
-            });
+        let save = button(
+            "job-save",
+            t::browser_save(),
+            ButtonKind::Primary,
+            state(can_save),
+            a,
+        )
+        .when(can_save, |b| {
+            self.sheet_control(b, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.save_job(cx)))
+        });
         column.child(Self::footer(vec![save], None))
     }
 }

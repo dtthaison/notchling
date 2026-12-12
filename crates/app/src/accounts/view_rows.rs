@@ -408,10 +408,19 @@ pub fn alert_overlay<V: 'static>(
         state,
         a,
     )
+    .debug_selector(|| "alert-confirm".into())
     .when(!busy, |b| {
         b.on_click(cx.listener(move |this, _, _, cx| yes(this, true, cx)))
     });
-    let cancel = button("alert-cancel", "Cancel", ButtonKind::Ghost, state, a).when(!busy, |b| {
+    let cancel = button(
+        "alert-cancel",
+        t::chat::cancel(),
+        ButtonKind::Ghost,
+        state,
+        a,
+    )
+    .debug_selector(|| "alert-cancel".into())
+    .when(!busy, |b| {
         b.on_click(cx.listener(move |this, _, _, cx| no(this, false, cx)))
     });
     div()

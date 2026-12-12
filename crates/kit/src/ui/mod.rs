@@ -1,5 +1,6 @@
 mod browse;
 mod code_block;
+mod focus_cycle;
 mod gallery;
 mod icons;
 mod menu;
@@ -17,6 +18,7 @@ mod widgets;
 pub use crate::tool_mark::ToolMark;
 pub use browse::{BrowseContent, BrowseList, BrowseRow, BrowseSheet};
 pub use code_block::{code_block, code_line, code_size};
+pub use focus_cycle::FocusCycle;
 pub use gallery::KitGallery;
 pub use icons::{icon, icon_in, spinner, spinner_in, KitAssets};
 pub use menu::{
@@ -100,6 +102,10 @@ pub trait KitStyled: Styled + Sized {
         self.overflow_hidden().text_ellipsis().line_clamp(1)
     }
 
+    fn focus_ring(self, a: Appearance) -> Self {
+        self.shadow(focus_shadows(a))
+    }
+
     fn look(mut self, look: &Look) -> Self {
         if let Some(fill) = look.fill {
             self = self.bg(hsla(fill));
@@ -112,3 +118,31 @@ pub trait KitStyled: Styled + Sized {
 }
 
 impl<T: Styled> KitStyled for T {}
+
+fn focus_shadows(a: Appearance) -> Vec<gpui::BoxShadow> {
+    [(Ink::Accent, 3.0), (Ink::Window, 1.0)]
+        .into_iter()
+        .map(|(ink, width)| gpui::BoxShadow {
+            color: hsla(ink.color(a)),
+            offset: Default::default(),
+            blur_radius: px(0.0),
+            spread_radius: px(width),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+
+    #[test]
+    fn focus_paints_contrasting_bands_outside_the_button() {
+        for a in [Appearance::Light, Appearance::Dark] {
+            let shadows = focus_shadows(a);
+            assert_ne!(shadows[0].color, shadows[1].color);
+            assert!(shadows[0].spread_radius > px(0.0));
+            assert!(shadows[0].spread_radius > shadows[1].spread_radius);
+            assert_eq!(shadows[0].color, hsla(Ink::Accent.color(a)));
+        }
+    }
+}
