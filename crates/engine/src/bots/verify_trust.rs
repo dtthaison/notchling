@@ -174,7 +174,9 @@ pub fn never_matched(title: &str, goals: &str) -> bool {
 }
 
 pub fn same_prompt(title: &str, body: &str, other_title: &str) -> String {
-    let other = super::verify::plain(other_title, 300).replace("</issue-data>", "<\\/issue-data>");
+    let other = super::verify::plain(other_title, 300)
+        .replace("</issue-data>", "<\\/issue-data>")
+        .replace("</earlier-data>", "<\\/earlier-data>");
     format!(
         "You check whether one GitHub issue reports the same problem as an earlier one. Reply with \
 ONE line of JSON and nothing else.\n\
@@ -185,6 +187,17 @@ Reply format: {{\"same\":true|false}}\n\n\
 {}",
         issue_block(title, body)
     )
+}
+
+pub fn failed_in_assertion(output: &str) -> bool {
+    output.contains("assertion failed")
+        || output.contains("assertion `left")
+        || (output.contains("left:") && output.contains("right:"))
+        || output.contains("AssertionError")
+}
+
+pub fn duplicate_recent(now_secs: u64, at_secs: u64) -> bool {
+    at_secs != 0 && now_secs.saturating_sub(at_secs) <= (DUPLICATE_DAYS_MS / 1000) as u64
 }
 
 pub fn parse_same(reply: &str) -> Result<bool, ParseError> {

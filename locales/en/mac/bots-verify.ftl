@@ -22,8 +22,10 @@ bots-verify-confidence-high = Confident
 bots-verify-confidence-low = Not confident
 # Under a checked issue: the bug was tried on this Mac.
 bots-verify-ran-on-mac = Tried on this Mac
-# Under a checked issue: where the bug was tried. $machine is a machine name, sometimes with a reason.
+# Under a checked issue: where the bug was tried. $machine is a machine name.
 bots-verify-ran-on = Tried on { $machine }
+# Under a checked issue: the project's machine was offline, so the bug was tried on this Mac. $machine is a machine name.
+bots-verify-ran-on-mac-offline = Tried on this Mac ({ $machine } was offline)
 
 ## Classes
 

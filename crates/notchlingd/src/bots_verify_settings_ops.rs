@@ -149,7 +149,7 @@ impl VerifyOps {
         }
         let consent = &self.bots.consent;
         session_of(&consent.who(caller))?;
-        let apply_args = json!({"project": target.project, "settings": after});
+        let apply_args = json!({"project": target.project, "settings": after, "was": before});
         let digest = sha256_hex(apply_args.to_string().as_bytes());
         let (reason, expires_in_ms, key) = options(args);
         let opened = consent.open(
@@ -185,9 +185,22 @@ impl VerifyOps {
             .ok_or_else(|| bad(APPLY_USAGE))?;
         settings.check().map_err(settings_error)?;
         let target = self.verifier.pick(Some(project)).map_err(refusal)?;
+        let store = &self.bots.store;
+        if let Some(was) = args.get("was").filter(|v| !v.is_null()) {
+            let was: VerifySettings =
+                serde_json::from_value(was.clone()).map_err(|_| bad(APPLY_USAGE))?;
+            let now = store
+                .verify_settings(&target.project)
+                .map_err(store_error)?;
+            if now != was {
+                return Err(refuse(
+                    "The settings changed since this card was opened. Ask again.",
+                    "settings_changed",
+                ));
+            }
+        }
         self.machine_ok(&target.project, &settings)?;
-        self.bots
-            .store
+        store
             .put_verify_settings(&target.project, &settings)
             .map_err(store_error)?;
         let mut shown = settings_json(&target.project, &target.repo.full(), &settings);

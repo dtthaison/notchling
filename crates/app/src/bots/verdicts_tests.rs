@@ -242,7 +242,13 @@ fn reporter_confidence_and_place_show_as_words_and_unknown_words_are_dropped() {
     let mut odd = row(6, "bug", "failed");
     odd["reporter"] = json!("admin");
     odd["confidence"] = json!("certain");
-    let rows = verdicts_of(&json!({"verdicts": [value, other, odd]})).rows;
+    let mut fell_back = row(7, "bug", "reproduced");
+    fell_back["ranOn"] = json!("offline:m1");
+    let rows = verdicts_of(&json!({"verdicts": [value, other, odd, fell_back]})).rows;
+    assert_eq!(
+        verdict_facts(&rows[3]).last().map(String::as_str),
+        Some("Tried on this Mac (m1 was offline)")
+    );
     assert_eq!(
         verdict_facts(&rows[0]),
         ["From a collaborator", "Confident", "Tried on this Mac"]

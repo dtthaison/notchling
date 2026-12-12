@@ -253,7 +253,7 @@ fn an_offline_machine_falls_back_to_this_mac_and_says_so() {
         .repro
         .reproduce(&request("m1"), &CancelToken::new())
         .unwrap();
-    assert_eq!(ran.on, "mac (m1 offline)");
+    assert_eq!(ran.on, "offline:m1");
     assert!(r.remote.asked.lock().unwrap().is_empty());
     assert_eq!(r.trees.made.load(Ordering::SeqCst), 1);
 }
@@ -265,7 +265,7 @@ fn a_machine_lost_during_the_run_falls_back_to_this_mac() {
         .repro
         .reproduce(&request("m1"), &CancelToken::new())
         .unwrap();
-    assert_eq!(ran.on, "mac (m1 offline)");
+    assert_eq!(ran.on, "offline:m1");
     assert_eq!(r.remote.asked.lock().unwrap().len(), 1);
     assert_eq!(r.run.ran.lock().unwrap().len(), 1);
 }

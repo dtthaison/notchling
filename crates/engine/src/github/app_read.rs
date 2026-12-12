@@ -73,9 +73,11 @@ impl<T: TokenTransport> AppReadTransport<T> {
 
 impl<T: TokenTransport> Transport for AppReadTransport<T> {
     fn get(&self, request: &Request) -> Result<Response, Error> {
-        self.with_token(repo_of(&request.path), |token| {
-            self.inner.get_as(request, token)
-        })
+        let repo = repo_of(&request.path);
+        if repo.is_none() && request.path.starts_with("repos/") {
+            return Err(Error::Invalid("a repository path"));
+        }
+        self.with_token(repo, |token| self.inner.get_as(request, token))
     }
 
     fn graphql(&self, request: &GraphQl) -> Result<Response, Error> {

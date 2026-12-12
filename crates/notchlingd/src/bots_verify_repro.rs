@@ -220,8 +220,10 @@ impl MacReproducer {
 }
 
 fn offline(machine: &str) -> String {
-    format!("{MAC} ({machine} offline)")
+    format!("{OFFLINE}{machine}")
 }
+
+pub const OFFLINE: &str = "offline:";
 
 impl Reproducer for MacReproducer {
     fn reproduce(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Ran, ReproError> {

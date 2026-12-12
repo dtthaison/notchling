@@ -1,6 +1,6 @@
 use super::api::Api;
 use super::app_read::*;
-use super::http::{GraphQl, Transport};
+use super::http::{GraphQl, Request, Transport};
 use super::types::{Error, Repo};
 use super::GitHub;
 use std::sync::Arc;
@@ -98,4 +98,15 @@ fn gh_gets_the_installation_token_only_in_its_environment() {
         .iter()
         .any(|(k, v)| k == "GH_TOKEN" && v == "fake_installation_token"));
     assert!(calls[1].env.iter().all(|(k, _)| k != "GH_TOKEN"));
+}
+
+#[test]
+fn a_repository_path_that_does_not_parse_is_refused_not_read_as_the_user() {
+    let api = api();
+    let request = Request::new("repos/o".into(), "application/vnd.github+json");
+    assert!(matches!(
+        api.transport().get(&request),
+        Err(Error::Invalid(_))
+    ));
+    assert!(api.transport().inner().seen().is_empty());
 }

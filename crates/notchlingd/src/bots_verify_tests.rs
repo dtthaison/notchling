@@ -222,6 +222,7 @@ fn earlier(number: u64, title: &str) -> Candidate {
     Candidate {
         number,
         title: title.into(),
+        at_secs: u64::MAX,
     }
 }
 

@@ -142,7 +142,10 @@ pub fn verdict_facts(row: &VerdictRow) -> Vec<String> {
     });
     let ran = row.ran_on.as_deref().map(|on| match on {
         "mac" => t::bots::verify_ran_on_mac().to_string(),
-        machine => t::bots::verify_ran_on(machine),
+        on => match on.strip_prefix("offline:") {
+            Some(machine) => t::bots::verify_ran_on_mac_offline(machine),
+            None => t::bots::verify_ran_on(on),
+        },
     });
     [reporter, confidence, ran].into_iter().flatten().collect()
 }

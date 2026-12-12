@@ -10,8 +10,8 @@ use notchling_engine::bots::verify::{
 };
 use notchling_engine::bots::verify_settings::MAC;
 use notchling_engine::bots::verify_trust::{
-    confidence, never_matched, parse_same, parse_sure, protected_issue, same_prompt, trust_of,
-    Evidence,
+    confidence, duplicate_recent, failed_in_assertion, never_matched, parse_same, parse_sure,
+    protected_issue, same_prompt, trust_of, Evidence,
 };
 use notchling_engine::bots::BotStore;
 use notchling_engine::github::{timestamp, GitHub, Issue, Repo};
@@ -349,16 +349,15 @@ impl Verifier {
     ) -> VerdictRow {
         let title = issue.title.expose();
         if let Some(of) = find_duplicate(issue.number, title, others) {
-            let other = others
-                .iter()
-                .find(|c| c.number == of)
-                .map(|c| c.title.as_str())
-                .unwrap_or_default();
+            let found = others.iter().find(|c| c.number == of);
+            let other = found.map(|c| c.title.as_str()).unwrap_or_default();
+            let now_secs = u64::try_from(self.now() / 1000).unwrap_or(0);
+            let recent = found.is_some_and(|c| duplicate_recent(now_secs, c.at_secs));
             let prompt = same_prompt(title, issue.body.expose(), other);
             let evidence = Evidence {
                 duplicate_by_code: true,
                 duplicate_model_agrees: self.ask(pick, &prompt, cancel, parse_same) == Ok(true),
-                duplicate_recent: true,
+                duplicate_recent: recent,
                 ..Evidence::default()
             };
             let mut row = self.row(target, issue, Class::Bug, Outcome::Duplicate, "");
@@ -398,7 +397,7 @@ impl Verifier {
                 row.test = Some(plain(&test, TEST_CHARS));
                 row.ran_on = Some(plain(&on, DETAIL_CHARS));
                 let evidence = Evidence {
-                    failed_in_assertion: true,
+                    failed_in_assertion: failed_in_assertion(&how),
                     ..Evidence::default()
                 };
                 Self::rated(row, Outcome::Reproduced, &evidence)
@@ -488,6 +487,7 @@ impl Verifier {
                 .map(|issue| Candidate {
                     number: issue.number,
                     title: issue.title.expose().to_string(),
+                    at_secs: timestamp(&issue.updated_at).unwrap_or(0),
                 })
                 .collect(),
         )

@@ -105,6 +105,7 @@ impl Outcome {
 pub struct Candidate {
     pub number: u64,
     pub title: String,
+    pub at_secs: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

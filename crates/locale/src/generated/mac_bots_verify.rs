@@ -123,19 +123,23 @@ pub mod words {
             VERIFY_RAN_ON_MAC.get()
         }
 
-        pub const VERIFY_REPORTER_COLLABORATOR: Text = Text(53839, 21);
+        pub fn verify_ran_on_mac_offline(machine: &str) -> String {
+            crate::format(Text(53839, 21), &[Arg::Str(machine)])
+        }
+
+        pub const VERIFY_REPORTER_COLLABORATOR: Text = Text(53839, 22);
 
         pub fn verify_reporter_collaborator() -> &'static str {
             VERIFY_REPORTER_COLLABORATOR.get()
         }
 
-        pub const VERIFY_REPORTER_STRANGER: Text = Text(53839, 22);
+        pub const VERIFY_REPORTER_STRANGER: Text = Text(53839, 23);
 
         pub fn verify_reporter_stranger() -> &'static str {
             VERIFY_REPORTER_STRANGER.get()
         }
 
-        pub const VERIFY_VERDICTS: Text = Text(53839, 23);
+        pub const VERIFY_VERDICTS: Text = Text(53839, 24);
 
         pub fn verify_verdicts() -> &'static str {
             VERIFY_VERDICTS.get()
@@ -167,6 +171,7 @@ pub(super) const MODULE: Module = Module {
         "bots-verify-outcome-unverified",
         "bots-verify-ran-on",
         "bots-verify-ran-on-mac",
+        "bots-verify-ran-on-mac-offline",
         "bots-verify-reporter-collaborator",
         "bots-verify-reporter-stranger",
         "bots-verify-verdicts",
@@ -194,6 +199,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Not checked"),
             Body::Parts(&[Part::Lit("Tried on "), Part::Str(0)]),
             Body::Plain("Tried on this Mac"),
+            Body::Parts(&[Part::Lit("Tried on this Mac ("), Part::Str(0), Part::Lit(" was offline)")]),
             Body::Plain("From a collaborator"),
             Body::Plain("From outside the project"),
             Body::Plain("Issue checks"),

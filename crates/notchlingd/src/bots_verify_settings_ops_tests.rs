@@ -197,3 +197,21 @@ fn the_card_line_lists_only_what_changes() {
         "autoQueue=true · caps.labels=9"
     );
 }
+
+#[test]
+fn a_card_opened_before_the_settings_changed_is_refused() {
+    let r = rig("settings-stale-card");
+    let g = group(&r);
+    request(&g, json!({"post": "auto"})).expect("card");
+    let cards = open_cards(&r);
+    assert_eq!(cards.len(), 1);
+    let apply = cards[0].change["apply"]["args"].clone();
+    assert_eq!(apply["was"]["post"], json!(VerifySettings::default().post));
+    let narrowed = request(&g, json!({"caps": {"comments": 1}})).expect("applied");
+    assert_eq!(narrowed["applied"], true);
+    let (_, why) = reason(g.call(&app_caller(), ops::BOTS_VERIFY_SETTINGS_APPLY, &apply));
+    assert_eq!(why, "settings_changed");
+    let saved = r.ops.store.verify_settings(PROJECT).expect("read");
+    assert_eq!(saved.cap("comments"), 1);
+    assert_ne!(saved.post, Post::Auto);
+}

@@ -4,6 +4,7 @@ fn cand(number: u64, title: &str) -> Candidate {
     Candidate {
         number,
         title: title.into(),
+        at_secs: 0,
     }
 }
 
