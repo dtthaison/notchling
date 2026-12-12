@@ -126,6 +126,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot publishes [--item <id>] [--project <p>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `bots.publishes` (agent) | none | 0 1 2 3 4 |
 | `notchling bot pr ready <number> [--project <p>] [--json] [--socket <path>]` | `bots.pr.ready` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot verify <issue> [--project <p>] [--json] [--socket <path>]` | `bots.verify` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot verify settings [--project <p>] [--post auto|ask|off] [--reproduce-on mac|<machine>] [--auto-queue on|off] [--cap <kind>=<n>]... [--trusted <login,login>] [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.verify.settings.get` (agent), `bots.verify.settings.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot verdicts [--project <p>] [--limit <n>] [--json] [--socket <path>]` | `bots.verdicts` (agent) | none | 0 1 2 3 4 |
 | `notchling bot probe publish --issue <n> [--project <p>] [--live] [--json] [--socket <path>]` | `bots.publish.probe` (app, acts) | none | 0 1 2 3 4 |
 | `notchling bot checks <item> [--json] [--socket <path>]` | `bots.checks` (agent) | none | 0 1 2 3 4 |
@@ -322,6 +323,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `github.app.link` | Use an existing GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `github.app.forget` | Forget the GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `github.app.flow` | Open the GitHub App page after a card's yes | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
+| `bots.verify.settings.apply` | Apply a wider Verifier settings change after a card's yes | Posting more, reproducing elsewhere or trusting more reporters widens what the Verifier does: the user says yes on a card. |
 
 ## Internal
 

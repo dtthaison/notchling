@@ -12,6 +12,9 @@ fn row(project: &str, repo: &str, number: u64, created_ms: i64) -> VerdictRow {
         missing: Vec::new(),
         test: None,
         issue_hash: "h1".into(),
+        trust: None,
+        confidence: None,
+        ran_on: None,
         created_ms,
     }
 }
@@ -24,6 +27,9 @@ fn a_verdict_is_read_back_whole() {
     v.duplicate_of = Some(3);
     v.missing = vec!["version".into(), "steps".into()];
     v.test = Some("crates/x/tests/t.rs".into());
+    v.trust = Some("stranger".into());
+    v.confidence = Some("high".into());
+    v.ran_on = Some("mac".into());
     s.put_verdict(&v).unwrap();
     assert_eq!(s.verdict("acme/app", 7).unwrap(), Some(v));
     assert_eq!(s.verdict("acme/app", 8).unwrap(), None);

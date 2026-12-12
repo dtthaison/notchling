@@ -91,6 +91,7 @@ pub struct CheckRequest {
     pub clone: PathBuf,
     pub attempt: u32,
     pub manifest: CheckV1,
+    pub only: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +107,17 @@ pub enum ChecksResult {
 
 pub trait Checks: Send + Sync {
     fn check(&self, request: CheckRequest) -> Result<ChecksResult, BuildFailure>;
+
+    fn check_until(
+        &self,
+        request: CheckRequest,
+        cancel: &crate::bots_recipe::CancelToken,
+    ) -> Result<ChecksResult, BuildFailure> {
+        if cancel.is_cancelled() {
+            return Ok(ChecksResult::Lost);
+        }
+        self.check(request)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

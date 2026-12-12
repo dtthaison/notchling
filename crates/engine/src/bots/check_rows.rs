@@ -37,7 +37,7 @@ impl BotStore {
         let mut db = self.lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some((node, _)) = target {
-            let running = active_checks(&tx, node)?;
+            let running = active_checks(&tx, node)? + held_checks(&tx, node, now)?;
             let available = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM bot_marks
                  WHERE organization=?1 AND node=?2 AND kind='checks' AND at_once>?3)",
@@ -78,6 +78,32 @@ impl BotStore {
 
     pub fn running_checks(&self, node: &str) -> Result<u32, StoreError> {
         Ok(active_checks(&self.lock(), node)?)
+    }
+
+    pub fn busy_checks(&self, node: &str, now: i64) -> Result<u32, StoreError> {
+        let db = self.lock();
+        Ok(active_checks(&db, node)? + held_checks(&db, node, now)?)
+    }
+
+    pub fn hold_checks(
+        &self,
+        node: &str,
+        job: &str,
+        now: i64,
+        until_ms: i64,
+    ) -> Result<(), StoreError> {
+        let db = self.lock();
+        db.execute(
+            "DELETE FROM meta WHERE substr(key, 1, length(?1)) = ?1
+             AND CAST(value AS INTEGER) <= ?2",
+            params![HOLD_PREFIX, now],
+        )?;
+        db.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![format!("{HOLD_PREFIX}{node}:{job}"), until_ms.to_string()],
+        )?;
+        Ok(())
     }
 
     pub fn lose_open_checks(&self, now: i64) -> Result<usize, StoreError> {
@@ -162,6 +188,17 @@ impl BotStore {
     }
 }
 
+const HOLD_PREFIX: &str = "bots.checks.hold:";
+
+fn held_checks(db: &Connection, node: &str, now: i64) -> rusqlite::Result<u32> {
+    db.query_row(
+        "SELECT COUNT(*) FROM meta WHERE substr(key, 1, length(?1)) = ?1
+         AND CAST(value AS INTEGER) > ?2",
+        params![format!("{HOLD_PREFIX}{node}:"), now],
+        |row| row.get(0),
+    )
+}
+
 fn active_checks(db: &Connection, node: &str) -> rusqlite::Result<u32> {
     db.query_row(
         "SELECT COUNT(DISTINCT job) FROM bot_checks WHERE node=?1 AND state IN ('queued','running')",
@@ -215,6 +252,28 @@ mod tests {
             )
             .unwrap();
         store
+    }
+
+    #[test]
+    fn a_held_job_keeps_its_place_until_its_deadline() {
+        let store = marked_store();
+        store
+            .begin_checks(key("first"), Some(("worker", "one")), 10)
+            .unwrap();
+        store
+            .finish_checks(key("first"), "one", |_| "lost", &[], &[], 20)
+            .unwrap();
+        store.hold_checks("worker", "one", 20, 500).unwrap();
+        assert_eq!(store.running_checks("worker").unwrap(), 0);
+        assert_eq!(store.busy_checks("worker", 499).unwrap(), 1);
+        assert_eq!(store.busy_checks("other", 499).unwrap(), 0);
+        assert!(!store
+            .begin_checks(key("second"), Some(("worker", "two")), 499)
+            .unwrap());
+        assert_eq!(store.busy_checks("worker", 500).unwrap(), 0);
+        assert!(store
+            .begin_checks(key("second"), Some(("worker", "two")), 500)
+            .unwrap());
     }
 
     #[test]

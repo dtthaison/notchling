@@ -199,6 +199,20 @@ impl BotStore {
         Ok(())
     }
 
+    pub fn quota_used(&self, who: &str, kind: &str, now: i64) -> Result<u32, StoreError> {
+        let day = now.div_euclid(DAY_MS);
+        let used: i64 = self
+            .lock()
+            .query_row(
+                "SELECT used FROM bot_quota WHERE who = ?1 AND day = ?2 AND kind = ?3",
+                params![who, day, kind],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        Ok(u32::try_from(used).unwrap_or(u32::MAX))
+    }
+
     pub fn take_quota(
         &self,
         who: &str,
@@ -206,9 +220,21 @@ impl BotStore {
         cap: u32,
         now: i64,
     ) -> Result<bool, StoreError> {
-        let day = now.div_euclid(DAY_MS);
         let mut db = self.lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let reserved = Self::reserve_quota(&tx, who, kind, cap, now)?;
+        tx.commit()?;
+        Ok(reserved)
+    }
+
+    pub(super) fn reserve_quota(
+        tx: &rusqlite::Transaction<'_>,
+        who: &str,
+        kind: &str,
+        cap: u32,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        let day = now.div_euclid(DAY_MS);
         let used: i64 = tx
             .query_row(
                 "SELECT used FROM bot_quota WHERE who = ?1 AND day = ?2 AND kind = ?3",
@@ -226,7 +252,7 @@ impl BotStore {
             params![who, day, kind],
         )?;
         tx.execute("DELETE FROM bot_quota WHERE day < ?1", params![day - 7])?;
-        tx.commit()?;
+
         Ok(true)
     }
 

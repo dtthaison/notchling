@@ -14,11 +14,14 @@ pub struct VerdictRow {
     pub missing: Vec<String>,
     pub test: Option<String>,
     pub issue_hash: String,
+    pub trust: Option<String>,
+    pub confidence: Option<String>,
+    pub ran_on: Option<String>,
     pub created_ms: i64,
 }
 
 const FIELDS: &str = "project, repo, number, class, outcome, detail, duplicate_of, missing, test,
-                      issue_hash, created_ms";
+                      issue_hash, created_ms, trust, confidence, ran_on";
 
 fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<VerdictRow> {
     let missing: String = r.get(7)?;
@@ -36,6 +39,9 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<VerdictRow> {
         test: r.get(8)?,
         issue_hash: r.get(9)?,
         created_ms: r.get(10)?,
+        trust: r.get(11)?,
+        confidence: r.get(12)?,
+        ran_on: r.get(13)?,
     })
 }
 
@@ -44,11 +50,13 @@ impl BotStore {
         let missing = serde_json::to_string(&row.missing).unwrap_or_else(|_| "[]".into());
         self.lock().execute(
             "INSERT INTO bot_verdicts (repo, number, project, class, outcome, detail,
-                                       duplicate_of, missing, test, issue_hash, created_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                                       duplicate_of, missing, test, issue_hash, created_ms,
+                                       trust, confidence, ran_on)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(repo, number) DO UPDATE SET
                  project = ?3, class = ?4, outcome = ?5, detail = ?6, duplicate_of = ?7,
-                 missing = ?8, test = ?9, issue_hash = ?10, created_ms = ?11",
+                 missing = ?8, test = ?9, issue_hash = ?10, created_ms = ?11,
+                 trust = ?12, confidence = ?13, ran_on = ?14",
             params![
                 row.repo.to_ascii_lowercase(),
                 row.number as i64,
@@ -60,7 +68,10 @@ impl BotStore {
                 missing,
                 row.test,
                 row.issue_hash,
-                row.created_ms
+                row.created_ms,
+                row.trust,
+                row.confidence,
+                row.ran_on
             ],
         )?;
         Ok(())

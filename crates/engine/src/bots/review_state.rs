@@ -72,15 +72,64 @@ fn review_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewRow> {
     })
 }
 
+pub(super) fn owner(
+    db: &rusqlite::Connection,
+    project: &str,
+) -> Result<Option<String>, StoreError> {
+    let (first, last): (Option<String>, Option<String>) = db.query_row(
+        "SELECT min(organization), max(organization) FROM bot_instances WHERE project=?1",
+        [project],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if first != last {
+        return Err(StoreError::Db("ambiguous_organization".into()));
+    }
+    Ok(first)
+}
+
+pub(super) fn require_owner(
+    db: &rusqlite::Connection,
+    repo: &str,
+    project: &str,
+    mine: &str,
+) -> Result<(), StoreError> {
+    let conflict:bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM bot_projects p LEFT JOIN bot_instances i ON i.project=p.project
+        WHERE lower(p.repo)=lower(?1) AND p.project<>?2 AND coalesce(i.organization,?3)<>?4)",
+        params![repo,project,crate::organizations::PERSONAL_ID,mine],|r|r.get(0))?;
+    if conflict {
+        return Err(StoreError::Db("repo_in_other_organization".into()));
+    }
+    Ok(())
+}
+
 impl BotStore {
+    pub fn repo_owner(&self, repo: &str) -> Result<Option<(String, String)>, StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction()?;
+        let project:Option<String>=tx.query_row("SELECT project FROM bot_projects WHERE lower(repo)=lower(?1) ORDER BY project LIMIT 1",[repo],|r|r.get(0)).optional()?;
+        let Some(project) = project else {
+            return Ok(None);
+        };
+        let org =
+            owner(&tx, &project)?.unwrap_or_else(|| crate::organizations::PERSONAL_ID.to_string());
+        require_owner(&tx, repo, &project, &org)?;
+        Ok(Some((project, org)))
+    }
+
     pub fn set_project_repo(&self, p: &ProjectRepo) -> Result<(), StoreError> {
-        let db = self.lock();
+        let mut connection = self.lock();
+        let db = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mine = owner(&db, &p.project)?
+            .unwrap_or_else(|| crate::organizations::PERSONAL_ID.to_string());
+        require_owner(&db, &p.repo, &p.project, &mine)?;
         let trusted = serde_json::to_string(&p.trusted).unwrap_or_else(|_| "[]".into());
         db.execute(
             "INSERT INTO bot_projects (project, repo, root, trusted) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(project) DO UPDATE SET repo = ?2, root = ?3, trusted = ?4",
             params![p.project, p.repo, p.root, trusted],
         )?;
+        db.commit()?;
         Ok(())
     }
 
@@ -102,6 +151,30 @@ impl BotStore {
             )
             .optional()?;
         Ok(row)
+    }
+
+    pub fn projects_for_repo(&self, repo: &str) -> Result<Vec<String>, StoreError> {
+        let db = self.lock();
+        let mut stmt = db.prepare(
+            "SELECT project FROM bot_projects WHERE lower(repo) = lower(?1) ORDER BY project",
+        )?;
+        let rows = stmt.query_map(params![repo], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+    }
+
+    pub fn project_for_repo(&self, repo: &str) -> Result<Option<ProjectRepo>, StoreError> {
+        let project: Option<String> = self
+            .lock()
+            .query_row(
+                "SELECT project FROM bot_projects WHERE lower(repo) = lower(?1) ORDER BY project LIMIT 1",
+                params![repo],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match project {
+            Some(project) => self.project_repo(&project),
+            None => Ok(None),
+        }
     }
 
     pub fn poll(&self, bot: &str, project: &str) -> Result<Poll, StoreError> {

@@ -12,6 +12,20 @@ bots-verify-line = #{ $number } · { $class } · { $outcome }
 bots-verify-duplicate-of = Same as #{ $number }
 # Note under a checked issue that lacks details. $items is a list of what is missing, such as version, steps.
 bots-verify-missing = Missing: { $items }
+# Under a checked issue: the person who opened it can push to the repository.
+bots-verify-reporter-collaborator = From a collaborator
+# Under a checked issue: the person who opened it is not a collaborator of the repository.
+bots-verify-reporter-stranger = From outside the project
+# Under a checked issue: code checked the evidence, so the verdict could go out without asking.
+bots-verify-confidence-high = Confident
+# Under a checked issue: the verdict needs a person to look before anything goes out.
+bots-verify-confidence-low = Not confident
+# Under a checked issue: the bug was tried on this Mac.
+bots-verify-ran-on-mac = Tried on this Mac
+# Under a checked issue: where the bug was tried. $machine is a machine name.
+bots-verify-ran-on = Tried on { $machine }
+# Under a checked issue: the project's machine was offline, so the bug was tried on this Mac. $machine is a machine name.
+bots-verify-ran-on-mac-offline = Tried on this Mac ({ $machine } was offline)
 
 ## Classes
 
@@ -36,6 +50,8 @@ bots-verify-outcome-not-reproduced = Not reproduced
 bots-verify-outcome-needs-details = Needs details
 # Outcome of an issue check: it was not checked.
 bots-verify-outcome-unverified = Not checked
+# Outcome of an issue check: it comes from someone outside the project, so no model read it; a maintainer decides.
+bots-verify-outcome-needs-maintainer = Needs a maintainer
 # Outcome of an issue check: the requested feature fits the goals of the project.
 bots-verify-outcome-fits = Fits the goals
 # Outcome of an issue check: the requested feature does not fit the goals of the project.

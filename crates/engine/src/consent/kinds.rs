@@ -83,6 +83,7 @@ pub enum BotChangeAction {
     Notes,
     MediaRemove,
     MediaPin,
+    VerifySettings,
 }
 
 impl BotChangeAction {
@@ -109,6 +110,7 @@ impl BotChangeAction {
             Self::Notes => "consent-bots-notes",
             Self::MediaRemove => "consent-bots-media-remove",
             Self::MediaPin => "consent-bots-media-pin",
+            Self::VerifySettings => "consent-bots-verify-settings",
         }
     }
 }

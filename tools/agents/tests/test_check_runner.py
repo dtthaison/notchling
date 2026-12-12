@@ -112,6 +112,80 @@ class Rig:
         return result, process
 
 
+class FenceTests(unittest.TestCase):
+    def test_repro_no_ambient_reads(self):
+        args = runner.fenced(["cargo"], "darwin", lambda path: True)
+        self.assertIn("(deny default)", " ".join(args))
+
+    def test_repro_evidence_names_its_test_and_keeps_only_the_tail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fd = os.open(root, os.O_RDONLY)
+            try:
+                test = {"filter": "repro_issue_7", "package": "widget", "kind": "cargo"}
+                check = runner.Check("job", root, fd, {"timeoutS": 1, "test": test}, root, root, root, None)
+                check.step("repro_main", "fail", b"x" * runner.MAX_EVIDENCE + b"panicked", 0)
+                evidence = json.loads((root / "repro_main.log").read_text())
+                self.assertEqual((evidence["test"], evidence["package"], evidence["kind"]),
+                                 ("repro_issue_7", "widget", "cargo"))
+                self.assertEqual((evidence["step"], evidence["result"]), ("repro_main", "fail"))
+                self.assertTrue(evidence["output"].endswith("panicked"))
+                self.assertEqual(len(evidence["output"]), runner.MAX_EVIDENCE)
+            finally:
+                os.close(fd)
+
+    def test_the_repo_and_its_git_folder_are_read_only_in_the_fence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            scratch = Path(tmp)
+            repo = scratch / "repo"
+            (repo / ".git").mkdir(parents=True)
+            seen = {}
+
+            def process(argv, cwd, env, deadline):
+                seen["argv"] = argv
+                seen["env"] = env
+                return runner.Process(0, b"")
+
+            home = scratch / "real-home"
+            check = runner.Check("job", scratch, None, {"timeoutS": 5}, scratch, scratch, home, process)
+            check.env["PUB_CACHE"] = str(scratch / "cache" / "pub")
+            check.confined(["cargo", "test"])
+            argv = seen["argv"]
+            if argv[0] == runner.SANDBOX_EXEC:
+                profile = argv[argv.index("-p") + 1]
+                bound = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in argv if "=" in a and a[:1] in "RW"}
+                writable = {v for k, v in bound.items() if k.startswith("W")}
+                self.assertIn('(allow file-read* file-write* (subpath (param "W0")))', profile)
+            else:
+                writable = {argv[i + 1] for i, a in enumerate(argv) if a == "--bind"}
+            resolved = {str(Path(p).resolve()) for p in writable}
+            self.assertNotIn(str(repo.resolve()), resolved)
+            self.assertNotIn(str(scratch.resolve()), resolved)
+            self.assertFalse(any(str((repo / ".git").resolve()).startswith(p) for p in resolved))
+            self.assertIn(str((scratch / "target").resolve()), resolved)
+            self.assertEqual(seen["env"]["TMPDIR"], str(scratch / "tmp"))
+
+    def test_a_repro_test_runs_without_network_or_not_at_all(self):
+        argv = ["cargo", "test"]
+        mac = runner.fenced(argv, "darwin", lambda path: True)
+        self.assertEqual(mac[0], runner.SANDBOX_EXEC)
+        self.assertIn("(deny network*)", mac[mac.index("-p") + 1])
+        self.assertEqual(mac[-2:], argv)
+        linux = runner.fenced(argv, "linux", lambda path: True)
+        self.assertEqual(linux[0], runner.BWRAP)
+        self.assertIn("--unshare-all", linux)
+        self.assertIn("--ro-bind", linux)
+        self.assertEqual(linux[-2:], argv)
+        for platform in ("darwin", "linux", "win32"):
+            with self.assertRaises(runner.Refused):
+                runner.fenced(argv, platform, lambda path: False)
+
+    def test_every_repro_command_goes_through_the_fence(self):
+        source = Path(runner.__file__).read_text()
+        body = source[source.index("    def repro(self, kind, start):"):source.index("    def flutter_preface")]
+        self.assertEqual(body.count("self.confined(["), 3)
+
+
 class RunJobTests(unittest.TestCase):
     def test_bundle_clone_exposes_the_head_and_base_refs_and_the_check_runs_offline(self):
         rig = Rig(self)
@@ -251,6 +325,32 @@ class ProcessTests(unittest.TestCase):
                 runner.run_process(["/bin/sh", "-c", script], tmp, {"PATH": "/bin:/usr/bin"},
                                    time.monotonic() + 1.0)
             self.assertLess(time.monotonic() - start, 10)
+            pid = int(pidfile.read_text())
+            end = time.monotonic() + 5
+            while time.monotonic() < end:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.05)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid, 0)
+
+    def test_a_stop_kills_the_whole_process_group_and_is_not_a_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pidfile = Path(tmp) / "pid"
+            script = f"/bin/sleep 60 & echo $! > {pidfile}; wait"
+            previous = signal.signal(signal.SIGALRM, runner.on_stop)
+            try:
+                signal.setitimer(signal.ITIMER_REAL, 0.5)
+                start = time.monotonic()
+                with self.assertRaises(runner.Stopped):
+                    runner.run_process(["/bin/sh", "-c", script], tmp,
+                                       {"PATH": "/bin:/usr/bin"}, time.monotonic() + 30)
+                self.assertLess(time.monotonic() - start, 10)
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, previous)
             pid = int(pidfile.read_text())
             end = time.monotonic() + 5
             while time.monotonic() < end:

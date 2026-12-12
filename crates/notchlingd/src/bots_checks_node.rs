@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use crate::cluster_blobs::{read_job_file, Blobs};
 pub(crate) const NODE_CHECK_START: &str = "check.start";
 pub(crate) const NODE_CHECK_STATUS: &str = "check.status";
 pub(crate) const NODE_CHECK_TOOLS: &str = "check.tools";
+pub(crate) const NODE_CHECK_STOP: &str = "check.stop";
 
 pub(crate) const SELF_TEST_S: u64 = 30;
 const EXIT_GRACE_S: u64 = 15;
@@ -25,6 +27,7 @@ const EXIT_GRACE_S: u64 = 15;
 struct Entry {
     manifest: CheckV1,
     state: &'static str,
+    stop: Arc<AtomicBool>,
 }
 
 pub(crate) struct CheckNode {
@@ -161,6 +164,7 @@ impl CheckNode {
             None if manifest.self_test() => None,
             _ => return Err(bad("bad_transfer")),
         };
+        let stop = Arc::new(AtomicBool::new(false));
         {
             let mut jobs = lock(&self.jobs);
             if let Some(entry) = jobs.get(job) {
@@ -174,6 +178,7 @@ impl CheckNode {
                 Entry {
                     manifest: manifest.clone(),
                     state: "running",
+                    stop: stop.clone(),
                 },
             );
         }
@@ -188,12 +193,18 @@ impl CheckNode {
             .name("bot-check".into())
             .spawn(move || {
                 let timeout = Duration::from_secs(manifest.timeout_s + EXIT_GRACE_S);
-                let launched = launcher.run_capped(&command, timeout, 4096);
+                let launched = launcher
+                    .run_capped_until(&command, timeout, 4096, &|| stop.load(Ordering::SeqCst));
                 let result = read_job_file(&path.join("out").join(RESULT_FILE), MAX_FILE)
                     .ok()
                     .and_then(|bytes| serde_json::from_slice::<ResultV1>(&bytes).ok())
                     .filter(|result| result.validate_for(&manifest).is_ok());
-                let state = if result.is_some() {
+                let state = if matches!(
+                    launched,
+                    Err(notchling_engine::control::LaunchError::Stopped)
+                ) {
+                    "stopped"
+                } else if result.is_some() {
                     "done"
                 } else if matches!(
                     launched,
@@ -217,6 +228,20 @@ impl CheckNode {
     pub(crate) fn status(&self, args: &Value) -> Result<Value, ApiError> {
         let job = job_arg(args)?;
         Ok(json!({"state": lock(&self.jobs).get(job).map_or("lost", |e| e.state)}))
+    }
+
+    pub(crate) fn stop(&self, args: &Value) -> Result<Value, ApiError> {
+        let job = job_arg(args)?;
+        let jobs = lock(&self.jobs);
+        let state = match jobs.get(job) {
+            Some(entry) if entry.state == "running" => {
+                entry.stop.store(true, Ordering::SeqCst);
+                "stopping"
+            }
+            Some(entry) => entry.state,
+            None => "lost",
+        };
+        Ok(json!({"state": state}))
     }
 
     pub(crate) fn files(&self, args: &Value) -> Result<Value, ApiError> {

@@ -1,0 +1,615 @@
+use crate::bots_recipe::CancelToken;
+use crate::bots_review_real::{confine, reply_text};
+use crate::bots_verify::{ReproError, ReproRequest};
+use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
+use notchling_engine::catalog::roles::Roles;
+use notchling_engine::checks::config::{ResolvedSet, Step};
+use notchling_engine::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
+use notchling_engine::delegate::command::{self, Context};
+use notchling_engine::delegate::real::{self, Folders};
+use notchling_engine::delegate::role_models;
+use notchling_engine::machines::runner::{Call, Runner};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::Once;
+use std::time::Duration;
+
+pub const ROLE: &str = "code";
+const GIT_TIMEOUT: Duration = Duration::from_secs(120);
+const WATCH_EVERY: Duration = Duration::from_secs(1);
+const PROMPT_FILE: &str = "repro-prompt.txt";
+
+fn git(dir: &Path, args: &[&str]) -> Vec<String> {
+    let mut argv = vec![
+        "/usr/bin/git".to_string(),
+        "-C".to_string(),
+        dir.to_string_lossy().into_owned(),
+    ];
+    argv.extend(args.iter().map(|a| a.to_string()));
+    argv
+}
+
+fn call(argv: Vec<String>) -> Call {
+    let mut call = Call::new(argv, GIT_TIMEOUT);
+    call.env = vec![
+        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
+        ("GIT_OPTIONAL_LOCKS".into(), "0".into()),
+    ];
+    call
+}
+
+pub struct GitTrees {
+    runner: Arc<dyn Runner>,
+    work_root: PathBuf,
+    swept: Once,
+}
+
+pub fn fence_for(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
+    let mut deny: Vec<PathBuf> = [".claude", ".codex", ".gemini", ".ssh", "Library"]
+        .iter()
+        .map(|name| home.join(name))
+        .collect();
+    deny.push(data_dir.to_path_buf());
+    deny
+}
+
+impl GitTrees {
+    pub fn new(runner: Arc<dyn Runner>, work_root: PathBuf) -> GitTrees {
+        GitTrees {
+            runner,
+            work_root,
+            swept: Once::new(),
+        }
+    }
+
+    pub fn sweep(&self) {
+        let Ok(entries) = std::fs::read_dir(&self.work_root) else {
+            return;
+        };
+        let mut repos = std::collections::BTreeSet::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(meta) = path.symlink_metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                if !owner_of(&path).exists() {
+                    repos.extend(common_dir(&path));
+                    let _ = std::fs::remove_dir_all(&path);
+                }
+                continue;
+            }
+            let Some(dir) = path
+                .to_str()
+                .and_then(|p| p.strip_suffix(OWNER_SUFFIX))
+                .map(PathBuf::from)
+            else {
+                continue;
+            };
+            let Some(owner) = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| text.trim().parse::<u32>().ok())
+            else {
+                continue;
+            };
+            if notchling_engine::delegate::record::pid_alive(owner) {
+                continue;
+            }
+            if dir
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+            {
+                repos.extend(common_dir(&dir));
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+            let _ = std::fs::remove_file(&path);
+        }
+        for repo in repos {
+            let dir = repo.to_string_lossy().into_owned();
+            self.runner.run(&call(vec![
+                "git".into(),
+                "--git-dir".into(),
+                dir,
+                "worktree".into(),
+                "prune".into(),
+            ]));
+        }
+    }
+
+    fn base(&self, root: &Path) -> Option<String> {
+        let named = self.runner.run(&call(git(
+            root,
+            &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+        )));
+        let name = named.out.trim();
+        (named.code == 0
+            && name.len() > "origin/".len()
+            && name.starts_with("origin/")
+            && !name.contains("..")
+            && !name.starts_with('-'))
+        .then(|| name.to_string())
+    }
+
+    pub fn claim(&self, request: &ReproRequest) -> std::io::Result<PathBuf> {
+        let safe: String = request
+            .project
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .take(40)
+            .collect();
+        std::fs::create_dir_all(&self.work_root)?;
+        let mut pending = tempfile::Builder::new()
+            .prefix(".claim-")
+            .tempfile_in(&self.work_root)?;
+        pending.write_all(std::process::id().to_string().as_bytes())?;
+        pending.as_file().sync_all()?;
+        let id = notchling_engine::bridge::net::crypto::uuid_v4()
+            .map_err(|_| std::io::Error::other("claim"))?;
+        let dir = self
+            .work_root
+            .join(format!("{safe}-{}-{}", request.number, &id[..12]));
+        let owner = owner_of(&dir);
+        pending.persist_noclobber(&owner).map_err(|e| e.error)?;
+        if let Err(error) = std::fs::create_dir(&dir) {
+            let _ = std::fs::remove_file(&owner);
+            return Err(error);
+        }
+        Ok(dir)
+    }
+}
+
+fn common_dir(tree: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(tree.join(".git")).ok()?;
+    let gitdir = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
+    let worktrees = gitdir.parent()?;
+    (worktrees.file_name()? == "worktrees").then(|| worktrees.parent().map(Path::to_path_buf))?
+}
+
+const OWNER_SUFFIX: &str = ".owner";
+
+fn owner_of(dir: &Path) -> PathBuf {
+    let mut name = dir.as_os_str().to_os_string();
+    name.push(OWNER_SUFFIX);
+    PathBuf::from(name)
+}
+
+impl ReproTrees for GitTrees {
+    fn make(&self, request: &ReproRequest) -> Result<PathBuf, ReproError> {
+        let root = Path::new(&request.root);
+        self.swept.call_once(|| self.sweep());
+        self.runner.run(&call(git(root, &["worktree", "prune"])));
+        let base = self.base(root).ok_or(ReproError::Unavailable)?;
+        let dir = self.claim(request).map_err(|_| ReproError::Unavailable)?;
+        let path = dir.to_string_lossy().into_owned();
+        let made = self.runner.run(&call(git(
+            root,
+            &["worktree", "add", "--detach", &path, &base],
+        )));
+        if made.code != 0 {
+            self.remove(request, &dir);
+            return Err(ReproError::Unavailable);
+        }
+        Ok(dir)
+    }
+
+    fn remove(&self, request: &ReproRequest, dir: &Path) {
+        let path = dir.to_string_lossy().into_owned();
+        self.runner.run(&call(git(
+            Path::new(&request.root),
+            &["worktree", "remove", "--force", &path],
+        )));
+        if dir.parent() == Some(self.work_root.as_path()) {
+            let _ = std::fs::remove_dir_all(dir);
+            let _ = std::fs::remove_file(owner_of(dir));
+        }
+    }
+}
+
+pub fn numstat(text: &str) -> Vec<(String, usize)> {
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            let added = parts.next()?;
+            let removed = parts.next()?;
+            let path = parts.next()?.trim();
+            let count = |n: &str| n.parse::<usize>().unwrap_or(usize::MAX / 4);
+            (!path.is_empty()).then(|| (path.to_string(), count(added) + count(removed)))
+        })
+        .collect()
+}
+
+fn classify(test: &str, verdict: Verdict, code: Option<i32>, output: &str) -> TestRun {
+    let marker = format!("test {test} ... ");
+    let mut results = output.lines().filter_map(|line| line.strip_prefix(&marker));
+    let result = results.next();
+    if results.next().is_some() {
+        return TestRun::Broken;
+    }
+    match (verdict, code, result) {
+        (Verdict::Timeout, _, _) => TestRun::TimedOut,
+        (Verdict::Pass, Some(0), Some("ok"))
+            if output.contains("test result: ok. 1 passed; 0 failed") =>
+        {
+            TestRun::Passed
+        }
+        (Verdict::Fail, Some(101), Some("FAILED"))
+            if output.contains("test result: FAILED. 0 passed; 1 failed") =>
+        {
+            TestRun::Failed {
+                tail: super::failure_evidence(test, output),
+            }
+        }
+        _ => TestRun::Broken,
+    }
+}
+
+pub fn test_argv(dir: &Path, test: &str) -> Option<Vec<String>> {
+    dir.join("Cargo.toml").is_file().then(|| {
+        let package = installed_in(dir, test);
+        let mut argv = vec!["cargo", "test", "--offline", "--locked"];
+        if let Some(package) = package.as_deref() {
+            argv.extend(["-p", package]);
+        }
+        argv.extend(["--test", test, "--", "--exact", test]);
+        argv.iter().map(|s| s.to_string()).collect()
+    })
+}
+
+pub struct GitRun {
+    runner: Arc<dyn Runner>,
+    scratch: PathBuf,
+    deny: Vec<PathBuf>,
+    sandbox: bool,
+}
+
+fn private_run(root: &Path) -> std::io::Result<tempfile::TempDir> {
+    std::fs::create_dir_all(root)?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    builder.prefix("run-").tempdir_in(root)
+}
+
+impl GitRun {
+    pub fn new(runner: Arc<dyn Runner>, scratch: PathBuf, deny: Vec<PathBuf>) -> GitRun {
+        GitRun {
+            runner,
+            scratch,
+            deny,
+            sandbox: sandbox_available(),
+        }
+    }
+
+    pub fn sandboxed(mut self, sandbox: bool) -> GitRun {
+        self.sandbox = sandbox;
+        self
+    }
+
+    pub fn plan(&self, dir: &Path, temp: PathBuf, home: PathBuf) -> RunPlan {
+        RunPlan {
+            project: dir.to_path_buf(),
+            temp,
+            home: Some(home),
+            sandbox: self.sandbox,
+            deny: self.deny.clone(),
+        }
+    }
+}
+
+impl ReproRun for GitRun {
+    fn changed(&self, dir: &Path) -> Vec<(String, usize)> {
+        self.runner
+            .run(&call(git(dir, &["add", "--intent-to-add", "--all"])));
+        let diff = self
+            .runner
+            .run(&call(git(dir, &["diff", "--numstat", "HEAD"])));
+        if diff.code != 0 {
+            return vec![("?".to_string(), usize::MAX / 4)];
+        }
+        numstat(&diff.out)
+    }
+
+    fn run(&self, dir: &Path, test: &str, deadline: Duration, cancel: &CancelToken) -> TestRun {
+        if !self.sandbox {
+            return TestRun::NoSandbox;
+        }
+        let Some(argv) = test_argv(dir, test) else {
+            return TestRun::Broken;
+        };
+        let Ok(scratch) = private_run(&self.scratch) else {
+            return TestRun::Broken;
+        };
+        let temp = scratch.path().to_path_buf();
+        let home = temp.clone();
+        #[cfg(unix)]
+        if let Some(user) = std::env::var_os("HOME") {
+            let cargo = temp.join(".cargo");
+            if std::fs::create_dir_all(&cargo).is_err() {
+                return TestRun::Broken;
+            }
+            for cache in ["registry", "git"] {
+                let source = Path::new(&user).join(".cargo").join(cache);
+                if source.is_dir() && std::os::unix::fs::symlink(source, cargo.join(cache)).is_err()
+                {
+                    return TestRun::Broken;
+                }
+            }
+        }
+        let set = ResolvedSet {
+            name: "repro".into(),
+            budget_seconds: deadline.as_secs(),
+            steps: vec![Step {
+                id: test.to_string(),
+                run: argv,
+                layer: None,
+                timeout_seconds: Some(deadline.as_secs()),
+            }],
+            env_pass: vec![],
+            network: false,
+            writes: vec![],
+            scripts: BTreeMap::new(),
+        };
+        let plan = self.plan(dir, temp, home);
+        let step = run_step_until(
+            &set,
+            0,
+            &plan,
+            &[],
+            deadline,
+            &|name| std::env::var(name).ok(),
+            &|| cancel.is_cancelled(),
+        );
+        classify(test, step.verdict, step.exit, &step.output)
+    }
+}
+
+pub struct DelegateWriter {
+    folders: Folders,
+}
+
+impl DelegateWriter {
+    pub fn new(folders: Folders) -> DelegateWriter {
+        DelegateWriter { folders }
+    }
+}
+
+pub fn writer_args(
+    pick: &(String, String, String),
+    dir: &Path,
+    prompt: &Path,
+    budget: Duration,
+) -> Vec<String> {
+    let (tool, model, effort) = pick;
+    let mut args = vec![tool.clone(), "--model".into(), model.clone()];
+    if !effort.is_empty() {
+        args.extend(["--effort".into(), effort.clone()]);
+    }
+    args.extend([
+        "--folder".into(),
+        dir.to_string_lossy().into_owned(),
+        "--timeout".into(),
+        budget.as_secs().max(1).to_string(),
+        "--json".into(),
+        "--prompt-file".into(),
+        prompt.to_string_lossy().into_owned(),
+    ]);
+    args
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TestFile {
+    source: String,
+    #[serde(default)]
+    package: Option<String>,
+}
+
+fn manifest_of(dir: &Path) -> Option<String> {
+    std::fs::read_to_string(dir.join("Cargo.toml")).ok()
+}
+
+fn name_of(dir: &Path) -> Option<String> {
+    manifest_of(dir).and_then(|text| super::remote::package_name(&text))
+}
+
+pub fn member_dirs(dir: &Path) -> Vec<PathBuf> {
+    let Some(manifest) = manifest_of(dir) else {
+        return Vec::new();
+    };
+    let from_key: Vec<&str> = manifest
+        .lines()
+        .skip_while(|line| !line.trim_start().starts_with("members"))
+        .collect();
+    let from_key = from_key.join("\n");
+    let listed = from_key
+        .split_once('[')
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map_or("", |(inside, _)| inside);
+    let mut found = Vec::new();
+    for entry in listed.split(',') {
+        let entry = entry.trim().trim_matches('"');
+        if entry.is_empty() || entry.starts_with('/') || entry.split('/').any(|p| p == "..") {
+            continue;
+        }
+        match entry.strip_suffix("/*") {
+            Some(parent) => {
+                let Ok(children) = std::fs::read_dir(dir.join(parent)) else {
+                    continue;
+                };
+                found.extend(children.flatten().map(|child| child.path()));
+            }
+            None => found.push(dir.join(entry)),
+        }
+    }
+    found.retain(|at| at.symlink_metadata().is_ok_and(|m| m.is_dir()) && name_of(at).is_some());
+    found.sort();
+    found
+}
+
+pub fn package_dir(dir: &Path, wanted: Option<&str>) -> Option<PathBuf> {
+    if manifest_of(dir).is_none() || name_of(dir).is_some() {
+        return Some(dir.to_path_buf());
+    }
+    let members = member_dirs(dir);
+    match wanted {
+        Some(wanted) => members
+            .into_iter()
+            .find(|at| name_of(at).as_deref() == Some(wanted)),
+        None => members
+            .into_iter()
+            .find(|at| at.join("src").join("lib.rs").is_file()),
+    }
+}
+
+fn installed_in(dir: &Path, test: &str) -> Option<String> {
+    member_dirs(dir)
+        .into_iter()
+        .find(|at| at.join("tests").join(format!("{test}.rs")).is_file())
+        .and_then(|at| name_of(&at))
+}
+
+fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
+    let TestFile { source, package } =
+        serde_json::from_str(reply).map_err(|_| ReproError::Failed)?;
+    if source.len() > 64 * 1024
+        || source.lines().count() > super::MAX_LINES
+        || !source.contains(&format!("fn {test}("))
+        || !source.contains("#[test]")
+        || source.contains('\0')
+    {
+        return Err(ReproError::Failed);
+    }
+    let home = package_dir(dir, package.as_deref()).ok_or(ReproError::Failed)?;
+    let tests = home.join("tests");
+    match std::fs::create_dir(&tests) {
+        Ok(()) => (),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::AlreadyExists
+                && tests.symlink_metadata().is_ok_and(|m| m.is_dir()) => {}
+        Err(_) => return Err(ReproError::Failed),
+    }
+    std::fs::File::create_new(tests.join(format!("{test}.rs")))
+        .and_then(|mut f| f.write_all(source.as_bytes()))
+        .map_err(|_| ReproError::Failed)
+}
+
+impl ReproWriter for DelegateWriter {
+    fn enforced(&self) -> bool {
+        enforces_tools_off(crate::bots_review_real::TOOL)
+    }
+
+    fn write(
+        &self,
+        dir: &Path,
+        test: &str,
+        brief: &str,
+        budget: Duration,
+        cancel: &CancelToken,
+    ) -> Result<(), ReproError> {
+        let probe = writer_deps(real::deps(&self.folders, Arc::new(AtomicBool::new(false))));
+        let roles = Roles::load(probe.catalog_file.as_deref());
+        let picks = writer_picks(
+            &role_models::find(ROLE, &roles, &probe).picks,
+            &role_models::find(crate::bots_review_real::ROLE, &roles, &probe).picks,
+        );
+        if picks.is_empty() {
+            return Err(ReproError::Unavailable);
+        }
+        let private = tempfile::tempdir().map_err(|_| ReproError::Failed)?;
+        let prompt = private.path().join(PROMPT_FILE);
+        let empty = private.path().join("empty");
+        std::fs::create_dir(&empty).map_err(|_| ReproError::Failed)?;
+        std::fs::File::create_new(&prompt)
+            .and_then(|mut file| file.write_all(brief.as_bytes()))
+            .map_err(|_| ReproError::Failed)?;
+        let started = std::time::Instant::now();
+        for pick in &picks {
+            let left = budget.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                break;
+            }
+            let stop = Arc::new(AtomicBool::new(false));
+            let deps = writer_deps(real::deps(&self.folders, stop.clone()));
+            let args = writer_args(pick, &empty, &prompt, left);
+            let ctx = Context {
+                cwd: &empty,
+                home: Some(&self.folders.home),
+                depth: None,
+                record: None,
+            };
+            let done = AtomicBool::new(false);
+            let over = AtomicBool::new(false);
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    while !done.load(Ordering::SeqCst) {
+                        if cancel.wait(WATCH_EVERY) {
+                            stop.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                        if started.elapsed() >= budget {
+                            over.store(true, Ordering::SeqCst);
+                            stop.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                    }
+                });
+                let code = command::run(&args, &ctx, deps, &mut out, &mut err);
+                done.store(true, Ordering::SeqCst);
+                code
+            });
+            if cancel.is_cancelled() {
+                return Err(ReproError::Cancelled);
+            }
+            if over.load(Ordering::SeqCst) {
+                return Err(ReproError::Failed);
+            }
+            if code != 0 {
+                continue;
+            }
+            let reply = reply_text(&String::from_utf8_lossy(&out), crate::acting_ops::now_ms())
+                .map_err(|_| ReproError::Failed)?;
+            return install_test(dir, test, &reply);
+        }
+        Err(ReproError::Failed)
+    }
+}
+
+const ENFORCING: &[&str] = &[];
+
+pub fn enforces_tools_off(tool: &str) -> bool {
+    ENFORCING.contains(&tool)
+}
+
+pub fn writer_deps(
+    deps: notchling_engine::delegate::deps::Deps,
+) -> notchling_engine::delegate::deps::Deps {
+    let mut deps = confine(deps);
+    deps.network = false;
+    deps
+}
+
+pub fn writer_picks(
+    code: &[(String, String, String)],
+    review: &[(String, String, String)],
+) -> Vec<(String, String, String)> {
+    let mut picks: Vec<(String, String, String)> = Vec::new();
+    for pick in code.iter().chain(review) {
+        if pick.0 == crate::bots_review_real::TOOL
+            && !picks.iter().any(|p| p.0 == pick.0 && p.1 == pick.1)
+        {
+            picks.push(pick.clone());
+        }
+    }
+    picks
+}
+
+#[cfg(test)]
+#[path = "bots_verify_repro_real_tests.rs"]
+mod tests;

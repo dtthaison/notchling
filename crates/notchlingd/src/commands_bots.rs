@@ -134,6 +134,19 @@ pub const ROWS: &[Row] = &[
         ACT_EXITS,
         "notchling",
     ),
+    waits(row(
+        "bot verify settings",
+        "notchling bot verify settings [--project <p>] [--post auto|ask|off] [--reproduce-on mac|<machine>] [--auto-queue on|off] [--cap <kind>=<n>]... [--trusted <login,login>] [--wait] [--dry-run] [--json] [--socket <path>]",
+        "the Verifier's settings for a project: whether it posts (auto, ask or off; nothing is posted yet), where it reproduces bugs (this Mac or a machine), auto-queue, its daily caps and the trusted reporters; with a flag it changes them: a narrower change (posting less, reproducing on this Mac, lower caps, fewer trusted reporters) applies at once, a wider one asks you on a card",
+        &[
+            read("bots.verify.settings.get"),
+            with_switch(acts("bots.verify.settings.request"), "bots"),
+        ],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    )),
     row(
         "bot verdicts",
         "notchling bot verdicts [--project <p>] [--limit <n>] [--json] [--socket <path>]",

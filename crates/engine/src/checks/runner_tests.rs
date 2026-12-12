@@ -105,6 +105,26 @@ fn a_hung_child_and_its_group_are_killed_at_the_timeout() {
 
 #[cfg(unix)]
 #[test]
+fn a_stop_kills_a_running_step_before_its_timeout() {
+    let dir = temp("stop");
+    let s = set(&[("hang", &["/bin/sleep", "30"], Some(30))], 30, false);
+    let started = Instant::now();
+    let stop = move || started.elapsed() > Duration::from_millis(300);
+    let step = run_step_until(
+        &s,
+        0,
+        &plan(&dir, false),
+        &[],
+        Duration::from_secs(30),
+        &path_only,
+        &stop,
+    );
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert_eq!(step.verdict, Verdict::Timeout);
+}
+
+#[cfg(unix)]
+#[test]
 fn the_budget_caps_a_step_without_its_own_timeout() {
     let dir = temp("budget");
     let s = set(&[("hang", &["/bin/sleep", "30"], None)], 1, false);
@@ -393,4 +413,40 @@ fn a_secret_name_is_never_passed_even_if_listed() {
         !out.contains("NOTCHLING_SOCKET") && !out.contains("GH_TOKEN"),
         "{out}"
     );
+}
+
+#[test]
+fn repro_sandbox_denies_reads_by_default() {
+    let dir = temp("allowlist");
+    let mut s = set(&[], 10, false);
+    s.name = "repro".into();
+    let cmd = command(&s, &["cargo".into()], &plan(&dir, true), &[], &path_only);
+    let profile = cmd
+        .get_args()
+        .filter_map(|a| a.to_str())
+        .find(|a| a.contains("(version 1)"))
+        .unwrap();
+    assert!(profile.contains("(deny file-read*)") || profile.contains("(deny default)"));
+    assert!(profile.contains("(allow file-read*"));
+}
+
+#[cfg(unix)]
+#[test]
+fn step_output_cannot_be_replaced_by_the_child() {
+    let dir = temp("output-fd");
+    let s = set(
+        &[(
+            "test",
+            &[
+                "/bin/sh",
+                "-c",
+                r#"echo original; rm -f "$TMPDIR/step-0.log"; echo replaced > "$TMPDIR/step-0.log""#,
+            ],
+            None,
+        )],
+        5,
+        false,
+    );
+    let result = run_set(&s, &plan(&dir, false), &path_only, &ok);
+    assert_eq!(result.steps[0].output.trim(), "original");
 }

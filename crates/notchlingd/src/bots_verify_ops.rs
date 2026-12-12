@@ -43,6 +43,28 @@ impl VerifyOps {
         Ok(json!({"project": target.project, "number": number, "state": "working"}))
     }
 
+    fn settings(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let target = self
+            .verifier
+            .pick(text_of(args, "project"))
+            .map_err(refusal)?;
+        self.bots.visible(caller, &target.project)?;
+        let settings = self
+            .bots
+            .store
+            .verify_settings(&target.project)
+            .map_err(store_error)?;
+        Ok(json!({
+            "project": target.project,
+            "repo": target.repo.full(),
+            "post": settings.post.as_str(),
+            "reproduceOn": settings.reproduce_on,
+            "autoQueue": settings.auto_queue,
+            "caps": settings.all_caps(),
+            "trusted": settings.trusted,
+        }))
+    }
+
     fn verdicts(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let limit = match args.get("limit") {
             None | Some(Value::Null) => LIMIT_DEFAULT,
@@ -106,10 +128,16 @@ fn row_json(row: &VerdictRow) -> Value {
         "test": row.test.as_deref().map(|test| shown(test, TEST_SHOWN)),
         "createdMs": row.created_ms,
         "trust": "model",
+        "reporter": row.trust,
+        "confidence": row.confidence,
+        "ranOn": row.ran_on,
+        "post": Value::Null,
+        "commentUrl": Value::Null,
+        "status": Value::Null,
     })
 }
 
-fn refusal(why: Refusal) -> ApiError {
+pub(crate) fn refusal(why: Refusal) -> ApiError {
     match why {
         Refusal::NoProject => bad("There is no such project, or no repository is set up for it.")
             .with_reason("no_project"),
@@ -127,6 +155,9 @@ impl OpGroup for VerifyOps {
         match op {
             ops::BOTS_VERIFY => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_VERDICTS => Some(OpSpec::AGENT_READ),
+            ops::BOTS_VERIFY_SETTINGS_GET => Some(OpSpec::AGENT_READ),
+            ops::BOTS_VERIFY_SETTINGS_REQUEST => Some(OpSpec::AGENT_ACTS),
+            ops::BOTS_VERIFY_SETTINGS_APPLY => Some(OpSpec::APP),
             _ => None,
         }
     }
@@ -135,10 +166,16 @@ impl OpGroup for VerifyOps {
         match op {
             ops::BOTS_VERIFY => self.verify(caller, args),
             ops::BOTS_VERDICTS => self.verdicts(caller, args),
+            ops::BOTS_VERIFY_SETTINGS_GET => self.settings(caller, args),
+            ops::BOTS_VERIFY_SETTINGS_REQUEST => self.settings_request(caller, args),
+            ops::BOTS_VERIFY_SETTINGS_APPLY => self.settings_apply(caller, args),
             _ => Err(ApiError::bad_request("Unknown op.")),
         }
     }
 }
+
+#[path = "bots_verify_settings_ops.rs"]
+mod settings_change;
 
 #[cfg(test)]
 #[path = "bots_verify_ops_tests.rs"]

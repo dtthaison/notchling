@@ -281,6 +281,7 @@ impl Flow {
                 clone: self.clone_path(),
                 attempt,
                 manifest,
+                only: None,
             };
             match self.parts.checks.check(request) {
                 Ok(ChecksResult::Completed { node, result, .. }) => {

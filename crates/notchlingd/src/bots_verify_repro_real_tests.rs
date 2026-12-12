@@ -1,0 +1,416 @@
+use super::*;
+use notchling_engine::machines::runner::{CommandResult, ScriptedRunner};
+
+fn request() -> ReproRequest {
+    ReproRequest {
+        pinned: false,
+        project: "my project".into(),
+        repo: "owner/name".into(),
+        root: "/nl-fixture/root".into(),
+        number: 9,
+        title: "t".into(),
+        body: "b".into(),
+        on: "mac".into(),
+    }
+}
+
+#[test]
+fn the_tree_is_a_detached_worktree_of_the_projects_folder_and_goes_away_after() {
+    let runner = known_head();
+    let work = std::env::temp_dir().join(format!("nl-repro-trees-{}", std::process::id()));
+    let trees = GitTrees::new(runner.clone(), work.clone());
+    let dir = trees.make(&request()).unwrap();
+    assert!(dir.starts_with(&work));
+    assert!(dir.to_string_lossy().contains("my-project-9-"));
+    trees.remove(&request(), &dir);
+    let texts: Vec<String> = runner.calls().iter().map(|c| c.text()).collect();
+    assert!(texts
+        .iter()
+        .any(|t| t.contains("-C /nl-fixture/root worktree add --detach")
+            && t.ends_with("origin/main")));
+    assert!(texts.last().unwrap().contains("worktree remove --force"));
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn the_sweep_keeps_a_live_owners_tree_and_removes_a_dead_owners_tree() {
+    let runner = known_head();
+    let work = std::env::temp_dir().join(format!("nl-repro-owners-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    let live = work.join("other-daemon-4-aaaa");
+    let dead = work.join("gone-daemon-5-bbbb");
+    std::fs::create_dir_all(&live).unwrap();
+    std::fs::create_dir_all(&dead).unwrap();
+    std::fs::write(
+        owner_of(&live),
+        std::os::unix::process::parent_id().to_string(),
+    )
+    .unwrap();
+    std::fs::write(owner_of(&dead), "2147483000").unwrap();
+    std::fs::write(
+        dead.join(".git"),
+        "gitdir: /nl-fixture/other/.git/worktrees/gone\n",
+    )
+    .unwrap();
+    let starting = work.join("starting-daemon-6-cccc");
+    std::fs::create_dir_all(&starting).unwrap();
+    std::fs::write(owner_of(&starting), "").unwrap();
+    let trees = GitTrees::new(runner.clone(), work.clone());
+    let dir = trees.make(&request()).unwrap();
+    assert!(live.is_dir() && owner_of(&live).is_file());
+    assert!(!dead.exists() && !owner_of(&dead).exists());
+    assert!(starting.is_dir() && owner_of(&starting).is_file());
+    let texts: Vec<String> = runner.calls().iter().map(|c| c.text()).collect();
+    assert!(texts
+        .iter()
+        .any(|t| t.contains("--git-dir /nl-fixture/other/.git worktree prune")));
+    assert_eq!(
+        std::fs::read_to_string(owner_of(&dir)).unwrap(),
+        std::process::id().to_string()
+    );
+    trees.remove(&request(), &dir);
+    assert!(!dir.exists() && !owner_of(&dir).exists());
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn two_projects_whose_names_clean_to_the_same_text_get_their_own_trees() {
+    let runner = known_head();
+    let work = std::env::temp_dir().join(format!("nl-repro-unique-{}", std::process::id()));
+    let trees = GitTrees::new(runner, work.clone());
+    let mut dotted = request();
+    dotted.project = "my.project".into();
+    let first = trees.make(&request()).unwrap();
+    let second = trees.make(&dotted).unwrap();
+    let third = trees.make(&request()).unwrap();
+    assert!(first != second && first != third && second != third);
+    assert!(first.is_dir() && second.is_dir() && third.is_dir());
+    for dir in [&first, &second, &third] {
+        trees.remove(&request(), dir);
+    }
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+fn known_head() -> Arc<ScriptedRunner> {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(
+        |argv| argv.iter().any(|a| a == "symbolic-ref"),
+        CommandResult::ok("origin/main\n"),
+    );
+    runner.on(|_| true, CommandResult::ok(""));
+    runner
+}
+
+#[test]
+fn an_unknown_remote_default_branch_makes_no_tree() {
+    for head in [CommandResult::new(1, "", "fatal"), CommandResult::ok("\n")] {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.on(|argv| argv.iter().any(|a| a == "symbolic-ref"), head);
+        runner.on(|_| true, CommandResult::ok(""));
+        let work = std::env::temp_dir().join(format!("nl-repro-nohead-{}", std::process::id()));
+        let trees = GitTrees::new(runner.clone(), work.clone());
+        assert_eq!(trees.make(&request()), Err(ReproError::Unavailable));
+        assert!(!runner
+            .calls()
+            .iter()
+            .any(|c| c.text().contains("worktree add")));
+        let _ = std::fs::remove_dir_all(&work);
+    }
+}
+
+#[test]
+fn a_worktree_git_refuses_is_unavailable() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(|_| true, CommandResult::new(128, "", "fatal"));
+    let work = std::env::temp_dir().join(format!("nl-repro-refused-{}", std::process::id()));
+    let trees = GitTrees::new(runner, work.clone());
+    assert_eq!(trees.make(&request()), Err(ReproError::Unavailable));
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn numstat_counts_added_and_removed_lines_and_binary_files_count_as_too_many() {
+    let got = numstat("3\t1\ttests/a.rs\n-\t-\ttests/blob.bin\n\n");
+    assert_eq!(got[0], ("tests/a.rs".to_string(), 4));
+    assert!(got[1].1 > 400);
+}
+
+#[test]
+fn a_failing_test_reproduces_but_a_compile_error_or_no_test_is_broken() {
+    let test = "repro_issue_9";
+    assert_eq!(
+        classify(test, Verdict::Timeout, None, ""),
+        TestRun::TimedOut
+    );
+    for output in [
+        "running 0 tests",
+        "assertion failed",
+        "test repro_issue_9 ... FAILED",
+        "test other ... FAILED",
+    ] {
+        assert_eq!(
+            classify(test, Verdict::Fail, Some(101), output),
+            TestRun::Broken
+        );
+    }
+    let output =
+        "test repro_issue_9 ... FAILED\nprivate text\ntest result: FAILED. 0 passed; 1 failed";
+    assert_eq!(
+        classify(test, Verdict::Fail, Some(101), output),
+        TestRun::Failed {
+            tail: super::super::failure_evidence(test, output)
+        }
+    );
+    assert_eq!(
+        classify(
+            test,
+            Verdict::Pass,
+            Some(0),
+            "test repro_issue_9 ... ok\ntest result: ok. 1 passed; 0 failed"
+        ),
+        TestRun::Passed
+    );
+}
+
+#[test]
+fn only_cargo_projects_have_a_test_command_and_it_never_fetches() {
+    let dir = std::env::temp_dir().join(format!("nl-repro-cargo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(test_argv(&dir, "repro_issue_9"), None);
+    std::fs::write(dir.join("Cargo.toml"), "[package]\n").unwrap();
+    let argv = test_argv(&dir, "repro_issue_9").unwrap();
+    assert_eq!(
+        argv,
+        vec![
+            "cargo",
+            "test",
+            "--offline",
+            "--locked",
+            "--test",
+            "repro_issue_9",
+            "--",
+            "--exact",
+            "repro_issue_9"
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_tree_starts_from_the_remote_default_branch_after_a_prune_and_a_sweep() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(
+        |argv| argv.iter().any(|a| a == "symbolic-ref"),
+        CommandResult::ok("origin/trunk\n"),
+    );
+    runner.on(|_| true, CommandResult::ok(""));
+    let work = std::env::temp_dir().join(format!("nl-repro-base-{}", std::process::id()));
+    let stale = work.join("old-project-3-1");
+    std::fs::create_dir_all(&stale).unwrap();
+    let trees = GitTrees::new(runner.clone(), work.clone());
+    let dir = trees.make(&request()).unwrap();
+    assert!(!stale.exists());
+    let texts: Vec<String> = runner.calls().iter().map(|c| c.text()).collect();
+    let prune = texts
+        .iter()
+        .position(|t| t.ends_with("worktree prune"))
+        .unwrap();
+    let add = texts
+        .iter()
+        .position(|t| t.contains("worktree add --detach") && t.ends_with("origin/trunk"))
+        .unwrap();
+    assert!(prune < add);
+    trees.remove(&request(), &dir);
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn a_test_never_runs_without_a_sandbox_and_reads_are_fenced() {
+    let fence = fence_for(Path::new("/nl-fixture/home"), Path::new("/nl-fixture/data"));
+    for kept in [".claude", ".codex", ".gemini", ".ssh", "Library"] {
+        assert!(fence.contains(&Path::new("/nl-fixture/home").join(kept)));
+    }
+    assert!(fence.contains(&PathBuf::from("/nl-fixture/data")));
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(|_| true, CommandResult::ok(""));
+    let run = GitRun::new(runner, PathBuf::from("/nl-fixture/scratch"), fence.clone());
+    let plan = run.plan(
+        Path::new("/nl-fixture/tree"),
+        PathBuf::from("/nl-fixture/t"),
+        PathBuf::from("/nl-fixture/h"),
+    );
+    assert_eq!(plan.deny, fence);
+    let bare = run.sandboxed(false);
+    assert_eq!(
+        bare.run(
+            Path::new("/nl-fixture/tree"),
+            "repro_issue_9",
+            Duration::from_secs(5),
+            &CancelToken::new()
+        ),
+        TestRun::NoSandbox
+    );
+}
+
+#[test]
+fn only_one_new_named_test_can_be_installed() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let valid = r##"{"source":"#[test] fn repro_issue_9() {}"}"##;
+    for bad in [
+        "cargo test",
+        r##"{"source":"#[test] fn repro_issue_9() {}","command":"build"}"##,
+        r##"{"source":"#[test] fn other() {}"}"##,
+    ] {
+        assert!(install_test(dir, "repro_issue_9", bad).is_err());
+    }
+    install_test(dir, "repro_issue_9", valid).unwrap();
+    assert!(install_test(dir, "repro_issue_9", valid).is_err());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("tests/repro_issue_9.rs")).unwrap(),
+        "#[test] fn repro_issue_9() {}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_writer_cannot_follow_a_tests_link() {
+    let root = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(root.path(), root.path().join("tests")).unwrap();
+    assert!(install_test(
+        root.path(),
+        "repro_issue_9",
+        r##"{"source":"#[test] fn repro_issue_9() {}"}"##
+    )
+    .is_err());
+}
+
+#[test]
+fn a_virtual_workspace_gets_the_test_in_a_member_package() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[workspace]\ndefault-members = [\"nothing\"]\nmembers = [\"crates/*\"]\n",
+    )
+    .unwrap();
+    for (name, lib) in [("app", false), ("engine", true)] {
+        let at = dir.join("crates").join(name);
+        std::fs::create_dir_all(at.join("src")).unwrap();
+        std::fs::write(
+            at.join("Cargo.toml"),
+            format!("[package]\nname = \"demo-{name}\"\n"),
+        )
+        .unwrap();
+        if lib {
+            std::fs::write(at.join("src/lib.rs"), "").unwrap();
+        }
+    }
+    let first = r##"{"source":"#[test] fn repro_issue_9() {}"}"##;
+    install_test(dir, "repro_issue_9", first).unwrap();
+    assert!(dir.join("crates/engine/tests/repro_issue_9.rs").is_file());
+    assert!(!dir.join("tests").exists());
+    let argv = test_argv(dir, "repro_issue_9").unwrap();
+    assert!(argv.windows(2).any(|w| w == ["-p", "demo-engine"]));
+    let named = r##"{"source":"#[test] fn repro_issue_8() {}","package":"demo-app"}"##;
+    install_test(dir, "repro_issue_8", named).unwrap();
+    assert!(dir.join("crates/app/tests/repro_issue_8.rs").is_file());
+    let unknown = r##"{"source":"#[test] fn repro_issue_7() {}","package":"nothing"}"##;
+    assert!(install_test(dir, "repro_issue_7", unknown).is_err());
+}
+
+#[test]
+fn writer_has_no_write_or_shell_capability() {
+    let pick = ("agy".into(), "test".into(), "high".into());
+    let args = writer_args(
+        &pick,
+        Path::new("empty"),
+        Path::new("prompt"),
+        Duration::from_secs(2),
+    );
+    assert!(!args.iter().any(|arg| arg == "--write"));
+}
+
+#[test]
+fn the_writer_falls_back_only_to_other_antigravity_models() {
+    let pick = |tool: &str, model: &str| (tool.to_string(), model.to_string(), "high".to_string());
+    let code = [
+        pick("codex", "gpt"),
+        pick("agy", "gemini-flash"),
+        pick("claude", "opus"),
+    ];
+    let review = [pick("agy", "gemini-flash"), pick("agy", "claude-in-agy")];
+    assert_eq!(
+        writer_picks(&code, &review),
+        vec![pick("agy", "gemini-flash"), pick("agy", "claude-in-agy")]
+    );
+    assert!(writer_picks(&[pick("codex", "gpt")], &[pick("claude", "opus")]).is_empty());
+}
+
+#[test]
+fn the_writer_runs_with_tools_off_and_no_network_and_no_shell_tool_accepts_that() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        home: root.path().join("home"),
+        codex_home: root.path().join("codex"),
+        antigravity: root.path().join("agy"),
+        claude_json: root.path().join("claude.json"),
+        path: String::new(),
+        network: true,
+        catalog_file: root.path().join("catalog.json"),
+        quota_dir: None,
+    };
+    let deps = writer_deps(real::deps(&folders, Arc::new(AtomicBool::new(false))));
+    assert!(deps.tools_off);
+    assert!(!deps.network);
+    for tool in ["codex", "claude"] {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let ctx = Context {
+            cwd: root.path(),
+            home: Some(&folders.home),
+            depth: None,
+            record: None,
+        };
+        let prompt = root.path().join("prompt.txt");
+        std::fs::write(&prompt, "x").unwrap();
+        let args = writer_args(
+            &(tool.to_string(), "m".to_string(), String::new()),
+            root.path(),
+            &prompt,
+            Duration::from_secs(5),
+        );
+        let code = command::run(&args, &ctx, deps.clone(), &mut out, &mut err);
+        assert_ne!(code, 0, "{tool}");
+        assert!(
+            String::from_utf8_lossy(&out).contains("shell")
+                || String::from_utf8_lossy(&err).contains("shell"),
+            "{tool}: {}{}",
+            String::from_utf8_lossy(&out),
+            String::from_utf8_lossy(&err)
+        );
+    }
+}
+
+#[test]
+fn scratch_is_private_and_per_invocation() {
+    let base = tempfile::tempdir().unwrap();
+    let one = private_run(base.path()).unwrap();
+    let two = private_run(base.path()).unwrap();
+    assert_ne!(one.path(), two.path());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            one.path().metadata().unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+}
+
+#[test]
+fn no_delegate_tool_enforces_tools_off_today() {
+    for tool in [crate::bots_review_real::TOOL, "codex", "claude"] {
+        assert!(!enforces_tools_off(tool), "{tool}");
+    }
+}

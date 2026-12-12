@@ -38,6 +38,9 @@ fn row(project: &str, number: u64, created_ms: i64) -> VerdictRow {
         missing: Vec::new(),
         test: None,
         issue_hash: "hash".into(),
+        trust: None,
+        confidence: None,
+        ran_on: None,
         created_ms,
     }
 }
@@ -88,6 +91,12 @@ fn verify_answers_at_once_and_the_verdict_shows_in_verdicts() {
     assert_eq!(rows[0]["test"], Value::Null);
     assert_eq!(rows[0]["createdMs"], NOW_MS);
     assert_eq!(rows[0]["trust"], "model");
+    assert_eq!(rows[0]["reporter"], "collaborator");
+    assert_eq!(rows[0]["confidence"], "low");
+    assert_eq!(rows[0]["ranOn"], Value::Null);
+    assert_eq!(rows[0]["post"], Value::Null);
+    assert_eq!(rows[0]["commentUrl"], Value::Null);
+    assert_eq!(rows[0]["status"], Value::Null);
     let named = verdicts(&g, json!({"project": PROJECT})).expect("named");
     assert_eq!(named["project"], PROJECT);
     assert_eq!(numbers(&named), vec![12]);
@@ -261,4 +270,47 @@ fn a_verdict_is_shown_flat_and_marked_as_the_model_s() {
     assert_eq!(shown_row["test"], "tests/paste.rs::it fails");
     assert_eq!(shown_row["duplicateOf"], 2);
     assert_eq!(shown_row["trust"], "model");
+}
+
+#[test]
+fn verify_settings_reads_the_defaults_then_what_was_saved() {
+    let r = rig("ops-settings");
+    let g = group(&r);
+    let spec = g.spec(ops::BOTS_VERIFY_SETTINGS_GET).expect("a spec");
+    assert_eq!(spec, OpSpec::AGENT_READ);
+    let got = g
+        .call(&agent_caller(), ops::BOTS_VERIFY_SETTINGS_GET, &json!({}))
+        .expect("settings");
+    assert_eq!(got["project"], PROJECT);
+    assert_eq!(got["repo"], REPO);
+    assert_eq!(got["post"], "ask");
+    assert_eq!(got["reproduceOn"], "mac");
+    assert_eq!(got["autoQueue"], false);
+    assert_eq!(got["caps"]["verdicts"], 20);
+    assert_eq!(got["caps"]["comments"], 20);
+    assert_eq!(got["trusted"], json!([]));
+    let mut saved = r.ops.store.verify_settings(PROJECT).expect("read");
+    saved.post = notchling_engine::bots::verify_settings::Post::Off;
+    saved.caps.insert("verdicts".into(), 4);
+    r.ops
+        .store
+        .put_verify_settings(PROJECT, &saved)
+        .expect("save");
+    let got = g
+        .call(
+            &agent_caller(),
+            ops::BOTS_VERIFY_SETTINGS_GET,
+            &json!({"project": PROJECT}),
+        )
+        .expect("settings");
+    assert_eq!(got["post"], "off");
+    assert_eq!(got["caps"]["verdicts"], 4);
+    let missing = g
+        .call(
+            &agent_caller(),
+            ops::BOTS_VERIFY_SETTINGS_GET,
+            &json!({"project": "nope"}),
+        )
+        .expect_err("no project");
+    assert_eq!(reason(missing), "no_project");
 }

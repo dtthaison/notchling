@@ -186,7 +186,8 @@ impl RealPublish {
             Duration::ZERO
         };
         let action = if push { "push" } else { "write" };
-        self.app.token::<Failure>(
+        self.app.token_for::<Failure>(
+            &item.organization,
             repo,
             keep,
             || self.keys.jwt(&item.project, &item.item, repo_text, action),
