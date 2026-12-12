@@ -709,3 +709,41 @@ fn a_store_that_stays_busy_refuses_within_the_jobs_time() {
     assert!(seat(&mut call, ("2", None), &[], Duration::from_millis(200)).is_err());
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+#[test]
+fn a_resumed_conversation_goes_back_whole_and_a_newer_real_copy_is_kept() {
+    let root = scratch("resume-back");
+    let scoped = root.join("scoped");
+    let real = root.join("real");
+    let age = |path: &Path, secs: u64| {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(secs))
+            .unwrap();
+    };
+    for home in [&scoped, &real] {
+        std::fs::create_dir_all(home.join("conversations")).unwrap();
+        std::fs::create_dir_all(home.join("brain/c1")).unwrap();
+    }
+    std::fs::write(real.join("conversations/c1.pb"), "one").unwrap();
+    age(&real.join("conversations/c1.pb"), 60);
+    std::fs::write(scoped.join("conversations/c1.pb"), "one two").unwrap();
+    std::fs::write(scoped.join("brain/c1/notes.md"), "run").unwrap();
+    age(&scoped.join("brain/c1/notes.md"), 60);
+    std::fs::write(real.join("brain/c1/notes.md"), "mine").unwrap();
+    let (copied, errors) = keep_run_files(&scoped, &real);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(copied, 1);
+    assert_eq!(
+        std::fs::read_to_string(real.join("conversations/c1.pb")).unwrap(),
+        "one two"
+    );
+    assert_eq!(
+        std::fs::read_to_string(real.join("brain/c1/notes.md")).unwrap(),
+        "mine"
+    );
+    assert_eq!(keep_run_files(&scoped, &real).0, 0);
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -282,9 +282,20 @@ fn remove_stale_temps(folder: &Path, prefix: &str) {
 
 pub(crate) fn copy_new(from: &Path, base: &Path, to: &Path) -> std::io::Result<bool> {
     no_link_below(base, to)?;
-    if std::fs::symlink_metadata(to).is_ok() {
-        return Ok(false);
-    }
+    let replace = match std::fs::symlink_metadata(to) {
+        Ok(old) => {
+            let newer = std::fs::metadata(from)
+                .and_then(|m| m.modified())
+                .ok()
+                .zip(old.modified().ok())
+                .is_some_and(|(new, old)| new > old);
+            if !old.is_file() || !newer || std::fs::read(from).ok() == std::fs::read(to).ok() {
+                return Ok(false);
+            }
+            true
+        }
+        Err(_) => false,
+    };
     let mut source = open_source(from)?;
     let (Some(name), Some(folder)) = (to.file_name(), to.parent()) else {
         return Err(std::io::Error::other("no file name"));
@@ -301,7 +312,15 @@ pub(crate) fn copy_new(from: &Path, base: &Path, to: &Path) -> std::io::Result<b
     drop(target);
     let placed = written
         .and_then(|()| no_link_below(base, to))
-        .and_then(|()| std::fs::hard_link(&temp, to));
+        .and_then(|()| {
+            if !replace {
+                return std::fs::hard_link(&temp, to);
+            }
+            if !std::fs::symlink_metadata(to)?.is_file() {
+                return Err(std::io::ErrorKind::AlreadyExists.into());
+            }
+            std::fs::rename(&temp, to)
+        });
     let _ = std::fs::remove_file(&temp);
     match placed {
         Ok(()) => Ok(true),
