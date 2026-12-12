@@ -148,6 +148,7 @@ pub fn unpriced(catalog: &Catalog, tool: Tool, live: &[LiveModel]) -> Vec<String
 
 fn keeps_built_in(choice: &role_view::Choice, replacement: &str) -> bool {
     choice.source != role_view::Source::Override
+        && !choice.marked_listed
         && match (family::parse(replacement), family::parse(&choice.marked)) {
             (Some(to), Some(marked)) => to.same(&marked) && to.version < marked.version,
             _ => false,

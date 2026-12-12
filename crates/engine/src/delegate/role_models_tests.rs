@@ -89,7 +89,7 @@ fn an_older_astra_with_the_same_effort_names_no_effort() {
 }
 
 #[test]
-fn a_listed_astra_without_xhigh_keeps_the_marked_effort() {
+fn a_listed_astra_without_xhigh_uses_its_nearest_lower_effort_and_says_so() {
     let cache = astra_cache(&[
         ("gpt-6.3-astra", &["medium", "high"]),
         ("gpt-6.2-astra", &["xhigh"]),
@@ -97,8 +97,97 @@ fn a_listed_astra_without_xhigh_keeps_the_marked_effort() {
     let rig = with(Some(&cache), None);
     assert_eq!(
         pick(&rig, "review-final"),
-        (0, "codex --model gpt-6.3-astra --effort xhigh\n".into())
+        (
+            0,
+            "codex --model gpt-6.3-astra --effort high\nnote: gpt-6.3-astra does not list xhigh; using it at high\n"
+                .into()
+        )
     );
+}
+
+#[test]
+fn a_listed_astra_with_nothing_lower_gives_way_to_a_family_member_that_has_it() {
+    let cache = astra_cache(&[
+        ("gpt-6.3-astra", &["ultra"]),
+        ("gpt-6.2-astra", &["medium", "xhigh"]),
+    ]);
+    let rig = with(Some(&cache), None);
+    assert_eq!(
+        pick(&rig, "review-final"),
+        (
+            0,
+            "codex --model gpt-6.2-astra --effort xhigh\nnote: gpt-6.3-astra does not list xhigh; using gpt-6.2-astra at xhigh (same family)\n"
+                .into()
+        )
+    );
+}
+
+#[test]
+fn a_listed_astra_with_nothing_lower_and_no_family_uses_its_lowest_effort() {
+    let cache = astra_cache(&[("gpt-6.3-astra", &["max", "persistent"])]);
+    let rig = with(Some(&cache), None);
+    assert_eq!(
+        pick(&rig, "review-final"),
+        (
+            0,
+            "codex --model gpt-6.3-astra --effort max\nnote: gpt-6.3-astra lists no xhigh or lower; using its lowest, max\n"
+                .into()
+        )
+    );
+}
+
+#[test]
+fn the_role_views_and_the_cost_profile_give_the_same_pick() {
+    use crate::catalog::Tool;
+    use crate::cost_profile::model::{Profile, Role};
+    use crate::cost_profile::resolve::{resolve as cost, Available, Offer};
+    let table: [&[(&str, &[&str])]; 9] = [
+        &[("gpt-6.3-astra", &["medium", "high", "xhigh"])],
+        &[("gpt-6.3-astra", &["medium", "high"])],
+        &[
+            ("gpt-6.3-astra", &["medium", "high"]),
+            ("gpt-6.2-astra", &["xhigh"]),
+        ],
+        &[("gpt-6.2-astra", &["medium", "high"])],
+        &[("gpt-6-astra", &[])],
+        &[
+            ("gpt-6.3-astra", &["low"]),
+            ("gpt-6.2-astra", &["medium", "xhigh"]),
+        ],
+        &[
+            ("gpt-6.3-astra", &["max"]),
+            ("gpt-6.2-astra", &["medium", "xhigh"]),
+        ],
+        &[
+            ("gpt-6.3-astra-mini", &["xhigh"]),
+            ("gpt-6-astra", &["xhigh"]),
+        ],
+        &[("gpt-6-luna", &["xhigh"]), ("gpt-6-astra", &["medium"])],
+    ];
+    for listed in table {
+        let rig = with(Some(&astra_cache(listed)), None);
+        let (code, text) = pick(&rig, "review-final");
+        assert_eq!(code, 0, "{listed:?}: {text}");
+        let line = text.lines().next().unwrap();
+        let (model, effort) = line
+            .strip_prefix("codex --model ")
+            .and_then(|rest| rest.split_once(" --effort "))
+            .unwrap();
+        let have = Available {
+            codex: Some(
+                listed
+                    .iter()
+                    .map(|(id, efforts)| Offer {
+                        id: (*id).into(),
+                        efforts: efforts.iter().map(|e| (*e).into()).collect(),
+                    })
+                    .collect(),
+            ),
+            ..Available::default()
+        };
+        let both = cost(&Profile::default(), Role::Judge, Tool::Codex, &have).unwrap();
+        assert_eq!(both.text(), format!("{model} {effort}"), "{listed:?}");
+    }
 }
 
 #[test]

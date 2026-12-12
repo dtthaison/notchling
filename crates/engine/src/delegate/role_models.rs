@@ -109,7 +109,17 @@ impl Live {
         }
     }
 
-    fn replacement_effort<'a>(&'a self, model: &str, effort: &'a str) -> Option<&'a str> {
+    pub(crate) fn lists(&self, model: &str) -> bool {
+        self.models
+            .iter()
+            .any(|x| x == model || agy_pick::is_single_level_of(x, model))
+    }
+
+    pub(crate) fn replacement_effort<'a>(
+        &'a self,
+        model: &str,
+        effort: &'a str,
+    ) -> Option<&'a str> {
         let levels = self.efforts.iter().find(|(id, _)| id == model);
         match levels {
             Some((_, offered)) => crate::cost_profile::resolve::supported_effort(effort, offered),
@@ -194,11 +204,7 @@ pub fn resolve(
     roles: &ToolRoles,
     live: &Live,
 ) -> (Option<String>, String, Option<String>) {
-    let here = |m: &str| {
-        live.models
-            .iter()
-            .any(|x| x == m || agy_pick::is_single_level_of(x, m))
-    };
+    let here = |m: &str| live.lists(m);
     let excluded = |m: &str| roles.excluded(m, effort, role);
     let usable = |m: &str| here(m) && !excluded(m);
     let hint = live
@@ -213,12 +219,63 @@ pub fn resolve(
         excluded(id) || replacement_effort(id).is_none_or(|level| roles.excluded(id, level, role))
     });
     if usable(marked) {
-        let note = match (hint, family) {
-            (Some(to), _) => Some(format!("{to} replaces {marked} (the provider's hint)")),
-            (None, Newest::One(id, true)) => Some(format!("newer in family: {id}")),
-            _ => None,
+        if !marked.starts_with("gpt-") {
+            let note = match (hint, family) {
+                (Some(to), _) => Some(format!("{to} replaces {marked} (the provider's hint)")),
+                (None, Newest::One(id, true)) => Some(format!("newer in family: {id}")),
+                _ => None,
+            };
+            return (Some(marked.to_string()), effort.to_string(), note);
+        }
+        let kept = live
+            .replacement_effort(marked, effort)
+            .filter(|level| !roles.excluded(marked, level, role));
+        let lowered = |level: &str| {
+            (level != effort)
+                .then(|| format!("{marked} does not list {effort}; using it at {level}"))
         };
-        return (Some(marked.to_string()), effort.to_string(), note);
+        let join = |parts: [Option<String>; 2]| {
+            let parts: Vec<String> = parts.into_iter().flatten().collect();
+            Some(parts.join("; ")).filter(|n| !n.is_empty())
+        };
+        if let Some(level) = kept {
+            let base = match (hint, &family) {
+                (Some(to), _) => Some(format!("{to} replaces {marked} (the provider's hint)")),
+                (None, Newest::One(id, true)) => Some(format!("newer in family: {id}")),
+                _ => None,
+            };
+            return (
+                Some(marked.to_string()),
+                level.to_string(),
+                join([lowered(level), base]),
+            );
+        }
+        if let Newest::One(id, newer) = family {
+            let level = replacement_effort(id).unwrap_or(effort);
+            return (
+                Some(id.to_string()),
+                level.to_string(),
+                Some(format!(
+                    "{marked} does not list {effort}; using {id} at {level} (same family{})",
+                    if newer { ", newer" } else { "" }
+                )),
+            );
+        }
+        let lowest = live
+            .efforts
+            .iter()
+            .find(|(id, _)| id == marked)
+            .and_then(|(_, offered)| crate::cost_profile::resolve::lowest_effort(offered))
+            .filter(|level| !roles.excluded(marked, level, role));
+        if let Some(level) = lowest {
+            return (
+                Some(marked.to_string()),
+                level.to_string(),
+                Some(format!(
+                    "{marked} lists no {effort} or lower; using its lowest, {level}"
+                )),
+            );
+        }
     }
     let at = |level: &str| {
         if level == effort {
