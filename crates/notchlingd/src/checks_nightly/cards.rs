@@ -63,7 +63,7 @@ impl ChecksOps {
         let item = Item {
             id: format!(
                 "checks-window:{}",
-                sha256_hex(json!([project, org, window, now]).to_string().as_bytes())
+                sha256_hex(json!([project, org, window]).to_string().as_bytes())
             ),
             kind: Kind::Notice,
             title: t::nightly_window_title().into(),
@@ -114,13 +114,92 @@ impl ChecksOps {
         for (org, runs) in groups {
             let name = self.nightly.org_name(&org);
             inbox.raise(digest(&org, &name, &runs, day, now), None);
+            let jobs: Vec<&str> = runs.iter().map(|r| r.job.as_str()).collect();
+            let _ = store.mark(day, &jobs);
         }
+    }
+
+    pub(super) fn ask_run_now(&self, root: &Path) -> Result<Value, ApiError> {
+        let project = root.display().to_string();
+        let org = self.nightly.org(root)?;
+        let store = self.nightly.store()?;
+        let now = (self.clock)();
+        let recent = store.recent(&project, &org).map_err(ApiError::internal)?;
+        if recent
+            .iter()
+            .any(|r| r.manual && now.saturating_sub(r.started_ms) < super::COOLDOWN_MS)
+        {
+            return Err(error("cooldown"));
+        }
+        let inbox = self.gate.inbox.get().ok_or_else(|| error("no_inbox"))?;
+        let manual = recent.iter().filter(|r| r.manual).count();
+        let item = Item {
+            id: format!(
+                "checks-run-now:{}",
+                sha256_hex(
+                    json!([project, org, now.div_euclid(DAY_MS), manual])
+                        .to_string()
+                        .as_bytes()
+                )
+            ),
+            kind: Kind::Notice,
+            title: t::nightly_run_title().into(),
+            detail: t::nightly_run_detail(&project),
+            created_ms: now,
+            expires_ms: Some(now + DAY_MS),
+            actions: vec![
+                Action {
+                    id: ActionId::Choice1,
+                    label: t::nightly_run().into(),
+                    primary: true,
+                },
+                Action {
+                    id: ActionId::Choice2,
+                    label: t::evals_not_now().into(),
+                    primary: false,
+                },
+            ],
+            state: State::Open,
+            ..Default::default()
+        };
+        let responder = RunNow {
+            checks: self.me.clone(),
+            project: project.clone(),
+            org,
+        };
+        let card = inbox.raise(item, Some(Arc::new(responder)));
+        Ok(json!({"card":card,"pending":true,"project":project}))
+    }
+}
+
+struct RunNow {
+    checks: Weak<ChecksOps>,
+    project: String,
+    org: String,
+}
+
+impl Responder for RunNow {
+    fn answered(&self, _item: &Item, action: ActionId) -> bool {
+        if action != ActionId::Choice1 {
+            return action == ActionId::Choice2;
+        }
+        let Some(checks) = self.checks.upgrade() else {
+            return false;
+        };
+        let root = Path::new(&self.project);
+        checks.nightly.org(root).is_ok_and(|org| org == self.org)
+            && checks.schedule(root, true).is_ok()
     }
 }
 
 fn digest(org: &str, name: &str, runs: &[Run], day: i64, now: i64) -> Item {
     let mut projects = BTreeMap::new();
+    let mut private = std::collections::BTreeSet::new();
     for run in runs {
+        if super::PROBLEMS.contains(&run.state.as_str()) {
+            private.insert(&run.repo);
+            continue;
+        }
         let (jobs, failed, missed, crashes) = projects.entry(&run.repo).or_insert((0, 0, 0, 0));
         *jobs += 1;
         if run.state != "pass" {
@@ -138,6 +217,7 @@ fn digest(org: &str, name: &str, runs: &[Run], day: i64, now: i64) -> Item {
         .map(|(repo, (jobs, failed, missed, crashes))| {
             t::nightly_summary(repo, jobs, failed, missed, crashes)
         })
+        .chain(private.into_iter().map(|repo| t::nightly_private(repo)))
         .collect::<Vec<_>>()
         .join("\n");
     Item {

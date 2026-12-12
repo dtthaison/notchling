@@ -101,11 +101,15 @@ pub(super) fn machines(fleet: &dyn Fleet, org: &str) -> Vec<Machine> {
         .collect()
 }
 
-pub(super) fn resolve(http: &dyn HttpClient, repo: &str) -> Option<Pin> {
+pub(super) const PRIVATE: &str = "private_or_missing_repo";
+pub(super) const FORK: &str = "fork_repo";
+pub(super) const UNVERIFIED: &str = "unverified_default_branch";
+
+pub(super) fn resolve(http: &dyn HttpClient, repo: &str) -> Result<Pin, &'static str> {
     if !valid_repo(repo) {
-        return None;
+        return Err(UNVERIFIED);
     }
-    let read = |suffix: &str| -> Option<Value> {
+    let read = |suffix: &str| -> Result<Value, &'static str> {
         let response = http
             .send(&HttpRequest {
                 method: "GET",
@@ -115,14 +119,18 @@ pub(super) fn resolve(http: &dyn HttpClient, repo: &str) -> Option<Pin> {
                 timeout: Duration::from_secs(6),
                 trust: Trust::System,
             })
-            .ok()?;
-        if response.status != 200 {
-            return None;
+            .map_err(|_| UNVERIFIED)?;
+        match response.status {
+            200 => serde_json::from_slice(&response.body).map_err(|_| UNVERIFIED),
+            404 if suffix.is_empty() => Err(PRIVATE),
+            _ => Err(UNVERIFIED),
         }
-        serde_json::from_slice(&response.body).ok()
     };
     let metadata = read("")?;
-    let branch = default_branch(repo, &metadata)?;
+    if metadata["fork"] == true {
+        return Err(FORK);
+    }
+    let branch = default_branch(repo, &metadata).ok_or(UNVERIFIED)?;
     let head = read(&format!("/git/ref/heads/{branch}"))?;
-    Pin::resolve(repo, &metadata, &head)
+    Pin::resolve(repo, &metadata, &head).ok_or(UNVERIFIED)
 }

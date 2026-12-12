@@ -103,30 +103,39 @@ impl Store {
     }
 
     pub fn morning(&self, day: i64, hold: bool) -> Result<BTreeMap<String, Vec<Run>>, String> {
-        let mut db = open(&self.data)?;
-        let tx = db
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(sql_text)?;
+        let db = open(&self.data)?;
         let mut groups = BTreeMap::<String, Vec<Run>>::new();
-        {
-            let mut stmt=tx.prepare("SELECT row_json FROM checks_runs WHERE trigger='nightly' AND finished_ms IS NOT NULL AND digest_day IS NULL
-             AND organization NOT IN (SELECT organization FROM checks_runs WHERE digest_day=?1)
-             AND (?2=0 OR organization NOT IN (SELECT organization FROM checks_runs WHERE trigger='nightly' AND finished_ms IS NULL))
-             ORDER BY started_ms").map_err(sql_text)?;
-            let rows = stmt.query_map(params![day, hold], read).map_err(sql_text)?;
-            for row in rows {
-                let run = row.map_err(sql_text)?;
-                groups
-                    .entry(run.organization.clone())
-                    .or_default()
-                    .push(run);
-            }
+        let mut stmt = db
+            .prepare(
+                "SELECT row_json FROM checks_runs WHERE trigger='nightly' AND finished_ms IS NOT NULL
+                 AND digest_day IS NULL
+                 AND organization NOT IN (SELECT organization FROM checks_runs WHERE digest_day=?1)
+                 AND (?2=0 OR organization NOT IN (SELECT organization FROM checks_runs
+                     WHERE trigger='nightly' AND finished_ms IS NULL))
+                 ORDER BY started_ms",
+            )
+            .map_err(sql_text)?;
+        let rows = stmt.query_map(params![day, hold], read).map_err(sql_text)?;
+        for row in rows {
+            let run = row.map_err(sql_text)?;
+            groups
+                .entry(run.organization.clone())
+                .or_default()
+                .push(run);
         }
-        for org in groups.keys() {
-            tx.execute("UPDATE checks_runs SET digest_day=? WHERE organization=? AND trigger='nightly' AND finished_ms IS NOT NULL AND digest_day IS NULL",
-              params![day,org]).map_err(sql_text)?;
-        }
-        tx.commit().map_err(sql_text)?;
         Ok(groups)
+    }
+
+    pub fn mark(&self, day: i64, jobs: &[&str]) -> Result<(), String> {
+        let mut db = open(&self.data)?;
+        let tx = db.transaction().map_err(sql_text)?;
+        for job in jobs {
+            tx.execute(
+                "UPDATE checks_runs SET digest_day=? WHERE id=? AND digest_day IS NULL",
+                params![day, job],
+            )
+            .map_err(sql_text)?;
+        }
+        tx.commit().map_err(sql_text)
     }
 }

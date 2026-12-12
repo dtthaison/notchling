@@ -13,7 +13,7 @@ use notchling_engine::checks::repo::repo_of;
 use notchling_engine::cluster::jobs::job_id;
 use notchling_engine::organizations::Organizations;
 use notchling_engine::providers::http::HttpClient;
-use notchling_local_api::{ApiError, ErrorCode};
+use notchling_local_api::{ApiError, Caller, ErrorCode, Tier};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -58,8 +58,25 @@ struct Project {
     window: Window,
 }
 
+pub(super) const DONE: [&str; 5] = ["running", "pass", "fail", "timeout", "error"];
+pub(super) const PROBLEMS: [&str; 2] = [remote::PRIVATE, remote::FORK];
+pub(super) const MAX_ATTEMPTS: usize = 3;
+pub(super) const COOLDOWN_MS: i64 = 30 * 60_000;
+
 fn error(reason: &'static str) -> ApiError {
     ApiError::new(ErrorCode::Unavailable, reason).with_reason(reason)
+}
+
+fn job_key(
+    p: &Project,
+    night: i64,
+    node: &str,
+    indices: &[usize],
+    manual: bool,
+    attempt: usize,
+) -> String {
+    let parts = json!([p.path, p.scope.org, night, node, indices, manual, attempt]);
+    format!("nightly-{}", sha256_hex(parts.to_string().as_bytes()))
 }
 
 impl Nightly {
@@ -212,14 +229,19 @@ impl ChecksOps {
         let machines = runtime
             .map(|rt| remote::machines(rt.fleet.as_ref(), &org))
             .unwrap_or_default();
+        let problem = runs
+            .first()
+            .map(|r| r.state.as_str())
+            .filter(|s| PROBLEMS.contains(s));
         Ok(
             json!({"project":path,"organization":org,"enabled":runtime.is_some(),
             "approved":self.approved_nightly(&root).is_ok(),"window":window.times(),
+            "problem":problem,
             "machines":machines,"runs":runs.iter().take(20).collect::<Vec<_>>()}),
         )
     }
 
-    pub(crate) fn nightly_run(&self, args: &Value) -> Result<Value, ApiError> {
+    pub(crate) fn nightly_run(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let root = required_path(args, "checks.nightly.run_now")?;
         if !args
             .as_object()
@@ -227,7 +249,54 @@ impl ChecksOps {
         {
             return Err(ApiError::bad_request("nightly_path_only"));
         }
-        self.schedule(&root, true)
+        if caller.tier == Tier::App {
+            return self.schedule(&root, true);
+        }
+        self.ask_run_now(&root)
+    }
+
+    fn problem(
+        &self,
+        p: &Project,
+        night: i64,
+        manual: bool,
+        reason: &'static str,
+    ) -> Result<(), ApiError> {
+        if manual {
+            return Ok(());
+        }
+        let store = self.nightly.store()?;
+        let now = (self.clock)();
+        let key = format!(
+            "nightly-problem-{}",
+            sha256_hex(json!([p.path, p.scope.org, night]).to_string().as_bytes())
+        );
+        let mut run = Run {
+            job: job_id(&key),
+            project: p.path.clone(),
+            organization: p.scope.org.clone(),
+            repo: p.scope.repo.clone(),
+            set: SET.into(),
+            trigger: SET.into(),
+            commit: String::new(),
+            machine: String::new(),
+            node: String::new(),
+            hash: p.hash.clone(),
+            indices: vec![],
+            steps: vec![],
+            manual,
+            night,
+            started_ms: now,
+            finished_ms: None,
+            state: reason.into(),
+            result: None,
+            findings: vec![],
+        };
+        if store.reserve(&run).map_err(ApiError::internal)? {
+            run.finished_ms = Some(now);
+            store.finish(&run).map_err(ApiError::internal)?;
+        }
+        Ok(())
     }
 
     fn schedule(&self, root: &Path, manual: bool) -> Result<Value, ApiError> {
@@ -249,6 +318,14 @@ impl ChecksOps {
             .store()?
             .recent(&project.path, &project.scope.org)
             .map_err(ApiError::internal)?;
+        let now = (self.clock)();
+        if manual
+            && recent
+                .iter()
+                .any(|r| r.manual && now.saturating_sub(r.started_ms) < COOLDOWN_MS)
+        {
+            return Err(error("cooldown"));
+        }
         let jobs = nightly::assignments(
             &project.set,
             &project.scope.org,
@@ -256,20 +333,47 @@ impl ChecksOps {
             project.window,
             manual,
             |i, day| {
-                recent
+                let tried: Vec<_> = recent
                     .iter()
-                    .any(|r| !r.manual && r.night == day && r.indices.contains(&i))
+                    .filter(|r| !r.manual && r.night == day && r.indices.contains(&i))
+                    .collect();
+                tried.len() >= MAX_ATTEMPTS
+                    || tried.iter().any(|r| DONE.contains(&r.state.as_str()))
             },
         );
-        if jobs.is_empty() {
+        let Some(first) = jobs.keys().next().map(|&i| &machines[i]) else {
             return Ok(json!({"jobs":[],"reason":"no_eligible_machine"}));
+        };
+        let night = project.window.night(first.conditions.local_ms);
+        if let Some(problem) = recent
+            .iter()
+            .find(|r| !manual && r.night == night && PROBLEMS.contains(&r.state.as_str()))
+        {
+            return Ok(json!({"jobs":[],"reason":problem.state}));
         }
-        let pin = remote::resolve(runtime.http.as_ref(), &project.scope.repo)
-            .ok_or_else(|| error("unverified_default_branch"))?;
+        let pin = match remote::resolve(runtime.http.as_ref(), &project.scope.repo) {
+            Ok(pin) => pin,
+            Err(reason) => {
+                if PROBLEMS.contains(&reason) {
+                    self.problem(&project, night, manual, reason)?;
+                }
+                return Err(error(reason));
+            }
+        };
         let mut sent = Vec::new();
         let mut refused = 0;
         for (index, indices) in jobs {
             let m = &machines[index];
+            let night = project.window.night(m.conditions.local_ms);
+            let attempt = recent
+                .iter()
+                .filter(|r| {
+                    r.manual == manual
+                        && r.night == night
+                        && r.node == m.node
+                        && r.indices == indices
+                })
+                .count();
             if !fleet.verify(&m.name, &m.node)
                 || fleet.organization(&m.name).as_deref() != Some(&project.scope.org)
                 || !(runtime.enabled)()
@@ -288,7 +392,7 @@ impl ChecksOps {
                 manual,
                 machine: m.name.clone(),
             };
-            if let Some(job) = self.send_nightly(fleet, &project, m, &task)? {
+            if let Some(job) = self.send_nightly(fleet, &project, m, &task, attempt)? {
                 sent.push(job)
             } else {
                 refused += 1;
@@ -303,25 +407,12 @@ impl ChecksOps {
         p: &Project,
         m: &Machine,
         task: &Task,
+        attempt: usize,
     ) -> Result<Option<String>, ApiError> {
         let store = self.nightly.store()?;
         let now = (self.clock)();
         let night = p.window.night(m.conditions.local_ms);
-        let key = format!(
-            "nightly-{}",
-            sha256_hex(
-                json!([
-                    p.path,
-                    p.scope.org,
-                    night,
-                    m.node,
-                    task.indices,
-                    task.manual.then_some(now)
-                ])
-                .to_string()
-                .as_bytes()
-            )
-        );
+        let key = job_key(p, night, &m.node, &task.indices, task.manual, attempt);
         let mut run = Run {
             job: job_id(&key),
             project: p.path.clone(),

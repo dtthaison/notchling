@@ -22,6 +22,9 @@ struct Fake {
     mismatch: AtomicBool,
     ack: AtomicBool,
     conditions: Mutex<Option<Value>>,
+    refuse: AtomicBool,
+    keys: Mutex<Vec<String>>,
+    reply: Mutex<Option<Value>>,
 }
 
 impl remote::Fleet for Fake {
@@ -43,6 +46,10 @@ impl remote::Fleet for Fake {
     }
     fn dispatch(&self, node: &str, key: &str, task: &Task) -> Result<Value, String> {
         assert_eq!(node, NODE);
+        self.keys.lock().unwrap().push(key.to_owned());
+        if self.refuse.load(Ordering::SeqCst) {
+            return Err("down".into());
+        }
         self.sent.lock().unwrap().push(task.clone());
         Ok(json!({"job":job_id(key)}))
     }
@@ -54,6 +61,9 @@ impl remote::Fleet for Fake {
         }
         if args["crash"].is_string() {
             return Some(json!({"data":base64(INPUT),"size":INPUT.len()}));
+        }
+        if let (true, Some(reply)) = (args["job"].is_string(), self.reply.lock().unwrap().clone()) {
+            return Some(reply);
         }
         if args["job"].is_string() {
             let hash = self.sent.lock().unwrap()[0].hash.clone();
@@ -104,6 +114,10 @@ fn answer(http: &FakeHttp) {
 }
 
 fn rig() -> Rig {
+    rig_with(answer)
+}
+
+fn rig_with(answers: fn(&FakeHttp)) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().canonicalize().unwrap();
     let root = base.join("project");
@@ -121,7 +135,7 @@ fn rig() -> Rig {
     ops.link_inbox(inbox.clone());
     let fleet = Arc::new(Fake::default());
     let http = Arc::new(FakeHttp::new());
-    answer(&http);
+    answers(&http);
     assert!(ops
         .nightly
         .runtime
@@ -165,7 +179,10 @@ fn dispatch_and_receive_without_a_branch_or_crash_in_status_and_digest_once_per_
         .is_err());
     assert!(r
         .ops
-        .nightly_run(&json!({"path":r.root,"ref":"refs/pull/22/head"}))
+        .nightly_run(
+            &caller(Tier::App),
+            &json!({"path":r.root,"ref":"refs/pull/22/head"})
+        )
         .is_err());
     let response = r.ops.schedule(&r.root, false).unwrap();
     let job = response["jobs"][0].as_str().unwrap();
@@ -281,6 +298,9 @@ fn digest_waits_for_pending_runs_until_nine_then_once() {
     r.ops.morning(6 * HOUR, 6 * HOUR);
     r.ops.morning(8 * HOUR, 8 * HOUR);
     assert!(r.inbox.items().is_empty());
+    for _ in 0..2 {
+        assert_eq!(store.morning(0, false).unwrap().len(), 1);
+    }
     r.ops.morning(9 * HOUR, 9 * HOUR);
     assert_eq!(r.inbox.items().len(), 1);
     r.ops.morning(10 * HOUR, 10 * HOUR);
@@ -335,6 +355,152 @@ fn remote_metadata_must_not_be_a_fork() {
         200,
         r#"{"full_name":"acme/demo","fork":true,"default_branch":"main"}"#,
     );
-    assert!(remote::resolve(&http, "acme/demo").is_none());
+    assert_eq!(
+        remote::resolve(&http, "acme/demo").err(),
+        Some(remote::FORK)
+    );
     assert_eq!(http.calls(), 1);
+}
+
+fn reason(result: Result<Value, ApiError>) -> String {
+    match result {
+        Ok(v) => v["reason"].as_str().unwrap_or_default().to_owned(),
+        Err(e) => format!("{e:?}"),
+    }
+}
+
+fn answers_for(times: usize) -> impl Fn(&FakeHttp) {
+    move |http| (0..times).for_each(|_| answer(http))
+}
+
+#[test]
+fn a_failed_attempt_is_retried_the_same_night_up_to_the_cap() {
+    let r = rig();
+    answers_for(3)(&r.http);
+    r.approve();
+    r.fleet.refuse.store(true, Ordering::SeqCst);
+    for _ in 0..MAX_ATTEMPTS {
+        assert_eq!(r.ops.schedule(&r.root, false).unwrap()["refused"], 1);
+    }
+    assert_eq!(
+        reason(r.ops.schedule(&r.root, false)),
+        "no_eligible_machine"
+    );
+    let keys = r.fleet.keys.lock().unwrap().clone();
+    assert_eq!(keys.len(), MAX_ATTEMPTS);
+    assert_eq!(
+        keys.iter().collect::<std::collections::BTreeSet<_>>().len(),
+        MAX_ATTEMPTS
+    );
+}
+
+#[test]
+fn only_running_or_a_verdict_counts_as_done_for_the_night() {
+    let r = rig();
+    answers_for(2)(&r.http);
+    r.approve();
+    r.ops.schedule(&r.root, false).unwrap();
+    assert_eq!(
+        reason(r.ops.schedule(&r.root, false)),
+        "no_eligible_machine"
+    );
+    *r.fleet.reply.lock().unwrap() = Some(json!({"state":"no_sandbox"}));
+    r.ops.gather(r.fleet.as_ref());
+    assert_eq!(
+        r.ops
+            .nightly
+            .store()
+            .unwrap()
+            .recent(
+                r.root.to_str().unwrap(),
+                notchling_engine::organizations::PERSONAL_ID
+            )
+            .unwrap()[0]
+            .state,
+        "no_sandbox"
+    );
+    r.ops.schedule(&r.root, false).unwrap();
+    assert_eq!(r.fleet.sent.lock().unwrap().len(), 2);
+    *r.fleet.reply.lock().unwrap() = None;
+    r.ops.gather(r.fleet.as_ref());
+    assert_eq!(
+        reason(r.ops.schedule(&r.root, false)),
+        "no_eligible_machine"
+    );
+    assert_eq!(r.fleet.sent.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn gather_reads_only_from_the_node_the_machine_still_is() {
+    let r = rig();
+    r.approve();
+    r.ops.schedule(&r.root, false).unwrap();
+    let store = r.ops.nightly.store().unwrap();
+    r.fleet.mismatch.store(true, Ordering::SeqCst);
+    r.ops.gather(r.fleet.as_ref());
+    assert_eq!(store.pending().unwrap().len(), 1);
+    assert!(!r.fleet.ack.load(Ordering::SeqCst));
+    r.fleet.mismatch.store(false, Ordering::SeqCst);
+    r.ops.gather(r.fleet.as_ref());
+    assert!(store.pending().unwrap().is_empty());
+}
+
+#[test]
+fn an_agent_run_now_asks_first_and_then_cools_down_with_a_key_without_time() {
+    let r = rig();
+    r.approve();
+    let args = json!({"path":r.root});
+    let pending = r.ops.nightly_run(&caller(Tier::Agent), &args).unwrap();
+    assert_eq!(pending["pending"], true);
+    let again = r.ops.nightly_run(&caller(Tier::Agent), &args).unwrap();
+    assert_eq!(again["card"], pending["card"]);
+    assert_eq!(r.inbox.items().len(), 1);
+    assert!(r.fleet.sent.lock().unwrap().is_empty());
+    r.inbox
+        .decide(pending["card"].as_str().unwrap(), ActionId::Choice1, "mac")
+        .unwrap();
+    let sent = r.fleet.sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].manual);
+    let project = r.ops.approved_nightly(&r.root).unwrap();
+    let night = project.window.night(2 * HOUR);
+    assert_eq!(
+        r.fleet.keys.lock().unwrap()[0],
+        job_key(&project, night, NODE, &[0], true, 0)
+    );
+    for tier in [Tier::Agent, Tier::App] {
+        assert!(reason(r.ops.nightly_run(&caller(tier), &args)).contains("cooldown"));
+    }
+}
+
+#[test]
+fn the_window_card_is_one_per_project_organization_and_window() {
+    let r = rig();
+    let args = json!({"path":r.root,"start":"22:30","end":"05:00"});
+    let one = r.ops.nightly_window(&caller(Tier::Agent), &args).unwrap();
+    let two = r.ops.nightly_window(&caller(Tier::Agent), &args).unwrap();
+    assert_eq!(one["card"], two["card"]);
+    assert_eq!(r.inbox.items().len(), 1);
+    let other = json!({"path":r.root,"start":"23:00","end":"05:00"});
+    let three = r.ops.nightly_window(&caller(Tier::Agent), &other).unwrap();
+    assert_ne!(three["card"], one["card"]);
+}
+
+#[test]
+fn a_private_repo_is_shown_in_status_and_digest_without_asking_github_again() {
+    let r = rig_with(|http| http.ok(404, "{}"));
+    r.approve();
+    assert!(reason(r.ops.schedule(&r.root, false)).contains(remote::PRIVATE));
+    assert_eq!(
+        reason(r.ops.schedule(&r.root, false)),
+        remote::PRIVATE.to_string()
+    );
+    assert_eq!(r.http.calls(), 1);
+    let status = r.ops.nightly_status(&json!({"path":r.root})).unwrap();
+    assert_eq!(status["problem"], remote::PRIVATE);
+    r.ops.morning(9 * HOUR, 9 * HOUR);
+    let items = r.inbox.items();
+    assert_eq!(items.len(), 1);
+    assert!(items[0].detail.contains("acme/demo"));
+    assert!(items[0].detail.contains("Not checked"));
 }

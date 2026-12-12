@@ -181,7 +181,7 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_CONFIG_GET => self.config_op(args),
             ops::CHECKS_CONFIG_APPROVE => self.approve_op(caller, args),
             ops::CHECKS_NIGHTLY_STATUS => self.nightly_status(args),
-            ops::CHECKS_NIGHTLY_RUN_NOW => self.nightly_run(args),
+            ops::CHECKS_NIGHTLY_RUN_NOW => self.nightly_run(caller, args),
             ops::CHECKS_NIGHTLY_WINDOW => self.nightly_window(caller, args),
             ops::CHECKS_RUN => self.run_op(args),
             ops::CHECKS_GATE_REQUEST => self.gate_request(caller, args),

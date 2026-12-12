@@ -274,36 +274,19 @@ fn execute(task: &Task, data: &Path) -> Result<Finished, &'static str> {
     for path in [&plan.project, &plan.temp] {
         std::fs::create_dir(path).map_err(|_| "scratch")?;
     }
+    plan.sandbox = runner::sandbox_available();
+    isolation(plan.sandbox, plan.sandbox, true)?;
     checkout(&task.pin, &plan).ok_or("checkout_failed")?;
     let os = std::env::consts::OS;
     let mut set = approved(&plan.project, task, os).ok_or("hash_changed")?;
-    plan.sandbox = runner::sandbox_available();
-    if cfg!(target_os = "macos") && !plan.sandbox {
-        return Err("no_sandbox");
-    }
+    isolation(plan.sandbox, plan.sandbox, set.network)?;
     plan.deny = Sets::new(Some(data), None, plan.home.as_deref()).deny;
-    if cfg!(target_os = "linux") && !set.network && Path::new("/usr/bin/unshare").is_file() {
-        for step in &mut set.steps {
-            step.run.splice(
-                ..0,
-                ["/usr/bin/unshare", "--user", "--map-root-user", "-n", "--"].map(String::from),
-            );
-        }
-    }
-    let state = conditions()
+    conditions()
         .filter(|c| c.ready(task.window, task.manual))
         .ok_or("not_ready")?;
-    if !task.manual {
-        set.budget_seconds = set.budget_seconds.min(
-            task.window
-                .remaining_secs(state.local_ms)
-                .ok_or("outside_window")?,
-        );
-    }
+    let deadline = budget(task, &mut set, now_ms(), offset)?;
     let result = runner::run_set(&set, &plan, &|key| std::env::var(key).ok(), &|| {
-        if !task.manual
-            && !local_ms(now_ms()).is_some_and(|ms| task.window.remaining_secs(ms).is_some())
-        {
+        if deadline.is_some_and(|end| now_ms() >= end) {
             return Err("outside_window".into());
         }
         if notchling_platform::power::state().on_battery {
@@ -314,6 +297,42 @@ fn execute(task: &Task, data: &Path) -> Result<Finished, &'static str> {
             .ok_or_else(|| "hash_changed".into())
     });
     Ok(collect(&plan.project, &task.hash, &result))
+}
+
+pub(super) fn isolation(
+    sandbox: bool,
+    isolates_network: bool,
+    network: bool,
+) -> Result<(), &'static str> {
+    if !sandbox {
+        return Err("no_sandbox");
+    }
+    if !network && !isolates_network {
+        return Err("no_network_isolation");
+    }
+    Ok(())
+}
+
+fn offset(utc_ms: i64) -> Option<i64> {
+    notchling_platform::clock::local_offset_secs(utc_ms as f64 / 1000.0)
+}
+
+pub(super) fn budget(
+    task: &Task,
+    set: &mut ResolvedSet,
+    now: i64,
+    offset: impl Fn(i64) -> Option<i64>,
+) -> Result<Option<i64>, &'static str> {
+    if task.manual {
+        return Ok(None);
+    }
+    let end = task
+        .window
+        .end_instant(now, offset)
+        .ok_or("outside_window")?;
+    let left = u64::try_from((end - now) / 1000).map_err(|_| "outside_window")?;
+    set.budget_seconds = set.budget_seconds.min(left);
+    Ok(Some(end))
 }
 
 fn collect(root: &Path, hash: &str, result: &RunResult) -> Finished {

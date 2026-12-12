@@ -31,6 +31,55 @@ fn selected_steps_are_loaded_from_the_matching_checkout_and_reverified() {
 }
 
 #[test]
+fn every_os_without_a_sandbox_refuses_and_no_network_needs_isolation() {
+    assert_eq!(isolation(false, false, true), Err("no_sandbox"));
+    assert_eq!(isolation(false, true, false), Err("no_sandbox"));
+    assert_eq!(isolation(true, false, false), Err("no_network_isolation"));
+    assert_eq!(isolation(true, false, true), Ok(()));
+    assert_eq!(isolation(true, true, false), Ok(()));
+    if !cfg!(target_os = "macos") {
+        assert!(!runner::sandbox_available());
+    }
+}
+
+#[test]
+fn the_budget_ends_at_the_local_window_end_across_a_dst_change() {
+    const H: i64 = 3_600_000;
+    let mut task = Task {
+        pin: Pin {
+            repo: "acme/demo".into(),
+            commit: "a".repeat(40),
+        },
+        hash: "0".repeat(64),
+        indices: vec![0],
+        machine: "oven".into(),
+        manual: false,
+        window: Window::default(),
+    };
+    let mut set = ResolvedSet {
+        name: SET.into(),
+        budget_seconds: 14_400 * 2,
+        env_pass: vec![],
+        steps: vec![],
+        network: false,
+        writes: vec![],
+        scripts: BTreeMap::new(),
+    };
+    let spring = |t: i64| Some(if t < 2 * H { 3600 } else { 7200 });
+    let end = budget(&task, &mut set, H / 2, spring).unwrap();
+    assert_eq!(end, Some(4 * H));
+    assert_eq!(set.budget_seconds, 3 * 3600 + 1800);
+    assert_eq!(
+        budget(&task, &mut set, 7 * H, |_| Some(0)),
+        Err("outside_window")
+    );
+    task.manual = true;
+    let before = set.budget_seconds;
+    assert_eq!(budget(&task, &mut set, 7 * H, |_| Some(0)), Ok(None));
+    assert_eq!(set.budget_seconds, before);
+}
+
+#[test]
 fn only_the_origin_can_take_the_crash_as_a_result_and_ack_drops_it() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();

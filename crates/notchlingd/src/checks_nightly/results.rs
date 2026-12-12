@@ -87,6 +87,7 @@ impl ChecksOps {
                     .scope(root)
                     .is_ok_and(|s| s.org == run.organization && s.repo == run.repo)
                     || fleet.organization(&run.machine).as_deref() != Some(&run.organization)
+                    || !fleet.verify(&run.machine, &run.node)
                 {
                     continue;
                 }
@@ -109,8 +110,13 @@ impl ChecksOps {
                         run.findings = findings;
                     }
                     Some(
-                        s @ ("scratch" | "checkout_failed" | "hash_changed" | "no_sandbox"
-                        | "not_ready" | "outside_window"),
+                        s @ ("scratch"
+                        | "checkout_failed"
+                        | "hash_changed"
+                        | "no_sandbox"
+                        | "no_network_isolation"
+                        | "not_ready"
+                        | "outside_window"),
                     ) => run.state = s.into(),
                     _ => run.state = "invalid_result".into(),
                 }
