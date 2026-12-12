@@ -91,6 +91,7 @@ pub struct CheckRequest {
     pub clone: PathBuf,
     pub attempt: u32,
     pub manifest: CheckV1,
+    pub only: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

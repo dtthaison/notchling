@@ -58,7 +58,9 @@ impl FakeFleet {
                 .iter()
                 .map(|k| json!({"name": k, "result": outcome, "ms": 5, "log": format!("{k}.log")}))
                 .collect();
-            let repro = if kinds.iter().any(|k| k == "repro_main") {
+            let repro = if kinds.iter().any(|k| k == "repro_main")
+                && kinds.iter().any(|k| k == "repro_branch")
+            {
                 json!({"main": outcome, "branch": outcome})
             } else {
                 Value::Null
@@ -258,6 +260,7 @@ pub(crate) fn request(kinds: Vec<CheckKind>) -> CheckRequest {
         repo: "o/r".into(),
         clone: PathBuf::from("/nonexistent"),
         attempt: 1,
+        only: None,
         manifest: CheckV1 {
             job: "chk-1".into(),
             sha: "a".repeat(40),
@@ -350,6 +353,31 @@ fn no_machine_without_a_mark_an_online_worker_or_the_tools() {
         ChecksResult::NoMachine
     );
     for r in [none, offline, flutter, mac] {
+        let _ = std::fs::remove_dir_all(&r.dir);
+    }
+}
+
+#[test]
+fn a_pinned_check_goes_only_to_the_named_machine() {
+    let r = rig("pinned", &[("w1", true), ("w2", true)], &["w1", "w2"]);
+    let mut pinned = request(vec![CheckKind::ReproMain]);
+    pinned.only = Some("w2".into());
+    let out = r.checks.check(pinned).unwrap();
+    let ChecksResult::Completed { node, .. } = out else {
+        panic!("{out:?}")
+    };
+    assert_eq!(node, "w2");
+    assert_eq!(*r.fleet.pushed.lock().unwrap(), ["w2:chk-1"]);
+    let elsewhere = rig("pinned-away", &[("w1", true), ("w2", false)], &["w1", "w2"]);
+    let mut pinned = request(vec![CheckKind::ReproMain]);
+    pinned.only = Some("w2".into());
+    assert_eq!(
+        elsewhere.checks.check(pinned).unwrap(),
+        ChecksResult::NoMachine
+    );
+    assert!(elsewhere.fleet.ops_called(NODE_CHECK_START).is_empty());
+    assert!(elsewhere.fleet.pushed.lock().unwrap().is_empty());
+    for r in [r, elsewhere] {
         let _ = std::fs::remove_dir_all(&r.dir);
     }
 }

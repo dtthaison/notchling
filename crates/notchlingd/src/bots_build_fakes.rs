@@ -143,6 +143,7 @@ mod tests {
                 repo: "owner/repo".into(),
                 clone: "clone".into(),
                 attempt: 1,
+                only: None,
                 manifest: CheckV1 {
                     job: "check".into(),
                     sha: "head".into(),

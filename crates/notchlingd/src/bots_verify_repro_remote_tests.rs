@@ -188,6 +188,7 @@ fn the_test_commit_goes_through_the_cluster_dispatch_as_a_repro_main_check() {
     assert_eq!(sent.item.organization, "org-a");
     assert_eq!(sent.clone, r.dir.path());
     assert_eq!(sent.manifest.kinds, vec![CheckKind::ReproMain]);
+    assert_eq!(sent.only.as_deref(), Some("m1"));
     assert_eq!(
         (sent.manifest.sha.as_str(), sent.manifest.base.as_str()),
         (SHA, BASE)

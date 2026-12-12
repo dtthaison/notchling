@@ -1,10 +1,11 @@
 use super::{refusal, VerifyOps};
 use crate::bots_asks::apply_card;
-use crate::bots_ops::{bad, store_error, text_of};
+use crate::bots_ops::{bad, refuse, store_error, text_of};
+use crate::bots_verify_repro::remote::{machine_refusal, project_organization};
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
 use crate::setup_cards::{fact, session_of, shown};
-use notchling_engine::bots::verify_settings::{Post, SettingsError, VerifySettings};
+use notchling_engine::bots::verify_settings::{Post, SettingsError, VerifySettings, MAC};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
 use notchling_local_api::{ops, ApiError, Caller};
@@ -97,6 +98,27 @@ pub(super) fn settings_json(project: &str, repo: &str, s: &VerifySettings) -> Va
 }
 
 impl VerifyOps {
+    fn machine_ok(&self, project: &str, settings: &VerifySettings) -> Result<(), ApiError> {
+        let machine = settings.reproduce_on.as_str();
+        if machine.is_empty() || machine == MAC {
+            return Ok(());
+        }
+        let store = &self.bots.store;
+        let marks = store
+            .marks(&project_organization(store, project))
+            .map_err(store_error)?;
+        let status = self
+            .bots
+            .checks
+            .get()
+            .map(|checks| checks.status())
+            .unwrap_or(Value::Null);
+        match machine_refusal(&status, &marks, machine) {
+            Some((text, reason)) => Err(refuse(text, reason)),
+            None => Ok(()),
+        }
+    }
+
     pub(super) fn settings_request(
         &self,
         caller: &Caller,
@@ -113,6 +135,9 @@ impl VerifyOps {
             .verify_settings(&target.project)
             .map_err(store_error)?;
         let after = changed(&before, args)?;
+        if after.reproduce_on != before.reproduce_on {
+            self.machine_ok(&target.project, &after)?;
+        }
         let repo = target.repo.full();
         if after == before || after.narrower_than(&before) {
             store
@@ -160,6 +185,7 @@ impl VerifyOps {
             .ok_or_else(|| bad(APPLY_USAGE))?;
         settings.check().map_err(settings_error)?;
         let target = self.verifier.pick(Some(project)).map_err(refusal)?;
+        self.machine_ok(&target.project, &settings)?;
         self.bots
             .store
             .put_verify_settings(&target.project, &settings)

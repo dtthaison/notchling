@@ -301,12 +301,20 @@ impl NodeChecks {
         )
     }
 
-    fn reserve(&self, key: CheckKey<'_>, job: &str) -> Result<Option<String>, BuildFailure> {
+    fn reserve(
+        &self,
+        key: CheckKey<'_>,
+        job: &str,
+        only: Option<&str>,
+    ) -> Result<Option<String>, BuildFailure> {
         let marks = self
             .store
             .marks(key.organization)
             .map_err(|_| failure("store_failed"))?;
         let mut machines = self.machines(key.organization);
+        if let Some(only) = only {
+            machines.retain(|machine| machine.id == only);
+        }
         let mut tools = vec!["runner"];
         if key.kinds.contains(&CheckKind::Flutter) {
             tools.push("flutter");
@@ -539,7 +547,7 @@ impl NodeChecks {
             attempt: request.attempt,
             kinds: &manifest.kinds,
         };
-        let Some(node) = self.reserve(key, &manifest.job)? else {
+        let Some(node) = self.reserve(key, &manifest.job, request.only.as_deref())? else {
             return Ok(ChecksResult::NoMachine);
         };
         let lost = |this: &Self| -> Result<ChecksResult, BuildFailure> {

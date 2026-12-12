@@ -3,7 +3,7 @@ use crate::bots_recipe::CancelToken;
 use crate::bots_verify::ReproRequest;
 use crate::bots_verify_repro::{test_name, Place, ReproRemote, TestRun, DEADLINE};
 use notchling_engine::bots::check_job::MAX_FIRST_JOB;
-use notchling_engine::bots::marks::MarkKind;
+use notchling_engine::bots::marks::{Mark, MarkKind};
 use notchling_engine::bots::placement::Machine;
 use notchling_engine::bots::proof::{
     CheckKind, CheckLock, CheckResult, CheckTest, CheckV1, TestKind,
@@ -11,6 +11,8 @@ use notchling_engine::bots::proof::{
 use notchling_engine::bots::BotStore;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::machines::runner::{Call, Runner};
+use notchling_engine::organizations::PERSONAL_ID;
+use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,15 +32,44 @@ pub struct ClusterRemote {
     runner: Arc<dyn Runner>,
 }
 
+pub const OUTSIDE: (&str, &str) = (
+    "That machine is not in this project's organization.",
+    "machine_outside",
+);
+pub const UNMARKED: (&str, &str) = (
+    "That machine is not marked for checks. Mark it first with notchling bot mark <machine> checks on.",
+    "machine_unmarked",
+);
+
+pub fn project_organization(store: &BotStore, project: &str) -> String {
+    store
+        .list_instances(Some(project), None)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|instance| instance.organization)
+        .find(|organization| !organization.is_empty())
+        .unwrap_or_else(|| PERSONAL_ID.to_string())
+}
+
 pub fn organization_from_bots(store: Arc<BotStore>) -> Organizations {
-    Arc::new(move |project| {
-        store
-            .list_instances(Some(project), None)
-            .ok()?
-            .into_iter()
-            .map(|instance| instance.organization)
-            .find(|organization| !organization.is_empty())
-    })
+    Arc::new(move |project| Some(project_organization(&store, project)))
+}
+
+pub fn machine_refusal(
+    status: &Value,
+    marks: &[Mark],
+    machine: &str,
+) -> Option<(&'static str, &'static str)> {
+    let member = status["members"]
+        .as_array()
+        .is_some_and(|members| members.iter().any(|m| m["id"] == json!(machine)));
+    if !member {
+        return Some(OUTSIDE);
+    }
+    let marked = marks
+        .iter()
+        .any(|mark| mark.node == machine && mark.kind == MarkKind::Checks);
+    (!marked).then_some(UNMARKED)
 }
 
 fn git(dir: &Path, args: &[&str]) -> Call {
@@ -252,6 +283,7 @@ impl ReproRemote for ClusterRemote {
                 clone: dir.to_path_buf(),
                 attempt: 1,
                 manifest,
+                only: Some(machine.to_string()),
             }),
         )
     }
