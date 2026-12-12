@@ -10,6 +10,8 @@ pub const MINUTE_MS: i64 = 60_000;
 pub const DAY_MS: i64 = 86_400_000;
 pub const KNOWN_MAX: usize = 2_000;
 pub const RECHECK_GAP_MS: i64 = 30 * MINUTE_MS;
+pub const PAGE: usize = 100;
+pub const SIGNED_OUT_RETRY_MS: i64 = 60 * MINUTE_MS;
 
 pub fn every_ms(minutes: Option<i64>) -> i64 {
     minutes
@@ -129,11 +131,12 @@ impl RepoWatch {
     }
 
     pub fn due(&self, now_ms: i64) -> bool {
-        !self.signed_out && now_ms >= self.next_ms
+        now_ms >= self.next_ms
     }
 
     pub fn not_modified(&mut self, now_ms: i64, every_ms: i64) {
         self.slow_ms = 0;
+        self.signed_out = false;
         self.next_ms = now_ms + every_ms;
     }
 
@@ -147,6 +150,16 @@ impl RepoWatch {
     ) -> Vec<Event> {
         self.slow_ms = 0;
         self.next_ms = now_ms + every_ms;
+        self.signed_out = false;
+        let newest = issues.iter().map(|i| i.updated_at.as_str()).max();
+        if let Some(newest) = newest {
+            if self.since.as_deref().is_none_or(|since| newest > since) {
+                self.since = Some(newest.to_string());
+                if issues.len() >= PAGE {
+                    self.next_ms = now_ms;
+                }
+            }
+        }
         if etag.is_some() {
             self.etag = etag;
         }
@@ -207,6 +220,7 @@ impl RepoWatch {
         match error {
             Error::Forbidden => {
                 self.signed_out = true;
+                self.next_ms = now_ms + SIGNED_OUT_RETRY_MS;
                 if notice {
                     self.notice_ms = Some(now_ms);
                 }
@@ -252,6 +266,16 @@ impl RepoWatch {
                 started_ms: None,
             },
         );
+    }
+
+    pub fn holds(&mut self, event: &Event, revision: &str) -> bool {
+        match self.pending.get_mut(&event.number) {
+            Some(p) if p.reserved && p.revision == revision => {
+                p.updated_at = event.updated_at.clone();
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn skip(&mut self, event: &Event) {

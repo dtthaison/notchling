@@ -183,6 +183,24 @@ impl BotStore {
         store::set_meta(&self.lock(), &format!("{ASK_PREFIX}{id}"), value).map_err(StoreError::Db)
     }
 
+    pub fn remember_ask_within(
+        &self,
+        id: &str,
+        value: &str,
+        quota: (&str, &str, u32),
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        let (who, kind, cap) = quota;
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if !Self::reserve_quota(&tx, who, kind, cap, now)? {
+            return Ok(false);
+        }
+        store::set_meta(&tx, &format!("{ASK_PREFIX}{id}"), value).map_err(StoreError::Db)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     pub fn open_asks(&self) -> Result<Vec<(String, String)>, StoreError> {
         let db = self.lock();
         let mut query =

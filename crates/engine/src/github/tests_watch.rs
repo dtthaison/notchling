@@ -140,13 +140,21 @@ fn a_rate_limit_waits_at_least_until_its_reset() {
 }
 
 #[test]
-fn a_refused_sign_in_stops_the_repository_until_signed_in_again() {
+fn a_refused_sign_in_is_asked_again_after_an_hour_and_a_good_answer_signs_it_in() {
     let mut watch = RepoWatch::default();
     assert_eq!(
         watch.failed(&Error::Forbidden, 0, EVERY),
         Failure::SignedOut { notice: true }
     );
-    assert!(!watch.due(i64::MAX));
+    assert!(watch.signed_out);
+    assert!(!watch.due(SIGNED_OUT_RETRY_MS - 1));
+    assert!(watch.due(SIGNED_OUT_RETRY_MS));
+    let mut answered = watch.clone();
+    answered.not_modified(SIGNED_OUT_RETRY_MS, EVERY);
+    assert!(!answered.signed_out);
+    let mut listed = watch.clone();
+    listed.fresh("o/r", &[], None, SIGNED_OUT_RETRY_MS, EVERY);
+    assert!(!listed.signed_out);
     assert_eq!(
         watch.failed(&Error::Forbidden, 1, EVERY),
         Failure::SignedOut { notice: false }
@@ -253,4 +261,44 @@ fn overflow_never_evicts_a_pending_claim() {
     }
     watch.fresh("o/r", &[], None, 0, EVERY);
     assert_eq!(watch.pending.len(), KNOWN_MAX + 1);
+}
+
+#[test]
+fn a_first_page_of_only_pull_requests_still_moves_the_cursor() {
+    let mut watch = RepoWatch::default();
+    let mut pull = issue(9, "open", "2026-12-01T10:00:00Z");
+    pull.is_pull_request = true;
+    assert!(watch.fresh("o/r", &[pull], None, 0, EVERY).is_empty());
+    assert_eq!(watch.since.as_deref(), Some("2026-12-01T10:00:00Z"));
+}
+
+#[test]
+fn a_full_page_asks_for_the_next_one_at_once_while_the_cursor_moves() {
+    let mut watch = RepoWatch::default();
+    let page: Vec<Issue> = (1..=PAGE as u64)
+        .map(|n| issue(n, "open", &format!("2026-12-01T10:00:00Z{n:03}")))
+        .collect();
+    watch.fresh("o/r", &page, None, 1_000, EVERY);
+    assert_eq!(watch.next_ms, 1_000);
+    watch.fresh("o/r", &page, None, 2_000, EVERY);
+    assert_eq!(watch.next_ms, 2_000 + EVERY);
+    let mut short = RepoWatch::default();
+    short.fresh("o/r", &page[..3], None, 1_000, EVERY);
+    assert_eq!(short.next_ms, 1_000 + EVERY);
+}
+
+#[test]
+fn a_reserved_recheck_survives_a_timestamp_only_update() {
+    let mut watch = RepoWatch::default();
+    let first = watch.fresh("o/r", &[issue(4, "open", "a")], None, 0, EVERY);
+    watch.queue(&first[0], true);
+    let held = watch.pending.get_mut(&4).unwrap();
+    held.reserved = true;
+    held.revision = "r1".into();
+    let again = watch.fresh("o/r", &[issue(4, "open", "b")], None, 1, EVERY);
+    assert!(watch.holds(&again[0], "r1"));
+    let kept = &watch.pending[&4];
+    assert!(kept.reserved && kept.recheck);
+    assert_eq!(kept.updated_at, "b");
+    assert!(!watch.holds(&again[0], "r2"));
 }
