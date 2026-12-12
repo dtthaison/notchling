@@ -61,8 +61,8 @@ pub(crate) fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn rollout(thread: &str, parent: Option<&str>, title: &str) -> String {
-    let mut meta = json!({"id": thread, "cwd": "/work/codex-app"});
+fn rollout(thread: &str, parent: Option<&str>, title: &str, cwd: &str) -> String {
+    let mut meta = json!({"id": thread, "cwd": cwd});
     if let Some(parent) = parent {
         meta["parent_thread_id"] = json!(parent);
         meta["thread_source"] = json!("subagent");
@@ -89,6 +89,16 @@ impl Fixture {
     }
 
     pub(crate) fn codex(&self, thread: &str, parent: Option<&str>, title: &str) -> PathBuf {
+        self.codex_in(thread, parent, title, "/work/codex-app")
+    }
+
+    pub(crate) fn codex_in(
+        &self,
+        thread: &str,
+        parent: Option<&str>,
+        title: &str,
+        cwd: &str,
+    ) -> PathBuf {
         let name = format!("rollout-2026-11-14T10-00-00-{thread}.jsonl");
         let path = self
             .layout
@@ -96,7 +106,7 @@ impl Fixture {
             .join("sessions/2026/11/14")
             .join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, rollout(thread, parent, title)).unwrap();
+        std::fs::write(&path, rollout(thread, parent, title, cwd)).unwrap();
         path
     }
 
