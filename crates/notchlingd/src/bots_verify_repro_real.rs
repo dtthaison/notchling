@@ -73,9 +73,35 @@ impl GitTrees {
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
-                let _ = std::fs::remove_dir_all(&path);
+            let Ok(meta) = path.symlink_metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                if !owner_of(&path).exists() {
+                    let _ = std::fs::remove_dir_all(&path);
+                }
+                continue;
             }
+            let Some(dir) = path
+                .to_str()
+                .and_then(|p| p.strip_suffix(OWNER_SUFFIX))
+                .map(PathBuf::from)
+            else {
+                continue;
+            };
+            let owner = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| text.trim().parse::<u32>().ok());
+            if owner.is_some_and(notchling_engine::delegate::record::pid_alive) {
+                continue;
+            }
+            if dir
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+            {
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+            let _ = std::fs::remove_file(&path);
         }
     }
 
@@ -92,26 +118,50 @@ impl GitTrees {
         }
     }
 
-    pub fn dir_for(&self, request: &ReproRequest) -> PathBuf {
+    pub fn claim(&self, request: &ReproRequest) -> std::io::Result<PathBuf> {
         let safe: String = request
             .project
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
             .take(40)
             .collect();
-        self.work_root
-            .join(format!("{safe}-{}-{}", request.number, std::process::id()))
+        std::fs::create_dir_all(&self.work_root)?;
+        let (mut file, owner) = tempfile::Builder::new()
+            .prefix(&format!("{safe}-{}-", request.number))
+            .suffix(OWNER_SUFFIX)
+            .rand_bytes(12)
+            .tempfile_in(&self.work_root)?
+            .keep()
+            .map_err(|e| e.error)?;
+        let written = file.write_all(std::process::id().to_string().as_bytes());
+        let dir = owner
+            .to_str()
+            .and_then(|p| p.strip_suffix(OWNER_SUFFIX))
+            .map(PathBuf::from);
+        match (written, dir) {
+            (Ok(()), Some(dir)) if std::fs::create_dir(&dir).is_ok() => Ok(dir),
+            _ => {
+                let _ = std::fs::remove_file(&owner);
+                Err(std::io::Error::other("claim"))
+            }
+        }
     }
+}
+
+const OWNER_SUFFIX: &str = ".owner";
+
+fn owner_of(dir: &Path) -> PathBuf {
+    let mut name = dir.as_os_str().to_os_string();
+    name.push(OWNER_SUFFIX);
+    PathBuf::from(name)
 }
 
 impl ReproTrees for GitTrees {
     fn make(&self, request: &ReproRequest) -> Result<PathBuf, ReproError> {
         let root = Path::new(&request.root);
         self.swept.call_once(|| self.sweep());
-        std::fs::create_dir_all(&self.work_root).map_err(|_| ReproError::Unavailable)?;
         self.runner.run(&call(git(root, &["worktree", "prune"])));
-        let dir = self.dir_for(request);
-        self.remove(request, &dir);
+        let dir = self.claim(request).map_err(|_| ReproError::Unavailable)?;
         let path = dir.to_string_lossy().into_owned();
         let base = self.base(root);
         let made = self.runner.run(&call(git(
@@ -119,6 +169,7 @@ impl ReproTrees for GitTrees {
             &["worktree", "add", "--detach", &path, &base],
         )));
         if made.code != 0 {
+            self.remove(request, &dir);
             return Err(ReproError::Unavailable);
         }
         Ok(dir)
@@ -130,8 +181,9 @@ impl ReproTrees for GitTrees {
             Path::new(&request.root),
             &["worktree", "remove", "--force", &path],
         )));
-        if dir.starts_with(&self.work_root) {
+        if dir.parent() == Some(self.work_root.as_path()) {
             let _ = std::fs::remove_dir_all(dir);
+            let _ = std::fs::remove_file(owner_of(dir));
         }
     }
 }
@@ -167,7 +219,7 @@ fn classify(test: &str, verdict: Verdict, code: Option<i32>, output: &str) -> Te
             if output.contains("test result: FAILED. 0 passed; 1 failed") =>
         {
             TestRun::Failed {
-                tail: super::failure_evidence(test),
+                tail: super::failure_evidence(test, output),
             }
         }
         _ => TestRun::Broken,
@@ -358,10 +410,7 @@ fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
         Ok(()) => (),
         Err(e)
             if e.kind() == std::io::ErrorKind::AlreadyExists
-                && tests.symlink_metadata().is_ok_and(|m| m.is_dir()) =>
-        {
-            ()
-        }
+                && tests.symlink_metadata().is_ok_and(|m| m.is_dir()) => {}
         Err(_) => return Err(ReproError::Failed),
     }
     std::fs::File::create_new(tests.join(format!("{test}.rs")))

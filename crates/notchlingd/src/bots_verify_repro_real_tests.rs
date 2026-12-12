@@ -34,6 +34,54 @@ fn the_tree_is_a_detached_worktree_of_the_projects_folder_and_goes_away_after() 
 }
 
 #[test]
+fn the_sweep_keeps_a_live_owners_tree_and_removes_a_dead_owners_tree() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(|_| true, CommandResult::ok(""));
+    let work = std::env::temp_dir().join(format!("nl-repro-owners-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    let live = work.join("other-daemon-4-aaaa");
+    let dead = work.join("gone-daemon-5-bbbb");
+    std::fs::create_dir_all(&live).unwrap();
+    std::fs::create_dir_all(&dead).unwrap();
+    std::fs::write(
+        owner_of(&live),
+        std::os::unix::process::parent_id().to_string(),
+    )
+    .unwrap();
+    std::fs::write(owner_of(&dead), "2147483000").unwrap();
+    let trees = GitTrees::new(runner, work.clone());
+    let dir = trees.make(&request()).unwrap();
+    assert!(live.is_dir() && owner_of(&live).is_file());
+    assert!(!dead.exists() && !owner_of(&dead).exists());
+    assert_eq!(
+        std::fs::read_to_string(owner_of(&dir)).unwrap(),
+        std::process::id().to_string()
+    );
+    trees.remove(&request(), &dir);
+    assert!(!dir.exists() && !owner_of(&dir).exists());
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn two_projects_whose_names_clean_to_the_same_text_get_their_own_trees() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(|_| true, CommandResult::ok(""));
+    let work = std::env::temp_dir().join(format!("nl-repro-unique-{}", std::process::id()));
+    let trees = GitTrees::new(runner, work.clone());
+    let mut dotted = request();
+    dotted.project = "my.project".into();
+    let first = trees.make(&request()).unwrap();
+    let second = trees.make(&dotted).unwrap();
+    let third = trees.make(&request()).unwrap();
+    assert!(first != second && first != third && second != third);
+    assert!(first.is_dir() && second.is_dir() && third.is_dir());
+    for dir in [&first, &second, &third] {
+        trees.remove(&request(), dir);
+    }
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
 fn a_worktree_git_refuses_is_unavailable() {
     let runner = Arc::new(ScriptedRunner::new());
     runner.on(|_| true, CommandResult::new(128, "", "fatal"));
@@ -73,7 +121,7 @@ fn a_failing_test_reproduces_but_a_compile_error_or_no_test_is_broken() {
     assert_eq!(
         classify(test, Verdict::Fail, Some(101), output),
         TestRun::Failed {
-            tail: super::super::failure_evidence(test)
+            tail: super::super::failure_evidence(test, output)
         }
     );
     assert_eq!(

@@ -30,6 +30,7 @@ pub struct ClusterRemote {
     organization_of: Organizations,
     machines: Machines,
     runner: Arc<dyn Runner>,
+    logs: Logs,
 }
 
 pub const OUTSIDE: (&str, &str) = (
@@ -120,13 +121,36 @@ pub fn package_name(manifest: &str) -> Option<String> {
     None
 }
 
+pub type Logs = Arc<dyn Fn(&[String], &str) -> Option<String> + Send + Sync>;
+
+pub fn no_logs() -> Logs {
+    Arc::new(|_, _| None)
+}
+
+pub fn evidence_of(test: &str, package: &str, result: &str, log: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(log).ok()?;
+    let field = |name: &str| value.get(name).and_then(Value::as_str);
+    (field("test") == Some(test)
+        && field("package") == Some(package)
+        && field("kind") == Some("cargo")
+        && field("step") == Some(CheckKind::ReproMain.as_str())
+        && field("result") == Some(result))
+    .then(|| field("output").unwrap_or_default().to_string())
+}
+
 pub fn outcome_of(
     test: &str,
+    package: &str,
     machine: &str,
     result: Result<ChecksResult, BuildFailure>,
+    logs: &Logs,
 ) -> Option<(TestRun, String)> {
-    let (result, node) = match result {
-        Ok(ChecksResult::Completed { result, node, .. }) => (result, node),
+    let (result, node, outputs) = match result {
+        Ok(ChecksResult::Completed {
+            result,
+            node,
+            outputs,
+        }) => (result, node, outputs),
         Ok(ChecksResult::Lost | ChecksResult::NoMachine) => return None,
         Err(_) => return Some((TestRun::Broken, machine.to_string())),
     };
@@ -137,13 +161,19 @@ pub fn outcome_of(
     else {
         return Some((TestRun::Broken, node));
     };
+    let evidence = |status: &str| {
+        logs(&outputs, &step.log).and_then(|log| evidence_of(test, package, status, &log))
+    };
     let outcome = match step.result {
-        CheckResult::Fail => TestRun::Failed {
-            tail: super::failure_evidence(test),
+        CheckResult::Fail => match evidence("fail") {
+            Some(output) => TestRun::Failed {
+                tail: super::failure_evidence(test, &output),
+            },
+            None => TestRun::Broken,
         },
-        CheckResult::Pass => TestRun::Passed,
+        CheckResult::Pass if evidence("pass").is_some() => TestRun::Passed,
         CheckResult::Timeout => TestRun::TimedOut,
-        CheckResult::Skip => TestRun::Broken,
+        CheckResult::Pass | CheckResult::Skip => TestRun::Broken,
     };
     Some((outcome, node))
 }
@@ -162,7 +192,13 @@ impl ClusterRemote {
             organization_of,
             machines,
             runner,
+            logs: no_logs(),
         }
+    }
+
+    pub fn with_logs(mut self, logs: Logs) -> ClusterRemote {
+        self.logs = logs;
+        self
     }
 
     fn marked(&self, organization: &str, machine: &str) -> bool {
@@ -294,6 +330,7 @@ impl ReproRemote for ClusterRemote {
         };
         outcome_of(
             &test_name(request.number),
+            &package,
             machine,
             self.checks.check_until(
                 CheckRequest {
@@ -306,6 +343,7 @@ impl ReproRemote for ClusterRemote {
                 },
                 cancel,
             ),
+            &self.logs,
         )
     }
 }

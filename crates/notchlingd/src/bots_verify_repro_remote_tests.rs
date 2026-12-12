@@ -101,7 +101,12 @@ fn rig(answer: Result<ChecksResult, BuildFailure>, online: bool) -> Rig {
         organizations,
         machines,
         git.clone(),
-    );
+    )
+    .with_logs(Arc::new(|ids, name| {
+        (name == "repro_main.log")
+            .then(|| ids.first().cloned())
+            .flatten()
+    }));
     Rig {
         dir,
         git,
@@ -133,12 +138,18 @@ fn completed(result: CheckResult, log: &str) -> Result<ChecksResult, BuildFailur
                 name: CheckKind::ReproMain.as_str().into(),
                 result,
                 ms: 10,
-                log: log.into(),
+                log: "repro_main.log".into(),
             }],
             repro: None,
         },
-        outputs: Vec::new(),
+        outputs: vec![log.to_string()],
     })
+}
+
+const PANIC: &str = "thread 'repro_issue_7' panicked at tests/repro_issue_7.rs:2:5:\nassertion `left == right` failed\n  left: 1\n right: 2";
+
+fn log(result: &str, test: &str, package: &str, output: &str) -> String {
+    json!({"test": test, "package": package, "kind": "cargo", "step": "repro_main", "result": result, "output": output}).to_string()
 }
 
 fn files() -> Vec<String> {
@@ -167,7 +178,14 @@ fn a_machine_not_marked_in_the_projects_organization_is_refused() {
 
 #[test]
 fn the_test_commit_goes_through_the_cluster_dispatch_as_a_repro_main_check() {
-    let r = rig(completed(CheckResult::Fail, "assertion failed"), true);
+    let output = format!("running 1 test\n---- repro_issue_7 stdout ----\n{PANIC}\nnote: run with RUST_BACKTRACE=1\n");
+    let r = rig(
+        completed(
+            CheckResult::Fail,
+            &log("fail", "repro_issue_7", "widget-core", &output),
+        ),
+        true,
+    );
     let got = r.remote.run(
         "m1",
         r.dir.path(),
@@ -179,7 +197,7 @@ fn the_test_commit_goes_through_the_cluster_dispatch_as_a_repro_main_check() {
         got,
         Some((
             TestRun::Failed {
-                tail: super::super::failure_evidence(&test_name(request("p").number))
+                tail: super::super::failure_evidence(&test_name(request("p").number), &output)
             },
             "m1".to_string()
         ))
@@ -207,7 +225,13 @@ fn the_test_commit_goes_through_the_cluster_dispatch_as_a_repro_main_check() {
 
 #[test]
 fn results_map_to_test_runs_and_a_lost_machine_falls_back() {
-    let pass = rig(completed(CheckResult::Pass, ""), true);
+    let pass = rig(
+        completed(
+            CheckResult::Pass,
+            &log("pass", "repro_issue_7", "widget-core", ""),
+        ),
+        true,
+    );
     let ran = pass.remote.run(
         "m1",
         pass.dir.path(),
@@ -262,4 +286,62 @@ fn the_package_name_comes_from_the_package_table() {
     let text = "[workspace]\nname = \"no\"\n[package]\nedition = \"2021\"\nname = \"yes\"\n";
     assert_eq!(package_name(text), Some("yes".into()));
     assert_eq!(package_name("[workspace]\nmembers = []\n"), None);
+}
+
+#[test]
+fn a_remote_result_counts_only_with_its_own_tests_log() {
+    let good = log("fail", "repro_issue_7", "widget-core", PANIC);
+    let evidence = evidence_of("repro_issue_7", "widget-core", "fail", &good).unwrap();
+    let kept = super::super::failure_evidence("repro_issue_7", &evidence);
+    assert!(kept.contains("left == right"), "{kept}");
+    assert!(notchling_engine::bots::verify_trust::failed_in_assertion(
+        &kept
+    ));
+    for (result, log) in [
+        (
+            CheckResult::Fail,
+            "test repro_issue_7 ... FAILED".to_string(),
+        ),
+        (
+            CheckResult::Fail,
+            log("fail", "repro_issue_8", "widget-core", PANIC),
+        ),
+        (
+            CheckResult::Fail,
+            log("fail", "repro_issue_7", "other", PANIC),
+        ),
+        (
+            CheckResult::Fail,
+            log("pass", "repro_issue_7", "widget-core", PANIC),
+        ),
+        (
+            CheckResult::Pass,
+            log("fail", "repro_issue_7", "widget-core", ""),
+        ),
+    ] {
+        let r = rig(completed(result, &log), true);
+        let ran = r.remote.run(
+            "m1",
+            r.dir.path(),
+            &request("p"),
+            &files(),
+            &CancelToken::new(),
+        );
+        assert_eq!(ran, Some((TestRun::Broken, "m1".to_string())));
+    }
+}
+
+#[test]
+fn printed_text_before_the_tests_own_panic_is_not_evidence() {
+    let output = format!("assertion failed: fake\nleft: 1 right: 2\n{PANIC}");
+    let kept = super::super::failure_evidence("repro_issue_7", &output);
+    assert!(!kept.contains("fake"));
+    let member = PANIC.replace("tests/", "crates/widget/tests/");
+    assert!(super::super::failure_evidence("repro_issue_7", &member).contains("left == right"));
+    let elsewhere = PANIC.replace("tests/", "src/");
+    assert!(!super::super::failure_evidence("repro_issue_7", &elsewhere).contains("left == right"));
+    let printed_only = super::super::failure_evidence("repro_issue_7", "assertion failed: fake");
+    assert!(!notchling_engine::bots::verify_trust::failed_in_assertion(
+        &printed_only
+    ));
 }

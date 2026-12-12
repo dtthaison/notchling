@@ -195,19 +195,36 @@ pub fn recipes(
 fn repro_remote(
     store: &Arc<BotStore>,
     checks: Option<&Arc<NodeChecks>>,
+    data_dir: &std::path::Path,
 ) -> Arc<dyn crate::bots_verify_repro::ReproRemote> {
     use crate::bots_verify_repro::remote::{organization_from_bots, ClusterRemote};
     let Some(checks) = checks else {
         return Arc::new(crate::bots_verify_repro::NoRemote);
     };
     let fleet = checks.clone();
-    Arc::new(ClusterRemote::new(
-        store.clone(),
-        checks.clone(),
-        organization_from_bots(store.clone()),
-        Arc::new(move |organization| fleet.machines(organization)),
-        Arc::new(ProcessRunner),
-    ))
+    let outputs = OutputStore::new(data_dir);
+    let rows = store.clone();
+    let logs: crate::bots_verify_repro::remote::Logs = Arc::new(move |ids, name| {
+        ids.iter().find_map(|id| {
+            let n = notchling_engine::bots::outputs::parse_id(id)?;
+            let row = rows.output(n).ok()??;
+            if row.name.as_deref() != Some(name) {
+                return None;
+            }
+            let bytes = outputs.read(&row.sha).ok()?;
+            Some(String::from_utf8_lossy(&bytes).into_owned())
+        })
+    });
+    Arc::new(
+        ClusterRemote::new(
+            store.clone(),
+            checks.clone(),
+            organization_from_bots(store.clone()),
+            Arc::new(move |organization| fleet.machines(organization)),
+            Arc::new(ProcessRunner),
+        )
+        .with_logs(logs),
+    )
 }
 
 fn build_verifier(
@@ -238,7 +255,7 @@ fn build_verifier(
             work.join("scratch"),
             fence,
         )),
-        repro_remote(store, checks),
+        repro_remote(store, checks, &layout.data_dir),
     );
     let reproducer = crate::bots_verify_repro::caps::CappedReproducer::new(
         Arc::new(reproducer),

@@ -107,8 +107,39 @@ pub struct MacReproducer {
     write_budget: Duration,
 }
 
-fn failure_evidence(test: &str) -> String {
-    serde_json::json!({"test":test, "result":"fail"}).to_string()
+const EVIDENCE_LINES: usize = 40;
+
+pub fn failure_evidence(test: &str, output: &str) -> String {
+    let panic = format!("thread '{test}' panicked at ");
+    let file = format!("tests/{test}.rs");
+    let own = |line: &str| {
+        line.strip_prefix(&panic)
+            .and_then(|rest| rest.split_once(':'))
+            .is_some_and(|(path, _)| {
+                path == file
+                    || path
+                        .strip_suffix(&file)
+                        .is_some_and(|dir| dir.ends_with('/'))
+            })
+    };
+    let lines: Vec<&str> = output.lines().collect();
+    let failure = lines
+        .iter()
+        .rposition(|line| own(line))
+        .map(|start| {
+            lines[start..]
+                .iter()
+                .take_while(|line| {
+                    !line.trim().is_empty() && !line.starts_with("note: ") && **line != "failures:"
+                })
+                .take(EVIDENCE_LINES)
+                .copied()
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default();
+    serde_json::json!({"test": test, "result": "fail", "failure": kept_output(&failure)})
+        .to_string()
 }
 
 pub fn test_name(number: u64) -> String {
