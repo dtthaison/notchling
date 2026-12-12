@@ -27,6 +27,7 @@ TEST_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,239}\Z")
 MAX_FILE = 2 * 1024 * 1024
 MAX_OUTPUT = MAX_FILE - 1024
 MAX_TIMEOUT = 3600
+MAX_EVIDENCE = 64 * 1024
 
 
 class Refused(Exception):
@@ -223,8 +224,11 @@ class Check:
     def step(self, name, status, output, start):
         log = name + ".log"
         if name.startswith("repro_"):
-            identity = self.manifest["test"]["filter"]
-            output = json.dumps({"test": identity, "result": status, "step": name}, separators=(",", ":")).encode()
+            test = self.manifest["test"]
+            tail = output[-MAX_EVIDENCE:].decode("utf-8", "replace")
+            output = json.dumps({"test": test["filter"], "package": test["package"], "kind": test["kind"],
+                                 "result": status, "step": name, "output": tail},
+                                separators=(",", ":")).encode()
         put(self.out, log, output[:MAX_OUTPUT].decode("utf-8", "replace").encode()[:MAX_OUTPUT]
             .decode("utf-8", "ignore").encode())
         self.steps.append({"name": name, "result": status,

@@ -117,16 +117,20 @@ class FenceTests(unittest.TestCase):
         args = runner.fenced(["cargo"], "darwin", lambda path: True)
         self.assertIn("(deny default)", " ".join(args))
 
-    def test_repro_evidence_has_no_raw_output(self):
+    def test_repro_evidence_names_its_test_and_keeps_only_the_tail(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             fd = os.open(root, os.O_RDONLY)
             try:
-                check = runner.Check("job", root, fd, {"timeoutS": 1, "test": {"filter": "repro_issue_7"}}, root, root, root, None)
-                check.step("repro_main", "fail", b"private-output", 0)
-                evidence = (root / "repro_main.log").read_text()
-                self.assertNotIn("private-output", evidence)
-                self.assertEqual(json.loads(evidence)["result"], "fail")
+                test = {"filter": "repro_issue_7", "package": "widget", "kind": "cargo"}
+                check = runner.Check("job", root, fd, {"timeoutS": 1, "test": test}, root, root, root, None)
+                check.step("repro_main", "fail", b"x" * runner.MAX_EVIDENCE + b"panicked", 0)
+                evidence = json.loads((root / "repro_main.log").read_text())
+                self.assertEqual((evidence["test"], evidence["package"], evidence["kind"]),
+                                 ("repro_issue_7", "widget", "cargo"))
+                self.assertEqual((evidence["step"], evidence["result"]), ("repro_main", "fail"))
+                self.assertTrue(evidence["output"].endswith("panicked"))
+                self.assertEqual(len(evidence["output"]), runner.MAX_EVIDENCE)
             finally:
                 os.close(fd)
 
