@@ -26,11 +26,19 @@ fn drawn<'a>(cx: &'a mut TestAppContext, view: &str) -> &'a mut VisualTestContex
         .iter()
         .find(|v| v.name == view)
         .unwrap_or_else(|| panic!("{view}"));
+    drawn_at(cx, view, spec.size.0)
+}
+
+fn drawn_at<'a>(cx: &'a mut TestAppContext, view: &str, width: f32) -> &'a mut VisualTestContext {
+    let spec = VIEWS
+        .iter()
+        .find(|v| v.name == view)
+        .unwrap_or_else(|| panic!("{view}"));
     let name = view.to_owned();
     let (_, cx) = cx.add_window_view(move |_, cx| {
         Host(build_render(&name, cx).unwrap_or_else(|| panic!("{name} is not a render")))
     });
-    cx.simulate_resize(size(px(spec.size.0), px(spec.size.1)));
+    cx.simulate_resize(size(px(width), px(spec.size.1)));
     cx.update(|window, cx| {
         window.draw(cx).clear();
     });
@@ -152,15 +160,13 @@ fn the_client_buttons_stay_inside_their_card_beside_long_notes(cx: &mut TestAppC
 #[gpui::test]
 fn the_mcp_buttons_stay_inside_their_card_at_every_width(cx: &mut TestAppContext) {
     for width in [620.0, 480.0, 360.0] {
-        let name = "settings-agents-notchling";
-        let (_, vcx) = cx.add_window_view(move |_, cx| {
-            Host(build_render(name, cx).unwrap_or_else(|| panic!("{name} is not a render")))
-        });
-        vcx.simulate_resize(size(px(width), px(1100.0)));
-        vcx.update(|window, cx| {
-            window.draw(cx).clear();
-        });
+        let vcx = drawn_at(cx, "settings-agents-notchling", width);
         let card = found(vcx, "mcp-card");
+        assert!(
+            card.right() <= px(width),
+            "at {width}: the card ends at {:?}",
+            card.right()
+        );
         for part in ["mcp-add", "mcp-import", "mcp-claude-add"] {
             let bounds = found(vcx, part);
             assert!(
