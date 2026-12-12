@@ -22,6 +22,10 @@ struct Rig {
 const START: i64 = 1_800_000_000_000;
 
 fn rig(dir: &std::path::Path) -> Rig {
+    rig_with(dir, true)
+}
+
+fn rig_with(dir: &std::path::Path, bind: bool) -> Rig {
     let clock = Arc::new(AtomicI64::new(START));
     let read = clock.clone();
     let (spawn, _) = held();
@@ -36,7 +40,9 @@ fn rig(dir: &std::path::Path) -> Rig {
         .expect("install");
     ops.bind_who(Arc::new(|_| Some(PERSONAL_ID.to_string())));
     let sent = Arc::new(Fake(AtomicUsize::new(0)));
-    ops.bind_sender(sent.clone());
+    if bind {
+        ops.bind_sender(sent.clone());
+    }
     Rig { ops, clock, sent }
 }
 
@@ -71,6 +77,10 @@ fn mail(run: &str) -> Value {
         "writer": "claude-sonnet",
         "payload": {"kind": "mail", "to": ["ann@example.com"], "subject": "Hi", "body": "At 3."},
     })
+}
+
+fn sha(out: &Value) -> Value {
+    out["action"]["payloadSha256"].clone()
 }
 
 fn propose(r: &Rig, caller: &Caller, args: &Value) -> Value {
@@ -137,12 +147,21 @@ fn an_allowed_card_sends_once_and_a_replay_sends_nothing() {
     assert_eq!(out["action"]["state"], "pending");
     assert_eq!(out["action"]["payload"]["subject"], "Hi");
     let id = out["action"]["id"].as_str().expect("id").to_string();
-    let decided = r
+    let blind = r
         .ops
         .call(
             &app(),
             ops::BOTS_ACTION_DECIDE,
             &json!({"bot": "assistant", "id": id, "answer": "allow_once"}),
+        )
+        .expect_err("no sha");
+    assert_eq!(reason(&blind), Some("stale"));
+    let decided = r
+        .ops
+        .call(
+            &app(),
+            ops::BOTS_ACTION_DECIDE,
+            &json!({"bot": "assistant", "id": id, "answer": "allow_once", "expectedSha256": sha(&out)}),
         )
         .expect("decide");
     assert_eq!(decided["action"]["state"], "sent");
@@ -154,7 +173,7 @@ fn an_allowed_card_sends_once_and_a_replay_sends_nothing() {
         .call(
             &app(),
             ops::BOTS_ACTION_DECIDE,
-            &json!({"bot": "assistant", "id": id, "answer": "allow_once"}),
+            &json!({"bot": "assistant", "id": id, "answer": "allow_once", "expectedSha256": sha(&out)}),
         )
         .expect_err("closed");
     assert_eq!(reason(&twice), Some("not_open"));
@@ -234,10 +253,9 @@ fn an_always_grant_sends_the_next_matching_owner_send_without_a_card() {
     let d = root();
     let r = rig(&d.0);
     r.after_shadow();
-    let id = propose(&r, &app(), &mail("run-1"))["action"]["id"]
-        .as_str()
-        .expect("id")
-        .to_string();
+    let first = propose(&r, &app(), &mail("run-1"));
+    let seen = sha(&first);
+    let id = first["action"]["id"].as_str().expect("id").to_string();
     let too_long = r
         .ops
         .call(
@@ -252,7 +270,7 @@ fn an_always_grant_sends_the_next_matching_owner_send_without_a_card() {
         .call(
             &app(),
             ops::BOTS_ACTION_DECIDE,
-            &json!({"bot": "assistant", "id": id, "answer": "always", "target": "*@example.com", "days": 7}),
+            &json!({"bot": "assistant", "id": id, "answer": "always", "target": "*@example.com", "days": 7, "expectedSha256": seen}),
         )
         .expect("always");
     let grant = decided["grant"]["id"].as_str().expect("grant").to_string();
@@ -288,6 +306,7 @@ fn a_judge_of_the_writers_family_is_dropped_and_never_approves() {
             family: "x".into(),
             issues: 2,
             notes: vec![],
+            payload_sha256: a.payload_sha256.clone(),
         })
     }));
     let routine = |run: &str| {
@@ -323,7 +342,14 @@ fn the_phone_answers_a_card_but_never_sets_a_standing_grant() {
     let d = root();
     let r = rig(&d.0);
     r.after_shadow();
-    let id = propose(&r, &app(), &mail("run-phone"))["action"]["id"].clone();
+    let card = propose(&r, &app(), &mail("run-phone"));
+    let id = card["action"]["id"].clone();
+    let chat = crate::bridge_bots::call(
+        Some(&r.ops),
+        "bots.actionDecide",
+        &json!({"bot": "assistant", "actionId": id, "answer": "allow_chat", "expectedSha256": sha(&card)}),
+    );
+    assert!(chat.is_err());
     let always = crate::bridge_bots::call(
         Some(&r.ops),
         "bots.actionDecide",
@@ -339,7 +365,7 @@ fn the_phone_answers_a_card_but_never_sets_a_standing_grant() {
     let once = crate::bridge_bots::call(
         Some(&r.ops),
         "bots.actionDecide",
-        &json!({"bot": "assistant", "actionId": id, "answer": "allow_once"}),
+        &json!({"bot": "assistant", "actionId": id, "answer": "allow_once", "expectedSha256": sha(&card)}),
     )
     .expect("allow once");
     assert_eq!(once["action"]["state"], "sent");
@@ -456,11 +482,11 @@ mod through_broker {
         (ops, clock)
     }
 
-    fn decide_once(ops: &PersonalOps, id: &Value) -> Value {
+    fn decide_once(ops: &PersonalOps, card: &Value) -> Value {
         ops.call(
             &app(),
             ops::BOTS_ACTION_DECIDE,
-            &json!({"bot": "assistant", "id": id, "answer": "allow_once"}),
+            &json!({"bot": "assistant", "id": card["action"]["id"], "answer": "allow_once", "expectedSha256": sha(card)}),
         )
         .expect("decide")
     }
@@ -473,7 +499,7 @@ mod through_broker {
         m["tool"] = json!("outbox.send_mail");
         let card = propose_with(&ops, &m);
         assert_eq!(card["action"]["state"], "pending");
-        let sent = decide_once(&ops, &card["action"]["id"]);
+        let sent = decide_once(&ops, &card);
         assert_eq!(sent["action"]["state"], "sent", "{sent}");
         let again = propose_with(&ops, &m);
         assert_eq!(again["replayed"], true);
@@ -481,13 +507,175 @@ mod through_broker {
         let mut g = mail("run-gmail");
         g["tool"] = json!("gmail.send_email");
         let card = propose_with(&ops, &g);
-        let failed = decide_once(&ops, &card["action"]["id"]);
+        let failed = decide_once(&ops, &card);
         assert_eq!(failed["action"]["state"], "failed");
         assert_eq!(failed["action"]["why"], "connector_read_only");
+    }
+
+    #[test]
+    fn a_declared_class_below_the_connectors_class_is_refused() {
+        let d = root();
+        let (ops, _clock) = ops(&d.0, broker(&d.0.join("broker")));
+        let mut m = mail("run-low");
+        m["tool"] = json!("outbox.send_mail");
+        m["class"] = json!("draft");
+        let e = ops
+            .call(&agent_caller(), ops::BOTS_ACTION_PROPOSE, &m)
+            .expect_err("low");
+        assert_eq!(reason(&e), Some("class_too_low"));
+    }
+
+    #[test]
+    fn the_broker_card_stands_only_for_a_recorded_answer() {
+        use crate::bots_action_sender::BrokerSender;
+        use notchling_engine::bots::personal::action_ledger::{ledger_path, Ledger, Sender};
+        let d = root();
+        let b = broker(&d.0.join("broker"));
+        let (ops, _clock) = ops(&d.0, b.clone());
+        let mut m = mail("run-raw");
+        m["tool"] = json!("outbox.send_mail");
+        let card = propose_with(&ops, &m);
+        let id = card["action"]["id"].as_str().expect("id");
+        let l = Ledger::open(ledger_path(&d.0, PERSONAL_ID, "assistant")).expect("ledger");
+        let raw = l.get(id).expect("action");
+        let sender = BrokerSender {
+            broker: b,
+            organization: PERSONAL_ID.to_string(),
+            bot: "assistant".to_string(),
+        };
+        assert_eq!(sender.send(&raw).err().as_deref(), Some("needs_card"));
     }
 
     fn propose_with(ops: &PersonalOps, args: &Value) -> Value {
         ops.call(&app(), ops::BOTS_ACTION_PROPOSE, args)
             .expect("propose")
     }
+}
+
+#[test]
+fn reading_the_actions_writes_nothing() {
+    use notchling_engine::bots::personal::action_ledger::{ledger_path, Ledger};
+    let d = root();
+    let r = rig(&d.0);
+    r.after_shadow();
+    propose(&r, &app(), &mail("run-1"));
+    let rows = || {
+        Ledger::open(ledger_path(&d.0, PERSONAL_ID, "assistant"))
+            .expect("ledger")
+            .rows()
+            .len()
+    };
+    let before = rows();
+    r.clock.fetch_add(CARD_TIMEOUT_MS, Ordering::SeqCst);
+    let listed = r
+        .ops
+        .call(
+            &agent_caller(),
+            ops::BOTS_ACTIONS,
+            &json!({"bot": "assistant"}),
+        )
+        .expect("list");
+    assert_eq!(listed["actions"][0]["state"], "draft");
+    assert_eq!(rows(), before);
+}
+
+#[test]
+fn an_agent_cannot_lower_the_class_of_a_send() {
+    let d = root();
+    let r = rig(&d.0);
+    r.after_shadow();
+    let mut m = mail("run-1");
+    m["class"] = json!("draft");
+    let e = r
+        .ops
+        .call(&agent_caller(), ops::BOTS_ACTION_PROPOSE, &m)
+        .expect_err("low");
+    assert_eq!(reason(&e), Some("class_too_low"));
+    assert_eq!(r.sends(), 0);
+}
+
+#[test]
+fn a_send_cut_off_by_a_restart_becomes_failed_unknown_with_an_inbox_row() {
+    use notchling_engine::bots::personal::action_ledger::{begin, ledger_path, Ledger};
+    let d = root();
+    let r = rig(&d.0);
+    r.after_shadow();
+    let told: Arc<std::sync::Mutex<Vec<crate::bots_personal_ops::runner::BotNotice>>> =
+        Arc::default();
+    let sink = told.clone();
+    r.ops
+        .bind_notify(Arc::new(move |n| sink.lock().expect("told").push(n)));
+    let card = propose(&r, &app(), &mail("run-1"));
+    let id = card["action"]["id"].as_str().expect("id").to_string();
+    let mut l = Ledger::open(ledger_path(&d.0, PERSONAL_ID, "assistant")).expect("ledger");
+    let a = l.get(&id).expect("action");
+    begin(&mut l, a, START).expect("begin");
+    told.lock().expect("told").clear();
+    assert_eq!(r.ops.recover_actions(START + 9 * DAY_MS), 1);
+    let rows = told.lock().expect("told");
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0]
+        .id
+        .starts_with(crate::bots_personal_ops::ACTION_NOTICE));
+    drop(rows);
+    let listed = r
+        .ops
+        .call(&app(), ops::BOTS_ACTIONS, &json!({"bot": "assistant"}))
+        .expect("list");
+    assert_eq!(listed["actions"][0]["state"], "failed");
+    assert_eq!(listed["actions"][0]["why"], "unknown");
+    let retried = r
+        .ops
+        .call(
+            &app(),
+            ops::BOTS_ACTION_DECIDE,
+            &json!({"bot": "assistant", "id": id, "answer": "retry", "expectedSha256": sha(&card)}),
+        )
+        .expect("retry");
+    assert_eq!(retried["action"]["state"], "sent");
+    assert_eq!(r.sends(), 1);
+}
+
+struct Peeking {
+    ops: std::sync::OnceLock<Arc<PersonalOps>>,
+    free: AtomicUsize,
+}
+
+impl Sender for Peeking {
+    fn send(&self, _a: &Action) -> Result<String, String> {
+        let me = self.ops.get().cloned().ok_or("no ops")?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(
+                me.call(&app(), ops::BOTS_ACTIONS, &json!({"bot": "assistant"}))
+                    .is_ok(),
+            );
+        });
+        if rx.recv_timeout(std::time::Duration::from_secs(5)) == Ok(true) {
+            self.free.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok("ok".into())
+    }
+}
+
+#[test]
+fn the_send_runs_outside_the_bot_lock() {
+    let d = root();
+    let r = rig_with(&d.0, false);
+    r.after_shadow();
+    let peek = Arc::new(Peeking {
+        ops: std::sync::OnceLock::new(),
+        free: AtomicUsize::new(0),
+    });
+    let _ = peek.ops.set(r.ops.clone());
+    r.ops.bind_sender(peek.clone());
+    let card = propose(&r, &app(), &mail("run-1"));
+    r.ops
+        .call(
+            &app(),
+            ops::BOTS_ACTION_DECIDE,
+            &json!({"bot": "assistant", "id": card["action"]["id"], "answer": "allow_once", "expectedSha256": sha(&card)}),
+        )
+        .expect("decide");
+    assert_eq!(peek.free.load(Ordering::SeqCst), 1);
 }

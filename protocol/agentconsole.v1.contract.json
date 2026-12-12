@@ -5240,6 +5240,9 @@
     "payload": {
      "$ref": "#/$defs/BotActionPayload"
     },
+    "payloadSha256": {
+     "type": "string"
+    },
     "initiator": {
      "type": "string"
     },
@@ -5367,6 +5370,9 @@
     },
     "payload": {
      "$ref": "#/$defs/BotActionPayload"
+    },
+    "expectedSha256": {
+     "type": "string"
     }
    },
    "required": [

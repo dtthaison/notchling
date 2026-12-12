@@ -2994,6 +2994,9 @@ pub struct BotActionCard {
     pub target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payload: Option<BotActionPayload>,
+    /// The hash of the payload shown. Send it back as expectedSha256 with an answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_sha256: Option<String>,
     /// owner, routine, agent, child or outside.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initiator: Option<String>,
@@ -3051,7 +3054,7 @@ pub struct BotsActionsResponseData {
     pub actions: Option<Vec<BotActionCard>>,
 }
 
-/// The owner answers an action card. The phone never sets a standing grant.
+/// The owner answers an action card. The phone answers only allow_once, edit or deny; the Mac refuses allow_chat from the phone, so it never sets a grant.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotsActionDecideRequest {
@@ -3067,6 +3070,9 @@ pub struct BotsActionDecideRequest {
     pub answer: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payload: Option<BotActionPayload>,
+    /// The payloadSha256 of the card the owner read. An allow without it, or with an older one, is refused as stale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_sha256: Option<String>,
 }
 
 /// The action after the answer. An older Mac answers invalid.

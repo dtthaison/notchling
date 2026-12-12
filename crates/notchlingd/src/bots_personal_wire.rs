@@ -306,6 +306,7 @@ pub fn bind_routines(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired
     personal.bind_notify(Arc::new(move |n| {
         inbox.raise(notice_item(&n), None);
     }));
+    personal.recover_actions(crate::acting_ops::now_ms());
     let scheduled = personal.clone();
     wired.awake.bind_scheduled(Box::new(move || {
         scheduled.awake_wanted(crate::acting_ops::now_ms())

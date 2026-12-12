@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use notchling_engine::bots::personal::action_ledger::Sender;
-use notchling_engine::bots::personal::actions::Action;
+use notchling_engine::bots::personal::actions::{self, Action};
 use notchling_engine::bots::personal::secrets::Initiator;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use serde_json::Value;
@@ -29,6 +29,15 @@ pub fn arguments_of(a: &Action) -> Value {
     v
 }
 
+pub fn initiator_of(i: actions::Initiator) -> Initiator {
+    match i {
+        actions::Initiator::Owner => Initiator::Owner,
+        actions::Initiator::Routine => Initiator::Routine,
+        actions::Initiator::Agent | actions::Initiator::Child => Initiator::Agent,
+        actions::Initiator::Outside => Initiator::Event,
+    }
+}
+
 impl Sender for BrokerSender {
     fn send(&self, a: &Action) -> Result<String, String> {
         let (connector, tool) =
@@ -38,10 +47,10 @@ impl Sender for BrokerSender {
             &a.run,
             &self.organization,
             &self.bot,
-            Initiator::Owner,
+            initiator_of(a.initiator),
             granted,
         );
-        ctx.approved = true;
+        ctx.approved = a.decided_at.is_some() || a.grant.is_some();
         let answer = self
             .broker
             .call(&mut ctx, connector, tool, arguments_of(a))

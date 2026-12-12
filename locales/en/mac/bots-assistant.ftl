@@ -351,3 +351,25 @@ bots-assistant-action-judged = { $count ->
 }
 # Line on a routine draft that no other model checked.
 bots-assistant-action-not-judged = Not judged
+# Error when an action id names nothing.
+bots-assistant-action-error-unknown = There is no such action.
+# Error when a card was already answered or sent.
+bots-assistant-action-error-not-open = This action was already answered or sent.
+# Error when a send, delete or spend comes without a plan.
+bots-assistant-action-error-plan = Write a short plan before a send, a delete or a spend.
+# Error when Notchling cannot show the payload, so it denies it.
+bots-assistant-action-error-unreadable = Notchling can't read this payload, so it is denied.
+# Error when the card changed after the owner read it.
+bots-assistant-action-error-stale = This card changed since you read it. Read it again.
+# Error when an answer comes after the card timed out.
+bots-assistant-action-error-expired = This card timed out and stays a draft.
+# Error for any other refusal. $code is a short machine code.
+bots-assistant-action-error-other = That is not possible: { $code }.
+# Error when anyone but the owner in Notchling answers a card.
+bots-assistant-action-error-owner = Only the owner answers an action card, in Notchling.
+# Inbox row title when a send stopped halfway and nobody knows if it went out. $bot is the bot's name, $tool the tool.
+bots-assistant-action-unknown-title = { $bot } may not have sent with { $tool }
+# Inbox row detail for a send that stopped halfway.
+bots-assistant-action-unknown-detail = Check whether it went out, then retry or leave it in the Actions tab.
+# Button on a failed card that tries the send again.
+bots-assistant-action-retry = Retry

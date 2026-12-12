@@ -138,17 +138,17 @@ impl Router {
             put(&mut args, "organization", named(body, "organization")?);
             args.insert("actionId".into(), needed(body, "actionId")?.into());
             let answer = needed(body, "answer")?;
-            if !matches!(
-                answer.as_str(),
-                "allow_once" | "allow_chat" | "edit" | "deny"
-            ) {
+            if !matches!(answer.as_str(), "allow_once" | "edit" | "deny") {
                 return Err(BridgeFailure::invalid(
-                    "answer is allow_once, allow_chat, edit or deny.",
+                    "answer is allow_once, edit or deny.",
                 ));
             }
             args.insert("answer".into(), answer.into());
             if let Some(p) = body.get("payload").filter(|v| v.is_object()) {
                 args.insert("payload".into(), p.clone());
+            }
+            if let Some(sha) = body.get("expectedSha256").filter(|v| v.is_string()) {
+                args.insert("expectedSha256".into(), sha.clone());
             }
             self.backend.work(op, Value::Object(args))
         })();

@@ -10,6 +10,39 @@ pub const DENIALS_IN_A_ROW: usize = 3;
 pub const DENIALS_A_DAY: usize = 20;
 pub const MAX_BODY_CHARS: usize = 100_000;
 pub const MAX_TABLE_ROWS: usize = 200;
+pub const CARD_TABLE_ROWS: usize = 50;
+pub const SHARED_PROVIDERS: &[&str] = &[
+    "gmail.com",
+    "googlemail.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "msn.com",
+    "icloud.com",
+    "me.com",
+    "mac.com",
+    "yahoo.com",
+    "ymail.com",
+    "aol.com",
+    "proton.me",
+    "protonmail.com",
+    "pm.me",
+    "gmx.com",
+    "gmx.net",
+    "mail.com",
+    "zoho.com",
+    "yandex.com",
+    "yandex.ru",
+    "qq.com",
+    "163.com",
+    "126.com",
+    "fastmail.com",
+    "hey.com",
+    "tutanota.com",
+];
+const SECOND_LEVEL: &[&str] = &[
+    "co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go",
+];
 pub const MAX_TABLE_COLUMNS: usize = 12;
 pub const MAX_RECIPIENTS: usize = 50;
 pub const MAX_PLAN_CHARS: usize = 2_000;
@@ -72,6 +105,30 @@ impl Class {
 
     pub fn grantable(self) -> bool {
         !matches!(self, Class::Destroy | Class::Spend)
+    }
+
+    pub fn rank(self) -> u8 {
+        match self {
+            Class::Read | Class::ReadPrivate | Class::ReadUntrusted => 0,
+            Class::WriteOwn | Class::Draft | Class::Generate => 1,
+            Class::Send => 2,
+            Class::Destroy | Class::Spend => 3,
+        }
+    }
+
+    pub fn of_tool(class: super::connectors::ToolClass) -> Class {
+        use super::connectors::ToolClass as T;
+        match class {
+            T::Read => Class::Read,
+            T::ReadPrivate => Class::ReadPrivate,
+            T::ReadUntrusted => Class::ReadUntrusted,
+            T::WriteOwn => Class::WriteOwn,
+            T::Draft => Class::Draft,
+            T::Send => Class::Send,
+            T::Destroy => Class::Destroy,
+            T::Generate => Class::Generate,
+            T::Spend => Class::Spend,
+        }
     }
 
     pub fn grant_days(self) -> i64 {
@@ -144,8 +201,6 @@ pub enum Payload {
         cc: Vec<String>,
         subject: String,
         body: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        thread: Option<String>,
     },
     Table {
         columns: Vec<String>,
@@ -189,6 +244,42 @@ impl Payload {
             Payload::Text { text } => {
                 !text.trim().is_empty() && text.chars().count() <= MAX_BODY_CHARS
             }
+        }
+    }
+
+    pub fn fits_card(&self) -> bool {
+        match self {
+            Payload::Table { rows, .. } => rows.len() <= CARD_TABLE_ROWS,
+            _ => true,
+        }
+    }
+
+    pub fn names_target(&self, target: &str) -> bool {
+        let t = target.trim().to_lowercase();
+        if t.is_empty() || t.contains(',') || t.contains(';') {
+            return false;
+        }
+        match self {
+            Payload::Mail { to, .. } => to.iter().any(|a| a.trim().to_lowercase() == t),
+            _ => true,
+        }
+    }
+
+    pub fn same_frame(&self, other: &Payload) -> bool {
+        match (self, other) {
+            (
+                Payload::Mail {
+                    to, cc, subject, ..
+                },
+                Payload::Mail {
+                    to: to2,
+                    cc: cc2,
+                    subject: subject2,
+                    ..
+                },
+            ) => to == to2 && cc == cc2 && subject == subject2,
+            (Payload::Text { .. }, Payload::Text { .. }) => true,
+            _ => false,
         }
     }
 
@@ -269,6 +360,8 @@ pub struct Verdict {
     pub issues: u32,
     #[serde(default)]
     pub notes: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub payload_sha256: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -310,6 +403,12 @@ pub struct Action {
     pub answer: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub receipt: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attempt: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -335,6 +434,7 @@ impl Grant {
         tool: &str,
         class: Class,
         target: &str,
+        recipients: &[String],
         chat: Option<&str>,
         now: i64,
     ) -> bool {
@@ -347,6 +447,9 @@ impl Grant {
                 (Some(_), None) => false,
             }
             && pattern_matches(&self.target, target)
+            && recipients
+                .iter()
+                .all(|r| pattern_matches(&self.target, r.trim()))
     }
 }
 
@@ -362,6 +465,14 @@ pub enum ActionError {
     Past,
     NotOpen,
     Unknown,
+    ClassTooLow,
+    Stale,
+    Expired,
+    EditScope,
+    NoChat,
+    TooBig,
+    RateLimited,
+    Full,
     Io(String),
 }
 
@@ -378,6 +489,14 @@ impl ActionError {
             ActionError::Past => "grant_past",
             ActionError::NotOpen => "not_open",
             ActionError::Unknown => "no_such_action",
+            ActionError::ClassTooLow => "class_too_low",
+            ActionError::Stale => "stale",
+            ActionError::Expired => "expired",
+            ActionError::EditScope => "edit_scope",
+            ActionError::NoChat => "no_chat",
+            ActionError::TooBig => "too_big_for_card",
+            ActionError::RateLimited => "rate_limited",
+            ActionError::Full => "ledger_full",
             ActionError::Io(_) => "io",
         }
     }
@@ -410,10 +529,54 @@ pub fn pattern_matches(pattern: &str, target: &str) -> bool {
     pi == p.len()
 }
 
+pub fn shared_provider(domain: &str) -> bool {
+    let d = domain.trim().trim_end_matches('.').to_lowercase();
+    SHARED_PROVIDERS.iter().any(|p| d == *p)
+}
+
+pub fn registrable(domain: &str) -> bool {
+    let d = domain.trim().to_lowercase();
+    let labels: Vec<&str> = d.split('.').collect();
+    let label_ok = |l: &&str| {
+        !l.is_empty()
+            && l.len() <= 63
+            && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+    };
+    if labels.len() < 2 || !labels.iter().all(label_ok) {
+        return false;
+    }
+    let tld = labels[labels.len() - 1];
+    if tld.len() < 2 || !tld.chars().all(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    let second = labels[labels.len() - 2];
+    !(tld.len() == 2 && SECOND_LEVEL.contains(&second) && labels.len() < 3)
+}
+
 pub fn narrow(pattern: &str) -> bool {
-    let fixed: String = pattern.chars().filter(|c| *c != '*').collect();
-    let fixed = fixed.trim_matches(|c: char| c == '@' || c == '.' || c.is_whitespace());
-    fixed.chars().count() >= 3
+    let p = pattern.trim();
+    if !p.contains('*') {
+        let fixed = p.trim_matches(|c: char| c == '@' || c == '.' || c.is_whitespace());
+        return fixed.chars().count() >= 3;
+    }
+    if let Some((_, domain)) = p.rsplit_once('@') {
+        return !domain.contains('*') && registrable(domain) && !shared_provider(domain);
+    }
+    let fixed: String = p.chars().filter(|c| *c != '*').collect();
+    let fixed = fixed.trim_matches(|c: char| c == '.' || c == '/' || c.is_whitespace());
+    !p.starts_with('*') && fixed.chars().count() >= 3
+}
+
+pub fn suggest_pattern(target: &str) -> String {
+    let t = target.trim();
+    match t.rsplit_once('@') {
+        Some((_, domain)) if registrable(domain) && !shared_provider(domain) => {
+            format!("*@{}", domain.to_lowercase())
+        }
+        _ => t.to_string(),
+    }
 }
 
 pub fn new_grant(
@@ -486,6 +649,13 @@ pub fn route(ask: &Ask) -> Route {
     if !ask.payload.readable() {
         return Route::Deny("unreadable");
     }
+    match route_readable(ask) {
+        Route::Card | Route::Draft(_) if !ask.payload.fits_card() => Route::Deny("too_big"),
+        r => r,
+    }
+}
+
+fn route_readable(ask: &Ask) -> Route {
     match ask.class {
         Class::Read
         | Class::ReadPrivate
@@ -507,14 +677,20 @@ pub fn route(ask: &Ask) -> Route {
             if ask.level == Level::Watch {
                 return Route::Draft("shadow");
             }
-            if ask.tainted && ask.private {
+            if ask.tainted {
                 return Route::Card;
             }
-            match ask
-                .grants
-                .iter()
-                .find(|g| g.covers(ask.tool, ask.class, ask.target, ask.chat, ask.now))
-            {
+            let recipients = ask.payload.recipients();
+            match ask.grants.iter().find(|g| {
+                g.covers(
+                    ask.tool,
+                    ask.class,
+                    ask.target,
+                    &recipients,
+                    ask.chat,
+                    ask.now,
+                )
+            }) {
                 Some(g) => Route::RunGranted(g.id.clone()),
                 None => Route::Card,
             }
@@ -532,26 +708,36 @@ pub fn plan_ok(class: Class, plan: &str) -> Result<(), ActionError> {
     Ok(())
 }
 
+const FAMILIES: &[(&str, &str)] = &[
+    ("claude", "anthropic"),
+    ("opus", "anthropic"),
+    ("sonnet", "anthropic"),
+    ("haiku", "anthropic"),
+    ("fable", "anthropic"),
+    ("gpt", "openai"),
+    ("codex", "openai"),
+    ("o1", "openai"),
+    ("o3", "openai"),
+    ("o4", "openai"),
+    ("gemini", "google"),
+    ("gemma", "google"),
+    ("deepseek", "deepseek"),
+    ("qwen", "qwen"),
+    ("llama", "meta"),
+    ("mistral", "mistral"),
+    ("codestral", "mistral"),
+];
+
 pub fn family_of(model: &str) -> Option<&'static str> {
-    let m = model.to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| m.contains(w));
-    if has(&["claude", "opus", "sonnet", "haiku", "fable", "anthropic"]) {
-        Some("anthropic")
-    } else if has(&["codex", "gpt", "openai", "o3", "o4"]) {
-        Some("openai")
-    } else if has(&["agy", "gemini", "gemma", "google", "antigravity"]) {
-        Some("google")
-    } else if has(&["qwen"]) {
-        Some("qwen")
-    } else if has(&["llama"]) {
-        Some("meta")
-    } else if has(&["mistral"]) {
-        Some("mistral")
-    } else if has(&["deepseek"]) {
-        Some("deepseek")
-    } else {
-        None
-    }
+    let m = model.trim().to_lowercase();
+    let m = m.rsplit('/').next().unwrap_or("");
+    FAMILIES
+        .iter()
+        .find(|(prefix, _)| {
+            m.strip_prefix(prefix)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '.', ':', '_']))
+        })
+        .map(|(_, family)| *family)
 }
 
 pub fn pick_judge(writer: &str, pool: &[String]) -> Option<String> {

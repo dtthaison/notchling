@@ -17,6 +17,7 @@
             "team@example.com"
           ]
         },
+        "payloadSha256": "0000000000000000000000000000000000000000000000000000000000000001",
         "plan": "Send the notes to the team.",
         "private": false,
         "state": "pending",
@@ -43,6 +44,7 @@
             ]
           ]
         },
+        "payloadSha256": "0000000000000000000000000000000000000000000000000000000000000002",
         "plan": "Label the morning mail.",
         "private": false,
         "state": "draft",

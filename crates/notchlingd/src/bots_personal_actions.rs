@@ -3,6 +3,7 @@ use std::sync::Arc;
 use notchling_engine::bots::personal::action_ledger::{
     self as ledger, grants_path, ledger_path, Answer, Grants, Ledger, NoConnector, Proposal, Sender,
 };
+use notchling_engine::bots::personal::actions::State;
 use notchling_engine::bots::personal::actions::{
     family_of, wants_judge, Action, ActionError, Class, Grant, Initiator, Payload, Verdict, DAY_MS,
 };
@@ -18,7 +19,7 @@ use crate::bots_ops::{bad, text_of};
 pub type Judge = Arc<dyn Fn(&Action) -> Option<Verdict> + Send + Sync>;
 
 const PROPOSE_USAGE: &str = "bots.action.propose takes {\"bot\": text, \"run\": text, \"tool\": text, \"class\": text, \"target\": text, \"payload\": {\"kind\": \"mail\"|\"table\"|\"text\", ...}, \"plan\": text (for send, destroy, spend), \"chat\": text?, \"tainted\": bool?, \"private\": bool?, \"writer\": model?, \"organization\": text?}";
-const DECIDE_USAGE: &str = "bots.action.decide takes {\"bot\": text, \"id\": action id, \"answer\": \"allow_once\"|\"allow_chat\"|\"always\"|\"edit\"|\"deny\", \"payload\": {..} for edit, \"target\": pattern and \"days\": 1-14 for always, \"organization\": text?}";
+const DECIDE_USAGE: &str = "bots.action.decide takes {\"bot\": text, \"id\": action id, \"answer\": \"allow_once\"|\"allow_chat\"|\"always\"|\"edit\"|\"deny\"|\"retry\", \"expectedSha256\": the payloadSha256 you read (every allow and retry), \"payload\": {..} for edit (body or text only), \"target\": pattern and \"days\": 1-14 for always, \"organization\": text?}";
 const REVOKE_USAGE: &str =
     "bots.action.grant.revoke takes {\"bot\": text, \"id\": grant id, \"organization\": text?}";
 const MAX_RUN_CHARS: usize = 128;
@@ -34,20 +35,18 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
 }
 
 fn action_refused(e: &ActionError) -> ApiError {
-    match e {
-        ActionError::Io(m) => ApiError::internal(m.clone()),
-        ActionError::Unknown => bad("There is no such action.").with_reason(e.code()),
-        ActionError::NotOpen => {
-            bad("This action was already answered or sent.").with_reason(e.code())
-        }
-        ActionError::PlanNeeded => {
-            bad("Write a short plan before a send, a delete or a spend.").with_reason(e.code())
-        }
-        ActionError::Unreadable => {
-            bad("Notchling can't read this payload, so it is denied.").with_reason(e.code())
-        }
-        _ => bad(&format!("That is not possible: {}.", e.code())).with_reason(e.code()),
-    }
+    use notchling_locale::bots as words;
+    let text = match e {
+        ActionError::Io(m) => return ApiError::internal(m.clone()),
+        ActionError::Unknown => words::assistant_action_error_unknown().to_string(),
+        ActionError::NotOpen => words::assistant_action_error_not_open().to_string(),
+        ActionError::PlanNeeded => words::assistant_action_error_plan().to_string(),
+        ActionError::Unreadable => words::assistant_action_error_unreadable().to_string(),
+        ActionError::Stale => words::assistant_action_error_stale().to_string(),
+        ActionError::Expired => words::assistant_action_error_expired().to_string(),
+        _ => words::assistant_action_error_other(e.code()),
+    };
+    bad(&text).with_reason(e.code())
 }
 
 fn id_of(prefix: &str, seed: &str, now: i64) -> String {
@@ -140,6 +139,37 @@ impl PersonalOps {
         let _ = self.judge.set(judge);
     }
 
+    fn floor(&self, tool: &str) -> Class {
+        let found = crate::bots_action_sender::split_tool(tool).and_then(|(c, t)| {
+            let broker = self.broker.get()?;
+            Some(Class::of_tool(broker.connector(c)?.class(t)))
+        });
+        found.unwrap_or(Class::Send)
+    }
+
+    fn marks(&self, home: &BotHome) -> (bool, bool) {
+        match self.broker.get() {
+            Some(b) => {
+                let m = b.turn_marks(home.organization(), home.bot());
+                (m.tainted, m.private)
+            }
+            None => (false, false),
+        }
+    }
+
+    fn send_outside(
+        &self,
+        home: &BotHome,
+        sender: &Arc<dyn Sender>,
+        a: Action,
+    ) -> Result<Action, ApiError> {
+        let result = sender.send(&a);
+        let lock = self.lock_of(home)?;
+        let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
+        let (mut l, _) = self.stores(home)?;
+        ledger::finish(&mut l, a, result, (self.now)()).map_err(|e| action_refused(&e))
+    }
+
     fn sender(&self, home: &BotHome) -> Arc<dyn Sender> {
         if let Some(s) = self.sender.get() {
             return s.clone();
@@ -196,18 +226,16 @@ impl PersonalOps {
         let pending = args.get("pending").and_then(Value::as_bool) == Some(true);
         let lock = self.lock_of(&home)?;
         let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-        let (mut l, g) = self.stores(&home)?;
+        let (l, g) = self.stores(&home)?;
         let now = (self.now)();
-        for a in l.expire(now).map_err(|e| action_refused(&e))? {
-            self.journal_step(&home, &a, "timed_out");
-        }
         let actions: Vec<Value> = l
             .current()
-            .iter()
+            .into_iter()
             .rev()
-            .filter(|a| !pending || a.state.open())
+            .map(|a| as_seen(a, now))
+            .filter(|a| !pending || a.state.open() || lost(a))
             .take(200)
-            .map(|a| action_json(a, owner))
+            .map(|a| action_json(&a, owner))
             .collect();
         let grants: Vec<Value> = g.live(now).iter().map(grant_json).collect();
         Ok(json!({"bot": home.bot(), "actions": actions, "grants": grants}))
@@ -239,6 +267,7 @@ impl PersonalOps {
             Initiator::Agent
         };
         let flag = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let (tainted, private) = self.marks(&home);
         let now = (self.now)();
         let p = Proposal {
             id: id_of(
@@ -252,21 +281,28 @@ impl PersonalOps {
             target: target.to_string(),
             payload,
             initiator,
-            tainted: flag("tainted"),
-            private: flag("private"),
+            tainted: tainted || flag("tainted"),
+            private: private || flag("private"),
             chat: text_of(args, "chat").map(str::to_string),
             plan: text_of(args, "plan").unwrap_or("").to_string(),
             writer: text_of(args, "writer").unwrap_or("").to_string(),
             installed_at: st.installed_at,
+            floor: self.floor(tool),
         };
         let sender = self.sender(&home);
-        let (mut action, replayed) = {
+        let begun = {
             let lock = self.lock_of(&home)?;
             let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
             let (mut l, g) = self.stores(&home)?;
-            ledger::propose(&mut l, &g, sender.as_ref(), p, now).map_err(|e| action_refused(&e))?
+            ledger::propose_begin(&mut l, &g, p, now).map_err(|e| action_refused(&e))?
         };
-        if !replayed && wants_judge(&action) {
+        let replayed = begun.replayed;
+        let mut action = if begun.send {
+            self.send_outside(&home, &sender, begun.action)?
+        } else {
+            begun.action
+        };
+        if !replayed && wants_judge(&action) && !action.private {
             let verdict = self
                 .judge
                 .get()
@@ -311,9 +347,11 @@ impl PersonalOps {
         }
         let (home, _) = self.open(caller, args)?;
         let id = text_of(args, "id").ok_or_else(|| bad(DECIDE_USAGE))?;
+        let seen = text_of(args, "expectedSha256").map(str::to_string);
         let now = (self.now)();
         let answer = match text_of(args, "answer").unwrap_or("") {
             "allow_once" => Answer::AllowOnce,
+            "retry" => Answer::Retry,
             "allow_chat" => Answer::AllowChat,
             "deny" => Answer::Deny,
             "edit" => Answer::Edit {
@@ -338,15 +376,20 @@ impl PersonalOps {
             _ => return Err(bad(DECIDE_USAGE)),
         };
         let sender = self.sender(&home);
-        let decided = {
+        let mut decided = {
             let lock = self.lock_of(&home)?;
             let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
             let (mut l, mut g) = self.stores(&home)?;
-            l.expire(now).map_err(|e| action_refused(&e))?;
+            for a in l.expire(now).map_err(|e| action_refused(&e))? {
+                self.journal_step(&home, &a, "timed_out");
+            }
             let grant_id = id_of("grant", id, now);
-            ledger::decide(&mut l, &mut g, sender.as_ref(), id, answer, &grant_id, now)
+            ledger::decide_begin(&mut l, &mut g, id, answer, seen.as_deref(), &grant_id, now)
                 .map_err(|e| action_refused(&e))?
         };
+        if decided.send {
+            decided.action = self.send_outside(&home, &sender, decided.action)?;
+        }
         self.journal_step(&home, &decided.action, decided.action.state.as_str());
         let mut paused = false;
         if decided.pause {
@@ -375,6 +418,46 @@ impl PersonalOps {
         let (_, mut g) = self.stores(&home)?;
         let gone = g.revoke(id).map_err(|e| action_refused(&e))?;
         Ok(json!({"revoked": gone.as_ref().map(grant_json)}))
+    }
+
+    pub fn recover_actions(&self, now: i64) -> usize {
+        let Ok(all) = personal::list(&self.store, &self.data) else {
+            return 0;
+        };
+        let mut n = 0;
+        for (home, _) in &all.bots {
+            let stuck = {
+                let Ok(lock) = self.lock_of(home) else {
+                    continue;
+                };
+                let Ok(_held) = lock.lock() else {
+                    continue;
+                };
+                let Ok((mut l, _)) = self.stores(home) else {
+                    continue;
+                };
+                l.recover(now).unwrap_or_default()
+            };
+            for a in stuck {
+                self.journal_step(home, &a, "unknown");
+                self.tell(super::runner::BotNotice {
+                    id: format!(
+                        "{ACTION_NOTICE}{}/{}:{}",
+                        home.organization(),
+                        home.bot(),
+                        a.id
+                    ),
+                    title: notchling_locale::bots::assistant_action_unknown_title(
+                        home.bot(),
+                        &a.tool,
+                    ),
+                    detail: notchling_locale::bots::assistant_action_unknown_detail().to_string(),
+                    at: now,
+                });
+                n += 1;
+            }
+        }
+        n
     }
 
     pub fn actions_sweep(&self, now: i64) -> usize {
@@ -407,6 +490,19 @@ impl crate::bots_loop::Sweep for ActionSweep {
     fn sweep(&self, now_ms: i64) {
         let _ = self.0.actions_sweep(now_ms);
     }
+}
+
+fn lost(a: &Action) -> bool {
+    a.state == State::Failed && a.why == "unknown"
+}
+
+fn as_seen(mut a: Action, now: i64) -> Action {
+    if a.state == State::Pending && a.expires.is_some_and(|e| e <= now) {
+        a.state = State::Draft;
+        a.why = "timed_out".into();
+        a.expires = None;
+    }
+    a
 }
 
 fn different_family(writer: &str, judge: &str) -> bool {

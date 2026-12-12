@@ -5772,6 +5772,10 @@
         "payload": {
           "$ref": "#/$defs/BotActionPayload"
         },
+        "payloadSha256": {
+          "type": "string",
+          "description": "The hash of the payload shown. Send it back as expectedSha256 with an answer."
+        },
         "initiator": {
           "type": "string",
           "description": "owner, routine, agent, child or outside."
@@ -5878,7 +5882,7 @@
     },
     "BotsActionDecideRequest": {
       "type": "object",
-      "description": "The owner answers an action card. The phone never sets a standing grant.",
+      "description": "The owner answers an action card. The phone answers only allow_once, edit or deny; the Mac refuses allow_chat from the phone, so it never sets a grant.",
       "properties": {
         "id": {
           "$ref": "#/$defs/Id"
@@ -5909,6 +5913,10 @@
         },
         "payload": {
           "$ref": "#/$defs/BotActionPayload"
+        },
+        "expectedSha256": {
+          "type": "string",
+          "description": "The payloadSha256 of the card the owner read. An allow without it, or with an older one, is refused as stale."
         }
       },
       "required": [

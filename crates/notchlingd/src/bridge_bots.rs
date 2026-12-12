@@ -61,9 +61,9 @@ pub fn call(
         }
         "bots.actionDecide" => {
             let answer = args["answer"].as_str().unwrap_or("");
-            if !matches!(answer, "allow_once" | "allow_chat" | "edit" | "deny") {
+            if !matches!(answer, "allow_once" | "edit" | "deny") {
                 return Err(BridgeFailure::invalid(
-                    "answer is allow_once, allow_chat, edit or deny.",
+                    "answer is allow_once, edit or deny.",
                 ));
             }
             let mut a = scoped(args);
@@ -71,6 +71,9 @@ pub fn call(
             a["answer"] = json!(answer);
             if let Some(p) = args.get("payload").filter(|v| v.is_object()) {
                 a["payload"] = p.clone();
+            }
+            if let Some(sha) = args.get("expectedSha256").filter(|v| v.is_string()) {
+                a["expectedSha256"] = sha.clone();
             }
             let got = run(personal, ops::BOTS_ACTION_DECIDE, &a)?;
             Ok(json!({"action": action_card(&got["action"]), "paused": got["paused"]}))
@@ -181,6 +184,7 @@ fn action_card(a: &Value) -> Value {
         ("class", "actionClass"),
         ("target", "target"),
         ("payload", "payload"),
+        ("payloadSha256", "payloadSha256"),
         ("initiator", "initiator"),
         ("tainted", "tainted"),
         ("private", "private"),
