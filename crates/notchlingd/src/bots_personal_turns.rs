@@ -121,6 +121,7 @@ fn run_turn(
         resume: resume.as_deref(),
         config_hash: &turn.config_hash,
         pick: turn.pick.as_ref(),
+        owner: turn.initiator.is_none(),
     };
     let mut run = match spawner.start(&req) {
         Ok(r) => r,

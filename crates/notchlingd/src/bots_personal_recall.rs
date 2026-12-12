@@ -54,7 +54,7 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         ops::BOTS_MEMORY_REBUILD | ops::BOTS_MEMORY_NOTES_SET | ops::BOTS_MEMORY_FORGET => {
             Some(OpSpec::AGENT_ACTS)
         }
-        _ => super::media_ops::spec(op),
+        _ => super::secrets_ops::spec(op).or_else(|| super::media_ops::spec(op)),
     }
 }
 
@@ -143,6 +143,17 @@ impl PersonalOps {
         runs
     }
 
+    pub fn taint_live_runs(&self, organization: &str, bot: &str) {
+        let Ok(home) = BotHome::new(&self.data, organization, bot) else {
+            return;
+        };
+        let r = Recall::new(&home);
+        let marks = [notchling_engine::bots::personal::episodes::MARK_TAINTED.to_string()];
+        for run in self.live_runs(&home) {
+            let _ = r.note_read(&run, &marks, (self.now)());
+        }
+    }
+
     pub(super) fn begin_routine_run(&self, home: &BotHome, run: &str) {
         let _ = Recall::new(home).begin_run(run, &self.recall_state.boot);
     }
@@ -172,6 +183,7 @@ impl PersonalOps {
             ops::BOTS_MEMORY_NOTES => self.notes(caller, args),
             ops::BOTS_MEMORY_NOTES_SET => self.notes_set(caller, args),
             ops::BOTS_MEMORY_FORGET => self.memory_forget(caller, args),
+            _ if super::secrets_ops::spec(op).is_some() => self.call_secrets(caller, op, args),
             _ => self.call_media(caller, op, args),
         }
     }

@@ -230,6 +230,32 @@ impl InboxPanelView {
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_part(&card_id, &part_id, cx)))
     }
 
+    fn owner_only_row(
+        &self,
+        card: &ConsentCard,
+        on: bool,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let card_id = card.id.clone();
+        div()
+            .id(SharedString::from(format!("consent-owner-only-{card_id}")))
+            .cursor_pointer()
+            .flex()
+            .items_start()
+            .gap(px(SPACE[1]))
+            .child(tick_box(on, a))
+            .child(label(
+                t::consent::bots_secret_owner_only(),
+                TypeRole::Body,
+                Ink::Text,
+                a,
+            ))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.toggle_part(&card_id, super::consent_family::OWNER_ONLY, cx)
+            }))
+    }
+
     fn admin_vault_event(
         &mut self,
         card: &str,
@@ -336,6 +362,10 @@ impl InboxPanelView {
                 list = list.child(self.part_row(card, part, a, cx));
             }
             block = block.child(list);
+            any = true;
+        }
+        if let Some(on) = card.owner_only {
+            block = block.child(self.owner_only_row(card, on, a, cx));
             any = true;
         }
         if apply.admin {

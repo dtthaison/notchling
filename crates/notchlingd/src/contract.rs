@@ -195,6 +195,8 @@ pub const VALUE_FLAGS: &[&str] = &[
     "--state",
     "--when",
     "--prefix",
+    "--entry",
+    "--connector",
 ];
 
 pub fn wants_json(args: &[String]) -> bool {

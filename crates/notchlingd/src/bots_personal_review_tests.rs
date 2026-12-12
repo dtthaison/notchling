@@ -326,3 +326,18 @@ fn the_search_cap_holds_across_a_daemon_restart() {
     assert_eq!(reason(&refused), Some("cap_searches"));
     assert_eq!(Recall::new(&home).searches("t1"), recall::MAX_SEARCHES);
 }
+
+#[test]
+fn a_gateway_run_that_reads_outside_text_marks_the_live_run_for_its_episode() {
+    let r = root();
+    let ops = mine(&r.0);
+    let home = home_of(&r.0);
+    ops.begin_routine_run(&home, "routine-mail-1");
+    assert!(Recall::new(&home)
+        .read_marks(&["routine-mail-1"])
+        .is_empty());
+    ops.taint_live_runs(home.organization(), home.bot());
+    let marks = ops.end_routine_run(&home, "routine-mail-1");
+    assert_eq!(marks, vec![MARK_TAINTED.to_string()]);
+    ops.taint_live_runs(home.organization(), "no-such-bot");
+}

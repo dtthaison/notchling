@@ -69,6 +69,7 @@ pub struct PersonalOps {
     skill_home: OnceLock<PathBuf>,
     notify: OnceLock<runner::Notify>,
     fetched: OnceLock<runner::Fetched>,
+    broker: OnceLock<Arc<crate::bots_broker::Broker>>,
     recall_state: recall_ops::RecallState,
 }
 
@@ -151,6 +152,7 @@ impl PersonalOps {
             skill_home: OnceLock::new(),
             notify: OnceLock::new(),
             fetched: OnceLock::new(),
+            broker: OnceLock::new(),
             recall_state: recall_ops::RecallState::default(),
         })
     }
@@ -440,6 +442,7 @@ impl PersonalOps {
         let lock = self.lock_named(&org, bot)?;
         let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
         personal::remove_broken(&self.store, &self.data, &org, bot).map_err(|e| refused(&e))?;
+        self.forget_secrets(&org, bot);
         Ok(json!({"removed": true, "bot": bot, "organization": org}))
     }
 
@@ -888,7 +891,7 @@ impl OpGroup for PersonalOps {
         Ok(if caller.tier == Tier::App {
             out
         } else {
-            masked(out)
+            more::masked(out)
         })
     }
 }
@@ -904,6 +907,7 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_PERSONAL_INSTALL
             || op == ops::BOTS_ROUTINE_SET
             || op == ops::BOTS_MEMORY_EPISODE_FORGET
+            || op == ops::BOTS_SECRET_SHARE
             || op == ops::BOTS_MEMORY_FORGET
             || op == ops::BOTS_MEMORY_NOTES_SET
             || op == ops::BOTS_MEDIA_REMOVE
@@ -923,24 +927,6 @@ impl Cited for PersonalOps {
     }
 }
 
-fn masked(v: Value) -> Value {
-    match v {
-        Value::Array(a) => Value::Array(a.into_iter().map(masked).collect()),
-        Value::Object(o) => Value::Object(
-            o.into_iter()
-                .map(|(k, v)| match v {
-                    Value::String(s) if matches!(k.as_str(), "text" | "reply" | "reason") => {
-                        let s = crate::search_redact::mask(&s);
-                        (k, Value::String(s))
-                    }
-                    v => (k, masked(v)),
-                })
-                .collect(),
-        ),
-        other => other,
-    }
-}
-
 #[path = "bots_personal_media.rs"]
 mod media_ops;
 #[path = "bots_personal_more.rs"]
@@ -955,6 +941,9 @@ pub mod runner;
 
 #[path = "bots_personal_turns.rs"]
 mod turns;
+
+#[path = "bots_personal_secrets.rs"]
+mod secrets_ops;
 
 #[cfg(test)]
 #[path = "bots_personal_ops_tests.rs"]

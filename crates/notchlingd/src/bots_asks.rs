@@ -5,7 +5,7 @@ use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
 use notchling_engine::bots::templates;
 use notchling_engine::bridge::net::crypto::sha256_hex;
-use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
+use notchling_engine::consent::{BotChangeAction, Consent, BOT_CHANGE};
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller};
 use serde_json::{json, Map, Value};
@@ -209,6 +209,19 @@ impl BotsOps {
     }
 }
 
+fn narrowed(op: &str, stored: &Consent, given: &Value) -> Value {
+    let key = "ownerTurnsOnly";
+    let mut out = given.clone();
+    let was = stored.change["apply"]["args"].get(key);
+    if op == ops::BOTS_SECRET_SHARE
+        && given.get(key) == Some(&json!(true))
+        && was == Some(&json!(false))
+    {
+        out[key] = json!(false);
+    }
+    out
+}
+
 pub(crate) fn take_card(
     consent: &ConsentOps,
     caller: &Caller,
@@ -226,7 +239,9 @@ pub(crate) fn take_card(
     let stored = consent
         .get_row(&id)
         .map_err(|_| forbidden("That request is gone.", "needs_consent"))?;
-    if stored.kind != BOT_CHANGE || stored.change["apply"] != json!({"op": op, "args": given}) {
+    if stored.kind != BOT_CHANGE
+        || stored.change["apply"] != json!({"op": op, "args": narrowed(op, &stored, &given)})
+    {
         return Err(forbidden(
             "That request is for something else.",
             "needs_consent",

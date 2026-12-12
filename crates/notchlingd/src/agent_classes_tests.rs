@@ -165,6 +165,10 @@ const READS: &[&str] = &[
     ops::WORK_OUTPUTS,
     ops::OUTPUTS_LIST,
     ops::OUTPUTS_GET,
+    ops::BOTS_SECRET_LIST,
+    ops::VAULT_USES,
+    ops::BOTS_CONNECTOR_TOOLS,
+    ops::BOTS_CONNECTOR_CALL,
 ];
 
 const ACTS: &[&str] = &[
@@ -284,6 +288,9 @@ const ACTS: &[&str] = &[
     ops::WORK_OUTPUT_ADD,
     ops::OUTPUTS_PIN,
     ops::OUTPUTS_REMOVE,
+    ops::BOTS_SECRET_SHARE_REQUEST,
+    ops::BOTS_SECRET_REVOKE,
+    ops::BOTS_SECRET_REQUEST,
 ];
 
 const HOOKS: &[&str] = &[

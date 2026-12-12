@@ -12,6 +12,7 @@ mod mac_bots_merge;
 mod mac_bots_publish;
 mod mac_bots_review;
 mod mac_bots_room;
+mod mac_bots_secrets;
 mod mac_bots_verify;
 mod mac_bots_work;
 mod mac_chat;
@@ -61,6 +62,7 @@ pub mod words {
         pub use super::super::mac_bots_publish::words::bots::*;
         pub use super::super::mac_bots_review::words::bots::*;
         pub use super::super::mac_bots_room::words::bots::*;
+        pub use super::super::mac_bots_secrets::words::bots::*;
         pub use super::super::mac_bots_verify::words::bots::*;
         pub use super::super::mac_bots_work::words::bots::*;
     }
@@ -115,6 +117,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_bots_publish::MODULE,
         mac_bots_review::MODULE,
         mac_bots_room::MODULE,
+        mac_bots_secrets::MODULE,
         mac_bots_verify::MODULE,
         mac_bots_work::MODULE,
         mac_chat::MODULE,

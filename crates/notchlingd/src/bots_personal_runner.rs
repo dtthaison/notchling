@@ -113,6 +113,7 @@ fn run_once(
         resume: None,
         config_hash: hash,
         pick,
+        owner: false,
     };
     let fired = AtomicBool::new(false);
     let (done, wait) = mpsc::channel::<()>();

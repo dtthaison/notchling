@@ -200,6 +200,28 @@
    ],
    "additionalProperties": true
   },
+  "SessionBot": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "avatar": {
+     "type": "string"
+    },
+    "colour": {
+     "type": "string"
+    },
+    "paused": {
+     "type": "boolean",
+     "default": false
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "additionalProperties": true
+  },
   "SessionGate": {
    "type": "object",
    "properties": {
@@ -391,6 +413,9 @@
     },
     "folderGone": {
      "type": "boolean"
+    },
+    "bot": {
+     "$ref": "#/$defs/SessionBot"
     },
     "gate": {
      "$ref": "#/$defs/SessionGate"
@@ -3062,6 +3087,21 @@
     },
     {
      "$ref": "#/$defs/OutputGetRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsStopAllRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsMemoryRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsJournalRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsSecretsRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsSecretsRevokeRequest"
     }
    ]
   },
@@ -4378,6 +4418,430 @@
     }
    },
    "required": [],
+   "additionalProperties": true
+  },
+  "BotsStopAllRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.stopAll"
+    },
+    "key": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op"
+   ],
+   "additionalProperties": true
+  },
+  "BotsStopAllResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "stopped": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "stopped"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotMemoryEntry": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "text": {
+     "type": "string"
+    },
+    "core": {
+     "type": "boolean"
+    },
+    "at": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "id",
+    "text"
+   ],
+   "additionalProperties": true
+  },
+  "BotEpisode": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "when": {
+     "type": "integer"
+    },
+    "ended": {
+     "type": "integer"
+    },
+    "turns": {
+     "type": "integer"
+    },
+    "marks": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "pinned": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "id",
+    "when"
+   ],
+   "additionalProperties": true
+  },
+  "BotsMemoryRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.memory"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "BotsMemoryResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "bot": {
+       "type": "string"
+      },
+      "entries": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/BotMemoryEntry"
+       }
+      },
+      "episodes": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/BotEpisode"
+       }
+      }
+     },
+     "required": [
+      "bot",
+      "entries",
+      "episodes"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotJournalStep": {
+   "type": "object",
+   "properties": {
+    "at": {
+     "type": "integer"
+    },
+    "run": {
+     "type": "string"
+    },
+    "trigger": {
+     "type": "string"
+    },
+    "step": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "at",
+    "step"
+   ],
+   "additionalProperties": true
+  },
+  "BotsJournalRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.journal"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "day": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "BotsJournalResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "bot": {
+       "type": "string"
+      },
+      "day": {
+       "type": "string"
+      },
+      "days": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "steps": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/BotJournalStep"
+       }
+      }
+     },
+     "required": [
+      "bot",
+      "day",
+      "steps"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotSecretRule": {
+   "type": "object",
+   "properties": {
+    "entry": {
+     "type": "string"
+    },
+    "connector": {
+     "type": "string"
+    },
+    "owner": {
+     "type": "string"
+    },
+    "until": {
+     "type": "number"
+    },
+    "lastUse": {
+     "type": "number"
+    },
+    "usesThisWeek": {
+     "type": "integer",
+     "default": 0
+    },
+    "ownerTurnsOnly": {
+     "type": "boolean",
+     "default": false
+    },
+    "tainted": {
+     "type": "boolean",
+     "default": false
+    }
+   },
+   "required": [
+    "entry",
+    "connector"
+   ],
+   "additionalProperties": true
+  },
+  "BotsSecretsRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.secrets"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "BotsSecretsResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "bot": {
+       "type": "string"
+      },
+      "rules": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/BotSecretRule"
+       }
+      },
+      "owned": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "bot",
+      "rules"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotsSecretsRevokeRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.secrets.revoke"
+    },
+    "bot": {
+     "type": "string"
+    },
+    "entry": {
+     "type": "string"
+    },
+    "organization": {
+     "type": "string"
+    },
+    "key": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "bot"
+   ],
+   "additionalProperties": true
+  },
+  "BotsSecretsRevokeResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "revoked": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "revoked"
+     ],
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
    "additionalProperties": true
   }
  }

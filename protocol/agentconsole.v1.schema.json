@@ -3437,6 +3437,12 @@
           "$ref": "#/$defs/BotsJournalRequest"
         },
         {
+          "$ref": "#/$defs/BotsSecretsRequest"
+        },
+        {
+          "$ref": "#/$defs/BotsSecretsRevokeRequest"
+        },
+        {
           "$ref": "#/$defs/MediaListRequest"
         },
         {
@@ -5165,6 +5171,186 @@
             "bot",
             "day",
             "steps"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "BotSecretRule": {
+      "type": "object",
+      "description": "One Vault entry a personal bot may use through one connector. Never a value.",
+      "properties": {
+        "entry": {
+          "type": "string",
+          "description": "The Vault entry's name."
+        },
+        "connector": {
+          "type": "string",
+          "description": "notion or gmail."
+        },
+        "owner": {
+          "type": "string",
+          "description": "personal, bot (the bot owns it) or organization."
+        },
+        "until": {
+          "type": "number",
+          "description": "When the use ends, ms since the epoch. Left out when it lasts until revoked."
+        },
+        "lastUse": {
+          "type": "number",
+          "description": "The last use, ms since the epoch."
+        },
+        "usesThisWeek": {
+          "type": "integer",
+          "default": 0
+        },
+        "ownerTurnsOnly": {
+          "type": "boolean",
+          "default": false,
+          "description": "Only in turns the owner started."
+        },
+        "tainted": {
+          "type": "boolean",
+          "default": false,
+          "description": "A run that read outside text used it."
+        }
+      },
+      "required": [
+        "entry",
+        "connector"
+      ],
+      "additionalProperties": true
+    },
+    "BotsSecretsRequest": {
+      "type": "object",
+      "description": "The Vault entries a personal bot may use, with who owns each and how it was used. Read only.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "bots.secrets"
+        },
+        "bot": {
+          "type": "string",
+          "description": "The personal bot's name."
+        },
+        "organization": {
+          "type": "string",
+          "description": "The bot's organization; Personal when left out."
+        }
+      },
+      "required": [
+        "op",
+        "bot"
+      ],
+      "additionalProperties": true
+    },
+    "BotsSecretsResponse": {
+      "type": "object",
+      "description": "The bot's secret rules. An older Mac answers invalid.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "bot": {
+              "type": "string"
+            },
+            "rules": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BotSecretRule"
+              }
+            },
+            "owned": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Entries the bot owns."
+            }
+          },
+          "required": [
+            "bot",
+            "rules"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "BotsSecretsRevokeRequest": {
+      "type": "object",
+      "description": "Ends a personal bot's use of one Vault entry, or of all of them when entry is left out, and stops its connectors. Needs only the bridge, like bots.stopAll; written to remote-log.jsonl.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "bots.secrets.revoke"
+        },
+        "bot": {
+          "type": "string",
+          "description": "The personal bot's name."
+        },
+        "entry": {
+          "type": "string",
+          "description": "The Vault entry; all of the bot's entries when left out."
+        },
+        "organization": {
+          "type": "string",
+          "description": "The bot's organization; Personal when left out."
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "bot"
+      ],
+      "additionalProperties": true
+    },
+    "BotsSecretsRevokeResponse": {
+      "type": "object",
+      "description": "How many uses ended. An older Mac answers invalid.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "revoked": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "revoked"
           ],
           "additionalProperties": true
         }

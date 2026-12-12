@@ -1,5 +1,8 @@
 use crate::commands::{acts, app, read, row, waits, with_switch, Row, ACT_EXITS, READ_EXITS};
 
+#[path = "commands_bots_secrets.rs"]
+pub mod secrets;
+
 pub const ROWS: &[Row] = &[
     row(
         "bot list",

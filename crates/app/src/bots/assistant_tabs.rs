@@ -48,7 +48,9 @@ impl AssistantView {
             Tab::Conversation => self.conversation(page, window, a, cx),
             Tab::Soul => self.soul_tab(page, window, a, cx),
             Tab::Memory => self.memory_tab(page, a, cx),
-            Tab::Skills => self.skills_tab(page, a, cx),
+            Tab::Skills => self
+                .skills_tab(page, a, cx)
+                .children(self.secrets_section(a, cx)),
             Tab::Journal => self.journal_tab(page, a, cx),
             Tab::Media => self.media_tab(page, a, cx),
         }
