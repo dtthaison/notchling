@@ -2,6 +2,7 @@ use gpui::{div, prelude::*, px, Context, Div};
 use notchling_kit::metric::{RADIUS_CARD, SPINNER_SMALL};
 use notchling_kit::ui::{card, label, scrollable, spinner};
 use notchling_kit::{Appearance, Ink, TypeRole};
+use notchling_locale::machine as t;
 
 use super::view::MachinesView;
 use crate::sheets::header::close_button;
@@ -13,7 +14,8 @@ impl MachinesView {
         let done = close_button("diff-close", a, cx, |this: &mut Self, _, cx| {
             this.model.diff = None;
             cx.notify();
-        });
+        })
+        .debug_selector(|| "diff-close".into());
         let body = match &diff.text {
             None => div()
                 .id("diff-lines")
@@ -28,7 +30,7 @@ impl MachinesView {
                         .gap(px(8.0))
                         .child(spinner("diff-fetching", SPINNER_SMALL, Ink::Working, a))
                         .child(label(
-                            "Fetching the branch…",
+                            t::browser_fetch_branch(),
                             TypeRole::Body,
                             Ink::TextMuted,
                             a,
@@ -64,7 +66,7 @@ impl MachinesView {
                 }
                 if all.len() > LIMIT {
                     lines = lines.child(label(
-                        &format!("… cut at {LIMIT} lines"),
+                        &t::browser_diff_limit(&LIMIT.to_string()),
                         TypeRole::Meta,
                         Ink::TextMuted,
                         a,
@@ -85,6 +87,8 @@ impl MachinesView {
                 .child(
                     card(a)
                         .w(px(760.0))
+                        .max_w_full()
+                        .max_h_full()
                         .h(px(520.0))
                         .rounded(px(RADIUS_CARD))
                         .flex()
@@ -96,7 +100,7 @@ impl MachinesView {
                                 .items_center()
                                 .child(
                                     label(
-                                        &format!("Diff · {}", diff.title),
+                                        &t::browser_diff_title(&diff.title),
                                         TypeRole::Heading,
                                         Ink::Text,
                                         a,

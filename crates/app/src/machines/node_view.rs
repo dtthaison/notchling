@@ -1,7 +1,8 @@
+use super::browse_view::button;
 use gpui::{div, prelude::*, px, Context, Div, SharedString};
 use notchling_engine::machines::registry::Machine;
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, label};
+use notchling_kit::ui::label;
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
@@ -74,15 +75,21 @@ impl MachinesView {
             }))
         });
         let mut row = div()
+            .flex_wrap()
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(label("Cluster Node", TypeRole::Label, Ink::Text, a))
+            .child(label(
+                t::machine::browser_cluster_node(),
+                TypeRole::Label,
+                Ink::Text,
+                a,
+            ))
             .child(control);
         if !on {
             let join = button(
                 SharedString::from(format!("join-cluster-{}", machine.name)),
-                "Join Cluster",
+                t::machine::browser_join_cluster(),
                 ButtonKind::Secondary,
                 if enabled {
                     PartState::Rest

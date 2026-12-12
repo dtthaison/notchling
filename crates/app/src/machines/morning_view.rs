@@ -1,10 +1,12 @@
+use super::browse_view::button;
 use gpui::{div, prelude::*, px, Context, Div, SharedString, Stateful};
 use notchling_engine::machines::merge::MergeOutcome;
 use notchling_engine::machines::morning::{MorningItem, MorningKind};
 use notchling_engine::machines::status::{NeedsYouEntry, ReadyEntry, StuckEntry};
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, card, editor_field, icon, label};
+use notchling_kit::ui::{card, editor_field, icon, label};
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
+use notchling_locale::machine as t;
 
 use super::editors::Key;
 use super::view::{busy_line, mono_box, text_line, Confirming, MachinesView, CARD_PADDING};
@@ -44,7 +46,7 @@ impl MachinesView {
         if actions.is_running(&item.id) {
             column = column.child(busy_line(
                 SharedString::from(format!("working-{}", item.id)),
-                "Working…",
+                t::browser_working(),
                 TypeRole::Label,
                 Ink::TextMuted,
                 a,
@@ -78,9 +80,28 @@ impl MachinesView {
         let editor = self.editor(key.clone(), placeholder, false, &text, cx);
         div()
             .id(SharedString::from(format!("note-{item_id}")))
+            .debug_selector(|| format!("note-{item_id}"))
             .flex_1()
             .min_w(px(0.0))
             .child(editor_field(&editor, self.editors.is_focus(&key), a).w_full())
+    }
+
+    pub(super) fn note_block(&self, item: &MorningItem) -> Option<&'static str> {
+        if !self.model.may_act(item) {
+            Some(t::browser_item_unavailable())
+        } else if self
+            .notes
+            .get(&item.id)
+            .is_none_or(|text| text.trim().is_empty())
+        {
+            Some(if item.kind == MorningKind::Ready {
+                t::browser_enter_note()
+            } else {
+                t::browser_enter_answer()
+            })
+        } else {
+            None
+        }
     }
 
     pub(super) fn send_note(&mut self, item_id: &str, cx: &mut Context<Self>) {
@@ -103,13 +124,13 @@ impl MachinesView {
         match item.kind {
             MorningKind::Ready => self.perform(
                 &item,
-                Some("Sent back to the worker"),
+                Some(t::browser_sent_back()),
                 move |acts| acts.send_back(&i, &text),
                 cx,
             ),
             MorningKind::NeedsYou => self.perform(
                 &item,
-                Some("Answered. The worker resumes it on its next tick"),
+                Some(t::browser_answered()),
                 move |acts| acts.answer(&i, &text),
                 cx,
             ),
@@ -140,25 +161,29 @@ impl MachinesView {
             .flex_wrap()
             .gap(px(8.0))
             .child(
-                button(bid("merge"), "Merge", ButtonKind::Primary, state(busy), a).when(
-                    !busy,
-                    |b| {
-                        b.on_click(cx.listener(move |this, _, _, cx| {
-                            let i = i1.clone();
-                            this.perform(
-                                &i1,
-                                Some("Merged, pushed and closed"),
-                                move |acts| acts.merge(&i),
-                                cx,
-                            )
-                        }))
-                    },
-                ),
+                button(
+                    bid("merge"),
+                    t::browser_merge(),
+                    ButtonKind::Primary,
+                    state(busy),
+                    a,
+                )
+                .when(!busy, |b| {
+                    b.on_click(cx.listener(move |this, _, _, cx| {
+                        let i = i1.clone();
+                        this.perform(
+                            &i1,
+                            Some(t::browser_merged()),
+                            move |acts| acts.merge(&i),
+                            cx,
+                        )
+                    }))
+                }),
             )
             .child(
                 button(
                     bid("diff"),
-                    "Diff",
+                    t::browser_diff(),
                     ButtonKind::Secondary,
                     PartState::Rest,
                     a,
@@ -168,7 +193,7 @@ impl MachinesView {
             .child(
                 button(
                     bid("send-back"),
-                    "Send back",
+                    t::browser_send_back(),
                     ButtonKind::Secondary,
                     state(busy),
                     a,
@@ -185,7 +210,14 @@ impl MachinesView {
                 }),
             )
             .child(
-                button(bid("close"), "Close", ButtonKind::Ghost, state(busy), a).when(!busy, |b| {
+                button(
+                    bid("close"),
+                    t::browser_close(),
+                    ButtonKind::Ghost,
+                    state(busy),
+                    a,
+                )
+                .when(!busy, |b| {
                     b.on_click(cx.listener(move |this, _, _, cx| {
                         this.confirming = Some(Confirming::Close(i4.clone()));
                         cx.notify();
@@ -196,7 +228,7 @@ impl MachinesView {
             buttons = buttons.child(
                 button(
                     bid("retry-push"),
-                    "Retry push",
+                    t::browser_retry_push(),
                     ButtonKind::Primary,
                     state(busy),
                     a,
@@ -206,7 +238,7 @@ impl MachinesView {
                         let i = i5.clone();
                         this.perform(
                             &i5,
-                            Some("Pushed and closed"),
+                            Some(t::browser_pushed()),
                             move |acts| acts.retry_push(&i),
                             cx,
                         )
@@ -218,7 +250,7 @@ impl MachinesView {
             buttons = buttons.child(
                 button(
                     bid("undo-merge"),
-                    "Undo merge",
+                    t::browser_undo_merge(),
                     ButtonKind::Secondary,
                     state(busy),
                     a,
@@ -244,26 +276,25 @@ impl MachinesView {
         body = body.child(buttons);
         if self.sending_back.contains(&item.id) {
             let id = item.id.clone();
-            let can_send = !busy
-                && self
-                    .notes
-                    .get(&item.id)
-                    .is_some_and(|t| !t.trim().is_empty());
+            let blocked = self.note_block(item);
             body = body.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(self.note_field(&item.id, "What should the worker change?", a, cx))
+                    .child(self.note_field(&item.id, t::browser_worker_question(), a, cx))
                     .child(
                         button(
                             bid("send"),
-                            "Send",
+                            t::browser_send(),
                             ButtonKind::Primary,
-                            state(!can_send),
+                            state(blocked.is_some()),
                             a,
                         )
-                        .when(can_send, |b| {
+                        .when_some(blocked, |b, why| {
+                            crate::mac::gate::tip_text(b, why.into(), a)
+                        })
+                        .when(blocked.is_none(), |b| {
                             b.on_click(cx.listener(move |this, _, _, cx| this.send_note(&id, cx)))
                         }),
                     ),
@@ -306,7 +337,7 @@ impl MachinesView {
         }
         if let Some(r) = recommend {
             body = body.child(label(
-                &format!("Recommended: {r}"),
+                &t::browser_recommended(r),
                 TypeRole::Label,
                 Ink::AccentText,
                 a,
@@ -329,7 +360,7 @@ impl MachinesView {
                             let (i2, t) = (i.clone(), text.clone());
                             this.perform(
                                 &i,
-                                Some("Answered. The worker resumes it on its next tick"),
+                                Some(t::browser_answered()),
                                 move |acts| acts.answer(&i2, &t),
                                 cx,
                             )
@@ -340,37 +371,36 @@ impl MachinesView {
             body = body.child(options);
         }
         let id = item.id.clone();
-        let can_send = !busy
-            && self
-                .notes
-                .get(&item.id)
-                .is_some_and(|t| !t.trim().is_empty());
+        let blocked = self.note_block(item);
         body = body.child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(self.note_field(&item.id, "Your answer", a, cx))
+                .child(self.note_field(&item.id, t::browser_answer_prompt(), a, cx))
                 .child(
                     button(
                         bid("answer"),
-                        "Answer",
+                        t::browser_answer(),
                         ButtonKind::Primary,
-                        state(!can_send),
+                        state(blocked.is_some()),
                         a,
                     )
-                    .when(can_send, |b| {
+                    .when_some(blocked, |b, why| {
+                        crate::mac::gate::tip_text(b, why.into(), a)
+                    })
+                    .when(blocked.is_none(), |b| {
                         b.on_click(cx.listener(move |this, _, _, cx| this.send_note(&id, cx)))
                     }),
                 ),
         );
         let (i1, i2) = (item.clone(), item.clone());
-        let mut row = div().flex().gap(px(8.0));
+        let mut row = div().flex().flex_wrap().gap(px(8.0));
         if recommend.is_some() {
             row = row.child(
                 button(
                     bid("use-recommended"),
-                    "Use recommended",
+                    t::browser_use_recommended(),
                     ButtonKind::Secondary,
                     state(busy),
                     a,
@@ -380,7 +410,7 @@ impl MachinesView {
                         let i = i1.clone();
                         this.perform(
                             &i1,
-                            Some("Answered with the recommendation"),
+                            Some(t::browser_used_recommended()),
                             move |acts| acts.use_recommended(&i),
                             cx,
                         )
@@ -389,7 +419,14 @@ impl MachinesView {
             );
         }
         row = row.child(
-            button(bid("close"), "Close", ButtonKind::Ghost, state(busy), a).when(!busy, |b| {
+            button(
+                bid("close"),
+                t::browser_close(),
+                ButtonKind::Ghost,
+                state(busy),
+                a,
+            )
+            .when(!busy, |b| {
                 b.on_click(cx.listener(move |this, _, _, cx| {
                     this.confirming = Some(Confirming::Close(i2.clone()));
                     cx.notify();
@@ -420,7 +457,12 @@ impl MachinesView {
         }
         if !entry.report_tail.is_empty() {
             body = body
-                .child(label("Report tail", TypeRole::Label, Ink::TextMuted, a))
+                .child(label(
+                    t::browser_report_tail(),
+                    TypeRole::Label,
+                    Ink::TextMuted,
+                    a,
+                ))
                 .child(mono_box(
                     format!("report-{}", item.id),
                     &entry.report_tail,
@@ -434,31 +476,39 @@ impl MachinesView {
                 .flex()
                 .gap(px(8.0))
                 .child(
-                    button(bid("retry"), "Retry", ButtonKind::Primary, state(busy), a).when(
-                        !busy,
-                        |b| {
-                            b.on_click(cx.listener(move |this, _, _, cx| {
-                                let i = i1.clone();
-                                this.perform(
-                                    &i1,
-                                    Some("Queued again"),
-                                    move |acts| acts.retry(&i),
-                                    cx,
-                                )
-                            }))
-                        },
-                    ),
+                    button(
+                        bid("retry"),
+                        t::browser_retry(),
+                        ButtonKind::Primary,
+                        state(busy),
+                        a,
+                    )
+                    .when(!busy, |b| {
+                        b.on_click(cx.listener(move |this, _, _, cx| {
+                            let i = i1.clone();
+                            this.perform(
+                                &i1,
+                                Some(t::browser_queued()),
+                                move |acts| acts.retry(&i),
+                                cx,
+                            )
+                        }))
+                    }),
                 )
                 .child(
-                    button(bid("drop"), "Drop", ButtonKind::Ghost, state(busy), a).when(
-                        !busy,
-                        |b| {
-                            b.on_click(cx.listener(move |this, _, _, cx| {
-                                this.confirming = Some(Confirming::Drop(i2.clone()));
-                                cx.notify();
-                            }))
-                        },
-                    ),
+                    button(
+                        bid("drop"),
+                        t::browser_drop(),
+                        ButtonKind::Ghost,
+                        state(busy),
+                        a,
+                    )
+                    .when(!busy, |b| {
+                        b.on_click(cx.listener(move |this, _, _, cx| {
+                            this.confirming = Some(Confirming::Drop(i2.clone()));
+                            cx.notify();
+                        }))
+                    }),
                 ),
         );
         body.child(self.action_status(item, a))
@@ -473,7 +523,7 @@ fn checklist(outcome: &MergeOutcome, a: Appearance) -> Div {
         ("pushed", outcome.pushed),
         ("closed", outcome.closed),
     ];
-    let mut row = div().flex().gap(px(14.0));
+    let mut row = div().flex().flex_wrap().gap(px(14.0));
     for (name, ok) in steps {
         row = row.child(
             div()

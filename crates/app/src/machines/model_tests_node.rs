@@ -121,7 +121,7 @@ fn can_be_master_line_reads_cluster_status() {
     let m2 = model.machine("m2").unwrap();
     assert_eq!(
         model.can_be_master_line(&m1).as_deref(),
-        Some("Can Be Master: Not in the cluster yet")
+        Some("Can Be Master: Unknown")
     );
 
     ask(&mut model, &[("m1", NODE_B)]);
@@ -131,7 +131,7 @@ fn can_be_master_line_reads_cluster_status() {
     );
     assert_eq!(
         model.can_be_master_line(&m2).as_deref(),
-        Some("Can Be Master: Not in the cluster yet")
+        Some("Can Be Master: Unknown")
     );
 
     model.parts.cluster = Arc::new(FromStatus(json!({
@@ -155,7 +155,7 @@ fn a_machine_with_no_node_id_is_never_matched_by_name() {
     let m1 = model.machine("m1").unwrap();
     assert_eq!(
         model.can_be_master_line(&m1).as_deref(),
-        Some("Can Be Master: Not in the cluster yet")
+        Some("Can Be Master: Unknown")
     );
 }
 

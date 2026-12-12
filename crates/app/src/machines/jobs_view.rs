@@ -1,10 +1,12 @@
 use gpui::{div, prelude::*, px, Context, Div, SharedString, Stateful};
 use notchling_engine::machines::forms::JobDraft;
-use notchling_engine::machines::morning::{MorningEntry, MorningItem, MorningKind};
+
+use super::browse_view::button;
 use notchling_engine::machines::registry::{Machine, SdWorkerSettings};
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, card, label, KitStyled};
+use notchling_kit::ui::{card, label, KitStyled};
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
+use notchling_locale::machine as t;
 
 use super::forms::JobForm;
 use super::model::Sheet;
@@ -13,7 +15,10 @@ use super::view::{marked, text_line, MachinesView, CARD_PADDING};
 
 pub(super) fn switch(id: SharedString, on: bool, enabled: bool, a: Appearance) -> Stateful<Div> {
     div()
+        .debug_selector(|| id.to_string())
         .id(id)
+        .flex_shrink_0()
+        .when(enabled, |s| s.tab_index(0).focus(move |s| s.focus_ring(a)))
         .w(px(32.0))
         .h(px(18.0))
         .p(px(2.0))
@@ -27,21 +32,7 @@ pub(super) fn switch(id: SharedString, on: bool, enabled: bool, a: Appearance) -
 }
 
 impl MachinesView {
-    pub(super) fn jobs_tab(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
-        let mut column = div().flex().flex_col().gap(px(24.0));
-        let mut cards = div().flex().flex_col().gap(px(12.0));
-        if self.model.machines.is_empty() {
-            cards = cards.child(label(
-                "Add a machine first.",
-                TypeRole::Body,
-                Ink::TextFaint,
-                a,
-            ));
-        }
-        for machine in self.model.machines.clone() {
-            let shown = self.model.engine().overlaid(&machine);
-            cards = cards.child(self.job_card(&shown, a, cx));
-        }
+    pub(super) fn job_warnings(&self, mut cards: Div, a: Appearance) -> Div {
         if let Some(note) = &self.model.github_note {
             cards = cards.child(marked(
                 Icon::Warning,
@@ -60,80 +51,34 @@ impl MachinesView {
                 a,
             ));
         }
-        column = column.child(cards);
-        for (title, kind) in [
-            ("Ready to merge", MorningKind::Ready),
-            ("Needs you", MorningKind::NeedsYou),
-            ("Stuck", MorningKind::Stuck),
-        ] {
-            let items: Vec<MorningItem> = self
-                .model
-                .items
-                .iter()
-                .filter(|i| i.kind == kind)
-                .cloned()
-                .collect();
-            column = column.child(self.section(title, &items, a, cx));
-        }
-        column
+        cards
     }
 
-    fn section(
-        &self,
-        title: &str,
-        items: &[MorningItem],
-        a: Appearance,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let mut head = div().flex().items_center().gap(px(8.0)).child(label(
-            title,
-            TypeRole::Section,
-            Ink::TextMuted,
-            a,
-        ));
-        if !items.is_empty() {
-            head = head.child(
-                div()
-                    .px(px(6.0))
-                    .rounded_full()
-                    .fill(Ink::Accent, a)
-                    .child(label(
-                        &items.len().to_string(),
-                        TypeRole::Section,
-                        Ink::OnAccent,
-                        a,
-                    )),
-            );
-        }
-        let mut column = div().flex().flex_col().gap(px(10.0)).child(head);
-        if items.is_empty() {
-            return column.child(label("Nothing here.", TypeRole::Body, Ink::TextFaint, a));
-        }
-        for item in items {
-            column = column.child(match &item.entry {
-                MorningEntry::Ready(entry) => self.ready_card(item, entry, a, cx),
-                MorningEntry::NeedsYou(entry) => self.needs_you_card(item, entry, a, cx),
-                MorningEntry::Stuck(entry) => self.stuck_card(item, entry, a, cx),
-            });
-        }
-        column
-    }
-
-    fn job_card(&self, machine: &Machine, a: Appearance, cx: &mut Context<Self>) -> Div {
+    pub(super) fn job_card(&self, machine: &Machine, a: Appearance, cx: &mut Context<Self>) -> Div {
         let busy = self.model.engine().running(&machine.name).is_some();
         let mut head = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(10.0))
-            .child(label(&machine.name, TypeRole::Title, Ink::Text, a))
-            .child(label("sd worker", TypeRole::Meta, Ink::TextMuted, a))
+            .child(
+                label(&machine.name, TypeRole::Title, Ink::Text, a)
+                    .elide()
+                    .w_full(),
+            )
+            .child(label(
+                t::browser_sd_worker(),
+                TypeRole::Meta,
+                Ink::TextMuted,
+                a,
+            ))
             .child(div().flex_1());
         let name = machine.name.clone();
         let draft = JobDraft::of(machine);
         if machine.sd_worker().is_some() {
             let edit = button(
                 SharedString::from(format!("edit-job-{}", machine.name)),
-                "Edit…",
+                t::browser_edit(),
                 ButtonKind::Secondary,
                 PartState::Rest,
                 a,
@@ -145,7 +90,7 @@ impl MachinesView {
         } else {
             let add = button(
                 SharedString::from(format!("add-job-{}", machine.name)),
-                "Add sd worker job…",
+                t::browser_add_job(),
                 ButtonKind::Primary,
                 PartState::Rest,
                 a,
@@ -205,13 +150,14 @@ impl MachinesView {
         div()
             .flex()
             .items_center()
+            .flex_wrap()
             .gap(px(8.0))
             .children(sw.note.as_deref().map(|n| {
                 label(n, TypeRole::Meta, Ink::TextFaint, a)
                     .elide()
-                    .max_w(px(260.0))
+                    .max_w_full()
             }))
-            .child(label("Running", TypeRole::Label, Ink::Text, a))
+            .child(label(t::browser_running(), TypeRole::Label, Ink::Text, a))
             .child(control)
     }
 }
@@ -235,24 +181,18 @@ fn settings(job: &SdWorkerSettings, a: Appearance) -> Div {
         ));
     }
     let kinds = if job.kinds.is_empty() {
-        "none".to_owned()
+        t::browser_none().to_owned()
     } else {
         job.kinds.join(", ")
     };
-    let health = job
-        .health_url
-        .as_ref()
-        .map(|h| format!(" · health {h}"))
-        .unwrap_or_default();
-    column = column.child(label(
-        &format!("kinds: {kinds}{health}"),
-        TypeRole::Meta,
-        Ink::TextMuted,
-        a,
-    ));
+    let summary = match &job.health_url {
+        Some(url) => t::browser_kinds_health(&kinds, url),
+        None => t::browser_kinds_summary(&kinds),
+    };
+    column = column.child(label(&summary, TypeRole::Meta, Ink::TextMuted, a));
     if job.token_all_repos == Some(true) {
         column = column.child(label(
-            "token may reach all repositories",
+            t::browser_token_scope(),
             TypeRole::Meta,
             Ink::TextMuted,
             a,
@@ -260,7 +200,7 @@ fn settings(job: &SdWorkerSettings, a: Appearance) -> Div {
     }
     if let Some(day) = &job.token_expires {
         column = column.child(label(
-            &format!("token expires {day}"),
+            &t::browser_token_expires(day),
             TypeRole::Meta,
             Ink::TextMuted,
             a,

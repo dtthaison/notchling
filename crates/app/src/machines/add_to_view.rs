@@ -1,7 +1,7 @@
+use super::browse_view::button;
 use gpui::{div, prelude::*, px, Context, Div};
 use notchling_kit::metric::SPACE;
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::button;
 use notchling_kit::Appearance;
 use notchling_locale as t;
 
@@ -51,7 +51,8 @@ impl MachinesView {
         let close = close_button("add-to-close", a, cx, |this: &mut Self, _, cx| {
             this.add_to.close();
             cx.notify();
-        });
+        })
+        .debug_selector(|| "add-to-close".into());
         let mut body = status_body(&card, a);
         if card.retry {
             body = body.child(

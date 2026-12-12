@@ -1,3 +1,4 @@
+use notchling_locale::machine as t;
 use std::collections::BTreeMap;
 
 use notchling_engine::machines::engine_plan::{
@@ -334,16 +335,14 @@ impl FixPrompt {
 
     pub fn warning(&self) -> Option<String> {
         (self.plan.admin == AdminNeed::RootConfirm)
-            .then(|| format!("Admin steps run as root over SSH on {}.", self.host))
+            .then(|| t::browser_admin_root_warning(&self.host))
     }
 
     pub fn intro(&self) -> String {
         match &self.plan.kind {
-            PlanKind::SetUpAll => {
-                "These steps run in order and stop at the first one that fails:".into()
-            }
-            PlanKind::Update(_) => "These deliveries run, one machine at a time:".into(),
-            _ => format!("These commands run on {}@{}:", self.user, self.host),
+            PlanKind::SetUpAll => t::browser_setup_intro().into(),
+            PlanKind::Update(_) => t::browser_update_intro().into(),
+            _ => t::browser_run_intro(&self.user, &self.host),
         }
     }
 
@@ -354,12 +353,12 @@ impl FixPrompt {
                 .steps
                 .iter()
                 .map(|s| {
-                    let waiting = if s.waiting {
-                        " (once the steps above pass)"
+                    let title = if s.waiting {
+                        t::browser_waiting_step(&s.title)
                     } else {
-                        ""
+                        s.title.clone()
                     };
-                    format!("▸ {}{waiting}\n{}", s.title, s.display)
+                    format!("▸ {title}\n{}", s.display)
                 })
                 .collect::<Vec<_>>()
                 .join("\n\n"),
@@ -374,7 +373,17 @@ impl FixPrompt {
     }
 
     pub fn can_run(&self, password_given: bool) -> bool {
-        self.blocked().is_none() && (!self.needs_password() || password_given)
+        self.run_block(password_given).is_none()
+    }
+
+    pub fn run_block(&self, password_given: bool) -> Option<&'static str> {
+        if self.blocked().is_some() {
+            Some(t::browser_admin_blocked())
+        } else if self.needs_password() && !password_given {
+            Some(t::browser_password_required())
+        } else {
+            None
+        }
     }
 }
 

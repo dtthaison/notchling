@@ -39,6 +39,10 @@ where
             PartState::Rest,
             a,
         )
+        .debug_selector({
+            let id = format!("{key}-vault-use");
+            move || id
+        })
         .on_click(
             cx.listener(move |this, _, window, cx| toggle(this, PickEvent::Toggle, window, cx)),
         ),

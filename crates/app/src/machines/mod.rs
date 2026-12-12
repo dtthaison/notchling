@@ -1,6 +1,13 @@
+#[cfg(all(test, target_os = "macos"))]
+mod action_parity_tests;
 #[cfg(target_os = "macos")]
 mod add_to_view;
 pub mod admin_feed;
+pub mod browse;
+#[cfg(all(test, target_os = "macos"))]
+mod browse_tests;
+#[cfg(target_os = "macos")]
+mod browse_view;
 #[cfg(target_os = "macos")]
 pub mod cards;
 pub mod checked;
@@ -43,6 +50,8 @@ pub mod model_vault;
 pub mod morning_view;
 #[cfg(target_os = "macos")]
 pub mod node_view;
+#[cfg(all(test, target_os = "macos"))]
+mod parity_fixtures;
 pub mod pieces;
 #[cfg(test)]
 mod pieces_tests;
