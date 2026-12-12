@@ -124,6 +124,19 @@ fn a_missing_program_is_an_error() {
 }
 
 #[test]
+fn a_step_that_cannot_start_leaves_no_log_for_the_next_run() {
+    let dir = temp("missing-reuse");
+    let plan = plan(&dir, false);
+    let s = set(&[("x", &["/no/such/program-nl"], None)], 5, false);
+    let first = run_step(&s, 0, &plan, &[], Duration::from_secs(5), &path_only);
+    assert!(first.output.starts_with("could not start"));
+    assert!(!plan.temp.join("step-0.log").exists());
+    let s = set(&[("echo", &["/bin/echo", "again"], None)], 5, false);
+    let second = run_step(&s, 0, &plan, &[], Duration::from_secs(5), &path_only);
+    assert_eq!(second.verdict, Verdict::Pass);
+}
+
+#[test]
 fn the_profile_denies_network_only_when_asked() {
     assert!(profile(0, 0, false).contains("(deny network*)"));
     assert!(!profile(0, 0, true).contains("(deny network*)"));

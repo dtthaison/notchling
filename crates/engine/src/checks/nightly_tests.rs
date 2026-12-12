@@ -117,6 +117,28 @@ fn local_windows_are_half_open_and_idle_on_power_is_required_even_when_manual() 
 }
 
 #[test]
+fn the_window_end_is_the_instant_the_local_clock_reads_its_end_across_dst() {
+    const H: i64 = 3_600_000;
+    let w = Window::default();
+    let switch = 2 * H;
+    let spring = |t: i64| Some(if t < switch { 3600 } else { 7200 });
+    let start = H / 2;
+    assert_eq!(start + 3600 * 1000, 90 * 60_000);
+    let end = w.end_instant(start, spring).unwrap();
+    assert_eq!(end + 7200 * 1000, 6 * H);
+    assert_eq!(end - start, 7 * H / 2);
+    let fall = |t: i64| Some(if t < switch { 7200 } else { 3600 });
+    let start = -H / 2;
+    let end = w.end_instant(start, fall).unwrap();
+    assert_eq!(end + 3600 * 1000, 6 * H);
+    assert_eq!(end - start, 11 * H / 2);
+    let fixed = |_| Some(0);
+    assert_eq!(w.end_instant(2 * H, fixed), Some(6 * H));
+    assert_eq!(w.end_instant(7 * H, fixed), None);
+    assert_eq!(w.end_instant(2 * H, |_| None), None);
+}
+
+#[test]
 fn only_a_verified_nonfork_default_head_can_supply_the_detached_checkout() {
     let repo = "acme/client";
     let meta = json!({"full_name":repo,"default_branch":"stable","fork":false});

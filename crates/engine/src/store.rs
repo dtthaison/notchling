@@ -997,6 +997,3 @@ mod store_v21_tests;
 #[cfg(test)]
 #[path = "store_v22_tests.rs"]
 mod store_v22_tests;
-#[cfg(test)]
-#[path = "store_v23_tests.rs"]
-mod store_v23_tests;

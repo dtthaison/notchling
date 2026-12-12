@@ -68,3 +68,6 @@ fn a_database_at_21_imports_the_skill_rows_kept_in_files() {
         .expect("count");
     assert_eq!(n, 1, "a row whose name is not a slug is not imported");
 }
+
+#[path = "store_v23_tests.rs"]
+mod store_v23_tests;

@@ -70,6 +70,14 @@ impl Window {
         (left > 0 && left <= (end - start).rem_euclid(86400)).then_some(left as u64)
     }
 
+    pub fn end_instant(self, now_ms: i64, offset_secs: impl Fn(i64) -> Option<i64>) -> Option<i64> {
+        let start = offset_secs(now_ms)?;
+        let left = i64::try_from(self.remaining_secs(now_ms + start * 1000)?).ok()?;
+        let guess = now_ms + left * 1000;
+        let end = guess - (offset_secs(guess)? - start) * 1000;
+        (end > now_ms).then_some(end)
+    }
+
     pub fn night(self, local_ms: i64) -> i64 {
         local_ms
             .saturating_sub(i64::from(self.start) * 60_000)

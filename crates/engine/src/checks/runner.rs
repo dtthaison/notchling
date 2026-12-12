@@ -256,12 +256,16 @@ pub fn run_step(
     else {
         return done(Verdict::Error, None, "no output file".to_string(), false);
     };
+    let fail = |output: String| {
+        let _ = std::fs::remove_file(&log_path);
+        done(Verdict::Error, None, output, false)
+    };
     let Ok(err) = log.try_clone() else {
-        return done(Verdict::Error, None, "no output file".to_string(), false);
+        return fail("no output file".to_string());
     };
     let mut cmd = command(set, &step.run, plan, writes, env);
     let Ok(out) = log.try_clone() else {
-        return done(Verdict::Error, None, "no output file".to_string(), false);
+        return fail("no output file".to_string());
     };
     cmd.stdout(Stdio::from(out)).stderr(Stdio::from(err));
     #[cfg(unix)]
@@ -271,7 +275,7 @@ pub fn run_step(
     }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => return done(Verdict::Error, None, format!("could not start: {e}"), false),
+        Err(e) => return fail(format!("could not start: {e}")),
     };
     let pid = child.id();
     let status = loop {

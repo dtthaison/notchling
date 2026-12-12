@@ -1,4 +1,4 @@
-use super::{migrate, store_v16_tests::shape};
+use crate::store::{migrate, store_v16_tests::shape, SCHEMA};
 use rusqlite::Connection;
 
 #[test]
@@ -19,7 +19,7 @@ fn a_database_at_22_gets_the_nightly_tables_at_23() {
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("version");
-    assert_eq!(version, super::SCHEMA);
+    assert_eq!(version, SCHEMA);
     assert_eq!(shape(&old), shape(&fresh));
     old.execute(
         "INSERT INTO checks_windows (project, organization, start, end) VALUES ('/p', 'personal', 60, 360)",
