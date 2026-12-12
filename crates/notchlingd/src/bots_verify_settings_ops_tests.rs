@@ -155,8 +155,10 @@ fn a_machine_outside_the_organization_or_without_a_checks_mark_is_refused() {
         (ErrorCode::Forbidden, "machine_unmarked".to_string())
     );
     assert!(open_cards(&r).is_empty());
-    let mut settings = VerifySettings::default();
-    settings.reproduce_on = "m2".into();
+    let settings = VerifySettings {
+        reproduce_on: "m2".into(),
+        ..VerifySettings::default()
+    };
     assert_eq!(
         reason(g.call(
             &app_caller(),
