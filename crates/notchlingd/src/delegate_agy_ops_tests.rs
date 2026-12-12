@@ -22,6 +22,7 @@ pub(crate) struct FakeClaims {
     pub held: Mutex<Vec<(String, String)>>,
     pub holders: Mutex<Vec<Holder>>,
     pub swept: Mutex<Vec<f64>>,
+    pub read: Mutex<Vec<(String, String)>>,
     pub refuse: Option<RefreshError>,
 }
 
@@ -56,6 +57,18 @@ impl AgyClaims for FakeClaims {
                 Ok(json!({"rotation_saved": false}))
             }
         }
+    }
+
+    fn reading(&self, id: &str, claim: &str) -> bool {
+        self.read
+            .lock()
+            .unwrap()
+            .push((id.to_string(), claim.to_string()));
+        self.held
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(i, c)| i == id && c == claim)
     }
 
     fn claimed(&self) -> Vec<String> {
@@ -314,4 +327,28 @@ fn a_process_is_alive_only_while_it_runs_with_the_same_start() {
     let pid = child.id();
     child.wait().unwrap();
     assert!(!alive(&proc_of(pid, None)));
+}
+
+#[test]
+fn a_reading_request_reads_the_claimed_login_and_keeps_the_claim() {
+    let rows = vec![
+        row("a", "a@example.com", true, 50.0),
+        row("b", "b@example.com", false, 10.0),
+    ];
+    let claims = FakeClaims::default();
+    account(Some(&claims), &rows, &json!({"account": "auto"}), 0.0).unwrap();
+    let swept = claims.swept.lock().unwrap().len();
+    let read = |claim: &str| {
+        done(
+            Some(&claims),
+            &json!({"id": "raw-b", "claim": claim, "reading": true}),
+            0.0,
+        )
+        .unwrap()
+    };
+    assert_eq!(read("guessed")["ok"], false);
+    assert_eq!(read("claim-raw-b")["ok"], true);
+    assert_eq!(claims.read.lock().unwrap().len(), 2);
+    assert_eq!(claims.claimed(), vec!["raw-b".to_string()]);
+    assert_eq!(claims.swept.lock().unwrap().len(), swept);
 }

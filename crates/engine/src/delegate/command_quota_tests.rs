@@ -80,6 +80,8 @@ struct Flow {
     said: Arc<Mutex<Vec<String>>>,
     reported: Mutex<Option<mpsc::Sender<Progress>>>,
     cleared: Mutex<Vec<(Tool, String, String)>>,
+    seat_log: Arc<Mutex<Vec<String>>>,
+    save_fails: std::sync::atomic::AtomicBool,
 }
 
 impl Flow {
@@ -130,6 +132,8 @@ impl Flow {
             said,
             reported: Mutex::new(None),
             cleared: Mutex::new(Vec::new()),
+            seat_log: Arc::new(Mutex::new(Vec::new())),
+            save_fails: std::sync::atomic::AtomicBool::new(false),
         });
         rig.deps.quota_switch = Some(flow.clone());
         if tool == Tool::Codex || mode == LimitMode::NotifyAndSwitch {
@@ -218,7 +222,19 @@ impl QuotaSwitch for Flow {
             .join("home");
         std::fs::create_dir_all(&dir).unwrap();
         deps.agy_home = Some(dir);
-        Ok(Box::new(|_, _| true))
+        let log = self.seat_log.clone();
+        let seat = account.to_owned();
+        deps.agy_reading = Some(Arc::new(move |left| {
+            assert!(!left.is_zero());
+            log.lock().unwrap().push(format!("read:{seat}"));
+        }));
+        let log = self.seat_log.clone();
+        let seat = account.to_owned();
+        let saved = !self.save_fails.load(Ordering::SeqCst);
+        Ok(Box::new(move |_, _| {
+            log.lock().unwrap().push(format!("finish:{seat}"));
+            saved
+        }))
     }
 
     fn codex_home(&self, account: &str, finish: bool, _: Instant) -> bool {

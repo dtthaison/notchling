@@ -137,8 +137,10 @@ delegate-agy-sign-in = That login needs to sign in again.
 # Refusal of delegate agy --account: the agy command line tool is not installed.
 delegate-agy-no-agy = agy isn't installed.
 
-# Refusal of delegate agy --account for any other reason.
+# Error of a delegated Antigravity run on another login whose renewed login couldn't be saved back after the run.
 delegate-agy-save-failed = Couldn’t save the private Antigravity login.
+
+# Refusal of delegate agy --account for any other reason.
 delegate-agy-not-prepared = That login couldn't be prepared.
 
 # Sent to Antigravity in a delegated run that may edit files, after it asked to run a shell command and the run did not allow it. It is followed by a sentence telling it to carry on. Keep the tool names as they are.

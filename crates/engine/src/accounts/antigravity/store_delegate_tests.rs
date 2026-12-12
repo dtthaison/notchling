@@ -40,16 +40,16 @@ fn bin() -> PathBuf {
 }
 
 fn setup(tag: &str, verified: bool) -> Rig {
-    setup_with(tag,verified,FakeProcs::new().answer(PS,""))
+    setup_with(tag, verified, FakeProcs::new().answer(PS, ""))
 }
 
-fn setup_with(tag:&str,verified:bool,procs:FakeProcs)->Rig{
-    let rig=Rig::with_procs(
+fn setup_with(tag: &str, verified: bool, procs: FakeProcs) -> Rig {
+    let rig = Rig::with_procs(
         tag,
-        procs.binary("agy",&bin()).answer(
-                "/usr/sbin/lsof -nP -a -p 5151 -iTCP -sTCP:LISTEN",
-                "TCP 127.0.0.1:5000 (LISTEN)",
-            ),
+        procs.binary("agy", &bin()).answer(
+            "/usr/sbin/lsof -nP -a -p 5151 -iTCP -sTCP:LISTEN",
+            "TCP 127.0.0.1:5000 (LISTEN)",
+        ),
         FakeApps::new(),
     );
     let mut rig = rig;
@@ -479,13 +479,24 @@ fn move_updates_only_the_verified_agy_childs_usage() {
 }
 
 #[test]
-fn a_live_agy_on_another_login_does_not_block_a_private_claim(){
-    let rig=setup_with("other-live",true,FakeProcs::new().answer(PS,"01:20:00 /fake/agy acp").answer("/usr/bin/pgrep -x agy","5151"));
-    let status=|login:&str|json!({"userStatus":{"email":login::account_in(login).unwrap().email}}).to_string();
-    rig.http.ok(200,&status(&b_login()));
-    assert_eq!(rig.store.delegate_claim("2").err(),Some(RefreshError::InUse));
-    rig.http.ok(200,&status(&a_login()));
-    let job=rig.store.delegate_claim("2").unwrap();
-    rig.store.delegate_release("2",&job.claim).unwrap();
-    assert!(rig.live().as_deref()==Some(a_login().as_str()));
+fn a_live_agy_on_another_login_does_not_block_a_private_claim() {
+    let rig = setup_with(
+        "other-live",
+        true,
+        FakeProcs::new()
+            .answer(PS, "01:20:00 /fake/agy acp")
+            .answer("/usr/bin/pgrep -x agy", "5151"),
+    );
+    let status = |login: &str| {
+        json!({"userStatus":{"email":login::account_in(login).unwrap().email}}).to_string()
+    };
+    rig.http.ok(200, &status(&b_login()));
+    assert_eq!(
+        rig.store.delegate_claim("2").err(),
+        Some(RefreshError::InUse)
+    );
+    rig.http.ok(200, &status(&a_login()));
+    let job = rig.store.delegate_claim("2").unwrap();
+    rig.store.delegate_release("2", &job.claim).unwrap();
+    assert!(rig.live().as_deref() == Some(a_login().as_str()));
 }

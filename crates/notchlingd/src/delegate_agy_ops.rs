@@ -182,7 +182,8 @@ pub(crate) fn account(
     };
     match claims.claim(&raw, holder_of(args, now, &start_of)) {
         Ok(staged) => Ok(json!({
-            "active": false,"program":staged.program,
+            "active": false,
+            "program": staged.program,
             "id": staged.id,
             "email": staged.email,
             "home": staged.home.to_string_lossy(),
@@ -205,7 +206,7 @@ pub(crate) fn done(
         return Err(ApiError::internal("no antigravity store"));
     };
     if args["reading"] == true {
-        return Ok(json!({"ok":claims.reading(id,claim)}));
+        return Ok(json!({"ok": claims.reading(id, claim)}));
     }
     let result = claims.release(id, claim);
     claims.sweep(now);
