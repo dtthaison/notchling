@@ -23,7 +23,7 @@ pub const MACHINES_MARKS: &str = "machines-marks";
 pub const WINDOW_SIZE: (f32, f32) = (900.0, 780.0);
 pub const WINDOW_MIN: (f32, f32) = (680.0, 460.0);
 
-pub const VIEWS: [ViewSpec; 10] = [
+pub const VIEWS: [ViewSpec; 17] = [
     ViewSpec {
         name: MACHINES,
         size: WINDOW_SIZE,
@@ -42,12 +42,12 @@ pub const VIEWS: [ViewSpec; 10] = [
     ViewSpec {
         name: MACHINES_JOBS,
         size: WINDOW_SIZE,
-        about: "the Jobs tab: the job cards with their Running switch and the morning sections",
+        about: "Worker Jobs, the Running switch and morning review counts",
     },
     ViewSpec {
         name: MACHINES_JOB_SHEET,
         size: WINDOW_SIZE,
-        about: "the sd worker job sheet over the Jobs tab, editing the first machine's job",
+        about: "the sd worker job sheet over Worker Jobs, editing the first machine's job",
     },
     ViewSpec {
         name: MACHINES_VERSIONS,
@@ -74,6 +74,13 @@ pub const VIEWS: [ViewSpec; 10] = [
         size: WINDOW_SIZE,
         about: "each machine's card with the bot work it is marked for: checks, models, publishing (made-up marks)",
     },
+    ViewSpec { name:"machines-empty",size:WINDOW_SIZE,about:"Empty registry" },
+    ViewSpec { name:"machines-long",size:WINDOW_SIZE,about:"Long names in the list and details" },
+    ViewSpec { name:"machines-960",size:(960.,780.),about:"Full sidebar, list and details" },
+    ViewSpec { name:"machines-800",size:(800.,780.),about:"Minimum three-pane widths" },
+    ViewSpec { name:"machines-720",size:(720.,780.),about:"Collapsed filters" },
+    ViewSpec { name:"machines-500",size:(500.,780.),about:"Single-pane list" },
+    ViewSpec { name:"machines-review",size:WINDOW_SIZE,about:"Morning review" },
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,10 +95,18 @@ pub enum Shown {
     SelfUpdate,
     Drift,
     Marks,
+    Empty,
+    Long,
+    Browse,
+    Review,
 }
 
 pub fn shown(name: &str) -> Option<Shown> {
     Some(match name {
+        "machines-empty" => Shown::Empty,
+        "machines-long" => Shown::Long,
+        "machines-960" | "machines-800" | "machines-720" | "machines-500" => Shown::Browse,
+        "machines-review" => Shown::Review,
         MACHINES => Shown::Machines,
         MACHINES_FIX => Shown::Fix,
         MACHINES_ADD => Shown::Add,
@@ -112,11 +127,32 @@ pub fn model(which: Shown) -> MachinesModel {
     model.ask_mac_versions();
     match which {
         Shown::Machines => {}
+        Shown::Empty => model.machines.clear(),
+        Shown::Long | Shown::Browse => {
+            seed_versions(&model);
+            if which == Shown::Long {
+                model.machines[0].name =
+                    "build-macos-integration-worker-aarch64-staging-west".into();
+                model.machines[0].host =
+                    "build-macos-integration-worker-aarch64-staging-west.test".into();
+            }
+            model.machines[0].organization = Some("Studio".into());
+            model.engine().show(
+                &model.machines[0].name,
+                StepId::REACHABLE,
+                CheckResult::pass(notchling_locale::cluster::online()),
+            );
+            morning(&mut model);
+        }
+        Shown::Review => morning(&mut model),
         Shown::Fix => model.request_set_up(&StepId::STAYS_AWAKE, "m1"),
         Shown::Add => {
             model.open_sheet(Sheet::Add(Box::new(AddForm::new())));
         }
-        Shown::Jobs => model.tab = Tab::Jobs,
+        Shown::Jobs => {
+            model.tab = Tab::Jobs;
+            morning(&mut model);
+        }
         Shown::Versions => seed_versions(&model),
         Shown::VersionsNoDaemon => {
             seed_versions(&model);
@@ -142,6 +178,42 @@ pub fn model(which: Shown) -> MachinesModel {
         }
     }
     model
+}
+
+fn morning(model: &mut MachinesModel) {
+    use notchling_engine::machines::morning::{MorningEntry, MorningItem, MorningKind};
+    use notchling_engine::machines::status::ReadyEntry;
+    for (issue, kind, entry) in [
+        (
+            42,
+            MorningKind::Ready,
+            MorningEntry::Ready(ReadyEntry {
+                branch: "agent/42-sidebar".into(),
+                ..Default::default()
+            }),
+        ),
+        (
+            51,
+            MorningKind::NeedsYou,
+            MorningEntry::NeedsYou(Default::default()),
+        ),
+        (
+            68,
+            MorningKind::Stuck,
+            MorningEntry::Stuck(Default::default()),
+        ),
+    ] {
+        model.items.push(MorningItem {
+            id: issue.to_string(),
+            kind,
+            entry,
+            machine: model.machines[0].name.clone(),
+            repo: "me/app".into(),
+            issue,
+            title: "Sidebar".into(),
+            comment: None,
+        });
+    }
 }
 
 fn marks_fixture(model: &MachinesModel) -> Marks {

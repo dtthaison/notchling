@@ -1,9 +1,10 @@
+use super::browse_view::button;
 use gpui::{div, prelude::*, px, Context, Div, SharedString, Stateful};
 use notchling_engine::machines::merge::MergeOutcome;
 use notchling_engine::machines::morning::{MorningItem, MorningKind};
 use notchling_engine::machines::status::{NeedsYouEntry, ReadyEntry, StuckEntry};
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, card, editor_field, icon, label};
+use notchling_kit::ui::{card, editor_field, icon, label};
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 
 use super::editors::Key;
@@ -78,6 +79,7 @@ impl MachinesView {
         let editor = self.editor(key.clone(), placeholder, false, &text, cx);
         div()
             .id(SharedString::from(format!("note-{item_id}")))
+            .debug_selector(|| format!("note-{item_id}"))
             .flex_1()
             .min_w(px(0.0))
             .child(editor_field(&editor, self.editors.is_focus(&key), a).w_full())
@@ -365,7 +367,7 @@ impl MachinesView {
                 ),
         );
         let (i1, i2) = (item.clone(), item.clone());
-        let mut row = div().flex().gap(px(8.0));
+        let mut row = div().flex().flex_wrap().gap(px(8.0));
         if recommend.is_some() {
             row = row.child(
                 button(
@@ -473,7 +475,7 @@ fn checklist(outcome: &MergeOutcome, a: Appearance) -> Div {
         ("pushed", outcome.pushed),
         ("closed", outcome.closed),
     ];
-    let mut row = div().flex().gap(px(14.0));
+    let mut row = div().flex().flex_wrap().gap(px(14.0));
     for (name, ok) in steps {
         row = row.child(
             div()

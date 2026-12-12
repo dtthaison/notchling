@@ -38,6 +38,7 @@ mod mac_delegate;
 mod mac_delivery;
 mod mac_github_app;
 mod mac_inbox;
+mod mac_machine_browser;
 mod mac_notch;
 mod mac_organizations;
 mod mac_search;
@@ -92,6 +93,7 @@ pub mod words {
     pub use super::mac_delivery::words::delivery;
     pub use super::mac_github_app::words::github;
     pub use super::mac_inbox::words::inbox;
+    pub use super::mac_machine_browser::words::machine;
     pub use super::mac_notch::words::notch;
     pub use super::mac_organizations::words::organizations;
     pub use super::mac_search::words::search;
@@ -143,6 +145,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_delivery::MODULE,
         mac_github_app::MODULE,
         mac_inbox::MODULE,
+        mac_machine_browser::MODULE,
         mac_notch::MODULE,
         mac_organizations::MODULE,
         mac_search::MODULE,

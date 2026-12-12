@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use super::browse_view::button;
 use gpui::{div, prelude::*, px, App, Context, Div, SharedString};
 use notchling_engine::machines::forms::abilities_line;
 use notchling_engine::machines::names::short_host;
@@ -8,9 +9,11 @@ use notchling_engine::machines::step::{CheckResult, SetupStep, StepFix, StepId};
 use notchling_engine::machines::steps_repo::offers_replace;
 use notchling_engine::versions::{Mark, Tool};
 use notchling_kit::metric::RADIUS_SM;
+use notchling_kit::metric::{SIDE_PADDING, SPACE, TITLE_BAR};
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, card, icon, label, KitPart, KitStyled};
+use notchling_kit::ui::{icon, icon_button, label, menu_panel, BrowseSheet, KitPart, KitStyled};
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
+use notchling_locale::{cluster, machine as t};
 
 use super::checked::checked_line;
 use super::data::now_secs;
@@ -21,9 +24,8 @@ use super::versions_model::{
 };
 use super::view::{
     busy_line, marked, mono_box, state_icon, state_mark, text_line, Confirming, MachinesView,
-    CARD_PADDING,
 };
-use crate::accounts::view_rows::{segmented, Handler};
+use crate::accounts::view_rows::Handler;
 use crate::mac::gate;
 
 fn ink_of(tone: Tone) -> Ink {
@@ -67,49 +69,66 @@ impl MachinesView {
     ) -> Div {
         let shown = self.model.engine().overlaid(machine);
         let busy = self.model.engine().running(&machine.name).is_some();
-        let mut body = card(a)
-            .w_full()
-            .p(px(CARD_PADDING))
-            .flex()
-            .flex_col()
-            .gap(px(12.0))
-            .child(self.card_header(machine, busy, a, cx));
+        let mut overview = div().flex().flex_col().gap(px(12.0));
         if shown.sd_worker().is_some() {
-            body = body.child(self.chip_line(machine, a));
+            overview = overview.child(self.chip_line(machine, a));
         }
-        body = body.child(label(
+        overview = overview.child(label(
             &abilities_line(shown.abilities.as_ref(), shown.os),
             TypeRole::Meta,
             Ink::TextMuted,
             a,
         ));
         if let Some(line) = checked_line(shown.abilities.as_ref(), now_secs()) {
-            body = body.child(label(&line, TypeRole::Meta, Ink::TextFaint, a));
+            overview = overview.child(label(&line, TypeRole::Meta, Ink::TextFaint, a));
         }
-        body = body.children(self.marks_line(machine, a));
-        body = body.child(self.node_row(machine, busy, a, cx));
-        if machine.admin() == AdminAccess::RootSsh {
-            body = body.child(marked(
-                Icon::Warning,
-                &format!(
-                    "Admin steps run as root over SSH on {}.",
-                    short_host(&machine.host)
-                ),
-                TypeRole::Label,
-                Ink::AccentText,
+        let mut body = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(SPACE[3]))
+            .child(self.card_header(machine, busy, a, cx))
+            .child(BrowseSheet::section(t::browser_overview(), overview, a));
+        if let Some(marks) = self.marks_line(machine, a) {
+            body = body.child(BrowseSheet::section(t::browser_capabilities(), marks, a));
+        }
+        let results = self.model.engine().results(&machine.name);
+        let mut steps = div().flex().flex_col().gap(px(SPACE[2]));
+        let mut tools = div().flex().flex_col().gap(px(SPACE[2]));
+        let mut have_tools = false;
+        for step in self.model.engine().steps(machine) {
+            let row = self.step_row(machine, &step, results.get(&step.id), busy, a, cx);
+            if step.id == StepId::TOOL_VERSIONS || step.id.self_update_tool().is_some() {
+                have_tools = true;
+                tools = tools.child(row);
+            } else {
+                steps = steps.child(row);
+            }
+        }
+        if have_tools {
+            body = body.child(BrowseSheet::section(t::browser_tools(), tools, a));
+        }
+        body = body
+            .child(BrowseSheet::section(
+                cluster::section_cluster(),
+                self.node_row(machine, busy, a, cx),
+                a,
+            ))
+            .child(BrowseSheet::section(
+                t::browser_administration(),
+                self.administration(machine, a, cx),
+                a,
+            ));
+        body = body.child(BrowseSheet::section(t::browser_setup(), steps, a));
+        let rows = self.model.secret_rows(&shown);
+        if !rows.is_empty() {
+            body = body.child(BrowseSheet::section(
+                t::browser_secrets(),
+                self.secrets(machine, rows, busy, a, cx),
                 a,
             ));
         }
-        let results = self.model.engine().results(&machine.name);
-        let mut steps = div().flex().flex_col().gap(px(8.0));
-        for step in self.model.engine().steps(machine) {
-            steps = steps.child(self.step_row(machine, &step, results.get(&step.id), busy, a, cx));
-        }
-        body = body.child(steps);
-        let rows = self.model.secret_rows(&shown);
-        if !rows.is_empty() {
-            body = body.child(self.secrets(machine, rows, busy, a, cx));
-        }
+        let mut activity = div().flex().flex_col().gap(px(SPACE[1]));
         if let Some(id) = self.model.engine().running(&machine.name) {
             let title = self
                 .model
@@ -118,7 +137,7 @@ impl MachinesView {
                 .into_iter()
                 .find(|s| s.id == id)
                 .map_or(id.raw().to_owned(), |s| s.title);
-            body = body.child(busy_line(
+            activity = activity.child(busy_line(
                 SharedString::from(format!("running-{}", machine.name)),
                 &format!("Running {title}…"),
                 TypeRole::Label,
@@ -134,9 +153,70 @@ impl MachinesView {
             } else {
                 (Icon::Fail, Ink::Expired)
             };
-            body = body.child(marked(mark, &line.text, TypeRole::Label, ink, a));
+            activity = activity.child(marked(mark, &line.text, TypeRole::Label, ink, a));
         }
-        body.children(self.log(machine, a, cx))
+        let log = self.log(machine, a, cx);
+        if log.is_some() || busy || self.model.outcomes.contains_key(&machine.name) {
+            body = body.child(BrowseSheet::section(
+                t::browser_activity(),
+                activity.children(log),
+                a,
+            ));
+        }
+        body
+    }
+
+    fn administration(&self, machine: &Machine, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let mut choices = div()
+            .debug_selector(|| "admin-mode".into())
+            .flex()
+            .flex_wrap()
+            .p(px(2.))
+            .gap(px(2.))
+            .rounded(px(RADIUS_SM))
+            .fill(Ink::Raised, a);
+        for (key, title, access) in [
+            (
+                "sudo",
+                format!("sudo as {}", machine.user),
+                AdminAccess::Sudo,
+            ),
+            ("root-ssh", "root over SSH".to_owned(), AdminAccess::RootSsh),
+        ] {
+            let name = machine.name.clone();
+            let kind = if machine.admin() == access {
+                ButtonKind::Secondary
+            } else {
+                ButtonKind::Ghost
+            };
+            choices = choices.child(
+                button(
+                    SharedString::from(format!("admin-{name}-{key}")),
+                    &title,
+                    kind,
+                    PartState::Rest,
+                    a,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.model.set_admin(&name, access);
+                    cx.notify();
+                })),
+            );
+        }
+        let mut body = div().flex().flex_col().gap(px(SPACE[1])).child(choices);
+        if machine.admin() == AdminAccess::RootSsh {
+            body = body.child(marked(
+                Icon::Warning,
+                &format!(
+                    "Admin steps run as root over SSH on {}.",
+                    short_host(&machine.host)
+                ),
+                TypeRole::Label,
+                Ink::AccentText,
+                a,
+            ));
+        }
+        body
     }
 
     fn card_header(
@@ -147,30 +227,12 @@ impl MachinesView {
         cx: &mut Context<Self>,
     ) -> Div {
         let name = machine.name.clone();
-        let admin: Vec<(String, String)> = vec![
-            ("sudo".into(), format!("sudo as {}", machine.user)),
-            ("root-ssh".into(), "root over SSH".into()),
-        ];
-        let picked = match machine.admin() {
-            AdminAccess::Sudo => "sudo",
-            AdminAccess::RootSsh => "root-ssh",
-        };
-        let for_admin = name.clone();
-        let pick: Handler<Self, String> = Rc::new(move |this, key: String, cx| {
-            let access = if key == "root-ssh" {
-                AdminAccess::RootSsh
-            } else {
-                AdminAccess::Sudo
-            };
-            this.model.set_admin(&for_admin, access);
-            cx.notify();
-        });
-        let (for_check, for_all, for_remove) = (name.clone(), name.clone(), name);
+        let (for_check, for_all) = (name.clone(), name.clone());
         let off = self.model.off_reason();
         let live = !busy && off.is_none();
         let check = button(
             SharedString::from(format!("check-{}", machine.name)),
-            "Check",
+            t::browser_check(),
             ButtonKind::Secondary,
             acting_state(busy, off),
             a,
@@ -181,7 +243,7 @@ impl MachinesView {
         let check = off_tip(check, off, a);
         let all = button(
             SharedString::from(format!("set-up-all-{}", machine.name)),
-            "Set up all",
+            t::browser_set_up_all(),
             ButtonKind::Primary,
             acting_state(busy, off),
             a,
@@ -194,41 +256,97 @@ impl MachinesView {
             }))
         });
         let all = off_tip(all, off, a);
+        let more = gate::tip_text(
+            icon_button(
+                "machine-more",
+                Icon::More,
+                ButtonKind::Ghost,
+                PartState::Rest,
+                a,
+            )
+            .tab_index(0)
+            .debug_selector(|| "machine-more".into()),
+            t::browser_more().into(),
+            a,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.more = Some(name.clone());
+            window.focus(&this.focus);
+            cx.notify();
+        }));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(SPACE[1]))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(SPACE[1]))
+                    .child(
+                        label(&machine.name, TypeRole::Title, Ink::Text, a)
+                            .elide()
+                            .min_w(px(0.))
+                            .flex_1(),
+                    )
+                    .child(more),
+            )
+            .child(
+                label(
+                    &format!("{}@{}", machine.user, short_host(&machine.host)),
+                    TypeRole::Meta,
+                    Ink::TextMuted,
+                    a,
+                )
+                .elide(),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(SPACE[1]))
+                    .child(check)
+                    .child(all),
+            )
+    }
+
+    pub(super) fn more_menu(&self, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
+        let name = self.more.clone()?;
         let remove = button(
-            SharedString::from(format!("remove-{}", machine.name)),
-            "Remove…",
+            SharedString::from(format!("remove-{name}")),
+            t::browser_remove(),
             ButtonKind::Ghost,
             PartState::Rest,
             a,
         )
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.confirming = Some(Confirming::Remove(for_remove.clone()));
+            this.more = None;
+            this.confirming = Some(Confirming::Remove(name.clone()));
             cx.notify();
         }));
-        div()
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .child(label(&machine.name, TypeRole::Title, Ink::Text, a))
-            .child(label(
-                &format!("{}@{}", machine.user, short_host(&machine.host)),
-                TypeRole::Meta,
-                Ink::TextMuted,
-                a,
-            ))
-            .child(div().flex_1())
-            .child(label("Admin:", TypeRole::Meta, Ink::TextMuted, a))
-            .child(segmented(
-                &format!("admin-{}", machine.name),
-                &admin,
-                picked,
-                a,
-                cx,
-                pick,
-            ))
-            .child(check)
-            .child(all)
-            .child(remove)
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .items_start()
+                .justify_end()
+                .pt(px(TITLE_BAR + SIDE_PADDING))
+                .pr(px(SIDE_PADDING))
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.more = None;
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    menu_panel(a)
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(remove),
+                ),
+        )
     }
 
     fn marks_line(&self, machine: &Machine, a: Appearance) -> Option<Div> {
@@ -301,31 +419,37 @@ impl MachinesView {
     ) -> Div {
         let (mark, ink) = state_mark(result.map(|r| &r.state));
         let text = result.map_or("checking…".to_owned(), |r| r.state.text().to_owned());
-        let mut column = div().flex().flex_col().gap(px(4.0)).child(
-            div()
-                .flex()
-                .items_start()
-                .gap(px(8.0))
-                .child(
-                    state_icon(
-                        SharedString::from(format!("check-{}-{}", machine.name, step.title)),
-                        mark,
-                        ink,
-                        TypeRole::Body,
-                        a,
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(8.0))
+                    .child(
+                        state_icon(
+                            SharedString::from(format!("check-{}-{}", machine.name, step.title)),
+                            mark,
+                            ink,
+                            TypeRole::Body,
+                            a,
+                        )
+                        .w(px(16.0))
+                        .flex_shrink_0(),
                     )
-                    .w(px(16.0))
-                    .flex_shrink_0(),
-                )
-                .child(label(&step.title, TypeRole::Body, Ink::Text, a).flex_shrink_0())
-                .child(
-                    label(&text, TypeRole::Meta, Ink::TextMuted, a)
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .line_clamp(2),
-                )
-                .children(self.step_action(machine, step, result, busy, a, cx)),
-        );
+                    .child(
+                        label(&step.title, TypeRole::Body, Ink::Text, a)
+                            .flex_1()
+                            .min_w(px(0.)),
+                    ),
+            )
+            .child(text_line(&text, TypeRole::Meta, Ink::TextMuted, a));
+        let actions = self.step_action(machine, step, result, busy, a, cx);
+        if !actions.is_empty() {
+            column = column.child(div().flex().flex_wrap().gap(px(SPACE[0])).children(actions));
+        }
         let versions = (step.id == StepId::TOOL_VERSIONS)
             .then(|| self.model.version_rows(&machine.name))
             .flatten();
@@ -341,8 +465,8 @@ impl MachinesView {
                 };
                 column = column.child(
                     div()
-                        .pl(px(26.0))
                         .flex()
+                        .flex_wrap()
                         .gap(px(6.0))
                         .child(icon(mark, TypeRole::Meta.spec().size, ink, a))
                         .child(label(&row.name, TypeRole::Meta, Ink::Text, a))
@@ -350,7 +474,7 @@ impl MachinesView {
                             label(&row.detail, TypeRole::Meta, Ink::TextMuted, a)
                                 .flex_1()
                                 .min_w(px(0.0))
-                                .line_clamp(2),
+                                .w_full(),
                         ),
                 );
             }
@@ -358,8 +482,8 @@ impl MachinesView {
             for row in &result.rows {
                 column = column.child(
                     div()
-                        .pl(px(26.0))
                         .flex()
+                        .flex_wrap()
                         .gap(px(6.0))
                         .child(icon(
                             if row.ok { Icon::Check } else { Icon::Close },
@@ -372,7 +496,7 @@ impl MachinesView {
                             label(&row.detail, TypeRole::Meta, Ink::TextMuted, a)
                                 .flex_1()
                                 .min_w(px(0.0))
-                                .line_clamp(2),
+                                .w_full(),
                         ),
                 );
             }
@@ -410,26 +534,20 @@ impl MachinesView {
             };
             column = column.child(
                 div()
-                    .pl(px(26.0))
                     .flex()
+                    .flex_wrap()
                     .gap(px(6.0))
                     .child(icon(mark, TypeRole::Meta.spec().size, ink, a))
                     .child(label(row.tool.title(), TypeRole::Meta, Ink::Text, a).flex_shrink_0())
                     .child(
                         label(&row.text, TypeRole::Meta, Ink::TextMuted, a)
-                            .flex_1()
                             .min_w(px(0.0))
-                            .line_clamp(2),
+                            .w_full(),
                     )
-                    .child(label(row.mark_text, TypeRole::Meta, ink, a).flex_shrink_0()),
+                    .child(label(row.mark_text, TypeRole::Meta, ink, a)),
             );
             if let Some((_, line)) = drift.iter().find(|(tool, _)| *tool == row.tool) {
-                column = column.child(div().pl(px(26.0 + 22.0)).child(label(
-                    line,
-                    TypeRole::Meta,
-                    Ink::AccentText,
-                    a,
-                )));
+                column = column.child(div().child(label(line, TypeRole::Meta, Ink::AccentText, a)));
             }
         }
         column.part("Tool Versions", a, cx)
@@ -466,7 +584,7 @@ impl MachinesView {
                 }))
             });
             actions.push(gate::tip_text(
-                replace,
+                replace.debug_selector(|| "replace-key".into()),
                 off.unwrap_or(replace_tip(&step.id)).into(),
                 a,
             ));
@@ -521,12 +639,7 @@ impl MachinesView {
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut column = div().flex().flex_col().gap(px(6.0)).child(label(
-            "Secrets",
-            TypeRole::Section,
-            Ink::TextMuted,
-            a,
-        ));
+        let mut column = div().flex().flex_col().gap(px(SPACE[1]));
         for row in rows {
             let usage = row.usage.clone();
             let off = self.model.off_reason();
@@ -545,7 +658,7 @@ impl MachinesView {
                     cx.notify();
                 }))
             });
-            let send = off_tip(send, off, a);
+            let send = off_tip(send, off, a).debug_selector(|| "send-again".into());
             let name = row.usage.name.clone();
             let renew = button(
                 SharedString::from(format!("renew-{}-{}", machine.name, row.id())),
@@ -562,14 +675,15 @@ impl MachinesView {
                 div()
                     .flex()
                     .items_center()
+                    .flex_wrap()
                     .gap(px(8.0))
                     .child(
                         label(&row.text, TypeRole::Meta, Ink::Text, a)
-                            .flex_1()
+                            .w_full()
                             .min_w(px(0.0)),
                     )
                     .child(send)
-                    .child(renew),
+                    .child(renew.debug_selector(|| "renew".into())),
             );
         }
         column
@@ -585,6 +699,8 @@ impl MachinesView {
         let name = machine.name.clone();
         let toggle = div()
             .id(SharedString::from(format!("log-toggle-{}", machine.name)))
+            .tab_index(0)
+            .debug_selector(|| "log-toggle".into())
             .flex()
             .items_center()
             .gap(px(6.0))

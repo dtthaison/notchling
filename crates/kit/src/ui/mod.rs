@@ -1,3 +1,4 @@
+mod browse;
 mod code_block;
 mod gallery;
 mod icons;
@@ -14,6 +15,7 @@ mod tool_images;
 mod widgets;
 
 pub use crate::tool_mark::ToolMark;
+pub use browse::{BrowseContent, BrowseList, BrowseRow, BrowseSheet};
 pub use code_block::{code_block, code_line, code_size};
 pub use gallery::KitGallery;
 pub use icons::{icon, icon_in, spinner, spinner_in, KitAssets};

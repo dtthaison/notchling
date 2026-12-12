@@ -247,6 +247,11 @@ impl TextEditor {
         self
     }
 
+    pub fn tab_stop(mut self) -> TextEditor {
+        self.focus = self.focus.tab_stop(true);
+        self
+    }
+
     pub fn arrows_pass(mut self) -> TextEditor {
         self.arrows_pass = true;
         self

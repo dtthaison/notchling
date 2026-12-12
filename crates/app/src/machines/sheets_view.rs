@@ -1,7 +1,8 @@
+use super::browse_view::button;
 use gpui::{div, prelude::*, px, Context, Div, SharedString, Stateful};
 use notchling_kit::metric::{RADIUS_CARD, RADIUS_MD};
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, card, editor_field, hsla, icon, label, scrollable, KitStyled};
+use notchling_kit::ui::{card, editor_field, hsla, icon, label, scrollable, KitStyled};
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 
 use super::editors::Key;
@@ -56,6 +57,13 @@ pub(crate) fn checkbox<V: 'static>(
             ))
         });
     div()
+        .debug_selector(|| {
+            if id.starts_with("kind-") {
+                "job-kind".into()
+            } else {
+                id.to_string()
+            }
+        })
         .id(id)
         .flex()
         .items_center()
@@ -88,13 +96,21 @@ impl MachinesView {
                 .child(
                     card(a)
                         .w(px(width))
-                        .max_h(px(700.0))
+                        .max_w_full()
+                        .max_h_full()
                         .rounded(px(RADIUS_CARD))
                         .p(px(20.0))
                         .flex()
                         .flex_col()
                         .gap(px(12.0))
-                        .child(body),
+                        .child(scrollable(
+                            div()
+                                .id("machine-sheet-scroll")
+                                .max_h(px(660.))
+                                .min_h(px(0.))
+                                .overflow_y_scroll()
+                                .child(body),
+                        )),
                 ),
         )
     }
@@ -118,7 +134,8 @@ impl MachinesView {
                 label(prompt.title(), TypeRole::Title, Ink::Text, a),
                 close_button("fix-close", a, cx, |this: &mut Self, _, cx| {
                     this.cancel_sheet(cx)
-                }),
+                })
+                .debug_selector(|| "fix-close".into()),
             ))
             .child(label(&prompt.intro(), TypeRole::Body, Ink::TextMuted, a))
             .child(scrollable(
@@ -147,20 +164,29 @@ impl MachinesView {
                 self.model.password_text(),
                 cx,
             );
-            column = column.child(div().id("fix-password").w_full().child(editor_field(
-                &editor,
-                self.editors.is_focus(&Key::Password),
-                a,
-            )));
-            column = column.child(pick_block(
-                "fix",
-                &self.model.vault_pick,
-                self.model.admin_entry().as_deref(),
-                false,
-                a,
-                cx,
-                MachinesView::vault_event,
-            ));
+            column = column.child(
+                div()
+                    .id("fix-password")
+                    .debug_selector(|| "fix-password".into())
+                    .w_full()
+                    .child(editor_field(
+                        &editor,
+                        self.editors.is_focus(&Key::Password),
+                        a,
+                    )),
+            );
+            column = column.child(
+                pick_block(
+                    "fix",
+                    &self.model.vault_pick,
+                    self.model.admin_entry().as_deref(),
+                    false,
+                    a,
+                    cx,
+                    MachinesView::vault_event,
+                )
+                .debug_selector(|| "fix-vault".into()),
+            );
             if let Some(error) = &self.model.vault_error {
                 column = column.child(text_line(error, TypeRole::Label, Ink::Expired, a));
             }
@@ -196,6 +222,7 @@ impl MachinesView {
             .child(
                 div()
                     .id(SharedString::from(format!("add-field-{which:?}")))
+                    .debug_selector(|| format!("add-field-{which:?}"))
                     .flex_1()
                     .child(editor_field(&editor, self.editors.is_focus(&key), a).w_full()),
             )
@@ -212,7 +239,8 @@ impl MachinesView {
                 label("Add Machine", TypeRole::Title, Ink::Text, a),
                 close_button("add-close", a, cx, |this: &mut Self, _, cx| {
                     this.cancel_sheet(cx)
-                }),
+                })
+                .debug_selector(|| "add-close".into()),
             ))
             .child(text_line(ADD_INTRO, TypeRole::Body, Ink::TextMuted, a));
         for which in AddField::ALL {
@@ -309,6 +337,7 @@ impl MachinesView {
             .child(row_label(title, 110.0, a))
             .child(
                 div()
+                    .debug_selector(|| id.clone())
                     .id(SharedString::from(id))
                     .flex_1()
                     .child(editor_field(&editor, self.editors.is_focus(&key), a).w_full()),
@@ -323,6 +352,7 @@ impl MachinesView {
         cx: &mut Context<Self>,
     ) -> Div {
         let mut column = card(a)
+            .flex_shrink_0()
             .rounded(px(RADIUS_MD))
             .p(px(12.0))
             .flex()
@@ -382,12 +412,12 @@ impl MachinesView {
             cx.notify();
         }));
         body = body.child(div().child(add_repo));
-        let mut kinds = div().flex().items_center().gap(px(14.0)).child(label(
-            "Kinds",
-            TypeRole::Label,
-            Ink::TextMuted,
-            a,
-        ));
+        let mut kinds = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(14.0))
+            .child(label("Kinds", TypeRole::Label, Ink::TextMuted, a));
         for kind in form.kinds() {
             let k = (*kind).to_owned();
             kinds = kinds.child(checkbox(
@@ -448,7 +478,8 @@ impl MachinesView {
                 label(form.title(), TypeRole::Title, Ink::Text, a),
                 close_button("job-close", a, cx, |this: &mut Self, _, cx| {
                     this.cancel_sheet(cx)
-                }),
+                })
+                .debug_selector(|| "job-close".into()),
             ))
             .child(label(
                 &format!("on {}", form.draft.machine),

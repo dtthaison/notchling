@@ -1,7 +1,8 @@
+use super::browse_view::button;
 use gpui::{div, prelude::*, px, Context, Div, SharedString};
 use notchling_engine::machines::registry::Machine;
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, label};
+use notchling_kit::ui::label;
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
@@ -74,6 +75,7 @@ impl MachinesView {
             }))
         });
         let mut row = div()
+            .flex_wrap()
             .flex()
             .items_center()
             .gap(px(8.0))

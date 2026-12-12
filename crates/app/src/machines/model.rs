@@ -170,7 +170,7 @@ pub struct MachinesModel {
     mac: Option<Result<MacSide, MacVersionsError>>,
     marks: Marks,
     pub(super) masters: BTreeMap<String, Option<bool>>,
-    pub(super) update_banner: Option<String>,
+    pub(super) update_banner: Option<super::model_updates::Updates>,
 }
 
 impl MachinesModel {

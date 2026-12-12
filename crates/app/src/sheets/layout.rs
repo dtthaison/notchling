@@ -2,11 +2,7 @@ use crate::chat::panels::{shown, Widths, COLUMN_MIN, DETAILS_MIN, SIDEBAR_MIN};
 
 pub const THREE_PART: (f32, f32) = (960.0, 560.0);
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Columns {
-    pub sidebar: Option<f32>,
-    pub details: Option<f32>,
-}
+pub use notchling_kit::browse::Columns;
 
 pub fn columns(width: f32, want_sidebar: bool, want_details: bool) -> Columns {
     let details_need = if want_details { DETAILS_MIN } else { 0.0 };

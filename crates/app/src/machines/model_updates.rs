@@ -11,6 +11,11 @@ use super::model::MachinesModel;
 use crate::cluster::model::ClusterModel;
 use crate::cluster::updates::{banner, rows_for};
 
+pub struct Updates {
+    pub text: String,
+    pub names: BTreeSet<String>,
+}
+
 pub struct UpdateAsk {
     tokens: Arc<dyn ClusterTokens>,
     machines: Vec<Machine>,
@@ -34,6 +39,10 @@ impl UpdateAsk {
     }
 
     pub fn run(&self, this_build: Option<&str>) -> Option<String> {
+        self.updates(this_build).map(|u| u.text)
+    }
+
+    fn updates(&self, this_build: Option<&str>) -> Option<Updates> {
         let status = self.tokens.status_json()?;
         let me = status.get("me").and_then(|me| me.as_str())?.to_owned();
         let model = ClusterModel::from_status(&status, &me);
@@ -48,15 +57,14 @@ impl UpdateAsk {
             this_release().is_some(),
         );
         let shown = banner(&rows)?;
-        Some(format!(
-            "{}. {}",
-            shown.text,
-            t::cluster::update_from_cluster()
-        ))
+        Some(Updates {
+            names: rows.into_iter().map(|row| row.machine).collect(),
+            text: format!("{}. {}", shown.text, t::cluster::update_from_cluster()),
+        })
     }
 
-    pub fn run_here(&self) -> Option<String> {
-        self.run(build_id())
+    pub fn run_here(&self) -> Option<Updates> {
+        self.updates(build_id())
     }
 }
 
@@ -83,11 +91,11 @@ impl MachinesModel {
         )
     }
 
-    pub fn set_update_banner(&mut self, text: Option<String>) {
+    pub fn set_update_banner(&mut self, text: Option<Updates>) {
         self.update_banner = text;
     }
 
     pub fn update_banner(&self) -> Option<&str> {
-        self.update_banner.as_deref()
+        self.update_banner.as_ref().map(|u| u.text.as_str())
     }
 }

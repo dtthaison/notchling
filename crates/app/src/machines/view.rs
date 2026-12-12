@@ -11,11 +11,12 @@ use notchling_engine::machines::poller::INTERVAL_SECS;
 use notchling_engine::machines::step::StepId;
 use notchling_kit::metric::{SIDE_PADDING, SPINNER_MINI, SPINNER_SMALL};
 use notchling_kit::ui::{
-    icon, label, resize_edges, scrollable, spinner as kit_spinner, window_appearance, KitStyled,
-    Scrollable, TopBorder,
+    icon, label, resize_edges, scrollable, spinner as kit_spinner, window_appearance, BrowseSheet,
+    KitStyled, Scrollable, TopBorder,
 };
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 
+use super::browse::Filter;
 use super::forms::AddForm;
 use super::model::{MachinesModel, Parts, Run, Sheet, Tab};
 use super::renders;
@@ -32,6 +33,11 @@ pub enum Confirming {
 
 pub struct MachinesView {
     pub model: MachinesModel,
+    pub(super) browser: BrowseSheet,
+    pub(super) filter: Filter,
+    pub(super) organization: Option<String>,
+    pub(super) reverse: bool,
+    pub(super) more: Option<String>,
     pub(super) focus: FocusHandle,
     pub(super) editors: super::editors::Editors,
     pub(super) typing: Option<String>,
@@ -84,6 +90,15 @@ impl MachinesView {
     fn over(model: MachinesModel, fixed: bool, cx: &mut Context<Self>) -> Self {
         MachinesView {
             seen_revision: model.engine().revision(),
+            filter: if model.tab == Tab::Jobs {
+                Filter::Jobs
+            } else {
+                Filter::All
+            },
+            organization: None,
+            reverse: false,
+            more: None,
+            browser: BrowseSheet::new(notchling_locale::machine::browser_search(), cx),
             model,
             focus: cx.focus_handle(),
             editors: Default::default(),
@@ -417,26 +432,52 @@ impl MachinesView {
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &event.keystroke;
-        if k.key == "escape" {
-            if self.confirming.take().is_some() || self.model.diff.take().is_some() {
-            } else if self.model.sheet().is_some() {
+        let sheet = self.model.sheet().is_some();
+        let popup = self.confirming.is_some()
+            || self.model.diff.is_some()
+            || self.add_to_open()
+            || self.more.is_some();
+        let plain = !k.modifiers.platform && !k.modifiers.control && !k.modifiers.alt;
+        if k.key == "escape" && (sheet || popup) {
+            if self.add_to_open() {
+                self.add_to.close();
+            } else if self.model.diff.is_some() {
+                self.model.diff = None;
+            } else if self.confirming.is_some() {
+                self.confirming = None;
+            } else if self.model.vault_pick.is_open() {
+                self.model.vault_pick.close();
+            } else if sheet {
                 self.cancel_sheet(cx);
             } else {
-                self.typing = None;
+                self.more = None;
             }
-            cx.stop_propagation();
-            cx.notify();
+            window.focus(&self.focus);
+        } else if sheet && k.key == "tab" && plain {
+            self.tab_sheet(window, k.modifiers.shift, cx);
+        } else if sheet || popup {
             return;
-        }
-        let plain = !k.modifiers.platform && !k.modifiers.control && !k.modifiers.alt;
-        if k.key == "tab"
-            && plain
-            && self.model.sheet().is_some()
-            && self.tab_sheet(window, k.modifiers.shift, cx)
+        } else if k.key == "escape" && self.editors.focused(window, cx).is_some() {
+            window.focus(&self.focus);
+            self.typing = None;
+        } else if self.editors.focused(window, cx).is_some()
+            && !matches!(k.key.as_str(), "tab" | "f")
         {
-            cx.stop_propagation();
-            cx.notify();
+            return;
+        } else {
+            let searching = self.browser.search_focused(window, cx);
+            if k.key == "enter" && !searching && !self.focus.is_focused(window) {
+                return;
+            }
+            if !self.browser.key(event, window, cx) {
+                return;
+            }
+            if matches!(k.key.as_str(), "up" | "down") && !searching {
+                window.focus(&self.focus);
+            }
         }
+        cx.stop_propagation();
+        cx.notify();
     }
 
     pub(super) fn submit(&mut self, cx: &mut Context<Self>) {
@@ -469,9 +510,7 @@ impl MachinesView {
 impl Render for MachinesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let a = window_appearance(window);
-        if (self.model.sheet().is_some() || self.typing.is_some())
-            && !self.focus.contains_focused(window, cx)
-        {
+        if !self.focus.contains_focused(window, cx) {
             window.focus(&self.focus);
         }
         if self.model.sheet().is_none() {
@@ -481,14 +520,11 @@ impl Render for MachinesView {
             .retain_notes(|id| self.model.items.iter().any(|item| item.id == id));
         self.editors.apply_want(window, cx);
         self.editors.note_focus(window, cx);
-        let body = match self.model.tab {
-            Tab::Machines => self.machines_tab(a, cx),
-            Tab::Jobs => self.jobs_tab(a, cx),
-        };
+        let body = self.browse(window, a, cx);
         div()
             .id("machines-window")
             .track_focus(&self.focus)
-            .on_key_down(
+            .capture_key_down(
                 cx.listener(|this, event: &KeyDownEvent, window, cx| this.key(event, window, cx)),
             )
             .relative()
@@ -496,20 +532,7 @@ impl Render for MachinesView {
             .flex()
             .flex_col()
             .fill(Ink::Window, a)
-            .child(self.top_bar(a, cx))
-            .child(scrollable(
-                div()
-                    .id("machines-scroll")
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .overflow_y_scroll()
-                    .p(px(24.0))
-                    .child(body),
-            ))
-            .children(self.sheet_overlay(a, cx))
-            .children(self.confirm_overlay(a, cx))
-            .children(self.diff_overlay(a, cx))
-            .children(self.add_to_overlay(a, cx))
+            .child(body)
             .child(resize_edges(window, TopBorder::InTitleBar))
     }
 }
@@ -517,7 +540,17 @@ impl Render for MachinesView {
 pub fn build_render(name: &str, cx: &mut App) -> Option<AnyView> {
     let which = renders::shown(name)?;
     let model = renders::model(which);
-    Some(cx.new(|cx| MachinesView::fixed(model, cx)).into())
+    Some(
+        cx.new(|cx| {
+            let mut view = MachinesView::fixed(model, cx);
+            if which == renders::Shown::Review {
+                view.filter =
+                    Filter::Morning(notchling_engine::machines::morning::MorningKind::Ready);
+            }
+            view
+        })
+        .into(),
+    )
 }
 
 pub(super) fn state_mark(

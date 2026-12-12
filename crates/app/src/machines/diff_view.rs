@@ -13,7 +13,8 @@ impl MachinesView {
         let done = close_button("diff-close", a, cx, |this: &mut Self, _, cx| {
             this.model.diff = None;
             cx.notify();
-        });
+        })
+        .debug_selector(|| "diff-close".into());
         let body = match &diff.text {
             None => div()
                 .id("diff-lines")
@@ -85,6 +86,8 @@ impl MachinesView {
                 .child(
                     card(a)
                         .w(px(760.0))
+                        .max_w_full()
+                        .max_h_full()
                         .h(px(520.0))
                         .rounded(px(RADIUS_CARD))
                         .flex()
