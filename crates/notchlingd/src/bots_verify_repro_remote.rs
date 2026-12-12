@@ -293,14 +293,17 @@ impl ReproRemote for ClusterRemote {
         };
         outcome_of(
             machine,
-            self.checks.check(CheckRequest {
-                item,
-                repo: request.repo.clone(),
-                clone: dir.to_path_buf(),
-                attempt: 1,
-                manifest,
-                only: Some(machine.to_string()),
-            }),
+            self.checks.check_until(
+                CheckRequest {
+                    item,
+                    repo: request.repo.clone(),
+                    clone: dir.to_path_buf(),
+                    attempt: 1,
+                    manifest,
+                    only: Some(machine.to_string()),
+                },
+                cancel,
+            ),
         )
     }
 }

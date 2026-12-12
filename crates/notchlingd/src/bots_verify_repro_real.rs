@@ -3,7 +3,7 @@ use crate::bots_verify::{ReproError, ReproRequest};
 use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
 use notchling_engine::catalog::roles::Roles;
 use notchling_engine::checks::config::{ResolvedSet, Step};
-use notchling_engine::checks::runner::{run_step, sandbox_available, RunPlan, Verdict};
+use notchling_engine::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
 use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::role_models;
@@ -17,7 +17,6 @@ use std::time::Duration;
 
 pub const ROLE: &str = "code";
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
-const WRITE_TIMEOUT_SECS: u64 = 600;
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const PROMPT_FILE: &str = "repro-prompt.txt";
 
@@ -222,7 +221,7 @@ impl ReproRun for GitRun {
         numstat(&diff.out)
     }
 
-    fn run(&self, dir: &Path, test: &str, deadline: Duration) -> TestRun {
+    fn run(&self, dir: &Path, test: &str, deadline: Duration, cancel: &CancelToken) -> TestRun {
         if !self.sandbox {
             return TestRun::NoSandbox;
         }
@@ -249,9 +248,15 @@ impl ReproRun for GitRun {
             scripts: BTreeMap::new(),
         };
         let plan = self.plan(dir, temp, home);
-        let step = run_step(&set, 0, &plan, &[], deadline, &|name| {
-            std::env::var(name).ok()
-        });
+        let step = run_step_until(
+            &set,
+            0,
+            &plan,
+            &[],
+            deadline,
+            &|name| std::env::var(name).ok(),
+            &|| cancel.is_cancelled(),
+        );
         classify(step.verdict, &step.output)
     }
 }
@@ -266,7 +271,12 @@ impl DelegateWriter {
     }
 }
 
-pub fn writer_args(pick: &(String, String, String), dir: &Path, prompt: &Path) -> Vec<String> {
+pub fn writer_args(
+    pick: &(String, String, String),
+    dir: &Path,
+    prompt: &Path,
+    budget: Duration,
+) -> Vec<String> {
     let (tool, model, effort) = pick;
     let mut args = vec![tool.clone(), "--model".into(), model.clone()];
     if !effort.is_empty() {
@@ -277,7 +287,7 @@ pub fn writer_args(pick: &(String, String, String), dir: &Path, prompt: &Path) -
         "--folder".into(),
         dir.to_string_lossy().into_owned(),
         "--timeout".into(),
-        WRITE_TIMEOUT_SECS.to_string(),
+        budget.as_secs().max(1).to_string(),
         "--json".into(),
         "--prompt-file".into(),
         prompt.to_string_lossy().into_owned(),
@@ -290,7 +300,13 @@ pub fn prompt_path(dir: &Path) -> PathBuf {
 }
 
 impl ReproWriter for DelegateWriter {
-    fn write(&self, dir: &Path, brief: &str, cancel: &CancelToken) -> Result<(), ReproError> {
+    fn write(
+        &self,
+        dir: &Path,
+        brief: &str,
+        budget: Duration,
+        cancel: &CancelToken,
+    ) -> Result<(), ReproError> {
         let stop = Arc::new(AtomicBool::new(false));
         let deps = real::deps(&self.folders, stop.clone());
         let roles = Roles::load(deps.catalog_file.as_deref());
@@ -301,7 +317,7 @@ impl ReproWriter for DelegateWriter {
             .ok_or(ReproError::Unavailable)?;
         let prompt = prompt_path(dir);
         std::fs::write(&prompt, brief).map_err(|_| ReproError::Failed)?;
-        let args = writer_args(&pick, dir, &prompt);
+        let args = writer_args(&pick, dir, &prompt, budget);
         let ctx = Context {
             cwd: dir,
             home: Some(&self.folders.home),
@@ -309,11 +325,18 @@ impl ReproWriter for DelegateWriter {
             record: None,
         };
         let done = AtomicBool::new(false);
+        let over = AtomicBool::new(false);
+        let started = std::time::Instant::now();
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let code = std::thread::scope(|scope| {
             scope.spawn(|| {
                 while !done.load(Ordering::SeqCst) {
                     if cancel.wait(WATCH_EVERY) {
+                        stop.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                    if started.elapsed() >= budget {
+                        over.store(true, Ordering::SeqCst);
                         stop.store(true, Ordering::SeqCst);
                         break;
                     }
@@ -327,7 +350,7 @@ impl ReproWriter for DelegateWriter {
         if cancel.is_cancelled() {
             return Err(ReproError::Cancelled);
         }
-        if code != 0 {
+        if code != 0 || over.load(Ordering::SeqCst) {
             return Err(ReproError::Failed);
         }
         Ok(())

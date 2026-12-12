@@ -236,6 +236,18 @@ pub fn run_step(
     limit: Duration,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> StepResult {
+    run_step_until(set, index, plan, writes, limit, env, &|| false)
+}
+
+pub fn run_step_until(
+    set: &ResolvedSet,
+    index: usize,
+    plan: &RunPlan,
+    writes: &[PathBuf],
+    limit: Duration,
+    env: &dyn Fn(&str) -> Option<String>,
+    stop: &dyn Fn() -> bool,
+) -> StepResult {
     let step = &set.steps[index];
     let started = Instant::now();
     let done = |verdict, exit, output: String, cut| StepResult {
@@ -269,7 +281,7 @@ pub fn run_step(
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
-            Ok(None) if started.elapsed() >= limit => {
+            Ok(None) if started.elapsed() >= limit || stop() => {
                 kill_group(pid);
                 let _ = child.kill();
                 let _ = child.wait();

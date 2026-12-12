@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use crate::bots_build_ports::{BuildFailure, CheckRequest, Checks, ChecksResult};
 use crate::bots_checks_node::{NODE_CHECK_START, NODE_CHECK_STATUS, NODE_CHECK_TOOLS};
 use crate::bots_marks_ops::machines_of;
+use crate::bots_recipe::CancelToken;
 
 pub(crate) const BOT: &str = "builder";
 pub(crate) const LOG_KIND: &str = "check_log";
@@ -253,6 +254,7 @@ enum Waited {
     Timeout,
     Failed,
     Lost,
+    Cancelled,
 }
 
 impl NodeChecks {
@@ -335,7 +337,7 @@ impl NodeChecks {
         Ok(None)
     }
 
-    fn wait(&self, node: &str, job: &str, timeout_s: u64) -> Waited {
+    fn wait(&self, node: &str, job: &str, timeout_s: u64, cancel: Option<&CancelToken>) -> Waited {
         let deadline = Instant::now() + Duration::from_secs(timeout_s + WAIT_GRACE_S);
         let mut failures = 0;
         loop {
@@ -363,7 +365,11 @@ impl NodeChecks {
             if Instant::now() >= deadline {
                 return Waited::Timeout;
             }
-            std::thread::sleep(self.poll);
+            match cancel {
+                Some(cancel) if cancel.wait(self.poll) => return Waited::Cancelled,
+                Some(_) => {}
+                None => std::thread::sleep(self.poll),
+            }
         }
     }
 
@@ -536,6 +542,7 @@ impl NodeChecks {
         &self,
         request: &CheckRequest,
         manifest: &CheckV1,
+        cancel: Option<&CancelToken>,
     ) -> Result<ChecksResult, BuildFailure> {
         let item = &request.item;
         let key = CheckKey {
@@ -565,8 +572,8 @@ impl NodeChecks {
         let _ = self
             .store
             .set_checks_running(&item.organization, &manifest.job);
-        let waited = self.wait(&node, &manifest.job, manifest.timeout_s);
-        if matches!(waited, Waited::Lost) {
+        let waited = self.wait(&node, &manifest.job, manifest.timeout_s, cancel);
+        if matches!(waited, Waited::Lost | Waited::Cancelled) {
             return lost(self);
         }
         let brought = if matches!(waited, Waited::Done) {
@@ -646,11 +653,11 @@ impl NodeChecks {
         self.fleet
             .call(node, NODE_CHECK_START, json!({"manifest": manifest}))
             .map_err(|e| e.with_reason("probe_failed"))?;
-        let state = match self.wait(node, &manifest.job, manifest.timeout_s) {
+        let state = match self.wait(node, &manifest.job, manifest.timeout_s, None) {
             Waited::Done => "done",
             Waited::Timeout => "timeout",
             Waited::Failed => "failed",
-            Waited::Lost => "lost",
+            Waited::Lost | Waited::Cancelled => "lost",
         };
         let steps: Vec<CheckStep> = if state == "done" {
             self.fetch(node, &manifest.job, &[RESULT_FILE.to_string()])
@@ -678,17 +685,35 @@ fn reason_of(reason: &'static str) -> &'static str {
     }
 }
 
-impl Checks for NodeChecks {
-    fn check(&self, request: CheckRequest) -> Result<ChecksResult, BuildFailure> {
+impl NodeChecks {
+    fn run_check(
+        &self,
+        request: CheckRequest,
+        cancel: Option<&CancelToken>,
+    ) -> Result<ChecksResult, BuildFailure> {
         request.manifest.validate_first().map_err(failure)?;
-        let first = self.attempt(&request, &request.manifest)?;
-        if !matches!(first, ChecksResult::Lost) {
+        let first = self.attempt(&request, &request.manifest, cancel)?;
+        if !matches!(first, ChecksResult::Lost) || cancel.is_some_and(CancelToken::is_cancelled) {
             return Ok(first);
         }
         let mut again = request.manifest.clone();
         again.job = format!("{}-r", again.job);
         again.validate().map_err(failure)?;
-        self.attempt(&request, &again)
+        self.attempt(&request, &again, cancel)
+    }
+}
+
+impl Checks for NodeChecks {
+    fn check(&self, request: CheckRequest) -> Result<ChecksResult, BuildFailure> {
+        self.run_check(request, None)
+    }
+
+    fn check_until(
+        &self,
+        request: CheckRequest,
+        cancel: &CancelToken,
+    ) -> Result<ChecksResult, BuildFailure> {
+        self.run_check(request, Some(cancel))
     }
 }
 

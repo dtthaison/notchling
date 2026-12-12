@@ -22,12 +22,20 @@ impl ReproTrees for Trees {
 #[derive(Default)]
 struct Writer {
     briefs: Mutex<Vec<String>>,
+    budgets: Mutex<Vec<Duration>>,
     fail: bool,
 }
 
 impl ReproWriter for Writer {
-    fn write(&self, _dir: &Path, brief: &str, _cancel: &CancelToken) -> Result<(), ReproError> {
+    fn write(
+        &self,
+        _dir: &Path,
+        brief: &str,
+        budget: Duration,
+        _cancel: &CancelToken,
+    ) -> Result<(), ReproError> {
         self.briefs.lock().unwrap().push(brief.to_string());
+        self.budgets.lock().unwrap().push(budget);
         if self.fail {
             return Err(ReproError::Failed);
         }
@@ -39,6 +47,7 @@ struct Run {
     changed: Vec<(String, usize)>,
     outcome: TestRun,
     ran: Mutex<Vec<(String, Duration)>>,
+    cancel_during: bool,
 }
 
 impl Run {
@@ -47,6 +56,7 @@ impl Run {
             changed: changed.iter().map(|(p, n)| (p.to_string(), *n)).collect(),
             outcome,
             ran: Mutex::default(),
+            cancel_during: false,
         }
     }
 }
@@ -56,8 +66,12 @@ impl ReproRun for Run {
         self.changed.clone()
     }
 
-    fn run(&self, _dir: &Path, test: &str, deadline: Duration) -> TestRun {
+    fn run(&self, _dir: &Path, test: &str, deadline: Duration, cancel: &CancelToken) -> TestRun {
         self.ran.lock().unwrap().push((test.to_string(), deadline));
+        if self.cancel_during {
+            cancel.cancel();
+            return TestRun::TimedOut;
+        }
         self.outcome.clone()
     }
 }
@@ -313,7 +327,13 @@ fn the_kept_output_is_its_tail() {
 struct Panics;
 
 impl ReproWriter for Panics {
-    fn write(&self, _dir: &Path, _brief: &str, _cancel: &CancelToken) -> Result<(), ReproError> {
+    fn write(
+        &self,
+        _dir: &Path,
+        _brief: &str,
+        _budget: Duration,
+        _cancel: &CancelToken,
+    ) -> Result<(), ReproError> {
         panic!("writer broke")
     }
 }
@@ -343,4 +363,38 @@ fn the_kept_output_hides_secrets_and_markup() {
     assert!(!kept.contains("ghp_abcdefghijklmnopqrstuvwxyz0123456789"));
     assert!(!kept.contains("<b>"));
     assert!(!kept.contains("@someone"));
+}
+
+#[test]
+fn the_write_and_the_test_have_their_own_budgets_under_the_wall() {
+    let writer = Arc::new(Writer::default());
+    let run = Arc::new(Run::new(&[(TEST_FILE, 20)], TestRun::Passed));
+    let repro = MacReproducer::new(
+        Arc::new(Trees::default()),
+        writer.clone(),
+        run.clone(),
+        Arc::new(NoRemote),
+    );
+    repro
+        .reproduce(&request("mac"), &CancelToken::new())
+        .unwrap();
+    assert_eq!(*writer.budgets.lock().unwrap(), vec![WRITE_BUDGET]);
+    assert_eq!(run.ran.lock().unwrap()[0].1, DEADLINE);
+    assert!(WRITE_BUDGET + DEADLINE < crate::bots_verify_repro::caps::WALL);
+}
+
+#[test]
+fn a_cancel_during_the_test_is_cancelled_not_a_verdict() {
+    let trees = Arc::new(Trees::default());
+    let mut run = Run::new(&[(TEST_FILE, 20)], TestRun::Passed);
+    run.cancel_during = true;
+    let repro = MacReproducer::new(
+        trees.clone(),
+        Arc::new(Writer::default()),
+        Arc::new(run),
+        Arc::new(NoRemote),
+    );
+    let got = repro.reproduce(&request("mac"), &CancelToken::new());
+    assert_eq!(got, Err(ReproError::Cancelled));
+    assert_eq!(trees.removed.load(Ordering::SeqCst), 1);
 }

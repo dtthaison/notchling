@@ -85,8 +85,10 @@ fn the_writer_writes_only_in_the_tree() {
         &pick,
         Path::new("/nl-fixture/tree"),
         Path::new("/nl-fixture/p.txt"),
+        Duration::from_secs(480),
     );
     let text = args.join(" ");
+    assert!(text.contains("--timeout 480"));
     assert!(text.starts_with("codex --model m --effort high --write --folder /nl-fixture/tree"));
     assert!(text.ends_with("--prompt-file /nl-fixture/p.txt"));
 }
@@ -140,7 +142,8 @@ fn a_test_never_runs_without_a_sandbox_and_reads_are_fenced() {
         bare.run(
             Path::new("/nl-fixture/tree"),
             "repro_issue_9",
-            Duration::from_secs(5)
+            Duration::from_secs(5),
+            &CancelToken::new()
         ),
         TestRun::NoSandbox
     );

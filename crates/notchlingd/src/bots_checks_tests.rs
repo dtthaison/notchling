@@ -466,6 +466,28 @@ fn two_lost_jobs_leave_the_row_lost_and_retry_only_once() {
 }
 
 #[test]
+fn a_cancel_stops_the_wait_without_a_retry() {
+    let r = rig("cancel", &[("w1", true)], &["w1"]);
+    r.fleet
+        .script
+        .lock()
+        .unwrap()
+        .insert("chk-1".into(), VecDeque::from(["running"]));
+    let cancel = crate::bots_recipe::CancelToken::new();
+    cancel.cancel();
+    assert_eq!(
+        r.checks
+            .check_until(request(vec![CheckKind::Full]), &cancel)
+            .unwrap(),
+        ChecksResult::Lost
+    );
+    assert_eq!(r.fleet.ops_called(NODE_CHECK_START).len(), 1);
+    let rows = r.store.checks(PERSONAL_ID, "w1", None, None, 10).unwrap();
+    assert_eq!(rows[0].state, "lost");
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
 fn a_node_that_stops_answering_is_lost() {
     let r = rig("silent", &[("w1", true)], &["w1"]);
     *r.fleet.status_fails.lock().unwrap() = true;

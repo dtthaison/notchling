@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub const DEADLINE: Duration = Duration::from_secs(10 * 60);
+pub const WRITE_BUDGET: Duration = Duration::from_secs(8 * 60);
 pub const MAX_LINES: usize = 400;
 const TAIL_CHARS: usize = 1_500;
 
@@ -44,12 +45,18 @@ pub trait ReproTrees: Send + Sync {
 }
 
 pub trait ReproWriter: Send + Sync {
-    fn write(&self, dir: &Path, brief: &str, cancel: &CancelToken) -> Result<(), ReproError>;
+    fn write(
+        &self,
+        dir: &Path,
+        brief: &str,
+        budget: Duration,
+        cancel: &CancelToken,
+    ) -> Result<(), ReproError>;
 }
 
 pub trait ReproRun: Send + Sync {
     fn changed(&self, dir: &Path) -> Vec<(String, usize)>;
-    fn run(&self, dir: &Path, test: &str, deadline: Duration) -> TestRun;
+    fn run(&self, dir: &Path, test: &str, deadline: Duration, cancel: &CancelToken) -> TestRun;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +103,7 @@ pub struct MacReproducer {
     run: Arc<dyn ReproRun>,
     remote: Arc<dyn ReproRemote>,
     deadline: Duration,
+    write_budget: Duration,
 }
 
 pub fn test_name(number: u64) -> String {
@@ -147,11 +155,17 @@ impl MacReproducer {
             run,
             remote,
             deadline: DEADLINE,
+            write_budget: WRITE_BUDGET,
         }
     }
 
     pub fn with_deadline(mut self, deadline: Duration) -> MacReproducer {
         self.deadline = deadline;
+        self
+    }
+
+    pub fn with_write_budget(mut self, budget: Duration) -> MacReproducer {
+        self.write_budget = budget;
         self
     }
 
@@ -177,7 +191,8 @@ impl MacReproducer {
         cancel: &CancelToken,
         machine: Option<&str>,
     ) -> Result<Ran, ReproError> {
-        self.writer.write(dir, &brief(request), cancel)?;
+        self.writer
+            .write(dir, &brief(request), self.write_budget, cancel)?;
         if cancel.is_cancelled() {
             return Err(ReproError::Cancelled);
         }
@@ -200,10 +215,13 @@ impl MacReproducer {
         let (outcome, on) = match there {
             Some(done) => done,
             None => (
-                self.run.run(dir, &test, self.deadline),
+                self.run.run(dir, &test, self.deadline, cancel),
                 machine.map_or_else(|| MAC.to_string(), offline),
             ),
         };
+        if cancel.is_cancelled() {
+            return Err(ReproError::Cancelled);
+        }
         let repro = match outcome {
             TestRun::Passed => Repro::NotReproduced {
                 why: format!("{test} passes on the base"),
