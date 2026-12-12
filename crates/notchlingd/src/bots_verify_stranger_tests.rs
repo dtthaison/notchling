@@ -253,8 +253,17 @@ fn an_approved_first_try_is_not_a_recheck() {
     inbox.close();
 }
 
-fn inbox_ask(r: &crate::bots_verify::tests::Rig, inbox: &Arc<InboxOps>, at: i64) -> InboxStrangerAsk {
-    InboxStrangerAsk::new(inbox.clone(), Arc::new(|| true), &r.verifier, Arc::new(move || at))
+fn inbox_ask(
+    r: &crate::bots_verify::tests::Rig,
+    inbox: &Arc<InboxOps>,
+    at: i64,
+) -> InboxStrangerAsk {
+    InboxStrangerAsk::new(
+        inbox.clone(),
+        Arc::new(|| true),
+        &r.verifier,
+        Arc::new(move || at),
+    )
 }
 
 fn open_cards(inbox: &InboxOps) -> Vec<Item> {
@@ -321,7 +330,12 @@ fn a_cancel_before_the_try_starts_gives_the_card_back() {
     ask.ask(&r.target(), &issue, "mac", &|| true);
     let first = open_cards(&inbox)[0].id.clone();
     r.put(14, "Paste crashes");
-    assert!(inbox.decide(&first, ActionId::Allow, "mac").unwrap().answered);
+    assert!(
+        inbox
+            .decide(&first, ActionId::Allow, "mac")
+            .unwrap()
+            .answered
+    );
     assert!(r.ops.store.open_asks().unwrap().is_empty());
     r.verifier.stop(None);
     r.run_jobs();

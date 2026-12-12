@@ -193,8 +193,8 @@ impl CheckNode {
             .name("bot-check".into())
             .spawn(move || {
                 let timeout = Duration::from_secs(manifest.timeout_s + EXIT_GRACE_S);
-                let launched =
-                    launcher.run_capped_until(&command, timeout, 4096, &|| stop.load(Ordering::SeqCst));
+                let launched = launcher
+                    .run_capped_until(&command, timeout, 4096, &|| stop.load(Ordering::SeqCst));
                 let result = read_job_file(&path.join("out").join(RESULT_FILE), MAX_FILE)
                     .ok()
                     .and_then(|bytes| serde_json::from_slice::<ResultV1>(&bytes).ok())

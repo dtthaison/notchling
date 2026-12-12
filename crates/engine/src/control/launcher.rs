@@ -345,8 +345,7 @@ impl Launcher for RealLauncher {
         let files =
             OutputFiles::create(&self.temp_dir).map_err(|e| LaunchError::Spawn(e.to_string()))?;
         let (out_path, err_path) = (files.out.1.clone(), files.err.1.clone());
-        let result =
-            self.run_to_files(name, command, timeout, Some(max_bytes), files, Some(stop));
+        let result = self.run_to_files(name, command, timeout, Some(max_bytes), files, Some(stop));
         let _ = std::fs::remove_file(&out_path);
         let _ = std::fs::remove_file(&err_path);
         result
@@ -571,7 +570,8 @@ mod tests {
             &|| true,
         );
         assert!(matches!(got, Err(LaunchError::Stopped)));
-        let got = fake.run_capped_until(&Command::new(&["x"]), Duration::from_secs(5), 100, &|| true);
+        let got =
+            fake.run_capped_until(&Command::new(&["x"]), Duration::from_secs(5), 100, &|| true);
         assert!(matches!(got, Err(LaunchError::Stopped)));
     }
 

@@ -502,11 +502,10 @@ fn a_cancel_waits_for_worker_confirmation_without_a_retry() {
 fn a_cancel_sends_a_stop_and_releases_only_after_the_node_confirms() {
     let r = rig("stopsent", &[("w1", true)], &["w1"]);
     *r.fleet.stop_ignored.lock().unwrap() = true;
-    r.fleet
-        .script
-        .lock()
-        .unwrap()
-        .insert("chk-1".into(), VecDeque::from(["running", "running", "stopped"]));
+    r.fleet.script.lock().unwrap().insert(
+        "chk-1".into(),
+        VecDeque::from(["running", "running", "stopped"]),
+    );
     let cancel = crate::bots_recipe::CancelToken::new();
     cancel.cancel();
     assert_eq!(
@@ -524,9 +523,18 @@ fn a_cancel_sends_a_stop_and_releases_only_after_the_node_confirms() {
         .map(|c| c.1.clone())
         .filter(|op| op != "cluster.push" && op != NODE_CHECK_TOOLS)
         .collect();
-    let stop = ops.iter().position(|op| op == NODE_CHECK_STOP).expect("stop sent");
-    let removed = ops.iter().rposition(|op| op == "workspace.remove").expect("removed");
-    let confirmed = ops.iter().rposition(|op| op == NODE_CHECK_STATUS).expect("status");
+    let stop = ops
+        .iter()
+        .position(|op| op == NODE_CHECK_STOP)
+        .expect("stop sent");
+    let removed = ops
+        .iter()
+        .rposition(|op| op == "workspace.remove")
+        .expect("removed");
+    let confirmed = ops
+        .iter()
+        .rposition(|op| op == NODE_CHECK_STATUS)
+        .expect("status");
     assert!(stop < confirmed && confirmed < removed, "{ops:?}");
     assert_eq!(r.fleet.ops_called(NODE_CHECK_STATUS).len(), 3);
     assert_eq!(r.fleet.ops_called(NODE_CHECK_STOP).len(), 1);
