@@ -2,7 +2,7 @@ use super::live::{auth_path, write_live, LOCK_WAIT};
 use super::login::{self, Identity, RunningWork};
 use super::standing::standing;
 use crate::accounts::book::{self, Saved};
-use crate::accounts::chunked::{self, Plain};
+use crate::accounts::chunked::{self, Checked, Plain};
 use crate::accounts::generic_password::{Keychain, KeychainError};
 use crate::accounts::procs::{Apps, LoginChild, LoginSpawn, Procs};
 use crate::delegate::quota::{self, Quota};
@@ -142,7 +142,7 @@ impl CodexStore {
     }
 
     fn saved_checked(&self, id: &str) -> Result<Option<Vec<u8>>, KeychainError> {
-        let Some(text) = chunked::read(&Plain(self.deps.keychain.as_ref()), SERVICE, id)? else {
+        let Some(text) = chunked::read(&Checked(self.deps.keychain.as_ref()), SERVICE, id)? else {
             return Ok(None);
         };
         STANDARD
@@ -577,10 +577,11 @@ impl AccountProvider for CodexStore {
 
 impl CodexStore {
     fn switch_locked(&self, id: &str) -> Result<(), AccountError> {
-        let _seats = self.hold_seats(id).map_err(|()| {
-            AccountError::new(
-                "A delegated run is using this account's login, so the account wasn't changed. Try again when it ends.",
-            )
+        let _seats = self.hold_seats(id).map_err(|e| {
+            AccountError::new(match e {
+                delegate::SeatError::Busy => "A delegated run is using this account's login, so the account wasn't changed. Try again when it ends.",
+                delegate::SeatError::Unsaved => "The login a delegated run renewed for this account couldn't be saved in the Keychain, so the account wasn't changed. Unlock the Keychain and try again.",
+            })
         })?;
         self.capture();
         self.live_is_saved()?;

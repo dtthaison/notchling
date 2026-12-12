@@ -31,6 +31,13 @@ impl<T: Keychain + ?Sized> Keychain for Gated<T> {
             .flatten()
     }
 
+    fn read_checked(&self, service: &str, account: &str) -> Result<Option<String>, KeychainError> {
+        if !self.on() {
+            return Err(KeychainError::Unsupported(ACCOUNTS_OFF.into()));
+        }
+        self.inner.read_checked(service, account)
+    }
+
     fn write(&self, service: &str, account: &str, value: &str) -> Result<(), KeychainError> {
         if !self.on() {
             return Err(KeychainError::Unsupported(ACCOUNTS_OFF.into()));
@@ -129,6 +136,10 @@ mod tests {
             trust: Trust::System,
         };
         assert_eq!(k.read("s", "a"), None);
+        assert!(
+            k.read_checked("s", "a").is_err(),
+            "off is not the same as absent"
+        );
         assert!(k.write("s", "a", "w").is_err());
         k.delete("s", "a");
         assert!(h.send(&request).is_err());

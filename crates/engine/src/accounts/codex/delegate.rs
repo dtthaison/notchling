@@ -1,5 +1,5 @@
 use super::{auth_path, lock, login, CodexStore};
-use crate::accounts::chunked::{rotate_codex, Plain};
+use crate::accounts::chunked::{rotate_codex, Checked};
 use crate::delegate::options::Tool;
 use crate::delegate::quota_switch::try_gate;
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -50,6 +50,12 @@ const SEAT_FILES: [&str; 4] = ["auth.json", "login.sha256", "delegate.run", "log
 enum Rotation {
     Unusable,
     Keychain,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum SeatError {
+    Busy,
+    Unsaved,
 }
 
 fn remove_seat_files(dir: &Path) -> Option<()> {
@@ -131,11 +137,11 @@ impl CodexStore {
             .collect()
     }
 
-    pub(super) fn hold_seats(&self, id: &str) -> Result<Vec<fs::File>, ()> {
+    pub(super) fn hold_seats(&self, id: &str) -> Result<Vec<fs::File>, SeatError> {
         let mut held = Vec::new();
         for dir in self.seats_of(id) {
-            let gate = try_gate(&dir, Tool::Codex, true).map_err(|_| ())?;
-            self.recover_seat(&dir).ok_or(())?;
+            let gate = try_gate(&dir, Tool::Codex, true).map_err(|_| SeatError::Busy)?;
+            self.recover_seat(&dir).ok_or(SeatError::Unsaved)?;
             held.push(gate);
         }
         Ok(held)
@@ -164,7 +170,7 @@ impl CodexStore {
         let id = read_file(&dir.join("login.id"))
             .and_then(|id| String::from_utf8(id).ok())
             .or_else(|| login::identity(&after).map(|who| who.id))?;
-        if let Some(saved) = self.saved(&id) {
+        if let Some(saved) = self.saved_checked(&id).ok()? {
             if read_file(&dir.join("login.sha256")).as_deref()
                 == Some(Sha256::digest(&saved).as_slice())
             {
@@ -297,7 +303,7 @@ impl CodexStore {
             return Ok(saved);
         }
         rotate_codex(
-            &Plain(self.deps.keychain.as_ref()),
+            &Checked(self.deps.keychain.as_ref()),
             id,
             &STANDARD.encode(&after),
         )

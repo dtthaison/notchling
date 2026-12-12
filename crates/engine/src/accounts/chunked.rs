@@ -45,6 +45,23 @@ impl Items for Plain<'_> {
     }
 }
 
+pub struct Checked<'a>(pub &'a dyn Keychain);
+
+impl Items for Checked<'_> {
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, KeychainError> {
+        self.0.read_checked(service, account)
+    }
+
+    fn put(&self, service: &str, account: &str, value: &str) -> Result<(), KeychainError> {
+        self.0.write(service, account, value)
+    }
+
+    fn remove(&self, service: &str, account: &str) -> Result<bool, KeychainError> {
+        self.0.delete(service, account);
+        Ok(true)
+    }
+}
+
 fn sha_hex(bytes: &[u8]) -> String {
     super::keychain::hex(&Sha256::digest(bytes))
 }
@@ -174,10 +191,17 @@ fn write_parts(
             })
             .and_then(|()| items.put(service, account, &header));
         if let Err(e) = written {
-            if start != old {
-                remove_parts(items, service, account, start, 0, 0);
+            if start == old {
+                return Err(e);
             }
-            return Err(e);
+            match parts_now(items, service, account) {
+                Ok((named, _)) if named == old => {
+                    remove_parts(items, service, account, start, 0, 0);
+                    return Err(e);
+                }
+                Ok(_) => {}
+                Err(_) => return Err(e),
+            }
         }
         if start != old {
             remove_parts(items, service, account, start, chunks.len(), 0);

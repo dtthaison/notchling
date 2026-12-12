@@ -204,3 +204,50 @@ fn a_failed_codex_rotation_leaves_the_previous_parts_readable() {
         assert_eq!(stored, old.len().div_ceil(PART_BYTES));
     }
 }
+
+#[test]
+fn a_header_that_landed_with_an_error_keeps_the_parts_it_names() {
+    struct Landed(FakeKeychain, std::sync::atomic::AtomicBool);
+    impl Items for Landed {
+        fn get(&self, service: &str, name: &str) -> Result<Option<String>, KeychainError> {
+            if self.1.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(KeychainError::Run("locked".into()));
+            }
+            Plain(&self.0).get(service, name)
+        }
+
+        fn put(&self, service: &str, name: &str, value: &str) -> Result<(), KeychainError> {
+            Plain(&self.0).put(service, name, value)?;
+            if name == "login" {
+                return Err(KeychainError::Run("timed out".into()));
+            }
+            Ok(())
+        }
+
+        fn remove(&self, service: &str, name: &str) -> Result<bool, KeychainError> {
+            Plain(&self.0).remove(service, name)
+        }
+    }
+
+    let items = Landed(FakeKeychain::new(), false.into());
+    let first = fake_value(5000);
+    let next = format!("other-{first}");
+    rotate_codex(&Plain(&items.0), "login", &first).unwrap();
+    for new in [&next, &first] {
+        assert_eq!(rotate_codex(&items, "login", new), Ok(()));
+        assert!(read(&items, CODEX, "login").unwrap().as_ref() == Some(new));
+        let stored = (0..2 * MAX_PARTS)
+            .filter(|i| {
+                matches!(
+                    Plain(&items.0).get(CODEX, &part_name("login", *i)),
+                    Ok(Some(_))
+                )
+            })
+            .count();
+        assert_eq!(stored, new.len().div_ceil(PART_BYTES));
+    }
+    items.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(rotate_codex(&items, "login", &next).is_err());
+    items.1.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(read(&items, CODEX, "login").unwrap().as_ref() == Some(&first));
+}

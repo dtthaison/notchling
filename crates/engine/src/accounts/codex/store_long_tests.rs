@@ -377,3 +377,45 @@ fn the_shared_login_never_moves_to_a_login_a_seat_holds() {
     assert!(!dir.join("auth.json").exists());
     assert!(rig.store.prepare_delegate(id, "second").is_none());
 }
+
+#[test]
+fn a_keychain_that_cannot_be_read_never_costs_the_private_login() {
+    let (rig, id, _, dir) = seated("delegate-locked-keychain");
+    let renewed = big_login_for("other", "ws", "rt-new", 4000);
+    std::fs::write(dir.join("auth.json"), &renewed).unwrap();
+    rig.keychain.fail_reads(true);
+    rig.store.sync(true);
+    assert!(std::fs::read(dir.join("auth.json")).unwrap() == renewed);
+    let refused = rig.store.switch_to(id).unwrap_err();
+    assert!(refused
+        .message()
+        .contains("couldn't be saved in the Keychain"));
+    assert!(std::fs::read(dir.join("auth.json")).unwrap() == renewed);
+    assert!(dir.join("login.sha256").exists());
+    rig.keychain.fail_reads(false);
+    rig.store.sync(true);
+    assert!(saved_copy(&rig, id).as_deref() == Some(renewed.as_slice()));
+    assert!(!dir.join("auth.json").exists());
+}
+
+#[test]
+fn a_seat_in_use_and_a_seat_that_cannot_be_saved_refuse_the_switch_in_their_own_words() {
+    use crate::delegate::options::Tool;
+    use crate::delegate::quota_switch::try_gate;
+    let (rig, id, _, dir) = seated("delegate-two-errors");
+    let gate = try_gate(&dir, Tool::Codex, true).unwrap();
+    let busy = rig.store.switch_to(id).unwrap_err();
+    assert!(busy.message().contains("is using this account's login"));
+    drop(gate);
+    std::fs::write(
+        dir.join("auth.json"),
+        big_login_for("other", "ws", "rt-new", 4000),
+    )
+    .unwrap();
+    rig.keychain.fail_writes();
+    let unsaved = rig.store.switch_to(id).unwrap_err();
+    assert!(unsaved
+        .message()
+        .contains("couldn't be saved in the Keychain"));
+    assert!(dir.join("auth.json").exists());
+}
