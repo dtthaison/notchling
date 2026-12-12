@@ -1,7 +1,13 @@
 use super::*;
 use crate::bots_verify::tests::{rig, Rig, NOW_MS, PROJECT, REPO};
+use notchling_engine::github::watch::DAY_MS;
 use notchling_engine::github::Error;
 use serde_json::{json, Value};
+use std::sync::{Mutex, MutexGuard};
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 const LIST: &str = "repos/octo/hello/issues?state=open";
 const SINCE: &str = "repos/octo/hello/issues?state=all";
@@ -184,6 +190,96 @@ fn the_daily_verdict_cap_holds_new_issues_with_one_notice() {
     let tick = w.tick(NOW_MS);
     assert_eq!(tick.started, [(REPO.to_string(), 5)]);
     assert_eq!(*lock(&told.said), ["capped octo/hello"]);
+    let state = RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap());
+    assert_eq!(state.pending.keys().copied().collect::<Vec<_>>(), [5, 6, 7]);
+    assert_eq!(state.pending[&5].started_ms, Some(NOW_MS));
+    assert_eq!(state.pending[&6].started_ms, None);
+    r.github.transport().ok(SINCE, "[]", None);
+    let later = w.tick(NOW_MS + 300_000);
+    assert!(later.started.is_empty());
+    r.put(6, "Issue 6 about something");
+    let tomorrow = w.tick(NOW_MS + DAY_MS);
+    assert_eq!(tomorrow.started, [(REPO.to_string(), 6)]);
+    assert_eq!(r.judge.asked().len(), 2);
+}
+
+#[test]
+fn a_run_that_left_no_verdict_is_started_again_after_a_restart() {
+    let r = rig("watch-lost-run");
+    let list = Value::Array(vec![issue(5, "2026-12-01T10:00:00Z", "MEMBER")]).to_string();
+    r.github.transport().ok(LIST, &list, None);
+    r.github.transport().ok(SINCE, "[]", None);
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    let mut state = RepoWatch::default();
+    let events = state.fresh(REPO, &[], None, 0, 1);
+    assert!(events.is_empty());
+    state.queue(
+        &notchling_engine::github::watch::Event {
+            kind: EventKind::IssueNew,
+            repo: REPO.into(),
+            number: 5,
+            updated_at: "2026-12-01T10:00:00Z".into(),
+        },
+        false,
+    );
+    state.begin(5, NOW_MS - 60_000);
+    state.since = Some("2026-12-01T10:00:00Z".into());
+    state.next_ms = 0;
+    r.ops
+        .store
+        .put_watch_state(REPO, &state.to_json())
+        .expect("state");
+    r.put(5, "Issue 5 about something");
+    let (w, _) = watch(&r);
+    let tick = w.tick(NOW_MS);
+    assert_eq!(tick.started, [(REPO.to_string(), 5)]);
+    let state = RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap());
+    assert_eq!(state.pending[&5].started_ms, Some(NOW_MS));
+    w.tick(NOW_MS + 300_000);
+    let state = RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap());
+    assert!(state.pending.is_empty());
+    assert!(state.known.contains_key(&5));
+}
+
+#[test]
+fn started_runs_count_against_the_day_and_a_spent_recheck_is_skipped() {
+    let r = rig("watch-rechecks");
+    let (w, _) = watch(&r);
+    let mut settings = r.ops.store.verify_settings(PROJECT).expect("settings");
+    settings.caps.insert("rechecks".into(), 1);
+    r.ops
+        .store
+        .put_verify_settings(PROJECT, &settings)
+        .expect("save");
+    r.put_verdict(5, "needs_details", NOW_MS - 1);
+    let edit = |at: &str| Value::Array(vec![issue(5, at, "NONE")]).to_string();
+    r.github
+        .transport()
+        .ok(LIST, &edit("2026-12-01T10:00:00Z"), None);
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    w.tick(NOW_MS);
+    r.github
+        .transport()
+        .ok(SINCE, &edit("2026-12-02T10:00:00Z"), None)
+        .ok(SINCE, &edit("2026-12-03T10:00:00Z"), None);
+    let first = w.tick(NOW_MS + 300_000);
+    assert_eq!(first.started, [(REPO.to_string(), 5)]);
+    assert_eq!(
+        r.ops
+            .store
+            .quota_used(&verdicts_key(PROJECT), VERDICTS, NOW_MS)
+            .unwrap(),
+        1
+    );
+    r.put_verdict(5, "needs_details", NOW_MS + 300_001);
+    let second = w.tick(NOW_MS + 3_600_000);
+    assert_eq!(second.events.len(), 1);
+    assert!(second.started.is_empty());
+    let state = RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap());
+    assert!(state.pending.is_empty());
+    assert_eq!(state.known[&5], "2026-12-03T10:00:00Z");
 }
 
 #[test]

@@ -11,7 +11,7 @@ use notchling_engine::bots::verify::{
 use notchling_engine::bots::verify_settings::MAC;
 use notchling_engine::bots::verify_trust::{
     confidence, duplicate_recent, failed_in_assertion, never_matched, parse_same, parse_sure,
-    protected_issue, same_prompt, trust_of, Evidence,
+    protected_issue, same_prompt, trust_of, Evidence, Trust,
 };
 use notchling_engine::bots::BotStore;
 use notchling_engine::github::{timestamp, GitHub, Issue, Repo};
@@ -145,6 +145,10 @@ type Key = (String, u64);
 
 pub type AppLogin = Arc<dyn Fn(&Target) -> Option<String> + Send + Sync>;
 
+pub trait StrangerAsk: Send + Sync {
+    fn ask(&self, target: &Target, number: u64, title: &str);
+}
+
 pub struct Verifier {
     me: Weak<Verifier>,
     store: Arc<BotStore>,
@@ -155,6 +159,7 @@ pub struct Verifier {
     now: Clock,
     flying: Mutex<HashSet<Key>>,
     app_login: Mutex<Option<AppLogin>>,
+    stranger_ask: Mutex<Option<Arc<dyn StrangerAsk>>>,
 }
 
 impl Verifier {
@@ -176,11 +181,24 @@ impl Verifier {
             now,
             flying: Mutex::new(HashSet::new()),
             app_login: Mutex::new(None),
+            stranger_ask: Mutex::new(None),
         })
     }
 
     pub fn set_app_login(&self, login: AppLogin) {
         *lock(&self.app_login) = Some(login);
+    }
+
+    pub fn set_stranger_ask(&self, ask: Arc<dyn StrangerAsk>) {
+        *lock(&self.stranger_ask) = Some(ask);
+    }
+
+    fn needs_a_yes(&self, target: &Target, issue: &Issue, auto_queue: bool) -> bool {
+        self.trust(target, issue) == Trust::Stranger.as_str()
+            && !auto_queue
+            && !self
+                .store
+                .reproduce_allowed(&target.repo.full(), issue.number)
     }
 
     fn trust(&self, target: &Target, issue: &Issue) -> &'static str {
@@ -373,11 +391,16 @@ impl Verifier {
             row.missing = classified.missing;
             return Self::rated(row, Outcome::NeedsDetails, &evidence);
         }
-        let on = self
-            .store
-            .verify_settings(&target.project)
-            .map(|s| s.reproduce_on)
-            .unwrap_or_else(|_| MAC.to_string());
+        let settings = self.store.verify_settings(&target.project).ok();
+        let auto_queue = settings.as_ref().is_some_and(|s| s.auto_queue);
+        if self.needs_a_yes(target, issue, auto_queue) {
+            let ask = lock(&self.stranger_ask).clone();
+            if let Some(ask) = ask {
+                ask.ask(target, issue.number, title);
+            }
+            return self.row(target, issue, Class::Bug, Outcome::Unverified, "");
+        }
+        let on = settings.map_or_else(|| MAC.to_string(), |s| s.reproduce_on);
         let request = ReproRequest {
             project: target.project.clone(),
             repo: target.repo.full(),
@@ -511,6 +534,10 @@ impl Verifier {
         lock(&self.flying).insert((repo.full().to_ascii_lowercase(), number))
     }
 
+    pub fn flying(&self, repo: &Repo, number: u64) -> bool {
+        lock(&self.flying).contains(&(repo.full().to_ascii_lowercase(), number))
+    }
+
     fn release(&self, repo: &Repo, number: u64) {
         lock(&self.flying).remove(&(repo.full().to_ascii_lowercase(), number));
     }
@@ -642,3 +669,6 @@ impl Sweep for Verifier {
 #[cfg(test)]
 #[path = "bots_verify_tests.rs"]
 pub(crate) mod tests;
+
+#[path = "bots_verify_stranger.rs"]
+pub mod stranger;

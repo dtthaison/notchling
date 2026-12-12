@@ -9,6 +9,7 @@ pub const MAX_MINUTES: i64 = 60;
 pub const MINUTE_MS: i64 = 60_000;
 pub const DAY_MS: i64 = 86_400_000;
 pub const KNOWN_MAX: usize = 2_000;
+pub const RECHECK_GAP_MS: i64 = 30 * MINUTE_MS;
 
 pub fn every_ms(minutes: Option<i64>) -> i64 {
     minutes
@@ -67,9 +68,37 @@ pub enum Failure {
     Skipped,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pending {
+    pub updated_at: String,
+    #[serde(default)]
+    pub recheck: bool,
+    #[serde(default)]
+    pub started_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rechecks {
+    pub count: u32,
+    pub last_ms: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecheckRoom {
+    Go,
+    Wait,
+    Spent,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoWatch {
+    #[serde(default)]
+    pub pending: BTreeMap<u64, Pending>,
+    #[serde(default)]
+    pub rechecks: BTreeMap<u64, Rechecks>,
     #[serde(default)]
     pub etag: Option<Etag>,
     #[serde(default)]
@@ -134,9 +163,17 @@ impl RepoWatch {
             };
             if !open {
                 self.known.remove(&issue.number);
+                self.pending.remove(&issue.number);
+                self.rechecks.remove(&issue.number);
                 continue;
             }
-            self.known.insert(issue.number, issue.updated_at.clone());
+            if self
+                .pending
+                .get(&issue.number)
+                .is_some_and(|p| p.updated_at == issue.updated_at)
+            {
+                continue;
+            }
             events.push(Event {
                 kind,
                 repo: repo.to_string(),
@@ -154,6 +191,12 @@ impl RepoWatch {
                 break;
             };
             self.known.remove(&oldest);
+        }
+        while self.pending.len() > KNOWN_MAX {
+            let Some(last) = self.pending.keys().next_back().copied() else {
+                break;
+            };
+            self.pending.remove(&last);
         }
         events.sort_by(|a, b| a.number.cmp(&b.number).then(a.kind.cmp(&b.kind)));
         events
@@ -197,6 +240,57 @@ impl RepoWatch {
                 self.next_ms = now_ms + every_ms;
                 Failure::Skipped
             }
+        }
+    }
+
+    pub fn queue(&mut self, event: &Event, recheck: bool) {
+        self.pending.insert(
+            event.number,
+            Pending {
+                updated_at: event.updated_at.clone(),
+                recheck,
+                started_ms: None,
+            },
+        );
+    }
+
+    pub fn skip(&mut self, event: &Event) {
+        self.pending.remove(&event.number);
+        self.known.insert(event.number, event.updated_at.clone());
+    }
+
+    pub fn settle(&mut self, number: u64) {
+        if let Some(done) = self.pending.remove(&number) {
+            self.known.insert(number, done.updated_at);
+        }
+    }
+
+    pub fn begin(&mut self, number: u64, now_ms: i64) {
+        let Some(pending) = self.pending.get_mut(&number) else {
+            return;
+        };
+        pending.started_ms = Some(now_ms);
+        if pending.recheck {
+            let done = self.rechecks.entry(number).or_default();
+            done.count += 1;
+            done.last_ms = now_ms;
+        }
+    }
+
+    pub fn recheck_room(&self, number: u64, cap: u32, now_ms: i64) -> RecheckRoom {
+        let Some(done) = self.rechecks.get(&number) else {
+            return if cap == 0 {
+                RecheckRoom::Spent
+            } else {
+                RecheckRoom::Go
+            };
+        };
+        if done.count >= cap {
+            RecheckRoom::Spent
+        } else if now_ms - done.last_ms < RECHECK_GAP_MS {
+            RecheckRoom::Wait
+        } else {
+            RecheckRoom::Go
         }
     }
 

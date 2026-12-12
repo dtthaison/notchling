@@ -94,7 +94,7 @@ pub(crate) fn issue(number: u64, title: &str, body: &str) -> Issue {
         is_pull_request: false,
         state: "open".into(),
         author: "someone".into(),
-        association: "NONE".into(),
+        association: "MEMBER".into(),
         labels: Vec::new(),
         updated_at: "2026-12-01T10:00:00Z".into(),
         title_hash: "title-hash".into(),

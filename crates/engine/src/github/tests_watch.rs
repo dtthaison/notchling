@@ -39,6 +39,7 @@ fn a_new_issue_is_one_event_even_when_two_ticks_see_it() {
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].kind, EventKind::IssueNew);
     assert_eq!(first[0].key(), "issue.new:o/r#7");
+    watch.queue(&first[0], false);
     let second = watch.fresh("o/r", &list, None, EVERY, EVERY);
     assert!(second.is_empty());
     assert_eq!(watch.since.as_deref(), Some("2026-12-01T10:00:00Z"));
@@ -47,13 +48,14 @@ fn a_new_issue_is_one_event_even_when_two_ticks_see_it() {
 #[test]
 fn an_edit_is_a_changed_event_keyed_by_its_time_and_a_close_forgets_the_issue() {
     let mut watch = RepoWatch::default();
-    watch.fresh(
+    let first = watch.fresh(
         "o/r",
         &[issue(7, "open", "2026-12-01T10:00:00Z")],
         None,
         0,
         EVERY,
     );
+    watch.skip(&first[0]);
     let changed = watch.fresh(
         "o/r",
         &[issue(7, "open", "2026-12-01T11:00:00Z")],
@@ -73,6 +75,7 @@ fn an_edit_is_a_changed_event_keyed_by_its_time_and_a_close_forgets_the_issue() 
     );
     assert!(closed.is_empty());
     assert!(watch.known.is_empty());
+    assert!(watch.pending.is_empty());
     assert_eq!(watch.since.as_deref(), Some("2026-12-01T12:00:00Z"));
 }
 
@@ -185,4 +188,51 @@ fn the_first_list_asks_for_open_issues_then_for_all_since_the_last_change() {
     assert!(keys[2].contains("state=all"), "{}", keys[2]);
     assert!(keys[2].contains("since=2026-12-01T10"), "{}", keys[2]);
     assert!(gh.issues_since(&repo, Some("x&y=1"), None).is_err());
+}
+
+#[test]
+fn an_issue_is_known_only_after_a_verdict_or_a_skip() {
+    let mut watch = RepoWatch::default();
+    let list = vec![
+        issue(7, "open", "2026-12-01T10:00:00Z"),
+        issue(8, "open", "2026-12-01T10:00:01Z"),
+    ];
+    let events = watch.fresh("o/r", &list, None, 0, EVERY);
+    watch.queue(&events[0], false);
+    watch.skip(&events[1]);
+    assert!(watch.known.contains_key(&8));
+    assert!(!watch.known.contains_key(&7));
+    let again = RepoWatch::from_json(&watch.to_json());
+    assert_eq!(again.pending[&7].updated_at, "2026-12-01T10:00:00Z");
+    watch.begin(7, 5);
+    assert_eq!(watch.pending[&7].started_ms, Some(5));
+    watch.settle(7);
+    assert!(watch.pending.is_empty());
+    assert_eq!(watch.known[&7], "2026-12-01T10:00:00Z");
+}
+
+#[test]
+fn rechecks_are_counted_spaced_and_capped() {
+    let mut watch = RepoWatch::default();
+    let event = Event {
+        kind: EventKind::IssueChanged,
+        repo: "o/r".into(),
+        number: 7,
+        updated_at: "t1".into(),
+    };
+    assert_eq!(watch.recheck_room(7, 2, 0), RecheckRoom::Go);
+    watch.queue(&event, true);
+    watch.begin(7, 0);
+    assert_eq!(
+        watch.recheck_room(7, 2, RECHECK_GAP_MS - 1),
+        RecheckRoom::Wait
+    );
+    assert_eq!(watch.recheck_room(7, 2, RECHECK_GAP_MS), RecheckRoom::Go);
+    watch.queue(&event, true);
+    watch.begin(7, RECHECK_GAP_MS);
+    assert_eq!(
+        watch.recheck_room(7, 2, 10 * RECHECK_GAP_MS),
+        RecheckRoom::Spent
+    );
+    assert_eq!(watch.recheck_room(9, 0, 0), RecheckRoom::Spent);
 }

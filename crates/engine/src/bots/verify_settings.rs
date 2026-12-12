@@ -20,6 +20,11 @@ pub const CAP_KINDS: [(&str, u32); 7] = [
 pub const CAP_MAX: u32 = 1_000;
 const SETTINGS_KEY: &str = "bots.verify.settings:";
 const WATCH_KEY: &str = "github.watch:";
+const ALLOW_KEY: &str = "bots.verify.allow:";
+
+fn allow_key(repo: &str, number: u64) -> String {
+    format!("{ALLOW_KEY}{}#{number}", repo.to_ascii_lowercase())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -177,6 +182,17 @@ impl BotStore {
             &format!("{WATCH_KEY}{}", repo.to_ascii_lowercase()),
         )
         .map_err(StoreError::Db)
+    }
+
+    pub fn allow_reproduce(&self, repo: &str, number: u64) -> Result<(), StoreError> {
+        store::set_meta(&self.lock(), &allow_key(repo, number), "yes").map_err(StoreError::Db)
+    }
+
+    pub fn reproduce_allowed(&self, repo: &str, number: u64) -> bool {
+        store::meta(&self.lock(), &allow_key(repo, number))
+            .ok()
+            .flatten()
+            .is_some_and(|v| v == "yes")
     }
 
     pub fn put_watch_state(&self, repo: &str, json: &str) -> Result<(), StoreError> {

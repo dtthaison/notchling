@@ -271,6 +271,14 @@ fn github_watch(
     verifier.set_app_login(Arc::new(move |target| {
         github_app_wiring::login_for(&orgs, &home, Path::new(&target.root))
     }));
+    verifier.set_stranger_ask(Arc::new(
+        crate::bots_verify::stranger::InboxStrangerAsk::new(
+            wired.inbox.clone(),
+            store.clone(),
+            verifier,
+            Arc::new(crate::acting_ops::now_ms),
+        ),
+    ));
     GithubWatch::new(
         store.clone(),
         reads,
