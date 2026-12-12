@@ -6,7 +6,15 @@ use crate::delegate::family::{self, Newest};
 use crate::tools::codex::models::Model as CodexModel;
 use std::collections::BTreeMap;
 
-const EFFORT_LADDER: [&str; 6] = ["low", "medium", "high", "xhigh", "max", "ultra"];
+const EFFORT_LADDER: [&str; 7] = [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+    "persistent",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
@@ -167,18 +175,32 @@ fn claude_cell(role: Role, cell: &Cell, avail: &Available) -> Resolved {
     }
 }
 
-fn clamp_effort(effort: &str, offered: &[String]) -> Option<String> {
+fn effort_level(effort: &str) -> usize {
+    EFFORT_LADDER.iter().position(|e| *e == effort).unwrap_or(0)
+}
+
+pub(crate) fn supported_effort<'a>(effort: &'a str, offered: &'a [String]) -> Option<&'a str> {
     if offered.is_empty() || offered.iter().any(|e| e == effort) {
-        return None;
+        return Some(effort);
     }
-    let at = |e: &str| EFFORT_LADDER.iter().position(|x| *x == e).unwrap_or(0);
-    let want = at(effort);
+    let want = effort_level(effort);
     offered
         .iter()
-        .filter(|e| at(e) <= want)
-        .max_by_key(|e| at(e))
-        .or_else(|| offered.iter().min_by_key(|e| at(e)))
-        .cloned()
+        .filter(|e| effort_level(e) < want)
+        .max_by_key(|e| effort_level(e))
+        .map(String::as_str)
+}
+
+fn clamp_effort(effort: &str, offered: &[String]) -> Option<String> {
+    supported_effort(effort, offered)
+        .or_else(|| {
+            offered
+                .iter()
+                .min_by_key(|e| effort_level(e))
+                .map(String::as_str)
+        })
+        .filter(|e| *e != effort)
+        .map(String::from)
 }
 
 fn other_cell(cell: &Cell, offers: &Option<Vec<Offer>>) -> Resolved {

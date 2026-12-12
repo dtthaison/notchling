@@ -160,8 +160,8 @@ fn role_suggestions_name_a_gone_or_newer_model_and_change_nothing() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("review-final: codex gpt-6-astra")
-                && l.contains("newer in family: gpt-6.2-astra")),
+            .any(|l| l.starts_with("review-final: codex gpt-6.3-astra")
+                && l.contains("is gone; using gpt-6.2-astra")),
         "{lines:?}"
     );
     assert_eq!(roles, before, "the roles are never rewritten");

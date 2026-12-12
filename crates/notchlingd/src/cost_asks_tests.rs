@@ -69,7 +69,7 @@ fn rig_probing(tag: &str, on: bool, probe: Arc<dyn Probe + Send + Sync>) -> Rig 
         roots,
         data_dir: dir.join("data"),
         catalog: Arc::new(Catalog::built_in()),
-        live: Arc::new(Vec::new),
+        live: Arc::new(|_| Vec::new()),
         probe,
         codex_snapshot: None,
     };

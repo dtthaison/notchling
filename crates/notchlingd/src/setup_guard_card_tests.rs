@@ -40,7 +40,7 @@ fn guarded(tag: &str) -> Rig {
         roots,
         data_dir: dir.path("data"),
         catalog: Arc::new(Catalog::built_in()),
-        live: Arc::new(Vec::new),
+        live: Arc::new(|_| Vec::new()),
         probe: Arc::new(Yes),
         codex_snapshot: None,
     };

@@ -6,6 +6,8 @@ use crate::providers::usage::{Reached, UsageReport};
 use crate::tools::acp::fake::FakeSpawner as AcpFake;
 use std::sync::Arc;
 
+pub(super) const ASTRA_NOTE: &str =
+    "note: gpt-6.3-astra is gone; using gpt-6-astra (same family)\n";
 pub(super) const NOW: f64 = 1_794_400_000.0;
 const CARD: &str = include_str!("testdata/agy-card.json");
 const CODEX: &str = r#"{"models":[{"slug":"gpt-6-astra","priority":1,"visibility":"list"},
@@ -73,7 +75,7 @@ pub(super) fn pick(rig: &Rig, role: &str) -> String {
 }
 
 #[test]
-fn with_room_everywhere_the_first_picks_stand_and_nothing_is_said() {
+fn with_room_everywhere_the_first_picks_stand_and_only_the_family_change_is_noted() {
     let rig = setup();
     put(&rig, "antigravity", &room());
     put(&rig, "codex", &codex(None));
@@ -83,11 +85,11 @@ fn with_room_everywhere_the_first_picks_stand_and_nothing_is_said() {
     );
     assert_eq!(
         pick(&rig, "review-final"),
-        "codex --model gpt-6-astra --effort xhigh\n"
+        format!("codex --model gpt-6-astra --effort xhigh\n{ASTRA_NOTE}")
     );
     assert_eq!(
         pick(&rig, "review-secrets"),
-        "codex --model gpt-6-astra --effort xhigh\nagy --model gemini-4-argon --effort high\n"
+        format!("codex --model gpt-6-astra --effort xhigh\nagy --model gemini-4-argon --effort high\n{ASTRA_NOTE}")
     );
     assert_eq!(
         pick(&rig, "spec-check"),
@@ -127,7 +129,7 @@ fn argon_out_moves_the_spec_check_and_the_second_secrets_reviewer() {
     );
     assert_eq!(
         pick(&rig, "review-secrets"),
-        "codex --model gpt-6-astra --effort xhigh\nagy --model gemini-4-hydrogen --effort high\nnote: gemini-4-argon: week quota used up, resets in 7d 0h\n"
+        format!("codex --model gpt-6-astra --effort xhigh\nagy --model gemini-4-hydrogen --effort high\n{ASTRA_NOTE}note: gemini-4-argon: week quota used up, resets in 7d 0h\n")
     );
     assert_eq!(
         pick(&rig, "review"),

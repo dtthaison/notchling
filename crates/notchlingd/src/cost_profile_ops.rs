@@ -121,7 +121,7 @@ impl CostProfileOps {
             roots,
             data_dir: layout.data_dir.clone(),
             catalog: catalog.shared_catalog(),
-            live: Arc::new(move || live_of.live_models(Tool::Claude)),
+            live: Arc::new(move |tool| live_of.live_models(tool)),
             probe,
             codex_snapshot: Some(layout.state_dir().join(codex_models::SNAPSHOT)),
         };

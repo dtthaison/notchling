@@ -25,10 +25,33 @@ fn service(rig: &Rig) -> Service {
         },
         data_dir: rig.data.clone(),
         catalog: Arc::new(Catalog::built_in()),
-        live: Arc::new(Vec::new),
+        live: Arc::new(|_| Vec::new()),
         probe: Arc::new(Fake::all()),
         codex_snapshot: None,
     }
+}
+
+#[test]
+fn antigravity_profile_uses_the_listed_family_and_effort() {
+    let rig = Rig::new("del-agy-family");
+    let mut service = service(&rig);
+    service.live = Arc::new(|tool| match tool {
+        Tool::Antigravity => vec![crate::catalog::LiveModel {
+            id: "gemini-4.2-carbon".into(),
+            efforts: vec!["low".into(), "medium".into()],
+            ..Default::default()
+        }],
+        _ => vec![],
+    });
+    let profile = with_picks("code.agy=gemini-4-carbon high");
+    let pick = super::resolve(
+        &profile,
+        Role::Code,
+        Tool::Antigravity,
+        &service.available(),
+    )
+    .expect("cell");
+    assert_eq!(pick.text(), "gemini-4.2-carbon medium");
 }
 
 #[test]

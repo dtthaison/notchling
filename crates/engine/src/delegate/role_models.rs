@@ -100,6 +100,24 @@ pub struct Live {
     pub efforts: Vec<(String, Vec<String>)>,
 }
 
+impl Live {
+    pub(super) fn codex(listed: Vec<models::Model>, hints: Vec<(String, String)>) -> Self {
+        Self {
+            models: listed.iter().map(|m| m.slug.clone()).collect(),
+            efforts: listed.into_iter().map(|m| (m.slug, m.efforts)).collect(),
+            hints,
+        }
+    }
+
+    fn replacement_effort<'a>(&'a self, model: &str, effort: &'a str) -> Option<&'a str> {
+        let levels = self.efforts.iter().find(|(id, _)| id == model);
+        match levels {
+            Some((_, offered)) => crate::cost_profile::resolve::supported_effort(effort, offered),
+            None => Some(effort),
+        }
+    }
+}
+
 pub fn codex_hints(codex_home: &Path) -> Vec<(String, String)> {
     hints_in(&codex_home.join("models_cache.json"))
 }
@@ -147,14 +165,10 @@ fn live_of(tool: Tool, deps: &Deps) -> Live {
     match tool {
         Tool::Codex => {
             let snapshot = deps.codex_snapshot();
-            Live {
-                models: models::load_with(&deps.codex_home, snapshot.as_deref())
-                    .into_iter()
-                    .map(|m| m.slug)
-                    .collect(),
-                hints: codex_hints_with(&deps.codex_home, snapshot.as_deref()),
-                efforts: Vec::new(),
-            }
+            Live::codex(
+                models::load_with(&deps.codex_home, snapshot.as_deref()),
+                codex_hints_with(&deps.codex_home, snapshot.as_deref()),
+            )
         }
         Tool::Agy => {
             let listed = deps
@@ -179,7 +193,7 @@ pub fn resolve(
     role: &str,
     roles: &ToolRoles,
     live: &Live,
-) -> (Option<String>, Option<String>) {
+) -> (Option<String>, String, Option<String>) {
     let here = |m: &str| {
         live.models
             .iter()
@@ -193,23 +207,38 @@ pub fn resolve(
         .find(|(m, _)| m == marked)
         .map(|(_, to)| to.as_str())
         .filter(|to| usable(to));
-    let family = family::newest(marked, &live.models, excluded);
+    let present = here(marked);
+    let replacement_effort = |id: &str| {
+        if present {
+            Some(effort)
+        } else {
+            live.replacement_effort(id, effort)
+        }
+    };
+    let family = family::newest(marked, &live.models, |id| {
+        excluded(id) || replacement_effort(id).is_none_or(|level| roles.excluded(id, level, role))
+    });
     if usable(marked) {
         let note = match (hint, family) {
             (Some(to), _) => Some(format!("{to} replaces {marked} (the provider's hint)")),
             (None, Newest::One(id, true)) => Some(format!("newer in family: {id}")),
             _ => None,
         };
-        return (Some(marked.to_string()), note);
+        return (Some(marked.to_string()), effort.to_string(), note);
     }
-    let why = if here(marked) {
+    let why = if present {
         format!("is not for {role}")
     } else {
         "is gone".to_string()
     };
-    if let Some(to) = hint {
+    if let Some((to, level)) = hint.and_then(|to| {
+        replacement_effort(to)
+            .filter(|level| !roles.excluded(to, level, role))
+            .map(|level| (to, level))
+    }) {
         return (
             Some(to.to_string()),
+            level.to_string(),
             Some(format!(
                 "{marked} {why}; using {to} (the provider's replacement)"
             )),
@@ -218,12 +247,13 @@ pub fn resolve(
     match family {
         Newest::One(id, newer) => (
             Some(id.to_string()),
+            replacement_effort(id).unwrap_or(effort).to_string(),
             Some(format!(
                 "{marked} {why}; using {id} (same family{})",
                 if newer { ", newer" } else { "" }
             )),
         ),
-        Newest::Nothing => (None, None),
+        Newest::Nothing => (None, effort.to_string(), None),
     }
 }
 
@@ -388,7 +418,7 @@ fn choose(
         } else {
             lives.of(tool, deps)
         };
-        let (model, note) = resolve(&marked, &effort, role, tool_roles, live);
+        let (model, effort, note) = resolve(&marked, &effort, role, tool_roles, live);
         let Some(model) = model else {
             continue;
         };

@@ -121,11 +121,11 @@ const BALANCED: [(&str, [&str; 3]); 7] = [
     ),
     (
         "judge",
-        ["opus xhigh", "gpt-6-astra xhigh", "gemini-4-argon high"],
+        ["opus xhigh", "gpt-6.3-astra xhigh", "gemini-4-argon high"],
     ),
     (
         "hardest",
-        ["fable xhigh", "gpt-6-astra xhigh", "gemini-4-argon xhigh"],
+        ["fable xhigh", "gpt-6.3-astra xhigh", "gemini-4-argon xhigh"],
     ),
     ("review", ["sonnet high", "-", "gemini-4-hydrogen high"]),
     ("image", ["-", "- low", "- low"]),

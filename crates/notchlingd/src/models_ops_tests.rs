@@ -324,7 +324,7 @@ fn role_picks_are_suggested_and_never_applied() {
     assert!(
         lines
             .iter()
-            .any(|l| l.contains("gpt-6-astra") && l.contains("newer in family: gpt-6.2-astra")),
+            .any(|l| l.contains("gpt-6.3-astra") && l.contains("is gone; using gpt-6.2-astra")),
         "{lines:?}"
     );
     assert!(

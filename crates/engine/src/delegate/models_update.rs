@@ -203,7 +203,7 @@ pub fn suggestions(roles: &Roles, codex: &Live, agy: &Live) -> Vec<String> {
                     if step_live.models.is_empty() {
                         continue;
                     }
-                    let (model, note) = resolve(
+                    let (model, _, note) = resolve(
                         &step.model,
                         &step.effort,
                         &ladder.role,
@@ -360,22 +360,8 @@ impl Report {
 
 pub fn codex_live_state(codex_home: &Path, raw: Option<&[u8]>) -> Live {
     match raw {
-        Some(raw) => Live {
-            models: codex_models::parse(raw)
-                .into_iter()
-                .map(|m| m.slug)
-                .collect(),
-            hints: hints_of(raw),
-            efforts: Vec::new(),
-        },
-        None => Live {
-            models: codex_models::load(codex_home)
-                .into_iter()
-                .map(|m| m.slug)
-                .collect(),
-            hints: codex_hints(codex_home),
-            efforts: Vec::new(),
-        },
+        Some(raw) => Live::codex(codex_models::parse(raw), hints_of(raw)),
+        None => Live::codex(codex_models::load(codex_home), codex_hints(codex_home)),
     }
 }
 

@@ -220,6 +220,44 @@ mod model_tests {
     }
 
     #[test]
+    fn astra_profile_uses_the_newest_available_version_and_supported_effort() {
+        for (version, effort) in [("6.2", "xhigh"), ("6.3", "xhigh"), ("6.2", "high")] {
+            let model = format!("gpt-{version}-astra");
+            let mut have = avail();
+            have.codex = Some(vec![
+                Offer {
+                    id: "gpt-6-astra".into(),
+                    efforts: vec![],
+                },
+                Offer {
+                    id: model.clone(),
+                    efforts: vec!["ultra".into(), effort.into(), "medium".into()],
+                },
+            ]);
+            for role in [Role::Judge, Role::Hardest] {
+                let pick = resolve(&Profile::default(), role, Tool::Codex, &have).expect("cell");
+                assert_eq!(pick.text(), format!("{model} {effort}"));
+            }
+        }
+    }
+
+    #[test]
+    fn persistent_falls_back_to_ultra_when_the_replacement_lacks_it() {
+        let mut p = Profile::default();
+        p.picks.insert(
+            (Role::Judge, Tool::Codex),
+            Cell::new("gpt-6.3-astra", "persistent"),
+        );
+        let mut have = avail();
+        have.codex = Some(vec![Offer {
+            id: "gpt-6.2-astra".into(),
+            efforts: vec!["low".into(), "ultra".into()],
+        }]);
+        let pick = resolve(&p, Role::Judge, Tool::Codex, &have).expect("cell");
+        assert_eq!(pick.text(), "gpt-6.2-astra ultra");
+    }
+
+    #[test]
     fn codex_picks_follow_the_live_list_and_clamp_the_effort() {
         let offers = |ids: &[(&str, &[&str])]| {
             Some(
