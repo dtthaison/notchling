@@ -95,6 +95,30 @@ impl Store {
         rows.collect::<Result<_, _>>().map_err(sql_text)
     }
 
+    pub fn since(&self, project: &str, org: &str, since_ms: i64) -> Result<Vec<Run>, String> {
+        let db = open(&self.data)?;
+        let mut stmt = db
+            .prepare(
+                "SELECT row_json FROM checks_runs WHERE trigger='nightly' AND project=?
+                 AND organization=? AND started_ms>=? ORDER BY started_ms DESC",
+            )
+            .map_err(sql_text)?;
+        let rows = stmt
+            .query_map(params![project, org, since_ms], read)
+            .map_err(sql_text)?;
+        rows.collect::<Result<_, _>>().map_err(sql_text)
+    }
+
+    pub fn digested(&self, day: i64, org: &str) -> Result<bool, String> {
+        open(&self.data)?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM checks_runs WHERE digest_day=? AND organization=?)",
+                params![day, org],
+                |row| row.get(0),
+            )
+            .map_err(sql_text)
+    }
+
     pub fn pending(&self) -> Result<Vec<Run>, String> {
         let db = open(&self.data)?;
         let mut stmt=db.prepare("SELECT row_json FROM checks_runs WHERE trigger='nightly' AND finished_ms IS NULL ORDER BY started_ms").map_err(sql_text)?;
@@ -109,9 +133,12 @@ impl Store {
             .prepare(
                 "SELECT row_json FROM checks_runs WHERE trigger='nightly' AND finished_ms IS NOT NULL
                  AND digest_day IS NULL
-                 AND organization NOT IN (SELECT organization FROM checks_runs WHERE digest_day=?1)
-                 AND (?2=0 OR organization NOT IN (SELECT organization FROM checks_runs
-                     WHERE trigger='nightly' AND finished_ms IS NULL))
+                 AND NOT (?2=1 AND organization IN
+                     (SELECT organization FROM checks_runs WHERE digest_day=?1))
+                 AND NOT ((?2=1 OR organization IN
+                         (SELECT organization FROM checks_runs WHERE digest_day=?1))
+                     AND organization IN (SELECT organization FROM checks_runs
+                         WHERE trigger='nightly' AND finished_ms IS NULL))
                  ORDER BY started_ms",
             )
             .map_err(sql_text)?;

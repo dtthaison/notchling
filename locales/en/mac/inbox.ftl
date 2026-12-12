@@ -268,4 +268,5 @@ inbox-nightly-private = { $repo } · Not checked: the repository is private, a f
 inbox-nightly-run-title = Run Nightly Checks Now?
 inbox-nightly-run-detail = An agent asks to run the approved nightly checks for { $project } now on idle machines on power, outside the window.
 inbox-nightly-run = Run Now
+inbox-nightly-run-none = Nothing started: no machine in this organization is idle and on power right now. Try again later.
 inbox-nightly-scope = { $project } · { $org } · { $repo } · nightly on cluster machines from the default branch

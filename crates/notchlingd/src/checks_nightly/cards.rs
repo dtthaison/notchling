@@ -60,11 +60,17 @@ impl ChecksOps {
         }
         let inbox = self.gate.inbox.get().ok_or_else(|| error("no_inbox"))?;
         let now = (self.clock)();
+        let base = format!(
+            "checks-window:{}",
+            sha256_hex(json!([project, org, window]).to_string().as_bytes())
+        );
+        let decided = inbox
+            .items()
+            .iter()
+            .filter(|i| i.state != State::Open && i.id.starts_with(&format!("{base}:")))
+            .count();
         let item = Item {
-            id: format!(
-                "checks-window:{}",
-                sha256_hex(json!([project, org, window]).to_string().as_bytes())
-            ),
+            id: format!("{base}:{decided}"),
             kind: Kind::Notice,
             title: t::nightly_window_title().into(),
             detail: t::nightly_window_detail(&project, start, end),
@@ -108,15 +114,21 @@ impl ChecksOps {
             return;
         };
         let day = local.div_euclid(DAY_MS);
-        let Ok(groups) = store.morning(day, hour < 9) else {
-            return;
-        };
-        for (org, runs) in groups {
-            let name = self.nightly.org_name(&org);
-            inbox.raise(digest(&org, &name, &runs, day, now), None);
-            let jobs: Vec<&str> = runs.iter().map(|r| r.job.as_str()).collect();
-            let _ = store.mark(day, &jobs);
-        }
+        let result = store.morning(day, hour < 9).and_then(|groups| {
+            for (org, runs) in groups {
+                let later = store.digested(day, &org)?;
+                let name = self.nightly.org_name(&org);
+                inbox.raise(digest(&org, &name, &runs, day, later, now), None);
+                let jobs: Vec<&str> = runs.iter().map(|r| r.job.as_str()).collect();
+                store.mark(day, &jobs)?;
+            }
+            Ok(())
+        });
+        *self
+            .nightly
+            .digest_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = result.err();
     }
 
     pub(super) fn ask_run_now(&self, root: &Path) -> Result<Value, ApiError> {
@@ -124,11 +136,10 @@ impl ChecksOps {
         let org = self.nightly.org(root)?;
         let store = self.nightly.store()?;
         let now = (self.clock)();
-        let recent = store.recent(&project, &org).map_err(ApiError::internal)?;
-        if recent
-            .iter()
-            .any(|r| r.manual && now.saturating_sub(r.started_ms) < super::COOLDOWN_MS)
-        {
+        let recent = store
+            .since(&project, &org, now - super::SINCE_MS)
+            .map_err(ApiError::internal)?;
+        if super::cooling(&recent, now) {
             return Err(error("cooldown"));
         }
         let inbox = self.gate.inbox.get().ok_or_else(|| error("no_inbox"))?;
@@ -179,7 +190,7 @@ struct RunNow {
 }
 
 impl Responder for RunNow {
-    fn answered(&self, _item: &Item, action: ActionId) -> bool {
+    fn answered(&self, item: &Item, action: ActionId) -> bool {
         if action != ActionId::Choice1 {
             return action == ActionId::Choice2;
         }
@@ -187,14 +198,40 @@ impl Responder for RunNow {
             return false;
         };
         let root = Path::new(&self.project);
-        checks.nightly.org(root).is_ok_and(|org| org == self.org)
-            && checks.schedule(root, true).is_ok()
+        if !checks.nightly.org(root).is_ok_and(|org| org == self.org) {
+            return false;
+        }
+        let sent = checks
+            .schedule(root, true)
+            .is_ok_and(|v| v["jobs"].as_array().is_some_and(|j| !j.is_empty()));
+        if sent {
+            return true;
+        }
+        let mut card = item.clone();
+        card.detail = t::nightly_run_none().into();
+        let again = Arc::new(RunNow {
+            checks: self.checks.clone(),
+            project: self.project.clone(),
+            org: self.org.clone(),
+        });
+        if let Some(inbox) = checks.gate.inbox.get().cloned() {
+            let _ = std::thread::Builder::new()
+                .name("nightly-run-now".into())
+                .spawn(move || {
+                    inbox.raise(card, Some(again));
+                });
+        }
+        false
     }
 }
 
-fn digest(org: &str, name: &str, runs: &[Run], day: i64, now: i64) -> Item {
+fn digest(org: &str, name: &str, runs: &[Run], day: i64, later: bool, now: i64) -> Item {
+    let id = match runs.first().filter(|_| later) {
+        Some(first) => format!("checks-nightly:{org}:{day}:{}", first.job),
+        None => format!("checks-nightly:{org}:{day}"),
+    };
     let mut projects = BTreeMap::new();
-    let mut private = std::collections::BTreeSet::new();
+    let mut private = std::collections::BTreeSet::<&str>::new();
     for run in runs {
         if super::PROBLEMS.contains(&run.state.as_str()) {
             private.insert(&run.repo);
@@ -217,11 +254,11 @@ fn digest(org: &str, name: &str, runs: &[Run], day: i64, now: i64) -> Item {
         .map(|(repo, (jobs, failed, missed, crashes))| {
             t::nightly_summary(repo, jobs, failed, missed, crashes)
         })
-        .chain(private.into_iter().map(|repo| t::nightly_private(repo)))
+        .chain(private.into_iter().map(t::nightly_private))
         .collect::<Vec<_>>()
         .join("\n");
     Item {
-        id: format!("checks-nightly:{org}:{day}"),
+        id,
         kind: Kind::Notice,
         title: t::nightly_title(name),
         detail,

@@ -570,6 +570,19 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn canonical_step(s: &Step) -> Value {
+    let mut step = json!({
+        "id": s.id,
+        "layer": s.layer,
+        "run": s.run,
+        "timeoutSeconds": s.timeout_seconds,
+    });
+    if let Some(machine) = &s.machines {
+        step["machines"] = json!(machine);
+    }
+    step
+}
+
 pub fn canonical(set: &ResolvedSet) -> String {
     let value = json!({
         "budgetSeconds": set.budget_seconds,
@@ -577,17 +590,7 @@ pub fn canonical(set: &ResolvedSet) -> String {
         "name": set.name,
         "network": set.network,
         "scripts": set.scripts,
-        "steps": set.steps.iter().map(|s| { let mut step = json!({
-            "id": s.id,
-            "layer": s.layer,
-            "run": s.run,
-            "timeoutSeconds": s.timeout_seconds,
-        });
-            if let Some(machine) = &s.machines {
-                step["machines"] = json!(machine);
-            }
-            step
-        }).collect::<Vec<_>>(),
+        "steps": set.steps.iter().map(canonical_step).collect::<Vec<_>>(),
         "version": 1,
         "writes": set.writes,
     });

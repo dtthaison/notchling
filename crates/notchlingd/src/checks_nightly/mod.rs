@@ -33,6 +33,7 @@ pub(crate) struct Nightly {
     home: PathBuf,
     runtime: OnceLock<Runtime>,
     scheduling: AtomicBool,
+    digest_error: std::sync::Mutex<Option<String>>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -62,6 +63,20 @@ pub(super) const DONE: [&str; 5] = ["running", "pass", "fail", "timeout", "error
 pub(super) const PROBLEMS: [&str; 2] = [remote::PRIVATE, remote::FORK];
 pub(super) const MAX_ATTEMPTS: usize = 3;
 pub(super) const COOLDOWN_MS: i64 = 30 * 60_000;
+const SINCE_MS: i64 = 3 * 86_400_000;
+
+fn cooling(runs: &[Run], now: i64) -> bool {
+    runs.iter().any(|r| {
+        r.manual
+            && DONE.contains(&r.state.as_str())
+            && now.saturating_sub(r.started_ms) < COOLDOWN_MS
+    })
+}
+
+fn backoff_ms(w: Window) -> i64 {
+    let minutes = (i64::from(w.end) - i64::from(w.start)).rem_euclid(1440);
+    minutes * 60_000 / (MAX_ATTEMPTS as i64 + 1)
+}
 
 fn error(reason: &'static str) -> ApiError {
     ApiError::new(ErrorCode::Unavailable, reason).with_reason(reason)
@@ -86,6 +101,7 @@ impl Nightly {
             home: home.unwrap_or(Path::new("/")).to_owned(),
             runtime: OnceLock::new(),
             scheduling: AtomicBool::new(false),
+            digest_error: std::sync::Mutex::new(None),
         }
     }
 
@@ -237,6 +253,7 @@ impl ChecksOps {
             json!({"project":path,"organization":org,"enabled":runtime.is_some(),
             "approved":self.approved_nightly(&root).is_ok(),"window":window.times(),
             "problem":problem,
+            "digestError":self.nightly.digest_error.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             "machines":machines,"runs":runs.iter().take(20).collect::<Vec<_>>()}),
         )
     }
@@ -313,19 +330,16 @@ impl ChecksOps {
         let project = self.approved_nightly(root)?;
         let fleet = runtime.fleet.as_ref();
         let machines = remote::machines(fleet, &project.scope.org);
+        let now = (self.clock)();
         let recent = self
             .nightly
             .store()?
-            .recent(&project.path, &project.scope.org)
+            .since(&project.path, &project.scope.org, now - SINCE_MS)
             .map_err(ApiError::internal)?;
-        let now = (self.clock)();
-        if manual
-            && recent
-                .iter()
-                .any(|r| r.manual && now.saturating_sub(r.started_ms) < COOLDOWN_MS)
-        {
+        if manual && cooling(&recent, now) {
             return Err(error("cooldown"));
         }
+        let backoff = backoff_ms(project.window);
         let jobs = nightly::assignments(
             &project.set,
             &project.scope.org,
@@ -338,7 +352,10 @@ impl ChecksOps {
                     .filter(|r| !r.manual && r.night == day && r.indices.contains(&i))
                     .collect();
                 tried.len() >= MAX_ATTEMPTS
-                    || tried.iter().any(|r| DONE.contains(&r.state.as_str()))
+                    || tried.iter().any(|r| {
+                        DONE.contains(&r.state.as_str())
+                            || now.saturating_sub(r.started_ms) < backoff
+                    })
             },
         );
         let Some(first) = jobs.keys().next().map(|&i| &machines[i]) else {

@@ -4,7 +4,7 @@ use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
 use notchling_engine::bridge::net::crypto::base64;
 use notchling_engine::checks::nightly::Finding;
-use notchling_engine::inbox::ActionId;
+use notchling_engine::inbox::{ActionId, State};
 use notchling_engine::providers::http::FakeHttp;
 use notchling_local_api::{ops, Caller, ClientKind, OpSpec, Tier};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -99,6 +99,7 @@ struct Rig {
     inbox: Arc<InboxOps>,
     fleet: Arc<Fake>,
     http: Arc<FakeHttp>,
+    now: Arc<std::sync::atomic::AtomicI64>,
 }
 
 fn answer(http: &FakeHttp) {
@@ -129,7 +130,9 @@ fn rig_with(answers: fn(&FakeHttp)) -> Rig {
     )
     .unwrap();
     std::fs::write(root.join(".notchling/checks.json"), CONFIG).unwrap();
-    let clock: crate::checks_ops::Clock = Arc::new(|| 2 * HOUR);
+    let now = Arc::new(std::sync::atomic::AtomicI64::new(2 * HOUR));
+    let tick = now.clone();
+    let clock: crate::checks_ops::Clock = Arc::new(move || tick.load(Ordering::SeqCst));
     let ops = ChecksOps::build(clock.clone(), Some(&base.join("data")), None, Some(&base));
     let inbox = InboxOps::with_clock(base.join("inbox"), Arc::new(FakeRoom::default()), clock);
     ops.link_inbox(inbox.clone());
@@ -152,10 +155,17 @@ fn rig_with(answers: fn(&FakeHttp)) -> Rig {
         inbox,
         fleet,
         http,
+        now,
     }
 }
 
 impl Rig {
+    fn at(&self, mac: i64, local: i64) {
+        self.now.store(mac, Ordering::SeqCst);
+        *self.fleet.conditions.lock().unwrap() =
+            Some(json!({"localMs":local,"os":"linux","idle":true,"onPower":true}));
+    }
+
     fn approve(&self) {
         let reply = self.ops.config_op(&json!({"path":self.root})).unwrap();
         self.ops
@@ -379,9 +389,21 @@ fn a_failed_attempt_is_retried_the_same_night_up_to_the_cap() {
     answers_for(3)(&r.http);
     r.approve();
     r.fleet.refuse.store(true, Ordering::SeqCst);
+    let backoff = backoff_ms(Window::default());
+    assert_eq!(backoff, 75 * 60_000);
+    let mut at = HOUR;
     for _ in 0..MAX_ATTEMPTS {
+        r.at(at, at);
         assert_eq!(r.ops.schedule(&r.root, false).unwrap()["refused"], 1);
+        r.at(at + backoff - 1, at + backoff - 1);
+        assert_eq!(
+            reason(r.ops.schedule(&r.root, false)),
+            "no_eligible_machine"
+        );
+        at += backoff;
     }
+    r.at(at, at);
+    assert!(at < 6 * HOUR);
     assert_eq!(
         reason(r.ops.schedule(&r.root, false)),
         "no_eligible_machine"
@@ -419,6 +441,12 @@ fn only_running_or_a_verdict_counts_as_done_for_the_night() {
             .state,
         "no_sandbox"
     );
+    assert_eq!(
+        reason(r.ops.schedule(&r.root, false)),
+        "no_eligible_machine"
+    );
+    let later = 2 * HOUR + backoff_ms(Window::default());
+    r.at(later, later);
     r.ops.schedule(&r.root, false).unwrap();
     assert_eq!(r.fleet.sent.lock().unwrap().len(), 2);
     *r.fleet.reply.lock().unwrap() = None;
@@ -503,4 +531,171 @@ fn a_private_repo_is_shown_in_status_and_digest_without_asking_github_again() {
     assert_eq!(items.len(), 1);
     assert!(items[0].detail.contains("acme/demo"));
     assert!(items[0].detail.contains("Not checked"));
+}
+
+fn wait_for(what: impl Fn() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        if what() {
+            return true;
+        }
+        std::thread::yield_now();
+    }
+    what()
+}
+
+#[test]
+fn a_run_finishing_after_nine_gets_a_second_digest_the_same_day_once() {
+    let r = rig();
+    r.approve();
+    r.ops.schedule(&r.root, false).unwrap();
+    r.ops.gather(r.fleet.as_ref());
+    r.ops.morning(6 * HOUR, 6 * HOUR);
+    let first = r.inbox.items();
+    assert_eq!(first.len(), 1);
+    let store = r.ops.nightly.store().unwrap();
+    let mut late = store
+        .since(
+            r.root.to_str().unwrap(),
+            notchling_engine::organizations::PERSONAL_ID,
+            0,
+        )
+        .unwrap()[0]
+        .clone();
+    late.job = "late".into();
+    late.finished_ms = None;
+    late.state = "running".into();
+    assert!(store.reserve(&late).unwrap());
+    r.ops.morning(9 * HOUR + 1, 9 * HOUR + 1);
+    assert_eq!(r.inbox.items().len(), 1);
+    late.state = "fail".into();
+    late.finished_ms = Some(10 * HOUR);
+    store.finish(&late).unwrap();
+    for at in [10 * HOUR, 11 * HOUR] {
+        r.ops.morning(at, at);
+        let items = r.inbox.items();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().any(|i| i.id == first[0].id));
+        assert!(items.iter().any(|i| i.id.ends_with(":late")));
+    }
+}
+
+#[test]
+fn a_failed_mark_is_shown_and_the_next_morning_pass_updates_the_same_card() {
+    let r = rig();
+    r.approve();
+    r.ops.schedule(&r.root, false).unwrap();
+    r.ops.gather(r.fleet.as_ref());
+    let store = r.ops.nightly.store().unwrap();
+    let db = notchling_engine::store::open(&store.data).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER no_mark BEFORE UPDATE OF digest_day ON checks_runs BEGIN SELECT RAISE(ABORT,'locked'); END;",
+    )
+    .unwrap();
+    let args = json!({"path":r.root});
+    for at in [6 * HOUR, 7 * HOUR] {
+        r.ops.morning(at, at);
+        assert_eq!(r.inbox.items().len(), 1);
+        assert!(r.ops.nightly_status(&args).unwrap()["digestError"]
+            .as_str()
+            .is_some_and(|e| e.contains("locked")));
+    }
+    db.execute_batch("DROP TRIGGER no_mark;").unwrap();
+    r.ops.morning(8 * HOUR, 8 * HOUR);
+    assert!(r.ops.nightly_status(&args).unwrap()["digestError"].is_null());
+    r.ops.morning(10 * HOUR, 10 * HOUR);
+    assert_eq!(r.inbox.items().len(), 1);
+}
+
+#[test]
+fn run_now_with_no_eligible_machine_keeps_the_card_open_and_says_so() {
+    let r = rig();
+    r.approve();
+    let args = json!({"path":r.root});
+    let pending = r.ops.nightly_run(&caller(Tier::Agent), &args).unwrap();
+    let card = pending["card"].as_str().unwrap().to_owned();
+    *r.fleet.conditions.lock().unwrap() =
+        Some(json!({"localMs":12*HOUR,"os":"linux","idle":false,"onPower":true}));
+    let _ = r.inbox.decide(&card, ActionId::Choice1, "mac");
+    assert!(r.fleet.sent.lock().unwrap().is_empty());
+    let none = notchling_locale::inbox::nightly_run_none();
+    assert!(wait_for(|| r.inbox.items().iter().any(|i| i.id == card
+        && i.state == State::Open
+        && i.detail == none)));
+    r.at(12 * HOUR, 12 * HOUR);
+    r.inbox.decide(&card, ActionId::Choice1, "mac").unwrap();
+    assert_eq!(r.fleet.sent.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn the_cooldown_counts_only_runs_that_started() {
+    let r = rig();
+    answer(&r.http);
+    r.approve();
+    let args = json!({"path":r.root});
+    r.fleet.refuse.store(true, Ordering::SeqCst);
+    assert_eq!(
+        r.ops.nightly_run(&caller(Tier::App), &args).unwrap()["refused"],
+        1
+    );
+    r.fleet.refuse.store(false, Ordering::SeqCst);
+    r.ops.nightly_run(&caller(Tier::App), &args).unwrap();
+    assert_eq!(r.fleet.sent.lock().unwrap().len(), 1);
+    assert!(reason(r.ops.nightly_run(&caller(Tier::App), &args)).contains("cooldown"));
+}
+
+#[test]
+fn a_decided_window_card_does_not_block_a_new_request() {
+    let r = rig();
+    let args = json!({"path":r.root,"start":"22:30","end":"05:00"});
+    let one = r.ops.nightly_window(&caller(Tier::Agent), &args).unwrap();
+    r.inbox
+        .decide(one["card"].as_str().unwrap(), ActionId::Choice2, "mac")
+        .unwrap();
+    let two = r.ops.nightly_window(&caller(Tier::Agent), &args).unwrap();
+    assert_ne!(two["card"], one["card"]);
+    let open: Vec<_> = r
+        .inbox
+        .items()
+        .into_iter()
+        .filter(|i| i.state == State::Open)
+        .collect();
+    assert_eq!(open.len(), 1);
+    assert_eq!(json!(open[0].id), two["card"]);
+}
+
+#[test]
+fn the_attempt_cap_counts_every_row_of_the_night_not_only_the_latest() {
+    let r = rig();
+    r.approve();
+    r.fleet.refuse.store(true, Ordering::SeqCst);
+    r.at(HOUR, HOUR);
+    assert_eq!(r.ops.schedule(&r.root, false).unwrap()["refused"], 1);
+    let store = r.ops.nightly.store().unwrap();
+    let path = r.root.to_str().unwrap();
+    let org = notchling_engine::organizations::PERSONAL_ID;
+    let first = store.since(path, org, 0).unwrap()[0].clone();
+    for n in 1..MAX_ATTEMPTS {
+        let mut row = first.clone();
+        row.job = format!("attempt-{n}");
+        assert!(store.reserve(&row).unwrap());
+    }
+    for n in 0..130 {
+        let mut row = first.clone();
+        row.job = format!("manual-{n}");
+        row.manual = true;
+        row.started_ms = HOUR + 1 + n;
+        assert!(store.reserve(&row).unwrap());
+    }
+    assert!(!store
+        .recent(path, org)
+        .unwrap()
+        .iter()
+        .any(|run| !run.manual));
+    r.at(5 * HOUR, 5 * HOUR);
+    assert_eq!(
+        reason(r.ops.schedule(&r.root, false)),
+        "no_eligible_machine"
+    );
+    assert_eq!(r.fleet.keys.lock().unwrap().len(), 1);
 }
