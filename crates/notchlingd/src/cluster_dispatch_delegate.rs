@@ -226,12 +226,48 @@ fn followup_list(rest: &[String], cwd: &Path, home: Option<&Path>) -> Result<Vec
     Ok(list)
 }
 
+pub struct Recording {
+    pub dir: PathBuf,
+    pub parent: String,
+    pub parent_cwd: String,
+    pub pid: u32,
+}
+
 pub fn run_remote(
+    machine: &str,
+    rest: &[String],
+    places: (&Path, Option<&Path>),
+    call: &mut Call<'_>,
+    io: (&mut dyn Write, &mut dyn Write),
+) -> i32 {
+    run_recorded(machine, rest, places, call, io, None)
+}
+
+fn settle(started: Option<&(Recorder, Tool)>, exit: Option<i32>, out: &str) {
+    let Some((recorder, tool)) = started else {
+        return;
+    };
+    let mut outcome = Outcome::new(*tool);
+    let Some(exit) = exit else {
+        recorder.finish(&outcome, true, now_secs());
+        return;
+    };
+    let reported = serde_json::from_str::<Value>(out.trim()).unwrap_or(Value::Null);
+    let field = |name: &str| reported.get(name).and_then(Value::as_str);
+    recorder.learned(field("account"), field("model"), field("effort"));
+    if exit != contract::OK {
+        outcome.error = Some(String::new());
+    }
+    recorder.finish(&outcome, false, now_secs());
+}
+
+pub fn run_recorded(
     machine: &str,
     rest: &[String],
     (cwd, home): (&Path, Option<&Path>),
     call: &mut Call<'_>,
     (out, err): (&mut dyn Write, &mut dyn Write),
+    recording: Option<&Recording>,
 ) -> i32 {
     let json = contract::wants_json(rest);
     let list = if followup::wants(rest) {
@@ -272,18 +308,34 @@ pub fn run_remote(
                 .unwrap_or(0)
         )
     });
+    let machine_name = reply_machine(&status, &node, machine);
+    let started = recording.and_then(|at| {
+        let record = remote_record(
+            &machine_name,
+            &key,
+            rest,
+            (&at.parent, &at.parent_cwd),
+            (cwd, home),
+            (now_secs(), at.pid),
+        )?;
+        let tool = Tool::from_name(&record.tool)?;
+        Some((Recorder::start(&at.dir, record, now_secs()), tool))
+    });
     let reply = match call(
         ops::CLUSTER_DISPATCH,
         json!({"node": node, "delegate": list, "key": key}),
     ) {
         Ok(reply) => reply,
-        Err(e) => return Failure::from_client(Some(ops::CLUSTER_DISPATCH), e).emit(json, out, err),
+        Err(e) => {
+            settle(started.as_ref(), None, "");
+            return Failure::from_client(Some(ops::CLUSTER_DISPATCH), e).emit(json, out, err);
+        }
     };
-    let machine_name = reply_machine(&status, &node, machine);
     if let (Some(warning), false) = (reply.get("warning").and_then(Value::as_str), json) {
         let _ = writeln!(err, "{warning}");
     }
     let Some(code) = reply.get("exit").and_then(Value::as_i64) else {
+        settle(started.as_ref(), None, "");
         let job = reply.get("job").and_then(Value::as_str).unwrap_or("");
         let state = reply.get("state").and_then(Value::as_str).unwrap_or("");
         return Failure::failed("The job has not finished.")
@@ -292,6 +344,11 @@ pub fn run_remote(
             .emit(json, out, err);
     };
     let text = |name: &str| reply.get(name).and_then(Value::as_str).unwrap_or("");
+    settle(
+        started.as_ref(),
+        Some(i32::try_from(code).unwrap_or(contract::FAILED)),
+        text("out"),
+    );
     let tagged = tag_machine(text("out"), &machine_name, json);
     delegate_cli::conclude(
         i32::try_from(code).unwrap_or(contract::FAILED),
@@ -329,6 +386,7 @@ pub fn tag_machine(out: &str, machine: &str, json: bool) -> String {
 
 pub fn remote_record(
     machine: &str,
+    key: &str,
     args: &[String],
     (parent, parent_cwd): (&str, &str),
     (cwd, home): (&Path, Option<&Path>),
@@ -340,6 +398,7 @@ pub fn remote_record(
     let parsed = options::parse(args, cwd, home).ok()?;
     let mut record = Delegation::new(parent, parent_cwd, &parsed.options, now, pid);
     record.machine = Some(machine.to_owned());
+    record.dispatch = Some(key.to_owned());
     Some(record)
 }
 
@@ -371,38 +430,24 @@ pub fn run_machine(args: &[String]) -> Option<i32> {
         };
     client.set_timeout(DELEGATE_WAIT + Duration::from_secs(60));
     let mut call = |op: &str, args: Value| client.call(op, args);
-    let parent = std::env::var(record::PARENT_VARIABLE)
+    let recording = std::env::var(record::PARENT_VARIABLE)
         .ok()
         .map(|id| id.trim().to_owned())
-        .filter(|id| !id.is_empty());
-    let recorder = parent.and_then(|parent| {
-        let record = remote_record(
-            &machine,
-            &rest,
-            (&parent, &cwd.to_string_lossy()),
-            (&cwd, Some(&home)),
-            (now_secs(), std::process::id()),
-        )?;
-        let tool = Tool::from_name(&record.tool)?;
-        Some((
-            Recorder::start(&layout.data_dir.join(record::FOLDER), record, now_secs()),
-            tool,
-        ))
-    });
-    let code = run_remote(
+        .filter(|id| !id.is_empty())
+        .map(|parent| Recording {
+            dir: layout.data_dir.join(record::FOLDER),
+            parent,
+            parent_cwd: cwd.to_string_lossy().into_owned(),
+            pid: std::process::id(),
+        });
+    let code = run_recorded(
         &machine,
         &rest,
         (&cwd, Some(&home)),
         &mut call,
         (&mut std::io::stdout(), &mut std::io::stderr()),
+        recording.as_ref(),
     );
-    if let Some((recorder, tool)) = recorder {
-        let mut outcome = Outcome::new(tool);
-        if code != contract::OK {
-            outcome.error = Some(String::new());
-        }
-        recorder.finish(&outcome, false, now_secs());
-    }
     Some(code)
 }
 

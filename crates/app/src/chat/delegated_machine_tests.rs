@@ -44,12 +44,7 @@ fn detail_of(record: Delegation, machines: &Machines) -> String {
     let records = vec![record];
     let agents = subagents(&records, &["mine".into()], &p, 130.0, &|_| true);
     let names = machine_labels(&records, machines);
-    crate::chat::subagent_rows::subagent_row_on(
-        &agents[0],
-        None,
-        names.get(&agents[0].id).map(String::as_str),
-    )
-    .detail
+    crate::chat::subagent_rows::subagent_row_on(&agents[0], None, names.get(&agents[0].id)).detail
 }
 
 #[test]
@@ -96,4 +91,25 @@ fn removed_and_pending_machines_do_not_count_as_cluster_members() {
     let machines = Machines::of(&ClusterModel::from_status(&status, "a"));
     assert_eq!(machines.count, 1);
     assert_eq!(machines.local.as_deref(), Some("mac"));
+}
+
+#[test]
+fn a_claude_code_row_puts_the_machine_between_the_tool_and_the_account() {
+    let mut remote = job(Tool::Claude, Some("m1"));
+    remote.account = Some("me@work.test".into());
+    let detail = detail_of(remote, &Machines::of(&cluster_of(&["mac", "m1"])));
+    let parts: Vec<&str> = detail.split(" · ").collect();
+    assert_eq!(parts[1], notchling_locale::chat::delegated_claude_bare());
+    assert_eq!(parts[2], "m1", "{detail}");
+    assert_eq!(parts[3], "me@work.test", "{detail}");
+}
+
+#[test]
+fn a_claude_code_row_without_a_machine_keeps_its_title() {
+    let mut local = job(Tool::Claude, None);
+    local.account = Some("me@work.test".into());
+    let detail = detail_of(local, &Machines::of(&cluster_of(&["mac"])));
+    let title = notchling_locale::chat::delegated_claude("me@work.test");
+    assert!(detail.contains(&title), "{detail}");
+    assert!(!detail.contains("mac"), "{detail}");
 }

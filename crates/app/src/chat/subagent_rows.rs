@@ -9,6 +9,7 @@ use notchling_engine::transcript::subagents::{Status as SubagentStatus, Subagent
 use notchling_kit::ToolMark;
 use notchling_kit::{Icon, Ink, Status};
 
+use super::delegated::Placed;
 use super::format::tokens;
 use super::inspector::{Mark, SubagentRow};
 use super::paging::{Item, TreeShown};
@@ -37,7 +38,7 @@ pub fn subagent_row(agent: &Subagent, read: Option<&Facts>) -> SubagentRow {
 pub fn subagent_row_on(
     agent: &Subagent,
     read: Option<&Facts>,
-    machine: Option<&str>,
+    placed: Option<&Placed>,
 ) -> SubagentRow {
     let (status, word, mark) = match agent.status {
         SubagentStatus::Running => (Status::Working, t::chat::status_running(), Mark::Spinner),
@@ -71,10 +72,21 @@ pub fn subagent_row_on(
         .then_some(agent.agent_type.as_str());
     let handed_over = agent.origin.via == Via::Delegated;
     let parts = if handed_over {
+        let machine = placed.map(|p| p.machine.as_str()).filter(|m| !m.is_empty());
+        let account = placed.and_then(|p| p.account.as_deref());
+        let split = agent.origin.tool == Tool::Claude
+            && machine.is_some()
+            && account.is_some_and(|a| agent.agent_type == t::chat::delegated_claude(a));
+        let (tool, after) = if split {
+            (t::chat::delegated_claude_bare(), account)
+        } else {
+            (agent.agent_type.as_str(), None)
+        };
         vec![
             Some(word),
-            Some(agent.agent_type.as_str()).filter(|t| !t.is_empty()),
-            machine.filter(|m| !m.is_empty()),
+            Some(tool).filter(|t| !t.is_empty()),
+            machine,
+            after,
             (!model.is_empty()).then_some(model.as_str()),
         ]
     } else {
@@ -212,18 +224,14 @@ impl<P: Peek> SubagentRows<P> {
         &mut self,
         agents: &[Subagent],
         shown: &[usize],
-        machines: &HashMap<String, String>,
+        machines: &HashMap<String, Placed>,
     ) -> Vec<SubagentRow> {
         let rows = shown
             .iter()
             .filter_map(|&i| agents.get(i))
             .map(|agent| {
                 let facts = self.facts(agent);
-                subagent_row_on(
-                    agent,
-                    facts.as_ref(),
-                    machines.get(&agent.id).map(String::as_str),
-                )
+                subagent_row_on(agent, facts.as_ref(), machines.get(&agent.id))
             })
             .collect();
         self.kept

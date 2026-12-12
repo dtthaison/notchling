@@ -69,11 +69,21 @@ impl Machines {
     }
 }
 
-pub fn machine_labels(records: &[Delegation], machines: &Machines) -> HashMap<String, String> {
+pub fn machine_labels(records: &[Delegation], machines: &Machines) -> HashMap<String, Placed> {
     fold_followups(records)
         .iter()
-        .filter_map(|r| Some((format!("job:{}", r.id()), machines.label(r)?)))
+        .filter_map(|r| {
+            let machine = machines.label(r)?;
+            let account = r.account.clone().filter(|a| !a.is_empty());
+            Some((format!("job:{}", r.id()), Placed { machine, account }))
+        })
         .collect()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placed {
+    pub machine: String,
+    pub account: Option<String>,
 }
 
 pub fn subagents(
