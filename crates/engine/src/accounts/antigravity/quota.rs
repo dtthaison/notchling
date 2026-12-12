@@ -269,12 +269,18 @@ pub(super) fn delegate_usage(
     }
 }
 
-pub(super) fn other_logins(procs: &dyn Procs, http: &dyn HttpClient, target: &str) -> bool {
+pub(super) fn other_logins(
+    procs: &dyn Procs,
+    http: &dyn HttpClient,
+    target: &str,
+    seen: usize,
+) -> bool {
     let Some(out) = procs.capture(PGREP, &["-x", "agy"], SHELL_TIMEOUT) else {
         return false;
     };
     let pids = parse_pids(&out);
     !pids.is_empty()
+        && pids.len() >= seen
         && pids.iter().all(|pid| {
             ports(procs, pid)
                 .into_iter()

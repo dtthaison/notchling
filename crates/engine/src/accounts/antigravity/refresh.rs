@@ -300,7 +300,12 @@ impl AntigravityStore {
         };
         if in_use
             && (cooldown
-                || !quota::other_logins(self.deps.procs.as_ref(), self.deps.http.as_ref(), &email))
+                || !quota::other_logins(
+                    self.deps.procs.as_ref(),
+                    self.deps.http.as_ref(),
+                    &email,
+                    started.len(),
+                ))
         {
             return Err(RefreshError::InUse);
         }
