@@ -90,7 +90,7 @@ impl Responder for Answer {
 }
 
 pub struct InboxStrangerAsk {
-    inbox: Arc<InboxOps>,
+    inbox: Weak<InboxOps>,
     store: Arc<BotStore>,
     verifier: Weak<Verifier>,
     now: Now,
@@ -104,7 +104,7 @@ impl InboxStrangerAsk {
         now: Now,
     ) -> InboxStrangerAsk {
         InboxStrangerAsk {
-            inbox,
+            inbox: Arc::downgrade(&inbox),
             store,
             verifier: Arc::downgrade(verifier),
             now,
@@ -123,8 +123,11 @@ impl InboxStrangerAsk {
 
 impl StrangerAsk for InboxStrangerAsk {
     fn ask(&self, target: &Target, number: u64, title: &str) {
+        let Some(inbox) = self.inbox.upgrade() else {
+            return;
+        };
         let repo = target.repo.full();
-        self.inbox.raise(
+        inbox.raise(
             stranger_item(&repo, number, title, (self.now)()),
             Some(Arc::new(self.answer(target, number))),
         );
