@@ -2858,6 +2858,142 @@ pub struct MediaGetResponseData {
     pub data: String,
 }
 
+/// The thing the action changes: kind mail (to, cc, subject, body), table (columns, rows) or text (text).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotActionPayload {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cc: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<Vec<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// An advisory judge from another model family on a routine draft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotActionVerdict {
+    pub judge: String,
+    pub family: String,
+    pub issues: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Vec<String>>,
+}
+
+/// One action of a personal bot: a card that waits for the owner, or a draft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotActionCard {
+    pub id: String,
+    pub tool: String,
+    /// read, read_private, read_untrusted, write_own, draft, send, destroy, generate or spend.
+    pub action_class: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<BotActionPayload>,
+    /// owner, routine, agent, child or outside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initiator: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tainted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<BotActionVerdict>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judged: Option<bool>,
+    /// pending, draft, sending, sent, denied, failed or expired.
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<i64>,
+}
+
+/// A personal bot's open action cards and drafts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsActionsRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The personal bot's name.
+    pub bot: String,
+    /// The bot's organization; Personal when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+}
+
+/// The bot's open actions. An older Mac answers invalid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsActionsResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: BotsActionsResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsActionsResponseData {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions: Option<Vec<BotActionCard>>,
+}
+
+/// The owner answers an action card. The phone never sets a standing grant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotsActionDecideRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The personal bot's name.
+    pub bot: String,
+    /// The bot's organization; Personal when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    pub action_id: String,
+    pub answer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<BotActionPayload>,
+}
+
+/// The action after the answer. An older Mac answers invalid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsActionDecideResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: BotsActionDecideResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsActionDecideResponseData {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<BotActionCard>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused: Option<bool>,
+}
+
 fn round<T: DeserializeOwned + Serialize>(value: &Value) -> Result<Value, serde_json::Error> {
     let typed: T = serde_json::from_value(value.clone())?;
     serde_json::to_value(typed)
@@ -3015,6 +3151,13 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "MediaThumbResponse" => round::<MediaThumbResponse>(value),
         "MediaGetRequest" => round::<MediaGetRequest>(value),
         "MediaGetResponse" => round::<MediaGetResponse>(value),
+        "BotActionPayload" => round::<BotActionPayload>(value),
+        "BotActionVerdict" => round::<BotActionVerdict>(value),
+        "BotActionCard" => round::<BotActionCard>(value),
+        "BotsActionsRequest" => round::<BotsActionsRequest>(value),
+        "BotsActionsResponse" => round::<BotsActionsResponse>(value),
+        "BotsActionDecideRequest" => round::<BotsActionDecideRequest>(value),
+        "BotsActionDecideResponse" => round::<BotsActionDecideResponse>(value),
         _ => return None,
     })
 }

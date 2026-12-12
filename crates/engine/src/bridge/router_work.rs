@@ -104,6 +104,40 @@ impl Router {
         }
     }
 
+    pub(crate) fn bots_action_decide(
+        &self,
+        op: &str,
+        body: &Body,
+        connection: &Arc<Connection>,
+    ) -> Result<Value, BridgeFailure> {
+        let done = (|| {
+            let mut args = Body::new();
+            args.insert("bot".into(), needed(body, "bot")?.into());
+            put(&mut args, "organization", named(body, "organization")?);
+            args.insert("actionId".into(), needed(body, "actionId")?.into());
+            let answer = needed(body, "answer")?;
+            if !matches!(
+                answer.as_str(),
+                "allow_once" | "allow_chat" | "edit" | "deny"
+            ) {
+                return Err(BridgeFailure::invalid(
+                    "answer is allow_once, allow_chat, edit or deny.",
+                ));
+            }
+            args.insert("answer".into(), answer.into());
+            if let Some(p) = body.get("payload").filter(|v| v.is_object()) {
+                args.insert("payload".into(), p.clone());
+            }
+            self.backend.work(op, Value::Object(args))
+        })();
+        let line = match &done {
+            Ok(_) => op.to_string(),
+            Err(_) => format!("{op}:refused"),
+        };
+        self.audit(connection, &line, None, None);
+        done
+    }
+
     pub(crate) fn bots_stop_all(
         &self,
         op: &str,

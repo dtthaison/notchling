@@ -6963,6 +6963,337 @@ class MediaGetResponseData {
   final String data;
 }
 
+/// The thing the action changes: kind mail (to, cc, subject, body), table (columns, rows) or text (text).
+class BotActionPayload {
+  const BotActionPayload({
+    required this.kind,
+    this.to,
+    this.cc,
+    this.subject,
+    this.body,
+    this.columns,
+    this.rows,
+    this.text,
+  });
+
+  factory BotActionPayload.fromJson(JsonMap json) => BotActionPayload(
+    kind: _need(json, 'kind', _asString),
+    to: _maybe(json, 'to', (Object? v) => _asList<String>(v, _asString)),
+    cc: _maybe(json, 'cc', (Object? v) => _asList<String>(v, _asString)),
+    subject: _maybe(json, 'subject', _asString),
+    body: _maybe(json, 'body', _asString),
+    columns: _maybe(json, 'columns', (Object? v) => _asList<String>(v, _asString)),
+    rows: _maybe(json, 'rows', (Object? v) => _asList<List<String>>(v, (Object? e) => _asList<String>(e, _asString))),
+    text: _maybe(json, 'text', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'kind': kind,
+    if (to != null) 'to': to,
+    if (cc != null) 'cc': cc,
+    if (subject != null) 'subject': subject,
+    if (body != null) 'body': body,
+    if (columns != null) 'columns': columns,
+    if (rows != null) 'rows': rows,
+    if (text != null) 'text': text,
+  };
+
+  final String kind;
+  final List<String>? to;
+  final List<String>? cc;
+  final String? subject;
+  final String? body;
+  final List<String>? columns;
+  final List<List<String>>? rows;
+  final String? text;
+}
+
+/// An advisory judge from another model family on a routine draft.
+class BotActionVerdict {
+  const BotActionVerdict({
+    required this.judge,
+    required this.family,
+    required this.issues,
+    this.notes,
+  });
+
+  factory BotActionVerdict.fromJson(JsonMap json) => BotActionVerdict(
+    judge: _need(json, 'judge', _asString),
+    family: _need(json, 'family', _asString),
+    issues: _need(json, 'issues', _asInt),
+    notes: _maybe(json, 'notes', (Object? v) => _asList<String>(v, _asString)),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'judge': judge,
+    'family': family,
+    'issues': issues,
+    if (notes != null) 'notes': notes,
+  };
+
+  final String judge;
+  final String family;
+  final int issues;
+  final List<String>? notes;
+}
+
+/// One action of a personal bot: a card that waits for the owner, or a draft.
+class BotActionCard {
+  const BotActionCard({
+    required this.id,
+    required this.tool,
+    required this.actionClass,
+    this.target,
+    this.payload,
+    this.initiator,
+    this.tainted,
+    this.private,
+    this.chat,
+    this.plan,
+    this.verdict,
+    this.judged,
+    required this.state,
+    this.why,
+    this.at,
+    this.expires,
+  });
+
+  factory BotActionCard.fromJson(JsonMap json) => BotActionCard(
+    id: _need(json, 'id', _asString),
+    tool: _need(json, 'tool', _asString),
+    actionClass: _need(json, 'actionClass', _asString),
+    target: _maybe(json, 'target', _asString),
+    payload: _maybe(json, 'payload', (Object? v) => BotActionPayload.fromJson(_asMap(v))),
+    initiator: _maybe(json, 'initiator', _asString),
+    tainted: _maybe(json, 'tainted', _asBool),
+    private: _maybe(json, 'private', _asBool),
+    chat: _maybe(json, 'chat', _asString),
+    plan: _maybe(json, 'plan', _asString),
+    verdict: _maybe(json, 'verdict', (Object? v) => BotActionVerdict.fromJson(_asMap(v))),
+    judged: _maybe(json, 'judged', _asBool),
+    state: _need(json, 'state', _asString),
+    why: _maybe(json, 'why', _asString),
+    at: _maybe(json, 'at', _asInt),
+    expires: _maybe(json, 'expires', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'id': id,
+    'tool': tool,
+    'actionClass': actionClass,
+    if (target != null) 'target': target,
+    if (payload != null) 'payload': payload!.toJson(),
+    if (initiator != null) 'initiator': initiator,
+    if (tainted != null) 'tainted': tainted,
+    if (private != null) 'private': private,
+    if (chat != null) 'chat': chat,
+    if (plan != null) 'plan': plan,
+    if (verdict != null) 'verdict': verdict!.toJson(),
+    if (judged != null) 'judged': judged,
+    'state': state,
+    if (why != null) 'why': why,
+    if (at != null) 'at': at,
+    if (expires != null) 'expires': expires,
+  };
+
+  final String id;
+  final String tool;
+
+  /// read, read_private, read_untrusted, write_own, draft, send, destroy, generate or spend.
+  final String actionClass;
+  final String? target;
+  final BotActionPayload? payload;
+
+  /// owner, routine, agent, child or outside.
+  final String? initiator;
+  final bool? tainted;
+  final bool? private;
+  final String? chat;
+  final String? plan;
+  final BotActionVerdict? verdict;
+  final bool? judged;
+
+  /// pending, draft, sending, sent, denied, failed or expired.
+  final String state;
+  final String? why;
+  final int? at;
+  final int? expires;
+}
+
+/// A personal bot's open action cards and drafts.
+class BotsActionsRequest {
+  const BotsActionsRequest({
+    this.id,
+    this.op = 'bots.actions',
+    required this.bot,
+    this.organization,
+  });
+
+  factory BotsActionsRequest.fromJson(JsonMap json) => BotsActionsRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    bot: _need(json, 'bot', _asString),
+    organization: _maybe(json, 'organization', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'bot': bot,
+    if (organization != null) 'organization': organization,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The personal bot's name.
+  final String bot;
+
+  /// The bot's organization; Personal when left out.
+  final String? organization;
+}
+
+/// The bot's open actions. An older Mac answers invalid.
+class BotsActionsResponse {
+  const BotsActionsResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory BotsActionsResponse.fromJson(JsonMap json) => BotsActionsResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => BotsActionsResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final BotsActionsResponseData data;
+}
+
+/// The answer.
+class BotsActionsResponseData {
+  const BotsActionsResponseData({
+    this.bot,
+    this.actions,
+  });
+
+  factory BotsActionsResponseData.fromJson(JsonMap json) => BotsActionsResponseData(
+    bot: _maybe(json, 'bot', _asString),
+    actions: _maybe(json, 'actions', (Object? v) => _asList<BotActionCard>(v, (Object? e) => BotActionCard.fromJson(_asMap(e)))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (bot != null) 'bot': bot,
+    if (actions != null) 'actions': <Object?>[for (final BotActionCard e in actions!) e.toJson()],
+  };
+
+  final String? bot;
+  final List<BotActionCard>? actions;
+}
+
+/// The owner answers an action card. The phone never sets a standing grant.
+class BotsActionDecideRequest {
+  const BotsActionDecideRequest({
+    this.id,
+    this.op = 'bots.actionDecide',
+    required this.bot,
+    this.organization,
+    required this.actionId,
+    required this.answer,
+    this.payload,
+  });
+
+  factory BotsActionDecideRequest.fromJson(JsonMap json) => BotsActionDecideRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    bot: _need(json, 'bot', _asString),
+    organization: _maybe(json, 'organization', _asString),
+    actionId: _need(json, 'actionId', _asString),
+    answer: _need(json, 'answer', _asString),
+    payload: _maybe(json, 'payload', (Object? v) => BotActionPayload.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'bot': bot,
+    if (organization != null) 'organization': organization,
+    'actionId': actionId,
+    'answer': answer,
+    if (payload != null) 'payload': payload!.toJson(),
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The personal bot's name.
+  final String bot;
+
+  /// The bot's organization; Personal when left out.
+  final String? organization;
+  final String actionId;
+  final String answer;
+  final BotActionPayload? payload;
+}
+
+/// The action after the answer. An older Mac answers invalid.
+class BotsActionDecideResponse {
+  const BotsActionDecideResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory BotsActionDecideResponse.fromJson(JsonMap json) => BotsActionDecideResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => BotsActionDecideResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final BotsActionDecideResponseData data;
+}
+
+/// The answer.
+class BotsActionDecideResponseData {
+  const BotsActionDecideResponseData({
+    this.action,
+    this.paused,
+  });
+
+  factory BotsActionDecideResponseData.fromJson(JsonMap json) => BotsActionDecideResponseData(
+    action: _maybe(json, 'action', (Object? v) => BotActionCard.fromJson(_asMap(v))),
+    paused: _maybe(json, 'paused', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (action != null) 'action': action!.toJson(),
+    if (paused != null) 'paused': paused,
+  };
+
+  final BotActionCard? action;
+  final bool? paused;
+}
+
 /// Parses a map as the type named by the key and writes it back.
 final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Function(JsonMap)>{
   'Subagent': (JsonMap json) => Subagent.fromJson(json).toJson(),
@@ -7114,4 +7445,11 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'MediaThumbResponse': (JsonMap json) => MediaThumbResponse.fromJson(json).toJson(),
   'MediaGetRequest': (JsonMap json) => MediaGetRequest.fromJson(json).toJson(),
   'MediaGetResponse': (JsonMap json) => MediaGetResponse.fromJson(json).toJson(),
+  'BotActionPayload': (JsonMap json) => BotActionPayload.fromJson(json).toJson(),
+  'BotActionVerdict': (JsonMap json) => BotActionVerdict.fromJson(json).toJson(),
+  'BotActionCard': (JsonMap json) => BotActionCard.fromJson(json).toJson(),
+  'BotsActionsRequest': (JsonMap json) => BotsActionsRequest.fromJson(json).toJson(),
+  'BotsActionsResponse': (JsonMap json) => BotsActionsResponse.fromJson(json).toJson(),
+  'BotsActionDecideRequest': (JsonMap json) => BotsActionDecideRequest.fromJson(json).toJson(),
+  'BotsActionDecideResponse': (JsonMap json) => BotsActionDecideResponse.fromJson(json).toJson(),
 };

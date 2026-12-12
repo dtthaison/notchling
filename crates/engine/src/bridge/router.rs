@@ -298,6 +298,8 @@ impl Router {
             "media.list" => self.bots_read(op, body),
             "media.thumb" => self.bots_read(op, body),
             "media.get" => self.bots_read(op, body),
+            "bots.actions" => self.bots_read(op, body),
+            "bots.actionDecide" => self.bots_action_decide(op, body, connection),
             "bots.stopAll" => self.bots_stop_all(op, body, connection),
             "cluster.machines" => Ok(self.cluster_machines()),
             "cluster.promote" => self.cluster_promote(body, connection),

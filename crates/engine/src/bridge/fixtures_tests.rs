@@ -162,23 +162,7 @@ fn every_fixture_is_captured_or_accepted() {
 
 fn work(run: &mut Run) {
     let phone = connect();
-    let pairs = [
-        ("WorkListRequest", "WorkListResponse", "work.list"),
-        ("WorkGetRequest", "WorkGetResponse", "work.get"),
-        ("WorkSteerRequest", "WorkSteerResponse", "work.steer"),
-        ("WorkDecideRequest", "WorkDecideResponse", "work.decide"),
-        ("WorkStopRequest", "WorkStopResponse", "work.stop"),
-        ("WorkOutputsRequest", "WorkOutputsResponse", "work.outputs"),
-        ("OutputGetRequest", "OutputGetResponse", "output.get"),
-        ("WorkProofRequest", "WorkProofResponse", "work.proof"),
-        ("BotsStopAllRequest", "BotsStopAllResponse", "bots.stopAll"),
-        ("BotsMemoryRequest", "BotsMemoryResponse", "bots.memory"),
-        ("BotsJournalRequest", "BotsJournalResponse", "bots.journal"),
-        ("MediaListRequest", "MediaListResponse", "media.list"),
-        ("MediaThumbRequest", "MediaThumbResponse", "media.thumb"),
-        ("MediaGetRequest", "MediaGetResponse", "media.get"),
-    ];
-    for (request, response, op) in pairs {
+    for (request, response, op) in WORK_PAIRS.iter().copied() {
         let canned = run.load(response)["data"].clone();
         phone
             .rig

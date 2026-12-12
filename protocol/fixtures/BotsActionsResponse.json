@@ -1,0 +1,65 @@
+{
+  "data": {
+    "actions": [
+      {
+        "actionClass": "send",
+        "at": 1765500000000,
+        "expires": 1765586400000,
+        "id": "act-1",
+        "initiator": "owner",
+        "judged": false,
+        "payload": {
+          "body": "Here are the notes from today.",
+          "cc": [],
+          "kind": "mail",
+          "subject": "Notes",
+          "to": [
+            "team@example.com"
+          ]
+        },
+        "plan": "Send the notes to the team.",
+        "private": false,
+        "state": "pending",
+        "tainted": false,
+        "target": "team@example.com",
+        "tool": "mail.send"
+      },
+      {
+        "actionClass": "send",
+        "at": 1765400000000,
+        "id": "act-2",
+        "initiator": "routine",
+        "judged": true,
+        "payload": {
+          "columns": [
+            "From",
+            "Label"
+          ],
+          "kind": "table",
+          "rows": [
+            [
+              "billing",
+              "Later"
+            ]
+          ]
+        },
+        "plan": "Label the morning mail.",
+        "private": false,
+        "state": "draft",
+        "tainted": true,
+        "target": "inbox",
+        "tool": "mail.triage",
+        "verdict": {
+          "family": "openai",
+          "issues": 0,
+          "judge": "gpt-6.2-sol",
+          "notes": []
+        },
+        "why": "unwatched"
+      }
+    ],
+    "bot": "assistant"
+  },
+  "id": 95,
+  "ok": true
+}

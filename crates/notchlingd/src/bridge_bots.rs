@@ -49,6 +49,32 @@ pub fn call(
             }))
         }
         "bots.stopAll" => stop_all(personal),
+        "bots.actions" => {
+            let mut a = scoped(args);
+            a["pending"] = json!(true);
+            let got = run(personal, ops::BOTS_ACTIONS, &a)?;
+            let actions: Vec<Value> = got["actions"]
+                .as_array()
+                .map(|rows| rows.iter().map(action_card).collect())
+                .unwrap_or_default();
+            Ok(json!({"bot": got["bot"], "actions": actions}))
+        }
+        "bots.actionDecide" => {
+            let answer = args["answer"].as_str().unwrap_or("");
+            if !matches!(answer, "allow_once" | "allow_chat" | "edit" | "deny") {
+                return Err(BridgeFailure::invalid(
+                    "answer is allow_once, allow_chat, edit or deny.",
+                ));
+            }
+            let mut a = scoped(args);
+            a["id"] = args["actionId"].clone();
+            a["answer"] = json!(answer);
+            if let Some(p) = args.get("payload").filter(|v| v.is_object()) {
+                a["payload"] = p.clone();
+            }
+            let got = run(personal, ops::BOTS_ACTION_DECIDE, &a)?;
+            Ok(json!({"action": action_card(&got["action"]), "paused": got["paused"]}))
+        }
         "media.list" => {
             let mut a = scoped(args);
             if let Some(kind) = args.get("kind").filter(|v| v.is_string()) {
@@ -108,6 +134,39 @@ fn media_ref(item: &Value) -> Value {
         if let Some(v) = item.get(key).filter(|v| !v.is_null()) {
             out.insert(key.into(), v.clone());
         }
+    }
+    Value::Object(out)
+}
+
+fn action_card(a: &Value) -> Value {
+    let mut out = serde_json::Map::new();
+    for (from, to) in [
+        ("id", "id"),
+        ("tool", "tool"),
+        ("class", "actionClass"),
+        ("target", "target"),
+        ("payload", "payload"),
+        ("initiator", "initiator"),
+        ("tainted", "tainted"),
+        ("private", "private"),
+        ("chat", "chat"),
+        ("plan", "plan"),
+        ("judged", "judged"),
+        ("state", "state"),
+        ("why", "why"),
+        ("at", "at"),
+        ("expires", "expires"),
+    ] {
+        if let Some(v) = a.get(from).filter(|v| !v.is_null()) {
+            out.insert(to.into(), v.clone());
+        }
+    }
+    if let Some(v) = a.get("verdict").filter(|v| v.is_object()) {
+        let mut verdict = v.clone();
+        if let Some(notes) = a.get("verdictNotes").filter(|n| n.is_array()) {
+            verdict["notes"] = notes.clone();
+        }
+        out.insert("verdict".into(), verdict);
     }
     Value::Object(out)
 }
