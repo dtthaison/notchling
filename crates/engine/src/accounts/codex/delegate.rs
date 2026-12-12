@@ -102,7 +102,9 @@ fn renewed(before: &[u8], after: &[u8]) -> Option<bool> {
 
 impl CodexStore {
     fn seat_root(&self) -> PathBuf {
-        self.paths.state_dir.join(format!("{}-delegates", Tool::Codex.raw()))
+        self.paths
+            .state_dir
+            .join(format!("{}-delegates", Tool::Codex.raw()))
     }
 
     fn seat_dirs(&self) -> Vec<PathBuf> {
@@ -174,7 +176,13 @@ impl CodexStore {
         remove_seat_files(dir)
     }
 
-    pub fn delegate_request(&self, id: &str, account: &str, action: &str, nonce: &str) -> Option<()> {
+    pub fn delegate_request(
+        &self,
+        id: &str,
+        account: &str,
+        action: &str,
+        nonce: &str,
+    ) -> Option<()> {
         let _op = lock(&self.op);
         let dir = home(&self.paths.state_dir, account)?;
         let request = dir.join("delegate.request");

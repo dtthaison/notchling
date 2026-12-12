@@ -165,7 +165,7 @@ pub(super) fn run(
                                 switch.unmoved(options.tool, &from, &model, deadline);
                             }
                             attempts.pop();
-                            skipped.push(notchling_locale::delegate::codex_unavailable(id));
+                            skipped.push(notchling_locale::delegate::seat_unavailable(id));
                             retried_on = None;
                         }
                         resumed &= restart.is_some();
@@ -221,7 +221,7 @@ pub(super) fn run(
             Progress::Switched { .. } | Progress::NoRoom { .. }
         ) {
             if let Some(id) = &account_id {
-                let why = notchling_locale::delegate::codex_full(id);
+                let why = notchling_locale::delegate::seat_full(id);
                 if !skipped.contains(&why) {
                     skipped.push(why);
                 }
@@ -287,7 +287,7 @@ pub(super) fn run(
             outcome.code = Some("no_room".into());
             for id in all {
                 if !tried.contains(&id) {
-                    skipped.push(notchling_locale::delegate::codex_unavailable(&id));
+                    skipped.push(notchling_locale::delegate::seat_unavailable(&id));
                     tried.push(id);
                 }
             }

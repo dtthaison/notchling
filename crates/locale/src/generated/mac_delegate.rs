@@ -161,146 +161,146 @@ pub mod words {
             crate::format(Text(60543, 30), &[Arg::Str(from), Arg::Str(to)])
         }
 
-        pub fn codex_attempts(accounts: &str) -> String {
-            crate::format(Text(60543, 31), &[Arg::Str(accounts)])
-        }
-
-        pub fn codex_full(account: &str) -> String {
-            crate::format(Text(60543, 32), &[Arg::Str(account)])
-        }
-
         pub fn codex_home_failed(account: &str) -> String {
-            crate::format(Text(60543, 33), &[Arg::Str(account)])
+            crate::format(Text(60543, 31), &[Arg::Str(account)])
         }
 
         pub fn codex_save_failed(account: &str) -> String {
-            crate::format(Text(60543, 34), &[Arg::Str(account)])
+            crate::format(Text(60543, 32), &[Arg::Str(account)])
         }
 
-        pub fn codex_signed_out(account: &str) -> String {
-            crate::format(Text(60543, 35), &[Arg::Str(account)])
-        }
-
-        pub fn codex_skipped(reason: &str) -> String {
-            crate::format(Text(60543, 36), &[Arg::Str(reason)])
-        }
-
-        pub fn codex_unavailable(account: &str) -> String {
-            crate::format(Text(60543, 37), &[Arg::Str(account)])
-        }
-
-        pub const CONTINUE_HANDOFF: Text = Text(60543, 38);
+        pub const CONTINUE_HANDOFF: Text = Text(60543, 33);
 
         pub fn continue_handoff() -> &'static str {
             CONTINUE_HANDOFF.get()
         }
 
-        pub const CONTINUE_RESTART: Text = Text(60543, 39);
+        pub const CONTINUE_RESTART: Text = Text(60543, 34);
 
         pub fn continue_restart() -> &'static str {
             CONTINUE_RESTART.get()
         }
 
-        pub const CONTINUE_RESUME: Text = Text(60543, 40);
+        pub const CONTINUE_RESUME: Text = Text(60543, 35);
 
         pub fn continue_resume() -> &'static str {
             CONTINUE_RESUME.get()
         }
 
         pub fn continue_said(text: &str) -> String {
-            crate::format(Text(60543, 41), &[Arg::Str(text)])
+            crate::format(Text(60543, 36), &[Arg::Str(text)])
         }
 
-        pub const CONTINUE_TASK: Text = Text(60543, 42);
+        pub const CONTINUE_TASK: Text = Text(60543, 37);
 
         pub fn continue_task() -> &'static str {
             CONTINUE_TASK.get()
         }
 
-        pub const DECLINED_NO_EDITS: Text = Text(60543, 43);
+        pub const DECLINED_NO_EDITS: Text = Text(60543, 38);
 
         pub fn declined_no_edits() -> &'static str {
             DECLINED_NO_EDITS.get()
         }
 
         pub fn error_code(code: &str) -> String {
-            crate::format(Text(60543, 44), &[Arg::Str(code)])
+            crate::format(Text(60543, 39), &[Arg::Str(code)])
         }
 
         pub fn followup(command: &str) -> String {
-            crate::format(Text(60543, 45), &[Arg::Str(command)])
+            crate::format(Text(60543, 40), &[Arg::Str(command)])
         }
 
         pub fn map_saved(path: &str) -> String {
-            crate::format(Text(60543, 46), &[Arg::Str(path)])
+            crate::format(Text(60543, 41), &[Arg::Str(path)])
         }
 
-        pub const POOL_ALL_BUSY: Text = Text(60543, 47);
+        pub const POOL_ALL_BUSY: Text = Text(60543, 42);
 
         pub fn pool_all_busy() -> &'static str {
             POOL_ALL_BUSY.get()
         }
 
-        pub const POOL_ALL_OFF: Text = Text(60543, 48);
+        pub const POOL_ALL_OFF: Text = Text(60543, 43);
 
         pub fn pool_all_off() -> &'static str {
             POOL_ALL_OFF.get()
         }
 
         pub fn pool_capped_busy(account: &str, used: &str, jobs: &str) -> String {
-            crate::format(Text(60543, 49), &[Arg::Str(account), Arg::Str(used), Arg::Str(jobs)])
+            crate::format(Text(60543, 44), &[Arg::Str(account), Arg::Str(used), Arg::Str(jobs)])
         }
 
         pub fn pool_capped_gemini(account: &str, jobs: &str) -> String {
-            crate::format(Text(60543, 50), &[Arg::Str(account), Arg::Str(jobs)])
+            crate::format(Text(60543, 45), &[Arg::Str(account), Arg::Str(jobs)])
         }
 
-        pub const POOL_NONE_HAS_ROOM: Text = Text(60543, 51);
+        pub const POOL_NONE_HAS_ROOM: Text = Text(60543, 46);
 
         pub fn pool_none_has_room() -> &'static str {
             POOL_NONE_HAS_ROOM.get()
         }
 
         pub fn pool_off(account: &str) -> String {
-            crate::format(Text(60543, 52), &[Arg::Str(account)])
+            crate::format(Text(60543, 47), &[Arg::Str(account)])
         }
 
         pub fn pool_reason_jobs(reason: &str, jobs: &str) -> String {
-            crate::format(Text(60543, 53), &[Arg::Str(reason), Arg::Str(jobs)])
+            crate::format(Text(60543, 48), &[Arg::Str(reason), Arg::Str(jobs)])
         }
 
         pub fn pool_usage_both(account: &str, session: &str, week: &str) -> String {
-            crate::format(Text(60543, 54), &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
+            crate::format(Text(60543, 49), &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
         }
 
         pub fn pool_usage_session(account: &str, session: &str) -> String {
-            crate::format(Text(60543, 55), &[Arg::Str(account), Arg::Str(session)])
+            crate::format(Text(60543, 50), &[Arg::Str(account), Arg::Str(session)])
         }
 
         pub fn pool_usage_unknown(account: &str) -> String {
-            crate::format(Text(60543, 56), &[Arg::Str(account)])
+            crate::format(Text(60543, 51), &[Arg::Str(account)])
         }
 
         pub fn pool_usage_week(account: &str, week: &str) -> String {
-            crate::format(Text(60543, 57), &[Arg::Str(account), Arg::Str(week)])
+            crate::format(Text(60543, 52), &[Arg::Str(account), Arg::Str(week)])
         }
 
-        pub const QUOTA_INVALID: Text = Text(60543, 58);
+        pub const QUOTA_INVALID: Text = Text(60543, 53);
 
         pub fn quota_invalid() -> &'static str {
             QUOTA_INVALID.get()
         }
 
         pub fn quota_resumed(account: &str) -> String {
-            crate::format(Text(60543, 59), &[Arg::Str(account)])
+            crate::format(Text(60543, 54), &[Arg::Str(account)])
         }
 
         pub fn quota_retried(account: &str) -> String {
-            crate::format(Text(60543, 60), &[Arg::Str(account)])
+            crate::format(Text(60543, 55), &[Arg::Str(account)])
         }
 
         pub fn quota_tried(accounts: &str) -> String {
-            crate::format(Text(60543, 61), &[Arg::Str(accounts)])
+            crate::format(Text(60543, 56), &[Arg::Str(accounts)])
+        }
+
+        pub fn seat_attempts(accounts: &str) -> String {
+            crate::format(Text(60543, 57), &[Arg::Str(accounts)])
+        }
+
+        pub fn seat_full(account: &str) -> String {
+            crate::format(Text(60543, 58), &[Arg::Str(account)])
+        }
+
+        pub fn seat_signed_out(account: &str) -> String {
+            crate::format(Text(60543, 59), &[Arg::Str(account)])
+        }
+
+        pub fn seat_skipped(reason: &str) -> String {
+            crate::format(Text(60543, 60), &[Arg::Str(reason)])
+        }
+
+        pub fn seat_unavailable(account: &str) -> String {
+            crate::format(Text(60543, 61), &[Arg::Str(account)])
         }
 
         pub const SHELL_DECLINED_READ: Text = Text(60543, 62);
@@ -387,13 +387,8 @@ pub(super) const MODULE: Module = Module {
         "delegate-claude-none-on-ask",
         "delegate-claude-notice",
         "delegate-claude-retried",
-        "delegate-codex-attempts",
-        "delegate-codex-full",
         "delegate-codex-home-failed",
         "delegate-codex-save-failed",
-        "delegate-codex-signed-out",
-        "delegate-codex-skipped",
-        "delegate-codex-unavailable",
         "delegate-continue-handoff",
         "delegate-continue-restart",
         "delegate-continue-resume",
@@ -418,6 +413,11 @@ pub(super) const MODULE: Module = Module {
         "delegate-quota-resumed",
         "delegate-quota-retried",
         "delegate-quota-tried",
+        "delegate-seat-attempts",
+        "delegate-seat-full",
+        "delegate-seat-signed-out",
+        "delegate-seat-skipped",
+        "delegate-seat-unavailable",
         "delegate-shell-declined-read",
         "delegate-shell-declined-write",
         "delegate-tool-agy",
@@ -461,13 +461,8 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Ask the user to turn on Use for delegated work for a Claude account in Settings → Delegation; only the user can."),
             Body::Parts(&[Part::Lit("Agents are handing jobs to "), Part::Str(0), Part::Lit(" today. It is on for delegated work in Settings → Delegation.")]),
             Body::Parts(&[Part::Lit("Claude hit its limit on "), Part::Str(0), Part::Lit("; trying "), Part::Str(1), Part::Lit(".")]),
-            Body::Parts(&[Part::Lit("Accounts used in order: "), Part::Str(0), Part::Lit(".")]),
-            Body::Parts(&[Part::Str(0), Part::Lit(" has reached its usage limit.")]),
             Body::Parts(&[Part::Lit("Couldn’t prepare the private Codex login for "), Part::Str(0), Part::Lit(".")]),
             Body::Parts(&[Part::Lit("Couldn’t save the renewed Codex login for "), Part::Str(0), Part::Lit(".")]),
-            Body::Parts(&[Part::Str(0), Part::Lit(" needs to sign in again.")]),
-            Body::Parts(&[Part::Lit("Skipped account. "), Part::Str(0)]),
-            Body::Parts(&[Part::Str(0), Part::Lit(" is unavailable for this run.")]),
             Body::Plain("This task was started in an earlier session, and you are taking it over. Its work is in the folder: look at git status and git diff first, keep what is there, and finish only what is missing."),
             Body::Plain("An earlier run of this task stopped at a usage limit before it finished. Its work is in the folder: look at git status and git diff first, keep what is there, and finish only what is missing."),
             Body::Plain("Your last turn stopped because the account hit a usage limit, and this is another account. Continue the same task from where you stopped. Do not start over and do not redo finished steps; check the folder for what is already done."),
@@ -492,6 +487,11 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Continued the same conversation on account "), Part::Str(0), Part::Lit(" after hitting a quota limit.")]),
             Body::Parts(&[Part::Lit("Retried once on account "), Part::Str(0), Part::Lit(" after hitting a quota limit.")]),
             Body::Parts(&[Part::Lit("Tried accounts "), Part::Str(0), Part::Lit(".")]),
+            Body::Parts(&[Part::Lit("Accounts used in order: "), Part::Str(0), Part::Lit(".")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" has reached its usage limit.")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" needs to sign in again.")]),
+            Body::Parts(&[Part::Lit("Skipped account. "), Part::Str(0)]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" is unavailable for this run.")]),
             Body::Plain("Shell commands aren't allowed in this run; use the file tools (read, search) instead."),
             Body::Plain("Shell commands aren't allowed in this run; use the file tools (read, edit, write) instead."),
             Body::Plain("Antigravity"),

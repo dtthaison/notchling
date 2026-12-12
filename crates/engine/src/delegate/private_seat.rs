@@ -86,16 +86,16 @@ fn skipped(tool: Tool, row: &PoolAccount, model: &str, room: bool, now: f64) -> 
     if row.off {
         Some(words::pool_off(&row.id))
     } else if row.signed_out {
-        Some(words::codex_signed_out(&row.id))
+        Some(words::seat_signed_out(&row.id))
     } else if !row.reachable {
-        Some(words::codex_unavailable(&row.id))
+        Some(words::seat_unavailable(&row.id))
     } else if (row.active && !room)
         || row.hits.iter().any(|hit| hit.applies(tool, model, now))
         || row
             .used_for(tool, model)
             .is_some_and(|used| used >= pool::FULL_AT)
     {
-        Some(words::codex_full(&row.id))
+        Some(words::seat_full(&row.id))
     } else {
         row.capped(tool, model)
     }

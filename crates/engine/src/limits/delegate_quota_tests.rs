@@ -176,25 +176,33 @@ fn a_codex_hit_without_a_reset_is_not_drawn_over_a_fresher_reading_with_room() {
     .unwrap();
     let hit = quota.record(Tool::Codex, no_reset, NOW);
     assert!(hit.quota.out.resets_at.is_none());
-    let reading = |fetched: f64, percent: f64| {
-        UsageReport {
-            groups: vec![crate::limits::report::Group {
-                name: None,
-                bars: vec![Bar {
-                    kind: BarKind::Session,
-                    label: "5h".into(),
-                    percent,
-                    resets_at: Some(NOW + 3600.0),
-                    projected: false,
-                }],
+    let reading = |fetched: f64, percent: f64| UsageReport {
+        groups: vec![crate::limits::report::Group {
+            name: None,
+            bars: vec![Bar {
+                kind: BarKind::Session,
+                label: "5h".into(),
+                percent,
+                resets_at: Some(NOW + 3600.0),
+                projected: false,
             }],
-            fetched,
-        }
+        }],
+        fetched,
     };
     let drawn = |report: UsageReport| {
         let mut report = Some(report);
-        super::show_hits(&mut report, std::slice::from_ref(&hit), "first", Tool::Codex, NOW + 20.0);
-        report.unwrap().bars().map(|b| b.percent).fold(0.0, f64::max)
+        super::show_hits(
+            &mut report,
+            std::slice::from_ref(&hit),
+            "first",
+            Tool::Codex,
+            NOW + 20.0,
+        );
+        report
+            .unwrap()
+            .bars()
+            .map(|b| b.percent)
+            .fold(0.0, f64::max)
     };
     assert_eq!(drawn(reading(NOW + 10.0, 20.0)), 20.0);
     assert_eq!(drawn(reading(NOW - 10.0, 20.0)), 100.0);

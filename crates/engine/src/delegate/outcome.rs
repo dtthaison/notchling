@@ -130,12 +130,12 @@ pub fn render(o: &Outcome) -> String {
         ));
     }
     if !o.attempt_accounts.is_empty() {
-        lines.push(notchling_locale::delegate::codex_attempts(
+        lines.push(notchling_locale::delegate::seat_attempts(
             &o.attempt_accounts.join(", "),
         ));
     }
     for why in &o.skipped_accounts {
-        lines.push(notchling_locale::delegate::codex_skipped(why));
+        lines.push(notchling_locale::delegate::seat_skipped(why));
     }
     for (title, list) in [
         ("Generated:", &o.media),

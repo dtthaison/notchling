@@ -194,7 +194,12 @@ fn a_failed_codex_rotation_leaves_the_previous_parts_readable() {
         assert!(rotate_codex(&items, "login", new).is_err());
         assert!(read(&items, CODEX, "login").unwrap().as_ref() == Some(old));
         let stored = (0..2 * MAX_PARTS)
-            .filter(|i| matches!(Plain(&items.0).get(CODEX, &part_name("login", *i)), Ok(Some(_))))
+            .filter(|i| {
+                matches!(
+                    Plain(&items.0).get(CODEX, &part_name("login", *i)),
+                    Ok(Some(_))
+                )
+            })
             .count();
         assert_eq!(stored, old.len().div_ceil(PART_BYTES));
     }

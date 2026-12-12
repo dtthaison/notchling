@@ -49,8 +49,10 @@ fn the_private_turns_go_back_to_the_shared_home_and_the_newer_copy_seeds_a_run()
     put(&shared, "one two four", 10);
     copy_session(&shared, &private, ID, true).unwrap();
     assert_eq!(read(&private), "one two four");
-    assert!(fs::read_dir(private.join(DAY))
+    assert!(fs::read_dir(private.join(DAY)).unwrap().all(|entry| !entry
         .unwrap()
-        .all(|entry| !entry.unwrap().file_name().to_string_lossy().ends_with(".part")));
+        .file_name()
+        .to_string_lossy()
+        .ends_with(".part")));
     let _ = fs::remove_dir_all(&root);
 }

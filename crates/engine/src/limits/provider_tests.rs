@@ -426,5 +426,9 @@ fn a_delegate_hit_in_notify_mode_does_not_hold_up_the_usage_notice() {
     watcher.check(NOW);
     let said = r.said.lock().unwrap().clone();
     assert_eq!(said.len(), 2, "{said:?}");
-    assert!(said.iter().any(|s| s.contains("at 96% of its 5-hour limit")), "{said:?}");
+    assert!(
+        said.iter()
+            .any(|s| s.contains("at 96% of its 5-hour limit")),
+        "{said:?}"
+    );
 }

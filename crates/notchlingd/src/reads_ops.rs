@@ -403,9 +403,7 @@ impl ReadsOps {
                             .filter(|w| w.resets_at.is_none_or(|at| at > now))
                             .peekable();
                         (live.peek().is_some()
-                            && live.all(|w| {
-                                w.percent < notchling_engine::delegate::pool::FULL_AT
-                            }))
+                            && live.all(|w| w.percent < notchling_engine::delegate::pool::FULL_AT))
                         .then_some(q.fetched)
                     });
                 for entry in entries.iter().filter(|entry| {
