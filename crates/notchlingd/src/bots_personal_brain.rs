@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use notchling_engine::bots::personal::brain::{Choice, Hold};
+use notchling_engine::bots::personal::gateway;
 use notchling_engine::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::real::kill_group;
@@ -79,7 +80,27 @@ pub struct DelegateBrain {
     run: Run,
     procs: Procs,
     prompts: PathBuf,
+    gateway: Option<PathBuf>,
+    turns: Option<TurnSink>,
 }
+
+pub enum TurnEdge<'a> {
+    Begin {
+        home: &'a Path,
+        owner: bool,
+        tool: &'a str,
+        resumed: bool,
+    },
+    Brain {
+        home: &'a Path,
+        pid: u32,
+    },
+    End {
+        home: &'a Path,
+    },
+}
+
+pub type TurnSink = Arc<dyn Fn(TurnEdge<'_>) + Send + Sync>;
 
 impl DelegateBrain {
     pub fn new(run: Run, procs: Procs, prompts: PathBuf) -> DelegateBrain {
@@ -87,7 +108,19 @@ impl DelegateBrain {
             run,
             procs,
             prompts,
+            gateway: None,
+            turns: None,
         }
+    }
+
+    pub fn with_turns(mut self, sink: TurnSink) -> DelegateBrain {
+        self.turns = Some(sink);
+        self
+    }
+
+    pub fn with_gateway(mut self, exe: Option<PathBuf>) -> DelegateBrain {
+        self.gateway = exe;
+        self
     }
 }
 
@@ -181,19 +214,44 @@ impl Spawner for DelegateBrain {
         let key = key_of(req.home);
         let token = self.procs.reserve(&key).ok_or_else(|| BUSY.to_string())?;
         let _ = std::fs::create_dir_all(&self.prompts);
+        if let Some(sink) = &self.turns {
+            sink(TurnEdge::Begin {
+                home: req.home,
+                owner: req.owner,
+                tool: &pick.tool,
+                resumed: req.resume.is_some(),
+            });
+        }
+        match self.gateway.as_ref() {
+            Some(exe) if pick.tool == gateway::GATEWAY_TOOL => {
+                let _ = gateway::write_mcp(req.home, &exe.to_string_lossy());
+            }
+            _ => gateway::remove_mcp(req.home),
+        }
         let prompt = self
             .prompts
             .join(format!("turn-{}-{token}.txt", std::process::id()));
         let out = match write_private(&prompt, req.prompt) {
             Ok(()) => {
                 let procs = self.procs.clone();
-                let started = |pid: u32| procs.started(&key, token, pid);
+                let started = |pid: u32| {
+                    if let Some(sink) = &self.turns {
+                        sink(TurnEdge::Brain {
+                            home: req.home,
+                            pid,
+                        });
+                    }
+                    procs.started(&key, token, pid)
+                };
                 (self.run)(&args_of(req, pick, &prompt), &started)
             }
             Err(e) => Err(e.to_string()),
         };
         let _ = std::fs::remove_file(&prompt);
         self.procs.release(&key, token);
+        if let Some(sink) = &self.turns {
+            sink(TurnEdge::End { home: req.home });
+        }
         let out = out?;
         let now = crate::acting_ops::now_ms();
         Ok(Box::new(Events(

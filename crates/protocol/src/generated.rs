@@ -2696,6 +2696,100 @@ pub struct BotsJournalResponseData {
     pub steps: Vec<BotJournalStep>,
 }
 
+/// One Vault entry a personal bot may use through one connector. Never a value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotSecretRule {
+    /// The Vault entry's name.
+    pub entry: String,
+    /// notion or gmail.
+    pub connector: String,
+    /// personal, bot (the bot owns it) or organization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// When the use ends, ms since the epoch. Left out when it lasts until revoked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<f64>,
+    /// The last use, ms since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_use: Option<f64>,
+    #[serde(default)]
+    pub uses_this_week: i64,
+    /// Only in turns the owner started.
+    #[serde(default)]
+    pub owner_turns_only: bool,
+    /// A run that read outside text used it.
+    #[serde(default)]
+    pub tainted: bool,
+}
+
+/// The Vault entries a personal bot may use, with who owns each and how it was used. Read only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsSecretsRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The personal bot's name.
+    pub bot: String,
+    /// The bot's organization; Personal when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+}
+
+/// The bot's secret rules. An older Mac answers invalid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsSecretsResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: BotsSecretsResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsSecretsResponseData {
+    pub bot: String,
+    pub rules: Vec<BotSecretRule>,
+    /// Entries the bot owns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owned: Option<Vec<String>>,
+}
+
+/// Ends a personal bot's use of one Vault entry, or of all of them when entry is left out, and stops its connectors. Needs only the bridge, like bots.stopAll; written to remote-log.jsonl.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsSecretsRevokeRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The personal bot's name.
+    pub bot: String,
+    /// The Vault entry; all of the bot's entries when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+    /// The bot's organization; Personal when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// How many uses ended. An older Mac answers invalid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsSecretsRevokeResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: BotsSecretsRevokeResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsSecretsRevokeResponseData {
+    pub revoked: i64,
+}
+
 /// What a media item is. A value the phone doesn't know is shown as a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum MediaKind {
@@ -3008,6 +3102,11 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "BotJournalStep" => round::<BotJournalStep>(value),
         "BotsJournalRequest" => round::<BotsJournalRequest>(value),
         "BotsJournalResponse" => round::<BotsJournalResponse>(value),
+        "BotSecretRule" => round::<BotSecretRule>(value),
+        "BotsSecretsRequest" => round::<BotsSecretsRequest>(value),
+        "BotsSecretsResponse" => round::<BotsSecretsResponse>(value),
+        "BotsSecretsRevokeRequest" => round::<BotsSecretsRevokeRequest>(value),
+        "BotsSecretsRevokeResponse" => round::<BotsSecretsRevokeResponse>(value),
         "MediaRef" => round::<MediaRef>(value),
         "MediaListRequest" => round::<MediaListRequest>(value),
         "MediaListResponse" => round::<MediaListResponse>(value),

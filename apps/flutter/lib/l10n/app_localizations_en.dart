@@ -1563,6 +1563,59 @@ class AppL10nEn extends AppL10n {
   }
 
   @override
+  String get phoneBotsSecretForever => 'Until you revoke it';
+
+  @override
+  String get phoneBotsSecretOwnerOnly => 'Your turns only';
+
+  @override
+  String get phoneBotsSecretRevoke => 'Revoke';
+
+  @override
+  String phoneBotsSecretRevokeConfirm(String entry) {
+    return 'Stop the bot using $entry? Sharing it again needs the Mac.';
+  }
+
+  @override
+  String phoneBotsSecretRevokeFailed(String entry) {
+    return 'Couldn\'t revoke $entry. Try again.';
+  }
+
+  @override
+  String phoneBotsSecretRevoked(String entry) {
+    return 'Revoked $entry';
+  }
+
+  @override
+  String get phoneBotsSecretTainted => 'Used after outside text';
+
+  @override
+  String phoneBotsSecretUntil(String date) {
+    return 'Until $date';
+  }
+
+  @override
+  String phoneBotsSecretUses(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Used $countString times this week',
+      one: 'Used once this week',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get phoneBotsSecrets => 'Secrets';
+
+  @override
+  String get phoneBotsSecretsEmpty => 'This bot uses no secrets.';
+
+  @override
   String get phoneBotsStepBudget => 'Budget used';
 
   @override

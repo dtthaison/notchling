@@ -72,6 +72,7 @@ pub struct ConsentCard {
     pub account_apply: Option<AccountApply>,
     pub family_apply: Option<FamilyApply>,
     pub parts: Vec<Part>,
+    pub owner_only: Option<bool>,
     pub asked_again: Option<String>,
     pub labels: Labels,
 }
@@ -498,7 +499,10 @@ impl ConsentCard {
         };
         let secret = view.get("kind").and_then(Value::as_str) == Some(SECRET_REQUEST);
         let blocked = (secret && !env.vault_on).then(|| t::consent::card_vault_off().to_owned());
-        let family_apply = consent_family::family_apply(view);
+        let mut family_apply = consent_family::family_apply(view);
+        let owner_only = family_apply
+            .as_mut()
+            .and_then(|apply| consent_family::owner_only_choice(apply, &env.unticked));
         let parts = consent_family::parts_of(view, &env.unticked);
         let blocked = blocked
             .or_else(|| family_block(family_apply.as_ref(), &parts, env))
@@ -531,6 +535,7 @@ impl ConsentCard {
             account_apply: account_apply(view),
             family_apply,
             parts,
+            owner_only,
             asked_again: view
                 .get("change")
                 .and_then(|change| text(change, "priorNote"))

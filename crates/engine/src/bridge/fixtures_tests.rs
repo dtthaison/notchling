@@ -162,29 +162,21 @@ fn every_fixture_is_captured_or_accepted() {
 
 fn work(run: &mut Run) {
     let phone = connect();
-    let pairs = [
-        ("WorkListRequest", "WorkListResponse", "work.list"),
-        ("WorkGetRequest", "WorkGetResponse", "work.get"),
-        ("WorkSteerRequest", "WorkSteerResponse", "work.steer"),
-        ("WorkDecideRequest", "WorkDecideResponse", "work.decide"),
-        ("WorkStopRequest", "WorkStopResponse", "work.stop"),
-        ("WorkOutputsRequest", "WorkOutputsResponse", "work.outputs"),
-        ("OutputGetRequest", "OutputGetResponse", "output.get"),
-        ("WorkProofRequest", "WorkProofResponse", "work.proof"),
-        ("BotsStopAllRequest", "BotsStopAllResponse", "bots.stopAll"),
-        ("BotsMemoryRequest", "BotsMemoryResponse", "bots.memory"),
-        ("BotsJournalRequest", "BotsJournalResponse", "bots.journal"),
-        ("MediaListRequest", "MediaListResponse", "media.list"),
-        ("MediaThumbRequest", "MediaThumbResponse", "media.thumb"),
-        ("MediaGetRequest", "MediaGetResponse", "media.get"),
-    ];
-    for (request, response, op) in pairs {
-        let canned = run.load(response)["data"].clone();
+    let ops = "work.list work.get work.steer work.decide work.stop work.outputs output.get \
+               work.proof bots.stopAll bots.memory bots.journal bots.secrets bots.secrets.revoke \
+               media.list media.thumb media.get";
+    for op in ops.split_whitespace() {
+        let stem: String = op
+            .split('.')
+            .map(|p| p[..1].to_uppercase() + &p[1..])
+            .collect();
+        let (request, response) = (format!("{stem}Request"), format!("{stem}Response"));
+        let canned = run.load(&response)["data"].clone();
         phone
             .rig
             .backend
             .with(|s| s.work_replies.insert(op.to_string(), canned));
-        run.round_trip(&phone, request, json!({}), Some(response));
+        run.round_trip(&phone, &request, json!({}), Some(&response));
     }
     phone.rig.backend.with(|s| s.chat = vec![bot_media()]);
     run.round_trip(

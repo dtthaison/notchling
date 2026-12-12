@@ -59,6 +59,7 @@ pub struct AssistantView {
     journal_pick: JournalPick,
     pub(super) pending_skill: Option<SkillPreview>,
     pub(super) skill_all: bool,
+    pub(super) secrets: Option<super::assistant_secrets::Secrets>,
     _events: Vec<Subscription>,
 }
 
@@ -95,6 +96,7 @@ impl AssistantView {
             journal_pick: JournalPick::default(),
             pending_skill: None,
             skill_all: false,
+            secrets: None,
             _events: events,
         }
     }
@@ -169,6 +171,7 @@ impl AssistantView {
                         view.loaded(personal, page, cx);
                         view.error = None;
                         view.load_journal(cx);
+                        view.load_secrets(cx);
                     }
                     Err(reason) => view.error = Some(reason),
                 }

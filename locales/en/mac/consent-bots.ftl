@@ -111,6 +111,10 @@ consent-bots-skill-remove = Remove this skill from { $bot }: { $text }
 consent-bots-routine-on = Turn on this routine of { $bot }: { $text }
 # What a request does: an agent asks your personal bot to forget an episode and the chat it came from. $bot is the bot's name, $text the episode's title.
 consent-bots-forget-episode = Make { $bot } forget this: { $text }
+# What a request does: an agent asks to let your personal bot use one Vault entry through one connector. Allow is on the Mac only. $bot is the bot's name, $text the entry, connector and end date.
+consent-bots-secret-share = Let { $bot } use this secret: { $text }
+# A tick on a secret share card. Ticked, the bot may use the secret only in chats you start, not in routines or reminders.
+consent-bots-secret-owner-only = Only in my own chats
 # What a request does: an agent asks your personal bot to forget every memory, episode and note that mentions a topic. $bot is the bot's name, $text the topic.
 consent-bots-forget-about = Make { $bot } forget everything about: { $text }
 # What a request does: an agent asks your personal bot to forget all its memories, episodes and notes. Its soul and grants stay. $bot is the bot's name.

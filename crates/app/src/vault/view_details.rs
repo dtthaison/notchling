@@ -125,6 +125,9 @@ impl VaultSheetView {
             ));
         }
         body = body.child(self.detail_buttons(row, a, cx));
+        if let Some(uses) = self.uses_section(&row.name, a) {
+            body = body.child(uses);
+        }
         scrollable(body).into_any_element()
     }
 
