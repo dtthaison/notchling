@@ -53,7 +53,21 @@ pub(super) fn select(options: &Options, deps: &Deps, prepared: &mut Prepared, de
     if active_ok {
         return;
     }
-    let Some(best) = pool::rank(tool, model, &rows, None, room, now).best else {
+    let busy = |row: &PoolAccount| {
+        !row.active
+            && deps
+                .quota
+                .as_ref()
+                .and_then(|s| seat_dir(&s.dir, tool, &row.id))
+                .is_some_and(|dir| {
+                    matches!(try_gate(&dir, tool, true), Err(TryLockError::WouldBlock))
+                })
+    };
+    let free: Vec<PoolAccount> = rows.iter().filter(|row| !busy(row)).cloned().collect();
+    let best = pool::rank(tool, model, &free, None, room, now)
+        .best
+        .or_else(|| pool::rank(tool, model, &rows, None, room, now).best);
+    let Some(best) = best else {
         prepared.choice.no_room = true;
         prepared.account = None;
         return;

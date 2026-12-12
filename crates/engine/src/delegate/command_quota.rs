@@ -237,8 +237,13 @@ pub(super) fn run(
                 }
                 if let Some(next) = prepare(&options, deps, deadline) {
                     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+                    let seat = next
+                        .account
+                        .as_ref()
+                        .filter(|a| a.account == account || next.choice.private)
+                        .map(|a| a.account.clone());
                     if next.account.as_ref().is_some_and(|a| {
-                        a.account == account
+                        seat.as_deref() == Some(a.account.as_str())
                             && a.blocked(
                                 options.tool,
                                 options.model.as_deref().unwrap_or_default(),
@@ -247,7 +252,7 @@ pub(super) fn run(
                             .is_none()
                     }) && Instant::now() < deadline
                     {
-                        retried_on = Some(account);
+                        retried_on = seat.or(Some(account));
                         moving = prior_account.as_ref().map(|from| {
                             (
                                 from.account.clone(),
