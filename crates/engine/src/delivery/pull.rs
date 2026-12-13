@@ -235,7 +235,15 @@ pub fn open_to(
     result
 }
 
-pub(super) fn has_open_pull(rest: &dyn Rest, repo: &Repo, branch: &str) -> Result<bool, Failure> {
+fn has_open_pull(rest: &dyn Rest, repo: &Repo, branch: &str) -> Result<bool, Failure> {
+    Ok(!open_pulls(rest, repo, branch)?.is_empty())
+}
+
+pub(super) fn open_pulls(
+    rest: &dyn Rest,
+    repo: &Repo,
+    branch: &str,
+) -> Result<Vec<Value>, Failure> {
     let head = format!("{}:{branch}", repo.owner());
     let listed = rest
         .request(
@@ -247,13 +255,13 @@ pub(super) fn has_open_pull(rest: &dyn Rest, repo: &Repo, branch: &str) -> Resul
             None,
         )
         .map_err(failed)?;
-    listed
-        .as_array()
-        .map(|open| !open.is_empty())
-        .ok_or(Failure::Github("github_response"))
+    match listed {
+        Value::Array(pulls) => Ok(pulls),
+        _ => Err(Failure::Github("github_response")),
+    }
 }
 
-pub(super) fn reuse(rest: &dyn Rest, repo: &Repo, branch: &str, sha: &str) -> Result<(), Failure> {
+fn reuse(rest: &dyn Rest, repo: &Repo, branch: &str, sha: &str) -> Result<(), Failure> {
     if has_open_pull(rest, repo, branch)? {
         return Err(Failure::Exists(branch.to_string()));
     }

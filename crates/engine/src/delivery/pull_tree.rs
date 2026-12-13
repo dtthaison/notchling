@@ -1,5 +1,5 @@
 use super::config::branch_ok;
-use super::pull::{failed, has_open_pull, ref_path, reuse, Failure, Opened, Rest};
+use super::pull::{failed, open_pulls, ref_path, Failure, Opened, Rest};
 use crate::github::write::repo_path;
 use crate::github::{Error, Repo};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -76,7 +76,7 @@ fn post(rest: &dyn Rest, repo: &Repo, path: &str, body: &Value) -> Result<Value,
         .map_err(failed)
 }
 
-fn tree_of(rest: &dyn Rest, repo: &Repo, pull: &TreePull) -> Result<String, Failure> {
+fn tree_of(rest: &dyn Rest, repo: &Repo, pull: &TreePull) -> Result<(String, String), Failure> {
     let parent = rest
         .request(
             "GET",
@@ -119,7 +119,65 @@ fn tree_of(rest: &dyn Rest, repo: &Repo, pull: &TreePull) -> Result<String, Fail
         "/git/commits",
         &json!({"message": pull.title, "tree": tree, "parents": [pull.parent]}),
     )?;
-    sha_of(&commit, "sha")
+    Ok((tree, sha_of(&commit, "sha")?))
+}
+
+fn matching_ref(
+    rest: &dyn Rest,
+    repo: &Repo,
+    pull: &TreePull,
+    tree: &str,
+) -> Result<String, Failure> {
+    let path = format!("/git/ref/heads/{}", ref_path(pull.branch));
+    let current = rest
+        .request("GET", &repo_path(repo, &path), None)
+        .map_err(failed)?;
+    let sha = sha_of(&current["object"], "sha")?;
+    let commit = rest
+        .request(
+            "GET",
+            &repo_path(repo, &format!("/git/commits/{sha}")),
+            None,
+        )
+        .map_err(failed)?;
+    if commit["tree"]["sha"] != tree
+        || commit["parents"].as_array().map(Vec::len) != Some(1)
+        || commit["parents"][0]["sha"] != pull.parent
+    {
+        return Err(Failure::Github("branch_taken"));
+    }
+    Ok(sha)
+}
+
+fn number_of(value: &Value) -> Result<u64, Failure> {
+    value["number"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or(Failure::Github("github_response"))
+}
+
+fn existing(
+    rest: &dyn Rest,
+    repo: &Repo,
+    branch: &str,
+    base: &str,
+    sha: &str,
+) -> Result<Option<u64>, Failure> {
+    let pulls = open_pulls(rest, repo, branch)?;
+    if pulls.is_empty() {
+        return Ok(None);
+    }
+    let Some(found) = pulls.iter().find(|p| {
+        p["head"]["sha"] == sha
+            && p["head"]["ref"] == branch
+            && p["head"]["repo"]["full_name"]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(&repo.full()))
+            && p["base"]["ref"] == base
+    }) else {
+        return Err(Failure::Exists(branch.into()));
+    };
+    number_of(found).map(Some)
 }
 
 pub fn open_tree(rest: &dyn Rest, repo: &Repo, pull: &TreePull) -> Result<Opened, Failure> {
@@ -132,19 +190,25 @@ pub fn open_tree(rest: &dyn Rest, repo: &Repo, pull: &TreePull) -> Result<Opened
         .filter(|name| branch_ok(name))
         .ok_or(Failure::Github("github_default_branch"))?
         .to_string();
-    let commit = tree_of(rest, repo, pull)?;
+    let (tree, commit) = tree_of(rest, repo, pull)?;
     let created = rest.request(
         "POST",
         &repo_path(repo, "/git/refs"),
         Some(&json!({"ref": format!("refs/heads/{}", pull.branch), "sha": commit})),
     );
-    match created {
-        Ok(_) => {}
-        Err(Error::Status(422)) => reuse(rest, repo, pull.branch, &commit)?,
+    let (sha, known) = match created {
+        Ok(_) => (commit, None),
+        Err(Error::Status(422)) => {
+            let sha = matching_ref(rest, repo, pull, &tree)?;
+            let known = existing(rest, repo, pull.branch, &base, &sha)?;
+            (sha, known)
+        }
         Err(error) => return Err(failed(error)),
-    }
-    let opened = rest
-        .request(
+    };
+    let number = if let Some(number) = known {
+        number
+    } else {
+        match rest.request(
             "POST",
             &repo_path(repo, "/pulls"),
             Some(&json!({
@@ -153,32 +217,11 @@ pub fn open_tree(rest: &dyn Rest, repo: &Repo, pull: &TreePull) -> Result<Opened
                 "base": base,
                 "body": pull.body,
             })),
-        )
-        .map_err(|error| match error {
-            Error::Status(422) => match has_open_pull(rest, repo, pull.branch) {
-                Ok(true) => Failure::Exists(pull.branch.to_string()),
-                Ok(false) => Failure::Github("github_write"),
-                Err(failure) => failure,
-            },
-            other => failed(other),
-        })
-        .and_then(|value| {
-            value["number"]
-                .as_u64()
-                .filter(|n| *n > 0)
-                .ok_or(Failure::Github("github_response"))
-        });
-    let number = match opened {
-        Ok(number) => number,
-        Err(failure) => {
-            if matches!(failure, Failure::Github(_)) {
-                let _ = rest.request(
-                    "DELETE",
-                    &repo_path(repo, &format!("/git/refs/heads/{}", ref_path(pull.branch))),
-                    None,
-                );
-            }
-            return Err(failure);
+        ) {
+            Ok(value) => number_of(&value)?,
+            Err(Error::Status(422)) => existing(rest, repo, pull.branch, &base, &sha)?
+                .ok_or(Failure::Github("github_write"))?,
+            Err(error) => return Err(failed(error)),
         }
     };
     Ok(Opened {

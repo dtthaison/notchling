@@ -10,7 +10,9 @@ const COMMIT: &str = "4444444444444444444444444444444444444444";
 struct Fake {
     parent_missing: bool,
     ref_taken: bool,
-    pull_fails: bool,
+    pull_status: Option<u16>,
+    existing: Option<Value>,
+    matching: bool,
     calls: Mutex<Vec<(String, String, Option<Value>)>>,
 }
 
@@ -42,10 +44,13 @@ impl Rest for Fake {
         match (method, tail) {
             ("GET", "") => Ok(json!({"default_branch": "main"})),
             ("GET", t) if t.starts_with("/git/commits/") => {
+                if t.ends_with(BLOB) {
+                    return Ok(json!({"tree":{"sha":BLOB},"parents":[{"sha":PARENT}]}));
+                }
                 if self.parent_missing {
                     Err(Error::NotFound)
                 } else {
-                    Ok(json!({"sha": PARENT, "tree": {"sha": TREE}}))
+                    Ok(json!({"sha": PARENT, "tree": {"sha": TREE}, "parents": [{"sha": PARENT}]}))
                 }
             }
             ("POST", "/git/blobs") => Ok(json!({"sha": BLOB})),
@@ -53,10 +58,16 @@ impl Rest for Fake {
             ("POST", "/git/commits") => Ok(json!({"sha": COMMIT})),
             ("POST", "/git/refs") if self.ref_taken => Err(Error::Status(422)),
             ("POST", "/git/refs") => Ok(json!({})),
-            ("GET", t) if t.starts_with("/pulls?") => Ok(json!([])),
-            ("GET", t) if t.starts_with("/git/ref/heads/") => Ok(json!({})),
+            ("GET", t) if t.starts_with("/pulls?") => {
+                Ok(json!(self.existing.iter().collect::<Vec<_>>()))
+            }
+            ("GET", t) if t.starts_with("/git/ref/heads/") => {
+                Ok(json!({"object": {"sha": if self.matching { COMMIT } else { BLOB }}}))
+            }
             ("PATCH", _) => Ok(json!({})),
-            ("POST", "/pulls") if self.pull_fails => Err(Error::Status(500)),
+            ("POST", "/pulls") if self.pull_status.is_some() => {
+                Err(Error::Status(self.pull_status.unwrap()))
+            }
             ("POST", "/pulls") => Ok(json!({"number": 41})),
             ("DELETE", _) => Ok(json!({})),
             _ => Err(Error::Status(500)),
@@ -149,34 +160,99 @@ fn a_parent_github_does_not_have_stops_before_any_write() {
 }
 
 #[test]
-fn a_failed_pull_deletes_the_branch_it_made() {
-    let fake = Fake {
-        pull_fails: true,
-        ..Fake::default()
-    };
-    let files = files();
-    let error = open_tree(&fake, &repo(), &pull(&files)).unwrap_err();
-    assert_eq!(error.reason(), "github_write");
-    assert!(fake
-        .methods()
-        .contains(&"DELETE /repos/o/r/git/refs/heads/agent/checks-rust-cargo-deny".to_string()));
+fn a_failed_pull_never_deletes_the_ref_even_if_the_response_was_lost() {
+    for status in [403, 422, 500] {
+        let fake = Fake {
+            pull_status: Some(status),
+            ..Fake::default()
+        };
+        assert!(open_tree(&fake, &repo(), &pull(&files())).is_err());
+        assert!(!fake.methods().iter().any(|m| m.starts_with("DELETE")));
+    }
 }
 
 #[test]
-fn a_taken_branch_without_an_open_pull_is_moved_to_the_new_commit() {
+fn a_taken_branch_is_never_overwritten_or_deleted() {
+    for existing in [None, Some(json!({"number": 23}))] {
+        let fake = Fake {
+            ref_taken: true,
+            existing,
+            ..Fake::default()
+        };
+        let err = open_tree(&fake, &repo(), &pull(&files())).unwrap_err();
+        assert!(matches!(
+            err,
+            Failure::Exists(_) | Failure::Github("branch_taken")
+        ));
+        assert!(!fake
+            .methods()
+            .iter()
+            .any(|m| m.starts_with("PATCH") || m.starts_with("DELETE") || m.ends_with("/pulls")));
+    }
+}
+
+fn existing_pull() -> Value {
+    json!({"number": 23, "head":{"sha": COMMIT,"ref":pull(&[]).branch,"repo":{"full_name":"o/r"}},"base":{"ref":"main"}})
+}
+
+#[test]
+fn a_retry_recovers_only_the_pull_for_the_same_tree_parent_repo_and_branch() {
+    for ref_taken in [true, false] {
+        let fake = Fake {
+            ref_taken,
+            matching: true,
+            existing: Some(existing_pull()),
+            pull_status: Some(422),
+            ..Fake::default()
+        };
+        assert_eq!(
+            open_tree(&fake, &repo(), &pull(&files())).unwrap().number,
+            23
+        );
+        assert!(!fake
+            .methods()
+            .iter()
+            .any(|m| m.starts_with("PATCH") || m.starts_with("DELETE")));
+    }
+    for (path, value) in [
+        ("/head/sha", BLOB),
+        ("/head/ref", "different"),
+        ("/head/repo/full_name", "fork/r"),
+        ("/base/ref", "different"),
+    ] {
+        let mut other = existing_pull();
+        *other.pointer_mut(path).unwrap() = json!(value);
+        let fake = Fake {
+            ref_taken: true,
+            matching: true,
+            existing: Some(other),
+            ..Fake::default()
+        };
+        assert!(matches!(
+            open_tree(&fake, &repo(), &pull(&files())),
+            Err(Failure::Exists(_))
+        ));
+    }
+}
+
+#[test]
+fn retrying_the_same_ref_after_a_failed_open_leaves_it_intact() {
     let fake = Fake {
         ref_taken: true,
+        matching: true,
+        pull_status: Some(500),
         ..Fake::default()
     };
-    let files = files();
-    assert_eq!(open_tree(&fake, &repo(), &pull(&files)).unwrap().number, 41);
-    let patched = fake
-        .calls()
-        .into_iter()
-        .find(|(m, _, _)| m == "PATCH")
-        .and_then(|(_, _, b)| b)
-        .unwrap();
-    assert_eq!(patched["sha"], COMMIT);
+    assert_eq!(
+        open_tree(&fake, &repo(), &pull(&files()))
+            .unwrap_err()
+            .reason(),
+        "github_write"
+    );
+    assert!(!fake
+        .methods()
+        .iter()
+        .any(|m| m.starts_with("PATCH") || m.starts_with("DELETE")));
 }
 
 #[test]
