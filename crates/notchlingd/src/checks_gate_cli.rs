@@ -130,7 +130,7 @@ fn row_text(row: &Value) -> String {
     }
     if row["warmStart"] == json!(true) {
         text.push_str("  ");
-        text.push_str(&notchling_locale::inbox::checks_gate_warm_on());
+        text.push_str(notchling_locale::inbox::checks_gate_warm_on());
     }
     if let Some(percent) = row["warm"]["hitRate"].as_u64() {
         text.push_str("  ");
@@ -281,11 +281,11 @@ mod tests {
         let row = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass",
             "feedback": [], "warmStart": true, "warm": {"ready": 4, "hitRate": 80}});
         let text = row_text(&row);
-        assert!(text.contains(&notchling_locale::inbox::checks_gate_warm_on()));
+        assert!(text.contains(notchling_locale::inbox::checks_gate_warm_on()));
         assert!(text.ends_with(&notchling_locale::inbox::checks_gate_warm_rate(80u64)));
         let early = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass",
             "feedback": [], "warmStart": true, "warm": {"ready": 1}});
-        assert!(row_text(&early).ends_with(&notchling_locale::inbox::checks_gate_warm_on()));
+        assert!(row_text(&early).ends_with(notchling_locale::inbox::checks_gate_warm_on()));
     }
 
     #[test]
