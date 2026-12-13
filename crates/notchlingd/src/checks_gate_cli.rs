@@ -136,6 +136,13 @@ fn row_text(row: &Value) -> String {
         text.push_str("  ");
         text.push_str(&notchling_locale::inbox::checks_gate_warm_rate(percent));
     }
+    if let Some(tokens) = row["saved"]["tokens"]
+        .as_u64()
+        .filter(|_| row["saved"]["estimate"] == true)
+    {
+        text.push_str("  ");
+        text.push_str(&notchling_locale::cost::report_saved_checks(tokens));
+    }
     text
 }
 
@@ -253,18 +260,18 @@ mod tests {
     }
 
     #[test]
-    fn status_shows_feedback_in_the_users_words_and_never_an_estimate() {
+    fn status_labels_the_estimate_and_omits_it_without_history() {
         let plain = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass", "feedback": []});
         assert_eq!(row_text(&plain), "/p  on  retries 3  on timeout pass");
         let both = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass",
             "feedback": ["codex", "antigravity"], "saved": {"tokens": 120_400, "estimate": true}});
         let text = row_text(&both);
         assert!(
-            text.ends_with(&notchling_locale::inbox::checks_gate_feedback_tools(
+            text.contains(&notchling_locale::inbox::checks_gate_feedback_tools(
                 "codex, antigravity"
             ))
         );
-        assert!(!text.contains("120"));
+        assert!(text.contains("120") && text.contains("estimate"), "{text}");
     }
 
     #[test]

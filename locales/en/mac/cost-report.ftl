@@ -185,3 +185,5 @@ cost-report-compare-nodata = { $label }, { $from } to { $to }: no usage recorded
 cost-report-compare-unpriced = { $tokens } tokens in models with no price are not in that spend
 # The change in spend a day. $change is a percent with its sign.
 cost-report-compare-change = Spend a day changed by { $change }
+
+cost-report-saved-checks = { NUMBER($tokens) } tokens saved in the last 7 days (estimate based on the median CI fix minus each gate fix)
