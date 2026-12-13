@@ -60,13 +60,15 @@ fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .spawn()
         .map_err(|e| e.to_string())?;
     let mut stdout = child.stdout.take().ok_or("git has no output")?;
-    let reader = std::thread::spawn(move || {
+    let (send, recv) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut out = Vec::new();
         let _ = stdout
             .by_ref()
             .take(MAX_BYTES as u64 + 1)
             .read_to_end(&mut out);
-        out
+        let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+        let _ = send.send(out);
     });
     let until = std::time::Instant::now() + std::time::Duration::from_secs(GIT_SECS);
     let status = loop {
@@ -74,14 +76,15 @@ fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
             Some(status) => break status,
             None if std::time::Instant::now() >= until => {
                 let _ = child.kill();
-                let _ = child.wait();
+                let _ = child.try_wait();
                 return Err(format!("git took longer than {GIT_SECS} s"));
             }
             None => std::thread::sleep(std::time::Duration::from_millis(20)),
         }
     };
-    let out = reader
-        .join()
+    let left = until.saturating_duration_since(std::time::Instant::now());
+    let out = recv
+        .recv_timeout(left.max(std::time::Duration::from_secs(1)))
         .map_err(|_| "git output was lost".to_string())?;
     if !status.success() {
         return Err(format!("git exited with {status}"));
