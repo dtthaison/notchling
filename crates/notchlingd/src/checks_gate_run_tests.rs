@@ -63,3 +63,114 @@ fn editing_a_file_in_an_untracked_folder_changes_the_tree() {
     assert_ne!(before, after);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn warm_run(result: Option<Result<Value, ApiError>>) -> Running {
+    Running {
+        tree: Some("t1".into()),
+        done: Arc::new((Mutex::new(result), Condvar::new())),
+        warm: true,
+        cancel: Arc::new(AtomicBool::new(false)),
+    }
+}
+
+fn with_warm(result: Option<Result<Value, ApiError>>) -> Arc<ChecksOps> {
+    let checks = ChecksOps::new(Arc::new(|| 0));
+    lock(&checks.gate.runs.by_project).insert("project".into(), warm_run(result));
+    checks
+}
+
+#[test]
+fn a_joined_run_survives_a_new_edit_and_delivers_its_failure() {
+    let checks = with_warm(None);
+    let done = lock(&checks.gate.runs.by_project)["project"].done.clone();
+    let joined = checks.gate_run("project", Some("t1".into()), Duration::ZERO);
+    assert!(matches!(joined, Waited::Running));
+    assert!(!checks.cancel_warm("project", Some("t1"), Duration::ZERO));
+    let failure = json!({"run": {"result": {"verdict": "fail"}}});
+    *lock(&done.0) = Some(Ok(failure.clone()));
+    assert!(matches!(
+        checks.finished_run("project", Some("t1")),
+        Some(Waited::Done(Ok(reply))) if reply == failure
+    ));
+}
+
+#[test]
+fn a_newer_tree_cannot_borrow_the_result_claimed_by_an_earlier_stop() {
+    let checks = with_warm(None);
+    let run = lock(&checks.gate.runs.by_project);
+    let done = run["project"].done.clone();
+    let cancel = run["project"].cancel.clone();
+    drop(run);
+    let first = checks.gate_run("project", Some("t1".into()), Duration::ZERO);
+    assert!(matches!(first, Waited::Running));
+    *lock(&done.0) = Some(Ok(json!({"run": 1})));
+    let second = checks.gate_run("project", Some("t2".into()), Duration::ZERO);
+    assert!(matches!(second, Waited::Running));
+    assert!(!cancel.load(Ordering::SeqCst));
+}
+
+#[test]
+fn an_unknown_tree_cannot_reuse_a_finished_warm_run() {
+    let checks = with_warm(Some(Ok(json!({"run": 1}))));
+    assert!(checks.finished_run("project", None).is_none());
+}
+
+#[test]
+fn a_failed_warm_start_is_discarded_even_when_warming_is_off() {
+    let checks = with_warm(Some(Err(ApiError::bad_request("not_approved"))));
+    assert!(checks.finished_run("project", Some("t1")).is_none());
+}
+
+fn claude_gate(name: &str) -> (Arc<ChecksOps>, String, notchling_local_api::Caller) {
+    use crate::checks_gate::GateLink;
+    use notchling_local_api::{Caller, ClientKind, Tier};
+
+    let dir = temp(name);
+    std::fs::create_dir_all(dir.join(".notchling")).unwrap();
+    std::fs::write(dir.join(".notchling/checks.json"), "{}").unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let project = dir.display().to_string();
+    let checks = ChecksOps::with_data(Arc::new(|| 7), Some(&dir.join("data")), None);
+    checks.link_gate(GateLink {
+        acting: Arc::new(|| true),
+        peer: Arc::new(|_, session| session == "s1"),
+    });
+    checks
+        .gate_set(&json!({"path":project,"on":true,"warmStart":true}))
+        .unwrap();
+    let caller = Caller {
+        tier: Tier::Agent,
+        client: ClientKind::Hook,
+        peer: None,
+        pid: Some(42),
+    };
+    (checks, project, caller)
+}
+
+#[test]
+fn a_claude_stop_joins_a_warm_run_and_the_next_stop_gets_its_result() {
+    let (checks, project, caller) = claude_gate("joined");
+    checks.link_tree(Arc::new(|_| Some("t1".into())));
+    let stop = || {
+        checks
+            .gate_request(
+                &caller,
+                &json!({"waitMs":0,"event":{
+                    "hook_event_name":"Stop","session_id":"s1","cwd":project
+                }}),
+            )
+            .unwrap()
+    };
+    let run = warm_run(None);
+    let done = run.done.clone();
+    lock(&checks.gate.runs.by_project).insert(project.clone(), run);
+    assert_eq!(stop()["gate"]["why"], "timeout");
+    assert!(!checks.cancel_warm(&project, Some("t1"), Duration::ZERO));
+    *lock(&done.0) = Some(Ok(json!({"run":{"result":{
+        "set":"fast","verdict":"fail","ms":1,"sandboxed":true,"network":false,"steps":[]
+    }}})));
+    assert_eq!(stop()["gate"]["verdict"], "block");
+    let status = checks.gate_status(&json!({"path":project})).unwrap();
+    assert_eq!(status["projects"][0]["warm"]["joined"], 1);
+    assert_eq!(status["last"][1]["verdict"], "block");
+}

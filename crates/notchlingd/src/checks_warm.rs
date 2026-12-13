@@ -1,5 +1,6 @@
 use crate::checks_gate::project_of;
 use crate::checks_ops::ChecksOps;
+use notchling_engine::checks::turn_end::TurnTool;
 use notchling_engine::checks::warm::{classify, stale, Event, Found, Seen, WarmWatch};
 use notchling_engine::sessions::Agent;
 use serde_json::{json, Value};
@@ -19,6 +20,15 @@ pub fn seen_of(agents: &[Agent]) -> Vec<Seen> {
         .iter()
         .filter(|a| a.node.is_none() && !a.cwd.is_empty())
         .filter_map(|a| {
+            let tool = TurnTool::of(&a.id);
+            if tool == Some(TurnTool::Antigravity) {
+                return Some(Seen {
+                    row: a.id.clone(),
+                    cwd: a.cwd.clone(),
+                    size: 0,
+                    modified_ms: a.since_ms,
+                });
+            }
             let meta = std::fs::metadata(a.transcript_path.as_deref()?).ok()?;
             let modified_ms = meta
                 .modified()
@@ -26,7 +36,11 @@ pub fn seen_of(agents: &[Agent]) -> Vec<Seen> {
                 .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
                 .map_or(0, |d| d.as_millis() as i64);
             Some(Seen {
-                row: a.id.clone(),
+                row: if tool.is_some() {
+                    a.id.clone()
+                } else {
+                    a.session_id()?
+                },
                 cwd: a.cwd.clone(),
                 size: meta.len(),
                 modified_ms,
@@ -53,7 +67,12 @@ impl ChecksOps {
             *watch = WarmWatch::default();
             return Vec::new();
         }
-        let step = watch.step(&seen_of(&agents()), (self.clock)());
+        let mut seen = seen_of(&agents());
+        {
+            let book = lock(&self.gate.book);
+            seen.retain(|s| !book.chain(&s.row).is_some_and(|c| c.paused));
+        }
+        let step = watch.step(&seen, (self.clock)());
         for cwd in &step.changed {
             self.warm_changed(cwd);
         }
@@ -123,7 +142,6 @@ impl ChecksOps {
             self.start_run(&mut runs, &project, Some(tree.clone()), true)?;
         }
         self.warm_seen(&project, Some(&tree));
-        self.warm_note(&project, Event::Started);
         Some(project)
     }
 
@@ -163,7 +181,7 @@ impl ChecksOps {
             }
         };
         if let Some(old) = stale_tree {
-            if self.cancel_warm(project, old.as_deref(), CANCEL_WAIT) {
+            if self.cancel_warm(project, old.as_deref(), Duration::ZERO) {
                 self.warm_note(project, Event::Cancelled);
             }
         }
@@ -173,7 +191,7 @@ impl ChecksOps {
         self.warm_note(project, classify(found));
     }
 
-    fn warm_note(&self, project: &str, event: Event) {
+    pub(crate) fn warm_note(&self, project: &str, event: Event) {
         if let Some(store) = self.gate.warm.as_ref() {
             let _ = store.record(project, event);
         }

@@ -84,6 +84,7 @@ impl Wired {
             crate::checks_turn_end::codex_tail_tokens(std::path::Path::new(&path))
         }));
         let every = Arc::downgrade(&self.every);
+        let acting = Arc::downgrade(&self.acting);
         crate::checks_turn_end::spawn_watch(
             Arc::downgrade(&checks),
             Arc::new(move || {
@@ -92,6 +93,7 @@ impl Wired {
                     .map(|e| e.agents(now_ms()))
                     .unwrap_or_default()
             }),
+            Arc::new(move || acting.upgrade().map(|a| a.agents_now()).unwrap_or_default()),
         );
         checks
     }

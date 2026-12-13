@@ -300,21 +300,41 @@ pub fn codex_tail_tokens(path: &Path) -> Option<u64> {
     codex_turn_tokens(&String::from_utf8_lossy(&tail), size <= TAIL_BYTES)
 }
 
-pub fn spawn_watch(checks: Weak<ChecksOps>, agents: Agents) {
+pub fn spawn_watch(checks: Weak<ChecksOps>, agents: Agents, claude: Agents) {
+    let warm_checks = checks.clone();
+    let warm_agents = agents.clone();
+    let _ = std::thread::Builder::new()
+        .name("checks-warm".to_string())
+        .spawn(move || {
+            let mut watch = WarmWatch::default();
+            loop {
+                std::thread::sleep(WATCH_EVERY);
+                let Some(alive) = warm_checks.upgrade() else {
+                    return;
+                };
+                alive.warm_tick(&mut watch, &|| {
+                    let mut rows = claude();
+                    rows.extend(
+                        warm_agents()
+                            .into_iter()
+                            .filter(|a| TurnTool::of(&a.id).is_some()),
+                    );
+                    rows
+                });
+            }
+        });
     let _ = std::thread::Builder::new()
         .name("checks-turn-end".to_string())
         .spawn(move || {
             let mut watch = TurnWatch::default();
             let mut marks = TurnMarks::default();
             let mut inflight = Inflight::default();
-            let mut warm = WarmWatch::default();
             loop {
                 std::thread::sleep(WATCH_EVERY);
                 let Some(alive) = checks.upgrade() else {
                     return;
                 };
                 let ended = alive.turn_tick(&mut watch, &mut marks, &*agents);
-                alive.warm_tick(&mut warm, &*agents);
                 drop(alive);
                 for (turn, slot) in inflight.take(ended) {
                     let checks = checks.clone();

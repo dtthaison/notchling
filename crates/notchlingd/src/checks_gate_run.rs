@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 pub const TREE_DEADLINE: Duration = Duration::from_secs(5);
 pub const MAX_RUNS: usize = 64;
@@ -154,6 +154,11 @@ impl ChecksOps {
         let running = runs.remove(project)?;
         let stale = matches!((running.tree.as_deref(), tree), (Some(a), Some(b)) if a != b);
         let result = lock(&running.done.0).clone()?;
+        if running.warm
+            && (tree.is_none() || result.is_err() || running.cancel.load(Ordering::SeqCst))
+        {
+            return None;
+        }
         (!stale).then_some(Waited::Done(result))
     }
 
@@ -175,7 +180,7 @@ impl ChecksOps {
         std::thread::Builder::new()
             .name("checks-gate".into())
             .spawn(move || {
-                let result = me.run_op_until(&args, &|| stop.load(Ordering::SeqCst));
+                let result = me.run_op_until(&args, &|| stop.load(Ordering::SeqCst), warm);
                 let (slot, signal) = &*filled;
                 *lock(slot) = Some(result);
                 signal.notify_all();
@@ -194,44 +199,67 @@ impl ChecksOps {
     }
 
     pub(crate) fn cancel_warm(&self, project: &str, tree: Option<&str>, wait: Duration) -> bool {
-        let (done, cancel) = {
+        let done = {
             let runs = lock(&self.gate.runs.by_project);
             match runs.get(project) {
                 Some(r) if r.warm && r.tree.as_deref() == tree => {
-                    (r.done.clone(), r.cancel.clone())
+                    if r.cancel.swap(true, Ordering::SeqCst) {
+                        return false;
+                    }
+                    r.done.clone()
                 }
                 _ => return false,
             }
         };
-        cancel.store(true, Ordering::SeqCst);
-        let _ = wait_on(&done, wait);
-        let mut runs = lock(&self.gate.runs.by_project);
-        if runs
-            .get(project)
-            .is_some_and(|r| Arc::ptr_eq(&r.done, &done))
-        {
-            runs.remove(project);
+        if wait_on(&done, wait).is_some() {
+            self.remove_run(project, &done);
         }
         true
     }
 
+    fn remove_run(&self, project: &str, done: &Done) {
+        let mut runs = lock(&self.gate.runs.by_project);
+        if runs
+            .get(project)
+            .is_some_and(|r| Arc::ptr_eq(&r.done, done))
+        {
+            runs.remove(project);
+        }
+    }
+
     pub(crate) fn gate_run(&self, project: &str, tree: Option<String>, wait: Duration) -> Waited {
-        let done = {
-            let mut runs = lock(&self.gate.runs.by_project);
-            match runs.get(project) {
-                Some(running) => running.done.clone(),
-                None => match self.start_run(&mut runs, project, tree, false) {
-                    Some(done) => done,
-                    None => return Waited::Busy,
-                },
+        let started = Instant::now();
+        loop {
+            let (done, discard) = {
+                let mut runs = lock(&self.gate.runs.by_project);
+                match runs.get_mut(project) {
+                    Some(running) => {
+                        let discard = running.tree != tree
+                            || (running.warm && tree.is_none())
+                            || running.cancel.load(Ordering::SeqCst);
+                        if discard && running.warm {
+                            running.cancel.store(true, Ordering::SeqCst);
+                        } else {
+                            running.warm = false;
+                        }
+                        (running.done.clone(), discard)
+                    }
+                    None => match self.start_run(&mut runs, project, tree.clone(), false) {
+                        Some(done) => (done, false),
+                        None => return Waited::Busy,
+                    },
+                }
+            };
+            let Some(result) = wait_on(&done, wait.saturating_sub(started.elapsed())) else {
+                return Waited::Running;
+            };
+            self.remove_run(project, &done);
+            if !discard {
+                return Waited::Done(result);
             }
-        };
-        match wait_on(&done, wait) {
-            Some(result) => {
-                lock(&self.gate.runs.by_project).remove(project);
-                Waited::Done(result)
+            if started.elapsed() >= wait {
+                return Waited::Running;
             }
-            None => Waited::Running,
         }
     }
 }

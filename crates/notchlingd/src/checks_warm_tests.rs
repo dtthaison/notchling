@@ -317,7 +317,7 @@ fn a_stop_on_a_newer_tree_cancels_the_stale_warm_run_and_counts_a_miss() {
     assert_eq!(r.edit_then_quiet(&mut watch), vec![r.project()]);
     assert!(r.running());
     r.checks.warm_stop("s1", &r.project(), Some("t2"));
-    assert!(!r.running());
+    until("the cancelled run", || !r.running());
     let stats = r.stats();
     assert_eq!((stats.cancelled, stats.missed), (1, 1));
 }
@@ -335,5 +335,49 @@ fn a_warm_run_that_could_not_run_is_dropped_and_the_turn_end_runs_its_own() {
     let reply = r.turn_end();
     assert_eq!(reply["gate"]["verdict"], "block", "{reply}");
     let stats = r.stats();
-    assert_eq!((stats.started, stats.ready, stats.missed), (1, 0, 1));
+    assert_eq!((stats.started, stats.ready, stats.missed), (0, 0, 1));
+}
+
+#[test]
+fn watcher_uses_the_claude_hook_id_and_antigravity_summary_time() {
+    let r = rig("tools", MARKER);
+    let mut claude = r.agents().remove(0);
+    claude.id = "job:42".into();
+    claude.target = notchling_engine::sessions::AgentTarget::Job("42".into());
+    let transcript = r.dir.join("s1.jsonl");
+    std::fs::write(&transcript, "{}\n").unwrap();
+    claude.transcript_path = Some(transcript.display().to_string());
+    let agy = crate::every_session::agy_agent(&notchling_engine::tools::agy::summaries::Row {
+        id: "a1".into(),
+        title: String::new(),
+        folder: r.project(),
+        modified: 42.0,
+        running: true,
+    });
+    let seen = super::seen_of(&[claude, agy]);
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].row, "s1");
+    assert_eq!(
+        (seen[1].row.as_str(), seen[1].modified_ms),
+        ("agy:a1", 42_000)
+    );
+}
+
+#[test]
+fn pausing_a_session_disarms_an_already_pending_warm_start() {
+    let r = rig("pause", MARKER);
+    r.set(json!({"on": true, "warmStart": true})).unwrap();
+    let mut watch = WarmWatch::default();
+    r.tick(&mut watch);
+    r.write();
+    r.tick(&mut watch);
+    r.checks.gate_pause(&json!({"session":"codex:c1"})).unwrap();
+    r.later(QUIET_MS);
+    assert!(r.tick(&mut watch).is_empty());
+    assert_eq!(watch.watched(), 0);
+    r.checks
+        .gate_pause(&json!({"session":"codex:c1","paused":false}))
+        .unwrap();
+    assert!(r.tick(&mut watch).is_empty());
+    assert_eq!(watch.watched(), 1);
 }

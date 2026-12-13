@@ -280,13 +280,14 @@ impl ChecksOps {
     }
 
     pub(crate) fn run_op(&self, args: &Value) -> Result<Value, ApiError> {
-        self.run_op_until(args, &|| false)
+        self.run_op_until(args, &|| false, false)
     }
 
     pub(crate) fn run_op_until(
         &self,
         args: &Value,
         cancel: &dyn Fn() -> bool,
+        warm: bool,
     ) -> Result<Value, ApiError> {
         let main = required_path(args, "checks.run")?;
         let name = set_name(args)?;
@@ -358,6 +359,9 @@ impl ChecksOps {
                 )),
             }
         };
+        if warm {
+            self.warm_note(&project, notchling_engine::checks::warm::Event::Started);
+        }
         let result = run_set_until(
             set,
             &plan,
