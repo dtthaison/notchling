@@ -420,6 +420,17 @@ fn a_seat_in_use_and_a_seat_that_cannot_be_saved_refuse_the_switch_in_their_own_
         .message()
         .contains("couldn't be saved in the Keychain"));
     assert!(dir.join("auth.json").exists());
+    assert!(!unsaved.is_busy());
+    std::fs::remove_file(dir.join("auth.json")).unwrap();
+    std::fs::create_dir(dir.join("auth.json")).unwrap();
+    let files = rig.store.switch_to(id).unwrap_err();
+    assert!(files.message().contains("couldn't be read or removed"));
+    let lock = dir.join("delegate-codex.lock");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    let unchecked = rig.store.switch_to(id).unwrap_err();
+    assert!(unchecked.message().contains("Couldn't check whether"));
+    assert!(!unchecked.is_busy());
 }
 
 fn moved_away(tag: &str, ps: &str) -> (Rig, &'static str) {
