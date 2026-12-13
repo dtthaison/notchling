@@ -1,9 +1,12 @@
 use super::store::APP_BUNDLE_ID;
 use super::store_long_tests::{save_split, saved_copy, seated, PS};
-use super::store_tests::Rig;
+use super::store_tests::{Rig, NOW};
 use super::testkit::big_login_for;
 use crate::accounts::procs::{FakeApps, FakeProcs};
 use crate::providers::AccountProvider;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 fn moved_away(tag: &str, ps: &str) -> (Rig, &'static str) {
     let (rig, id) = about_to_move(tag, ps);
@@ -177,4 +180,72 @@ fn a_seat_whose_lock_is_held_is_left_alone_and_other_seats_children_close_none()
     );
     assert!(note_child(&other, 40, 111));
     rig.store.prepare_delegate(id, "second").unwrap();
+}
+
+fn later(first: &Rig, ps: &str, by: u64) -> (Rig, Arc<AtomicU64>) {
+    let late = Arc::new(AtomicU64::new(by));
+    let clock = late.clone();
+    let rig = Rig::timed(
+        first.root.clone(),
+        first.keychain.clone(),
+        FakeProcs::new().answer(PS, ps),
+        FakeApps::new(),
+        Arc::new(move || NOW + clock.load(Ordering::SeqCst) as f64),
+    );
+    (rig, late)
+}
+
+#[test]
+fn a_codex_started_while_the_switch_waited_for_the_login_file_keeps_the_seat_closed() {
+    use std::os::fd::AsRawFd;
+    let shell = "  40 10:00 /bin/zsh\n";
+    let (first, id) = about_to_move("delegate-left-pending", shell);
+    let (rig, late) = later(&first, shell, 0);
+    rig.store.sync(true);
+    let file = rig.root.join("state/codex-left.json");
+    let held = std::fs::File::create(rig.root.join("codex/auth.lock")).unwrap();
+    assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
+    let pending = std::thread::scope(|scope| {
+        let switch = scope.spawn(|| rig.store.switch_to("user-1:ws-1"));
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let pending = loop {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            if text.replace(' ', "").contains("\"pending\":true") {
+                break text;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the pending move was not recorded"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        late.store(5, Ordering::SeqCst);
+        rig.procs
+            .set_answer(PS, "  60 00:01 /usr/local/bin/codex exec x\n");
+        drop(held);
+        switch.join().unwrap().unwrap();
+        pending
+    });
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.replace(' ', "").contains("\"pending\":true"));
+    assert!(
+        rig.store.prepare_delegate(id, "second").is_none(),
+        "it started after the switch began and before the login was written"
+    );
+    rig.procs
+        .set_answer(PS, "  61 00:00 /usr/local/bin/codex exec y\n");
+    rig.store.prepare_delegate(id, "second").unwrap();
+
+    std::fs::write(&file, pending).unwrap();
+    let (again, late) = later(&rig, "  70 03:00 /usr/local/bin/codex exec z\n", 100);
+    again.store.sync(true);
+    late.store(200, Ordering::SeqCst);
+    assert!(
+        again.store.prepare_delegate(id, "third").is_none(),
+        "a move left pending by a crash counts from this start"
+    );
+    again
+        .procs
+        .set_answer(PS, "  71 00:10 /usr/local/bin/codex exec z\n");
+    again.store.prepare_delegate(id, "third").unwrap();
 }

@@ -90,6 +90,8 @@ pub(super) struct Left {
     pub(super) at: f64,
     #[serde(default)]
     pub(super) procs: Option<Vec<delegate::Old>>,
+    #[serde(default)]
+    pub(super) pending: bool,
 }
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -117,6 +119,7 @@ impl Inner {
                 Left {
                     at: now,
                     procs: None,
+                    pending: false,
                 },
             );
         }
@@ -144,11 +147,19 @@ impl CodexStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Moves::default()),
             Err(_) => None,
         };
-        let unsaved = moves.is_none();
-        let moves = moves.unwrap_or_else(|| Moves {
+        let mut unsaved = moves.is_none();
+        let mut moves = moves.unwrap_or_else(|| Moves {
             unknown_before: Some((deps.clock)()),
             ..Moves::default()
         });
+        for left in moves.left.values_mut().filter(|left| left.pending) {
+            *left = Left {
+                at: (deps.clock)(),
+                procs: None,
+                pending: false,
+            };
+            unsaved = true;
+        }
         CodexStore {
             deps,
             paths,
@@ -708,7 +719,13 @@ impl CodexStore {
                 inner.left_at.clone(),
             );
             let now = self.now();
-            (before, inner.set_active(Some(id.to_string()), now))
+            let change = inner.set_active(Some(id.to_string()), now);
+            if let Some(Some(previous)) = &change {
+                if let Some(entry) = inner.left_at.get_mut(previous) {
+                    entry.pending = true;
+                }
+            }
+            (before, change)
         };
         let put_back = |before: (Option<String>, Option<String>, HashMap<String, Left>)| {
             let mut inner = lock(&self.inner);
@@ -725,7 +742,17 @@ impl CodexStore {
             let _ = self.save_moves();
             return Err(e);
         }
-        lock(&self.inner).last_saved = Some(login.to_vec());
+        {
+            let mut inner = lock(&self.inner);
+            inner.last_saved = Some(login.to_vec());
+            let now = self.now();
+            if let Some(Some(previous)) = &change {
+                if let Some(entry) = inner.left_at.get_mut(previous) {
+                    entry.at = now;
+                    entry.pending = false;
+                }
+            }
+        }
         self.note_move(change);
         if self.running_work().server {
             if let Some(codex) = self.codex_binary() {

@@ -337,9 +337,11 @@ impl CodexStore {
         let left = {
             let inner = lock(&self.inner);
             inner.left_at.get(id).cloned().or_else(|| {
-                inner
-                    .unknown_before
-                    .map(|at| super::Left { at, procs: None })
+                inner.unknown_before.map(|at| super::Left {
+                    at,
+                    procs: None,
+                    pending: false,
+                })
             })
         };
         if let Some(left) = left {
@@ -351,7 +353,7 @@ impl CodexStore {
                 .collect();
             if procs.iter().any(|p| {
                 p.codex
-                    && p.from < left.at + STARTED_MARGIN
+                    && (left.pending || p.from < left.at + STARTED_MARGIN)
                     && !private.iter().any(|(pid, start)| p.is_child(*pid, *start))
                     && left
                         .procs
