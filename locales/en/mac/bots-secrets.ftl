@@ -79,3 +79,34 @@ bots-secrets-own-detail = The bot asked for this secret and keeps it until you r
 bots-secrets-own-short-title = { $entry } is too short for { $bot }
 # The line under that title.
 bots-secrets-own-short-detail = A secret a bot uses needs at least 8 characters. Ask the bot to request it again.
+
+## Telegram
+
+# The privacy line on the card that connects a bot to Telegram.
+bots-secrets-channel-privacy = Replies and cards are sent to Telegram.
+# What the card that connects a bot to Telegram does. $entry is the Vault entry that holds the Telegram bot token.
+bots-secrets-channel-use = Connect it to Telegram with the bot token in the Vault entry { $entry }, on this Mac, for 14 days.
+# What the card that pairs a bot's Telegram channel does.
+bots-secrets-channel-pair-card = Pair its Telegram channel with your Telegram account. After you allow, the code to send is in the Inbox.
+# Inbox title with the one-time pairing code. $bot is the bot's name.
+bots-secrets-channel-pair-title = Pair { $bot } with Telegram
+# Inbox line with the one-time pairing code. $code is the code. Keep /pair untranslated.
+bots-secrets-channel-challenge = In a private chat with your Telegram bot, send /pair { $code } within 10 minutes. Keep this code private.
+# Shown when a bot has no Telegram channel yet.
+bots-secrets-channel-missing = Connect Telegram to this bot first.
+# Shown when a bot or Vault entry already has a Telegram channel.
+bots-secrets-channel-conflict = This bot or Vault entry already has a Telegram channel. Remove it first.
+# Shown when the Telegram channel is already paired.
+bots-secrets-channel-paired = Telegram is already paired. Remove the channel to pair another account.
+# Sent in Telegram once pairing worked.
+bots-secrets-channel-connected = Paired. You can now write to your bot here.
+# Sent in Telegram when a turn failed.
+bots-secrets-channel-turn-failed = Your bot could not reply. See the conversation in Notchling.
+# Sent in Telegram for a file the bot cannot read yet.
+bots-secrets-channel-file-later = Files sent here are not read yet. Send text instead.
+# The button on an action card sent to Telegram.
+bots-secrets-channel-review = Review in Notchling
+# The title of an action card sent to Telegram. It never shows what the action would send. $bot is the bot's name, $tool the tool it asks to use.
+bots-secrets-channel-action = { $bot } asks to use { $tool }
+# Shown in Telegram when the owner taps that button.
+bots-secrets-channel-instruction = Open Notchling on your Mac to see the full action and decide.

@@ -171,6 +171,7 @@ const READS: &[&str] = &[
     ops::VAULT_USES,
     ops::BOTS_CONNECTOR_TOOLS,
     ops::BOTS_CONNECTOR_CALL,
+    ops::BOTS_CHANNELS,
 ];
 
 const ACTS: &[&str] = &[
@@ -297,6 +298,9 @@ const ACTS: &[&str] = &[
     ops::BOTS_SECRET_SHARE_REQUEST,
     ops::BOTS_SECRET_REVOKE,
     ops::BOTS_SECRET_REQUEST,
+    ops::BOTS_CHANNEL_REQUEST,
+    ops::BOTS_CHANNEL_PAIR_REQUEST,
+    ops::BOTS_CHANNEL_REMOVE,
 ];
 
 const HOOKS: &[&str] = &[

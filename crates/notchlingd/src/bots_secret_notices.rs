@@ -12,7 +12,7 @@ pub const NOTICE_MS: i64 = 7 * DAY_MS;
 
 pub type NoticeSink = Arc<dyn Fn(Item) + Send + Sync>;
 
-fn notice(id: String, title: String, detail: String, now: i64) -> Item {
+pub(crate) fn notice(id: String, title: String, detail: String, now: i64) -> Item {
     Item {
         id,
         kind: Kind::Notice,
