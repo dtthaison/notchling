@@ -337,7 +337,7 @@ pub fn run_step_until(
     }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => return fail(format!("could not start: {e}")),
+        Err(e) => return done(Verdict::Error, None, format!("could not start: {e}"), false),
     };
     let pid = child.id();
     let status = loop {

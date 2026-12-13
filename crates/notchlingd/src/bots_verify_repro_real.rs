@@ -349,6 +349,7 @@ impl ReproRun for GitRun {
                 run: argv,
                 layer: None,
                 timeout_seconds: Some(deadline.as_secs()),
+                machines: None,
             }],
             env_pass: vec![],
             network: false,

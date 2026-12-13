@@ -464,6 +464,8 @@ fn step_output_cannot_be_replaced_by_the_child() {
     );
     let result = run_set(&s, &plan(&dir, false), &path_only, &ok);
     assert_eq!(result.steps[0].output.trim(), "original");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_step_cannot_redirect_a_later_output_file() {
