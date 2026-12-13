@@ -207,7 +207,7 @@ pub(super) fn seed(s: &Setup, ask: bool) {
             &json!({"entry": gh, "value": {"secret": TOKEN}}),
         )
         .unwrap();
-    let reg = json!({"name": "reg", "kind": "login"});
+    let reg = json!({"name": "reg", "kind": "login", "ask": false});
     let value = json!({"username": "fake-user", "secret": PASSWORD});
     s.ops
         .call(
@@ -283,7 +283,7 @@ fn while_off_every_op_says_so_and_nothing_is_read_or_written() {
 fn turning_it_off_drops_the_values_read_while_on() {
     let s = setup("forget", true);
     seed(&s, false);
-    let use_gh = json!({"names": ["gh"], "folder": "/w", "command": "true"});
+    let use_gh = json!({"names": ["gh"], "folder": "/w", "command": "true", "argv": ["true"]});
     s.ops.call(&agent(), ops::VAULT_USE, &use_gh).unwrap();
     let reads = *s.item.reads.lock().unwrap();
     s.switch.set(false);
@@ -300,7 +300,7 @@ fn turning_it_off_drops_the_values_read_while_on() {
 fn the_switch_going_off_forgets_and_ends_the_waits_at_once_with_no_call() {
     let s = setup("forget-now", true);
     seed(&s, true);
-    let use_reg = json!({"names": ["reg"], "folder": "/w", "command": "true"});
+    let use_reg = json!({"names": ["reg"], "folder": "/w", "command": "true", "argv": ["true"]});
     s.ops.call(&agent(), ops::VAULT_USE, &use_reg).unwrap();
     let reads = *s.item.reads.lock().unwrap();
     s.switch.set(false);
@@ -340,22 +340,28 @@ fn find_lists_entries_and_never_values() {
 }
 
 #[test]
-fn use_hands_over_the_env_and_what_to_hide() {
+fn use_runs_the_command_and_gives_back_no_values() {
     let s = setup("use", true);
     seed(&s, false);
+    let line = "echo \"$GH_TOKEN|$GH_URL|$REG_USERNAME|$REG_PASSWORD\"";
     let reply = s
         .ops
         .call(
             &agent(),
             ops::VAULT_USE,
-            &json!({"names": ["GH", "reg", "gh"], "folder": "/w", "command": "make"}),
+            &json!({"names": ["GH", "reg", "gh"], "folder": "/tmp", "argv": [line],
+                    "env": {"PATH": "/usr/bin:/bin"}}),
         )
         .unwrap();
-    assert_eq!(reply["env"]["GH_TOKEN"], TOKEN);
-    assert_eq!(reply["env"]["GH_URL"], "https://api.github.com");
-    assert_eq!(reply["env"]["REG_USERNAME"], "fake-user");
-    assert_eq!(reply["env"]["REG_PASSWORD"], PASSWORD);
-    assert_eq!(reply["hide"][TOKEN], "[secret:gh]");
+    let text = reply.to_string();
+    assert!(!text.contains(TOKEN) && !text.contains(PASSWORD), "{text}");
+    assert!(reply.get("env").is_none() && reply.get("hide").is_none());
+    let ran = notchling_engine::vault::exec::Ran::from_json(&reply).unwrap();
+    assert_eq!(ran.exit, 0);
+    assert_eq!(
+        String::from_utf8_lossy(&ran.stdout),
+        "[secret:gh]|https://api.github.com|[secret:reg username]|[secret:reg]\n"
+    );
     let used = crate::event_assert::of(&s.sink, "vault.secret_used");
     assert_eq!(used.len(), 1);
     assert_eq!(
@@ -420,7 +426,7 @@ pub(super) fn pending_use(s: &Setup) -> (std::thread::JoinHandle<Result<Value, A
     let before = asked();
     let ops = s.ops.clone();
     let user = std::thread::spawn(move || {
-        let args = json!({"names": ["gh"], "folder": "/w/app", "command": "curl \"$GH_URL\""});
+        let args = json!({"names": ["gh"], "folder": "/w/app", "command": "curl \"$GH_URL\"", "argv": ["curl \"$GH_URL\""]});
         ops.call(&agent(), ops::VAULT_USE, &args)
     });
     for _ in 0..500 {
@@ -514,11 +520,14 @@ fn deny_and_always() {
         .call(
             &app(),
             ops::VAULT_APPROVAL_ANSWER,
-            &json!({"id": event["id"], "decision": "always"}),
+            &json!({"id": event["id"], "decision": "always", "for": "8h"}),
         )
         .unwrap();
     assert!(user.join().unwrap().is_ok());
-    assert_eq!(s.ops.store.entry("gh").unwrap().unwrap().ask, Some(false));
+    let gh = s.ops.store.entry("gh").unwrap().unwrap();
+    assert_eq!(gh.ask, Some(true));
+    assert!(gh.allowed_at(release::now_secs()));
+    assert!(!gh.allowed_at(release::now_secs() + 8 * 3600 + 1));
     let changed = s.room.pending(topics::VAULT_CHANGED).unwrap();
     assert_eq!(changed["names"], json!(["gh"]));
 }

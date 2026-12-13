@@ -317,7 +317,7 @@ fn an_op_thread_that_unwinds_after_the_raise_withdraws_its_item() {
     .join();
     let ops = r.s.ops.clone();
     let user = std::thread::spawn(move || {
-        let args = json!({"names": ["gh"], "folder": "/w/app", "command": "curl"});
+        let args = json!({"names": ["gh"], "folder": "/w/app", "command": "curl", "argv": ["curl"]});
         ops.call(&agent(), ops::VAULT_USE, &args)
     });
     assert!(user.join().is_err());

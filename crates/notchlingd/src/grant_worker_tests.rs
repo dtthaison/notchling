@@ -21,7 +21,7 @@ fn use_names(rig: &Rig, pid: u32, names: &[&str]) -> Result<Value, ApiError> {
     rig.uses
         .use_secrets(
             &caller(pid),
-            &json!({"names": names, "folder": "/work", "command": "make"}),
+            &json!({"names": names, "folder": "/work", "command": "make", "argv": ["make"]}),
         )
         .expect("the worker path answers")
 }
@@ -353,6 +353,8 @@ struct Marker;
 fn token(name: &str) -> VaultEntry {
     VaultEntry {
         ask: Some(false),
+        allow_rev: None,
+        allow_until: None,
         expires: None,
         how_to: None,
         kind: Kind::Token,
@@ -492,7 +494,7 @@ fn a_secret_attached_at_dispatch_reaches_a_shell_job_through_the_worker_wiring()
     let used = uses
         .use_secrets(
             &caller(7000),
-            &json!({"names": ["api-key"], "folder": cwd, "command": "make"}),
+            &json!({"names": ["api-key"], "folder": cwd, "command": "make", "argv": ["make"]}),
         )
         .expect("the worker path answers")
         .expect("the job's own grant");
@@ -515,7 +517,7 @@ fn a_secret_attached_at_dispatch_reaches_a_shell_job_through_the_worker_wiring()
     let refused = uses
         .use_secrets(
             &caller(7000),
-            &json!({"names": ["api-key"], "folder": cwd, "command": "make"}),
+            &json!({"names": ["api-key"], "folder": cwd, "command": "make", "argv": ["make"]}),
         )
         .expect("the worker path answers");
     assert!(refused.is_err(), "nothing for an ended job");

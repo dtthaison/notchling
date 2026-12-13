@@ -281,7 +281,7 @@ pub(crate) fn put(rig: &Rig, job: &str, name: &str, var: &str, value: &str) {
 }
 
 fn use_args(names: &[&str]) -> Value {
-    json!({"names": names, "folder": "/work", "command": "make"})
+    json!({"names": names, "folder": "/work", "command": "make", "argv": ["make"]})
 }
 
 fn answer(rig: &Rig, pid: u32, names: &[&str]) -> Result<Value, ApiError> {

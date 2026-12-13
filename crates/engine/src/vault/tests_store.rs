@@ -306,6 +306,8 @@ fn remove_stop_asking_and_expiry() {
     let (_temp, item, store) = store("remove");
     let gh = VaultEntry {
         ask: Some(true),
+        allow_rev: None,
+        allow_until: None,
         ..VaultEntry::new("gh", Kind::Token)
     };
     store

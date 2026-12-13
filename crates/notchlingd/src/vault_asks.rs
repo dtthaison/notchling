@@ -21,6 +21,12 @@ fn refusal(err: ApiError, result: SecretResult) -> Refusal {
     Refusal { err, result }
 }
 
+pub(crate) fn digest_of(bound: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(bound.to_string().as_bytes());
+    hash.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 impl VaultOps {
     pub(super) fn approve(
         &self,
@@ -59,8 +65,17 @@ impl VaultOps {
             Who::Grant(grant) => json!({"node": grant.node_name, "job": grant.job}),
             Who::Machine(_) | Who::Host => Value::Null,
         };
+        let revisions: Map<String, Value> = asking
+            .iter()
+            .map(|e| (e.name.clone(), json!(e.revision())))
+            .collect();
+        let fields: Vec<Vec<String>> = asking.iter().map(VaultEntry::all_variables).collect();
+        let bound = json!({"id": id, "names": names, "revisions": revisions, "fields": fields,
+                           "command": command, "folder": folder, "verified": verified});
+        let digest = digest_of(&bound);
         let mut event = json!({"id": id, "names": names, "entries": entries, "command": command,
-                           "folder": folder, "verified": verified});
+                           "folder": folder, "verified": verified, "revisions": revisions,
+                           "fields": fields, "digest": digest});
         if let Who::Machine(machine) = who {
             event["machine"] = json!(machine);
         }
@@ -122,15 +137,37 @@ impl VaultOps {
         Self::the_app(caller)?;
         let bad = || {
             ApiError::bad_request(
-                "vault.approval.answer takes {id, decision: \"deny\" | \"once\" | \"always\", note?: text (with deny only)}",
+                "vault.approval.answer takes {id, decision: \"deny\" | \"once\" | \"always\", for: \"8h\" | \"1d\" | \"7d\" (with always only), digest?: text, note?: text (with deny only)}",
             )
         };
         let id = args.get("id").and_then(Value::as_str).ok_or_else(bad)?;
-        let decision = args
-            .get("decision")
-            .and_then(Value::as_str)
-            .and_then(Decision::parse)
-            .ok_or_else(bad)?;
+        let said = args.get("decision").and_then(Value::as_str).ok_or_else(bad)?;
+        let decision = match said {
+            "always" => Decision::Always(
+                args.get("for")
+                    .and_then(Value::as_str)
+                    .and_then(AllowFor::parse)
+                    .ok_or_else(|| {
+                        ApiError::new(
+                            ErrorCode::Forbidden,
+                            "Always Allow needs an end: for 8h, 1d or 7d. A permanent approval isn't possible.",
+                        )
+                        .with_reason("always_needs_end")
+                    })?,
+            ),
+            other => Decision::parse(other).ok_or_else(bad)?,
+        };
+        if let Some(seen) = args.get("digest") {
+            let shown = self
+                .approvals
+                .pending()
+                .into_iter()
+                .find(|e| e["id"].as_str() == Some(id))
+                .and_then(|e| e["digest"].as_str().map(str::to_string));
+            if seen.as_str().is_none() || shown.as_deref() != seen.as_str() {
+                return Err(drifted());
+            }
+        }
         let note = match args.get("note") {
             None | Some(Value::Null) => None,
             Some(Value::String(text)) if decision == Decision::Deny => Some(

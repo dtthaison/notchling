@@ -1,4 +1,5 @@
 use super::vault_events::Trail;
+use std::collections::BTreeMap;
 use super::*;
 use notchling_engine::cluster::grant_files::GrantValue;
 use notchling_engine::cluster::grants::encode_env;
@@ -14,6 +15,13 @@ pub struct ReleaseFor {
 }
 
 pub const DENIED: &str = "denied";
+
+pub(super) fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
 
 pub fn was_denied(error: &ApiError) -> bool {
     error
@@ -71,7 +79,8 @@ impl VaultOps {
         let asking: Vec<VaultEntry> = if matches!(who, Who::Host) {
             Vec::new()
         } else {
-            picked.iter().filter(|e| e.asks()).cloned().collect()
+            let now = now_secs();
+            picked.iter().filter(|e| e.asks_at(now)).cloned().collect()
         };
         if !asking.is_empty() {
             let asked = self
@@ -108,17 +117,33 @@ impl VaultOps {
                     return Err((error, why));
                 }
                 Decision::Once => {}
-                Decision::Always => {
-                    let ids: BTreeSet<String> = asking.iter().map(VaultEntry::id).collect();
-                    self.store
-                        .stop_asking(&ids)
+                Decision::Always(span) => {
+                    let shown: BTreeMap<String, String> = asking
+                        .iter()
+                        .map(|e| (e.id(), e.revision()))
+                        .collect();
+                    let kept = self
+                        .store
+                        .allow_until(&shown, now_secs().saturating_add(span.secs()))
                         .map_err(|e| fail(failed(e.to_string())))?;
+                    if !kept {
+                        return Err((drifted(), SecretResult::Cancelled));
+                    }
                     let names: Vec<&str> = asking.iter().map(|e| e.name.as_str()).collect();
                     self.publish_changed(&names, false);
                     for name in &names {
                         self.note_entry(name, EntryAction::AskFirstOff);
                     }
                 }
+            }
+            let now = self.entries().map_err(fail)?;
+            let stale = asking.iter().any(|shown| {
+                !now
+                    .iter()
+                    .any(|e| e.id() == shown.id() && e.revision() == shown.revision())
+            });
+            if stale {
+                return Err((drifted(), SecretResult::Cancelled));
             }
         }
         if let Err(why) = still() {

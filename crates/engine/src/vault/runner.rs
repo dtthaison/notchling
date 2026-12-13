@@ -59,7 +59,7 @@ pub fn run(
     }
 }
 
-fn pump(mut from: impl Read, hide: &BTreeMap<String, String>, to: &mut (dyn Write + Send)) {
+pub(super) fn pump(mut from: impl Read, hide: &BTreeMap<String, String>, to: &mut (dyn Write + Send)) {
     let mut redactor = Redactor::new(hide);
     let mut buf = vec![0u8; 64 * 1024];
     let mut writable = true;
@@ -82,7 +82,7 @@ fn pump(mut from: impl Read, hide: &BTreeMap<String, String>, to: &mut (dyn Writ
 }
 
 #[cfg(unix)]
-fn exit_code(status: std::process::ExitStatus) -> i32 {
+pub(super) fn exit_code(status: std::process::ExitStatus) -> i32 {
     use std::os::unix::process::ExitStatusExt;
     match (status.code(), status.signal()) {
         (Some(code), _) => code,
@@ -92,6 +92,6 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
 }
 
 #[cfg(not(unix))]
-fn exit_code(status: std::process::ExitStatus) -> i32 {
+pub(super) fn exit_code(status: std::process::ExitStatus) -> i32 {
     status.code().unwrap_or(COULD_NOT_RUN)
 }

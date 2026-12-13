@@ -77,6 +77,8 @@ impl Fake {
 fn entry(expires: Option<&str>, updated: &str) -> VaultEntry {
     VaultEntry {
         ask: Some(false),
+        allow_rev: None,
+        allow_until: None,
         expires: expires.map(str::to_string),
         how_to: None,
         kind: VaultKind::Token,

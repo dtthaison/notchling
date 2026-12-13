@@ -1,0 +1,163 @@
+#![cfg(unix)]
+
+use super::exec::{run, Ran, Run, MAX_OUTPUT, STOPPED_RUN};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+const FAKE: &str = "fake-value-for-tests-only";
+
+fn secrets() -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+    let env = BTreeMap::from([("DEMO_TOKEN".to_string(), FAKE.to_string())]);
+    let hide = super::hide_forms(FAKE, "[secret:demo]");
+    (env, hide)
+}
+
+fn shell(line: &str) -> Run {
+    Run {
+        argv: vec![line.to_string()],
+        cwd: None,
+        env: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+    }
+}
+
+fn on() -> bool {
+    true
+}
+
+#[test]
+fn the_secret_reaches_the_child_and_its_output_is_masked() {
+    let (env, hide) = secrets();
+    let ran = run(
+        &shell("echo \"$DEMO_TOKEN\"; echo \"x$DEMO_TOKEN\" >&2; exit 3"),
+        &env,
+        &hide,
+        Duration::from_secs(20),
+        &on,
+    );
+    assert_eq!(ran.exit, 3);
+    let out = String::from_utf8_lossy(&ran.stdout);
+    let err = String::from_utf8_lossy(&ran.stderr);
+    assert!(!out.contains(FAKE) && !err.contains(FAKE));
+    assert!(out.contains("[secret:demo]"), "{out}");
+    assert!(err.contains("[secret:demo]"), "{err}");
+    let json = ran.to_json().to_string();
+    assert!(!json.contains(FAKE));
+}
+
+#[test]
+fn the_child_gets_only_the_given_environment() {
+    std::env::set_var("NOTCHLING_EXEC_TEST_DAEMON_ONLY", "daemon");
+    let (env, hide) = secrets();
+    let mut request = shell("echo \"[$NOTCHLING_EXEC_TEST_DAEMON_ONLY][$FROM_CALLER]\"");
+    request
+        .env
+        .insert("FROM_CALLER".to_string(), "caller".to_string());
+    let ran = run(&request, &env, &hide, Duration::from_secs(20), &on);
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "[][caller]\n");
+}
+
+#[test]
+fn it_runs_in_the_given_folder() {
+    let dir = std::env::temp_dir().canonicalize().unwrap();
+    let (env, hide) = secrets();
+    let mut request = shell("pwd -P");
+    request.cwd = Some(dir.clone());
+    let ran = run(&request, &env, &hide, Duration::from_secs(20), &on);
+    assert_eq!(
+        String::from_utf8_lossy(&ran.stdout).trim(),
+        dir.display().to_string()
+    );
+}
+
+#[test]
+fn switch_off_stops_the_command_and_its_children() {
+    let (env, hide) = secrets();
+    let flag = AtomicBool::new(true);
+    let started = Instant::now();
+    let still = || {
+        if started.elapsed() > Duration::from_millis(300) {
+            flag.store(false, Ordering::SeqCst);
+        }
+        flag.load(Ordering::SeqCst)
+    };
+    let ran = run(
+        &shell("sleep 30 & sleep 30"),
+        &env,
+        &hide,
+        Duration::from_secs(20),
+        &still,
+    );
+    assert_eq!(ran.exit, STOPPED_RUN);
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn the_deadline_stops_the_command() {
+    let (env, hide) = secrets();
+    let started = Instant::now();
+    let ran = run(
+        &shell("sleep 30"),
+        &env,
+        &hide,
+        Duration::from_millis(200),
+        &on,
+    );
+    assert_eq!(ran.exit, STOPPED_RUN);
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn a_background_child_does_not_hold_the_run_open() {
+    let (env, hide) = secrets();
+    let started = Instant::now();
+    let ran = run(
+        &shell("sleep 30 & echo done"),
+        &env,
+        &hide,
+        Duration::from_secs(20),
+        &on,
+    );
+    assert_eq!(ran.exit, 0);
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn long_output_is_cut_and_said_so() {
+    let (env, hide) = secrets();
+    let ran = run(
+        &shell("head -c 400000 /dev/zero"),
+        &env,
+        &hide,
+        Duration::from_secs(20),
+        &on,
+    );
+    assert!(ran.cut);
+    assert_eq!(ran.stdout.len(), MAX_OUTPUT);
+}
+
+#[test]
+fn a_missing_program_is_127() {
+    let (env, hide) = secrets();
+    let request = Run {
+        argv: vec![
+            "/nonexistent/notchling-test-program".to_string(),
+            "a".to_string(),
+        ],
+        cwd: None,
+        env: BTreeMap::new(),
+    };
+    let ran = run(&request, &env, &hide, Duration::from_secs(20), &on);
+    assert_eq!(ran.exit, 127);
+}
+
+#[test]
+fn the_result_survives_the_wire() {
+    let ran = Ran {
+        exit: 7,
+        stdout: vec![0, 159, 146, 150, b'a'],
+        stderr: b"err".to_vec(),
+        cut: true,
+    };
+    assert_eq!(Ran::from_json(&ran.to_json()), Some(ran));
+}

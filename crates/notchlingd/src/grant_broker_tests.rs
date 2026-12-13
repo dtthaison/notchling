@@ -85,6 +85,8 @@ impl Fake {
 fn entry(name: &str, asks: bool) -> VaultEntry {
     VaultEntry {
         ask: Some(asks),
+        allow_rev: None,
+        allow_until: None,
         expires: None,
         how_to: None,
         kind: Kind::Token,

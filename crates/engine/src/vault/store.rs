@@ -358,6 +358,35 @@ impl VaultStore {
         })?)
     }
 
+    pub fn allow_until(
+        &self,
+        shown: &BTreeMap<String, String>,
+        until: i64,
+    ) -> Result<bool, VaultError> {
+        let _held = self.lock();
+        let list = self.index.read()?;
+        let all_same = shown.iter().all(|(id, revision)| {
+            list.iter()
+                .any(|e| &e.id() == id && &e.revision() == revision)
+        });
+        if !all_same {
+            return Ok(false);
+        }
+        self.index.update(|list| {
+            Ok(list
+                .into_iter()
+                .map(|mut e| {
+                    if let Some(revision) = shown.get(&e.id()) {
+                        e.allow_until = Some(until);
+                        e.allow_rev = Some(revision.clone());
+                    }
+                    e
+                })
+                .collect())
+        })?;
+        Ok(true)
+    }
+
     pub fn set_expires(&self, name: &str, day: Option<&str>) -> Result<bool, VaultError> {
         if let Some(day) = day {
             if super::expiry::parse(day).as_deref() != Some(day) {

@@ -12,7 +12,7 @@ use notchling_events::{Device, Ref};
 const TOKEN: &str = "fake-token-value-0001";
 
 fn use_gh() -> Value {
-    json!({"names": ["gh"], "folder": "/w/app", "command": "FOO=1 /usr/bin/curl \"$GH_URL\""})
+    json!({"names": ["gh"], "folder": "/w/app", "command": "FOO=1 /usr/bin/curl \"$GH_URL\"", "argv": ["FOO=1 /usr/bin/curl \"$GH_URL\""]})
 }
 
 fn phone_scope(device: &str) -> Scope {

@@ -8,22 +8,21 @@ use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::op_group::OpGroup;
 pub use crate::switches::{SwitchFlag, VAULT_OFF};
-use crate::vault_args::{entry_from, entry_json, text, value_from, Decision};
+use crate::vault_args::{entry_from, entry_json, text, value_from, AllowFor, Decision};
 use crate::vault_caller::{Processes, SystemProcesses};
 use crate::vault_wait::{Answered, OffHook, Refused, Waiters};
 use notchling_engine::consent::SECRET_REQUEST;
 use notchling_engine::inbox::State;
 use notchling_engine::vault::list::{self, label};
 use notchling_engine::vault::{
-    now_iso, system_keychain, valid_name, Kind, PrefillChanges, Unsupported, VaultEntry,
-    VaultKeychain, VaultRequest, VaultStore,
+    exec, now_iso, system_keychain, valid_name, Kind, PrefillChanges, Unsupported, VaultEntry,
+    VaultKeychain, VaultRequest, VaultStore, VaultValue,
 };
 use notchling_events::kinds::choices::Answerer;
 use notchling_events::kinds::secrets::{Approval, EntryAction, RequestResult, SecretResult};
 use notchling_local_api::{ops, topics, ApiError, Caller, ClientKind, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Map, Value};
 use std::cell::Cell;
-use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -31,7 +30,6 @@ pub const APPROVAL_WAIT: Duration = Duration::from_secs(300);
 pub const MAX_APPROVALS: usize = 8;
 
 const MAX_NAMES: usize = 16;
-const MAX_COMMAND: usize = 64 * 1024;
 const MAX_TEXT: usize = 8 * 1024;
 const MAX_SHORT: usize = 2 * 1024;
 
@@ -317,24 +315,51 @@ impl VaultOps {
     }
 
     fn use_secrets(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let mut trail = Trail::new(
-            text(args, "folder", MAX_SHORT)
-                .ok()
-                .flatten()
-                .unwrap_or_default(),
-            text(args, "command", MAX_COMMAND)
-                .ok()
-                .flatten()
-                .unwrap_or_default(),
-        );
-        match self.use_inner(caller, args, &mut trail) {
-            Ok(reply) => {
-                if self.note_used(&trail, SecretResult::Given, true) {
-                    Ok(reply)
-                } else {
-                    Err(failed(LOG_DOWN))
+        let run = vault_exec::run_of(args)?;
+        let folder = vault_exec::folder_of(&run);
+        let command = crate::vault_cli::shown(&run.argv);
+        let mut trail = Trail::new(folder.clone(), command.clone());
+        match self.use_inner(caller, args, (&folder, &command), &mut trail) {
+            Ok(pairs) => {
+                if !self.note_used(&trail, SecretResult::Given, true) {
+                    return Err(failed(LOG_DOWN));
                 }
+                let (env, hide) = list::environment(&pairs);
+                drop(pairs);
+                let switch = self.switch.clone();
+                let still = move || switch.is_on();
+                let ran = exec::run(&run, &env, &hide, exec::RUN_LIMIT, &still);
+                Ok(ran.to_json())
             }
+            Err((e, result)) => {
+                if !trail.names.is_empty() {
+                    self.note_used(&trail, result, false);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    pub(crate) fn release_inside(
+        &self,
+        caller: &Caller,
+        names: &[String],
+        (folder, command): (&str, &str),
+    ) -> Result<Vec<(VaultEntry, VaultValue)>, ApiError> {
+        if !self.switch.is_on() {
+            return Err(self.switch.refusal());
+        }
+        let mut trail = Trail::new(folder.to_string(), command.to_string());
+        let always = || Ok(());
+        let released = self.release_picked(
+            &Who::Caller(caller),
+            names,
+            (folder, command),
+            (&mut trail, &always),
+        );
+        match released {
+            Ok(pairs) if self.note_used(&trail, SecretResult::Given, true) => Ok(pairs),
+            Ok(_) => Err(failed(LOG_DOWN)),
             Err((e, result)) => {
                 if !trail.names.is_empty() {
                     self.note_used(&trail, result, false);
@@ -348,10 +373,11 @@ impl VaultOps {
         &self,
         caller: &Caller,
         args: &Value,
+        (folder, command): (&str, &str),
         trail: &mut Trail,
-    ) -> Result<Value, (ApiError, SecretResult)> {
+    ) -> Result<Vec<(VaultEntry, VaultValue)>, (ApiError, SecretResult)> {
         let none = |e: ApiError| (e, SecretResult::Failed);
-        let bad = || ApiError::bad_request("vault.use takes {names: [name, …], folder, command}");
+        let bad = || ApiError::bad_request("vault.use takes {names: [name, …], argv, folder}");
         let names: Vec<String> = match args.get("names").and_then(Value::as_array) {
             Some(list) if !list.is_empty() && list.len() <= MAX_NAMES => list
                 .iter()
@@ -360,21 +386,13 @@ impl VaultOps {
                 .map_err(none)?,
             _ => return Err(none(bad())),
         };
-        let folder = text(args, "folder", MAX_SHORT)
-            .map_err(none)?
-            .unwrap_or_default();
-        let command = text(args, "command", MAX_COMMAND)
-            .map_err(none)?
-            .unwrap_or_default();
         let always = || Ok(());
-        let pairs = self.release_picked(
+        self.release_picked(
             &Who::Caller(caller),
             &names,
-            (&folder, &command),
+            (folder, command),
             (trail, &always),
-        )?;
-        let (env, hide) = list::environment(&pairs);
-        Ok(json!({"env": env, "hide": hide}))
+        )
     }
 
     fn admin_secret(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -435,9 +453,18 @@ impl VaultOps {
         if request.is_some() {
             Self::the_app(caller)?;
         }
-        let entry = entry_from(args.get("entry"))?;
+        let mut entry = entry_from(args.get("entry"))?;
         let value = value_from(args.get("value"))?;
         let replacing = text(args, "replacing", MAX_SHORT)?;
+        if entry.ask.is_none() {
+            let known = |id: &str| -> Result<bool, ApiError> {
+                Ok(self.entries()?.iter().any(|e| e.id() == id))
+            };
+            let old = replacing.as_deref().unwrap_or(&entry.name).to_lowercase();
+            if !known(&old)? {
+                entry.ask = Some(true);
+            }
+        }
         let mut used = match (&request, self.consent.get()) {
             (Some(id), Some(consent)) => Some(self.begin_answer(consent, caller, id)?),
             _ => None,
@@ -596,6 +623,11 @@ mod release;
 mod save_request;
 #[path = "vault_events.rs"]
 mod vault_events;
+#[path = "vault_exec.rs"]
+pub mod vault_exec;
+#[cfg(test)]
+#[path = "vault_exec_tests.rs"]
+mod vault_exec_tests;
 
 #[cfg(test)]
 #[path = "vault_ops_admin_tests.rs"]

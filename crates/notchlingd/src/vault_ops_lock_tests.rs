@@ -101,7 +101,7 @@ fn turning_the_vault_off_never_waits_for_a_keychain_read_and_the_use_answers_off
             vault.call(
                 &agent(),
                 ops::VAULT_USE,
-                &json!({"names": ["gh"], "folder": "/tmp", "command": "true"}),
+                &json!({"names": ["gh"], "folder": "/tmp", "command": "true", "argv": ["true"]}),
             )
         })
     };
@@ -133,7 +133,7 @@ fn turning_the_vault_off_never_waits_for_a_keychain_read_and_the_use_answers_off
         .call(
             &agent(),
             ops::VAULT_USE,
-            &json!({"names": ["gh"], "folder": "/tmp", "command": "true"}),
+            &json!({"names": ["gh"], "folder": "/tmp", "command": "true", "argv": ["true"]}),
         )
         .unwrap();
     assert_eq!(got["env"]["GH_TOKEN"], json!(TOKEN), "{got}");
