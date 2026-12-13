@@ -507,6 +507,7 @@ fn a_revoked_grant_stops_the_running_command() {
     assert!(started.elapsed() < std::time::Duration::from_secs(15));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_grant_revoked_while_a_short_command_runs_reports_a_stop() {
     let rig = rig();
