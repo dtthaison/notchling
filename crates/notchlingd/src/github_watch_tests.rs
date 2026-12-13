@@ -443,4 +443,16 @@ fn a_comment_by_the_reporter_or_a_collaborator_rechecks_and_a_strangers_does_not
         second.started,
         [(REPO.to_string(), 6), (REPO.to_string(), 7)]
     );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let shown = |text: &str| {
+        r.judge
+            .asked()
+            .iter()
+            .any(|(_, prompt)| prompt.contains(text))
+    };
+    while !shown("@someone: Version 2.1, steps attached.") && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(shown("@someone: Version 2.1, steps attached."));
+    assert!(!shown("Same here."));
 }
