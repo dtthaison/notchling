@@ -51,11 +51,11 @@ pub fn run(setup: Setup) -> i32 {
         dock::register(cx);
         dock::apply(Policy::Regular);
         dock::set_main_menu(cx, Policy::Regular);
+        cx.activate(true);
         let parts = setup.parts();
         if open(cx, parts).is_none() {
             std::process::exit(1);
         }
-        cx.activate(true);
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -71,7 +71,7 @@ pub fn open(cx: &mut App, parts: Parts) -> Option<WindowHandle<MachinesView>> {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
-            title: Some("Machines".into()),
+            title: Some(notchling_locale::cluster::title().into()),
             appears_transparent: false,
             traffic_light_position: None,
         }),
@@ -79,8 +79,16 @@ pub fn open(cx: &mut App, parts: Parts) -> Option<WindowHandle<MachinesView>> {
         kind: WindowKind::Normal,
         ..Default::default()
     };
-    cx.open_window(options, |_, cx| {
-        cx.new(|cx: &mut Context<MachinesView>| MachinesView::live(parts, cx))
+    cx.open_window(options, |window, cx| {
+        cx.new(|cx: &mut Context<MachinesView>| {
+            let view = cx.weak_entity();
+            window
+                .observe_window_appearance(move |_, cx| {
+                    view.update(cx, |_, cx| cx.notify()).ok();
+                })
+                .detach();
+            MachinesView::live(parts, cx)
+        })
     })
     .map_err(|e| eprintln!("open the Machines window: {e}"))
     .ok()

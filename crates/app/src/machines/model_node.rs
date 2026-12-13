@@ -6,7 +6,7 @@ use notchling_engine::machines::step::{ClusterTokens, StepId};
 
 use super::model::MachinesModel;
 
-pub const JOIN_LINE: &str = "Join it from the Machines sheet in Notchling";
+use notchling_locale::machine as t;
 
 pub struct ClusterAsk {
     tokens: Arc<dyn ClusterTokens>,
@@ -56,7 +56,7 @@ impl MachinesModel {
             .results(&machine.name)
             .get(&StepId::NODE_JOINED)
             .is_some_and(|r| r.state.is_pass());
-        (!joined).then_some(JOIN_LINE)
+        (!joined).then(t::browser_join_guide)
     }
 
     pub fn cluster_ask(&self) -> ClusterAsk {
@@ -88,12 +88,12 @@ impl MachinesModel {
 
     pub fn can_be_master_line(&self, machine: &Machine) -> Option<String> {
         self.node_on(machine).then(|| {
-            let word = match self.masters.get(&machine.name).copied().flatten() {
-                Some(true) => "Yes",
-                Some(false) => "No",
-                None => "Not in the cluster yet",
-            };
-            format!("Can Be Master: {word}")
+            match self.masters.get(&machine.name).copied().flatten() {
+                Some(true) => t::browser_master_yes(),
+                Some(false) => t::browser_master_no(),
+                None => t::browser_master_unknown(),
+            }
+            .to_owned()
         })
     }
 }

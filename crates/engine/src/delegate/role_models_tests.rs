@@ -32,21 +32,305 @@ fn pick(rig: &Rig, role: &str) -> (i32, String) {
 }
 
 #[test]
+fn astra_review_uses_the_newest_available_version_and_supported_effort() {
+    for (version, effort) in [("6.2", "xhigh"), ("6.3", "xhigh"), ("6.2", "high")] {
+        let model = format!("gpt-{version}-astra");
+        let cache = json!({"models": [
+            {"slug": "gpt-6-astra", "visibility": "list"},
+            {"slug": model, "visibility": "list", "supported_reasoning_levels": [
+                {"effort": "ultra"}, {"effort": effort}, {"effort": "medium"}
+            ]}
+        ]});
+        let rig = with(Some(&cache.to_string()), None);
+        let (code, text) = pick(&rig, "review-final");
+        assert_eq!(code, 0, "{text}");
+        assert_eq!(
+            text.lines().next().unwrap(),
+            format!("codex --model {model} --effort {effort}")
+        );
+    }
+}
+
+fn astra_cache(models: &[(&str, &[&str])]) -> String {
+    let list: Vec<Value> = models
+        .iter()
+        .map(|(slug, efforts)| {
+            let levels: Vec<Value> = efforts.iter().map(|e| json!({"effort": e})).collect();
+            json!({"slug": slug, "visibility": "list", "supported_reasoning_levels": levels})
+        })
+        .collect();
+    json!({"models": list}).to_string()
+}
+
+#[test]
+fn an_older_astra_is_not_listed_yet_and_a_lowered_effort_is_named() {
+    let cache = astra_cache(&[("gpt-6.2-astra", &["medium", "high"])]);
+    let rig = with(Some(&cache), None);
+    let (code, text) = pick(&rig, "review-final");
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(
+        text,
+        "codex --model gpt-6.2-astra --effort high\nnote: gpt-6.3-astra is not listed by this Codex yet; using gpt-6.2-astra at high (same family)\n"
+    );
+}
+
+#[test]
+fn an_older_astra_with_the_same_effort_names_no_effort() {
+    let cache = astra_cache(&[("gpt-6-astra", &["medium", "xhigh"])]);
+    let rig = with(Some(&cache), None);
+    assert_eq!(
+        pick(&rig, "review-final"),
+        (
+            0,
+            "codex --model gpt-6-astra --effort xhigh\nnote: gpt-6.3-astra is not listed by this Codex yet; using gpt-6-astra (same family)\n"
+                .into()
+        )
+    );
+}
+
+#[test]
+fn a_listed_astra_without_xhigh_uses_its_nearest_lower_effort_and_says_so() {
+    let cache = astra_cache(&[
+        ("gpt-6.3-astra", &["medium", "high"]),
+        ("gpt-6.2-astra", &["xhigh"]),
+    ]);
+    let rig = with(Some(&cache), None);
+    assert_eq!(
+        pick(&rig, "review-final"),
+        (
+            0,
+            "codex --model gpt-6.3-astra --effort high\nnote: gpt-6.3-astra does not list xhigh; using it at high\n"
+                .into()
+        )
+    );
+}
+
+#[test]
+fn a_listed_astra_with_nothing_lower_gives_way_to_a_family_member_that_has_it() {
+    let cache = astra_cache(&[
+        ("gpt-6.3-astra", &["ultra"]),
+        ("gpt-6.2-astra", &["medium", "xhigh"]),
+    ]);
+    let rig = with(Some(&cache), None);
+    assert_eq!(
+        pick(&rig, "review-final"),
+        (
+            0,
+            "codex --model gpt-6.2-astra --effort xhigh\nnote: gpt-6.3-astra does not list xhigh; using gpt-6.2-astra at xhigh (same family)\n"
+                .into()
+        )
+    );
+}
+
+#[test]
+fn a_listed_astra_with_nothing_lower_and_no_family_uses_its_lowest_effort() {
+    let cache = astra_cache(&[("gpt-6.3-astra", &["max", "persistent"])]);
+    let rig = with(Some(&cache), None);
+    assert_eq!(
+        pick(&rig, "review-final"),
+        (
+            0,
+            "codex --model gpt-6.3-astra --effort max\nnote: gpt-6.3-astra lists no xhigh or lower; using its lowest, max\n"
+                .into()
+        )
+    );
+}
+
+#[test]
+fn the_role_views_and_the_cost_profile_give_the_same_pick() {
+    use crate::cost_profile::model::Role;
+    let table: [&[(&str, &[&str])]; 9] = [
+        &[("gpt-6.3-astra", &["medium", "high", "xhigh"])],
+        &[("gpt-6.3-astra", &["medium", "high"])],
+        &[
+            ("gpt-6.3-astra", &["medium", "high"]),
+            ("gpt-6.2-astra", &["xhigh"]),
+        ],
+        &[("gpt-6.2-astra", &["medium", "high"])],
+        &[("gpt-6-astra", &[])],
+        &[
+            ("gpt-6.3-astra", &["low"]),
+            ("gpt-6.2-astra", &["medium", "xhigh"]),
+        ],
+        &[
+            ("gpt-6.3-astra", &["max"]),
+            ("gpt-6.2-astra", &["medium", "xhigh"]),
+        ],
+        &[
+            ("gpt-6.3-astra-mini", &["xhigh"]),
+            ("gpt-6-astra", &["xhigh"]),
+        ],
+        &[("gpt-6-luna", &["xhigh"]), ("gpt-6-astra", &["medium"])],
+    ];
+    for listed in table {
+        let rig = with(Some(&astra_cache(listed)), None);
+        let (code, text) = pick(&rig, "review-final");
+        assert_eq!(code, 0, "{listed:?}: {text}");
+        let line = text.lines().next().unwrap();
+        let (model, effort) = line
+            .strip_prefix("codex --model ")
+            .and_then(|rest| rest.split_once(" --effort "))
+            .unwrap();
+        let both = cost_text(&rig, listed, Role::Judge);
+        assert_eq!(both, format!("{model} {effort}"), "{listed:?}");
+    }
+}
+
+fn cost_text(
+    rig: &Rig,
+    listed: &[(&str, &[&str])],
+    role: crate::cost_profile::model::Role,
+) -> String {
+    use crate::catalog::roles::Roles;
+    use crate::catalog::Tool;
+    use crate::cost_profile::model::Profile;
+    use crate::cost_profile::resolve::{resolve as cost, Available, Offer};
+    let have = Available {
+        codex: Some(
+            listed
+                .iter()
+                .map(|(id, efforts)| Offer {
+                    id: (*id).into(),
+                    efforts: efforts.iter().map(|e| (*e).into()).collect(),
+                })
+                .collect(),
+        ),
+        ..Available::default()
+    }
+    .with_roles(Roles::load(rig.deps.catalog_file.as_deref()))
+    .with_codex_hints(codex_hints_with(&rig.deps.codex_home, None));
+    cost(&Profile::default(), role, Tool::Codex, &have)
+        .unwrap()
+        .text()
+}
+
+#[test]
+fn the_parity_holds_with_user_exclusions_and_provider_hints() {
+    use crate::cost_profile::model::Role;
+    let listed: &[(&str, &[&str])] = &[
+        ("gpt-6.3-astra", &["medium", "high", "xhigh"]),
+        ("gpt-6.2-astra", &["medium", "high", "xhigh"]),
+        ("gpt-6.1-astra", &["medium", "high", "xhigh"]),
+    ];
+    let bodies = [
+        r#"{}"#,
+        r#"{"codex":{"not_for":[{"match":"gpt-6.3-astra","roles":["review-final"]}]}}"#,
+        r#"{"codex":{"not_for":[{"match":"astra","effort":"xhigh","roles":["review-final"]}]}}"#,
+        r#"{"codex":{"not_for":[{"match":"gpt-6.3","roles":["review"]}]}}"#,
+    ];
+    for hinted in [false, true] {
+        for body in bodies {
+            let mut cache = astra_cache(&listed[1..]);
+            if hinted {
+                let mut v: Value = serde_json::from_str(&cache).unwrap();
+                v["models"].as_array_mut().unwrap().push(json!({
+                    "slug": "gpt-6.3-astra",
+                    "visibility": "hide",
+                    "upgrade": "gpt-6.1-astra"
+                }));
+                cache = v.to_string();
+            } else {
+                cache = astra_cache(listed);
+            }
+            let rig = with(Some(&cache), None);
+            catalog(&rig, body);
+            let (code, text) = pick(&rig, "review-final");
+            let offered = if hinted { &listed[1..] } else { listed };
+            let cost = cost_text(&rig, offered, Role::Judge);
+            let line = text.lines().next().unwrap();
+            if code == 0 {
+                let want = line
+                    .strip_prefix("codex --model ")
+                    .unwrap()
+                    .replace(" --effort ", " ");
+                assert_eq!(cost, want, "{body} hinted={hinted}");
+            } else {
+                assert_ne!(cost, "", "{body}");
+            }
+        }
+    }
+}
+
+#[test]
+fn no_astra_at_all_gives_no_codex_model() {
+    let cache = astra_cache(&[("gpt-6-luna", &["xhigh"]), ("gpt-6.2-sol", &["xhigh"])]);
+    let rig = with(Some(&cache), None);
+    let (code, text) = pick(&rig, "review-final");
+    assert_eq!(code, 1, "{text}");
+    assert!(text.starts_with("no model for review-final"), "{text}");
+}
+
+#[test]
+fn an_astra_mini_never_stands_in_for_astra() {
+    let cache = astra_cache(&[
+        ("gpt-6-astra", &["xhigh"]),
+        ("gpt-6.3-astra-mini", &["xhigh"]),
+    ]);
+    let rig = with(Some(&cache), None);
+    let (code, text) = pick(&rig, "review-final");
+    assert_eq!(code, 0, "{text}");
+    assert!(text.starts_with("codex --model gpt-6-astra --effort xhigh\n"));
+    assert!(!text.contains("mini"), "{text}");
+}
+
+#[test]
+fn a_replacement_for_a_role_excluded_model_gets_an_effort_it_offers() {
+    let cache = astra_cache(&[
+        ("gpt-6.3-astra", &["medium"]),
+        ("gpt-6.2-astra", &["medium", "high"]),
+    ]);
+    let rig = with(Some(&cache), None);
+    catalog(
+        &rig,
+        r#"{"codex":{"not_for":[{"match":"gpt-6.3-astra","effort":"xhigh","roles":["review-final"]}]}}"#,
+    );
+    assert_eq!(
+        pick(&rig, "review-final"),
+        (
+            0,
+            "codex --model gpt-6.2-astra --effort high\nnote: gpt-6.3-astra is not for review-final; using gpt-6.2-astra at high (same family)\n"
+                .into()
+        )
+    );
+}
+
+#[test]
+fn missing_antigravity_pick_uses_the_nearest_lower_effort_unless_excluded() {
+    let rig = with(None, Some("gemini-4.2-hydrogen-low\tH\ngemini-4.2-hydrogen-medium\tH\ngemini-4.2-hydrogen-xhigh\tH\n"));
+    let (code, text) = pick(&rig, "review");
+    assert_eq!(code, 0);
+    assert!(
+        text.starts_with("agy --model gemini-4.2-hydrogen --effort medium\n"),
+        "{text}"
+    );
+    catalog(
+        &rig,
+        r#"{"antigravity":{"not_for":[{"match":"hydrogen","effort":"medium","roles":["review"]}]}}"#,
+    );
+    assert_eq!(pick(&rig, "review").0, 1);
+}
+
+fn with_marked_models() -> Rig {
+    let codex = CODEX.replace("gpt-6-astra", "gpt-6.3-astra");
+    with(Some(&codex), Some(AGY))
+}
+
+#[test]
 fn for_prints_each_marked_model_that_is_listed_now() {
-    let rig = with(Some(CODEX), Some(AGY));
+    let rig = with_marked_models();
     assert_eq!(
         pick(&rig, "review"),
         (0, "agy --model gemini-4-hydrogen --effort high\n".into())
     );
     assert_eq!(
         pick(&rig, "review-final"),
-        (0, "codex --model gpt-6-astra --effort xhigh\n".into())
+        (0, "codex --model gpt-6.3-astra --effort xhigh\n".into())
     );
     assert_eq!(
         pick(&rig, "REVIEW-SECRETS"),
         (
             0,
-            "codex --model gpt-6-astra --effort xhigh\nagy --model gemini-4-argon --effort high\n"
+            "codex --model gpt-6.3-astra --effort xhigh\nagy --model gemini-4-argon --effort high\n"
                 .into()
         )
     );
@@ -136,7 +420,7 @@ fn the_providers_own_replacement_comes_first() {
     .unwrap();
     std::fs::write(
         rig.deps.catalog_file.clone().unwrap(),
-        r#"{"codex":{"picks":[{"model":"gpt-6-astra","effort":"xhigh","roles":[]},{"model":"gpt-6.1-astra","effort":"xhigh","roles":["review-final"]}]}}"#,
+        r#"{"codex":{"picks":[{"model":"gpt-6.3-astra","effort":"xhigh","roles":[]},{"model":"gpt-6.1-astra","effort":"xhigh","roles":["review-final"]}]}}"#,
     )
     .unwrap();
     assert_eq!(
@@ -158,7 +442,7 @@ fn the_providers_own_replacement_comes_first() {
     .unwrap();
     std::fs::write(
         rig.deps.catalog_file.clone().unwrap(),
-        r#"{"codex":{"picks":[{"model":"gpt-6-astra","effort":"xhigh","roles":[]},{"model":"gpt-5-astra","effort":"xhigh","roles":["review-final"]}]}}"#,
+        r#"{"codex":{"picks":[{"model":"gpt-6.3-astra","effort":"xhigh","roles":[]},{"model":"gpt-5-astra","effort":"xhigh","roles":["review-final"]}]}}"#,
     )
     .unwrap();
     let (code, text) = pick(&rig, "review-final");
@@ -229,8 +513,8 @@ fn the_override_file_adds_replaces_and_marks_a_model_only_the_live_list_reports(
         "gemini-5-neon  efforts: medium, high  [review, spec-check at medium]\n    use: mine"
     ));
     assert_eq!(
-        pick(&rig, "review-final").1,
-        "codex --model gpt-6-astra --effort xhigh\n",
+        pick(&rig, "review-final").1.lines().next(),
+        Some("codex --model gpt-6-astra --effort xhigh"),
         "codex entries not in the override stay"
     );
     std::fs::write(&file, "not json").unwrap();
@@ -260,12 +544,12 @@ fn for_says_so_when_no_model_is_marked() {
 
 #[test]
 fn the_text_listing_shows_roles_use_and_what_is_not_for_review() {
-    let rig = with(Some(CODEX), Some(AGY));
+    let rig = with_marked_models();
     let mut out = Vec::new();
     assert_eq!(models_listing(&[], &rig.deps, &mut out), 0);
     let text = String::from_utf8(out).unwrap();
     assert!(
-        text.contains("  gpt-6-astra  efforts: medium, xhigh (default medium)  [review-final, review-secrets at xhigh]\n    use: Final review of a branch"),
+        text.contains("  gpt-6.3-astra  efforts: medium, xhigh (default medium)  [review-final, review-secrets at xhigh]\n    use: Final review of a branch"),
         "{text}"
     );
     assert!(text.contains("  gpt-6-terra  efforts: ") && text.contains("[not for review]"));
@@ -281,7 +565,7 @@ fn the_text_listing_shows_roles_use_and_what_is_not_for_review() {
 
 #[test]
 fn the_json_listing_carries_roles_use_and_not_for() {
-    let rig = with(Some(CODEX), Some(AGY));
+    let rig = with_marked_models();
     let mut out = Vec::new();
     assert_eq!(models_listing_json(&[], &rig.deps, &mut out), 0);
     let v: Value = serde_json::from_slice(&out).unwrap();
@@ -359,7 +643,7 @@ fn an_effort_or_a_hint_target_that_is_not_for_the_role_is_refused() {
     let rig = with(Some(cache), None);
     catalog(
         &rig,
-        r#"{"codex":{"picks":[{"model":"gpt-6-astra","effort":"xhigh","roles":[]},{"model":"gpt-5-astra","effort":"xhigh","roles":["review"]}]}}"#,
+        r#"{"codex":{"picks":[{"model":"gpt-6.3-astra","effort":"xhigh","roles":[]},{"model":"gpt-5-astra","effort":"xhigh","roles":["review"]}]}}"#,
     );
     assert_eq!(
         pick(&rig, "review"),

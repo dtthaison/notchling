@@ -280,7 +280,7 @@ impl QuotaOps {
         };
         record::read_all(&dir.join(record::FOLDER))
             .into_iter()
-            .filter(|job| job.tool == tool.raw())
+            .filter(|job| job.tool == tool.raw() && job.machine.is_none())
             .filter(|job| job.state(now, &record::pid_alive) == record::State::Running)
             .filter_map(|job| {
                 let gemini = tool == Tool::Agy

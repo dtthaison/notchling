@@ -636,12 +636,58 @@ fn a_closed_wiring_holds_no_file_under_its_data_folder() {
     let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
     for _ in 0..3 {
         let sessions = Arc::new(Mutex::new(json!([])));
-        let w = Wired::build(&layout, sessions, Arc::new(FakeRoom::default()), (0, 0));
+        let w = Wired::build(
+            &layout,
+            sessions.clone(),
+            Arc::new(FakeRoom::default()),
+            (0, 0),
+        );
+        let ops = w.ops(&layout, sessions, FirstScan::open(), Duration::ZERO);
+        drop(ops);
         w.close();
     }
     let left = crate::fd_testkit::open_under(&root);
     let _ = std::fs::remove_dir_all(&root);
     assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn each_guard_sink_resolves_rows_from_its_own_sessions() {
+    use crate::every_session_tests::Fixture;
+    use notchling_engine::guard::spool::Logged;
+    let row = |session: &str| Logged {
+        ts: 1_800_000_000.0,
+        session: session.to_string(),
+        agent: "codex".to_string(),
+        tool: "Bash".to_string(),
+        rule: "no-force-push".to_string(),
+        action: "block".to_string(),
+    };
+    let rig = |tag: &str, thread: &str| {
+        let fixture = Fixture::new(tag);
+        let project = fixture.dir.root().join("project");
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+        fixture.codex_in(thread, None, "A task", &project.display().to_string());
+        let every = Arc::new(crate::every_session::EverySession::new(&fixture.layout));
+        let sink = crate::daemon_wiring_checks::guard_sink(&fixture.layout, &every);
+        (fixture, every, sink)
+    };
+    let (one, every_one, sink_one) = rig("guard-sink-one", "thread-one");
+    let (two, every_two, sink_two) = rig("guard-sink-two", "thread-two");
+    let held = |f: &Fixture| {
+        notchling_engine::checks::ledger::Ledger::new(&f.layout.data_dir)
+            .rows(None)
+            .len()
+    };
+    sink_one(&[row("codex:thread-one"), row("codex:thread-two")]);
+    assert_eq!((held(&one), held(&two)), (1, 0));
+    sink_two(&[row("codex:thread-two")]);
+    assert_eq!((held(&one), held(&two)), (1, 1));
+    drop(every_one);
+    drop(every_two);
+    sink_one(&[row("codex:thread-one")]);
+    sink_two(&[row("codex:thread-two")]);
+    assert_eq!((held(&one), held(&two)), (1, 1));
 }
 
 type Strong = Box<dyn Fn() -> usize>;
@@ -652,7 +698,13 @@ fn a_closed_wiring_is_freed_with_nothing_holding_its_parts() {
     let _ = std::fs::remove_dir_all(&root);
     let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
     let sessions = Arc::new(Mutex::new(json!([])));
-    let w = Wired::build(&layout, sessions, Arc::new(FakeRoom::default()), (0, 0));
+    let w = Wired::build(
+        &layout,
+        sessions.clone(),
+        Arc::new(FakeRoom::default()),
+        (0, 0),
+    );
+    let ops = w.ops(&layout, sessions, FirstScan::open(), Duration::ZERO);
     let mut held: Vec<(&str, Strong)> = Vec::new();
     macro_rules! watch {
         ($($part:ident),*) => {{
@@ -695,6 +747,7 @@ fn a_closed_wiring_is_freed_with_nothing_holding_its_parts() {
     );
     w.close();
     w.release();
+    drop(ops);
     drop(w);
     let _ = std::fs::remove_dir_all(&root);
     let alive: Vec<&str> = held

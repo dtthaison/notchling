@@ -142,6 +142,56 @@ pub fn render(o: &Outcome) -> String {
     lines.join("\n")
 }
 
+pub fn from_json(text: &str) -> Option<Outcome> {
+    let value: serde_json::Value = serde_json::from_str(text.trim()).ok()?;
+    let object = value.as_object()?;
+    let tool = Tool::from_name(object.get("tool")?.as_str()?)?;
+    object.get("ok")?.as_bool()?;
+    let word = |key: &str| object.get(key).and_then(|v| v.as_str()).map(str::to_owned);
+    let list = |key: &str| -> Vec<String> {
+        object
+            .get(key)
+            .and_then(|v| v.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let flag = |key: &str| object.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
+    let mut o = Outcome::new(tool);
+    o.session = word("session");
+    o.model = word("model");
+    o.effort = word("effort");
+    o.error = word("error");
+    o.code = word("code");
+    o.checks = word("checks");
+    o.account = word("account");
+    o.reason = word("reason");
+    o.retried_on = word("retriedOn");
+    o.reply = word("reply").unwrap_or_default();
+    o.media = list("media");
+    o.copied = list("copied");
+    o.declined = list("declined");
+    o.tried_accounts = list("triedAccounts");
+    o.seconds = object
+        .get("seconds")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0);
+    o.tokens = object.get("tokens").and_then(|v| v.as_u64());
+    o.cost_usd = object.get("costUsd").and_then(|v| v.as_f64());
+    o.timed_out = flag("timedOut");
+    o.wrapped_up = flag("wrappedUp");
+    o.resumed = flag("resumed");
+    Some(o)
+}
+
+pub fn plain_from_json(text: &str) -> Option<String> {
+    from_json(text).map(|o| format!("{}\n", render(&o)))
+}
+
 pub fn to_json(o: &Outcome) -> String {
     let mut d: BTreeMap<&str, serde_json::Value> = BTreeMap::new();
     d.insert("tool", json!(o.tool.raw()));
@@ -199,6 +249,31 @@ pub fn to_json(o: &Outcome) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_to_json_says_renders_to_the_same_plain_text() {
+        let mut o = Outcome::new(Tool::Claude);
+        o.model = Some("opus".into());
+        o.effort = Some("high".into());
+        o.account = Some("me@x.test".into());
+        o.session = Some("s1".into());
+        o.tokens = Some(900);
+        o.seconds = 12.0;
+        o.retried_on = Some("other".into());
+        o.tried_accounts = vec!["first".into()];
+        o.media = vec!["/a.png".into()];
+        o.reason = Some("why".into());
+        o.reply = "done".into();
+        let back = from_json(&to_json(&o)).unwrap();
+        assert_eq!(render(&back), render(&o));
+        o.error = Some("boom".into());
+        o.code = Some("failed".into());
+        let back = from_json(&to_json(&o)).unwrap();
+        assert_eq!(render(&back), render(&o));
+        assert_eq!(back.exit_code(), 1);
+        assert!(from_json("plain text").is_none());
+        assert!(from_json("{\"error\":{\"exit\":1}}").is_none());
+    }
     use serde_json::Value;
 
     fn done() -> Outcome {

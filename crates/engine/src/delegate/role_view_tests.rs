@@ -70,6 +70,20 @@ fn a_gone_model_gives_way_to_its_family_and_says_live() {
 }
 
 #[test]
+fn a_family_replacement_shows_the_effort_the_tool_offers() {
+    let built = Roles::built_in();
+    let mut codex = live(&["gpt-6.2-astra"]);
+    codex
+        .efforts
+        .push(("gpt-6.2-astra".into(), vec!["high".into(), "ultra".into()]));
+    let v = views(&built, &built, &codex, &Live::default());
+    let choice = &of(&v, "review-final").choices[0];
+    assert_eq!(choice.model.as_deref(), Some("gpt-6.2-astra"));
+    assert_eq!(choice.effort, "high");
+    assert_eq!(choice.source, Source::Live);
+}
+
+#[test]
 fn a_newer_family_model_is_a_note_only() {
     let built = Roles::built_in();
     let v = views(
@@ -106,7 +120,7 @@ fn an_unknown_live_list_shows_the_marked_model_unchecked() {
     let built = Roles::built_in();
     let v = views(&built, &built, &live(&[]), &live(&[]));
     let c = &of(&v, "review-final").choices[0];
-    assert_eq!(c.model.as_deref(), Some("gpt-6-astra"));
+    assert_eq!(c.model.as_deref(), Some("gpt-6.3-astra"));
     assert!(!c.checked && c.note.is_none());
     assert_eq!(c.source, Source::BuiltIn);
 }
@@ -117,7 +131,7 @@ fn the_users_pick_is_marked_as_theirs_and_an_unlisted_role_follows() {
     let roles = user(
         "mine",
         r#"{"codex": {"picks": [
-            {"model": "gpt-6-astra", "effort": "high", "roles": ["review-final", "triage"]}]}}"#,
+            {"model": "gpt-6.3-astra", "effort": "high", "roles": ["review-final", "triage"]}]}}"#,
     );
     let v = views(&roles, &built, &live(&["gpt-6-astra"]), &live(&[]));
     let final_review = &of(&v, "review-final").choices[0];

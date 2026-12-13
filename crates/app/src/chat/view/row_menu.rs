@@ -170,15 +170,13 @@ pub(super) fn popup(
                     cx.listener(move |this, _, _, cx| close(this, cx)),
                 ),
         )
-        .child(
-            div()
-                .absolute()
-                .left(at.x)
-                .top(at.y)
-                .occlude()
-                .rounded(px(MENU_RADIUS))
-                .child(items),
-        )
+        .child(placed(at, items))
+}
+
+pub(super) fn placed(at: Point<Pixels>, items: Div) -> gpui::Anchored {
+    gpui::anchored()
+        .position(at)
+        .child(div().occlude().rounded(px(MENU_RADIUS)).child(items))
 }
 
 impl ChatView {
@@ -355,3 +353,7 @@ impl ChatView {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+#[path = "row_menu_place_tests.rs"]
+mod place_tests;

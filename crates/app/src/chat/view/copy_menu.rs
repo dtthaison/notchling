@@ -128,6 +128,10 @@ impl ChatView {
 }
 
 #[cfg(test)]
+#[path = "copy_menu_width_tests.rs"]
+mod width_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

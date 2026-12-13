@@ -14,10 +14,12 @@ use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_millis(200);
 const RETRY: Duration = Duration::from_secs(5);
+const SETTLE: Duration = Duration::from_secs(1);
 const WATCH: WatchConfig = WatchConfig {
     poll: Duration::from_secs(2),
     debounce: Duration::from_millis(300),
     max_latency: Duration::from_secs(2),
+    settle: false,
 };
 
 pub struct CodexChildren {
@@ -135,13 +137,19 @@ impl CodexChildren {
         self.backfill(&index);
         let mut watcher: Option<(Watcher, _)> = None;
         let mut tried = Instant::now() - RETRY;
+        let mut settle: Option<Instant> = None;
         while !self.stop.load(Ordering::SeqCst) {
             if watcher.is_none() && tried.elapsed() >= RETRY && self.sessions.is_dir() {
                 tried = Instant::now();
                 watcher = Watcher::start(vec![self.sessions.clone()], WATCH).ok();
                 if watcher.is_some() {
                     self.backfill(&index);
+                    settle = Some(Instant::now() + SETTLE);
                 }
+            }
+            if settle.is_some_and(|at| Instant::now() >= at) {
+                settle = None;
+                self.backfill(&index);
             }
             match &watcher {
                 Some((_, rx)) => {
