@@ -157,7 +157,8 @@ fn always_allow_stops_asking_for_that_secret() {
     seed(&s, true);
     let (user, event) = pending_release(&s, ok);
     answer(&s, &event, "always");
-    assert!(user.join().unwrap().is_ok());
+    let got = user.join().unwrap().unwrap();
+    assert!(s.ops.note_released(&who(), "gh", &got));
     assert!(s
         .ops
         .store
