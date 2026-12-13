@@ -1,7 +1,7 @@
 use gpui::{div, prelude::*, px, Context, Div, SharedString};
 use notchling_kit::metric::{RADIUS_SM, SPACE};
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, card, hsla, label, KitStyled};
+use notchling_kit::ui::{button, hsla, label, sidebar_item, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
@@ -139,7 +139,7 @@ impl BotsView {
         if row.held {
             head = head.child(label(t::bots::work_held(), TypeRole::Meta, Ink::Needs, a));
         }
-        let mut facts = div().flex().items_center().gap(px(8.0));
+        let mut facts = div().flex().flex_wrap().items_center().gap(px(8.0));
         facts = facts.child(label(&row.project, TypeRole::Meta, Ink::TextFaint, a));
         if let Some(bot) = &row.bot {
             facts = facts.child(label(bot, TypeRole::Meta, Ink::TextMuted, a));
@@ -156,9 +156,10 @@ impl BotsView {
         }
         let foot = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.0))
-            .child(facts.flex_1().min_w(px(0.0)))
+            .child(facts)
             .child(self.work_buttons(row, a, cx));
         let id = row.id.clone();
         div()
@@ -206,10 +207,37 @@ impl BotsView {
         out
     }
 
+    pub(super) fn work_details(&self, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
+        let work = self.work.as_ref().filter(|w| !w.is_empty())?;
+        let mut body = div().flex().flex_col().gap(px(4.0)).child(label(
+            t::bots::work_filter_projects(),
+            TypeRole::Section,
+            Ink::TextMuted,
+            a,
+        ));
+        for (index, project) in work.projects().into_iter().enumerate() {
+            let picked = self.filter.project.as_ref() == Some(&project);
+            let count = work.rows.iter().filter(|r| r.project == project).count();
+            let item = sidebar_item(
+                SharedString::from(format!("bots-work-project-{index}")),
+                &project,
+                count,
+                picked,
+                a,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.filter.project = (!picked).then(|| project.clone());
+                cx.notify();
+            }));
+            body = body.child(item);
+        }
+        Some(body)
+    }
+
     pub(super) fn work_section(&self, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
-        let work = self.work.clone()?;
+        let work = self.work.as_ref()?;
         let now = self.now();
-        let mut head = div().flex().items_center().gap(px(8.0)).child(label(
+        let mut head = div().flex().flex_col().gap(px(4.0)).child(label(
             t::bots::work_title(),
             TypeRole::Heading,
             Ink::Text,
@@ -219,12 +247,7 @@ impl BotsView {
         if !top.is_empty() {
             head = head.child(label(&top, TypeRole::Meta, Ink::TextMuted, a));
         }
-        let mut section = card(a)
-            .p(px(12.0))
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(head);
+        let mut section = div().flex().flex_col().gap(px(10.0)).child(head);
         if work.is_empty() {
             return Some(section.child(label(
                 t::bots::work_nothing(),
@@ -233,7 +256,7 @@ impl BotsView {
                 a,
             )));
         }
-        section = section.child(self.filter_buttons(&work, a, cx));
+        section = section.child(self.filter_buttons(work, a, cx));
         let groups = work.groups(&self.filter, now);
         if groups.is_empty() {
             return Some(section.child(label(

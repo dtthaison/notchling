@@ -2,6 +2,7 @@ pub mod action_cards;
 pub mod assistant;
 pub mod assistant_page;
 pub mod assistant_secrets;
+pub mod browse;
 pub mod build;
 pub mod issue_pick;
 pub mod items;
@@ -83,3 +84,12 @@ mod verdicts_tests;
 
 #[cfg(test)]
 mod words_tests;
+
+#[cfg(test)]
+mod browse_tests;
+
+#[cfg(target_os = "macos")]
+mod project_view;
+
+#[cfg(target_os = "macos")]
+mod view_side;

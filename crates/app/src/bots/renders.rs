@@ -9,23 +9,35 @@ const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
 
-pub const VIEWS: [ViewSpec; 3] = [
+pub const VIEWS: [ViewSpec; 5] = [
     ViewSpec {
         name: "bots-board",
-        size: (620.0, 720.0),
+        size: (960.0, 640.0),
         about: "the Bots board: a busy project, a parked one and a quiet fold (made-up data)",
     },
     ViewSpec {
         name: "bots-board-quiet",
-        size: (620.0, 720.0),
+        size: (960.0, 640.0),
         about: "the Bots board with the quiet fold open (made-up data)",
     },
     ViewSpec {
         name: "bots-board-empty",
-        size: (620.0, 360.0),
+        size: (960.0, 560.0),
         about: "the Bots board when no bot is installed (made-up data)",
     },
+    ViewSpec {
+        name: "bots-board-narrow",
+        size: (620.0, 640.0),
+        about: "the Bots board in a narrow window: the Sidebar folds behind its button and the details sit above the page (made-up data)",
+    },
+    ViewSpec {
+        name: "bots-board-search",
+        size: (960.0, 640.0),
+        about: "the Bots board with a search in the Sidebar that matches bots by name, role and project (made-up data)",
+    },
 ];
+
+pub const SEARCH: &str = "review";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shown {
@@ -42,7 +54,7 @@ impl Shown {
 
 pub fn shown(name: &str) -> Option<Shown> {
     match name {
-        "bots-board" => Some(Shown::Busy),
+        "bots-board" | "bots-board-narrow" | "bots-board-search" => Some(Shown::Busy),
         "bots-board-quiet" => Some(Shown::QuietOpen),
         "bots-board-empty" => Some(Shown::Empty),
         _ => None,

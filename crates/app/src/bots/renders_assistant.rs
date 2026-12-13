@@ -18,7 +18,7 @@ macro_rules! assistant_view {
     ($name:literal, $about:literal) => {
         ViewSpec {
             name: $name,
-            size: (620.0, 760.0),
+            size: (960.0, 700.0),
             about: $about,
         }
     };
