@@ -1,0 +1,607 @@
+use crate::bots_publish::Keys;
+use crate::bots_secret_notices::leak_item;
+use crate::bots_verify::{AfterVerdict, Target, BOT};
+use crate::bots_verify_repro::remote::project_organization;
+use crate::inbox_ops::Responder;
+use notchling_engine::bots::publish::Failure;
+use notchling_engine::bots::publish_verdict::{github_failure, Move, VerdictPublisher, MISSING};
+use notchling_engine::bots::verdict_state::VerdictRow;
+use notchling_engine::bots::verify::Outcome;
+use notchling_engine::bots::verify_post::{draft, plan, Card, Draft, Plan, Posting};
+use notchling_engine::bots::verify_settings::VerifySettings;
+use notchling_engine::bots::verify_trust::{Confidence, Trust};
+use notchling_engine::bots::BotStore;
+use notchling_engine::github::issues::PlanningStatus;
+use notchling_engine::github::write::AppClient;
+use notchling_engine::github::{GitHub, Repo};
+use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
+use notchling_locale as t;
+use serde_json::json;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::Duration;
+
+pub const CARD_PREFIX: &str = "verify-post:";
+pub const NOTICE_PREFIX: &str = "verify-post-notice:";
+pub const CARD_MS: i64 = 7 * DAY_MS;
+pub const STATUS_MS: i64 = DAY_MS;
+const DAY_MS: i64 = 86_400_000;
+const MAY_ANSWER: [&str; 2] = ["mac", "phone"];
+const CONNECTOR: &str = "github";
+
+pub const POSTED: &str = "posted";
+pub const CARD: &str = "card";
+pub const HELD: &str = "held";
+pub const SKIPPED: &str = "skipped";
+pub const FAILED: &str = "failed";
+
+pub type Gate = Arc<dyn Fn() -> Result<(), Failure> + Send + Sync>;
+pub type Leaks = Arc<dyn Fn(&str, &str) -> Vec<String> + Send + Sync>;
+pub type Raise = Arc<dyn Fn(Item, Option<Arc<dyn Responder>>) + Send + Sync>;
+pub type Login = Arc<dyn Fn(&Target) -> Option<String> + Send + Sync>;
+pub type Now = Arc<dyn Fn() -> i64 + Send + Sync>;
+
+pub struct Ports {
+    pub app: AppClient,
+    pub keys: Arc<dyn Keys>,
+    pub reads: Arc<dyn GitHub>,
+    pub gate: Gate,
+    pub login: Login,
+    pub raise: Raise,
+    pub now: Now,
+}
+
+pub struct Poster {
+    me: Weak<Poster>,
+    store: Arc<BotStore>,
+    ports: Ports,
+    leaks: OnceLock<Leaks>,
+    statuses: Mutex<HashMap<String, (i64, Vec<PlanningStatus>)>>,
+    busy: Mutex<()>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn card_id(repo: &str, number: u64) -> String {
+    format!("{CARD_PREFIX}{}#{number}", repo.to_ascii_lowercase())
+}
+
+fn held(reason: &str, now: i64) -> Posting {
+    Posting {
+        state: HELD.into(),
+        reason: Some(reason.into()),
+        changed_ms: now,
+        ..Default::default()
+    }
+}
+
+fn limit_word(reason: &str) -> Option<&'static str> {
+    Some(match reason {
+        "comments" => t::bots::verify_limit_comments(),
+        "status" => t::bots::verify_limit_status(),
+        "cards" => t::bots::verify_limit_cards(),
+        _ => return None,
+    })
+}
+
+fn rank(category: Option<&str>) -> u8 {
+    match category {
+        None | Some("backlog" | "triage") => 0,
+        Some("planned" | "unstarted") => 1,
+        Some("in_progress" | "started") => 2,
+        Some(_) => 3,
+    }
+}
+
+fn notice(id: String, title: String, detail: &str, now: i64) -> Item {
+    Item {
+        id,
+        kind: Kind::Notice,
+        title,
+        detail: detail.to_string(),
+        created_ms: now,
+        expires_ms: Some(now + DAY_MS),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+impl Poster {
+    pub fn new(store: Arc<BotStore>, ports: Ports) -> Arc<Poster> {
+        Arc::new_cyclic(|me| Poster {
+            me: me.clone(),
+            store,
+            ports,
+            leaks: OnceLock::new(),
+            statuses: Mutex::new(HashMap::new()),
+            busy: Mutex::new(()),
+        })
+    }
+
+    pub fn bind_leaks(&self, leaks: Leaks) {
+        let _ = self.leaks.set(leaks);
+    }
+
+    fn now(&self) -> i64 {
+        (self.ports.now)()
+    }
+
+    fn settings(&self, project: &str) -> VerifySettings {
+        self.store.verify_settings(project).unwrap_or_default()
+    }
+
+    fn open_cards(&self, project: &str) -> usize {
+        self.store
+            .verdict_cards()
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.project == project && r.posting.state == CARD)
+            .count()
+    }
+
+    fn tell_limit(&self, target: &Target, reason: &str) {
+        let Some(detail) = limit_word(reason) else {
+            return;
+        };
+        let now = self.now();
+        let id = format!(
+            "{NOTICE_PREFIX}{}:{reason}:{}",
+            target.repo.full().to_ascii_lowercase(),
+            now / DAY_MS
+        );
+        let title = t::bots::verify_limit(&target.repo.full());
+        (self.ports.raise)(notice(id, title, detail, now), None);
+    }
+
+    fn tell_missing(&self, target: &Target) {
+        let now = self.now();
+        let repo = target.repo.full();
+        let id = format!("{NOTICE_PREFIX}{}:permission", repo.to_ascii_lowercase());
+        let title = t::bots::verify_missing_permission(&repo);
+        (self.ports.raise)(notice(id, title, t::bots::verify_check_app(), now), None);
+    }
+
+    fn planned(&self, target: &Target, before: Option<&VerdictRow>, row: &VerdictRow) -> Posting {
+        let now = self.now();
+        if let Some(old) = before.filter(|b| {
+            b.outcome == row.outcome && matches!(b.posting.state.as_str(), POSTED | CARD | SKIPPED)
+        }) {
+            return old.posting.clone();
+        }
+        let settings = self.settings(&target.project);
+        let Some(outcome) = Outcome::parse(&row.outcome) else {
+            return held("digest", now);
+        };
+        let trust = row
+            .trust
+            .as_deref()
+            .and_then(Trust::parse)
+            .unwrap_or(Trust::Stranger);
+        let confidence = row
+            .confidence
+            .as_deref()
+            .and_then(Confidence::parse)
+            .unwrap_or(Confidence::Low);
+        let decided = plan(settings.post, trust, confidence, outcome);
+        if decided == Plan::Hold {
+            return held(
+                if settings.post.as_str() == "off" {
+                    "off"
+                } else {
+                    "digest"
+                },
+                now,
+            );
+        }
+        let Some(login) = (self.ports.login)(target) else {
+            return held("no_app", now);
+        };
+        let Some(text) = draft(row, &login, None) else {
+            return held("no_draft", now);
+        };
+        if decided == Plan::Auto {
+            return self.send(target, row, &text);
+        }
+        if self.open_cards(&target.project) >= settings.cap("cards") as usize {
+            self.tell_limit(target, "cards");
+            return held("cards", now);
+        }
+        Posting {
+            base: row.posting.base.clone(),
+            state: CARD.into(),
+            card: Some(Card {
+                id: card_id(&row.repo, row.number),
+                organization: project_organization(&self.store, &target.project),
+                root: target.root.clone(),
+                login,
+                draft: text,
+                expires_ms: now + CARD_MS,
+            }),
+            changed_ms: now,
+            ..Default::default()
+        }
+    }
+
+    pub fn send(&self, target: &Target, row: &VerdictRow, text: &Draft) -> Posting {
+        let _busy = lock(&self.busy);
+        let now = self.now();
+        let organization = project_organization(&self.store, &target.project);
+        if let Some(leaks) = self.leaks.get() {
+            let found = leaks(&organization, &text.body);
+            if !found.is_empty() {
+                for entry in found {
+                    (self.ports.raise)(leak_item(BOT, &entry, CONNECTOR, now), None);
+                }
+                return held("secret_in_body", now);
+            }
+        }
+        match self.write(target, &organization, row, text) {
+            Ok(posting) => posting,
+            Err(failure) => {
+                let reason = failure.reason();
+                if failure == MISSING {
+                    self.tell_missing(target);
+                    return held(reason, now);
+                }
+                if limit_word(reason).is_some() {
+                    self.tell_limit(target, reason);
+                    return held(reason, now);
+                }
+                Posting {
+                    base: row.posting.base.clone(),
+                    state: FAILED.into(),
+                    reason: Some(reason.into()),
+                    changed_ms: now,
+                    ..Default::default()
+                }
+            }
+        }
+    }
+
+    fn write(
+        &self,
+        target: &Target,
+        organization: &str,
+        row: &VerdictRow,
+        text: &Draft,
+    ) -> Result<Posting, Failure> {
+        let repo = &target.repo;
+        let repo_text = repo.full();
+        let item = format!("{}#{}", repo_text.to_ascii_lowercase(), row.number);
+        let gate = || (self.ports.gate)();
+        let token = self.ports.app.token_for::<Failure>(
+            organization,
+            repo,
+            Duration::ZERO,
+            || {
+                self.ports
+                    .keys
+                    .jwt(&target.project, &item, &repo_text, "write")
+            },
+            gate,
+        )?;
+        let login = (self.ports.login)(target).ok_or(Failure::Refused("no_app"))?;
+        let settings = self.settings(&target.project);
+        let publisher = VerdictPublisher {
+            store: &self.store,
+            app: &self.ports.app,
+            token: &token,
+            reads: self.ports.reads.as_ref(),
+            organization,
+            login: &login,
+            repo,
+            verdict: row,
+            settings: &settings,
+            now: self.now(),
+            gate: &gate,
+        };
+        let comment = publisher.comment_verdict(text)?;
+        let status = match text.status.as_deref() {
+            Some(name) => self.move_status(&publisher, repo, row.number, name, text.duplicate)?,
+            None => None,
+        };
+        Ok(Posting {
+            base: row.posting.base.clone(),
+            state: POSTED.into(),
+            comment_url: comment.url,
+            status,
+            changed_ms: self.now(),
+            ..Default::default()
+        })
+    }
+
+    fn move_status(
+        &self,
+        publisher: &VerdictPublisher<'_>,
+        repo: &Repo,
+        number: u64,
+        name: &str,
+        duplicate: Option<u64>,
+    ) -> Result<Option<String>, Failure> {
+        let key = repo.full().to_ascii_lowercase();
+        let now = self.now();
+        let cached = lock(&self.statuses)
+            .get(&key)
+            .filter(|(at, _)| now.saturating_sub(*at) < STATUS_MS)
+            .map(|(_, list)| list.clone());
+        let reads = self.ports.reads.as_ref();
+        let current = reads
+            .issue_status(repo, number, cached.is_none())
+            .map_err(github_failure)?;
+        let statuses = match cached {
+            Some(list) => list,
+            None => {
+                lock(&self.statuses).insert(key, (now, current.statuses.clone()));
+                current.statuses.clone()
+            }
+        };
+        let Some(to) = statuses.iter().find(|s| s.matches(name)) else {
+            return Ok(Some(t::bots::verify_unavailable().to_string()));
+        };
+        if !current.open || rank(current.category.as_deref()) >= rank(Some(&to.category)) {
+            return Ok(current.name);
+        }
+        let duplicate_id = match duplicate {
+            Some(other) => Some(
+                reads
+                    .issue_status(repo, other, false)
+                    .map_err(github_failure)?
+                    .id,
+            ),
+            None => None,
+        };
+        publisher.set_status(Move {
+            issue_id: &current.id,
+            status_id: &to.id,
+            duplicate_id: duplicate_id.as_deref(),
+            name,
+        })?;
+        Ok(Some(to.name.clone()))
+    }
+
+    fn card_item(&self, row: &VerdictRow, card: &Card) -> Item {
+        let number = row.number.to_string();
+        let close = row.outcome == Outcome::NoFit.as_str();
+        let title = if close {
+            t::bots::verify_close_title(&row.repo, &number)
+        } else {
+            t::bots::verify_post_title(&row.repo, &number)
+        };
+        let status = match card.draft.status.as_deref() {
+            Some(name) => t::bots::verify_move(name),
+            None => t::bots::verify_unchanged().to_string(),
+        };
+        let send = if close {
+            t::bots::verify_close()
+        } else {
+            t::bots::verify_send()
+        };
+        Item {
+            id: card.id.clone(),
+            kind: Kind::Consent,
+            title,
+            detail: format!("{}\n\n{status}", card.draft.body),
+            created_ms: row.posting.changed_ms,
+            expires_ms: Some(card.expires_ms),
+            actions: vec![
+                Action {
+                    id: ActionId::Send,
+                    label: send.to_string(),
+                    primary: true,
+                },
+                Action {
+                    id: ActionId::Discard,
+                    label: t::bots::verify_skip().to_string(),
+                    primary: false,
+                },
+            ],
+            state: State::Open,
+            open: Some(json!({
+                "url": format!("https://github.com/{}/issues/{}", row.repo, row.number),
+                "edit": {"op": "bots.verdict.edit", "repo": row.repo, "number": row.number},
+            })),
+            ..Default::default()
+        }
+    }
+
+    fn raise_card(&self, row: &VerdictRow) {
+        let Some(card) = row.posting.card.as_ref() else {
+            return;
+        };
+        let answer = CardAnswer {
+            poster: self.me.clone(),
+            repo: row.repo.clone(),
+            number: row.number,
+            id: card.id.clone(),
+        };
+        (self.ports.raise)(self.card_item(row, card), Some(Arc::new(answer)));
+    }
+
+    pub fn restore(&self) {
+        self.expire();
+        for row in self.store.verdict_cards().unwrap_or_default() {
+            if row.posting.state == CARD {
+                self.raise_card(&row);
+            }
+        }
+    }
+
+    pub fn expire(&self) {
+        let now = self.now();
+        for row in self.store.verdict_cards().unwrap_or_default() {
+            let old = row
+                .posting
+                .card
+                .as_ref()
+                .is_some_and(|c| c.expires_ms <= now);
+            if row.posting.state == CARD && old {
+                let mut after = row.posting.clone();
+                after.state = SKIPPED.into();
+                after.reason = Some("expired".into());
+                after.changed_ms = now;
+                let _ = self.store.change_post(&row, &after);
+            }
+        }
+    }
+
+    fn current(&self, repo: &str, number: u64, id: &str) -> Option<VerdictRow> {
+        self.store.verdict(repo, number).ok().flatten().filter(|r| {
+            r.posting.state == CARD && r.posting.card.as_ref().is_some_and(|c| c.id == id)
+        })
+    }
+
+    fn target_of(&self, row: &VerdictRow, card: &Card) -> Option<Target> {
+        Some(Target {
+            project: row.project.clone(),
+            repo: Repo::parse(&row.repo).ok()?,
+            root: card.root.clone(),
+        })
+    }
+
+    pub fn answer(&self, repo: &str, number: u64, id: &str, send: bool) -> Option<Posting> {
+        let row = self.current(repo, number, id)?;
+        let card = row.posting.card.clone()?;
+        let now = self.now();
+        if card.expires_ms <= now {
+            self.expire();
+            return None;
+        }
+        let mut after = if send {
+            let target = self.target_of(&row, &card)?;
+            self.send(&target, &row, &card.draft)
+        } else {
+            Posting {
+                state: SKIPPED.into(),
+                changed_ms: now,
+                ..Default::default()
+            }
+        };
+        after.base = row.posting.base.clone();
+        self.store.change_post(&row, &after).ok()?.then_some(after)
+    }
+
+    pub fn edit(&self, repo: &str, number: u64, text: &str) -> Result<Posting, &'static str> {
+        let row = self
+            .store
+            .verdict(repo, number)
+            .ok()
+            .flatten()
+            .ok_or("no_verdict")?;
+        let card = row
+            .posting
+            .card
+            .clone()
+            .filter(|_| row.posting.state == CARD)
+            .ok_or("no_card")?;
+        let redrafted = draft(&row, &card.login, Some(text)).ok_or("bad_text")?;
+        let mut after = row.posting.clone();
+        after.card = Some(Card {
+            draft: redrafted,
+            ..card
+        });
+        after.changed_ms = self.now();
+        if !self.store.change_post(&row, &after).map_err(|_| "store")? {
+            return Err("changed");
+        }
+        let mut shown = row.clone();
+        shown.posting = after.clone();
+        self.raise_card(&shown);
+        Ok(after)
+    }
+
+    pub fn request(&self, target: &Target, number: u64) -> Result<Posting, &'static str> {
+        let row = self
+            .store
+            .verdict(&target.repo.full(), number)
+            .ok()
+            .flatten()
+            .ok_or("no_verdict")?;
+        if row.posting.state == CARD {
+            self.raise_card(&row);
+            return Ok(row.posting);
+        }
+        if row.posting.state != HELD {
+            return Err("not_held");
+        }
+        let login = (self.ports.login)(target).ok_or("no_app")?;
+        let text = draft(&row, &login, None).ok_or("no_draft")?;
+        if self.open_cards(&target.project) >= self.settings(&target.project).cap("cards") as usize
+        {
+            return Err("cards");
+        }
+        let now = self.now();
+        let after = Posting {
+            base: row.posting.base.clone(),
+            state: CARD.into(),
+            card: Some(Card {
+                id: card_id(&row.repo, row.number),
+                organization: project_organization(&self.store, &target.project),
+                root: target.root.clone(),
+                login,
+                draft: text,
+                expires_ms: now + CARD_MS,
+            }),
+            changed_ms: now,
+            ..Default::default()
+        };
+        if !self.store.change_post(&row, &after).map_err(|_| "store")? {
+            return Err("changed");
+        }
+        let mut shown = row;
+        shown.posting = after.clone();
+        self.raise_card(&shown);
+        Ok(after)
+    }
+}
+
+impl AfterVerdict for Poster {
+    fn verdict(&self, target: &Target, before: Option<&VerdictRow>, row: &VerdictRow) {
+        self.expire();
+        let posting = self.planned(target, before, row);
+        let mut stored = row.clone();
+        let Ok(true) = self.store.change_post(row, &posting) else {
+            return;
+        };
+        stored.posting = posting;
+        let fresh = before.is_none_or(|b| b.posting.card != stored.posting.card);
+        if stored.posting.state == CARD && fresh {
+            self.raise_card(&stored);
+        }
+    }
+}
+
+pub struct CardAnswer {
+    poster: Weak<Poster>,
+    repo: String,
+    number: u64,
+    id: String,
+}
+
+impl Responder for CardAnswer {
+    fn answered(&self, _item: &Item, _action: ActionId) -> bool {
+        false
+    }
+
+    fn answered_by(&self, _item: &Item, action: ActionId, by: &str) -> bool {
+        if !MAY_ANSWER.contains(&by) || !matches!(action, ActionId::Send | ActionId::Discard) {
+            return false;
+        }
+        let Some(poster) = self.poster.upgrade() else {
+            return false;
+        };
+        poster
+            .answer(&self.repo, self.number, &self.id, action == ActionId::Send)
+            .is_some()
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_verify_post_tests.rs"]
+mod tests;

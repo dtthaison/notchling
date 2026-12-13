@@ -90,6 +90,8 @@ bots-verify-limit-rechecks = This issue has reached its recheck limit.
 bots-verify-limit-reproductions = No more reproduction attempts today.
 bots-verify-paused = The Verifier paused after three failed posts for { $repo }.
 bots-verify-check-app = Check the GitHub App before resuming.
+# Notification title when the GitHub App lacks permission to write to issues. $repo is owner/repository.
+bots-verify-missing-permission = The GitHub App can't write to issues on { $repo }.
 bots-verify-digest = Issue checks for { $repo }
 # A line of the daily digest. $number is an issue number, $outcome and $post are short descriptions.
 bots-verify-digest-line = #{ $number } · { $outcome } · { $post }

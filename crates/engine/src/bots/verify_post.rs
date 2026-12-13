@@ -44,7 +44,6 @@ pub struct Posting {
 pub struct Card {
     pub id: String,
     pub organization: String,
-    pub app: String,
     pub root: String,
     pub login: String,
     pub draft: Draft,

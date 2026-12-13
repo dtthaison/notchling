@@ -1,0 +1,459 @@
+use super::*;
+use crate::bots_verify::tests::{rig, Rig, NOW_MS, PROJECT, REPO};
+use notchling_engine::bots::publish_ledger::Query;
+use notchling_engine::bots::verify_settings::Post;
+use notchling_engine::github::issues::{ISSUE_STATUS, PLANNING_STATUSES};
+use notchling_engine::github::write::{WriteResponse, WriteTransport};
+use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT};
+use notchling_engine::github::Error;
+use serde_json::Value;
+use std::sync::atomic::Ordering;
+use zeroize::Zeroizing;
+
+const LOGIN: &str = "notchling-agents[bot]";
+const PLANTED: &str = "planted-vault-value-0042";
+
+struct Keyed;
+
+impl Keys for Keyed {
+    fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
+        Ok(Zeroizing::new(FAKE_JWT.to_string()))
+    }
+}
+
+struct Spy {
+    inner: Arc<FakeWrite>,
+    store: Arc<BotStore>,
+    ledger_before_write: Mutex<Vec<bool>>,
+}
+
+impl WriteTransport for Spy {
+    fn send(
+        &self,
+        method: &'static str,
+        path: &str,
+        body: Option<&Value>,
+        bearer: &str,
+    ) -> Result<WriteResponse, Error> {
+        if method == "POST" && (path.ends_with("/comments") || path == "/graphql") {
+            let rows = self
+                .store
+                .publishes(Query {
+                    organization: None,
+                    item: None,
+                    project: Some(PROJECT),
+                    limit: 50,
+                    before: None,
+                })
+                .unwrap();
+            lock(&self.ledger_before_write).push(rows.iter().any(|r| r.state == "intent"));
+        }
+        self.inner.send(method, path, body, bearer)
+    }
+}
+
+type Raised = Arc<Mutex<Vec<(Item, Option<Arc<dyn Responder>>)>>>;
+
+struct PostRig {
+    r: Rig,
+    write: Arc<FakeWrite>,
+    spy: Arc<Spy>,
+    poster: Arc<Poster>,
+    raised: Raised,
+}
+
+fn post_rig(tag: &str, post: Post) -> PostRig {
+    let r = rig(tag);
+    let write = Arc::new(FakeWrite::new(REPO));
+    let spy = Arc::new(Spy {
+        inner: write.clone(),
+        store: r.ops.store.clone(),
+        ledger_before_write: Mutex::new(Vec::new()),
+    });
+    let raised: Raised = Arc::new(Mutex::new(Vec::new()));
+    let poster = poster_on(&r, spy.clone(), raised.clone());
+    let mut settings = r.ops.store.verify_settings(PROJECT).unwrap();
+    settings.post = post;
+    r.ops.store.put_verify_settings(PROJECT, &settings).unwrap();
+    PostRig {
+        r,
+        write,
+        spy,
+        poster,
+        raised,
+    }
+}
+
+fn poster_on(r: &Rig, transport: Arc<dyn WriteTransport>, raised: Raised) -> Arc<Poster> {
+    let seen = r.clock.clone();
+    let poster = Poster::new(
+        r.ops.store.clone(),
+        Ports {
+            app: AppClient::new(transport),
+            keys: Arc::new(Keyed),
+            reads: r.github.clone(),
+            gate: Arc::new(|| Ok(())),
+            login: Arc::new(|_| Some(LOGIN.to_string())),
+            raise: Arc::new(move |item, answer| lock(&raised).push((item, answer))),
+            now: Arc::new(move || seen.load(Ordering::SeqCst)),
+        },
+    );
+    poster.bind_leaks(Arc::new(|_, text| {
+        if text.contains(PLANTED) {
+            vec!["deploy-token".to_string()]
+        } else {
+            Vec::new()
+        }
+    }));
+    r.verifier.set_after(poster.clone());
+    poster
+}
+
+fn verdict(number: u64, outcome: Outcome, trust: Trust, confidence: Confidence) -> VerdictRow {
+    VerdictRow {
+        project: PROJECT.into(),
+        repo: REPO.into(),
+        number,
+        class: "bug".into(),
+        outcome: outcome.as_str().into(),
+        detail: "It matches the goals.".into(),
+        duplicate_of: Some(3),
+        missing: vec!["steps".into()],
+        test: Some(format!("repro_issue_{number}")),
+        issue_hash: "c".repeat(64),
+        trust: Some(trust.as_str().into()),
+        confidence: Some(confidence.as_str().into()),
+        posting: Posting {
+            base: Some("b".repeat(40)),
+            ..Default::default()
+        },
+        ran_on: None,
+        created_ms: NOW_MS,
+    }
+}
+
+fn statuses(nodes: bool) -> String {
+    let mut data = json!({"repository": {"issue": {"id": "I_1", "state": "OPEN", "status": null}}});
+    if nodes {
+        data["repository"]["planningStatuses"] = json!({"nodes": [
+            {"id": "S_backlog", "name": "Backlog", "category": {"key": "backlog"}},
+            {"id": "S_todo", "name": "Todo", "category": {"key": "planned"}},
+            {"id": "S_dup", "name": "Duplicate", "category": {"key": "duplicate"}},
+            {"id": "S_np", "name": "Not planned", "category": {"key": "not_planned"}},
+        ]});
+    }
+    json!({"data": data}).to_string()
+}
+
+impl PostRig {
+    fn no_comments(&self, number: u64) {
+        self.r.github.transport().ok(
+            &format!("repos/octo/hello/issues/{number}/comments"),
+            "[]",
+            None,
+        );
+    }
+
+    fn statuses(&self, nodes: bool) {
+        self.r
+            .github
+            .transport()
+            .ok("graphql", &statuses(nodes), None);
+    }
+
+    fn run(&self, row: &VerdictRow) -> VerdictRow {
+        self.no_comments(row.number);
+        self.r.ops.store.put_verdict(row).unwrap();
+        self.poster.verdict(&self.r.target(), None, row);
+        self.r.stored(row.number).unwrap()
+    }
+
+    fn posted(&self) -> Vec<Value> {
+        self.write.comments()
+    }
+
+    fn card(&self, number: u64) -> (Item, Arc<dyn Responder>) {
+        let id = card_id(REPO, number);
+        let raised = lock(&self.raised);
+        let (item, answer) = raised.iter().rev().find(|(i, _)| i.id == id).unwrap();
+        (item.clone(), answer.clone().unwrap())
+    }
+
+    fn notices(&self) -> Vec<String> {
+        lock(&self.raised)
+            .iter()
+            .filter(|(i, _)| i.kind == Kind::Notice)
+            .map(|(i, _)| i.id.clone())
+            .collect()
+    }
+}
+
+#[test]
+fn a_strangers_confident_reproduction_waits_for_send_and_skip_posts_nothing() {
+    let p = post_rig("post-stranger", Post::Auto);
+    p.statuses(true);
+    let row = p.run(&verdict(
+        5,
+        Outcome::Reproduced,
+        Trust::Stranger,
+        Confidence::High,
+    ));
+    assert_eq!(row.posting.state, CARD);
+    assert!(p.write.acts().is_empty());
+    let (item, answer) = p.card(5);
+    assert!(item
+        .detail
+        .contains("Reproduced on `bbbbbbb` with `repro_issue_5`."));
+    assert!(!answer.answered_by(&item, ActionId::Send, "agent"));
+    assert!(p.write.acts().is_empty());
+    assert!(answer.answered_by(&item, ActionId::Send, "mac"));
+    let posted = p.posted();
+    assert_eq!(posted.len(), 1);
+    let marker = format!("<!-- notchling:verify:5:{}:reproduced -->", "c".repeat(64));
+    assert!(posted[0]["body"].as_str().unwrap().ends_with(&marker));
+    assert_eq!(p.write.statuses()[0]["statusId"], "S_todo");
+    assert_eq!(p.r.stored(5).unwrap().posting.state, POSTED);
+    assert!(!answer.answered_by(&item, ActionId::Send, "mac"));
+    assert_eq!(p.posted().len(), 1);
+    let row = p.run(&verdict(
+        6,
+        Outcome::Fits,
+        Trust::Stranger,
+        Confidence::High,
+    ));
+    assert_eq!(row.posting.state, CARD);
+    let (item, answer) = p.card(6);
+    assert!(answer.answered_by(&item, ActionId::Discard, "phone"));
+    assert_eq!(p.r.stored(6).unwrap().posting.state, SKIPPED);
+    assert_eq!(p.posted().len(), 1);
+}
+
+#[test]
+fn auto_posts_a_collaborators_confident_verdict_with_the_ledger_row_first() {
+    let p = post_rig("post-auto", Post::Auto);
+    p.statuses(true);
+    let row = p.run(&verdict(
+        7,
+        Outcome::Fits,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    assert_eq!(row.posting.state, POSTED, "{:?}", row.posting);
+    assert!(row
+        .posting
+        .comment_url
+        .unwrap()
+        .contains("issues/7#issuecomment-"));
+    assert_eq!(row.posting.status.as_deref(), Some("Todo"));
+    assert_eq!(*lock(&p.spy.ledger_before_write), [true, true]);
+    let low = p.run(&verdict(
+        8,
+        Outcome::Fits,
+        Trust::Collaborator,
+        Confidence::Low,
+    ));
+    assert_eq!(low.posting.state, CARD);
+    let off = post_rig("post-off", Post::Off);
+    let held = off.run(&verdict(
+        9,
+        Outcome::Fits,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    assert_eq!(held.posting.state, HELD);
+    assert!(off.write.calls().is_empty());
+    assert!(off.raised.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_marker_already_on_the_issue_means_no_second_comment_after_a_restart() {
+    let p = post_rig("post-marker", Post::Auto);
+    p.statuses(true);
+    p.write.fail_next("POST", "/issues/11/comments", 500);
+    let row = p.run(&verdict(
+        11,
+        Outcome::NeedsDetails,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    assert_eq!(row.posting.state, FAILED);
+    assert!(p.posted().is_empty());
+    let marker = format!(
+        "<!-- notchling:verify:11:{}:needs_details -->",
+        "c".repeat(64)
+    );
+    let landed = json!([{"id": 77, "user": {"login": LOGIN}, "author_association": "NONE",
+        "created_at": "2026-12-01T10:00:00Z", "body": format!("Thanks.\n{marker}")}]);
+    p.r.github.transport().ok(
+        "repos/octo/hello/issues/11/comments?per_page",
+        &landed.to_string(),
+        None,
+    );
+    let raised: Raised = Arc::new(Mutex::new(Vec::new()));
+    let again = poster_on(&p.r, p.spy.clone(), raised);
+    let stored = p.r.stored(11).unwrap();
+    let text = draft(&stored, LOGIN, None).unwrap();
+    let posting = again.send(&p.r.target(), &stored, &text);
+    assert_eq!(posting.state, POSTED);
+    assert!(posting.comment_url.unwrap().ends_with("#issuecomment-77"));
+    assert!(p.posted().is_empty());
+}
+
+#[test]
+fn a_planted_vault_value_in_a_slot_blocks_the_post_and_raises_the_leak_item() {
+    let p = post_rig("post-leak", Post::Auto);
+    let mut row = verdict(12, Outcome::Fits, Trust::Collaborator, Confidence::High);
+    row.detail = format!("Fits @someone https://evil.test #123 {PLANTED}");
+    let row = p.run(&row);
+    assert_eq!(row.posting.state, HELD);
+    assert_eq!(row.posting.reason.as_deref(), Some("secret_in_body"));
+    assert!(p.write.calls().is_empty());
+    assert!(p
+        .notices()
+        .iter()
+        .any(|id| id.starts_with("bot-secret-leak:verifier:deploy-token")));
+    let mut clean = verdict(13, Outcome::Fits, Trust::Collaborator, Confidence::High);
+    clean.detail = "Fits @someone https://evil.test #123 well".into();
+    p.statuses(true);
+    p.run(&clean);
+    let body = p.posted()[0]["body"].as_str().unwrap().to_string();
+    assert!(body.starts_with("This fits the project's goals: Fits well."));
+    assert!(!body.contains("@someone") && !body.contains("evil.test") && !body.contains("#123"));
+}
+
+#[test]
+fn set_status_uses_the_cached_id_and_a_repository_without_status_makes_no_call() {
+    let p = post_rig("post-status", Post::Auto);
+    p.r.github.transport().ok("graphql", &statuses(true), None);
+    p.r.github.transport().ok("graphql", &statuses(false), None);
+    p.run(&verdict(
+        14,
+        Outcome::Fits,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    p.run(&verdict(
+        15,
+        Outcome::Fits,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    let asked: Vec<&str> =
+        p.r.github
+            .transport()
+            .graphql_requests()
+            .iter()
+            .map(|g| g.query)
+            .collect();
+    assert_eq!(asked, [PLANNING_STATUSES, ISSUE_STATUS]);
+    let moves = p.write.statuses();
+    assert_eq!(moves.len(), 2);
+    assert!(moves.iter().all(|m| m["statusId"] == "S_todo"));
+    let bare = post_rig("post-no-status", Post::Auto);
+    bare.statuses(false);
+    let row = bare.run(&verdict(
+        16,
+        Outcome::Fits,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    assert_eq!(row.posting.state, POSTED);
+    assert_eq!(
+        row.posting.status.as_deref(),
+        Some(t::bots::verify_unavailable())
+    );
+    assert!(bare.write.statuses().is_empty());
+}
+
+#[test]
+fn the_twenty_first_comment_of_a_day_is_held_with_one_notice() {
+    let p = post_rig("post-caps", Post::Auto);
+    p.statuses(true);
+    let mut settings = p.r.ops.store.verify_settings(PROJECT).unwrap();
+    settings.caps.insert("comments".into(), 20);
+    p.r.ops
+        .store
+        .put_verify_settings(PROJECT, &settings)
+        .unwrap();
+    for n in 100..120 {
+        let row = p.run(&verdict(
+            n,
+            Outcome::NeedsDetails,
+            Trust::Collaborator,
+            Confidence::High,
+        ));
+        assert_eq!(row.posting.state, POSTED, "{n}");
+    }
+    for n in 120..122 {
+        let row = p.run(&verdict(
+            n,
+            Outcome::NeedsDetails,
+            Trust::Collaborator,
+            Confidence::High,
+        ));
+        assert_eq!(row.posting.state, HELD);
+        assert_eq!(row.posting.reason.as_deref(), Some("comments"));
+    }
+    assert_eq!(p.posted().len(), 20);
+    let mut notices = p.notices();
+    notices.dedup();
+    assert_eq!(notices.len(), 1);
+}
+
+#[test]
+fn missing_issues_write_holds_the_post_with_one_permission_notice() {
+    let p = post_rig("post-permission", Post::Auto);
+    p.write.fail_next("POST", "/issues/30/comments", 403);
+    let row = p.run(&verdict(
+        30,
+        Outcome::NeedsDetails,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    assert_eq!(row.posting.state, HELD);
+    assert_eq!(row.posting.reason.as_deref(), Some("missing_permission"));
+    assert!(p.notices().iter().any(|id| id.ends_with(":permission")));
+}
+
+#[test]
+fn the_no_fit_card_closes_as_not_planned_and_a_same_outcome_recheck_posts_nothing() {
+    let p = post_rig("post-no-fit", Post::Auto);
+    p.statuses(true);
+    let row = p.run(&verdict(
+        40,
+        Outcome::NoFit,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    assert_eq!(row.posting.state, CARD);
+    let (item, answer) = p.card(40);
+    assert_eq!(item.actions[0].label, t::bots::verify_close());
+    assert!(answer.answered_by(&item, ActionId::Send, "mac"));
+    assert_eq!(p.write.statuses()[0]["statusId"], "S_np");
+    let before = p.r.stored(40).unwrap();
+    let mut again = verdict(40, Outcome::NoFit, Trust::Collaborator, Confidence::High);
+    again.issue_hash = "d".repeat(64);
+    p.r.ops.store.put_verdict(&again).unwrap();
+    p.poster.verdict(&p.r.target(), Some(&before), &again);
+    assert_eq!(p.r.stored(40).unwrap().posting.state, POSTED);
+    assert_eq!(p.posted().len(), 1);
+}
+
+#[test]
+fn a_card_left_seven_days_ends_as_skipped_and_an_edit_stays_in_the_slot() {
+    let p = post_rig("post-expiry", Post::Ask);
+    p.run(&verdict(
+        50,
+        Outcome::Fits,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    let edited = p.poster.edit(REPO, 50, "Small and on goal @x").unwrap();
+    let body = &edited.card.unwrap().draft.body;
+    assert!(body.starts_with("This fits the project's goals: Small and on goal."));
+    p.r.clock.fetch_add(CARD_MS + 1, Ordering::SeqCst);
+    p.poster.expire();
+    let row = p.r.stored(50).unwrap();
+    assert_eq!(row.posting.state, SKIPPED);
+    assert_eq!(row.posting.reason.as_deref(), Some("expired"));
+}
