@@ -41,8 +41,16 @@ pub(super) enum Who<'a> {
     Host,
 }
 
+pub struct PendingGrant {
+    span: AllowFor,
+    machine: Option<String>,
+    asking: Vec<VaultEntry>,
+}
+
+#[derive(Default)]
 pub struct Released {
     pub values: Vec<(VaultEntry, GrantValue)>,
+    pub grant: std::sync::Mutex<Option<PendingGrant>>,
     pub asked: bool,
     pub by: Option<Answerer>,
     pub device: Option<String>,
@@ -146,9 +154,14 @@ impl VaultOps {
             let e = ApiError::new(ErrorCode::Forbidden, why);
             return Err((e, SecretResult::Cancelled));
         }
-        if let Some(span) = grant {
-            self.keep_grant(who, &asking, span)?;
-        }
+        trail.grant = grant.map(|span| PendingGrant {
+            span,
+            machine: match who {
+                Who::Machine(machine) => Some(machine.to_lowercase()),
+                Who::Caller(_) | Who::Grant(_) | Who::Host => None,
+            },
+            asking,
+        });
         Ok(pairs)
     }
 
@@ -166,38 +179,36 @@ impl VaultOps {
             .is_some_and(|(until, revision)| *until > now && *revision == entry.revision())
     }
 
-    fn keep_grant(
-        &self,
-        who: &Who<'_>,
-        asking: &[VaultEntry],
-        span: AllowFor,
-    ) -> Result<(), (ApiError, SecretResult)> {
-        let until = now_secs().saturating_add(span.secs());
-        if let Who::Machine(machine) = who {
+    pub(super) fn keep_grant(&self, grant: Option<PendingGrant>) {
+        let Some(grant) = grant else {
+            return;
+        };
+        let until = now_secs().saturating_add(grant.span.secs());
+        if let Some(machine) = &grant.machine {
             let mut grants = self.admin_grants();
-            for entry in asking {
-                grants.insert(
-                    (entry.id(), machine.to_lowercase()),
-                    (until, entry.revision()),
-                );
+            for entry in &grant.asking {
+                grants.insert((entry.id(), machine.clone()), (until, entry.revision()));
             }
-            return Ok(());
+            return;
         }
-        let shown: BTreeMap<String, String> =
-            asking.iter().map(|e| (e.id(), e.revision())).collect();
-        let kept = self
-            .store
-            .allow_until(&shown, until)
-            .map_err(|e| (failed(e.to_string()), SecretResult::Failed))?;
-        if !kept {
-            return Err((drifted(), SecretResult::Cancelled));
+        let shown: BTreeMap<String, String> = grant
+            .asking
+            .iter()
+            .map(|e| (e.id(), e.revision()))
+            .collect();
+        if self.store.allow_until(&shown, until).ok() != Some(true) {
+            return;
         }
-        let names: Vec<&str> = asking.iter().map(|e| e.name.as_str()).collect();
+        let names: Vec<&str> = grant.asking.iter().map(|e| e.name.as_str()).collect();
         self.publish_changed(&names, false);
         for name in &names {
             self.note_entry(name, EntryAction::AskFirstOff);
         }
-        Ok(())
+    }
+
+    pub(super) fn forget_admin_grants(&self, name: &str) {
+        let id = name.to_lowercase();
+        self.admin_grants().retain(|(entry, _), _| *entry != id);
     }
 
     pub fn release(
@@ -227,6 +238,7 @@ impl VaultOps {
                 }
                 Ok(Released {
                     values,
+                    grant: std::sync::Mutex::new(trail.grant.take()),
                     asked: trail.approval == Approval::Asked,
                     by: trail.by,
                     device: trail.device,
@@ -312,6 +324,7 @@ impl VaultOps {
                     if record && !self.note_used(&trail, SecretResult::Given, true) {
                         return Err(failed("The use could not be recorded.".to_string()));
                     }
+                    self.keep_grant(trail.grant.take());
                     Ok(zeroize::Zeroizing::new(std::mem::take(&mut value.secret)))
                 }
                 None => Err(failed("The key has no value saved.".to_string())),
@@ -370,7 +383,16 @@ impl VaultOps {
         trail.by = released.by.or(Some(Answerer::NoOne));
         trail.device = released.device.clone();
         trail.waited_ms = released.waited_ms;
-        self.note_used(&trail, SecretResult::Given, true)
+        if !self.note_used(&trail, SecretResult::Given, true) {
+            return false;
+        }
+        let grant = released
+            .grant
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        self.keep_grant(grant);
+        true
     }
 }
 

@@ -245,3 +245,105 @@ fn always_allow_for_a_machine_does_not_let_agents_use_the_secret() {
     s.room.follows.store(false, Ordering::SeqCst);
     assert!(user.join().unwrap().is_err());
 }
+
+#[test]
+fn always_allow_is_not_kept_when_the_use_cannot_be_recorded() {
+    let s = setup("review-always-unrecorded", true);
+    seed(&s, true);
+    let (user, event) = pending(&s, |ops| {
+        ops.call(&agent(), ops::VAULT_USE, &use_args(&["gh"], "printenv"))
+    });
+    s.sink.fail_commits(true);
+    answer(&s, &event, "always", Some("1d")).unwrap();
+    assert!(user.join().unwrap().is_err());
+    let gh = s.ops.store.entry("gh").unwrap().unwrap();
+    assert!(!gh.allowed_at(now_secs()));
+}
+
+#[test]
+fn always_allow_for_a_worker_is_kept_only_once_its_release_is_recorded() {
+    let s = setup("review-always-worker", true);
+    seed(&s, true);
+    let who = ReleaseFor {
+        node_name: "worker".into(),
+        job: "j-1".into(),
+        command: "make".into(),
+        folder: "/w".into(),
+    };
+    let asking = who.clone();
+    let (user, event) = pending(&s, move |ops| {
+        ops.release(&asking, &["gh".to_string()], &|| Ok(()))
+    });
+    answer(&s, &event, "always", Some("1d")).unwrap();
+    let got = user.join().unwrap().unwrap();
+    let allowed = || {
+        s.ops
+            .store
+            .entry("gh")
+            .unwrap()
+            .unwrap()
+            .allowed_at(now_secs())
+    };
+    assert!(!allowed());
+    s.sink.fail_commits(true);
+    assert!(!s.ops.note_released(&who, "gh", &got));
+    assert!(!allowed());
+    s.sink.fail_commits(false);
+    assert!(s.ops.note_released(&who, "gh", &got));
+    assert!(allowed());
+}
+
+fn save_reg(s: &Setup) {
+    save(
+        s,
+        json!({"name": "reg", "kind": "login", "ask": true}),
+        json!({"username": "fake-user", "secret": PASSWORD}),
+        "reg",
+    );
+}
+
+fn admin_asks(s: &Setup, admin: &Value) -> Result<Value, ApiError> {
+    let sent = admin.clone();
+    let (user, event) = pending(s, move |ops| ops.call(&app(), ops::VAULT_ADMIN, &sent));
+    answer(s, &event, "always", Some("8h")).unwrap();
+    user.join().unwrap()
+}
+
+#[test]
+fn a_machine_grant_is_not_kept_when_the_use_cannot_be_recorded() {
+    let s = setup("review-admin-unkept", true);
+    seed(&s, false);
+    let admin = json!({"name": "reg", "machine": "m2"});
+    save_reg(&s);
+    s.sink.fail_commits(true);
+    assert!(admin_asks(&s, &admin).is_err());
+    assert!(s.ops.admin_grants().is_empty());
+    s.sink.fail_commits(false);
+    assert_eq!(admin_asks(&s, &admin).unwrap()["secret"], PASSWORD);
+    assert_eq!(s.ops.admin_grants().len(), 1);
+}
+
+#[test]
+fn removing_an_item_drops_its_machine_grants() {
+    let s = setup("review-admin-removed", true);
+    seed(&s, false);
+    let admin = json!({"name": "reg", "machine": "m2"});
+    save_reg(&s);
+    assert_eq!(admin_asks(&s, &admin).unwrap()["secret"], PASSWORD);
+    assert_eq!(s.ops.admin_grants().len(), 1);
+    s.ops
+        .call(&app(), ops::VAULT_REMOVE, &json!({"name": "reg"}))
+        .unwrap();
+    assert!(s.ops.admin_grants().is_empty());
+    s.ops
+        .call(
+            &app(),
+            ops::VAULT_SAVE,
+            &json!({
+                "entry": {"name": "reg", "kind": "login", "ask": true},
+                "value": {"username": "fake-user", "secret": PASSWORD},
+            }),
+        )
+        .unwrap();
+    assert_eq!(admin_asks(&s, &admin).unwrap()["secret"], PASSWORD);
+}

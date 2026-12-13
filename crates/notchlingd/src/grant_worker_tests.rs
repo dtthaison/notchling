@@ -399,6 +399,7 @@ impl Vault for Marker {
             by: None,
             device: None,
             waited_ms: None,
+            ..Default::default()
         })
     }
 }

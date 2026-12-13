@@ -149,6 +149,7 @@ impl Vault for Fake {
                 by: None,
                 device: None,
                 waited_ms: None,
+                ..Default::default()
             }
         });
         if let Some(hook) = self.with(|i| i.after_read.take()) {

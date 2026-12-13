@@ -131,6 +131,7 @@ impl Vault for Fake {
             by: None,
             device: None,
             waited_ms: None,
+            ..Default::default()
         })
     }
 }

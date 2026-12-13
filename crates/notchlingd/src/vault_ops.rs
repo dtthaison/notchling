@@ -345,6 +345,7 @@ impl VaultOps {
                 if !self.note_used(&trail, SecretResult::Given, true) {
                     return Err(failed(LOG_DOWN));
                 }
+                self.keep_grant(trail.grant.take());
                 let (env, hide) = list::environment(&pairs);
                 drop(pairs);
                 let switch = self.switch.clone();
@@ -379,7 +380,10 @@ impl VaultOps {
             (&mut trail, &always),
         );
         match released {
-            Ok(pairs) if self.note_used(&trail, SecretResult::Given, true) => Ok(pairs),
+            Ok(pairs) if self.note_used(&trail, SecretResult::Given, true) => {
+                self.keep_grant(trail.grant.take());
+                Ok(pairs)
+            }
             Ok(_) => Err(failed(LOG_DOWN)),
             Err((e, result)) => {
                 if !trail.names.is_empty() {
@@ -455,7 +459,9 @@ impl VaultOps {
                 if !self.note_used(&trail, result, secret.is_ok()) {
                     return Err(failed(LOG_DOWN));
                 }
-                Ok(json!({"secret": secret?}))
+                let secret = secret?;
+                self.keep_grant(trail.grant.take());
+                Ok(json!({"secret": secret}))
             }
             Err((e, result)) => {
                 if !trail.names.is_empty() {
@@ -595,6 +601,7 @@ impl VaultOps {
     fn remove(&self, args: &Value) -> Result<Value, ApiError> {
         let name = text(args, "name", MAX_SHORT)?
             .ok_or_else(|| ApiError::bad_request("vault.remove takes {name}"))?;
+        self.forget_admin_grants(&name);
         let removed = self
             .store
             .remove(&name)
