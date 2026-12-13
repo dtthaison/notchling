@@ -235,6 +235,10 @@ impl Drop for Temp {
 struct Keyed;
 
 impl Keys for Keyed {
+    fn check_upload(&self, _: &[&[u8]]) -> Result<(), KeyFailure> {
+        Ok(())
+    }
+
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, KeyFailure> {
         Ok(Zeroizing::new(FAKE_JWT.to_string()))
     }
@@ -394,5 +398,121 @@ fn with_a_switch_off_from_the_start_nothing_reaches_github() {
         b.proposer.open(Some("hello-app"), &repo, &new_edit()),
         Err(Failure::Github("vault_off"))
     );
+    assert!(b.github.repo_calls().is_empty());
+}
+
+fn tree(files: &[pull_tree::TreeFile]) -> TreePull<'_> {
+    TreePull {
+        branch: "agent/checks-rust-cargo-deny",
+        parent: "0123456789abcdef0123456789abcdef01234567",
+        title: "Checks",
+        body: "Upgrade",
+        files,
+    }
+}
+
+fn blob(bytes: &[u8]) -> pull_tree::TreeFile {
+    pull_tree::TreeFile {
+        path: "config".into(),
+        mode: "100644".into(),
+        bytes: Some(bytes.to_vec()),
+    }
+}
+
+#[test]
+fn an_upgrade_requests_its_own_key_even_after_a_config_proposal() {
+    #[derive(Default)]
+    struct Record(Mutex<Vec<(String, String)>>);
+    impl Keys for Record {
+        fn check_upload(&self, _: &[&[u8]]) -> Result<(), KeyFailure> {
+            Ok(())
+        }
+
+        fn jwt(
+            &self,
+            _: &str,
+            item: &str,
+            _: &str,
+            action: &str,
+        ) -> Result<Zeroizing<String>, KeyFailure> {
+            self.0.lock().unwrap().push((item.into(), action.into()));
+            Ok(Zeroizing::new(FAKE_JWT.into()))
+        }
+    }
+    let mut b = bot(usize::MAX, "bots");
+    let record = Arc::new(Record::default());
+    b.proposer.keys = record.clone();
+    let repo = Repo::parse("octo/hello").unwrap();
+    b.proposer
+        .open(Some("hello-app"), &repo, &new_edit())
+        .unwrap();
+    let _ = b
+        .proposer
+        .open_tree(Some("hello-app"), &repo, &tree(&[blob(b"safe")]));
+    assert_eq!(
+        *record.0.lock().unwrap(),
+        vec![
+            ("delivery-config".into(), "propose".into()),
+            ("agent/checks-rust-cargo-deny".into(), "upgrade".into())
+        ]
+    );
+}
+
+#[test]
+fn tree_upload_refuses_vault_bytes_before_a_key_request_or_any_github_write() {
+    use notchling_engine::vault::{list::VaultIndex, KeychainError, VaultKeychain, VaultStore};
+    struct Item(bool);
+    impl VaultKeychain for Item {
+        fn read(&self) -> Result<Option<Vec<u8>>, KeychainError> {
+            if self.0 {
+                return Err(KeychainError::Denied);
+            }
+            Ok(Some(
+                serde_json::to_vec(&json!({"sample":{"secret":"fixture-marker"}})).unwrap(),
+            ))
+        }
+        fn write(&self, _: &[u8]) -> Result<(), KeychainError> {
+            panic!()
+        }
+    }
+    for (denied, reason) in [(false, "secret_in_change"), (true, "vault_unavailable")] {
+        let mut b = bot(usize::MAX, "bots");
+        let dir = Temp::new();
+        let vault = crate::vault_ops::VaultOps::new(
+            b.vault.clone(),
+            VaultStore::new(VaultIndex::in_data(dir.path()), Box::new(Item(denied))),
+            Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+        );
+        b.proposer.keys = Arc::new(crate::bots_publish::VaultKeys::new(
+            Arc::new(vault),
+            Arc::new(|_| None),
+        ));
+        let files = [blob(b"safe"), blob(b"\xfffixture-marker\0")];
+        let failure = b
+            .proposer
+            .open_tree(
+                Some("hello-app"),
+                &Repo::parse("octo/hello").unwrap(),
+                &tree(&files),
+            )
+            .unwrap_err();
+        assert_eq!(failure.reason(), reason);
+        assert!(b.github.repo_calls().is_empty());
+    }
+}
+
+#[test]
+fn tree_upload_refuses_the_installation_token_in_a_blob() {
+    let b = bot(usize::MAX, "bots");
+    let files = [blob(FAKE_TOKEN.as_bytes())];
+    let failure = b
+        .proposer
+        .open_tree(
+            Some("hello-app"),
+            &Repo::parse("octo/hello").unwrap(),
+            &tree(&files),
+        )
+        .unwrap_err();
+    assert_eq!(failure.reason(), "secret_in_change");
     assert!(b.github.repo_calls().is_empty());
 }
