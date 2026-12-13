@@ -216,6 +216,10 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot secret share <bot> <entry> --connector notion|gmail [--days <n>] [--machine <m>] [--org <organization>] [--json] [--socket <path>]` | `bots.secret.share.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot secret revoke <bot> [<entry>] [--machine <m>] [--org <organization>] [--json] [--socket <path>]` | `bots.secret.revoke` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot secret request <bot> <name> --connector notion|gmail [--org <organization>] [--json] [--socket <path>]` | `bots.secret.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot channel list [<bot>] [--org <organization>] [--json] [--socket <path>]` | `bots.channels` (agent) | none | 0 1 2 3 4 |
+| `notchling bot channel add telegram <bot> --token-entry <entry> [--org <organization>] [--json] [--socket <path>]` | `bots.channel.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot channel pair <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.channel.pair.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot channel remove <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.channel.remove` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot gateway` | `bots.connector.tools` (agent), `bots.connector.call` (agent) | none | 0 1 2 3 4 |
 | `notchling bot secret uses <entry> [--json] [--socket <path>]` | `vault.uses` (agent) | none | 0 1 2 3 4 |
 | `notchling github app [--org <organization>] [--json] [--socket <path>]` | `github.app.get` (agent) | none | 0 1 2 3 4 |
@@ -325,6 +329,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `bots.memory.undo` | Undo a bot's memory change | The owner decides a bot's soul, memory and resume. |
 | `bots.action.decide` | Answer a bot's action card | The owner decides a bot's soul, memory and resume. |
 | `bots.secret.share` | Let a bot use a secret | Values never reach an agent. |
+| `bots.channel.add` | Connect a bot to Telegram | Values never reach an agent. |
+| `bots.channel.pair` | Pair a Telegram account | Values never reach an agent. |
 | `github.app.create` | Create the organization's GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `github.app.create.paste` | Finish creating the GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `github.app.link` | Use an existing GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
