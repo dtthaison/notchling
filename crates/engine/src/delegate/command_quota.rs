@@ -149,11 +149,13 @@ pub(super) fn run(
                         attempts.push(id.clone());
                     }
                     let moved_from = moving.take();
+                    let seat = prepared.choice.seat.take();
                     if let Some(id) = account_id.as_deref().filter(|_| prepared.choice.private) {
                         let out = private_seat::run_private(
                             &options,
                             deps,
                             id,
+                            seat,
                             deadline,
                             &mut restart,
                             err,

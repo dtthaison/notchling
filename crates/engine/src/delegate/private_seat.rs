@@ -17,6 +17,7 @@ pub(super) struct Choice {
     pub private: bool,
     pub no_room: bool,
     pub skipped: Vec<(String, String)>,
+    pub seat: Option<File>,
 }
 
 pub(super) fn select(options: &Options, deps: &Deps, prepared: &mut Prepared, deadline: Instant) {
@@ -53,20 +54,33 @@ pub(super) fn select(options: &Options, deps: &Deps, prepared: &mut Prepared, de
     if active_ok {
         return;
     }
-    let busy = |row: &PoolAccount| {
-        !row.active
-            && deps
-                .quota
-                .as_ref()
-                .and_then(|s| seat_dir(&s.dir, tool, &row.id))
-                .is_some_and(|dir| {
-                    matches!(try_gate(&dir, tool, true), Err(TryLockError::WouldBlock))
-                })
+    let mut locked: Vec<String> = Vec::new();
+    let best = loop {
+        let free: Vec<PoolAccount> = rows
+            .iter()
+            .filter(|row| !locked.contains(&row.id))
+            .cloned()
+            .collect();
+        let Some(best) = pool::rank(tool, model, &free, None, room, now).best else {
+            break pool::rank(tool, model, &rows, None, room, now).best;
+        };
+        if best.active {
+            break Some(best);
+        }
+        let gate = deps
+            .quota
+            .as_ref()
+            .and_then(|s| seat_dir(&s.dir, tool, &best.id))
+            .map(|dir| try_gate(&dir, tool, true));
+        match gate {
+            Some(Err(TryLockError::WouldBlock)) => locked.push(best.id.clone()),
+            Some(Ok(seat)) => {
+                prepared.choice.seat = Some(seat);
+                break Some(best);
+            }
+            _ => break Some(best),
+        }
     };
-    let free: Vec<PoolAccount> = rows.iter().filter(|row| !busy(row)).cloned().collect();
-    let best = pool::rank(tool, model, &free, None, room, now)
-        .best
-        .or_else(|| pool::rank(tool, model, &rows, None, room, now).best);
     let Some(best) = best else {
         prepared.choice.no_room = true;
         prepared.account = None;
@@ -120,6 +134,7 @@ pub(super) fn run_private(
     options: &Options,
     deps: &Deps,
     account: &str,
+    seat: Option<File>,
     deadline: Instant,
     restart: &mut Option<Options>,
     err: &mut dyn std::io::Write,
@@ -145,7 +160,7 @@ pub(super) fn run_private(
     else {
         return failure();
     };
-    let Some(_guard) = take(options.tool, &dir, deps, deadline) else {
+    let Some(_guard) = seat.or_else(|| take(options.tool, &dir, deps, deadline)) else {
         return failure();
     };
     if options.tool == Tool::Agy {
