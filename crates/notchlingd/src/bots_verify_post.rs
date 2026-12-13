@@ -40,6 +40,7 @@ pub const FAILED: &str = "failed";
 pub type Gate = Arc<dyn Fn() -> Result<(), Failure> + Send + Sync>;
 pub type Leaks = Arc<dyn Fn(&str, &str) -> Vec<String> + Send + Sync>;
 pub type Raise = Arc<dyn Fn(Item, Option<Arc<dyn Responder>>) + Send + Sync>;
+pub type Withdraw = Arc<dyn Fn(&str) + Send + Sync>;
 pub type Login = Arc<dyn Fn(&Target) -> Option<String> + Send + Sync>;
 pub type Now = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -50,6 +51,7 @@ pub struct Ports {
     pub gate: Gate,
     pub login: Login,
     pub raise: Raise,
+    pub withdraw: Withdraw,
     pub now: Now,
 }
 
@@ -268,14 +270,15 @@ impl Poster {
         let _busy = lock(&self.busy);
         let now = self.now();
         let organization = project_organization(&self.store, &target.project);
-        if let Some(leaks) = self.leaks.get() {
-            let found = leaks(&organization, &text.body);
-            if !found.is_empty() {
-                for entry in found {
-                    (self.ports.raise)(leak_item(BOT, &entry, CONNECTOR, now), None);
-                }
-                return held("secret_in_body", now);
+        let Some(leaks) = self.leaks.get() else {
+            return held("no_leak_check", now);
+        };
+        let found = leaks(&organization, &text.body);
+        if !found.is_empty() {
+            for entry in found {
+                (self.ports.raise)(leak_item(BOT, &entry, CONNECTOR, now), None);
             }
+            return held("secret_in_body", now);
         }
         match self.write(target, &organization, row, text) {
             Ok(posting) => posting,
@@ -338,13 +341,23 @@ impl Poster {
             gate: &gate,
         };
         let comment = publisher.comment_verdict(text)?;
-        let status = match text.status.as_deref() {
-            Some(name) => self.move_status(&publisher, repo, row.number, name, text.duplicate)?,
-            None => None,
+        let moved = match text.status.as_deref() {
+            Some(name) => self.move_status(&publisher, repo, row.number, name, text.duplicate),
+            None => Ok(None),
+        };
+        let (status, reason) = match moved {
+            Ok(status) => (status, None),
+            Err(failure) => {
+                if limit_word(failure.reason()).is_some() {
+                    self.tell_limit(target, failure.reason());
+                }
+                (None, Some(format!("status_{}", failure.reason())))
+            }
         };
         Ok(Posting {
             base: row.posting.base.clone(),
             state: POSTED.into(),
+            reason,
             comment_url: comment.url,
             status,
             changed_ms: self.now(),
@@ -455,6 +468,7 @@ impl Poster {
             repo: row.repo.clone(),
             number: row.number,
             id: card.id.clone(),
+            note: Mutex::new(None),
         };
         (self.ports.raise)(self.card_item(row, card), Some(Arc::new(answer)));
     }
@@ -510,7 +524,11 @@ impl Poster {
         }
         let mut after = if send {
             let target = self.target_of(&row, &card)?;
-            self.send(&target, &row, &card.draft)
+            let sent = self.send(&target, &row, &card.draft);
+            if sent.state == FAILED {
+                return Some(sent);
+            }
+            sent
         } else {
             Posting {
                 state: SKIPPED.into(),
@@ -637,6 +655,12 @@ impl AfterVerdict for Poster {
         if stored.posting.state == CARD && fresh {
             self.raise_card(&stored);
         }
+        let stale = before
+            .filter(|b| b.posting.state == CARD && stored.posting.state != CARD)
+            .and_then(|b| b.posting.card.as_ref());
+        if let Some(card) = stale {
+            (self.ports.withdraw)(&card.id);
+        }
         self.digest(&row.project, &row.repo);
     }
 }
@@ -646,6 +670,7 @@ pub struct CardAnswer {
     repo: String,
     number: u64,
     id: String,
+    note: Mutex<Option<String>>,
 }
 
 impl Responder for CardAnswer {
@@ -654,15 +679,31 @@ impl Responder for CardAnswer {
     }
 
     fn answered_by(&self, _item: &Item, action: ActionId, by: &str) -> bool {
+        *lock(&self.note) = None;
         if !MAY_ANSWER.contains(&by) || !matches!(action, ActionId::Send | ActionId::Discard) {
             return false;
         }
         let Some(poster) = self.poster.upgrade() else {
             return false;
         };
-        poster
-            .answer(&self.repo, self.number, &self.id, action == ActionId::Send)
-            .is_some()
+        let Some(after) =
+            poster.answer(&self.repo, self.number, &self.id, action == ActionId::Send)
+        else {
+            return false;
+        };
+        if after.state == FAILED {
+            let word = match after.reason.as_deref() {
+                Some("switch_off" | "vault_off") => t::bots::verify_not_sent_off(),
+                _ => t::bots::verify_not_sent(),
+            };
+            *lock(&self.note) = Some(word.to_string());
+            return false;
+        }
+        true
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        lock(&self.note).clone()
     }
 }
 

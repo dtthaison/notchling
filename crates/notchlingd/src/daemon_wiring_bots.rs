@@ -289,6 +289,7 @@ fn verify_poster(
     let home = layout.home();
     let (bots, vault) = (wired.switches.bots.clone(), wired.switches.vault.clone());
     let inbox = wired.inbox.clone();
+    let withdraw = wired.inbox.clone();
     let poster = Poster::new(
         store.clone(),
         Ports {
@@ -306,6 +307,7 @@ fn verify_poster(
             raise: Arc::new(move |item, answer| {
                 inbox.raise(item, answer);
             }),
+            withdraw: Arc::new(move |id| withdraw.withdraw(id)),
             now: Arc::new(crate::acting_ops::now_ms),
         },
     );

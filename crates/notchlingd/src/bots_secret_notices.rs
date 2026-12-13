@@ -86,7 +86,7 @@ impl Broker {
     }
 
     pub fn leaks_in(&self, organization: &str, bot: &str, text: &str) -> Vec<String> {
-        self.masks_for(organization, bot)
+        self.masks_of_every_entry(organization, bot)
             .mask(text)
             .hits
             .into_iter()
@@ -108,3 +108,7 @@ impl Broker {
         ending.len()
     }
 }
+
+#[cfg(test)]
+#[path = "bots_secret_notices_tests.rs"]
+mod tests;

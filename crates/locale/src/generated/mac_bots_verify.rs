@@ -149,143 +149,155 @@ pub mod words {
             VERIFY_NO_VERDICTS.get()
         }
 
-        pub const VERIFY_OUTCOME_DUPLICATE: Text = Text(53839, 27);
+        pub const VERIFY_NOT_SENT: Text = Text(53839, 27);
+
+        pub fn verify_not_sent() -> &'static str {
+            VERIFY_NOT_SENT.get()
+        }
+
+        pub const VERIFY_NOT_SENT_OFF: Text = Text(53839, 28);
+
+        pub fn verify_not_sent_off() -> &'static str {
+            VERIFY_NOT_SENT_OFF.get()
+        }
+
+        pub const VERIFY_OUTCOME_DUPLICATE: Text = Text(53839, 29);
 
         pub fn verify_outcome_duplicate() -> &'static str {
             VERIFY_OUTCOME_DUPLICATE.get()
         }
 
-        pub const VERIFY_OUTCOME_FAILED: Text = Text(53839, 28);
+        pub const VERIFY_OUTCOME_FAILED: Text = Text(53839, 30);
 
         pub fn verify_outcome_failed() -> &'static str {
             VERIFY_OUTCOME_FAILED.get()
         }
 
-        pub const VERIFY_OUTCOME_FITS: Text = Text(53839, 29);
+        pub const VERIFY_OUTCOME_FITS: Text = Text(53839, 31);
 
         pub fn verify_outcome_fits() -> &'static str {
             VERIFY_OUTCOME_FITS.get()
         }
 
-        pub const VERIFY_OUTCOME_NEEDS_DETAILS: Text = Text(53839, 30);
+        pub const VERIFY_OUTCOME_NEEDS_DETAILS: Text = Text(53839, 32);
 
         pub fn verify_outcome_needs_details() -> &'static str {
             VERIFY_OUTCOME_NEEDS_DETAILS.get()
         }
 
-        pub const VERIFY_OUTCOME_NEEDS_MAINTAINER: Text = Text(53839, 31);
+        pub const VERIFY_OUTCOME_NEEDS_MAINTAINER: Text = Text(53839, 33);
 
         pub fn verify_outcome_needs_maintainer() -> &'static str {
             VERIFY_OUTCOME_NEEDS_MAINTAINER.get()
         }
 
-        pub const VERIFY_OUTCOME_NO_FIT: Text = Text(53839, 32);
+        pub const VERIFY_OUTCOME_NO_FIT: Text = Text(53839, 34);
 
         pub fn verify_outcome_no_fit() -> &'static str {
             VERIFY_OUTCOME_NO_FIT.get()
         }
 
-        pub const VERIFY_OUTCOME_NOT_REPRODUCED: Text = Text(53839, 33);
+        pub const VERIFY_OUTCOME_NOT_REPRODUCED: Text = Text(53839, 35);
 
         pub fn verify_outcome_not_reproduced() -> &'static str {
             VERIFY_OUTCOME_NOT_REPRODUCED.get()
         }
 
-        pub const VERIFY_OUTCOME_OTHER: Text = Text(53839, 34);
+        pub const VERIFY_OUTCOME_OTHER: Text = Text(53839, 36);
 
         pub fn verify_outcome_other() -> &'static str {
             VERIFY_OUTCOME_OTHER.get()
         }
 
-        pub const VERIFY_OUTCOME_REPRODUCED: Text = Text(53839, 35);
+        pub const VERIFY_OUTCOME_REPRODUCED: Text = Text(53839, 37);
 
         pub fn verify_outcome_reproduced() -> &'static str {
             VERIFY_OUTCOME_REPRODUCED.get()
         }
 
-        pub const VERIFY_OUTCOME_UNVERIFIED: Text = Text(53839, 36);
+        pub const VERIFY_OUTCOME_UNVERIFIED: Text = Text(53839, 38);
 
         pub fn verify_outcome_unverified() -> &'static str {
             VERIFY_OUTCOME_UNVERIFIED.get()
         }
 
         pub fn verify_paused(repo: &str) -> String {
-            crate::format(Text(53839, 37), &[Arg::Str(repo)])
+            crate::format(Text(53839, 39), &[Arg::Str(repo)])
         }
 
         pub fn verify_post_title(repo: &str, number: &str) -> String {
-            crate::format(Text(53839, 38), &[Arg::Str(repo), Arg::Str(number)])
+            crate::format(Text(53839, 40), &[Arg::Str(repo), Arg::Str(number)])
         }
 
-        pub const VERIFY_POSTED: Text = Text(53839, 39);
+        pub const VERIFY_POSTED: Text = Text(53839, 41);
 
         pub fn verify_posted() -> &'static str {
             VERIFY_POSTED.get()
         }
 
-        pub const VERIFY_PREVIEW: Text = Text(53839, 40);
+        pub const VERIFY_PREVIEW: Text = Text(53839, 42);
 
         pub fn verify_preview() -> &'static str {
             VERIFY_PREVIEW.get()
         }
 
         pub fn verify_ran_on(machine: &str) -> String {
-            crate::format(Text(53839, 41), &[Arg::Str(machine)])
+            crate::format(Text(53839, 43), &[Arg::Str(machine)])
         }
 
-        pub const VERIFY_RAN_ON_MAC: Text = Text(53839, 42);
+        pub const VERIFY_RAN_ON_MAC: Text = Text(53839, 44);
 
         pub fn verify_ran_on_mac() -> &'static str {
             VERIFY_RAN_ON_MAC.get()
         }
 
         pub fn verify_ran_on_mac_offline(machine: &str) -> String {
-            crate::format(Text(53839, 43), &[Arg::Str(machine)])
+            crate::format(Text(53839, 45), &[Arg::Str(machine)])
         }
 
-        pub const VERIFY_REPORTER_COLLABORATOR: Text = Text(53839, 44);
+        pub const VERIFY_REPORTER_COLLABORATOR: Text = Text(53839, 46);
 
         pub fn verify_reporter_collaborator() -> &'static str {
             VERIFY_REPORTER_COLLABORATOR.get()
         }
 
-        pub const VERIFY_REPORTER_STRANGER: Text = Text(53839, 45);
+        pub const VERIFY_REPORTER_STRANGER: Text = Text(53839, 47);
 
         pub fn verify_reporter_stranger() -> &'static str {
             VERIFY_REPORTER_STRANGER.get()
         }
 
-        pub const VERIFY_SEND: Text = Text(53839, 46);
+        pub const VERIFY_SEND: Text = Text(53839, 48);
 
         pub fn verify_send() -> &'static str {
             VERIFY_SEND.get()
         }
 
-        pub const VERIFY_SKIP: Text = Text(53839, 47);
+        pub const VERIFY_SKIP: Text = Text(53839, 49);
 
         pub fn verify_skip() -> &'static str {
             VERIFY_SKIP.get()
         }
 
-        pub const VERIFY_UNAVAILABLE: Text = Text(53839, 48);
+        pub const VERIFY_UNAVAILABLE: Text = Text(53839, 50);
 
         pub fn verify_unavailable() -> &'static str {
             VERIFY_UNAVAILABLE.get()
         }
 
-        pub const VERIFY_UNCHANGED: Text = Text(53839, 49);
+        pub const VERIFY_UNCHANGED: Text = Text(53839, 51);
 
         pub fn verify_unchanged() -> &'static str {
             VERIFY_UNCHANGED.get()
         }
 
-        pub const VERIFY_VERDICTS: Text = Text(53839, 50);
+        pub const VERIFY_VERDICTS: Text = Text(53839, 52);
 
         pub fn verify_verdicts() -> &'static str {
             VERIFY_VERDICTS.get()
         }
 
-        pub const VERIFY_WAITING: Text = Text(53839, 51);
+        pub const VERIFY_WAITING: Text = Text(53839, 53);
 
         pub fn verify_waiting() -> &'static str {
             VERIFY_WAITING.get()
@@ -323,6 +335,8 @@ pub(super) const MODULE: Module = Module {
         "bots-verify-missing-permission",
         "bots-verify-move",
         "bots-verify-no-verdicts",
+        "bots-verify-not-sent",
+        "bots-verify-not-sent-off",
         "bots-verify-outcome-duplicate",
         "bots-verify-outcome-failed",
         "bots-verify-outcome-fits",
@@ -378,6 +392,8 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("The GitHub App can't write to issues on "), Part::Str(0), Part::Lit(".")]),
             Body::Parts(&[Part::Lit("Set Status to "), Part::Str(0)]),
             Body::Plain("No issue checked yet"),
+            Body::Plain("Not sent. GitHub didn't take it; press Send again."),
+            Body::Plain("Not sent. Turn on Bots and the Vault, then press Send again."),
             Body::Plain("Duplicate"),
             Body::Plain("Check failed"),
             Body::Plain("Fits the goals"),

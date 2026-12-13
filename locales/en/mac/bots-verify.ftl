@@ -77,6 +77,10 @@ bots-verify-edit = Edit
 bots-verify-preview = Preview
 bots-verify-skip = Skip
 bots-verify-evidence = Edit the evidence for this comment
+# Note on an approval card when Send failed and the card stays open.
+bots-verify-not-sent = Not sent. GitHub didn't take it; press Send again.
+# Note on an approval card when Send failed because a switch is off.
+bots-verify-not-sent-off = Not sent. Turn on Bots and the Vault, then press Send again.
 bots-verify-expired = Skipped
 bots-verify-posted = Posted
 bots-verify-held = Held

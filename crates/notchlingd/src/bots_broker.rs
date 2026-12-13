@@ -22,6 +22,9 @@ pub const MCP_VERSION: &str = "2025-06-18";
 
 pub trait SecretSource: Send + Sync {
     fn value(&self, entry: &str) -> Option<String>;
+    fn names(&self) -> Vec<String> {
+        Vec::new()
+    }
     fn exists(&self, entry: &str) -> bool {
         self.value(entry).map(wipe_string).is_some()
     }
@@ -44,6 +47,19 @@ impl SecretSource for VaultSource {
         let store = self.0.store();
         let found = store.entry(entry).ok()??;
         store.value(&found).ok()?.map(|v| v.secret)
+    }
+
+    fn names(&self) -> Vec<String> {
+        if !self.0.is_on() {
+            return Vec::new();
+        }
+        self.0
+            .store()
+            .entries()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| e.name)
+            .collect()
     }
 
     fn exists(&self, entry: &str) -> bool {
@@ -327,15 +343,27 @@ impl Broker {
         masks
     }
 
-    pub(crate) fn masks_for(&self, organization: &str, bot: &str) -> MaskSet {
+    fn entries_for(&self, organization: &str, bot: &str) -> BTreeSet<String> {
         let book = self.read_book();
-        let entries: BTreeSet<String> = book
-            .rules
+        book.rules
             .iter()
             .filter(|r| r.organization == organization && r.bot == bot)
             .map(|r| r.entry.clone())
             .chain(book.owned_by(organization, bot))
-            .collect();
+            .collect()
+    }
+
+    pub(crate) fn masks_for(&self, organization: &str, bot: &str) -> MaskSet {
+        self.masks_of(self.entries_for(organization, bot))
+    }
+
+    pub(crate) fn masks_of_every_entry(&self, organization: &str, bot: &str) -> MaskSet {
+        let mut entries = self.entries_for(organization, bot);
+        entries.extend(self.source.names());
+        self.masks_of(entries)
+    }
+
+    fn masks_of(&self, entries: BTreeSet<String>) -> MaskSet {
         let values: Vec<(String, String)> = entries
             .into_iter()
             .filter_map(|e| self.source.value(&e).map(|v| (e, v)))

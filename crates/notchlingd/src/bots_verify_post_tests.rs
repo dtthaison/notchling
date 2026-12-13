@@ -53,6 +53,7 @@ impl WriteTransport for Spy {
 }
 
 type Raised = Arc<Mutex<Vec<(Item, Option<Arc<dyn Responder>>)>>>;
+type Withdrawn = Arc<Mutex<Vec<String>>>;
 
 struct PostRig {
     r: Rig,
@@ -60,9 +61,14 @@ struct PostRig {
     spy: Arc<Spy>,
     poster: Arc<Poster>,
     raised: Raised,
+    withdrawn: Withdrawn,
 }
 
 fn post_rig(tag: &str, post: Post) -> PostRig {
+    post_rig_gated(tag, post, Arc::new(|| Ok(())))
+}
+
+fn post_rig_gated(tag: &str, post: Post, gate: Gate) -> PostRig {
     let r = rig(tag);
     let write = Arc::new(FakeWrite::new(REPO));
     let spy = Arc::new(Spy {
@@ -71,7 +77,8 @@ fn post_rig(tag: &str, post: Post) -> PostRig {
         ledger_before_write: Mutex::new(Vec::new()),
     });
     let raised: Raised = Arc::new(Mutex::new(Vec::new()));
-    let poster = poster_on(&r, spy.clone(), raised.clone());
+    let withdrawn: Withdrawn = Arc::new(Mutex::new(Vec::new()));
+    let poster = poster_with(&r, spy.clone(), raised.clone(), withdrawn.clone(), gate);
     let mut settings = r.ops.store.verify_settings(PROJECT).unwrap();
     settings.post = post;
     r.ops.store.put_verify_settings(PROJECT, &settings).unwrap();
@@ -81,23 +88,45 @@ fn post_rig(tag: &str, post: Post) -> PostRig {
         spy,
         poster,
         raised,
+        withdrawn,
     }
 }
 
-fn poster_on(r: &Rig, transport: Arc<dyn WriteTransport>, raised: Raised) -> Arc<Poster> {
+fn unbound_poster(
+    r: &Rig,
+    transport: Arc<dyn WriteTransport>,
+    raised: Raised,
+    withdrawn: Withdrawn,
+    gate: Gate,
+) -> Arc<Poster> {
     let seen = r.clock.clone();
-    let poster = Poster::new(
+    Poster::new(
         r.ops.store.clone(),
         Ports {
             app: AppClient::new(transport),
             keys: Arc::new(Keyed),
             reads: r.github.clone(),
-            gate: Arc::new(|| Ok(())),
+            gate,
             login: Arc::new(|_| Some(LOGIN.to_string())),
             raise: Arc::new(move |item, answer| lock(&raised).push((item, answer))),
+            withdraw: Arc::new(move |id| lock(&withdrawn).push(id.to_string())),
             now: Arc::new(move || seen.load(Ordering::SeqCst)),
         },
-    );
+    )
+}
+
+fn poster_on(r: &Rig, transport: Arc<dyn WriteTransport>, raised: Raised) -> Arc<Poster> {
+    poster_with(r, transport, raised, Arc::default(), Arc::new(|| Ok(())))
+}
+
+fn poster_with(
+    r: &Rig,
+    transport: Arc<dyn WriteTransport>,
+    raised: Raised,
+    withdrawn: Withdrawn,
+    gate: Gate,
+) -> Arc<Poster> {
+    let poster = unbound_poster(r, transport, raised, withdrawn, gate);
     poster.bind_leaks(Arc::new(|_, text| {
         if text.contains(PLANTED) {
             vec!["deploy-token".to_string()]
@@ -524,3 +553,6 @@ fn an_agent_asks_for_a_held_verdict_and_reads_what_was_posted_but_cannot_answer_
     let again = call(ops::BOTS_VERDICT_SEND_REQUEST, json!({"number": 60}));
     assert!(again.is_err());
 }
+
+#[path = "bots_verify_post_review_tests.rs"]
+mod review;
