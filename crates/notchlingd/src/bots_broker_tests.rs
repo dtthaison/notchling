@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 pub(crate) const TOKEN: &str = "ntn_PLANTED_7f3a9c21d4e8b6";
 const GMAIL_TOKEN: &str = "ya29_PLANTED_gmail_55aa";
 
-const FAKE: &str = r#"#!/bin/sh
+pub(crate) const FAKE: &str = r#"#!/bin/sh
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
   [ -z "$id" ] && continue
@@ -29,8 +29,8 @@ while IFS= read -r line; do
 done
 "#;
 
-struct Fake {
-    script: PathBuf,
+pub(crate) struct Fake {
+    pub(crate) script: PathBuf,
 }
 
 impl Launcher for Fake {

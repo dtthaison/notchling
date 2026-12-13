@@ -96,6 +96,7 @@ pub struct Page {
     pub journal: Vec<String>,
     pub media: MediaShelf,
     pub thumbs: BTreeMap<String, Vec<u8>>,
+    pub approvals: super::action_cards::Approvals,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -553,6 +554,9 @@ pub fn fetch_with(
         skills: skills(&get(skills_request(&bot))?),
         journal: journal(&get(journal_request(&bot, None))?),
         media: shelf,
+        approvals: read(&super::action_cards::actions_request(&bot))
+            .map(|v| super::action_cards::approvals(&v))
+            .unwrap_or_default(),
         bot,
     };
     Ok((list, Some(page)))

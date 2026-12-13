@@ -684,6 +684,15 @@ pub fn open_chat_settings(cx: &mut App) {
     }
 }
 
+pub fn open_chat_bot_actions(cx: &mut App) {
+    open_chat(cx);
+    if let Some(handle) = chat_window(cx) {
+        handle
+            .update(cx, |view, _, cx| view.show_bot_actions(cx))
+            .ok();
+    }
+}
+
 pub fn open_chat_settings_agents(cx: &mut App) {
     open_chat(cx);
     if let Some(handle) = chat_window(cx) {

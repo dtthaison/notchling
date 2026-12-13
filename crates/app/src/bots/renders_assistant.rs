@@ -151,6 +151,19 @@ pub fn shown(name: &str) -> Option<Shown> {
     let bot = list.bots[0].clone();
     let page = Page {
         bot,
+        approvals: super::action_cards::approvals(&json!({"actions": [
+            {"id": "a1", "tool": "gmail.send", "class": "send", "state": "pending",
+             "initiator": "owner", "target": "landlord@example.com", "chat": "c1",
+             "plan": "Answer the landlord with the heater quote.", "tainted": true,
+             "payload": {"kind": "mail", "to": ["landlord@example.com"], "cc": [],
+                         "subject": "Heater repair", "body": "Hello, the quote is attached. Can they come on Tuesday?"}},
+            {"id": "a2", "tool": "notion.rows", "class": "send", "state": "draft",
+             "initiator": "routine", "why": "unwatched", "target": "notion:tasks", "judged": true,
+             "verdict": {"issues": 1}, "plan": "Add the three due items.",
+             "payload": {"kind": "table", "columns": ["Task", "Due"],
+                         "rows": [["Pay rent", "Dec 15"], ["Book dentist", "Dec 18"], ["Renew passport", "Jan 9"]]}},
+        ], "grants": [{"id": "g1", "tool": "gmail.send", "class": "send",
+            "target": "*@workflow.example", "until": 1_800_000_000_000_i64}]})),
         thumbs: Default::default(),
         media: super::assistant::media(&json!({"items": [
             {"id": "m2", "kind": "image", "name": "heater-quote.png", "size": 840_000,
