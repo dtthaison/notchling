@@ -195,6 +195,7 @@ pub fn eval_verdict(verdict: &str) -> &'static str {
         "keep" => t::settings::checks_evals_keep(),
         "drop" => t::settings::checks_evals_drop(),
         "toolable" => t::settings::checks_evals_toolable(),
+        "harmful" => t::settings::checks_evals_harmful(),
         _ => t::settings::checks_evals_unclear(),
     }
 }
@@ -240,7 +241,8 @@ pub fn eval_line(run: &Value) -> (String, Dot) {
     let dot = match verdict {
         "keep" => Dot::Good,
         "toolable" => Dot::Partial,
-        "drop" => Dot::Missing,
+        "drop" => Dot::Muted,
+        "harmful" => Dot::Missing,
         _ => Dot::Muted,
     };
     (parts.join(" · "), dot)
