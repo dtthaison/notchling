@@ -29,6 +29,21 @@ pub struct BotRow {
     pub soul_version: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonalKey {
+    pub organization: String,
+    pub bot: String,
+}
+
+impl BotRow {
+    pub fn key(&self) -> PersonalKey {
+        PersonalKey {
+            organization: self.organization.clone(),
+            bot: self.bot.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Broken {
     pub bot: String,
@@ -534,9 +549,24 @@ pub fn fetch_with(
     read: &dyn Fn(&Request) -> Result<Value, String>,
     had: &BTreeMap<String, Vec<u8>>,
 ) -> Result<(Personal, Option<Page>), String> {
+    fetch_selected(read, had, None)
+}
+
+pub fn fetch_selected(
+    read: &dyn Fn(&Request) -> Result<Value, String>,
+    had: &BTreeMap<String, Vec<u8>>,
+    selected: Option<&PersonalKey>,
+) -> Result<(Personal, Option<Page>), String> {
     let get = |r: Request| read(&r).map_err(|e| format!("{}: {e}", r.op));
     let list = personal(&get(list_request())?);
-    let Some(bot) = assistant(&list).cloned() else {
+    let picked = match selected {
+        None => assistant(&list),
+        Some(key) => list
+            .bots
+            .iter()
+            .find(|b| b.bot == key.bot && b.organization == key.organization),
+    };
+    let Some(bot) = picked.cloned() else {
         return Ok((list, None));
     };
     let said = get(turns_request(&bot))?;
