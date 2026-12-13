@@ -327,7 +327,7 @@ impl Broker {
         masks
     }
 
-    fn masks_for(&self, organization: &str, bot: &str) -> MaskSet {
+    pub(crate) fn masks_for(&self, organization: &str, bot: &str) -> MaskSet {
         let book = self.read_book();
         let entries: BTreeSet<String> = book
             .rules

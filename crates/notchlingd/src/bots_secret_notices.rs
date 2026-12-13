@@ -85,6 +85,14 @@ impl Broker {
         }
     }
 
+    pub fn leaks_in(&self, organization: &str, bot: &str, text: &str) -> Vec<String> {
+        self.masks_for(organization, bot)
+            .mask(text)
+            .hits
+            .into_iter()
+            .collect()
+    }
+
     pub fn tell_ending(&self) -> usize {
         let Some(sink) = self.notices.get() else {
             return 0;

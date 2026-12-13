@@ -1,12 +1,13 @@
 use crate::bots_ops::{bad, refuse, store_error, text_of, BotsOps};
 use crate::bots_reviews::shown;
+use crate::bots_verify::post::Poster;
 use crate::bots_verify::{Refusal, Verifier};
 use crate::op_group::OpGroup;
 use notchling_engine::bots::verdict_state::VerdictRow;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 const VERIFY_USAGE: &str = "bots.verify takes {\"number\": number, \"project\": text?}";
 const VERDICTS_USAGE: &str = "bots.verdicts takes {\"project\": text?, \"limit\": number?}";
@@ -19,11 +20,20 @@ const TEST_SHOWN: usize = 120;
 pub struct VerifyOps {
     verifier: Arc<Verifier>,
     bots: Arc<BotsOps>,
+    poster: OnceLock<Arc<Poster>>,
 }
 
 impl VerifyOps {
     pub fn new(verifier: Arc<Verifier>, bots: Arc<BotsOps>) -> Arc<VerifyOps> {
-        Arc::new(VerifyOps { verifier, bots })
+        Arc::new(VerifyOps {
+            verifier,
+            bots,
+            poster: OnceLock::new(),
+        })
+    }
+
+    pub fn bind_poster(&self, poster: Arc<Poster>) {
+        let _ = self.poster.set(poster);
     }
 
     fn verify(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -131,9 +141,10 @@ fn row_json(row: &VerdictRow) -> Value {
         "reporter": row.trust,
         "confidence": row.confidence,
         "ranOn": row.ran_on,
-        "post": Value::Null,
-        "commentUrl": Value::Null,
-        "status": Value::Null,
+        "post": (!row.posting.state.is_empty()).then_some(&row.posting.state),
+        "postReason": row.posting.reason,
+        "commentUrl": row.posting.comment_url,
+        "status": row.posting.status,
     })
 }
 
@@ -158,6 +169,9 @@ impl OpGroup for VerifyOps {
             ops::BOTS_VERIFY_SETTINGS_GET => Some(OpSpec::AGENT_READ),
             ops::BOTS_VERIFY_SETTINGS_REQUEST => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_VERIFY_SETTINGS_APPLY => Some(OpSpec::APP),
+            ops::BOTS_POSTS | ops::BOTS_ISSUE_STATUS_GET => Some(OpSpec::AGENT_READ),
+            ops::BOTS_VERDICT_SEND_REQUEST => Some(OpSpec::AGENT_ACTS),
+            ops::BOTS_VERDICT_EDIT => Some(OpSpec::APP),
             _ => None,
         }
     }
@@ -169,6 +183,10 @@ impl OpGroup for VerifyOps {
             ops::BOTS_VERIFY_SETTINGS_GET => self.settings(caller, args),
             ops::BOTS_VERIFY_SETTINGS_REQUEST => self.settings_request(caller, args),
             ops::BOTS_VERIFY_SETTINGS_APPLY => self.settings_apply(caller, args),
+            ops::BOTS_POSTS => self.posts(caller, args),
+            ops::BOTS_ISSUE_STATUS_GET => self.issue_status(caller, args),
+            ops::BOTS_VERDICT_SEND_REQUEST => self.send_request(caller, args),
+            ops::BOTS_VERDICT_EDIT => self.edit(caller, args),
             _ => Err(ApiError::bad_request("Unknown op.")),
         }
     }
@@ -176,6 +194,9 @@ impl OpGroup for VerifyOps {
 
 #[path = "bots_verify_settings_ops.rs"]
 mod settings_change;
+
+#[path = "bots_verify_posts_ops.rs"]
+mod posts;
 
 #[cfg(test)]
 #[path = "bots_verify_ops_tests.rs"]

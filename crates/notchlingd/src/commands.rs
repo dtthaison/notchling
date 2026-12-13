@@ -658,6 +658,8 @@ const VERDICT: &str =
 
 const VERIFY_SETTINGS: &str =
     "Posting more, reproducing elsewhere or trusting more reporters widens what the Verifier does: the user says yes on a card.";
+const VERIFY_POST: &str =
+    "A Verifier comment speaks as the user's App on GitHub: the user words and sends it.";
 const BOT: &str = "The owner decides a bot's soul, memory and resume.";
 const GITHUB_APP: &str =
     "The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app.";
@@ -727,6 +729,11 @@ pub const USER_ONLY: &[UserOnly] = &[
         "bots.verify.settings.apply",
         "Apply a wider Verifier settings change after a card's yes",
         VERIFY_SETTINGS,
+    ),
+    only(
+        "bots.verdict.edit",
+        "Edit what a Verifier card will post",
+        VERIFY_POST,
     ),
 ];
 
@@ -870,6 +877,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_setup::ROWS.iter())
         .chain(crate::commands_bots::ROWS.iter())
         .chain(crate::commands_bots::secrets::ROWS.iter())
+        .chain(crate::commands_bots::verify::ROWS.iter())
         .chain(crate::commands_github::ROWS.iter())
         .chain(crate::delivery_cli::commands::ROWS.iter())
         .chain(crate::commands_checks::ROWS.iter())
