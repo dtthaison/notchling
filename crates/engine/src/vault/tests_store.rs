@@ -611,3 +611,24 @@ fn an_entry_written_before_the_counter_loads_and_saves() {
     let text = temp.text().unwrap();
     assert!(text.contains("\"rev\": 1"), "{text}");
 }
+
+#[test]
+fn publish_scan_checks_each_blob_including_binary_data_and_escaped_values() {
+    let (_temp, item, store) = store("publish");
+    store
+        .save(
+            &VaultEntry::new("sample", Kind::Token),
+            Some(value("fixture\"marker")),
+            None,
+            "t",
+        )
+        .unwrap();
+    assert!(!store.contains_secret(&[b"fixture", b"\"marker"]).unwrap());
+    assert!(store
+        .contains_secret(&[b"plain", b"\xfffixture\"marker\0"])
+        .unwrap());
+    assert!(store.contains_secret(&[br#"fixture\"marker"#]).unwrap());
+    store.forget();
+    *item.fail_reads.lock().unwrap() = Some(KeychainError::Denied);
+    assert!(store.contains_secret(&[b"plain"]).is_err());
+}
