@@ -78,6 +78,21 @@ fn turns_that_stayed_in_the_private_home_are_told_apart_and_said() {
     put(&shared, "one four", 10);
     assert!(!copied_back(&private, &shared, ID));
     assert_eq!(read(&shared), "one four", "the newer copy is kept");
+    put(&shared, "one twO", 10);
+    assert!(
+        !copied_back(&private, &shared, ID),
+        "the same length, other turns"
+    );
+    let long = "a".repeat(70_000);
+    put(&private, &long, 30);
+    put(&shared, &format!("{}b", &long[1..]), 10);
+    assert!(
+        !copied_back(&private, &shared, ID),
+        "a difference past the first 64 KB"
+    );
+    put(&shared, &long, 10);
+    assert!(copied_back(&private, &shared, ID));
+    put(&private, "one two", 30);
     put(&shared, "one two", 10);
     fs::File::options()
         .write(true)

@@ -84,7 +84,7 @@ if [ -f turns ]; then
     mkdir -p "$CODEX_HOME/sessions/2026/12/12"
     echo own > "$CODEX_HOME/sessions/2026/12/12/rollout-2026-12-12T01-02-03-019e-s1.jsonl"
     echo '{"type":"thread.started","thread_id":"019e-s1"}'
-    (sleep 3 >/dev/null 2>&1 &)
+    (n=0; while [ ! -e release ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done) >/dev/null 2>&1 &
 fi
 if [ -f renew ]; then
     cp renew "$CODEX_HOME/auth.json"
@@ -207,9 +207,12 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
 
     #[test]
     fn turns_a_newer_shared_copy_lacks_are_said_and_a_child_left_behind_keeps_the_seat() {
+        use crate::providers::AccountProvider;
         use std::time::{Duration, Instant, SystemTime};
-        let (rig, _, _) = setup(100.0);
+        let (rig, flow, keychain) = setup(100.0);
         fs::write(rig.folder.join("turns"), b"").unwrap();
+        let renewed = testkit::login_for("fixture", "other", "ws", 9e9, "renewed");
+        fs::write(rig.folder.join("renew"), &renewed).unwrap();
         let shared = rig
             .deps
             .codex_home
@@ -235,11 +238,24 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
             ),
             "the child the run left behind holds the seat"
         );
+        assert!(
+            fs::read(dir.join("auth.json")).unwrap() == renewed,
+            "finish leaves the login the child still uses"
+        );
+        assert!(keychain.get(SERVICE, "other:ws").unwrap() == STANDARD.encode(&renewed));
+        let store = flow.store.lock().unwrap();
+        let store = store.as_ref().unwrap();
+        assert!(store.switch_to("other:ws").unwrap_err().is_busy());
+        store.sync(true);
+        assert!(dir.join("auth.json").is_file(), "held: nothing is swept");
+        fs::write(rig.folder.join("release"), b"").unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
         while try_gate(&dir, Tool::Codex, true).is_err() {
             assert!(Instant::now() < deadline, "the seat never came free");
             std::thread::sleep(Duration::from_millis(50));
         }
+        store.sync(true);
+        assert!(!dir.join("auth.json").exists() && !dir.join("login.id").exists());
     }
 
     #[test]
