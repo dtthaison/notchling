@@ -402,9 +402,6 @@ phone-bots-actions-empty = Nothing waits for you.
 # Button: send this one action now.
 phone-bots-action-allow-once = Allow Once
 
-# Button: allow this kind of action to this target for the rest of this chat (one day).
-phone-bots-action-allow-chat = Allow in This Chat
-
 # Button: change the text of the action before it goes.
 phone-bots-action-edit = Change Text
 
