@@ -38,6 +38,12 @@ pub struct ProjectGate {
     pub headless: bool,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub feedback: BTreeSet<TurnTool>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub warm: bool,
+}
+
+fn is_false(on: &bool) -> bool {
+    !*on
 }
 
 fn default_retries() -> u32 {
@@ -52,6 +58,7 @@ impl Default for ProjectGate {
             on_timeout: OnTimeout::Pass,
             headless: false,
             feedback: BTreeSet::new(),
+            warm: false,
         }
     }
 }
@@ -126,6 +133,7 @@ fn is_plain(gate: &ProjectGate) -> bool {
         && gate.on_timeout == plain.on_timeout
         && gate.headless == plain.headless
         && gate.feedback.is_empty()
+        && !gate.warm
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

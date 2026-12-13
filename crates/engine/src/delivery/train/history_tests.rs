@@ -42,11 +42,12 @@ fn an_ejected_pull_request_waits_afresh_when_it_comes_back() {
     let tmp = TempDir::new("train-history-eject");
     let data = tmp.path("data");
     note_ready(&data, "octo/hello", &[(7, NOW - 900)]).expect("ready");
-    ejected(&data, "octo/hello", NOW, 7, "failed unit twice").expect("ejected");
+    ejected(&data, "octo/hello", NOW, 7, "abc", "failed unit twice").expect("ejected");
     let back = landed(&data, "octo/hello", NOW + 5, &[7], "ccc").expect("landed");
     assert!(back.waited.is_empty());
     let events = load(&data, None).expect("load");
     assert_eq!(events[0].kind, Kind::Ejected);
+    assert_eq!(events[0].sha.as_deref(), Some("abc"));
     assert_eq!(events[0].reason.as_deref(), Some("failed unit twice"));
 }
 
@@ -72,7 +73,7 @@ fn the_log_is_bounded_and_keeps_the_newest() {
     let tmp = TempDir::new("train-history-bound");
     let data = tmp.path("data");
     for n in 0..(KEEP as u64 + 25) {
-        ejected(&data, "octo/hello", NOW + n, n + 1, "no").expect("ejected");
+        ejected(&data, "octo/hello", NOW + n, n + 1, "abc", "no").expect("ejected");
     }
     let events = load(&data, None).expect("load");
     assert_eq!(events.len(), KEEP);
@@ -83,8 +84,8 @@ fn the_log_is_bounded_and_keeps_the_newest() {
 fn projects_are_read_apart() {
     let tmp = TempDir::new("train-history-apart");
     let data = tmp.path("data");
-    ejected(&data, "octo/one", NOW, 1, "a").expect("one");
-    ejected(&data, "octo/two", NOW, 2, "b").expect("two");
+    ejected(&data, "octo/one", NOW, 1, "abc", "a").expect("one");
+    ejected(&data, "octo/two", NOW, 2, "def", "b").expect("two");
     let two = load(&data, Some("octo/two")).expect("load");
     assert_eq!(two.len(), 1);
     assert_eq!(two[0].prs, vec![2]);

@@ -10,6 +10,7 @@ use notchling_engine::checks::gate::{
 };
 use notchling_engine::checks::runner::RunResult;
 use notchling_engine::checks::saved::SavedStore;
+use notchling_engine::checks::warm::WarmStore;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_local_api::{topics, ApiError, Caller, ClientKind, ErrorCode};
 use notchling_locale as t;
@@ -17,6 +18,10 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+
+#[path = "checks_saved.rs"]
+pub(crate) mod saved;
+use saved::Turn;
 
 pub const GATE_SET: &str = "fast";
 pub const GATE_WAIT: Duration = Duration::from_secs(60);
@@ -54,6 +59,9 @@ pub struct Gate {
     pub(crate) fed: Arc<Mutex<std::collections::HashSet<String>>>,
     pub(crate) feeding: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) saved: Option<SavedStore>,
+    blocked: Mutex<std::collections::HashMap<String, (String, i64)>>,
+    pub(crate) warm: Option<WarmStore>,
+    pub(crate) warm_trees: Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl Gate {
@@ -61,6 +69,7 @@ impl Gate {
         Gate {
             settings: data_dir.map(GateSettings::new),
             saved: data_dir.map(SavedStore::new),
+            warm: data_dir.map(WarmStore::new),
             ..Gate::default()
         }
     }
@@ -254,7 +263,8 @@ impl ChecksOps {
             }
             return Ok(pass(why));
         }
-        let outcome = match self.gate_outcome(session, &project, &root, &settings, wait) {
+        let turn = if active { Turn::Retry } else { Turn::Fresh };
+        let outcome = match self.gate_outcome(session, &project, &root, &settings, wait, turn) {
             Ok(outcome) => outcome,
             Err(why) => return Ok(pass(why)),
         };
@@ -268,9 +278,14 @@ impl ChecksOps {
         root: &Path,
         settings: &ProjectGate,
         wait: Duration,
+        turn: Turn,
     ) -> Result<Outcome, PassReason> {
         let max = settings.retries();
-        let tree = self.gate.tree.get().and_then(|tree| tree(root));
+        let snapshot = self.gate.tree.get().and_then(|tree| tree(root));
+        let tree = snapshot.as_ref().map(|t| t.key.clone());
+        if settings.warm {
+            self.warm_stop(session, project, tree.as_deref());
+        }
         let waited = match self.finished_run(project, tree.as_deref()) {
             Some(Waited::Done(result)) => Waited::Done(result),
             Some(_) => self.gate_run(project, tree.clone(), wait),
@@ -296,10 +311,19 @@ impl ChecksOps {
             Waited::Done(Ok(reply)) => match parse_result(&reply) {
                 Some(result) => {
                     self.gate.runs.finished(project);
+                    self.warm_seen(project, tree.as_deref());
                     let mut book = self.book();
                     let outcome = book.record(session, &result, max);
                     drop(book);
                     self.feed_gate(project, session, &result);
+                    self.measure(
+                        project,
+                        session,
+                        turn,
+                        &outcome,
+                        result.verdict,
+                        snapshot.as_ref(),
+                    );
                     let mut book = self.book();
                     if let (Outcome::Pass(PassReason::Green), Some(tree)) =
                         (&outcome, tree.as_deref())
@@ -447,12 +471,12 @@ impl ChecksOps {
         let projects: Vec<Value> = match project_path(args)? {
             Some(root) => {
                 let project = root.display().to_string();
-                vec![gate_row(&project, &settings.get(&project))]
+                vec![self.with_stats(gate_row(&project, &settings.get(&project)))]
             }
             None => settings
                 .all()
                 .iter()
-                .map(|(project, gate)| gate_row(project, gate))
+                .map(|(project, gate)| self.with_stats(gate_row(project, gate)))
                 .collect(),
         };
         let session = args.get("session").and_then(Value::as_str);
@@ -516,10 +540,15 @@ impl ChecksOps {
             Some(_) => return Err(ApiError::bad_request("onTimeout is \"pass\" or \"block\"")),
         }
         set_feedback(&mut gate, args.get("feedback"))?;
+        match args.get("warmStart") {
+            None | Some(Value::Null) => {}
+            Some(Value::Bool(on)) => gate.warm = *on,
+            Some(_) => return Err(ApiError::bad_request("warmStart is true or false")),
+        }
         settings
             .put(&project, gate.clone())
             .map_err(ApiError::internal)?;
-        let mut reply = json!({"project": gate_row(&project, &gate)});
+        let mut reply = json!({"project": self.with_stats(gate_row(&project, &gate))});
         if let Some(slot) = self.slot() {
             reply["slot"] = json!(slot);
         }
@@ -549,6 +578,7 @@ fn gate_row(project: &str, gate: &ProjectGate) -> Value {
         "maxRetries": gate.retries(),
         "onTimeout": gate.on_timeout,
         "feedback": gate.feedback,
+        "warmStart": gate.warm,
     })
 }
 
