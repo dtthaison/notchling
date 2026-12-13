@@ -1,4 +1,4 @@
-use super::copy_session;
+use super::{copied_back, copy_session};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -55,4 +55,33 @@ fn the_private_turns_go_back_to_the_shared_home_and_the_newer_copy_seeds_a_run()
         .to_string_lossy()
         .ends_with(".part")));
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn turns_that_stayed_in_the_private_home_are_told_apart_and_said() {
+    use crate::delegate::options::Tool;
+    use crate::delegate::outcome::{from_json, render, to_json, Outcome};
+    let root = root("kept");
+    let (shared, private) = (root.join("shared"), root.join("private"));
+    assert!(copied_back(&private, &shared, ID), "no private turns");
+    put(&private, "one two", 30);
+    assert!(copied_back(&private, &shared, ID));
+    assert_eq!(read(&shared), "one two");
+    put(&shared, "one two", 10);
+    assert!(
+        copied_back(&private, &shared, ID),
+        "the newer copy has them"
+    );
+    put(&shared, "one four", 10);
+    assert!(!copied_back(&private, &shared, ID));
+    assert_eq!(read(&shared), "one four", "the newer copy is kept");
+    let _ = fs::remove_dir_all(&root);
+
+    let mut out = Outcome::new(Tool::Codex);
+    out.warnings
+        .push(notchling_locale::delegate::codex_session_not_copied().into());
+    let back = from_json(&to_json(&out)).unwrap();
+    assert_eq!(back.warnings, out.warnings);
+    assert!(render(&back).contains(&out.warnings[0]));
+    assert_eq!(back.exit_code(), 0);
 }

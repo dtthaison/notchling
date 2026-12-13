@@ -197,6 +197,9 @@ delegate-codex-home-failed = Couldn’t prepare the private Codex login for { $a
 # Error of a delegated Codex run on another login whose renewed login couldn't be saved back after the run. { $account } is the account's email or name.
 delegate-codex-save-failed = Couldn’t save the renewed Codex login for { $account }.
 
+# Warning line of a delegated Codex run that ran on another login in its own private Codex folder, when the conversation's file couldn't be copied back to Codex's own folder (the copy there is newer, the file is too large, or the copy failed). A later follow-up on that session may not see what this run said.
+delegate-codex-session-not-copied = This run’s turns weren’t copied back to Codex’s sessions, so a follow-up may not see them.
+
 # Why a delegated Codex or Antigravity run skipped an account: it has no room left. { $account } is the account's email or name.
 delegate-seat-full = { $account } has reached its usage limit.
 

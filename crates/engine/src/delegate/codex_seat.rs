@@ -17,7 +17,20 @@ fn modified(path: &Path) -> Option<std::time::SystemTime> {
     fs::symlink_metadata(path).ok()?.modified().ok()
 }
 
-pub(super) fn copy_session(from: &Path, to: &Path, id: &str, private: bool) -> Option<()> {
+pub(super) fn copied_back(private: &Path, shared: &Path, id: &str) -> bool {
+    let Some(own) = find_rollout(&private.join("sessions"), id) else {
+        return true;
+    };
+    match copy_session(private, shared, id, false) {
+        Some(true) => true,
+        Some(false) => find_rollout(&shared.join("sessions"), id)
+            .and_then(|kept| fs::read(kept).ok())
+            .is_some_and(|kept| fs::read(&own).is_ok_and(|own| own == kept)),
+        None => false,
+    }
+}
+
+pub(super) fn copy_session(from: &Path, to: &Path, id: &str, private: bool) -> Option<bool> {
     let sessions = from.join("sessions");
     let source = find_rollout(&sessions, id)?;
     let metadata = fs::symlink_metadata(&source).ok()?;
@@ -46,14 +59,15 @@ pub(super) fn copy_session(from: &Path, to: &Path, id: &str, private: bool) -> O
     let dest = dir.join(name);
     let target = find_rollout(&to.join("sessions"), id).unwrap_or_else(|| dest.clone());
     if modified(&target).is_some_and(|at| Some(at) >= metadata.modified().ok()) {
-        return Some(());
+        return Some(false);
     }
     if fs::symlink_metadata(&target).is_ok_and(|m| !m.is_file()) {
         return None;
     }
     let part = target.with_file_name(format!(".{name}.part"));
     write_private_no_follow(&part, &fs::read(&source).ok()?).ok()?;
-    fs::rename(&part, &target).ok()
+    fs::rename(&part, &target).ok()?;
+    Some(true)
 }
 
 pub(super) fn run(
@@ -106,8 +120,9 @@ pub(super) fn run(
     } else {
         codex_run::run_in(&next, deps, Some(dir))
     };
-    if let Some(session) = out.session.as_deref().or(next.session.as_deref()) {
-        let _ = copy_session(dir, &deps.codex_home, session, false);
+    let session = out.session.clone().or_else(|| next.session.clone());
+    if session.is_some_and(|session| !copied_back(dir, &deps.codex_home, &session)) {
+        out.warnings.push(words::codex_session_not_copied().into());
     }
     if !finish() {
         out.error = Some(words::codex_save_failed(account));
