@@ -403,7 +403,11 @@ fn codex_home_requires_the_matching_scope_switch_and_locked_request() {
     assert!(dir.join("auth.json").exists());
     assert!(request(&dir, true, "n1"));
     assert_eq!(call(&scope, "finish"), json!({"ok":true}));
-    assert!(!dir.join("auth.json").exists());
+    assert!(!dir.join("delegate.run").exists());
+    assert!(
+        dir.join("auth.json").exists(),
+        "the run still holds the seat: the sweep removes the login later"
+    );
     assert!(fs::read(shared.join("auth.json")).unwrap() == first);
 }
 
