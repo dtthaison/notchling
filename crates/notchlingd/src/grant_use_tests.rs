@@ -506,3 +506,22 @@ fn a_revoked_grant_stops_the_running_command() {
     assert_eq!(ran.exit, notchling_engine::vault::exec::STOPPED_RUN);
     assert!(started.elapsed() < std::time::Duration::from_secs(15));
 }
+
+#[test]
+fn a_grant_revoked_while_a_short_command_runs_reports_a_stop() {
+    let rig = rig();
+    rig.roots.set(JOB, 500);
+    put(&rig, JOB, "api-key", "API_TOKEN", "NL-MARKER-1");
+    let uses = rig.uses.clone();
+    let user = std::thread::spawn(move || {
+        let args = json!({"names": ["api-key"], "folder": "/tmp", "argv": ["sleep 0.3; echo ran"]});
+        uses.use_secrets(&caller(700), &args)
+            .expect("the worker path answers")
+    });
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    rig.store.remove_job(JOB).expect("revoked");
+    let out = user.join().unwrap().expect("ran");
+    let ran = notchling_engine::vault::exec::Ran::from_json(&out).expect("a command result");
+    assert_eq!(ran.exit, notchling_engine::vault::exec::STOPPED_RUN);
+    assert!(ran.stdout.is_empty());
+}

@@ -424,6 +424,11 @@ impl GrantUse {
             notchling_engine::vault::exec::RUN_LIMIT,
             &still,
         );
+        let ended = ran.exit != notchling_engine::vault::exec::STOPPED_RUN
+            && !(notchling_local_api::caller_still_there() && self.still_live(me, &job, &names));
+        if ended {
+            return Ok(notchling_engine::vault::exec::Ran::stopped().to_json());
+        }
         Ok(ran.to_json())
     }
 

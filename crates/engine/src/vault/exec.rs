@@ -51,7 +51,7 @@ impl Ran {
         })
     }
 
-    fn stopped() -> Ran {
+    pub fn stopped() -> Ran {
         Ran {
             exit: STOPPED_RUN,
             ..Ran::default()
