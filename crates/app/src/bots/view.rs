@@ -18,7 +18,7 @@ use super::assistant::{self, Personal};
 use super::assistant_view::AssistantView;
 use super::browse::Selection;
 use super::items::{Filter, WorkBoard};
-use super::model::{Board, POLL_MS};
+use super::model::{Board, Raw, POLL_MS};
 use super::repo_form::{check, request as repo_request, FormError};
 use super::room::RoomState;
 use super::wire;
@@ -29,6 +29,8 @@ use crate::phone::bridge::now_ms;
 use crate::sheets::header::{sheet_header, sheet_header_closing};
 use crate::sheets::layout;
 use crate::sheets::view::Dismiss;
+
+const STOP_ALL_GAP: f32 = 16.0;
 
 struct RepoForm {
     project: String,
@@ -154,18 +156,7 @@ impl BotsView {
                     view.personal = list;
                 }
                 match reply {
-                    Ok(raw) => {
-                        let first = view.board.is_none();
-                        view.board = Some(Board::from_raw(&raw, now_ms()));
-                        view.work = raw.work.as_ref().map(WorkBoard::from_reply);
-                        view.error = None;
-                        if first
-                            && view.selected == Selection::Work
-                            && view.work.as_ref().is_none_or(WorkBoard::is_empty)
-                        {
-                            view.select_first(cx);
-                        }
-                    }
+                    Ok(raw) => view.apply(&raw, cx),
                     Err(reason) => view.error = Some(reason),
                 }
                 cx.notify();
@@ -174,6 +165,21 @@ impl BotsView {
         })
         .detach();
         self.refresh_room(cx);
+    }
+
+    pub(super) fn apply(&mut self, raw: &Raw, cx: &mut Context<Self>) {
+        let first = self.board.is_none();
+        self.board = Some(Board::from_raw(raw, now_ms()));
+        if let Some(work) = &raw.work {
+            self.work = Some(WorkBoard::from_reply(work));
+        }
+        self.error = None;
+        if first
+            && self.selected == Selection::Work
+            && self.work.as_ref().is_none_or(WorkBoard::is_empty)
+        {
+            self.select_first(cx);
+        }
     }
 
     pub(super) fn act(&mut self, request: Request, cx: &mut Context<Self>) {
@@ -359,13 +365,14 @@ impl BotsView {
         cx.notify();
     }
 
-    fn attach(&mut self, page: Entity<AssistantView>, cx: &mut Context<Self>) {
+    pub(super) fn attach(&mut self, page: Entity<AssistantView>, cx: &mut Context<Self>) {
         let events = cx.observe(&page, |this, page, cx| {
             let view = page.read(cx);
             if let Some(personal) = &view.personal {
                 this.personal.clone_from(personal);
             }
-            this.selected = Selection::Personal(view.page.as_ref().map(|p| p.bot.key()));
+            let shown = view.page.as_ref().map(|p| p.bot.key());
+            this.selected = Selection::Personal(view.target.clone().or(shown));
             cx.notify();
         });
         self.assistant = Some((page, events));
@@ -402,7 +409,10 @@ impl BotsView {
                 },
             );
         }
-        let mut buttons = Vec::new();
+        let mut buttons = vec![div()
+            .mr(px(STOP_ALL_GAP))
+            .child(self.stop_all(a, cx))
+            .into_any_element()];
         if compact {
             let tip = if self.sidebar_open {
                 t::chat::hide_sidebar()
@@ -452,7 +462,6 @@ impl BotsView {
             })
             .into_any_element(),
         );
-        buttons.push(self.stop_all(a, cx));
         sheet_header(Icon::Cpu, t::bots::board_title(), buttons, a, cx)
     }
 
@@ -495,10 +504,10 @@ impl BotsView {
         cx: &mut Context<Self>,
     ) -> Div {
         if self.room.is_some() {
-            return scroll_body("bots-room", self.room_page(window, a, cx));
+            return scroll_body("bots-room", &self.selected, self.room_page(window, a, cx));
         }
         if let Some(form) = self.repo_form_body(window, a, cx) {
-            return scroll_body("bots-repo-form", form);
+            return scroll_body("bots-repo-form", &self.selected, form);
         }
         if panes.sidebar.is_none() && self.sidebar_open {
             return self.sidebar(window, a, cx);
@@ -526,7 +535,7 @@ impl BotsView {
         let panel = match (panes.details, details) {
             (Some(width), Some(details)) => Some(SheetPart {
                 width,
-                body: scroll_body("bots-details", details)
+                body: scroll_body("bots-details", &self.selected, details)
                     .part("Bots Details Panel", a, cx)
                     .into_any_element(),
             }),
@@ -541,12 +550,12 @@ impl BotsView {
         } else {
             "bots-body"
         };
-        let main = scroll_body(id, body.child(content)).into_any_element();
+        let main = scroll_body(id, &self.selected, body.child(content)).into_any_element();
         sheet_columns(sidebar, main, panel, a)
     }
 }
 
-fn scroll_body(id: &'static str, body: Div) -> Div {
+fn scroll_body(name: &'static str, page: &Selection, body: Div) -> Div {
     div()
         .flex_1()
         .min_h(px(0.0))
@@ -554,8 +563,8 @@ fn scroll_body(id: &'static str, body: Div) -> Div {
         .flex_col()
         .child(scrollable(
             div()
-                .id(id)
-                .debug_selector(move || id.to_owned())
+                .id(SharedString::from(format!("{name}:{page:?}")))
+                .debug_selector(move || name.to_owned())
                 .flex_1()
                 .min_h(px(0.0))
                 .overflow_y_scroll()

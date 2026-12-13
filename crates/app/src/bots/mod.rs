@@ -73,6 +73,9 @@ mod repo_form_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod scroll_tests;
 
+#[cfg(all(test, target_os = "macos"))]
+mod view_tests;
+
 #[cfg(test)]
 mod reviews_tests;
 

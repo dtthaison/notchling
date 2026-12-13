@@ -4,15 +4,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, px, AnyElement, Context, Div, Entity, PathPromptOptions, Render, SharedString,
+    div, prelude::*, px, AnyElement, Context, Div, Entity, PathPromptOptions, SharedString,
     Stateful, Subscription, Window,
 };
-use notchling_kit::metric::{RADIUS_CARD, SIDE_PADDING};
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{
-    button, card, label, scrollable, window_appearance, KitPart, KitStyled, TextEditor,
-    TextEditorEvent,
-};
+use notchling_kit::ui::{button, card, label, KitStyled, TextEditor, TextEditorEvent};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
@@ -38,7 +34,7 @@ const SOUL_LINES: usize = 14;
 
 pub struct AssistantView {
     pub(super) actions: Option<Arc<Actions>>,
-    target: Option<PersonalKey>,
+    pub(super) target: Option<PersonalKey>,
     fixed_now: Option<i64>,
     pub(super) personal: Option<Personal>,
     pub(super) page: Option<Page>,
@@ -501,6 +497,7 @@ impl AssistantView {
             |_| Some(install_request(false)),
         );
         card(a)
+            .debug_selector(|| "bots-assistant-none-card".into())
             .px(px(12.0))
             .py(px(10.0))
             .flex()
@@ -652,7 +649,13 @@ impl AssistantView {
         };
         body = body.children(self.problems(&personal, a, cx));
         let Some(page) = self.page.clone() else {
-            return (body.child(self.none_card(a, cx)), None);
+            let absent = if self.target.is_some() {
+                label(t::bots::work_missing(), TypeRole::Body, Ink::TextMuted, a)
+                    .debug_selector(|| "bots-assistant-gone".into())
+            } else {
+                self.none_card(a, cx)
+            };
+            return (body.child(absent), None);
         };
         let details = self.head(&page, a, cx);
         (
@@ -660,41 +663,5 @@ impl AssistantView {
                 .child(self.tab_body(&page, window, a, cx)),
             Some(details),
         )
-    }
-}
-
-impl Render for AssistantView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let a = window_appearance(window);
-        let (body, details) = self.content(window, a, cx);
-        div()
-            .relative()
-            .size_full()
-            .flex()
-            .flex_col()
-            .rounded(px(RADIUS_CARD))
-            .overflow_hidden()
-            .fill(Ink::Window, a)
-            .part("Assistant Page", a, cx)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .flex()
-                    .flex_col()
-                    .child(scrollable(
-                        div()
-                            .id("bots-assistant-page")
-                            .flex_1()
-                            .min_h(px(0.0))
-                            .overflow_y_scroll()
-                            .p(px(SIDE_PADDING))
-                            .flex()
-                            .flex_col()
-                            .gap(px(12.0))
-                            .children(details)
-                            .child(body),
-                    )),
-            )
     }
 }

@@ -132,7 +132,8 @@ impl BotsView {
                     }
                 };
             }
-            if row.group != Group::Quiet || self.quiet_open || searching {
+            let shown = self.quiet_open || searching || self.selected == row.selection;
+            if row.group != Group::Quiet || shown {
                 list = list.child(self.bot_row(row, index, a, cx));
             }
         }
