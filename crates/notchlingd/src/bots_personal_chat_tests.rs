@@ -270,3 +270,30 @@ fn a_paused_bot_refuses_before_the_pool_is_read() {
     assert_eq!(reason(&e), Some("bot_paused"));
     assert_eq!(*asked.lock().expect("asked"), 0);
 }
+
+#[test]
+fn the_list_says_which_bot_is_working() {
+    let r = root();
+    let (spawn, _jobs) = held();
+    let ops = installed(&r.0, spawn);
+    let working = || {
+        ops.call(&app(), ops::BOTS_PERSONAL_LIST, &json!({}))
+            .expect("list")["bots"][0]["working"]
+            .as_bool()
+    };
+    assert_eq!(working(), Some(false));
+    ops.call(
+        &app(),
+        ops::BOTS_SAY,
+        &json!({"bot": "assistant", "text": "book it"}),
+    )
+    .expect("say");
+    assert_eq!(working(), Some(true));
+    ops.call(
+        &app(),
+        ops::BOTS_PERSONAL_STOP,
+        &json!({"bot": "assistant"}),
+    )
+    .expect("stop");
+    assert_eq!(working(), Some(false));
+}

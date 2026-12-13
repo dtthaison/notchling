@@ -44,12 +44,12 @@ macro_rules! step_view {
 pub const VIEWS: [ViewSpec; 23] = [
     ViewSpec {
         name: "bots-work-build",
-        size: (620.0, 820.0),
+        size: (960.0, 820.0),
         about: "the work list with a row at each step of a build and of its review (made-up data)",
     },
     ViewSpec {
         name: "bots-work-stuck",
-        size: (620.0, 980.0),
+        size: (960.0, 980.0),
         about: "the work list with a row for each reason an item is parked or waits for you (made-up data)",
     },
     step_view!("bots-step-writing"),
@@ -244,7 +244,7 @@ pub fn build(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
                 on: true,
                 ..Board::default()
             };
-            let mut view = BotsView::fixed(quiet, NOW_MS, false);
+            let mut view = BotsView::fixed(quiet, NOW_MS, false, cx);
             match which {
                 Page::Building => view.work = Some(WorkBoard::from_reply(&build_list())),
                 Page::Stuck => view.work = Some(WorkBoard::from_reply(&stuck_list())),
