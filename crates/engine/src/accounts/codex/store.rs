@@ -200,10 +200,10 @@ impl CodexStore {
                 entry.procs = procs;
             }
         }
-        self.save_moves();
+        let _ = self.save_moves();
     }
 
-    fn save_moves(&self) {
+    fn save_moves(&self) -> bool {
         let moves = {
             let inner = lock(&self.inner);
             Moves {
@@ -218,6 +218,7 @@ impl CodexStore {
                 && notchling_platform::files::write_private_no_follow(&path, &data).is_ok()
         });
         lock(&self.inner).unsaved = !saved;
+        saved
     }
 
     fn saved(&self, id: &str) -> Option<Vec<u8>> {
@@ -269,7 +270,7 @@ impl CodexStore {
 
     fn capture(&self) -> Option<Identity> {
         if lock(&self.inner).unsaved {
-            self.save_moves();
+            let _ = self.save_moves();
         }
         let live = std::fs::read(auth_path(&self.paths.home)).ok();
         let who = live.as_deref().and_then(login::identity);
@@ -699,13 +700,32 @@ impl CodexStore {
     }
 
     fn write_and_restart(&self, login: &[u8], id: &str) -> Result<(), AccountError> {
-        write_live(&self.paths.home, login, LOCK_WAIT)?;
-        let change = {
+        let (before, change) = {
             let mut inner = lock(&self.inner);
-            inner.last_saved = Some(login.to_vec());
+            let before = (
+                inner.active.clone(),
+                inner.held.clone(),
+                inner.left_at.clone(),
+            );
             let now = self.now();
-            inner.set_active(Some(id.to_string()), now)
+            (before, inner.set_active(Some(id.to_string()), now))
         };
+        let put_back = |before: (Option<String>, Option<String>, HashMap<String, Left>)| {
+            let mut inner = lock(&self.inner);
+            (inner.active, inner.held, inner.left_at) = before;
+        };
+        if change.is_some() && !self.save_moves() {
+            put_back(before);
+            return Err(AccountError::new(
+                "Notchling couldn't record that Codex's login is changing, so the account wasn't changed.",
+            ));
+        }
+        if let Err(e) = write_live(&self.paths.home, login, LOCK_WAIT) {
+            put_back(before);
+            let _ = self.save_moves();
+            return Err(e);
+        }
+        lock(&self.inner).last_saved = Some(login.to_vec());
         self.note_move(change);
         if self.running_work().server {
             if let Some(codex) = self.codex_binary() {

@@ -38,32 +38,39 @@ fn seconds(etime: &str) -> Option<f64> {
 pub(super) struct Proc {
     pid: u32,
     from: f64,
-    to: f64,
+    start: Option<u64>,
     pub(super) codex: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(in crate::accounts::codex) struct Old {
     pid: u32,
-    from: f64,
-    to: f64,
+    #[serde(default)]
+    start: Option<u64>,
 }
 
 impl Proc {
     pub(super) fn noted(&self) -> Old {
         Old {
             pid: self.pid,
-            from: self.from,
-            to: self.to,
+            start: self.start,
         }
     }
 
-    fn is(&self, pid: u32, from: f64, to: f64) -> bool {
-        self.pid == pid && self.from <= to + STARTED_MARGIN && from <= self.to + STARTED_MARGIN
+    fn is_noted(&self, old: &Old) -> bool {
+        self.pid == old.pid
+            && match (self.start, old.start) {
+                (Some(now), Some(then)) => now == then,
+                _ => true,
+            }
+    }
+
+    fn is_child(&self, pid: u32, start: u64) -> bool {
+        self.pid == pid && self.start == Some(start)
     }
 }
 
-fn procs(ps: &str, before: f64, after: f64) -> Vec<Proc> {
+fn procs(ps: &str, before: f64) -> Vec<Proc> {
     ps.lines()
         .filter_map(|line| {
             let mut words = line.split_whitespace();
@@ -73,7 +80,7 @@ fn procs(ps: &str, before: f64, after: f64) -> Vec<Proc> {
             Some(Proc {
                 pid,
                 from: before - age - 1.0,
-                to: after - age,
+                start: None,
                 codex,
             })
         })
@@ -91,14 +98,24 @@ const SEAT_FILES: [&str; 5] = [
 const PS_ARGS: [&str; 2] = ["-axo", "pid=,etime=,command="];
 const STARTED_MARGIN: f64 = 2.0;
 
-pub fn note_child(dir: &Path, pid: u32, now: f64) -> bool {
-    write_private_no_follow(&dir.join(SEAT_PID), format!("{pid} {now}").as_bytes()).is_ok()
+pub fn note_child(dir: &Path, pid: u32, start: u64) -> bool {
+    write_private_no_follow(&dir.join(SEAT_PID), format!("{pid} {start}").as_bytes()).is_ok()
 }
 
-fn seat_child(dir: &Path) -> Option<(u32, f64)> {
+fn seat_child(dir: &Path) -> Option<(u32, u64)> {
     let note = String::from_utf8(read_file(&dir.join(SEAT_PID))?).ok()?;
-    let (pid, noted) = note.trim().split_once(' ')?;
-    Some((pid.parse().ok()?, noted.parse().ok()?))
+    let (pid, start) = note.trim().split_once(' ')?;
+    Some((pid.parse().ok()?, start.parse().ok()?))
+}
+
+fn read_kept(path: &Path) -> Result<Option<Vec<u8>>, SeatError> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(metadata) if metadata.is_file() => {
+            fs::read(path).map(Some).map_err(|_| SeatError::Files)
+        }
+        _ => Err(SeatError::Files),
+    }
 }
 
 enum Rotation {
@@ -123,6 +140,12 @@ fn remove_seat_files(dir: &Path) -> Option<()> {
         }
     }
     Some(())
+}
+
+fn release_seat(dir: &Path) {
+    if let Ok(_gate) = try_gate(dir, Tool::Codex, true) {
+        let _ = remove_seat_files(dir);
+    }
 }
 
 fn read_file(path: &Path) -> Option<Vec<u8>> {
@@ -228,21 +251,24 @@ impl CodexStore {
             self.deps
                 .procs
                 .capture("/bin/ps", &PS_ARGS, std::time::Duration::from_secs(10))?;
-        Some(procs(&ps, before, self.now()))
+        let mut procs = procs(&ps, before);
+        for p in procs.iter_mut().filter(|p| p.codex) {
+            p.start = self.deps.procs.start_of(p.pid);
+        }
+        Some(procs)
     }
 
     fn recover_seat(&self, dir: &Path) -> Result<(), SeatError> {
-        let Some(after) = read_file(&auth_path(dir)) else {
+        let Some(after) = read_kept(&auth_path(dir))? else {
             return remove_seat_files(dir).ok_or(SeatError::Files);
         };
-        let id = read_file(&dir.join("login.id"))
+        let id = read_kept(&dir.join("login.id"))?
             .and_then(|id| String::from_utf8(id).ok())
             .or_else(|| login::identity(&after).map(|who| who.id))
             .ok_or(SeatError::Files)?;
+        let marker = read_kept(&dir.join("login.sha256"))?;
         if let Some(saved) = self.saved_checked(&id).map_err(|_| SeatError::Unsaved)? {
-            if read_file(&dir.join("login.sha256")).as_deref()
-                == Some(Sha256::digest(&saved).as_slice())
-            {
+            if marker.as_deref() == Some(Sha256::digest(&saved).as_slice()) {
                 if let Err(Rotation::Keychain) = self.save_rotation(&id, dir, saved) {
                     return Err(SeatError::Unsaved);
                 }
@@ -318,7 +344,7 @@ impl CodexStore {
         };
         if let Some(left) = left {
             let procs = self.procs_now()?;
-            let private: Vec<(u32, f64)> = self
+            let private: Vec<(u32, u64)> = self
                 .seat_dirs()
                 .iter()
                 .filter_map(|seat| seat_child(seat))
@@ -326,13 +352,11 @@ impl CodexStore {
             if procs.iter().any(|p| {
                 p.codex
                     && p.from < left.at + STARTED_MARGIN
-                    && !private
-                        .iter()
-                        .any(|(pid, noted)| p.is(*pid, *noted, *noted))
+                    && !private.iter().any(|(pid, start)| p.is_child(*pid, *start))
                     && left
                         .procs
                         .as_ref()
-                        .is_none_or(|old| old.iter().any(|o| p.is(o.pid, o.from, o.to)))
+                        .is_none_or(|old| old.iter().any(|o| p.is_noted(o)))
             }) {
                 return None;
             }
@@ -370,11 +394,13 @@ impl CodexStore {
             Ok(saved) => saved,
             Err(Rotation::Keychain) => return None,
             Err(Rotation::Unusable) => {
-                remove_seat_files(dir)?;
+                release_seat(dir);
                 return None;
             }
         };
-        remove_seat_files(dir)?;
+        write_private_no_follow(&marker, &Sha256::digest(&saved)).ok()?;
+        let _ = fs::remove_file(dir.join("delegate.run"));
+        release_seat(dir);
         Some(saved)
     }
 

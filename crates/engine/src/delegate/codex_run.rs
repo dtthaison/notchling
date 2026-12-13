@@ -230,11 +230,9 @@ pub(super) fn run_in(
         }
     };
     let noted = private.zip(process.pid()).is_some_and(|(dir, pid)| {
-        crate::accounts::codex::store::delegate::note_child(
-            dir,
-            pid,
-            crate::transcript::util::now_secs(),
-        )
+        crate::tools::codex::process::start_of(pid).is_some_and(|start| {
+            crate::accounts::codex::store::delegate::note_child(dir, pid, start)
+        })
     });
 
     let timed_out = Arc::new(AtomicBool::new(false));

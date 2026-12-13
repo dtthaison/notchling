@@ -22,6 +22,9 @@ pub trait Procs: Send + Sync {
     fn run_null(&self, program: &Path, args: &[&str], timeout: Duration) -> Result<(), String>;
     fn spawn_login(&self, spawn: &LoginSpawn) -> Result<Box<dyn LoginChild>, String>;
     fn find_binary(&self, name: &str) -> Option<PathBuf>;
+    fn start_of(&self, _pid: u32) -> Option<u64> {
+        None
+    }
 }
 
 pub trait Apps: Send + Sync {
@@ -122,6 +125,10 @@ mod real {
                 child,
                 log: spawn.log.clone(),
             }))
+        }
+
+        fn start_of(&self, pid: u32) -> Option<u64> {
+            crate::tools::codex::process::start_of(pid)
         }
 
         fn find_binary(&self, name: &str) -> Option<PathBuf> {
@@ -228,6 +235,7 @@ pub struct FakeProcs {
     calls: Mutex<Vec<ProcCall>>,
     login: Mutex<Option<Arc<Mutex<FakeLoginState>>>>,
     run_null_fails: Mutex<bool>,
+    starts: Mutex<HashMap<u32, u64>>,
 }
 
 #[derive(Default)]
@@ -249,6 +257,10 @@ impl FakeProcs {
 
     pub fn set_answer(&self, command: &str, output: &str) {
         lock(&self.captures).insert(command.to_string(), output.to_string());
+    }
+
+    pub fn set_start(&self, pid: u32, start: u64) {
+        lock(&self.starts).insert(pid, start);
     }
 
     pub fn binary(self, name: &str, path: &Path) -> FakeProcs {
@@ -316,6 +328,10 @@ impl Procs for FakeProcs {
     fn spawn_login(&self, spawn: &LoginSpawn) -> Result<Box<dyn LoginChild>, String> {
         lock(&self.calls).push(ProcCall::SpawnLogin(spawn.clone()));
         Ok(Box::new(FakeLogin(self.login_state())))
+    }
+
+    fn start_of(&self, pid: u32) -> Option<u64> {
+        lock(&self.starts).get(&pid).copied()
     }
 
     fn find_binary(&self, name: &str) -> Option<PathBuf> {
