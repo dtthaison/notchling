@@ -31,6 +31,7 @@ pub fn values(pids: impl Iterator<Item = u32>, name: &str) -> Vec<String> {
     let mut most: libc::c_int = 0;
     let mut size = std::mem::size_of::<libc::c_int>();
     let mut mib = [libc::CTL_KERN, libc::KERN_ARGMAX];
+    // SAFETY: the name has two entries and the result is a c_int of the size passed.
     let known = unsafe {
         libc::sysctl(
             mib.as_mut_ptr(),
@@ -50,6 +51,7 @@ pub fn values(pids: impl Iterator<Item = u32>, name: &str) -> Vec<String> {
         let pid = libc::c_int::try_from(pid).ok().filter(|pid| *pid > 0)?;
         let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
         let mut size = buffer.len();
+        // SAFETY: the name has three entries and the kernel writes at most `size` bytes into `buffer`.
         let read = unsafe {
             libc::sysctl(
                 mib.as_mut_ptr(),

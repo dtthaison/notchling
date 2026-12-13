@@ -204,6 +204,7 @@ fn a_codex_started_while_the_switch_waited_for_the_login_file_keeps_the_seat_clo
     rig.store.sync(true);
     let file = rig.root.join("state/codex-left.json");
     let held = std::fs::File::create(rig.root.join("codex/auth.lock")).unwrap();
+    // SAFETY: `held` is a valid open descriptor.
     assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
     let pending = std::thread::scope(|scope| {
         let switch = scope.spawn(|| rig.store.switch_to("user-1:ws-1"));
