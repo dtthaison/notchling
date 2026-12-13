@@ -22,6 +22,8 @@ pub struct Pairing {
     pub expires_ms: i64,
     pub offset: i64,
     pub dropped: u64,
+    #[serde(default)]
+    pub handle: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +31,8 @@ pub struct Update {
     pub id: i64,
     pub sender: Option<i64>,
     pub event: Event,
+    #[serde(default)]
+    pub handle: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +44,7 @@ pub enum Event {
         caption: String,
     },
     Review(String),
+    Forwarded,
     Unsupported,
 }
 
@@ -63,9 +68,7 @@ impl Pairing {
         self.offset = update.id + 1;
         if let Some(user) = update.sender.filter(|v| *v > 0) {
             if self.owner == Some(user) {
-                if !matches!(&update.event, Event::Text(text) if text.starts_with("/pair "))
-                    && update.event != Event::Unsupported
-                {
+                if !matches!(&update.event, Event::Text(text) if text.starts_with("/pair ")) {
                     return Decision::Owner(update.event);
                 }
             } else if self.owner.is_none() && self.active(now) {
@@ -74,6 +77,7 @@ impl Pairing {
                         self.challenge.as_ref() == Some(&sha256_hex(code.as_bytes()))
                     }) {
                         self.owner = Some(user);
+                        self.handle = update.handle;
                         self.challenge = None;
                         self.expires_ms = 0;
                         return Decision::Paired;
@@ -95,6 +99,25 @@ fn private_user(from: &Value, chat: &Value) -> Option<i64> {
     .then_some(user)
 }
 
+const FORWARD_MARKS: [&str; 7] = [
+    "forward_origin",
+    "forward_from",
+    "forward_from_chat",
+    "forward_sender_name",
+    "forward_date",
+    "is_automatic_forward",
+    "via_bot",
+];
+
+fn handle_of(from: &Value) -> Option<String> {
+    from["username"]
+        .as_str()
+        .filter(|u| {
+            (1..=32).contains(&u.len()) && u.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+        .map(str::to_owned)
+}
+
 fn parse(row: &Value) -> Option<Update> {
     let id = row["update_id"].as_i64().filter(|id| *id >= 0)?;
     let msg = &row["message"];
@@ -103,11 +126,15 @@ fn parse(row: &Value) -> Option<Update> {
         id,
         sender: None,
         event: Event::Unsupported,
+        handle: None,
     };
     if msg.is_object() && msg["sender_chat"].is_null() {
         out.sender = private_user(&msg["from"], &msg["chat"]);
+        out.handle = out.sender.and_then(|_| handle_of(&msg["from"]));
         if out.sender.is_some() {
-            if let Some(text) = msg["text"].as_str().filter(|s| !s.trim().is_empty()) {
+            if FORWARD_MARKS.iter().any(|k| !msg[*k].is_null()) {
+                out.event = Event::Forwarded;
+            } else if let Some(text) = msg["text"].as_str().filter(|s| !s.trim().is_empty()) {
                 out.event = Event::Text(text.to_owned());
             } else if let Some(file) = msg["document"]["file_id"].as_str() {
                 let doc = &msg["document"];
