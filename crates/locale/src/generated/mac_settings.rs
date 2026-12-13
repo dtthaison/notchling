@@ -4850,7 +4850,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Opening pull requests is not set up on this daemon."),
             Body::Plain("The project has no GitHub remote, so there is nowhere to open a pull request."),
             Body::Plain("No upgrade fits this project."),
-            Body::Plain("Only an upgrade that is asked, failed or still missing its item can be put off."),
+            Body::Plain("An upgrade cannot be put off while running, after landing or while waiting for its first pull request."),
             Body::Plain("Only an upgrade whose builder filled its item can become a pull request."),
             Body::Parts(&[Part::Str(0), Part::Lit(" is already present on the main branch.")]),
             Body::Plain("A card for this upgrade is already open."),

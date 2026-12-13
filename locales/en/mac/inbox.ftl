@@ -217,7 +217,21 @@ inbox-upgrade-pull-open = Open
 # Title of the pull request an upgrade job opens. $job is the job id.
 inbox-upgrade-pull-name = Checks: { $job }
 # Body of the pull request an upgrade job opens. $job is the job id, $item the scorecard item it fills.
-inbox-upgrade-pull-body = Opened by Notchling for the upgrade job { $job }. Its builder filled the scorecard item { $item }, and the project's full check set stayed green on the branch.
+inbox-upgrade-pull-body = Opened by Notchling for the upgrade job { $job }. Its builder filled the scorecard item { $item }.
+inbox-upgrade-pull-sets = These check sets changed and need approval on each Mac before they can run after merge: { $sets }.
+inbox-upgrade-pull-review = Upgrade { $job } changes this check set. Update the local project before approving it.
+inbox-upgrade-pull-unshown = Review { $set } in Settings > Checks after updating the project. Its full details cannot be shown here.
+inbox-upgrade-pull-config = Check the upgrade's checks.json and its scripts. Notchling could not read the check sets.
+inbox-upgrade-pull-git = Git could not read the upgrade branch. Check the local clone and its origin.
+inbox-upgrade-pull-timeout = Git took too long to read the upgrade branch. Try again.
+inbox-upgrade-pull-large = An upgrade can change up to 300 files and 8 MiB.
+inbox-upgrade-pull-path = Check the changed paths and file modes. Paths must be valid UTF-8 and submodules are unsupported.
+inbox-upgrade-pull-target = Check the upgrade branch name, commit and pull request title.
+inbox-upgrade-pull-base = GitHub cannot find the base commit. Update the local clone from GitHub and retry.
+inbox-upgrade-pull-taken = The remote branch has different changes. Use another branch or move it yourself before retrying.
+inbox-upgrade-pull-secret = The change contains a secret. Remove it before opening a pull request.
+inbox-upgrade-pull-vault = The Vault could not check the files for secrets. Check Vault access and try again.
+inbox-upgrade-pull-forbidden = GitHub refused the bot. Check the App installation and its permissions, including Workflows for workflow files.
 # Heading of the acceptance list in an upgrade job's brief.
 inbox-upgrade-brief-accept = Done when:
 # A line of that list: the project's own full check set passes.
