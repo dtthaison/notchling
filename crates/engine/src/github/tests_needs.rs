@@ -18,8 +18,8 @@ fn golden(name: &str, value: &Value) {
         )
     });
     assert_eq!(
-        want,
-        text,
+        serde_json::from_str::<Value>(&want).unwrap(),
+        *value,
         "{} is out of date: run the tests with NOTCHLING_UPDATE_GOLDEN=1",
         path.display()
     );
