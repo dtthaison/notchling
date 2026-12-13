@@ -32,6 +32,7 @@ fn the_tree_is_a_detached_worktree_of_the_projects_folder_and_goes_away_after() 
     let _ = std::fs::remove_dir_all(&work);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_sweep_keeps_a_live_owners_tree_and_removes_a_dead_owners_tree() {
     let runner = known_head();
