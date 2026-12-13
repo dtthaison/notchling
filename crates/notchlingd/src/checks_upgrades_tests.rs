@@ -928,3 +928,40 @@ fn putting_off_a_linked_pull_allows_a_new_builder_on_a_fresh_branch() {
     assert_eq!(run["state"], "filled");
     assert!(run["builder"]["pull"].is_null() && run["pullUrl"].is_null());
 }
+
+const TWO: &str = r#"{"version":1,"sets":{"fast":{"steps":[{"id":"lint","run":["cargo","clippy"]}]},"full":{"steps":[{"id":"verify","run":["cargo","test"]}]}}}"#;
+
+#[test]
+fn every_changed_set_reaches_the_user_at_open_and_at_landing() {
+    let r = filled("two-sets");
+    let consent = crate::consent_testkit::consent_as(
+        Arc::new(FakeRoom::default()),
+        r.inbox.clone(),
+        Arc::new(notchling_events::MemorySink::new()),
+        r.checks.clock.clone(),
+        notchling_local_api::AgentIdentity::shell(),
+    );
+    let _asks = crate::checks_asks::ChecksAsks::new(consent.clone(), r.checks.clone());
+    r.checks.link_pulls(Arc::new(FakePulls {
+        config: Some(TWO),
+        ..Default::default()
+    }));
+    let sets = || {
+        let mut names: Vec<String> = consent
+            .store()
+            .open_rows()
+            .unwrap()
+            .iter()
+            .map(|c| c.change["set"].as_str().unwrap().to_string())
+            .collect();
+        names.sort();
+        names
+    };
+    open(&r);
+    assert_eq!(sets(), ["fast", "full"]);
+    let landed = note_landed(&r.dir.join("data"), "o/r", &[(77, "other".into())], T0);
+    r.checks.upgrade_landed(&landed[0]);
+    assert_eq!(sets(), ["fast", "full"]);
+    assert!(!r.inbox.items().iter().any(|i| i.id.contains(":review:")));
+    consent.close();
+}

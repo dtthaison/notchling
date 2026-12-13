@@ -4,7 +4,6 @@ use notchling_engine::checks::config::{self, Loaded, CONFIG_PATH};
 use notchling_engine::checks::files::{Probe, MAX_SCRIPT};
 use notchling_engine::checks::upgrades::Row;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
-use notchling_local_api::{Caller, ClientKind, Tier};
 use notchling_locale as t;
 use serde_json::json;
 use std::path::Path;
@@ -72,16 +71,10 @@ impl ChecksOps {
         let root = Path::new(&row.project);
         let (loaded, scope) = self.nightly.bind_configuration(root, loaded);
         let asks = self.upgrades.asks.get().and_then(Weak::upgrade);
-        let caller = Caller {
-            tier: Tier::App,
-            client: ClientKind::App,
-            peer: None,
-            pid: Some(std::process::id()),
-        };
         for name in &row.changed_sets {
             let args = json!({"set":name,"reason":t::inbox::upgrade_pull_review(&row.job)});
             if let Some(asks) = &asks {
-                match asks.request_for(&caller, &args, root, &loaded, scope.as_ref()) {
+                match asks.ask_own(&args, root, &loaded, scope.as_ref()) {
                     Ok(_) => continue,
                     Err(error)
                         if error

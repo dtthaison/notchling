@@ -6,7 +6,10 @@ use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
 use notchling_engine::checks::{card, config};
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
-use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_events::kinds::choices::AgentTool;
+use notchling_local_api::{
+    bind_identity, ops, AgentIdentity, ApiError, Caller, ClientKind, OpSpec, Tier,
+};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
@@ -189,6 +192,58 @@ impl ChecksAsks {
         }
         let opened = self.consent.open(caller, opening)?;
         Ok(shown(&self.consent, opened.row()))
+    }
+
+    pub(crate) fn ask_own(
+        &self,
+        args: &Value,
+        root: &std::path::Path,
+        loaded: &config::Loaded,
+        scope: Option<&crate::checks_nightly::Scope>,
+    ) -> Result<Value, ApiError> {
+        let name = set_name(args)?;
+        let project = root.display().to_string();
+        let target = format!("{project}#{name}");
+        let session = format!(
+            "notchling-checks:{}",
+            &config::sha256_hex(target.as_bytes())[..16]
+        );
+        let (_, hash) = find(loaded, &name)?;
+        let now = self.consent.now();
+        if let Some(row) = self
+            .consent
+            .store()
+            .open_rows()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|r| {
+                r.kind == CHECKS_APPROVE
+                    && r.target == target
+                    && r.session.as_deref() == Some(session.as_str())
+                    && r.change["hash"] == hash
+                    && r.state.open()
+                    && r.expires_ms > now
+            })
+        {
+            return Ok(shown(&self.consent, &row));
+        }
+        let _own = bind_identity(Some(AgentIdentity {
+            tool: AgentTool::Notchling,
+            session: Some(session),
+            verified: true,
+            root: Some(project),
+            folder: None,
+            organization: None,
+            cmd_hash: None,
+            out_hash: None,
+        }));
+        let caller = Caller {
+            tier: Tier::App,
+            client: ClientKind::App,
+            peer: None,
+            pid: Some(std::process::id()),
+        };
+        self.request_for(&caller, args, root, loaded, scope)
     }
 
     pub(crate) fn still_fits(&self, row: &Consent) -> Result<(), String> {
