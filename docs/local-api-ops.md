@@ -1806,7 +1806,7 @@ read earlier are dropped, and no socket beyond the daemon's own is bound.
 | `vault.save` | app | `{entry: Entry, value?: {username?, secret}, replacing?: name, request?: id}` | `{entry, answered}` |
 | `vault.remove` | app | `{name}` | `{removed}` |
 | `vault.admin` | app (the Notchling app only) | `{name, machine}` | `{secret}` |
-| `vault.approval.answer` | app | `{id, decision: "deny"\|"once"\|"always", for: "8h"\|"1d"\|"7d" (always only, required), digest?, note? (deny only)}` | `{answered}`; `always` without `for` is refused (reason `always_needs_end`); a `digest` that isn't the pending event's is refused as changed |
+| `vault.approval.answer` | app | `{id, decision: "deny"\|"once"\|"always", for: "8h"\|"1d"\|"7d" (always only, required), digest (required with once and always), note? (deny only)}` | `{answered}`; `always` without `for` is refused (reason `always_needs_end`); `once` or `always` without `digest` is refused (reason `needs_digest`), so a client that does not send it can only deny; a `digest` that isn't the pending event's is refused as changed. An approval ends without an answer when its caller hangs up, and an Always Allow given for `vault.admin` is kept apart from agent use: it is held in memory for that entry and machine only and never sets the entry's `allowUntil` |
 | `vault.request.cancel` | app | `{id}` | `{answered}` |
 | `vault.pending` | app | `{}` | `{approvals: [..], requests: [..]}`, the pending events below |
 
