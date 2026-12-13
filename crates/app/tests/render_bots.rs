@@ -2,9 +2,41 @@
 
 use std::collections::HashSet;
 use std::fs::File;
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, ExitStatus, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use notchling_app::views::ViewSpec;
+
+const DEADLINE: Duration = Duration::from_secs(60);
+
+fn run(command: &mut Command, name: &str) -> (ExitStatus, String) {
+    let mut child = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run notchling-app");
+    let mut pipe = child.stderr.take().expect("a stderr pipe");
+    let said = thread::spawn(move || {
+        let mut said = Vec::new();
+        pipe.read_to_end(&mut said).ok();
+        String::from_utf8_lossy(&said).into_owned()
+    });
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("wait for notchling-app") {
+            break status;
+        }
+        if started.elapsed() > DEADLINE {
+            child.kill().ok();
+            child.wait().ok();
+            panic!("{name}: no render within {DEADLINE:?}");
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    (status, said.join().expect("read stderr"))
+}
 
 #[test]
 #[ignore = "opens a window per view and captures it; needs a window server"]
@@ -13,7 +45,7 @@ fn renders_the_bots_views() {
         .iter()
         .chain(notchling_app::bots::renders_assistant::VIEWS.iter())
         .chain(notchling_app::bots::renders_work::VIEWS.iter())
-        .chain(notchling_app::bots::renders_build::VIEWS[..2].iter())
+        .chain(notchling_app::bots::renders_build::VIEWS.iter())
         .collect();
     for spec in views {
         let out = std::env::temp_dir().join(format!(
@@ -21,17 +53,14 @@ fn renders_the_bots_views() {
             spec.name,
             std::process::id()
         ));
-        let output = Command::new(env!("CARGO_BIN_EXE_notchling-app"))
-            .args(["--render", spec.name, "--out"])
-            .arg(&out)
-            .output()
-            .expect("run notchling-app");
+        let mut render = Command::new(env!("CARGO_BIN_EXE_notchling-app"));
+        render.args(["--render", spec.name, "--out"]).arg(&out);
+        let (status, said) = run(&mut render, spec.name);
         assert!(
-            output.status.success(),
-            "{}: exit {:?}\nstderr: {}",
+            status.success(),
+            "{}: exit {:?}\nstderr: {said}",
             spec.name,
-            output.status.code(),
-            String::from_utf8_lossy(&output.stderr)
+            status.code()
         );
         let decoder = png::Decoder::new(File::open(&out).expect("the PNG exists"));
         let mut reader = decoder.read_info().expect("a PNG header");
