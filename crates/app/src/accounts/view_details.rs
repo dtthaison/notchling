@@ -36,10 +36,10 @@ fn detail_line(line: &LimitLine, a: Appearance) -> Div {
                 .child(label(&line.percent_text, TypeRole::Label, Ink::Text, a)),
         )
         .child(
-            div()
-                .w_full()
-                .flex()
-                .child(bar(line.percent, line.fill, 6.0, a)),
+            div().w_full().flex().child(
+                bar(line.percent, line.fill, 6.0, a)
+                    .debug_selector(|| format!("detail-bar-{}", line.label)),
+            ),
         )
         .children(
             line.resets
@@ -93,6 +93,7 @@ impl AccountsView {
         scrollable(
             div()
                 .id("accounts-details")
+                .debug_selector(|| "accounts-details".into())
                 .flex_1()
                 .min_h(px(0.0))
                 .overflow_y_scroll()
@@ -261,3 +262,7 @@ impl AccountsView {
         buttons
     }
 }
+
+#[cfg(test)]
+#[path = "view_details_tests.rs"]
+mod tests;
