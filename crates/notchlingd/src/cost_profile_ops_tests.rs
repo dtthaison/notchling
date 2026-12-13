@@ -75,6 +75,7 @@ pub(crate) fn test_service(dir: &Path) -> Service {
         live: Arc::new(Vec::new),
         probe: Arc::new(Yes),
         codex_snapshot: None,
+        roles_file: None,
     }
 }
 

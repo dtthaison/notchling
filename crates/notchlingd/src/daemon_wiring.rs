@@ -578,14 +578,12 @@ impl Wired {
         ));
         agy.attach_catalog(catalog.clone());
         acting.attach_catalog(catalog.clone());
-        let limits = Arc::new(LimitsOps::for_daemon(
-            layout,
-            on.clone(),
-            room.clone(),
-            catalog.shared_catalog(),
-            inbox.clone(),
-            history.clone(),
-        ));
+        let cost = crate::cost_ops::CostSetup::from_layout(layout, catalog.shared_catalog())
+            .service_with(
+                history.clone(),
+                crate::daemon_wiring_checks::guard_sink(layout, &every),
+            );
+        let limits = LimitsOps::for_daemon(layout, on.clone(), room.clone(), cost, inbox.clone());
         limits.set_claude(
             Arc::new(
                 ClaudeLimits::new(on.clone(), claude_store)

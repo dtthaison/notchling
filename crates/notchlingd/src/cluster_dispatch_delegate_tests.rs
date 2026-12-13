@@ -207,7 +207,7 @@ fn under_json_a_remote_failure_is_one_error_object_with_the_outcome_as_its_resul
     let v = only_json(&got.out);
     assert_eq!(v["error"]["exit"], 1);
     assert_eq!(v["error"]["code"], "failed");
-    assert_eq!(v["result"], outcome);
+    assert_eq!(v["result"], with_machine(&outcome));
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn under_json_a_remote_job_that_ran_out_of_time_is_expired() {
 }
 
 #[test]
-fn under_json_a_remote_success_prints_the_outcome_untouched() {
+fn under_json_a_remote_success_prints_the_outcome_with_its_machine() {
     let outcome = json!({"tool": "agy", "ok": true, "reply": "fine"});
     let reply = json!({
         "job": "j-5", "state": "done", "warning": "Worker runs agy 1.5.0",
@@ -231,7 +231,13 @@ fn under_json_a_remote_success_prints_the_outcome_untouched() {
     });
     let got = run(&["agy", "--json", "--", "x"], "worker", Ok(reply));
     assert_eq!((got.code, got.err.as_str()), (0, ""));
-    assert_eq!(only_json(&got.out), outcome);
+    assert_eq!(only_json(&got.out), with_machine(&outcome));
+}
+
+fn with_machine(outcome: &Value) -> Value {
+    let mut tagged = outcome.clone();
+    tagged["machine"] = json!("Worker");
+    tagged
 }
 
 #[test]

@@ -62,7 +62,9 @@ fn it_answers_from_the_data_file_then_the_live_lists() {
     let last = &role(&reply, "review-final")["choices"][0];
     assert_eq!(last["tool"], "codex");
     assert_eq!(last["checked"], true);
-    assert_eq!(last["source"], "built_in");
+    assert_eq!(last["marked"], "gpt-6.3-astra");
+    assert_eq!(last["model"], "gpt-6-astra");
+    assert_eq!(last["source"], "live");
 
     let options = ConfigOption::parse(Some(&json!([
         {"id": "model", "name": "Model", "type": "select", "currentValue": "gemini-4.1-hydrogen",

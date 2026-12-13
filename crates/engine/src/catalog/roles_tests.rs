@@ -10,9 +10,9 @@ fn the_built_in_catalog_marks_the_review_models() {
     assert_eq!(agy.picks_for("spec-check")[0].model, "gemini-4-argon");
     assert_eq!(agy.picks_for("review-secrets")[0].model, "gemini-4-argon");
     let codex = r.tool("codex");
-    assert_eq!(codex.picks_for("review-final")[0].model, "gpt-6-astra");
+    assert_eq!(codex.picks_for("review-final")[0].model, "gpt-6.3-astra");
     assert_eq!(codex.picks_for("review-final")[0].effort, "xhigh");
-    assert_eq!(codex.picks_for("review-secrets")[0].model, "gpt-6-astra");
+    assert_eq!(codex.picks_for("review-secrets")[0].model, "gpt-6.3-astra");
     assert!(codex.picks_for("nothing").is_empty());
     assert_eq!(
         r.all_roles(),

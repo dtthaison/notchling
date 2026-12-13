@@ -1,5 +1,5 @@
 use super::find;
-use super::quota_tests::{card, codex, pick, put, room, set, setup, AGY};
+use super::quota_tests::{card, codex, pick, put, room, set, setup, AGY, ASTRA_NOTE};
 use crate::catalog::roles::Roles;
 use crate::delegate::test_support::Rig;
 use crate::providers::usage::Reached;
@@ -313,11 +313,11 @@ fn with_codex_in_the_codex_pick_comes_first_and_the_users_picks_follow() {
     let astra = "codex --model gpt-6-astra --effort xhigh\n";
     assert_eq!(
         pick(&rig, "review-secrets"),
-        format!("{astra}agy --model gemini-4-carbon --effort high\nagy --model gemini-4-argon --effort high\n")
+        format!("{astra}agy --model gemini-4-carbon --effort high\nagy --model gemini-4-argon --effort high\n{ASTRA_NOTE}")
     );
     assert_eq!(
         pick(&rig, "review-final"),
-        format!("{astra}agy --model gemini-4-carbon --effort high\n")
+        format!("{astra}agy --model gemini-4-carbon --effort high\n{ASTRA_NOTE}")
     );
     assert_eq!(
         pick(&rig, "spec-check"),

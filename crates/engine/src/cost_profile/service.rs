@@ -7,7 +7,9 @@ use super::model::{Profile, APP_KEY, KEY_PICKS, KEY_PRESET, KEY_TOOLS};
 use super::plan::plan;
 use super::resolve::Available;
 use super::undo::{current_hash, undo_only, UndoResult};
+use crate::catalog::roles::Roles;
 use crate::catalog::{Catalog, LiveModel, Tool};
+use crate::delegate::role_models;
 use crate::install::ToolRoots;
 use crate::settings::Settings;
 use crate::tools::codex::models as codex_models;
@@ -32,6 +34,7 @@ pub struct Service {
     pub live: Live,
     pub probe: Arc<dyn Probe + Send + Sync>,
     pub codex_snapshot: Option<PathBuf>,
+    pub roles_file: Option<PathBuf>,
 }
 
 impl Service {
@@ -67,7 +70,12 @@ impl Service {
     pub fn available(&self) -> Available {
         let live = (self.live)();
         let models = codex_models::load_with(&self.roots.codex, self.codex_snapshot.as_deref());
-        Available::from_catalog(&self.catalog, &live).with_codex(&models)
+        let hints =
+            role_models::codex_hints_with(&self.roots.codex, self.codex_snapshot.as_deref());
+        Available::from_catalog(&self.catalog, &live)
+            .with_codex(&models)
+            .with_roles(Roles::load(self.roles_file.as_deref()))
+            .with_codex_hints(hints)
     }
 
     pub fn manifest(&self) -> Result<Manifest, String> {

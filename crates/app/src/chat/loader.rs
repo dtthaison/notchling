@@ -60,6 +60,7 @@ pub struct Loader {
     pub open_groups: HashSet<String>,
     pub more_under: HashMap<String, usize>,
     pub past: Vec<Session>,
+    pub machines: super::delegated::Machines,
     tree: Tree,
     registry: Arc<Registry>,
     children: Arc<dyn ChildSource>,
@@ -100,6 +101,7 @@ impl Loader {
             open_groups: HashSet::new(),
             more_under: HashMap::new(),
             past: Vec::new(),
+            machines: super::delegated::Machines::default(),
             tree: Tree::default(),
             peeked: SubagentRows::new(Disk(registry.clone())),
             fans: FanReader::default(),
@@ -276,7 +278,8 @@ impl Loader {
             .tree
             .show(selected.as_deref(), &subagents, &self.open_groups, &more);
         let indexes: Vec<usize> = shown.entries.iter().map(|e| e.index).collect();
-        let mut rows = self.peeked.rows(&subagents, &indexes);
+        let names = super::delegated::machine_labels(&self.root.delegations(), &self.machines);
+        let mut rows = self.peeked.rows_on(&subagents, &indexes, &names);
         decorate(&mut rows, &shown);
         (subagents, rows, shown.counts)
     }

@@ -27,6 +27,8 @@ pub struct Choice {
     pub tool: &'static str,
     pub marked: String,
     pub model: Option<String>,
+    pub marked_effort: String,
+    pub marked_listed: bool,
     pub effort: String,
     pub source: Source,
     pub note: Option<String>,
@@ -50,12 +52,23 @@ fn choice(
 ) -> Choice {
     let name = catalog_name(tool);
     let checked = !live.models.is_empty();
-    let (model, note) = if checked {
-        resolve(&pick.model, &pick.effort, role, roles.tool(name), live)
+    let (model, effort, note) = if checked {
+        resolve(
+            tool,
+            &pick.model,
+            &pick.effort,
+            role,
+            roles.tool(name),
+            live,
+        )
     } else if roles.tool(name).excluded(&pick.model, &pick.effort, role) {
-        (None, Some(format!("{} is not for {role}", pick.model)))
+        (
+            None,
+            pick.effort.clone(),
+            Some(format!("{} is not for {role}", pick.model)),
+        )
     } else {
-        (Some(pick.model.clone()), None)
+        (Some(pick.model.clone()), pick.effort.clone(), None)
     };
     let users = !built_in.tool(name).picks.contains(pick);
     let source = if users {
@@ -69,7 +82,9 @@ fn choice(
         tool: name,
         marked: pick.model.clone(),
         model,
-        effort: pick.effort.clone(),
+        marked_effort: pick.effort.clone(),
+        marked_listed: live.lists(&pick.model),
+        effort,
         source,
         note,
         advice: Some(pick.note.clone()).filter(|n| !n.is_empty()),
