@@ -121,7 +121,7 @@ fn a_failed_warm_start_is_discarded_even_when_warming_is_off() {
     assert!(checks.finished_run("project", Some("t1")).is_none());
 }
 
-fn claude_gate(name: &str) -> (Arc<ChecksOps>, String, notchling_local_api::Caller) {
+fn warm_gate(name: &str) -> (Arc<ChecksOps>, String, notchling_local_api::Caller) {
     use crate::checks_gate::GateLink;
     use notchling_local_api::{Caller, ClientKind, Tier};
 
@@ -149,7 +149,7 @@ fn claude_gate(name: &str) -> (Arc<ChecksOps>, String, notchling_local_api::Call
 
 #[test]
 fn a_claude_stop_joins_a_warm_run_and_the_next_stop_gets_its_result() {
-    let (checks, project, caller) = claude_gate("joined");
+    let (checks, project, caller) = warm_gate("joined");
     checks.link_tree(Arc::new(|_| Some(TreeState::fake("t1"))));
     let stop = || {
         checks
@@ -177,7 +177,7 @@ fn a_claude_stop_joins_a_warm_run_and_the_next_stop_gets_its_result() {
 
 #[test]
 fn only_a_green_claude_retry_after_our_block_records_a_gate_fix() {
-    let (checks, project, caller) = claude_gate("claude-fix");
+    let (checks, project, caller) = warm_gate("claude-fix");
     checks.link_tree(Arc::new(|_| Some(TreeState::fake("t1"))));
     checks.link_turn_tokens(Arc::new(|session, kind, since| {
         (session == "s1" && kind == notchling_engine::checks::saved::Kind::GateFix && since == 7)
@@ -203,9 +203,52 @@ fn only_a_green_claude_retry_after_our_block_records_a_gate_fix() {
 }
 
 #[test]
+fn only_a_completed_feedback_turn_records_a_fix_for_each_watched_tool() {
+    use notchling_engine::checks::turn_end::{Ended, TurnTool};
+    let (checks, project, _) = warm_gate("watched-fix");
+    checks.link_tree(Arc::new(|_| Some(TreeState::fake("t1"))));
+    checks.link_idle(Arc::new(|_| true));
+    checks.link_feed(Arc::new(|_, _| Ok(())));
+    checks.link_turn_tokens(Arc::new(|row, _, _| match row {
+        "codex:c1" => Some(101),
+        "agy:a1" => Some(202),
+        _ => None,
+    }));
+    checks
+        .gate_set(&json!({
+            "path":project, "feedback":{"codex":true,"antigravity":true}
+        }))
+        .unwrap();
+    let turn = |row: &str, verdict: &str, aborted| {
+        let reply = json!({"run":{"result":{
+            "set":"fast","verdict":verdict,"ms":1,"sandboxed":true,"network":false,"steps":[]
+        }}});
+        let run = warm_run(Some(Ok(reply)));
+        lock(&checks.gate.runs.by_project).insert(project.clone(), run);
+        let ended = Ended {
+            row: row.into(),
+            tool: TurnTool::of(row).unwrap(),
+            cwd: project.clone(),
+            aborted,
+        };
+        checks.turn_ended(&ended, Duration::ZERO).unwrap()["gate"]["verdict"].clone()
+    };
+    for row in ["codex:c1", "agy:a1"] {
+        assert_eq!(turn(row, "fail", false), "block");
+        assert_eq!(turn(row, "pass", true), "pass");
+        assert_eq!(turn(row, "fail", false), "block");
+        assert_eq!(turn(row, "pass", false), "pass");
+        assert_eq!(turn(row, "pass", false), "pass");
+    }
+    let history = checks.gate.saved.as_ref().unwrap().history(&project);
+    let tokens: Vec<_> = history.gate_fixes.iter().map(|s| s.tokens).collect();
+    assert_eq!(tokens, [101, 202]);
+}
+
+#[test]
 fn a_green_fix_on_a_red_delivery_head_counts_once() {
     use notchling_engine::delivery::train::history;
-    let (checks, project, caller) = claude_gate("ci-fix");
+    let (checks, project, caller) = warm_gate("ci-fix");
     let root = Path::new(&project);
     assert!(git_in(root, &["init", "-q"]));
     assert!(git_in(
@@ -232,11 +275,7 @@ fn a_green_fix_on_a_red_delivery_head_counts_once() {
     ));
     let head = git_lines(root, &["rev-parse", "HEAD"]).unwrap().remove(0);
     let data = root.join("data");
-    let log = json!({"version":1,"events":[{
-        "at":0,"kind":"ejected","project":"octo/demo","prs":[9],"sha":head,"reason":"failed unit twice"
-    }]});
-    notchling_engine::store::update_doc(&data, history::DOC, |_| Ok(Some(log.to_string())))
-        .unwrap();
+    history::ejected(&data, "octo/demo", 0, 9, &head, "failed unit twice").unwrap();
     checks.link_tree(Arc::new(git_tree));
     checks.link_turn_tokens(Arc::new(|_, _, _| Some(456)));
     for i in 0..2 {
