@@ -60,7 +60,7 @@ fn pending_release(
 }
 
 fn answer(s: &Setup, event: &Value, decision: &str) {
-    let mut args = json!({"id": event["id"], "decision": decision});
+    let mut args = json!({"id": event["id"], "decision": decision, "digest": event["digest"]});
     if decision == "always" {
         args["for"] = json!("8h");
     }

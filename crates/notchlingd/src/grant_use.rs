@@ -18,6 +18,7 @@ use std::sync::Arc;
 pub const NOT_A_JOB: &str = "secret isn't available here: this command isn't part of a cluster job";
 pub const NOT_LOADED: &str = "secret isn't available yet: this machine's cluster is still loading";
 const MAX_NAMES: usize = 16;
+const RECHECK: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[derive(Clone, Debug)]
 pub enum OnDisk {
@@ -89,7 +90,7 @@ enum Standing {
 }
 
 fn canonical(list: &[Value]) -> Result<Vec<String>, ApiError> {
-    let bad = || ApiError::bad_request("vault.use takes {names: [name, …], folder, command}");
+    let bad = || ApiError::bad_request("vault.use takes {names: [name, …], argv, folder}");
     if list.is_empty() || list.len() > MAX_NAMES {
         return Err(bad());
     }
@@ -400,14 +401,39 @@ impl GrantUse {
         let grants = self.fetch((&job, &state.vault), &names, said)?;
         let (env, hide) = environment(&grants)?;
         drop(grants);
+        let checked: std::sync::Mutex<Option<(std::time::Instant, bool)>> =
+            std::sync::Mutex::new(None);
+        let still = || {
+            if !notchling_local_api::caller_still_there() {
+                return false;
+            }
+            let mut last = checked.lock().unwrap_or_else(|e| e.into_inner());
+            match *last {
+                Some((at, live)) if at.elapsed() < RECHECK => live,
+                _ => {
+                    let live = self.still_live(me, &job, &names);
+                    *last = Some((std::time::Instant::now(), live));
+                    live
+                }
+            }
+        };
         let ran = notchling_engine::vault::exec::run(
             &run,
             &env,
             &hide,
             notchling_engine::vault::exec::RUN_LIMIT,
-            &|| true,
+            &still,
         );
         Ok(ran.to_json())
+    }
+
+    fn still_live(&self, me: &NodeId, job: &str, names: &[String]) -> bool {
+        self.view
+            .state()
+            .is_some_and(|state| self.live_here(&state, me, job))
+            && self
+                .held(job, names)
+                .is_ok_and(|held| held.iter().all(Option::is_some))
     }
 }
 

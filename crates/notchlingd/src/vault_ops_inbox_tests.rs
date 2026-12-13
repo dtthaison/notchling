@@ -172,7 +172,7 @@ fn window_answer_resolves_item() {
             .call(
                 &app(),
                 ops::VAULT_APPROVAL_ANSWER,
-                &json!({"id": event["id"], "decision": decision, "for": "8h"}),
+                &json!({"id": event["id"], "decision": decision, "for": "8h", "digest": event["digest"]}),
             )
             .unwrap();
         let _ = user.join().unwrap();
@@ -477,7 +477,7 @@ fn a_clock_past_expiry_never_expires_a_wait_still_open() {
         .call(
             &app(),
             ops::VAULT_APPROVAL_ANSWER,
-            &json!({"id": event["id"], "decision": "once"}),
+            &json!({"id": event["id"], "decision": "once", "digest": event["digest"]}),
         )
         .unwrap();
     assert!(user.join().unwrap().is_ok());

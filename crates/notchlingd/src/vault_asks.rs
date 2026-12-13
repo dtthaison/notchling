@@ -94,7 +94,11 @@ impl VaultOps {
         let raised = self.raise_approval(&id, &names, (command, folder), by, session);
         self.room
             .publish(topics::VAULT, topics::VAULT_APPROVAL_PENDING, &event);
-        let still = || self.switch.is_on() && self.room.can_follow(topics::VAULT);
+        let still = || {
+            self.switch.is_on()
+                && self.room.can_follow(topics::VAULT)
+                && notchling_local_api::caller_still_there()
+        };
         let started = Instant::now();
         let decided =
             self.approvals
@@ -137,7 +141,7 @@ impl VaultOps {
         Self::the_app(caller)?;
         let bad = || {
             ApiError::bad_request(
-                "vault.approval.answer takes {id, decision: \"deny\" | \"once\" | \"always\", for: \"8h\" | \"1d\" | \"7d\" (with always only), digest?: text, note?: text (with deny only)}",
+                "vault.approval.answer takes {id, decision: \"deny\" | \"once\" | \"always\", for: \"8h\" | \"1d\" | \"7d\" (with always only), digest: text (to allow), note?: text (with deny only)}",
             )
         };
         let id = args.get("id").and_then(Value::as_str).ok_or_else(bad)?;
@@ -160,16 +164,26 @@ impl VaultOps {
             ),
             other => Decision::parse(other).ok_or_else(bad)?,
         };
-        if let Some(seen) = args.get("digest") {
-            let shown = self
-                .approvals
-                .pending()
-                .into_iter()
-                .find(|e| e["id"].as_str() == Some(id))
-                .and_then(|e| e["digest"].as_str().map(str::to_string));
-            if seen.as_str().is_none() || shown.as_deref() != seen.as_str() {
-                return Err(drifted());
+        match args.get("digest") {
+            Some(seen) => {
+                let shown = self
+                    .approvals
+                    .pending()
+                    .into_iter()
+                    .find(|e| e["id"].as_str() == Some(id))
+                    .and_then(|e| e["digest"].as_str().map(str::to_string));
+                if seen.as_str().is_none() || shown.as_deref() != seen.as_str() {
+                    return Err(drifted());
+                }
             }
+            None if decision != Decision::Deny => {
+                return Err(ApiError::new(
+                    ErrorCode::Forbidden,
+                    "An answer that allows a use must name the request it was shown (digest). Update Notchling and answer again.",
+                )
+                .with_reason("needs_digest"));
+            }
+            None => {}
         }
         let note = match args.get("note") {
             None | Some(Value::Null) => None,

@@ -460,7 +460,7 @@ fn the_app_approves_once_with_the_id_it_was_sent() {
     assert_eq!(event["folder"], "/w/app");
     let id = event["id"].as_str().unwrap().to_string();
     assert_eq!(id.len(), "vault-approval-".len() + 32);
-    let answer = |d: &str| json!({"id": id, "decision": d});
+    let answer = |d: &str| json!({"id": id, "decision": d, "digest": event["digest"]});
     for who in [
         agent(),
         caller(Tier::App, ClientKind::Cli),
@@ -472,7 +472,7 @@ fn the_app_approves_once_with_the_id_it_was_sent() {
         assert_eq!(e.code, ErrorCode::Forbidden);
     }
     let guess =
-        json!({"id": "vault-approval-00000000000000000000000000000000", "decision": "once"});
+        json!({"id": "vault-approval-00000000000000000000000000000000", "decision": "deny"});
     let got = s
         .ops
         .call(&app(), ops::VAULT_APPROVAL_ANSWER, &guess)
@@ -498,8 +498,9 @@ fn the_app_approves_once_with_the_id_it_was_sent() {
     let again = s
         .ops
         .call(&app(), ops::VAULT_APPROVAL_ANSWER, &answer("once"))
-        .unwrap();
-    assert_eq!(again["answered"], false, "an id answers once");
+        .ok()
+        .map(|v| v["answered"].clone());
+    assert_ne!(again, Some(json!(true)), "an id answers once");
     assert!(!s.outside().contains(TOKEN));
 }
 
@@ -531,7 +532,7 @@ fn deny_and_always() {
         .call(
             &app(),
             ops::VAULT_APPROVAL_ANSWER,
-            &json!({"id": event["id"], "decision": "always", "for": "8h"}),
+            &json!({"id": event["id"], "decision": "always", "for": "8h", "digest": event["digest"]}),
         )
         .unwrap();
     assert!(user.join().unwrap().is_ok());

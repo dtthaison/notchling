@@ -80,7 +80,7 @@ fn the_macs_answer_is_recorded_as_asked_and_mac() {
         .call(
             &app(),
             ops::VAULT_APPROVAL_ANSWER,
-            &json!({"id": event["id"], "decision": "once"}),
+            &json!({"id": event["id"], "decision": "once", "digest": event["digest"]}),
         )
         .unwrap();
     user.join().unwrap().unwrap();
@@ -273,7 +273,7 @@ fn always_allow_pushes_ask_first_off() {
         .call(
             &app(),
             ops::VAULT_APPROVAL_ANSWER,
-            &json!({"id": event["id"], "decision": "always", "for": "8h"}),
+            &json!({"id": event["id"], "decision": "always", "for": "8h", "digest": event["digest"]}),
         )
         .unwrap();
     user.join().unwrap().unwrap();

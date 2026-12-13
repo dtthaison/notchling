@@ -79,7 +79,10 @@ pub struct VaultOps {
     inbox: Option<Arc<InboxOps>>,
     sessions: Option<TrustedSession>,
     pub(crate) presence: Arc<crate::presence::Presence>,
+    admin_grants: std::sync::Mutex<AdminGrants>,
 }
+
+type AdminGrants = std::collections::BTreeMap<(String, String), (i64, String)>;
 
 pub type TrustedSession = Arc<dyn Fn(u32) -> Option<String> + Send + Sync>;
 
@@ -117,6 +120,7 @@ impl VaultOps {
                 crate::presence::GRACE_MS,
                 Arc::new(crate::acting_ops::now_ms),
             ),
+            admin_grants: std::sync::Mutex::new(AdminGrants::new()),
         };
         let hook = ops.off_hook();
         ops.switch.subscribe(move |on| {
@@ -305,6 +309,10 @@ impl VaultOps {
         self.approvals.drain();
     }
 
+    fn admin_grants(&self) -> std::sync::MutexGuard<'_, AdminGrants> {
+        self.admin_grants.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn entries(&self) -> Result<Vec<VaultEntry>, ApiError> {
         self.store.entries().map_err(|e| failed(e.to_string()))
     }
@@ -340,7 +348,7 @@ impl VaultOps {
                 let (env, hide) = list::environment(&pairs);
                 drop(pairs);
                 let switch = self.switch.clone();
-                let still = move || switch.is_on();
+                let still = move || switch.is_on() && notchling_local_api::caller_still_there();
                 let ran = exec::run(&run, &env, &hide, exec::RUN_LIMIT, &still);
                 Ok(ran.to_json())
             }
@@ -632,6 +640,9 @@ mod asks;
 mod inbox;
 #[path = "vault_release.rs"]
 mod release;
+#[cfg(all(test, unix))]
+#[path = "vault_review_tests.rs"]
+mod review_tests;
 #[path = "vault_save_request.rs"]
 mod save_request;
 #[path = "vault_events.rs"]

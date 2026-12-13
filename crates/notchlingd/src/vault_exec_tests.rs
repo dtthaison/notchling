@@ -85,7 +85,11 @@ fn an_item_changed_while_asking_is_not_released() {
             &json!({"entry": gh, "value": {"secret": "fake-token-value-0009"}, "replacing": "gh"}),
         )
         .unwrap();
-    answer(&s, json!({"id": event["id"], "decision": "once"})).unwrap();
+    answer(
+        &s,
+        json!({"id": event["id"], "decision": "once", "digest": event["digest"]}),
+    )
+    .unwrap();
     let e = user.join().unwrap().unwrap_err();
     assert_eq!(e.code, ErrorCode::Forbidden);
     assert_eq!(
@@ -118,7 +122,7 @@ fn always_allow_needs_an_end_and_the_app() {
     assert_eq!(e.code, ErrorCode::Forbidden);
     answer(
         &s,
-        json!({"id": event["id"], "decision": "always", "for": "1d"}),
+        json!({"id": event["id"], "decision": "always", "for": "1d", "digest": event["digest"]}),
     )
     .unwrap();
     assert!(user.join().unwrap().is_ok());
@@ -234,7 +238,11 @@ fn the_command_shown_is_the_command_run() {
     }
     let event = event.unwrap();
     assert_eq!(event["command"], "printenv GH_TOKEN");
-    answer(&s, json!({"id": event["id"], "decision": "once"})).unwrap();
+    answer(
+        &s,
+        json!({"id": event["id"], "decision": "once", "digest": event["digest"]}),
+    )
+    .unwrap();
     let ran = Ran::from_json(&user.join().unwrap().unwrap()).unwrap();
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "[secret:gh]\n");
 }
