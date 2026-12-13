@@ -123,6 +123,7 @@ fn a_missing_program_is_an_error() {
     assert_eq!(result.verdict, Verdict::Error);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_step_that_cannot_start_leaves_no_log_for_the_next_run() {
     let dir = temp("missing-reuse");
