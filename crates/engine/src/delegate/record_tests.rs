@@ -415,3 +415,16 @@ fn the_reason_is_stored_and_a_followup_keeps_the_newest() {
     let folded = fold_followups(&[first, follow]);
     assert_eq!(folded[0].reason.as_deref(), Some("b: 5h 1%"));
 }
+
+#[test]
+fn the_machine_is_optional_and_left_out_of_a_local_record() {
+    let mut record = started(Tool::Agy, 100.0, 5);
+    let plain = serde_json::to_string(&record).unwrap();
+    assert!(!plain.contains("machine"), "{plain}");
+    let back: Delegation = serde_json::from_str(&plain).unwrap();
+    assert_eq!(back.machine, None);
+    record.machine = Some("m1".into());
+    let text = serde_json::to_string(&record).unwrap();
+    let back: Delegation = serde_json::from_str(&text).unwrap();
+    assert_eq!(back.machine.as_deref(), Some("m1"));
+}

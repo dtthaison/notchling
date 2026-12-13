@@ -18,7 +18,7 @@ fn each_job_lists_its_choices_with_tool_effort_source_and_notes() {
              "effort": "high", "source": "live", "note": "gemini-4-hydrogen is gone; using gemini-4.1-hydrogen (same family, newer)",
              "advice": "Review after each task.", "checked": true}]},
         {"role": "review-final", "choices": [
-            {"tool": "codex", "marked": "gpt-6-astra", "model": "gpt-6-astra", "effort": "xhigh",
+            {"tool": "codex", "marked": "gpt-6.3-astra", "model": "gpt-6.3-astra", "effort": "xhigh",
              "source": "built_in", "note": null, "advice": null, "checked": false}]},
         {"role": "spec-check", "choices": []}],
         "override": {"path": null, "state": "missing"}}));

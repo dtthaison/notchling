@@ -311,7 +311,7 @@ fn delegate_models_for_names_the_model_to_use() {
     let (code, out, _) = run(&root, &["delegate-models", "--for", "review-final"]);
     assert_eq!(
         (code, out.as_str()),
-        (0, "codex --model gpt-6-astra --effort xhigh\n")
+        (0, "codex --model gpt-6-astra --effort xhigh\nnote: gpt-6.3-astra is not listed by this Codex yet; using gpt-6-astra (same family)\n")
     );
 
     std::fs::write(

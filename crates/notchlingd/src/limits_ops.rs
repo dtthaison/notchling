@@ -8,7 +8,6 @@ use crate::layout::Layout;
 use crate::limits_usage::{ClaudeUsage, LIMITS_USAGE};
 use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
-use notchling_engine::catalog::Catalog;
 use notchling_engine::cost::CostService;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
@@ -204,27 +203,20 @@ impl LimitsOps {
         layout: &Layout,
         accounts: Arc<SwitchFlag>,
         room: Arc<dyn Room>,
-        catalog: Arc<Catalog>,
+        cost: Arc<CostService>,
         inbox: Arc<InboxOps>,
-        history: Arc<dyn notchling_engine::cost::account_log::AccountSwitches>,
-    ) -> LimitsOps {
+    ) -> Arc<LimitsOps> {
         let config = if layout.socket_given {
             LimitConfig::in_memory()
         } else {
             LimitConfig::open(&layout.data_dir)
         };
-        let mut ops = LimitsOps::new(
-            accounts,
-            Arc::new(config),
-            cost_ops::CostSetup::from_layout(layout, catalog).service_with(history),
-            room,
-        )
-        .with_inbox(inbox);
+        let mut ops = LimitsOps::new(accounts, Arc::new(config), cost, room).with_inbox(inbox);
         if !layout.socket_given {
             ops.delegate_quota = QuotaOps::open(layout.data_dir.clone(), &layout.codex_dir());
             ops.delegate_claude = ClaudeDelegate::open(layout.data_dir.clone());
         }
-        ops
+        Arc::new(ops)
     }
 
     pub fn agy_store(

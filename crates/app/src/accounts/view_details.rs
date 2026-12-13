@@ -17,11 +17,13 @@ use crate::vault::copy_name;
 
 fn detail_line(line: &LimitLine, a: Appearance) -> Div {
     div()
+        .w_full()
         .flex()
         .flex_col()
         .gap(px(4.0))
         .child(
             div()
+                .w_full()
                 .flex()
                 .items_center()
                 .gap(px(8.0))
@@ -33,7 +35,12 @@ fn detail_line(line: &LimitLine, a: Appearance) -> Div {
                 )
                 .child(label(&line.percent_text, TypeRole::Label, Ink::Text, a)),
         )
-        .child(div().flex().child(bar(line.percent, line.fill, 6.0, a)))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .child(bar(line.percent, line.fill, 6.0, a)),
+        )
         .children(
             line.resets
                 .as_deref()
@@ -45,7 +52,7 @@ fn detail_line(line: &LimitLine, a: Appearance) -> Div {
 fn detail_limits(groups: &[LimitGroup], a: Appearance) -> Div {
     let mut column = div().flex().flex_col().gap(px(12.0)).w_full();
     for group in groups {
-        let mut block = div().flex().flex_col().gap(px(8.0));
+        let mut block = div().w_full().flex().flex_col().gap(px(8.0));
         if let Some(name) = &group.name {
             block = block.child(label(name, TypeRole::Meta, Ink::TextMuted, a));
         }
@@ -167,7 +174,7 @@ impl AccountsView {
                     ),
             )
             .child(kind_line);
-        let mut body = div().flex().flex_col().gap(px(12.0)).child(head);
+        let mut body = div().w_full().flex().flex_col().gap(px(12.0)).child(head);
         match &row.content {
             RowContent::None => {}
             RowContent::Text { text, warning } => {

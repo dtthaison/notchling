@@ -156,6 +156,7 @@ pub fn wait(
         poll: Duration::from_millis(250),
         debounce: Duration::from_millis(250),
         max_latency: Duration::from_secs(1),
+        settle: true,
     };
     let Ok((_watcher, events)) = Watcher::start(vec![system.to_path_buf()], config) else {
         return Waited::CannotWatch;

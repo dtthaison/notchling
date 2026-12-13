@@ -132,14 +132,6 @@ pub fn ledger_key(project: &str) -> String {
         .unwrap_or_else(|| project.to_string())
 }
 
-pub type SessionCwd = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
-
-static SESSION_CWD: std::sync::OnceLock<SessionCwd> = std::sync::OnceLock::new();
-
-pub fn link_session_cwd(cwd_of: SessionCwd) {
-    let _ = SESSION_CWD.set(cwd_of);
-}
-
 pub fn note_guard(
     data_dir: &Path,
     rows: &[notchling_engine::guard::spool::Logged],
@@ -155,14 +147,6 @@ pub fn note_guard(
         };
         let _ = ledger.record_quiet(&root.display().to_string(), &print, hit);
     }
-}
-
-pub fn guard_sink(data_dir: PathBuf) -> notchling_engine::cost::ledger::GuardSink {
-    Arc::new(move |rows| {
-        if let Some(cwd_of) = SESSION_CWD.get() {
-            note_guard(&data_dir, rows, cwd_of.as_ref());
-        }
-    })
 }
 
 pub fn note_landed(data_dir: &Path, project: &str, members: &[(u64, String)]) -> Vec<Row> {

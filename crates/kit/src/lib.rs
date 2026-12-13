@@ -1,6 +1,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod appearance;
+pub mod browse;
 pub mod color;
 pub mod icon;
 pub mod ink;

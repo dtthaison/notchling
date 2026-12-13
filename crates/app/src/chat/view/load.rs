@@ -228,6 +228,7 @@ impl ChatView {
         loader.open_groups = self.open_groups.clone();
         loader.more_under = std::mem::take(&mut self.more_under);
         loader.past = self.past.sessions();
+        loader.machines = crate::chat::delegated::Machines::of(&self.cluster.snapshot());
         loader.subagent_path = self.open_subagent.as_ref().map(|o| o.agent.path.clone());
         loader.subagent_origin = self
             .open_subagent
