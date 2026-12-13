@@ -383,3 +383,64 @@ fn an_outsiders_new_issue_is_stored_without_a_model_call() {
     assert!(r.judge.asked().is_empty());
     assert_eq!(r.stored(5).expect("a verdict").outcome, "needs_maintainer");
 }
+
+#[test]
+fn a_comment_by_the_reporter_or_a_collaborator_rechecks_and_a_strangers_does_not() {
+    let r = rig("watch-comment");
+    let (w, _) = watch(&r);
+    let target = r.target();
+    let said = [
+        (5, "needs_details", "passer-by", "NONE", "Same here."),
+        (
+            6,
+            "needs_details",
+            "someone",
+            "NONE",
+            "Version 2.1, steps attached.",
+        ),
+        (7, "reproduced", "keeper", "MEMBER", "/notchling verify"),
+        (
+            8,
+            "reproduced",
+            "keeper",
+            "MEMBER",
+            "Please /notchling verify this",
+        ),
+    ];
+    for (n, outcome, author, association, body) in said {
+        let found = issue(n, "2026-12-01T10:00:00Z", "MEMBER").to_string();
+        r.github
+            .transport()
+            .ok(&format!("repos/octo/hello/issues/{n}"), &found, None);
+        let fetched = r.verifier.fetch(&target, n).expect("issue");
+        r.put_verdict(n, outcome, NOW_MS - 1);
+        let mut row = r.stored(n).expect("verdict");
+        row.issue_hash = issue_hash(&fetched.title_hash, &fetched.body_hash);
+        r.ops.store.put_verdict(&row).expect("verdict");
+        let comment = json!([{"id": n, "user": {"login": author}, "author_association": association,
+            "created_at": "2027-02-01T00:00:00Z", "body": body}]);
+        r.github.transport().ok(
+            &format!("repos/octo/hello/issues/{n}/comments"),
+            &comment.to_string(),
+            None,
+        );
+    }
+    let listed = |updated: &str| {
+        let rows: Vec<Value> = said.iter().map(|s| issue(s.0, updated, "MEMBER")).collect();
+        Value::Array(rows).to_string()
+    };
+    r.github
+        .transport()
+        .ok(LIST, &listed("2026-12-01T10:00:00Z"), None);
+    r.github
+        .transport()
+        .ok(SINCE, &listed("2026-12-02T10:00:00Z"), None);
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    assert!(w.tick(NOW_MS).started.is_empty());
+    let second = w.tick(NOW_MS + 300_000);
+    assert_eq!(
+        second.started,
+        [(REPO.to_string(), 6), (REPO.to_string(), 7)]
+    );
+}

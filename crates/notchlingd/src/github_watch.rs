@@ -2,16 +2,18 @@ use crate::bots_loop::Sweep;
 use crate::bots_verify::{Refusal, Target, Verifier, BOT};
 use notchling_engine::bots::verify::{issue_hash, Outcome};
 use notchling_engine::bots::verify_settings::VerifySettings;
+use notchling_engine::bots::verify_trust::Trust;
 use notchling_engine::bots::BotStore;
 use notchling_engine::github::watch::{
     every_ms, Event, EventKind, Failure, RecheckRoom, RepoWatch,
 };
-use notchling_engine::github::{GitHub, Issue, Page};
+use notchling_engine::github::{timestamp, GitHub, Issue, Page};
 use std::sync::Arc;
 
 pub const TICK_MS: i64 = 60_000;
 pub const VERDICTS: &str = "verdicts";
 pub const RECHECKS: &str = "rechecks";
+const VERIFY_COMMAND: &str = "/notchling verify";
 const RECHECK: [Outcome; 3] = [
     Outcome::NeedsDetails,
     Outcome::NotReproduced,
@@ -85,10 +87,38 @@ impl GithubWatch {
         }
         let again = Outcome::parse(&before.outcome).is_some_and(|o| RECHECK.contains(&o));
         if again && before.issue_hash != issue_hash(&issue.title_hash, &issue.body_hash) {
+            return Want::Recheck;
+        }
+        if self.asked_again(target, before.created_ms, issue, again) {
             Want::Recheck
         } else {
             Want::Skip
         }
+    }
+
+    fn asked_again(&self, target: &Target, since_ms: i64, issue: &Issue, again: bool) -> bool {
+        let Ok(comments) = self.github.issue_comments(&target.repo, issue.number) else {
+            return false;
+        };
+        let own = self.verifier.app_login_for(target);
+        comments
+            .iter()
+            .filter(|c| {
+                timestamp(&c.created_at).is_ok_and(|s| (s as i64).saturating_mul(1000) > since_ms)
+            })
+            .filter(|c| {
+                !own.as_deref()
+                    .is_some_and(|l| l.eq_ignore_ascii_case(&c.author))
+            })
+            .any(|c| {
+                let member = self
+                    .verifier
+                    .trust_of_author(target, &c.association, &c.author)
+                    == Trust::Collaborator;
+                let command = c.body.expose().lines().any(|l| l.trim() == VERIFY_COMMAND);
+                (member && command)
+                    || (again && (member || c.author.eq_ignore_ascii_case(&issue.author)))
+            })
     }
 
     pub fn tick(&self, now_ms: i64) -> Tick {
