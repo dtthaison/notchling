@@ -748,6 +748,15 @@ impl BotsView {
         Some(fold)
     }
 
+    pub fn open_actions(&mut self, cx: &mut Context<Self>) {
+        self.open_assistant(cx);
+        if let Some((page, _)) = &self.assistant {
+            page.update(cx, |p, cx| {
+                p.show_tab(super::assistant_page::Tab::Actions, cx)
+            });
+        }
+    }
+
     fn open_assistant(&mut self, cx: &mut Context<Self>) {
         let Some(actions) = self.actions.clone() else {
             return;

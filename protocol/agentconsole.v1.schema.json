@@ -3450,6 +3450,12 @@
         },
         {
           "$ref": "#/$defs/MediaGetRequest"
+        },
+        {
+          "$ref": "#/$defs/BotsActionsRequest"
+        },
+        {
+          "$ref": "#/$defs/BotsActionDecideRequest"
         }
       ]
     },
@@ -5656,6 +5662,293 @@
             "eof",
             "data"
           ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "BotActionPayload": {
+      "type": "object",
+      "description": "The thing the action changes: kind mail (to, cc, subject, body), table (columns, rows) or text (text).",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "mail",
+            "table",
+            "text"
+          ]
+        },
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cc": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "subject": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": true
+    },
+    "BotActionVerdict": {
+      "type": "object",
+      "description": "An advisory judge from another model family on a routine draft.",
+      "properties": {
+        "judge": {
+          "type": "string"
+        },
+        "family": {
+          "type": "string"
+        },
+        "issues": {
+          "type": "integer"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "judge",
+        "family",
+        "issues"
+      ],
+      "additionalProperties": true
+    },
+    "BotActionCard": {
+      "type": "object",
+      "description": "One action of a personal bot: a card that waits for the owner, or a draft.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "actionClass": {
+          "type": "string",
+          "description": "read, read_private, read_untrusted, write_own, draft, send, destroy, generate or spend."
+        },
+        "target": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/BotActionPayload"
+        },
+        "payloadSha256": {
+          "type": "string",
+          "description": "The hash of the payload shown. Send it back as expectedSha256 with an answer."
+        },
+        "initiator": {
+          "type": "string",
+          "description": "owner, routine, agent, child or outside."
+        },
+        "tainted": {
+          "type": "boolean"
+        },
+        "private": {
+          "type": "boolean"
+        },
+        "chat": {
+          "type": "string"
+        },
+        "plan": {
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/$defs/BotActionVerdict"
+        },
+        "judged": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string",
+          "description": "pending, draft, sending, sent, denied, failed or expired."
+        },
+        "why": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer"
+        },
+        "expires": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "actionClass",
+        "state"
+      ],
+      "additionalProperties": true
+    },
+    "BotsActionsRequest": {
+      "type": "object",
+      "description": "A personal bot's open action cards and drafts.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "bots.actions"
+        },
+        "bot": {
+          "type": "string",
+          "description": "The personal bot's name."
+        },
+        "organization": {
+          "type": "string",
+          "description": "The bot's organization; Personal when left out."
+        }
+      },
+      "required": [
+        "op",
+        "bot"
+      ],
+      "additionalProperties": true
+    },
+    "BotsActionsResponse": {
+      "type": "object",
+      "description": "The bot's open actions. An older Mac answers invalid.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "bot": {
+              "type": "string"
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BotActionCard"
+              }
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "BotsActionDecideRequest": {
+      "type": "object",
+      "description": "The owner answers an action card. The phone answers only allow_once, edit or deny; the Mac refuses allow_chat from the phone, so it never sets a grant.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "bots.actionDecide"
+        },
+        "bot": {
+          "type": "string",
+          "description": "The personal bot's name."
+        },
+        "organization": {
+          "type": "string",
+          "description": "The bot's organization; Personal when left out."
+        },
+        "actionId": {
+          "type": "string"
+        },
+        "answer": {
+          "type": "string",
+          "enum": [
+            "allow_once",
+            "allow_chat",
+            "edit",
+            "deny"
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/BotActionPayload"
+        },
+        "expectedSha256": {
+          "type": "string",
+          "description": "The payloadSha256 of the card the owner read. An allow without it, or with an older one, is refused as stale."
+        }
+      },
+      "required": [
+        "op",
+        "bot",
+        "actionId",
+        "answer"
+      ],
+      "additionalProperties": true
+    },
+    "BotsActionDecideResponse": {
+      "type": "object",
+      "description": "The action after the answer. An older Mac answers invalid.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/BotActionCard"
+            },
+            "paused": {
+              "type": "boolean"
+            }
+          },
           "additionalProperties": true
         }
       },

@@ -13,6 +13,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../sessions/bot_badge.dart';
 import '../sessions/sessions_notifier.dart';
+import 'bot_actions.dart';
 import 'bot_secrets.dart';
 import 'bots_api.dart';
 
@@ -126,6 +127,9 @@ class PersonalBotView extends StatelessWidget {
     this.stopped,
     this.busy = false,
     this.shown = _local,
+    this.actions,
+    this.onAnswer,
+    this.answerFailed = false,
     this.secrets,
     this.onRevoke,
   });
@@ -137,6 +141,9 @@ class PersonalBotView extends StatelessWidget {
   final int? stopped;
   final bool busy;
   final DateTime Function(DateTime) shown;
+  final List<ActionCard>? actions;
+  final ActionAnswer? onAnswer;
+  final bool answerFailed;
 
   @override
   Widget build(BuildContext context) {
@@ -174,6 +181,15 @@ class PersonalBotView extends StatelessWidget {
             padding: const EdgeInsets.only(top: Space.sm),
             child: muted(l10n.phoneBotsStopAllDone(stopped!)),
           ),
+        if (actions != null && onAnswer != null) ...<Widget>[
+          heading(l10n.phoneBotsActions),
+          ActionCardsView(
+            cards: actions!,
+            onAnswer: onAnswer!,
+            busy: busy,
+            failed: answerFailed,
+          ),
+        ],
         if (secrets != null)
           BotSecretsSection(
             secrets: secrets!,
@@ -263,6 +279,8 @@ class _PersonalBotScreenState extends ConsumerState<PersonalBotScreen> {
   bool _busy = false;
   int? _stopped;
   String? _key;
+  List<ActionCard>? _actions;
+  bool _answerFailed = false;
   List<SecretRuleLine>? _secrets;
 
   @override
@@ -283,6 +301,7 @@ class _PersonalBotScreenState extends ConsumerState<PersonalBotScreen> {
       final Json journal = await client.botsJournal(bot.name);
       if (!mounted) return;
       setState(() => _data = parsePersonalBot(bot, memory, journal));
+      await _loadActions(client, bot.name);
     } on BridgeException {
       if (!mounted) return;
       setState(() => _failed = true);
@@ -342,6 +361,41 @@ class _PersonalBotScreenState extends ConsumerState<PersonalBotScreen> {
     await _loadSecrets(client, data.bot);
   }
 
+  Future<void> _loadActions(BridgeClient client, String bot) async {
+    try {
+      final Json data = await client.botsActions(bot);
+      if (!mounted) return;
+      setState(() => _actions = parseActionCards(data));
+    } on BridgeException {
+      if (!mounted) return;
+      setState(() => _actions = null);
+    }
+  }
+
+  Future<void> _answer(ActionCard card, String answer, Json? payload) async {
+    final BridgeClient? client = ref.read(bridgeClientProvider);
+    final BotBadge bot = personalBotOf(ref.read(sessionsProvider).sessions);
+    if (client == null) return;
+    setState(() {
+      _busy = true;
+      _answerFailed = false;
+    });
+    try {
+      await client.botsActionDecide(
+        bot.name,
+        card.id,
+        answer,
+        payload: payload,
+        expectedSha256: card.sha,
+      );
+    } on BridgeException {
+      if (mounted) setState(() => _answerFailed = true);
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _loadActions(client, bot.name);
+  }
+
   Future<void> _stopAll() async {
     final AppL10n l10n = AppL10n.of(context);
     final bool? yes = await showDialog<bool>(
@@ -399,6 +453,10 @@ class _PersonalBotScreenState extends ConsumerState<PersonalBotScreen> {
                 data: data,
                 busy: _busy,
                 stopped: _stopped,
+                actions: _actions,
+                answerFailed: _answerFailed,
+                onAnswer: (ActionCard c, String a, Json? p) =>
+                    unawaited(_answer(c, a, p)),
                 onStopAll: () => unawaited(_stopAll()),
                 secrets: _secrets,
                 onRevoke: (String entry) => unawaited(_revoke(entry)),

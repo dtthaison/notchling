@@ -45,6 +45,7 @@ fn rig() -> (Root, Ops) {
 }
 
 const READS: &[&str] = &[
+    ops::BOTS_ACTIONS,
     ops::GITHUB_APP_GET,
     ops::GITHUB_PERMISSIONS,
     ops::DELEGATE_QUOTA_STATUS,
@@ -198,6 +199,8 @@ const ACTS: &[&str] = &[
     ops::BOTS_MEDIA_REMOVE,
     ops::BOTS_PAGE_MAKE,
     ops::BOTS_PAGE_REMOVE,
+    ops::BOTS_ACTION_PROPOSE,
+    ops::BOTS_ACTION_GRANT_REVOKE,
     ops::DELIVERY_TRAIN_HOLD,
     ops::DELIVERY_CONFIG_PROPOSE,
     ops::DELIVERY_QUARANTINE_PROPOSE,

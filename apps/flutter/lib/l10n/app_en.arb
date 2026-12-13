@@ -1609,13 +1609,55 @@
   "@pairingWaiting": {
     "description": "Shown in pairing with a Mac."
   },
+  "phoneBotsActionAllowOnce": "Allow Once",
+  "@phoneBotsActionAllowOnce": {
+    "description": "Button: send this one action now."
+  },
   "phoneBotsActionApprove": "Approve",
   "@phoneBotsActionApprove": {
     "description": "Button on an item."
   },
+  "phoneBotsActionCc": "Cc",
+  "@phoneBotsActionCc": {
+    "description": "Label before the people who get a copy of a mail."
+  },
+  "phoneBotsActionDeny": "Deny",
+  "@phoneBotsActionDeny": {
+    "description": "Button: refuse this action."
+  },
+  "phoneBotsActionDraft": "Draft",
+  "@phoneBotsActionDraft": {
+    "description": "State of a draft: it did not go out."
+  },
+  "phoneBotsActionEdit": "Change Text",
+  "@phoneBotsActionEdit": {
+    "description": "Button: change the text of the action before it goes."
+  },
+  "phoneBotsActionFailed": "The answer did not reach the Mac.",
+  "@phoneBotsActionFailed": {
+    "description": "Shown when an answer to a card did not reach the Mac."
+  },
+  "phoneBotsActionGrantsOnMac": "Standing grants are set on the Mac.",
+  "@phoneBotsActionGrantsOnMac": {
+    "description": "Shown under the cards: standing grants are set only on the Mac."
+  },
+  "phoneBotsActionJudged": "{count, plural, one{Judge: {count} issue} other{Judge: {count} issues}}",
+  "@phoneBotsActionJudged": {
+    "description": "Line on a routine draft: how many problems a model from another family found. $count is the number.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "phoneBotsActionPark": "Park",
   "@phoneBotsActionPark": {
     "description": "Button on an item."
+  },
+  "phoneBotsActionPlan": "Plan",
+  "@phoneBotsActionPlan": {
+    "description": "Label before the bot's plan for this action."
   },
   "phoneBotsActionReject": "Reject",
   "@phoneBotsActionReject": {
@@ -1625,9 +1667,33 @@
   "@phoneBotsActionRetry": {
     "description": "Button on an item."
   },
+  "phoneBotsActionSave": "Save Text",
+  "@phoneBotsActionSave": {
+    "description": "Button in the text box: save the changed text."
+  },
   "phoneBotsActionStop": "Stop",
   "@phoneBotsActionStop": {
     "description": "Button on an item."
+  },
+  "phoneBotsActionSubject": "Subject",
+  "@phoneBotsActionSubject": {
+    "description": "Label before the subject of a mail."
+  },
+  "phoneBotsActionTo": "To",
+  "@phoneBotsActionTo": {
+    "description": "Label before the people a mail goes to."
+  },
+  "phoneBotsActionWaiting": "Waits for you",
+  "@phoneBotsActionWaiting": {
+    "description": "State of a card: the owner hasn't answered yet."
+  },
+  "phoneBotsActions": "Actions",
+  "@phoneBotsActions": {
+    "description": "Heading over what the bot asks before it sends, deletes or spends."
+  },
+  "phoneBotsActionsEmpty": "Nothing waits for you.",
+  "@phoneBotsActionsEmpty": {
+    "description": "Shown when no action waits for an answer."
   },
   "phoneBotsCheckDocs": "Docs checks",
   "@phoneBotsCheckDocs": {
