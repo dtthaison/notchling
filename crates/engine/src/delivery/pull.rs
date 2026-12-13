@@ -46,7 +46,7 @@ pub struct Opened {
     pub adopt: bool,
 }
 
-fn failed(error: Error) -> Failure {
+pub(super) fn failed(error: Error) -> Failure {
     Failure::Github(match error {
         Error::NotFound | Error::Status(404) => "github_not_found",
         Error::Status(401) => "github_auth",
@@ -95,7 +95,7 @@ fn body(changes: &[Change], adopt: bool) -> String {
     text
 }
 
-fn ref_path(branch: &str) -> String {
+pub(super) fn ref_path(branch: &str) -> String {
     branch
         .split('/')
         .map(component)
@@ -235,7 +235,7 @@ pub fn open_to(
     result
 }
 
-fn has_open_pull(rest: &dyn Rest, repo: &Repo, branch: &str) -> Result<bool, Failure> {
+pub(super) fn has_open_pull(rest: &dyn Rest, repo: &Repo, branch: &str) -> Result<bool, Failure> {
     let head = format!("{}:{branch}", repo.owner());
     let listed = rest
         .request(
@@ -253,7 +253,7 @@ fn has_open_pull(rest: &dyn Rest, repo: &Repo, branch: &str) -> Result<bool, Fai
         .ok_or(Failure::Github("github_response"))
 }
 
-fn reuse(rest: &dyn Rest, repo: &Repo, branch: &str, sha: &str) -> Result<(), Failure> {
+pub(super) fn reuse(rest: &dyn Rest, repo: &Repo, branch: &str, sha: &str) -> Result<(), Failure> {
     if has_open_pull(rest, repo, branch)? {
         return Err(Failure::Exists(branch.to_string()));
     }
