@@ -169,6 +169,61 @@ impl ChecksView {
         });
     }
 
+    fn flip_warm(&mut self, cx: &mut Context<Self>) {
+        let Some((project, on)) = self.model.begin_warm() else {
+            return;
+        };
+        cx.notify();
+        self.ask(wire::warm_set(&project, on), cx, |view, reply| {
+            view.model.gated(reply.map_err(|f| f.message));
+        });
+    }
+
+    fn warm_row(
+        &self,
+        project: &str,
+        state: PartState,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let text = if self.model.warm_is_on(project) {
+            t::settings::checks_gate_warm_off()
+        } else {
+            t::settings::checks_gate_warm_on()
+        };
+        let mut flip = button("checks-gate-warm", text, ButtonKind::Secondary, state, a);
+        if state == PartState::Rest {
+            flip = flip.on_click(cx.listener(|this, _, _, cx| this.flip_warm(cx)));
+        }
+        let mut words = div()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(label(
+                t::settings::checks_gate_warm_title(),
+                TypeRole::Label,
+                Ink::Text,
+                a,
+            ))
+            .child(label(
+                t::settings::checks_gate_warm_note(),
+                TypeRole::Meta,
+                Ink::TextFaint,
+                a,
+            ));
+        if let Some(rate) = self.model.warm_rate_note(project) {
+            words = words.child(label(&rate, TypeRole::Meta, Ink::TextFaint, a));
+        }
+        div()
+            .flex()
+            .items_start()
+            .justify_between()
+            .gap(px(8.0))
+            .pt(px(SPACE[2]))
+            .child(words)
+            .child(flip)
+    }
+
     fn gate_card(&self, project: &str, a: Appearance, cx: &mut Context<Self>) -> Div {
         let on = self.model.gate_is_on(project);
         let (text, kind) = if on {
@@ -220,15 +275,19 @@ impl ChecksView {
                 a,
             ));
         }
-        card(a).p(px(SPACE[2])).child(
-            div()
-                .flex()
-                .items_start()
-                .justify_between()
-                .gap(px(8.0))
-                .child(words)
-                .child(flip),
-        )
+        let row = div()
+            .flex()
+            .items_start()
+            .justify_between()
+            .gap(px(8.0))
+            .child(words)
+            .child(flip);
+        let gated = card(a).p(px(SPACE[2])).flex().flex_col().child(row);
+        if on {
+            gated.child(self.warm_row(project, state, a, cx))
+        } else {
+            gated
+        }
     }
 
     fn mistakes_card(&self, project: &str, a: Appearance) -> Div {
