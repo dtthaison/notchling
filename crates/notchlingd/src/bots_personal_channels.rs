@@ -292,18 +292,19 @@ impl PersonalOps {
             .filter(|r| r.connector == telegram::ID)
             .filter(|r| r.telegram.as_ref().is_some_and(|p| p.active(now)))
             .collect();
-        live.iter().map(|rule| self.poll_one(broker, rule)).sum()
+        live.iter()
+            .filter(|rule| self.poll_one(broker, rule))
+            .count()
     }
 
-    fn poll_one(&self, broker: &Broker, rule: &UseRule) -> usize {
+    fn poll_one(&self, broker: &Broker, rule: &UseRule) -> bool {
         let offset = rule.telegram.as_ref().map_or(0, |p| p.offset);
         let Ok(got) = broker.telegram(rule, Request::Poll { offset }) else {
-            return 0;
+            return false;
         };
         let Ok(updates) = serde_json::from_value::<Vec<Update>>(got) else {
-            return 0;
+            return false;
         };
-        let mut done = 0;
         for update in updates {
             let now = (self.now)();
             let decided = broker.change_book(|b| {
@@ -323,12 +324,11 @@ impl PersonalOps {
                     let _ = broker.telegram(&fresh, Request::Text(text));
                 }
                 Decision::Owner(event) => {
-                    done += 1;
                     self.answer(broker, &fresh, event);
                 }
             }
         }
-        done
+        true
     }
 
     fn log_channel(&self, rule: &UseRule, step: &str, at: i64) {

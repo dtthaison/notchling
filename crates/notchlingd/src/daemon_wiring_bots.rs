@@ -644,10 +644,17 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         inbox.raise(item, None);
     }));
     personal.bind_broker(broker.clone());
-    let poller = personal.clone();
-    std::thread::spawn(move || loop {
-        if poller.poll_channels() == 0 {
-            std::thread::sleep(std::time::Duration::from_secs(5));
+    let poller = Arc::downgrade(&personal);
+    std::thread::spawn(move || {
+        let mut polled = 0;
+        loop {
+            if polled == 0 {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+            }
+            let Some(personal) = poller.upgrade() else {
+                return;
+            };
+            polled = personal.poll_channels();
         }
     });
     crate::bots_personal_wire::bind_brain(&personal, layout, wired, broker);
