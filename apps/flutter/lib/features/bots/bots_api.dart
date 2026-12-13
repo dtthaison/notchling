@@ -2,6 +2,7 @@ import '../../core/net/bridge_client.dart';
 import '../../core/net/command_key.dart';
 import '../../core/protocol/bots_models.dart';
 import '../../core/protocol/json.dart';
+import '../bots/bot_actions.dart';
 
 extension BotsApi on BridgeClient {
   Future<({List<BotItem> items, BotsInfo info})> workList() async {
@@ -83,6 +84,28 @@ extension BotsApi on BridgeClient {
       'key': key,
     }, const Duration(seconds: 30));
     return data.integer('stopped', orElse: 0);
+  }
+
+  Future<Json> botsActions(String bot) async =>
+      request('bots.actions', <String, Object?>{'bot': bot});
+
+  Future<Json> botsActionDecide(
+    String bot,
+    String actionId,
+    String answer, {
+    Json? payload,
+    String? expectedSha256,
+  }) async {
+    if (!phoneAnswers.contains(answer)) {
+      throw ArgumentError.value(answer, 'answer');
+    }
+    return request('bots.actionDecide', <String, Object?>{
+      'bot': bot,
+      'actionId': actionId,
+      'answer': answer,
+      'payload': ?payload,
+      'expectedSha256': ?expectedSha256,
+    }, const Duration(seconds: 30));
   }
 
   Future<Json> botsMemory(String bot) async =>

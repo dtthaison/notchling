@@ -414,6 +414,7 @@ pub enum Target {
         id: String,
         session: String,
     },
+    BotActions(String),
     Page(String),
     FileEdit {
         consent: String,
@@ -453,6 +454,9 @@ pub fn target(open: &Value) -> Option<Target> {
         .filter(|url| url.starts_with("https://github.com/"))
     {
         return Some(Target::Page(url.to_owned()));
+    }
+    if let Some(bot) = open.get("bot_actions").and_then(Value::as_str) {
+        return Some(Target::BotActions(bot.to_owned()));
     }
     let page = open.get("settings").and_then(Value::as_str)?;
     Some(Target::Settings {
