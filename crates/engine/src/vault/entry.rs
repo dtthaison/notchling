@@ -32,7 +32,11 @@ impl Kind {
 pub struct VaultEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<bool>,
-    #[serde(default, rename = "allowUntil", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "allowUntil",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub allow_until: Option<i64>,
     #[serde(default, rename = "allowRev", skip_serializing_if = "Option::is_none")]
     pub allow_rev: Option<String>,

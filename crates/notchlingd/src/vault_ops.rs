@@ -28,6 +28,7 @@ use std::time::Duration;
 
 pub const APPROVAL_WAIT: Duration = Duration::from_secs(300);
 pub const MAX_APPROVALS: usize = 8;
+const IDLE_TICK: Duration = Duration::from_secs(30);
 
 const MAX_NAMES: usize = 16;
 const MAX_TEXT: usize = 8 * 1024;
@@ -123,6 +124,18 @@ impl VaultOps {
                 hook.run();
             }
         });
+        let store = Arc::downgrade(&ops.store);
+        let _ = std::thread::Builder::new()
+            .name("vault-idle-lock".into())
+            .spawn(move || loop {
+                std::thread::sleep(IDLE_TICK);
+                match store.upgrade() {
+                    Some(store) => {
+                        store.forget_if_idle(notchling_engine::vault::store::IDLE_LOCK);
+                    }
+                    None => return,
+                }
+            });
         ops
     }
 

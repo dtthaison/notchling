@@ -89,7 +89,7 @@ fn turning_the_vault_off_never_waits_for_a_keychain_read_and_the_use_answers_off
         .call(
             &app(),
             ops::VAULT_SAVE,
-            &json!({"entry": {"name": "gh", "kind": "token"}, "value": {"secret": TOKEN}}),
+            &json!({"entry": {"name": "gh", "kind": "token", "ask": false}, "value": {"secret": TOKEN}}),
         )
         .unwrap();
     set_vault(&switch_ops, false);
@@ -133,10 +133,14 @@ fn turning_the_vault_off_never_waits_for_a_keychain_read_and_the_use_answers_off
         .call(
             &agent(),
             ops::VAULT_USE,
-            &json!({"names": ["gh"], "folder": "/tmp", "command": "true", "argv": ["true"]}),
+            &json!({"names": ["gh"], "folder": "/tmp", "argv": ["printenv"]}),
         )
         .unwrap();
-    assert_eq!(got["env"]["GH_TOKEN"], json!(TOKEN), "{got}");
+    assert!(!got.to_string().contains(TOKEN), "{got}");
+    assert!(
+        crate::grant_use::tests::has(&got, "GH_TOKEN", TOKEN),
+        "{got}"
+    );
     assert_eq!(*item.reads.lock().unwrap(), reads + 1);
     let _ = std::fs::remove_dir_all(&dir);
 }

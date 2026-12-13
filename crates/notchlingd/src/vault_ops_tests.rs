@@ -376,21 +376,30 @@ fn use_runs_the_command_and_gives_back_no_values() {
 fn a_missing_name_is_said_without_repeating_what_isnt_a_name() {
     let s = setup("missing", true);
     seed(&s, false);
-    let e = err(s
-        .ops
-        .call(&agent(), ops::VAULT_USE, &json!({"names": ["npm"]})));
+    let e = err(s.ops.call(
+        &agent(),
+        ops::VAULT_USE,
+        &json!({"names": ["npm"], "folder": "/tmp", "argv": ["true"]}),
+    ));
     assert_eq!(
         e.message,
         "No secret named npm. Saved: gh, reg. Ask the user for it with secret-request."
     );
     let pasted = "ghp_fakePastedValue 123";
-    let e = err(s
-        .ops
-        .call(&agent(), ops::VAULT_USE, &json!({"names": [pasted]})));
+    let e = err(s.ops.call(
+        &agent(),
+        ops::VAULT_USE,
+        &json!({"names": [pasted], "folder": "/tmp", "argv": ["true"]}),
+    ));
     assert!(!e.message.contains(pasted), "{}", e.message);
     assert!(!s.audit().contains(pasted));
     assert_eq!(
-        err(s.ops.call(&agent(), ops::VAULT_USE, &json!({"names": []}))).code,
+        err(s.ops.call(
+            &agent(),
+            ops::VAULT_USE,
+            &json!({"names": [], "folder": "/tmp", "argv": ["true"]})
+        ))
+        .code,
         ErrorCode::BadRequest
     );
 }
@@ -401,9 +410,11 @@ fn ask_first_with_no_app_is_denied_without_reading_a_value() {
     seed(&s, true);
     s.ops.store.forget();
     let reads = *s.item.reads.lock().unwrap();
-    let e = err(s
-        .ops
-        .call(&agent(), ops::VAULT_USE, &json!({"names": ["gh"]})));
+    let e = err(s.ops.call(
+        &agent(),
+        ops::VAULT_USE,
+        &json!({"names": ["gh"], "folder": "/tmp", "argv": ["true"]}),
+    ));
     assert_eq!(e.code, ErrorCode::NeedsApproval);
     assert!(e.message.contains("isn't open"), "{}", e.message);
     assert_eq!(*s.item.reads.lock().unwrap(), reads, "no value read");
@@ -478,7 +489,7 @@ fn the_app_approves_once_with_the_id_it_was_sent() {
         .unwrap();
     assert_eq!(got["answered"], true);
     let reply = user.join().unwrap().unwrap();
-    assert_eq!(reply["env"]["GH_TOKEN"], TOKEN);
+    assert!(reply.get("exit").is_some() && !reply.to_string().contains(TOKEN));
     assert_eq!(
         s.room.pending(topics::VAULT_APPROVAL_RESOLVED).unwrap()["decision"],
         "once"

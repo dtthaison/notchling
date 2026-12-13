@@ -1,10 +1,10 @@
 use super::vault_events::Trail;
-use std::collections::BTreeMap;
 use super::*;
 use notchling_engine::cluster::grant_files::GrantValue;
 use notchling_engine::cluster::grants::encode_env;
 use notchling_engine::vault::VaultValue;
 use notchling_events::kinds::choices::Answerer;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
 pub struct ReleaseFor {
@@ -118,10 +118,8 @@ impl VaultOps {
                 }
                 Decision::Once => {}
                 Decision::Always(span) => {
-                    let shown: BTreeMap<String, String> = asking
-                        .iter()
-                        .map(|e| (e.id(), e.revision()))
-                        .collect();
+                    let shown: BTreeMap<String, String> =
+                        asking.iter().map(|e| (e.id(), e.revision())).collect();
                     let kept = self
                         .store
                         .allow_until(&shown, now_secs().saturating_add(span.secs()))
@@ -138,8 +136,7 @@ impl VaultOps {
             }
             let now = self.entries().map_err(fail)?;
             let stale = asking.iter().any(|shown| {
-                !now
-                    .iter()
+                !now.iter()
                     .any(|e| e.id() == shown.id() && e.revision() == shown.revision())
             });
             if stale {

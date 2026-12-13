@@ -60,7 +60,10 @@ fn pending_release(
 }
 
 fn answer(s: &Setup, event: &Value, decision: &str) {
-    let args = json!({"id": event["id"], "decision": decision});
+    let mut args = json!({"id": event["id"], "decision": decision});
+    if decision == "always" {
+        args["for"] = json!("8h");
+    }
     s.ops
         .call(&app(), ops::VAULT_APPROVAL_ANSWER, &args)
         .unwrap();
@@ -155,7 +158,13 @@ fn always_allow_stops_asking_for_that_secret() {
     let (user, event) = pending_release(&s, ok);
     answer(&s, &event, "always");
     assert!(user.join().unwrap().is_ok());
-    assert_eq!(s.ops.store.entry("gh").unwrap().unwrap().ask, Some(false));
+    assert!(s
+        .ops
+        .store
+        .entry("gh")
+        .unwrap()
+        .unwrap()
+        .allowed_at(super::release::now_secs()));
     let again = s.ops.release(&who(), &names(&["gh"]), &ok).unwrap();
     assert!(!again.asked);
 }

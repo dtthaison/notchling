@@ -26,7 +26,13 @@ fn an_older_client_asking_for_values_is_refused_before_anything_is_read() {
         )
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Forbidden);
-    assert_eq!(e.data.as_ref().and_then(|d| d.get("reason")).and_then(Value::as_str), Some(vault_exec::VALUES_RETIRED));
+    assert_eq!(
+        e.data
+            .as_ref()
+            .and_then(|d| d.get("reason"))
+            .and_then(Value::as_str),
+        Some(vault_exec::VALUES_RETIRED)
+    );
     assert!(!e.message.contains(TOKEN));
     assert_eq!(*s.item.reads.lock().unwrap(), reads);
     assert!(s.room.pending(topics::VAULT_APPROVAL_PENDING).is_none());
@@ -40,7 +46,10 @@ fn an_approval_is_used_once_and_the_next_use_asks_again() {
     let first = json!({"id": event["id"], "decision": "once", "digest": event["digest"]});
     assert_eq!(answer(&s, first.clone()).unwrap()["answered"], true);
     assert!(user.join().unwrap().is_ok());
-    assert_ne!(answer(&s, first).ok().map(|v| v["answered"].clone()), Some(json!(true)));
+    assert_ne!(
+        answer(&s, first).ok().map(|v| v["answered"].clone()),
+        Some(json!(true))
+    );
     let (user, again) = pending_use(&s);
     assert_ne!(again["id"], event["id"]);
     answer(&s, json!({"id": again["id"], "decision": "deny"})).unwrap();
@@ -73,7 +82,7 @@ fn an_item_changed_while_asking_is_not_released() {
         .call(
             &app(),
             ops::VAULT_SAVE,
-            &json!({"entry": gh, "value": {"secret": "fake-token-value-0009"}}),
+            &json!({"entry": gh, "value": {"secret": "fake-token-value-0009"}, "replacing": "gh"}),
         )
         .unwrap();
     answer(&s, json!({"id": event["id"], "decision": "once"})).unwrap();
@@ -137,16 +146,28 @@ fn a_grant_ends_when_the_item_changes() {
     let gh = s.ops.store.entry("gh").unwrap().unwrap();
     let shown = BTreeMap::from([(gh.id(), gh.revision())]);
     assert!(s.ops.store.allow_until(&shown, now_secs() + 3600).unwrap());
-    assert!(s.ops.store.entry("gh").unwrap().unwrap().allowed_at(now_secs()));
+    assert!(s
+        .ops
+        .store
+        .entry("gh")
+        .unwrap()
+        .unwrap()
+        .allowed_at(now_secs()));
     let changed = json!({"name": "gh", "kind": "token", "ask": true});
     s.ops
         .call(
             &app(),
             ops::VAULT_SAVE,
-            &json!({"entry": changed, "value": {"secret": "fake-token-value-0010"}}),
+            &json!({"entry": changed, "value": {"secret": "fake-token-value-0010"}, "replacing": "gh"}),
         )
         .unwrap();
-    assert!(!s.ops.store.entry("gh").unwrap().unwrap().allowed_at(now_secs()));
+    assert!(!s
+        .ops
+        .store
+        .entry("gh")
+        .unwrap()
+        .unwrap()
+        .allowed_at(now_secs()));
 }
 
 #[test]

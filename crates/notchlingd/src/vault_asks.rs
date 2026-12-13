@@ -141,7 +141,10 @@ impl VaultOps {
             )
         };
         let id = args.get("id").and_then(Value::as_str).ok_or_else(bad)?;
-        let said = args.get("decision").and_then(Value::as_str).ok_or_else(bad)?;
+        let said = args
+            .get("decision")
+            .and_then(Value::as_str)
+            .ok_or_else(bad)?;
         let decision = match said {
             "always" => Decision::Always(
                 args.get("for")

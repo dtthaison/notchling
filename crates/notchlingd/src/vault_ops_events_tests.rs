@@ -52,7 +52,7 @@ fn a_use_commits_before_the_values_leave() {
     let s = setup("ev-commit-first", true);
     seed(&s, false);
     let reply = s.ops.call(&agent(), ops::VAULT_USE, &use_gh()).unwrap();
-    assert_eq!(reply["env"]["GH_TOKEN"], TOKEN);
+    assert!(reply.get("exit").is_some() && !reply.to_string().contains(TOKEN));
     assert_eq!(s.sink.commits(), 1);
     let used = of(&s.sink, "vault.secret_used");
     assert_eq!(used.len(), 1);
@@ -258,10 +258,7 @@ fn entry_changed_on_save_and_remove() {
     s.ops
         .call(&app(), ops::VAULT_REMOVE, &json!({"name": "gh"}))
         .unwrap();
-    assert_eq!(
-        actions(),
-        ["saved", "ask_first_on", "ask_first_off", "removed"]
-    );
+    assert_eq!(actions(), ["saved", "saved", "ask_first_off", "removed"]);
     assert!(!format!("{:?}", s.sink.events()).contains(TOKEN));
 }
 
@@ -271,7 +268,14 @@ fn always_allow_pushes_ask_first_off() {
     seed(&s, true);
     let (user, event) = pending_use(&s);
     let id = format!("vault-approval:{}", event["id"].as_str().unwrap());
-    inbox.decide(&id, Action::AllowAlways, "mac").unwrap();
+    assert!(inbox.decide(&id, Action::AllowAlways, "mac").is_err());
+    s.ops
+        .call(
+            &app(),
+            ops::VAULT_APPROVAL_ANSWER,
+            &json!({"id": event["id"], "decision": "always", "for": "8h"}),
+        )
+        .unwrap();
     user.join().unwrap().unwrap();
     let last = of(&s.sink, "vault.entry_changed")
         .iter()

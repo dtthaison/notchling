@@ -21,7 +21,7 @@ fn use_names(rig: &Rig, pid: u32, names: &[&str]) -> Result<Value, ApiError> {
     rig.uses
         .use_secrets(
             &caller(pid),
-            &json!({"names": names, "folder": "/work", "command": "make", "argv": ["make"]}),
+            &json!({"names": names, "folder": "/tmp", "argv": ["printenv"]}),
         )
         .expect("the worker path answers")
 }
@@ -64,7 +64,7 @@ fn a_secret_delivered_before_the_job_starts_reaches_a_worker_built_from_a_sync()
     rig.roots.set(JOB, 500);
     let out = use_names(&rig, 700, &["api-key"]).expect("the job uses its grant");
     assert!(
-        out["env"]["V"] == "NL-MARKER-1",
+        super::has(&out, "V", "NL-MARKER-1"),
         "the value reaches the job"
     );
 }
@@ -77,7 +77,7 @@ fn vault_use_from_a_running_job_answers_on_a_worker_whose_state_has_no_jobs() {
     put(&rig, JOB, "api-key", "V", "NL-MARKER-1");
     let out = use_names(&rig, 700, &["api-key"]).expect("answered from the job's grant");
     assert!(
-        out["env"]["V"] == "NL-MARKER-1",
+        super::has(&out, "V", "NL-MARKER-1"),
         "the value reaches the job"
     );
     assert_eq!(*rig.fake.used.lock().unwrap(), [(JOB.to_string(), true)]);
@@ -130,7 +130,7 @@ fn a_pending_grant_becomes_the_jobs_grant_when_its_shell_job_starts() {
     assert!(has(&rig, JOB, "api-key"));
     assert_eq!(rig.marks.marked()[0].keys, [format!("shell:{JOB}")]);
     let out = use_names(&rig, 700, &["api-key"]).expect("used");
-    assert!(out["env"]["V"] == "NL-MARKER-1");
+    assert!(super::has(&out, "V", "NL-MARKER-1"));
     assert!(rig.fake.asked.lock().unwrap().is_empty(), "nothing asked");
 }
 
@@ -239,7 +239,7 @@ fn a_node_whose_state_lists_the_job_takes_it_as_live_and_not_pending() {
     assert_eq!(rig.marks.marked()[0].keys, [format!("shell:{JOB}")]);
     rig.roots.set(JOB, 500);
     let out = use_names(&rig, 700, &["api-key"]).expect("used");
-    assert!(out["env"]["V"] == "NL-MARKER-1");
+    assert!(super::has(&out, "V", "NL-MARKER-1"));
     let janitor = janitor(&rig);
     janitor.tick().expect("swept");
     assert!(has(&rig, JOB, "api-key"), "the state keeps it alive");
@@ -494,12 +494,12 @@ fn a_secret_attached_at_dispatch_reaches_a_shell_job_through_the_worker_wiring()
     let used = uses
         .use_secrets(
             &caller(7000),
-            &json!({"names": ["api-key"], "folder": cwd, "command": "make", "argv": ["make"]}),
+            &json!({"names": ["api-key"], "folder": cwd, "argv": ["printenv"]}),
         )
         .expect("the worker path answers")
         .expect("the job's own grant");
     assert!(
-        used["env"]["TOKEN"] == "NL-MARKER-7",
+        super::has(&used, "TOKEN", "NL-MARKER-7"),
         "the value reaches it"
     );
     assert!(worker.asked.lock().unwrap().is_empty(), "nothing asked");
@@ -517,7 +517,7 @@ fn a_secret_attached_at_dispatch_reaches_a_shell_job_through_the_worker_wiring()
     let refused = uses
         .use_secrets(
             &caller(7000),
-            &json!({"names": ["api-key"], "folder": cwd, "command": "make", "argv": ["make"]}),
+            &json!({"names": ["api-key"], "folder": cwd, "argv": ["printenv"]}),
         )
         .expect("the worker path answers");
     assert!(refused.is_err(), "nothing for an ended job");

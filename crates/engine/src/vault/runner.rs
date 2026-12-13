@@ -59,7 +59,11 @@ pub fn run(
     }
 }
 
-pub(super) fn pump(mut from: impl Read, hide: &BTreeMap<String, String>, to: &mut (dyn Write + Send)) {
+pub(super) fn pump(
+    mut from: impl Read,
+    hide: &BTreeMap<String, String>,
+    to: &mut (dyn Write + Send),
+) {
     let mut redactor = Redactor::new(hide);
     let mut buf = vec![0u8; 64 * 1024];
     let mut writable = true;

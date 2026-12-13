@@ -100,7 +100,10 @@ pub struct Saved {
 struct Cache {
     values: Option<BTreeMap<String, VaultValue>>,
     generation: u64,
+    kept_at: Option<std::time::Instant>,
 }
+
+pub const IDLE_LOCK: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 pub struct VaultStore {
     index: VaultIndex,
@@ -139,6 +142,7 @@ impl VaultStore {
         let mut cache = self.cache();
         if cache.generation == generation {
             cache.values = Some(values);
+            cache.kept_at = Some(std::time::Instant::now());
         }
     }
 
@@ -158,7 +162,19 @@ impl VaultStore {
         cache.generation = cache.generation.wrapping_add(1);
     }
 
+    pub fn forget_if_idle(&self, idle: std::time::Duration) -> bool {
+        let stale = {
+            let cache = self.cache();
+            cache.values.is_some() && cache.kept_at.is_none_or(|at| at.elapsed() >= idle)
+        };
+        if stale {
+            self.forget();
+        }
+        stale
+    }
+
     fn load(&self, generation: u64) -> Result<BTreeMap<String, VaultValue>, VaultError> {
+        self.forget_if_idle(IDLE_LOCK);
         if let Some(values) = &self.cache().values {
             return Ok(values.clone());
         }

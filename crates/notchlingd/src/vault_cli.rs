@@ -369,7 +369,10 @@ pub fn write_ran(ran: &exec::Ran, out: &mut dyn Write, err: &mut dyn Write) -> i
     let _ = out.flush();
     let _ = err.write_all(&ran.stderr);
     if ran.cut {
-        let _ = writeln!(err, "notchling: the output was longer than the Vault keeps and was cut.");
+        let _ = writeln!(
+            err,
+            "notchling: the output was longer than the Vault keeps and was cut."
+        );
     }
     let _ = err.flush();
     ran.exit

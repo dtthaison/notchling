@@ -96,3 +96,35 @@ fn forget_never_waits_for_a_keychain_read_and_the_read_doesnt_refill_the_cache()
     assert_eq!(*item.reads.lock().unwrap(), 2, "the next use reads again");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn values_kept_past_the_idle_limit_are_forgotten_and_read_again() {
+    let dir = temp("idle");
+    let (item, gate) = GatedItem::new(r#"{"npm":{"username":"","secret":"fake-npm-0002"}}"#);
+    let store = VaultStore::new(
+        super::list::VaultIndex::in_data(&dir),
+        Box::new(item.clone()),
+    );
+    let entry = VaultEntry::new("npm", Kind::Token);
+    gate.release.send(()).unwrap();
+    store.value(&entry).unwrap();
+    assert!(
+        !store.forget_if_idle(Duration::from_secs(60)),
+        "still fresh"
+    );
+    store.value(&entry).unwrap();
+    assert_eq!(*item.reads.lock().unwrap(), 1, "kept while fresh");
+    assert!(store.forget_if_idle(Duration::ZERO), "idle: forgotten");
+    assert!(
+        !store.forget_if_idle(Duration::ZERO),
+        "nothing left to forget"
+    );
+    gate.release.send(()).unwrap();
+    store.value(&entry).unwrap();
+    assert_eq!(
+        *item.reads.lock().unwrap(),
+        2,
+        "read again after the idle lock"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
