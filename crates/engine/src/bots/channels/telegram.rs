@@ -33,6 +33,8 @@ pub struct Update {
     pub event: Event,
     #[serde(default)]
     pub handle: Option<String>,
+    #[serde(default)]
+    pub sent_ms: i64,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,8 +129,13 @@ fn parse(row: &Value) -> Option<Update> {
         sender: None,
         event: Event::Unsupported,
         handle: None,
+        sent_ms: 0,
     };
     if msg.is_object() && msg["sender_chat"].is_null() {
+        out.sent_ms = msg["date"]
+            .as_i64()
+            .unwrap_or_default()
+            .saturating_mul(1000);
         out.sender = private_user(&msg["from"], &msg["chat"]);
         out.handle = out.sender.and_then(|_| handle_of(&msg["from"]));
         if out.sender.is_some() {

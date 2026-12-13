@@ -220,6 +220,7 @@ fn the_owners_other_messages_get_an_answer_and_are_not_strangers() {
     response(&http, json!([sticker, big, named, odd]));
     let updates = client(&http).receive().expect("poll");
     assert_eq!(updates[2].handle.as_deref(), Some("ann_k"));
+    assert_eq!(updates[2].sent_ms, 1_730_000_000_000);
     assert_eq!(updates[3].handle, None);
     let mut state = Pairing {
         owner: Some(owner),

@@ -137,6 +137,7 @@ fn an_agent_asks_and_only_the_mac_connects_and_pairs_telegram() {
     assert!(!asked.to_string().contains("/pair "));
     let pair_id = card_id(&asked);
     let pair_row = cards.consent.get_row(&pair_id).expect("row");
+    assert!(!phone_may_allow(&pair_row.kind, &pair_row.change));
     let done = allow(&ops, &pair_row.change, &pair_id).expect("paired");
     assert_eq!(done["pairing"], true);
     let detail = told.lock().expect("told").last().cloned().expect("notice");
@@ -160,6 +161,7 @@ fn an_agent_asks_and_only_the_mac_connects_and_pairs_telegram() {
         sender: Some(user),
         event: Event::Text(text.into()),
         handle: None,
+        sent_ms: 0,
     };
     assert!(pairing.accept(from(1, 9, "/pair wrong"), 2_000) == Decision::Drop);
     assert!(pairing.accept(from(2, 42, &format!("/pair {code}")), 2_000) == Decision::Paired);
