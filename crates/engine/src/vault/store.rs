@@ -103,6 +103,8 @@ struct Cache {
     kept_at: Option<std::time::Instant>,
 }
 
+pub type Picked = (VaultEntry, Option<VaultValue>);
+
 pub const IDLE_LOCK: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 pub struct VaultStore {
@@ -207,7 +209,7 @@ impl VaultStore {
         &self,
         ids: &[String],
         still: &dyn Fn(&VaultEntry) -> bool,
-    ) -> Result<Option<Vec<(VaultEntry, Option<VaultValue>)>>, VaultError> {
+    ) -> Result<Option<Vec<Picked>>, VaultError> {
         let _held = self.lock();
         let index = self.index.read()?;
         let mut picked = Vec::new();

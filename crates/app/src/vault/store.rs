@@ -491,7 +491,7 @@ mod tests {
         vault
             .answer(
                 &on,
-                "ap-1",
+                ("ap-1", Some("d1")),
                 Decision::Always(super::super::wire::AllowFor::Hours8),
             )
             .unwrap();
