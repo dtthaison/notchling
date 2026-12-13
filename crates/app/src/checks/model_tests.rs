@@ -256,6 +256,17 @@ fn upgrade_rows_merge_fitting_jobs_with_their_runs() {
     assert_eq!(rows[2].line, t::settings::checks_item_golden());
     assert_eq!(rows[2].state, Some(t::settings::checks_upgrades_filled()));
     assert!(!rows[2].startable);
+    assert!(rows[2].pullable);
+    assert!(!rows[0].pullable && !rows[1].pullable);
+    assert_eq!(rows[2].pull, None);
+    let opened = upgrade_rows(&json!({
+        "runs": [{"job": "rust.insta-golden", "item": "golden", "state": "filled", "builder": {"pull": 12}}]
+    }));
+    assert!(!opened[0].pullable);
+    assert_eq!(
+        opened[0].pull,
+        Some(t::settings::checks_upgrades_pull("12"))
+    );
     let again = |state: &str| {
         let reply = json!({
             "jobs": [{"id": "rust.cargo-deny", "item": "dependency-policy", "size": "S"}],

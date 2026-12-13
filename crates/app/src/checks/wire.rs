@@ -52,6 +52,13 @@ pub fn upgrade_start(project: &str, job: &str) -> Request {
     }
 }
 
+pub fn upgrade_open(project: &str, job: &str) -> Request {
+    Request {
+        op: ops::CHECKS_UPGRADES_ANSWER,
+        args: json!({ "path": project, "job": job, "answer": "open" }),
+    }
+}
+
 pub fn config(project: &str) -> Request {
     Request {
         op: ops::CHECKS_CONFIG_GET,
