@@ -463,7 +463,12 @@ fn bot_project_repos(store: &Arc<BotStore>) -> Projects {
     })
 }
 
-pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
+pub fn wire(
+    ops: Ops,
+    wired: &Wired,
+    layout: &Layout,
+    upgrades: &Arc<crate::checks_ops::ChecksOps>,
+) -> Ops {
     let ops = ops.with_group(Arc::new(crate::bots_build_stubs::Stubs::new(
         wired.switches.bots.clone(),
     )));
@@ -504,6 +509,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         projects,
         Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
     );
+    train.link_upgrades(upgrades);
     let train_ops = DeliveryTrainOps::new(train.clone());
     let train_asks = DeliveryTrainAsks::new(wired.consent.clone(), train_ops.clone());
     train.set_notices(TrainNotes::new(

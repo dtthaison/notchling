@@ -171,6 +171,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
             builder: Some(builder("agent/checks-rust-cargo-deny")),
             error: None,
             pull_url: None,
+            changed_sets: Vec::new(),
             updated_ms: T0,
         };
         settle(
@@ -323,6 +324,29 @@ fn a_filled_job_is_not_started_again_or_put_off() {
     let row = store.get("/p", &deny.id).unwrap_or_else(|| panic!("row"));
     assert_eq!(row.state, JobState::Filled);
     assert_eq!(row.builder.map(|b| b.branch), Some("b".to_string()));
+    assert!(store
+        .opened("/p", deny, &"d".repeat(40), (8, "wrong"), vec![], T0 + 3)
+        .is_err());
+    store
+        .opened(
+            "/p",
+            deny,
+            &"c".repeat(40),
+            (9, "link"),
+            vec!["full".into()],
+            T0 + 4,
+        )
+        .unwrap();
+    let declined = store.decline("/p", deny, T0 + 5).unwrap();
+    assert_eq!(declined.state, JobState::Declined);
+    assert_eq!(declined.builder.unwrap().pull, None);
+    assert_eq!(declined.pull_url, None);
+    assert!(declined.changed_sets.is_empty());
+    let retry = store
+        .start_with("/p", deny, ItemState::Missing, T0 + 6, |_| builder("b2"))
+        .unwrap();
+    assert_eq!(retry.state, JobState::Running);
+    assert_eq!(retry.pull_url, None);
 }
 
 #[test]

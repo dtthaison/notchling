@@ -291,6 +291,8 @@ pub struct Row {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_sets: Vec<String>,
     pub updated_ms: i64,
 }
 
@@ -440,6 +442,7 @@ impl Jobs {
             builder: None,
             error: None,
             pull_url: None,
+            changed_sets: Vec::new(),
             updated_ms: 0,
         });
         change(row)?;
@@ -502,6 +505,13 @@ impl Jobs {
             match row.state {
                 JobState::Asked | JobState::Failed | JobState::Unfilled | JobState::Declined => {}
                 JobState::Running => return Err(t::settings::checks_upgrades_busy().to_string()),
+                JobState::Filled if row.builder.as_ref().is_some_and(|b| b.pull.is_some()) => {
+                    if let Some(builder) = row.builder.as_mut() {
+                        builder.pull = None;
+                    }
+                    row.pull_url = None;
+                    row.changed_sets.clear();
+                }
                 JobState::Filled | JobState::Landed => {
                     return Err(t::settings::checks_upgrades_not_declinable().to_string())
                 }
@@ -560,6 +570,7 @@ impl Jobs {
         job: &Job,
         head: &str,
         pull: (u64, &str),
+        changed_sets: Vec<String>,
         now_ms: i64,
     ) -> Result<Row, String> {
         self.put(project, job, |row| {
@@ -570,6 +581,7 @@ impl Jobs {
                 builder.pull = Some(pull.0);
             }
             row.pull_url = Some(pull.1.to_string());
+            row.changed_sets = changed_sets;
             row.error = None;
             row.updated_ms = now_ms;
             Ok(())

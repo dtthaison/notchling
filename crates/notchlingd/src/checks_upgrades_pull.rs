@@ -5,7 +5,7 @@ use crate::delivery_ops::Projects;
 use crate::delivery_propose::{refused, Proposer};
 use crate::inbox_ops::Responder;
 use notchling_engine::checks::catalogue::item_title;
-use notchling_engine::checks::config::sha256_hex;
+use notchling_engine::checks::config::{sha256_hex, Loaded};
 use notchling_engine::checks::repo::repo_of;
 use notchling_engine::checks::upgrades::{job, pullable, Job, Row, ASK_MS};
 use notchling_engine::delivery::pull::{Failure, Opened};
@@ -17,12 +17,16 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
+
+#[path = "checks_upgrades_approval.rs"]
+mod approval;
 
 pub const PULL_PREFIX: &str = "checks-upgrade-pull:";
 const NO_FILE: &str = "0000000000000000000000000000000000000000";
 
 pub trait Pulls: Send + Sync {
+    fn configuration(&self, clone: &Path, rev: &str) -> Result<Loaded, String>;
     fn changes(&self, clone: &Path, head: &str) -> Result<(String, Vec<TreeFile>), String>;
     fn open(&self, repo: &Repo, pull: &TreePull) -> Result<Opened, Failure>;
 }
@@ -34,6 +38,10 @@ pub struct BotPulls {
 }
 
 impl Pulls for BotPulls {
+    fn configuration(&self, clone: &Path, rev: &str) -> Result<Loaded, String> {
+        approval::git_config(clone, rev)
+    }
+
     fn changes(&self, clone: &Path, head: &str) -> Result<(String, Vec<TreeFile>), String> {
         git_changes(clone, head)
     }
@@ -43,13 +51,26 @@ impl Pulls for BotPulls {
         let name = projects()
             .into_iter()
             .find(|(_, text)| Repo::parse(text).is_ok_and(|known| &known == repo))
-            .map(|(name, _)| name);
-        proposer.open_tree(name.as_deref(), repo, pull)
+            .map(|(name, _)| name)
+            .ok_or(Failure::Github("no_bot_project"))?;
+        proposer.open_tree(Some(&name), repo, pull)
     }
 }
 
 fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    git_bytes_within(dir, args, std::time::Duration::from_secs(GIT_SECS))
+}
+
+fn git_bytes_within(
+    dir: &Path,
+    args: &[&str],
+    limit: std::time::Duration,
+) -> Result<Vec<u8>, String> {
     use std::io::Read;
+    let until = std::time::Instant::now() + limit;
+    if limit.is_zero() {
+        return Err(t::inbox::upgrade_pull_timeout().into());
+    }
     let mut child = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -58,39 +79,42 @@ fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| e.to_string())?;
-    let mut stdout = child.stdout.take().ok_or("git has no output")?;
+        .map_err(|_| t::inbox::upgrade_pull_git().to_string())?;
+    let mut stdout = child.stdout.take().ok_or_else(t::inbox::upgrade_pull_git)?;
     let (send, recv) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut out = Vec::new();
-        let _ = stdout
+        let read = stdout
             .by_ref()
             .take(MAX_BYTES as u64 + 1)
             .read_to_end(&mut out);
         let _ = std::io::copy(&mut stdout, &mut std::io::sink());
-        let _ = send.send(out);
+        let _ = send.send(read.map(|_| out));
     });
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(GIT_SECS);
     let status = loop {
-        match child.try_wait().map_err(|e| e.to_string())? {
+        match child
+            .try_wait()
+            .map_err(|_| t::inbox::upgrade_pull_git().to_string())?
+        {
             Some(status) => break status,
             None if std::time::Instant::now() >= until => {
                 let _ = child.kill();
                 let _ = child.try_wait();
-                return Err(format!("git took longer than {GIT_SECS} s"));
+                return Err(t::inbox::upgrade_pull_timeout().to_string());
             }
             None => std::thread::sleep(std::time::Duration::from_millis(20)),
         }
     };
     let left = until.saturating_duration_since(std::time::Instant::now());
     let out = recv
-        .recv_timeout(left.max(std::time::Duration::from_secs(1)))
-        .map_err(|_| "git output was lost".to_string())?;
+        .recv_timeout(left)
+        .map_err(|_| t::inbox::upgrade_pull_timeout().to_string())?
+        .map_err(|_| t::inbox::upgrade_pull_git().to_string())?;
     if !status.success() {
-        return Err(format!("git exited with {status}"));
+        return Err(t::inbox::upgrade_pull_git().to_string());
     }
     if out.len() > MAX_BYTES {
-        return Err(format!("git printed more than {MAX_BYTES} bytes"));
+        return Err(t::inbox::upgrade_pull_large().to_string());
     }
     Ok(out)
 }
@@ -103,17 +127,17 @@ pub struct RawChange {
 }
 
 pub fn parse_raw(raw: &[u8]) -> Result<Vec<RawChange>, String> {
-    let text = std::str::from_utf8(raw).map_err(|_| "a changed path is not UTF-8".to_string())?;
+    let text = std::str::from_utf8(raw).map_err(|_| t::inbox::upgrade_pull_path().to_string())?;
     let mut parts = text.split('\0').filter(|p| !p.is_empty());
     let mut out = Vec::new();
     while let Some(meta) = parts.next() {
         let fields: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
         let [old_mode, new_mode, _, new_sha, status] = fields.as_slice() else {
-            return Err(format!("git diff printed an odd line: {meta}"));
+            return Err(t::inbox::upgrade_pull_git().to_string());
         };
         let path = parts
             .next()
-            .ok_or_else(|| format!("git diff printed no path after {meta}"))?;
+            .ok_or_else(|| t::inbox::upgrade_pull_git().to_string())?;
         let deleted = status.starts_with('D') || *new_sha == NO_FILE;
         out.push(RawChange {
             path: path.to_string(),
@@ -130,12 +154,12 @@ fn is_sha(text: &str) -> bool {
 
 pub fn git_changes(clone: &Path, head: &str) -> Result<(String, Vec<TreeFile>), String> {
     if !is_sha(head) {
-        return Err(format!("{head} is not a commit"));
+        return Err(t::inbox::upgrade_pull_target().to_string());
     }
     let base = git_bytes(clone, &["merge-base", head, BASE])?;
     let base = String::from_utf8_lossy(&base).trim().to_string();
     if !is_sha(&base) {
-        return Err(format!("no merge base of {head} and {BASE}"));
+        return Err(t::inbox::upgrade_pull_git().to_string());
     }
     let raw = git_bytes(
         clone,
@@ -151,7 +175,7 @@ pub fn git_changes(clone: &Path, head: &str) -> Result<(String, Vec<TreeFile>), 
     )?;
     let changes = parse_raw(&raw)?;
     if changes.len() > MAX_FILES {
-        return Err(format!("the branch changes more than {MAX_FILES} files"));
+        return Err(t::inbox::upgrade_pull_large().to_string());
     }
     let mut files = Vec::with_capacity(changes.len());
     let mut total = 0usize;
@@ -161,11 +185,11 @@ pub fn git_changes(clone: &Path, head: &str) -> Result<(String, Vec<TreeFile>), 
                 let bytes = git_bytes(clone, &["cat-file", "blob", blob])?;
                 total += bytes.len();
                 if total > MAX_BYTES {
-                    return Err(format!("the branch changes more than {MAX_BYTES} bytes"));
+                    return Err(t::inbox::upgrade_pull_large().to_string());
                 }
                 Some(bytes)
             }
-            Some(blob) => return Err(format!("{blob} is not a blob")),
+            Some(_) => return Err(t::inbox::upgrade_pull_target().to_string()),
             None => None,
         };
         files.push(TreeFile {
@@ -211,6 +235,7 @@ struct PullAnswer {
     ops: Weak<ChecksOps>,
     root: String,
     job: String,
+    why: Mutex<Option<String>>,
 }
 
 impl Responder for PullAnswer {
@@ -219,14 +244,25 @@ impl Responder for PullAnswer {
             return false;
         };
         match action {
-            ActionId::Choice1 => ops.open_pull(&self.root, job).is_ok(),
+            ActionId::Choice1 => match ops.open_pull(&self.root, job) {
+                Ok(_) => true,
+                Err(error) => {
+                    *self.why.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.message);
+                    false
+                }
+            },
             ActionId::Choice2 => true,
             _ => false,
         }
     }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
 }
 
 struct Ready {
+    repo: Repo,
     row: Row,
     head: String,
     branch: String,
@@ -258,7 +294,11 @@ impl ChecksOps {
             .unwrap_or_default();
         let clone =
             local_clone(Path::new(root)).ok_or_else(|| ApiError::bad_request(no_clone(root)))?;
+        let repo = repo_of(Path::new(root))
+            .and_then(|text| Repo::parse(&text).ok())
+            .ok_or_else(|| ApiError::bad_request(t::settings::checks_upgrades_no_remote()))?;
         Ok(Ready {
+            repo,
             row,
             head,
             branch,
@@ -290,6 +330,7 @@ impl ChecksOps {
                     ops: self.me.clone(),
                     root: root.clone(),
                     job: job.id.clone(),
+                    why: Mutex::default(),
                 })),
             );
         }
@@ -298,19 +339,29 @@ impl ChecksOps {
 
     pub(crate) fn open_pull(&self, root: &str, job: &'static Job) -> Result<Row, ApiError> {
         let ready = self.ready_for_pull(root, job)?;
-        let repo = repo_of(Path::new(root))
-            .and_then(|text| Repo::parse(&text).ok())
-            .ok_or_else(|| ApiError::bad_request(t::settings::checks_upgrades_no_remote()))?;
         let (parent, files) = ready
             .pulls
             .changes(&ready.clone, &ready.head)
             .map_err(ApiError::bad_request)?;
         let title = t::inbox::upgrade_pull_name(&job.id);
-        let body = t::inbox::upgrade_pull_body(&job.id, item_title(&job.item).unwrap_or(&job.item));
+        let config = |rev: &str| {
+            ready
+                .pulls
+                .configuration(&ready.clone, rev)
+                .map_err(ApiError::bad_request)
+        };
+        let after = config(&ready.head)?;
+        let names = approval::changed(&config(&parent)?, &after).map_err(ApiError::bad_request)?;
+        let mut body =
+            t::inbox::upgrade_pull_body(&job.id, item_title(&job.item).unwrap_or(&job.item));
+        if !names.is_empty() {
+            body.push_str("\n\n");
+            body.push_str(&t::inbox::upgrade_pull_sets(&names.join(", ")));
+        }
         let opened = ready
             .pulls
             .open(
-                &repo,
+                &ready.repo,
                 &TreePull {
                     branch: &ready.branch,
                     parent: &parent,
@@ -325,15 +376,19 @@ impl ChecksOps {
                 }
                 other => refused(&other),
             })?;
-        self.upgrade_jobs()?
+        let row = self
+            .upgrade_jobs()?
             .opened(
                 root,
                 job,
                 &ready.head,
                 (opened.number, &opened.url),
+                names,
                 (self.clock)(),
             )
-            .map_err(ApiError::bad_request)
+            .map_err(ApiError::bad_request)?;
+        self.ask_changed_sets(&row, after);
+        Ok(row)
     }
 }
 

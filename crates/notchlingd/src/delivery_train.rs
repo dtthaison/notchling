@@ -63,6 +63,7 @@ pub struct Train {
     switch: Arc<SwitchFlag>,
     busy: Mutex<BTreeSet<String>>,
     notices: OnceLock<Arc<dyn Notices>>,
+    upgrades: OnceLock<std::sync::Weak<crate::checks_ops::ChecksOps>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -118,7 +119,12 @@ impl Train {
             switch: SwitchFlag::off(NAME, OFF),
             busy: Mutex::new(BTreeSet::new()),
             notices: OnceLock::new(),
+            upgrades: OnceLock::new(),
         })
+    }
+
+    pub(crate) fn link_upgrades(&self, checks: &Arc<crate::checks_ops::ChecksOps>) {
+        let _ = self.upgrades.set(Arc::downgrade(checks));
     }
 
     pub fn set_notices(&self, notices: Arc<dyn Notices>) {
@@ -246,7 +252,17 @@ impl Train {
                 let prs: Vec<u64> = members.iter().map(|(n, _)| *n).collect();
                 let _ = history::landed(&self.data_dir, &project, now, &prs, &sha);
                 crate::checks_mistakes::note_landed(&self.data_dir, &project, &members);
-                crate::checks_upgrades::note_landed(&self.data_dir, &project, &members, now as i64);
+                let upgrades = crate::checks_upgrades::note_landed(
+                    &self.data_dir,
+                    &project,
+                    &members,
+                    now as i64,
+                );
+                if let Some(checks) = self.upgrades.get().and_then(std::sync::Weak::upgrade) {
+                    for row in upgrades {
+                        checks.upgrade_landed(&row);
+                    }
+                }
                 self.tell(|notices| notices.landed(&project, &prs, &sha));
             }
             if let (false, Some(reason)) = (was_held, state.holds.project.clone()) {

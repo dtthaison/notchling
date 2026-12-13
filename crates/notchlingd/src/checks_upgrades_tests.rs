@@ -613,16 +613,43 @@ fn a_start_the_store_refuses_after_the_worktree_exists_removes_it() {
 
 #[derive(Default)]
 struct FakePulls {
+    fail: bool,
+    config: Option<&'static str>,
+    bodies: Mutex<Vec<String>>,
     opened: Mutex<Vec<(String, String, String, usize)>>,
 }
 
 impl crate::checks_upgrades::pull::Pulls for FakePulls {
+    fn configuration(
+        &self,
+        _: &Path,
+        rev: &str,
+    ) -> Result<notchling_engine::checks::config::Loaded, String> {
+        let bytes = self
+            .config
+            .filter(|_| rev == HEAD)
+            .map(|s| s.as_bytes().to_vec());
+        Ok(notchling_engine::checks::config::load_from(bytes, &|_| {
+            notchling_engine::checks::files::Probe::Missing
+        }))
+    }
+
     fn changes(
         &self,
         _clone: &Path,
         head: &str,
     ) -> Result<(String, Vec<notchling_engine::delivery::pull_tree::TreeFile>), String> {
         assert_eq!(head, HEAD);
+        if let Some(text) = self.config {
+            return Ok((
+                BASE_SHA.into(),
+                vec![notchling_engine::delivery::pull_tree::TreeFile {
+                    path: ".notchling/checks.json".into(),
+                    mode: "100644".into(),
+                    bytes: Some(text.as_bytes().to_vec()),
+                }],
+            ));
+        }
         Ok((
             BASE_SHA.to_string(),
             vec![notchling_engine::delivery::pull_tree::TreeFile {
@@ -639,6 +666,12 @@ impl crate::checks_upgrades::pull::Pulls for FakePulls {
         pull: &notchling_engine::delivery::pull_tree::TreePull,
     ) -> Result<notchling_engine::delivery::pull::Opened, notchling_engine::delivery::pull::Failure>
     {
+        if self.fail {
+            return Err(notchling_engine::delivery::pull::Failure::Github(
+                "vault_off",
+            ));
+        }
+        self.bodies.lock().unwrap().push(pull.body.into());
         self.opened.lock().unwrap().push((
             repo.full(),
             pull.branch.to_string(),
@@ -745,4 +778,153 @@ fn a_job_that_did_not_fill_its_item_cannot_become_a_pull() {
         notchling_locale::settings::checks_upgrades_not_filled()
     );
     assert!(pulls.opened.lock().unwrap().is_empty());
+}
+
+fn open(r: &Rig) -> Value {
+    let mut args = pull_args(r);
+    args["answer"] = json!("open");
+    r.call(ops::CHECKS_UPGRADES_ANSWER, args).unwrap()
+}
+
+#[test]
+fn a_filled_item_without_a_full_set_does_not_claim_a_green_run() {
+    let r = filled("no-green");
+    let pulls = Arc::new(FakePulls::default());
+    r.checks.link_pulls(pulls.clone());
+    open(&r);
+    assert!(!pulls.bodies.lock().unwrap()[0].contains("stayed green"));
+}
+
+const CHECKS: &str =
+    r#"{"version":1,"sets":{"full":{"steps":[{"id":"verify","run":["cargo","test"]}]}}}"#;
+
+#[test]
+fn a_new_set_is_named_in_the_pull_and_requires_approval_of_the_exact_bytes() {
+    let r = filled("new-set");
+    let consent = crate::consent_testkit::consent_at(
+        Arc::new(FakeRoom::default()),
+        r.inbox.clone(),
+        Arc::new(notchling_events::MemorySink::new()),
+        r.checks.clock.clone(),
+    );
+    let asks = crate::checks_asks::ChecksAsks::new(consent.clone(), r.checks.clone());
+    let pulls = Arc::new(FakePulls {
+        config: Some(CHECKS),
+        ..Default::default()
+    });
+    r.checks.link_pulls(pulls.clone());
+    open(&r);
+    let body = pulls.bodies.lock().unwrap()[0].clone();
+    assert!(body.contains("full") && body.contains("approval"), "{body}");
+    let rows = consent.store().open_rows().unwrap();
+    assert_eq!(rows.len(), 1);
+    let card = &rows[0];
+    assert_eq!(card.kind, notchling_engine::consent::CHECKS_APPROVE);
+    assert!(card.facts.to_string().contains("cargo test"));
+    assert!(asks.still_fits(card).is_err());
+    let path = r.dir.join("project/.notchling");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("checks.json"), CHECKS.replace("test", "check")).unwrap();
+    assert!(asks.still_fits(card).is_err());
+    std::fs::write(path.join("checks.json"), CHECKS).unwrap();
+    assert!(asks.still_fits(card).is_ok());
+    assert!(r
+        .checks
+        .sets
+        .approvals_ref()
+        .unwrap()
+        .get(&r.project(), "full")
+        .is_none());
+    consent
+        .store()
+        .finish(
+            &card.id,
+            notchling_engine::consent::State::Withdrawn,
+            None,
+            T0,
+        )
+        .unwrap()
+        .unwrap();
+    let landed = note_landed(&r.dir.join("data"), "o/r", &[(77, "other".into())], T0);
+    assert_eq!(landed.len(), 1);
+    r.checks.upgrade_landed(&landed[0]);
+    let fresh = consent.store().open_rows().unwrap();
+    assert_eq!(fresh.len(), 1);
+    assert_ne!(fresh[0].id, card.id);
+    assert_eq!(fresh[0].change["hash"], card.change["hash"]);
+    consent.close();
+}
+
+#[test]
+fn an_open_refusal_explains_why_and_not_now_keeps_the_run_ready() {
+    let r = filled("explain");
+    let pulls = Arc::new(FakePulls {
+        fail: true,
+        ..Default::default()
+    });
+    r.checks.link_pulls(pulls);
+    let out = r.call(ops::CHECKS_UPGRADES_PULL, pull_args(&r)).unwrap();
+    let id = out["card"].as_str().unwrap();
+    assert!(
+        !r.inbox
+            .decide(id, ActionId::Choice1, "mac")
+            .unwrap()
+            .answered
+    );
+    let item = r.inbox.items().into_iter().find(|i| i.id == id).unwrap();
+    assert_eq!(item.state, State::Open);
+    assert!(item.note.as_deref().is_some_and(|s| s.contains("Vault")));
+    assert!(
+        r.inbox
+            .decide(id, ActionId::Choice2, "mac")
+            .unwrap()
+            .answered
+    );
+    assert_eq!(r.run()["state"], "filled");
+    assert!(r.call(ops::CHECKS_UPGRADES_PULL, pull_args(&r)).is_ok());
+}
+
+#[test]
+fn no_github_remote_means_no_pull_card() {
+    let r = filled("no-origin");
+    std::fs::write(r.dir.join("project/.git/config"), "").unwrap();
+    r.checks.link_pulls(Arc::new(FakePulls::default()));
+    assert_eq!(
+        r.call(ops::CHECKS_UPGRADES_PULL, pull_args(&r))
+            .unwrap_err()
+            .message,
+        notchling_locale::settings::checks_upgrades_no_remote()
+    );
+    assert!(!r.inbox.items().iter().any(|i| i.state == State::Open));
+}
+
+#[test]
+fn landing_by_hand_withdraws_the_open_pull_card() {
+    let r = filled("land-with-card");
+    r.checks.link_pulls(Arc::new(FakePulls::default()));
+    let out = r.call(ops::CHECKS_UPGRADES_PULL, pull_args(&r)).unwrap();
+    let rows = note_landed(&r.dir.join("data"), "o/r", &[(81, HEAD.into())], T0);
+    assert_eq!(rows.len(), 1);
+    r.checks.upgrade_landed(&rows[0]);
+    assert!(r
+        .inbox
+        .items()
+        .iter()
+        .any(|i| out["card"] == i.id && i.state == State::Withdrawn));
+}
+
+#[test]
+fn putting_off_a_linked_pull_allows_a_new_builder_on_a_fresh_branch() {
+    let r = filled("redo-pull");
+    r.checks.link_pulls(Arc::new(FakePulls::default()));
+    let branch = open(&r)["upgrade"]["builder"]["branch"].clone();
+    let mut args = pull_args(&r);
+    args["answer"] = json!("not_now");
+    r.call(ops::CHECKS_UPGRADES_ANSWER, args).unwrap();
+    start(&r).unwrap();
+    r.wait();
+    let run = r.run();
+    assert_ne!(run["builder"]["branch"], branch);
+    assert_eq!(run["state"], "filled");
+    assert!(run["builder"]["pull"].is_null() && run["pullUrl"].is_null());
 }

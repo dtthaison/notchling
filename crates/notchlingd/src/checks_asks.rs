@@ -105,6 +105,7 @@ impl ChecksAsks {
             consent: consent.clone(),
             checks,
         });
+        let _ = asks.checks.upgrades.asks.set(asks.me.clone());
         consent.register(CHECKS_APPROVE, Arc::new(Apply(asks.me.clone())));
         asks
     }
@@ -113,10 +114,21 @@ impl ChecksAsks {
         let who = self.consent.who(caller);
         session_of(&who)?;
         let root = required_path(args, ops::CHECKS_APPROVAL_REQUEST)?;
+        let (loaded, scope) = self.checks.nightly.configuration(&root);
+        self.request_for(caller, args, &root, &loaded, scope.as_ref())
+    }
+
+    pub(crate) fn request_for(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        root: &std::path::Path,
+        loaded: &config::Loaded,
+        scope: Option<&crate::checks_nightly::Scope>,
+    ) -> Result<Value, ApiError> {
         let name = set_name(args)?;
         let project = root.display().to_string();
-        let (loaded, scope) = self.checks.nightly.configuration(&root);
-        let (set, hash) = find(&loaded, &name)?;
+        let (set, hash) = find(loaded, &name)?;
         let approved = self
             .checks
             .sets

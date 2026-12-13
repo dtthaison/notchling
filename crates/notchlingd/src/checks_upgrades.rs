@@ -30,6 +30,7 @@ pub const BRIEFS: &str = "checks/upgrade-briefs";
 pub struct Upgrades {
     pub(crate) jobs: Option<Arc<Jobs>>,
     pub(crate) data_dir: Option<PathBuf>,
+    pub(crate) asks: std::sync::OnceLock<Weak<crate::checks_asks::ChecksAsks>>,
     pub(crate) pulls: std::sync::OnceLock<Arc<dyn pull::Pulls>>,
 }
 
@@ -38,6 +39,7 @@ impl Upgrades {
         Upgrades {
             jobs: data_dir.map(|d| Arc::new(Jobs::new(d))),
             data_dir: data_dir.map(Path::to_path_buf),
+            asks: std::sync::OnceLock::new(),
             pulls: std::sync::OnceLock::new(),
         }
     }
@@ -77,9 +79,16 @@ pub fn card_item(job: &Job, project: &str, now_ms: i64) -> Item {
     }
 }
 
-pub fn note_landed(data_dir: &Path, project: &str, members: &[(u64, String)], now_ms: i64) {
+pub fn note_landed(
+    data_dir: &Path,
+    project: &str,
+    members: &[(u64, String)],
+    now_ms: i64,
+) -> Vec<Row> {
     let same = |row: &str| row == project || repo_of(Path::new(row)).as_deref() == Some(project);
-    let _ = Jobs::new(data_dir).landed(&same, members, now_ms);
+    Jobs::new(data_dir)
+        .landed(&same, members, now_ms)
+        .unwrap_or_default()
 }
 
 pub fn row_json(row: &Row) -> Value {
