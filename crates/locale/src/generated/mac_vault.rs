@@ -35,73 +35,77 @@ pub mod words {
             ALLOW_HOURS_EIGHT.get()
         }
 
+        pub fn always_tip(names: &str) -> String {
+            crate::format(Text(64028, 5), &[Arg::Str(names)])
+        }
+
         pub fn count_of(shown: impl Into<Num>, total: impl Into<Num>) -> String {
-            crate::format(Text(64028, 5), &[Arg::Num(shown.into()), Arg::Num(total.into())])
+            crate::format(Text(64028, 6), &[Arg::Num(shown.into()), Arg::Num(total.into())])
         }
 
         pub fn count_total(total: impl Into<Num>) -> String {
-            crate::format(Text(64028, 6), &[Arg::Num(total.into())])
+            crate::format(Text(64028, 7), &[Arg::Num(total.into())])
         }
 
-        pub const DETAIL_HOW_TO: Text = Text(64028, 7);
+        pub const DETAIL_HOW_TO: Text = Text(64028, 8);
 
         pub fn detail_how_to() -> &'static str {
             DETAIL_HOW_TO.get()
         }
 
-        pub const DETAIL_PICK_ONE: Text = Text(64028, 8);
+        pub const DETAIL_PICK_ONE: Text = Text(64028, 9);
 
         pub fn detail_pick_one() -> &'static str {
             DETAIL_PICK_ONE.get()
         }
 
         pub fn detail_updated(date: &str) -> String {
-            crate::format(Text(64028, 9), &[Arg::Str(date)])
+            crate::format(Text(64028, 10), &[Arg::Str(date)])
         }
 
-        pub const FILTER_ALL: Text = Text(64028, 10);
+        pub const FILTER_ALL: Text = Text(64028, 11);
 
         pub fn filter_all() -> &'static str {
             FILTER_ALL.get()
         }
 
-        pub const FILTER_ASKS: Text = Text(64028, 11);
+        pub const FILTER_ASKS: Text = Text(64028, 12);
 
         pub fn filter_asks() -> &'static str {
             FILTER_ASKS.get()
         }
 
-        pub const FILTER_LOGINS: Text = Text(64028, 12);
+        pub const FILTER_LOGINS: Text = Text(64028, 13);
 
         pub fn filter_logins() -> &'static str {
             FILTER_LOGINS.get()
         }
 
-        pub const FILTER_ORGANIZATIONS: Text = Text(64028, 13);
+        pub const FILTER_ORGANIZATIONS: Text = Text(64028, 14);
 
         pub fn filter_organizations() -> &'static str {
             FILTER_ORGANIZATIONS.get()
         }
 
-        pub const FILTER_RENEW_SOON: Text = Text(64028, 14);
+        pub const FILTER_RENEW_SOON: Text = Text(64028, 15);
 
         pub fn filter_renew_soon() -> &'static str {
             FILTER_RENEW_SOON.get()
         }
 
-        pub const FILTER_TOKENS: Text = Text(64028, 15);
+        pub const FILTER_TOKENS: Text = Text(64028, 16);
 
         pub fn filter_tokens() -> &'static str {
             FILTER_TOKENS.get()
         }
 
-        pub const NO_MATCH: Text = Text(64028, 16);
+        pub const NO_MATCH: Text = Text(64028, 17);
 
         pub fn no_match() -> &'static str {
             NO_MATCH.get()
         }
 
-        pub const SEARCH_PLACEHOLDER: Text = Text(64028, 17);
+        pub const SEARCH_PLACEHOLDER: Text = Text(64028, 18);
 
         pub fn search_placeholder() -> &'static str {
             SEARCH_PLACEHOLDER.get()
@@ -117,6 +121,7 @@ pub(super) const MODULE: Module = Module {
         "vault-allow-days-seven",
         "vault-allow-for",
         "vault-allow-hours-eight",
+        "vault-always-tip",
         "vault-count-of",
         "vault-count-total",
         "vault-detail-how-to",
@@ -138,6 +143,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("7 Days"),
             Body::Plain("Allow for"),
             Body::Plain("8 Hours"),
+            Body::Parts(&[Part::Lit("Stop asking for "), Part::Str(0), Part::Lit(" for a while: 8 hours, 1 day or 7 days")]),
             Body::Parts(&[Part::Int(0), Part::Lit(" of "), Part::Int(1)]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("1 secret")]), (Cat::Other, &[Part::Int(0), Part::Lit(" secrets")])]),
             Body::Plain("How to renew"),

@@ -65,3 +65,6 @@ vault-allow-days-seven = 7 Days
 
 # Button on the approval card that goes back from the Always Allow choices to Allow Once and Deny.
 vault-allow-back = Back
+
+# Tip on the Always Allow button of the approval card. { $names } is the list of secret names. Always Allow ends after the time the user picks next.
+vault-always-tip = Stop asking for { $names } for a while: 8 hours, 1 day or 7 days

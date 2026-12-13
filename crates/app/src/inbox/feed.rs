@@ -214,19 +214,26 @@ impl InboxFeed {
     }
 
     pub fn approval_deny_with(&self, id: &str, note: &str) -> Result<bool, String> {
+        let digest = self.approval_digest(id).ok().flatten();
         let reply = self.call(
             ops::VAULT_APPROVAL_ANSWER,
-            json!({"id": id, "decision": "deny", "note": note}),
+            approval_answer_args(id, "deny", digest.as_deref(), Some(note)),
         )?;
         Ok(reply.get("answered").and_then(Value::as_bool) == Some(true))
     }
 
     pub fn approval_allow_once(&self, ticket: &str) -> Result<bool, String> {
+        let digest = self.approval_digest(ticket)?;
         let reply = self.call(
             ops::VAULT_APPROVAL_ANSWER,
-            json!({"id": ticket, "decision": "once"}),
+            approval_answer_args(ticket, "once", digest.as_deref(), None),
         )?;
         Ok(reply.get("answered").and_then(Value::as_bool) == Some(true))
+    }
+
+    fn approval_digest(&self, id: &str) -> Result<Option<String>, String> {
+        let pending = self.call(ops::VAULT_PENDING, json!({}))?;
+        Ok(digest_in(&pending, id))
     }
 
     pub fn allow_switch(&self, id: &str, switch: &str) -> Result<(), String> {
@@ -378,3 +385,31 @@ mod account_tests;
 #[cfg(test)]
 #[path = "feed_family_tests.rs"]
 mod family_tests;
+
+pub(crate) fn digest_in(pending: &Value, id: &str) -> Option<String> {
+    pending
+        .get("approvals")?
+        .as_array()?
+        .iter()
+        .find(|a| a.get("id").and_then(Value::as_str) == Some(id))?
+        .get("digest")?
+        .as_str()
+        .filter(|d| !d.is_empty())
+        .map(str::to_owned)
+}
+
+pub(crate) fn approval_answer_args(
+    id: &str,
+    decision: &str,
+    digest: Option<&str>,
+    note: Option<&str>,
+) -> Value {
+    let mut args = json!({"id": id, "decision": decision});
+    if let Some(digest) = digest {
+        args["digest"] = json!(digest);
+    }
+    if let Some(note) = note {
+        args["note"] = json!(note);
+    }
+    args
+}

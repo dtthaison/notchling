@@ -89,8 +89,11 @@ impl Call {
         Call::new(ops::VAULT_REMOVE, json!({ "name": name }))
     }
 
-    pub fn approval_answer(id: &str, decision: Decision) -> Call {
+    pub fn approval_answer(id: &str, digest: Option<&str>, decision: Decision) -> Call {
         let mut args = json!({ "id": id, "decision": decision.wire() });
+        if let Some(digest) = digest {
+            args["digest"] = json!(digest);
+        }
         if let Decision::Always(span) = decision {
             args["for"] = json!(span.wire());
         }
@@ -164,6 +167,7 @@ pub struct Approval {
     pub verified: Option<Verified>,
     pub machine: Option<String>,
     pub session: Option<String>,
+    pub digest: String,
 }
 
 fn session_of(data: &Value) -> Option<String> {
@@ -206,6 +210,7 @@ impl Approval {
                 .filter(|m| !m.is_empty())
                 .map(str::to_owned),
             session: session_of(data),
+            digest: text("digest"),
         })
     }
 }
@@ -322,8 +327,8 @@ mod tests {
         assert!(keep.args.get("replacing").is_none());
         assert_eq!(Call::remove("github").args, json!({"name": "github"}));
         assert_eq!(
-            Call::approval_answer("ap-1", Decision::Always(AllowFor::Day1)).args,
-            json!({"id": "ap-1", "decision": "always", "for": "1d"})
+            Call::approval_answer("ap-1", Some("d1"), Decision::Always(AllowFor::Day1)).args,
+            json!({"id": "ap-1", "decision": "always", "for": "1d", "digest": "d1"})
         );
         assert_eq!(Call::consent_get("c1").op, "consent.get");
         assert_eq!(Call::consent_get("c1").args, json!({"id": "c1"}));

@@ -339,3 +339,16 @@ fn deny_on_a_workers_switch_request_only_answers_it() {
         .collect();
     assert_eq!(sent, [ops::INBOX_ANSWER.to_owned()]);
 }
+
+#[test]
+fn an_inbox_answer_to_a_vault_approval_names_the_digest_it_was_shown() {
+    let pending = json!({"approvals": [{"id": "ap-1", "digest": "d1"}, {"id": "ap-2"}],
+        "requests": []});
+    assert_eq!(super::digest_in(&pending, "ap-1").as_deref(), Some("d1"));
+    assert_eq!(super::digest_in(&pending, "ap-2"), None);
+    assert_eq!(super::digest_in(&pending, "ap-3"), None);
+    assert_eq!(
+        super::approval_answer_args("ap-1", "once", Some("d1"), None),
+        json!({"id": "ap-1", "decision": "once", "digest": "d1"})
+    );
+}

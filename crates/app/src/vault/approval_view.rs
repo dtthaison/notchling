@@ -181,11 +181,12 @@ impl VaultApprovalView {
             return;
         };
         let (vault, switches) = (self.vault.clone(), self.feed.switches());
+        let digest = self.model.prompt.digest.clone();
         cx.spawn(async move |this, cx| {
             let sent = id.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { vault.answer(&switches, &sent, decision) })
+                .spawn(async move { vault.answer(&switches, (&sent, Some(&digest)), decision) })
                 .await;
             this.update(cx, |view, cx| {
                 if result.is_ok() {
