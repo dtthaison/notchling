@@ -207,10 +207,14 @@ fn a_failed_codex_rotation_leaves_the_previous_parts_readable() {
 
 #[test]
 fn a_header_that_landed_with_an_error_keeps_the_parts_it_names() {
-    struct Landed(FakeKeychain, std::sync::atomic::AtomicBool);
+    struct Landed(
+        FakeKeychain,
+        std::sync::atomic::AtomicBool,
+        std::sync::atomic::AtomicBool,
+    );
     impl Items for Landed {
         fn get(&self, service: &str, name: &str) -> Result<Option<String>, KeychainError> {
-            if self.1.load(std::sync::atomic::Ordering::SeqCst) {
+            if name == "login" && self.1.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(KeychainError::Run("locked".into()));
             }
             Plain(&self.0).get(service, name)
@@ -219,6 +223,9 @@ fn a_header_that_landed_with_an_error_keeps_the_parts_it_names() {
         fn put(&self, service: &str, name: &str, value: &str) -> Result<(), KeychainError> {
             Plain(&self.0).put(service, name, value)?;
             if name == "login" {
+                if self.2.load(std::sync::atomic::Ordering::SeqCst) {
+                    self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
                 return Err(KeychainError::Run("timed out".into()));
             }
             Ok(())
@@ -229,7 +236,7 @@ fn a_header_that_landed_with_an_error_keeps_the_parts_it_names() {
         }
     }
 
-    let items = Landed(FakeKeychain::new(), false.into());
+    let items = Landed(FakeKeychain::new(), false.into(), false.into());
     let first = fake_value(5000);
     let next = format!("other-{first}");
     rotate_codex(&Plain(&items.0), "login", &first).unwrap();
@@ -246,8 +253,12 @@ fn a_header_that_landed_with_an_error_keeps_the_parts_it_names() {
             .count();
         assert_eq!(stored, new.len().div_ceil(PART_BYTES));
     }
-    items.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    items.2.store(true, std::sync::atomic::Ordering::SeqCst);
     assert!(rotate_codex(&items, "login", &next).is_err());
+    assert!(items.1.load(std::sync::atomic::Ordering::SeqCst));
     items.1.store(false, std::sync::atomic::Ordering::SeqCst);
-    assert!(read(&items, CODEX, "login").unwrap().as_ref() == Some(&first));
+    assert!(
+        read(&items, CODEX, "login").unwrap().as_ref() == Some(&next),
+        "the header landed and could not be read back: its parts stay"
+    );
 }
