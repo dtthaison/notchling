@@ -104,3 +104,71 @@ fn a_journal_that_cannot_be_written_stops_the_save_and_keeps_the_login() {
     assert!(refused.message().contains("couldn't be read or removed"));
     assert!(std::fs::read(dir.join("auth.json")).unwrap() == renewed);
 }
+
+#[test]
+fn a_failed_save_after_a_crash_still_leaves_the_newest_login_matched() {
+    let (rig, id, old, dir) = seated("delegate-journal-abc");
+    let saved = big_login_for("other", "ws", "rt-new", 4000);
+    let newest = big_login_for("other", "ws", "rt-newer", 4000);
+    save_split(&rig, id, &saved);
+    std::fs::write(dir.join("login.next"), Sha256::digest(&saved)).unwrap();
+    assert!(std::fs::read(dir.join("login.sha256")).unwrap() == Sha256::digest(&old).as_slice());
+    std::fs::write(dir.join("auth.json"), &newest).unwrap();
+    rig.keychain.fail_writes();
+    rig.store.sync(true);
+    assert!(
+        std::fs::read(dir.join("login.sha256")).unwrap() == Sha256::digest(&saved).as_slice(),
+        "the saved copy's digest is published before its journal entry is replaced"
+    );
+    rig.store.sync(true);
+    assert!(
+        std::fs::read(dir.join("auth.json")).unwrap() == newest,
+        "the next sweep still knows the saved copy and keeps the newest login"
+    );
+    assert!(saved_copy(&rig, id).as_deref() == Some(saved.as_slice()));
+    rig.keychain.writes_work_again();
+    rig.store.sync(true);
+    assert!(saved_copy(&rig, id).as_deref() == Some(newest.as_slice()));
+    assert!(!dir.join("auth.json").exists());
+}
+
+#[test]
+fn prepare_is_refused_while_a_process_has_the_seat_as_its_home() {
+    let (rig, id, old, dir) = seated("delegate-env-prepare");
+    let renewed = big_login_for("other", "ws", "rt-new", 4000);
+    std::fs::write(dir.join("auth.json"), &renewed).unwrap();
+    rig.procs.set_env_values(&[dir.to_str().unwrap()]);
+    assert!(rig.store.prepare_delegate(id, "second").is_none());
+    rig.procs.set_env_values(&[]);
+    rig.procs.set_env_unread(true);
+    assert!(
+        rig.store.prepare_delegate(id, "second").is_none(),
+        "processes that can't be read count as using the seat"
+    );
+    assert!(std::fs::read(dir.join("auth.json")).unwrap() == renewed);
+    assert!(saved_copy(&rig, id).as_deref() == Some(old.as_slice()));
+    rig.procs.set_env_unread(false);
+    rig.store.prepare_delegate(id, "second").unwrap();
+    assert!(saved_copy(&rig, id).as_deref() == Some(renewed.as_slice()));
+}
+
+#[test]
+fn each_seat_is_checked_against_the_processes_of_that_moment() {
+    let (rig, _, _, second) = seated("delegate-env-fresh");
+    let more = "more:ws";
+    save_split(&rig, more, &big_login_for("more", "ws", "rt-m", 4000));
+    rig.store.prepare_delegate(more, "third").unwrap();
+    let third = super::store::delegate::home(&rig.root.join("state"), "third").unwrap();
+    rig.procs
+        .set_env_values(&[second.to_str().unwrap(), third.to_str().unwrap()]);
+    rig.procs.push_env_values(&[]);
+    rig.store.sync(true);
+    let kept = [&second, &third]
+        .iter()
+        .filter(|dir| dir.join("auth.json").exists())
+        .count();
+    assert_eq!(
+        kept, 1,
+        "a Codex that started after the first seat was checked keeps its seat"
+    );
+}

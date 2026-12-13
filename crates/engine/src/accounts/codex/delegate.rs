@@ -136,6 +136,17 @@ fn expected(dir: &Path, saved: &[u8]) -> Result<bool, SeatError> {
     Ok(false)
 }
 
+fn home_among(dir: &Path, homes: Option<Vec<String>>) -> bool {
+    let Some(homes) = homes else {
+        return true;
+    };
+    let real = dir.canonicalize().ok();
+    homes.iter().any(|home| {
+        let home = Path::new(home);
+        home == dir || (real.is_some() && home.canonicalize().ok() == real)
+    })
+}
+
 fn has_login(dir: &Path) -> bool {
     SEAT_FILES
         .iter()
@@ -231,13 +242,12 @@ impl CodexStore {
 
     pub(super) fn hold_seats(&self, id: &str) -> Result<Vec<fs::File>, SeatError> {
         let mut held = Vec::new();
-        let mut seen = None;
         for dir in self.seats_of(id) {
             let gate = try_gate(&dir, Tool::Codex, true).map_err(|e| match e {
                 fs::TryLockError::WouldBlock => SeatError::Busy,
                 fs::TryLockError::Error(_) => SeatError::Lock,
             })?;
-            if has_login(&dir) && self.seat_used(&dir, &mut seen) {
+            if has_login(&dir) && self.seat_used(&dir) {
                 return Err(SeatError::Busy);
             }
             self.recover_seat(&dir)?;
@@ -247,10 +257,9 @@ impl CodexStore {
     }
 
     pub(super) fn sweep_seats(&self) {
-        let mut seen = None;
         for dir in self.seat_dirs() {
             if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
-                if has_login(&dir) && !self.seat_used(&dir, &mut seen) {
+                if has_login(&dir) && !self.seat_used(&dir) {
                     let _ = self.recover_seat(&dir);
                 }
             }
@@ -258,31 +267,22 @@ impl CodexStore {
     }
 
     pub(super) fn forget_seats(&self, id: &str) {
-        let mut seen = None;
         for dir in self.seats_of(id) {
             if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
-                if has_login(&dir) && !self.seat_used(&dir, &mut seen) {
+                if has_login(&dir) && !self.seat_used(&dir) {
                     let _ = remove_seat_files(&dir);
                 }
             }
         }
     }
 
-    fn seat_used(&self, dir: &Path, seen: &mut Option<Option<Vec<String>>>) -> bool {
-        let homes = seen.get_or_insert_with(|| self.deps.procs.env_values("CODEX_HOME"));
-        let Some(homes) = homes else {
-            return true;
-        };
-        let real = dir.canonicalize().ok();
-        homes.iter().any(|home| {
-            let home = Path::new(home);
-            home == dir || (real.is_some() && home.canonicalize().ok() == real)
-        })
+    fn seat_used(&self, dir: &Path) -> bool {
+        home_among(dir, self.deps.procs.env_values("CODEX_HOME"))
     }
 
     fn release_seat(&self, dir: &Path) {
         if let Ok(_gate) = try_gate(dir, Tool::Codex, true) {
-            if !self.seat_used(dir, &mut None) {
+            if !self.seat_used(dir) {
                 let _ = remove_seat_files(dir);
             }
         }
@@ -376,6 +376,9 @@ impl CodexStore {
             return None;
         }
         if dir.canonicalize().ok()? == shared.canonicalize().ok()? {
+            return None;
+        }
+        if self.seat_used(dir) {
             return None;
         }
         let left = {
@@ -485,7 +488,7 @@ impl CodexStore {
         )
         .map_err(|_| Rotation::Keychain)?;
         lock(&self.inner).fetched.remove(id);
-        if write_private_no_follow(&dir.join("login.sha256"), &digest).is_ok() {
+        if write_private_no_follow(&marker, &digest).is_ok() {
             let _ = fs::remove_file(dir.join(SEAT_NEXT));
         }
         Ok(after.to_vec())
