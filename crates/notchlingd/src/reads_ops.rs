@@ -388,32 +388,29 @@ impl ReadsOps {
             let entries = self.limits.delegate_hits(tool, now);
             let ready = self.active_in(kind, active_id.as_deref(), &org).then(|| {
                 let mut cached = quota::load(&self.quota_dir, tool);
-                let room_at = cached
-                    .as_ref()
-                    .filter(|q| {
-                        tool == Tool::Codex
-                            && q.reached.is_none()
-                            && now - q.fetched <= quota::FRESH_AGE_SECS
+                let shown: Vec<_> = entries
+                    .iter()
+                    .filter(|entry| {
+                        Some(&entry.account) == active_id.as_ref()
+                            && entry.quota.model.is_none()
+                            && !cached
+                                .as_ref()
+                                .filter(|q| q.reached.is_none())
+                                .is_some_and(|q| {
+                                    notchling_engine::limits::delegate_quota::cleared_by(
+                                        tool,
+                                        &entry.quota,
+                                        q.fetched,
+                                        q.pools
+                                            .iter()
+                                            .flat_map(|p| &p.windows)
+                                            .map(|w| (w.percent, w.resets_at)),
+                                        now,
+                                    )
+                                })
                     })
-                    .and_then(|q| {
-                        let mut live = q
-                            .pools
-                            .iter()
-                            .flat_map(|p| &p.windows)
-                            .filter(|w| w.resets_at.is_none_or(|at| at > now))
-                            .peekable();
-                        (live.peek().is_some()
-                            && live.all(|w| w.percent < notchling_engine::delegate::pool::FULL_AT))
-                        .then_some(q.fetched)
-                    });
-                for entry in entries.iter().filter(|entry| {
-                    Some(&entry.account) == active_id.as_ref()
-                        && entry.quota.model.is_none()
-                        && !room_at.is_some_and(|fetched| {
-                            entry.quota.out.resets_at.is_none()
-                                && entry.quota.recorded_at.is_none_or(|at| at < fetched)
-                        })
-                }) {
+                    .collect();
+                for entry in shown {
                     let usage = cached.get_or_insert_with(|| quota::Quota {
                         signed_in: true,
                         fetched: entry.at,

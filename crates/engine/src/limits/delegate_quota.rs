@@ -30,18 +30,33 @@ pub fn cleared_by_reading(
     hit: &ModelQuota,
     now: f64,
 ) -> bool {
-    let Some(report) = report.filter(|_| tool == Tool::Codex) else {
-        return false;
-    };
-    let mut live = report
-        .bars()
-        .filter(|bar| bar.resets_at.is_none_or(|at| at > now))
+    report.is_some_and(|report| {
+        cleared_by(
+            tool,
+            hit,
+            report.fetched,
+            report.bars().map(|bar| (bar.percent, bar.resets_at)),
+            now,
+        )
+    })
+}
+
+pub fn cleared_by(
+    tool: Tool,
+    hit: &ModelQuota,
+    fetched: f64,
+    bars: impl Iterator<Item = (f64, Option<f64>)>,
+    now: f64,
+) -> bool {
+    let mut live = bars
+        .filter(|(_, resets_at)| resets_at.is_none_or(|at| at > now))
         .peekable();
-    hit.out.resets_at.is_none()
-        && hit.recorded_at.is_none_or(|at| at < report.fetched)
-        && now - report.fetched <= crate::delegate::quota::FRESH_AGE_SECS
+    tool == Tool::Codex
+        && hit.out.resets_at.is_none()
+        && hit.recorded_at.is_none_or(|at| at < fetched)
+        && now - fetched <= crate::delegate::quota::FRESH_AGE_SECS
         && live.peek().is_some()
-        && live.all(|bar| bar.percent < crate::delegate::pool::FULL_AT)
+        && live.all(|(percent, _)| percent < crate::delegate::pool::FULL_AT)
 }
 
 pub fn show_hits(
