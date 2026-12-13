@@ -27,6 +27,7 @@ pub enum Source {
     Review,
     Guard,
     Eval,
+    Nightly,
 }
 
 impl Source {
@@ -37,6 +38,7 @@ impl Source {
             Source::Review => "review",
             Source::Guard => "guard",
             Source::Eval => "eval",
+            Source::Nightly => "nightly",
         }
     }
 
@@ -47,6 +49,7 @@ impl Source {
             "review" => Some(Source::Review),
             "guard" => Some(Source::Guard),
             "eval" => Some(Source::Eval),
+            "nightly" => Some(Source::Nightly),
             _ => None,
         }
     }
@@ -60,6 +63,8 @@ pub enum Kind {
     Ci,
     Review,
     Guard,
+    Mutant,
+    Fuzz,
     Other,
 }
 

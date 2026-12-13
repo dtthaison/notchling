@@ -29,6 +29,7 @@ fn home_may_start_sessions() {
         "session.new",
         "codex.send",
         "agy.open",
+        "check.nightly",
         "shell.run",
         "workspace.prepare",
     ] {
@@ -133,6 +134,7 @@ fn cluster_never_sets_vault_or_accounts() {
 #[test]
 fn every_rule_names_a_known_op() {
     const NODE_ONLY: &[&str] = &[
+        "check.nightly",
         "shell.run",
         "shell.stop",
         "delegate.run",

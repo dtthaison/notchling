@@ -82,7 +82,7 @@ fn placed(rig: &RepoRig) -> Value {
             .as_array()
             .unwrap()
             .iter()
-            .any(|w| w["missing"] == false && w["base"].is_null());
+            .any(|w| w["missing"] == false && w["base"].is_null() && w["unrelated"] == false);
         if !pending || Instant::now() >= end {
             return got;
         }
@@ -372,7 +372,7 @@ fn unrelated_lane_has_no_base_and_no_work_read() {
     let rig = RepoRig::new("wt-unrelated");
     rig.lane("lane-o", &[], &["orphan"]);
     let key = key_of(&rig);
-    let got = reply(&rig);
+    let got = placed(&rig);
     idle(&rig, &key);
     let row = entry(&got, "lane-o");
     assert_eq!(row["base"], Value::Null);
@@ -383,6 +383,16 @@ fn unrelated_lane_has_no_base_and_no_work_read() {
     let again = reply(&rig);
     assert_eq!(entry(&again, "lane-o")["unrelated"], true);
     assert_eq!(rig.launcher.count_at("status", "lane-o"), 0);
+}
+
+#[test]
+fn unrelated_lane_is_placed_after_the_read_budget_runs_out() {
+    let rig = RepoRig::new("wt-unrelated-slow");
+    rig.lane("lane-o", &[], &["orphan"]);
+    rig.launcher
+        .delay("merge-base", Some(Duration::from_millis(1600)));
+    assert_eq!(entry(&reply(&rig), "lane-o")["unrelated"], false);
+    assert_eq!(entry(&placed(&rig), "lane-o")["unrelated"], true);
 }
 
 #[test]

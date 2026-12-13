@@ -299,6 +299,9 @@ fn ask(args: &[String]) -> i32 {
 }
 
 pub fn run(args: &[String]) -> i32 {
+    if args.first().is_some_and(|a| a == "nightly") {
+        return crate::checks_nightly::cli::run(&args[1..]);
+    }
     if args.first().is_some_and(|a| a == "gate") {
         return crate::checks_gate_cli::run(&args[1..]);
     }
