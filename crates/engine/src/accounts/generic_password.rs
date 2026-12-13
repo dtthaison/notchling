@@ -55,10 +55,10 @@ const NOT_FOUND: i32 = 44;
 
 pub fn read_outcome(ran: Option<(i32, String)>) -> Result<Option<String>, KeychainError> {
     match ran {
-        Some((0, out)) => {
-            let text = out.trim();
-            Ok((!text.is_empty()).then(|| text.to_string()))
-        }
+        Some((0, out)) => match out.trim() {
+            "" => Err(KeychainError::Run("security returned nothing".into())),
+            text => Ok(Some(text.to_string())),
+        },
         Some((NOT_FOUND, _)) => Ok(None),
         Some((status, _)) => Err(KeychainError::Refused(status)),
         None => Err(KeychainError::Run("security didn't finish".into())),
@@ -184,6 +184,9 @@ mod tests {
             Err(KeychainError::Refused(36))
         );
         assert!(read_outcome(None).is_err());
+        for empty in ["", " \n"] {
+            assert!(read_outcome(Some((0, empty.into()))).is_err(), "{empty:?}");
+        }
         let fake = FakeKeychain::new().with("s", "a", "v");
         fake.fail_reads(true);
         assert_eq!(fake.read("s", "a"), None);
