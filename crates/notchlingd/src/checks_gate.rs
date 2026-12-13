@@ -10,6 +10,7 @@ use notchling_engine::checks::gate::{
 };
 use notchling_engine::checks::runner::RunResult;
 use notchling_engine::checks::saved::SavedStore;
+use notchling_engine::checks::warm::WarmStore;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_local_api::{topics, ApiError, Caller, ClientKind, ErrorCode};
 use notchling_locale as t;
@@ -54,6 +55,8 @@ pub struct Gate {
     pub(crate) fed: Arc<Mutex<std::collections::HashSet<String>>>,
     pub(crate) feeding: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) saved: Option<SavedStore>,
+    pub(crate) warm: Option<WarmStore>,
+    pub(crate) warm_trees: Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl Gate {
@@ -61,6 +64,7 @@ impl Gate {
         Gate {
             settings: data_dir.map(GateSettings::new),
             saved: data_dir.map(SavedStore::new),
+            warm: data_dir.map(WarmStore::new),
             ..Gate::default()
         }
     }
@@ -271,6 +275,9 @@ impl ChecksOps {
     ) -> Result<Outcome, PassReason> {
         let max = settings.retries();
         let tree = self.gate.tree.get().and_then(|tree| tree(root));
+        if settings.warm {
+            self.warm_stop(session, project, tree.as_deref());
+        }
         let waited = match self.finished_run(project, tree.as_deref()) {
             Some(Waited::Done(result)) => Waited::Done(result),
             Some(_) => self.gate_run(project, tree.clone(), wait),
@@ -296,6 +303,7 @@ impl ChecksOps {
             Waited::Done(Ok(reply)) => match parse_result(&reply) {
                 Some(result) => {
                     self.gate.runs.finished(project);
+                    self.warm_seen(project, tree.as_deref());
                     let mut book = self.book();
                     let outcome = book.record(session, &result, max);
                     drop(book);
@@ -447,12 +455,12 @@ impl ChecksOps {
         let projects: Vec<Value> = match project_path(args)? {
             Some(root) => {
                 let project = root.display().to_string();
-                vec![gate_row(&project, &settings.get(&project))]
+                vec![self.with_warm(gate_row(&project, &settings.get(&project)))]
             }
             None => settings
                 .all()
                 .iter()
-                .map(|(project, gate)| gate_row(project, gate))
+                .map(|(project, gate)| self.with_warm(gate_row(project, gate)))
                 .collect(),
         };
         let session = args.get("session").and_then(Value::as_str);
@@ -516,10 +524,15 @@ impl ChecksOps {
             Some(_) => return Err(ApiError::bad_request("onTimeout is \"pass\" or \"block\"")),
         }
         set_feedback(&mut gate, args.get("feedback"))?;
+        match args.get("warmStart") {
+            None | Some(Value::Null) => {}
+            Some(Value::Bool(on)) => gate.warm = *on,
+            Some(_) => return Err(ApiError::bad_request("warmStart is true or false")),
+        }
         settings
             .put(&project, gate.clone())
             .map_err(ApiError::internal)?;
-        let mut reply = json!({"project": gate_row(&project, &gate)});
+        let mut reply = json!({"project": self.with_warm(gate_row(&project, &gate))});
         if let Some(slot) = self.slot() {
             reply["slot"] = json!(slot);
         }
@@ -549,6 +562,7 @@ fn gate_row(project: &str, gate: &ProjectGate) -> Value {
         "maxRetries": gate.retries(),
         "onTimeout": gate.on_timeout,
         "feedback": gate.feedback,
+        "warmStart": gate.warm,
     })
 }
 

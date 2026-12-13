@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
@@ -33,6 +34,18 @@ type Done = Arc<(Mutex<Option<Result<Value, ApiError>>>, Condvar)>;
 pub(crate) struct Running {
     pub(crate) tree: Option<String>,
     done: Done,
+    pub(crate) warm: bool,
+    pub(crate) cancel: Arc<AtomicBool>,
+}
+
+impl Running {
+    pub(crate) fn finished(&self) -> bool {
+        finished(&self.done)
+    }
+
+    pub(crate) fn failed(&self) -> bool {
+        lock(&self.done.0).as_ref().is_some_and(|r| r.is_err())
+    }
 }
 
 #[derive(Default)]
@@ -144,41 +157,73 @@ impl ChecksOps {
         (!stale).then_some(Waited::Done(result))
     }
 
+    pub(crate) fn start_run(
+        &self,
+        runs: &mut HashMap<String, Running>,
+        project: &str,
+        tree: Option<String>,
+        warm: bool,
+    ) -> Option<Done> {
+        if runs.len() >= MAX_RUNS {
+            return None;
+        }
+        let me = self.me.upgrade()?;
+        let done: Done = Arc::new((Mutex::new(None), Condvar::new()));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let args = json!({"path": project, "set": GATE_SET});
+        let (filled, stop) = (done.clone(), cancel.clone());
+        std::thread::Builder::new()
+            .name("checks-gate".into())
+            .spawn(move || {
+                let result = me.run_op_until(&args, &|| stop.load(Ordering::SeqCst));
+                let (slot, signal) = &*filled;
+                *lock(slot) = Some(result);
+                signal.notify_all();
+            })
+            .ok()?;
+        runs.insert(
+            project.to_string(),
+            Running {
+                tree,
+                done: done.clone(),
+                warm,
+                cancel,
+            },
+        );
+        Some(done)
+    }
+
+    pub(crate) fn cancel_warm(&self, project: &str, tree: Option<&str>, wait: Duration) -> bool {
+        let (done, cancel) = {
+            let runs = lock(&self.gate.runs.by_project);
+            match runs.get(project) {
+                Some(r) if r.warm && r.tree.as_deref() == tree => {
+                    (r.done.clone(), r.cancel.clone())
+                }
+                _ => return false,
+            }
+        };
+        cancel.store(true, Ordering::SeqCst);
+        let _ = wait_on(&done, wait);
+        let mut runs = lock(&self.gate.runs.by_project);
+        if runs
+            .get(project)
+            .is_some_and(|r| Arc::ptr_eq(&r.done, &done))
+        {
+            runs.remove(project);
+        }
+        true
+    }
+
     pub(crate) fn gate_run(&self, project: &str, tree: Option<String>, wait: Duration) -> Waited {
         let done = {
             let mut runs = lock(&self.gate.runs.by_project);
             match runs.get(project) {
                 Some(running) => running.done.clone(),
-                None => {
-                    if runs.len() >= MAX_RUNS {
-                        return Waited::Busy;
-                    }
-                    let Some(me) = self.me.upgrade() else {
-                        return Waited::Busy;
-                    };
-                    let done: Done = Arc::new((Mutex::new(None), Condvar::new()));
-                    let args = json!({"path": project, "set": GATE_SET});
-                    let filled = done.clone();
-                    let spawned = std::thread::Builder::new()
-                        .name("checks-gate".into())
-                        .spawn(move || {
-                            let result = me.run_op(&args);
-                            let (slot, signal) = &*filled;
-                            *lock(slot) = Some(result);
-                            signal.notify_all();
-                        });
-                    if spawned.is_err() {
-                        return Waited::Busy;
-                    }
-                    runs.insert(
-                        project.to_string(),
-                        Running {
-                            tree,
-                            done: done.clone(),
-                        },
-                    );
-                    done
-                }
+                None => match self.start_run(&mut runs, project, tree, false) {
+                    Some(done) => done,
+                    None => return Waited::Busy,
+                },
             }
         };
         match wait_on(&done, wait) {

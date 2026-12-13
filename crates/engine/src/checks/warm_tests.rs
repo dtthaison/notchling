@@ -13,7 +13,10 @@ fn seen(row: &str, cwd: &str, size: u64) -> Seen {
 fn a_first_look_never_starts_a_run() {
     let mut watch = WarmWatch::default();
     assert_eq!(watch.step(&[seen("a", "/p", 10)], 0), Step::default());
-    assert_eq!(watch.step(&[seen("a", "/p", 10)], QUIET_MS * 5), Step::default());
+    assert_eq!(
+        watch.step(&[seen("a", "/p", 10)], QUIET_MS * 5),
+        Step::default()
+    );
 }
 
 #[test]
@@ -23,10 +26,16 @@ fn a_change_then_ten_quiet_seconds_starts_one_run() {
     let step = watch.step(&[seen("a", "/p", 20)], 1_000);
     assert_eq!(step.changed, vec!["/p".to_string()]);
     assert!(step.quiet.is_empty());
-    assert!(watch.step(&[seen("a", "/p", 20)], 1_000 + QUIET_MS - 1).quiet.is_empty());
+    assert!(watch
+        .step(&[seen("a", "/p", 20)], 1_000 + QUIET_MS - 1)
+        .quiet
+        .is_empty());
     let step = watch.step(&[seen("a", "/p", 20)], 1_000 + QUIET_MS);
     assert_eq!(step.quiet, vec!["/p".to_string()]);
-    assert!(watch.step(&[seen("a", "/p", 20)], 1_000 + QUIET_MS * 3).quiet.is_empty());
+    assert!(watch
+        .step(&[seen("a", "/p", 20)], 1_000 + QUIET_MS * 3)
+        .quiet
+        .is_empty());
 }
 
 #[test]
@@ -35,7 +44,10 @@ fn a_newer_change_restarts_the_quiet_time() {
     watch.step(&[seen("a", "/p", 10)], 0);
     watch.step(&[seen("a", "/p", 20)], 1_000);
     watch.step(&[seen("a", "/p", 30)], 9_000);
-    assert!(watch.step(&[seen("a", "/p", 30)], 1_000 + QUIET_MS).quiet.is_empty());
+    assert!(watch
+        .step(&[seen("a", "/p", 30)], 1_000 + QUIET_MS)
+        .quiet
+        .is_empty());
     assert_eq!(
         watch.step(&[seen("a", "/p", 30)], 9_000 + QUIET_MS).quiet,
         vec!["/p".to_string()]
@@ -115,9 +127,6 @@ fn the_store_keeps_numbers_per_project_and_survives_a_reopen() {
     assert_eq!(again.stats("/q").map(|s| s.missed), Some(1));
     std::fs::write(dir.join(FILE), b"not json").unwrap();
     assert!(again.record("/p", Event::Ready).is_err());
-    assert_eq!(
-        std::fs::read(dir.join(FILE)).unwrap(),
-        b"not json".to_vec()
-    );
+    assert_eq!(std::fs::read(dir.join(FILE)).unwrap(), b"not json".to_vec());
     let _ = std::fs::remove_dir_all(&dir);
 }

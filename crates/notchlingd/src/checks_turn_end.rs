@@ -5,6 +5,7 @@ use notchling_engine::checks::saved::{Kind, Sample};
 use notchling_engine::checks::turn_end::{
     codex_turn_tokens, feedback_text, last_turn_end, Ended, Mark, TurnTool, TurnWatch,
 };
+use notchling_engine::checks::warm::WarmWatch;
 use notchling_engine::sessions::Agent;
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
@@ -306,12 +307,14 @@ pub fn spawn_watch(checks: Weak<ChecksOps>, agents: Agents) {
             let mut watch = TurnWatch::default();
             let mut marks = TurnMarks::default();
             let mut inflight = Inflight::default();
+            let mut warm = WarmWatch::default();
             loop {
                 std::thread::sleep(WATCH_EVERY);
                 let Some(alive) = checks.upgrade() else {
                     return;
                 };
                 let ended = alive.turn_tick(&mut watch, &mut marks, &*agents);
+                alive.warm_tick(&mut warm, &*agents);
                 drop(alive);
                 for (turn, slot) in inflight.take(ended) {
                     let checks = checks.clone();
@@ -327,6 +330,9 @@ pub fn spawn_watch(checks: Weak<ChecksOps>, agents: Agents) {
             }
         });
 }
+
+#[path = "checks_warm.rs"]
+pub mod warm;
 
 #[cfg(test)]
 #[path = "checks_turn_end_tests.rs"]
