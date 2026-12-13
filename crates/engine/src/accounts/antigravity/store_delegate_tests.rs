@@ -84,6 +84,7 @@ fn an_inactive_login_is_staged_in_a_private_home_and_held_until_released() {
     assert_eq!(rig.store.delegate_claim("2"), Err(RefreshError::Busy));
     assert_eq!(rig.store.refresh_refusal("2"), Err(RefreshError::Busy));
     assert!(rig.store.switch_to("2").is_err());
+    assert!(rig.store.switch_in_background("2").unwrap_err().is_busy());
     let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
     std::fs::write(&token, &rotated).unwrap();
     assert_eq!(staged.claim.len(), 32);

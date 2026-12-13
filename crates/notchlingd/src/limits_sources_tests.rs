@@ -245,6 +245,40 @@ fn a_provider_is_synced_and_switched_only_while_accounts_are_on() {
     assert_eq!(report.fetched, 1_800_000_000.0);
 }
 
+#[test]
+fn a_busy_refusal_stays_busy_through_a_custom_switch_and_any_other_stays_plain() {
+    let flag = SwitchFlag::in_memory(ACCOUNTS, ACCOUNTS_OFF, true);
+    let with = |refusal: fn() -> AccountError| {
+        ProviderLimits::new(flag.clone(), Arc::new(CountingProvider::default()))
+            .with_switch(Box::new(move |_| Err(refusal())))
+    };
+    let busy = with(|| AccountError::busy("in use"));
+    assert_eq!(
+        busy.switch_checked("u1:w1"),
+        Err(SwitchRefusal {
+            message: "in use".into(),
+            busy: true
+        })
+    );
+    assert_eq!(busy.switch_to("u1:w1"), Err("in use".to_string()));
+    let broken = with(|| AccountError::new("broken"));
+    assert_eq!(
+        broken.switch_checked("u1:w1"),
+        Err(SwitchRefusal {
+            message: "broken".into(),
+            busy: false
+        })
+    );
+    flag.set(false);
+    assert_eq!(
+        busy.switch_checked("u1:w1"),
+        Err(SwitchRefusal {
+            message: ACCOUNTS_OFF.to_string(),
+            busy: false
+        })
+    );
+}
+
 fn fast() -> NudgeTiming {
     NudgeTiming {
         respawn_wait: Duration::from_millis(30),

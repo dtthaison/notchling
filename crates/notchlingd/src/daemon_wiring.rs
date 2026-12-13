@@ -610,13 +610,8 @@ impl Wired {
         let agy_on = on.clone();
         limits.set_antigravity(
             Arc::new(
-                ProviderLimits::new(on, limits.agy_store(&stores.antigravity)).with_switch(
-                    Box::new(move |id| {
-                        agy_switch
-                            .switch_in_background(id)
-                            .map_err(|e| e.message().to_string())
-                    }),
-                ),
+                ProviderLimits::new(on, limits.agy_store(&stores.antigravity))
+                    .with_switch(Box::new(move |id| agy_switch.switch_in_background(id))),
             ),
             Box::new(move || agy_on.is_on() && agy_idle.idle_for_auto_switch()),
         );
