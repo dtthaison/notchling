@@ -50,7 +50,7 @@ fn detail_line(line: &LimitLine, a: Appearance) -> Div {
 }
 
 fn detail_limits(groups: &[LimitGroup], a: Appearance) -> Div {
-    let mut column = div().flex().flex_col().gap(px(12.0)).w_full();
+    let mut column = div().flex().flex_col().gap(px(12.0));
     for group in groups {
         let mut block = div().w_full().flex().flex_col().gap(px(8.0));
         if let Some(name) = &group.name {
