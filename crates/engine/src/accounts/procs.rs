@@ -25,6 +25,9 @@ pub trait Procs: Send + Sync {
     fn start_of(&self, _pid: u32) -> Option<u64> {
         None
     }
+    fn env_values(&self, _name: &str) -> Option<Vec<String>> {
+        None
+    }
 }
 
 pub trait Apps: Send + Sync {
@@ -129,6 +132,12 @@ mod real {
 
         fn start_of(&self, pid: u32) -> Option<u64> {
             crate::tools::codex::process::start_of(pid)
+        }
+
+        fn env_values(&self, name: &str) -> Option<Vec<String>> {
+            let ps = self.capture("/bin/ps", &["-axo", "pid="], Duration::from_secs(10))?;
+            let pids = ps.lines().filter_map(|line| line.trim().parse().ok());
+            Some(crate::accounts::proc_env::values(pids, name))
         }
 
         fn find_binary(&self, name: &str) -> Option<PathBuf> {
@@ -236,6 +245,8 @@ pub struct FakeProcs {
     login: Mutex<Option<Arc<Mutex<FakeLoginState>>>>,
     run_null_fails: Mutex<bool>,
     starts: Mutex<HashMap<u32, u64>>,
+    env: Mutex<Option<Vec<String>>>,
+    env_unread: Mutex<bool>,
 }
 
 #[derive(Default)]
@@ -261,6 +272,14 @@ impl FakeProcs {
 
     pub fn set_start(&self, pid: u32, start: u64) {
         lock(&self.starts).insert(pid, start);
+    }
+
+    pub fn set_env_values(&self, values: &[&str]) {
+        *lock(&self.env) = Some(values.iter().map(|v| v.to_string()).collect());
+    }
+
+    pub fn set_env_unread(&self, unread: bool) {
+        *lock(&self.env_unread) = unread;
     }
 
     pub fn binary(self, name: &str, path: &Path) -> FakeProcs {
@@ -332,6 +351,10 @@ impl Procs for FakeProcs {
 
     fn start_of(&self, pid: u32) -> Option<u64> {
         lock(&self.starts).get(&pid).copied()
+    }
+
+    fn env_values(&self, _name: &str) -> Option<Vec<String>> {
+        (!*lock(&self.env_unread)).then(|| lock(&self.env).clone().unwrap_or_default())
     }
 
     fn find_binary(&self, name: &str) -> Option<PathBuf> {

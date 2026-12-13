@@ -85,6 +85,14 @@ impl<T: Procs + ?Sized> Procs for Gated<T> {
     fn find_binary(&self, name: &str) -> Option<PathBuf> {
         self.on().then(|| self.inner.find_binary(name)).flatten()
     }
+
+    fn start_of(&self, pid: u32) -> Option<u64> {
+        self.on().then(|| self.inner.start_of(pid)).flatten()
+    }
+
+    fn env_values(&self, name: &str) -> Option<Vec<String>> {
+        self.on().then(|| self.inner.env_values(name)).flatten()
+    }
 }
 
 impl<T: Apps + ?Sized> Apps for Gated<T> {
@@ -144,6 +152,14 @@ mod tests {
         k.delete("s", "a");
         assert!(h.send(&request).is_err());
         assert_eq!(p.find_binary("codex"), None);
+        procs.set_start(7, 99);
+        procs.set_env_values(&["/seat"]);
+        assert_eq!(p.start_of(7), None);
+        assert_eq!(
+            p.env_values("CODEX_HOME"),
+            None,
+            "off is not the same as none"
+        );
         assert!(p.capture("/bin/ps", &[], Duration::from_secs(1)).is_none());
         assert!(p
             .run_null(Path::new("/bin/x"), &[], Duration::from_secs(1))
@@ -160,6 +176,8 @@ mod tests {
         flag.set(true);
         assert_eq!(k.read("s", "a").as_deref(), Some("v"));
         assert_eq!(p.find_binary("codex"), Some(PathBuf::from("/bin/codex")));
+        assert_eq!(p.start_of(7), Some(99), "the start time reaches the store");
+        assert_eq!(p.env_values("CODEX_HOME"), Some(vec!["/seat".to_string()]));
         assert!(!a.is_running("com.openai.codex"));
         assert_eq!(keychain.calls().len(), 1);
         assert_eq!(procs.calls().len(), 1);
