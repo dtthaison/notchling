@@ -1,5 +1,5 @@
 use super::store::{APP_BUNDLE_ID, SERVICE};
-use super::store_tests::{Rig, FUTURE};
+use super::store_tests::{Rig, FUTURE, NOW};
 use super::testkit::{big_login_for, login_for};
 use crate::accounts::chunked::{self, part_name, Plain};
 use crate::accounts::generic_password::{FakeKeychain, Keychain};
@@ -271,12 +271,12 @@ fn move_updates_the_private_codex_seats_usage_even_without_rotation() {
 #[test]
 fn a_codex_started_while_the_shared_home_held_the_login_keeps_its_seat_closed() {
     for (ps, open) in [
-        ("  10:00 /usr/local/bin/codex exec x\n", false),
-        ("  10:00 /bin/zsh\n", true),
+        ("  71 10:00 /usr/local/bin/codex exec x\n", false),
+        ("  71 10:00 /bin/zsh\n", true),
     ] {
         let rig = Rig::new(
             &format!("delegate-old-codex-{open}"),
-            FakeProcs::new().answer("/bin/ps -axo etime=,command=", ps),
+            FakeProcs::new().answer(PS, ps),
             FakeApps::new().running(APP_BUNDLE_ID),
         );
         let id = "other:ws";
@@ -289,6 +289,8 @@ fn a_codex_started_while_the_shared_home_held_the_login_keeps_its_seat_closed() 
         assert_eq!(rig.store.prepare_delegate(id, "second").is_some(), open);
     }
 }
+
+const PS: &str = "/bin/ps -axo pid=,etime=,command=";
 
 fn seated(tag: &str) -> (Rig, &'static str, Vec<u8>, PathBuf) {
     let rig = rig(tag);
@@ -418,4 +420,91 @@ fn a_seat_in_use_and_a_seat_that_cannot_be_saved_refuse_the_switch_in_their_own_
         .message()
         .contains("couldn't be saved in the Keychain"));
     assert!(dir.join("auth.json").exists());
+}
+
+fn moved_away(tag: &str, ps: &str) -> (Rig, &'static str) {
+    let procs = FakeProcs::new()
+        .answer(PS, ps)
+        .answer(
+            "/bin/ps -axo command=",
+            "/opt/homebrew/bin/codex app-server --managed-daemon\n",
+        )
+        .binary("codex", std::path::Path::new("/opt/homebrew/bin/codex"));
+    let rig = Rig::new(tag, procs, FakeApps::new().running(APP_BUNDLE_ID));
+    let id = "other:ws";
+    let login = big_login_for("other", "ws", "rt-old", 4000);
+    save_split(&rig, id, &login);
+    save_split(
+        &rig,
+        "user-1:ws-1",
+        &big_login_for("user-1", "ws-1", "rt-a", 4000),
+    );
+    rig.live(&login);
+    rig.store.sync(true);
+    rig.store.switch_to("user-1:ws-1").unwrap();
+    (rig, id)
+}
+
+#[test]
+fn the_server_the_switch_restarted_does_not_keep_the_seat_closed() {
+    let old = "  40 10:00 /opt/homebrew/bin/codex app-server --managed-daemon\n";
+    let (rig, id) = moved_away("delegate-restarted", old);
+    assert!(rig.store.prepare_delegate(id, "second").is_none());
+    rig.procs.set_answer(
+        PS,
+        "  41 00:00 /opt/homebrew/bin/codex app-server --managed-daemon\n",
+    );
+    rig.store.prepare_delegate(id, "second").unwrap();
+}
+
+#[test]
+fn the_login_the_shared_home_left_is_remembered_across_a_daemon_start() {
+    let old = "  40 10:00 /usr/local/bin/codex exec x\n";
+    let (rig, id) = moved_away("delegate-left-kept", old);
+    let again = Rig::at(
+        rig.root.clone(),
+        rig.keychain.clone(),
+        FakeProcs::new().answer(PS, old),
+        FakeApps::new(),
+    );
+    again.store.sync(true);
+    assert!(again.store.prepare_delegate(id, "second").is_none());
+    again
+        .procs
+        .set_answer(PS, "  77 00:01 /usr/local/bin/codex exec y\n");
+    again.store.prepare_delegate(id, "second").unwrap();
+}
+
+#[test]
+fn a_child_that_outlives_its_run_keeps_the_seat_and_other_seats_children_close_none() {
+    use super::store::delegate::note_child;
+    let (rig, id, _, dir) = seated("delegate-orphan");
+    let renewed = big_login_for("other", "ws", "rt-new", 4000);
+    std::fs::write(dir.join("auth.json"), &renewed).unwrap();
+    assert!(note_child(&dir, 90, NOW - 30.0));
+    rig.store.sync(true);
+    assert!(
+        dir.join("auth.json").exists(),
+        "ps unread: the child may live"
+    );
+    rig.procs
+        .set_answer(PS, "  90 00:30 node /usr/local/bin/codex exec\n");
+    rig.store.sync(true);
+    assert!(std::fs::read(dir.join("auth.json")).unwrap() == renewed);
+    let busy = rig.store.switch_to(id).unwrap_err();
+    assert!(busy.message().contains("is using this account's login"));
+    assert!(rig.store.prepare_delegate(id, "second").is_none());
+    rig.procs.set_answer(PS, "  90 00:05 /usr/bin/vim\n");
+    rig.store.sync(true);
+    assert!(
+        !dir.join("auth.json").exists(),
+        "the pid is another process now"
+    );
+    assert!(saved_copy(&rig, id).as_deref() == Some(renewed.as_slice()));
+
+    let old = "  40 10:00 /usr/local/bin/codex exec x\n";
+    let (rig, id) = moved_away("delegate-other-seat", old);
+    let other = super::store::delegate::home(&rig.root.join("state"), "third").unwrap();
+    assert!(note_child(&other, 40, NOW - 600.0));
+    rig.store.prepare_delegate(id, "second").unwrap();
 }

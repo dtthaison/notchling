@@ -79,15 +79,44 @@ struct Inner {
     last_saved: Option<Vec<u8>>,
     add: Option<AddFlow>,
     added: Option<String>,
-    left_at: HashMap<String, f64>,
+    left_at: HashMap<String, Left>,
+    held: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Left {
+    pub(super) at: f64,
+    #[serde(default)]
+    pub(super) pids: Option<Vec<u32>>,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Moves {
+    #[serde(default)]
+    held: Option<String>,
+    #[serde(default)]
+    left: HashMap<String, Left>,
+}
+
+const MOVES_FILE: &str = "codex-left.json";
+
 impl Inner {
-    fn set_active(&mut self, id: Option<String>, now: f64) {
-        if let Some(previous) = self.active.take().filter(|p| id.as_ref() != Some(p)) {
-            self.left_at.insert(previous, now);
+    fn set_active(&mut self, id: Option<String>, now: f64) -> Option<Option<String>> {
+        self.active.clone_from(&id);
+        if self.held == id {
+            return None;
         }
-        self.active = id;
+        let left = std::mem::replace(&mut self.held, id);
+        if let Some(previous) = &left {
+            self.left_at.insert(
+                previous.clone(),
+                Left {
+                    at: now,
+                    pids: None,
+                },
+            );
+        }
+        Some(left)
     }
 }
 
@@ -106,11 +135,17 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl CodexStore {
     pub fn new(deps: CodexDeps, paths: CodexPaths) -> CodexStore {
         let accounts = book::read_accounts(&paths.book());
+        let moves: Moves = std::fs::read(paths.state_dir.join(MOVES_FILE))
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok())
+            .unwrap_or_default();
         CodexStore {
             deps,
             paths,
             inner: Mutex::new(Inner {
                 accounts,
+                left_at: moves.left,
+                held: moves.held,
                 ..Inner::default()
             }),
             op: Mutex::new(()),
@@ -135,6 +170,34 @@ impl CodexStore {
             .capture("/bin/ps", &["-axo", "command="], Duration::from_secs(10))
             .unwrap_or_default();
         login::running_work(&ps, self.deps.apps.is_running(APP_BUNDLE_ID))
+    }
+
+    fn note_move(&self, change: Option<Option<String>>) {
+        let Some(left) = change else {
+            return;
+        };
+        if let Some(previous) = left {
+            let pids = self
+                .procs_now()
+                .map(|procs| procs.iter().filter(|p| p.codex).map(|p| p.pid).collect());
+            if let Some(entry) = lock(&self.inner).left_at.get_mut(&previous) {
+                entry.pids = pids;
+            }
+        }
+        let moves = {
+            let inner = lock(&self.inner);
+            Moves {
+                held: inner.held.clone(),
+                left: inner.left_at.clone(),
+            }
+        };
+        if let Ok(data) = serde_json::to_vec(&moves) {
+            let _ = notchling_platform::files::ensure_private_dir(&self.paths.state_dir);
+            let _ = notchling_platform::files::write_private_no_follow(
+                &self.paths.state_dir.join(MOVES_FILE),
+                &data,
+            );
+        }
     }
 
     fn saved(&self, id: &str) -> Option<Vec<u8>> {
@@ -188,7 +251,8 @@ impl CodexStore {
         let live = std::fs::read(auth_path(&self.paths.home)).ok();
         let who = live.as_deref().and_then(login::identity);
         let (Some(live), Some(who)) = (live, who) else {
-            lock(&self.inner).set_active(None, self.now());
+            let change = lock(&self.inner).set_active(None, self.now());
+            self.note_move(change);
             return None;
         };
         let unchanged = lock(&self.inner).last_saved.as_deref() == Some(live.as_slice());
@@ -212,10 +276,12 @@ impl CodexStore {
             }),
         }
         let now = self.now();
-        inner.set_active(Some(who.id.clone()), now);
+        let change = inner.set_active(Some(who.id.clone()), now);
         if inner.accounts != before {
             self.save_book(&inner.accounts);
         }
+        drop(inner);
+        self.note_move(change);
         Some(who)
     }
 
@@ -609,12 +675,13 @@ impl CodexStore {
 
     fn write_and_restart(&self, login: &[u8], id: &str) -> Result<(), AccountError> {
         write_live(&self.paths.home, login, LOCK_WAIT)?;
-        {
+        let change = {
             let mut inner = lock(&self.inner);
             inner.last_saved = Some(login.to_vec());
             let now = self.now();
-            inner.set_active(Some(id.to_string()), now);
-        }
+            inner.set_active(Some(id.to_string()), now)
+        };
+        self.note_move(change);
         if self.running_work().server {
             if let Some(codex) = self.codex_binary() {
                 let _ = self.deps.procs.run_null(

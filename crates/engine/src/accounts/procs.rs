@@ -247,6 +247,10 @@ impl FakeProcs {
         self
     }
 
+    pub fn set_answer(&self, command: &str, output: &str) {
+        lock(&self.captures).insert(command.to_string(), output.to_string());
+    }
+
     pub fn binary(self, name: &str, path: &Path) -> FakeProcs {
         lock(&self.binaries).insert(name.to_string(), path.to_path_buf());
         self

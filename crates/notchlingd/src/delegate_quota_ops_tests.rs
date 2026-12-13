@@ -342,7 +342,7 @@ fn codex_home_requires_the_matching_scope_switch_and_locked_request() {
         CodexDeps {
             keychain: Arc::new(FakeKeychain::new()),
             http: Arc::new(FakeHttp::new()),
-            procs: Arc::new(FakeProcs::new().answer("/bin/ps -axo etime=,command=", "")),
+            procs: Arc::new(FakeProcs::new().answer("/bin/ps -axo pid=,etime=,command=", "")),
             apps: Arc::new(FakeApps::new()),
             clock: Arc::new(|| NOW),
         },

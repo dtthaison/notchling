@@ -216,6 +216,13 @@ pub(super) fn run_in(options: &Options, deps: &Deps, private: Option<&std::path:
             return o;
         }
     };
+    let noted = private.zip(process.pid()).is_some_and(|(dir, pid)| {
+        crate::accounts::codex::store::delegate::note_child(
+            dir,
+            pid,
+            crate::transcript::util::now_secs(),
+        )
+    });
 
     let timed_out = Arc::new(AtomicBool::new(false));
     let (finished_tx, finished_rx) = channel::<()>();
@@ -248,6 +255,9 @@ pub(super) fn run_in(options: &Options, deps: &Deps, private: Option<&std::path:
     };
     drop(finished_tx);
     let _ = watcher.join();
+    if let Some(dir) = private.filter(|_| noted) {
+        let _ = std::fs::remove_file(dir.join(crate::accounts::codex::store::delegate::SEAT_PID));
+    }
 
     o.session = seen.session;
     o.reply = seen.reply;

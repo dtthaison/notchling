@@ -331,3 +331,24 @@ fn child_env_has_the_deadline() {
         "{value} {before} {after}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_private_run_notes_its_child_while_it_runs_and_only_then() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.codex = Arc::new(ShScript {
+        script: format!(
+            "until [ -s \"$CODEX_HOME/codex.pid\" ]; do sleep 0.05; done; cp \"$CODEX_HOME/codex.pid\" \"$CODEX_HOME/seen\"; echo $$ > \"$CODEX_HOME/self\"; echo '{STARTED}'; echo '{MESSAGE}'; echo '{DONE}'"
+        ),
+    });
+    let home = rig.root.join("seat");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut options = rig.options(Tool::Codex, "x");
+    options.timeout = Duration::from_secs(20);
+    let outcome = run_in(&options, &rig.deps, Some(&home));
+    assert_eq!(outcome.error, None);
+    let seen = std::fs::read_to_string(home.join("seen")).unwrap();
+    let own = std::fs::read_to_string(home.join("self")).unwrap();
+    assert_eq!(seen.split(' ').next(), Some(own.trim()));
+    assert!(!home.join("codex.pid").exists());
+}
