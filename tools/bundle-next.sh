@@ -60,7 +60,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 sign() {
-  codesign --force --timestamp=none "${KEYCHAIN[@]}" --sign "$IDENTITY" "$@"
+  codesign --force --options runtime --timestamp=none "${KEYCHAIN[@]}" --sign "$IDENTITY" "$@"
 }
 sign --identifier dev.notchling.daemon "$APP/Contents/MacOS/notchling"
 sign --identifier dev.notchling.ptyhost "$APP/Contents/Helpers/notchling-ptyhost"
