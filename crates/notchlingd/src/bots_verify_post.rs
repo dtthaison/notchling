@@ -23,6 +23,8 @@ use std::time::Duration;
 
 pub const CARD_PREFIX: &str = "verify-post:";
 pub const NOTICE_PREFIX: &str = "verify-post-notice:";
+pub const DIGEST_PREFIX: &str = "verify-digest:";
+const DIGEST_ROWS: u32 = 50;
 pub const CARD_MS: i64 = 7 * DAY_MS;
 pub const STATUS_MS: i64 = DAY_MS;
 const DAY_MS: i64 = 86_400_000;
@@ -86,6 +88,30 @@ fn limit_word(reason: &str) -> Option<&'static str> {
     })
 }
 
+fn post_word(state: &str) -> &'static str {
+    match state {
+        POSTED => t::bots::verify_posted(),
+        CARD => t::bots::verify_waiting(),
+        SKIPPED => t::bots::verify_expired(),
+        _ => t::bots::verify_held(),
+    }
+}
+
+fn outcome_word(outcome: &str) -> &'static str {
+    match Outcome::parse(outcome) {
+        Some(Outcome::Duplicate) => t::bots::verify_outcome_duplicate(),
+        Some(Outcome::Reproduced) => t::bots::verify_outcome_reproduced(),
+        Some(Outcome::NotReproduced) => t::bots::verify_outcome_not_reproduced(),
+        Some(Outcome::NeedsDetails) => t::bots::verify_outcome_needs_details(),
+        Some(Outcome::NeedsMaintainer) => t::bots::verify_outcome_needs_maintainer(),
+        Some(Outcome::Unverified) => t::bots::verify_outcome_unverified(),
+        Some(Outcome::Fits) => t::bots::verify_outcome_fits(),
+        Some(Outcome::NoFit) => t::bots::verify_outcome_no_fit(),
+        Some(Outcome::Other) => t::bots::verify_outcome_other(),
+        Some(Outcome::Failed) | None => t::bots::verify_outcome_failed(),
+    }
+}
+
 fn rank(category: Option<&str>) -> u8 {
     match category {
         None | Some("backlog" | "triage") => 0,
@@ -123,6 +149,15 @@ impl Poster {
             statuses: Mutex::new(HashMap::new()),
             busy: Mutex::new(()),
         })
+    }
+
+    pub fn issue_status(
+        &self,
+        target: &Target,
+        number: u64,
+    ) -> Result<notchling_engine::github::issues::IssueStatus, notchling_engine::github::Error>
+    {
+        self.ports.reads.issue_status(&target.repo, number, false)
     }
 
     pub fn bind_leaks(&self, leaks: Leaks) {
@@ -484,7 +519,35 @@ impl Poster {
             }
         };
         after.base = row.posting.base.clone();
-        self.store.change_post(&row, &after).ok()?.then_some(after)
+        let changed = self.store.change_post(&row, &after).ok()?;
+        self.digest(&row.project, &row.repo);
+        changed.then_some(after)
+    }
+
+    pub fn digest(&self, project: &str, repo: &str) {
+        let now = self.now();
+        let day = now / DAY_MS;
+        let rows = self
+            .store
+            .latest_verdicts(project, DIGEST_ROWS)
+            .unwrap_or_default();
+        let lines: Vec<String> = rows
+            .iter()
+            .filter(|r| r.created_ms / DAY_MS == day || r.posting.changed_ms / DAY_MS == day)
+            .map(|r| {
+                t::bots::verify_digest_line(
+                    &r.number.to_string(),
+                    outcome_word(&r.outcome),
+                    post_word(&r.posting.state),
+                )
+            })
+            .collect();
+        if lines.is_empty() {
+            return;
+        }
+        let id = format!("{DIGEST_PREFIX}{}:{day}", repo.to_ascii_lowercase());
+        let title = t::bots::verify_digest(repo);
+        (self.ports.raise)(notice(id, title, &lines.join("\n"), now), None);
     }
 
     pub fn edit(&self, repo: &str, number: u64, text: &str) -> Result<Posting, &'static str> {
@@ -527,7 +590,7 @@ impl Poster {
             self.raise_card(&row);
             return Ok(row.posting);
         }
-        if row.posting.state != HELD {
+        if !matches!(row.posting.state.as_str(), HELD | FAILED | "") {
             return Err("not_held");
         }
         let login = (self.ports.login)(target).ok_or("no_app")?;
@@ -574,6 +637,7 @@ impl AfterVerdict for Poster {
         if stored.posting.state == CARD && fresh {
             self.raise_card(&stored);
         }
+        self.digest(&row.project, &row.repo);
     }
 }
 

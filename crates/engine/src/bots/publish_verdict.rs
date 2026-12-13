@@ -90,7 +90,7 @@ impl VerdictPublisher<'_> {
         }
         let result = if let Some(found) = recovered {
             Ok(found)
-        } else if !new {
+        } else if !new && row.state != "failed" {
             return Err(Failure::Refused("already_attempted"));
         } else {
             (self.gate)().and_then(|()| write())

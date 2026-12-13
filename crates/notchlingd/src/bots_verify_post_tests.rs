@@ -182,7 +182,7 @@ impl PostRig {
     fn notices(&self) -> Vec<String> {
         lock(&self.raised)
             .iter()
-            .filter(|(i, _)| i.kind == Kind::Notice)
+            .filter(|(i, _)| i.kind == Kind::Notice && !i.id.starts_with(DIGEST_PREFIX))
             .map(|(i, _)| i.id.clone())
             .collect()
     }
@@ -262,7 +262,29 @@ fn auto_posts_a_collaborators_confident_verdict_with_the_ledger_row_first() {
     ));
     assert_eq!(held.posting.state, HELD);
     assert!(off.write.calls().is_empty());
-    assert!(off.raised.lock().unwrap().is_empty());
+    assert!(off.notices().is_empty());
+    let digest = lock(&p.raised)
+        .iter()
+        .rev()
+        .find(|(i, _)| i.id.starts_with(DIGEST_PREFIX))
+        .map(|(i, _)| i.detail.clone())
+        .unwrap();
+    assert_eq!(
+        digest,
+        format!(
+            "{}\n{}",
+            t::bots::verify_digest_line(
+                "8",
+                t::bots::verify_outcome_fits(),
+                t::bots::verify_waiting()
+            ),
+            t::bots::verify_digest_line(
+                "7",
+                t::bots::verify_outcome_fits(),
+                t::bots::verify_posted()
+            )
+        )
+    );
 }
 
 #[test]
@@ -413,6 +435,11 @@ fn missing_issues_write_holds_the_post_with_one_permission_notice() {
     assert_eq!(row.posting.state, HELD);
     assert_eq!(row.posting.reason.as_deref(), Some("missing_permission"));
     assert!(p.notices().iter().any(|id| id.ends_with(":permission")));
+    assert_eq!(p.poster.request(&p.r.target(), 30).unwrap().state, CARD);
+    let (item, answer) = p.card(30);
+    assert!(answer.answered_by(&item, ActionId::Send, "mac"));
+    assert_eq!(p.r.stored(30).unwrap().posting.state, POSTED);
+    assert_eq!(p.posted().len(), 1);
 }
 
 #[test]
@@ -456,4 +483,44 @@ fn a_card_left_seven_days_ends_as_skipped_and_an_edit_stays_in_the_slot() {
     let row = p.r.stored(50).unwrap();
     assert_eq!(row.posting.state, SKIPPED);
     assert_eq!(row.posting.reason.as_deref(), Some("expired"));
+}
+
+#[test]
+fn an_agent_asks_for_a_held_verdict_and_reads_what_was_posted_but_cannot_answer_or_edit() {
+    use crate::bots_verify_ops::VerifyOps;
+    use crate::consent_testkit::agent_caller;
+    use crate::op_group::OpGroup;
+    use notchling_local_api::{ops, OpSpec};
+    let p = post_rig("post-ops", Post::Off);
+    p.statuses(true);
+    let g = VerifyOps::new(p.r.verifier.clone(), p.r.ops.ops.clone());
+    g.bind_poster(p.poster.clone());
+    assert_eq!(g.spec(ops::BOTS_VERDICT_EDIT), Some(OpSpec::APP));
+    assert_eq!(g.spec(ops::BOTS_POSTS), Some(OpSpec::AGENT_READ));
+    let held = p.run(&verdict(
+        60,
+        Outcome::Fits,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    assert_eq!(held.posting.state, HELD);
+    let call = |op: &str, args: Value| g.call(&agent_caller(), op, &args);
+    let asked = call(ops::BOTS_VERDICT_SEND_REQUEST, json!({"number": 60})).unwrap();
+    assert_eq!(asked["state"], CARD);
+    assert!(p.write.acts().is_empty());
+    let (item, answer) = p.card(60);
+    assert!(!answer.answered_by(&item, ActionId::Send, "agent"));
+    assert!(answer.answered_by(&item, ActionId::Send, "mac"));
+    let posts = call(ops::BOTS_POSTS, json!({"kind": "comment"})).unwrap();
+    let rows = posts["posts"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["state"], "done");
+    assert_eq!(rows[0]["item"], "octo/hello#60");
+    let all = call(ops::BOTS_POSTS, json!({})).unwrap();
+    assert_eq!(all["posts"].as_array().unwrap().len(), 2);
+    let listed = call(ops::BOTS_VERDICTS, json!({})).unwrap();
+    assert_eq!(listed["verdicts"][0]["post"], POSTED);
+    assert_eq!(listed["verdicts"][0]["status"], "Todo");
+    let again = call(ops::BOTS_VERDICT_SEND_REQUEST, json!({"number": 60}));
+    assert!(again.is_err());
 }
