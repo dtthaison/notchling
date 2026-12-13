@@ -25,7 +25,7 @@ pub const ROWS: &[Row] = &[
         "bot status",
         "notchling bot status <issue> [--project <p>] [--json] [--socket <path>]",
         "an issue's GitHub Status and whether it is open",
-        &[read("bots.issue_status.get")],
+        &[with_switch(read("bots.issue_status.get"), "bots")],
         "none",
         true,
         READ_EXITS,

@@ -608,7 +608,7 @@ impl Poster {
             self.raise_card(&row);
             return Ok(row.posting);
         }
-        if !matches!(row.posting.state.as_str(), HELD | FAILED | "") {
+        if !matches!(row.posting.state.as_str(), HELD | FAILED | SKIPPED | "") {
             return Err("not_held");
         }
         let login = (self.ports.login)(target).ok_or("no_app")?;

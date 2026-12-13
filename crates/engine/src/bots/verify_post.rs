@@ -90,15 +90,17 @@ fn runner_lines(detail: &str, test: &str) -> String {
         return String::new();
     };
     let mut lines = String::new();
-    for line in data["failure"].as_str().unwrap_or_default().lines().take(5) {
-        if line.contains(&format!("tests/{test}.rs:"))
-            || line.starts_with("assertion ")
-            || line.starts_with("assertion failed:")
-        {
-            if let Some(safe) = slot(line, 160) {
-                lines.push_str(&format!("\n- `{safe}`"));
-            }
-        }
+    let file = format!("tests/{test}.rs:");
+    let kept = data["failure"]
+        .as_str()
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains(&file) || line.starts_with("assertion "))
+        .filter_map(|line| slot(line, 160))
+        .take(5);
+    for safe in kept {
+        lines.push_str(&format!("\n- `{safe}`"));
     }
     lines
 }

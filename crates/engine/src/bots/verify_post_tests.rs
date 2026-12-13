@@ -112,3 +112,17 @@ fn reproduction_only_quotes_selected_runner_evidence() {
     v.posting.base = None;
     assert!(draft(&v, "checks[bot]", None).is_none());
 }
+
+#[test]
+fn runner_evidence_after_the_first_five_lines_is_still_quoted() {
+    let mut v = row(Outcome::Reproduced);
+    let noise = "   Compiling app v0.1.0\n".repeat(8);
+    let failure = format!(
+        "{noise}running 1 test\n\nthread 'repro_issue_45' panicked at tests/repro_issue_45.rs:9:5:\n  assertion `left == right` failed\n  left: private"
+    );
+    v.detail = serde_json::json!({ "failure": failure }).to_string();
+    let body = draft(&v, "checks[bot]", None).unwrap().body;
+    assert!(body.contains("tests/repro_issue_45.rs:9:5"));
+    assert_eq!(body.matches("\n- `").count(), 2);
+    assert!(!body.contains("Compiling") && !body.contains("private"));
+}

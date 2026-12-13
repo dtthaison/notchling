@@ -206,3 +206,36 @@ fn a_newer_verdict_replaces_the_card_or_withdraws_it_when_it_holds() {
     assert_eq!(p.r.stored(320).unwrap().posting.state, HELD);
     assert_eq!(*lock(&p.withdrawn), [card_id(REPO, 320)]);
 }
+
+#[test]
+fn issue_status_follows_the_bots_switch() {
+    use crate::bots_verify_ops::VerifyOps;
+    use crate::consent_testkit::agent_caller;
+    use crate::op_group::OpGroup;
+    use notchling_local_api::ops;
+    let p = post_rig("review-status-off", Post::Off);
+    let g = VerifyOps::new(p.r.verifier.clone(), p.r.ops.ops.clone());
+    g.bind_poster(p.poster.clone());
+    p.r.ops.switch.set(false);
+    let asked = g.call(
+        &agent_caller(),
+        ops::BOTS_ISSUE_STATUS_GET,
+        &json!({"number": 5}),
+    );
+    assert!(asked.is_err());
+    assert!(p.r.github.transport().graphql_requests().is_empty());
+}
+
+#[test]
+fn an_expired_card_can_be_asked_for_again() {
+    let p = post_rig("review-expired", Post::Ask);
+    p.statuses(true);
+    p.run(&fits(330));
+    p.r.clock.fetch_add(CARD_MS + 1, Ordering::SeqCst);
+    p.poster.expire();
+    assert_eq!(p.r.stored(330).unwrap().posting.state, SKIPPED);
+    assert_eq!(p.poster.request(&p.r.target(), 330).unwrap().state, CARD);
+    let (item, answer) = p.card(330);
+    assert!(answer.answered_by(&item, ActionId::Send, "mac"));
+    assert_eq!(p.posted().len(), 1);
+}

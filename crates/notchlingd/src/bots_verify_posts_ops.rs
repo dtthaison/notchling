@@ -135,6 +135,7 @@ impl VerifyOps {
     }
 
     pub(super) fn issue_status(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.bots.gate()?;
         let number = number(args, NUMBER_USAGE)?;
         let target = self.target(caller, args)?;
         let found = self
