@@ -110,3 +110,15 @@ bots-secrets-channel-review = Review in Notchling
 bots-secrets-channel-action = { $bot } asks to use { $tool }
 # Shown in Telegram when the owner taps that button.
 bots-secrets-channel-instruction = Open Notchling on your Mac to see the full action and decide.
+# Sent in Telegram for a forwarded message, which the bot never acts on.
+bots-secrets-channel-forwarded = I don't act on forwarded messages. Tell me in your own words what you want done.
+# Inbox title once someone paired a bot's Telegram channel. $bot is the bot's name.
+bots-secrets-channel-paired-title = { $bot } is paired with Telegram
+# Inbox line naming the Telegram account that paired. $account is that account, $bot the bot's name. Keep the command untranslated.
+bots-secrets-channel-paired-detail = The Telegram account { $account } can now write to it. If that isn't you, remove the channel: notchling bot channel remove { $bot }
+# A Telegram account with a username. $handle is the username, $id the account number.
+bots-secrets-channel-account-named = @{ $handle } (id { $id })
+# A Telegram account without a username. $id is the account number.
+bots-secrets-channel-account = id { $id }
+# Inbox line under the title that says a bot's Telegram channel ends soon. $bot is the bot's name, $entry the Vault entry. Keep the command untranslated.
+bots-secrets-channel-ending-detail = Renew it with notchling bot channel add telegram { $bot } --token-entry { $entry }. It stays paired.

@@ -159,6 +159,7 @@ fn an_agent_asks_and_only_the_mac_connects_and_pairs_telegram() {
         id,
         sender: Some(user),
         event: Event::Text(text.into()),
+        handle: None,
     };
     assert!(pairing.accept(from(1, 9, "/pair wrong"), 2_000) == Decision::Drop);
     assert!(pairing.accept(from(2, 42, &format!("/pair {code}")), 2_000) == Decision::Paired);

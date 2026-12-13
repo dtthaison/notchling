@@ -94,7 +94,11 @@ impl Broker {
         let ending = book.ending_soon(now, ENDING_WITHIN_MS);
         for rule in &ending {
             if let Some(until) = rule.until_ms {
-                sink(ending_item(&rule.id, &rule.bot, &rule.entry, until, now));
+                let mut item = ending_item(&rule.id, &rule.bot, &rule.entry, until, now);
+                if rule.connector == notchling_engine::bots::channels::telegram::ID {
+                    item.detail = t::bots::secrets_channel_ending_detail(&rule.bot, &rule.entry);
+                }
+                sink(item);
             }
         }
         ending.len()

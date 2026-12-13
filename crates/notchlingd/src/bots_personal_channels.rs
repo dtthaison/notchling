@@ -40,6 +40,30 @@ fn is_channel(r: &UseRule, organization: &str, bot: &str) -> bool {
     r.organization == organization && r.bot == bot && r.connector == telegram::ID
 }
 
+fn live(r: &UseRule, now: i64) -> bool {
+    r.until_ms.is_none_or(|u| u > now)
+}
+
+fn taken(book: &SecretBook, organization: &str, bot: &str, entry: &str, now: i64) -> bool {
+    book.rules.iter().any(|r| {
+        r.connector == telegram::ID
+            && live(r, now)
+            && (is_channel(r, organization, bot) || r.entry == entry)
+    })
+}
+
+fn conflict() -> ApiError {
+    bad(t::bots::secrets_channel_conflict()).with_reason("channel_taken")
+}
+
+pub fn account(pairing: &Pairing) -> String {
+    let id = pairing.owner.unwrap_or_default().to_string();
+    match &pairing.handle {
+        Some(handle) => t::bots::secrets_channel_account_named(handle, &id),
+        None => t::bots::secrets_channel_account(&id),
+    }
+}
+
 pub fn channel_of<'a>(book: &'a SecretBook, organization: &str, bot: &str) -> Option<&'a UseRule> {
     book.rules
         .iter()
@@ -86,6 +110,7 @@ impl PersonalOps {
                 let p = r.telegram.as_ref()?;
                 Some(json!({"bot": r.bot, "kind": telegram::ID, "entry": r.entry,
                     "paired": p.owner.is_some(), "pairing": p.owner.is_none() && p.active(now),
+                    "expired": !live(r, now), "account": p.owner.map(|_| account(p)),
                     "untilMs": r.until_ms, "lastUseMs": r.last_use_ms, "dropped": p.dropped}))
             })
             .collect();
@@ -110,14 +135,10 @@ impl PersonalOps {
         if !broker.has_entry(entry) {
             return Err(bad("There is no such entry in the Vault.").with_reason("secret_not_found"));
         }
-        let taken =
-            broker.read_book().rules.iter().any(|r| {
-                r.connector == telegram::ID && (is_channel(r, org, bot) || r.entry == entry)
-            });
-        if taken {
-            return Err(bad(t::bots::secrets_channel_conflict()).with_reason("channel_taken"));
-        }
         let now = (self.now)();
+        if taken(&broker.read_book(), org, bot, entry, now) {
+            return Err(conflict());
+        }
         let id = format!(
             "channel-{}",
             &sha256_hex(format!("{org}/{bot}/{entry}/{}/{now}", telegram::ID).as_bytes())[..16]
@@ -169,20 +190,32 @@ impl PersonalOps {
             .iter()
             .find(|p| p.id == id && p.connector == telegram::ID)
             .ok_or_else(|| secret_refused(Refusal::UnknownRequest))?;
+        let (org, bot, entry) = (ask.organization.clone(), ask.bot.clone(), ask.entry.clone());
         let len = broker.value_len(&ask.entry).ok_or_else(|| {
             bad("There is no such entry in the Vault.").with_reason("secret_not_found")
         })?;
         let now = (self.now)();
         let rule = broker
             .change_book(|b| {
-                let rule = b.allow(id, &format!("card:{id}"), len, CHANNEL_DAYS, now)?;
+                if taken(b, &org, &bot, &entry, now) {
+                    return Err(conflict());
+                }
+                let kept = b
+                    .rules
+                    .iter()
+                    .find(|r| is_channel(r, &org, &bot) && r.entry == entry)
+                    .and_then(|r| r.telegram.clone())
+                    .unwrap_or_default();
+                b.rules.retain(|r| !is_channel(r, &org, &bot));
+                let rule = b
+                    .allow(id, &format!("card:{id}"), len, CHANNEL_DAYS, now)
+                    .map_err(secret_refused)?;
                 if let Some(r) = b.rules.iter_mut().find(|r| r.id == rule.id) {
-                    r.telegram = Some(Pairing::default());
+                    r.telegram = Some(kept);
                 }
                 Ok(rule)
             })
-            .map_err(|e| ApiError::internal(e.to_string()))?
-            .map_err(secret_refused)?;
+            .map_err(|e| ApiError::internal(e.to_string()))??;
         Ok(
             json!({"applied": true, "rule": rule.id, "bot": rule.bot, "entry": rule.entry,
             "kind": telegram::ID, "untilMs": rule.until_ms}),
@@ -306,6 +339,9 @@ impl PersonalOps {
             return false;
         };
         for update in updates {
+            if self.switch.check().is_err() {
+                break;
+            }
             let now = (self.now)();
             let decided = broker.change_book(|b| {
                 let r = b.rules.iter_mut().find(|r| r.id == rule.id)?;
@@ -320,6 +356,14 @@ impl PersonalOps {
                 Decision::Drop => self.log_channel(&fresh, "dropped", now),
                 Decision::Paired => {
                     self.log_channel(&fresh, "paired", now);
+                    if let Some(p) = &fresh.telegram {
+                        broker.tell_own(notice(
+                            format!("{PAIR_NOTICE}{}-{}", fresh.organization, fresh.bot),
+                            t::bots::secrets_channel_paired_title(&fresh.bot),
+                            t::bots::secrets_channel_paired_detail(&account(p), &fresh.bot),
+                            now,
+                        ));
+                    }
                     let text = t::bots::secrets_channel_connected().to_string();
                     let _ = broker.telegram(&fresh, Request::Text(text));
                 }
@@ -351,7 +395,16 @@ impl PersonalOps {
     fn answer(&self, broker: &Broker, rule: &UseRule, event: Event) {
         let text = match event {
             Event::Text(text) => text,
-            Event::Document { caption, .. } if !caption.trim().is_empty() => caption,
+            Event::Document { caption, .. } if !caption.trim().is_empty() => {
+                let later = t::bots::secrets_channel_file_later().to_string();
+                let _ = broker.telegram(rule, Request::Text(later));
+                caption
+            }
+            Event::Forwarded => {
+                let text = t::bots::secrets_channel_forwarded().to_string();
+                let _ = broker.telegram(rule, Request::Text(text));
+                return;
+            }
             Event::Review(callback) => {
                 let instruction = t::bots::secrets_channel_instruction().to_string();
                 let _ = broker.telegram(
@@ -421,3 +474,7 @@ pub fn cards_since(listed: &Value, since: i64) -> Vec<String> {
 #[cfg(test)]
 #[path = "bots_personal_channels_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "bots_personal_channels_poll_tests.rs"]
+mod poll_tests;
