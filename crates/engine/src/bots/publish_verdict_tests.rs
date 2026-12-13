@@ -158,7 +158,7 @@ fn a_comment_left_at_intent_with_no_marker_on_the_issue_is_posted_on_the_next_tr
     r.leave_intent(
         &verdict,
         "comment_verdict",
-        &format!("https://github.com/octo/hello/issues/7"),
+        "https://github.com/octo/hello/issues/7",
         "comments",
     );
     r.no_comments(7);
