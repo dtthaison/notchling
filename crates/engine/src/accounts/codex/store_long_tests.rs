@@ -423,6 +423,12 @@ fn a_seat_in_use_and_a_seat_that_cannot_be_saved_refuse_the_switch_in_their_own_
 }
 
 fn moved_away(tag: &str, ps: &str) -> (Rig, &'static str) {
+    let (rig, id) = about_to_move(tag, ps);
+    rig.store.switch_to("user-1:ws-1").unwrap();
+    (rig, id)
+}
+
+fn about_to_move(tag: &str, ps: &str) -> (Rig, &'static str) {
     let procs = FakeProcs::new()
         .answer(PS, ps)
         .answer(
@@ -441,8 +447,43 @@ fn moved_away(tag: &str, ps: &str) -> (Rig, &'static str) {
     );
     rig.live(&login);
     rig.store.sync(true);
-    rig.store.switch_to("user-1:ws-1").unwrap();
     (rig, id)
+}
+
+#[test]
+fn a_move_that_could_not_be_written_is_retried_and_an_unreadable_history_closes_the_seats() {
+    let old = "  40 10:00 /usr/local/bin/codex exec x\n";
+    let (rig, id) = about_to_move("delegate-left-unsaved", old);
+    let file = rig.root.join("state/codex-left.json");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    rig.store.switch_to("user-1:ws-1").unwrap();
+    let start = |ps: &str| {
+        Rig::at(
+            rig.root.clone(),
+            rig.keychain.clone(),
+            FakeProcs::new().answer(PS, ps),
+            FakeApps::new(),
+        )
+    };
+    let unknown = start(old);
+    assert!(
+        unknown.store.prepare_delegate(id, "second").is_none(),
+        "no history: an older codex may hold any login"
+    );
+    unknown.procs.set_answer(PS, "  50 10:00 /bin/zsh\n");
+    unknown.store.prepare_delegate(id, "second").unwrap();
+
+    std::fs::remove_dir(&file).unwrap();
+    rig.store.sync(true);
+    assert!(file.is_file(), "the next sync writes the move");
+    let again = start(old);
+    again.store.sync(true);
+    assert!(again.store.prepare_delegate(id, "second").is_none());
+    again
+        .procs
+        .set_answer(PS, "  77 00:01 /usr/local/bin/codex exec y\n");
+    again.store.prepare_delegate(id, "second").unwrap();
 }
 
 #[test]
@@ -452,7 +493,7 @@ fn the_server_the_switch_restarted_does_not_keep_the_seat_closed() {
     assert!(rig.store.prepare_delegate(id, "second").is_none());
     rig.procs.set_answer(
         PS,
-        "  41 00:00 /opt/homebrew/bin/codex app-server --managed-daemon\n",
+        "  40 00:00 /opt/homebrew/bin/codex app-server --managed-daemon\n",
     );
     rig.store.prepare_delegate(id, "second").unwrap();
 }
@@ -476,35 +517,32 @@ fn the_login_the_shared_home_left_is_remembered_across_a_daemon_start() {
 }
 
 #[test]
-fn a_child_that_outlives_its_run_keeps_the_seat_and_other_seats_children_close_none() {
+fn a_seat_whose_lock_is_held_is_left_alone_and_other_seats_children_close_none() {
     use super::store::delegate::note_child;
+    use crate::delegate::options::Tool;
+    use crate::delegate::quota_switch::try_gate;
     let (rig, id, _, dir) = seated("delegate-orphan");
     let renewed = big_login_for("other", "ws", "rt-new", 4000);
     std::fs::write(dir.join("auth.json"), &renewed).unwrap();
-    assert!(note_child(&dir, 90, NOW - 30.0));
-    rig.store.sync(true);
-    assert!(
-        dir.join("auth.json").exists(),
-        "ps unread: the child may live"
-    );
-    rig.procs
-        .set_answer(PS, "  90 00:30 node /usr/local/bin/codex exec\n");
+    let child = try_gate(&dir, Tool::Codex, true).unwrap();
     rig.store.sync(true);
     assert!(std::fs::read(dir.join("auth.json")).unwrap() == renewed);
     let busy = rig.store.switch_to(id).unwrap_err();
     assert!(busy.message().contains("is using this account's login"));
-    assert!(rig.store.prepare_delegate(id, "second").is_none());
-    rig.procs.set_answer(PS, "  90 00:05 /usr/bin/vim\n");
+    assert!(busy.is_busy());
+    drop(child);
     rig.store.sync(true);
-    assert!(
-        !dir.join("auth.json").exists(),
-        "the pid is another process now"
-    );
+    assert!(!dir.join("auth.json").exists());
     assert!(saved_copy(&rig, id).as_deref() == Some(renewed.as_slice()));
 
     let old = "  40 10:00 /usr/local/bin/codex exec x\n";
     let (rig, id) = moved_away("delegate-other-seat", old);
     let other = super::store::delegate::home(&rig.root.join("state"), "third").unwrap();
+    assert!(note_child(&other, 40, NOW - 5000.0));
+    assert!(
+        rig.store.prepare_delegate(id, "second").is_none(),
+        "the noted pid is another process now"
+    );
     assert!(note_child(&other, 40, NOW - 600.0));
     rig.store.prepare_delegate(id, "second").unwrap();
 }

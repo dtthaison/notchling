@@ -36,21 +36,44 @@ fn seconds(etime: &str) -> Option<f64> {
 
 #[derive(Clone, Copy)]
 pub(super) struct Proc {
-    pub(super) pid: u32,
-    started: f64,
+    pid: u32,
+    from: f64,
+    to: f64,
     pub(super) codex: bool,
 }
 
-fn procs(ps: &str, now: f64) -> Vec<Proc> {
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(in crate::accounts::codex) struct Old {
+    pid: u32,
+    from: f64,
+    to: f64,
+}
+
+impl Proc {
+    pub(super) fn noted(&self) -> Old {
+        Old {
+            pid: self.pid,
+            from: self.from,
+            to: self.to,
+        }
+    }
+
+    fn is(&self, pid: u32, from: f64, to: f64) -> bool {
+        self.pid == pid && self.from <= to + STARTED_MARGIN && from <= self.to + STARTED_MARGIN
+    }
+}
+
+fn procs(ps: &str, before: f64, after: f64) -> Vec<Proc> {
     ps.lines()
         .filter_map(|line| {
             let mut words = line.split_whitespace();
             let pid = words.next()?.parse().ok()?;
-            let started = now - seconds(words.next()?)?;
+            let age = seconds(words.next()?)?;
             let codex = words.next()?.rsplit('/').next() == Some("codex");
             Some(Proc {
                 pid,
-                started,
+                from: before - age - 1.0,
+                to: after - age,
                 codex,
             })
         })
@@ -67,8 +90,6 @@ const SEAT_FILES: [&str; 5] = [
 ];
 const PS_ARGS: [&str; 2] = ["-axo", "pid=,etime=,command="];
 const STARTED_MARGIN: f64 = 2.0;
-
-type Seen = Option<Option<Vec<Proc>>>;
 
 pub fn note_child(dir: &Path, pid: u32, now: f64) -> bool {
     write_private_no_follow(&dir.join(SEAT_PID), format!("{pid} {now}").as_bytes()).is_ok()
@@ -88,7 +109,9 @@ enum Rotation {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum SeatError {
     Busy,
+    Lock,
     Unsaved,
+    Files,
 }
 
 fn remove_seat_files(dir: &Path) -> Option<()> {
@@ -172,81 +195,60 @@ impl CodexStore {
 
     pub(super) fn hold_seats(&self, id: &str) -> Result<Vec<fs::File>, SeatError> {
         let mut held = Vec::new();
-        let mut seen = None;
         for dir in self.seats_of(id) {
-            let gate = try_gate(&dir, Tool::Codex, true).map_err(|_| SeatError::Busy)?;
-            if self.child_runs(&dir, &mut seen) {
-                return Err(SeatError::Busy);
-            }
-            self.recover_seat(&dir).ok_or(SeatError::Unsaved)?;
+            let gate = try_gate(&dir, Tool::Codex, true).map_err(|e| match e {
+                fs::TryLockError::WouldBlock => SeatError::Busy,
+                fs::TryLockError::Error(_) => SeatError::Lock,
+            })?;
+            self.recover_seat(&dir)?;
             held.push(gate);
         }
         Ok(held)
     }
 
     pub(super) fn sweep_seats(&self) {
-        let mut seen = None;
         for dir in self.seat_dirs() {
             if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
-                if !self.child_runs(&dir, &mut seen) {
-                    let _ = self.recover_seat(&dir);
-                }
+                let _ = self.recover_seat(&dir);
             }
         }
     }
 
     pub(super) fn forget_seats(&self, id: &str) {
-        let mut seen = None;
         for dir in self.seats_of(id) {
             if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
-                if !self.child_runs(&dir, &mut seen) {
-                    let _ = remove_seat_files(&dir);
-                }
+                let _ = remove_seat_files(&dir);
             }
         }
     }
 
     pub(super) fn procs_now(&self) -> Option<Vec<Proc>> {
+        let before = self.now();
         let ps =
             self.deps
                 .procs
                 .capture("/bin/ps", &PS_ARGS, std::time::Duration::from_secs(10))?;
-        Some(procs(&ps, self.now()))
+        Some(procs(&ps, before, self.now()))
     }
 
-    fn child_runs(&self, dir: &Path, seen: &mut Seen) -> bool {
-        if fs::symlink_metadata(dir.join(SEAT_PID)).is_err() {
-            return false;
-        }
-        let Some((pid, noted)) = seat_child(dir) else {
-            return true;
-        };
-        seen.get_or_insert_with(|| self.procs_now())
-            .as_ref()
-            .is_none_or(|procs| {
-                procs
-                    .iter()
-                    .any(|p| p.pid == pid && p.started < noted + STARTED_MARGIN)
-            })
-    }
-
-    fn recover_seat(&self, dir: &Path) -> Option<()> {
+    fn recover_seat(&self, dir: &Path) -> Result<(), SeatError> {
         let Some(after) = read_file(&auth_path(dir)) else {
-            return remove_seat_files(dir);
+            return remove_seat_files(dir).ok_or(SeatError::Files);
         };
         let id = read_file(&dir.join("login.id"))
             .and_then(|id| String::from_utf8(id).ok())
-            .or_else(|| login::identity(&after).map(|who| who.id))?;
-        if let Some(saved) = self.saved_checked(&id).ok()? {
+            .or_else(|| login::identity(&after).map(|who| who.id))
+            .ok_or(SeatError::Files)?;
+        if let Some(saved) = self.saved_checked(&id).map_err(|_| SeatError::Unsaved)? {
             if read_file(&dir.join("login.sha256")).as_deref()
                 == Some(Sha256::digest(&saved).as_slice())
             {
                 if let Err(Rotation::Keychain) = self.save_rotation(&id, dir, saved) {
-                    return None;
+                    return Err(SeatError::Unsaved);
                 }
             }
         }
-        remove_seat_files(dir)
+        remove_seat_files(dir).ok_or(SeatError::Files)
     }
 
     pub fn delegate_request(
@@ -306,24 +308,31 @@ impl CodexStore {
         if dir.canonicalize().ok()? == shared.canonicalize().ok()? {
             return None;
         }
-        let mut seen = None;
-        if self.child_runs(dir, &mut seen) {
-            return None;
-        }
-        let left = lock(&self.inner).left_at.get(id).cloned();
+        let left = {
+            let inner = lock(&self.inner);
+            inner.left_at.get(id).cloned().or_else(|| {
+                inner
+                    .unknown_before
+                    .map(|at| super::Left { at, procs: None })
+            })
+        };
         if let Some(left) = left {
-            let procs = seen.get_or_insert_with(|| self.procs_now()).clone()?;
-            let seats: Vec<u32> = self
+            let procs = self.procs_now()?;
+            let private: Vec<(u32, f64)> = self
                 .seat_dirs()
                 .iter()
                 .filter_map(|seat| seat_child(seat))
-                .map(|(pid, _)| pid)
                 .collect();
             if procs.iter().any(|p| {
                 p.codex
-                    && p.started < left.at + STARTED_MARGIN
-                    && !seats.contains(&p.pid)
-                    && left.pids.as_ref().is_none_or(|old| old.contains(&p.pid))
+                    && p.from < left.at + STARTED_MARGIN
+                    && !private
+                        .iter()
+                        .any(|(pid, noted)| p.is(*pid, *noted, *noted))
+                    && left
+                        .procs
+                        .as_ref()
+                        .is_none_or(|old| old.iter().any(|o| p.is(o.pid, o.from, o.to)))
             }) {
                 return None;
             }
