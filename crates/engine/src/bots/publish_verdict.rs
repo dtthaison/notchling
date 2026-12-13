@@ -79,7 +79,7 @@ impl VerdictPublisher<'_> {
             sha: v.posting.base.as_deref(),
             now: self.now,
         };
-        let (row, new) = self.store.verdict_intent(
+        let row = self.store.verdict_intent(
             intent,
             quota,
             self.settings.cap(quota),
@@ -90,8 +90,6 @@ impl VerdictPublisher<'_> {
         }
         let result = if let Some(found) = recovered {
             Ok(found)
-        } else if !new && row.state != "failed" {
-            return Err(Failure::Refused("already_attempted"));
         } else {
             (self.gate)().and_then(|()| write())
         };
@@ -223,7 +221,7 @@ impl BotStore {
         quota: &'static str,
         cap: u32,
         recovered: bool,
-    ) -> Result<(Row, bool), Failure> {
+    ) -> Result<Row, Failure> {
         let mut db = self.lock();
         let tx = db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -233,7 +231,7 @@ impl BotStore {
             if row.target != i.target || row.action != i.action {
                 return Err(Failure::Refused("changed_target"));
             }
-            return Ok((row, false));
+            return Ok(row);
         }
         if !recovered
             && !Self::reserve_quota(&tx, &quota_key(i.scope.project), quota, cap, i.now)
@@ -246,6 +244,10 @@ impl BotStore {
             RETURNING key,item,action,target,state,sha,number,url,created_ms,error",
             params![i.key,i.scope.organization,i.scope.project,i.scope.item,i.action,i.target,i.sha,i.now],super::publish_ledger::read).map_err(|_|DB)?;
         tx.commit().map_err(|_| DB)?;
-        Ok((row, true))
+        Ok(row)
     }
 }
+
+#[cfg(test)]
+#[path = "publish_verdict_tests.rs"]
+mod tests;

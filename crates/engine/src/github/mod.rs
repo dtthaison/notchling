@@ -41,6 +41,8 @@ mod tests_cli;
 #[cfg(test)]
 mod tests_http;
 #[cfg(test)]
+mod tests_issues;
+#[cfg(test)]
 mod tests_poll;
 #[cfg(test)]
 mod tests_rate;
