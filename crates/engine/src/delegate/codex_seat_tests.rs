@@ -63,7 +63,10 @@ fn turns_that_stayed_in_the_private_home_are_told_apart_and_said() {
     use crate::delegate::outcome::{from_json, render, to_json, Outcome};
     let root = root("kept");
     let (shared, private) = (root.join("shared"), root.join("private"));
-    assert!(copied_back(&private, &shared, ID), "no private turns");
+    assert!(
+        !copied_back(&private, &shared, ID),
+        "the session's file isn't in the private home"
+    );
     put(&private, "one two", 30);
     assert!(copied_back(&private, &shared, ID));
     assert_eq!(read(&shared), "one two");
@@ -75,6 +78,14 @@ fn turns_that_stayed_in_the_private_home_are_told_apart_and_said() {
     put(&shared, "one four", 10);
     assert!(!copied_back(&private, &shared, ID));
     assert_eq!(read(&shared), "one four", "the newer copy is kept");
+    put(&shared, "one two", 10);
+    fs::File::options()
+        .write(true)
+        .open(shared.join(DAY).join(NAME))
+        .unwrap()
+        .set_len(4)
+        .unwrap();
+    assert!(!copied_back(&private, &shared, ID), "a shorter copy");
     let _ = fs::remove_dir_all(&root);
 
     let mut out = Outcome::new(Tool::Codex);

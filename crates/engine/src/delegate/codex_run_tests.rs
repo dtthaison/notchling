@@ -345,7 +345,8 @@ fn a_private_run_notes_its_child_while_it_runs_and_only_then() {
     std::fs::create_dir_all(&home).unwrap();
     let mut options = rig.options(Tool::Codex, "x");
     options.timeout = Duration::from_secs(20);
-    let outcome = run_in(&options, &rig.deps, Some(&home));
+    let seat = crate::delegate::quota_switch::try_gate(&home, Tool::Codex, true).unwrap();
+    let outcome = run_in(&options, &rig.deps, Some((&home, &seat)));
     assert_eq!(outcome.error, None);
     let seen = std::fs::read_to_string(home.join("seen")).unwrap();
     let own = std::fs::read_to_string(home.join("self")).unwrap();

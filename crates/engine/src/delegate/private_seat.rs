@@ -160,7 +160,7 @@ pub(super) fn run_private(
     else {
         return failure();
     };
-    let Some(_guard) = seat.or_else(|| take(options.tool, &dir, deps, deadline)) else {
+    let Some(seat) = seat.or_else(|| take(options.tool, &dir, deps, deadline)) else {
         return failure();
     };
     if options.tool == Tool::Agy {
@@ -191,5 +191,13 @@ pub(super) fn run_private(
         }
         return out;
     }
-    super::codex_seat::run(options, deps, account, &dir, deadline, restart, failure)
+    super::codex_seat::run(
+        options,
+        deps,
+        account,
+        (&dir, &seat),
+        deadline,
+        restart,
+        failure,
+    )
 }

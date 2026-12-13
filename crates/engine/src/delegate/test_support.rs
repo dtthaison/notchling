@@ -135,6 +135,7 @@ impl ToolSpawner for ShScript {
                 .collect(),
             own_group: spec.own_group,
             stdin: spec.stdin.clone(),
+            keep_fd: spec.keep_fd,
         })
     }
 }

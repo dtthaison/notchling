@@ -19,14 +19,37 @@ fn modified(path: &Path) -> Option<std::time::SystemTime> {
 
 pub(super) fn copied_back(private: &Path, shared: &Path, id: &str) -> bool {
     let Some(own) = find_rollout(&private.join("sessions"), id) else {
-        return true;
+        return false;
     };
     match copy_session(private, shared, id, false) {
         Some(true) => true,
-        Some(false) => find_rollout(&shared.join("sessions"), id)
-            .and_then(|kept| fs::read(kept).ok())
-            .is_some_and(|kept| fs::read(&own).is_ok_and(|own| own == kept)),
+        Some(false) => {
+            find_rollout(&shared.join("sessions"), id).is_some_and(|kept| same(&own, &kept))
+        }
         None => false,
+    }
+}
+
+fn same(one: &Path, other: &Path) -> bool {
+    use std::io::Read;
+    let open = |path: &Path| {
+        let file = fs::File::open(path).ok()?;
+        let metadata = file.metadata().ok().filter(|m| m.is_file())?;
+        Some((file, metadata.len()))
+    };
+    let (Some((mut one, size)), Some((mut other, other_size))) = (open(one), open(other)) else {
+        return false;
+    };
+    if size != other_size {
+        return false;
+    }
+    let (mut left, mut right) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
+    loop {
+        match one.read(&mut left) {
+            Ok(0) => return true,
+            Ok(n) if other.read_exact(&mut right[..n]).is_ok() && left[..n] == right[..n] => {}
+            _ => return false,
+        }
     }
 }
 
@@ -74,11 +97,12 @@ pub(super) fn run(
     options: &Options,
     deps: &Deps,
     account: &str,
-    dir: &Path,
+    seat: (&Path, &fs::File),
     deadline: Instant,
     restart: &mut Option<Options>,
     failure: impl Fn() -> Outcome,
 ) -> Outcome {
+    let dir = seat.0;
     let Some(switch) = &deps.quota_switch else {
         return failure();
     };
@@ -118,7 +142,7 @@ pub(super) fn run(
     let mut out = if next.timeout.is_zero() || deps.stop.load(Ordering::SeqCst) {
         failure()
     } else {
-        codex_run::run_in(&next, deps, Some(dir))
+        codex_run::run_in(&next, deps, Some(seat))
     };
     let session = out.session.clone().or_else(|| next.session.clone());
     if session.is_some_and(|session| !copied_back(dir, &deps.codex_home, &session)) {

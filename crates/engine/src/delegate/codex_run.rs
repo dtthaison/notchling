@@ -128,7 +128,12 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     run_in(options, deps, None)
 }
 
-pub(super) fn run_in(options: &Options, deps: &Deps, private: Option<&std::path::Path>) -> Outcome {
+pub(super) fn run_in(
+    options: &Options,
+    deps: &Deps,
+    private: Option<(&std::path::Path, &std::fs::File)>,
+) -> Outcome {
+    let (private, seat) = (private.map(|p| p.0), private.map(|p| p.1));
     let started = Instant::now();
     let since = SystemTime::now();
     let mut o = Outcome::new(Tool::Codex);
@@ -196,7 +201,15 @@ pub(super) fn run_in(options: &Options, deps: &Deps, private: Option<&std::path:
         ],
         own_group: false,
         stdin: None,
+        keep_fd: None,
     };
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        spec.keep_fd = seat.map(|seat| seat.as_raw_fd());
+    }
+    #[cfg(not(unix))]
+    let _ = seat;
     let home = private.unwrap_or(&deps.codex_home);
     spec.env.push((
         "CODEX_HOME".into(),

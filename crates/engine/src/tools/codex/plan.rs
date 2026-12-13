@@ -29,6 +29,7 @@ pub struct TurnSpec {
     pub env: Vec<(String, Option<String>)>,
     pub own_group: bool,
     pub stdin: Option<String>,
+    pub keep_fd: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +108,7 @@ pub fn turn_spec(codex: &Path, turn: &Turn<'_>, path: Option<&str>) -> TurnSpec 
         env,
         own_group: false,
         stdin: None,
+        keep_fd: None,
     }
 }
 

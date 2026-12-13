@@ -80,6 +80,12 @@ if [ "$2" = resume ]; then
 else
     test ! -e "$CODEX_HOME/sessions"
 fi
+if [ -f turns ]; then
+    mkdir -p "$CODEX_HOME/sessions/2026/12/12"
+    echo own > "$CODEX_HOME/sessions/2026/12/12/rollout-2026-12-12T01-02-03-019e-s1.jsonl"
+    echo '{"type":"thread.started","thread_id":"019e-s1"}'
+    (sleep 3 >/dev/null 2>&1 &)
+fi
 if [ -f renew ]; then
     cp renew "$CODEX_HOME/auth.json"
 fi
@@ -197,6 +203,43 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
         assert_eq!(record.attempt_accounts, ["first", "second"]);
         assert!(flow.accounts.switches.lock().unwrap().is_empty());
         assert!(!keychain.calls().iter().any(|s| s.starts_with("write ")));
+    }
+
+    #[test]
+    fn turns_a_newer_shared_copy_lacks_are_said_and_a_child_left_behind_keeps_the_seat() {
+        use std::time::{Duration, Instant, SystemTime};
+        let (rig, _, _) = setup(100.0);
+        fs::write(rig.folder.join("turns"), b"").unwrap();
+        let shared = rig
+            .deps
+            .codex_home
+            .join("sessions/2026/12/12/rollout-2026-12-12T01-02-03-019e-s1.jsonl");
+        fs::write(&shared, b"other turns").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&shared)
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(3600))
+            .unwrap();
+        let (out, _) = run(&rig);
+        assert_eq!(
+            out["warnings"],
+            json!([notchling_locale::delegate::codex_session_not_copied()])
+        );
+        assert!(fs::read(&shared).unwrap() == b"other turns");
+        let dir = rig.root.join("quota/codex-delegates/second");
+        assert!(
+            matches!(
+                try_gate(&dir, Tool::Codex, true),
+                Err(fs::TryLockError::WouldBlock)
+            ),
+            "the child the run left behind holds the seat"
+        );
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while try_gate(&dir, Tool::Codex, true).is_err() {
+            assert!(Instant::now() < deadline, "the seat never came free");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     #[test]
