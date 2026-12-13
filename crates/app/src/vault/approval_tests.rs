@@ -112,7 +112,7 @@ fn allow_waits_for_arming_after_the_window_shows_and_deny_never_does() {
     assert!(!m.live(Decision::Once, 10_000), "not shown yet");
     m.shown(1_000);
     assert!(!m.live(Decision::Once, 1_000 + ARMING_MS - 1));
-    assert!(!m.live(Decision::Always, 1_100));
+    assert!(!m.live(Decision::Always(super::super::wire::AllowFor::Days7), 1_100));
     assert_eq!(m.answer(Decision::Once, 1_100), None, "a click too soon");
     assert!(m.live(Decision::Deny, 1_000));
     assert!(m.live(Decision::Once, 1_000 + ARMING_MS));

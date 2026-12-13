@@ -483,7 +483,13 @@ mod tests {
         assert!(!format!("{:?}", vault.snapshot()).contains("s3cret"));
         vault.remove(&on, "npm").unwrap();
         assert_eq!(vault.snapshot().entries.len(), 1);
-        vault.answer(&on, "ap-1", Decision::Always).unwrap();
+        vault
+            .answer(
+                &on,
+                "ap-1",
+                Decision::Always(super::super::wire::AllowFor::Hours8),
+            )
+            .unwrap();
         let sent: Vec<String> = calls.lock().unwrap().iter().map(|c| c.0.clone()).collect();
         assert_eq!(
             sent,

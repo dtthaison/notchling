@@ -48,3 +48,20 @@ vault-detail-updated = Updated { $date }
 
 # Shown in the Details Panel while no secret is picked in the list.
 vault-detail-pick-one = Select a secret to see its details.
+
+## Use approval card
+
+# Label before the three choices of how long Always Allow lasts, on the card that asks whether an agent may use a secret.
+vault-allow-for = Allow for
+
+# Choice on the approval card: stop asking for this secret for the next 8 hours.
+vault-allow-hours-eight = 8 Hours
+
+# Choice on the approval card: stop asking for this secret for the next day.
+vault-allow-day-one = 1 Day
+
+# Choice on the approval card: stop asking for this secret for the next 7 days.
+vault-allow-days-seven = 7 Days
+
+# Button on the approval card that goes back from the Always Allow choices to Allow Once and Deny.
+vault-allow-back = Back

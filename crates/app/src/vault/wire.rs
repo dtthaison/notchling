@@ -25,7 +25,26 @@ impl std::fmt::Debug for Call {
 pub enum Decision {
     Deny,
     Once,
-    Always,
+    Always(AllowFor),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AllowFor {
+    Hours8,
+    Day1,
+    Days7,
+}
+
+impl AllowFor {
+    pub const ALL: [AllowFor; 3] = [AllowFor::Hours8, AllowFor::Day1, AllowFor::Days7];
+
+    pub fn wire(self) -> &'static str {
+        match self {
+            AllowFor::Hours8 => "8h",
+            AllowFor::Day1 => "1d",
+            AllowFor::Days7 => "7d",
+        }
+    }
 }
 
 impl Decision {
@@ -33,7 +52,7 @@ impl Decision {
         match self {
             Decision::Deny => "deny",
             Decision::Once => "once",
-            Decision::Always => "always",
+            Decision::Always(_) => "always",
         }
     }
 }
@@ -71,10 +90,11 @@ impl Call {
     }
 
     pub fn approval_answer(id: &str, decision: Decision) -> Call {
-        Call::new(
-            ops::VAULT_APPROVAL_ANSWER,
-            json!({ "id": id, "decision": decision.wire() }),
-        )
+        let mut args = json!({ "id": id, "decision": decision.wire() });
+        if let Decision::Always(span) = decision {
+            args["for"] = json!(span.wire());
+        }
+        Call::new(ops::VAULT_APPROVAL_ANSWER, args)
     }
 
     pub fn request_cancel(id: &str) -> Call {
@@ -302,8 +322,8 @@ mod tests {
         assert!(keep.args.get("replacing").is_none());
         assert_eq!(Call::remove("github").args, json!({"name": "github"}));
         assert_eq!(
-            Call::approval_answer("ap-1", Decision::Always).args,
-            json!({"id": "ap-1", "decision": "always"})
+            Call::approval_answer("ap-1", Decision::Always(AllowFor::Day1)).args,
+            json!({"id": "ap-1", "decision": "always", "for": "1d"})
         );
         assert_eq!(Call::consent_get("c1").op, "consent.get");
         assert_eq!(Call::consent_get("c1").args, json!({"id": "c1"}));

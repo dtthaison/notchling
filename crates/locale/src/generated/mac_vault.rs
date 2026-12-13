@@ -5,73 +5,103 @@ pub mod words {
     pub mod vault {
         use crate::{Arg, Num, Text};
 
+        pub const ALLOW_BACK: Text = Text(64028, 0);
+
+        pub fn allow_back() -> &'static str {
+            ALLOW_BACK.get()
+        }
+
+        pub const ALLOW_DAY_ONE: Text = Text(64028, 1);
+
+        pub fn allow_day_one() -> &'static str {
+            ALLOW_DAY_ONE.get()
+        }
+
+        pub const ALLOW_DAYS_SEVEN: Text = Text(64028, 2);
+
+        pub fn allow_days_seven() -> &'static str {
+            ALLOW_DAYS_SEVEN.get()
+        }
+
+        pub const ALLOW_FOR: Text = Text(64028, 3);
+
+        pub fn allow_for() -> &'static str {
+            ALLOW_FOR.get()
+        }
+
+        pub const ALLOW_HOURS_EIGHT: Text = Text(64028, 4);
+
+        pub fn allow_hours_eight() -> &'static str {
+            ALLOW_HOURS_EIGHT.get()
+        }
+
         pub fn count_of(shown: impl Into<Num>, total: impl Into<Num>) -> String {
-            crate::format(Text(64028, 0), &[Arg::Num(shown.into()), Arg::Num(total.into())])
+            crate::format(Text(64028, 5), &[Arg::Num(shown.into()), Arg::Num(total.into())])
         }
 
         pub fn count_total(total: impl Into<Num>) -> String {
-            crate::format(Text(64028, 1), &[Arg::Num(total.into())])
+            crate::format(Text(64028, 6), &[Arg::Num(total.into())])
         }
 
-        pub const DETAIL_HOW_TO: Text = Text(64028, 2);
+        pub const DETAIL_HOW_TO: Text = Text(64028, 7);
 
         pub fn detail_how_to() -> &'static str {
             DETAIL_HOW_TO.get()
         }
 
-        pub const DETAIL_PICK_ONE: Text = Text(64028, 3);
+        pub const DETAIL_PICK_ONE: Text = Text(64028, 8);
 
         pub fn detail_pick_one() -> &'static str {
             DETAIL_PICK_ONE.get()
         }
 
         pub fn detail_updated(date: &str) -> String {
-            crate::format(Text(64028, 4), &[Arg::Str(date)])
+            crate::format(Text(64028, 9), &[Arg::Str(date)])
         }
 
-        pub const FILTER_ALL: Text = Text(64028, 5);
+        pub const FILTER_ALL: Text = Text(64028, 10);
 
         pub fn filter_all() -> &'static str {
             FILTER_ALL.get()
         }
 
-        pub const FILTER_ASKS: Text = Text(64028, 6);
+        pub const FILTER_ASKS: Text = Text(64028, 11);
 
         pub fn filter_asks() -> &'static str {
             FILTER_ASKS.get()
         }
 
-        pub const FILTER_LOGINS: Text = Text(64028, 7);
+        pub const FILTER_LOGINS: Text = Text(64028, 12);
 
         pub fn filter_logins() -> &'static str {
             FILTER_LOGINS.get()
         }
 
-        pub const FILTER_ORGANIZATIONS: Text = Text(64028, 8);
+        pub const FILTER_ORGANIZATIONS: Text = Text(64028, 13);
 
         pub fn filter_organizations() -> &'static str {
             FILTER_ORGANIZATIONS.get()
         }
 
-        pub const FILTER_RENEW_SOON: Text = Text(64028, 9);
+        pub const FILTER_RENEW_SOON: Text = Text(64028, 14);
 
         pub fn filter_renew_soon() -> &'static str {
             FILTER_RENEW_SOON.get()
         }
 
-        pub const FILTER_TOKENS: Text = Text(64028, 10);
+        pub const FILTER_TOKENS: Text = Text(64028, 15);
 
         pub fn filter_tokens() -> &'static str {
             FILTER_TOKENS.get()
         }
 
-        pub const NO_MATCH: Text = Text(64028, 11);
+        pub const NO_MATCH: Text = Text(64028, 16);
 
         pub fn no_match() -> &'static str {
             NO_MATCH.get()
         }
 
-        pub const SEARCH_PLACEHOLDER: Text = Text(64028, 12);
+        pub const SEARCH_PLACEHOLDER: Text = Text(64028, 17);
 
         pub fn search_placeholder() -> &'static str {
             SEARCH_PLACEHOLDER.get()
@@ -82,6 +112,11 @@ pub mod words {
 pub(super) const MODULE: Module = Module {
     id: 64028,
     keys: &[
+        "vault-allow-back",
+        "vault-allow-day-one",
+        "vault-allow-days-seven",
+        "vault-allow-for",
+        "vault-allow-hours-eight",
         "vault-count-of",
         "vault-count-total",
         "vault-detail-how-to",
@@ -98,6 +133,11 @@ pub(super) const MODULE: Module = Module {
     ],
     tables: &[
         Table::Full(&[
+            Body::Plain("Back"),
+            Body::Plain("1 Day"),
+            Body::Plain("7 Days"),
+            Body::Plain("Allow for"),
+            Body::Plain("8 Hours"),
             Body::Parts(&[Part::Int(0), Part::Lit(" of "), Part::Int(1)]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("1 secret")]), (Cat::Other, &[Part::Int(0), Part::Lit(" secrets")])]),
             Body::Plain("How to renew"),
