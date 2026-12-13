@@ -297,7 +297,13 @@ impl ProviderLimitWatcher {
                             }
                             return;
                         }
-                        Err(why) => failure = failure.or(Some(why)),
+                        Err((why, busy)) => {
+                            if !busy {
+                                failure = Some(why);
+                                break;
+                            }
+                            failure = failure.or(Some(why));
+                        }
                     }
                     refused.insert(id, f64::INFINITY);
                     match pick_target(&candidates, Some(&active.id), now, switch_at, &refused) {
@@ -343,11 +349,14 @@ impl ProviderLimitWatcher {
         to: &ProviderAccountInfo,
         group: Option<&str>,
         now: f64,
-    ) -> Result<(), String> {
+    ) -> Result<(), (String, bool)> {
         let known = self.source.usage_report(&to.id);
         let estimate = Candidate::from_report(&to.id, known.as_ref(), group, false).projected;
-        if let Err(e) = self.source.switch_to(&to.id) {
-            return Err(format!("{}couldn't switch accounts: {e}", self.prefix()));
+        if let Err(e) = self.source.switch_checked(&to.id) {
+            return Err((
+                format!("{}couldn't switch accounts: {}", self.prefix(), e.message),
+                e.busy,
+            ));
         }
         self.on_estimate = estimate.then(|| (to.id.clone(), now));
         self.last_switch = Some(now);

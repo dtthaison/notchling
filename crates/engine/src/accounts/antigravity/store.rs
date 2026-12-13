@@ -518,7 +518,7 @@ impl AntigravityStore {
             return Ok(());
         }
         if lock(&self.inner).delegated.contains_key(id) {
-            return Err(AccountError::new(
+            return Err(AccountError::busy(
                 "A delegated job runs on this Antigravity account, so it wasn't switched to.",
             ));
         }

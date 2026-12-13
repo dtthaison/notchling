@@ -2,7 +2,7 @@ use super::claude::Announce;
 use super::mode::{LimitConfig, LimitMode, ANTIGRAVITY, CODEX};
 use super::provider::{ProviderLimitWatcher, Setup};
 use super::report::{Bar, BarKind, Group, UsageReport};
-use super::sources::{ProviderAccountInfo, ProviderSource};
+use super::sources::{ProviderAccountInfo, ProviderSource, SwitchRefusal};
 use super::text::Zone;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -36,6 +36,7 @@ struct Fake {
     switched: Mutex<Vec<String>>,
     fail: Mutex<bool>,
     refuse: Mutex<Option<String>>,
+    broken: Mutex<Option<String>>,
     synced: Mutex<u32>,
     active: Mutex<Option<String>>,
 }
@@ -82,8 +83,16 @@ impl ProviderSource for Fake {
         self.reports.lock().unwrap().get(id).cloned()
     }
     fn switch_to(&self, id: &str) -> Result<(), String> {
-        if *self.fail.lock().unwrap() || self.refuse.lock().unwrap().as_deref() == Some(id) {
-            return Err("the provider said no".into());
+        self.switch_checked(id).map_err(|e| e.message)
+    }
+    fn switch_checked(&self, id: &str) -> Result<(), SwitchRefusal> {
+        let busy = self.refuse.lock().unwrap().as_deref() == Some(id);
+        if busy || *self.fail.lock().unwrap() || self.broken.lock().unwrap().as_deref() == Some(id)
+        {
+            return Err(SwitchRefusal {
+                message: format!("the provider said no to {id}"),
+                busy,
+            });
         }
         self.switched.lock().unwrap().push(id.to_string());
         Ok(())
@@ -453,4 +462,32 @@ fn a_refused_switch_falls_to_the_next_account_with_room() {
     let said_now = said(&r);
     assert_eq!(said_now.len(), 1, "{said_now:?}");
     assert!(said_now[0].contains("to third@x.com"), "{}", said_now[0]);
+}
+
+#[test]
+fn only_a_busy_target_is_passed_over_and_another_error_is_the_one_said() {
+    let accounts = [
+        ("me", report(96.0, 10.0, NOW)),
+        ("other", report(5.0, 5.0, NOW)),
+        ("third", report(20.0, 20.0, NOW)),
+        ("fourth", report(30.0, 30.0, NOW)),
+    ];
+    let fake = Fake::new(&accounts);
+    *fake.broken.lock().unwrap() = Some("other".into());
+    let mut r = codex(fake, LimitMode::NotifyAndSwitch, true);
+    r.watcher.check(NOW);
+    assert!(r.fake.switched.lock().unwrap().is_empty());
+    let said_now = said(&r);
+    assert_eq!(said_now.len(), 1, "{said_now:?}");
+    assert!(said_now[0].contains("said no to other"), "{}", said_now[0]);
+
+    let fake = Fake::new(&accounts);
+    *fake.refuse.lock().unwrap() = Some("other".into());
+    *fake.broken.lock().unwrap() = Some("third".into());
+    let mut r = codex(fake, LimitMode::NotifyAndSwitch, true);
+    r.watcher.check(NOW);
+    assert!(r.fake.switched.lock().unwrap().is_empty());
+    let said_now = said(&r);
+    assert_eq!(said_now.len(), 1, "{said_now:?}");
+    assert!(said_now[0].contains("said no to third"), "{}", said_now[0]);
 }
