@@ -10,6 +10,8 @@ mod store_long_tests;
 #[cfg(test)]
 mod store_moves_tests;
 #[cfg(test)]
+mod store_seat_tests;
+#[cfg(test)]
 mod store_tests;
 #[cfg(test)]
 pub(crate) mod testkit;

@@ -88,9 +88,11 @@ fn procs(ps: &str, before: f64) -> Vec<Proc> {
 }
 
 pub const SEAT_PID: &str = "codex.pid";
-const SEAT_FILES: [&str; 5] = [
+const SEAT_NEXT: &str = "login.next";
+const SEAT_FILES: [&str; 6] = [
     "auth.json",
     "login.sha256",
+    SEAT_NEXT,
     "delegate.run",
     "login.id",
     SEAT_PID,
@@ -121,6 +123,23 @@ fn read_kept(path: &Path) -> Result<Option<Vec<u8>>, SeatError> {
 enum Rotation {
     Unusable,
     Keychain,
+    Files,
+}
+
+fn expected(dir: &Path, saved: &[u8]) -> Result<bool, SeatError> {
+    let digest = Sha256::digest(saved);
+    for name in ["login.sha256", SEAT_NEXT] {
+        if read_kept(&dir.join(name))?.as_deref() == Some(digest.as_slice()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn has_login(dir: &Path) -> bool {
+    SEAT_FILES
+        .iter()
+        .any(|name| fs::symlink_metadata(dir.join(name)).is_ok())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -140,12 +159,6 @@ fn remove_seat_files(dir: &Path) -> Option<()> {
         }
     }
     Some(())
-}
-
-fn release_seat(dir: &Path) {
-    if let Ok(_gate) = try_gate(dir, Tool::Codex, true) {
-        let _ = remove_seat_files(dir);
-    }
 }
 
 fn read_file(path: &Path) -> Option<Vec<u8>> {
@@ -218,11 +231,15 @@ impl CodexStore {
 
     pub(super) fn hold_seats(&self, id: &str) -> Result<Vec<fs::File>, SeatError> {
         let mut held = Vec::new();
+        let mut seen = None;
         for dir in self.seats_of(id) {
             let gate = try_gate(&dir, Tool::Codex, true).map_err(|e| match e {
                 fs::TryLockError::WouldBlock => SeatError::Busy,
                 fs::TryLockError::Error(_) => SeatError::Lock,
             })?;
+            if has_login(&dir) && self.seat_used(&dir, &mut seen) {
+                return Err(SeatError::Busy);
+            }
             self.recover_seat(&dir)?;
             held.push(gate);
         }
@@ -230,17 +247,43 @@ impl CodexStore {
     }
 
     pub(super) fn sweep_seats(&self) {
+        let mut seen = None;
         for dir in self.seat_dirs() {
             if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
-                let _ = self.recover_seat(&dir);
+                if has_login(&dir) && !self.seat_used(&dir, &mut seen) {
+                    let _ = self.recover_seat(&dir);
+                }
             }
         }
     }
 
     pub(super) fn forget_seats(&self, id: &str) {
+        let mut seen = None;
         for dir in self.seats_of(id) {
             if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
-                let _ = remove_seat_files(&dir);
+                if has_login(&dir) && !self.seat_used(&dir, &mut seen) {
+                    let _ = remove_seat_files(&dir);
+                }
+            }
+        }
+    }
+
+    fn seat_used(&self, dir: &Path, seen: &mut Option<Option<Vec<String>>>) -> bool {
+        let homes = seen.get_or_insert_with(|| self.deps.procs.env_values("CODEX_HOME"));
+        let Some(homes) = homes else {
+            return true;
+        };
+        let real = dir.canonicalize().ok();
+        homes.iter().any(|home| {
+            let home = Path::new(home);
+            home == dir || (real.is_some() && home.canonicalize().ok() == real)
+        })
+    }
+
+    fn release_seat(&self, dir: &Path) {
+        if let Ok(_gate) = try_gate(dir, Tool::Codex, true) {
+            if !self.seat_used(dir, &mut None) {
+                let _ = remove_seat_files(dir);
             }
         }
     }
@@ -266,11 +309,12 @@ impl CodexStore {
             .and_then(|id| String::from_utf8(id).ok())
             .or_else(|| login::identity(&after).map(|who| who.id))
             .ok_or(SeatError::Files)?;
-        let marker = read_kept(&dir.join("login.sha256"))?;
         if let Some(saved) = self.saved_checked(&id).map_err(|_| SeatError::Unsaved)? {
-            if marker.as_deref() == Some(Sha256::digest(&saved).as_slice()) {
-                if let Err(Rotation::Keychain) = self.save_rotation(&id, dir, saved) {
-                    return Err(SeatError::Unsaved);
+            if expected(dir, &saved)? {
+                match self.save_rotation(&id, dir, saved, &after) {
+                    Err(Rotation::Keychain) => return Err(SeatError::Unsaved),
+                    Err(Rotation::Files) => return Err(SeatError::Files),
+                    Ok(_) | Err(Rotation::Unusable) => {}
                 }
             }
         }
@@ -369,17 +413,19 @@ impl CodexStore {
         }
         write_private_no_follow(&dir.join("delegate.run"), nonce.as_bytes()).ok()?;
         write_private_no_follow(&dir.join("login.id"), id.as_bytes()).ok()?;
-        let marker = dir.join("login.sha256");
-        if read_file(&marker).as_deref() == Some(Sha256::digest(&saved).as_slice()) {
-            match self.save_rotation(id, dir, saved.clone()) {
-                Ok(after) => saved = after,
-                Err(Rotation::Unusable) => {}
-                Err(Rotation::Keychain) => return None,
+        if expected(dir, &saved).ok()? {
+            if let Some(after) = read_kept(&auth_path(dir)).ok()? {
+                match self.save_rotation(id, dir, saved.clone(), &after) {
+                    Ok(after) => saved = after,
+                    Err(Rotation::Unusable) => {}
+                    Err(Rotation::Keychain | Rotation::Files) => return None,
+                }
             }
         }
         copy_settings(shared, dir)?;
         write_private_no_follow(&auth_path(dir), &saved).ok()?;
-        write_private_no_follow(&marker, &Sha256::digest(&saved)).ok()?;
+        write_private_no_follow(&dir.join("login.sha256"), &Sha256::digest(&saved)).ok()?;
+        let _ = fs::remove_file(dir.join(SEAT_NEXT));
         Some(())
     }
 
@@ -388,42 +434,54 @@ impl CodexStore {
             return None;
         }
         let saved = self.saved(id)?;
-        let marker = dir.join("login.sha256");
-        if read_file(&marker)? != Sha256::digest(&saved).as_slice() {
+        if !expected(dir, &saved).ok()? {
             return None;
         }
-        let saved = match self.save_rotation(id, dir, saved) {
+        let Some(after) = read_kept(&auth_path(dir)).ok()? else {
+            self.release_seat(dir);
+            return None;
+        };
+        let saved = match self.save_rotation(id, dir, saved, &after) {
             Ok(saved) => saved,
-            Err(Rotation::Keychain) => return None,
+            Err(Rotation::Keychain | Rotation::Files) => return None,
             Err(Rotation::Unusable) => {
-                release_seat(dir);
+                self.release_seat(dir);
                 return None;
             }
         };
-        write_private_no_follow(&marker, &Sha256::digest(&saved)).ok()?;
         let _ = fs::remove_file(dir.join("delegate.run"));
-        release_seat(dir);
+        self.release_seat(dir);
         Some(saved)
     }
 
-    fn save_rotation(&self, id: &str, dir: &Path, saved: Vec<u8>) -> Result<Vec<u8>, Rotation> {
-        let after = read_file(&auth_path(dir)).ok_or(Rotation::Unusable)?;
+    fn save_rotation(
+        &self,
+        id: &str,
+        dir: &Path,
+        saved: Vec<u8>,
+        after: &[u8],
+    ) -> Result<Vec<u8>, Rotation> {
         if saved == after {
             return Ok(saved);
         }
-        if login::identity(&after).is_none_or(|who| who.id != id) {
+        if login::identity(after).is_none_or(|who| who.id != id) {
             return Err(Rotation::Unusable);
         }
-        if !renewed(&saved, &after).ok_or(Rotation::Unusable)? {
+        if !renewed(&saved, after).ok_or(Rotation::Unusable)? {
             return Ok(saved);
         }
+        let digest = Sha256::digest(after);
+        write_private_no_follow(&dir.join(SEAT_NEXT), &digest).map_err(|_| Rotation::Files)?;
         rotate_codex(
             &Checked(self.deps.keychain.as_ref()),
             id,
-            &STANDARD.encode(&after),
+            &STANDARD.encode(after),
         )
         .map_err(|_| Rotation::Keychain)?;
         lock(&self.inner).fetched.remove(id);
-        Ok(after)
+        if write_private_no_follow(&dir.join("login.sha256"), &digest).is_ok() {
+            let _ = fs::remove_file(dir.join(SEAT_NEXT));
+        }
+        Ok(after.to_vec())
     }
 }
