@@ -136,7 +136,7 @@ mod real {
 
         fn env_values(&self, name: &str) -> Option<Vec<String>> {
             let ps = self.capture("/bin/ps", &["-axo", "pid="], Duration::from_secs(10))?;
-            let pids = ps.lines().filter_map(|line| line.trim().parse().ok());
+            let pids = crate::accounts::proc_env::others(&ps, std::process::id());
             Some(crate::accounts::proc_env::values(pids, name))
         }
 

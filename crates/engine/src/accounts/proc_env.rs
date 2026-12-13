@@ -6,6 +6,12 @@ fn from_entries<'a>(mut entries: impl Iterator<Item = &'a [u8]>, name: &str) -> 
         .map(|value| String::from_utf8_lossy(value).into_owned())
 }
 
+pub fn others(ps: &str, own: u32) -> impl Iterator<Item = u32> + '_ {
+    ps.lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .filter(move |pid| *pid != own)
+}
+
 #[cfg(any(target_os = "macos", test))]
 fn from_procargs(data: &[u8], name: &str) -> Option<String> {
     let count = i32::from_ne_bytes(data.get(..4)?.try_into().ok()?);
@@ -90,6 +96,12 @@ mod tests {
         let mut short = 9i32.to_ne_bytes().to_vec();
         short.extend_from_slice(b"/bin/codex\0codex\0SEAT=/x\0");
         assert_eq!(from_procargs(&short, "SEAT"), None);
+    }
+
+    #[test]
+    fn the_asking_process_is_left_out_of_the_list() {
+        let seen: Vec<u32> = others("    1\n  41\n 7 \nPID\n\n", 41).collect();
+        assert_eq!(seen, [1, 7]);
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
