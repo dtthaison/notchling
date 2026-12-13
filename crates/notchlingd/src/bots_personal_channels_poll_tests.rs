@@ -10,7 +10,7 @@ use notchling_engine::bots::personal::connectors::Connector;
 use notchling_engine::bots::personal::journal;
 use notchling_engine::bots::personal::turns::{BrainEvent, FakeSpawner};
 use notchling_engine::bots::BotStore;
-use notchling_engine::inbox::Item;
+use notchling_engine::inbox::{ActionId, Book, Item, State};
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
@@ -70,6 +70,7 @@ struct Rig {
     switch: Arc<SwitchFlag>,
     clock: Arc<AtomicI64>,
     told: Arc<Mutex<Vec<Item>>>,
+    inbox: Arc<Mutex<Book>>,
 }
 
 fn rig(replies: Vec<Vec<BrainEvent>>) -> Rig {
@@ -99,6 +100,7 @@ fn rig(replies: Vec<Vec<BrainEvent>>) -> Rig {
             Arc::new(Values(HashMap::from([
                 ("telegram-assistant".to_string(), TOKEN.to_string()),
                 ("telegram-other".to_string(), TOKEN.to_string()),
+                ("telegram-short".to_string(), "abc".to_string()),
             ]))),
             Arc::new(Child(script)),
             Arc::new(move || read.load(Ordering::SeqCst)),
@@ -107,7 +109,10 @@ fn rig(replies: Vec<Vec<BrainEvent>>) -> Rig {
     );
     let told: Arc<Mutex<Vec<Item>>> = Arc::default();
     let sink = told.clone();
+    let inbox: Arc<Mutex<Book>> = Arc::default();
+    let book = inbox.clone();
     broker.bind_notices(Arc::new(move |item| {
+        book.lock().expect("inbox").raise(item.clone());
         sink.lock().expect("told").push(item);
     }));
     ops.bind_broker(broker.clone());
@@ -118,6 +123,7 @@ fn rig(replies: Vec<Vec<BrainEvent>>) -> Rig {
         switch,
         clock,
         told,
+        inbox,
     }
 }
 
@@ -346,7 +352,7 @@ fn the_inbox_names_the_account_that_paired() {
     let last = told.last().expect("paired notice");
     assert!(last.detail.contains("@ann_k"), "{}", last.detail);
     assert!(last.detail.contains("42"), "{}", last.detail);
-    assert_eq!(last.id, told[told.len() - 2].id, "it replaces the code");
+    assert_ne!(last.id, told[told.len() - 2].id);
     assert!(!last.detail.contains(&code));
     assert_eq!(r.channel()["paired"], true);
     assert!(r.channel()["account"]
@@ -485,4 +491,117 @@ fn two_waiting_requests_cannot_both_become_channels() {
         reason(&add(&ids[1]).expect_err("second")),
         Some("channel_taken")
     );
+}
+
+fn open_notices(r: &Rig) -> Vec<Item> {
+    let items = r.inbox.lock().expect("inbox").items();
+    items
+        .into_iter()
+        .filter(|i| i.state == State::Open)
+        .collect()
+}
+
+#[test]
+fn renewing_the_live_channel_with_its_own_entry_works_and_keeps_the_pairing() {
+    let r = rig(Vec::new());
+    r.connect("telegram-assistant").expect("connected");
+    r.pair_to(OWNER);
+    r.clock.fetch_add(10 * DAY, Ordering::SeqCst);
+    let renewed = r.connect("telegram-assistant").expect("renewed while live");
+    assert_eq!(renewed["applied"], true);
+    let shown = r.channel();
+    assert_eq!(shown["paired"], true);
+    assert_eq!(shown["expired"], false);
+    let book = r.broker.read_book();
+    assert_eq!(
+        book.rules.iter().filter(|x| x.telegram.is_some()).count(),
+        1
+    );
+    let until = book.rules[0].until_ms.expect("until");
+    assert!(until > START + super::CHANNEL_DAYS * DAY, "{until}");
+}
+
+#[test]
+fn another_entry_cannot_take_the_live_channel() {
+    let r = rig(Vec::new());
+    r.connect("telegram-assistant").expect("connected");
+    let other = r.connect("telegram-other").expect_err("taken");
+    assert_eq!(reason(&other), Some("channel_taken"));
+}
+
+#[test]
+fn the_paired_notice_opens_after_done_on_the_code_notice() {
+    let r = rig(Vec::new());
+    r.connect("telegram-assistant").expect("connected");
+    r.ops
+        .call(
+            &app(),
+            ops::BOTS_CHANNEL_PAIR_REQUEST,
+            &json!({"bot": "assistant"}),
+        )
+        .expect("pairing");
+    let code_item = open_notices(&r).pop().expect("code notice");
+    let code = code_item
+        .detail
+        .split("/pair ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("code")
+        .to_string();
+    r.inbox
+        .lock()
+        .expect("inbox")
+        .answer(&code_item.id, ActionId::Done, "me", START)
+        .expect("done");
+    r.incoming(&[text(1, OWNER, &format!("/pair {code}"))]);
+    r.ops.poll_channels();
+    let open = open_notices(&r);
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert!(open[0].detail.contains("42"), "{}", open[0].detail);
+    assert_ne!(open[0].id, code_item.id);
+}
+
+#[test]
+fn a_new_pairing_code_shows_after_the_old_code_notice_was_done() {
+    let r = rig(Vec::new());
+    r.connect("telegram-assistant").expect("connected");
+    let ask = || {
+        r.ops
+            .call(
+                &app(),
+                ops::BOTS_CHANNEL_PAIR_REQUEST,
+                &json!({"bot": "assistant"}),
+            )
+            .expect("pairing")
+    };
+    ask();
+    let first = open_notices(&r).pop().expect("first code");
+    r.inbox
+        .lock()
+        .expect("inbox")
+        .answer(&first.id, ActionId::Done, "me", START)
+        .expect("done");
+    r.clock.fetch_add(1000, Ordering::SeqCst);
+    ask();
+    let open = open_notices(&r);
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_ne!(open[0].detail, first.detail);
+}
+
+#[test]
+fn a_refused_renewal_keeps_the_old_channel_rule() {
+    let r = rig(Vec::new());
+    r.connect("telegram-assistant").expect("connected");
+    r.pair_to(OWNER);
+    r.clock
+        .fetch_add(super::CHANNEL_DAYS * DAY, Ordering::SeqCst);
+    r.clock.fetch_add(1, Ordering::SeqCst);
+    r.connect("telegram-short").expect_err("too short");
+    let book = r.broker.read_book();
+    let kept = book
+        .rules
+        .iter()
+        .find(|x| x.entry == "telegram-assistant")
+        .expect("old rule kept");
+    assert_eq!(kept.telegram.as_ref().and_then(|p| p.owner), Some(OWNER));
 }

@@ -24,6 +24,7 @@ const ADD_USAGE: &str = "bots.channel.add takes {\"request\": id}";
 const BOT_USAGE: &str = "takes {\"bot\": text, \"organization\": text?}";
 pub const CHANNEL_DAYS: i64 = 14;
 const PAIR_NOTICE: &str = "bots-channel-pair-";
+const PAIRED_NOTICE: &str = "bots-channel-paired-";
 pub const STALE_MS: i64 = 10 * 60 * 1000;
 
 pub(super) fn spec(op: &str) -> Option<OpSpec> {
@@ -49,7 +50,11 @@ fn taken(book: &SecretBook, organization: &str, bot: &str, entry: &str, now: i64
     book.rules.iter().any(|r| {
         r.connector == telegram::ID
             && live(r, now)
-            && (is_channel(r, organization, bot) || r.entry == entry)
+            && if is_channel(r, organization, bot) {
+                r.entry != entry
+            } else {
+                r.entry == entry
+            }
     })
 }
 
@@ -201,6 +206,7 @@ impl PersonalOps {
                 if taken(b, &org, &bot, &entry, now) {
                     return Err(conflict());
                 }
+                let before = b.rules.clone();
                 let kept = b
                     .rules
                     .iter()
@@ -208,9 +214,13 @@ impl PersonalOps {
                     .and_then(|r| r.telegram.clone())
                     .unwrap_or_default();
                 b.rules.retain(|r| !is_channel(r, &org, &bot));
-                let rule = b
-                    .allow(id, &format!("card:{id}"), len, CHANNEL_DAYS, now)
-                    .map_err(secret_refused)?;
+                let rule = match b.allow(id, &format!("card:{id}"), len, CHANNEL_DAYS, now) {
+                    Ok(rule) => rule,
+                    Err(refusal) => {
+                        b.rules = before;
+                        return Err(secret_refused(refusal));
+                    }
+                };
                 if let Some(r) = b.rules.iter_mut().find(|r| r.id == rule.id) {
                     r.telegram = Some(kept);
                 }
@@ -262,6 +272,7 @@ impl PersonalOps {
         let now = (self.now)();
         let until = now + telegram::PAIR_MS;
         let hash = sha256_hex(code.as_bytes());
+        let hash_tag = hash[..8].to_string();
         broker
             .change_book(|b| {
                 let rule = b
@@ -279,7 +290,7 @@ impl PersonalOps {
             })
             .map_err(|e| ApiError::internal(e.to_string()))??;
         broker.tell_own(notice(
-            format!("{PAIR_NOTICE}{org}-{bot}"),
+            format!("{PAIR_NOTICE}{org}-{bot}-{}", hash_tag),
             t::bots::secrets_channel_pair_title(bot),
             t::bots::secrets_channel_challenge(&code),
             now,
@@ -365,7 +376,7 @@ impl PersonalOps {
                     self.log_channel(&fresh, "paired", now);
                     if let Some(p) = &fresh.telegram {
                         broker.tell_own(notice(
-                            format!("{PAIR_NOTICE}{}-{}", fresh.organization, fresh.bot),
+                            format!("{PAIRED_NOTICE}{}-{}-{now}", fresh.organization, fresh.bot),
                             t::bots::secrets_channel_paired_title(&fresh.bot),
                             t::bots::secrets_channel_paired_detail(&account(p), &fresh.bot),
                             now,
