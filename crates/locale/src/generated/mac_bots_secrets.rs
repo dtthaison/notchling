@@ -97,153 +97,159 @@ pub mod words {
             SECRETS_CHANNEL_REVIEW.get()
         }
 
-        pub const SECRETS_CHANNEL_TURN_FAILED: Text = Text(34302, 18);
+        pub const SECRETS_CHANNEL_STALE: Text = Text(34302, 18);
+
+        pub fn secrets_channel_stale() -> &'static str {
+            SECRETS_CHANNEL_STALE.get()
+        }
+
+        pub const SECRETS_CHANNEL_TURN_FAILED: Text = Text(34302, 19);
 
         pub fn secrets_channel_turn_failed() -> &'static str {
             SECRETS_CHANNEL_TURN_FAILED.get()
         }
 
         pub fn secrets_channel_use(entry: &str) -> String {
-            crate::format(Text(34302, 19), &[Arg::Str(entry)])
+            crate::format(Text(34302, 20), &[Arg::Str(entry)])
         }
 
-        pub const SECRETS_EMPTY: Text = Text(34302, 20);
+        pub const SECRETS_EMPTY: Text = Text(34302, 21);
 
         pub fn secrets_empty() -> &'static str {
             SECRETS_EMPTY.get()
         }
 
-        pub const SECRETS_ENDING_DETAIL: Text = Text(34302, 21);
+        pub const SECRETS_ENDING_DETAIL: Text = Text(34302, 22);
 
         pub fn secrets_ending_detail() -> &'static str {
             SECRETS_ENDING_DETAIL.get()
         }
 
         pub fn secrets_ending_title(days: impl Into<Num>, bot: &str, entry: &str) -> String {
-            crate::format(Text(34302, 22), &[Arg::Num(days.into()), Arg::Str(bot), Arg::Str(entry)])
+            crate::format(Text(34302, 23), &[Arg::Num(days.into()), Arg::Str(bot), Arg::Str(entry)])
         }
 
-        pub const SECRETS_FOREVER: Text = Text(34302, 23);
+        pub const SECRETS_FOREVER: Text = Text(34302, 24);
 
         pub fn secrets_forever() -> &'static str {
             SECRETS_FOREVER.get()
         }
 
         pub fn secrets_last(age: &str) -> String {
-            crate::format(Text(34302, 24), &[Arg::Str(age)])
+            crate::format(Text(34302, 25), &[Arg::Str(age)])
         }
 
         pub fn secrets_leak_detail(connector: &str, entry: &str, bot: &str) -> String {
-            crate::format(Text(34302, 25), &[Arg::Str(connector), Arg::Str(entry), Arg::Str(bot)])
+            crate::format(Text(34302, 26), &[Arg::Str(connector), Arg::Str(entry), Arg::Str(bot)])
         }
 
         pub fn secrets_leak_title(bot: &str) -> String {
-            crate::format(Text(34302, 26), &[Arg::Str(bot)])
+            crate::format(Text(34302, 27), &[Arg::Str(bot)])
         }
 
-        pub const SECRETS_OWN_DETAIL: Text = Text(34302, 27);
+        pub const SECRETS_OWN_DETAIL: Text = Text(34302, 28);
 
         pub fn secrets_own_detail() -> &'static str {
             SECRETS_OWN_DETAIL.get()
         }
 
-        pub const SECRETS_OWN_SHORT_DETAIL: Text = Text(34302, 28);
+        pub const SECRETS_OWN_SHORT_DETAIL: Text = Text(34302, 29);
 
         pub fn secrets_own_short_detail() -> &'static str {
             SECRETS_OWN_SHORT_DETAIL.get()
         }
 
         pub fn secrets_own_short_title(entry: &str, bot: &str) -> String {
-            crate::format(Text(34302, 29), &[Arg::Str(entry), Arg::Str(bot)])
+            crate::format(Text(34302, 30), &[Arg::Str(entry), Arg::Str(bot)])
         }
 
         pub fn secrets_own_title(bot: &str, entry: &str) -> String {
-            crate::format(Text(34302, 30), &[Arg::Str(bot), Arg::Str(entry)])
+            crate::format(Text(34302, 31), &[Arg::Str(bot), Arg::Str(entry)])
         }
 
-        pub const SECRETS_OWNED_TITLE: Text = Text(34302, 31);
+        pub const SECRETS_OWNED_TITLE: Text = Text(34302, 32);
 
         pub fn secrets_owned_title() -> &'static str {
             SECRETS_OWNED_TITLE.get()
         }
 
-        pub const SECRETS_OWNER_ONLY: Text = Text(34302, 32);
+        pub const SECRETS_OWNER_ONLY: Text = Text(34302, 33);
 
         pub fn secrets_owner_only() -> &'static str {
             SECRETS_OWNER_ONLY.get()
         }
 
         pub fn secrets_pending_line(days: impl Into<Num>, entry: &str, connector: &str) -> String {
-            crate::format(Text(34302, 33), &[Arg::Num(days.into()), Arg::Str(entry), Arg::Str(connector)])
+            crate::format(Text(34302, 34), &[Arg::Num(days.into()), Arg::Str(entry), Arg::Str(connector)])
         }
 
-        pub const SECRETS_PENDING_TITLE: Text = Text(34302, 34);
+        pub const SECRETS_PENDING_TITLE: Text = Text(34302, 35);
 
         pub fn secrets_pending_title() -> &'static str {
             SECRETS_PENDING_TITLE.get()
         }
 
-        pub const SECRETS_REVOKE: Text = Text(34302, 35);
+        pub const SECRETS_REVOKE: Text = Text(34302, 36);
 
         pub fn secrets_revoke() -> &'static str {
             SECRETS_REVOKE.get()
         }
 
         pub fn secrets_share_card(days: impl Into<Num>, entry: &str, connector: &str, machines: &str) -> String {
-            crate::format(Text(34302, 36), &[Arg::Num(days.into()), Arg::Str(entry), Arg::Str(connector), Arg::Str(machines)])
+            crate::format(Text(34302, 37), &[Arg::Num(days.into()), Arg::Str(entry), Arg::Str(connector), Arg::Str(machines)])
         }
 
-        pub const SECRETS_SHARE_OWNER_ONLY: Text = Text(34302, 37);
+        pub const SECRETS_SHARE_OWNER_ONLY: Text = Text(34302, 38);
 
         pub fn secrets_share_owner_only() -> &'static str {
             SECRETS_SHARE_OWNER_ONLY.get()
         }
 
-        pub const SECRETS_SHARE_ROUTINES: Text = Text(34302, 38);
+        pub const SECRETS_SHARE_ROUTINES: Text = Text(34302, 39);
 
         pub fn secrets_share_routines() -> &'static str {
             SECRETS_SHARE_ROUTINES.get()
         }
 
-        pub const SECRETS_TAINTED: Text = Text(34302, 39);
+        pub const SECRETS_TAINTED: Text = Text(34302, 40);
 
         pub fn secrets_tainted() -> &'static str {
             SECRETS_TAINTED.get()
         }
 
         pub fn secrets_through(connector: &str) -> String {
-            crate::format(Text(34302, 40), &[Arg::Str(connector)])
+            crate::format(Text(34302, 41), &[Arg::Str(connector)])
         }
 
         pub fn secrets_until(date: &str) -> String {
-            crate::format(Text(34302, 41), &[Arg::Str(date)])
+            crate::format(Text(34302, 42), &[Arg::Str(date)])
         }
 
-        pub const SECRETS_USES_TITLE: Text = Text(34302, 42);
+        pub const SECRETS_USES_TITLE: Text = Text(34302, 43);
 
         pub fn secrets_uses_title() -> &'static str {
             SECRETS_USES_TITLE.get()
         }
 
         pub fn secrets_week(count: impl Into<Num>) -> String {
-            crate::format(Text(34302, 43), &[Arg::Num(count.into())])
+            crate::format(Text(34302, 44), &[Arg::Num(count.into())])
         }
 
         pub fn secrets_who_line(bot: &str, connector: &str) -> String {
-            crate::format(Text(34302, 44), &[Arg::Str(bot), Arg::Str(connector)])
+            crate::format(Text(34302, 45), &[Arg::Str(bot), Arg::Str(connector)])
         }
 
-        pub const SECRETS_WHO_NONE: Text = Text(34302, 45);
+        pub const SECRETS_WHO_NONE: Text = Text(34302, 46);
 
         pub fn secrets_who_none() -> &'static str {
             SECRETS_WHO_NONE.get()
         }
 
         pub fn secrets_who_owner(bot: &str) -> String {
-            crate::format(Text(34302, 46), &[Arg::Str(bot)])
+            crate::format(Text(34302, 47), &[Arg::Str(bot)])
         }
 
-        pub const SECRETS_WHO_TITLE: Text = Text(34302, 47);
+        pub const SECRETS_WHO_TITLE: Text = Text(34302, 48);
 
         pub fn secrets_who_title() -> &'static str {
             SECRETS_WHO_TITLE.get()
@@ -272,6 +278,7 @@ pub(super) const MODULE: Module = Module {
         "bots-secrets-channel-paired-title",
         "bots-secrets-channel-privacy",
         "bots-secrets-channel-review",
+        "bots-secrets-channel-stale",
         "bots-secrets-channel-turn-failed",
         "bots-secrets-channel-use",
         "bots-secrets-empty",
@@ -323,6 +330,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(" is paired with Telegram")]),
             Body::Plain("Replies and cards are sent to Telegram."),
             Body::Plain("Review in Notchling"),
+            Body::Plain("This came in while your Mac was away, so I didn't act on it. Send it again if you still want it."),
             Body::Plain("Your bot could not reply. See the conversation in Notchling."),
             Body::Parts(&[Part::Lit("Connect it to Telegram with the bot token in the Vault entry "), Part::Str(0), Part::Lit(", on this Mac, for 14 days.")]),
             Body::Plain("This bot can't use any secret. Share one from the Vault."),

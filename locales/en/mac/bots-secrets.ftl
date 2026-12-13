@@ -112,6 +112,8 @@ bots-secrets-channel-action = { $bot } asks to use { $tool }
 bots-secrets-channel-instruction = Open Notchling on your Mac to see the full action and decide.
 # Sent in Telegram for a forwarded message, which the bot never acts on.
 bots-secrets-channel-forwarded = I don't act on forwarded messages. Tell me in your own words what you want done.
+# Sent in Telegram for a message that waited more than 10 minutes, which the bot does not act on.
+bots-secrets-channel-stale = This came in while your Mac was away, so I didn't act on it. Send it again if you still want it.
 # Inbox title once someone paired a bot's Telegram channel. $bot is the bot's name.
 bots-secrets-channel-paired-title = { $bot } is paired with Telegram
 # Inbox line naming the Telegram account that paired. $account is that account, $bot the bot's name. Keep the command untranslated.

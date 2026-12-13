@@ -137,6 +137,7 @@ fn from(id: i64, user: i64, event: Event) -> Update {
         sender: Some(user),
         event,
         handle: None,
+        sent_ms: 0,
     }
 }
 
@@ -269,6 +270,36 @@ fn a_forwarded_message_is_answered_but_never_run_as_the_owners_turn() {
     let said = texts(&r.sent());
     assert_eq!(said.len(), 1);
     assert!(said[0].contains("forwarded"), "{said:?}");
+}
+
+#[test]
+fn a_message_that_waited_while_the_mac_was_away_is_not_run() {
+    let r = rig(vec![answer("should not run"), answer("Sure.")]);
+    r.connect("telegram-assistant").expect("connected");
+    r.pair_to(OWNER);
+    let mut old = text(1, OWNER, "send the report to everyone");
+    old.sent_ms = START - super::STALE_MS - 1;
+    let mut fresh = text(2, OWNER, "hello");
+    fresh.sent_ms = START - 1_000;
+    r.incoming(&[old, fresh]);
+    r.ops.poll_channels();
+    assert_eq!(r.turns(), 1);
+    let said = texts(&r.sent());
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].contains("Send it again"), "{said:?}");
+}
+
+#[test]
+fn many_strangers_in_one_round_write_one_journal_line() {
+    let r = rig(Vec::new());
+    r.connect("telegram-assistant").expect("connected");
+    r.pair_to(OWNER);
+    let spam: Vec<Update> = (1..=5).map(|i| text(i, STRANGER, "hi")).collect();
+    r.incoming(&spam);
+    r.ops.poll_channels();
+    let dropped = r.steps().iter().filter(|s| *s == "dropped").count();
+    assert_eq!(dropped, 1);
+    assert_eq!(r.channel()["dropped"], 5);
 }
 
 #[test]

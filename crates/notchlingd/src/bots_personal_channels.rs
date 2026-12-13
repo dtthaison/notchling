@@ -24,6 +24,7 @@ const ADD_USAGE: &str = "bots.channel.add takes {\"request\": id}";
 const BOT_USAGE: &str = "takes {\"bot\": text, \"organization\": text?}";
 pub const CHANNEL_DAYS: i64 = 14;
 const PAIR_NOTICE: &str = "bots-channel-pair-";
+pub const STALE_MS: i64 = 10 * 60 * 1000;
 
 pub(super) fn spec(op: &str) -> Option<OpSpec> {
     match op {
@@ -338,11 +339,13 @@ impl PersonalOps {
         let Ok(updates) = serde_json::from_value::<Vec<Update>>(got) else {
             return false;
         };
+        let mut logged = false;
         for update in updates {
             if self.switch.check().is_err() {
                 break;
             }
             let now = (self.now)();
+            let stale = update.sent_ms > 0 && now - update.sent_ms > STALE_MS;
             let decided = broker.change_book(|b| {
                 let r = b.rules.iter_mut().find(|r| r.id == rule.id)?;
                 let decision = r.telegram.as_mut()?.accept(update, now);
@@ -353,7 +356,11 @@ impl PersonalOps {
             };
             match decision {
                 Decision::Replay => {}
-                Decision::Drop => self.log_channel(&fresh, "dropped", now),
+                Decision::Drop if !logged => {
+                    logged = true;
+                    self.log_channel(&fresh, "dropped", now);
+                }
+                Decision::Drop => {}
                 Decision::Paired => {
                     self.log_channel(&fresh, "paired", now);
                     if let Some(p) = &fresh.telegram {
@@ -365,6 +372,10 @@ impl PersonalOps {
                         ));
                     }
                     let text = t::bots::secrets_channel_connected().to_string();
+                    let _ = broker.telegram(&fresh, Request::Text(text));
+                }
+                Decision::Owner(Event::Text(_) | Event::Document { .. }) if stale => {
+                    let text = t::bots::secrets_channel_stale().to_string();
                     let _ = broker.telegram(&fresh, Request::Text(text));
                 }
                 Decision::Owner(event) => {
