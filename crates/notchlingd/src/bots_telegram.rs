@@ -156,3 +156,7 @@ fn serve_io(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "bots_telegram_tests.rs"]
+mod tests;
