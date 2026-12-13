@@ -507,7 +507,11 @@ impl Poster {
                 after.state = SKIPPED.into();
                 after.reason = Some("expired".into());
                 after.changed_ms = now;
-                let _ = self.store.change_post(&row, &after);
+                if let Ok(true) = self.store.change_post(&row, &after) {
+                    if let Some(card) = &row.posting.card {
+                        (self.ports.withdraw)(&card.id);
+                    }
+                }
             }
         }
     }
@@ -610,6 +614,7 @@ impl Poster {
     }
 
     pub fn request(&self, target: &Target, number: u64) -> Result<Posting, &'static str> {
+        self.expire();
         let row = self
             .store
             .verdict(&target.repo.full(), number)
@@ -670,9 +675,13 @@ impl AfterVerdict for Poster {
         if stored.posting.state == CARD && fresh {
             self.raise_card(&stored);
         }
-        let stale = before
-            .filter(|b| b.posting.state == CARD && stored.posting.state != CARD)
-            .and_then(|b| b.posting.card.as_ref());
+        let stale = before.and_then(|b| b.posting.card.as_ref()).filter(|old| {
+            stored
+                .posting
+                .card
+                .as_ref()
+                .is_none_or(|new| new.id != old.id)
+        });
         if let Some(card) = stale {
             (self.ports.withdraw)(&card.id);
         }

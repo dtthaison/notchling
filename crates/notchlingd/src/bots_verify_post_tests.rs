@@ -560,3 +560,6 @@ fn an_agent_asks_for_a_held_verdict_and_reads_what_was_posted_but_cannot_answer_
 
 #[path = "bots_verify_post_review_tests.rs"]
 mod review;
+
+#[path = "bots_verify_post_inbox_tests.rs"]
+mod inbox;
