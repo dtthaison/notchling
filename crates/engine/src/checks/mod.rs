@@ -9,6 +9,7 @@ pub mod gate;
 pub mod last_runs;
 pub mod ledger;
 pub mod model;
+pub mod nightly;
 pub mod packages;
 pub mod repo;
 pub mod runner;

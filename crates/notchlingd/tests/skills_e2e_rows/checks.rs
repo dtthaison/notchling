@@ -3,6 +3,9 @@ use super::{ex, Example};
 
 pub(crate) fn checks_rows() -> Vec<Example> {
     vec![
+        ex(GENERAL,"checks nightly status [<path>] [--json] [--socket <path>]").sub("[<path>]","").parse_only("nightly needs a project and a cluster"),
+        ex(GENERAL,"checks nightly run-now [<path>] [--json] [--socket <path>]").sub("[<path>]","").parse_only("nightly needs a project and a cluster"),
+        ex(GENERAL,"checks nightly window <HH:MM-HH:MM> [<path>] [--json] [--socket <path>]").sub("[<path>]","").sub("<HH:MM-HH:MM>","01:00-06:00").parse_only("nightly needs a project and a cluster"),
         ex(GENERAL, "checks scan [<path>] [--json] [--socket <path>]")
             .sub("[<path>]", "")
             .parse_only("it reads the current folder"),

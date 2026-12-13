@@ -284,3 +284,15 @@ inbox-github-verify-stranger-changed = The issue or its project changed since th
 inbox-github-verify-stranger-busy = The Verifier can't start it now: today's limit is reached or it is busy. Try again later.
 # Note on that card after Try It: the issue could not be read from GitHub.
 inbox-github-verify-stranger-unavailable = GitHub could not be read. Try again later.
+
+inbox-nightly-title = Nightly checks · { $organization }
+inbox-nightly-summary = { $repo } · Jobs { NUMBER($jobs) } · Failed { NUMBER($failed) } · Surviving mutants { NUMBER($missed) } · Fuzz crashes { NUMBER($crashes) }
+inbox-nightly-window-title = Change the Nightly Window?
+inbox-nightly-window-detail = Run checks for { $project } from { $start } to { $end } in each machine’s local time, only when idle and on power.
+inbox-nightly-apply = Change Window
+inbox-nightly-private = { $repo } · Not checked: the repository is private, a fork or missing. Nightly checks fetch public GitHub repositories only.
+inbox-nightly-run-title = Run Nightly Checks Now?
+inbox-nightly-run-detail = An agent asks to run the approved nightly checks for { $project } now on idle machines on power, outside the window.
+inbox-nightly-run = Run Now
+inbox-nightly-run-none = Nothing started: no machine in this organization is idle and on power right now. Try again later.
+inbox-nightly-scope = { $project } · { $org } · { $repo } · nightly on cluster machines from the default branch
