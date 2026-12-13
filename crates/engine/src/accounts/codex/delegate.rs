@@ -470,6 +470,12 @@ impl CodexStore {
         if !renewed(&saved, after).ok_or(Rotation::Unusable)? {
             return Ok(saved);
         }
+        let marker = dir.join("login.sha256");
+        let held = Sha256::digest(&saved);
+        let published = read_kept(&marker).map_err(|_| Rotation::Files)?;
+        if published.as_deref() != Some(held.as_slice()) {
+            write_private_no_follow(&marker, &held).map_err(|_| Rotation::Files)?;
+        }
         let digest = Sha256::digest(after);
         write_private_no_follow(&dir.join(SEAT_NEXT), &digest).map_err(|_| Rotation::Files)?;
         rotate_codex(

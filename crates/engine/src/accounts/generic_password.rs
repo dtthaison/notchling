@@ -120,6 +120,10 @@ impl FakeKeychain {
         *lock(&self.fail_writes) = true;
     }
 
+    pub fn writes_work_again(&self) {
+        *lock(&self.fail_writes) = false;
+    }
+
     pub fn fail_reads(&self, on: bool) {
         *lock(&self.fail_reads) = on;
     }
