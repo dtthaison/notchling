@@ -284,7 +284,7 @@ fn verify_poster(
     wired: &Wired,
     layout: &Layout,
     reads: Arc<dyn GitHub>,
-) -> Arc<Poster> {
+) -> (Arc<Poster>, Arc<crate::bots_broker::Broker>) {
     let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
     let home = layout.home();
     let (bots, vault) = (wired.switches.bots.clone(), wired.switches.vault.clone());
@@ -311,9 +311,19 @@ fn verify_poster(
             now: Arc::new(crate::acting_ops::now_ms),
         },
     );
+    let broker = Arc::new(crate::bots_broker::Broker::new(
+        notchling_engine::bots::personal::secrets::book_path(&layout.data_dir),
+        Arc::new(crate::bots_broker::VaultSource(wired.vault.clone())),
+        Arc::new(crate::bots_broker::PinnedLauncher),
+        Arc::new(crate::acting_ops::now_ms),
+    ));
+    let leaks = broker.clone();
+    poster.bind_leaks(Arc::new(move |organization, text| {
+        leaks.leaks_in(organization, crate::bots_verify::BOT, text)
+    }));
     verifier.set_after(poster.clone());
     poster.restore();
-    poster
+    (poster, broker)
 }
 
 fn github_watch(
@@ -586,7 +596,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         Arc::new(crate::acting_ops::now_ms),
     );
     let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref());
-    let poster = verify_poster(&store, &verifier, wired, layout, reads.clone());
+    let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
     if let Some(bots) = &made {
         bots.dispatcher().bind_verifier(&verifier);
         bots.add_sweep(merge_cards.clone());
@@ -675,21 +685,11 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             std::thread::spawn(job);
         }),
     );
-    let broker = Arc::new(crate::bots_broker::Broker::new(
-        notchling_engine::bots::personal::secrets::book_path(&layout.data_dir),
-        Arc::new(crate::bots_broker::VaultSource(wired.vault.clone())),
-        Arc::new(crate::bots_broker::PinnedLauncher),
-        Arc::new(crate::acting_ops::now_ms),
-    ));
     let inbox = wired.inbox.clone();
     broker.bind_notices(Arc::new(move |item| {
         inbox.raise(item, None);
     }));
     personal.bind_broker(broker.clone());
-    let leaks = broker.clone();
-    poster.bind_leaks(Arc::new(move |organization, text| {
-        leaks.leaks_in(organization, crate::bots_verify::BOT, text)
-    }));
     crate::bots_personal_wire::bind_brain(&personal, layout, wired, broker);
     personal.bind_consent(wired.consent.clone());
     crate::bots_fence::install(crate::bots_fence::BotRunFence::new(
@@ -712,3 +712,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         .with_group(keep)
         .with_cited(group)
 }
+
+#[cfg(test)]
+#[path = "daemon_wiring_bots_tests.rs"]
+mod tests;

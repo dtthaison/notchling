@@ -202,9 +202,13 @@ impl PostRig {
     }
 
     fn card(&self, number: u64) -> (Item, Arc<dyn Responder>) {
-        let id = card_id(REPO, number);
+        let prefix = card_prefix(REPO, number);
         let raised = lock(&self.raised);
-        let (item, answer) = raised.iter().rev().find(|(i, _)| i.id == id).unwrap();
+        let (item, answer) = raised
+            .iter()
+            .rev()
+            .find(|(i, _)| i.id.starts_with(&prefix))
+            .unwrap();
         (item.clone(), answer.clone().unwrap())
     }
 

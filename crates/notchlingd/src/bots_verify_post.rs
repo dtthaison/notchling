@@ -68,8 +68,12 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn card_id(repo: &str, number: u64) -> String {
-    format!("{CARD_PREFIX}{}#{number}", repo.to_ascii_lowercase())
+pub fn card_prefix(repo: &str, number: u64) -> String {
+    format!("{CARD_PREFIX}{}#{number}@", repo.to_ascii_lowercase())
+}
+
+pub fn card_id(repo: &str, number: u64, asked_ms: i64) -> String {
+    format!("{}{asked_ms}", card_prefix(repo, number))
 }
 
 fn held(reason: &str, now: i64) -> Posting {
@@ -166,6 +170,10 @@ impl Poster {
         let _ = self.leaks.set(leaks);
     }
 
+    pub fn checks_leaks(&self) -> bool {
+        self.leaks.get().is_some()
+    }
+
     fn now(&self) -> i64 {
         (self.ports.now)()
     }
@@ -254,7 +262,11 @@ impl Poster {
             base: row.posting.base.clone(),
             state: CARD.into(),
             card: Some(Card {
-                id: card_id(&row.repo, row.number),
+                id: before
+                    .filter(|b| b.posting.state == CARD)
+                    .and_then(|b| b.posting.card.as_ref())
+                    .filter(|c| c.expires_ms > now)
+                    .map_or_else(|| card_id(&row.repo, row.number, now), |c| c.id.clone()),
                 organization: project_organization(&self.store, &target.project),
                 root: target.root.clone(),
                 login,
@@ -618,11 +630,14 @@ impl Poster {
             return Err("cards");
         }
         let now = self.now();
+        if let Some(old) = &row.posting.card {
+            (self.ports.withdraw)(&old.id);
+        }
         let after = Posting {
             base: row.posting.base.clone(),
             state: CARD.into(),
             card: Some(Card {
-                id: card_id(&row.repo, row.number),
+                id: card_id(&row.repo, row.number, now),
                 organization: project_organization(&self.store, &target.project),
                 root: target.root.clone(),
                 login,

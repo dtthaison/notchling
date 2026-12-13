@@ -170,8 +170,8 @@ fn the_eleventh_open_card_is_held_and_restore_raises_the_ten_again() {
         .map(|(i, _)| i.id.clone())
         .collect();
     assert_eq!(cards.len(), 10);
-    assert!(cards.contains(&card_id(REPO, 300)));
-    assert!(!cards.contains(&card_id(REPO, 310)));
+    assert!(cards.iter().any(|c| c.starts_with(&card_prefix(REPO, 300))));
+    assert!(!cards.iter().any(|c| c.starts_with(&card_prefix(REPO, 310))));
 }
 
 #[test]
@@ -204,7 +204,9 @@ fn a_newer_verdict_replaces_the_card_or_withdraws_it_when_it_holds() {
     p.r.ops.store.put_verdict(&held).unwrap();
     p.poster.verdict(&p.r.target(), Some(&replaced), &held);
     assert_eq!(p.r.stored(320).unwrap().posting.state, HELD);
-    assert_eq!(*lock(&p.withdrawn), [card_id(REPO, 320)]);
+    let withdrawn = lock(&p.withdrawn);
+    assert_eq!(withdrawn.len(), 1);
+    assert!(withdrawn[0].starts_with(&card_prefix(REPO, 320)));
 }
 
 #[test]
@@ -238,4 +240,24 @@ fn an_expired_card_can_be_asked_for_again() {
     let (item, answer) = p.card(330);
     assert!(answer.answered_by(&item, ActionId::Send, "mac"));
     assert_eq!(p.posted().len(), 1);
+}
+
+#[test]
+fn a_card_asked_for_again_gets_an_id_the_inbox_book_accepts() {
+    use notchling_engine::inbox::{Book, State};
+    let p = post_rig("review-reraise", Post::Ask);
+    p.statuses(true);
+    p.run(&fits(340));
+    let first = p.card(340).0;
+    let mut book = Book::new();
+    book.raise(first.clone());
+    p.r.clock.fetch_add(CARD_MS + 1, Ordering::SeqCst);
+    p.poster.expire();
+    book.withdraw(&first.id, p.r.clock.load(Ordering::SeqCst));
+    assert_eq!(p.poster.request(&p.r.target(), 340).unwrap().state, CARD);
+    let second = p.card(340).0;
+    assert_ne!(second.id, first.id);
+    book.raise(second.clone());
+    assert_eq!(book.get(&second.id).unwrap().state, State::Open);
+    assert!(lock(&p.withdrawn).contains(&first.id));
 }
