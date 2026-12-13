@@ -135,9 +135,10 @@ mod real {
         }
 
         fn env_values(&self, name: &str) -> Option<Vec<String>> {
-            let ps = self.capture("/bin/ps", &["-axo", "pid="], Duration::from_secs(10))?;
-            let pids = crate::accounts::proc_env::others(&ps, std::process::id());
-            Some(crate::accounts::proc_env::values(pids, name))
+            use crate::accounts::proc_env::{scan, Reader, PS_ARGS};
+            let ps = self.capture("/bin/ps", &PS_ARGS, Duration::from_secs(10))?;
+            let mut reader = Reader::new();
+            scan(&ps, std::process::id(), |pid| reader.read(pid, name))
         }
 
         fn find_binary(&self, name: &str) -> Option<PathBuf> {
@@ -246,6 +247,7 @@ pub struct FakeProcs {
     run_null_fails: Mutex<bool>,
     starts: Mutex<HashMap<u32, u64>>,
     env: Mutex<Option<Vec<String>>>,
+    env_once: Mutex<std::collections::VecDeque<Vec<String>>>,
     env_unread: Mutex<bool>,
 }
 
@@ -276,6 +278,10 @@ impl FakeProcs {
 
     pub fn set_env_values(&self, values: &[&str]) {
         *lock(&self.env) = Some(values.iter().map(|v| v.to_string()).collect());
+    }
+
+    pub fn push_env_values(&self, values: &[&str]) {
+        lock(&self.env_once).push_back(values.iter().map(|v| v.to_string()).collect());
     }
 
     pub fn set_env_unread(&self, unread: bool) {
@@ -354,7 +360,13 @@ impl Procs for FakeProcs {
     }
 
     fn env_values(&self, _name: &str) -> Option<Vec<String>> {
-        (!*lock(&self.env_unread)).then(|| lock(&self.env).clone().unwrap_or_default())
+        if *lock(&self.env_unread) {
+            return None;
+        }
+        if let Some(once) = lock(&self.env_once).pop_front() {
+            return Some(once);
+        }
+        Some(lock(&self.env).clone().unwrap_or_default())
     }
 
     fn find_binary(&self, name: &str) -> Option<PathBuf> {

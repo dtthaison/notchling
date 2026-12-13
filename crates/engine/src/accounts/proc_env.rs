@@ -1,19 +1,69 @@
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
-fn from_entries<'a>(mut entries: impl Iterator<Item = &'a [u8]>, name: &str) -> Option<String> {
-    let prefix = format!("{name}=");
-    entries
-        .find_map(|entry| entry.strip_prefix(prefix.as_bytes()))
-        .map(|value| String::from_utf8_lossy(value).into_owned())
+#[derive(Debug, PartialEq, Eq)]
+pub enum Seen {
+    Value(String),
+    Absent,
+    Unread,
 }
 
-pub fn others(ps: &str, own: u32) -> impl Iterator<Item = u32> + '_ {
-    ps.lines()
-        .filter_map(|line| line.trim().parse().ok())
-        .filter(move |pid| *pid != own)
+pub const PS_ARGS: [&str; 2] = ["-xo", "pid=,command="];
+
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+fn from_entries<'a>(entries: impl Iterator<Item = &'a [u8]>, name: &str) -> Seen {
+    let prefix = format!("{name}=");
+    let mut any = false;
+    for entry in entries {
+        any = true;
+        if let Some(value) = entry.strip_prefix(prefix.as_bytes()) {
+            return Seen::Value(String::from_utf8_lossy(value).into_owned());
+        }
+    }
+    if any {
+        Seen::Absent
+    } else {
+        Seen::Unread
+    }
+}
+
+pub fn maybe_codex(command: &str) -> bool {
+    command.split_whitespace().take(2).any(|word| {
+        let base = word.rsplit('/').next().unwrap_or(word).to_lowercase();
+        base == "node" || base.starts_with("codex")
+    })
+}
+
+pub fn scan(ps: &str, own: u32, mut read: impl FnMut(u32) -> Seen) -> Option<Vec<String>> {
+    let mut values = Vec::new();
+    let mut listed = false;
+    for line in ps.lines() {
+        let line = line.trim();
+        let (pid, command) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let Ok(pid) = pid.parse::<u32>() else {
+            continue;
+        };
+        if pid == own {
+            listed = true;
+            continue;
+        }
+        match read(pid) {
+            Seen::Value(value) => values.push(value),
+            Seen::Absent => {}
+            Seen::Unread if maybe_codex(command) => return None,
+            Seen::Unread => {}
+        }
+    }
+    listed.then_some(values)
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn from_procargs(data: &[u8], name: &str) -> Option<String> {
+fn from_procargs(data: &[u8], name: &str) -> Seen {
+    match after_args(data) {
+        Some(parts) => from_entries(parts.take_while(|part| !part.is_empty()), name),
+        None => Seen::Unread,
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn after_args(data: &[u8]) -> Option<impl Iterator<Item = &[u8]>> {
     let count = i32::from_ne_bytes(data.get(..4)?.try_into().ok()?);
     let count = usize::try_from(count).ok()?;
     let rest = &data[4..];
@@ -23,67 +73,102 @@ fn from_procargs(data: &[u8], name: &str) -> Option<String> {
     for _ in 0..count {
         parts.next()?;
     }
-    from_entries(parts.take_while(|part| !part.is_empty()), name)
+    Some(parts)
+}
+
+pub struct Reader {
+    #[cfg(target_os = "macos")]
+    buffer: Vec<u8>,
+}
+
+impl Default for Reader {
+    fn default() -> Reader {
+        Reader::new()
+    }
 }
 
 #[cfg(target_os = "macos")]
-pub fn values(pids: impl Iterator<Item = u32>, name: &str) -> Vec<String> {
-    let mut most: libc::c_int = 0;
-    let mut size = std::mem::size_of::<libc::c_int>();
-    let mut mib = [libc::CTL_KERN, libc::KERN_ARGMAX];
-    // SAFETY: the name has two entries and the result is a c_int of the size passed.
-    let known = unsafe {
-        libc::sysctl(
-            mib.as_mut_ptr(),
-            2,
-            (&mut most as *mut libc::c_int).cast(),
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        )
-    } == 0;
-    let most = usize::try_from(most)
-        .ok()
-        .filter(|most| known && *most > 0)
-        .unwrap_or(1024 * 1024);
-    let mut buffer = vec![0u8; most];
-    pids.filter_map(|pid| {
-        let pid = libc::c_int::try_from(pid).ok().filter(|pid| *pid > 0)?;
-        let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
-        let mut size = buffer.len();
-        // SAFETY: the name has three entries and the kernel writes at most `size` bytes into `buffer`.
-        let read = unsafe {
+impl Reader {
+    pub fn new() -> Reader {
+        let mut most: libc::c_int = 0;
+        let mut size = std::mem::size_of::<libc::c_int>();
+        let mut mib = [libc::CTL_KERN, libc::KERN_ARGMAX];
+        // SAFETY: the name has two entries and the result is a c_int of the size passed.
+        let known = unsafe {
             libc::sysctl(
                 mib.as_mut_ptr(),
-                3,
-                buffer.as_mut_ptr().cast(),
+                2,
+                (&mut most as *mut libc::c_int).cast(),
                 &mut size,
                 std::ptr::null_mut(),
                 0,
             )
         } == 0;
-        from_procargs(buffer.get(..size).filter(|_| read)?, name)
-    })
-    .collect()
+        let most = usize::try_from(most)
+            .ok()
+            .filter(|most| known && *most > 0)
+            .unwrap_or(1024 * 1024);
+        Reader {
+            buffer: vec![0u8; most],
+        }
+    }
+
+    pub fn read(&mut self, pid: u32, name: &str) -> Seen {
+        let Some(pid) = libc::c_int::try_from(pid).ok().filter(|pid| *pid > 0) else {
+            return Seen::Unread;
+        };
+        let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+        let mut size = self.buffer.len();
+        // SAFETY: the name has three entries and the kernel writes at most `size` bytes into the buffer.
+        let read = unsafe {
+            libc::sysctl(
+                mib.as_mut_ptr(),
+                3,
+                self.buffer.as_mut_ptr().cast(),
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        } == 0;
+        match self.buffer.get(..size).filter(|_| read) {
+            Some(data) => from_procargs(data, name),
+            None => Seen::Unread,
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
-pub fn values(pids: impl Iterator<Item = u32>, name: &str) -> Vec<String> {
-    pids.filter_map(|pid| {
-        let data = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-        from_entries(data.split(|b| *b == 0), name)
-    })
-    .collect()
+impl Reader {
+    pub fn new() -> Reader {
+        Reader {}
+    }
+
+    pub fn read(&mut self, pid: u32, name: &str) -> Seen {
+        match std::fs::read(format!("/proc/{pid}/environ")) {
+            Ok(data) => from_entries(data.split(|b| *b == 0).filter(|e| !e.is_empty()), name),
+            Err(_) => Seen::Unread,
+        }
+    }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub fn values(_pids: impl Iterator<Item = u32>, _name: &str) -> Vec<String> {
-    Vec::new()
+impl Reader {
+    pub fn new() -> Reader {
+        Reader {}
+    }
+
+    pub fn read(&mut self, _pid: u32, _name: &str) -> Seen {
+        Seen::Unread
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn value(text: &str) -> Seen {
+        Seen::Value(text.to_string())
+    }
 
     #[test]
     fn the_variable_is_read_after_the_arguments_and_never_from_them() {
@@ -91,19 +176,92 @@ mod tests {
         data.extend_from_slice(
             b"/bin/codex\0\0\0\0codex\0\0SEAT=/in/args\0PATH=/bin\0SEAT=/the/seat\0\0tail",
         );
-        assert_eq!(from_procargs(&data, "SEAT").as_deref(), Some("/the/seat"));
-        assert_eq!(from_procargs(&data, "PATH").as_deref(), Some("/bin"));
-        assert_eq!(from_procargs(&data, "HOME"), None);
-        assert_eq!(from_procargs(&data[..3], "SEAT"), None);
+        assert_eq!(from_procargs(&data, "SEAT"), value("/the/seat"));
+        assert_eq!(from_procargs(&data, "PATH"), value("/bin"));
+        assert_eq!(from_procargs(&data, "HOME"), Seen::Absent);
+        assert_eq!(from_procargs(&data[..3], "SEAT"), Seen::Unread);
         let mut short = 9i32.to_ne_bytes().to_vec();
         short.extend_from_slice(b"/bin/codex\0codex\0SEAT=/x\0");
-        assert_eq!(from_procargs(&short, "SEAT"), None);
+        assert_eq!(from_procargs(&short, "SEAT"), Seen::Unread);
     }
 
     #[test]
-    fn the_asking_process_is_left_out_of_the_list() {
-        let seen: Vec<u32> = others("    1\n  41\n 7 \nPID\n\n", 41).collect();
-        assert_eq!(seen, [1, 7]);
+    fn a_process_that_shows_no_environment_at_all_is_unread_not_free() {
+        let mut hidden = 2i32.to_ne_bytes().to_vec();
+        hidden.extend_from_slice(b"/bin/sh\0\0\0sh\0/usr/local/bin/codex\0\0\0\0");
+        assert_eq!(from_procargs(&hidden, "SEAT"), Seen::Unread);
+        assert_eq!(from_entries(std::iter::empty(), "SEAT"), Seen::Unread);
+    }
+
+    #[test]
+    fn an_unread_process_that_could_be_codex_leaves_the_answer_unknown() {
+        let ps = "    1 /sbin/launchd\n  41 /opt/notchling daemon\n 7 /usr/local/bin/codex exec x\nPID COMMAND\n\n 9 /bin/zsh -l\n";
+        let read = |pid: u32| match pid {
+            1 => Seen::Unread,
+            7 => value("/seat"),
+            9 => Seen::Absent,
+            other => panic!("{other} is not to be read"),
+        };
+        assert_eq!(scan(ps, 41, read), Some(vec!["/seat".to_string()]));
+        let unread = |_: u32| Seen::Unread;
+        assert_eq!(scan(ps, 41, unread), None, "codex itself can't be read");
+        let with = |line: &str| scan(&format!(" 41 /opt/notchling daemon\n{line}\n"), 41, unread);
+        assert_eq!(
+            with(" 3 /bin/sh /usr/local/bin/codex exec"),
+            None,
+            "a script named codex under a system shell"
+        );
+        assert_eq!(with(" 3 /opt/homebrew/bin/node x.js"), None);
+        assert_eq!(with(" 3 node /lib/codex.js"), None);
+        assert_eq!(
+            with(" 3 /Applications/Codex.app/Contents/MacOS/Codex"),
+            None
+        );
+        assert_eq!(
+            with(" 3 /usr/bin/tail -f /logs/codex.log\n 4 /bin/sleep 5"),
+            Some(vec![]),
+            "an unread process that isn't codex closes nothing"
+        );
+        assert_eq!(scan(" 41 /usr/local/bin/codex\n", 41, unread), Some(vec![]));
+        assert_eq!(
+            scan(" 9 /bin/zsh -l\n", 41, |_| Seen::Absent),
+            None,
+            "a list without the asking process is not the whole list"
+        );
+        assert_eq!(scan("", 41, unread), None);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn the_real_list_shows_the_asking_process_and_its_child() {
+        use crate::accounts::procs::{Procs, SystemProcs};
+        let seat = format!("/nl/listed-{}", std::process::id());
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .env("NL_PROC_ENV_LISTED", &seat)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let procs = SystemProcs {
+            home: std::env::temp_dir(),
+        };
+        let ps = procs.capture("/bin/ps", &PS_ARGS, std::time::Duration::from_secs(10));
+        let mut reader = Reader::new();
+        let pid = child.id();
+        let seen = ps.map(|ps| {
+            scan(&ps, std::process::id(), |other| {
+                if other == pid {
+                    reader.read(other, "NL_PROC_ENV_LISTED")
+                } else {
+                    Seen::Absent
+                }
+            })
+        });
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(seen, Some(Some(vec![seat])));
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -118,13 +276,29 @@ mod tests {
             .stderr(std::process::Stdio::null())
             .spawn()
             .unwrap();
-        let seen = values([child.id(), 0].into_iter(), "NL_PROC_ENV_PROBE");
-        let none = values([child.id()].into_iter(), "NL_PROC_ENV_ABSENT");
-        let own = values([std::process::id()].into_iter(), "PATH");
+        let mut system = std::process::Command::new("/bin/sleep")
+            .arg("20")
+            .env("NL_PROC_ENV_PROBE", &seat)
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut reader = Reader::new();
+        let seen = reader.read(child.id(), "NL_PROC_ENV_PROBE");
+        let none = reader.read(child.id(), "NL_PROC_ENV_ABSENT");
+        let hidden = reader.read(system.id(), "NL_PROC_ENV_PROBE");
+        let own = reader.read(std::process::id(), "PATH");
+        let gone = reader.read(0, "PATH");
         let _ = child.kill();
         let _ = child.wait();
-        assert_eq!(seen, [seat]);
-        assert!(none.is_empty());
-        assert_eq!(own, std::env::var("PATH").into_iter().collect::<Vec<_>>());
+        let _ = system.kill();
+        let _ = system.wait();
+        assert_eq!(seen, value(&seat));
+        assert_eq!(none, Seen::Absent);
+        assert!(
+            hidden == value(&seat) || hidden == Seen::Unread,
+            "a process started with the variable never reads as lacking it: {hidden:?}"
+        );
+        assert_eq!(own, std::env::var("PATH").map_or(Seen::Absent, Seen::Value));
+        assert_eq!(gone, Seen::Unread);
     }
 }
