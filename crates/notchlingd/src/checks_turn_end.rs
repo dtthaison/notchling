@@ -1,9 +1,10 @@
+use crate::checks_gate::saved::Turn;
 use crate::checks_gate::{project_of, GATE_WAIT};
 use crate::checks_ops::ChecksOps;
-use notchling_engine::checks::gate::{Outcome, PassReason, ProjectGate};
-use notchling_engine::checks::saved::{Kind, Sample};
+use notchling_engine::checks::gate::{Outcome, ProjectGate};
+use notchling_engine::checks::saved::Kind;
 use notchling_engine::checks::turn_end::{
-    codex_turn_tokens, feedback_text, last_turn_end, Ended, Mark, TurnTool, TurnWatch,
+    feedback_text, last_turn_end, Ended, Mark, TurnTool, TurnWatch,
 };
 use notchling_engine::checks::warm::WarmWatch;
 use notchling_engine::sessions::Agent;
@@ -26,7 +27,7 @@ pub const TAIL_BYTES: u64 = 262_144;
 const FEEDBACK_ERROR: &str = "feedback is {\"codex\" or \"antigravity\": true or false}";
 
 pub type Feed = Arc<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
-pub type TurnTokens = Arc<dyn Fn(&str) -> Option<u64> + Send + Sync>;
+pub type TurnTokens = Arc<dyn Fn(&str, Kind, i64) -> Option<u64> + Send + Sync>;
 pub type Agents = Arc<dyn Fn() -> Vec<Agent> + Send + Sync>;
 pub type Idle = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
@@ -223,13 +224,17 @@ impl ChecksOps {
         if let Some(why) = begun {
             return Some(self.answer(session, &project, &event, Outcome::Pass(why)));
         }
-        let outcome = match self.gate_outcome(session, &project, &root, &settings, wait) {
+        let turn = if ended.aborted {
+            Turn::Aborted
+        } else if fed {
+            Turn::Retry
+        } else {
+            Turn::Fresh
+        };
+        let outcome = match self.gate_outcome(session, &project, &root, &settings, wait, turn) {
             Ok(outcome) => outcome,
             Err(why) => return Some(json!({"gate": {"verdict": "pass", "why": why.as_str()}})),
         };
-        if fed && outcome == Outcome::Pass(PassReason::Green) {
-            self.record_fix(&project, session);
-        }
         if let Outcome::Block { reason, .. } = &outcome {
             if settings.feedback.contains(&ended.tool) && !ended.aborted {
                 self.send_failure(session, reason);
@@ -269,36 +274,9 @@ impl ChecksOps {
         let wait = self.gate.feed_wait.get().copied().unwrap_or(FEED_WAIT);
         let _ = rx.recv_timeout(wait);
     }
-
-    fn record_fix(&self, project: &str, session: &str) {
-        let (Some(store), Some(tokens)) = (self.gate.saved.as_ref(), self.gate.turn_tokens.get())
-        else {
-            return;
-        };
-        let Some(tokens) = tokens(session) else {
-            return;
-        };
-        let _ = store.record(
-            project,
-            Kind::GateFix,
-            Sample {
-                at_ms: (self.clock)(),
-                tokens,
-            },
-        );
-    }
 }
-
-pub fn codex_tail_tokens(path: &Path) -> Option<u64> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path).ok()?;
-    let size = file.seek(SeekFrom::End(0)).ok()?;
-    file.seek(SeekFrom::Start(size.saturating_sub(TAIL_BYTES)))
-        .ok()?;
-    let mut tail = Vec::new();
-    file.take(TAIL_BYTES).read_to_end(&mut tail).ok()?;
-    codex_turn_tokens(&String::from_utf8_lossy(&tail), size <= TAIL_BYTES)
-}
+#[path = "checks_usage.rs"]
+pub mod usage;
 
 pub fn spawn_watch(checks: Weak<ChecksOps>, agents: Agents, claude: Agents) {
     let warm_checks = checks.clone();

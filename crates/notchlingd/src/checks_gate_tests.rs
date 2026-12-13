@@ -348,7 +348,9 @@ impl Rig {
         let tree = Arc::new(std::sync::Mutex::new("a".to_string()));
         let seen = tree.clone();
         self.checks.link_tree(Arc::new(move |_| {
-            Some(seen.lock().unwrap_or_else(|e| e.into_inner()).clone())
+            Some(crate::checks_gate_run::TreeState::fake(
+                seen.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            ))
         }));
         tree
     }

@@ -67,7 +67,12 @@ fn rig(name: &str, config: &str) -> Rig {
     });
     let tree = Arc::new(Mutex::new(Some("t1".to_string())));
     let t = tree.clone();
-    checks.link_tree(Arc::new(move |_| t.lock().unwrap().clone()));
+    checks.link_tree(Arc::new(move |_| {
+        t.lock()
+            .unwrap()
+            .clone()
+            .map(crate::checks_gate_run::TreeState::fake)
+    }));
     let rollout = dir.join("rollout-c1.jsonl");
     std::fs::write(&rollout, format!("{META}\n")).unwrap();
     Rig {

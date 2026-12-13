@@ -75,13 +75,15 @@ impl Wired {
             })
         }));
         let every = self.every.clone();
-        checks.link_turn_tokens(Arc::new(move |row| {
-            let path = every
-                .agents(now_ms())
-                .into_iter()
-                .find(|a| a.id == row)?
-                .transcript_path?;
-            crate::checks_turn_end::codex_tail_tokens(std::path::Path::new(&path))
+        let acting = self.acting.clone();
+        let agy = layout.antigravity_dir();
+        checks.link_turn_tokens(Arc::new(move |row, kind, since| {
+            let agents = if notchling_engine::checks::turn_end::TurnTool::of(row).is_some() {
+                every.agents(now_ms())
+            } else {
+                acting.agents_now()
+            };
+            crate::checks_turn_end::usage::tokens(&agents, &agy, row, kind, since)
         }));
         let every = Arc::downgrade(&self.every);
         let acting = Arc::downgrade(&self.acting);

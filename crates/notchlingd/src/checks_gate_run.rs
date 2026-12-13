@@ -18,7 +18,26 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 pub const TREE_DEADLINE: Duration = Duration::from_secs(5);
 pub const MAX_RUNS: usize = 64;
 
-pub type Tree = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct TreeState {
+    pub key: String,
+    pub head: String,
+    pub dirty: bool,
+    pub parent: Option<String>,
+    pub committed_ms: i64,
+}
+
+#[cfg(test)]
+impl TreeState {
+    pub fn fake(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            ..Default::default()
+        }
+    }
+}
+
+pub type Tree = Arc<dyn Fn(&Path) -> Option<TreeState> + Send + Sync>;
 pub type GateBoard = Arc<Mutex<HashMap<String, SessionGate>>>;
 pub const MAX_BOARD: usize = 512;
 
@@ -303,12 +322,27 @@ pub fn git_lines(root: &Path, args: &[&str]) -> Option<Vec<String>> {
     )
 }
 
-pub fn git_tree(root: &Path) -> Option<String> {
+pub fn git_tree(root: &Path) -> Option<TreeState> {
     let status = git(
         root,
         &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
     )?;
-    let head = git(root, &["rev-parse", "HEAD"]).unwrap_or_default();
+    let revision = git(
+        root,
+        &["rev-list", "--timestamp", "--parents", "-1", "HEAD"],
+    )
+    .unwrap_or_default();
+    let mut parts = std::str::from_utf8(&revision).ok()?.split_whitespace();
+    let committed_ms = parts
+        .next()
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or_default()
+        .saturating_mul(1000);
+    let head = parts.next().unwrap_or_default().to_owned();
+    let parent = parts
+        .next()
+        .filter(|_| parts.next().is_none())
+        .map(str::to_owned);
     let mut hash = Sha256::new();
     hash.update(&head);
     hash.update(&status);
@@ -329,7 +363,13 @@ pub fn git_tree(root: &Path) -> Option<String> {
         hash.update(nanos.to_le_bytes());
     }
     let digest = hash.finalize();
-    Some(digest[..8].iter().map(|b| format!("{b:02x}")).collect())
+    Some(TreeState {
+        key: digest[..8].iter().map(|b| format!("{b:02x}")).collect(),
+        head,
+        dirty: !status.is_empty(),
+        parent,
+        committed_ms,
+    })
 }
 
 #[cfg(test)]

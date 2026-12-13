@@ -92,7 +92,11 @@ impl ChecksOps {
     }
 
     fn tree_of(&self, root: &Path) -> Option<String> {
-        self.gate.tree.get().and_then(|tree| tree(root))
+        self.gate
+            .tree
+            .get()
+            .and_then(|tree| tree(root))
+            .map(|t| t.key)
     }
 
     fn running_warm(&self, project: &str) -> Option<Option<String>> {

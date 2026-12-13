@@ -19,6 +19,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+#[path = "checks_saved.rs"]
+pub(crate) mod saved;
+use saved::Turn;
+
 pub const GATE_SET: &str = "fast";
 pub const GATE_WAIT: Duration = Duration::from_secs(60);
 pub const MAX_CARDS: usize = 64;
@@ -55,6 +59,7 @@ pub struct Gate {
     pub(crate) fed: Arc<Mutex<std::collections::HashSet<String>>>,
     pub(crate) feeding: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) saved: Option<SavedStore>,
+    blocked: Mutex<std::collections::HashMap<String, (String, i64)>>,
     pub(crate) warm: Option<WarmStore>,
     pub(crate) warm_trees: Mutex<std::collections::HashMap<String, String>>,
 }
@@ -258,7 +263,8 @@ impl ChecksOps {
             }
             return Ok(pass(why));
         }
-        let outcome = match self.gate_outcome(session, &project, &root, &settings, wait) {
+        let turn = if active { Turn::Retry } else { Turn::Fresh };
+        let outcome = match self.gate_outcome(session, &project, &root, &settings, wait, turn) {
             Ok(outcome) => outcome,
             Err(why) => return Ok(pass(why)),
         };
@@ -272,9 +278,11 @@ impl ChecksOps {
         root: &Path,
         settings: &ProjectGate,
         wait: Duration,
+        turn: Turn,
     ) -> Result<Outcome, PassReason> {
         let max = settings.retries();
-        let tree = self.gate.tree.get().and_then(|tree| tree(root));
+        let snapshot = self.gate.tree.get().and_then(|tree| tree(root));
+        let tree = snapshot.as_ref().map(|t| t.key.clone());
         if settings.warm {
             self.warm_stop(session, project, tree.as_deref());
         }
@@ -308,6 +316,14 @@ impl ChecksOps {
                     let outcome = book.record(session, &result, max);
                     drop(book);
                     self.feed_gate(project, session, &result);
+                    self.measure(
+                        project,
+                        session,
+                        turn,
+                        &outcome,
+                        result.verdict,
+                        snapshot.as_ref(),
+                    );
                     let mut book = self.book();
                     if let (Outcome::Pass(PassReason::Green), Some(tree)) =
                         (&outcome, tree.as_deref())
@@ -455,12 +471,12 @@ impl ChecksOps {
         let projects: Vec<Value> = match project_path(args)? {
             Some(root) => {
                 let project = root.display().to_string();
-                vec![self.with_warm(gate_row(&project, &settings.get(&project)))]
+                vec![self.with_stats(gate_row(&project, &settings.get(&project)))]
             }
             None => settings
                 .all()
                 .iter()
-                .map(|(project, gate)| self.with_warm(gate_row(project, gate)))
+                .map(|(project, gate)| self.with_stats(gate_row(project, gate)))
                 .collect(),
         };
         let session = args.get("session").and_then(Value::as_str);
@@ -532,7 +548,7 @@ impl ChecksOps {
         settings
             .put(&project, gate.clone())
             .map_err(ApiError::internal)?;
-        let mut reply = json!({"project": self.with_warm(gate_row(&project, &gate))});
+        let mut reply = json!({"project": self.with_stats(gate_row(&project, &gate))});
         if let Some(slot) = self.slot() {
             reply["slot"] = json!(slot);
         }

@@ -150,7 +150,7 @@ fn claude_gate(name: &str) -> (Arc<ChecksOps>, String, notchling_local_api::Call
 #[test]
 fn a_claude_stop_joins_a_warm_run_and_the_next_stop_gets_its_result() {
     let (checks, project, caller) = claude_gate("joined");
-    checks.link_tree(Arc::new(|_| Some("t1".into())));
+    checks.link_tree(Arc::new(|_| Some(TreeState::fake("t1"))));
     let stop = || {
         checks
             .gate_request(
@@ -173,4 +173,92 @@ fn a_claude_stop_joins_a_warm_run_and_the_next_stop_gets_its_result() {
     let status = checks.gate_status(&json!({"path":project})).unwrap();
     assert_eq!(status["projects"][0]["warm"]["joined"], 1);
     assert_eq!(status["last"][1]["verdict"], "block");
+}
+
+#[test]
+fn only_a_green_claude_retry_after_our_block_records_a_gate_fix() {
+    let (checks, project, caller) = claude_gate("claude-fix");
+    checks.link_tree(Arc::new(|_| Some(TreeState::fake("t1"))));
+    checks.link_turn_tokens(Arc::new(|session, kind, since| {
+        (session == "s1" && kind == notchling_engine::checks::saved::Kind::GateFix && since == 7)
+            .then_some(777)
+    }));
+    let stop = |active: bool, verdict: &str| {
+        let reply = json!({"run":{"result":{
+            "set":"fast","verdict":verdict,"ms":1,"sandboxed":true,"network":false,"steps":[]
+        }}});
+        let run = warm_run(Some(Ok(reply)));
+        lock(&checks.gate.runs.by_project).insert(project.clone(), run);
+        checks.gate_request(&caller, &json!({"waitMs":0,"event":{
+            "hook_event_name":"Stop","session_id":"s1","cwd":project,"stop_hook_active":active
+        }})).unwrap()["gate"]["verdict"].clone()
+    };
+    assert_eq!(stop(true, "pass"), "pass");
+    assert_eq!(stop(false, "fail"), "block");
+    assert_eq!(stop(true, "pass"), "pass");
+    assert_eq!(stop(true, "pass"), "pass");
+    let history = checks.gate.saved.as_ref().unwrap().history(&project);
+    assert_eq!(history.gate_fixes.len(), 1);
+    assert_eq!(history.gate_fixes[0].tokens, 777);
+}
+
+#[test]
+fn a_green_fix_on_a_red_delivery_head_counts_once() {
+    use notchling_engine::delivery::train::history;
+    let (checks, project, caller) = claude_gate("ci-fix");
+    let root = Path::new(&project);
+    assert!(git_in(root, &["init", "-q"]));
+    assert!(git_in(
+        root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/octo/demo.git"
+        ]
+    ));
+    assert!(git_in(
+        root,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "base"
+        ]
+    ));
+    let head = git_lines(root, &["rev-parse", "HEAD"]).unwrap().remove(0);
+    let data = root.join("data");
+    let log = json!({"version":1,"events":[{
+        "at":0,"kind":"ejected","project":"octo/demo","prs":[9],"sha":head,"reason":"failed unit twice"
+    }]});
+    notchling_engine::store::update_doc(&data, history::DOC, |_| Ok(Some(log.to_string())))
+        .unwrap();
+    checks.link_tree(Arc::new(git_tree));
+    checks.link_turn_tokens(Arc::new(|_, _, _| Some(456)));
+    for i in 0..2 {
+        std::fs::write(root.join("fix.rs"), i.to_string()).unwrap();
+        let reply = json!({"run":{"result":{
+            "set":"fast","verdict":"pass","ms":1,"sandboxed":true,"network":false,"steps":[]
+        }}});
+        let mut run = warm_run(Some(Ok(reply)));
+        run.tree = git_tree(root).map(|t| t.key);
+        lock(&checks.gate.runs.by_project).insert(project.clone(), run);
+        let result = checks
+            .gate_request(
+                &caller,
+                &json!({"waitMs":0,"event":{
+                    "hook_event_name":"Stop","session_id":"s1","cwd":project
+                }}),
+            )
+            .unwrap();
+        assert_eq!(result["gate"]["why"], "green");
+    }
+    let history = checks.gate.saved.as_ref().unwrap().history(&project);
+    assert_eq!(history.ci_fixes.len(), 1);
+    assert_eq!(history.ci_fixes[0].tokens, 456);
+    assert!(history.gate_fixes.is_empty());
 }
