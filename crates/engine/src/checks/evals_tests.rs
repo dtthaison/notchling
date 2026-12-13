@@ -273,7 +273,22 @@ fn verdict_thresholds() {
         (Verdict::Unclear, None)
     );
     assert_eq!(decide(&arms(3, 3, 5, other), true), (Verdict::Drop, None));
-    assert_eq!(decide(&arms(2, 4, 5, other), true), (Verdict::Drop, None));
+    assert_eq!(
+        decide(&arms(2, 4, 5, other), true),
+        (Verdict::Harmful, None)
+    );
+    assert_eq!(
+        decide(&arms(4, 5, 5, other), true),
+        (Verdict::Unclear, None)
+    );
+    assert_eq!(
+        decide(&arms(0, 5, 5, other), true),
+        (Verdict::Harmful, None)
+    );
+    assert_eq!(
+        decide(&arms(1, 5, 4, other), true),
+        (Verdict::Unclear, None)
+    );
     assert_eq!(
         decide(&arms(5, 2, 5, print), true),
         (
@@ -453,4 +468,76 @@ fn a_new_run_carries_no_english_model_text_and_the_eval_hash_tracks_changes() {
     let mut other = eval.clone();
     other.task = "Another task.".to_string();
     assert_ne!(one, eval_hash(&other, b"rule one"));
+}
+
+#[test]
+fn rules_under_an_ancestor_dot_claude_folder_count_as_leaks() {
+    let home = temp("fixture-home");
+    let below = home.join("work/trials/run-with-0");
+    std::fs::create_dir_all(&below).unwrap();
+    std::fs::create_dir_all(home.join(".claude/rules")).unwrap();
+    std::fs::write(home.join(".claude/rules/house.md"), "USER RULE").unwrap();
+    let found = ancestor_rules(&below);
+    assert!(found.contains(&home.join(".claude/rules")), "{found:?}");
+    std::fs::remove_dir_all(home.join(".claude/rules")).unwrap();
+    std::fs::write(home.join(".claude/CLAUDE.md"), "USER RULE").unwrap();
+    assert!(ancestor_rules(&below).contains(&home.join(".claude/CLAUDE.md")));
+    std::fs::remove_file(home.join(".claude/CLAUDE.md")).unwrap();
+    assert!(ancestor_rules(&below).is_empty());
+}
+
+#[test]
+fn a_judge_names_another_model_family_and_its_fields_parse() {
+    let eval = parse(
+        "prose",
+        r#"{"task":"Write the README intro.","subject":"a.md","grade":{"set":"fast"},
+            "judge":{"tool":"agy","model":"gemini-4-carbon","prompt":"Plain words.","mood":1}}"#,
+    )
+    .unwrap();
+    let judge = eval.judge.clone().unwrap();
+    assert_eq!(judge.tool, "agy");
+    assert_eq!(judge.model.as_deref(), Some("gemini-4-carbon"));
+    assert!(eval.judged && eval.checked());
+    assert_eq!(eval.unknown, vec!["judge.mood".to_string()]);
+    let plain = parse("p", r#"{"task":"t","subject":"a.md","judge":{}}"#).unwrap();
+    assert_eq!(plain.judge.unwrap().tool, DEFAULT_JUDGE);
+    for bad in [
+        r#"{"task":"t","subject":"a.md","judge":{"tool":"claude"}}"#,
+        r#"{"task":"t","subject":"a.md","judge":{"model":"claude-opus-5-5"}}"#,
+        r#"{"task":"t","subject":"a.md","judge":{"tool":"codex","model":"sonnet"}}"#,
+        r#"{"task":"t","subject":"a.md","judge":"codex"}"#,
+    ] {
+        assert!(parse("p", bad).is_err(), "{bad}");
+    }
+    let brief = judge_brief(&eval);
+    assert!(brief.contains("Write the README intro."));
+    assert!(brief.contains("Plain words."));
+    let args = judge_args(
+        &judge,
+        "gemini-4-carbon",
+        "high",
+        Path::new("/t"),
+        Path::new("/b.md"),
+        "r",
+    );
+    assert_eq!(args[0], "agy");
+    assert!(!args.contains(&"--write".to_string()));
+    assert!(!args.contains(&"--clean".to_string()));
+}
+
+#[test]
+fn a_judge_score_is_read_from_its_last_score_line_and_never_decides() {
+    assert_eq!(score_of("Looks fine.\nScore: 7"), Some(7.0));
+    assert_eq!(score_of("**Score:** 8.5\n"), Some(8.5));
+    assert_eq!(score_of("Score: 3\nmore words\nscore 6/10"), Some(6.0));
+    assert_eq!(score_of("Score: 42"), None);
+    assert_eq!(score_of("no number here"), None);
+    let mut trials = arms(3, 3, 5, &[]);
+    for t in trials.iter_mut() {
+        t.score = Some(if t.arm == Some(Arm::With) { 9.0 } else { 2.0 });
+    }
+    assert_eq!(decide(&trials, true), (Verdict::Drop, None));
+    assert_eq!(tally(&trials, Arm::With).score, Some(9.0));
+    assert_eq!(tally(&trials, Arm::Without).score, Some(2.0));
+    assert_eq!(decide(&trials, false), (Verdict::Unclear, None));
 }
