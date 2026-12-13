@@ -24,6 +24,17 @@ fn search_matches_personal_names_roles_and_ids_without_losing_setup() {
 }
 
 #[test]
+fn a_personal_bot_that_is_not_chosen_shows_it_is_working() {
+    let p = personal(&json!({"bots":[
+        {"bot":"helper","organization":"team","working":true},
+        {"bot":"resting","organization":"team","working":true,"paused":true},
+        {"bot":"idle","organization":"team"}
+    ]}));
+    let inks: Vec<Ink> = entries(None, &p, "team").iter().map(|e| e.ink).collect();
+    assert_eq!(inks, [Ink::Working, Ink::Needs, Ink::Done]);
+}
+
+#[test]
 fn project_bot_keys_survive_reordering_and_search_includes_quiet_projects() {
     let mut board = board(Shown::Busy);
     let p = Personal::default();

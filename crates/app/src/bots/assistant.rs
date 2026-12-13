@@ -16,6 +16,7 @@ pub struct Personal {
     pub bots: Vec<BotRow>,
     pub broken: Vec<Broken>,
     pub problems: Vec<String>,
+    pub working: Vec<PersonalKey>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -424,10 +425,18 @@ pub fn personal(list: &Value) -> Personal {
     if let Some(e) = list.get("reconcileError").and_then(Value::as_str) {
         problems.push(e.to_owned());
     }
+    let working = rows(list, "bots")
+        .filter(|b| b.get("working").and_then(Value::as_bool) == Some(true))
+        .map(|b| PersonalKey {
+            organization: text(b, "organization"),
+            bot: text(b, "bot"),
+        })
+        .collect();
     Personal {
         bots,
         broken,
         problems,
+        working,
     }
 }
 

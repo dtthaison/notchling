@@ -71,7 +71,11 @@ pub fn entries(board: Option<&Board>, personal: &Personal, query: &str) -> Vec<E
             } else {
                 bot.role.clone()
             },
-            ink: status_ink(bot.paused, &[]),
+            ink: if !bot.paused && personal.working.contains(&bot.key()) {
+                Ink::Working
+            } else {
+                status_ink(bot.paused, &[])
+            },
         });
     }
     let Some(board) = board else { return entries };
