@@ -829,24 +829,46 @@ pub mod words {
             UPGRADE_NOT_NOW.get()
         }
 
-        pub const UPGRADE_START: Text = Text(196, 155);
+        pub fn upgrade_pull_body(job: &str, item: &str) -> String {
+            crate::format(Text(196, 155), &[Arg::Str(job), Arg::Str(item)])
+        }
+
+        pub fn upgrade_pull_detail(branch: &str, project: &str, files: &str) -> String {
+            crate::format(Text(196, 156), &[Arg::Str(branch), Arg::Str(project), Arg::Str(files)])
+        }
+
+        pub fn upgrade_pull_name(job: &str) -> String {
+            crate::format(Text(196, 157), &[Arg::Str(job)])
+        }
+
+        pub const UPGRADE_PULL_OPEN: Text = Text(196, 158);
+
+        pub fn upgrade_pull_open() -> &'static str {
+            UPGRADE_PULL_OPEN.get()
+        }
+
+        pub fn upgrade_pull_title(job: &str) -> String {
+            crate::format(Text(196, 159), &[Arg::Str(job)])
+        }
+
+        pub const UPGRADE_START: Text = Text(196, 160);
 
         pub fn upgrade_start() -> &'static str {
             UPGRADE_START.get()
         }
 
         pub fn upgrade_title(job: &str) -> String {
-            crate::format(Text(196, 156), &[Arg::Str(job)])
+            crate::format(Text(196, 161), &[Arg::Str(job)])
         }
 
-        pub const WORKER_SWITCH_GONE: Text = Text(196, 157);
+        pub const WORKER_SWITCH_GONE: Text = Text(196, 162);
 
         pub fn worker_switch_gone() -> &'static str {
             WORKER_SWITCH_GONE.get()
         }
 
         pub fn worker_switch_title(switch: &str, machine: &str) -> String {
-            crate::format(Text(196, 158), &[Arg::Str(switch), Arg::Str(machine)])
+            crate::format(Text(196, 163), &[Arg::Str(switch), Arg::Str(machine)])
         }
     }
 }
@@ -1009,6 +1031,11 @@ pub(super) const MODULE: Module = Module {
         "inbox-upgrade-brief-packages",
         "inbox-upgrade-detail",
         "inbox-upgrade-not-now",
+        "inbox-upgrade-pull-body",
+        "inbox-upgrade-pull-detail",
+        "inbox-upgrade-pull-name",
+        "inbox-upgrade-pull-open",
+        "inbox-upgrade-pull-title",
         "inbox-upgrade-start",
         "inbox-upgrade-title",
         "inbox-worker-switch-gone",
@@ -1171,6 +1198,11 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Packages: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Fills "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(". Size "), Part::Str(2), Part::Lit(". A builder makes the change on its own branch.")]),
             Body::Plain("Not Now"),
+            Body::Parts(&[Part::Lit("Opened by Notchling for the upgrade job "), Part::Str(0), Part::Lit(". Its builder filled the scorecard item "), Part::Str(1), Part::Lit(", and the project's full check set stayed green on the branch.")]),
+            Body::Parts(&[Part::Lit("The project's bot opens a pull request from "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(", changing "), Part::Str(2), Part::Lit(" files. It goes to GitHub and Delivery's merge train.")]),
+            Body::Parts(&[Part::Lit("Checks: "), Part::Str(0)]),
+            Body::Plain("Open"),
+            Body::Parts(&[Part::Lit("Open pull request? · "), Part::Str(0)]),
             Body::Plain("Start"),
             Body::Parts(&[Part::Lit("Start upgrade? · "), Part::Str(0)]),
             Body::Plain("That machine is no longer in the cluster."),

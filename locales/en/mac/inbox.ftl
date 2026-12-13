@@ -208,6 +208,16 @@ inbox-upgrade-detail = Fills { $item } in { $project }. Size { $size }. A builde
 inbox-upgrade-start = Start
 # Button on that card: do not start it now.
 inbox-upgrade-not-now = Not Now
+# Title of an Inbox card: an upgrade job's builder filled its item, and an agent asks to open the pull request. $job is the job id, like rust.cargo-deny.
+inbox-upgrade-pull-title = Open pull request? · { $job }
+# Detail of that card. $files is how many files the branch changes; $branch is the branch name; $project is the project folder.
+inbox-upgrade-pull-detail = The project's bot opens a pull request from { $branch } in { $project }, changing { $files } files. It goes to GitHub and Delivery's merge train.
+# Button on that card: open the pull request.
+inbox-upgrade-pull-open = Open
+# Title of the pull request an upgrade job opens. $job is the job id.
+inbox-upgrade-pull-name = Checks: { $job }
+# Body of the pull request an upgrade job opens. $job is the job id, $item the scorecard item it fills.
+inbox-upgrade-pull-body = Opened by Notchling for the upgrade job { $job }. Its builder filled the scorecard item { $item }, and the project's full check set stayed green on the branch.
 # Heading of the acceptance list in an upgrade job's brief.
 inbox-upgrade-brief-accept = Done when:
 # A line of that list: the project's own full check set passes.

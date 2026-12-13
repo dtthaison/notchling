@@ -289,7 +289,26 @@ pub struct Row {
     pub builder: Option<Builder>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_url: Option<String>,
     pub updated_ms: i64,
+}
+
+pub fn pullable(row: &Row) -> Result<String, String> {
+    if row.state != JobState::Filled {
+        return Err(t::settings::checks_upgrades_not_filled().to_string());
+    }
+    let builder = row
+        .builder
+        .as_ref()
+        .ok_or_else(|| t::settings::checks_upgrades_not_filled().to_string())?;
+    if builder.pull.is_some() {
+        return Err(t::settings::checks_upgrades_pull_open().to_string());
+    }
+    builder
+        .head
+        .clone()
+        .ok_or_else(|| t::settings::checks_upgrades_not_filled().to_string())
 }
 
 pub struct Outcome {
@@ -420,6 +439,7 @@ impl Jobs {
             card: None,
             builder: None,
             error: None,
+            pull_url: None,
             updated_ms: 0,
         });
         change(row)?;
@@ -534,6 +554,28 @@ impl Jobs {
         })
     }
 
+    pub fn opened(
+        &self,
+        project: &str,
+        job: &Job,
+        head: &str,
+        pull: (u64, &str),
+        now_ms: i64,
+    ) -> Result<Row, String> {
+        self.put(project, job, |row| {
+            if pullable(row)? != head {
+                return Err(t::settings::checks_upgrades_taken().to_string());
+            }
+            if let Some(builder) = row.builder.as_mut() {
+                builder.pull = Some(pull.0);
+            }
+            row.pull_url = Some(pull.1.to_string());
+            row.error = None;
+            row.updated_ms = now_ms;
+            Ok(())
+        })
+    }
+
     pub fn expire_asked(&self, now_ms: i64) -> Result<usize, String> {
         let _held = self.guard();
         let mut rows = self.load()?;
@@ -587,9 +629,10 @@ impl Jobs {
             let Some(head) = builder.head.clone() else {
                 continue;
             };
-            let found = members
-                .iter()
-                .find(|(_, h)| h.len() >= 7 && head.starts_with(h.as_str()));
+            let opened = builder.pull;
+            let found = members.iter().find(|(n, h)| {
+                opened == Some(*n) || (h.len() >= 7 && head.starts_with(h.as_str()))
+            });
             if let Some((number, _)) = found {
                 builder.pull = Some(*number);
                 row.state = JobState::Landed;

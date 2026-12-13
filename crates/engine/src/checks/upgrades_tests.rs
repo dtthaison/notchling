@@ -170,6 +170,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
             card: None,
             builder: Some(builder("agent/checks-rust-cargo-deny")),
             error: None,
+            pull_url: None,
             updated_ms: T0,
         };
         settle(

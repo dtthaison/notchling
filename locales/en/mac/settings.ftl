@@ -1745,10 +1745,21 @@ settings-checks-upgrades-no-fit = { $job } does not fit this project.
 settings-checks-upgrades-no-data = Checks has no data folder.
 settings-checks-upgrades-no-builder = No builder on this daemon.
 settings-checks-upgrades-no-delegate = No delegate on this daemon.
-settings-checks-upgrades-answer = The answer is start or not_now.
+settings-checks-upgrades-answer = The answer is start, not_now or open.
 settings-checks-upgrades-needs-job = { $op } needs a job id.
 settings-checks-upgrades-unknown = No upgrade job { $job }.
 settings-checks-upgrades-expired = The card expired.
+settings-checks-upgrades-not-filled = Only an upgrade whose builder filled its item can become a pull request.
+settings-checks-upgrades-pull-open = This upgrade already has a pull request.
+settings-checks-upgrades-no-remote = The project has no GitHub remote, so there is nowhere to open a pull request.
+settings-checks-upgrades-no-pulls = Opening pull requests is not set up on this daemon.
+settings-checks-upgrades-no-changes = The upgrade's branch changes nothing against the main branch.
+# The reply to notchling checks upgrade pr: a card asks the user. $card is the Inbox card's id.
+settings-checks-upgrades-pull-asked = Asked on an Inbox card to open the pull request: { $card }
+# A filled upgrade's line once its pull request is open. $number is the pull request number.
+settings-checks-upgrades-pull = Pull request #{ $number }
+# Button on a filled upgrade job: open its pull request on GitHub through the project's bot.
+settings-checks-upgrades-open-pull = Open Pull Request
 
 # notchling checks upgrade, after a reply: $card is the Inbox card's id.
 settings-checks-upgrades-card = Card: { $card }
