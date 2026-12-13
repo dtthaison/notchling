@@ -1703,10 +1703,17 @@ settings-checks-evals-busy = An eval is already running here.
 settings-checks-evals-run = Run Eval
 
 # The verdict of an eval run.
-settings-checks-evals-keep = Keep: it helps
-settings-checks-evals-drop = Drop: no measurable help
+settings-checks-evals-keep = Earns its place
+settings-checks-evals-drop = No effect
 settings-checks-evals-toolable = A check could do this
-settings-checks-evals-unclear = Unclear: too few clean runs
+settings-checks-evals-unclear = Unclear: too few clean runs, or the arms overlap
+settings-checks-evals-harmful = Harmful: worse with it
+
+# One arm of an eval run in notchling checks eval show. $arm is with or without, $pass and $trials count runs, $tokens is the token count, $secs the seconds.
+settings-checks-evals-arm-line = { $arm }: { $pass }/{ $trials } passed · { NUMBER($tokens) } tokens · { $secs } s
+
+# The judge model's mean score for one arm, out of 10. $score is the number.
+settings-checks-evals-score = judge score { $score }/10
 
 # Shown on an eval graded only by a judge model.
 settings-checks-evals-judged = Judged, not checked

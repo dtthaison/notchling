@@ -289,6 +289,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::CHECKS_NIGHTLY_RUN_NOW, Home::Called),
     (ops::CHECKS_NIGHTLY_WINDOW, Home::Called),
     (ops::CHECKS_EVALS_LIST, Home::Quiet),
+    (ops::CHECKS_EVALS_SHOW, Home::Quiet),
     (ops::CHECKS_EVALS_RUN, Home::Called),
     (ops::CHECKS_UPGRADES_LIST, Home::Quiet),
     (ops::CHECKS_UPGRADES_START, Home::Called),

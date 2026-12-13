@@ -1,5 +1,5 @@
 use crate::acting_ops_tests::FakeRoom;
-use crate::checks_evals::{card_id, print_of, Grader};
+use crate::checks_evals::{card_id, judge_pick, print_of, Grader};
 use crate::checks_ops::ChecksOps;
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
@@ -50,11 +50,12 @@ impl crate::cluster_dispatch_delegate::DelegateRunner for FakeBrain {
         if let Some(hook) = self.on_call.lock().unwrap().as_ref() {
             hook(n);
         }
-        (
-            0,
-            r#"{"tool":"claude","ok":true,"seconds":12,"tokens":1000}"#.to_string(),
-            String::new(),
-        )
+        let out = if args.first().is_some_and(|a| a == "claude") {
+            r#"{"tool":"claude","ok":true,"seconds":12,"tokens":1000}"#
+        } else {
+            r#"{"tool":"agy","ok":true,"seconds":3,"tokens":200,"reply":"Reads well.\nScore: 8"}"#
+        };
+        (0, out.to_string(), String::new())
     }
 }
 
@@ -693,4 +694,76 @@ fn a_store_that_refuses_every_write_leaves_no_card_and_a_restart_fails_the_run()
         .stop_running("restarted")
         .unwrap();
     assert_eq!(run_row(&r, &run)["state"], "failed");
+}
+
+#[test]
+fn a_judge_from_another_family_scores_each_trial_and_show_returns_the_run() {
+    let r = rig("judge", true);
+    let eval = r.dir.join("project/.notchling/evals/prose");
+    std::fs::create_dir_all(&eval).unwrap();
+    std::fs::write(
+        eval.join("eval.json"),
+        format!(r#"{{"task":"Add a parser.","subject":"{SUBJECT}","grade":{{"set":"fast"}},"judge":{{"tool":"agy","prompt":"Plain words."}}}}"#),
+    )
+    .unwrap();
+    let started = r
+        .call(
+            Tier::App,
+            ops::CHECKS_EVALS_RUN,
+            json!({"path": r.project(), "eval": "prose"}),
+        )
+        .unwrap();
+    let run = started["run"]["run"].as_str().unwrap().to_string();
+    r.wait();
+    let seen = r.brain.seen.lock().unwrap().clone();
+    let judges: Vec<&Vec<String>> = seen.iter().filter(|a| a[0] == "agy").collect();
+    assert_eq!(judges.len(), 10);
+    assert_eq!(seen.iter().filter(|a| a[0] == "claude").count(), 10);
+    for args in &judges {
+        assert!(!args.contains(&"--write".to_string()));
+        assert!(args.contains(&"gemini-4-carbon".to_string()));
+    }
+    let shown = r
+        .call(Tier::Agent, ops::CHECKS_EVALS_SHOW, json!({"run": run}))
+        .unwrap();
+    let done = &shown["run"];
+    assert_eq!(done["state"], "done");
+    assert_eq!(done["judgeModel"], "agy gemini-4-carbon");
+    assert_eq!(done["results"]["with"]["score"], 8.0);
+    assert_eq!(done["results"]["without"]["score"], 8.0);
+    assert_eq!(done["results"]["with"]["tokens"], 5_000);
+    assert_eq!(done["cost"]["tokens"], 12_000);
+    assert_eq!(done["verdict"], "toolable");
+    assert_eq!(
+        r.checks.spec(ops::CHECKS_EVALS_SHOW),
+        Some(OpSpec::AGENT_READ)
+    );
+    assert!(r
+        .call(
+            Tier::Agent,
+            ops::CHECKS_EVALS_SHOW,
+            json!({"run": "ev_nope"})
+        )
+        .is_err());
+    assert!(r
+        .call(Tier::Agent, ops::CHECKS_EVALS_SHOW, json!({}))
+        .is_err());
+}
+
+#[test]
+fn a_judge_picked_from_the_agent_family_runs_on_the_tool_default() {
+    let eval = notchling_engine::checks::evals::parse(
+        "p",
+        r#"{"task":"t","subject":"a.md","judge":{"tool":"agy"}}"#,
+    )
+    .unwrap();
+    let picks = vec![(
+        "agy".to_string(),
+        "claude-sonnet-5-5".to_string(),
+        "high".to_string(),
+    )];
+    let (judge, model, effort) = judge_pick(&eval, &picks).unwrap();
+    assert_eq!(judge.tool, "agy");
+    assert_eq!(model, "");
+    assert_eq!(effort, "high");
 }

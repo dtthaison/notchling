@@ -4,9 +4,9 @@ use crate::checks_ops::{project_path, ChecksOps};
 use crate::inbox_ops::Responder;
 use notchling_engine::checks::config::{self, sha256_hex};
 use notchling_engine::checks::evals::{
-    self, ancestor_rules, eval_hash, expected_tokens, grade, lay_fakes, prepare, read_subject,
-    run_id, trial_args, trials_error, valid_trials, Arm, EvalDef, EvalRun, RunState, Store, Trial,
-    Verdict, TOOL,
+    self, ancestor_rules, eval_hash, expected_tokens, grade, judge_args, judge_brief, lay_fakes,
+    prepare, read_subject, run_id, same_family, score_of, trial_args, trials_error, valid_trials,
+    Arm, EvalDef, EvalRun, Judge, RunState, Store, Trial, Verdict, TOOL,
 };
 use notchling_engine::checks::ledger::{guard_rule, tool_code, Example, Hit, Source};
 use notchling_engine::checks::runner::RunResult;
@@ -197,9 +197,66 @@ struct Job {
     runner: Arc<dyn crate::cluster_dispatch_delegate::DelegateRunner>,
     worktrees: Arc<dyn crate::checks_mistakes_build::Worktrees>,
     grader: Arc<dyn Grader>,
+    judge: Option<JudgeRun>,
+}
+
+struct JudgeRun {
+    judge: Judge,
+    model: String,
+    effort: String,
+    brief: PathBuf,
+}
+
+pub const JUDGE_ROLE: &str = "review";
+
+fn judge_pick(eval: &EvalDef, picks: &[Pick]) -> Option<(Judge, String, String)> {
+    let judge = eval.judge.clone()?;
+    let pick = pick_of(picks, Some(&judge.tool)).ok();
+    let model = judge
+        .model
+        .clone()
+        .or_else(|| pick.as_ref().map(|p| p.1.clone()))
+        .filter(|m| !same_family(m))
+        .unwrap_or_default();
+    let effort = judge
+        .effort
+        .clone()
+        .or_else(|| pick.map(|p| p.2))
+        .unwrap_or_default();
+    Some((judge, model, effort))
+}
+
+fn judge_file(data_dir: &Path, run: &EvalRun, eval: &EvalDef) -> Result<PathBuf, String> {
+    let dir = data_dir.join(BRIEFS);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{}-judge.md", run.run));
+    std::fs::write(&path, judge_brief(eval)).map_err(|e| e.to_string())?;
+    Ok(path)
 }
 
 impl Job {
+    fn score(&self, folder: &Path, reason: &str, trial: &mut Trial) {
+        let Some(j) = &self.judge else {
+            return;
+        };
+        let args = judge_args(
+            &j.judge,
+            &j.model,
+            &j.effort,
+            folder,
+            &j.brief,
+            &format!("{reason} judge"),
+        );
+        let (code, out, _) = self.runner.run(&args);
+        let Some(answer) = Answer::parse(&out) else {
+            return;
+        };
+        trial.judge_tokens = answer.tokens;
+        if code == 0 && answer.ok {
+            trial.score = score_of(&answer.reply);
+        }
+    }
+
     fn trial(&self, arm: Arm, n: u32, folder: &Path, branch: &str) -> Result<Trial, String> {
         if let Some(parent) = folder.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -230,6 +287,7 @@ impl Job {
                     Err(e) => trial.error = Some(e.chars().take(300).collect()),
                 }
             }
+            self.score(folder, &reason, &mut trial);
         }
         Ok(trial)
     }
@@ -279,6 +337,18 @@ impl ChecksOps {
         runs.truncate(MAX_LISTED);
         let found = root.as_deref().map(evals::discover).unwrap_or_default();
         Ok(json!({"evals": found, "runs": runs}))
+    }
+
+    pub(crate) fn evals_show(&self, args: &Value) -> Result<Value, ApiError> {
+        let id = args
+            .get("run")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ApiError::bad_request("checks.evals.show takes run: the run's id"))?;
+        let run = self
+            .evals_store()?
+            .get(id)
+            .ok_or_else(|| ApiError::bad_request(format!("no eval run {id}")))?;
+        Ok(json!({"run": run}))
     }
 
     pub(crate) fn evals_run(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -455,7 +525,35 @@ impl ChecksOps {
             .clone();
         let run_name = run.run.clone();
         let effort = launcher.pick(Some(TOOL)).map(|p| p.2).unwrap_or_default();
+        let judge_picks = launcher
+            .picker
+            .get()
+            .map(|p| p.picks(JUDGE_ROLE))
+            .unwrap_or_default();
+        let judge = match judge_pick(&eval, &judge_picks)
+            .and_then(|pick| Some((pick, judge_file(&data_dir, &run, &eval).ok()?)))
+        {
+            Some(((judge, model, effort), brief)) => {
+                let shown = if model.is_empty() {
+                    judge.tool.clone()
+                } else {
+                    format!("{} {model}", judge.tool)
+                };
+                let _ = store.update(run_id, |r| {
+                    r.judge_model = Some(shown.clone());
+                    Ok(())
+                });
+                Some(JudgeRun {
+                    judge,
+                    model,
+                    effort,
+                    brief,
+                })
+            }
+            None => None,
+        };
         let job = Job {
+            judge,
             eval,
             body,
             root,
