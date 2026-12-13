@@ -51,6 +51,13 @@ impl Ran {
         })
     }
 
+    fn stopped() -> Ran {
+        Ran {
+            exit: STOPPED_RUN,
+            ..Ran::default()
+        }
+    }
+
     fn failed(line: String) -> Ran {
         Ran {
             exit: COULD_NOT_RUN,
@@ -115,6 +122,9 @@ pub fn run(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     own_group(&mut command);
+    if !still() {
+        return Ran::stopped();
+    }
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => return Ran::failed(format!("Couldn't run {}: {e}\n", request.argv[0])),
@@ -134,22 +144,25 @@ pub fn run(
         scope.spawn(move || pump(stdout, hide, o));
         scope.spawn(move || pump(stderr, hide, e));
         let exit = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break exit_code(status),
-                Ok(None) => {}
-                Err(_) => break COULD_NOT_RUN,
-            }
             if !still() || started.elapsed() >= limit {
                 end_group(pid);
                 let _ = child.kill();
                 let _ = child.wait();
                 break STOPPED_RUN;
             }
+            match child.try_wait() {
+                Ok(Some(status)) => break exit_code(status),
+                Ok(None) => {}
+                Err(_) => break COULD_NOT_RUN,
+            }
             std::thread::sleep(TICK);
         };
         end_group(pid);
         exit
     });
+    if exit != STOPPED_RUN && !still() {
+        return Ran::stopped();
+    }
     let cut = out.cut || err.cut;
     Ran {
         exit,

@@ -203,6 +203,33 @@ impl VaultStore {
         Ok(self.load(generation)?.remove(&entry.id()))
     }
 
+    pub fn values_if(
+        &self,
+        ids: &[String],
+        still: &dyn Fn(&VaultEntry) -> bool,
+    ) -> Result<Option<Vec<(VaultEntry, Option<VaultValue>)>>, VaultError> {
+        let _held = self.lock();
+        let index = self.index.read()?;
+        let mut picked = Vec::new();
+        for id in ids {
+            match index.iter().find(|e| &e.id() == id) {
+                Some(entry) if still(entry) => picked.push(entry.clone()),
+                _ => return Ok(None),
+            }
+        }
+        let generation = self.generation();
+        let mut values = self.load(generation)?;
+        Ok(Some(
+            picked
+                .into_iter()
+                .map(|entry| {
+                    let value = values.remove(&entry.id());
+                    (entry, value)
+                })
+                .collect(),
+        ))
+    }
+
     pub fn save(
         &self,
         entry: &VaultEntry,

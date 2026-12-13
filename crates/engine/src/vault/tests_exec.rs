@@ -161,3 +161,35 @@ fn the_result_survives_the_wire() {
     };
     assert_eq!(Ran::from_json(&ran.to_json()), Some(ran));
 }
+
+#[test]
+fn nothing_starts_once_the_switch_is_off() {
+    let (env, hide) = secrets();
+    let dir = std::env::temp_dir().join(format!("nl-exec-off-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let marker = dir.join("ran");
+    let line = format!("touch {}", marker.display());
+    let ran = run(&shell(&line), &env, &hide, Duration::from_secs(20), &|| {
+        false
+    });
+    assert_eq!(ran.exit, STOPPED_RUN);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!marker.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_switch_off_as_the_command_ends_is_still_a_stop() {
+    let (env, hide) = secrets();
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let still = || calls.fetch_add(1, Ordering::SeqCst) == 0;
+    let ran = run(
+        &shell("echo \"$DEMO_TOKEN\""),
+        &env,
+        &hide,
+        Duration::from_secs(20),
+        &still,
+    );
+    assert_eq!(ran.exit, STOPPED_RUN);
+}
