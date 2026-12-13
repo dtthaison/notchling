@@ -60,3 +60,36 @@ bots-verify-outcome-no-fit = Does not fit
 bots-verify-outcome-other = Not a bug or feature
 # Outcome of an issue check: the check itself broke.
 bots-verify-outcome-failed = Check failed
+
+## Approval before posting to an issue
+
+# $repo is owner/repository. $number is the issue number.
+bots-verify-post-title = Post this comment on { $repo }#{ $number }?
+# $repo is owner/repository. $number is the issue number.
+bots-verify-close-title = Close { $repo }#{ $number } as not planned?
+# The action that will accompany the comment. $status is the GitHub status name.
+bots-verify-move = Set Status to { $status }
+bots-verify-unchanged = Leave Status unchanged
+bots-verify-unavailable = Status not available here
+bots-verify-send = Send
+bots-verify-close = Close
+bots-verify-edit = Edit
+bots-verify-preview = Preview
+bots-verify-skip = Skip
+bots-verify-evidence = Edit the evidence for this comment
+bots-verify-expired = Skipped
+bots-verify-posted = Posted
+bots-verify-held = Held
+bots-verify-waiting = Waiting for your decision
+# Notification about the project's daily limit. $repo is owner/repository.
+bots-verify-limit = The Verifier reached a limit for { $repo }
+bots-verify-limit-comments = No more comments today.
+bots-verify-limit-status = No more Status changes today.
+bots-verify-limit-cards = Answer a pending card to make room for another.
+bots-verify-limit-rechecks = This issue has reached its recheck limit.
+bots-verify-limit-reproductions = No more reproduction attempts today.
+bots-verify-paused = The Verifier paused after three failed posts for { $repo }.
+bots-verify-check-app = Check the GitHub App before resuming.
+bots-verify-digest = Issue checks for { $repo }
+# A line of the daily digest. $number is an issue number, $outcome and $post are short descriptions.
+bots-verify-digest-line = #{ $number } · { $outcome } · { $post }

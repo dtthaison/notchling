@@ -34,6 +34,7 @@ impl Reproducer for Hold {
         let entered = self.entered.lock().unwrap().clone();
         let Some(entered) = entered else {
             return Ok(Ran {
+                base: None,
                 repro: Repro::NotReproduced {
                     why: "passes".into(),
                 },

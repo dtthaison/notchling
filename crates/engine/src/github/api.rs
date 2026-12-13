@@ -1,4 +1,5 @@
 use super::http::{GraphQl, Request, Response, Transport, DIFF, JSON};
+use super::issues::{self, Comment, IssueStatus};
 use super::model::{CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelinePage};
 use super::types::{Error, Etag, Page, Repo};
 use super::wire;
@@ -33,6 +34,13 @@ pub trait GitHub: Send + Sync {
         etag: Option<&Etag>,
     ) -> Result<Page<Vec<Issue>>, Error>;
     fn closed_issues(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Issue>>, Error>;
+    fn issue_comments(&self, repo: &Repo, number: u64) -> Result<Vec<Comment>, Error>;
+    fn issue_status(
+        &self,
+        repo: &Repo,
+        number: u64,
+        include_statuses: bool,
+    ) -> Result<IssueStatus, Error>;
     fn issue_timeline(
         &self,
         repo: &Repo,
@@ -279,6 +287,49 @@ impl<T: Transport> GitHub for Api<T> {
     ) -> Result<Page<CheckSummary>, Error> {
         valid_sha(sha)?;
         self.checks(Request::new(repo.path(&format!("commits/{sha}/check-runs")), JSON).etag(etag))
+    }
+
+    fn issue_comments(&self, repo: &Repo, number: u64) -> Result<Vec<Comment>, Error> {
+        valid_number(number)?;
+        let mut comments = Vec::new();
+        for page in 1..=MAX_PAGE {
+            let request = Request::new(repo.path(&format!("issues/{number}/comments")), JSON)
+                .query("per_page", PER_PAGE)
+                .query("page", &page.to_string());
+            let Page::Fresh { value, more, .. } =
+                self.fetch(request, |r| issues::comments(&r.body))?
+            else {
+                return Err(Error::Unreadable("issue comments"));
+            };
+            comments.extend(value);
+            if !more {
+                return Ok(comments);
+            }
+        }
+        Err(Error::Unreadable("too many comments"))
+    }
+
+    fn issue_status(
+        &self,
+        repo: &Repo,
+        number: u64,
+        include_statuses: bool,
+    ) -> Result<IssueStatus, Error> {
+        valid_number(number)?;
+        let request = GraphQl {
+            owner: repo.owner().into(),
+            name: repo.name().into(),
+            number,
+            query: if include_statuses {
+                issues::PLANNING_STATUSES
+            } else {
+                issues::ISSUE_STATUS
+            },
+        };
+        let response = self.transport.graphql(&request)?;
+        self.answer(response, |r| issues::status(&r.body))?
+            .fresh()
+            .ok_or(Error::Unreadable("issue status"))
     }
 
     fn issue_timeline(

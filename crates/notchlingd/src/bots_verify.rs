@@ -61,6 +61,7 @@ pub struct ReproRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ran {
+    pub base: Option<String>,
     pub repro: Repro,
     pub on: String,
 }
@@ -124,6 +125,7 @@ impl Reproducer for FakeReproducer {
             .pop_front()
             .unwrap_or(Err(ReproError::Failed))
             .map(|repro| Ran {
+                base: Some("a".repeat(40)),
                 repro,
                 on: MAC.to_string(),
             })
@@ -328,6 +330,7 @@ impl Verifier {
                     .as_str()
                     .to_string(),
             ),
+            posting: Default::default(),
             ran_on: None,
             created_ms: self.now(),
         }
@@ -475,12 +478,14 @@ impl Verifier {
         }
         match self.reproducer.reproduce(&request, cancel) {
             Ok(Ran {
+                base,
                 repro: Repro::Reproduced { test, how },
                 on,
             }) => {
                 let detail = plain(&how, DETAIL_CHARS);
                 let mut row = self.row(target, issue, Class::Bug, Outcome::Reproduced, &detail);
                 row.test = Some(plain(&test, TEST_CHARS));
+                row.posting.base = base;
                 row.ran_on = Some(plain(&on, DETAIL_CHARS));
                 let evidence = Evidence {
                     failed_in_assertion: failed_in_assertion(&how),
@@ -489,6 +494,7 @@ impl Verifier {
                 Self::rated(row, Outcome::Reproduced, &evidence)
             }
             Ok(Ran {
+                base,
                 repro: Repro::NotReproduced { why },
                 on,
             }) => {
@@ -499,6 +505,7 @@ impl Verifier {
                     Outcome::NotReproduced,
                     &plain(&why, DETAIL_CHARS),
                 );
+                row.posting.base = base;
                 row.ran_on = Some(plain(&on, DETAIL_CHARS));
                 row
             }

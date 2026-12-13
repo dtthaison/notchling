@@ -1,0 +1,114 @@
+use super::*;
+
+#[test]
+fn decisions_cover_every_setting_trust_confidence_and_outcome() {
+    for mode in [Post::Ask, Post::Off, Post::Auto] {
+        for trust in [Trust::Collaborator, Trust::Stranger] {
+            for confidence in [Confidence::High, Confidence::Low] {
+                for outcome in Outcome::ALL {
+                    let expected = if mode == Post::Off
+                        || matches!(
+                            outcome,
+                            Outcome::Failed
+                                | Outcome::Other
+                                | Outcome::Unverified
+                                | Outcome::NeedsMaintainer
+                        ) {
+                        Plan::Hold
+                    } else if mode == Post::Auto
+                        && trust == Trust::Collaborator
+                        && confidence == Confidence::High
+                        && matches!(
+                            outcome,
+                            Outcome::Duplicate
+                                | Outcome::Fits
+                                | Outcome::NeedsDetails
+                                | Outcome::Reproduced
+                        )
+                    {
+                        Plan::Auto
+                    } else {
+                        Plan::Card
+                    };
+                    assert_eq!(
+                        plan(mode, trust, confidence, outcome),
+                        expected,
+                        "{mode:?} {trust:?} {confidence:?} {outcome:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn row(outcome: Outcome) -> VerdictRow {
+    VerdictRow {
+        project: "p".into(),
+        repo: "org/repo".into(),
+        number: 45,
+        class: "bug".into(),
+        outcome: outcome.as_str().into(),
+        detail: "Useful @mention https://evil.example #123\u{202e} GH-23.".into(),
+        duplicate_of: Some(7),
+        missing: vec!["steps".into(), "version".into()],
+        test: Some("repro_issue_45".into()),
+        issue_hash: "e".repeat(64),
+        trust: None,
+        confidence: None,
+        ran_on: None,
+        posting: Posting {
+            base: Some("abc12345".repeat(5)),
+            ..Default::default()
+        },
+        created_ms: 0,
+    }
+}
+
+#[test]
+fn only_the_evidence_slot_changes() {
+    let login = "checks[bot]";
+    for (outcome, line) in [
+        (Outcome::Fits, "This fits the project's goals: Useful."),
+        (
+            Outcome::NoFit,
+            "This is outside what the project plans to do.",
+        ),
+        (Outcome::Duplicate, "Looks like a duplicate of #7."),
+        (
+            Outcome::NeedsDetails,
+            "Thanks. To check this we need: steps, version.",
+        ),
+        (
+            Outcome::Reproduced,
+            "Reproduced on `abc1234` with `repro_issue_45`.",
+        ),
+        (
+            Outcome::NotReproduced,
+            "We couldn't reproduce this on `abc1234`. Could you add: steps, version?",
+        ),
+    ] {
+        let d = draft(&row(outcome), login, None).unwrap();
+        assert_eq!(d.body, format!("{line}\n\nChecked by `checks[bot]` for `org` (automated).\n<!-- notchling:verify:45:{}:{} -->","e".repeat(64),outcome.as_str()));
+    }
+    assert!(draft(&row(Outcome::Duplicate), login, Some("45")).is_none());
+    assert!(draft(&row(Outcome::NoFit), login, Some("close")).is_none());
+    let d = draft(
+        &row(Outcome::Fits),
+        login,
+        Some("One\n\n@other #123 www.bad.test"),
+    )
+    .unwrap();
+    assert_eq!(d.slot.as_deref(), Some("One"));
+}
+
+#[test]
+fn reproduction_only_quotes_selected_runner_evidence() {
+    let mut v = row(Outcome::Reproduced);
+    v.detail = serde_json::json!({"failure":"thread 'repro_issue_45' panicked at tests/repro_issue_45.rs:2\nassertion failed: result\nleft: private\nnote: private"}).to_string();
+    let body = draft(&v, "checks[bot]", None).unwrap().body;
+    assert!(body.contains("tests/repro_issue_45.rs:2"));
+    assert!(body.contains("assertion failed: result"));
+    assert!(!body.contains("private"));
+    v.posting.base = None;
+    assert!(draft(&v, "checks[bot]", None).is_none());
+}

@@ -177,6 +177,13 @@ fn owner_of(dir: &Path) -> PathBuf {
 }
 
 impl ReproTrees for GitTrees {
+    fn head(&self, dir: &Path) -> Option<String> {
+        let head = self.runner.run(&call(git(dir, &["rev-parse", "HEAD"])));
+        let sha = head.out.trim();
+        (head.code == 0 && notchling_engine::bots::publish_text::valid_sha(sha))
+            .then(|| sha.to_owned())
+    }
+
     fn make(&self, request: &ReproRequest) -> Result<PathBuf, ReproError> {
         let root = Path::new(&request.root);
         self.swept.call_once(|| self.sweep());

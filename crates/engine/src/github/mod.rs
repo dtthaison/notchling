@@ -5,6 +5,7 @@ pub mod cli;
 pub mod fake;
 pub mod http;
 pub mod installs;
+pub mod issues;
 pub mod manifest;
 pub mod model;
 pub mod needs;

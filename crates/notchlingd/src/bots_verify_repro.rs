@@ -40,6 +40,9 @@ pub fn kept_output(out: &str) -> String {
 }
 
 pub trait ReproTrees: Send + Sync {
+    fn head(&self, _dir: &Path) -> Option<String> {
+        None
+    }
     fn make(&self, request: &ReproRequest) -> Result<PathBuf, ReproError>;
     fn remove(&self, request: &ReproRequest, dir: &Path);
 }
@@ -235,6 +238,7 @@ impl MacReproducer {
         cancel: &CancelToken,
         machine: Option<&str>,
     ) -> Result<Ran, ReproError> {
+        let base = self.trees.head(dir);
         self.writer.write(
             dir,
             &test_name(request.number),
@@ -283,7 +287,7 @@ impl MacReproducer {
             TestRun::Broken | TestRun::TimedOut => return Err(ReproError::Failed),
             TestRun::NoSandbox => return Err(ReproError::Unavailable),
         };
-        Ok(Ran { repro, on })
+        Ok(Ran { repro, on, base })
     }
 }
 
