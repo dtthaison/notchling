@@ -86,7 +86,15 @@ fn an_agent_gets_a_card_and_nothing_changes_until_the_user_says_yes() {
 
 #[test]
 fn an_approved_mark_stays_in_the_agents_organization() {
-    let (r, _) = with_fleet("orgmark", &[("w1", true)]);
+    let (r, fleet) = with_fleet("orgmark", &[("w1", true)]);
+    for member in fleet.status.lock().unwrap()["members"]
+        .as_array_mut()
+        .unwrap()
+    {
+        if member["id"] == "w1" {
+            member["organization"] = json!("acme");
+        }
+    }
     r.c.who.lock().unwrap().organization = Some("acme".into());
     let out = r
         .agent(

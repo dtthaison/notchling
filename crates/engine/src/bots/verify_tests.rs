@@ -4,6 +4,8 @@ fn cand(number: u64, title: &str) -> Candidate {
     Candidate {
         number,
         title: title.into(),
+        at_secs: 0,
+        outside: false,
     }
 }
 
@@ -29,6 +31,7 @@ fn classes_and_outcomes_have_fixed_words_and_parse_back() {
             "not_reproduced",
             "needs_details",
             "unverified",
+            "needs_maintainer",
             "fits",
             "no_fit",
             "other",

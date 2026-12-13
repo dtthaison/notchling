@@ -50,6 +50,8 @@ pub mod title_code;
 pub mod trigger;
 pub mod verdict_state;
 pub mod verify;
+pub mod verify_settings;
+pub mod verify_trust;
 pub mod worktrees;
 pub mod write_fence;
 pub mod zone;
@@ -71,7 +73,11 @@ mod review_tests;
 #[cfg(test)]
 mod spec_tests;
 #[cfg(test)]
+mod verify_settings_tests;
+#[cfg(test)]
 mod verify_tests;
+#[cfg(test)]
+mod verify_trust_tests;
 #[cfg(test)]
 mod zone_tests;
 

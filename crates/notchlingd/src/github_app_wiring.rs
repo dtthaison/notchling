@@ -49,6 +49,17 @@ pub fn app_for(orgs: &Organizations, home: &Path, root: &Path, repo: &str) -> Op
     })
 }
 
+pub fn login_for(orgs: &Organizations, home: &Path, root: &Path) -> Option<String> {
+    let found = org_app(orgs, home, root);
+    if let Some(app) = found.app {
+        return app.login.filter(|l| valid_login(l));
+    }
+    if found.forgotten {
+        return None;
+    }
+    app_login(root).filter(|l| valid_login(l))
+}
+
 pub fn migrate(
     orgs: &Organizations,
     home: &Path,

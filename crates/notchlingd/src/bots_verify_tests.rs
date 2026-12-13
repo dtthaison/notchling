@@ -2,7 +2,7 @@ use super::*;
 use crate::bots_ops::tests::{rig as ops_rig, Rig as OpsRig};
 use crate::bots_review_ports::{FakeDelegate, ReviewError};
 use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::github::{Error, FakeGitHub, Untrusted};
+use notchling_engine::github::{FakeGitHub, Untrusted};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -94,6 +94,7 @@ pub(crate) fn issue(number: u64, title: &str, body: &str) -> Issue {
         is_pull_request: false,
         state: "open".into(),
         author: "someone".into(),
+        association: "MEMBER".into(),
         labels: Vec::new(),
         updated_at: "2026-12-01T10:00:00Z".into(),
         title_hash: "title-hash".into(),
@@ -110,6 +111,7 @@ fn issue_json(number: u64, title: &str, state: &str, updated: &str, pull: bool) 
         "title": title,
         "body": format!("Body of {number}"),
         "updated_at": updated,
+        "author_association": "MEMBER",
         "user": {"login": "someone"},
         "labels": [],
     });
@@ -208,6 +210,9 @@ impl Rig {
             missing: Vec::new(),
             test: None,
             issue_hash: "old".into(),
+            trust: None,
+            confidence: None,
+            ran_on: None,
             created_ms,
         };
         self.ops.store.put_verdict(&row).expect("verdict");
@@ -218,6 +223,8 @@ fn earlier(number: u64, title: &str) -> Candidate {
     Candidate {
         number,
         title: title.into(),
+        at_secs: u64::MAX,
+        outside: false,
     }
 }
 
@@ -688,71 +695,6 @@ fn open_range(r: &Rig, numbers: &[u64]) {
 }
 
 #[test]
-fn the_sweep_checks_only_unseen_issues_three_at_a_time_oldest_first() {
-    let r = rig("verify-sweep");
-    open_range(&r, &[10, 11, 12, 13, 14, 15]);
-    r.put_verdict(10, "fits", NOW_MS - 10);
-    for _ in 0..5 {
-        r.say(OTHER);
-    }
-    r.verifier.sweep(NOW_MS);
-    assert_eq!(r.numbers(), vec![10, 11, 12, 13]);
-    assert_eq!(r.stored(10).map(|v| v.outcome), Some("fits".to_string()));
-    assert_eq!(r.judge.asked().len(), 3);
-
-    r.verifier.sweep(NOW_MS);
-    assert_eq!(r.numbers(), vec![10, 11, 12, 13, 14, 15]);
-    r.verifier.sweep(NOW_MS);
-    assert_eq!(r.judge.asked().len(), 5);
-}
-
-#[test]
-fn the_sweep_retries_only_a_failed_verdict_older_than_an_hour() {
-    let r = rig("verify-retry-old");
-    open_range(&r, &[10, 11, 12]);
-    r.put_verdict(10, "failed", NOW_MS - 2 * HOUR_MS);
-    r.put_verdict(11, "failed", NOW_MS - HOUR_MS / 6);
-    r.put_verdict(12, "unverified", NOW_MS - 9 * HOUR_MS);
-    r.say(OTHER);
-    r.verifier.sweep(NOW_MS);
-    assert_eq!(r.stored(10).map(|v| v.outcome), Some("other".to_string()));
-    assert_eq!(r.stored(11).map(|v| v.outcome), Some("failed".to_string()));
-    assert_eq!(
-        r.stored(12).map(|v| v.outcome),
-        Some("unverified".to_string())
-    );
-    assert_eq!(r.judge.asked().len(), 1);
-}
-
-#[test]
-fn the_sweep_skips_a_project_whose_verifier_is_off() {
-    let r = rig("verify-sweep-off");
-    open_range(&r, &[10]);
-    r.ops
-        .app(
-            ops::BOTS_LEVEL_SET,
-            json!({"level": "off", "project": PROJECT, "bot": "verifier"}),
-        )
-        .expect("level");
-    r.say(OTHER);
-    r.verifier.sweep(NOW_MS);
-    assert!(r.numbers().is_empty());
-    assert!(r.github.transport().requests().is_empty());
-    assert!(r.judge.asked().is_empty());
-}
-
-#[test]
-fn the_sweep_skips_a_paused_project() {
-    let r = rig("verify-sweep-paused");
-    open_range(&r, &[10]);
-    r.ops.store.set_paused(Some(PROJECT), true).expect("pause");
-    r.say(OTHER);
-    r.verifier.sweep(NOW_MS);
-    assert!(r.numbers().is_empty());
-    assert!(r.github.transport().requests().is_empty());
-}
-
-#[test]
 fn a_model_that_is_not_agy_is_never_asked() {
     let r = rig("verify-only-agy");
     let judge = Arc::new(
@@ -773,37 +715,6 @@ fn a_model_that_is_not_agy_is_never_asked() {
 }
 
 #[test]
-fn the_sweep_skips_a_project_with_no_verifier() {
-    let r = rig_with("verify-sweep-none", "review-only", false);
-    open_range(&r, &[10]);
-    r.say(OTHER);
-    r.verifier.sweep(NOW_MS);
-    assert!(r.numbers().is_empty());
-    assert!(r.github.transport().requests().is_empty());
-}
-
-#[test]
-fn the_sweep_skips_a_project_whose_issues_cannot_be_listed() {
-    let r = rig("verify-sweep-down");
-    r.put(10, "Distinct issue 10");
-    r.github.transport().fail(
-        "repos/octo/hello/issues?state=open",
-        Error::Unavailable("no gh"),
-    );
-    r.say(OTHER);
-    r.verifier.sweep(NOW_MS);
-    assert!(r.numbers().is_empty());
-    assert!(r.judge.asked().is_empty());
-}
-
-#[test]
-fn it_sweeps_every_ten_minutes() {
-    let r = rig("verify-every");
-    assert_eq!(r.verifier.every_ms(), 600_000);
-    assert_eq!(PER_SWEEP, 3);
-}
-
-#[test]
 fn one_issue_never_runs_twice_at_once() {
     let r = rig_with("verify-flight", "maintainer", true);
     open_range(&r, &[12]);
@@ -812,7 +723,6 @@ fn one_issue_never_runs_twice_at_once() {
     assert_eq!(r.verifier.start(&target, 12), Ok(()));
     assert_eq!(lock(&r.jobs).len(), 1);
     assert_eq!(r.verifier.start(&target, 12), Err(Refusal::Busy));
-    r.verifier.sweep(NOW_MS);
     assert_eq!(lock(&r.jobs).len(), 1);
     assert!(r.numbers().is_empty());
 
@@ -824,23 +734,6 @@ fn one_issue_never_runs_twice_at_once() {
     assert_eq!(r.verifier.start(&target, 12), Ok(()));
     r.run_jobs();
     assert_eq!(r.judge.asked().len(), 2);
-}
-
-#[test]
-fn a_sweep_job_holds_its_issues_until_it_has_run() {
-    let r = rig_with("verify-flight-sweep", "maintainer", true);
-    open_range(&r, &[12, 13]);
-    r.say(OTHER);
-    r.say(OTHER);
-    r.verifier.sweep(NOW_MS);
-    assert_eq!(lock(&r.jobs).len(), 1);
-    let target = r.target();
-    assert_eq!(r.verifier.start(&target, 12), Err(Refusal::Busy));
-    assert_eq!(r.verifier.start(&target, 13), Err(Refusal::Busy));
-    r.verifier.sweep(NOW_MS);
-    assert_eq!(lock(&r.jobs).len(), 1);
-    r.run_jobs();
-    assert_eq!(r.numbers(), vec![12, 13]);
 }
 
 #[test]
@@ -858,7 +751,7 @@ fn nothing_is_ever_written_to_github() {
     let target = r.target();
     r.verifier.verify_one(&target, 12).expect("row");
     assert_eq!(r.verifier.start(&target, 11), Ok(()));
-    r.verifier.sweep(NOW_MS);
+    assert_eq!(r.verifier.start(&target, 10), Ok(()));
     assert_eq!(r.numbers(), vec![10, 11, 12]);
     let transport = r.github.transport();
     let seen = transport.requests();
@@ -867,4 +760,28 @@ fn nothing_is_ever_written_to_github() {
         .iter()
         .all(|request| request.key().starts_with("repos/octo/hello/issues")));
     assert!(transport.graphql_requests().is_empty());
+}
+
+#[test]
+fn manual_verify_obeys_the_verdict_cap() {
+    let r = rig("verify-cap");
+    let mut settings = r.ops.store.verify_settings(PROJECT).unwrap();
+    settings.caps.insert("verdicts".into(), 0);
+    r.ops.store.put_verify_settings(PROJECT, &settings).unwrap();
+    r.put(9, "Issue");
+    assert!(r.verifier.start(&r.target(), 9).is_err());
+    assert!(r.stored(9).is_none());
+}
+
+#[test]
+fn an_outsiders_title_is_never_put_to_the_duplicate_question() {
+    let r = rig("verify-dup-outside");
+    r.put(12, "Paste crashes on an empty clipboard");
+    let issue = r.verifier.fetch(&r.target(), 12).unwrap();
+    let mut other = earlier(7, "Paste crashes on an empty clipboard");
+    other.outside = true;
+    r.say(BUG);
+    let row = r.verifier.verify_issue(&r.target(), &issue, &[other]);
+    assert_eq!(row.outcome, "duplicate");
+    assert_eq!(r.judge.asked().len(), 1);
 }

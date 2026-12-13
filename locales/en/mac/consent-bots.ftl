@@ -125,6 +125,8 @@ consent-bots-notes = Keep this note for { $bot }'s conversation. It came from a 
 consent-bots-media-remove = Delete this item from { $bot }: { $text }
 # What a request does: an agent asks to pin or unpin an item your personal bot keeps. A pinned item is never cleared out to make room; an unpinned one can be. $bot is the bot's name, $text says pin or unpin and the item's name.
 consent-bots-media-pin = Change what { $bot } keeps: { $text }
+# What a request does: an agent asks to change how the Verifier works in a project: whether it posts on GitHub, where it reproduces bugs, auto-queue, its daily caps and trusted reporters. $project is the project, $text lists each changed setting as name=value.
+consent-bots-verify-settings = Change the Verifier of { $project }: { $text }
 # Inbox title of a request to forget a topic. $who is the agent asking.
 consent-bots-title-forget-about = { $who } asks your bot to forget a topic
 # Inbox title of a request to forget everything. $who is the agent asking.

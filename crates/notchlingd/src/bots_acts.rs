@@ -1,4 +1,5 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
+use crate::bots_verify_repro::remote::project_organization;
 use notchling_engine::bots::issue_policy::Policy;
 use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_engine::bots::templates::{self, GRANT_TTL_MS};
@@ -95,29 +96,59 @@ fn trigger_id(bot: &str, project: &str, recipe: &str, now: i64) -> String {
 }
 
 impl BotsOps {
-    pub(crate) fn stop(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+    pub(crate) fn stop(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let all = args.get("all").and_then(Value::as_bool) == Some(true);
         let project = text_of(args, "project");
-        match (all, project) {
-            (true, None) => {
+        match (all, project, self.organization(caller)) {
+            (true, None, None) => {
                 let count = self.store.set_paused(None, true).map_err(store_error)?;
                 let was_on = self.switch.set(false);
                 Ok(json!({"stopped": count, "switch": "off", "changed": was_on}))
             }
-            (false, Some(project)) => {
-                let count = self
+            (true, None, Some(organization)) => {
+                let mut projects: Vec<String> = self
                     .store
-                    .set_paused(Some(project), true)
-                    .map_err(store_error)?;
-                let cancelled = self
-                    .stopper
-                    .get()
-                    .map(|s| s.stop_project(project))
-                    .unwrap_or(0);
+                    .list_instances(None, None)
+                    .map_err(store_error)?
+                    .into_iter()
+                    .map(|i| i.project)
+                    .collect();
+                projects.sort();
+                projects.dedup();
+                let (mut count, mut cancelled) = (0, 0);
+                for project in projects {
+                    if self.sees(caller, &project)? {
+                        let (paused, ended) = self.stop_one(&project)?;
+                        count += paused;
+                        cancelled += ended;
+                    }
+                }
+                Ok(json!({
+                    "stopped": count,
+                    "organization": organization,
+                    "cancelled": cancelled,
+                }))
+            }
+            (false, Some(project), _) => {
+                self.visible(caller, project)?;
+                let (count, cancelled) = self.stop_one(project)?;
                 Ok(json!({"stopped": count, "project": project, "cancelled": cancelled}))
             }
             _ => Err(bad(STOP_USAGE)),
         }
+    }
+
+    fn stop_one(&self, project: &str) -> Result<(usize, usize), ApiError> {
+        let count = self
+            .store
+            .set_paused(Some(project), true)
+            .map_err(store_error)?;
+        let cancelled = self
+            .stopper
+            .get()
+            .map(|s| s.stop_project(project))
+            .unwrap_or(0);
+        Ok((count, cancelled))
     }
 
     pub(crate) fn install(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -135,6 +166,18 @@ impl BotsOps {
             return Err(bad(&format!("The template has no bot {missing}.")).with_reason("no_bot"));
         }
         let organization = text_of(args, "organization").unwrap_or(PERSONAL_ID);
+        if self
+            .store
+            .list_instances(Some(&project), None)
+            .map_err(store_error)?
+            .iter()
+            .any(|i| i.organization != organization)
+        {
+            return Err(bad(
+                "That repository already belongs to a project in another organization.",
+            )
+            .with_reason("repo_in_other_organization"));
+        }
         let card = text_of(args, "cardId").unwrap_or("app").to_string();
         let now = self.now();
         let pairs = template.instances(&project, organization, &only);
@@ -394,6 +437,22 @@ impl BotsOps {
         )
     }
 
+    fn one_organization(&self, project: &str, repo: &str) -> Result<(), ApiError> {
+        let mine = project_organization(&self.store, project);
+        let others = self.store.projects_for_repo(repo).map_err(store_error)?;
+        if others
+            .iter()
+            .filter(|other| *other != project)
+            .any(|other| project_organization(&self.store, other) != mine)
+        {
+            return Err(bad(
+                "That repository already belongs to a project in another organization.",
+            )
+            .with_reason("repo_in_other_organization"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn mapping_of(
         &self,
         project: &str,
@@ -413,6 +472,7 @@ impl BotsOps {
                 .map(|k| k.repo.clone())
                 .ok_or_else(|| bad("Give the repository too.").with_reason("bad_value"))?,
         };
+        self.one_organization(project, &repo)?;
         let root = match root {
             Some(text) if root_ok(text) => text.to_string(),
             Some(_) => return Err(bad("The folder is an absolute path.").with_reason("bad_value")),
