@@ -35,6 +35,7 @@ struct Fake {
     reports: Mutex<HashMap<String, UsageReport>>,
     switched: Mutex<Vec<String>>,
     fail: Mutex<bool>,
+    refuse: Mutex<Option<String>>,
     synced: Mutex<u32>,
     active: Mutex<Option<String>>,
 }
@@ -57,8 +58,9 @@ impl ProviderSource for Fake {
         *self.synced.lock().unwrap() += 1;
     }
     fn accounts(&self) -> Vec<ProviderAccountInfo> {
-        ["me", "other"]
+        ["me", "other", "third"]
             .iter()
+            .filter(|id| **id != "third" || self.reports.lock().unwrap().contains_key("third"))
             .map(|id| ProviderAccountInfo {
                 id: id.to_string(),
                 email: format!("{id}@x.com"),
@@ -80,7 +82,7 @@ impl ProviderSource for Fake {
         self.reports.lock().unwrap().get(id).cloned()
     }
     fn switch_to(&self, id: &str) -> Result<(), String> {
-        if *self.fail.lock().unwrap() {
+        if *self.fail.lock().unwrap() || self.refuse.lock().unwrap().as_deref() == Some(id) {
             return Err("the provider said no".into());
         }
         self.switched.lock().unwrap().push(id.to_string());
@@ -431,4 +433,24 @@ fn a_delegate_hit_in_notify_mode_does_not_hold_up_the_usage_notice() {
             .any(|s| s.contains("at 96% of its 5-hour limit")),
         "{said:?}"
     );
+}
+
+#[test]
+fn a_refused_switch_falls_to_the_next_account_with_room() {
+    let fake = Fake::new(&[
+        ("me", report(96.0, 10.0, NOW)),
+        ("other", report(5.0, 5.0, NOW)),
+        ("third", report(20.0, 20.0, NOW)),
+    ]);
+    let mut free = codex(fake.clone(), LimitMode::NotifyAndSwitch, true);
+    free.watcher.check(NOW);
+    assert_eq!(*fake.switched.lock().unwrap(), ["other"]);
+    fake.switched.lock().unwrap().clear();
+    *fake.refuse.lock().unwrap() = Some("other".into());
+    let mut r = codex(fake, LimitMode::NotifyAndSwitch, true);
+    r.watcher.check(NOW);
+    assert_eq!(*r.fake.switched.lock().unwrap(), ["third"]);
+    let said_now = said(&r);
+    assert_eq!(said_now.len(), 1, "{said_now:?}");
+    assert!(said_now[0].contains("to third@x.com"), "{}", said_now[0]);
 }

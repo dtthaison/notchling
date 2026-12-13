@@ -1,8 +1,8 @@
 use super::claude::{Announce, Observed};
 use super::delegate_quota::DelegateQuota;
 use super::logic::{
-    announcement, blocked_until, decide_switch, may_switch, watched_windows, Candidate, Mark,
-    SwitchDecision, IN_USE_FRESH_FOR, SWITCH_GAP,
+    announcement, blocked_until, decide_switch, may_switch, pick_target, watched_windows,
+    Candidate, Mark, SwitchDecision, IN_USE_FRESH_FOR, SWITCH_GAP,
 };
 use super::mode::{LimitConfig, LimitMode, WatchedProvider, ANTIGRAVITY, CODEX};
 use super::sources::{ProviderAccountInfo, ProviderSource};
@@ -278,19 +278,35 @@ impl ProviderLimitWatcher {
                 );
                 self.note(text, &why, now);
             }
-            SwitchDecision::SwitchTo(id) => {
-                let Some(to) = accounts.iter().find(|a| a.id == id) else {
-                    return;
-                };
+            SwitchDecision::SwitchTo(mut id) => {
                 let others: Vec<UsageWindow> = windows.iter().map(|(_, w)| *w).collect();
                 let until = blocked_until(None, None, &others, switch_at as f64, now);
                 let extra = recheck && !may_switch(self.last_switch, now);
-                if self.switch(&active, to, group, now) {
-                    self.blocked.insert(active.id.clone(), until);
-                    self.out_on_check = None;
-                    if extra {
-                        self.extra_switches.push(now);
+                let mut refused = self.blocked.clone();
+                let mut failure = None;
+                loop {
+                    let Some(to) = accounts.iter().find(|a| a.id == id) else {
+                        return;
+                    };
+                    match self.switch(&active, to, group, now) {
+                        Ok(()) => {
+                            self.blocked.insert(active.id.clone(), until);
+                            self.out_on_check = None;
+                            if extra {
+                                self.extra_switches.push(now);
+                            }
+                            return;
+                        }
+                        Err(why) => failure = failure.or(Some(why)),
                     }
+                    refused.insert(id, f64::INFINITY);
+                    match pick_target(&candidates, Some(&active.id), now, switch_at, &refused) {
+                        Some(next) => id = next.id.clone(),
+                        None => break,
+                    }
+                }
+                if let Some(why) = failure {
+                    self.say(&why);
                 }
             }
         }
@@ -327,12 +343,11 @@ impl ProviderLimitWatcher {
         to: &ProviderAccountInfo,
         group: Option<&str>,
         now: f64,
-    ) -> bool {
+    ) -> Result<(), String> {
         let known = self.source.usage_report(&to.id);
         let estimate = Candidate::from_report(&to.id, known.as_ref(), group, false).projected;
         if let Err(e) = self.source.switch_to(&to.id) {
-            self.say(&format!("{}couldn't switch accounts: {e}", self.prefix()));
-            return false;
+            return Err(format!("{}couldn't switch accounts: {e}", self.prefix()));
         }
         self.on_estimate = estimate.then(|| (to.id.clone(), now));
         self.last_switch = Some(now);
@@ -352,7 +367,7 @@ impl ProviderLimitWatcher {
             to.email,
             room.round() as i64
         ));
-        true
+        Ok(())
     }
 
     fn note(&mut self, text: Option<String>, reason: &str, now: f64) {
