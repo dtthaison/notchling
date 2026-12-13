@@ -610,3 +610,139 @@ fn a_start_the_store_refuses_after_the_worktree_exists_removes_it() {
     assert!(!added[0].1.exists());
     assert!(r.builder.seen.lock().unwrap().is_empty());
 }
+
+#[derive(Default)]
+struct FakePulls {
+    opened: Mutex<Vec<(String, String, String, usize)>>,
+}
+
+impl crate::checks_upgrades::pull::Pulls for FakePulls {
+    fn changes(
+        &self,
+        _clone: &Path,
+        head: &str,
+    ) -> Result<(String, Vec<notchling_engine::delivery::pull_tree::TreeFile>), String> {
+        assert_eq!(head, HEAD);
+        Ok((
+            BASE_SHA.to_string(),
+            vec![notchling_engine::delivery::pull_tree::TreeFile {
+                path: "deny.toml".into(),
+                mode: "100644".into(),
+                bytes: Some(b"[bans]\n".to_vec()),
+            }],
+        ))
+    }
+
+    fn open(
+        &self,
+        repo: &notchling_engine::github::Repo,
+        pull: &notchling_engine::delivery::pull_tree::TreePull,
+    ) -> Result<notchling_engine::delivery::pull::Opened, notchling_engine::delivery::pull::Failure>
+    {
+        self.opened.lock().unwrap().push((
+            repo.full(),
+            pull.branch.to_string(),
+            pull.parent.to_string(),
+            pull.files.len(),
+        ));
+        Ok(notchling_engine::delivery::pull::Opened {
+            number: 77,
+            url: "https://github.com/o/r/pull/77".into(),
+            branch: pull.branch.to_string(),
+            base: "main".into(),
+            adopt: false,
+        })
+    }
+}
+
+fn filled(name: &str) -> Rig {
+    let r = rig(name, Some(("deny.toml", "[bans]\n")), 0, true);
+    std::fs::write(
+        r.dir.join("project/.git/config"),
+        "[remote \"origin\"]\n\turl = https://github.com/o/r.git\n",
+    )
+    .unwrap();
+    start(&r).unwrap();
+    r.wait();
+    assert_eq!(r.run()["state"], "filled");
+    r
+}
+
+fn pull_args(r: &Rig) -> Value {
+    json!({"path": r.project(), "job": "rust.cargo-deny"})
+}
+
+#[test]
+fn an_agent_asks_for_the_pull_on_a_card_and_open_on_it_opens_it_once() {
+    use crate::checks_upgrades::pull::pull_card_id;
+    let r = filled("pull");
+    assert_eq!(
+        r.checks.spec(ops::CHECKS_UPGRADES_PULL),
+        Some(OpSpec::AGENT_ACTS)
+    );
+    assert!(r.call(ops::CHECKS_UPGRADES_PULL, pull_args(&r)).is_err());
+    let pulls = Arc::new(FakePulls::default());
+    r.checks.link_pulls(pulls.clone());
+    let out = r.call(ops::CHECKS_UPGRADES_PULL, pull_args(&r)).unwrap();
+    let id = pull_card_id(&r.project(), "rust.cargo-deny");
+    assert_eq!(out["card"], id);
+    assert_eq!(out["files"], 1);
+    assert!(pulls.opened.lock().unwrap().is_empty());
+    r.inbox.decide(&id, ActionId::Choice1, "mac").unwrap();
+    assert_eq!(
+        pulls.opened.lock().unwrap().clone(),
+        vec![(
+            "o/r".to_string(),
+            "agent/checks-rust-cargo-deny".to_string(),
+            BASE_SHA.to_string(),
+            1
+        )]
+    );
+    let run = r.run();
+    assert_eq!(run["state"], "filled");
+    assert_eq!(run["builder"]["pull"], 77);
+    assert_eq!(run["pullUrl"], "https://github.com/o/r/pull/77");
+    assert!(r.call(ops::CHECKS_UPGRADES_PULL, pull_args(&r)).is_err());
+    let mut again = pull_args(&r);
+    again["answer"] = json!("open");
+    assert!(r.call(ops::CHECKS_UPGRADES_ANSWER, again).is_err());
+    assert_eq!(pulls.opened.lock().unwrap().len(), 1);
+    note_landed(
+        &r.dir.join("data"),
+        &r.project(),
+        &[(77, "fedcba9876543210".to_string())],
+        T0,
+    );
+    assert_eq!(r.run()["state"], "landed");
+}
+
+#[test]
+fn the_users_open_answer_opens_the_pull_without_a_card() {
+    let r = filled("pull-open");
+    let pulls = Arc::new(FakePulls::default());
+    r.checks.link_pulls(pulls.clone());
+    let mut args = pull_args(&r);
+    args["answer"] = json!("open");
+    let out = r.call(ops::CHECKS_UPGRADES_ANSWER, args).unwrap();
+    assert_eq!(out["upgrade"]["builder"]["pull"], 77);
+    assert_eq!(pulls.opened.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_job_that_did_not_fill_its_item_cannot_become_a_pull() {
+    let r = rig("pull-unfilled", Some(("deny.toml", "[bans]\n")), 0, false);
+    let pulls = Arc::new(FakePulls::default());
+    r.checks.link_pulls(pulls.clone());
+    assert!(r.call(ops::CHECKS_UPGRADES_PULL, pull_args(&r)).is_err());
+    start(&r).unwrap();
+    r.wait();
+    assert_eq!(r.run()["state"], "unfilled");
+    let error = r
+        .call(ops::CHECKS_UPGRADES_PULL, pull_args(&r))
+        .unwrap_err();
+    assert_eq!(
+        error.message,
+        notchling_locale::settings::checks_upgrades_not_filled()
+    );
+    assert!(pulls.opened.lock().unwrap().is_empty());
+}

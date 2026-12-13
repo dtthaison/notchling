@@ -5,6 +5,7 @@ use crate::switches::SwitchFlag;
 use notchling_engine::bots::publish::Failure as KeyFailure;
 use notchling_engine::delivery::edit::Edit;
 use notchling_engine::delivery::pull::{self, Failure, Opened, Rest, Target};
+use notchling_engine::delivery::pull_tree::{self, TreePull};
 use notchling_engine::github::write::{AppClient, Token};
 use notchling_engine::github::{Error, Repo};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
@@ -28,6 +29,10 @@ pub trait Proposer: Send + Sync {
     fn open(&self, project: Option<&str>, repo: &Repo, edit: &Edit) -> Result<Opened, Failure>;
 
     fn open_file(&self, _: Option<&str>, _: &Repo, _: &FilePull) -> Result<Opened, Failure> {
+        Err(Failure::Github("not_set_up"))
+    }
+
+    fn open_tree(&self, _: Option<&str>, _: &Repo, _: &TreePull) -> Result<Opened, Failure> {
         Err(Failure::Github("not_set_up"))
     }
 }
@@ -145,6 +150,15 @@ impl Proposer for BotProposer {
         self.with_call(project, repo, |rest| {
             pull::open_to(rest, repo, &target, &file.content)
         })
+    }
+
+    fn open_tree(
+        &self,
+        project: Option<&str>,
+        repo: &Repo,
+        tree: &TreePull,
+    ) -> Result<Opened, Failure> {
+        self.with_call(project, repo, |rest| pull_tree::open_tree(rest, repo, tree))
     }
 }
 

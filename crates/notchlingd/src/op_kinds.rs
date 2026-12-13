@@ -293,6 +293,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::CHECKS_UPGRADES_LIST, Home::Quiet),
     (ops::CHECKS_UPGRADES_START, Home::Called),
     (ops::CHECKS_UPGRADES_ANSWER, Home::Called),
+    (ops::CHECKS_UPGRADES_PULL, Home::Called),
     (ops::CHECKS_APPROVAL_REQUEST, Home::Kind("agent.consent")),
     (ops::FILE_EDIT_REQUEST, Home::Kind("agent.consent")),
     (ops::FILE_EDIT_DONE, Home::Called),

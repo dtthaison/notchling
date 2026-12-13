@@ -370,6 +370,24 @@ fn bot_proposer(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dy
     ))
 }
 
+pub(crate) fn pull_maker(
+    wired: &Wired,
+    layout: &Layout,
+) -> crate::checks_upgrades::pull::MakeProposer {
+    let vault = wired.vault.clone();
+    let switches = [wired.switches.bots.clone(), wired.switches.vault.clone()];
+    let layout = layout.clone();
+    Arc::new(move || {
+        let store = Arc::new(BotStore::open(&layout.data_dir).ok()?);
+        let proposer: Arc<dyn Proposer> = Arc::new(BotProposer::new(
+            AppClient::new(Arc::new(Https)),
+            Arc::new(VaultKeys::new(vault.clone(), app_ids(&store, &layout))),
+            switches.clone(),
+        ));
+        Some((proposer, bot_project_repos(&store)))
+    })
+}
+
 fn real_publish(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Option<Arc<RealPublish>> {
     let root = layout.data_dir.join("bots").join("publish");
     std::fs::create_dir_all(&root).ok()?;
