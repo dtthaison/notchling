@@ -36,6 +36,7 @@ fn spec(args: &[&str]) -> TurnSpec {
         env: Vec::new(),
         own_group: false,
         stdin: None,
+        keep_fd: None,
     }
 }
 

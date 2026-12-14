@@ -46,6 +46,7 @@ fn a_codex_turn_in_a_deleted_folder_says_the_folder_is_gone() {
         env: Vec::new(),
         own_group: false,
         stdin: None,
+        keep_fd: None,
     };
     let error = CodexSpawner
         .spawn(&spec)

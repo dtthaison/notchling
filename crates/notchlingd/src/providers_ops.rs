@@ -115,6 +115,7 @@ impl Drop for Slot {
 }
 
 pub struct ProvidersOps {
+    limits: std::sync::OnceLock<std::sync::Weak<crate::limits_ops::LimitsOps>>,
     sh: Arc<Shared>,
 }
 
@@ -146,7 +147,14 @@ impl ProvidersOps {
                 sh.wake_all();
             }
         });
-        ProvidersOps { sh }
+        ProvidersOps {
+            sh,
+            limits: Default::default(),
+        }
+    }
+
+    pub(crate) fn attach_limits(&self, limits: &Arc<crate::limits_ops::LimitsOps>) {
+        let _ = self.limits.set(Arc::downgrade(limits));
     }
 
     pub fn set_reply_wait(&self, wait: Duration) {
@@ -424,9 +432,37 @@ impl ProvidersOps {
         };
         let mut reports = serde_json::Map::new();
         let mut standing = serde_json::Map::new();
+        use notchling_engine::delegate::options::Tool;
+        use notchling_engine::providers::ProviderId;
+        let tool = match p.id().as_str() {
+            ProviderId::CODEX => Some(Tool::Codex),
+            ProviderId::ANTIGRAVITY => Some(Tool::Agy),
+            _ => None,
+        };
+        let (now, hits) = tool
+            .and_then(|tool| {
+                self.limits
+                    .get()?
+                    .upgrade()
+                    .map(|limits| limits.display_hits(tool))
+            })
+            .unwrap_or_default();
         for account in p.state().accounts {
-            if let Some(report) = p.usage_report(&account.id) {
-                reports.insert(account.id.clone(), report.to_json());
+            let mut report = p
+                .usage_report(&account.id)
+                .as_ref()
+                .map(crate::limits_sources::report_of);
+            if let Some(tool) = tool {
+                notchling_engine::limits::delegate_quota::show_hits(
+                    &mut report,
+                    &hits,
+                    &account.id,
+                    tool,
+                    now,
+                );
+            }
+            if let Some(report) = report {
+                reports.insert(account.id.clone(), json!(report));
             }
             if let Some(s) = p.standing(&account.id).filter(|s| !s.is_empty()) {
                 standing.insert(account.id, s.to_json());

@@ -165,3 +165,100 @@ fn the_own_services_are_the_stores_saved_copies() {
     assert!(!is_own(crate::accounts::antigravity::store::LIVE_SERVICE));
     assert!(!is_own(crate::vault::store::SERVICE));
 }
+
+#[test]
+fn a_failed_codex_rotation_leaves_the_previous_parts_readable() {
+    struct Interrupted(FakeKeychain);
+    impl Items for Interrupted {
+        fn get(&self, service: &str, name: &str) -> Result<Option<String>, KeychainError> {
+            Plain(&self.0).get(service, name)
+        }
+
+        fn put(&self, service: &str, name: &str, value: &str) -> Result<(), KeychainError> {
+            if name == "login" {
+                return Err(KeychainError::NotStored);
+            }
+            Plain(&self.0).put(service, name, value)
+        }
+
+        fn remove(&self, service: &str, name: &str) -> Result<bool, KeychainError> {
+            Plain(&self.0).remove(service, name)
+        }
+    }
+
+    let items = Interrupted(FakeKeychain::new());
+    let first = fake_value(5000);
+    let next = format!("other-{first}");
+    for (old, new) in [(&first, &next), (&next, &first)] {
+        rotate_codex(&Plain(&items.0), "login", old).unwrap();
+        assert!(rotate_codex(&items, "login", new).is_err());
+        assert!(read(&items, CODEX, "login").unwrap().as_ref() == Some(old));
+        let stored = (0..2 * MAX_PARTS)
+            .filter(|i| {
+                matches!(
+                    Plain(&items.0).get(CODEX, &part_name("login", *i)),
+                    Ok(Some(_))
+                )
+            })
+            .count();
+        assert_eq!(stored, old.len().div_ceil(PART_BYTES));
+    }
+}
+
+#[test]
+fn a_header_that_landed_with_an_error_keeps_the_parts_it_names() {
+    struct Landed(
+        FakeKeychain,
+        std::sync::atomic::AtomicBool,
+        std::sync::atomic::AtomicBool,
+    );
+    impl Items for Landed {
+        fn get(&self, service: &str, name: &str) -> Result<Option<String>, KeychainError> {
+            if name == "login" && self.1.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(KeychainError::Run("locked".into()));
+            }
+            Plain(&self.0).get(service, name)
+        }
+
+        fn put(&self, service: &str, name: &str, value: &str) -> Result<(), KeychainError> {
+            Plain(&self.0).put(service, name, value)?;
+            if name == "login" {
+                if self.2.load(std::sync::atomic::Ordering::SeqCst) {
+                    self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                return Err(KeychainError::Run("timed out".into()));
+            }
+            Ok(())
+        }
+
+        fn remove(&self, service: &str, name: &str) -> Result<bool, KeychainError> {
+            Plain(&self.0).remove(service, name)
+        }
+    }
+
+    let items = Landed(FakeKeychain::new(), false.into(), false.into());
+    let first = fake_value(5000);
+    let next = format!("other-{first}");
+    rotate_codex(&Plain(&items.0), "login", &first).unwrap();
+    for new in [&next, &first] {
+        assert_eq!(rotate_codex(&items, "login", new), Ok(()));
+        assert!(read(&items, CODEX, "login").unwrap().as_ref() == Some(new));
+        let stored = (0..2 * MAX_PARTS)
+            .filter(|i| {
+                matches!(
+                    Plain(&items.0).get(CODEX, &part_name("login", *i)),
+                    Ok(Some(_))
+                )
+            })
+            .count();
+        assert_eq!(stored, new.len().div_ceil(PART_BYTES));
+    }
+    items.2.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(rotate_codex(&items, "login", &next).is_err());
+    assert!(items.1.load(std::sync::atomic::Ordering::SeqCst));
+    items.1.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        read(&items, CODEX, "login").unwrap().as_ref() == Some(&next),
+        "the header landed and could not be read back: its parts stay"
+    );
+}

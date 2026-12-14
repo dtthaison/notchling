@@ -1,7 +1,7 @@
 use super::login::{self, EMAIL_ID_PREFIX};
 use super::quota;
 use crate::accounts::book::{self, Saved};
-use crate::accounts::chunked::{self, Plain};
+use crate::accounts::chunked::{self, Checked, Plain};
 use crate::accounts::generic_password::{plan_write, Keychain, KeychainError};
 use crate::accounts::procs::{Apps, Procs};
 use crate::delegate::quota::{self as delegate_quota, Quota};
@@ -251,20 +251,30 @@ impl AntigravityStore {
         }
     }
 
+    fn read_token_file(&self) -> Result<Option<String>, KeychainError> {
+        match std::fs::read(&self.paths.token_file) {
+            Ok(data) if data.is_empty() => Ok(None),
+            Ok(data) => String::from_utf8(data)
+                .map(Some)
+                .map_err(|_| KeychainError::Damaged),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(KeychainError::Run(e.to_string())),
+        }
+    }
+
+    pub(super) fn read_login_checked(&self) -> Result<Option<String>, KeychainError> {
+        match self.deps.keychain.read_checked(LIVE_SERVICE, LIVE_ACCOUNT) {
+            Ok(Some(raw)) => match login::decode_keyring(&raw) {
+                Some(json) => Ok(Some(json)),
+                None => self.read_token_file(),
+            },
+            Ok(None) => self.read_token_file(),
+            Err(e) => Err(e),
+        }
+    }
+
     fn read_login(&self) -> Option<String> {
-        if let Some(json) = self
-            .deps
-            .keychain
-            .read(LIVE_SERVICE, LIVE_ACCOUNT)
-            .and_then(|v| login::decode_keyring(&v))
-        {
-            return Some(json);
-        }
-        let data = std::fs::read(&self.paths.token_file).ok()?;
-        if data.is_empty() {
-            return None;
-        }
-        String::from_utf8(data).ok()
+        self.read_login_checked().ok().flatten()
     }
 
     fn write_login(&self, login: &str) -> Result<(), AccountError> {
@@ -318,13 +328,15 @@ impl AntigravityStore {
         }
     }
 
-    fn capture(&self) -> Option<String> {
-        let Some(login) = self.read_login() else {
+    pub(super) fn capture_checked(&self) -> Result<Option<String>, KeychainError> {
+        let Some(login) = self.read_login_checked()? else {
             let now = (self.deps.clock)();
             lock(&self.inner).set_active(None, now);
-            return None;
+            return Ok(None);
         };
-        let account = self.resolve(&login)?;
+        let Some(account) = self.resolve(&login) else {
+            return Ok(None);
+        };
         let unchanged = lock(&self.inner).last_saved.as_deref() == Some(login.as_str());
         let saved = unchanged || self.save_copy(&account.id, &login).is_ok();
         let mut inner = lock(&self.inner);
@@ -332,11 +344,18 @@ impl AntigravityStore {
             self.record(&mut inner, &account, login);
         }
         inner.set_active(Some(account.id.clone()), (self.deps.clock)());
-        Some(account.id)
+        Ok(Some(account.id))
+    }
+
+    fn capture(&self) -> Option<String> {
+        match self.capture_checked() {
+            Ok(active) => active,
+            Err(_) => lock(&self.inner).active.clone(),
+        }
     }
 
     fn saved_copy(&self, id: &str) -> Result<Option<String>, KeychainError> {
-        chunked::read(&Plain(self.deps.keychain.as_ref()), SERVICE, id)
+        chunked::read(&Checked(self.deps.keychain.as_ref()), SERVICE, id)
     }
 
     fn save_copy(&self, id: &str, login: &str) -> Result<(), KeychainError> {
@@ -344,8 +363,10 @@ impl AntigravityStore {
     }
 
     fn live_is_saved(&self, active: Option<&str>, refusal: &str) -> Result<(), AccountError> {
-        let Some(current) = self.read_login() else {
-            return Ok(());
+        let current = match self.read_login_checked() {
+            Ok(Some(current)) => current,
+            Ok(None) => return Ok(()),
+            Err(_) => return Err(AccountError::new(refusal)),
         };
         match active.map(|id| self.saved_copy(id)) {
             Some(Ok(Some(saved))) if saved == current => Ok(()),
@@ -518,7 +539,7 @@ impl AntigravityStore {
             return Ok(());
         }
         if lock(&self.inner).delegated.contains_key(id) {
-            return Err(AccountError::new(
+            return Err(AccountError::busy(
                 "A delegated job runs on this Antigravity account, so it wasn't switched to.",
             ));
         }
@@ -662,7 +683,7 @@ impl AccountProvider for AntigravityStore {
         let Some(Some(previous)) = self.end_add() else {
             return;
         };
-        if self.read_login().is_some() {
+        if !matches!(self.read_login_checked(), Ok(None)) {
             return;
         }
         lock(&self.inner).busy = true;

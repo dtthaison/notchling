@@ -312,12 +312,31 @@ impl LimitsOps {
         self.delegate_quota.hits(tool, now)
     }
 
+    pub(crate) fn display_hits(
+        &self,
+        tool: Tool,
+    ) -> (f64, Vec<notchling_engine::limits::delegate_quota::Entry>) {
+        let now = (self.now)();
+        (now, self.delegate_hits(tool, now))
+    }
+
     pub(crate) fn delegate_reports(
         &self,
         tool: Tool,
         scope: Option<&str>,
     ) -> Vec<crate::delegate_quota_ops::AccountReport> {
-        self.delegate_quota.reports(tool, &self.config, scope)
+        let mut reports = self.delegate_quota.reports(tool, &self.config, scope);
+        let (now, hits) = self.display_hits(tool);
+        for row in &mut reports {
+            notchling_engine::limits::delegate_quota::show_hits(
+                &mut row.report,
+                &hits,
+                &row.id,
+                tool,
+                now,
+            );
+        }
+        reports
     }
 
     pub(crate) fn delegate_active(&self, tool: Tool) -> Option<String> {
@@ -370,6 +389,13 @@ impl LimitsOps {
             source,
             watcher: Box::new(watcher),
         });
+    }
+
+    pub(crate) fn set_codex_store(
+        &self,
+        store: Arc<notchling_engine::accounts::codex::CodexStore>,
+    ) {
+        let _ = self.delegate_quota.codex_store.set(store);
     }
 
     pub fn set_codex(
