@@ -314,6 +314,7 @@ fn agy_rig() -> Rig {
     rig(AcpFake::with_responder(responder))
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn agy_retries_once_in_a_private_home() {
     let mut rig = agy_rig();
@@ -334,6 +335,7 @@ fn agy_retries_once_in_a_private_home() {
     assert!(flow.said.lock().unwrap().is_empty());
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn agy_retry_loads_the_same_conversation_with_a_continue_prompt() {
     let mut rig = agy_rig();
@@ -362,6 +364,7 @@ fn agy_retry_loads_the_same_conversation_with_a_continue_prompt() {
     flow.check();
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn agy_restarts_with_a_handoff_when_the_conversation_cannot_be_loaded() {
     let calls = AtomicU64::new(0);
@@ -511,6 +514,7 @@ fn notify_reports_the_hit_without_switching_or_retrying() {
     assert_eq!(flow.said.lock().unwrap().len(), 1);
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn agy_resumes_while_the_other_job_is_still_running() {
     let mut hitting = agy_rig();

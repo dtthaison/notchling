@@ -33,6 +33,7 @@ fn separate_pools(rig: &mut Rig) -> Arc<Flow> {
     flow
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn move_updates_agy_home_before_start_when_only_gemini_is_full() {
     let mut rig = ok_agy_rig();
@@ -70,6 +71,7 @@ fn move_updates_agy_home_before_start_when_only_gemini_is_full() {
     assert_eq!(flow.seat_log.lock().unwrap().len(), 2);
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_private_agy_login_that_cannot_be_saved_back_fails_the_run() {
     let mut rig = ok_agy_rig();

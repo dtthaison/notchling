@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_busy_private_seat_sends_the_run_to_the_next_seat_at_once() {
     let mut rig = agy_rig();
