@@ -125,6 +125,15 @@ pub(super) fn watch(
 }
 
 pub fn run(options: &Options, deps: &Deps) -> Outcome {
+    run_in(options, deps, None)
+}
+
+pub(super) fn run_in(
+    options: &Options,
+    deps: &Deps,
+    private: Option<(&std::path::Path, &std::fs::File)>,
+) -> Outcome {
+    let (private, seat) = (private.map(|p| p.0), private.map(|p| p.1));
     let started = Instant::now();
     let since = SystemTime::now();
     let mut o = Outcome::new(Tool::Codex);
@@ -170,7 +179,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     } else {
         READ_ONLY
     };
-    let spec = TurnSpec {
+    let mut spec = TurnSpec {
         program: codex.clone(),
         args: arguments(
             &options.prompt,
@@ -192,7 +201,27 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         ],
         own_group: false,
         stdin: None,
+        keep_fd: None,
     };
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        spec.keep_fd = seat.map(|seat| seat.as_raw_fd());
+    }
+    #[cfg(not(unix))]
+    let _ = seat;
+    let home = private.unwrap_or(&deps.codex_home);
+    spec.env.push((
+        "CODEX_HOME".into(),
+        Some(home.to_string_lossy().into_owned()),
+    ));
+    if private.is_some() {
+        let index = if options.session.is_some() { 2 } else { 1 };
+        spec.args.splice(
+            index..index,
+            ["-c".into(), r#"cli_auth_credentials_store="file""#.into()],
+        );
+    }
     let process = match deps.codex.spawn(&spec) {
         Ok(p) => p,
         Err(e) => {
@@ -200,6 +229,11 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
             return o;
         }
     };
+    let noted = private.zip(process.pid()).is_some_and(|(dir, pid)| {
+        crate::tools::codex::process::start_of(pid).is_some_and(|start| {
+            crate::accounts::codex::store::delegate::note_child(dir, pid, start)
+        })
+    });
 
     let timed_out = Arc::new(AtomicBool::new(false));
     let (finished_tx, finished_rx) = channel::<()>();
@@ -232,6 +266,9 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     };
     drop(finished_tx);
     let _ = watcher.join();
+    if let Some(dir) = private.filter(|_| noted) {
+        let _ = std::fs::remove_file(dir.join(crate::accounts::codex::store::delegate::SEAT_PID));
+    }
 
     o.session = seen.session;
     o.reply = seen.reply;
@@ -257,10 +294,15 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         );
     }
     if let Some(session) = &o.session {
-        o.media = media::session_media(&deps.codex_media_root, session, since)
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect();
+        let root = private.map(|dir| dir.join("generated_images"));
+        o.media = media::session_media(
+            root.as_ref().unwrap_or(&deps.codex_media_root),
+            session,
+            since,
+        )
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
     }
     o.seconds = started.elapsed().as_secs_f64();
     o.wrapped_up = handoff::wrapped_up(&o, options.timeout);

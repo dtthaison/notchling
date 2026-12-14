@@ -92,6 +92,18 @@ pub trait ProviderSource: Send + Sync {
         false
     }
     fn switch_to(&self, id: &str) -> Result<(), String>;
+    fn switch_checked(&self, id: &str) -> Result<(), SwitchRefusal> {
+        self.switch_to(id).map_err(|message| SwitchRefusal {
+            message,
+            busy: false,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwitchRefusal {
+    pub message: String,
+    pub busy: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

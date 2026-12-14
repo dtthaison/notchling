@@ -152,17 +152,8 @@ impl ScopedHome {
             ("HOME".to_string(), path("home")),
             ("TMPDIR".to_string(), path("tmp")),
             ("PWD".to_string(), path("work")),
-            ("SSH_TTY".to_string(), "notchling-refresh".to_string()),
-            ("BROWSER".to_string(), path("bin/open")),
-            (
-                "AGY_CLI_DISABLE_AUTO_UPDATE".to_string(),
-                "true".to_string(),
-            ),
-            (
-                "ANTIGRAVITY_DISABLE_EMBEDDED_RIPGREP".to_string(),
-                "true".to_string(),
-            ),
         ];
+        env.extend(delegate_env(root));
         for name in PASSED_ON {
             if let Some(value) = inherited(name).filter(|v| !v.is_empty()) {
                 env.push((name.to_string(), value));
@@ -218,6 +209,22 @@ pub struct Proc {
     pub pid: u32,
     pub start: Option<u64>,
     pub group: bool,
+}
+
+pub fn delegate_env(root: &Path) -> Vec<(String, String)> {
+    let path = |p: &str| root.join(p).to_string_lossy().into_owned();
+    vec![
+        ("SSH_TTY".to_string(), "notchling-refresh".to_string()),
+        ("BROWSER".to_string(), path("bin/open")),
+        (
+            "AGY_CLI_DISABLE_AUTO_UPDATE".to_string(),
+            "true".to_string(),
+        ),
+        (
+            "ANTIGRAVITY_DISABLE_EMBEDDED_RIPGREP".to_string(),
+            "true".to_string(),
+        ),
+    ]
 }
 
 pub fn note_child(home: &Path, pid: u32, start: u64) -> io::Result<()> {

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 pub const COOLDOWN: f64 = 60.0;
 pub const RUN_LIMIT: Duration = Duration::from_secs(90);
 pub const VERSION_LIMIT: Duration = Duration::from_secs(10);
-const PS_ARGS: [&str; 2] = ["-axo", "etime=,command="];
+const PS_ARGS: [&str; 2] = ["-axo", "pid=,etime=,command="];
 const WAIT_FOR_LOCK: Duration = Duration::from_millis(20);
 
 pub struct AgyJob {
@@ -180,16 +180,55 @@ fn parse_etime(text: &str) -> Option<f64> {
     Some(days * 86_400.0 + seconds)
 }
 
-pub(super) fn agy_started(ps: &str, now: f64) -> Vec<f64> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct LiveServer {
+    pub pid: u32,
+    pub started: f64,
+    pub wants_token: bool,
+}
+
+fn split_ps_line(line: &str) -> Option<(u32, &str, &str)> {
+    let line = line.trim_start();
+    let end_pid = line.find(char::is_whitespace)?;
+    let pid = line[..end_pid].parse().ok()?;
+    let rest = line[end_pid..].trim_start();
+    let end_etime = rest.find(char::is_whitespace)?;
+    let etime = &rest[..end_etime];
+    let command = rest[end_etime..].trim_start();
+    (!command.is_empty()).then_some((pid, etime, command))
+}
+
+fn server_wants_token(command: &str) -> Option<bool> {
+    let first = command.split_whitespace().next()?;
+    if first.rsplit('/').next() == Some("agy") {
+        return Some(false);
+    }
+    let exe = command.split(" --").next().unwrap_or("").trim();
+    let name = exe.rsplit('/').next()?;
+    (name == "language_server" || name.starts_with("language_server_macos")).then_some(true)
+}
+
+pub(super) fn live_servers(ps: &str, now: f64) -> Vec<LiveServer> {
     ps.lines()
         .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            let etime = words.next()?;
-            let program = words.next()?;
-            (program.rsplit('/').next() == Some("agy"))
-                .then(|| parse_etime(etime).map(|s| now - s))
-                .flatten()
+            let (pid, etime, command) = split_ps_line(line)?;
+            let wants_token = server_wants_token(command)?;
+            let started = now - parse_etime(etime)?;
+            Some(LiveServer {
+                pid,
+                started,
+                wants_token,
+            })
         })
+        .collect()
+}
+
+#[cfg(test)]
+pub(super) fn agy_started(ps: &str, now: f64) -> Vec<f64> {
+    live_servers(ps, now)
+        .into_iter()
+        .filter(|s| !s.wants_token)
+        .map(|s| s.started)
         .collect()
 }
 
@@ -255,7 +294,7 @@ impl AntigravityStore {
         if let Some(off) = lock(&self.inner).refresh_off {
             return Err(off);
         }
-        self.capture();
+        self.capture_checked().map_err(|_| RefreshError::Failed)?;
         let inner = lock(&self.inner);
         let Some(target) = inner.accounts.iter().find(|a| a.id == id) else {
             return Err(RefreshError::NoAccount);
@@ -283,6 +322,7 @@ impl AntigravityStore {
         {
             return Err(RefreshError::Cooldown);
         }
+        let email = target.email.clone();
         let left = inner.left_at.get(id).copied();
         drop(inner);
         let Some(ps) = self
@@ -292,12 +332,31 @@ impl AntigravityStore {
         else {
             return Err(RefreshError::InUse);
         };
-        let started = agy_started(&ps, now);
-        let in_use = match left {
-            None => !started.is_empty(),
-            Some(at) => started.iter().any(|s| *s < at + 2.0),
-        };
-        if in_use {
+        let app_running = self.is_running();
+        let suspects: Vec<(u32, bool)> = live_servers(&ps, now)
+            .into_iter()
+            .filter(|s| {
+                s.wants_token
+                    || match left {
+                        None => true,
+                        Some(at) => s.started < at + 2.0,
+                    }
+            })
+            .map(|s| (s.pid, s.wants_token))
+            .collect();
+        let in_use = app_running || !suspects.is_empty();
+        let agy_in_use = suspects.iter().any(|(_, wants_token)| !wants_token);
+        if in_use
+            && ((cooldown && agy_in_use)
+                || !quota::other_logins(
+                    self.deps.procs.as_ref(),
+                    self.deps.http.as_ref(),
+                    &self.paths.hub_dir,
+                    &email,
+                    app_running,
+                    &suspects,
+                ))
+        {
             return Err(RefreshError::InUse);
         }
         if self.deps.procs.find_binary("agy").is_none() {
@@ -333,7 +392,9 @@ impl AntigravityStore {
         if login::account_in(&saved).map(|a| a.id).as_deref() != Some(id) {
             return Err(RefreshError::WrongAccount);
         }
-        let live_before = self.read_login();
+        let live_before = self
+            .read_login_checked()
+            .map_err(|_| RefreshError::Failed)?;
         let home = ScopedHome::create(&self.paths.data_dir).map_err(|_| RefreshError::Failed)?;
         home.stage(&saved).map_err(|_| RefreshError::Failed)?;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -411,7 +472,9 @@ impl AntigravityStore {
             trace.isolation = Some("verified");
             return Ok(());
         }
-        let live_before = self.read_login();
+        let live_before = self
+            .read_login_checked()
+            .map_err(|_| RefreshError::Failed)?;
         if live_before.is_none() {
             trace.isolation = Some("no_live_login");
             return Err(RefreshError::NoLiveLogin);
@@ -421,7 +484,10 @@ impl AntigravityStore {
         let job = self.job_in(&home, prepared, form.args(&log), RUN_LIMIT)?;
         let out = self.refresh.runner.run(&job, &prepared.cancel);
         interrupted(&out)?;
-        let live_after = self.read_login();
+        let Ok(live_after) = self.read_login_checked() else {
+            drop(home);
+            return Err(RefreshError::Failed);
+        };
         let live_same = live_after.is_some() && same_login(&live_after, &live_before);
         let verdict = signed_out(&out, home.browser_called(), (self.deps.clock)());
         drop(home);
@@ -559,7 +625,9 @@ impl AntigravityStore {
         afters: &[String],
         trace: &mut Trace,
     ) -> Result<(), RefreshError> {
-        trace.live_unchanged = same_login(&self.read_login(), &live_before);
+        trace.live_unchanged = self
+            .read_login_checked()
+            .is_ok_and(|after| same_login(&after, &live_before));
         let settled = self.settle_staged(id, staged, afters, trace);
         if !trace.live_unchanged {
             return Err(RefreshError::LiveChanged);
@@ -620,10 +688,10 @@ impl AntigravityStore {
     }
 
     fn write_back(&self, id: &str, staged: &str, after: &str, only_inactive: bool) -> bool {
-        let inactive = !only_inactive || {
-            self.capture();
-            lock(&self.inner).active.as_deref() != Some(id)
-        };
+        let inactive = !only_inactive
+            || self
+                .capture_checked()
+                .is_ok_and(|active| active.as_deref() != Some(id));
         let unchanged = matches!(self.saved_copy(id), Ok(Some(saved)) if saved == staged);
         inactive && unchanged && self.save_copy(id, after).is_ok()
     }

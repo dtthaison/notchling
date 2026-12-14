@@ -10,6 +10,7 @@ pub mod http;
 pub mod json_splice;
 pub mod jwt;
 pub mod keychain;
+pub mod proc_env;
 pub mod procs;
 
 use serde_json::{Map, Value};

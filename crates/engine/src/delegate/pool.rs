@@ -66,7 +66,7 @@ impl PoolAccount {
         }
     }
 
-    fn capped(&self, tool: Tool, model: &str) -> Option<String> {
+    pub(super) fn capped(&self, tool: Tool, model: &str) -> Option<String> {
         let used = self.used_for(tool, model);
         if tool == Tool::Agy
             && model.to_ascii_lowercase().starts_with("gemini")
@@ -219,6 +219,21 @@ pub fn rank(
         next_reset,
         capped,
         only_off: off > 0 && off == accounts.len(),
+    }
+}
+
+pub fn seat_progress(
+    tool: Tool,
+    accounts: &[PoolAccount],
+    model: &str,
+    now: f64,
+) -> super::quota_switch::Progress {
+    use super::quota_switch::Progress;
+    match rank(tool, model, accounts, None, true, now).best {
+        Some(seat) => Progress::Switched { account: seat.id },
+        None => Progress::NoRoom {
+            tried: accounts.iter().map(|a| a.id.clone()).collect(),
+        },
     }
 }
 

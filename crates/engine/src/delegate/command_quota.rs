@@ -4,6 +4,7 @@ use super::super::outcome::Outcome;
 use super::super::quota::{self, Verdict};
 use super::super::quota_switch::{try_gate, AccountQuota, Progress, Report};
 use super::super::{agy_run, claude_run, codex_run};
+use super::private_seat;
 use crate::transcript::util::now_secs;
 use std::fs::{File, TryLockError};
 use std::io::Write;
@@ -11,7 +12,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 pub(super) struct Prepared {
-    account: Option<AccountQuota>,
+    pub(super) account: Option<AccountQuota>,
+    pub(super) choice: private_seat::Choice,
     gate: Option<File>,
 }
 
@@ -25,14 +27,11 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
     let mut prepared = Prepared {
         account: None,
         gate: None,
+        choice: Default::default(),
     };
-    let Some(switch) = deps
-        .quota_switch
-        .as_ref()
-        .filter(|_| deps.reply_limits && options.tool != Tool::Claude)
-    else {
+    if !deps.reply_limits || options.tool == Tool::Claude {
         return Some(prepared);
-    };
+    }
     if let Some(source) = &deps.quota {
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -51,12 +50,16 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
             }
         }
     }
+    let Some(switch) = deps.quota_switch.as_ref() else {
+        return Some(prepared);
+    };
     prepared.account = switch.current(options.tool, deadline);
+    private_seat::select(options, deps, &mut prepared, deadline);
     Some(prepared)
 }
 
 pub(super) fn refusal(options: &Options, deps: &Deps, prepared: &Prepared) -> Option<String> {
-    if options.tool == Tool::Claude {
+    if options.tool == Tool::Claude || prepared.choice.private || prepared.choice.no_room {
         return None;
     }
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
@@ -99,42 +102,95 @@ pub(super) fn run(
     deadline: Instant,
     err: &mut dyn Write,
 ) -> Outcome {
+    let mut tried = Vec::new();
+    let mut attempts = Vec::new();
+    let mut skipped = Vec::new();
     let mut retried_on = None;
     let mut resumed = false;
     let mut restart: Option<Options> = None;
+    let mut moving: Option<(String, String)> = None;
     loop {
         options.timeout = deadline.saturating_duration_since(Instant::now());
-        let mut outcome = if options.timeout.is_zero() {
+        let account_id = prepared.account_id();
+        if let Some(id) = &account_id {
+            if !prepared.choice.private && !tried.contains(id) {
+                tried.push(id.clone());
+            }
+        }
+        for (id, why) in &prepared.choice.skipped {
+            if !tried.contains(id) {
+                tried.push(id.clone());
+            }
+            if !skipped.contains(why) {
+                skipped.push(why.clone());
+            }
+        }
+        let mut outcome = if prepared.choice.no_room {
+            let mut outcome = Outcome::new(options.tool);
+            outcome.model.clone_from(&options.model);
+            outcome.error = Some(notchling_locale::delegate::pool_none_has_room().into());
+            outcome.code = Some("no_room".into());
+            outcome
+        } else if options.timeout.is_zero() {
             let mut outcome = Outcome::new(options.tool);
             outcome.timed_out = true;
             outcome
         } else {
             match options.tool {
-                Tool::Codex => codex_run::run(&options, deps),
-                Tool::Claude => claude_run::run(&options, deps),
-                Tool::Agy => {
-                    super::trust_folder(&options.folder, deps, err);
-                    agy_run::run(&options, deps, err)
+                Tool::Codex | Tool::Agy => {
+                    if let Some(id) = &account_id {
+                        if let Some(recorder) = &deps.recorder {
+                            recorder.learned(Some(id), None, None);
+                        }
+                        if !tried.contains(id) {
+                            tried.push(id.clone());
+                        }
+                        attempts.push(id.clone());
+                    }
+                    let moved_from = moving.take();
+                    let seat = prepared.choice.seat.take();
+                    if let Some(id) = account_id.as_deref().filter(|_| prepared.choice.private) {
+                        let out = private_seat::run_private(
+                            &options,
+                            deps,
+                            id,
+                            seat,
+                            deadline,
+                            &mut restart,
+                            err,
+                        );
+                        if out.code.as_deref() == Some("login_prepare_failed") {
+                            if let (Some(switch), Some((from, model))) =
+                                (&deps.quota_switch, moved_from)
+                            {
+                                switch.unmoved(options.tool, &from, &model, deadline);
+                            }
+                            attempts.pop();
+                            skipped.push(notchling_locale::delegate::seat_unavailable(id));
+                            retried_on = None;
+                        }
+                        resumed &= restart.is_some();
+                        out
+                    } else if options.tool == Tool::Agy {
+                        super::trust_folder(&options.folder, deps, err);
+                        agy_run::run(&options, deps, err)
+                    } else {
+                        codex_run::run(&options, deps)
+                    }
                 }
+                Tool::Claude => claude_run::run(&options, deps),
             }
         };
-        let Prepared { account, gate } = prepared;
+        let Prepared { account, gate, .. } = prepared;
         drop(gate);
         let prior_account = account.clone();
-        let progress = report_hit(
-            &options,
-            &mut outcome,
-            deps,
-            account,
-            deadline,
-            retried_on.is_none(),
-        );
+        let progress = report_hit(&options, &mut outcome, deps, account, deadline);
         if progress == Progress::Ignored
             && options.tool != Tool::Claude
             && outcome.error.is_none()
             && !outcome.timed_out
         {
-            if let (Some(switch), Some(account)) = (&deps.quota_switch, prior_account) {
+            if let (Some(switch), Some(account)) = (&deps.quota_switch, &prior_account) {
                 let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
                 let model = outcome
                     .model
@@ -147,7 +203,8 @@ pub(super) fn run(
             }
         }
         if let Some(restart) = restart.take() {
-            if super::super::continue_run::failed_to_resume(&outcome)
+            if outcome.code.is_none()
+                && super::super::continue_run::failed_to_resume(&outcome)
                 && progress == Progress::Ignored
                 && !deps.stop.load(Ordering::SeqCst)
                 && Instant::now() < deadline
@@ -157,6 +214,17 @@ pub(super) fn run(
                     resumed = false;
                     prepared = next;
                     continue;
+                }
+            }
+        }
+        if matches!(
+            progress,
+            Progress::Switched { .. } | Progress::NoRoom { .. }
+        ) {
+            if let Some(id) = &account_id {
+                let why = notchling_locale::delegate::seat_full(id);
+                if !skipped.contains(&why) {
+                    skipped.push(why);
                 }
             }
         }
@@ -170,8 +238,13 @@ pub(super) fn run(
                 }
                 if let Some(next) = prepare(&options, deps, deadline) {
                     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+                    let seat = next
+                        .account
+                        .as_ref()
+                        .filter(|a| a.account == account || next.choice.private)
+                        .map(|a| a.account.clone());
                     if next.account.as_ref().is_some_and(|a| {
-                        a.account == account
+                        seat.as_deref() == Some(a.account.as_str())
                             && a.blocked(
                                 options.tool,
                                 options.model.as_deref().unwrap_or_default(),
@@ -180,25 +253,51 @@ pub(super) fn run(
                             .is_none()
                     }) && Instant::now() < deadline
                     {
-                        retried_on = Some(account);
+                        retried_on = seat.or(Some(account));
+                        moving = prior_account.as_ref().map(|from| {
+                            (
+                                from.account.clone(),
+                                options.model.clone().unwrap_or_default(),
+                            )
+                        });
                         if let Some(again) = super::super::continue_run::resume(&options, &outcome)
                         {
-                            restart = Some(super::super::continue_run::restart(&options, &outcome));
-                            options = again;
-                            resumed = true;
+                            let fresh = super::super::continue_run::restart(&options, &outcome);
+                            if options.tool == Tool::Codex && !next.choice.private {
+                                options = fresh;
+                            } else {
+                                restart = Some(fresh);
+                                options = again;
+                                resumed = true;
+                            }
                         }
                         prepared = next;
                         continue;
                     }
                 }
             }
-        } else if let Progress::NoRoom { tried } = progress {
+            if let (Some(switch), Some(from)) = (&deps.quota_switch, &prior_account) {
+                let model = outcome
+                    .model
+                    .as_deref()
+                    .or(options.model.as_deref())
+                    .unwrap_or_default();
+                switch.unmoved(options.tool, &from.account, model, deadline);
+            }
+        } else if let Progress::NoRoom { tried: all } = progress {
+            outcome.code = Some("no_room".into());
+            for id in all {
+                if !tried.contains(&id) {
+                    skipped.push(notchling_locale::delegate::seat_unavailable(&id));
+                    tried.push(id);
+                }
+            }
+        }
+        if options.tool != Tool::Claude {
+            outcome.account = attempts.last().cloned();
+            outcome.attempt_accounts = attempts;
             outcome.tried_accounts = tried;
-        } else if progress == Progress::Pending
-            && retried_on.is_none()
-            && Instant::now() >= deadline
-        {
-            outcome.timed_out = true;
+            outcome.skipped_accounts = skipped;
         }
         outcome.retried_on = retried_on;
         outcome.resumed = resumed && outcome.retried_on.is_some();
@@ -213,7 +312,6 @@ fn report_hit(
     deps: &Deps,
     account: Option<AccountQuota>,
     deadline: Instant,
-    wait: bool,
 ) -> Progress {
     if !deps.reply_limits
         || options.tool == Tool::Claude
@@ -249,8 +347,6 @@ fn report_hit(
                 hit,
             },
             deadline,
-            &deps.stop,
-            wait,
         );
     }
     if let Some(source) = &deps.quota {

@@ -35,6 +35,16 @@ impl Rig {
         procs: FakeProcs,
         apps: FakeApps,
     ) -> Rig {
+        Rig::timed(root, keychain, procs, apps, Arc::new(|| NOW))
+    }
+
+    pub(super) fn timed(
+        root: PathBuf,
+        keychain: Arc<FakeKeychain>,
+        procs: FakeProcs,
+        apps: FakeApps,
+        clock: Arc<dyn Fn() -> f64 + Send + Sync>,
+    ) -> Rig {
         let (http, procs, apps) = (Arc::new(FakeHttp::new()), Arc::new(procs), Arc::new(apps));
         let store = CodexStore::new(
             CodexDeps {
@@ -42,7 +52,7 @@ impl Rig {
                 http: http.clone(),
                 procs: procs.clone(),
                 apps: apps.clone(),
-                clock: Arc::new(|| NOW),
+                clock,
             },
             CodexPaths {
                 home: root.join("codex"),

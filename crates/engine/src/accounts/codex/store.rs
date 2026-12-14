@@ -2,7 +2,7 @@ use super::live::{auth_path, write_live, LOCK_WAIT};
 use super::login::{self, Identity, RunningWork};
 use super::standing::standing;
 use crate::accounts::book::{self, Saved};
-use crate::accounts::chunked::{self, Plain};
+use crate::accounts::chunked::{self, Checked, Plain};
 use crate::accounts::generic_password::{Keychain, KeychainError};
 use crate::accounts::procs::{Apps, LoginChild, LoginSpawn, Procs};
 use crate::delegate::quota::{self, Quota};
@@ -19,6 +19,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+
+#[path = "delegate.rs"]
+pub mod delegate;
 
 pub const SERVICE: &str = "Notchling Codex";
 pub const APP_BUNDLE_ID: &str = "com.openai.codex";
@@ -76,6 +79,55 @@ struct Inner {
     last_saved: Option<Vec<u8>>,
     add: Option<AddFlow>,
     added: Option<String>,
+    left_at: HashMap<String, Left>,
+    held: Option<String>,
+    unsaved: bool,
+    unknown_before: Option<f64>,
+    unknown_procs: Option<Vec<delegate::Old>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Left {
+    pub(super) at: f64,
+    #[serde(default)]
+    pub(super) procs: Option<Vec<delegate::Old>>,
+    #[serde(default)]
+    pub(super) pending: bool,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Moves {
+    #[serde(default)]
+    held: Option<String>,
+    #[serde(default)]
+    left: HashMap<String, Left>,
+    #[serde(default)]
+    unknown_before: Option<f64>,
+    #[serde(default)]
+    unknown_procs: Option<Vec<delegate::Old>>,
+}
+
+const MOVES_FILE: &str = "codex-left.json";
+
+impl Inner {
+    fn set_active(&mut self, id: Option<String>, now: f64) -> Option<Option<String>> {
+        self.active.clone_from(&id);
+        if self.held == id {
+            return None;
+        }
+        let left = std::mem::replace(&mut self.held, id);
+        if let Some(previous) = &left {
+            self.left_at.insert(
+                previous.clone(),
+                Left {
+                    at: now,
+                    procs: None,
+                    pending: false,
+                },
+            );
+        }
+        Some(left)
+    }
 }
 
 pub struct CodexStore {
@@ -93,11 +145,37 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl CodexStore {
     pub fn new(deps: CodexDeps, paths: CodexPaths) -> CodexStore {
         let accounts = book::read_accounts(&paths.book());
+        let now = (deps.clock)();
+        let moves = std::fs::read(paths.state_dir.join(MOVES_FILE))
+            .ok()
+            .and_then(|data| serde_json::from_slice::<Moves>(&data).ok());
+        let mut unsaved = moves.is_none();
+        let mut moves = moves.unwrap_or_else(|| Moves {
+            unknown_before: Some(now),
+            ..Moves::default()
+        });
+        if moves.held.is_none() && moves.unknown_before.is_none() {
+            moves.unknown_before = Some(now);
+            unsaved = true;
+        }
+        for left in moves.left.values_mut().filter(|left| left.pending) {
+            *left = Left {
+                at: now,
+                procs: None,
+                pending: false,
+            };
+            unsaved = true;
+        }
         CodexStore {
             deps,
             paths,
             inner: Mutex::new(Inner {
                 accounts,
+                left_at: moves.left,
+                held: moves.held,
+                unsaved,
+                unknown_before: moves.unknown_before,
+                unknown_procs: moves.unknown_procs,
                 ..Inner::default()
             }),
             op: Mutex::new(()),
@@ -124,12 +202,65 @@ impl CodexStore {
         login::running_work(&ps, self.deps.apps.is_running(APP_BUNDLE_ID))
     }
 
+    fn noted_procs(&self) -> Option<Vec<delegate::Old>> {
+        self.procs_now().map(|procs| {
+            procs
+                .iter()
+                .filter(|p| p.codex)
+                .map(delegate::Proc::noted)
+                .collect()
+        })
+    }
+
+    fn note_move(&self, change: Option<Option<String>>, unmanaged: Option<f64>) {
+        let Some(left) = change else {
+            return;
+        };
+        let procs = if left.is_some() || unmanaged.is_some() {
+            self.noted_procs()
+        } else {
+            None
+        };
+        {
+            let mut inner = lock(&self.inner);
+            if let Some(previous) = left {
+                if let Some(entry) = inner.left_at.get_mut(&previous) {
+                    entry.procs.clone_from(&procs);
+                }
+            }
+            if let Some(at) = unmanaged {
+                inner.unknown_before = Some(at);
+                inner.unknown_procs = procs;
+            }
+        }
+        let _ = self.save_moves();
+    }
+
+    fn save_moves(&self) -> bool {
+        let moves = {
+            let inner = lock(&self.inner);
+            Moves {
+                held: inner.held.clone(),
+                left: inner.left_at.clone(),
+                unknown_before: inner.unknown_before,
+                unknown_procs: inner.unknown_procs.clone(),
+            }
+        };
+        let path = self.paths.state_dir.join(MOVES_FILE);
+        let saved = serde_json::to_vec(&moves).is_ok_and(|data| {
+            notchling_platform::files::ensure_private_dir(&self.paths.state_dir).is_ok()
+                && notchling_platform::files::write_private_no_follow(&path, &data).is_ok()
+        });
+        lock(&self.inner).unsaved = !saved;
+        saved
+    }
+
     fn saved(&self, id: &str) -> Option<Vec<u8>> {
         self.saved_checked(id).ok().flatten()
     }
 
     fn saved_checked(&self, id: &str) -> Result<Option<Vec<u8>>, KeychainError> {
-        let Some(text) = chunked::read(&Plain(self.deps.keychain.as_ref()), SERVICE, id)? else {
+        let Some(text) = chunked::read(&Checked(self.deps.keychain.as_ref()), SERVICE, id)? else {
             return Ok(None);
         };
         STANDARD
@@ -172,10 +303,15 @@ impl CodexStore {
     }
 
     fn capture(&self) -> Option<Identity> {
+        if lock(&self.inner).unsaved {
+            let _ = self.save_moves();
+        }
         let live = std::fs::read(auth_path(&self.paths.home)).ok();
         let who = live.as_deref().and_then(login::identity);
         let (Some(live), Some(who)) = (live, who) else {
-            lock(&self.inner).active = None;
+            let now = self.now();
+            let change = lock(&self.inner).set_active(None, now);
+            self.note_move(change, Some(now));
             return None;
         };
         let unchanged = lock(&self.inner).last_saved.as_deref() == Some(live.as_slice());
@@ -198,10 +334,13 @@ impl CodexStore {
                 organization: None,
             }),
         }
-        inner.active = Some(who.id.clone());
+        let now = self.now();
+        let change = inner.set_active(Some(who.id.clone()), now);
         if inner.accounts != before {
             self.save_book(&inner.accounts);
         }
+        drop(inner);
+        self.note_move(change, Some(now));
         Some(who)
     }
 
@@ -241,33 +380,39 @@ impl CodexStore {
             } else {
                 self.saved(&account.id)
             };
-            let Some(access) = login.and_then(|l| login::access(&l, now)) else {
-                continue;
-            };
-            let Some(data) = self.fetch_usage(&access) else {
-                continue;
-            };
-            let (plan, usage) = login::usage(&data, now);
-            let mut inner = lock(&self.inner);
-            inner.fetched.insert(account.id.clone(), now);
-            match standing(&data) {
-                Some(s) => {
-                    inner.standing.insert(account.id.clone(), s);
-                }
-                None => {
-                    inner.standing.remove(&account.id);
-                }
+            if let Some(login) = login {
+                self.read_usage(&account.id, &login, now);
             }
-            if let Some(u) = usage {
-                inner.usage.insert(account.id.clone(), u);
+        }
+    }
+
+    fn read_usage(&self, id: &str, login: &[u8], now: f64) {
+        let Some(access) = login::access(login, now) else {
+            return;
+        };
+        let Some(data) = self.fetch_usage(&access) else {
+            return;
+        };
+        let (plan, usage) = login::usage(&data, now);
+        let mut inner = lock(&self.inner);
+        inner.fetched.insert(id.to_owned(), now);
+        match standing(&data) {
+            Some(s) => {
+                inner.standing.insert(id.to_owned(), s);
             }
-            if let Some(plan) = plan {
-                if let Some(a) = inner.accounts.iter_mut().find(|a| a.id == account.id) {
-                    if a.plan.as_ref() != Some(&plan) {
-                        a.plan = Some(plan);
-                        let accounts = inner.accounts.clone();
-                        self.save_book(&accounts);
-                    }
+            None => {
+                inner.standing.remove(id);
+            }
+        }
+        if let Some(u) = usage {
+            inner.usage.insert(id.to_owned(), u);
+        }
+        if let Some(plan) = plan {
+            if let Some(a) = inner.accounts.iter_mut().find(|a| a.id == id) {
+                if a.plan.as_ref() != Some(&plan) {
+                    a.plan = Some(plan);
+                    let accounts = inner.accounts.clone();
+                    self.save_book(&accounts);
                 }
             }
         }
@@ -312,6 +457,7 @@ impl CodexStore {
     }
 
     fn save_new_login(&self, scratch: &std::path::Path, code: i32) -> AddProgress {
+        let _op = lock(&self.op);
         let not_finished =
             || AddProgress::Failed(AccountError::new("Codex didn't finish signing in."));
         let data = match std::fs::read(auth_path(scratch)) {
@@ -408,6 +554,7 @@ impl AccountProvider for CodexStore {
 
     fn sync(&self, force: bool) {
         let _op = lock(&self.op);
+        self.sweep_seats();
         self.capture();
         self.read_limits(force);
         self.write_quota();
@@ -527,6 +674,7 @@ impl AccountProvider for CodexStore {
 
     fn remove(&self, id: &str) {
         let _op = lock(&self.op);
+        self.forget_seats(id);
         let _ = chunked::delete(&Plain(self.deps.keychain.as_ref()), SERVICE, id);
         let mut inner = lock(&self.inner);
         inner.accounts.retain(|a| a.id != id);
@@ -554,6 +702,14 @@ impl AccountProvider for CodexStore {
 
 impl CodexStore {
     fn switch_locked(&self, id: &str) -> Result<(), AccountError> {
+        let _seats = self.hold_seats(id).map_err(|e| {
+            match e {
+                delegate::SeatError::Busy => AccountError::busy("A delegated run is using this account's login, so the account wasn't changed. Try again when it ends."),
+                delegate::SeatError::Lock => AccountError::new("Couldn't check whether a delegated run is using this account's login, so the account wasn't changed."),
+                delegate::SeatError::Unsaved => AccountError::new("The login a delegated run renewed for this account couldn't be saved in the Keychain, so the account wasn't changed. Unlock the Keychain and try again."),
+                delegate::SeatError::Files => AccountError::new("The private login files a delegated run left for this account couldn't be read or removed, so the account wasn't changed."),
+            }
+        })?;
         self.capture();
         self.live_is_saved()?;
         let login = self
@@ -579,12 +735,49 @@ impl CodexStore {
     }
 
     fn write_and_restart(&self, login: &[u8], id: &str) -> Result<(), AccountError> {
-        write_live(&self.paths.home, login, LOCK_WAIT)?;
+        let (before, change) = {
+            let mut inner = lock(&self.inner);
+            let before = (
+                inner.active.clone(),
+                inner.held.clone(),
+                inner.left_at.clone(),
+            );
+            let now = self.now();
+            let change = inner.set_active(Some(id.to_string()), now);
+            if let Some(Some(previous)) = &change {
+                if let Some(entry) = inner.left_at.get_mut(previous) {
+                    entry.pending = true;
+                }
+            }
+            (before, change)
+        };
+        let put_back = |before: (Option<String>, Option<String>, HashMap<String, Left>)| {
+            let mut inner = lock(&self.inner);
+            (inner.active, inner.held, inner.left_at) = before;
+        };
+        if change.is_some() && !self.save_moves() {
+            put_back(before);
+            return Err(AccountError::new(
+                "Notchling couldn't record that Codex's login is changing, so the account wasn't changed.",
+            ));
+        }
+        if let Err(e) = write_live(&self.paths.home, login, LOCK_WAIT) {
+            put_back(before);
+            let _ = self.save_moves();
+            return Err(e);
+        }
         {
             let mut inner = lock(&self.inner);
             inner.last_saved = Some(login.to_vec());
-            inner.active = Some(id.to_string());
+            let now = self.now();
+            if let Some(Some(previous)) = &change {
+                if let Some(entry) = inner.left_at.get_mut(previous) {
+                    entry.at = now;
+                    entry.pending = false;
+                }
+            }
         }
+        self.note_move(change, None);
         if self.running_work().server {
             if let Some(codex) = self.codex_binary() {
                 let _ = self.deps.procs.run_null(

@@ -1,0 +1,584 @@
+use super::{auth_path, lock, login, CodexStore};
+use crate::accounts::chunked::{rotate_codex, Checked};
+use crate::delegate::options::Tool;
+use crate::delegate::quota_switch::try_gate;
+use base64::{engine::general_purpose::STANDARD, Engine};
+use notchling_platform::files::write_private_no_follow;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub fn home(state: &Path, account: &str) -> Option<PathBuf> {
+    crate::delegate::quota_switch::seat_dir(state, Tool::Codex, account)
+}
+
+pub fn request(dir: &Path, finish: bool, nonce: &str) -> bool {
+    let action = if finish { "finish" } else { "prepare" };
+    write_private_no_follow(
+        &dir.join("delegate.request"),
+        format!("{action}:{nonce}").as_bytes(),
+    )
+    .is_ok()
+}
+
+fn seconds(etime: &str) -> Option<f64> {
+    let (days, rest) = match etime.split_once('-') {
+        Some((days, rest)) => (days.parse::<f64>().ok()?, rest),
+        None => (0.0, etime),
+    };
+    let mut total = 0.0;
+    for part in rest.split(':') {
+        total = total * 60.0 + part.parse::<f64>().ok()?;
+    }
+    Some(days * 86_400.0 + total)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Proc {
+    pid: u32,
+    from: f64,
+    start: Option<u64>,
+    pub(super) codex: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(in crate::accounts::codex) struct Old {
+    pid: u32,
+    #[serde(default)]
+    start: Option<u64>,
+}
+
+impl Proc {
+    pub(super) fn noted(&self) -> Old {
+        Old {
+            pid: self.pid,
+            start: self.start,
+        }
+    }
+
+    fn is_noted(&self, old: &Old) -> bool {
+        self.pid == old.pid
+            && match (self.start, old.start) {
+                (Some(now), Some(then)) => now == then,
+                _ => true,
+            }
+    }
+
+    fn is_child(&self, pid: u32, start: u64) -> bool {
+        self.pid == pid && self.start == Some(start)
+    }
+}
+
+fn is_codex_script(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let base = lower.rsplit('/').next().unwrap_or(&lower);
+    base.starts_with("codex")
+        || lower
+            .split('/')
+            .any(|part| part == "codex" || part == "codex.app")
+}
+
+pub(crate) fn is_codex_command(command: &str) -> bool {
+    if command.to_ascii_lowercase().contains("codex.app/contents/") {
+        return true;
+    }
+    let mut words = command.split_whitespace();
+    let Some(mut prog) = words.next() else {
+        return false;
+    };
+    if prog
+        .rsplit('/')
+        .next()
+        .unwrap_or(prog)
+        .eq_ignore_ascii_case("env")
+    {
+        prog = loop {
+            let Some(next) = words.next() else {
+                return false;
+            };
+            if next == "-u" {
+                let _ = words.next();
+                continue;
+            }
+            if next.starts_with('-') || next.contains('=') {
+                continue;
+            }
+            break next;
+        };
+    }
+    let base = prog.rsplit('/').next().unwrap_or(prog).to_ascii_lowercase();
+    if base.starts_with("codex") {
+        return true;
+    }
+    if !matches!(
+        base.as_str(),
+        "node" | "nodejs" | "bun" | "deno" | "sh" | "bash" | "zsh" | "dash"
+    ) {
+        return false;
+    }
+    while let Some(word) = words.next() {
+        if matches!(word, "-r" | "--require" | "--import" | "--loader") {
+            let _ = words.next();
+            continue;
+        }
+        if matches!(word, "-c" | "-e" | "--eval") {
+            return words
+                .next()
+                .map(|s| s.trim_start_matches(['"', '\'']))
+                .is_some_and(is_codex_script);
+        }
+        if word.starts_with('-') {
+            continue;
+        }
+        return is_codex_script(word);
+    }
+    false
+}
+
+fn split_ps_line(line: &str) -> Option<(u32, f64, &str)> {
+    let line = line.trim_start();
+    let end_pid = line.find(char::is_whitespace)?;
+    let pid = line[..end_pid].parse().ok()?;
+    let rest = line[end_pid..].trim_start();
+    let end_age = rest.find(char::is_whitespace)?;
+    let age = seconds(&rest[..end_age])?;
+    let command = rest[end_age..].trim_start();
+    (!command.is_empty()).then_some((pid, age, command))
+}
+
+fn procs(ps: &str, before: f64) -> Vec<Proc> {
+    ps.lines()
+        .filter_map(|line| {
+            let (pid, age, command) = split_ps_line(line)?;
+            let codex = is_codex_command(command);
+            Some(Proc {
+                pid,
+                from: before - age - 1.0,
+                start: None,
+                codex,
+            })
+        })
+        .collect()
+}
+
+pub const SEAT_PID: &str = "codex.pid";
+const SEAT_NEXT: &str = "login.next";
+const SEAT_FILES: [&str; 6] = [
+    "auth.json",
+    "login.sha256",
+    SEAT_NEXT,
+    "delegate.run",
+    "login.id",
+    SEAT_PID,
+];
+const PS_ARGS: [&str; 2] = ["-axo", "pid=,etime=,command="];
+const STARTED_MARGIN: f64 = 2.0;
+
+pub fn note_child(dir: &Path, pid: u32, start: u64) -> bool {
+    write_private_no_follow(&dir.join(SEAT_PID), format!("{pid} {start}").as_bytes()).is_ok()
+}
+
+fn seat_child(dir: &Path) -> Option<(u32, u64)> {
+    let note = String::from_utf8(read_file(&dir.join(SEAT_PID))?).ok()?;
+    let (pid, start) = note.trim().split_once(' ')?;
+    Some((pid.parse().ok()?, start.parse().ok()?))
+}
+
+fn read_kept(path: &Path) -> Result<Option<Vec<u8>>, SeatError> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(metadata) if metadata.is_file() => {
+            fs::read(path).map(Some).map_err(|_| SeatError::Files)
+        }
+        _ => Err(SeatError::Files),
+    }
+}
+
+enum Rotation {
+    Unusable,
+    Keychain,
+    Files,
+}
+
+fn expected(dir: &Path, saved: &[u8]) -> Result<bool, SeatError> {
+    let digest = Sha256::digest(saved);
+    for name in ["login.sha256", SEAT_NEXT] {
+        if read_kept(&dir.join(name))?.as_deref() == Some(digest.as_slice()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn home_among(dir: &Path, homes: Option<Vec<String>>) -> bool {
+    let Some(homes) = homes else {
+        return true;
+    };
+    let real = dir.canonicalize().ok();
+    homes.iter().any(|home| {
+        let home = Path::new(home);
+        home == dir || (real.is_some() && home.canonicalize().ok() == real)
+    })
+}
+
+fn has_login(dir: &Path) -> bool {
+    SEAT_FILES
+        .iter()
+        .any(|name| fs::symlink_metadata(dir.join(name)).is_ok())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum SeatError {
+    Busy,
+    Lock,
+    Unsaved,
+    Files,
+}
+
+fn remove_seat_files(dir: &Path) -> Option<()> {
+    for name in SEAT_FILES {
+        if let Err(e) = fs::remove_file(dir.join(name)) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return None;
+            }
+        }
+    }
+    Some(())
+}
+
+fn read_file(path: &Path) -> Option<Vec<u8>> {
+    fs::symlink_metadata(path)
+        .ok()?
+        .is_file()
+        .then(|| fs::read(path).ok())?
+}
+
+fn copy_settings(shared: &Path, private: &Path) -> Option<()> {
+    for name in ["config.toml", "models_cache.json"] {
+        let to = private.join(name);
+        match fs::read(shared.join(name)) {
+            Ok(data) => write_private_no_follow(&to, &data).ok()?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if let Err(e) = fs::remove_file(to) {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        return None;
+                    }
+                }
+            }
+            Err(_) => return None,
+        }
+    }
+    Some(())
+}
+
+fn renewed(before: &[u8], after: &[u8]) -> Option<bool> {
+    let old: Value = serde_json::from_slice(before).ok()?;
+    let new: Value = serde_json::from_slice(after).ok()?;
+    let refresh = new["tokens"]["refresh_token"]
+        .as_str()
+        .filter(|s| !s.is_empty())?;
+    Some(
+        old["tokens"]["refresh_token"] != refresh
+            || (!new["last_refresh"].is_null() && old["last_refresh"] != new["last_refresh"]),
+    )
+}
+
+impl CodexStore {
+    fn seat_root(&self) -> PathBuf {
+        self.paths
+            .state_dir
+            .join(format!("{}-delegates", Tool::Codex.raw()))
+    }
+
+    fn seat_dirs(&self) -> Vec<PathBuf> {
+        fs::read_dir(self.seat_root())
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .filter(|path| fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub(super) fn seats_of(&self, id: &str) -> Vec<PathBuf> {
+        self.seat_dirs()
+            .into_iter()
+            .filter(|dir| {
+                read_file(&dir.join("login.id")).as_deref() == Some(id.as_bytes())
+                    || read_file(&auth_path(dir))
+                        .and_then(|auth| login::identity(&auth))
+                        .is_some_and(|who| who.id == id)
+            })
+            .collect()
+    }
+
+    pub(super) fn hold_seats(&self, id: &str) -> Result<Vec<fs::File>, SeatError> {
+        let mut held = Vec::new();
+        for dir in self.seats_of(id) {
+            let gate = try_gate(&dir, Tool::Codex, true).map_err(|e| match e {
+                fs::TryLockError::WouldBlock => SeatError::Busy,
+                fs::TryLockError::Error(_) => SeatError::Lock,
+            })?;
+            if has_login(&dir) && self.seat_used(&dir) {
+                return Err(SeatError::Busy);
+            }
+            self.recover_seat(&dir)?;
+            held.push(gate);
+        }
+        Ok(held)
+    }
+
+    pub(super) fn sweep_seats(&self) {
+        for dir in self.seat_dirs() {
+            if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
+                if has_login(&dir) && !self.seat_used(&dir) {
+                    let _ = self.recover_seat(&dir);
+                }
+            }
+        }
+    }
+
+    pub(super) fn forget_seats(&self, id: &str) {
+        for dir in self.seats_of(id) {
+            if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
+                if has_login(&dir) && !self.seat_used(&dir) {
+                    let _ = remove_seat_files(&dir);
+                }
+            }
+        }
+    }
+
+    fn seat_used(&self, dir: &Path) -> bool {
+        home_among(dir, self.deps.procs.env_values("CODEX_HOME"))
+    }
+
+    fn release_seat(&self, dir: &Path) {
+        if let Ok(_gate) = try_gate(dir, Tool::Codex, true) {
+            if !self.seat_used(dir) {
+                let _ = remove_seat_files(dir);
+            }
+        }
+    }
+
+    pub(super) fn procs_now(&self) -> Option<Vec<Proc>> {
+        let before = self.now();
+        let ps =
+            self.deps
+                .procs
+                .capture("/bin/ps", &PS_ARGS, std::time::Duration::from_secs(10))?;
+        let mut procs = procs(&ps, before);
+        for p in procs.iter_mut().filter(|p| p.codex) {
+            p.start = self.deps.procs.start_of(p.pid);
+        }
+        Some(procs)
+    }
+
+    fn recover_seat(&self, dir: &Path) -> Result<(), SeatError> {
+        let Some(after) = read_kept(&auth_path(dir))? else {
+            return remove_seat_files(dir).ok_or(SeatError::Files);
+        };
+        let id = read_kept(&dir.join("login.id"))?
+            .and_then(|id| String::from_utf8(id).ok())
+            .or_else(|| login::identity(&after).map(|who| who.id))
+            .ok_or(SeatError::Files)?;
+        if let Some(saved) = self.saved_checked(&id).map_err(|_| SeatError::Unsaved)? {
+            if expected(dir, &saved)? {
+                match self.save_rotation(&id, dir, saved, &after) {
+                    Err(Rotation::Keychain) => return Err(SeatError::Unsaved),
+                    Err(Rotation::Files) => return Err(SeatError::Files),
+                    Ok(_) | Err(Rotation::Unusable) => {}
+                }
+            }
+        }
+        remove_seat_files(dir).ok_or(SeatError::Files)
+    }
+
+    pub fn delegate_request(
+        &self,
+        id: &str,
+        account: &str,
+        action: &str,
+        nonce: &str,
+    ) -> Option<()> {
+        let _op = lock(&self.op);
+        let dir = home(&self.paths.state_dir, account)?;
+        let request = dir.join("delegate.request");
+        if nonce.is_empty()
+            || read_file(&request)? != format!("{action}:{nonce}").as_bytes()
+            || !matches!(
+                try_gate(&dir, Tool::Codex, true),
+                Err(fs::TryLockError::WouldBlock)
+            )
+        {
+            return None;
+        }
+        fs::remove_file(request).ok()?;
+        match action {
+            "prepare" => self.prepare_locked(id, &dir, nonce),
+            "finish" => {
+                let saved = self.finish_locked(id, &dir, nonce)?;
+                drop(_op);
+                self.read_usage(id, &saved, self.now());
+                Some(())
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn prepare_delegate(&self, id: &str, account: &str) -> Option<()> {
+        let _op = lock(&self.op);
+        self.prepare_locked(id, &home(&self.paths.state_dir, account)?, "test")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn finish_delegate(&self, id: &str, account: &str) -> Option<()> {
+        let op = lock(&self.op);
+        let saved = self.finish_locked(id, &home(&self.paths.state_dir, account)?, "test")?;
+        drop(op);
+        self.read_usage(id, &saved, self.now());
+        Some(())
+    }
+
+    fn prepare_locked(&self, id: &str, dir: &Path, nonce: &str) -> Option<()> {
+        let shared = &self.paths.home;
+        let current = login::identity(&fs::read(auth_path(shared)).ok()?)?.id;
+        let checks = {
+            let inner = lock(&self.inner);
+            if inner.active.as_deref() == Some(id) || current == id {
+                return None;
+            }
+            let mut checks: Vec<super::Left> = Vec::new();
+            if let Some(left) = inner.left_at.get(id) {
+                checks.push(left.clone());
+            }
+            if let Some(at) = inner.unknown_before {
+                checks.push(super::Left {
+                    at,
+                    procs: inner.unknown_procs.clone(),
+                    pending: false,
+                });
+            }
+            if inner.held.as_deref() != Some(current.as_str()) {
+                checks.push(super::Left {
+                    at: self.now(),
+                    procs: None,
+                    pending: false,
+                });
+            }
+            checks
+        };
+        if dir.canonicalize().ok()? == shared.canonicalize().ok()? {
+            return None;
+        }
+        if self.seat_used(dir) {
+            return None;
+        }
+        if !checks.is_empty() {
+            let procs = self.procs_now()?;
+            let private: Vec<(u32, u64)> = self
+                .seat_dirs()
+                .iter()
+                .filter_map(|seat| seat_child(seat))
+                .collect();
+            if procs.iter().any(|p| {
+                p.codex
+                    && !private.iter().any(|(pid, start)| p.is_child(*pid, *start))
+                    && checks.iter().any(|left| {
+                        (left.pending || p.from < left.at + STARTED_MARGIN)
+                            && left
+                                .procs
+                                .as_ref()
+                                .is_none_or(|old| old.iter().any(|o| p.is_noted(o)))
+                    })
+            }) {
+                return None;
+            }
+        }
+        let mut saved = self.saved(id)?;
+        if login::identity(&saved)?.id != id {
+            return None;
+        }
+        write_private_no_follow(&dir.join("delegate.run"), nonce.as_bytes()).ok()?;
+        write_private_no_follow(&dir.join("login.id"), id.as_bytes()).ok()?;
+        if expected(dir, &saved).ok()? {
+            if let Some(after) = read_kept(&auth_path(dir)).ok()? {
+                match self.save_rotation(id, dir, saved.clone(), &after) {
+                    Ok(after) => saved = after,
+                    Err(Rotation::Unusable) => {}
+                    Err(Rotation::Keychain | Rotation::Files) => return None,
+                }
+            }
+        }
+        copy_settings(shared, dir)?;
+        write_private_no_follow(&auth_path(dir), &saved).ok()?;
+        write_private_no_follow(&dir.join("login.sha256"), &Sha256::digest(&saved)).ok()?;
+        let _ = fs::remove_file(dir.join(SEAT_NEXT));
+        Some(())
+    }
+
+    fn finish_locked(&self, id: &str, dir: &Path, nonce: &str) -> Option<Vec<u8>> {
+        if read_file(&dir.join("delegate.run"))? != nonce.as_bytes() {
+            return None;
+        }
+        let saved = self.saved(id)?;
+        if !expected(dir, &saved).ok()? {
+            return None;
+        }
+        let Some(after) = read_kept(&auth_path(dir)).ok()? else {
+            self.release_seat(dir);
+            return None;
+        };
+        let saved = match self.save_rotation(id, dir, saved, &after) {
+            Ok(saved) => saved,
+            Err(Rotation::Keychain | Rotation::Files) => return None,
+            Err(Rotation::Unusable) => {
+                self.release_seat(dir);
+                return None;
+            }
+        };
+        let _ = fs::remove_file(dir.join("delegate.run"));
+        self.release_seat(dir);
+        Some(saved)
+    }
+
+    fn save_rotation(
+        &self,
+        id: &str,
+        dir: &Path,
+        saved: Vec<u8>,
+        after: &[u8],
+    ) -> Result<Vec<u8>, Rotation> {
+        if saved == after {
+            return Ok(saved);
+        }
+        if login::identity(after).is_none_or(|who| who.id != id) {
+            return Err(Rotation::Unusable);
+        }
+        if !renewed(&saved, after).ok_or(Rotation::Unusable)? {
+            return Ok(saved);
+        }
+        let marker = dir.join("login.sha256");
+        let held = Sha256::digest(&saved);
+        let published = read_kept(&marker).map_err(|_| Rotation::Files)?;
+        if published.as_deref() != Some(held.as_slice()) {
+            write_private_no_follow(&marker, &held).map_err(|_| Rotation::Files)?;
+        }
+        let digest = Sha256::digest(after);
+        write_private_no_follow(&dir.join(SEAT_NEXT), &digest).map_err(|_| Rotation::Files)?;
+        rotate_codex(
+            &Checked(self.deps.keychain.as_ref()),
+            id,
+            &STANDARD.encode(after),
+        )
+        .map_err(|_| Rotation::Keychain)?;
+        lock(&self.inner).fetched.remove(id);
+        if write_private_no_follow(&marker, &digest).is_ok() {
+            let _ = fs::remove_file(dir.join(SEAT_NEXT));
+        }
+        Ok(after.to_vec())
+    }
+}

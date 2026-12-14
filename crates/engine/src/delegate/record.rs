@@ -43,6 +43,16 @@ pub struct Delegation {
     pub pid: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tried_accounts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attempt_accounts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped_accounts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retried_on: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub timed_out: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -95,6 +105,11 @@ impl Delegation {
             outcome: None,
             pid,
             account: None,
+            tried_accounts: Vec::new(),
+            attempt_accounts: Vec::new(),
+            skipped_accounts: Vec::new(),
+            retried_on: None,
+            timed_out: false,
             folder: Some(options.folder.clone()),
             write: options.write,
             commands: options.commands.clone(),
@@ -208,6 +223,11 @@ pub fn fold_followups(records: &[Delegation]) -> Vec<Delegation> {
         target.ended = r.ended;
         target.outcome = r.outcome;
         target.pid = r.pid;
+        target.tried_accounts.clone_from(&r.tried_accounts);
+        target.attempt_accounts.clone_from(&r.attempt_accounts);
+        target.skipped_accounts.clone_from(&r.skipped_accounts);
+        target.retried_on.clone_from(&r.retried_on);
+        target.timed_out = r.timed_out;
         if r.model.is_some() {
             target.model = r.model.clone();
         }
@@ -358,6 +378,14 @@ impl Recorder {
             if outcome.effort.is_some() {
                 r.effort = outcome.effort.clone();
             }
+            r.tried_accounts.clone_from(&outcome.tried_accounts);
+            r.attempt_accounts.clone_from(&outcome.attempt_accounts);
+            r.skipped_accounts.clone_from(&outcome.skipped_accounts);
+            r.retried_on.clone_from(&outcome.retried_on);
+            r.timed_out = outcome.timed_out;
+            if outcome.tool != super::options::Tool::Claude && outcome.account.is_some() {
+                r.account.clone_from(&outcome.account);
+            }
             r.ended = Some(now);
             r.outcome = Some(end);
         });
@@ -367,7 +395,7 @@ impl Recorder {
 pub fn end_of(outcome: &Outcome, stopped: bool) -> End {
     if stopped {
         End::Stopped
-    } else if outcome.error.is_some() {
+    } else if outcome.error.is_some() || outcome.timed_out {
         End::Failed
     } else {
         End::Ok

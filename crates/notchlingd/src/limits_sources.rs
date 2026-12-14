@@ -8,12 +8,12 @@ use notchling_engine::limits::renew::{self, LoginRenewer, RenewState, Seat};
 use notchling_engine::limits::report::{Bar, BarKind, Group, UsageReport};
 use notchling_engine::limits::sources::{
     stopped_in, AccountInfo, ClaudeSource, LaneInfo, LimitWhy, ProviderAccountInfo, ProviderSource,
-    StoppedJob, StoppedJobs,
+    StoppedJob, StoppedJobs, SwitchRefusal,
 };
 use notchling_engine::limits::usage::{parse_usage, AccountUsage};
 
 use notchling_engine::providers::usage::{Kind, UsageReport as ProviderReport};
-use notchling_engine::providers::AccountProvider;
+use notchling_engine::providers::{AccountError, AccountProvider};
 
 use notchling_engine::reply::plan as reply_plan;
 use notchling_engine::sessions::AgentTarget;
@@ -363,7 +363,7 @@ pub struct ProviderLimits {
     switch: Option<SwitchFn>,
 }
 
-type SwitchFn = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+type SwitchFn = Box<dyn Fn(&str) -> Result<(), AccountError> + Send + Sync>;
 
 impl ProviderLimits {
     pub fn new(accounts: Arc<SwitchFlag>, provider: Arc<dyn AccountProvider>) -> ProviderLimits {
@@ -459,11 +459,27 @@ impl ProviderSource for ProviderLimits {
     fn switch_to(&self, id: &str) -> Result<(), String> {
         self.accounts.check().map_err(|e| e.message)?;
         if let Some(switch) = &self.switch {
-            return switch(id);
+            return switch(id).map_err(|e| e.message().to_string());
         }
         self.provider
             .switch_to(id)
             .map_err(|e| e.message().to_string())
+    }
+
+    fn switch_checked(&self, id: &str) -> Result<(), SwitchRefusal> {
+        let plain = |message: String| SwitchRefusal {
+            message,
+            busy: false,
+        };
+        self.accounts.check().map_err(|e| plain(e.message))?;
+        let switched = match &self.switch {
+            Some(switch) => switch(id),
+            None => self.provider.switch_to(id),
+        };
+        switched.map_err(|e| SwitchRefusal {
+            message: e.message().to_string(),
+            busy: e.is_busy(),
+        })
     }
 }
 
