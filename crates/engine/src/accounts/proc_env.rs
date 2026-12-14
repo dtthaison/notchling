@@ -55,25 +55,68 @@ pub fn scan(ps: &str, own: u32, mut read: impl FnMut(u32) -> Seen) -> Option<Vec
 }
 
 #[cfg(any(target_os = "macos", test))]
+fn is_env_entry(entry: &[u8]) -> bool {
+    entry.iter().position(|b| *b == b'=').is_some_and(|i| i > 0)
+}
+
+#[cfg(any(target_os = "macos", test))]
 fn from_procargs(data: &[u8], name: &str) -> Seen {
-    match after_args(data) {
-        Some(parts) => from_entries(parts.take_while(|part| !part.is_empty()), name),
-        None => Seen::Unread,
+    let Some((exec_path, skipped, envp)) = parse_procargs(data) else {
+        return Seen::Unread;
+    };
+    let found = from_entries(envp.into_iter(), name);
+    if matches!(found, Seen::Value(_) | Seen::Unread) {
+        return found;
+    }
+    let prefix = format!("{name}=");
+    let needle = prefix.as_bytes();
+    let swallowed = skipped.iter().any(|arg| arg.starts_with(needle));
+    let zero_filled = skipped
+        .windows(2)
+        .any(|pair| pair[0].is_empty() && pair[1].is_empty());
+    let shifted_to_env = !exec_path.contains(&b'=') && is_env_entry(skipped[0]);
+    if swallowed || zero_filled || shifted_to_env {
+        Seen::Unread
+    } else {
+        Seen::Absent
     }
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn after_args(data: &[u8]) -> Option<impl Iterator<Item = &[u8]>> {
+type ParsedProcargs<'a> = (&'a [u8], Vec<&'a [u8]>, Vec<&'a [u8]>);
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_procargs(data: &[u8]) -> Option<ParsedProcargs<'_>> {
     let count = i32::from_ne_bytes(data.get(..4)?.try_into().ok()?);
-    let count = usize::try_from(count).ok()?;
+    let count = usize::try_from(count)
+        .ok()
+        .filter(|count| *count > 0 && *count <= data.len())?;
     let rest = &data[4..];
-    let rest = &rest[rest.iter().position(|b| *b == 0)?..];
+    let exec_end = rest.iter().position(|b| *b == 0).filter(|end| *end > 0)?;
+    let exec_path = &rest[..exec_end];
+    let rest = &rest[exec_end..];
     let rest = &rest[rest.iter().position(|b| *b != 0)?..];
     let mut parts = rest.split(|b| *b == 0);
+    let mut skipped = Vec::with_capacity(count);
     for _ in 0..count {
-        parts.next()?;
+        skipped.push(parts.next()?);
     }
-    Some(parts)
+    let mut envp = Vec::new();
+    let mut terminated = false;
+    for part in parts {
+        if part.is_empty() {
+            terminated = true;
+            break;
+        }
+        if !is_env_entry(part) {
+            return None;
+        }
+        envp.push(part);
+    }
+    if !terminated || envp.is_empty() {
+        return None;
+    }
+    Some((exec_path, skipped, envp))
 }
 
 pub struct Reader {
@@ -191,6 +234,50 @@ mod tests {
         hidden.extend_from_slice(b"/bin/sh\0\0\0sh\0/usr/local/bin/codex\0\0\0\0");
         assert_eq!(from_procargs(&hidden, "SEAT"), Seen::Unread);
         assert_eq!(from_entries(std::iter::empty(), "SEAT"), Seen::Unread);
+    }
+
+    #[test]
+    fn clobbered_or_empty_arguments_never_hide_an_environment_entry_as_absent() {
+        let build = |argc: i32, payload: &[u8]| {
+            let mut out = argc.to_ne_bytes().to_vec();
+            out.extend_from_slice(payload);
+            out
+        };
+        let clobbered = build(
+            3,
+            b"/opt/homebrew/bin/node\0mcp-worker         \0CODEX_HOME=/seat\0PATH=/usr/bin\0USER=me\0\0",
+        );
+        assert_eq!(from_procargs(&clobbered, "CODEX_HOME"), Seen::Unread);
+        assert_eq!(from_procargs(&clobbered, "USER"), value("me"));
+
+        let zero_filled = build(
+            4,
+            b"/opt/homebrew/bin/node\0mcp\0\0\0CODEX_HOME=/seat\0PATH=/usr/bin\0\0",
+        );
+        assert_eq!(from_procargs(&zero_filled, "CODEX_HOME"), Seen::Unread);
+        assert_eq!(from_procargs(&zero_filled, "OTHER"), Seen::Unread);
+
+        let empty_arg0 = build(
+            2,
+            b"/bin/codex\0\0exec\0CODEX_HOME=/seat\0PATH=/usr/bin\0\0",
+        );
+        assert_eq!(from_procargs(&empty_arg0, "CODEX_HOME"), Seen::Unread);
+
+        let one_empty = build(1, b"/bin/codex\0\0CODEX_HOME=/s\0PATH=/b\0\0");
+        assert_eq!(from_procargs(&one_empty, "CODEX_HOME"), Seen::Unread);
+        assert_eq!(from_procargs(&one_empty, "OTHER"), Seen::Unread);
+
+        let overshot = build(
+            5,
+            b"/bin/codex\0merged\0CODEX_HOME=/seat\0PATH=/bin\0\0executable_path=/bin/codex\0pfz=1\0\0",
+        );
+        assert_eq!(from_procargs(&overshot, "CODEX_HOME"), Seen::Unread);
+
+        let zero_argc = build(0, b"/bin/codex\0codex\0CODEX_HOME=/seat\0PATH=/bin\0\0");
+        assert_eq!(from_procargs(&zero_argc, "CODEX_HOME"), Seen::Unread);
+
+        let huge_argc = build(i32::MAX, b"/bin/codex\0codex\0PATH=/bin\0\0");
+        assert_eq!(from_procargs(&huge_argc, "PATH"), Seen::Unread);
     }
 
     #[test]
