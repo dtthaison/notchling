@@ -126,6 +126,26 @@ fn a_stop_kills_a_running_step_before_its_timeout() {
 
 #[cfg(unix)]
 #[test]
+fn a_cancel_kills_the_running_step_and_skips_the_rest() {
+    let dir = temp("cancel");
+    let s = set(
+        &[
+            ("hang", &["/bin/sleep", "30"], Some(30)),
+            ("next", &["/bin/echo", "never"], None),
+        ],
+        30,
+        false,
+    );
+    let started = Instant::now();
+    let cancel = move || started.elapsed() > Duration::from_millis(300);
+    let result = run_set_until(&s, &plan(&dir, false), &path_only, &ok, &cancel);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert_eq!(result.steps[0].verdict, Verdict::Timeout);
+    assert_eq!(result.steps[1].verdict, Verdict::Skipped);
+}
+
+#[cfg(unix)]
+#[test]
 fn the_budget_caps_a_step_without_its_own_timeout() {
     let dir = temp("budget");
     let s = set(&[("hang", &["/bin/sleep", "30"], None)], 1, false);

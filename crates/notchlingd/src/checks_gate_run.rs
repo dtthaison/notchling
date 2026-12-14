@@ -10,14 +10,34 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 pub const TREE_DEADLINE: Duration = Duration::from_secs(5);
 pub const MAX_RUNS: usize = 64;
 
-pub type Tree = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct TreeState {
+    pub key: String,
+    pub head: String,
+    pub dirty: bool,
+    pub parent: Option<String>,
+    pub committed_ms: i64,
+}
+
+#[cfg(test)]
+impl TreeState {
+    pub fn fake(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            ..Default::default()
+        }
+    }
+}
+
+pub type Tree = Arc<dyn Fn(&Path) -> Option<TreeState> + Send + Sync>;
 pub type GateBoard = Arc<Mutex<HashMap<String, SessionGate>>>;
 pub const MAX_BOARD: usize = 512;
 
@@ -33,6 +53,18 @@ type Done = Arc<(Mutex<Option<Result<Value, ApiError>>>, Condvar)>;
 pub(crate) struct Running {
     pub(crate) tree: Option<String>,
     done: Done,
+    pub(crate) warm: bool,
+    pub(crate) cancel: Arc<AtomicBool>,
+}
+
+impl Running {
+    pub(crate) fn finished(&self) -> bool {
+        finished(&self.done)
+    }
+
+    pub(crate) fn failed(&self) -> bool {
+        lock(&self.done.0).as_ref().is_some_and(|r| r.is_err())
+    }
 }
 
 #[derive(Default)]
@@ -141,52 +173,112 @@ impl ChecksOps {
         let running = runs.remove(project)?;
         let stale = matches!((running.tree.as_deref(), tree), (Some(a), Some(b)) if a != b);
         let result = lock(&running.done.0).clone()?;
+        if running.warm
+            && (tree.is_none() || result.is_err() || running.cancel.load(Ordering::SeqCst))
+        {
+            return None;
+        }
         (!stale).then_some(Waited::Done(result))
     }
 
-    pub(crate) fn gate_run(&self, project: &str, tree: Option<String>, wait: Duration) -> Waited {
+    pub(crate) fn start_run(
+        &self,
+        runs: &mut HashMap<String, Running>,
+        project: &str,
+        tree: Option<String>,
+        warm: bool,
+    ) -> Option<Done> {
+        if runs.len() >= MAX_RUNS {
+            return None;
+        }
+        let me = self.me.upgrade()?;
+        let done: Done = Arc::new((Mutex::new(None), Condvar::new()));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let args = json!({"path": project, "set": GATE_SET});
+        let (filled, stop) = (done.clone(), cancel.clone());
+        std::thread::Builder::new()
+            .name("checks-gate".into())
+            .spawn(move || {
+                let result = me.run_op_until(&args, &|| stop.load(Ordering::SeqCst), warm);
+                let (slot, signal) = &*filled;
+                *lock(slot) = Some(result);
+                signal.notify_all();
+            })
+            .ok()?;
+        runs.insert(
+            project.to_string(),
+            Running {
+                tree,
+                done: done.clone(),
+                warm,
+                cancel,
+            },
+        );
+        Some(done)
+    }
+
+    pub(crate) fn cancel_warm(&self, project: &str, tree: Option<&str>, wait: Duration) -> bool {
         let done = {
-            let mut runs = lock(&self.gate.runs.by_project);
+            let runs = lock(&self.gate.runs.by_project);
             match runs.get(project) {
-                Some(running) => running.done.clone(),
-                None => {
-                    if runs.len() >= MAX_RUNS {
-                        return Waited::Busy;
+                Some(r) if r.warm && r.tree.as_deref() == tree => {
+                    if r.cancel.swap(true, Ordering::SeqCst) {
+                        return false;
                     }
-                    let Some(me) = self.me.upgrade() else {
-                        return Waited::Busy;
-                    };
-                    let done: Done = Arc::new((Mutex::new(None), Condvar::new()));
-                    let args = json!({"path": project, "set": GATE_SET});
-                    let filled = done.clone();
-                    let spawned = std::thread::Builder::new()
-                        .name("checks-gate".into())
-                        .spawn(move || {
-                            let result = me.run_op(&args);
-                            let (slot, signal) = &*filled;
-                            *lock(slot) = Some(result);
-                            signal.notify_all();
-                        });
-                    if spawned.is_err() {
-                        return Waited::Busy;
-                    }
-                    runs.insert(
-                        project.to_string(),
-                        Running {
-                            tree,
-                            done: done.clone(),
-                        },
-                    );
-                    done
+                    r.done.clone()
                 }
+                _ => return false,
             }
         };
-        match wait_on(&done, wait) {
-            Some(result) => {
-                lock(&self.gate.runs.by_project).remove(project);
-                Waited::Done(result)
+        if wait_on(&done, wait).is_some() {
+            self.remove_run(project, &done);
+        }
+        true
+    }
+
+    fn remove_run(&self, project: &str, done: &Done) {
+        let mut runs = lock(&self.gate.runs.by_project);
+        if runs
+            .get(project)
+            .is_some_and(|r| Arc::ptr_eq(&r.done, done))
+        {
+            runs.remove(project);
+        }
+    }
+
+    pub(crate) fn gate_run(&self, project: &str, tree: Option<String>, wait: Duration) -> Waited {
+        let started = Instant::now();
+        loop {
+            let (done, discard) = {
+                let mut runs = lock(&self.gate.runs.by_project);
+                match runs.get_mut(project) {
+                    Some(running) => {
+                        let discard = running.tree != tree
+                            || (running.warm && tree.is_none())
+                            || running.cancel.load(Ordering::SeqCst);
+                        if discard && running.warm {
+                            running.cancel.store(true, Ordering::SeqCst);
+                        } else {
+                            running.warm = false;
+                        }
+                        (running.done.clone(), discard)
+                    }
+                    None => match self.start_run(&mut runs, project, tree.clone(), false) {
+                        Some(done) => (done, false),
+                        None => return Waited::Busy,
+                    },
+                }
+            };
+            let Some(result) = wait_on(&done, wait.saturating_sub(started.elapsed())) else {
+                return Waited::Running;
+            };
+            self.remove_run(project, &done);
+            if !discard {
+                return Waited::Done(result);
             }
-            None => Waited::Running,
+            if started.elapsed() >= wait {
+                return Waited::Running;
+            }
         }
     }
 }
@@ -230,12 +322,27 @@ pub fn git_lines(root: &Path, args: &[&str]) -> Option<Vec<String>> {
     )
 }
 
-pub fn git_tree(root: &Path) -> Option<String> {
+pub fn git_tree(root: &Path) -> Option<TreeState> {
     let status = git(
         root,
         &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
     )?;
-    let head = git(root, &["rev-parse", "HEAD"]).unwrap_or_default();
+    let revision = git(
+        root,
+        &["rev-list", "--timestamp", "--parents", "-1", "HEAD"],
+    )
+    .unwrap_or_default();
+    let mut parts = std::str::from_utf8(&revision).ok()?.split_whitespace();
+    let committed_ms = parts
+        .next()
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or_default()
+        .saturating_mul(1000);
+    let head = parts.next().unwrap_or_default().to_owned();
+    let parent = parts
+        .next()
+        .filter(|_| parts.next().is_none())
+        .map(str::to_owned);
     let mut hash = Sha256::new();
     hash.update(&head);
     hash.update(&status);
@@ -256,7 +363,13 @@ pub fn git_tree(root: &Path) -> Option<String> {
         hash.update(nanos.to_le_bytes());
     }
     let digest = hash.finalize();
-    Some(digest[..8].iter().map(|b| format!("{b:02x}")).collect())
+    Some(TreeState {
+        key: digest[..8].iter().map(|b| format!("{b:02x}")).collect(),
+        head,
+        dirty: !status.is_empty(),
+        parent,
+        committed_ms,
+    })
 }
 
 #[cfg(test)]

@@ -2,12 +2,8 @@
 
 ## The page
 
-# Title of the page and of the row on the Bots board that opens it.
+# Title of the page and of its row in the Sidebar.
 bots-assistant-title = Assistant
-# Line on the Bots board row that opens the page.
-bots-assistant-open-note = Your personal bot: its conversation, soul, memory, skills and journal.
-# Button on the Bots board row that opens the page.
-bots-assistant-open = Open
 # Shown while the first read of the page has not come back.
 bots-assistant-loading = Reading the Assistant…
 # Shown when the page could not be read. $reason says why.

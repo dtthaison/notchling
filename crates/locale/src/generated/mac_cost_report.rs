@@ -267,107 +267,111 @@ pub mod words {
             REPORT_PARTIAL.get()
         }
 
+        pub fn report_saved_checks(tokens: impl Into<Num>) -> String {
+            crate::format(Text(47737, 51), &[Arg::Num(tokens.into())])
+        }
+
         pub fn report_saving(n: &str, title: &str, saving: &str, share: &str) -> String {
-            crate::format(Text(47737, 51), &[Arg::Str(n), Arg::Str(title), Arg::Str(saving), Arg::Str(share)])
+            crate::format(Text(47737, 52), &[Arg::Str(n), Arg::Str(title), Arg::Str(saving), Arg::Str(share)])
         }
 
         pub fn report_saving_subscription(n: &str, title: &str, share: &str, saving: &str) -> String {
-            crate::format(Text(47737, 52), &[Arg::Str(n), Arg::Str(title), Arg::Str(share), Arg::Str(saving)])
+            crate::format(Text(47737, 53), &[Arg::Str(n), Arg::Str(title), Arg::Str(share), Arg::Str(saving)])
         }
 
         pub fn report_saving_unknown(n: &str, title: &str) -> String {
-            crate::format(Text(47737, 53), &[Arg::Str(n), Arg::Str(title)])
+            crate::format(Text(47737, 54), &[Arg::Str(n), Arg::Str(title)])
         }
 
         pub fn report_share_main(share: &str, calls: &str) -> String {
-            crate::format(Text(47737, 54), &[Arg::Str(share), Arg::Str(calls)])
+            crate::format(Text(47737, 55), &[Arg::Str(share), Arg::Str(calls)])
         }
 
         pub fn report_share_model(model: &str, share: &str, calls: &str) -> String {
-            crate::format(Text(47737, 55), &[Arg::Str(model), Arg::Str(share), Arg::Str(calls)])
+            crate::format(Text(47737, 56), &[Arg::Str(model), Arg::Str(share), Arg::Str(calls)])
         }
 
         pub fn report_share_model_unpriced(model: &str, tokens: &str, input: &str, output: &str, cached: &str, calls: &str) -> String {
-            crate::format(Text(47737, 56), &[Arg::Str(model), Arg::Str(tokens), Arg::Str(input), Arg::Str(output), Arg::Str(cached), Arg::Str(calls)])
+            crate::format(Text(47737, 57), &[Arg::Str(model), Arg::Str(tokens), Arg::Str(input), Arg::Str(output), Arg::Str(cached), Arg::Str(calls)])
         }
 
         pub fn report_share_sub(share: &str, calls: &str) -> String {
-            crate::format(Text(47737, 57), &[Arg::Str(share), Arg::Str(calls)])
+            crate::format(Text(47737, 58), &[Arg::Str(share), Arg::Str(calls)])
         }
 
-        pub const REPORT_SHARES_HEADING: Text = Text(47737, 58);
+        pub const REPORT_SHARES_HEADING: Text = Text(47737, 59);
 
         pub fn report_shares_heading() -> &'static str {
             REPORT_SHARES_HEADING.get()
         }
 
         pub fn report_spend(money: &str, calls: &str, tokens: &str, label: &str) -> String {
-            crate::format(Text(47737, 59), &[Arg::Str(money), Arg::Str(calls), Arg::Str(tokens), Arg::Str(label)])
+            crate::format(Text(47737, 60), &[Arg::Str(money), Arg::Str(calls), Arg::Str(tokens), Arg::Str(label)])
         }
 
         pub fn report_spend_unknown(calls: &str, tokens: &str) -> String {
-            crate::format(Text(47737, 60), &[Arg::Str(calls), Arg::Str(tokens)])
+            crate::format(Text(47737, 61), &[Arg::Str(calls), Arg::Str(tokens)])
         }
 
         pub fn report_title(days: impl Into<Num>) -> String {
-            crate::format(Text(47737, 61), &[Arg::Num(days.into())])
+            crate::format(Text(47737, 62), &[Arg::Num(days.into())])
         }
 
         pub fn report_tokens(tokens: &str) -> String {
-            crate::format(Text(47737, 62), &[Arg::Str(tokens)])
+            crate::format(Text(47737, 63), &[Arg::Str(tokens)])
         }
 
-        pub const REPORT_UNKNOWN: Text = Text(47737, 63);
+        pub const REPORT_UNKNOWN: Text = Text(47737, 64);
 
         pub fn report_unknown() -> &'static str {
             REPORT_UNKNOWN.get()
         }
 
         pub fn report_unknown_agent_type(count: &str) -> String {
-            crate::format(Text(47737, 64), &[Arg::Str(count)])
-        }
-
-        pub fn report_unknown_cache_ttl(count: &str) -> String {
             crate::format(Text(47737, 65), &[Arg::Str(count)])
         }
 
-        pub fn report_unknown_effort(count: &str) -> String {
+        pub fn report_unknown_cache_ttl(count: &str) -> String {
             crate::format(Text(47737, 66), &[Arg::Str(count)])
         }
 
-        pub const REPORT_UNKNOWN_HEADING: Text = Text(47737, 67);
+        pub fn report_unknown_effort(count: &str) -> String {
+            crate::format(Text(47737, 67), &[Arg::Str(count)])
+        }
+
+        pub const REPORT_UNKNOWN_HEADING: Text = Text(47737, 68);
 
         pub fn report_unknown_heading() -> &'static str {
             REPORT_UNKNOWN_HEADING.get()
         }
 
         pub fn report_unknown_price(count: &str) -> String {
-            crate::format(Text(47737, 68), &[Arg::Str(count)])
+            crate::format(Text(47737, 69), &[Arg::Str(count)])
         }
 
         pub fn report_unpriced(count: &str, tokens: &str) -> String {
-            crate::format(Text(47737, 69), &[Arg::Str(count), Arg::Str(tokens)])
+            crate::format(Text(47737, 70), &[Arg::Str(count), Arg::Str(tokens)])
         }
 
-        pub const REPORT_VERDICT_NOT: Text = Text(47737, 70);
+        pub const REPORT_VERDICT_NOT: Text = Text(47737, 71);
 
         pub fn report_verdict_not() -> &'static str {
             REPORT_VERDICT_NOT.get()
         }
 
-        pub const REPORT_VERDICT_PAYS: Text = Text(47737, 71);
+        pub const REPORT_VERDICT_PAYS: Text = Text(47737, 72);
 
         pub fn report_verdict_pays() -> &'static str {
             REPORT_VERDICT_PAYS.get()
         }
 
-        pub const REPORT_WHO_MAIN: Text = Text(47737, 72);
+        pub const REPORT_WHO_MAIN: Text = Text(47737, 73);
 
         pub fn report_who_main() -> &'static str {
             REPORT_WHO_MAIN.get()
         }
 
-        pub const REPORT_WHO_SUB: Text = Text(47737, 73);
+        pub const REPORT_WHO_SUB: Text = Text(47737, 74);
 
         pub fn report_who_sub() -> &'static str {
             REPORT_WHO_SUB.get()
@@ -429,6 +433,7 @@ pub(super) const MODULE: Module = Module {
         "cost-report-notworth-reviews",
         "cost-report-notworth-saving",
         "cost-report-partial",
+        "cost-report-saved-checks",
         "cost-report-saving",
         "cost-report-saving-subscription",
         "cost-report-saving-unknown",
@@ -506,6 +511,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(": no review was repeated")]),
             Body::Parts(&[Part::Str(0), Part::Lit(": saves only about "), Part::Str(1)]),
             Body::Plain("Notchling is still reading older transcripts, so this report is not complete yet. Run it again in a minute."),
+            Body::Parts(&[Part::Int(0), Part::Lit(" tokens saved in the last 7 days (estimate based on the median CI fix minus each gate fix)")]),
             Body::Parts(&[Part::Str(0), Part::Lit(". "), Part::Str(1), Part::Lit(": about "), Part::Str(2), Part::Lit(" less ("), Part::Str(3), Part::Lit(" of spend)")]),
             Body::Parts(&[Part::Str(0), Part::Lit(". "), Part::Str(1), Part::Lit(": about "), Part::Str(2), Part::Lit(" of your usage ("), Part::Str(3), Part::Lit(" API-equivalent)")]),
             Body::Parts(&[Part::Str(0), Part::Lit(". "), Part::Str(1), Part::Lit(": saving unknown, a price is missing")]),
