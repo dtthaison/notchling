@@ -113,6 +113,7 @@ mod bots_replay_case;
 pub mod bots_replay_host;
 pub mod bots_review;
 pub mod bots_review_ports;
+pub mod bots_review_post;
 pub mod bots_review_real;
 pub mod bots_review_step;
 pub mod bots_reviews;

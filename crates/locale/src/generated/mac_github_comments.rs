@@ -27,18 +27,74 @@ pub mod words {
             crate::format(Text(27733, 4), &[Arg::Str(sha), Arg::Str(test)])
         }
 
-        pub fn comments_signature(login: &str, owner: &str) -> String {
-            crate::format(Text(27733, 5), &[Arg::Str(login), Arg::Str(owner)])
+        pub fn comments_review_comment(severity: &str, claim: &str) -> String {
+            crate::format(Text(27733, 5), &[Arg::Str(severity), Arg::Str(claim)])
         }
 
-        pub const COMMENTS_STEPS: Text = Text(27733, 6);
+        pub fn comments_review_counts(high: &str, medium: &str, low: &str) -> String {
+            crate::format(Text(27733, 6), &[Arg::Str(high), Arg::Str(medium), Arg::Str(low)])
+        }
+
+        pub fn comments_review_fixed(sha: &str, count: &str) -> String {
+            crate::format(Text(27733, 7), &[Arg::Str(sha), Arg::Str(count)])
+        }
+
+        pub fn comments_review_fixed_item(file: &str, line: &str, claim: &str) -> String {
+            crate::format(Text(27733, 8), &[Arg::Str(file), Arg::Str(line), Arg::Str(claim)])
+        }
+
+        pub fn comments_review_footer(login: &str) -> String {
+            crate::format(Text(27733, 9), &[Arg::Str(login)])
+        }
+
+        pub const COMMENTS_REVIEW_GOOD: Text = Text(27733, 10);
+
+        pub fn comments_review_good() -> &'static str {
+            COMMENTS_REVIEW_GOOD.get()
+        }
+
+        pub const COMMENTS_REVIEW_HAS: Text = Text(27733, 11);
+
+        pub fn comments_review_has() -> &'static str {
+            COMMENTS_REVIEW_HAS.get()
+        }
+
+        pub fn comments_review_head(sha: &str, model: &str) -> String {
+            crate::format(Text(27733, 12), &[Arg::Str(sha), Arg::Str(model)])
+        }
+
+        pub fn comments_review_item(file: &str, line: &str, severity: &str, claim: &str) -> String {
+            crate::format(Text(27733, 13), &[Arg::Str(file), Arg::Str(line), Arg::Str(severity), Arg::Str(claim)])
+        }
+
+        pub const COMMENTS_REVIEW_MORE: Text = Text(27733, 14);
+
+        pub fn comments_review_more() -> &'static str {
+            COMMENTS_REVIEW_MORE.get()
+        }
+
+        pub fn comments_review_no_rules(file: &str) -> String {
+            crate::format(Text(27733, 15), &[Arg::Str(file)])
+        }
+
+        pub const COMMENTS_REVIEW_OTHER: Text = Text(27733, 16);
+
+        pub fn comments_review_other() -> &'static str {
+            COMMENTS_REVIEW_OTHER.get()
+        }
+
+        pub fn comments_signature(login: &str, owner: &str) -> String {
+            crate::format(Text(27733, 17), &[Arg::Str(login), Arg::Str(owner)])
+        }
+
+        pub const COMMENTS_STEPS: Text = Text(27733, 18);
 
         pub fn comments_steps() -> &'static str {
             COMMENTS_STEPS.get()
         }
 
         pub fn comments_unconfirmed(sha: &str, items: &str) -> String {
-            crate::format(Text(27733, 7), &[Arg::Str(sha), Arg::Str(items)])
+            crate::format(Text(27733, 19), &[Arg::Str(sha), Arg::Str(items)])
         }
     }
 }
@@ -51,6 +107,18 @@ pub(super) const MODULE: Module = Module {
         "github-comments-fits",
         "github-comments-outside",
         "github-comments-reproduced",
+        "github-comments-review-comment",
+        "github-comments-review-counts",
+        "github-comments-review-fixed",
+        "github-comments-review-fixed-item",
+        "github-comments-review-footer",
+        "github-comments-review-good",
+        "github-comments-review-has",
+        "github-comments-review-head",
+        "github-comments-review-item",
+        "github-comments-review-more",
+        "github-comments-review-no-rules",
+        "github-comments-review-other",
         "github-comments-signature",
         "github-comments-steps",
         "github-comments-unconfirmed",
@@ -62,6 +130,18 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("This fits the project's goals: "), Part::Str(0), Part::Lit(".")]),
             Body::Plain("This is outside what the project plans to do."),
             Body::Parts(&[Part::Lit("Reproduced on `"), Part::Str(0), Part::Lit("` with `"), Part::Str(1), Part::Lit("`.")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1)]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" high, "), Part::Str(1), Part::Lit(" medium, "), Part::Str(2), Part::Lit(" low.")]),
+            Body::Parts(&[Part::Lit("Fixed since `"), Part::Str(0), Part::Lit("`: "), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("`"), Part::Str(0), Part::Lit(":"), Part::Str(1), Part::Lit("`: "), Part::Str(2)]),
+            Body::Parts(&[Part::Lit("Automated review by `"), Part::Str(0), Part::Lit("`. It never approves or requests changes.")]),
+            Body::Plain("Looks good."),
+            Body::Plain("Has findings."),
+            Body::Parts(&[Part::Lit("Reviewed `"), Part::Str(0), Part::Lit("` with "), Part::Str(1), Part::Lit(".")]),
+            Body::Parts(&[Part::Lit("`"), Part::Str(0), Part::Lit(":"), Part::Str(1), Part::Lit("` ("), Part::Str(2), Part::Lit("): "), Part::Str(3)]),
+            Body::Plain("More findings:"),
+            Body::Parts(&[Part::Lit("No `"), Part::Str(0), Part::Lit("` on the base branch: reviewed without the project's rules.")]),
+            Body::Plain("Not on a changed line:"),
             Body::Parts(&[Part::Lit("Checked by `"), Part::Str(0), Part::Lit("` for `"), Part::Str(1), Part::Lit("` (automated).")]),
             Body::Plain("steps or a screenshot"),
             Body::Parts(&[Part::Lit("We couldn't reproduce this on `"), Part::Str(0), Part::Lit("`. Could you add: "), Part::Str(1), Part::Lit("?")]),

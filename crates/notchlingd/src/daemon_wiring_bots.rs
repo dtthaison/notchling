@@ -105,6 +105,7 @@ pub fn recipes(
     builders: Option<BuilderEdges>,
     replay: &OnceLock<ReplayBuilder>,
     reads: Arc<dyn GitHub>,
+    review_poster: Arc<crate::bots_review_post::ReviewPoster>,
 ) -> Recipes {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -121,6 +122,7 @@ pub fn recipes(
         Arc::new(OutputStore::new(&layout.data_dir)),
     )
     .with_notices(Arc::new(InboxSetup::new(wired.inbox.clone())));
+    heads.bind_after(review_poster);
     let digest = ReviewDigest::new(Arc::new(InboxDigest::new(wired.inbox.clone())));
     let github: Arc<dyn GitHub> = reads;
     let session = Arc::new(ClaudePlanSession::new(
@@ -275,6 +277,36 @@ fn build_verifier(
         Arc::new(reproducer),
         verify_spawn(),
         Arc::new(crate::acting_ops::now_ms),
+    )
+}
+
+fn review_poster(
+    store: &Arc<BotStore>,
+    wired: &Wired,
+    layout: &Layout,
+) -> Arc<crate::bots_review_post::ReviewPoster> {
+    let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
+    let home = layout.home();
+    let (bots, vault) = (wired.switches.bots.clone(), wired.switches.vault.clone());
+    let inbox = wired.inbox.clone();
+    crate::bots_review_post::ReviewPoster::new(
+        store.clone(),
+        crate::bots_review_post::ReviewPorts {
+            app: AppClient::new(Arc::new(Https)),
+            keys: Arc::new(VaultKeys::new(wired.vault.clone(), app_ids(store, layout))),
+            gate: Arc::new(move || match (bots.is_on(), vault.is_on()) {
+                (false, _) => Err(Failure::Refused("switch_off")),
+                (_, false) => Err(Failure::Refused("vault_off")),
+                _ => Ok(()),
+            }),
+            login: Arc::new(move |root| {
+                github_app_wiring::login_for(&orgs, &home, Path::new(root))
+            }),
+            raise: Arc::new(move |item, answer| {
+                inbox.raise(item, answer);
+            }),
+            now: Arc::new(crate::acting_ops::now_ms),
+        },
     )
 }
 
@@ -591,6 +623,7 @@ pub fn wire(
     });
     let replay_builder = OnceLock::new();
     let reads = app_reads(&store, wired, layout);
+    let review_poster = review_poster(&store, wired, layout);
     let made = BotsLoop::for_daemon(
         layout,
         store.clone(),
@@ -607,6 +640,7 @@ pub fn wire(
             builders,
             &replay_builder,
             reads.clone(),
+            review_poster.clone(),
         ),
         plan_cards,
     );
@@ -621,6 +655,10 @@ pub fn wire(
     );
     let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref());
     let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
+    let review_leaks = broker.clone();
+    review_poster.bind_leaks(Arc::new(move |organization, text| {
+        review_leaks.leaks_in(organization, crate::bots_review::BOT, text)
+    }));
     if let Some(bots) = &made {
         bots.dispatcher().bind_verifier(&verifier);
         bots.add_sweep(merge_cards.clone());

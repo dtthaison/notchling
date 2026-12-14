@@ -90,6 +90,10 @@ impl BotsOps {
         let key = review_key(&row.project, &row.repo, row.pull, &row.head_sha);
         let rating = self.store.feedback_of(&key).map_err(store_error)?;
         let report = self.report_of(row);
+        let post = self
+            .store
+            .review_post(&row.project, &row.repo, row.pull, &row.head_sha)
+            .map_err(store_error)?;
         let (findings, listed) = match &report {
             Some(report) => findings_of(report),
             None => (Vec::new(), 0),
@@ -110,6 +114,12 @@ impl BotsOps {
             "reportRead": report.is_some(),
             "findings": findings,
             "findingsCut": listed > findings.len(),
+            "posted": post.as_ref().is_some_and(|p| p.posted()),
+            "postState": post.as_ref().map(|p| p.state.clone()),
+            "postReason": post.as_ref().and_then(|p| p.reason.clone()),
+            "reviewUrl": post.as_ref().and_then(|p| p.review_url.clone()),
+            "fixed": post.as_ref().map_or(0, |p| p.fixed),
+            "fixedSince": post.as_ref().and_then(|p| p.fixed_since.clone()),
         }))
     }
 

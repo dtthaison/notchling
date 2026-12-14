@@ -2,11 +2,13 @@ use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review_ports::{
     NoSetupNotices, ReviewError, ReviewRequest, Reviewer, Setup, SetupNotices,
 };
+use crate::bots_review_post::{AfterReview, Done};
 use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_engine::bots::review::{
     changed_lines, failed_report, report, too_large_report, Findings, ReportInput, Severity,
     MAX_CHANGED_LINES, REPORT_KIND, REPORT_MIME,
 };
+use notchling_engine::bots::review_post::{labeled_by, rules_text};
 use notchling_engine::bots::review_state::{Poll, ReviewRow};
 use notchling_engine::bots::templates::HEADS_RECIPE;
 use notchling_engine::bots::Instance;
@@ -14,7 +16,7 @@ use notchling_engine::github::{
     Error, Etag, GitHub, Page, PollState, Pull, Repo, GH_NOT_FOUND, GH_SIGNED_OUT,
 };
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const BOT: &str = "reviewer";
 pub const REVIEW_LABEL: &str = "notchling:review";
@@ -44,6 +46,7 @@ pub struct ReviewHeads {
     outputs: Arc<OutputStore>,
     notices: Arc<dyn SetupNotices>,
     tally: Mutex<Tally>,
+    after: OnceLock<Arc<dyn AfterReview>>,
 }
 
 struct Claim<'a> {
@@ -69,12 +72,17 @@ impl ReviewHeads {
             outputs,
             notices: Arc::new(NoSetupNotices),
             tally: Mutex::new(Tally::default()),
+            after: OnceLock::new(),
         }
     }
 
     pub fn with_notices(mut self, notices: Arc<dyn SetupNotices>) -> ReviewHeads {
         self.notices = notices;
         self
+    }
+
+    pub fn bind_after(&self, after: Arc<dyn AfterReview>) {
+        let _ = self.after.set(after);
     }
 
     fn missing(&self, what: Setup, now: i64) {
@@ -133,6 +141,33 @@ pub fn wanted(pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
         || trusted.iter().any(|t| t.eq_ignore_ascii_case(&pull.author))
 }
 
+fn label_only(pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
+    !(pull.author.eq_ignore_ascii_case(repo.owner())
+        || trusted.iter().any(|t| t.eq_ignore_ascii_case(&pull.author)))
+}
+
+pub fn label_trusted(github: &dyn GitHub, pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
+    if !label_only(pull, repo, trusted) {
+        return true;
+    }
+    let allowed = |actor: &str| {
+        actor.eq_ignore_ascii_case(repo.owner())
+            || trusted.iter().any(|t| t.eq_ignore_ascii_case(actor))
+    };
+    labeled_by(github, repo, pull.number, REVIEW_LABEL, &allowed).unwrap_or(false)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OneReview {
+    Reviewed,
+    AlreadyDone,
+    NotWanted,
+    Skipped,
+    Capped,
+    Limit,
+    Stopped,
+}
+
 enum Step {
     Saved { findings: u32 },
     Skipped,
@@ -154,6 +189,7 @@ struct Pass<'a> {
     ctx: &'a RunCtx,
     cancel: &'a CancelToken,
     repo: Repo,
+    root: String,
 }
 
 fn input<'a>(repo: &'a str, pull: &'a Pull, model: &'a str, truncated: bool) -> ReportInput<'a> {
@@ -246,6 +282,20 @@ impl Pass<'_> {
         if self.cancel.is_cancelled() {
             return Step::Stopped;
         }
+        let settings = self
+            .ctx
+            .store
+            .review_settings(&self.instance().project)
+            .unwrap_or_default();
+        let rules =
+            match self
+                .recipe
+                .github
+                .file_at(&self.repo, &settings.rules_file, &pull.base_ref)
+            {
+                Ok(Some(text)) => Some(rules_text(&text)),
+                _ => None,
+            };
         let who = format!("project:{}", self.instance().project);
         match self
             .ctx
@@ -265,6 +315,7 @@ impl Pass<'_> {
             body: pull.body.expose().to_string(),
             diff: text.to_string(),
             truncated: diff.truncated,
+            rules: rules.clone(),
         };
         match self.recipe.reviewer.review(&request, self.cancel) {
             Ok(done) => {
@@ -272,7 +323,22 @@ impl Pass<'_> {
                     &input(&repo, pull, &done.model, diff.truncated),
                     &done.findings,
                 );
-                self.save(pull, &repo, &bytes, Some(&done.findings), Outcome::Reviewed)
+                let step = self.save(pull, &repo, &bytes, Some(&done.findings), Outcome::Reviewed);
+                if let (Step::Saved { .. }, Some(after)) = (&step, self.recipe.after.get()) {
+                    after.reviewed(&Done {
+                        project: &self.instance().project,
+                        organization: &self.instance().organization,
+                        root: &self.root,
+                        repo: &self.repo,
+                        number: pull.number,
+                        head_sha: &pull.head_sha,
+                        diff: text,
+                        findings: &done.findings,
+                        model: &done.model,
+                        rules_missing: rules.is_none().then_some(settings.rules_file.as_str()),
+                    });
+                }
+                step
             }
             Err(ReviewError::Limit { resets_at }) => Step::Limit { resets_at },
             Err(ReviewError::ReplyLimit { resets_at }) => {
@@ -404,7 +470,11 @@ impl Recipe for ReviewHeads {
             .filter(|p| wanted(p, &repo, &mapped.trusted))
             .cloned()
             .collect();
-        let fresh = state.new_heads(&repo, &eligible);
+        let fresh: Vec<Pull> = state
+            .new_heads(&repo, &eligible)
+            .into_iter()
+            .filter(|p| label_trusted(self.github.as_ref(), p, &repo, &mapped.trusted))
+            .collect();
         let mut complete = fresh.len() <= MAX_PER_RUN;
         let mut found = 0u32;
         let mut saved_any = false;
@@ -421,6 +491,7 @@ impl Recipe for ReviewHeads {
             ctx: &ctx,
             cancel: &cancel,
             repo: repo.clone(),
+            root: mapped.root.clone(),
         };
         let mut ordered: Vec<&Pull> = fresh.iter().collect();
         ordered.sort_by_key(|p| {
@@ -471,6 +542,50 @@ impl Recipe for ReviewHeads {
             RecipeOutcome::Issues
         } else {
             RecipeOutcome::Pass
+        }
+    }
+}
+
+impl ReviewHeads {
+    pub fn review_one(&self, ctx: &RunCtx, cancel: &CancelToken, number: u64) -> OneReview {
+        let project = &ctx.instance.project;
+        let Ok(Some(mapped)) = ctx.store.project_repo(project) else {
+            return OneReview::NotWanted;
+        };
+        let Ok(repo) = Repo::parse(&mapped.repo) else {
+            return OneReview::NotWanted;
+        };
+        let Some(pull) = self
+            .github
+            .pull(&repo, number, None)
+            .ok()
+            .and_then(|page| page.fresh())
+        else {
+            return OneReview::Skipped;
+        };
+        if !wanted(&pull, &repo, &mapped.trusted)
+            || !label_trusted(self.github.as_ref(), &pull, &repo, &mapped.trusted)
+        {
+            return OneReview::NotWanted;
+        }
+        let pass = Pass {
+            recipe: self,
+            ctx,
+            cancel,
+            repo,
+            root: mapped.root.clone(),
+        };
+        match pass.reviewed(&pass.repo.full(), &pull) {
+            Ok(true) => return OneReview::AlreadyDone,
+            Ok(false) => {}
+            Err(()) => return OneReview::Skipped,
+        }
+        match pass.step(&pull) {
+            Step::Saved { .. } => OneReview::Reviewed,
+            Step::Skipped | Step::Busy | Step::Moved => OneReview::Skipped,
+            Step::Capped => OneReview::Capped,
+            Step::Limit { .. } => OneReview::Limit,
+            Step::Stopped => OneReview::Stopped,
         }
     }
 }

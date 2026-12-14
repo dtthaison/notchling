@@ -14,6 +14,7 @@ pub struct ReviewRequest {
     pub body: String,
     pub diff: String,
     pub truncated: bool,
+    pub rules: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +87,7 @@ impl SetupNotices for FakeSetupNotices {
 pub struct FakeReviewer {
     script: Mutex<VecDeque<Result<Reviewed, ReviewError>>>,
     seen: Mutex<Vec<(u64, String)>>,
+    requests: Mutex<Vec<ReviewRequest>>,
     ready: AtomicBool,
 }
 
@@ -98,12 +100,17 @@ impl FakeReviewer {
         FakeReviewer {
             script: Mutex::new(script.into()),
             seen: Mutex::new(Vec::new()),
+            requests: Mutex::new(Vec::new()),
             ready: AtomicBool::new(true),
         }
     }
 
     pub fn set_ready(&self, ready: bool) {
         self.ready.store(ready, Ordering::SeqCst);
+    }
+
+    pub fn requests(&self) -> Vec<ReviewRequest> {
+        lock(&self.requests).clone()
     }
 
     pub fn calls(&self) -> Vec<(u64, String)> {
@@ -122,6 +129,7 @@ impl Reviewer for FakeReviewer {
         _cancel: &CancelToken,
     ) -> Result<Reviewed, ReviewError> {
         lock(&self.seen).push((request.number, request.head_sha.clone()));
+        lock(&self.requests).push(request.clone());
         let mut script = lock(&self.script);
         match script.len() {
             0 => Err(ReviewError::Failed),
