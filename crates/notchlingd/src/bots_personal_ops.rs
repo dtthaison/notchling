@@ -932,6 +932,7 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_MEMORY_NOTES_SET
             || op == ops::BOTS_MEDIA_REMOVE
             || op == ops::BOTS_PAGE_REMOVE
+            || op == ops::BOTS_PAGE_PUBLISH
             || op == ops::BOTS_MEDIA_PIN)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
@@ -955,6 +956,8 @@ pub mod channels_ops;
 mod media_ops;
 #[path = "bots_personal_more.rs"]
 mod more;
+#[path = "bots_personal_publish.rs"]
+mod publish_ops;
 #[path = "bots_personal_recall.rs"]
 mod recall_ops;
 #[path = "bots_personal_routines.rs"]

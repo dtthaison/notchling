@@ -691,6 +691,17 @@ pub fn wire(
         Arc::new(crate::bots_ports::SystemClock),
     );
     let issues = BotsIssue::new(group.clone(), thread_spawn());
+    let eval = crate::bots_eval::BotsEval::new();
+    let eval_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
+    eval.bind_live(Arc::new(RealReviewer::new(
+        delegate_cli::folders(
+            layout,
+            &eval_home,
+            std::env::var("PATH").unwrap_or_default(),
+            std::env::var_os("CODEX_HOME").as_deref(),
+        ),
+        std::env::temp_dir().join("notchling-bots-eval"),
+    )));
     if let Some(bots) = wired.bots.get() {
         bots.add_sweep(issues.clone());
     }
@@ -746,6 +757,7 @@ pub fn wire(
         .with_group(cost)
         .with_group(issues)
         .with_group(replay)
+        .with_group(eval)
         .with_group(keep)
         .with_cited(group)
 }

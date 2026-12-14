@@ -172,7 +172,7 @@ pub fn run_routine_within(
     within: Duration,
 ) -> Ran {
     let base = prompt_of(routine);
-    let checked = routine.skills.iter().any(|s| s == "morning-brief");
+    let checked = routine.skills.iter().any(|s| check_kit::checked_skill(s));
     let mut prompt = base.clone();
     let mut attempt = 0;
     loop {
@@ -194,12 +194,7 @@ pub fn run_routine_within(
         if ran.timed_out || ran.limit.is_some() || !checked {
             return ran;
         }
-        let issues: Vec<_> = check_kit::check_brief(&ran.reply, &ran.read)
-            .into_iter()
-            .filter(|i| {
-                fetched.is_some() && !unknown || !matches!(i, check_kit::CheckIssue::UnreadLink(_))
-            })
-            .collect();
+        let issues = check_kit::brief_issues(&ran.reply, &ran.read, fetched.is_some() && !unknown);
         match check_kit::verdict(&issues, attempt) {
             Verdict::Pass => return ran,
             Verdict::EndWithIssues => return Ran { issues, ..ran },
