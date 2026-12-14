@@ -21,7 +21,7 @@ fn use_names(rig: &Rig, pid: u32, names: &[&str]) -> Result<Value, ApiError> {
     rig.uses
         .use_secrets(
             &caller(pid),
-            &json!({"names": names, "folder": "/tmp", "argv": ["printenv"]}),
+            &json!({"names": names, "folder": std::env::temp_dir(), "argv": ["printenv"]}),
         )
         .expect("the worker path answers")
 }

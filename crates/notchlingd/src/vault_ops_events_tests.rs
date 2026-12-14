@@ -12,7 +12,7 @@ use notchling_events::{Device, Ref};
 const TOKEN: &str = "fake-token-value-0001";
 
 fn use_gh() -> Value {
-    json!({"names": ["gh"], "folder": "/w/app", "command": "FOO=1 /usr/bin/curl \"$GH_URL\"", "argv": ["FOO=1 /usr/bin/curl \"$GH_URL\""]})
+    json!({"names": ["gh"], "folder": std::env::temp_dir(), "command": "FOO=1 /bin/echo \"$GH_URL\"", "argv": ["FOO=1 /bin/echo \"$GH_URL\""]})
 }
 
 fn phone_scope(device: &str) -> Scope {
@@ -56,8 +56,11 @@ fn a_use_commits_before_the_values_leave() {
     assert_eq!(s.sink.commits(), 1);
     let used = of(&s.sink, "vault.secret_used");
     assert_eq!(used.len(), 1);
-    assert_eq!(text(&used[0], "command_exe").as_deref(), Some("curl"));
-    assert_eq!(text(&used[0], "folder").as_deref(), Some("/w/app"));
+    assert_eq!(text(&used[0], "command_exe").as_deref(), Some("echo"));
+    assert_eq!(
+        text(&used[0], "folder"),
+        Some(std::env::temp_dir().display().to_string())
+    );
     assert!(!format!("{:?}", s.sink.events()).contains(TOKEN));
 }
 

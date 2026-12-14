@@ -90,8 +90,8 @@ fn approval_raises_item_and_inbox_answer_decides() {
     let id = approval_item_id(&event);
     let item = r.item(&id);
     assert_eq!(item["kind"], "secret_approval");
-    assert_eq!(item["title"], "Allow gh for curl \"$GH_URL\"");
-    assert_eq!(item["detail"], "/w/app");
+    assert_eq!(item["title"], "Allow gh for echo \"$GH_URL\"");
+    assert_eq!(item["detail"], json!(std::env::temp_dir()));
     assert_eq!(item["state"], "open");
     assert_eq!(item["open"], json!({"vault_approval": event["id"]}));
     assert_eq!(
@@ -212,7 +212,7 @@ fn no_follower_refuses_a_use_at_once_but_a_request_is_saved() {
             .call(
                 &agent(),
                 ops::VAULT_USE,
-                &json!({"names": ["gh"], "folder": "/tmp", "argv": ["true"]}),
+                &json!({"names": ["gh"], "folder": std::env::temp_dir(), "argv": ["true"]}),
             )
             .unwrap_err();
     assert_eq!(e.code, ErrorCode::NeedsApproval);
@@ -334,8 +334,7 @@ fn an_op_thread_that_unwinds_after_the_raise_withdraws_its_item() {
     .join();
     let ops = r.s.ops.clone();
     let user = std::thread::spawn(move || {
-        let args =
-            json!({"names": ["gh"], "folder": "/w/app", "command": "curl", "argv": ["curl"]});
+        let args = json!({"names": ["gh"], "folder": std::env::temp_dir(), "command": "curl", "argv": ["curl"]});
         ops.call(&agent(), ops::VAULT_USE, &args)
     });
     assert!(user.join().is_err());

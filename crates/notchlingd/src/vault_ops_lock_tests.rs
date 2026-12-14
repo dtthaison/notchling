@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use crate::acting_ops_tests::{app, FakeRoom};
 use crate::switches::{SwitchOps, Switches};
 use crate::vault_ops::VaultOps;
@@ -101,7 +103,7 @@ fn turning_the_vault_off_never_waits_for_a_keychain_read_and_the_use_answers_off
             vault.call(
                 &agent(),
                 ops::VAULT_USE,
-                &json!({"names": ["gh"], "folder": "/tmp", "command": "true", "argv": ["true"]}),
+                &json!({"names": ["gh"], "folder": std::env::temp_dir(), "command": "true", "argv": ["true"]}),
             )
         })
     };
@@ -133,7 +135,7 @@ fn turning_the_vault_off_never_waits_for_a_keychain_read_and_the_use_answers_off
         .call(
             &agent(),
             ops::VAULT_USE,
-            &json!({"names": ["gh"], "folder": "/tmp", "argv": ["printenv"]}),
+            &json!({"names": ["gh"], "folder": std::env::temp_dir(), "argv": ["printenv"]}),
         )
         .unwrap();
     assert!(!got.to_string().contains(TOKEN), "{got}");

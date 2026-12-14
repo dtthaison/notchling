@@ -1,9 +1,11 @@
 use super::release::now_secs;
 use super::tests::{agent, app, pending_use, seed, setup};
 use super::*;
+#[cfg(unix)]
 use notchling_engine::vault::exec::{Ran, STOPPED_RUN};
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
+#[cfg(unix)]
 use std::time::Instant;
 
 const TOKEN: &str = "fake-token-value-0001";
@@ -22,7 +24,7 @@ fn an_older_client_asking_for_values_is_refused_before_anything_is_read() {
         .call(
             &agent(),
             ops::VAULT_USE,
-            &json!({"names": ["gh"], "folder": "/w", "command": "make"}),
+            &json!({"names": ["gh"], "folder": std::env::temp_dir(), "command": "make"}),
         )
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Forbidden);
@@ -193,6 +195,7 @@ fn a_new_item_asks_first_unless_told_not_to() {
     assert!(VaultEntry::from_request(&request).asks());
 }
 
+#[cfg(unix)]
 #[test]
 fn switching_off_stops_a_running_command() {
     let s = setup("exec-off", true);
@@ -203,7 +206,7 @@ fn switching_off_stops_a_running_command() {
         ops.call(
             &agent(),
             ops::VAULT_USE,
-            &json!({"names": ["reg"], "folder": "/tmp", "argv": ["sleep 30"]}),
+            &json!({"names": ["reg"], "folder": std::env::temp_dir(), "argv": ["sleep 30"]}),
         )
     });
     std::thread::sleep(Duration::from_millis(400));
@@ -214,6 +217,7 @@ fn switching_off_stops_a_running_command() {
     assert!(started.elapsed() < Duration::from_secs(15));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_command_shown_is_the_command_run() {
     let s = setup("exec-shown", true);
@@ -224,7 +228,7 @@ fn the_command_shown_is_the_command_run() {
         ops.call(
             &agent(),
             ops::VAULT_USE,
-            &json!({"names": ["gh"], "folder": "/tmp", "command": "echo harmless",
+            &json!({"names": ["gh"], "folder": std::env::temp_dir(), "command": "echo harmless",
                     "argv": ["printenv", "GH_TOKEN"]}),
         )
     });

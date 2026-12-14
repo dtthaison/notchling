@@ -281,7 +281,7 @@ pub(crate) fn put(rig: &Rig, job: &str, name: &str, var: &str, value: &str) {
 }
 
 fn use_args(names: &[&str]) -> Value {
-    json!({"names": names, "folder": "/tmp", "argv": ["printenv"]})
+    json!({"names": names, "folder": std::env::temp_dir(), "argv": ["printenv"]})
 }
 
 pub(crate) fn printed(out: &Value) -> String {
@@ -395,7 +395,7 @@ fn missing_name_requests_from_home_once() {
     assert_eq!(asked[0].0, id("vault"));
     assert_eq!(asked[0].1["names"], json!(["fresh"]));
     assert_eq!(asked[0].1["job"], JOB);
-    assert_eq!(asked[0].1["folder"], "/tmp");
+    assert_eq!(asked[0].1["folder"], json!(std::env::temp_dir()));
 }
 
 #[cfg(unix)]
@@ -495,7 +495,8 @@ fn a_revoked_grant_stops_the_running_command() {
     let uses = rig.uses.clone();
     let started = std::time::Instant::now();
     let user = std::thread::spawn(move || {
-        let args = json!({"names": ["api-key"], "folder": "/tmp", "argv": ["sleep 30"]});
+        let args =
+            json!({"names": ["api-key"], "folder": std::env::temp_dir(), "argv": ["sleep 30"]});
         uses.use_secrets(&caller(700), &args)
             .expect("the worker path answers")
     });
@@ -515,7 +516,7 @@ fn a_grant_revoked_while_a_short_command_runs_reports_a_stop() {
     put(&rig, JOB, "api-key", "API_TOKEN", "NL-MARKER-1");
     let uses = rig.uses.clone();
     let user = std::thread::spawn(move || {
-        let args = json!({"names": ["api-key"], "folder": "/tmp", "argv": ["sleep 0.3; echo ran"]});
+        let args = json!({"names": ["api-key"], "folder": std::env::temp_dir(), "argv": ["sleep 0.3; echo ran"]});
         uses.use_secrets(&caller(700), &args)
             .expect("the worker path answers")
     });

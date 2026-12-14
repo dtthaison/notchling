@@ -40,7 +40,7 @@ fn pending<R: Send + 'static>(
 }
 
 fn use_args(names: &[&str], argv: &str) -> Value {
-    json!({"names": names, "folder": "/tmp", "argv": [argv]})
+    json!({"names": names, "folder": std::env::temp_dir(), "argv": [argv]})
 }
 
 fn answer(s: &Setup, event: &Value, decision: &str, span: Option<&str>) -> Result<Value, ApiError> {

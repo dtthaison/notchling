@@ -22,7 +22,7 @@ fn stub(answer: Option<Result<Value, ApiError>>) -> Arc<Stub> {
 }
 
 fn wanted() -> Value {
-    json!({"names": ["gh"], "folder": "/w", "command": "make", "argv": ["make"]})
+    json!({"names": ["gh"], "folder": std::env::temp_dir(), "command": "echo", "argv": ["echo"]})
 }
 
 #[test]

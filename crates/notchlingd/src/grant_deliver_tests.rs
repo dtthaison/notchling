@@ -303,7 +303,7 @@ fn answer_text(rig: &Rig) -> String {
         .uses
         .use_secrets(
             &caller(700),
-            &json!({"names": ["one"], "folder": "/tmp", "argv": ["printenv"]}),
+            &json!({"names": ["one"], "folder": std::env::temp_dir(), "argv": ["printenv"]}),
         )
         .expect("path")
         .expect("answered");
