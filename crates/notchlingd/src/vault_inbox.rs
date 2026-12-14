@@ -30,7 +30,6 @@ impl ApprovalResponder {
     ) -> bool {
         let value = match action {
             ActionId::AllowOnce => Decision::Once,
-            ActionId::AllowAlways => Decision::Always,
             ActionId::Deny => Decision::Deny,
             _ => return false,
         };
@@ -150,7 +149,7 @@ fn approval_item_id(ticket: &str) -> String {
 pub(super) fn action_of(decision: Decision) -> ActionId {
     match decision {
         Decision::Once => ActionId::AllowOnce,
-        Decision::Always => ActionId::AllowAlways,
+        Decision::Always(_) => ActionId::AllowAlways,
         Decision::Deny => ActionId::Deny,
     }
 }
@@ -186,7 +185,6 @@ impl VaultOps {
         raised.expires_ms = Some(raised.created_ms.saturating_add(wait_ms(lasts)));
         raised.actions = vec![
             action(ActionId::AllowOnce, "Allow Once", true),
-            action(ActionId::AllowAlways, "Always Allow", false),
             action(ActionId::Deny, "Deny", false),
         ];
         raised.alert_actions = vec![AlertAction::Deny, AlertAction::Open, AlertAction::Change];

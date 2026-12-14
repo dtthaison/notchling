@@ -1,4 +1,5 @@
 pub mod entry;
+pub mod exec;
 pub mod expiry;
 mod forms;
 #[cfg(target_os = "macos")]
@@ -16,6 +17,8 @@ pub const USE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300 
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_exec;
 #[cfg(test)]
 mod tests_redact;
 #[cfg(test)]

@@ -32,6 +32,14 @@ impl Kind {
 pub struct VaultEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<bool>,
+    #[serde(
+        default,
+        rename = "allowUntil",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub allow_until: Option<i64>,
+    #[serde(default, rename = "allowRev", skip_serializing_if = "Option::is_none")]
+    pub allow_rev: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires: Option<String>,
     #[serde(default, rename = "howTo", skip_serializing_if = "Option::is_none")]
@@ -90,6 +98,8 @@ impl VaultEntry {
         let (user, secret) = default_vars(name, kind);
         VaultEntry {
             ask: None,
+            allow_rev: None,
+            allow_until: None,
             expires: None,
             how_to: None,
             kind,
@@ -121,6 +131,15 @@ impl VaultEntry {
 
     pub fn asks(&self) -> bool {
         self.ask.unwrap_or(false)
+    }
+
+    pub fn allowed_at(&self, now_secs: i64) -> bool {
+        self.allow_until.is_some_and(|until| until > now_secs)
+            && self.allow_rev.as_deref() == Some(self.revision().as_str())
+    }
+
+    pub fn asks_at(&self, now_secs: i64) -> bool {
+        self.asks() && !self.allowed_at(now_secs)
     }
 
     pub fn variables(&self) -> Vec<String> {
@@ -184,7 +203,9 @@ impl VaultEntry {
             .as_deref()
             .and_then(Kind::parse)
             .unwrap_or(Kind::Token);
-        VaultEntry::new(&request.name, kind).prefilled(request)
+        let mut entry = VaultEntry::new(&request.name, kind).prefilled(request);
+        entry.ask = Some(true);
+        entry
     }
 }
 
