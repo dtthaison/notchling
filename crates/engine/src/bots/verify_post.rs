@@ -28,6 +28,19 @@ pub fn plan(post: Post, trust: Trust, confidence: Confidence, outcome: Outcome) 
     }
 }
 
+pub fn auto_queue(
+    on: bool,
+    trust: Trust,
+    confidence: Confidence,
+    outcome: Outcome,
+    small: bool,
+) -> bool {
+    on && small
+        && trust == Trust::Collaborator
+        && confidence == Confidence::High
+        && outcome == Outcome::Reproduced
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Posting {
@@ -38,6 +51,8 @@ pub struct Posting {
     pub status: Option<String>,
     pub card: Option<Card>,
     pub changed_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

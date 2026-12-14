@@ -1,0 +1,47 @@
+{
+  "data": {
+    "items": [
+      {
+        "actions": [
+          {
+            "id": "send",
+            "label": "Send",
+            "primary": true
+          },
+          {
+            "id": "discard",
+            "label": "Skip",
+            "primary": false
+          }
+        ],
+        "createdMs": 1793541465000,
+        "detail": "Reproduced on `bbbbbbb` with `repro_issue_5`.\n\nMoves it to Todo",
+        "expiresMs": 1793541765000,
+        "id": "verify-post:octo/hello#5:1793541465000",
+        "kind": "consent",
+        "seen": false,
+        "source": {
+          "session": "5b6d9a30-6f0e-4d0a-9b57-0c1f3a2e8d11"
+        },
+        "state": "open",
+        "title": "Post the verdict on octo/hello #5?",
+        "verdict": {
+          "closes": false,
+          "comment": "Reproduced on `bbbbbbb` with `repro_issue_5`.",
+          "confidence": "high",
+          "editable": true,
+          "label": "notchling:queued",
+          "number": 5,
+          "outcome": "reproduced",
+          "repo": "octo/hello",
+          "status": "Todo",
+          "trust": "collaborator",
+          "url": "https://github.com/octo/hello/issues/5"
+        }
+      }
+    ],
+    "unread": 1
+  },
+  "id": 31,
+  "ok": true
+}

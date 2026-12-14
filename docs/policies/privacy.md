@@ -121,6 +121,25 @@ Replies and cards are sent to Telegram.
   anyone else start nothing; they are counted and written to the bot's journal, without their text.
 - **No port, no webhook:** nothing on the Mac listens for Telegram.
 
+## GitHub bots (your own GitHub App)
+
+The Verifier and the Reviewer talk to GitHub as the GitHub App you made for your Organization.
+
+- **When:** only for a project you set up with the App, and only while the bots switch and the vault
+  switch are on.
+- **Reads:** about every 5 minutes this Mac asks `api.github.com` for the project's new issues, comments
+  and pull requests, as the App. Issue text stays on this Mac and goes to the model you picked to check it.
+- **What goes out:** a comment on an issue (fixed English text with the checked facts, ending in a line
+  that says it was automated), a Status change on that issue, and, only with Auto-queue on, the
+  `notchling:queued` label. Nothing else is written: no merge, no approval, no edit, no close by API.
+- **Who decides:** with Post set to Ask, or for someone outside the project, nothing goes out until you
+  press Send on the card, on the Mac or the phone. With Post set to Auto, a collaborator's issue with a
+  verdict that code checked is answered at once. Auto-queue is off until you allow it on a card; then a
+  collaborator's small issue that a test reproduced gets the label, at most 3 a day per project.
+- **Kept:** every write is written to the bots' ledger on this Mac before it is sent, so a restart never
+  sends it twice. `notchling bot posts` lists them.
+- **No server, no webhook:** nothing on the Mac listens for GitHub, and the App's key stays in your Vault.
+
 ## Update check (Notchling)
 
 - **When:** when the app starts and then at most once a day (once an hour after a failed read), and

@@ -563,3 +563,6 @@ mod review;
 
 #[path = "bots_verify_post_inbox_tests.rs"]
 mod inbox;
+
+#[path = "bots_verify_queue_tests.rs"]
+mod queue_tests;

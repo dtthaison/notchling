@@ -60,7 +60,7 @@ pub fn parts(edges: BuildEdges) -> Arc<BuildParts> {
     );
     let review = StepReviewer::new(
         edges.delegate,
-        edges.store,
+        edges.store.clone(),
         edges.outputs.clone(),
         edges.clock,
         CancelToken::new(),
@@ -79,7 +79,7 @@ pub fn parts(edges: BuildEdges) -> Arc<BuildParts> {
         write: Arc::new(write),
         review: Arc::new(review),
         budget: Arc::new(RealBudget::with_usage(edges.limits, edges.usage)),
-        preflight: Arc::new(GithubPreflight(edges.github.clone())),
+        preflight: Arc::new(GithubPreflight(edges.github.clone(), Some(edges.store))),
         diffs: Arc::new(GitDiffs),
         ci: Arc::new(GithubCi(edges.github)),
         notices: edges.notices,

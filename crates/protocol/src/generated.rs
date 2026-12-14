@@ -643,6 +643,9 @@ pub struct InboxItem {
     /// The lines of a bot's grant card (a bot_change consent for a grant). It is for reading: a grant is answered on the Mac.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grant: Option<InboxGrant>,
+    /// The Verifier's verdict on a GitHub issue, on its card (a consent with send and discard). An older phone shows the card from title and detail, which hold the same text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<InboxVerdict>,
 }
 
 /// Where the item came from.
@@ -2562,6 +2565,44 @@ pub struct InboxGrantStepUp {
     pub effort: Option<String>,
 }
 
+/// What a Verifier card would post on GitHub, as typed fields: the phone shows them read only, and Send posts exactly this.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InboxVerdict {
+    /// owner/repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// The issue's number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<i64>,
+    /// The issue's page on GitHub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// duplicate, reproduced, not_reproduced, needs_details, fits or no_fit; a phone shows an outcome it doesn't know as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// collaborator or stranger: who wrote the issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust: Option<String>,
+    /// high when code checked the evidence, else low.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<String>,
+    /// The comment text Send posts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    /// The issue Status Send moves it to; missing when it stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// The label Send adds; missing when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// True when Send closes the issue as not planned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closes: Option<bool>,
+    /// True when the comment's text may be changed before Send, on the Mac.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editable: Option<bool>,
+}
+
 /// Stops every personal bot's running turn on this Mac. Needs only the bridge, like work.stop.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BotsStopAllRequest {
@@ -3235,6 +3276,7 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "WorkProgress" => round::<WorkProgress>(value),
         "WorkProof" => round::<WorkProof>(value),
         "InboxGrant" => round::<InboxGrant>(value),
+        "InboxVerdict" => round::<InboxVerdict>(value),
         "BotsStopAllRequest" => round::<BotsStopAllRequest>(value),
         "BotsStopAllResponse" => round::<BotsStopAllResponse>(value),
         "BotMemoryEntry" => round::<BotMemoryEntry>(value),

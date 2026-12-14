@@ -90,6 +90,7 @@ fn limit_word(reason: &str) -> Option<&'static str> {
         "comments" => t::bots::verify_limit_comments(),
         "status" => t::bots::verify_limit_status(),
         "cards" => t::bots::verify_limit_cards(),
+        "labels" => t::bots::verify_limit_labels(),
         _ => return None,
     })
 }
@@ -357,6 +358,7 @@ impl Poster {
             Some(name) => self.move_status(&publisher, repo, row.number, name, text.duplicate),
             None => Ok(None),
         };
+        let label = self.queue_label(target, &publisher, row, &settings);
         let (status, reason) = match moved {
             Ok(status) => (status, None),
             Err(failure) => {
@@ -372,6 +374,7 @@ impl Poster {
             reason,
             comment_url: comment.url,
             status,
+            label,
             changed_ms: self.now(),
             ..Default::default()
         })
@@ -443,6 +446,7 @@ impl Poster {
         } else {
             t::bots::verify_send()
         };
+        let url = format!("https://github.com/{}/issues/{}", row.repo, row.number);
         Item {
             id: card.id.clone(),
             kind: Kind::Consent,
@@ -464,8 +468,21 @@ impl Poster {
             ],
             state: State::Open,
             open: Some(json!({
-                "url": format!("https://github.com/{}/issues/{}", row.repo, row.number),
+                "url": url,
                 "edit": {"op": "bots.verdict.edit", "repo": row.repo, "number": row.number},
+                "verdict": {
+                    "repo": row.repo,
+                    "number": row.number,
+                    "url": url,
+                    "outcome": row.outcome,
+                    "trust": row.trust,
+                    "confidence": row.confidence,
+                    "comment": card.draft.body,
+                    "status": card.draft.status,
+                    "label": self.card_label(row),
+                    "closes": close,
+                    "editable": true,
+                },
             })),
             ..Default::default()
         }
@@ -730,6 +747,9 @@ impl Responder for CardAnswer {
         lock(&self.note).clone()
     }
 }
+
+#[path = "bots_verify_queue.rs"]
+pub mod queue;
 
 #[cfg(test)]
 #[path = "bots_verify_post_tests.rs"]

@@ -749,7 +749,12 @@ fn inbox(run: &mut Run) {
         json!({}),
         Some("InboxListResponse.grant"),
     );
+
+    verdict::inbox_list(run, &phone);
 }
+
+#[path = "fixtures_verdict.rs"]
+mod verdict;
 
 fn machines(run: &mut Run) {
     let phone = connect();

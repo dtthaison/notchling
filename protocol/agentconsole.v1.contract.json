@@ -1140,6 +1140,9 @@
     },
     "grant": {
      "$ref": "#/$defs/InboxGrant"
+    },
+    "verdict": {
+     "$ref": "#/$defs/InboxVerdict"
     }
    },
    "required": [
@@ -4436,6 +4439,46 @@
     },
     "expiresAt": {
      "type": "integer"
+    }
+   },
+   "required": [],
+   "additionalProperties": true
+  },
+  "InboxVerdict": {
+   "type": "object",
+   "properties": {
+    "repo": {
+     "type": "string"
+    },
+    "number": {
+     "type": "integer"
+    },
+    "url": {
+     "type": "string"
+    },
+    "outcome": {
+     "type": "string"
+    },
+    "trust": {
+     "type": "string"
+    },
+    "confidence": {
+     "type": "string"
+    },
+    "comment": {
+     "type": "string"
+    },
+    "status": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    },
+    "closes": {
+     "type": "boolean"
+    },
+    "editable": {
+     "type": "boolean"
     }
    },
    "required": [],

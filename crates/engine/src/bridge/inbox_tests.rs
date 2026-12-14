@@ -516,3 +516,26 @@ fn the_answer_runs_as_the_phone_that_sent_it() {
     );
     assert!(notchling_events::scope::current().actor.is_none());
 }
+
+#[test]
+fn an_older_phone_sees_the_same_verdict_card_without_the_verdict_field() {
+    let mut card = crate::inbox::Item {
+        id: "verify-post:octo/hello#5:1".into(),
+        kind: crate::inbox::Kind::Consent,
+        title: "Post the verdict on octo/hello #5?".into(),
+        detail: "Reproduced.\n\nMoves it to Todo".into(),
+        ..Default::default()
+    };
+    card.open = Some(serde_json::json!({"url": "https://github.com/octo/hello/issues/5"}));
+    let before = serde_json::to_value(wire_item(&card)).unwrap();
+    card.open.as_mut().unwrap()["verdict"] = serde_json::json!({
+        "repo": "octo/hello", "number": 5, "outcome": "reproduced",
+        "comment": "Reproduced.\u{200B}", "url": "https://evil.test/x", "editable": true,
+    });
+    let mut after = serde_json::to_value(wire_item(&card)).unwrap();
+    let verdict = after.as_object_mut().unwrap().remove("verdict").unwrap();
+    assert_eq!(after, before);
+    assert_eq!(verdict["comment"], "Reproduced.");
+    assert_eq!(verdict["number"], 5);
+    assert!(verdict.get("url").is_none());
+}

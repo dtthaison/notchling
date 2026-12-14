@@ -101,6 +101,37 @@ fn grant_of(item: &Item) -> Option<wire::InboxGrant> {
     })
 }
 
+const VERDICT_WORD_CHARS: usize = 40;
+const VERDICT_TEXT_CHARS: usize = 4_000;
+
+fn verdict_text(value: Option<&serde_json::Value>, max: usize) -> Option<String> {
+    let text: String = value?
+        .as_str()?
+        .chars()
+        .filter(|c| !invisible(*c))
+        .take(max)
+        .collect();
+    (!text.trim().is_empty()).then_some(text)
+}
+
+fn verdict_of(item: &Item) -> Option<wire::InboxVerdict> {
+    let raw = item.open.as_ref()?.get("verdict")?;
+    let word = |key: &str| verdict_text(raw.get(key), VERDICT_WORD_CHARS);
+    Some(wire::InboxVerdict {
+        repo: verdict_text(raw.get("repo"), GRANT_NAME_CHARS * 2),
+        number: raw.get("number").and_then(serde_json::Value::as_i64),
+        url: verdict_text(raw.get("url"), 300).filter(|u| u.starts_with("https://github.com/")),
+        outcome: word("outcome"),
+        trust: word("trust"),
+        confidence: word("confidence"),
+        comment: verdict_text(raw.get("comment"), VERDICT_TEXT_CHARS),
+        status: word("status"),
+        label: word("label"),
+        closes: raw.get("closes").and_then(serde_json::Value::as_bool),
+        editable: raw.get("editable").and_then(serde_json::Value::as_bool),
+    })
+}
+
 pub fn wire_item(item: &Item) -> wire::InboxItem {
     let source = &item.source;
     let has_source = source.node.is_some() || source.session.is_some() || source.job.is_some();
@@ -144,6 +175,7 @@ pub fn wire_item(item: &Item) -> wire::InboxItem {
         work_item: open_text(item, "workItem"),
         project: open_text(item, "project"),
         grant: grant_of(item),
+        verdict: verdict_of(item),
         place: item.place.as_ref().map(|place| wire::InboxItemPlace {
             machine: place.machine.clone(),
             machine_name: place.machine_name.clone(),

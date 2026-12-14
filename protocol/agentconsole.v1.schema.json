@@ -1278,6 +1278,10 @@
         "grant": {
           "$ref": "#/$defs/InboxGrant",
           "description": "The lines of a bot's grant card (a bot_change consent for a grant). It is for reading: a grant is answered on the Mac."
+        },
+        "verdict": {
+          "$ref": "#/$defs/InboxVerdict",
+          "description": "The Verifier's verdict on a GitHub issue, on its card (a consent with send and discard). An older phone shows the card from title and detail, which hold the same text."
         }
       },
       "required": [
@@ -4898,6 +4902,58 @@
         "expiresAt": {
           "type": "integer",
           "description": "When the grant ends, in ms. Zero or missing means it does not end."
+        }
+      },
+      "required": [],
+      "additionalProperties": true
+    },
+    "InboxVerdict": {
+      "type": "object",
+      "description": "What a Verifier card would post on GitHub, as typed fields: the phone shows them read only, and Send posts exactly this.",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/repository."
+        },
+        "number": {
+          "type": "integer",
+          "description": "The issue's number."
+        },
+        "url": {
+          "type": "string",
+          "description": "The issue's page on GitHub."
+        },
+        "outcome": {
+          "type": "string",
+          "description": "duplicate, reproduced, not_reproduced, needs_details, fits or no_fit; a phone shows an outcome it doesn't know as it is."
+        },
+        "trust": {
+          "type": "string",
+          "description": "collaborator or stranger: who wrote the issue."
+        },
+        "confidence": {
+          "type": "string",
+          "description": "high when code checked the evidence, else low."
+        },
+        "comment": {
+          "type": "string",
+          "description": "The comment text Send posts."
+        },
+        "status": {
+          "type": "string",
+          "description": "The issue Status Send moves it to; missing when it stays."
+        },
+        "label": {
+          "type": "string",
+          "description": "The label Send adds; missing when none."
+        },
+        "closes": {
+          "type": "boolean",
+          "description": "True when Send closes the issue as not planned."
+        },
+        "editable": {
+          "type": "boolean",
+          "description": "True when the comment's text may be changed before Send, on the Mac."
         }
       },
       "required": [],

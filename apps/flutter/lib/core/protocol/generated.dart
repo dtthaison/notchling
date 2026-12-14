@@ -1442,6 +1442,7 @@ class InboxItem {
     this.workItem,
     this.project,
     this.grant,
+    this.verdict,
   });
 
   factory InboxItem.fromJson(JsonMap json) => InboxItem(
@@ -1468,6 +1469,7 @@ class InboxItem {
     workItem: _maybe(json, 'workItem', _asString),
     project: _maybe(json, 'project', _asString),
     grant: _maybe(json, 'grant', (Object? v) => InboxGrant.fromJson(_asMap(v))),
+    verdict: _maybe(json, 'verdict', (Object? v) => InboxVerdict.fromJson(_asMap(v))),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -1494,6 +1496,7 @@ class InboxItem {
     if (workItem != null) 'workItem': workItem,
     if (project != null) 'project': project,
     if (grant != null) 'grant': grant!.toJson(),
+    if (verdict != null) 'verdict': verdict!.toJson(),
   };
 
   final String id;
@@ -1553,6 +1556,9 @@ class InboxItem {
 
   /// The lines of a bot's grant card (a bot_change consent for a grant). It is for reading: a grant is answered on the Mac.
   final InboxGrant? grant;
+
+  /// The Verifier's verdict on a GitHub issue, on its card (a consent with send and discard). An older phone shows the card from title and detail, which hold the same text.
+  final InboxVerdict? verdict;
 }
 
 /// Where the item came from.
@@ -6215,6 +6221,84 @@ class InboxGrantStepUp {
   final String? effort;
 }
 
+/// What a Verifier card would post on GitHub, as typed fields: the phone shows them read only, and Send posts exactly this.
+class InboxVerdict {
+  const InboxVerdict({
+    this.repo,
+    this.number,
+    this.url,
+    this.outcome,
+    this.trust,
+    this.confidence,
+    this.comment,
+    this.status,
+    this.label,
+    this.closes,
+    this.editable,
+  });
+
+  factory InboxVerdict.fromJson(JsonMap json) => InboxVerdict(
+    repo: _maybe(json, 'repo', _asString),
+    number: _maybe(json, 'number', _asInt),
+    url: _maybe(json, 'url', _asString),
+    outcome: _maybe(json, 'outcome', _asString),
+    trust: _maybe(json, 'trust', _asString),
+    confidence: _maybe(json, 'confidence', _asString),
+    comment: _maybe(json, 'comment', _asString),
+    status: _maybe(json, 'status', _asString),
+    label: _maybe(json, 'label', _asString),
+    closes: _maybe(json, 'closes', _asBool),
+    editable: _maybe(json, 'editable', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (repo != null) 'repo': repo,
+    if (number != null) 'number': number,
+    if (url != null) 'url': url,
+    if (outcome != null) 'outcome': outcome,
+    if (trust != null) 'trust': trust,
+    if (confidence != null) 'confidence': confidence,
+    if (comment != null) 'comment': comment,
+    if (status != null) 'status': status,
+    if (label != null) 'label': label,
+    if (closes != null) 'closes': closes,
+    if (editable != null) 'editable': editable,
+  };
+
+  /// owner/repository.
+  final String? repo;
+
+  /// The issue's number.
+  final int? number;
+
+  /// The issue's page on GitHub.
+  final String? url;
+
+  /// duplicate, reproduced, not_reproduced, needs_details, fits or no_fit; a phone shows an outcome it doesn't know as it is.
+  final String? outcome;
+
+  /// collaborator or stranger: who wrote the issue.
+  final String? trust;
+
+  /// high when code checked the evidence, else low.
+  final String? confidence;
+
+  /// The comment text Send posts.
+  final String? comment;
+
+  /// The issue Status Send moves it to; missing when it stays.
+  final String? status;
+
+  /// The label Send adds; missing when none.
+  final String? label;
+
+  /// True when Send closes the issue as not planned.
+  final bool? closes;
+
+  /// True when the comment's text may be changed before Send, on the Mac.
+  final bool? editable;
+}
+
 /// Stops every personal bot's running turn on this Mac. Needs only the bridge, like work.stop.
 class BotsStopAllRequest {
   const BotsStopAllRequest({
@@ -7673,6 +7757,7 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'WorkProgress': (JsonMap json) => WorkProgress.fromJson(json).toJson(),
   'WorkProof': (JsonMap json) => WorkProof.fromJson(json).toJson(),
   'InboxGrant': (JsonMap json) => InboxGrant.fromJson(json).toJson(),
+  'InboxVerdict': (JsonMap json) => InboxVerdict.fromJson(json).toJson(),
   'BotsStopAllRequest': (JsonMap json) => BotsStopAllRequest.fromJson(json).toJson(),
   'BotsStopAllResponse': (JsonMap json) => BotsStopAllResponse.fromJson(json).toJson(),
   'BotMemoryEntry': (JsonMap json) => BotMemoryEntry.fromJson(json).toJson(),
