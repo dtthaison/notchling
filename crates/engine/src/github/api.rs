@@ -186,7 +186,7 @@ impl<T: Transport> GitHub for Api<T> {
             repo.path(&format!("contents/{}", parts.join("/"))),
             super::http::RAW,
         )
-        .query("ref", &super::write::component(git_ref));
+        .query("ref", git_ref);
         match self.fetch(request, |r| Ok(r.body.clone())) {
             Ok(Page::Fresh { value, .. }) => Ok(Some(value)),
             Ok(Page::NotModified { .. }) | Err(Error::NotFound) => Ok(None),
@@ -365,7 +365,12 @@ impl<T: Transport> GitHub for Api<T> {
         let request = Request::new(repo.path(&format!("issues/{number}/timeline")), JSON)
             .query("per_page", PER_PAGE)
             .query("page", &page.to_string());
-        self.fetch(request, |r| wire::timeline(&r.body))
+        self.fetch(request, |r| {
+            wire::timeline(&r.body).map(|page| TimelinePage {
+                last: r.last_page(),
+                ..page
+            })
+        })
     }
 
     fn issue_edits(&self, repo: &Repo, number: u64) -> Result<Page<EditHistory>, Error> {

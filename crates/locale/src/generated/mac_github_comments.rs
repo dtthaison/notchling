@@ -63,38 +63,48 @@ pub mod words {
             crate::format(Text(27733, 12), &[Arg::Str(sha), Arg::Str(model)])
         }
 
-        pub fn comments_review_item(file: &str, line: &str, severity: &str, claim: &str) -> String {
-            crate::format(Text(27733, 13), &[Arg::Str(file), Arg::Str(line), Arg::Str(severity), Arg::Str(claim)])
+        pub const COMMENTS_REVIEW_INLINE: Text = Text(27733, 13);
+
+        pub fn comments_review_inline() -> &'static str {
+            COMMENTS_REVIEW_INLINE.get()
         }
 
-        pub const COMMENTS_REVIEW_MORE: Text = Text(27733, 14);
+        pub fn comments_review_item(file: &str, line: &str, severity: &str, claim: &str) -> String {
+            crate::format(Text(27733, 14), &[Arg::Str(file), Arg::Str(line), Arg::Str(severity), Arg::Str(claim)])
+        }
+
+        pub const COMMENTS_REVIEW_MORE: Text = Text(27733, 15);
 
         pub fn comments_review_more() -> &'static str {
             COMMENTS_REVIEW_MORE.get()
         }
 
         pub fn comments_review_no_rules(file: &str) -> String {
-            crate::format(Text(27733, 15), &[Arg::Str(file)])
+            crate::format(Text(27733, 16), &[Arg::Str(file)])
         }
 
-        pub const COMMENTS_REVIEW_OTHER: Text = Text(27733, 16);
+        pub const COMMENTS_REVIEW_OTHER: Text = Text(27733, 17);
 
         pub fn comments_review_other() -> &'static str {
             COMMENTS_REVIEW_OTHER.get()
         }
 
-        pub fn comments_signature(login: &str, owner: &str) -> String {
-            crate::format(Text(27733, 17), &[Arg::Str(login), Arg::Str(owner)])
+        pub fn comments_review_rules_unreadable(file: &str) -> String {
+            crate::format(Text(27733, 18), &[Arg::Str(file)])
         }
 
-        pub const COMMENTS_STEPS: Text = Text(27733, 18);
+        pub fn comments_signature(login: &str, owner: &str) -> String {
+            crate::format(Text(27733, 19), &[Arg::Str(login), Arg::Str(owner)])
+        }
+
+        pub const COMMENTS_STEPS: Text = Text(27733, 20);
 
         pub fn comments_steps() -> &'static str {
             COMMENTS_STEPS.get()
         }
 
         pub fn comments_unconfirmed(sha: &str, items: &str) -> String {
-            crate::format(Text(27733, 19), &[Arg::Str(sha), Arg::Str(items)])
+            crate::format(Text(27733, 21), &[Arg::Str(sha), Arg::Str(items)])
         }
     }
 }
@@ -115,10 +125,12 @@ pub(super) const MODULE: Module = Module {
         "github-comments-review-good",
         "github-comments-review-has",
         "github-comments-review-head",
+        "github-comments-review-inline",
         "github-comments-review-item",
         "github-comments-review-more",
         "github-comments-review-no-rules",
         "github-comments-review-other",
+        "github-comments-review-rules-unreadable",
         "github-comments-signature",
         "github-comments-steps",
         "github-comments-unconfirmed",
@@ -138,10 +150,12 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Looks good."),
             Body::Plain("Has findings."),
             Body::Parts(&[Part::Lit("Reviewed `"), Part::Str(0), Part::Lit("` with "), Part::Str(1), Part::Lit(".")]),
+            Body::Plain("On changed lines:"),
             Body::Parts(&[Part::Lit("`"), Part::Str(0), Part::Lit(":"), Part::Str(1), Part::Lit("` ("), Part::Str(2), Part::Lit("): "), Part::Str(3)]),
             Body::Plain("More findings:"),
             Body::Parts(&[Part::Lit("No `"), Part::Str(0), Part::Lit("` on the base branch: reviewed without the project's rules.")]),
             Body::Plain("Not on a changed line:"),
+            Body::Parts(&[Part::Lit("Could not read `"), Part::Str(0), Part::Lit("` on the base branch: reviewed without the project's rules.")]),
             Body::Parts(&[Part::Lit("Checked by `"), Part::Str(0), Part::Lit("` for `"), Part::Str(1), Part::Lit("` (automated).")]),
             Body::Plain("steps or a screenshot"),
             Body::Parts(&[Part::Lit("We couldn't reproduce this on `"), Part::Str(0), Part::Lit("`. Could you add: "), Part::Str(1), Part::Lit("?")]),

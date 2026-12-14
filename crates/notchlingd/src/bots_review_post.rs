@@ -1,6 +1,6 @@
 use crate::bots_publish::Keys;
 use crate::bots_review::BOT;
-use crate::bots_secret_notices::leak_item;
+use crate::bots_secret_notices::{leak_item, notice};
 use crate::inbox_ops::Responder;
 use notchling_engine::bots::publish::Failure;
 use notchling_engine::bots::review::Findings;
@@ -11,6 +11,7 @@ use notchling_engine::bots::BotStore;
 use notchling_engine::github::write::AppClient;
 use notchling_engine::github::Repo;
 use notchling_engine::inbox::Item;
+use notchling_locale as t;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -18,7 +19,16 @@ pub const POSTED: &str = "posted";
 pub const OFF: &str = "off";
 pub const HELD: &str = "held";
 pub const FAILED: &str = "failed";
+pub const PENDING: &str = "pending";
+pub const RETRY_FIRST_MS: i64 = 5 * 60_000;
+pub const RETRY_MAX: u32 = 5;
+pub const FAILED_PREFIX: &str = "bot-review-post-failed:";
 const CONNECTOR: &str = "github";
+const DAY_MS: i64 = 86_400_000;
+const CAPPED: &str = "review_cap";
+const PAUSED: &str = "paused";
+const SECRET: &str = "secret_in_body";
+const WAITING: [&str; 4] = [CAPPED, PAUSED, "switch_off", "vault_off"];
 
 pub struct Done<'a> {
     pub project: &'a str,
@@ -31,6 +41,7 @@ pub struct Done<'a> {
     pub findings: &'a Findings,
     pub model: &'a str,
     pub rules_missing: Option<&'a str>,
+    pub rules_unreadable: Option<&'a str>,
 }
 
 pub trait AfterReview: Send + Sync {
@@ -126,6 +137,14 @@ impl AfterReview for ReviewPoster {
         let _busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
         let now = (self.ports.now)();
         let repo_text = done.repo.full();
+        let prior = self
+            .store
+            .review_post(done.project, &repo_text, done.number, done.head_sha)
+            .ok()
+            .flatten();
+        if let Some(prior) = prior.as_ref().filter(|p| !p.open()) {
+            return prior.clone();
+        }
         let settings = self.store.review_settings(done.project).unwrap_or_default();
         let before = self
             .store
@@ -142,26 +161,36 @@ impl AfterReview for ReviewPoster {
                 model: done.model,
                 login: &shown_login,
                 rules_missing: done.rules_missing,
+                rules_unreadable: done.rules_unreadable,
             },
             done.findings,
             &map,
             before.as_ref(),
         );
-        if before.as_ref().is_none_or(|b| b.sha != done.head_sha) {
-            let _ = self.store.put_review_memo(
-                done.project,
-                &repo_text,
-                done.number,
-                &memo(done.head_sha, done.findings, &map),
-            );
-        }
-        let mut out = if !settings.post {
+        let out = if !settings.post {
             record(OFF, None, now)
         } else {
             self.send(done, &planned, login.as_deref(), now)
         };
-        out.fixed = planned.fixed;
-        out.fixed_since = planned.fixed_since.clone();
+        let out = if out.posted() {
+            if before.as_ref().is_none_or(|b| b.sha != done.head_sha) {
+                let _ = self.store.put_review_memo(
+                    done.project,
+                    &repo_text,
+                    done.number,
+                    &memo(done.head_sha, done.findings, &map),
+                );
+            }
+            PostRecord {
+                fixed: planned.fixed,
+                fixed_since: planned.fixed_since.clone(),
+                ..out
+            }
+        } else if out.state == OFF {
+            out
+        } else {
+            self.again(done, out, prior.as_ref(), now)
+        };
         let _ =
             self.store
                 .put_review_post(done.project, &repo_text, done.number, done.head_sha, &out);
@@ -169,7 +198,74 @@ impl AfterReview for ReviewPoster {
     }
 }
 
+pub fn backoff_ms(tries: u32) -> i64 {
+    RETRY_FIRST_MS << tries.saturating_sub(1).min(16)
+}
+
+pub fn failed_item(done: &Done<'_>, out: &PostRecord, now: i64) -> Item {
+    let pull = format!("{}#{}", done.repo.full(), done.number);
+    notice(
+        format!("{FAILED_PREFIX}{pull}:{}", done.head_sha),
+        t::bots::review_post_failed_title(&pull),
+        t::bots::review_post_failed_detail(
+            &out.tries.to_string(),
+            out.reason.as_deref().unwrap_or(FAILED),
+        ),
+        now,
+    )
+}
+
 impl ReviewPoster {
+    fn again(
+        &self,
+        done: &Done<'_>,
+        out: PostRecord,
+        prior: Option<&PostRecord>,
+        now: i64,
+    ) -> PostRecord {
+        let tries = prior.map_or(0, |p| p.tries);
+        let was_settled = prior.is_some_and(|p| p.settled);
+        let reason = out.reason.as_deref().unwrap_or_default();
+        if WAITING.contains(&reason) {
+            let next_ms = if reason == CAPPED {
+                (now.div_euclid(DAY_MS) + 1) * DAY_MS
+            } else {
+                now + RETRY_FIRST_MS
+            };
+            return PostRecord {
+                tries,
+                next_ms,
+                settled: was_settled,
+                ..out
+            };
+        }
+        let tries = tries + 1;
+        if reason == SECRET {
+            return PostRecord {
+                tries,
+                settled: true,
+                ..out
+            };
+        }
+        if tries < RETRY_MAX {
+            return PostRecord {
+                tries,
+                next_ms: now + backoff_ms(tries),
+                ..out
+            };
+        }
+        let out = PostRecord {
+            state: FAILED.into(),
+            tries,
+            settled: true,
+            ..out
+        };
+        if !was_settled {
+            (self.ports.raise)(failed_item(done, &out, now), None);
+        }
+        out
+    }
+
     fn send(
         &self,
         done: &Done<'_>,
@@ -177,6 +273,9 @@ impl ReviewPoster {
         login: Option<&str>,
         now: i64,
     ) -> PostRecord {
+        if self.store.paused(BOT, done.project).unwrap_or(true) {
+            return record(HELD, Some(PAUSED), now);
+        }
         let Some(login) = login else {
             return record(HELD, Some("no_app"), now);
         };
@@ -184,6 +283,8 @@ impl ReviewPoster {
             return record(HELD, Some("no_leak_check"), now);
         };
         let mut all = planned.body.clone();
+        all.push('\n');
+        all.push_str(&planned.flat);
         for comment in &planned.comments {
             all.push('\n');
             all.push_str(&comment.body);
@@ -193,7 +294,7 @@ impl ReviewPoster {
             for entry in found {
                 (self.ports.raise)(leak_item(BOT, &entry, CONNECTOR, now), None);
             }
-            return record(HELD, Some("secret_in_body"), now);
+            return record(HELD, Some(SECRET), now);
         }
         match self.post(done, planned, login) {
             Ok(url) => PostRecord {
@@ -202,6 +303,7 @@ impl ReviewPoster {
                 changed_ms: now,
                 ..Default::default()
             },
+            Err(Failure::Refused(CAPPED)) => record(HELD, Some(CAPPED), now),
             Err(failure) => record(FAILED, Some(failure.reason()), now),
         }
     }

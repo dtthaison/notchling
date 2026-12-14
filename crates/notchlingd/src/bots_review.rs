@@ -2,13 +2,13 @@ use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review_ports::{
     NoSetupNotices, ReviewError, ReviewRequest, Reviewer, Setup, SetupNotices,
 };
-use crate::bots_review_post::{AfterReview, Done};
+use crate::bots_review_post::{AfterReview, Done, PENDING};
 use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_engine::bots::review::{
     changed_lines, failed_report, report, too_large_report, Findings, ReportInput, Severity,
     MAX_CHANGED_LINES, REPORT_KIND, REPORT_MIME,
 };
-use notchling_engine::bots::review_post::{labeled_by, rules_text};
+use notchling_engine::bots::review_post::{labeled_by, rules_text, PostRecord};
 use notchling_engine::bots::review_state::{Poll, ReviewRow};
 use notchling_engine::bots::templates::HEADS_RECIPE;
 use notchling_engine::bots::Instance;
@@ -24,7 +24,9 @@ pub const MAX_PER_RUN: usize = 5;
 pub const MAX_ATTEMPTS: u32 = 2;
 pub const MAX_WALLS: u32 = 3;
 pub const REVIEW_DAILY_CAP: u32 = 40;
+pub const PULL_DAILY_CAP: u32 = 6;
 pub const QUOTA_KIND: &str = "review.model";
+pub const PULL_QUOTA_KIND: &str = "review.pull";
 pub const TOOL: &str = "agy";
 const MAX_TRACKED: usize = 2000;
 const DAY_MS: i64 = 86_400_000;
@@ -32,12 +34,49 @@ const VERDICT_FAILED: &str = "failed";
 const VERDICT_TOO_LARGE: &str = "too_large";
 
 type Key = (String, String, u64, String);
+type PullKey = (String, String, u64);
 
 #[derive(Default)]
 struct Tally {
     claimed: HashSet<Key>,
     attempts: HashMap<Key, u32>,
     told: HashSet<(Setup, i64)>,
+    labels: HashMap<PullKey, (String, String, bool)>,
+}
+
+pub fn pull_quota_who(project: &str, repo: &str, number: u64) -> String {
+    format!("pull:{project}:{}#{number}", repo.to_ascii_lowercase())
+}
+
+pub(crate) enum RulesRead {
+    Found(String),
+    Missing,
+    Unreadable,
+}
+
+impl RulesRead {
+    fn text(&self) -> Option<String> {
+        match self {
+            RulesRead::Found(text) => Some(text.clone()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn notes<'a>(&self, file: &'a str) -> (Option<&'a str>, Option<&'a str>) {
+        match self {
+            RulesRead::Found(_) => (None, None),
+            RulesRead::Missing => (Some(file), None),
+            RulesRead::Unreadable => (None, Some(file)),
+        }
+    }
+}
+
+pub(crate) fn read_rules(github: &dyn GitHub, repo: &Repo, file: &str, base: &str) -> RulesRead {
+    match github.file_at(repo, file, base) {
+        Ok(Some(text)) => RulesRead::Found(rules_text(&text)),
+        Ok(None) => RulesRead::Missing,
+        Err(_) => RulesRead::Unreadable,
+    }
 }
 
 pub struct ReviewHeads {
@@ -120,6 +159,35 @@ impl ReviewHeads {
     fn forget(&self, key: &Key) {
         self.tally().attempts.remove(key);
     }
+
+    fn label_ok(&self, project: &str, pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
+        if !label_only(pull, repo, trusted) {
+            return true;
+        }
+        let key: PullKey = (project.to_string(), repo.full(), pull.number);
+        if let Some((head, updated, ok)) = self.tally().labels.get(&key) {
+            if *head == pull.head_sha && *updated == pull.updated_at {
+                return *ok;
+            }
+        }
+        let Ok(ok) = labeled_by(
+            self.github.as_ref(),
+            repo,
+            pull.number,
+            REVIEW_LABEL,
+            &label_allowed(repo, trusted),
+        ) else {
+            return false;
+        };
+        let mut tally = self.tally();
+        if tally.labels.len() >= MAX_TRACKED {
+            tally.labels.clear();
+        }
+        tally
+            .labels
+            .insert(key, (pull.head_sha.clone(), pull.updated_at.clone(), ok));
+        ok
+    }
 }
 
 fn permanent(error: &Error) -> bool {
@@ -146,15 +214,11 @@ fn label_only(pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
         || trusted.iter().any(|t| t.eq_ignore_ascii_case(&pull.author)))
 }
 
-pub fn label_trusted(github: &dyn GitHub, pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
-    if !label_only(pull, repo, trusted) {
-        return true;
-    }
-    let allowed = |actor: &str| {
+fn label_allowed<'a>(repo: &'a Repo, trusted: &'a [String]) -> impl Fn(&str) -> bool + 'a {
+    move |actor: &str| {
         actor.eq_ignore_ascii_case(repo.owner())
             || trusted.iter().any(|t| t.eq_ignore_ascii_case(actor))
-    };
-    labeled_by(github, repo, pull.number, REVIEW_LABEL, &allowed).unwrap_or(false)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,6 +239,7 @@ enum Step {
     Moved,
     Limit { resets_at: i64 },
     Capped,
+    PullCapped,
     Stopped,
 }
 
@@ -259,6 +324,16 @@ impl Pass<'_> {
             Ok(false) => {}
             Err(()) => return Step::Skipped,
         }
+        let pull_who = pull_quota_who(&self.instance().project, &repo, pull.number);
+        match self
+            .ctx
+            .store
+            .quota_used(&pull_who, PULL_QUOTA_KIND, self.ctx.clock.now_ms())
+        {
+            Ok(used) if used >= PULL_DAILY_CAP => return Step::PullCapped,
+            Ok(_) => {}
+            Err(_) => return Step::Skipped,
+        }
         let diff = match self.recipe.github.pull_diff(&self.repo, pull.number, None) {
             Ok(page) => match page.fresh() {
                 Some(diff) => diff,
@@ -287,23 +362,22 @@ impl Pass<'_> {
             .store
             .review_settings(&self.instance().project)
             .unwrap_or_default();
-        let rules =
-            match self
-                .recipe
-                .github
-                .file_at(&self.repo, &settings.rules_file, &pull.base_ref)
-            {
-                Ok(Some(text)) => Some(rules_text(&text)),
-                _ => None,
-            };
+        let read = read_rules(
+            self.recipe.github.as_ref(),
+            &self.repo,
+            &settings.rules_file,
+            &pull.base_ref,
+        );
+        let rules = read.text();
         let who = format!("project:{}", self.instance().project);
-        match self
-            .ctx
-            .store
-            .take_quota(&who, QUOTA_KIND, REVIEW_DAILY_CAP, self.ctx.clock.now_ms())
-        {
-            Ok(true) => {}
-            Ok(false) => return Step::Capped,
+        let wants = [
+            (who.as_str(), QUOTA_KIND, REVIEW_DAILY_CAP),
+            (pull_who.as_str(), PULL_QUOTA_KIND, PULL_DAILY_CAP),
+        ];
+        match self.ctx.store.take_quotas(&wants, self.ctx.clock.now_ms()) {
+            Ok(None) => {}
+            Ok(Some(0)) => return Step::Capped,
+            Ok(Some(_)) => return Step::PullCapped,
             Err(_) => return Step::Skipped,
         }
         let request = ReviewRequest {
@@ -315,7 +389,7 @@ impl Pass<'_> {
             body: pull.body.expose().to_string(),
             diff: text.to_string(),
             truncated: diff.truncated,
-            rules: rules.clone(),
+            rules,
         };
         match self.recipe.reviewer.review(&request, self.cancel) {
             Ok(done) => {
@@ -323,7 +397,9 @@ impl Pass<'_> {
                     &input(&repo, pull, &done.model, diff.truncated),
                     &done.findings,
                 );
+                self.mark_pending(&repo, pull);
                 let step = self.save(pull, &repo, &bytes, Some(&done.findings), Outcome::Reviewed);
+                let (rules_missing, rules_unreadable) = read.notes(&settings.rules_file);
                 if let (Step::Saved { .. }, Some(after)) = (&step, self.recipe.after.get()) {
                     after.reviewed(&Done {
                         project: &self.instance().project,
@@ -335,7 +411,8 @@ impl Pass<'_> {
                         diff: text,
                         findings: &done.findings,
                         model: &done.model,
-                        rules_missing: rules.is_none().then_some(settings.rules_file.as_str()),
+                        rules_missing,
+                        rules_unreadable,
                     });
                 }
                 step
@@ -353,6 +430,24 @@ impl Pass<'_> {
             Err(ReviewError::Unparsable) => self.give_up(&key, pull, &repo, true),
             Err(ReviewError::Failed) => self.give_up(&key, pull, &repo, false),
         }
+    }
+
+    fn mark_pending(&self, repo: &str, pull: &Pull) {
+        if self.recipe.after.get().is_none() {
+            return;
+        }
+        let pending = PostRecord {
+            state: PENDING.into(),
+            changed_ms: self.ctx.clock.now_ms(),
+            ..Default::default()
+        };
+        let _ = self.ctx.store.put_review_post(
+            &self.instance().project,
+            repo,
+            pull.number,
+            &pull.head_sha,
+            &pending,
+        );
     }
 
     fn save(
@@ -438,6 +533,7 @@ impl Recipe for ReviewHeads {
             self.missing(Setup::NoRepo, ctx.clock.now_ms());
             return RecipeOutcome::Blocked;
         };
+        self.retry_posts(&ctx, &repo, &mapped.root);
         if !self.reviewer.ready() {
             self.missing(Setup::NoPick, ctx.clock.now_ms());
             return RecipeOutcome::Blocked;
@@ -473,7 +569,7 @@ impl Recipe for ReviewHeads {
         let fresh: Vec<Pull> = state
             .new_heads(&repo, &eligible)
             .into_iter()
-            .filter(|p| label_trusted(self.github.as_ref(), p, &repo, &mapped.trusted))
+            .filter(|p| self.label_ok(&project, p, &repo, &mapped.trusted))
             .collect();
         let mut complete = fresh.len() <= MAX_PER_RUN;
         let mut found = 0u32;
@@ -513,7 +609,7 @@ impl Recipe for ReviewHeads {
                     complete = false;
                     skipped = true;
                 }
-                Step::Busy | Step::Moved => complete = false,
+                Step::Busy | Step::Moved | Step::PullCapped => complete = false,
                 Step::Capped => {
                     complete = false;
                     skipped = true;
@@ -564,7 +660,7 @@ impl ReviewHeads {
             return OneReview::Skipped;
         };
         if !wanted(&pull, &repo, &mapped.trusted)
-            || !label_trusted(self.github.as_ref(), &pull, &repo, &mapped.trusted)
+            || !self.label_ok(project, &pull, &repo, &mapped.trusted)
         {
             return OneReview::NotWanted;
         }
@@ -576,19 +672,22 @@ impl ReviewHeads {
             root: mapped.root.clone(),
         };
         match pass.reviewed(&pass.repo.full(), &pull) {
-            Ok(true) => return OneReview::AlreadyDone,
+            Ok(true) => return self.post_again(ctx, &pass.repo, &mapped.root, &pull),
             Ok(false) => {}
             Err(()) => return OneReview::Skipped,
         }
         match pass.step(&pull) {
             Step::Saved { .. } => OneReview::Reviewed,
             Step::Skipped | Step::Busy | Step::Moved => OneReview::Skipped,
-            Step::Capped => OneReview::Capped,
+            Step::Capped | Step::PullCapped => OneReview::Capped,
             Step::Limit { .. } => OneReview::Limit,
             Step::Stopped => OneReview::Stopped,
         }
     }
 }
+
+#[path = "bots_review_retry.rs"]
+mod retry;
 
 #[path = "bots_review_poll.rs"]
 pub mod poll;

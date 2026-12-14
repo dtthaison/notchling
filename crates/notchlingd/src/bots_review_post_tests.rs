@@ -1,5 +1,5 @@
 use super::*;
-use crate::bots_ports::FakeClock;
+use crate::bots_ports::{Clock, FakeClock};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_ports::{FakeReviewer, Reviewed, Reviewer};
@@ -76,6 +76,7 @@ struct Rig {
     github: Arc<FakeGitHub>,
     write: Arc<FakeWrite>,
     raised: Arc<Mutex<Vec<String>>>,
+    clock: Arc<FakeClock>,
     dir: PathBuf,
 }
 
@@ -108,15 +109,25 @@ impl Rig {
             github: Arc::new(FakeGitHub::fake()),
             write: Arc::new(FakeWrite::new("octo/hello")),
             raised: Arc::new(Mutex::new(Vec::new())),
+            clock: FakeClock::at(5_000),
             dir,
         }
     }
 
     fn heads(&self, reviewer: Arc<FakeReviewer>) -> ReviewHeads {
+        let heads = self.bare(reviewer);
+        heads.bind_after(self.poster());
+        heads
+    }
+
+    fn bare(&self, reviewer: Arc<dyn Reviewer>) -> ReviewHeads {
         let github: Arc<dyn GitHub> = self.github.clone();
-        let reviewer: Arc<dyn Reviewer> = reviewer;
-        let heads = ReviewHeads::new(github, reviewer, Arc::new(OutputStore::new(&self.dir)));
+        ReviewHeads::new(github, reviewer, Arc::new(OutputStore::new(&self.dir)))
+    }
+
+    fn poster(&self) -> Arc<ReviewPoster> {
         let raised = self.raised.clone();
+        let clock = self.clock.clone();
         let poster = ReviewPoster::new(
             self.store.clone(),
             ReviewPorts {
@@ -125,7 +136,7 @@ impl Rig {
                 gate: Arc::new(|| Ok(())),
                 login: Arc::new(|_| Some(LOGIN.to_string())),
                 raise: Arc::new(move |item, _| raised.lock().unwrap().push(item.id.clone())),
-                now: Arc::new(|| 5_000),
+                now: Arc::new(move || clock.now_ms()),
             },
         );
         poster.bind_leaks(Arc::new(|_, text| {
@@ -135,8 +146,7 @@ impl Rig {
                 Vec::new()
             }
         }));
-        heads.bind_after(poster);
-        heads
+        poster
     }
 
     fn serve(&self, author: &str, labels: &[&str], text: &str) {
@@ -200,7 +210,7 @@ impl Rig {
                 },
             },
             store: self.store.clone(),
-            clock: FakeClock::at(1_000),
+            clock: self.clock.clone(),
             bound: Default::default(),
             held: Arc::new(Mutex::new(Vec::new())),
         }
@@ -351,3 +361,6 @@ fn eight_hundred_and_one_changed_lines_are_skipped_without_a_model_call() {
     let rows = rig.store.latest_reviews("p1", 5).unwrap();
     assert!(rows[0].too_large);
 }
+
+#[path = "bots_review_retry_tests.rs"]
+mod retry;

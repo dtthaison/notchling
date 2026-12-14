@@ -20,6 +20,14 @@ pub mod words {
         pub fn review_digest_title(count: impl Into<Num>) -> String {
             crate::format(Text(60395, 3), &[Arg::Num(count.into())])
         }
+
+        pub fn review_post_failed_detail(tries: &str, reason: &str) -> String {
+            crate::format(Text(60395, 4), &[Arg::Str(tries), Arg::Str(reason)])
+        }
+
+        pub fn review_post_failed_title(pull: &str) -> String {
+            crate::format(Text(60395, 5), &[Arg::Str(pull)])
+        }
     }
 }
 
@@ -30,6 +38,8 @@ pub(super) const MODULE: Module = Module {
         "bots-review-digest-posted",
         "bots-review-digest-posted-open",
         "bots-review-digest-title",
+        "bots-review-post-failed-detail",
+        "bots-review-post-failed-title",
     ],
     tables: &[
         Table::Full(&[
@@ -37,6 +47,8 @@ pub(super) const MODULE: Module = Module {
             Body::Plural(0, &[(Cat::One, &[Part::Lit("It posted 1 review on GitHub.")]), (Cat::Other, &[Part::Lit("It posted "), Part::Int(0), Part::Lit(" reviews on GitHub.")])]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("It posted 1 review on GitHub. Click to open it.")]), (Cat::Other, &[Part::Lit("It posted "), Part::Int(0), Part::Lit(" reviews on GitHub. Click to open the newest.")])]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("The Reviewer checked 1 pull request")]), (Cat::Other, &[Part::Lit("The Reviewer checked "), Part::Int(0), Part::Lit(" pull requests")])]),
+            Body::Parts(&[Part::Lit("It tried "), Part::Str(0), Part::Lit(" times ("), Part::Str(1), Part::Lit("). The findings stay on the board; run the review on that pull request again to retry.")]),
+            Body::Parts(&[Part::Lit("The Reviewer could not post its review on "), Part::Str(0)]),
         ]),
     ],
 };

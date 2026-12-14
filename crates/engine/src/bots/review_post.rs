@@ -7,7 +7,7 @@ use super::{BotStore, StoreError};
 use crate::bridge::net::crypto::sha256_hex;
 use crate::github::scrub::scrub;
 use crate::github::write::{repo_path, AppClient, Token};
-use crate::github::{Error, GitHub, Page, Repo};
+use crate::github::{Error, GitHub, Page, Repo, TimelinePage};
 use crate::store;
 use notchling_locale as t;
 use rusqlite::{params, OptionalExtension};
@@ -28,6 +28,10 @@ pub const EVERY_MAX: u32 = 60;
 pub const POST_DAILY_CAP: u32 = 30;
 const MAX_RULES_PATH: usize = 200;
 const TIMELINE_PAGES: u32 = 10;
+const TIMELINE_MAX_PAGE: u32 = 50;
+const REVIEW_PAGES: u32 = 10;
+const SPOT_LINES: u32 = 3;
+const FULL_PAGE: usize = 100;
 const SETTINGS_KEY: &str = "bots.review.settings:";
 const POST_KEY: &str = "bots.review.post:";
 const MEMO_KEY: &str = "bots.review.memo:";
@@ -94,11 +98,22 @@ pub struct PostRecord {
     pub fixed: u32,
     pub fixed_since: Option<String>,
     pub changed_ms: i64,
+    pub tries: u32,
+    pub next_ms: i64,
+    pub settled: bool,
 }
 
 impl PostRecord {
     pub fn posted(&self) -> bool {
         self.state == "posted"
+    }
+
+    pub fn open(&self) -> bool {
+        !self.posted() && self.state != "off"
+    }
+
+    pub fn due(&self, now: i64) -> bool {
+        self.open() && !self.settled && self.next_ms <= now
     }
 }
 
@@ -108,6 +123,8 @@ pub struct Seen {
     pub line: u32,
     pub hash: String,
     pub claim: String,
+    #[serde(default)]
+    pub spot: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +138,7 @@ pub struct HeadMemo {
 pub struct DiffMap {
     pub added: BTreeMap<String, BTreeSet<u32>>,
     pub patches: BTreeMap<String, String>,
+    pub right: BTreeMap<String, Vec<(u32, String)>>,
 }
 
 impl DiffMap {
@@ -129,6 +147,33 @@ impl DiffMap {
             .get(file)
             .is_some_and(|lines| lines.contains(&line))
     }
+
+    pub fn spot(&self, file: &str, line: u32) -> Vec<String> {
+        self.right
+            .get(file)
+            .map(|lines| {
+                lines
+                    .iter()
+                    .filter(|(n, _)| n.abs_diff(line) <= SPOT_LINES)
+                    .map(|(_, hash)| hash.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn still_has(&self, file: &str, spot: &[String]) -> bool {
+        let Some(lines) = self.right.get(file) else {
+            return false;
+        };
+        let hashes: Vec<&String> = lines.iter().map(|(_, hash)| hash).collect();
+        hashes
+            .windows(spot.len())
+            .any(|window| window.iter().zip(spot).all(|(a, b)| *a == b))
+    }
+}
+
+fn line_hash(text: &str) -> String {
+    sha256_hex(text.trim_end().as_bytes())[..12].to_string()
 }
 
 fn hunk_start(header: &str) -> u32 {
@@ -179,13 +224,27 @@ pub fn diff_map(diff: &str) -> DiffMap {
         patch.push_str(line);
         patch.push('\n');
         match line.chars().next() {
-            Some('+') => {
+            Some(first @ ('+' | ' ')) => {
                 if let Some(path) = &file {
-                    map.added.entry(path.clone()).or_default().insert(right);
+                    if first == '+' {
+                        map.added.entry(path.clone()).or_default().insert(right);
+                    }
+                    map.right
+                        .entry(path.clone())
+                        .or_default()
+                        .push((right, line_hash(&line[1..])));
                 }
                 right += 1;
             }
-            Some(' ') | None => right += 1,
+            None => {
+                if let Some(path) = &file {
+                    map.right
+                        .entry(path.clone())
+                        .or_default()
+                        .push((right, line_hash("")));
+                }
+                right += 1;
+            }
             _ => {}
         }
     }
@@ -208,6 +267,7 @@ pub fn memo(sha: &str, findings: &Findings, diff: &DiffMap) -> HeadMemo {
                 line: f.line,
                 hash: claim_hash(&f.claim),
                 claim: f.claim.clone(),
+                spot: diff.spot(&f.file, f.line),
             })
             .collect(),
         files: diff.patches.clone(),
@@ -219,7 +279,11 @@ pub fn fixed(before: &HeadMemo, diff: &DiffMap, now: &Findings) -> Vec<Seen> {
         .findings
         .iter()
         .filter(|old| {
-            let changed = diff.patches.get(&old.file) != before.files.get(&old.file);
+            let changed = if old.spot.is_empty() {
+                diff.patches.get(&old.file) != before.files.get(&old.file)
+            } else {
+                !diff.still_has(&old.file, &old.spot)
+            };
             changed
                 && !now.findings.iter().any(|f| {
                     f.file == old.file
@@ -245,6 +309,7 @@ pub struct LineComment {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReviewPlan {
     pub body: String,
+    pub flat: String,
     pub comments: Vec<LineComment>,
     pub fixed: u32,
     pub fixed_since: Option<String>,
@@ -256,6 +321,7 @@ pub struct PlanMeta<'a> {
     pub model: &'a str,
     pub login: &'a str,
     pub rules_missing: Option<&'a str>,
+    pub rules_unreadable: Option<&'a str>,
 }
 
 fn rank(severity: Severity) -> u8 {
@@ -286,6 +352,7 @@ pub fn plan(
     let mut ordered: Vec<&Finding> = found.findings.iter().collect();
     ordered.sort_by_key(|f| rank(f.severity));
     let mut comments = Vec::new();
+    let mut inline = Vec::new();
     let mut off_diff = Vec::new();
     let mut over = Vec::new();
     for f in ordered {
@@ -298,6 +365,7 @@ pub fn plan(
                 line: f.line,
                 body: scrub(&text, MAX_COMMENT, own),
             });
+            inline.push(f);
         } else {
             over.push(f);
         }
@@ -322,6 +390,13 @@ pub fn plan(
     ];
     if let Some(file) = meta.rules_missing {
         lines.push(t::github::comments_review_no_rules(&scrub(
+            file,
+            MAX_COMMENT,
+            own,
+        )));
+    }
+    if let Some(file) = meta.rules_unreadable {
+        lines.push(t::github::comments_review_rules_unreadable(&scrub(
             file,
             MAX_COMMENT,
             own,
@@ -360,10 +435,20 @@ pub fn plan(
         lines.push(t::github::comments_review_more().to_string());
         lines.extend(over.iter().map(|f| item(f, meta.number)));
     }
-    lines.push(String::new());
-    lines.push(t::github::comments_review_footer(meta.login));
+    let footer = t::github::comments_review_footer(meta.login);
+    let mut flat = lines.clone();
+    if !inline.is_empty() {
+        flat.push(String::new());
+        flat.push(t::github::comments_review_inline().to_string());
+        flat.extend(inline.iter().map(|f| item(f, meta.number)));
+    }
+    for text in [&mut lines, &mut flat] {
+        text.push(String::new());
+        text.push(footer.clone());
+    }
     ReviewPlan {
         body: lines.join("\n"),
+        flat: flat.join("\n"),
         comments,
         fixed: fixed_count,
         fixed_since,
@@ -378,6 +463,30 @@ pub fn rules_text(raw: &str) -> String {
     raw[..end].to_string()
 }
 
+fn timeline_page(
+    github: &dyn GitHub,
+    repo: &Repo,
+    number: u64,
+    page: u32,
+) -> Result<TimelinePage, Error> {
+    match github.issue_timeline(repo, number, page)? {
+        Page::Fresh { value, .. } => Ok(value),
+        Page::NotModified { .. } => Err(Error::Unreadable("the timeline")),
+    }
+}
+
+fn last_word(page: &TimelinePage, label: &str) -> Option<Option<String>> {
+    page.events
+        .iter()
+        .rev()
+        .filter(|e| e.label.as_deref() == Some(label))
+        .find_map(|e| match e.event.as_str() {
+            "labeled" => Some(e.actor.clone()),
+            "unlabeled" => Some(None),
+            _ => None,
+        })
+}
+
 pub fn labeled_by(
     github: &dyn GitHub,
     repo: &Repo,
@@ -385,25 +494,36 @@ pub fn labeled_by(
     label: &str,
     allowed: &dyn Fn(&str) -> bool,
 ) -> Result<bool, Error> {
-    let mut last = None;
-    for page in 1..=TIMELINE_PAGES {
-        let Page::Fresh { value, .. } = github.issue_timeline(repo, number, page)? else {
-            return Err(Error::Unreadable("the timeline"));
-        };
-        for event in &value.events {
-            if event.label.as_deref() == Some(label) {
-                match event.event.as_str() {
-                    "labeled" => last = event.actor.clone(),
-                    "unlabeled" => last = None,
-                    _ => {}
+    let mut pages = BTreeMap::new();
+    let first = timeline_page(github, repo, number, 1)?;
+    let mut last = 1;
+    if first.count >= FULL_PAGE {
+        if let Some(end) = first.last {
+            last = end.clamp(1, TIMELINE_MAX_PAGE);
+        } else {
+            for page in 2..=TIMELINE_MAX_PAGE {
+                let value = timeline_page(github, repo, number, page)?;
+                let full = value.count >= FULL_PAGE;
+                pages.insert(page, value);
+                last = page;
+                if !full {
+                    break;
                 }
             }
         }
-        if value.count < 100 {
-            break;
+    }
+    pages.insert(1, first);
+    let oldest = last.saturating_sub(TIMELINE_PAGES - 1).max(1);
+    for page in (oldest..=last).rev() {
+        let value = match pages.remove(&page) {
+            Some(value) => value,
+            None => timeline_page(github, repo, number, page)?,
+        };
+        if let Some(word) = last_word(&value, label) {
+            return Ok(word.is_some_and(|actor| allowed(&actor)));
         }
     }
-    Ok(last.is_some_and(|actor| allowed(&actor)))
+    Ok(false)
 }
 
 fn key_of(kind: &str, project: &str, rest: &str) -> String {
@@ -581,23 +701,30 @@ impl ReviewPublisher<'_> {
     }
 
     pub fn existing(&self) -> Result<Option<ResultRef>, Failure> {
-        let path = repo_path(
-            self.repo,
-            &format!("/pulls/{}/reviews?per_page=100", self.number),
-        );
-        let listed = self
-            .app
-            .request(self.token, "GET", &path, None)
-            .map_err(github_failure)?;
-        let found = listed.as_array().and_then(|rows| {
-            rows.iter().find(|r| {
+        for page in 1..=REVIEW_PAGES {
+            let path = repo_path(
+                self.repo,
+                &format!("/pulls/{}/reviews?per_page=100&page={page}", self.number),
+            );
+            let listed = self
+                .app
+                .request(self.token, "GET", &path, None)
+                .map_err(github_failure)?;
+            let rows = listed.as_array().map(Vec::as_slice).unwrap_or_default();
+            let found = rows.iter().find(|r| {
                 r["commit_id"] == self.head_sha
                     && r["user"]["login"]
                         .as_str()
                         .is_some_and(|l| l.eq_ignore_ascii_case(self.login))
-            })
-        });
-        Ok(found.map(|r| self.result(r)))
+            });
+            if let Some(found) = found {
+                return Ok(Some(self.result(found)));
+            }
+            if rows.len() < FULL_PAGE {
+                return Ok(None);
+            }
+        }
+        Ok(None)
     }
 
     fn result(&self, value: &Value) -> ResultRef {
@@ -613,10 +740,12 @@ impl ReviewPublisher<'_> {
 
     pub fn post(&self, plan: &ReviewPlan) -> Result<Row, Failure> {
         check_text(&plan.body)?;
+        check_text(&plan.flat)?;
         for comment in &plan.comments {
             check_text(&comment.body)?;
         }
         let unsafe_text = self.token.appears_in(&plan.body)
+            || self.token.appears_in(&plan.flat)
             || plan.comments.iter().any(|c| self.token.appears_in(&c.body));
         if unsafe_text || plan.comments.len() > MAX_INLINE {
             return Err(Failure::Refused("unsafe_body"));
@@ -673,10 +802,20 @@ impl ReviewPublisher<'_> {
             "comments": comments,
         });
         let path = repo_path(self.repo, &format!("/pulls/{}/reviews", self.number));
-        let value = self
-            .app
-            .request(self.token, "POST", &path, Some(&body))
-            .map_err(github_failure)?;
+        let value = match self.app.request(self.token, "POST", &path, Some(&body)) {
+            Err(Error::Status(422)) if !plan.comments.is_empty() => {
+                (self.gate)()?;
+                let flat = json!({
+                    "commit_id": self.head_sha,
+                    "event": EVENT,
+                    "body": plan.flat,
+                    "comments": [],
+                });
+                self.app.request(self.token, "POST", &path, Some(&flat))
+            }
+            other => other,
+        }
+        .map_err(github_failure)?;
         let found = self.result(&value);
         if found.number.is_none() {
             return Err(Failure::Failed("review_response"));

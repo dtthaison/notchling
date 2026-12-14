@@ -94,6 +94,7 @@ impl BotsOps {
             .store
             .review_post(&row.project, &row.repo, row.pull, &row.head_sha)
             .map_err(store_error)?;
+        let shown = post.as_ref().filter(|p| p.posted());
         let (findings, listed) = match &report {
             Some(report) => findings_of(report),
             None => (Vec::new(), 0),
@@ -118,8 +119,8 @@ impl BotsOps {
             "postState": post.as_ref().map(|p| p.state.clone()),
             "postReason": post.as_ref().and_then(|p| p.reason.clone()),
             "reviewUrl": post.as_ref().and_then(|p| p.review_url.clone()),
-            "fixed": post.as_ref().map_or(0, |p| p.fixed),
-            "fixedSince": post.as_ref().and_then(|p| p.fixed_since.clone()),
+            "fixed": shown.map_or(0, |p| p.fixed),
+            "fixedSince": shown.and_then(|p| p.fixed_since.clone()),
         }))
     }
 

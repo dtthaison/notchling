@@ -19,3 +19,10 @@ bots-review-digest-posted = { $count ->
     [one] It posted 1 review on GitHub.
    *[other] It posted { $count } reviews on GitHub.
 }
+
+## A review that could not be posted
+
+# Title of the Inbox notice when the Reviewer gave up posting a review on GitHub after its retries. $pull is the pull request, like owner/name#7.
+bots-review-post-failed-title = The Reviewer could not post its review on { $pull }
+# The line under that title. $tries is how many times it tried. $reason is a short code for what went wrong, like github_write.
+bots-review-post-failed-detail = It tried { $tries } times ({ $reason }). The findings stay on the board; run the review on that pull request again to retry.
