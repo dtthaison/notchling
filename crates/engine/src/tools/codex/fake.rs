@@ -12,6 +12,7 @@ pub struct FakeRun {
     pub on_interrupt: ExitInfo,
     pub stubborn: bool,
     pub gated: bool,
+    pub pid: Option<u32>,
 }
 
 impl FakeRun {
@@ -32,6 +33,7 @@ impl FakeRun {
             },
             stubborn: false,
             gated: false,
+            pid: None,
         }
     }
 
@@ -167,6 +169,10 @@ impl ToolProcess for FakeProcess {
             state.ended = Some(self.run.on_interrupt);
         }
         self.changed.notify_all();
+    }
+
+    fn pid(&self) -> Option<u32> {
+        self.run.pid
     }
 }
 

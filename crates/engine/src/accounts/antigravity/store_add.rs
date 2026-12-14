@@ -44,15 +44,15 @@ impl AntigravityStore {
     }
 
     fn keep_live(&self) -> Result<Option<String>, AccountError> {
-        let Some(login) = self.read_login() else {
-            let now = (self.deps.clock)();
-            lock(&self.inner).set_active(None, now);
-            return Ok(None);
-        };
         let unsaved = || {
             AccountError::new(
                 "Couldn't save the current Antigravity login, so it was left in place.",
             )
+        };
+        let Some(login) = self.read_login_checked().map_err(|_| unsaved())? else {
+            let now = (self.deps.clock)();
+            lock(&self.inner).set_active(None, now);
+            return Ok(None);
         };
         let account = self.resolve(&login).ok_or_else(unsaved)?;
         if !self.copy_matches(&account.id, &login) {

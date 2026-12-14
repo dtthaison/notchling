@@ -17,6 +17,12 @@ use std::time::Instant;
 pub const CHECKS_FAILED: &str = "checks_failed";
 pub const CHECKS_SKIPPED: &str = "checks_skipped";
 
+#[path = "codex_seat.rs"]
+mod codex_seat;
+
+#[path = "private_seat.rs"]
+mod private_seat;
+
 #[path = "command_quota.rs"]
 mod quota_run;
 
@@ -50,6 +56,14 @@ pub fn run(
         Err(message) => return usage_error(err, &message),
     };
     deps.clean = parsed.clean;
+    if parsed
+        .account
+        .as_deref()
+        .is_some_and(|account| !account.trim().is_empty() && account.trim() != "auto")
+    {
+        deps.pool = None;
+        deps.quota_switch = None;
+    }
     let options = parsed.options;
     let reason = parsed
         .reason

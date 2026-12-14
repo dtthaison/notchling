@@ -584,6 +584,7 @@ impl Wired {
                 crate::daemon_wiring_checks::guard_sink(layout, &every),
             );
         let limits = LimitsOps::for_daemon(layout, on.clone(), room.clone(), cost, inbox.clone());
+        providers.attach_limits(&limits);
         limits.set_claude(
             Arc::new(
                 ClaudeLimits::new(on.clone(), claude_store)
@@ -599,6 +600,7 @@ impl Wired {
             Arc::new(SessionJobs::new(acting.clone())),
         );
         let codex_store = stores.codex.clone();
+        limits.set_codex_store(stores.codex.clone());
         let idle_on = on.clone();
         limits.set_codex(
             Arc::new(ProviderLimits::new(on.clone(), stores.codex.clone())),
@@ -608,13 +610,8 @@ impl Wired {
         let agy_on = on.clone();
         limits.set_antigravity(
             Arc::new(
-                ProviderLimits::new(on, limits.agy_store(&stores.antigravity)).with_switch(
-                    Box::new(move |id| {
-                        agy_switch
-                            .switch_in_background(id)
-                            .map_err(|e| e.message().to_string())
-                    }),
-                ),
+                ProviderLimits::new(on, limits.agy_store(&stores.antigravity))
+                    .with_switch(Box::new(move |id| agy_switch.switch_in_background(id))),
             ),
             Box::new(move || agy_on.is_on() && agy_idle.idle_for_auto_switch()),
         );

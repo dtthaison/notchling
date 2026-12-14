@@ -5,6 +5,9 @@ use std::sync::Mutex;
 
 pub trait Keychain: Send + Sync {
     fn read(&self, service: &str, account: &str) -> Option<String>;
+    fn read_checked(&self, service: &str, account: &str) -> Result<Option<String>, KeychainError> {
+        Ok(self.read(service, account))
+    }
     fn write(&self, service: &str, account: &str, value: &str) -> Result<(), KeychainError>;
     fn delete(&self, service: &str, account: &str);
 }
@@ -48,14 +51,30 @@ impl SecurityTool {
     }
 }
 
+const NOT_FOUND: i32 = 44;
+
+pub fn read_outcome(ran: Option<(i32, String)>) -> Result<Option<String>, KeychainError> {
+    match ran {
+        Some((0, out)) => match out.trim() {
+            "" => Err(KeychainError::Run("security returned nothing".into())),
+            text => Ok(Some(text.to_string())),
+        },
+        Some((NOT_FOUND, _)) => Ok(None),
+        Some((status, _)) => Err(KeychainError::Refused(status)),
+        None => Err(KeychainError::Run("security didn't finish".into())),
+    }
+}
+
 impl Keychain for SecurityTool {
     fn read(&self, service: &str, account: &str) -> Option<String> {
+        self.read_checked(service, account).ok().flatten()
+    }
+
+    fn read_checked(&self, service: &str, account: &str) -> Result<Option<String>, KeychainError> {
         let args = ["find-generic-password", "-s", service, "-a", account, "-w"]
             .map(String::from)
             .to_vec();
-        let (code, out) = SecurityTool::run(&args, None)?;
-        let text = out.trim();
-        (code == 0 && !text.is_empty()).then(|| text.to_string())
+        read_outcome(SecurityTool::run(&args, None))
     }
 
     fn write(&self, service: &str, account: &str, value: &str) -> Result<(), KeychainError> {
@@ -80,6 +99,7 @@ pub struct FakeKeychain {
     items: Mutex<HashMap<(String, String), String>>,
     calls: Mutex<Vec<String>>,
     fail_writes: Mutex<bool>,
+    fail_reads: Mutex<bool>,
 }
 
 impl FakeKeychain {
@@ -100,6 +120,14 @@ impl FakeKeychain {
         *lock(&self.fail_writes) = true;
     }
 
+    pub fn writes_work_again(&self) {
+        *lock(&self.fail_writes) = false;
+    }
+
+    pub fn fail_reads(&self, on: bool) {
+        *lock(&self.fail_reads) = on;
+    }
+
     pub fn get(&self, service: &str, account: &str) -> Option<String> {
         lock(&self.items)
             .get(&(service.to_string(), account.to_string()))
@@ -117,8 +145,15 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Keychain for FakeKeychain {
     fn read(&self, service: &str, account: &str) -> Option<String> {
+        self.read_checked(service, account).ok().flatten()
+    }
+
+    fn read_checked(&self, service: &str, account: &str) -> Result<Option<String>, KeychainError> {
         lock(&self.calls).push(format!("read {service}/{account}"));
-        self.get(service, account).filter(|v| !v.is_empty())
+        if *lock(&self.fail_reads) {
+            return Err(KeychainError::Refused(1));
+        }
+        Ok(self.get(service, account).filter(|v| !v.is_empty()))
     }
 
     fn write(&self, service: &str, account: &str, value: &str) -> Result<(), KeychainError> {
@@ -140,6 +175,29 @@ impl Keychain for FakeKeychain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_missing_item_reads_as_absent() {
+        assert_eq!(
+            read_outcome(Some((0, " v \n".into()))),
+            Ok(Some("v".into()))
+        );
+        assert_eq!(read_outcome(Some((44, String::new()))), Ok(None));
+        assert_eq!(
+            read_outcome(Some((36, String::new()))),
+            Err(KeychainError::Refused(36))
+        );
+        assert!(read_outcome(None).is_err());
+        for empty in ["", " \n"] {
+            assert!(read_outcome(Some((0, empty.into()))).is_err(), "{empty:?}");
+        }
+        let fake = FakeKeychain::new().with("s", "a", "v");
+        fake.fail_reads(true);
+        assert_eq!(fake.read("s", "a"), None);
+        assert!(fake.read_checked("s", "a").is_err());
+        fake.fail_reads(false);
+        assert_eq!(fake.read_checked("s", "a"), Ok(Some("v".into())));
+    }
 
     #[test]
     fn a_short_value_goes_in_as_hex_on_stdin_and_never_in_the_arguments() {

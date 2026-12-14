@@ -103,6 +103,7 @@ fn the_cli_claims_runs_in_the_private_home_and_releases_with_its_claim() {
 
 fn login(id: &str, home: &Path) -> AgyTarget {
     AgyTarget {
+        program: None,
         id: id.to_string(),
         email: format!("{id}@example.com"),
         home: home.to_path_buf(),
@@ -289,6 +290,7 @@ fn a_private_home_turns_off_switching_the_active_login_on_a_limit() {
     let mut deps = deps_in(&root);
     deps.quota_switch = Some(std::sync::Arc::new(
         crate::delegate_quota_cli::SocketQuota {
+            home: root.join("home"),
             socket: root.join("no.sock"),
             codex_scope: String::new(),
         },
@@ -390,6 +392,7 @@ fn the_workspace_is_trusted_in_the_private_settings_and_never_in_the_real_ones()
     std::fs::write(home.join(".claude.json"), claude_json.to_string()).unwrap();
     let mut deps = deps_in(&root);
     let target = AgyTarget {
+        program: None,
         id: "2".into(),
         email: "b@example.com".into(),
         home: root.join("staged/home"),
@@ -655,4 +658,228 @@ fn a_temporary_name_is_random_and_a_stale_one_of_ours_is_removed() {
         names,
         vec![".file.nl-fresh".to_string(), "file".to_string()]
     );
+}
+
+#[test]
+fn move_updates_only_the_requested_agy_conversation_in_the_private_home() {
+    let root = scratch("resume-only");
+    let real = root.join("real");
+    let private = root.join("private");
+    for dir in ["brain/session", "conversations", "brain/unrelated"] {
+        std::fs::create_dir_all(real.join(dir)).unwrap();
+    }
+    std::fs::create_dir_all(&private).unwrap();
+    for file in [
+        "brain/session/page",
+        "conversations/session.pb",
+        "conversations/other.pb",
+        "brain/unrelated/page",
+    ] {
+        std::fs::write(real.join(file), file).unwrap();
+    }
+    seed_conversation(&real, &private, "session");
+    assert!(private.join("brain/session/page").exists());
+    assert!(private.join("conversations/session.pb").exists());
+    assert!(!private.join("conversations/other.pb").exists());
+    assert!(!private.join("brain/unrelated").exists());
+}
+
+#[test]
+fn a_busy_store_is_asked_again_until_the_claim_is_made() {
+    let mut asked = 0;
+    let mut call = |_: &str, _: Value| -> Result<Value, Failure> {
+        asked += 1;
+        Ok(if asked < 3 {
+            json!({"refused": {"code": "busy", "message": "busy", "ask": ""}})
+        } else {
+            staged_reply(Path::new("/d/home"))
+        })
+    };
+    let seat = seat(&mut call, ("2", None), &[], Duration::from_secs(5)).unwrap();
+    assert!(matches!(seat, Seat::Login(target) if target.id == "2"));
+    assert_eq!(asked, 3);
+}
+
+#[test]
+fn a_store_that_stays_busy_refuses_within_the_jobs_time() {
+    let started = std::time::Instant::now();
+    let mut call = |_: &str, _: Value| -> Result<Value, Failure> {
+        Ok(json!({"refused": {"code": "busy", "message": "busy", "ask": ""}}))
+    };
+    assert!(seat(&mut call, ("2", None), &[], Duration::from_millis(200)).is_err());
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_resumed_conversation_goes_back_whole_and_a_newer_real_copy_is_kept() {
+    let root = scratch("resume-back");
+    let scoped = root.join("scoped");
+    let real = root.join("real");
+    let age = |path: &Path, secs: u64| {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(secs))
+            .unwrap();
+    };
+    for home in [&scoped, &real] {
+        std::fs::create_dir_all(home.join("conversations")).unwrap();
+        std::fs::create_dir_all(home.join("brain/c1")).unwrap();
+    }
+    std::fs::write(real.join("conversations/c1.pb"), "one").unwrap();
+    age(&real.join("conversations/c1.pb"), 60);
+    std::fs::write(scoped.join("conversations/c1.pb"), "one two").unwrap();
+    std::fs::write(scoped.join("brain/c1/notes.md"), "run").unwrap();
+    age(&scoped.join("brain/c1/notes.md"), 60);
+    std::fs::write(real.join("brain/c1/notes.md"), "mine").unwrap();
+    let (copied, errors) = keep_run_files(&scoped, &real);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(copied, 1);
+    assert_eq!(
+        std::fs::read_to_string(real.join("conversations/c1.pb")).unwrap(),
+        "one two"
+    );
+    assert_eq!(
+        std::fs::read_to_string(real.join("brain/c1/notes.md")).unwrap(),
+        "mine"
+    );
+    assert_eq!(keep_run_files(&scoped, &real).0, 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off() {
+    let root = scratch("active-named");
+    let home = root.join("home");
+    let agy_dir = home.join(".gemini/antigravity-cli");
+    let places = Places {
+        real_home: &home,
+        agy_dir: &agy_dir,
+        cargo_home: None,
+    };
+    let quota = std::sync::Arc::new(crate::delegate_quota_cli::SocketQuota {
+        home: home.clone(),
+        socket: root.join("no.sock"),
+        codex_scope: String::new(),
+    });
+    let mut deps = deps_in(&root);
+    deps.pool = Some(quota.clone());
+    deps.quota_switch = Some(quota.clone());
+    let mut active_call = |_: &str, _: Value| -> Result<Value, Failure> {
+        Ok(json!({"active": true, "email": "a@example.com"}))
+    };
+    let named = job("a@example.com");
+    let picked = prepare_seat(&mut active_call, &mut deps, &named, &places).unwrap();
+    assert_eq!(picked, Seat::Active("a@example.com".to_string()));
+    assert!(deps.pool.is_none());
+    assert!(deps.quota_switch.is_none());
+
+    let mut sent: Vec<(String, Value)> = Vec::new();
+    let mut no_next = |op: &str, body: Value| -> Result<Value, Failure> {
+        sent.push((op.to_string(), body));
+        Ok(json!({}))
+    };
+    let named_queue = std::cell::RefCell::new(vec![Some(limited())]);
+    let named_last = || named_queue.borrow_mut().remove(0);
+    let mut named_runs = 0;
+    let mut named_run = |_: Option<&AgyTarget>, _: Duration| {
+        named_runs += 1;
+        Ok(0)
+    };
+    let left = || Duration::from_secs(300);
+    let mut note = Vec::new();
+    let named_code = follow_seat(
+        &mut no_next,
+        &named,
+        (Seat::Active("a@example.com".to_string()), 1),
+        &places,
+        Runner {
+            last: &named_last,
+            run: &mut named_run,
+            left: &left,
+        },
+        &mut note,
+    );
+    drop(no_next);
+    assert_eq!(named_code, contract::BUSY);
+    assert_eq!(named_runs, 0);
+    assert!(sent.is_empty());
+
+    let mut auto_sent: Vec<(String, Value)> = Vec::new();
+    let next = json!({
+        "active": false,
+        "id": "c",
+        "email": "c@example.com",
+        "home": root.join("c/home").to_string_lossy(),
+        "claim": "claim-c",
+    });
+    let mut auto_call = |op: &str, body: Value| -> Result<Value, Failure> {
+        auto_sent.push((op.to_string(), body));
+        Ok(if op == DELEGATE_AGY_ACCOUNT {
+            next.clone()
+        } else {
+            json!({"ok": true})
+        })
+    };
+    let auto_queue = std::cell::RefCell::new(vec![Some(limited()), None]);
+    let auto_last = || auto_queue.borrow_mut().remove(0);
+    let mut auto_runs = Vec::new();
+    let mut auto_run = |target: Option<&AgyTarget>, _: Duration| {
+        auto_runs.push(target.map(|t| t.id.clone()));
+        Ok(0)
+    };
+    let auto_code = follow_seat(
+        &mut auto_call,
+        &job("auto"),
+        (Seat::Active("a@example.com".to_string()), 1),
+        &places,
+        Runner {
+            last: &auto_last,
+            run: &mut auto_run,
+            left: &left,
+        },
+        &mut note,
+    );
+    drop(auto_call);
+    assert_eq!(auto_code, 0);
+    assert_eq!(auto_runs, vec![Some("c".to_string())]);
+    assert_eq!(auto_sent[0].1["skip"], json!(["a@example.com"]));
+
+    let seen: notchling_engine::delegate::deps::OutcomeSeen = std::sync::Arc::new(|_| {});
+    let base = deps_in(&root);
+    let seen_copy = seen.clone();
+    let active_rerun = rerun_deps(base, quota.clone(), seen_copy, None, &places).unwrap();
+    assert!(active_rerun.pool.is_none());
+    assert!(active_rerun.quota_switch.is_none());
+    let private_rerun = rerun_deps(
+        deps_in(&root),
+        quota,
+        seen,
+        Some(&login("c", &root.join("c/home"))),
+        &places,
+    )
+    .unwrap();
+    assert!(private_rerun.pool.is_none());
+    assert!(private_rerun.quota_switch.is_none());
+    assert!(private_rerun.agy_reading.is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn copy_new_refuses_a_symlinked_source_even_when_the_destination_already_exists() {
+    let root = scratch("link-source-existing");
+    let scoped = root.join("scoped");
+    let real = root.join("real");
+    std::fs::create_dir_all(scoped.join("logs")).unwrap();
+    std::fs::create_dir_all(real.join("logs")).unwrap();
+    let outside = root.join("outside.txt");
+    std::fs::write(&outside, "same").unwrap();
+    let dest = real.join("logs/run.log");
+    std::fs::write(&dest, "same").unwrap();
+    let link = scoped.join("logs/run.log");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    assert!(copy_new(&link, &real, &dest).is_err());
+    let _ = std::fs::remove_dir_all(&root);
 }

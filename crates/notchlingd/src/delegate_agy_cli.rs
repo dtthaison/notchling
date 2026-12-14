@@ -11,10 +11,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub(crate) const CALL: Duration = Duration::from_secs(30);
+const CLAIM_BUSY_WAIT: Duration = Duration::from_secs(10);
 const EMPTY_SETTINGS: &str = "{}\n";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AgyTarget {
+    pub program: Option<String>,
     pub id: String,
     pub email: String,
     pub home: PathBuf,
@@ -62,6 +64,7 @@ pub(crate) fn target_of(reply: &Value) -> Result<Option<AgyTarget>, Failure> {
     let text = |key: &str| reply.get(key).and_then(Value::as_str).map(str::to_string);
     match (text("id"), text("email"), text("home"), text("claim")) {
         (Some(id), Some(email), Some(home), Some(claim)) => Ok(Some(AgyTarget {
+            program: text("program"),
             id,
             email,
             home: PathBuf::from(home),
@@ -148,7 +151,18 @@ pub(crate) fn seat(
     skip: &[String],
     lease: Duration,
 ) -> Result<Seat, Failure> {
-    let reply = call(DELEGATE_AGY_ACCOUNT, ask_args(account, model, skip, lease))?;
+    let deadline = std::time::Instant::now() + lease.min(CLAIM_BUSY_WAIT);
+    let reply = loop {
+        let reply = call(DELEGATE_AGY_ACCOUNT, ask_args(account, model, skip, lease))?;
+        if reply["refused"]["code"] != "busy" || std::time::Instant::now() >= deadline {
+            break reply;
+        }
+        std::thread::park_timeout(
+            deadline
+                .saturating_duration_since(std::time::Instant::now())
+                .min(Duration::from_millis(50)),
+        );
+    };
     Ok(match target_of(&reply)? {
         Some(target) => Seat::Login(target),
         None => Seat::Active(
@@ -161,11 +175,20 @@ pub(crate) fn seat(
     })
 }
 
-pub(crate) fn release(call: &mut Call<'_>, target: &AgyTarget) {
-    let _ = call(
-        DELEGATE_AGY_DONE,
-        json!({"id": target.id, "claim": target.claim}),
-    );
+pub(crate) fn release(call: &mut Call<'_>, target: &AgyTarget) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let Ok(reply) = call(
+            DELEGATE_AGY_DONE,
+            json!({"id":target.id,"claim":target.claim}),
+        ) else {
+            return false;
+        };
+        if reply["code"] != "busy" || std::time::Instant::now() >= deadline {
+            return reply["ok"] == true;
+        }
+        std::thread::park_timeout(Duration::from_millis(25));
+    }
 }
 
 fn refused_link(path: &Path) -> std::io::Error {
@@ -257,12 +280,51 @@ fn remove_stale_temps(folder: &Path, prefix: &str) {
     }
 }
 
-pub(crate) fn copy_new(from: &Path, base: &Path, to: &Path) -> std::io::Result<bool> {
-    no_link_below(base, to)?;
-    if std::fs::symlink_metadata(to).is_ok() {
+fn same_stream(source: &mut std::fs::File, size: u64, to: &Path) -> std::io::Result<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut existing = match open_source(to) {
+        Ok(file) => file,
+        Err(_) => return Ok(false),
+    };
+    let Ok(existing_meta) = existing.metadata() else {
+        return Ok(false);
+    };
+    if !existing_meta.is_file() || existing_meta.len() != size {
         return Ok(false);
     }
+    let (mut left, mut right) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
+    let equal = loop {
+        match source.read(&mut left) {
+            Ok(0) => break true,
+            Ok(n) if existing.read_exact(&mut right[..n]).is_ok() && left[..n] == right[..n] => {}
+            _ => break false,
+        }
+    };
+    source.seek(SeekFrom::Start(0))?;
+    Ok(equal)
+}
+
+pub(crate) fn copy_new(from: &Path, base: &Path, to: &Path) -> std::io::Result<bool> {
+    no_link_below(base, to)?;
     let mut source = open_source(from)?;
+    let source_meta = source.metadata()?;
+    if !source_meta.is_file() {
+        return Err(std::io::Error::other("source is not a regular file"));
+    }
+    let replace = match std::fs::symlink_metadata(to) {
+        Ok(old) => {
+            let newer = source_meta
+                .modified()
+                .ok()
+                .zip(old.modified().ok())
+                .is_some_and(|(new, old)| new > old);
+            if !old.is_file() || !newer || same_stream(&mut source, source_meta.len(), to)? {
+                return Ok(false);
+            }
+            true
+        }
+        Err(_) => false,
+    };
     let (Some(name), Some(folder)) = (to.file_name(), to.parent()) else {
         return Err(std::io::Error::other("no file name"));
     };
@@ -278,7 +340,15 @@ pub(crate) fn copy_new(from: &Path, base: &Path, to: &Path) -> std::io::Result<b
     drop(target);
     let placed = written
         .and_then(|()| no_link_below(base, to))
-        .and_then(|()| std::fs::hard_link(&temp, to));
+        .and_then(|()| {
+            if !replace {
+                return std::fs::hard_link(&temp, to);
+            }
+            if !std::fs::symlink_metadata(to)?.is_file() {
+                return Err(std::io::ErrorKind::AlreadyExists.into());
+            }
+            std::fs::rename(&temp, to)
+        });
     let _ = std::fs::remove_file(&temp);
     match placed {
         Ok(()) => Ok(true),
@@ -341,7 +411,7 @@ pub(crate) fn finish(
     target: &AgyTarget,
     places: &Places<'_>,
     note: &mut dyn std::io::Write,
-) {
+) -> bool {
     let scoped_agy = moved(places.agy_dir, places.real_home, &target.home);
     let (_, errors) = keep_run_files(&scoped_agy, places.agy_dir);
     if !errors.is_empty() {
@@ -351,7 +421,29 @@ pub(crate) fn finish(
             notchling_locale::delegate::agy_files_not_kept(&errors.join("; "))
         );
     }
-    release(call, target);
+    release(call, target)
+}
+
+pub(crate) fn prepare_seat(
+    call: &mut Call<'_>,
+    deps: &mut Deps,
+    job: &Job,
+    places: &Places<'_>,
+) -> Result<Seat, Failure> {
+    let picked = seat(call, (&job.account, job.model.as_deref()), &[], job.timeout)?;
+    match &picked {
+        Seat::Login(target) => {
+            if let Err(failure) = point_at(deps, target, places) {
+                release(call, target);
+                return Err(failure);
+            }
+        }
+        Seat::Active(_) => {
+            deps.pool = None;
+            deps.quota_switch = None;
+        }
+    }
+    Ok(picked)
 }
 
 pub(crate) fn prepare(
@@ -360,15 +452,10 @@ pub(crate) fn prepare(
     job: &Job,
     places: &Places<'_>,
 ) -> Result<Option<AgyTarget>, Failure> {
-    let Seat::Login(target) = seat(call, (&job.account, job.model.as_deref()), &[], job.timeout)?
-    else {
-        return Ok(None);
-    };
-    if let Err(failure) = point_at(deps, &target, places) {
-        release(call, &target);
-        return Err(failure);
-    }
-    Ok(Some(target))
+    Ok(match prepare_seat(call, deps, job, places)? {
+        Seat::Login(target) => Some(target),
+        Seat::Active(_) => None,
+    })
 }
 
 #[cfg(test)]
@@ -396,6 +483,7 @@ pub(crate) struct Runner<'a> {
     pub left: &'a dyn Fn() -> Duration,
 }
 
+#[cfg(test)]
 pub(crate) fn follow(
     call: &mut Call<'_>,
     job: &Job,
@@ -404,8 +492,19 @@ pub(crate) fn follow(
     runner: Runner<'_>,
     note: &mut dyn std::io::Write,
 ) -> i32 {
+    follow_seat(call, job, (Seat::Login(first), code), places, runner, note)
+}
+
+pub(crate) fn follow_seat(
+    call: &mut Call<'_>,
+    job: &Job,
+    (first, code): (Seat, i32),
+    places: &Places<'_>,
+    runner: Runner<'_>,
+    note: &mut dyn std::io::Write,
+) -> i32 {
     let mut code = code;
-    let mut current = Seat::Login(first);
+    let mut current = first;
     let mut tried: Vec<String> = Vec::new();
     loop {
         let hit = limit_hit((runner.last)().as_ref());
@@ -459,6 +558,84 @@ pub(crate) fn follow(
         }
         current = next;
     }
+}
+
+fn seed_conversation(real: &Path, private: &Path, session: &str) {
+    if !notchling_engine::tools::codex::plan::valid_session_id(session) {
+        return;
+    }
+    for folder in RUN_FILES {
+        let from = real.join(folder);
+        let to = private.join(folder);
+        if !std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_dir()) || enter_dir(&to).is_err() {
+            continue;
+        }
+        let source = from.join(session);
+        if std::fs::symlink_metadata(&source).is_ok_and(|m| m.is_dir()) {
+            copy_tree(&source, private, &to.join(session), &mut Vec::new());
+        }
+        if folder == "conversations" {
+            for ext in ["pb", "db"] {
+                let file = source.with_extension(ext);
+                if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+                    let _ = copy_new(&file, private, &to.join(session).with_extension(ext));
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn private_home(
+    socket: &Path,
+    home: &Path,
+    account: &str,
+    options: &notchling_engine::delegate::options::Options,
+    deps: &mut Deps,
+) -> Result<notchling_engine::delegate::quota_switch::AgyFinish, String> {
+    let agy_dir = deps
+        .agy_media_root
+        .parent()
+        .ok_or_else(|| notchling_locale::delegate::agy_not_prepared().to_string())?
+        .to_owned();
+    let cargo = std::env::var_os("CARGO_HOME").map(PathBuf::from);
+    let places = Places {
+        real_home: home,
+        agy_dir: &agy_dir,
+        cargo_home: cargo.as_deref(),
+    };
+    let job = Job {
+        base: Vec::new(),
+        account: account.to_owned(),
+        model: options.model.clone(),
+        timeout: options.timeout,
+    };
+    let mut call = socket_call(socket, options.timeout.min(CALL));
+    let target = prepare(&mut call, deps, &job, &places)
+        .map_err(|e| e.message)?
+        .ok_or_else(|| notchling_locale::delegate::agy_not_prepared().to_string())?;
+    let scoped = moved(&agy_dir, home, &target.home);
+    if let Some(id) = &options.session {
+        seed_conversation(&agy_dir, &scoped, id);
+    }
+    let socket = socket.to_owned();
+    let home = home.to_owned();
+    Ok(Box::new(move |out, note| {
+        let places = Places {
+            real_home: &home,
+            agy_dir: &agy_dir,
+            cargo_home: None,
+        };
+        let saved = finish(&mut socket_call(&socket, CALL), &target, &places, note);
+        for media in &mut out.media {
+            if let Ok(relative) = Path::new(media).strip_prefix(&scoped) {
+                let dest = agy_dir.join(relative);
+                if dest.is_file() {
+                    *media = dest.to_string_lossy().into_owned();
+                }
+            }
+        }
+        saved
+    }))
 }
 
 fn moved(path: &Path, real_home: &Path, scoped_home: &Path) -> PathBuf {
@@ -522,13 +699,41 @@ pub(crate) fn point_at(
         })
         .map_err(|_| Failure::failed(notchling_locale::delegate::agy_not_prepared()))?;
     deps.agy_home = Some(target.home.clone());
-    deps.quota_switch = None;
+    if let Some(binary) = &target.program {
+        deps.agy_binary = Some(binary.clone());
+    }
+    deps.pool = None;
+    if let Some(switch) = deps.quota_switch.take() {
+        let id = target.id.clone();
+        let claim = target.claim.clone();
+        deps.agy_reading = Some(std::sync::Arc::new(move |left| {
+            switch.agy_reading(&id, &claim, left)
+        }));
+    }
+    deps.quota = None;
     deps.agy_media_root = scoped_agy.join("brain");
     deps.agy_trust = deps.agy_trust.take().map(|files| Files {
         claude_json: files.claude_json,
         settings,
     });
     Ok(())
+}
+
+pub(crate) fn rerun_deps(
+    mut deps: Deps,
+    quota: std::sync::Arc<dyn notchling_engine::delegate::quota_switch::QuotaSwitch>,
+    seen: notchling_engine::delegate::deps::OutcomeSeen,
+    target: Option<&AgyTarget>,
+    places: &Places<'_>,
+) -> Result<Deps, Failure> {
+    deps.pool = None;
+    deps.quota_switch = None;
+    deps.outcome_seen = Some(seen);
+    if let Some(target) = target {
+        deps.quota_switch = Some(quota);
+        point_at(&mut deps, target, places)?;
+    }
+    Ok(deps)
 }
 
 #[cfg(test)]

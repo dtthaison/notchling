@@ -116,9 +116,18 @@ impl ToolSpawner for RealSpawner {
             if spec.own_group {
                 command.process_group(0);
             }
+            let keep = spec.keep_fd;
             unsafe {
-                command.pre_exec(|| {
+                command.pre_exec(move || {
                     libc::signal(libc::SIGINT, libc::SIG_DFL);
+                    if let Some(fd) = keep {
+                        let flags = libc::fcntl(fd, libc::F_GETFD);
+                        if flags < 0
+                            || libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0
+                        {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                    }
                     Ok(())
                 });
             }

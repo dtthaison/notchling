@@ -1,0 +1,203 @@
+use super::super::agy_run;
+use super::super::deps::Deps;
+use super::super::options::{Options, Tool};
+use super::super::outcome::Outcome;
+use super::super::pool::{self, PoolAccount};
+use super::super::quota_switch::{seat_dir, try_gate, AccountQuota};
+use super::quota_run::Prepared;
+use crate::transcript::util::now_secs;
+use notchling_locale::delegate as words;
+use std::fs::{File, TryLockError};
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+pub(super) struct Choice {
+    pub private: bool,
+    pub no_room: bool,
+    pub skipped: Vec<(String, String)>,
+    pub seat: Option<File>,
+}
+
+pub(super) fn select(options: &Options, deps: &Deps, prepared: &mut Prepared, deadline: Instant) {
+    let Some(pool) = &deps.pool else { return };
+    let tool = options.tool;
+    let mut rows = pool.accounts(tool, deadline);
+    let Some(active) = rows.iter().find(|row| row.active) else {
+        return;
+    };
+    if prepared
+        .account
+        .as_ref()
+        .is_none_or(|a| a.account != active.id)
+    {
+        return;
+    }
+    let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+    let model = options.model.as_deref().unwrap_or_default();
+    let room = super::quota_run::refusal(options, deps, prepared).is_none();
+    let rows_can_move = rows.iter().any(|row| !row.active && row.reachable);
+    for row in &mut rows {
+        row.label.clone_from(&row.id);
+        if row.active && room {
+            row.hits
+                .retain(|hit| hit.out.resets_at.is_some() && rows_can_move);
+        }
+        if let Some(reason) = skipped(tool, row, model, room, now) {
+            prepared.choice.skipped.push((row.id.clone(), reason));
+        }
+    }
+    let active_ok = rows
+        .iter()
+        .any(|row| row.active && skipped(tool, row, model, room, now).is_none());
+    if active_ok {
+        return;
+    }
+    let mut locked: Vec<String> = Vec::new();
+    let best = loop {
+        let free: Vec<PoolAccount> = rows
+            .iter()
+            .filter(|row| !locked.contains(&row.id))
+            .cloned()
+            .collect();
+        let Some(best) = pool::rank(tool, model, &free, None, room, now).best else {
+            break pool::rank(tool, model, &rows, None, room, now).best;
+        };
+        if best.active {
+            break Some(best);
+        }
+        let gate = deps
+            .quota
+            .as_ref()
+            .and_then(|s| seat_dir(&s.dir, tool, &best.id))
+            .map(|dir| try_gate(&dir, tool, true));
+        match gate {
+            Some(Err(TryLockError::WouldBlock)) => locked.push(best.id.clone()),
+            Some(Ok(seat)) => {
+                prepared.choice.seat = Some(seat);
+                break Some(best);
+            }
+            _ => break Some(best),
+        }
+    };
+    let Some(best) = best else {
+        prepared.choice.no_room = true;
+        prepared.account = None;
+        return;
+    };
+    prepared.choice.private = !best.active;
+    prepared.account = rows
+        .into_iter()
+        .find(|row| row.id == best.id)
+        .map(|row| AccountQuota {
+            account: row.id,
+            hits: row.hits,
+        });
+}
+
+fn skipped(tool: Tool, row: &PoolAccount, model: &str, room: bool, now: f64) -> Option<String> {
+    if row.off {
+        Some(words::pool_off(&row.id))
+    } else if row.signed_out {
+        Some(words::seat_signed_out(&row.id))
+    } else if !row.reachable {
+        Some(words::seat_unavailable(&row.id))
+    } else if (row.active && !room)
+        || row.hits.iter().any(|hit| hit.applies(tool, model, now))
+        || row
+            .used_for(tool, model)
+            .is_some_and(|used| used >= pool::FULL_AT)
+    {
+        Some(words::seat_full(&row.id))
+    } else {
+        row.capped(tool, model)
+    }
+}
+
+fn take(tool: Tool, dir: &Path, deps: &Deps, deadline: Instant) -> Option<File> {
+    while Instant::now() < deadline && !deps.stop.load(Ordering::SeqCst) {
+        match try_gate(dir, tool, true) {
+            Ok(file) => return Some(file),
+            Err(TryLockError::WouldBlock) => std::thread::park_timeout(
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(50)),
+            ),
+            Err(TryLockError::Error(_)) => break,
+        }
+    }
+    None
+}
+
+pub(super) fn run_private(
+    options: &Options,
+    deps: &Deps,
+    account: &str,
+    seat: Option<File>,
+    deadline: Instant,
+    restart: &mut Option<Options>,
+    err: &mut dyn std::io::Write,
+) -> Outcome {
+    let failure = || {
+        let mut out = Outcome::new(options.tool);
+        out.error = Some(if options.tool == Tool::Agy {
+            words::agy_not_prepared().into()
+        } else {
+            words::codex_home_failed(account)
+        });
+        out.code = Some("login_prepare_failed".into());
+        out.timed_out = Instant::now() >= deadline;
+        out
+    };
+    let Some(switch) = &deps.quota_switch else {
+        return failure();
+    };
+    let Some(dir) = deps
+        .quota
+        .as_ref()
+        .and_then(|s| seat_dir(&s.dir, options.tool, account))
+    else {
+        return failure();
+    };
+    let Some(seat) = seat.or_else(|| take(options.tool, &dir, deps, deadline)) else {
+        return failure();
+    };
+    if options.tool == Tool::Agy {
+        let mut scoped = deps.clone();
+        let mut next = options.clone();
+        next.timeout = deadline.saturating_duration_since(Instant::now());
+        let finish = match switch.agy_home(account, &next, &mut scoped) {
+            Ok(finish) => finish,
+            Err(message) => {
+                let mut out = failure();
+                out.error = Some(message);
+                return out;
+            }
+        };
+        next.timeout = deadline.saturating_duration_since(Instant::now());
+        let mut out = if next.timeout.is_zero()
+            || deps.stop.load(Ordering::SeqCst)
+            || scoped.agy_home.is_none()
+        {
+            failure()
+        } else {
+            super::trust_folder(&next.folder, &scoped, err);
+            agy_run::run(&next, &scoped, err)
+        };
+        if !finish(&mut out, err) {
+            out.error = Some(words::agy_save_failed().into());
+            out.code = Some("login_save_failed".into());
+        }
+        return out;
+    }
+    super::codex_seat::run(
+        options,
+        deps,
+        account,
+        (&dir, &seat),
+        deadline,
+        restart,
+        failure,
+    )
+}
