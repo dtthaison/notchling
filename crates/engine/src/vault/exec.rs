@@ -139,15 +139,18 @@ pub fn run(
     let mut out = Capped::new(MAX_OUTPUT);
     let mut err = Capped::new(MAX_OUTPUT);
     let started = Instant::now();
+    let mut withheld = false;
     let exit = std::thread::scope(|scope| {
         let (o, e) = (&mut out, &mut err);
         scope.spawn(move || pump(stdout, hide, o));
         scope.spawn(move || pump(stderr, hide, e));
         let exit = loop {
-            if !still() || started.elapsed() >= limit {
+            let revoked = !still();
+            if revoked || started.elapsed() >= limit {
                 end_group(pid);
                 let _ = child.kill();
                 let _ = child.wait();
+                withheld = revoked;
                 break STOPPED_RUN;
             }
             match child.try_wait() {
@@ -160,7 +163,7 @@ pub fn run(
         end_group(pid);
         exit
     });
-    if exit != STOPPED_RUN && !still() {
+    if withheld || (exit != STOPPED_RUN && !still()) {
         return Ran::stopped();
     }
     let cut = out.cut || err.cut;

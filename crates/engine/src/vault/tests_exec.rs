@@ -193,3 +193,24 @@ fn a_switch_off_as_the_command_ends_is_still_a_stop() {
     );
     assert_eq!(ran.exit, STOPPED_RUN);
 }
+
+#[test]
+fn a_command_stopped_by_the_switch_after_it_printed_gives_nothing_back() {
+    let (env, hide) = secrets();
+    let dir = std::env::temp_dir().join(format!("nl-exec-printed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let marker = dir.join("printed");
+    let line = format!("printf printed; touch {}; sleep 10", marker.display());
+    let begun = Instant::now();
+    let still = || !marker.exists();
+    let ran = run(&shell(&line), &env, &hide, Duration::from_secs(20), &still);
+    assert_eq!(ran.exit, STOPPED_RUN);
+    assert!(
+        ran.stdout.is_empty(),
+        "{:?}",
+        String::from_utf8_lossy(&ran.stdout)
+    );
+    assert!(begun.elapsed() < Duration::from_secs(8));
+    let _ = std::fs::remove_dir_all(&dir);
+}
