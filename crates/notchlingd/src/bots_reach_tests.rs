@@ -691,24 +691,51 @@ fn a_member_that_knows_only_the_mac_puts_the_whole_cluster_in_its_organization()
 }
 
 #[test]
-fn an_organization_the_cluster_carries_wins_over_the_machines() {
-    let carried = json!({"organization": "work", "me": "m1", "members": [
-        {"id": "m1", "name": "worker"}, {"id": "mac", "name": "Mac", "organization": "home"}]});
-    let mut mac = notchling_engine::machines::registry::Machine::new("worker", "w", "me");
-    mac.organization = Some("other".into());
-    let status = organized(carried, &[mac]);
-    assert_eq!(status["members"][0]["organization"], "work");
-    assert_eq!(status["members"][1]["organization"], "home");
+fn a_split_registry_names_each_member_and_leaves_the_rest_out() {
     let split = json!({"me": "m1", "members": [
         {"id": "m1", "name": "a"}, {"id": "mac", "name": "b"}, {"id": "m2", "name": "c"}]});
     let mut a = notchling_engine::machines::registry::Machine::new("a", "a", "me");
     a.organization = Some("one".into());
     let mut b = notchling_engine::machines::registry::Machine::new("b", "b", "me");
     b.organization = Some("two".into());
-    let status = organized(split, &[a, b]);
-    assert_eq!(status["members"][0]["organization"], "one");
-    assert_eq!(status["members"][1]["organization"], "two");
-    assert_eq!(status["members"][2]["organization"], Value::Null);
+    for unmatched in [Unmatched::Inferred, Unmatched::Excluded] {
+        let status = organized(split.clone(), &[a.clone(), b.clone()], unmatched);
+        assert_eq!(status["members"][0]["organization"], "one");
+        assert_eq!(status["members"][1]["organization"], "two");
+        assert_eq!(status["members"][2]["organization"], Value::Null);
+    }
+}
+
+#[test]
+fn the_home_side_places_nothing_on_members_the_registry_does_not_name() {
+    let raw = json!({"me": "mac", "members": [
+        {"id": "mac", "name": "Mac", "online": true, "state": "active"},
+        {"id": "m1", "name": "worker", "online": true, "state": "active"}]});
+    let status = organized(raw.clone(), &[], Unmatched::Excluded);
+    assert!(status["members"]
+        .as_array()
+        .expect("members")
+        .iter()
+        .all(|m| m["organization"].is_null()));
+    let personal = of_organization(status, "personal");
+    assert_eq!(personal["members"], json!([]));
+    assert!(members_of(&personal, &["m1".to_string()]).is_empty());
+    let inferred = of_organization(organized(raw, &[], Unmatched::Inferred), "personal");
+    assert_eq!(inferred["members"].as_array().map(Vec::len), Some(2));
+}
+
+#[test]
+fn a_job_id_names_the_node_that_asked() {
+    let one = new_job_id("0123456789abcdef");
+    let two = new_job_id("fedcba9876543210");
+    assert!(one.starts_with("r0123456789abcdef-"), "{one}");
+    assert!(two.starts_with("rfedcba9876543210-"), "{two}");
+    let long = new_job_id(&format!("{}../\u{202e}{}", "a".repeat(40), u64::MAX));
+    assert!(long.starts_with(&format!("r{}-", "a".repeat(16))), "{long}");
+    for id in [one, two, long, new_job_id("")] {
+        assert!(valid_job(&id), "{id}");
+        assert!(id.len() <= 64, "{id}");
+    }
 }
 
 #[test]
@@ -815,6 +842,53 @@ impl Fleet for Odd {
     fn push(&self, _: &str, _: &str, _: &Path) -> Result<(), ApiError> {
         Ok(())
     }
+}
+
+struct Counted(Arc<LinkFleet>, Mutex<Vec<String>>);
+
+impl Fleet for Counted {
+    fn status(&self) -> Value {
+        self.0.status()
+    }
+
+    fn call(&self, node: &str, op: &str, args: Value) -> Result<Value, ApiError> {
+        if op == NODE_BOT_FILE {
+            lock(&self.1).push(args["sha"].as_str().unwrap_or_default().to_string());
+        }
+        self.0.call(node, op, args)
+    }
+
+    fn push(&self, node: &str, transfer: &str, file: &Path) -> Result<(), ApiError> {
+        self.0.push(node, transfer, file)
+    }
+}
+
+#[test]
+fn a_full_store_stops_fetching_the_files_after_it() {
+    let d = dir();
+    let (data, home) = laid(&d);
+    let fleet = link(&d.0, maker());
+    let outbox = Outbox::new(d.0.join("member").join("outbox"));
+    let run = bucket("personal", "assistant");
+    for (name, body) in [
+        ("a.txt", b"first".as_slice()),
+        ("b.txt", b"second"),
+        ("c.txt", b"third"),
+    ] {
+        outbox.keep(&run, name, body, now_ms()).expect("keep");
+    }
+    let counted = Arc::new(Counted(fleet.clone(), Mutex::new(Vec::new())));
+    let full = Homecoming {
+        fleet: counted.clone(),
+        max_gb: Some(0),
+        ..coming(&fleet, &data)
+    };
+    let brought = within(30, move || full.bring(&home, "t1", 5)).expect("brought");
+    assert!(brought.left);
+    assert_eq!((brought.ids.len(), brought.failed), (0, 1));
+    let fetched: HashSet<String> = lock(&counted.1).iter().cloned().collect();
+    assert_eq!(fetched.len(), 1, "{fetched:?}");
+    assert_eq!(outbox.list(&run).len(), 3);
 }
 
 #[test]

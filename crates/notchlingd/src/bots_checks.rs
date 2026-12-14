@@ -65,23 +65,20 @@ impl ClusterFleet {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unmatched {
+    Excluded,
+    Inferred,
+}
+
 pub(crate) fn organized(
     mut status: Value,
     machines: &[notchling_engine::machines::registry::Machine],
+    unmatched: Unmatched,
 ) -> Value {
-    let cluster = status["organization"].as_str().map(str::to_string);
     let Some(members) = status["members"].as_array_mut() else {
         return status;
     };
-    let carried = cluster.is_some() || members.iter().any(|m| m["organization"].is_string());
-    if carried {
-        for member in members.iter_mut() {
-            if !member["organization"].is_string() {
-                member["organization"] = cluster.as_deref().map_or(Value::Null, |c| json!(c));
-            }
-        }
-        return status;
-    }
     let found: Vec<Option<String>> = members
         .iter()
         .map(|member| {
@@ -92,12 +89,17 @@ pub(crate) fn organized(
             }
         })
         .collect();
-    let owners: std::collections::BTreeSet<&str> =
-        found.iter().flatten().map(String::as_str).collect();
-    let whole = match owners.len() {
-        0 => Some(notchling_engine::organizations::PERSONAL_ID.to_string()),
-        1 => owners.first().map(|o| o.to_string()),
-        _ => None,
+    let whole = match unmatched {
+        Unmatched::Excluded => None,
+        Unmatched::Inferred => {
+            let owners: std::collections::BTreeSet<&str> =
+                found.iter().flatten().map(String::as_str).collect();
+            match owners.len() {
+                0 => Some(notchling_engine::organizations::PERSONAL_ID.to_string()),
+                1 => owners.first().map(|o| o.to_string()),
+                _ => None,
+            }
+        }
     };
     for (member, own) in members.iter_mut().zip(found) {
         member["organization"] = match (&whole, own) {
@@ -122,7 +124,11 @@ pub(crate) fn of_organization(mut status: Value, organization: &str) -> Value {
 
 impl Fleet for ClusterFleet {
     fn status(&self) -> Value {
-        organized(self.node.status(), &self.registry.all())
+        organized(
+            self.node.status(),
+            &self.registry.all(),
+            Unmatched::Excluded,
+        )
     }
 
     fn call(&self, node: &str, op: &str, args: Value) -> Result<Value, ApiError> {

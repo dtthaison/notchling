@@ -20,7 +20,7 @@ use notchling_engine::cluster::text::unseen;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 
-use crate::bots_checks::{of_organization, organized, Fleet, NodeChecks};
+use crate::bots_checks::{of_organization, organized, Fleet, NodeChecks, Unmatched};
 use crate::bots_personal_brain::ACTIVE_ACCOUNT;
 use crate::bots_personal_ops::with_media_lock;
 use crate::switches::SwitchFlag;
@@ -107,7 +107,7 @@ impl MemberGate for ClusterGate {
             return Err("bots_off");
         }
         let status = of_organization(
-            organized((self.cluster)(), &self.registry.all()),
+            organized((self.cluster)(), &self.registry.all(), Unmatched::Inferred),
             organization,
         );
         member_allows(true, &status, caller)
@@ -242,18 +242,9 @@ pub(crate) fn chunk_via(
         .ok_or("bad_files")
 }
 
-pub(crate) fn ack_via(
-    fleet: &dyn Fleet,
-    node: &str,
-    (organization, bot): (&str, &str),
-    sha: &str,
-    dropped: bool,
-) {
+pub(crate) fn ack_via(fleet: &dyn Fleet, node: &str, (organization, bot): (&str, &str), sha: &str) {
     let mut args = whose(organization, bot);
     args["sha"] = json!(sha);
-    if dropped {
-        args["dropped"] = json!(true);
-    }
     let _ = fleet.call(node, NODE_BOT_ACK, args);
 }
 
@@ -297,10 +288,15 @@ impl NodeSpawner {
     }
 }
 
-fn new_job_id() -> String {
+pub(crate) fn new_job_id(me: &str) -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
+    let me: String = me
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(16)
+        .collect();
     format!(
-        "r{}-{}-{}",
+        "r{me}-{}-{}-{}",
         now_ms(),
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
@@ -330,7 +326,7 @@ impl Spawner for NodeSpawner {
             .into_iter()
             .map(|(path, bytes)| json!({"path": path, "data": to_base64(&bytes)}))
             .collect();
-        let asked = new_job_id();
+        let asked = new_job_id(self.fleet.status()["me"].as_str().unwrap_or_default());
         let reply = self
             .fleet
             .call(
@@ -563,7 +559,7 @@ impl Homecoming {
                 Ok(outcome) => {
                     brought.ids.push(outcome.item.id);
                     notes.stored(&kept.sha256);
-                    ack_via(self.fleet.as_ref(), &self.node, whose, &kept.sha256, false);
+                    ack_via(self.fleet.as_ref(), &self.node, whose, &kept.sha256);
                 }
                 Err(e) => {
                     let reason = store_reason(&e);
@@ -577,9 +573,12 @@ impl Homecoming {
                     });
                     match reason {
                         "too_large" | "refused" => {
-                            ack_via(self.fleet.as_ref(), &self.node, whose, &kept.sha256, true)
+                            ack_via(self.fleet.as_ref(), &self.node, whose, &kept.sha256)
                         }
-                        "full" => brought.left = true,
+                        "full" => {
+                            brought.left = true;
+                            break;
+                        }
                         _ => {}
                     }
                 }
