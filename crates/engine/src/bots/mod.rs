@@ -1,6 +1,7 @@
 pub mod budget;
 pub mod build_caps;
 pub mod build_state;
+pub mod channels;
 pub mod check_job;
 pub mod check_rows;
 pub mod commit_split;

@@ -107,6 +107,20 @@ Cloudflare Tunnel and Cloudflare Access that you set up.
   to the phone inside the pairing QR code.
 - The hostname and team fields start filled in with the maintainer's own. Replace them with yours.
 
+## A personal bot on Telegram
+
+Replies and cards are sent to Telegram.
+
+- **When:** only after you allow the card that connects a personal bot to Telegram, until you remove it
+  or its 14 days end, and only while the bots switch is on.
+- **What:** the Mac long-polls `api.telegram.org` with the bot token from your Vault entry, which only the
+  broker's own process sees. Your messages to the bot come in; the bot's replies go out, with any secret
+  masked. An action card goes out as a title naming the bot and the tool, with a Review in Notchling
+  button, never what the action would send.
+- **Who:** only the Telegram account that sent the one-time `/pair` code in a private chat. Messages from
+  anyone else start nothing; they are counted and written to the bot's journal, without their text.
+- **No port, no webhook:** nothing on the Mac listens for Telegram.
+
 ## Update check (Notchling)
 
 - **When:** when the app starts and then at most once a day (once an hour after a failed read), and

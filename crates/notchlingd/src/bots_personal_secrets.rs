@@ -38,7 +38,7 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
     }
 }
 
-fn secret_refused(r: Refusal) -> ApiError {
+pub(super) fn secret_refused(r: Refusal) -> ApiError {
     let message = match r {
         Refusal::OtherBot => "This entry belongs to another bot.",
         Refusal::OtherOrganization => "This entry belongs to another organization.",
@@ -77,7 +77,7 @@ impl PersonalOps {
         }
     }
 
-    fn broker(&self) -> Result<&Arc<Broker>, ApiError> {
+    pub(super) fn broker(&self) -> Result<&Arc<Broker>, ApiError> {
         self.broker.get().ok_or_else(|| {
             ApiError::new(
                 ErrorCode::Unavailable,

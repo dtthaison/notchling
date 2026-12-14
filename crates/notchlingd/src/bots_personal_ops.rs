@@ -878,7 +878,9 @@ impl OpGroup for PersonalOps {
             | ops::BOTS_SOUL_APPLY
             | ops::BOTS_MEMORY_APPLY
             | ops::BOTS_MEMORY_UNDO => Some(OpSpec::APP),
-            _ => actions_ops::spec(op).or_else(|| more::spec(op)),
+            _ => actions_ops::spec(op)
+                .or_else(|| channels_ops::spec(op))
+                .or_else(|| more::spec(op)),
         }
     }
 
@@ -901,6 +903,7 @@ impl OpGroup for PersonalOps {
             ops::BOTS_MEMORY_APPLY => self.memory_write(caller, args, true),
             ops::BOTS_MEMORY_UNDO => self.memory_undo(caller, args),
             op if actions_ops::spec(op).is_some() => self.call_actions(caller, op, args),
+            op if channels_ops::spec(op).is_some() => self.call_channels(caller, op, args),
             _ => self.call_more(caller, op, args),
         }?;
         Ok(if caller.tier == Tier::App {
@@ -923,6 +926,8 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_ROUTINE_SET
             || op == ops::BOTS_MEMORY_EPISODE_FORGET
             || op == ops::BOTS_SECRET_SHARE
+            || op == ops::BOTS_CHANNEL_ADD
+            || op == ops::BOTS_CHANNEL_PAIR
             || op == ops::BOTS_MEMORY_FORGET
             || op == ops::BOTS_MEMORY_NOTES_SET
             || op == ops::BOTS_MEDIA_REMOVE
@@ -944,6 +949,8 @@ impl Cited for PersonalOps {
 
 #[path = "bots_personal_actions.rs"]
 mod actions_ops;
+#[path = "bots_personal_channels.rs"]
+pub mod channels_ops;
 #[path = "bots_personal_media.rs"]
 mod media_ops;
 #[path = "bots_personal_more.rs"]

@@ -2,6 +2,10 @@ use notchling_notchlingd::cli;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == [notchling_engine::bots::channels::telegram::CHILD] {
+        notchling_notchlingd::bots_broker::channel::serve();
+        return;
+    }
     if let [first, kind, mime] = args.as_slice() {
         if first == notchling_engine::bots::personal::media::thumbs::CHILD_ARG {
             use std::io::Write;
