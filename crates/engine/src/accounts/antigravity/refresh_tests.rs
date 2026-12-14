@@ -7,7 +7,7 @@ use crate::providers::AccountProvider;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex as StdMutex;
 
-const PS: &str = "/bin/ps -axo etime=,command=";
+const PS: &str = "/bin/ps -axo pid=,etime=,command=";
 
 const USAGE: &str = r#"{"status":"SUCCESS","num_turns":0,"conversation_id":"","usage":{"total_tokens":0},"command":{"name":"usage","data":{"groups":[{"display_name":"Gemini","buckets":[{"window":"weekly","remaining_fraction":0.4,"reset_time":"2099-01-01T00:00:00Z"}]}]}}}"#;
 
@@ -346,7 +346,7 @@ fn an_agy_that_started_while_the_account_was_active_blocks_it() {
     let agy = working("1.5.13");
     let blocked = FakeProcs::new()
         .binary("agy", &std::env::temp_dir().join("agy-bin-for-tests"))
-        .answer(PS, "  02:00:00 /Users/me/.local/bin/agy -p hi\n");
+        .answer(PS, "  101 02:00:00 /Users/me/.local/bin/agy -p hi\n");
     let mut rig = Rig::with_procs("inuse3", blocked, FakeApps::new());
     rig.store.set_refresh(agy.clone(), Arc::new(|_| None));
     rig.set_live(&b_login());
@@ -365,7 +365,7 @@ fn an_agy_started_after_the_account_left_does_not_block_it() {
         .binary("agy", &std::env::temp_dir().join("agy-bin-for-tests"))
         .answer(
             PS,
-            "  00:05 /Users/me/.local/bin/agy chat\n  00:01 /usr/bin/other\n",
+            "  102 00:05 /Users/me/.local/bin/agy chat\n  103 00:01 /usr/bin/other\n",
         );
     let mut rig = Rig::with_procs("started-after", procs, FakeApps::new());
     rig.store.set_refresh(agy.clone(), Arc::new(|_| None));
@@ -381,7 +381,7 @@ fn an_agy_started_after_the_account_left_does_not_block_it() {
 fn an_account_with_no_known_leave_time_is_blocked_by_any_agy_and_by_a_failed_ps() {
     let agy = working("1.5.13");
     let bin = std::env::temp_dir().join("agy-bin-for-tests");
-    for (tag, ps) in [("anyagy", Some("  00:05 /x/agy\n")), ("nops", None)] {
+    for (tag, ps) in [("anyagy", Some("  104 00:05 /x/agy\n")), ("nops", None)] {
         let mut procs = FakeProcs::new().binary("agy", &bin);
         if let Some(text) = ps {
             procs = procs.answer(PS, text);
@@ -618,7 +618,7 @@ fn the_left_at_time_is_set_when_an_account_stops_being_active() {
 #[test]
 fn ps_lines_give_agy_start_times() {
     let ps =
-        "  00:05 /usr/local/bin/agy -p x\n 1-02:00:00 agy\n 00:09 /bin/agyx\n 03:00 /bin/zsh\n";
+        "  11 00:05 /usr/local/bin/agy -p x\n 12 1-02:00:00 agy\n 13 00:09 /bin/agyx\n 14 03:00 /bin/zsh\n";
     let mut started = agy_started(ps, 100_000.0);
     started.sort_by(f64::total_cmp);
     assert_eq!(started, vec![100_000.0 - 93_600.0, 100_000.0 - 5.0]);
@@ -752,3 +752,30 @@ fn a_refusal_before_the_run_still_carries_a_trace_with_its_code() {
 
 #[path = "refresh_safety_tests.rs"]
 mod safety;
+
+#[test]
+fn an_open_app_blocks_the_limits_check_only_while_it_is_on_that_login() {
+    let ls = "/Applications/Antigravity.app/bin/language_server_macos_arm --csrf_token tok_1";
+    let procs = FakeProcs::new()
+        .binary("agy", &std::env::temp_dir().join("agy-bin-for-tests"))
+        .answer(PS, &format!("  6161 00:05 {ls}\n"))
+        .answer(
+            "/usr/sbin/lsof -nP -a -p 6161 -iTCP -sTCP:LISTEN",
+            "TCP 127.0.0.1:5002 (LISTEN)",
+        )
+        .answer("/bin/ps -o command= -p 6161", ls);
+    let apps = FakeApps::new().running(crate::accounts::antigravity::store::BUNDLE_IDS[0]);
+    let mut rig = Rig::with_procs("app-open", procs, apps);
+    rig.store.set_refresh(working("1.5.13"), Arc::new(|_| None));
+    rig.set_live(&b_login());
+    rig.store.sync(false);
+    rig.set_live(&a_login());
+    rig.store.sync(false);
+    rig.at(300.0);
+    rig.http
+        .ok(200, r#"{"userStatus":{"email":"a@example.com"}}"#);
+    assert_eq!(rig.store.refresh_check("2"), Ok(()));
+    rig.http
+        .ok(200, r#"{"userStatus":{"email":"b@example.com"}}"#);
+    assert_eq!(rig.store.refresh_check("2"), Err("in_use"));
+}

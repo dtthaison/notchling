@@ -109,7 +109,9 @@ impl AntigravityStore {
             .map_err(|_| RefreshError::Failed)?;
         self.isolated(&program, &home)?;
         home.stage(&saved).map_err(|_| RefreshError::Failed)?;
-        let live_before = self.read_login();
+        let live_before = self
+            .read_login_checked()
+            .map_err(|_| RefreshError::Failed)?;
         let token = claim_token(|bytes| SystemRandom::new().fill(bytes).is_ok())?;
         let staged = Staged {
             program,
@@ -292,9 +294,11 @@ impl AntigravityStore {
         let scoped = ScopedHome::at(claim.root.clone());
         let tokens = scoped.tokens();
         scoped.keep();
-        let live_after = self.read_login();
-        let leaked = names(&live_after, id) && !same_login(&live_after, &claim.live_before);
         let rotated = holds_rotation(id, &claim.saved, &tokens.texts);
+        let Ok(live_after) = self.read_login_checked() else {
+            return self.failed(id, claim, RefreshError::Failed, sweeping, rotated);
+        };
+        let leaked = names(&live_after, id) && !same_login(&live_after, &claim.live_before);
         let mut trace = Trace::default();
         if leaked {
             lock(&self.inner).refresh_off = Some(RefreshError::LiveChanged);

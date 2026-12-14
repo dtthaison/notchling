@@ -1,13 +1,13 @@
 use super::*;
-use crate::accounts::antigravity::login::fake_login;
-use crate::accounts::antigravity::store::SERVICE;
+use crate::accounts::antigravity::login::{fake_email_login, fake_login};
+use crate::accounts::antigravity::store::{BUNDLE_IDS, SERVICE};
 use crate::accounts::antigravity::store_tests::Rig;
 use crate::accounts::antigravity::{AgyOutput, AgyRunner};
 use crate::accounts::procs::{FakeApps, FakeProcs};
 use crate::providers::AccountProvider;
 use serde_json::json;
 
-const PS: &str = "/bin/ps -axo etime=,command=";
+const PS: &str = "/bin/ps -axo pid=,etime=,command=";
 
 struct Versions;
 
@@ -44,15 +44,18 @@ fn setup(tag: &str, verified: bool) -> Rig {
 }
 
 fn setup_with(tag: &str, verified: bool, procs: FakeProcs) -> Rig {
-    let rig = Rig::with_procs(
+    setup_apps(tag, verified, procs, FakeApps::new())
+}
+
+fn setup_apps(tag: &str, verified: bool, procs: FakeProcs, apps: FakeApps) -> Rig {
+    let mut rig = Rig::with_procs(
         tag,
         procs.binary("agy", &bin()).answer(
             "/usr/sbin/lsof -nP -a -p 5151 -iTCP -sTCP:LISTEN",
             "TCP 127.0.0.1:5000 (LISTEN)",
         ),
-        FakeApps::new(),
+        apps,
     );
-    let mut rig = rig;
     rig.store
         .set_refresh(Arc::new(Versions), Arc::new(|_| None::<String>));
     rig.set_live(&b_login());
@@ -484,9 +487,7 @@ fn a_live_agy_on_another_login_does_not_block_a_private_claim() {
     let rig = setup_with(
         "other-live",
         true,
-        FakeProcs::new()
-            .answer(PS, "01:20:00 /fake/agy acp")
-            .answer("/usr/bin/pgrep -x agy", "5151"),
+        FakeProcs::new().answer(PS, "5151 01:20:00 /fake/agy acp"),
     );
     let status = |login: &str| {
         json!({"userStatus":{"email":login::account_in(login).unwrap().email}}).to_string()
@@ -500,4 +501,109 @@ fn a_live_agy_on_another_login_does_not_block_a_private_claim() {
     let job = rig.store.delegate_claim("2").unwrap();
     rig.store.delegate_release("2", &job.claim).unwrap();
     assert!(rig.live().as_deref() == Some(a_login().as_str()));
+}
+
+#[test]
+fn every_pre_leave_pid_and_open_app_or_language_server_must_report_another_login() {
+    let ls = "/Applications/Antigravity.app/bin/language_server_macos_arm --csrf_token tok_1";
+    let ps_out =
+        format!("5151 01:20:00 /fake/agy acp\n5252 01:20:00 /fake/agy acp\n6161 00:05 {ls}\n");
+    let procs = FakeProcs::new()
+        .answer(PS, &ps_out)
+        .answer(
+            "/usr/sbin/lsof -nP -a -p 5252 -iTCP -sTCP:LISTEN",
+            "TCP 127.0.0.1:5001 (LISTEN)",
+        )
+        .answer(
+            "/usr/sbin/lsof -nP -a -p 6161 -iTCP -sTCP:LISTEN",
+            "TCP 127.0.0.1:5002 (LISTEN)",
+        )
+        .answer("/bin/ps -o command= -p 6161", ls);
+    let rig = setup_apps(
+        "pid-identity",
+        true,
+        procs,
+        FakeApps::new().running(BUNDLE_IDS[0]),
+    );
+    let other = r#"{"userStatus":{"email":"a@example.com"}}"#;
+    let same = r#"{"userStatus":{"email":"b@example.com"}}"#;
+    rig.http.ok(200, other);
+    rig.http.ok(200, same);
+    assert_eq!(
+        rig.store.delegate_claim("2").err(),
+        Some(RefreshError::InUse)
+    );
+    rig.http.ok(200, other);
+    rig.http.ok(200, other);
+    rig.http.ok(200, same);
+    assert_eq!(
+        rig.store.delegate_claim("2").err(),
+        Some(RefreshError::InUse)
+    );
+    rig.http.ok(200, other);
+    rig.http.ok(200, other);
+    rig.http.ok(200, other);
+    let job = rig.store.delegate_claim("2").unwrap();
+    rig.store.delegate_release("2", &job.claim).unwrap();
+
+    let app_only = setup_apps(
+        "app-only",
+        true,
+        FakeProcs::new().answer(PS, ""),
+        FakeApps::new().running(BUNDLE_IDS[0]),
+    );
+    assert_eq!(
+        app_only.store.delegate_claim("2").err(),
+        Some(RefreshError::InUse)
+    );
+}
+
+#[test]
+fn keychain_read_failures_preserve_the_active_login_and_keep_rotated_delegate_tokens() {
+    let rig = setup("locked-keychain", true);
+    let holder = Holder {
+        pid: Some(4242),
+        start: None,
+        until: None,
+    };
+    let staged = rig.store.delegate_claim_held("2", holder).unwrap();
+    let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+    write_token(&staged, &rotated);
+
+    let modern_a = fake_email_login("modern@example.com", "tm");
+    rig.set_live(&modern_a);
+    rig.store.sync(false);
+    assert_eq!(
+        rig.store.state().active_id.as_deref(),
+        Some("email:modern@example.com")
+    );
+
+    rig.keychain.fail_reads(true);
+    rig.store.sync(false);
+    assert_eq!(
+        rig.store.state().active_id.as_deref(),
+        Some("email:modern@example.com"),
+        "a locked Keychain never clears the active account"
+    );
+    assert_eq!(
+        rig.store.delegate_claim("email:modern@example.com").err(),
+        Some(RefreshError::Failed)
+    );
+    assert!(rig
+        .store
+        .delegate_sweep(&|_: &Proc| false, 10_000.0)
+        .is_empty());
+    assert!(staged.root.exists());
+    assert_eq!(rig.store.delegated(), vec!["2".to_string()]);
+
+    rig.keychain.fail_reads(false);
+    assert_eq!(
+        rig.store.delegate_sweep(&|_: &Proc| false, 10_000.0),
+        vec!["2".to_string()]
+    );
+    assert!(!staged.root.exists());
+    assert_eq!(
+        rig.keychain.get(SERVICE, "2").as_deref(),
+        Some(rotated.as_str())
+    );
 }

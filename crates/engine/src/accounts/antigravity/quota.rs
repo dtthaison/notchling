@@ -180,7 +180,7 @@ fn is_language_server(procs: &dyn Procs, hub: &Hub) -> bool {
     };
     let exe = command.trim().split(" --").next().unwrap_or("").trim();
     let name = exe.rsplit('/').next().unwrap_or("");
-    matches!(name, "language_server" | "language_server_macos")
+    (name == "language_server" || name.starts_with("language_server_macos"))
         && ports(procs, &hub.pid).contains(&hub.https_port)
 }
 
@@ -269,27 +269,70 @@ pub(super) fn delegate_usage(
     }
 }
 
+fn pid_on_other_login(
+    procs: &dyn Procs,
+    http: &dyn HttpClient,
+    known_hubs: &[Hub],
+    pid: u32,
+    wants_token: bool,
+    target: &str,
+) -> bool {
+    let pid_str = pid.to_string();
+    let check = |ports: &[u16], csrf: Option<&str>| {
+        ports
+            .iter()
+            .find_map(|&port| {
+                let status = post(http, "GetUserStatus", port, csrf)?;
+                parse_status(&status).0
+            })
+            .is_some_and(|email| !email.is_empty() && !email.eq_ignore_ascii_case(target))
+    };
+    if wants_token {
+        if let Some(hub) = known_hubs.iter().find(|h| h.pid == pid_str) {
+            if check(&[hub.https_port], Some(&hub.token)) {
+                return true;
+            }
+        }
+        let Some(csrf) = csrf_token(procs, &pid_str) else {
+            return false;
+        };
+        check(&ports(procs, &pid_str), Some(&csrf))
+    } else {
+        check(&ports(procs, &pid_str), None)
+    }
+}
+
 pub(super) fn other_logins(
     procs: &dyn Procs,
     http: &dyn HttpClient,
+    hub_dir: &Path,
     target: &str,
-    seen: usize,
+    app_running: bool,
+    suspects: &[(u32, bool)],
 ) -> bool {
-    let Some(out) = procs.capture(PGREP, &["-x", "agy"], SHELL_TIMEOUT) else {
-        return false;
+    let has_server = suspects.iter().any(|(_, wants_token)| *wants_token);
+    let need_hubs = app_running && !has_server;
+    let known_hubs = if need_hubs || has_server {
+        hubs(procs, hub_dir)
+    } else {
+        Vec::new()
     };
-    let pids = parse_pids(&out);
-    !pids.is_empty()
-        && pids.len() >= seen
-        && pids.iter().all(|pid| {
-            ports(procs, pid)
-                .into_iter()
-                .find_map(|port| {
-                    let status = post(http, "GetUserStatus", port, None)?;
-                    parse_status(&status).0
-                })
-                .is_some_and(|email| !email.is_empty() && !email.eq_ignore_ascii_case(target))
-        })
+    if need_hubs
+        && (known_hubs.is_empty()
+            || !known_hubs.iter().all(|hub| {
+                post(http, "GetUserStatus", hub.https_port, Some(&hub.token))
+                    .and_then(|status| parse_status(&status).0)
+                    .is_some_and(|email| !email.is_empty() && !email.eq_ignore_ascii_case(target))
+            }))
+    {
+        return false;
+    }
+    if !app_running && suspects.is_empty() {
+        return false;
+    }
+    suspects.iter().all(|&(pid, wants_token)| {
+        pid_on_other_login(procs, http, &known_hubs, pid, wants_token, target)
+    })
 }
 
 fn fetch_from(

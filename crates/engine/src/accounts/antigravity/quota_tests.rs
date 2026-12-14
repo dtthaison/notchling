@@ -743,13 +743,18 @@ fn the_status_email_is_compared_to_the_expected_one_ignoring_case() {
 #[test]
 fn an_agy_that_pgrep_does_not_list_keeps_the_login_in_use() {
     let procs = FakeProcs::new()
-        .answer(AGY_PGREP, "777\n")
-        .answer("/usr/sbin/lsof -nP -a -p 777 -iTCP -sTCP:LISTEN", AGY_LSOF);
-    for (seen, want) in [(1, true), (2, false)] {
+        .answer(AGY_PGREP, "777\n779\n")
+        .answer("/usr/sbin/lsof -nP -a -p 777 -iTCP -sTCP:LISTEN", AGY_LSOF)
+        .answer("/usr/sbin/lsof -nP -a -p 779 -iTCP -sTCP:LISTEN", AGY_LSOF);
+    for (suspects, want) in [
+        (&[(777u32, false)][..], true),
+        (&[(777u32, false), (778u32, false)][..], false),
+    ] {
         let http = FakeHttp::new();
         http.ok(200, r#"{"userStatus":{"email":"other@example.com"}}"#);
+        http.ok(200, r#"{"userStatus":{"email":"other@example.com"}}"#);
         assert_eq!(
-            super::other_logins(&procs, &http, "a@example.com", seen),
+            super::other_logins(&procs, &http, &none(), "a@example.com", false, suspects),
             want
         );
     }
