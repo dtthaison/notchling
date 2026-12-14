@@ -9,6 +9,7 @@ use crate::tools::codex::plan::{
     WORKSPACE_WRITE,
 };
 use crate::tools::codex::process::{Next, Stream, ToolProcess};
+use notchling_locale::delegate as words;
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
@@ -215,9 +216,27 @@ pub(super) fn run_in(
             ["-c".into(), r#"cli_auth_credentials_store="file""#.into()],
         );
     }
+    let mut supervisor =
+        match seat.map(|seat| super::seat_supervisor::Supervisor::start(&deps.seat_shell, seat)) {
+            Some(Ok(supervisor)) => Some(supervisor),
+            Some(Err(why)) => {
+                o.warnings
+                    .push(words::codex_seat_unsupervised(&why.to_string()));
+                #[cfg(unix)]
+                {
+                    use std::os::fd::AsRawFd;
+                    spec.keep_fd = seat.map(|seat| seat.as_raw_fd());
+                }
+                None
+            }
+            None => None,
+        };
     let process = match deps.codex.spawn(&spec) {
         Ok(p) => p,
         Err(e) => {
+            if let Some(supervisor) = supervisor {
+                supervisor.settle();
+            }
             o.error = Some(e.0);
             return o;
         }
@@ -227,9 +246,11 @@ pub(super) fn run_in(
             crate::accounts::codex::store::delegate::note_child(dir, pid, start)
         })
     });
-    let supervisor = seat
-        .zip(process.pid())
-        .and_then(|(seat, pid)| super::seat_supervisor::Supervisor::start(seat, pid));
+    if let (Some(watching), Some(pid)) = (supervisor.as_mut(), process.pid()) {
+        if !watching.watch(pid) {
+            o.warnings.push(words::codex_seat_unwatched().into());
+        }
+    }
 
     let timed_out = Arc::new(AtomicBool::new(false));
     let (finished_tx, finished_rx) = channel::<()>();

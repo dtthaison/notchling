@@ -78,7 +78,8 @@ fn the_seat_stays_closed_while_the_run_lives_and_a_child_it_left_behind_never_ho
         .stdin(Stdio::null())
         .spawn()
         .unwrap();
-    let supervisor = Supervisor::start(&seat, leader.id()).expect("the supervisor starts");
+    let mut supervisor = Supervisor::start(Path::new(SHELL), &seat).expect("the supervisor starts");
+    assert!(supervisor.watch(leader.id()));
     drop(seat);
     std::thread::sleep(Duration::from_millis(300));
     assert!(
@@ -116,10 +117,30 @@ fn settle_ends_a_supervisor_whose_run_is_already_gone() {
         .unwrap();
     let pid = gone.id();
     let _ = gone.wait();
-    let supervisor = Supervisor::start(&seat, pid).expect("the supervisor starts");
+    let mut supervisor = Supervisor::start(Path::new(SHELL), &seat).expect("the supervisor starts");
+    assert!(supervisor.watch(pid));
     drop(seat);
     let started = Instant::now();
     supervisor.settle();
     assert!(started.elapsed() < SETTLE + Duration::from_secs(2));
     assert!(wait_free(dir.path(), Duration::from_secs(5)));
+}
+
+#[test]
+fn a_supervisor_that_never_learns_its_run_ends_and_frees_the_seat() {
+    let dir = Scratch::new("never");
+    let seat = lock_file(dir.path());
+    let supervisor = Supervisor::start(Path::new(SHELL), &seat).expect("the supervisor starts");
+    drop(seat);
+    let started = Instant::now();
+    supervisor.settle();
+    assert!(started.elapsed() < SETTLE + Duration::from_secs(2));
+    assert!(wait_free(dir.path(), Duration::from_secs(5)));
+}
+
+#[test]
+fn a_shell_that_cannot_start_is_an_error() {
+    let dir = Scratch::new("noshell");
+    let seat = lock_file(dir.path());
+    assert!(Supervisor::start(&dir.path().join("no-shell"), &seat).is_err());
 }

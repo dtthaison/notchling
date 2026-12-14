@@ -48,11 +48,76 @@ fn from_entries<'a>(entries: impl Iterator<Item = &'a [u8]>, name: &str) -> Seen
     }
 }
 
+const FIRST_WORDS: usize = 4;
+
+fn names_codex(word: &str) -> bool {
+    let lower = word.trim_matches(['"', '\'']).to_ascii_lowercase();
+    let base = lower.rsplit('/').next().unwrap_or(&lower);
+    let base = base.split('@').next().unwrap_or(base);
+    let stem = [".js", ".mjs", ".cjs"]
+        .iter()
+        .find_map(|ext| base.strip_suffix(ext))
+        .unwrap_or(base);
+    stem == "codex" || stem.starts_with("codex-")
+}
+
+fn is_codex_path(word: &str) -> bool {
+    let word = word.trim_matches(['"', '\'']);
+    if !word.contains('/') || word.starts_with('@') {
+        return false;
+    }
+    let lower = word.trim_matches(['"', '\'']).to_ascii_lowercase();
+    let base = lower.rsplit('/').next().unwrap_or(&lower);
+    let script = !base.contains('.')
+        || [".js", ".mjs", ".cjs"]
+            .iter()
+            .any(|ext| base.ends_with(ext));
+    names_codex(word)
+        || lower.contains("codex.app/")
+        || (script && lower.split('/').any(|part| part == "codex"))
+}
+
+pub(crate) fn names_codex_path(command: &str) -> bool {
+    command
+        .split_whitespace()
+        .take(FIRST_WORDS)
+        .any(is_codex_path)
+}
+
+pub(crate) fn runs_codex_package(command: &str) -> bool {
+    let mut words = command.split_whitespace().skip_while(|word| {
+        let base = word.rsplit('/').next().unwrap_or(word);
+        base == "env" || word.starts_with('-') || word.contains('=')
+    });
+    let Some(prog) = words.next() else {
+        return false;
+    };
+    let prog = prog.rsplit('/').next().unwrap_or(prog).to_ascii_lowercase();
+    let verbs: &[&str] = match prog.as_str() {
+        "npx" | "bunx" | "pnpx" => &[],
+        "bun" => &["x"],
+        "pnpm" | "yarn" => &["dlx", "exec"],
+        "npm" => &["exec", "x"],
+        _ => return false,
+    };
+    if !verbs.is_empty() && !words.next().is_some_and(|verb| verbs.contains(&verb)) {
+        return false;
+    }
+    words
+        .find(|word| !word.starts_with('-'))
+        .is_some_and(names_codex)
+}
+
 pub fn maybe_codex(command: &str) -> bool {
     command.split_whitespace().take(2).any(|word| {
         let base = word.rsplit('/').next().unwrap_or(word).to_lowercase();
         base == "node" || base.starts_with("codex")
-    })
+    }) || names_codex_path(command)
+        || runs_codex_package(command)
+}
+
+pub fn could_be_codex(command: &str) -> bool {
+    maybe_codex(command) || crate::accounts::codex::store::delegate::is_codex_command(command)
 }
 
 pub fn scan(ps: &str, own: u32, mut read: impl FnMut(u32) -> Seen) -> Option<EnvSeen> {
@@ -74,14 +139,14 @@ pub fn scan(ps: &str, own: u32, mut read: impl FnMut(u32) -> Seen) -> Option<Env
             value,
         };
         let first = read(pid);
-        let found = if first == Seen::Unread && maybe_codex(command) {
+        let found = if first == Seen::Unread && could_be_codex(command) {
             read(pid)
         } else {
             first
         };
         match found {
             Seen::Value(value) => seen.held.push(holder(value)),
-            Seen::Unread if maybe_codex(command) => seen.unread.push(holder(String::new())),
+            Seen::Unread if could_be_codex(command) => seen.unread.push(holder(String::new())),
             Seen::Absent | Seen::Unread | Seen::Gone => {}
         }
     }
@@ -379,6 +444,72 @@ mod tests {
             "a list without the asking process is not the whole list"
         );
         assert_eq!(scan("", 41, unread), None);
+    }
+
+    #[test]
+    fn every_command_the_seat_check_counts_as_codex_is_read_twice_and_keeps_the_seat_closed() {
+        for line in [
+            "nodejs /usr/lib/x/codex.js",
+            "bash -c 'codex exec'",
+            "/usr/bin/env A=1 codex exec",
+            "/opt/homebrew/bin/bun x codex exec",
+            "nodejs --require /hook.js /usr/lib/codex/bin/run.js",
+        ] {
+            let mut reads = 0;
+            let seen = scan(
+                &format!(" 41 /opt/notchling daemon\n 3 {line}\n"),
+                41,
+                |pid| {
+                    assert_eq!(pid, 3);
+                    reads += 1;
+                    Seen::Unread
+                },
+            );
+            assert_eq!(reads, 2, "{line} is read once more");
+            assert_eq!(values(seen), None, "{line} keeps the seat closed");
+        }
+    }
+
+    #[test]
+    fn package_runners_and_codex_paths_in_the_first_words_count_as_codex() {
+        use crate::accounts::codex::store::delegate::is_codex_command;
+        for command in [
+            "bun x codex exec",
+            "/opt/homebrew/bin/bunx codex",
+            "bunx @openai/codex@latest exec",
+            "npx codex exec",
+            "npx -y @openai/codex exec",
+            "pnpm dlx codex",
+            "pnpm dlx @openai/codex@0.9 exec",
+            "npm exec codex",
+            "npm exec -- @openai/codex exec",
+            "npm x codex",
+            "yarn dlx @openai/codex",
+            "env NODE_OPTIONS=x npx codex",
+            "/usr/bin/time -p /opt/codex/bin/codex exec",
+            "nice -n 5 /usr/local/bin/codex-aarch64-apple-darwin exec",
+            "/usr/bin/caffeinate -i /usr/lib/node_modules/@openai/codex/bin/codex.js",
+            "deno run /srv/codex/main.js",
+        ] {
+            assert!(maybe_codex(command), "{command}");
+            assert!(is_codex_command(command), "{command}");
+            assert!(could_be_codex(command), "{command}");
+        }
+        for command in [
+            "npx prettier codex",
+            "npm install codex",
+            "pnpm add @openai/codex",
+            "bun run codex",
+            "/usr/bin/tail -f /logs/codex.log",
+            "/usr/bin/tail -f /logs/codex/out.log",
+            "/bin/sleep 5",
+            "git log codex",
+            "/usr/bin/vim a b c /opt/codex/bin/codex",
+        ] {
+            assert!(!maybe_codex(command), "{command}");
+            assert!(!is_codex_command(command), "{command}");
+            assert!(!could_be_codex(command), "{command}");
+        }
     }
 
     #[test]

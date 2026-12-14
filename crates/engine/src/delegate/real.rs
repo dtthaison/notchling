@@ -72,6 +72,7 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
         confine: false,
         clean: false,
         end_checks: None,
+        seat_shell: PathBuf::from(super::seat_supervisor::SHELL),
         tools_off: false,
     }
 }

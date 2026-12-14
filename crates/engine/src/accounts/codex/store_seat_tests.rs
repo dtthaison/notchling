@@ -228,6 +228,14 @@ fn an_unread_codex_closes_only_the_seat_it_belongs_to_and_every_seat_when_that_c
         second.join("auth.json").exists() && third.join("auth.json").exists(),
         "a reused pid belongs to no seat, so every seat stays closed"
     );
+    assert!(super::store::delegate::note_child(&second, 73, 7300));
+    rig.procs
+        .set_env_seen(unread(73, "/usr/local/bin/codex exec x"));
+    rig.store.sync(true);
+    assert!(
+        second.join("auth.json").exists() && third.join("auth.json").exists(),
+        "a pid whose start can't be read belongs to no seat, so every seat stays closed"
+    );
     rig.procs
         .set_env_seen(unread(72, "/opt/homebrew/bin/node mcp"));
     rig.store.sync(true);

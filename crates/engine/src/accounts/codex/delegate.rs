@@ -1,6 +1,6 @@
 use super::{auth_path, lock, login, CodexStore};
 use crate::accounts::chunked::{rotate_codex, Checked};
-use crate::accounts::proc_env::{maybe_codex, Holder};
+use crate::accounts::proc_env::{could_be_codex, names_codex_path, runs_codex_package, Holder};
 use crate::delegate::options::Tool;
 use crate::delegate::quota_switch::try_gate;
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -90,7 +90,10 @@ fn is_codex_script(path: &str) -> bool {
 }
 
 pub(crate) fn is_codex_command(command: &str) -> bool {
-    if command.to_ascii_lowercase().contains("codex.app/contents/") {
+    if command.to_ascii_lowercase().contains("codex.app/contents/")
+        || names_codex_path(command)
+        || runs_codex_package(command)
+    {
         return true;
     }
     let mut words = command.split_whitespace();
@@ -227,10 +230,6 @@ fn same_dir(dir: &Path, other: &Path) -> bool {
             .canonicalize()
             .ok()
             .is_some_and(|real| other.canonicalize().ok() == Some(real))
-}
-
-fn could_be_codex(command: &str) -> bool {
-    maybe_codex(command) || is_codex_command(command)
 }
 
 fn named_in(command: &str, seat: &Path) -> bool {
@@ -440,10 +439,17 @@ impl CodexStore {
     }
 
     fn owner<'a>(&self, unread: &Holder, seats: &'a [PathBuf]) -> Option<&'a PathBuf> {
+        let claimed = seats
+            .iter()
+            .any(|seat| seat_child(seat).is_some_and(|(pid, _)| pid == unread.pid));
+        let now = if claimed {
+            Some(self.deps.procs.start_of(unread.pid)?)
+        } else {
+            None
+        };
         let mut owners = seats.iter().filter(|seat| {
-            seat_child(seat).is_some_and(|(pid, start)| {
-                pid == unread.pid && self.deps.procs.start_of(pid).is_none_or(|now| now == start)
-            }) || named_in(&unread.command, seat)
+            seat_child(seat).is_some_and(|(pid, start)| pid == unread.pid && now == Some(start))
+                || named_in(&unread.command, seat)
         });
         let owner = owners.next()?;
         owners.next().is_none().then_some(owner)

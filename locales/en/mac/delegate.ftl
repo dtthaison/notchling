@@ -200,6 +200,12 @@ delegate-codex-save-failed = Couldn’t save the renewed Codex login for { $acco
 # Error when switching the Codex account while a delegated run left a private login for it, on a system where Notchling can't read which processes use that login (it can on macOS and Linux only). Nothing changed.
 delegate-codex-seat-unsupported = Notchling can’t tell on this system whether a delegated run still uses this account’s login, so the account wasn’t changed.
 
+# Warning line of a delegated Codex run on another login in its own private Codex folder, when the small helper that keeps that login closed for exactly as long as Codex runs couldn't start. Codex then holds the login itself, so it stays closed until Codex and anything Codex started have ended. { $why } is the system's reason, in English.
+delegate-codex-seat-unsupervised = The login guard for this run couldn’t start ({ $why }), so this account’s login stays closed until Codex and everything it started have ended.
+
+# Warning line of a delegated Codex run on another login in its own private Codex folder, when the small helper that keeps that login closed lost track of Codex after it started. The login may open again once Codex ends, even if something Codex started still runs.
+delegate-codex-seat-unwatched = The login guard lost track of this run, so this account’s login may open while something Codex started still runs.
+
 # Warning line of a delegated Codex run that ran on another login in its own private Codex folder, when the conversation's file couldn't be copied back to Codex's own folder (the copy there is newer, the file is too large, or the copy failed). A later follow-up on that session may not see what this run said.
 delegate-codex-session-not-copied = This run’s turns weren’t copied back to Codex’s sessions, so a follow-up may not see them.
 
