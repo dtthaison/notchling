@@ -35,6 +35,7 @@ use crate::bots_session_stop::JobSessionStop;
 use crate::bots_verify::post::{Ports, Poster};
 use crate::bots_verify::{thread_spawn as verify_spawn, Verifier};
 use crate::bots_verify_ops::VerifyOps;
+use crate::bots_work_status::WorkStatus;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
@@ -627,6 +628,11 @@ pub fn wire(
         bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
         bots.add_sweep(gate_sweep);
         bots.add_sweep(github_watch(&store, &verifier, wired, layout, reads));
+        bots.add_sweep(WorkStatus::new(
+            store.clone(),
+            poster.clone(),
+            verifier.clone(),
+        ));
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
         bots.add_sweep(Arc::new(WorktreeSweep {

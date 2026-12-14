@@ -127,6 +127,8 @@ consent-bots-media-remove = Delete this item from { $bot }: { $text }
 consent-bots-media-pin = Change what { $bot } keeps: { $text }
 # What a request does: an agent asks to change how the Verifier works in a project: whether it posts on GitHub, where it reproduces bugs, auto-queue, its daily caps and trusted reporters. $project is the project, $text lists each changed setting as name=value.
 consent-bots-verify-settings = Change the Verifier of { $project }: { $text }
+# What a request does: an agent asks to turn on Work Status in a project. The bot then moves an issue to In progress when a branch for it appears and to In review when a pull request that closes it opens, with no comment. $project is the project.
+consent-bots-work-status = Turn on Work Status for { $project }: move issues to In progress and In review on GitHub.
 # Inbox title of a request to forget a topic. $who is the agent asking.
 consent-bots-title-forget-about = { $who } asks your bot to forget a topic
 # Inbox title of a request to forget everything. $who is the agent asking.

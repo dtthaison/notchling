@@ -40,6 +40,12 @@ struct RawPull {
 }
 
 #[derive(Deserialize)]
+struct RawRef {
+    #[serde(rename = "ref")]
+    name: String,
+}
+
+#[derive(Deserialize)]
 struct RawFile {
     filename: String,
     status: String,
@@ -142,6 +148,16 @@ fn issue(raw: RawIssue) -> Issue {
 
 pub fn pulls(text: &str) -> Result<Vec<Pull>, Error> {
     json::<Vec<RawPull>>(text)?.into_iter().map(pull).collect()
+}
+
+pub fn branches(text: &str) -> Result<Vec<super::model::Branch>, Error> {
+    Ok(json::<Vec<RawRef>>(text)?
+        .into_iter()
+        .filter_map(|r| r.name.strip_prefix("refs/heads/").map(str::to_string))
+        .map(|name| super::model::Branch {
+            name: cut(&name, REF_MAX),
+        })
+        .collect())
 }
 
 pub fn one_pull(text: &str) -> Result<Pull, Error> {

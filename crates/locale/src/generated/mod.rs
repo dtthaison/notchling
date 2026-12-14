@@ -15,6 +15,7 @@ mod mac_bots_room;
 mod mac_bots_secrets;
 mod mac_bots_verify;
 mod mac_bots_work;
+mod mac_bots_work_status;
 mod mac_chat;
 mod mac_cluster;
 mod mac_consent_bots;
@@ -67,6 +68,7 @@ pub mod words {
         pub use super::super::mac_bots_secrets::words::bots::*;
         pub use super::super::mac_bots_verify::words::bots::*;
         pub use super::super::mac_bots_work::words::bots::*;
+        pub use super::super::mac_bots_work_status::words::bots::*;
     }
     pub use super::mac_chat::words::chat;
     pub use super::mac_cluster::words::cluster;
@@ -126,6 +128,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_bots_secrets::MODULE,
         mac_bots_verify::MODULE,
         mac_bots_work::MODULE,
+        mac_bots_work_status::MODULE,
         mac_chat::MODULE,
         mac_cluster::MODULE,
         mac_consent_bots::MODULE,

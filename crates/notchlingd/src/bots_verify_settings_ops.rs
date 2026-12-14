@@ -210,7 +210,7 @@ impl VerifyOps {
 
 impl Cited for VerifyOps {
     fn claims(&self, op: &str, args: &Value) -> bool {
-        op == ops::BOTS_VERIFY_SETTINGS_APPLY
+        (op == ops::BOTS_VERIFY_SETTINGS_APPLY || op == ops::BOTS_WORK_STATUS_APPLY)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 

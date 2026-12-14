@@ -26,6 +26,11 @@ impl Pull {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Branch {
+    pub name: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct PullFile {
     pub path: String,
     pub status: String,

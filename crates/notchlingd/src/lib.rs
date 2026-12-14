@@ -121,6 +121,7 @@ pub mod bots_session_stop;
 pub mod bots_verify;
 pub mod bots_verify_ops;
 pub mod bots_verify_repro;
+pub mod bots_work_status;
 pub mod bots_worktrees;
 pub mod bots_writer;
 pub mod bridge_backend;

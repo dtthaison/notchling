@@ -44,6 +44,31 @@ pub fn github_failure(error: Error) -> Failure {
     }
 }
 
+pub fn send_status(
+    app: &AppClient,
+    token: &Arc<Token>,
+    input: serde_json::Value,
+) -> Result<(), Failure> {
+    let body = json!({"query":MUTATION,"variables":{"input":input}});
+    let answer = app
+        .request(token, "POST", "/graphql", Some(&body))
+        .map_err(github_failure)?;
+    if answer["errors"]
+        .as_array()
+        .is_some_and(|errors| errors.iter().any(|e| e["type"] == "FORBIDDEN"))
+    {
+        return Err(MISSING);
+    }
+    let changed = &answer["data"]["setIssueStatus"]["issue"];
+    if !answer["errors"].is_null()
+        || changed["id"] != input["issueId"]
+        || changed["status"]["id"] != input["statusId"]
+    {
+        return Err(Failure::Failed("status_response"));
+    }
+    Ok(())
+}
+
 pub fn quota_key(project: &str) -> String {
     format!("verify-post:{project}")
 }
@@ -173,24 +198,7 @@ impl VerdictPublisher<'_> {
             _ => return Err(Failure::Refused("invalid_status")),
         }
         self.publish("set_status", "status", change.name, None, || {
-            let body = json!({"query":MUTATION,"variables":{"input":input}});
-            let answer = self
-                .app
-                .request(self.token, "POST", "/graphql", Some(&body))
-                .map_err(github_failure)?;
-            if answer["errors"]
-                .as_array()
-                .is_some_and(|errors| errors.iter().any(|e| e["type"] == "FORBIDDEN"))
-            {
-                return Err(MISSING);
-            }
-            let changed = &answer["data"]["setIssueStatus"]["issue"];
-            if !answer["errors"].is_null()
-                || changed["id"] != change.issue_id
-                || changed["status"]["id"] != change.status_id
-            {
-                return Err(Failure::Failed("status_response"));
-            }
+            send_status(self.app, self.token, input)?;
             Ok(ResultRef {
                 number: Some(self.verdict.number),
                 url: Some(self.url()),
