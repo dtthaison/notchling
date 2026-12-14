@@ -866,3 +866,20 @@ fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off(
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(unix)]
+#[test]
+fn copy_new_refuses_a_symlinked_source_even_when_the_destination_already_exists() {
+    let root = scratch("link-source-existing");
+    let scoped = root.join("scoped");
+    let real = root.join("real");
+    std::fs::create_dir_all(scoped.join("logs")).unwrap();
+    std::fs::create_dir_all(real.join("logs")).unwrap();
+    let outside = root.join("outside.txt");
+    std::fs::write(&outside, "same").unwrap();
+    let dest = real.join("logs/run.log");
+    std::fs::write(&dest, "same").unwrap();
+    let link = scoped.join("logs/run.log");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    assert!(copy_new(&link, &real, &dest).is_err());
+    let _ = std::fs::remove_dir_all(&root);
+}

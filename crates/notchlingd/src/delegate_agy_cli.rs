@@ -280,23 +280,51 @@ fn remove_stale_temps(folder: &Path, prefix: &str) {
     }
 }
 
+fn same_stream(source: &mut std::fs::File, size: u64, to: &Path) -> std::io::Result<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut existing = match open_source(to) {
+        Ok(file) => file,
+        Err(_) => return Ok(false),
+    };
+    let Ok(existing_meta) = existing.metadata() else {
+        return Ok(false);
+    };
+    if !existing_meta.is_file() || existing_meta.len() != size {
+        return Ok(false);
+    }
+    let (mut left, mut right) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
+    let equal = loop {
+        match source.read(&mut left) {
+            Ok(0) => break true,
+            Ok(n) if existing.read_exact(&mut right[..n]).is_ok() && left[..n] == right[..n] => {}
+            _ => break false,
+        }
+    };
+    source.seek(SeekFrom::Start(0))?;
+    Ok(equal)
+}
+
 pub(crate) fn copy_new(from: &Path, base: &Path, to: &Path) -> std::io::Result<bool> {
     no_link_below(base, to)?;
+    let mut source = open_source(from)?;
+    let source_meta = source.metadata()?;
+    if !source_meta.is_file() {
+        return Err(std::io::Error::other("source is not a regular file"));
+    }
     let replace = match std::fs::symlink_metadata(to) {
         Ok(old) => {
-            let newer = std::fs::metadata(from)
-                .and_then(|m| m.modified())
+            let newer = source_meta
+                .modified()
                 .ok()
                 .zip(old.modified().ok())
                 .is_some_and(|(new, old)| new > old);
-            if !old.is_file() || !newer || std::fs::read(from).ok() == std::fs::read(to).ok() {
+            if !old.is_file() || !newer || same_stream(&mut source, source_meta.len(), to)? {
                 return Ok(false);
             }
             true
         }
         Err(_) => false,
     };
-    let mut source = open_source(from)?;
     let (Some(name), Some(folder)) = (to.file_name(), to.parent()) else {
         return Err(std::io::Error::other("no file name"));
     };
