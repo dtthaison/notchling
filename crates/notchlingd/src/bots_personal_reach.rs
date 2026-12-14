@@ -13,8 +13,10 @@ use notchling_engine::bots::personal::turns::{BrainRun, Spawner, TurnRequest};
 use notchling_engine::bots::personal::BotHome;
 use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_locale as t;
 use serde_json::{json, Value};
 
+use super::runner::{BotNotice, Notify};
 use super::PersonalOps;
 use crate::bots_ops::Clock;
 use crate::bots_ops::{bad, refuse};
@@ -49,10 +51,35 @@ pub(super) struct Remote {
 #[derive(Clone, Default)]
 pub(super) struct Remotes(Arc<Mutex<HashMap<PathBuf, Arc<Remote>>>>);
 
+#[cfg(test)]
+impl Remotes {
+    pub(super) fn count(&self) -> usize {
+        lock(&self.0).len()
+    }
+}
+
+struct Held {
+    remotes: Remotes,
+    remote: Arc<Remote>,
+    home: PathBuf,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut live = lock(&self.remotes.0);
+        if live
+            .get(&self.home)
+            .is_some_and(|r| Arc::ptr_eq(r, &self.remote))
+        {
+            live.remove(&self.home);
+        }
+    }
+}
+
 pub(super) struct Placed {
     spawner: Arc<dyn Spawner>,
     coming: Option<Homecoming>,
-    remote: Option<(Remotes, Arc<Remote>)>,
+    remote: Option<Held>,
 }
 
 impl Placed {
@@ -68,16 +95,11 @@ impl Placed {
         self.spawner.clone()
     }
 
-    pub(super) fn done(self, home: &BotHome, run: &str, now: i64) {
-        if let Some((remotes, remote)) = &self.remote {
-            let mut live = lock(&remotes.0);
-            if live
-                .get(home.root())
-                .is_some_and(|r| Arc::ptr_eq(r, remote))
-            {
-                live.remove(home.root());
-            }
-            if remote.stopped.load(Ordering::SeqCst) {
+    pub(super) fn done(mut self, home: &BotHome, run: &str, now: i64) {
+        if let Some(held) = self.remote.take() {
+            let stopped = held.remote.stopped.load(Ordering::SeqCst);
+            drop(held);
+            if stopped {
                 return;
             }
         }
@@ -87,15 +109,44 @@ impl Placed {
     }
 }
 
+const NOTICE_REASONS: [&str; 4] = ["bots_off", "not_member", "symlink", "too_big"];
+
+fn refused_detail(reason: &str) -> &'static str {
+    match reason {
+        "bots_off" => t::bots::assistant_reach_refused_bots_off(),
+        "not_member" => t::bots::assistant_reach_refused_not_member(),
+        "symlink" => t::bots::assistant_reach_refused_symlink(),
+        _ => t::bots::assistant_reach_refused_too_big(),
+    }
+}
+
 struct Placing {
     remote: Arc<dyn Spawner>,
     local: Arc<dyn Spawner>,
     notes: PathBuf,
     node: String,
     now: Clock,
+    whose: (String, String),
+    tell: Option<Notify>,
 }
 
 impl Placing {
+    fn tell_refused(&self, reason: &str, at: i64) {
+        let Some(tell) = self.tell.as_ref() else {
+            return;
+        };
+        if !NOTICE_REASONS.contains(&reason) {
+            return;
+        }
+        let (organization, bot) = &self.whose;
+        tell(BotNotice {
+            id: format!("bot-reach:{organization}/{bot}:{reason}"),
+            title: t::bots::assistant_reach_refused_title(bot, &self.node),
+            detail: refused_detail(reason).to_string(),
+            at,
+        });
+    }
+
     fn note(&self, fell_back: Option<FellBack>) {
         let mut notes = load_notes(&self.notes);
         if notes.fell_back == fell_back {
@@ -114,10 +165,12 @@ impl Spawner for Placing {
                 Ok(run)
             }
             Err(reason) => {
+                let at = (self.now)();
+                self.tell_refused(&reason, at);
                 self.note(Some(FellBack {
                     node: self.node.clone(),
                     reason,
-                    at_ms: (self.now)(),
+                    at_ms: at,
                 }));
                 self.local.start(req)
             }
@@ -166,6 +219,7 @@ impl PersonalOps {
             data: self.data.clone(),
             node: node.to_string(),
             within: FILE_WITHIN,
+            max_gb: None,
         };
         let Some(node) = placed.node else {
             return Placed {
@@ -180,6 +234,8 @@ impl PersonalOps {
                 notes,
                 node: node.clone(),
                 now: self.now.clone(),
+                whose: (home.organization().to_string(), home.bot().to_string()),
+                tell: self.notify.get().cloned(),
             }),
             stopped: AtomicBool::new(false),
         });
@@ -187,7 +243,11 @@ impl PersonalOps {
         Placed {
             spawner: remote.spawner.clone(),
             coming: Some(coming(&node)),
-            remote: Some((self.remote.clone(), remote)),
+            remote: Some(Held {
+                remotes: self.remote.clone(),
+                remote,
+                home: home.root().to_path_buf(),
+            }),
         }
     }
 
@@ -216,8 +276,8 @@ impl PersonalOps {
         };
         let mut brought = 0;
         for (home, _) in &all.bots {
-            let notes = notes_path(&self.data, home.organization(), home.bot());
-            let Some(node) = load_notes(&notes).owed else {
+            let notes = load_notes(&notes_path(&self.data, home.organization(), home.bot()));
+            let Some(node) = notes.due(now).map(str::to_string) else {
                 continue;
             };
             let coming = Homecoming {
@@ -225,6 +285,7 @@ impl PersonalOps {
                 data: self.data.clone(),
                 node,
                 within: FILE_WITHIN,
+                max_gb: None,
             };
             if let Ok(got) = coming.bring(home, SWEEP_RUN, now) {
                 brought += got.ids.len();

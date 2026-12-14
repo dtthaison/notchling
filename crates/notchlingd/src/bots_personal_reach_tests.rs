@@ -1,5 +1,7 @@
 use super::*;
-use crate::bots_reach::tests::{dir, link, link_with, maker, slow, whose, within, FleetReach};
+use crate::bots_reach::tests::{
+    dir, link, link_gated, link_with, maker, refusing, slow, whose, within, FleetReach,
+};
 use notchling_engine::bots::personal::turns::Spawner;
 use std::sync::atomic::Ordering as AtomicOrdering;
 
@@ -203,13 +205,17 @@ fn a_pinned_bot_runs_on_its_member_and_its_outputs_come_home() {
         &json!({"bot": "assistant", "node": "m1"}),
     )
     .expect("pin");
-    let said = ops
-        .call(
-            &app(),
-            ops::BOTS_SAY,
-            &json!({"bot": "assistant", "text": "hello", "wait": true}),
-        )
-        .expect("say");
+    let said = within(20, {
+        let ops = ops.clone();
+        move || {
+            ops.call(
+                &app(),
+                ops::BOTS_SAY,
+                &json!({"bot": "assistant", "text": "hello", "wait": true}),
+            )
+        }
+    })
+    .expect("say");
     assert_eq!(said["turn"]["reply"], "ran: hello", "{said}");
     let media = ops
         .call(&app(), ops::BOTS_MEDIA_LIST, &json!({"bot": "assistant"}))
@@ -247,17 +253,80 @@ fn an_offline_member_falls_back_to_this_mac_and_the_row_says_so() {
     assert_eq!(place["node"], Value::Null);
     assert_eq!(place["fallback"], "offline");
     let calls = fleet.calls.load(AtomicOrdering::SeqCst);
-    let said = ops
-        .call(
-            &app(),
-            ops::BOTS_SAY,
-            &json!({"bot": "assistant", "text": "hi", "wait": true}),
-        )
-        .expect("say here");
+    let said = within(20, {
+        let ops = ops.clone();
+        move || {
+            ops.call(
+                &app(),
+                ops::BOTS_SAY,
+                &json!({"bot": "assistant", "text": "hi", "wait": true}),
+            )
+        }
+    })
+    .expect("say here");
     assert!(said["turn"].is_object());
     assert_eq!(
         fleet.calls.load(AtomicOrdering::SeqCst),
         calls,
         "no call goes to the member"
     );
+}
+
+#[test]
+fn a_member_that_refuses_the_bot_raises_one_notice_per_reason() {
+    let d = dir();
+    let (spawn, _jobs) = held();
+    let ops = installed(&d.0, spawn);
+    ops.bind_who(Arc::new(|_| Some(PERSONAL_ID.to_string())));
+    let cards = personal_cards("machine-refused");
+    ops.bind_consent(cards.consent.clone());
+    let fleet = link_gated(&d.0, maker(), refusing("bots_off"));
+    ops.bind_reach(Arc::new(FleetReach(fleet.clone(), d.0.clone())));
+    let told: Arc<Mutex<Vec<runner::BotNotice>>> = Arc::new(Mutex::new(Vec::new()));
+    ops.bind_notify(Arc::new({
+        let told = told.clone();
+        move |n| told.lock().expect("told").push(n)
+    }));
+    pin(&ops);
+    for text in ["one", "two"] {
+        within(20, {
+            let ops = ops.clone();
+            move || {
+                ops.call(
+                    &app(),
+                    ops::BOTS_SAY,
+                    &json!({"bot": "assistant", "text": text, "wait": true}),
+                )
+            }
+        })
+        .expect("say here");
+    }
+    let told = told.lock().expect("told");
+    assert_eq!(told.len(), 2);
+    assert!(told
+        .iter()
+        .all(|n| n.id == "bot-reach:personal/assistant:bots_off"));
+    assert!(told[0].title.contains("m1"), "{}", told[0].title);
+    let listed = ops
+        .call(&app(), ops::BOTS_PERSONAL_LIST, &json!({}))
+        .expect("list");
+    assert_eq!(listed["bots"][0]["reach"]["fellBack"]["reason"], "bots_off");
+}
+
+#[test]
+fn a_turn_that_panics_leaves_no_remote_behind() {
+    let (d, ops, _fleet, _cards) = pinned_rig("machine-panic");
+    pin(&ops);
+    let home = BotHome::new(&d.0, PERSONAL_ID, "assistant").expect("home");
+    let placed = ops.spawner_for(&home, reach_ops::TURN_LIMIT);
+    assert_eq!(ops.remote.count(), 1);
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _placed = placed;
+        panic!("the turn fell over");
+    }));
+    assert!(caught.is_err());
+    assert_eq!(ops.remote.count(), 0);
+    let placed = ops.spawner_for(&home, reach_ops::TURN_LIMIT);
+    drop(placed);
+    assert_eq!(ops.remote.count(), 0);
 }

@@ -131,11 +131,28 @@ pub(crate) fn link(root: &Path, brain: Arc<Maker>) -> Arc<LinkFleet> {
 }
 
 pub(crate) fn link_with(root: &Path, brain: Arc<dyn Spawner>) -> Arc<LinkFleet> {
+    link_gated(root, brain, open_gate())
+}
+
+pub(crate) struct Refuse(pub(crate) &'static str);
+
+impl MemberGate for Refuse {
+    fn check(&self, _: &str, _: &str) -> Result<(), &'static str> {
+        Err(self.0)
+    }
+}
+
+pub(crate) fn refusing(reason: &'static str) -> GateSlot {
+    let gate: Arc<dyn MemberGate> = Arc::new(Refuse(reason));
+    Arc::new(move || Some(gate.clone()))
+}
+
+pub(crate) fn link_gated(root: &Path, brain: Arc<dyn Spawner>, gate: GateSlot) -> Arc<LinkFleet> {
     Arc::new(LinkFleet {
         member: MemberRuns::new(
             root.join("member"),
             Arc::new(move || Some(brain.clone())),
-            open_gate(),
+            gate,
         ),
         calls: AtomicUsize::new(0),
         down: std::sync::atomic::AtomicBool::new(false),
@@ -264,8 +281,9 @@ fn a_member_that_drops_off_mid_run_ends_the_turn_as_lost() {
     let home = BotHome::new(&data, "personal", "assistant").expect("home");
     home.lay_out().expect("lay out");
     let fleet = link(&d.0, maker());
-    let spawner =
-        NodeSpawner::new(fleet.clone(), "m1", "personal", data).with_poll(Duration::from_millis(1));
+    let spawner = NodeSpawner::new(fleet.clone(), "m1", "personal", data)
+        .with_poll(Duration::from_millis(1))
+        .with_limit(Duration::from_secs(10));
     let run = spawner
         .start(&TurnRequest {
             bot: "assistant",
@@ -345,6 +363,7 @@ pub(crate) fn coming(fleet: &Arc<LinkFleet>, data: &Path) -> Homecoming {
         data: data.to_path_buf(),
         node: "m1".into(),
         within: Duration::from_secs(10),
+        max_gb: None,
     }
 }
 
@@ -502,7 +521,7 @@ fn outputs_are_stored_under_the_media_lock() {
 }
 
 #[test]
-fn a_file_the_mac_cannot_store_stays_on_the_member_and_is_noted() {
+fn a_file_the_mac_refuses_is_dropped_on_the_member_and_noted() {
     let d = dir();
     let (data, home) = laid(&d);
     let fleet = link(&d.0, maker());
@@ -523,13 +542,56 @@ fn a_file_the_mac_cannot_store_stays_on_the_member_and_is_noted() {
         .member
         .call(NODE_BOT_OUTBOX, &whose(), "mac")
         .expect("outbox");
-    assert_eq!(left["files"][0]["name"], "tool", "{left}");
-    assert_eq!(left["files"].as_array().map(Vec::len), Some(1));
+    assert_eq!(left["files"], json!([]), "{left}");
+    assert_eq!(left["dropped"], json!([]), "{left}");
     let notes = load_notes(&notes_path(&data, "personal", "assistant"));
     assert_eq!(notes.failed[0].name, "tool");
     assert_eq!(notes.failed[0].reason, "refused");
     assert_eq!(notes.dropped[0].name, "old.txt");
     assert_eq!(notes.owed, None);
+    let again = coming(&fleet, &data)
+        .bring(&home, "t2", 6)
+        .expect("brought again");
+    assert_eq!((again.ids.len(), again.failed), (0, 0));
+}
+
+#[test]
+fn a_file_that_does_not_fit_stays_owed_and_new_files_pass_it() {
+    let d = dir();
+    let (data, home) = laid(&d);
+    let fleet = link(&d.0, maker());
+    let outbox = Outbox::new(d.0.join("member").join("outbox"));
+    let run = bucket("personal", "assistant");
+    outbox
+        .keep(&run, "big.txt", b"too much", now_ms())
+        .expect("keep");
+    let full = Homecoming {
+        max_gb: Some(0),
+        ..coming(&fleet, &data)
+    };
+    let brought = full.bring(&home, "t1", 5).expect("brought");
+    assert_eq!((brought.ids.len(), brought.failed), (0, 1));
+    let notes = load_notes(&notes_path(&data, "personal", "assistant"));
+    assert_eq!(notes.failed[0].reason, "full");
+    assert_eq!(notes.owed.as_deref(), Some("m1"));
+    assert_eq!(notes.due(5), Some("m1"));
+    full.bring(&home, "t2", 6).expect("brought again");
+    let notes = load_notes(&notes_path(&data, "personal", "assistant"));
+    assert_eq!(notes.tries, 2);
+    assert_eq!(notes.due(7), None, "the sweep backs off");
+    outbox
+        .keep(&run, "new.txt", b"new", now_ms() + 1)
+        .expect("keep new");
+    let left = fleet
+        .member
+        .call(NODE_BOT_OUTBOX, &whose(), "mac")
+        .expect("outbox");
+    assert_eq!(left["files"][0]["name"], "new.txt", "{left}");
+    assert_eq!(left["files"][1]["name"], "big.txt", "{left}");
+    let brought = coming(&fleet, &data).bring(&home, "t3", 8).expect("home");
+    assert_eq!(brought.ids.len(), 2);
+    let notes = load_notes(&notes_path(&data, "personal", "assistant"));
+    assert_eq!((notes.owed, notes.tries), (None, 0));
 }
 
 #[test]
@@ -590,6 +652,63 @@ fn a_member_checks_its_switch_and_organization_itself_but_not_marks() {
         .call(NODE_BOT_OUTBOX, &whose(), "mac")
         .expect_err("no gate");
     assert_eq!(why(&e), Some("no_machine"));
+}
+
+fn gate_over(d: &Dir, machines: &[notchling_engine::machines::registry::Machine]) -> ClusterGate {
+    let registry = RegistryFiles::single(&d.0.join("registry"));
+    if !machines.is_empty() {
+        assert!(registry.save(machines));
+    }
+    let status = json!({"me": "m1", "members": [
+        {"id": "m1", "name": "worker"}, {"id": "mac", "name": "Mac"}]});
+    ClusterGate {
+        cluster: Arc::new(move || status.clone()),
+        registry,
+        switch: SwitchFlag::in_memory("bots", "Bots are off.", true),
+    }
+}
+
+#[test]
+fn a_member_with_no_machines_trusts_its_own_cluster_for_membership() {
+    let d = dir();
+    let gate = gate_over(&d, &[]);
+    assert_eq!(gate.check("personal", "mac"), Ok(()));
+    assert_eq!(gate.check("personal", "far"), Err("not_member"));
+    assert_eq!(gate.check("work", "mac"), Err("not_member"));
+    gate.switch.set(false);
+    assert_eq!(gate.check("personal", "mac"), Err("bots_off"));
+}
+
+#[test]
+fn a_member_that_knows_only_the_mac_puts_the_whole_cluster_in_its_organization() {
+    let d = dir();
+    let mut mac = notchling_engine::machines::registry::Machine::new("Mac", "mac.local", "me");
+    mac.organization = Some("work".into());
+    let gate = gate_over(&d, &[mac]);
+    assert_eq!(gate.check("work", "mac"), Ok(()));
+    assert_eq!(gate.check("work", "far"), Err("not_member"));
+    assert_eq!(gate.check("personal", "mac"), Err("not_member"));
+}
+
+#[test]
+fn an_organization_the_cluster_carries_wins_over_the_machines() {
+    let carried = json!({"organization": "work", "me": "m1", "members": [
+        {"id": "m1", "name": "worker"}, {"id": "mac", "name": "Mac", "organization": "home"}]});
+    let mut mac = notchling_engine::machines::registry::Machine::new("worker", "w", "me");
+    mac.organization = Some("other".into());
+    let status = organized(carried, &[mac]);
+    assert_eq!(status["members"][0]["organization"], "work");
+    assert_eq!(status["members"][1]["organization"], "home");
+    let split = json!({"me": "m1", "members": [
+        {"id": "m1", "name": "a"}, {"id": "mac", "name": "b"}, {"id": "m2", "name": "c"}]});
+    let mut a = notchling_engine::machines::registry::Machine::new("a", "a", "me");
+    a.organization = Some("one".into());
+    let mut b = notchling_engine::machines::registry::Machine::new("b", "b", "me");
+    b.organization = Some("two".into());
+    let status = organized(split, &[a, b]);
+    assert_eq!(status["members"][0]["organization"], "one");
+    assert_eq!(status["members"][1]["organization"], "two");
+    assert_eq!(status["members"][2]["organization"], Value::Null);
 }
 
 #[test]
@@ -675,4 +794,123 @@ pub(crate) fn fail(fleet: &LinkFleet, op: &str) {
 
 pub(crate) fn heal(fleet: &LinkFleet) {
     lock(&fleet.fail).clear();
+}
+
+struct Odd;
+
+impl Fleet for Odd {
+    fn status(&self) -> Value {
+        json!({})
+    }
+
+    fn call(&self, _: &str, _: &str, _: Value) -> Result<Value, ApiError> {
+        let file = json!({"name": "a\u{202e}txt.exe\u{7}", "sha256": "0".repeat(64),
+            "size": 1, "keptMs": 0});
+        Ok(
+            json!({"files": [file], "dropped": ["ok.txt", "evil\u{202e}gpj.exe",
+            "zero\u{200b}width", "bell\u{7}", "tag\u{e0041}"]}),
+        )
+    }
+
+    fn push(&self, _: &str, _: &str, _: &Path) -> Result<(), ApiError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn names_from_a_member_carry_no_hidden_characters() {
+    let listed = outbox_via(&Odd, "m1", ("personal", "assistant")).expect("listed");
+    assert_eq!(listed.dropped, vec!["ok.txt".to_string()]);
+    assert_eq!(listed.files[0].name, "a_txt.exe_");
+}
+
+struct LateStart(Arc<LinkFleet>);
+
+impl Fleet for LateStart {
+    fn status(&self) -> Value {
+        self.0.status()
+    }
+
+    fn call(&self, node: &str, op: &str, args: Value) -> Result<Value, ApiError> {
+        let answer = self.0.call(node, op, args);
+        if op == NODE_BOT_START {
+            return Err(ApiError::new(
+                ErrorCode::Failed,
+                "the cluster node didn't answer",
+            ));
+        }
+        answer
+    }
+
+    fn push(&self, _: &str, _: &str, _: &Path) -> Result<(), ApiError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_start_the_mac_gave_up_on_is_stopped_on_the_member() {
+    let d = dir();
+    let (data, home) = laid(&d);
+    let brain = slow();
+    let link = link_with(&d.0, brain.clone());
+    let spawner = NodeSpawner::new(Arc::new(LateStart(link.clone())), "m1", "personal", data)
+        .with_poll(Duration::from_millis(5));
+    let e = spawner.start(&turn(&home, None)).err();
+    assert_eq!(e.as_deref(), Some("unreachable"));
+    let job = lock(&link.member.jobs).keys().next().cloned().expect("job");
+    within(10, {
+        let link = link.clone();
+        move || loop {
+            let status = link
+                .member
+                .call(NODE_BOT_STATUS, &json!({"job": job, "from": 0}), "mac")
+                .expect("status");
+            if status["done"] == json!(true) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    });
+    assert!(
+        !brain.started.load(Ordering::SeqCst) || brain.stopped.load(Ordering::SeqCst),
+        "the turn did not run on"
+    );
+}
+
+#[test]
+fn a_stop_that_comes_before_its_start_keeps_the_turn_from_running() {
+    let d = dir();
+    let brain = maker();
+    let fleet = link(&d.0, brain.clone());
+    let e = fleet
+        .member
+        .call(NODE_BOT_STOP, &json!({"job": "r1-2-3"}), "mac")
+        .expect_err("no job yet");
+    assert_eq!(why(&e), Some("no_job"));
+    let mut args = whose();
+    args["prompt"] = json!("x");
+    args["job"] = json!("r1-2-3");
+    let e = fleet
+        .member
+        .call(NODE_BOT_START, &args, "mac")
+        .expect_err("stopped first");
+    assert_eq!(why(&e), Some("bad_job"));
+    args["job"] = json!("../up");
+    let e = fleet
+        .member
+        .call(NODE_BOT_START, &args, "mac")
+        .expect_err("bad id");
+    assert_eq!(why(&e), Some("bad_job"));
+    assert!(lock(&brain.homes).is_empty());
+    assert_eq!(homes_left(&d), 0);
+}
+
+#[test]
+fn a_member_sweeps_its_homes_once_per_process() {
+    let d = dir();
+    let _first = link(&d.0, maker());
+    let live = d.0.join("member").join("homes").join("r1-0-0");
+    std::fs::create_dir_all(&live).expect("live home");
+    let _second = link(&d.0, maker());
+    assert!(live.exists(), "a second start keeps running homes");
 }

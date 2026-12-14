@@ -16,13 +16,15 @@ use notchling_engine::bots::personal::reach::{
 use notchling_engine::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
 use notchling_engine::bots::personal::BotHome;
 use notchling_engine::bots::BotStore;
+use notchling_engine::cluster::text::unseen;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 
-use crate::bots_checks::{Fleet, NodeChecks};
+use crate::bots_checks::{of_organization, organized, Fleet, NodeChecks};
 use crate::bots_personal_brain::ACTIVE_ACCOUNT;
 use crate::bots_personal_ops::with_media_lock;
 use crate::switches::SwitchFlag;
+use notchling_engine::machines::registry::RegistryFiles;
 
 pub(crate) const NODE_BOT_START: &str = "bots.run.start";
 pub(crate) const NODE_BOT_STATUS: &str = "bots.run.status";
@@ -91,18 +93,24 @@ pub(crate) fn member_allows(on: bool, status: &Value, caller: &str) -> Result<()
     Ok(())
 }
 
+pub(crate) type ClusterStatus = Arc<dyn Fn() -> Value + Send + Sync>;
+
 pub(crate) struct ClusterGate {
-    pub(crate) checks: Arc<NodeChecks>,
+    pub(crate) cluster: ClusterStatus,
+    pub(crate) registry: RegistryFiles,
     pub(crate) switch: Arc<SwitchFlag>,
 }
 
 impl MemberGate for ClusterGate {
     fn check(&self, organization: &str, caller: &str) -> Result<(), &'static str> {
-        member_allows(
-            self.switch.is_on(),
-            &self.checks.status(organization),
-            caller,
-        )
+        if !self.switch.is_on() {
+            return Err("bots_off");
+        }
+        let status = of_organization(
+            organized((self.cluster)(), &self.registry.all()),
+            organization,
+        );
+        member_allows(true, &status, caller)
     }
 }
 
@@ -195,14 +203,24 @@ pub(crate) fn outbox_via(
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .filter(|n| !n.is_empty() && n.len() <= 128)
+        .filter(|n| !n.is_empty() && n.len() <= 128 && !n.chars().any(unseen))
         .take(MAX_DROPPED)
         .map(str::to_string)
         .collect();
-    Ok(Listed {
-        files: first_within(files)?,
-        dropped,
-    })
+    let files = first_within(files)?
+        .into_iter()
+        .map(|kept| Kept {
+            name: shown_name(&kept.name),
+            ..kept
+        })
+        .collect();
+    Ok(Listed { files, dropped })
+}
+
+pub(crate) fn shown_name(name: &str) -> String {
+    name.chars()
+        .map(|c| if unseen(c) { '_' } else { c })
+        .collect()
 }
 
 pub(crate) fn chunk_via(
@@ -224,9 +242,18 @@ pub(crate) fn chunk_via(
         .ok_or("bad_files")
 }
 
-pub(crate) fn ack_via(fleet: &dyn Fleet, node: &str, (organization, bot): (&str, &str), sha: &str) {
+pub(crate) fn ack_via(
+    fleet: &dyn Fleet,
+    node: &str,
+    (organization, bot): (&str, &str),
+    sha: &str,
+    dropped: bool,
+) {
     let mut args = whose(organization, bot);
     args["sha"] = json!(sha);
+    if dropped {
+        args["dropped"] = json!(true);
+    }
     let _ = fleet.call(node, NODE_BOT_ACK, args);
 }
 
@@ -270,6 +297,23 @@ impl NodeSpawner {
     }
 }
 
+fn new_job_id() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "r{}-{}-{}",
+        now_ms(),
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+fn valid_job(job: &str) -> bool {
+    !job.is_empty()
+        && job.len() <= 64
+        && job.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !job.starts_with('-')
+}
+
 fn plain_pick(pick: Option<&Choice>) -> Option<Choice> {
     pick.map(|choice| Choice {
         account: ACTIVE_ACCOUNT.to_string(),
@@ -286,22 +330,27 @@ impl Spawner for NodeSpawner {
             .into_iter()
             .map(|(path, bytes)| json!({"path": path, "data": to_base64(&bytes)}))
             .collect();
+        let asked = new_job_id();
         let reply = self
             .fleet
             .call(
                 &self.node,
                 NODE_BOT_START,
-                json!({"organization": self.organization, "bot": req.bot,
+                json!({"organization": self.organization, "bot": req.bot, "job": asked,
                     "prompt": req.prompt, "resume": req.resume, "configHash": req.config_hash,
                     "pick": plain_pick(req.pick), "owner": req.owner, "files": files}),
             )
-            .map_err(|e| {
-                e.data
-                    .as_ref()
-                    .and_then(|d| d["reason"].as_str())
-                    .unwrap_or("unreachable")
-                    .to_string()
-            })?;
+            .map_err(
+                |e| match e.data.as_ref().and_then(|d| d["reason"].as_str()) {
+                    Some(reason) => reason.to_string(),
+                    None => {
+                        let _ = self
+                            .fleet
+                            .call(&self.node, NODE_BOT_STOP, json!({"job": asked}));
+                        "unreachable".to_string()
+                    }
+                },
+            )?;
         let job = reply["job"]
             .as_str()
             .ok_or_else(|| "no_job".to_string())?
@@ -413,6 +462,7 @@ pub(crate) struct Homecoming {
     pub(crate) data: PathBuf,
     pub(crate) node: String,
     pub(crate) within: Duration,
+    pub(crate) max_gb: Option<u64>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -471,10 +521,10 @@ impl Homecoming {
         let path = notes_path(&self.data, home.organization(), home.bot());
         let mut notes = load_notes(&path);
         let got = self.bring_into(home, run, now, &mut notes);
-        notes.owed = match &got {
-            Ok(brought) if !brought.left => None,
-            _ => Some(self.node.clone()),
-        };
+        match &got {
+            Ok(brought) if !brought.left => notes.settle(),
+            _ => notes.owe(&self.node, now),
+        }
         notes.prune(now);
         let _ = save_notes(&path, &notes);
         got
@@ -502,7 +552,7 @@ impl Homecoming {
                 break;
             };
             let stored = with_media_lock(|| {
-                let mut store = MediaStore::for_bot(&self.data, home, None);
+                let mut store = MediaStore::for_bot(&self.data, home, self.max_gb);
                 let mut put = Put::new(&bytes, Origin::Made, Trust::Bot, now);
                 put.name = Some(&kept.name);
                 put.provenance.run = Some(run.to_string());
@@ -513,17 +563,25 @@ impl Homecoming {
                 Ok(outcome) => {
                     brought.ids.push(outcome.item.id);
                     notes.stored(&kept.sha256);
-                    ack_via(self.fleet.as_ref(), &self.node, whose, &kept.sha256);
+                    ack_via(self.fleet.as_ref(), &self.node, whose, &kept.sha256, false);
                 }
                 Err(e) => {
+                    let reason = store_reason(&e);
                     brought.failed += 1;
                     notes.failed(NoteFile {
                         name: kept.name.clone(),
                         sha256: kept.sha256.clone(),
-                        reason: store_reason(&e).to_string(),
+                        reason: reason.to_string(),
                         node: self.node.clone(),
                         at_ms: now,
                     });
+                    match reason {
+                        "too_large" | "refused" => {
+                            ack_via(self.fleet.as_ref(), &self.node, whose, &kept.sha256, true)
+                        }
+                        "full" => brought.left = true,
+                        _ => {}
+                    }
                 }
             }
         }
@@ -552,6 +610,20 @@ pub(crate) struct MemberRuns {
     gate: GateSlot,
     jobs: Jobs,
     next: AtomicU64,
+    stopped_early: Mutex<VecDeque<(String, String, i64)>>,
+}
+
+const MAX_STOPPED_EARLY: usize = 256;
+
+static SWEPT_HOMES: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+
+fn sweep_homes_once(root: &Path) {
+    let first = lock(&SWEPT_HOMES)
+        .get_or_insert_with(HashSet::new)
+        .insert(root.to_path_buf());
+    if first {
+        let _ = std::fs::remove_dir_all(root.join("homes"));
+    }
 }
 
 struct Finish {
@@ -582,14 +654,33 @@ impl Drop for Finish {
 
 impl MemberRuns {
     pub(crate) fn new(root: PathBuf, brain: BrainSlot, gate: GateSlot) -> Self {
-        let _ = std::fs::remove_dir_all(root.join("homes"));
+        sweep_homes_once(&root);
         Self {
             root,
             brain,
             gate,
             jobs: Arc::new(Mutex::new(HashMap::new())),
             next: AtomicU64::new(0),
+            stopped_early: Mutex::new(VecDeque::new()),
         }
+    }
+
+    fn stop_early(&self, job: &str, caller: &str, now: i64) {
+        let mut early = lock(&self.stopped_early);
+        early.retain(|(_, _, at)| now - at < KEEP_MS);
+        if early.iter().any(|(j, c, _)| j == job && c == caller) {
+            return;
+        }
+        early.push_back((job.to_string(), caller.to_string(), now));
+        while early.len() > MAX_STOPPED_EARLY {
+            early.pop_front();
+        }
+    }
+
+    fn was_stopped(&self, job: &str, caller: &str) -> bool {
+        lock(&self.stopped_early)
+            .iter()
+            .any(|(j, c, _)| j == job && c == caller)
     }
 
     pub(crate) fn real(root: PathBuf) -> Self {
@@ -652,10 +743,12 @@ impl MemberRuns {
                 let job = args["job"].as_str().ok_or_else(|| bad("bad_job"))?;
                 let home = {
                     let jobs = lock(&self.jobs);
-                    let entry = jobs
-                        .get(job)
-                        .filter(|j| j.caller == caller)
-                        .ok_or_else(|| bad("no_job"))?;
+                    let Some(entry) = jobs.get(job).filter(|j| j.caller == caller) else {
+                        if valid_job(job) && !jobs.contains_key(job) {
+                            self.stop_early(job, caller, now_ms());
+                        }
+                        return Err(bad("no_job"));
+                    };
                     entry.stopped.store(true, Ordering::SeqCst);
                     entry.home.clone()
                 };
@@ -749,27 +842,38 @@ impl MemberRuns {
                 .with_reason("no_brain")
         })?;
         let now = now_ms();
-        let job = format!("b{now}-{}", self.next.fetch_add(1, Ordering::Relaxed));
+        let job = match args.get("job").and_then(Value::as_str) {
+            Some(asked) if valid_job(asked) => asked.to_string(),
+            Some(_) => return Err(bad("bad_job")),
+            None => format!("b{now}-{}", self.next.fetch_add(1, Ordering::Relaxed)),
+        };
         let home = self.root.join("homes").join(&job);
-        if let Err(e) = Self::stage(&home, &files) {
-            let _ = std::fs::remove_dir_all(&home);
-            return Err(e);
-        }
         let out = home.join("work").join("out");
         let stopped = Arc::new(AtomicBool::new(false));
-        lock(&self.jobs).insert(
-            job.clone(),
-            Job {
-                events: Vec::new(),
-                done: false,
-                home: home.clone(),
-                caller: caller.to_string(),
-                bucket: bucket.clone(),
-                stopped: stopped.clone(),
-                finished_ms: None,
-                seen_done: false,
-            },
-        );
+        {
+            let mut jobs = lock(&self.jobs);
+            if jobs.contains_key(&job) || self.was_stopped(&job, caller) {
+                return Err(bad("bad_job"));
+            }
+            jobs.insert(
+                job.clone(),
+                Job {
+                    events: Vec::new(),
+                    done: false,
+                    home: home.clone(),
+                    caller: caller.to_string(),
+                    bucket: bucket.clone(),
+                    stopped: stopped.clone(),
+                    finished_ms: None,
+                    seen_done: false,
+                },
+            );
+        }
+        if let Err(e) = Self::stage(&home, &files) {
+            let _ = std::fs::remove_dir_all(&home);
+            lock(&self.jobs).remove(&job);
+            return Err(e);
+        }
         let jobs = self.jobs.clone();
         let outbox = self.outbox();
         let id = job.clone();
@@ -796,8 +900,16 @@ impl MemberRuns {
                 pick: pick.as_ref(),
                 owner,
             };
-            match brain.start(&req) {
+            let started = if stopped.load(Ordering::SeqCst) {
+                Err("stopped".to_string())
+            } else {
+                brain.start(&req)
+            };
+            match started {
                 Ok(mut run) => {
+                    if stopped.load(Ordering::SeqCst) {
+                        brain.stop(&home);
+                    }
                     while let Some(event) = run.next() {
                         if ends(&event) {
                             finish.last = Some(event_json(&event));

@@ -65,20 +65,64 @@ impl ClusterFleet {
     }
 }
 
-impl Fleet for ClusterFleet {
-    fn status(&self) -> Value {
-        let mut status = self.node.status();
-        let machines = self.registry.all();
-        if let Some(members) = status["members"].as_array_mut() {
-            for member in members {
-                let mut matches = machines.iter().filter(|m| member["name"] == m.name);
-                member["organization"] = match (matches.next(), matches.next()) {
-                    (Some(machine), None) => json!(machine.organization_id()),
-                    _ => Value::Null,
-                };
+pub(crate) fn organized(
+    mut status: Value,
+    machines: &[notchling_engine::machines::registry::Machine],
+) -> Value {
+    let cluster = status["organization"].as_str().map(str::to_string);
+    let Some(members) = status["members"].as_array_mut() else {
+        return status;
+    };
+    let carried = cluster.is_some() || members.iter().any(|m| m["organization"].is_string());
+    if carried {
+        for member in members.iter_mut() {
+            if !member["organization"].is_string() {
+                member["organization"] = cluster.as_deref().map_or(Value::Null, |c| json!(c));
             }
         }
-        status
+        return status;
+    }
+    let found: Vec<Option<String>> = members
+        .iter()
+        .map(|member| {
+            let mut matches = machines.iter().filter(|m| member["name"] == m.name);
+            match (matches.next(), matches.next()) {
+                (Some(machine), None) => Some(machine.organization_id().to_string()),
+                _ => None,
+            }
+        })
+        .collect();
+    let owners: std::collections::BTreeSet<&str> =
+        found.iter().flatten().map(String::as_str).collect();
+    let whole = match owners.len() {
+        0 => Some(notchling_engine::organizations::PERSONAL_ID.to_string()),
+        1 => owners.first().map(|o| o.to_string()),
+        _ => None,
+    };
+    for (member, own) in members.iter_mut().zip(found) {
+        member["organization"] = match (&whole, own) {
+            (Some(whole), _) => json!(whole),
+            (None, Some(own)) => json!(own),
+            (None, None) => Value::Null,
+        };
+    }
+    status
+}
+
+pub(crate) fn of_organization(mut status: Value, organization: &str) -> Value {
+    if let Some(members) = status["members"].as_array_mut() {
+        members.retain(|m| match m.get("organization") {
+            None => organization == notchling_engine::organizations::PERSONAL_ID,
+            Some(Value::String(owner)) => owner == organization,
+            Some(_) => false,
+        });
+    }
+    status
+}
+
+impl Fleet for ClusterFleet {
+    fn status(&self) -> Value {
+        organized(self.node.status(), &self.registry.all())
     }
 
     fn call(&self, node: &str, op: &str, args: Value) -> Result<Value, ApiError> {
@@ -309,15 +353,7 @@ impl NodeChecks {
     }
 
     pub(crate) fn status(&self, organization: &str) -> Value {
-        let mut status = self.fleet.status();
-        if let Some(members) = status["members"].as_array_mut() {
-            members.retain(|m| match m.get("organization") {
-                None => organization == notchling_engine::organizations::PERSONAL_ID,
-                Some(Value::String(owner)) => owner == organization,
-                Some(_) => false,
-            });
-        }
-        status
+        of_organization(self.fleet.status(), organization)
     }
 
     pub(crate) fn machines(&self, organization: &str) -> Vec<Machine> {

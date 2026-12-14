@@ -340,3 +340,66 @@ fn notes_keep_failures_until_stored_and_clear_when_empty() {
     save_notes(&path, &notes).unwrap();
     assert!(!path.exists());
 }
+
+#[test]
+fn files_tried_before_wait_behind_new_ones() {
+    let d = dir();
+    let outbox = Outbox::new(d.0.clone());
+    for i in 0..MAX_FILES {
+        let kept = outbox
+            .keep(
+                "r",
+                &format!("old{i}"),
+                format!("old {i}").as_bytes(),
+                i as i64,
+            )
+            .unwrap();
+        outbox.chunk("r", &kept.sha256, 0).unwrap();
+        assert_eq!(outbox.tries("r", &kept.sha256), 1);
+    }
+    outbox.keep("r", "new.txt", b"new", 1_000).unwrap();
+    let waiting = outbox.waiting("r");
+    assert_eq!(waiting.len(), MAX_FILES);
+    assert_eq!(waiting[0].name, "new.txt");
+    let first = &waiting[1];
+    outbox.ack("r", &first.sha256);
+    assert_eq!(outbox.tries("r", &first.sha256), 0);
+}
+
+#[test]
+fn stale_temp_copies_go_after_an_hour() {
+    let d = dir();
+    let outbox = Outbox::new(d.0.clone());
+    outbox.keep("r", "kept.txt", b"x", 0).unwrap();
+    let temp = d.0.join("r").join(".in-1-0");
+    std::fs::write(&temp, b"half").unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    outbox.sweep(now + TEMP_KEEP_MS / 2);
+    assert!(temp.exists());
+    outbox.sweep(now + TEMP_KEEP_MS + 60_000);
+    assert!(!temp.exists());
+}
+
+#[test]
+fn owed_files_back_off_between_sweeps_and_settle() {
+    let mut notes = Notes::default();
+    notes.owe("m1", 0);
+    assert_eq!(notes.due(0), Some("m1"));
+    notes.owe("m1", 0);
+    assert_eq!(notes.due(OWED_BACKOFF_MS - 1), None);
+    assert_eq!(notes.due(OWED_BACKOFF_MS), Some("m1"));
+    notes.owe("m1", OWED_BACKOFF_MS);
+    assert_eq!(notes.due(2 * OWED_BACKOFF_MS), None);
+    assert_eq!(notes.due(3 * OWED_BACKOFF_MS), Some("m1"));
+    for _ in 0..40 {
+        notes.owe("m1", 0);
+    }
+    assert_eq!(notes.retry_ms, Some(OWED_BACKOFF_MAX_MS));
+    notes.owe("m2", 0);
+    assert_eq!(notes.tries, 1);
+    notes.settle();
+    assert!(notes.is_empty());
+}

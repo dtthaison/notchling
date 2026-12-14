@@ -17,6 +17,9 @@ pub const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
 pub const MAX_STAGED_BYTES: u64 = 8 * 1024 * 1024;
 pub const NOTE_KEEP_MS: i64 = 7 * KEEP_MS;
 const NOTE_MAX: usize = 32;
+pub const TEMP_KEEP_MS: i64 = 3_600_000;
+pub const OWED_BACKOFF_MS: i64 = 3_600_000;
+pub const OWED_BACKOFF_MAX_MS: i64 = KEEP_MS;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -215,15 +218,27 @@ impl Outbox {
     }
 
     pub fn waiting(&self, run: &str) -> Vec<Kept> {
-        let mut kept = self.list(run);
-        kept.sort_by(|a, b| {
-            a.kept_ms
-                .cmp(&b.kept_ms)
+        let dir = self.dir(run).ok();
+        let mut kept: Vec<(u32, Kept)> = self
+            .list(run)
+            .into_iter()
+            .map(|k| (dir.as_deref().map_or(0, |d| tries_of(d, &k.sha256)), k))
+            .collect();
+        kept.sort_by(|(at, a), (bt, b)| {
+            at.cmp(bt)
+                .then(a.kept_ms.cmp(&b.kept_ms))
                 .then(a.name.cmp(&b.name))
                 .then(a.sha256.cmp(&b.sha256))
         });
         kept.truncate(MAX_FILES);
-        kept
+        kept.into_iter().map(|(_, k)| k).collect()
+    }
+
+    pub fn tries(&self, run: &str, sha: &str) -> u32 {
+        match self.dir(run) {
+            Ok(dir) if valid_sha(sha) => tries_of(&dir, sha),
+            _ => 0,
+        }
     }
 
     fn dropped_path(&self, run: &str) -> Result<PathBuf, &'static str> {
@@ -294,6 +309,13 @@ impl Outbox {
             return Err("bad_offset");
         }
         let mut file = fs::File::open(&path).map_err(|_| "not_found")?;
+        if from == 0 {
+            let tries = tries_of(&dir, sha).saturating_add(1);
+            let _ = write_atomic(
+                &dir.join(format!("{sha}.tries")),
+                tries.to_string().as_bytes(),
+            );
+        }
         file.seek(SeekFrom::Start(from)).map_err(|_| "bad_offset")?;
         let mut bytes = Vec::new();
         file.take(CHUNK)
@@ -311,6 +333,7 @@ impl Outbox {
         }
         let gone = fs::remove_file(dir.join(format!("{sha}.bin"))).is_ok();
         let _ = fs::remove_file(dir.join(format!("{sha}.json")));
+        let _ = fs::remove_file(dir.join(format!("{sha}.tries")));
         if fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_none()) {
             let _ = fs::remove_dir(&dir);
         }
@@ -327,6 +350,7 @@ impl Outbox {
             .filter_map(|e| e.file_name().to_str().map(str::to_string))
             .collect();
         for run in runs {
+            self.sweep_temps(&run, now);
             for kept in self.list(&run) {
                 if now - kept.kept_ms >= KEEP_MS {
                     self.ack(&run, &kept.sha256);
@@ -337,6 +361,34 @@ impl Outbox {
         }
         dropped
     }
+
+    fn sweep_temps(&self, run: &str, now: i64) {
+        let dir = self.root.join(run);
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let named = entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with(".in-"));
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let at = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as i64);
+            if named && meta.is_file() && now - at >= TEMP_KEEP_MS {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+fn tries_of(dir: &Path, sha: &str) -> u32 {
+    fs::read_to_string(dir.join(format!("{sha}.tries")))
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0)
 }
 
 fn copy_hashed(src: &Path, to: &Path) -> Result<(String, u64), &'static str> {
@@ -576,6 +628,14 @@ pub struct Notes {
     pub dropped: Vec<NoteFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fell_back: Option<FellBack>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tries: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 pub fn notes_path(data: &Path, organization: &str, bot: &str) -> PathBuf {
@@ -609,6 +669,32 @@ impl Notes {
             && self.failed.is_empty()
             && self.dropped.is_empty()
             && self.fell_back.is_none()
+    }
+
+    pub fn owe(&mut self, node: &str, now: i64) {
+        if self.owed.as_deref() != Some(node) {
+            self.tries = 0;
+        }
+        self.owed = Some(node.to_string());
+        self.tries = self.tries.saturating_add(1);
+        let wait = match self.tries {
+            0 | 1 => 0,
+            n => OWED_BACKOFF_MS
+                .saturating_mul(1i64 << (n - 2).min(16))
+                .min(OWED_BACKOFF_MAX_MS),
+        };
+        self.retry_ms = Some(now.saturating_add(wait));
+    }
+
+    pub fn settle(&mut self) {
+        self.owed = None;
+        self.retry_ms = None;
+        self.tries = 0;
+    }
+
+    pub fn due(&self, now: i64) -> Option<&str> {
+        let node = self.owed.as_deref()?;
+        self.retry_ms.is_none_or(|at| now >= at).then_some(node)
     }
 
     pub fn failed(&mut self, file: NoteFile) {

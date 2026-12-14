@@ -716,10 +716,16 @@ pub fn wire(
     }));
     personal.bind_broker(broker.clone());
     if let Some(checks) = reach_checks {
-        let _ = crate::bots_reach::MEMBER_GATE.set(Arc::new(crate::bots_reach::ClusterGate {
-            checks: checks.clone(),
-            switch: wired.switches.bots.clone(),
-        }));
+        if let Ok(node) = wired.cluster.node.as_ref() {
+            let node = node.clone();
+            let _ = crate::bots_reach::MEMBER_GATE.set(Arc::new(crate::bots_reach::ClusterGate {
+                cluster: Arc::new(move || node.status()),
+                registry: notchling_engine::machines::registry::RegistryFiles::single(
+                    &layout.data_dir,
+                ),
+                switch: wired.switches.bots.clone(),
+            }));
+        }
         personal.bind_reach(Arc::new(crate::bots_reach::ClusterReach::new(
             checks,
             store.clone(),

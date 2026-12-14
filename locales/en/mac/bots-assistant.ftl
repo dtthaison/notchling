@@ -377,7 +377,7 @@ bots-assistant-runs-here-offline = { $machine } is offline: runs on this Mac
 bots-assistant-runs-here = Can't run on { $machine }: runs on this Mac
 # A personal bot's row: the bot's pinned machine could not start its last turn or routine, so that one ran on this Mac. $machine is the machine's name.
 bots-assistant-reach-fell-back = { $machine } couldn't start the last run: it ran on this Mac
-# A personal bot's row: files the bot made on another machine could not be saved on this Mac (too large, storage full or not allowed). They stay on that machine for up to a day. $machine is the machine's name.
+# A personal bot's row: files the bot made on another machine could not be saved on this Mac (too large, storage full or not allowed). Files too large or not allowed are deleted on that machine; files that didn't fit stay there for up to a day and are tried again. $machine is the machine's name.
 bots-assistant-reach-failed = { $count ->
     [one] 1 file from { $machine } couldn't be saved
    *[other] { $count } files from { $machine } couldn't be saved
@@ -389,3 +389,13 @@ bots-assistant-reach-dropped = { $count ->
 }
 # A personal bot's row: files the bot made on another machine are still waiting there and will come to this Mac when it answers. $machine is the machine's name.
 bots-assistant-reach-owed = Files from { $machine } are still on the way
+# Inbox notice title: a personal bot is pinned to another machine of the cluster, that machine refused to run it, so it ran on this Mac instead. $bot is the bot's name, $machine is the machine's name.
+bots-assistant-reach-refused-title = { $bot } ran on this Mac: { $machine } refused it
+# Inbox notice detail: the pinned machine has Bots turned off.
+bots-assistant-reach-refused-bots-off = Bots are off on that machine. Turn Bots on there, or unpin the bot to run it on this Mac.
+# Inbox notice detail: the pinned machine doesn't see this Mac as a member of its cluster in the bot's organization.
+bots-assistant-reach-refused-not-member = That machine doesn't see this Mac in its cluster for this organization. Check the cluster, or unpin the bot.
+# Inbox notice detail: the bot's folder holds a symbolic link, which is never sent to another machine.
+bots-assistant-reach-refused-symlink = The bot's folder has a symbolic link, which isn't sent to other machines. Remove the link, or unpin the bot.
+# Inbox notice detail: the bot's folder is larger than what is sent to another machine.
+bots-assistant-reach-refused-too-big = The bot's folder is too large to send to another machine. Make it smaller, or unpin the bot.
