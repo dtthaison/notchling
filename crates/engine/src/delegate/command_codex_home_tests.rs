@@ -105,6 +105,39 @@ fn explicit_named_agy_account_never_moves_to_another_seat() {
     assert!(full_flow.seat_log.lock().unwrap().is_empty());
 }
 
+#[test]
+fn a_named_agy_run_waits_for_the_shared_run_gate_like_any_other() {
+    let mut rig = agy_rig();
+    let _flow = Flow::new(
+        Tool::Agy,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 10.0), ("second", 7.0)],
+        &mut rig,
+    );
+    let switching = crate::delegate::quota_switch::try_gate(
+        &rig.deps.quota.as_ref().unwrap().dir,
+        Tool::Agy,
+        true,
+    )
+    .unwrap();
+    let ran = delegate(
+        &rig,
+        &[
+            "agy",
+            "--account",
+            "first",
+            "--timeout",
+            "0.5",
+            "--json",
+            "--",
+            "review",
+        ],
+        None,
+    );
+    assert!(rig.agy.spawned().is_empty(), "{}", ran.out);
+    drop(switching);
+}
+
 #[cfg(unix)]
 mod binary {
     use super::*;

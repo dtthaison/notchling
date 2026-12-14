@@ -29,13 +29,9 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
         gate: None,
         choice: Default::default(),
     };
-    let Some(switch) = deps
-        .quota_switch
-        .as_ref()
-        .filter(|_| deps.reply_limits && options.tool != Tool::Claude)
-    else {
+    if !deps.reply_limits || options.tool == Tool::Claude {
         return Some(prepared);
-    };
+    }
     if let Some(source) = &deps.quota {
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -54,6 +50,9 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
             }
         }
     }
+    let Some(switch) = deps.quota_switch.as_ref() else {
+        return Some(prepared);
+    };
     prepared.account = switch.current(options.tool, deadline);
     private_seat::select(options, deps, &mut prepared, deadline);
     Some(prepared)
