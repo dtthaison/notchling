@@ -92,3 +92,11 @@ fn a_multi_day_deadline_names_its_date() {
     assert_eq!(clock(at(1_785_000_000)), "2026-07-25 17:20:00 UTC");
     assert_eq!(clock(at(951_782_400 + 86_399)), "2000-02-29 23:59:59 UTC");
 }
+
+#[test]
+fn every_rule_set_asks_for_assumptions_and_narrow_changes() {
+    for rules in [RULES, RULES_NO_COMMANDS, RULES_SANDBOX] {
+        assert!(rules.contains("change only what the task needs"));
+        assert!(rules.contains("list each assumption in the handoff"));
+    }
+}

@@ -295,6 +295,7 @@ impl Train {
                             &project,
                             now,
                             eject.number,
+                            &eject.head,
                             &eject.reason,
                         );
                         crate::checks_mistakes::note_ejected(

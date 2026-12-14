@@ -198,8 +198,6 @@ bots-board-root-label = Folder
 bots-board-root-placeholder = /Users/you/code/project
 # Button that saves the repository form.
 bots-board-repo-save = Save
-# Button that closes the repository form without saving.
-bots-board-repo-cancel = Cancel
 # Shown when the repository is not owner/name.
 bots-board-repo-bad-repo = The repository is owner/name, like acme/widgets.
 # Shown when the folder is not an absolute path.

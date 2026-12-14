@@ -24,6 +24,13 @@ pub fn gate_set(project: &str, on: bool) -> Request {
     }
 }
 
+pub fn warm_set(project: &str, on: bool) -> Request {
+    Request {
+        op: ops::CHECKS_GATE_SET,
+        args: json!({ "path": project, "warmStart": on }),
+    }
+}
+
 pub fn scan(project: &str) -> Request {
     Request {
         op: ops::CHECKS_SCAN,

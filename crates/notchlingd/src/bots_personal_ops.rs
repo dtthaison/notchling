@@ -356,6 +356,11 @@ impl PersonalOps {
         Ok(n)
     }
 
+    fn working(&self, home: &BotHome) -> bool {
+        self.conversation(home)
+            .is_ok_and(|c| c.lock().is_ok_and(|c| c.running().is_some()))
+    }
+
     fn list(&self, caller: &Caller) -> Result<Value, ApiError> {
         let all = personal::list(&self.store, &self.data).map_err(|e| refused(&e))?;
         let own = match caller.tier {
@@ -366,7 +371,11 @@ impl PersonalOps {
             .bots
             .iter()
             .filter(|(h, _)| own.as_deref().is_none_or(|o| o == h.organization()))
-            .map(|(h, s)| bot_json(h, s))
+            .map(|(h, s)| {
+                let mut row = bot_json(h, s);
+                row["working"] = json!(self.working(h));
+                row
+            })
             .collect();
         let broken: Vec<Value> = all
             .broken

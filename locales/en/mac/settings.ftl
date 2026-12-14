@@ -1631,6 +1631,21 @@ settings-checks-gate-turn-off = Turn Off
 # Shown when a project has the gate on but Claude Code's Stop hook isn't installed yet.
 settings-checks-gate-needs-hook = Install Hook in Settings > Agents to add the Stop hook.
 
+# Name of the per-project switch on the Gate on Stop card that starts the fast set early.
+settings-checks-gate-warm-title = Warm Start
+
+# Under Warm Start: what it does. It is off unless the user turns it on.
+settings-checks-gate-warm-note = Runs the fast set once the agent has been quiet for 10 seconds after an edit, so the result is often ready when the turn ends. A newer edit stops that run.
+
+# Under Warm Start, once enough turn ends were counted. $percent is a whole number from 0 to 100.
+settings-checks-gate-warm-rate = Ready at { NUMBER($percent) }% of turn ends.
+
+# Button that turns Warm Start on for the chosen project.
+settings-checks-gate-warm-on = Turn On Warm Start
+
+# Button that turns Warm Start off for the chosen project.
+settings-checks-gate-warm-off = Turn Off Warm Start
+
 # Heading of the mistake ledger on the Checks page: failures that keep coming back.
 settings-checks-mistakes-title = Repeated Mistakes
 

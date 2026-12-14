@@ -374,6 +374,16 @@ pub fn run_set(
     env: &dyn Fn(&str) -> Option<String>,
     still_approved: &dyn Fn() -> Result<(), String>,
 ) -> RunResult {
+    run_set_until(set, plan, env, still_approved, &|| false)
+}
+
+pub fn run_set_until(
+    set: &ResolvedSet,
+    plan: &RunPlan,
+    env: &dyn Fn(&str) -> Option<String>,
+    still_approved: &dyn Fn() -> Result<(), String>,
+    cancel: &dyn Fn() -> bool,
+) -> RunResult {
     let started = Instant::now();
     let budget = Duration::from_secs(set.budget_seconds);
     let mut steps = Vec::new();
@@ -410,7 +420,8 @@ pub fn run_set(
             continue;
         }
         let left = budget.saturating_sub(started.elapsed());
-        if stop || left.is_zero() {
+        if stop || left.is_zero() || cancel() {
+            stop = true;
             steps.push(StepResult {
                 id: step.id.clone(),
                 layer: step.layer.clone(),
@@ -426,7 +437,7 @@ pub fn run_set(
             .timeout_seconds
             .map(Duration::from_secs)
             .map_or(left, |t| t.min(left));
-        let result = run_step(set, i, plan, &writes, limit, env);
+        let result = run_step_until(set, i, plan, &writes, limit, env, cancel);
         if result.verdict == Verdict::Timeout {
             stop = true;
         }
