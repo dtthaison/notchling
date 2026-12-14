@@ -269,10 +269,7 @@ impl AntigravityStore {
                 None => self.read_token_file(),
             },
             Ok(None) => self.read_token_file(),
-            Err(e) => match self.read_token_file() {
-                Ok(Some(json)) => Ok(Some(json)),
-                _ => Err(e),
-            },
+            Err(e) => Err(e),
         }
     }
 

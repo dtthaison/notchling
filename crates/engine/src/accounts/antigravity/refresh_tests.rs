@@ -779,3 +779,25 @@ fn an_open_app_blocks_the_limits_check_only_while_it_is_on_that_login() {
         .ok(200, r#"{"userStatus":{"email":"b@example.com"}}"#);
     assert_eq!(rig.store.refresh_check("2"), Err("in_use"));
 }
+
+#[test]
+fn a_keychain_error_never_promotes_a_stale_token_file_beside_a_keychain_login() {
+    let rig = Rig::new("stale-file", FakeApps::new());
+    rig.set_live(&b_login());
+    rig.store.sync(false);
+    rig.set_live(&a_login());
+    rig.store.sync(false);
+    assert_eq!(rig.store.state().active_id.as_deref(), Some("1"));
+    let file = rig.root.join("gemini/jetski-standalone-oauth-token");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let stale = with_refresh_token(&fake_login("2", "b@example.com", "tb"), "rb-stale");
+    std::fs::write(&file, &stale).unwrap();
+    rig.keychain.fail_reads(true);
+    rig.store.sync(false);
+    rig.keychain.fail_reads(false);
+    assert_eq!(rig.store.state().active_id.as_deref(), Some("1"));
+    assert_eq!(
+        rig.keychain.get(SERVICE, "2").as_deref(),
+        Some(b_login().as_str())
+    );
+}
