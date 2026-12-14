@@ -193,3 +193,24 @@ fn a_switch_off_as_the_command_ends_is_still_a_stop() {
     );
     assert_eq!(ran.exit, STOPPED_RUN);
 }
+
+#[test]
+fn a_command_stopped_by_the_switch_after_it_printed_gives_nothing_back() {
+    let (env, hide) = secrets();
+    let begun = std::time::Instant::now();
+    let still = || begun.elapsed() < Duration::from_millis(800);
+    let ran = run(
+        &shell("printf printed; sleep 10"),
+        &env,
+        &hide,
+        Duration::from_secs(20),
+        &still,
+    );
+    assert_eq!(ran.exit, STOPPED_RUN);
+    assert!(
+        ran.stdout.is_empty(),
+        "{:?}",
+        String::from_utf8_lossy(&ran.stdout)
+    );
+    assert!(begun.elapsed() < Duration::from_secs(8));
+}
