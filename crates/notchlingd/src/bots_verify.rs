@@ -61,6 +61,7 @@ pub struct ReproRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ran {
+    pub base: Option<String>,
     pub repro: Repro,
     pub on: String,
 }
@@ -124,6 +125,7 @@ impl Reproducer for FakeReproducer {
             .pop_front()
             .unwrap_or(Err(ReproError::Failed))
             .map(|repro| Ran {
+                base: Some("a".repeat(40)),
                 repro,
                 on: MAC.to_string(),
             })
@@ -150,6 +152,10 @@ type Key = (String, u64);
 
 pub type AppLogin = Arc<dyn Fn(&Target) -> Option<String> + Send + Sync>;
 
+pub trait AfterVerdict: Send + Sync {
+    fn verdict(&self, target: &Target, before: Option<&VerdictRow>, row: &VerdictRow);
+}
+
 pub trait StrangerAsk: Send + Sync {
     fn restore(&self) {}
     fn reissue(&self, _id: &str, _value: &str) {}
@@ -167,6 +173,7 @@ pub struct Verifier {
     flying: Mutex<HashMap<Key, (String, CancelToken)>>,
     app_login: Mutex<Option<AppLogin>>,
     stranger_ask: Mutex<Option<Arc<dyn StrangerAsk>>>,
+    after: Mutex<Option<Arc<dyn AfterVerdict>>>,
 }
 
 impl Verifier {
@@ -189,6 +196,7 @@ impl Verifier {
             flying: Mutex::new(HashMap::new()),
             app_login: Mutex::new(None),
             stranger_ask: Mutex::new(None),
+            after: Mutex::new(None),
         })
     }
 
@@ -216,20 +224,32 @@ impl Verifier {
         *lock(&self.stranger_ask) = Some(ask);
     }
 
-    fn trust(&self, target: &Target, issue: &Issue) -> &'static str {
-        let login = lock(&self.app_login).clone().and_then(|f| f(target));
+    pub fn set_after(&self, after: Arc<dyn AfterVerdict>) {
+        *lock(&self.after) = Some(after);
+    }
+
+    pub(crate) fn app_login_for(&self, target: &Target) -> Option<String> {
+        lock(&self.app_login).clone().and_then(|f| f(target))
+    }
+
+    pub(crate) fn trust_of_author(
+        &self,
+        target: &Target,
+        association: &str,
+        author: &str,
+    ) -> Trust {
+        let login = self.app_login_for(target);
         let trusted = self
             .store
             .verify_settings(&target.project)
             .map(|s| s.trusted)
             .unwrap_or_default();
-        trust_of(
-            &issue.association,
-            &issue.author,
-            login.as_deref(),
-            &trusted,
-        )
-        .as_str()
+        trust_of(association, author, login.as_deref(), &trusted)
+    }
+
+    fn trust(&self, target: &Target, issue: &Issue) -> &'static str {
+        self.trust_of_author(target, &issue.association, &issue.author)
+            .as_str()
     }
 
     fn rated(mut row: VerdictRow, outcome: Outcome, evidence: &Evidence) -> VerdictRow {
@@ -328,6 +348,7 @@ impl Verifier {
                     .as_str()
                     .to_string(),
             ),
+            posting: Default::default(),
             ran_on: None,
             created_ms: self.now(),
         }
@@ -475,12 +496,14 @@ impl Verifier {
         }
         match self.reproducer.reproduce(&request, cancel) {
             Ok(Ran {
+                base,
                 repro: Repro::Reproduced { test, how },
                 on,
             }) => {
                 let detail = plain(&how, DETAIL_CHARS);
                 let mut row = self.row(target, issue, Class::Bug, Outcome::Reproduced, &detail);
                 row.test = Some(plain(&test, TEST_CHARS));
+                row.posting.base = base;
                 row.ran_on = Some(plain(&on, DETAIL_CHARS));
                 let evidence = Evidence {
                     failed_in_assertion: failed_in_assertion(&how),
@@ -489,6 +512,7 @@ impl Verifier {
                 Self::rated(row, Outcome::Reproduced, &evidence)
             }
             Ok(Ran {
+                base,
                 repro: Repro::NotReproduced { why },
                 on,
             }) => {
@@ -499,6 +523,7 @@ impl Verifier {
                     Outcome::NotReproduced,
                     &plain(&why, DETAIL_CHARS),
                 );
+                row.posting.base = base;
                 row.ran_on = Some(plain(&on, DETAIL_CHARS));
                 row
             }
@@ -590,8 +615,20 @@ impl Verifier {
             Some(others) => self.verify_as(target, issue, &others, allowed),
             None => self.row(target, issue, Class::Other, Outcome::Failed, GITHUB_FAILED),
         };
+        let before = self
+            .store
+            .verdict(&target.repo.full(), issue.number)
+            .ok()
+            .flatten();
         let _ = self.store.put_verdict(&row);
-        row
+        if let Some(after) = lock(&self.after).clone() {
+            after.verdict(target, before.as_ref(), &row);
+        }
+        self.store
+            .verdict(&target.repo.full(), issue.number)
+            .ok()
+            .flatten()
+            .unwrap_or(row)
     }
 
     pub fn verify_one(&self, target: &Target, number: u64) -> Result<VerdictRow, Refusal> {
@@ -810,3 +847,6 @@ pub(crate) mod tests;
 
 #[path = "bots_verify_stranger.rs"]
 pub mod stranger;
+
+#[path = "bots_verify_post.rs"]
+pub mod post;

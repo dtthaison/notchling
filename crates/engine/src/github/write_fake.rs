@@ -14,6 +14,7 @@ const HEAD_KEY: &str = "\"head\": \"";
 
 #[derive(Default)]
 struct State {
+    statuses: Vec<Value>,
     calls: Vec<(String, String)>,
     pulls: Vec<Value>,
     issues: Vec<Value>,
@@ -106,6 +107,10 @@ impl FakeWrite {
 
     pub fn issues(&self) -> Vec<Value> {
         lock(&self.state).issues.clone()
+    }
+
+    pub fn statuses(&self) -> Vec<Value> {
+        lock(&self.state).statuses.clone()
     }
 
     pub fn comments(&self) -> Vec<Value> {
@@ -237,6 +242,22 @@ impl WriteTransport for FakeWrite {
                     Some(p) => reply(200, p.clone()),
                     None => reply(404, json!({})),
                 }
+            }
+            ("POST", "/graphql")
+                if body.is_some_and(|b| {
+                    b["query"]
+                        .as_str()
+                        .is_some_and(|q| q.contains("setIssueStatus("))
+                }) =>
+            {
+                let input = body
+                    .map(|b| b["variables"]["input"].clone())
+                    .unwrap_or_default();
+                state.statuses.push(input.clone());
+                reply(
+                    200,
+                    json!({"data":{"setIssueStatus":{"issue":{"id":input["issueId"],"status":{"id":input["statusId"]}}}}}),
+                )
             }
             ("POST", "/graphql") => {
                 let id = body

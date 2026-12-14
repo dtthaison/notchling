@@ -42,6 +42,15 @@ pub fn settings_args(scanned: &Scanned) -> Option<Value> {
     Some(Value::Object(args))
 }
 
+pub fn issue_args(scanned: &Scanned, n: &str) -> Option<Value> {
+    let number = n.parse::<u64>().ok().filter(|n| *n > 0)?;
+    let mut args = json!({"number": number});
+    if let Some(project) = scanned.one("project") {
+        args["project"] = json!(project);
+    }
+    Some(args)
+}
+
 #[cfg(test)]
 #[path = "bots_cli_verify_tests.rs"]
 mod tests;

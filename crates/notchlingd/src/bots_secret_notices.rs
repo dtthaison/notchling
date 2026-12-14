@@ -85,6 +85,14 @@ impl Broker {
         }
     }
 
+    pub fn leaks_in(&self, organization: &str, bot: &str, text: &str) -> Vec<String> {
+        self.masks_of_every_entry(organization, bot)
+            .mask(text)
+            .hits
+            .into_iter()
+            .collect()
+    }
+
     pub fn tell_ending(&self) -> usize {
         let Some(sink) = self.notices.get() else {
             return 0;
@@ -104,3 +112,7 @@ impl Broker {
         ending.len()
     }
 }
+
+#[cfg(test)]
+#[path = "bots_secret_notices_tests.rs"]
+mod tests;

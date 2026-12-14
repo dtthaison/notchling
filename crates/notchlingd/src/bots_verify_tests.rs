@@ -212,6 +212,7 @@ impl Rig {
             issue_hash: "old".into(),
             trust: None,
             confidence: None,
+            posting: Default::default(),
             ran_on: None,
             created_ms,
         };

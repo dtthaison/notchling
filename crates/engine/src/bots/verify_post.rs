@@ -1,0 +1,204 @@
+use super::publish_text::{check_text, valid_sha};
+use super::verdict_state::VerdictRow;
+use super::verify::Outcome;
+use super::verify_settings::Post;
+use super::verify_trust::{Confidence, Trust};
+use crate::github::{scrub, Repo};
+use crate::organizations::github_app::valid_login;
+use serde::{Deserialize, Serialize};
+
+const WORDS: &str = include_str!("../../../../locales/en/mac/github-comments.ftl");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plan {
+    Auto,
+    Card,
+    Hold,
+}
+
+pub fn plan(post: Post, trust: Trust, confidence: Confidence, outcome: Outcome) -> Plan {
+    use Outcome::*;
+    match (post, outcome) {
+        (Post::Off, _) | (_, Other | Failed | Unverified | NeedsMaintainer) => Plan::Hold,
+        (_, NoFit | NotReproduced) | (Post::Ask, _) => Plan::Card,
+        (Post::Auto, _) if trust == Trust::Collaborator && confidence == Confidence::High => {
+            Plan::Auto
+        }
+        _ => Plan::Card,
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Posting {
+    pub base: Option<String>,
+    pub state: String,
+    pub reason: Option<String>,
+    pub comment_url: Option<String>,
+    pub status: Option<String>,
+    pub card: Option<Card>,
+    pub changed_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Card {
+    pub id: String,
+    pub organization: String,
+    pub root: String,
+    pub login: String,
+    pub draft: Draft,
+    pub expires_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Draft {
+    pub body: String,
+    pub marker: String,
+    pub slot: Option<String>,
+    pub duplicate: Option<u64>,
+    pub status: Option<String>,
+}
+
+fn word(key: &str) -> &'static str {
+    WORDS
+        .lines()
+        .filter_map(|line| line.split_once(" = "))
+        .find_map(|(name, text)| {
+            (name.strip_prefix("github-comments-") == Some(key)).then_some(text)
+        })
+        .unwrap_or_default()
+}
+
+fn slot(text: &str, max: usize) -> Option<String> {
+    let cleaned = scrub(text, 2000, None);
+    let safe = cleaned
+        .split_whitespace()
+        .filter(|word| !word.contains(['@', '#', crate::github::scrub::ZWSP]))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let safe = safe
+        .trim_end_matches(['.', '?'])
+        .trim()
+        .chars()
+        .take(max)
+        .collect::<String>();
+    (!safe.is_empty()).then_some(safe)
+}
+
+fn runner_lines(detail: &str, test: &str) -> String {
+    let Ok(data) = serde_json::from_str::<serde_json::Value>(detail) else {
+        return String::new();
+    };
+    let mut lines = String::new();
+    let file = format!("tests/{test}.rs:");
+    let kept = data["failure"]
+        .as_str()
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains(&file) || line.starts_with("assertion "))
+        .filter_map(|line| slot(line, 160))
+        .take(5);
+    for safe in kept {
+        lines.push_str(&format!("\n- `{safe}`"));
+    }
+    lines
+}
+
+pub fn draft(row: &VerdictRow, login: &str, edit: Option<&str>) -> Option<Draft> {
+    let repo = Repo::parse(&row.repo).ok()?;
+    if !valid_login(login) || !valid_sha(&row.issue_hash) || row.number == 0 {
+        return None;
+    }
+    let outcome = Outcome::parse(&row.outcome)?;
+    let sha = || {
+        row.posting
+            .base
+            .as_deref()
+            .filter(|s| valid_sha(s))
+            .and_then(|s| s.get(..7))
+    };
+    let mut duplicate = None;
+    let mut evidence = None;
+    let (text, status) = match outcome {
+        Outcome::Duplicate => {
+            let number = match edit {
+                Some(n) => n.trim().trim_start_matches('#').parse().ok()?,
+                None => row.duplicate_of?,
+            };
+            if number == 0 || number == row.number {
+                return None;
+            }
+            duplicate = Some(number);
+            evidence = Some(number.to_string());
+            (
+                word("duplicate").replace("{ $number }", &number.to_string()),
+                Some("Duplicate"),
+            )
+        }
+        Outcome::Reproduced => {
+            let test = slot(edit.or(row.test.as_deref())?, 120)?;
+            let text = word("reproduced")
+                .replace("{ $sha }", sha()?)
+                .replace("{ $test }", &test);
+            let lines = runner_lines(&row.detail, &test);
+            evidence = Some(test);
+            (text + &lines, Some("Todo"))
+        }
+        Outcome::NeedsDetails | Outcome::NotReproduced => {
+            let missing = row
+                .missing
+                .iter()
+                .take(5)
+                .filter_map(|s| slot(s, 60))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let items = slot(
+                edit.unwrap_or(if missing.is_empty() {
+                    word("steps")
+                } else {
+                    &missing
+                }),
+                300,
+            )?;
+            let template = if outcome == Outcome::NeedsDetails {
+                word("details").to_string()
+            } else {
+                word("unconfirmed").replace("{ $sha }", sha()?)
+            };
+            let text = template.replace("{ $items }", &items);
+            evidence = Some(items);
+            (text, None)
+        }
+        Outcome::Fits => {
+            let reason = slot(edit.unwrap_or(&row.detail), 300)?;
+            let text = word("fits").replace("{ $reason }", &reason);
+            evidence = Some(reason);
+            (text, Some("Todo"))
+        }
+        Outcome::NoFit if edit.is_none() => (word("outside").to_string(), Some("Not planned")),
+        _ => return None,
+    };
+    let marker = format!(
+        "<!-- notchling:verify:{}:{}:{} -->",
+        row.number,
+        row.issue_hash,
+        outcome.as_str()
+    );
+    let signature = word("signature")
+        .replace("{ $login }", login)
+        .replace("{ $owner }", repo.owner());
+    let body = format!("{text}\n\n{signature}\n{marker}");
+    check_text(&body).ok()?;
+    Some(Draft {
+        body,
+        marker,
+        slot: evidence,
+        duplicate,
+        status: status.map(str::to_owned),
+    })
+}
+
+#[cfg(test)]
+#[path = "verify_post_tests.rs"]
+mod tests;

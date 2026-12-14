@@ -32,6 +32,7 @@ use crate::bots_replay_host::{trees_root, FileHost, ReplayBuilder};
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
+use crate::bots_verify::post::{Ports, Poster};
 use crate::bots_verify::{thread_spawn as verify_spawn, Verifier};
 use crate::bots_verify_ops::VerifyOps;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
@@ -53,6 +54,7 @@ use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
 use notchling_engine::bots::cost::LedgerSource;
 use notchling_engine::bots::outputs::OutputStore;
+use notchling_engine::bots::publish::Failure;
 use notchling_engine::bots::BotStore;
 use notchling_engine::consent::PLAN;
 use notchling_engine::control::launcher::claude_path;
@@ -274,6 +276,54 @@ fn build_verifier(
         verify_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     )
+}
+
+fn verify_poster(
+    store: &Arc<BotStore>,
+    verifier: &Arc<Verifier>,
+    wired: &Wired,
+    layout: &Layout,
+    reads: Arc<dyn GitHub>,
+) -> (Arc<Poster>, Arc<crate::bots_broker::Broker>) {
+    let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
+    let home = layout.home();
+    let (bots, vault) = (wired.switches.bots.clone(), wired.switches.vault.clone());
+    let inbox = wired.inbox.clone();
+    let withdraw = wired.inbox.clone();
+    let poster = Poster::new(
+        store.clone(),
+        Ports {
+            app: AppClient::new(Arc::new(Https)),
+            keys: Arc::new(VaultKeys::new(wired.vault.clone(), app_ids(store, layout))),
+            reads,
+            gate: Arc::new(move || match (bots.is_on(), vault.is_on()) {
+                (false, _) => Err(Failure::Refused("switch_off")),
+                (_, false) => Err(Failure::Refused("vault_off")),
+                _ => Ok(()),
+            }),
+            login: Arc::new(move |target| {
+                github_app_wiring::login_for(&orgs, &home, Path::new(&target.root))
+            }),
+            raise: Arc::new(move |item, answer| {
+                inbox.raise(item, answer);
+            }),
+            withdraw: Arc::new(move |id| withdraw.withdraw(id)),
+            now: Arc::new(crate::acting_ops::now_ms),
+        },
+    );
+    let broker = Arc::new(crate::bots_broker::Broker::new(
+        notchling_engine::bots::personal::secrets::book_path(&layout.data_dir),
+        Arc::new(crate::bots_broker::VaultSource(wired.vault.clone())),
+        Arc::new(crate::bots_broker::PinnedLauncher),
+        Arc::new(crate::acting_ops::now_ms),
+    ));
+    let leaks = broker.clone();
+    poster.bind_leaks(Arc::new(move |organization, text| {
+        leaks.leaks_in(organization, crate::bots_verify::BOT, text)
+    }));
+    verifier.set_after(poster.clone());
+    poster.restore();
+    (poster, broker)
 }
 
 fn github_watch(
@@ -546,6 +596,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         Arc::new(crate::acting_ops::now_ms),
     );
     let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref());
+    let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
     if let Some(bots) = &made {
         bots.dispatcher().bind_verifier(&verifier);
         bots.add_sweep(merge_cards.clone());
@@ -596,6 +647,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let keep = OutputsOps::new(group.clone(), outputs);
     let merge_ops = MergeOps::new(merge_cards, group.clone());
     let verify_ops = VerifyOps::new(verifier, group.clone());
+    verify_ops.bind_poster(poster.clone());
     let publish = publish.map(|publish| publish_ops(&store, &group, wired, publish));
     let cost = BotsCost::new(
         group.clone(),
@@ -633,12 +685,6 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             std::thread::spawn(job);
         }),
     );
-    let broker = Arc::new(crate::bots_broker::Broker::new(
-        notchling_engine::bots::personal::secrets::book_path(&layout.data_dir),
-        Arc::new(crate::bots_broker::VaultSource(wired.vault.clone())),
-        Arc::new(crate::bots_broker::PinnedLauncher),
-        Arc::new(crate::acting_ops::now_ms),
-    ));
     let inbox = wired.inbox.clone();
     broker.bind_notices(Arc::new(move |item| {
         inbox.raise(item, None);
@@ -679,3 +725,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         .with_group(keep)
         .with_cited(group)
 }
+
+#[cfg(test)]
+#[path = "daemon_wiring_bots_tests.rs"]
+mod tests;
