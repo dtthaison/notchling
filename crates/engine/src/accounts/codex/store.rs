@@ -556,6 +556,7 @@ impl AccountProvider for CodexStore {
         let _op = lock(&self.op);
         self.sweep_seats();
         self.capture();
+        self.expire_moves();
         self.read_limits(force);
         self.write_quota();
     }

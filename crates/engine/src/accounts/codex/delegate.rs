@@ -69,6 +69,15 @@ impl Proc {
     fn is_child(&self, pid: u32, start: u64) -> bool {
         self.pid == pid && self.start == Some(start)
     }
+
+    fn still_on(&self, left: &super::Left) -> bool {
+        self.codex
+            && (left.pending || self.from < left.at + STARTED_MARGIN)
+            && left
+                .procs
+                .as_ref()
+                .is_none_or(|old| old.iter().any(|o| self.is_noted(o)))
+    }
 }
 
 fn is_codex_script(path: &str) -> bool {
@@ -350,6 +359,45 @@ impl CodexStore {
         Ok(held)
     }
 
+    pub(super) fn expire_moves(&self) {
+        let recorded = {
+            let inner = lock(&self.inner);
+            !inner.left_at.is_empty() || inner.unknown_before.is_some()
+        };
+        if !recorded {
+            return;
+        }
+        let before = self.now();
+        let Some(procs) = self.procs_now() else {
+            return;
+        };
+        let gone = |left: &super::Left| {
+            !left.pending && left.at < before && !procs.iter().any(|p| p.still_on(left))
+        };
+        let changed = {
+            let mut inner = lock(&self.inner);
+            let count = inner.left_at.len();
+            inner.left_at.retain(|_, left| !gone(left));
+            let mut changed = inner.left_at.len() != count;
+            if let Some(at) = inner.unknown_before {
+                let unknown = super::Left {
+                    at,
+                    procs: inner.unknown_procs.clone(),
+                    pending: false,
+                };
+                if inner.held.is_some() && gone(&unknown) {
+                    inner.unknown_before = None;
+                    inner.unknown_procs = None;
+                    changed = true;
+                }
+            }
+            changed
+        };
+        if changed {
+            let _ = self.save_moves();
+        }
+    }
+
     pub(super) fn sweep_seats(&self) {
         for dir in self.seat_dirs() {
             if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
@@ -531,15 +579,8 @@ impl CodexStore {
                 .filter_map(|seat| seat_child(seat))
                 .collect();
             if procs.iter().any(|p| {
-                p.codex
-                    && !private.iter().any(|(pid, start)| p.is_child(*pid, *start))
-                    && checks.iter().any(|left| {
-                        (left.pending || p.from < left.at + STARTED_MARGIN)
-                            && left
-                                .procs
-                                .as_ref()
-                                .is_none_or(|old| old.iter().any(|o| p.is_noted(o)))
-                    })
+                !private.iter().any(|(pid, start)| p.is_child(*pid, *start))
+                    && checks.iter().any(|left| p.still_on(left))
             }) {
                 return None;
             }
