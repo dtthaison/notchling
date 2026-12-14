@@ -31,6 +31,8 @@ struct RawPull {
     title: Option<String>,
     body: Option<String>,
     draft: Option<bool>,
+    #[serde(default)]
+    author_association: Option<String>,
     updated_at: String,
     head: Branch,
     base: Branch,
@@ -119,6 +121,7 @@ fn pull(raw: RawPull) -> Result<Pull, Error> {
         head_ref: cut(&raw.head.name, REF_MAX),
         base_ref: cut(&raw.base.name, REF_MAX),
         author: author(raw.user),
+        association: cut(raw.author_association.as_deref().unwrap_or_default(), 30),
         is_draft: raw.draft.unwrap_or(false),
         labels: labels(raw.labels),
         updated_at: raw.updated_at,

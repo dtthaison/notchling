@@ -13,14 +13,34 @@ pub mod words {
             crate::format(Text(27654, 1), &[Arg::Str(number), Arg::Str(status)])
         }
 
-        pub fn work_status_limit(repo: &str) -> String {
-            crate::format(Text(27654, 2), &[Arg::Str(repo)])
+        pub fn work_status_failed(number: &str, repo: &str) -> String {
+            crate::format(Text(27654, 2), &[Arg::Str(number), Arg::Str(repo)])
         }
 
-        pub const WORK_STATUS_LIMIT_DETAIL: Text = Text(27654, 3);
+        pub const WORK_STATUS_FAILED_DETAIL: Text = Text(27654, 3);
+
+        pub fn work_status_failed_detail() -> &'static str {
+            WORK_STATUS_FAILED_DETAIL.get()
+        }
+
+        pub fn work_status_limit(repo: &str) -> String {
+            crate::format(Text(27654, 4), &[Arg::Str(repo)])
+        }
+
+        pub const WORK_STATUS_LIMIT_DETAIL: Text = Text(27654, 5);
 
         pub fn work_status_limit_detail() -> &'static str {
             WORK_STATUS_LIMIT_DETAIL.get()
+        }
+
+        pub fn work_status_no_app(repo: &str) -> String {
+            crate::format(Text(27654, 6), &[Arg::Str(repo)])
+        }
+
+        pub const WORK_STATUS_NO_APP_DETAIL: Text = Text(27654, 7);
+
+        pub fn work_status_no_app_detail() -> &'static str {
+            WORK_STATUS_NO_APP_DETAIL.get()
         }
     }
 }
@@ -30,15 +50,23 @@ pub(super) const MODULE: Module = Module {
     keys: &[
         "bots-work-status-digest",
         "bots-work-status-digest-line",
+        "bots-work-status-failed",
+        "bots-work-status-failed-detail",
         "bots-work-status-limit",
         "bots-work-status-limit-detail",
+        "bots-work-status-no-app",
+        "bots-work-status-no-app-detail",
     ],
     tables: &[
         Table::Full(&[
             Body::Parts(&[Part::Lit("Work Status moves for "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("#"), Part::Str(0), Part::Lit(" moved to "), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("Work Status couldn't move #"), Part::Str(0), Part::Lit(" in "), Part::Str(1)]),
+            Body::Plain("It tried five times. Move the issue by hand."),
             Body::Parts(&[Part::Lit("Work Status reached its limit for "), Part::Str(0)]),
             Body::Plain("No more Status moves today."),
+            Body::Parts(&[Part::Lit("Work Status needs the GitHub App for "), Part::Str(0)]),
+            Body::Plain("Set up the App for this project. Work Status starts again when it appears."),
         ]),
     ],
 };

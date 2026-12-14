@@ -11,6 +11,7 @@ pub struct Pull {
     pub head_ref: String,
     pub base_ref: String,
     pub author: String,
+    pub association: String,
     pub is_draft: bool,
     pub labels: Vec<String>,
     pub updated_at: String,

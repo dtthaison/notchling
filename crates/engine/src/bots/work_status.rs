@@ -22,7 +22,13 @@ pub const BRANCH_PREFIX: &str = "agent/";
 pub const EVERY_MS: i64 = 5 * 60_000;
 pub const SOON_MS: i64 = 60_000;
 pub const PER_TICK: usize = 20;
+pub const MAX_CLOSING: usize = 20;
+pub const MAX_FAILS: u32 = 5;
+pub const BACKOFF_FIRST_MS: i64 = 5 * 60_000;
+pub const BACKOFF_MAX_MS: i64 = 6 * 3_600_000;
+const MAX_DIGITS: usize = 9;
 const SETTINGS_KEY: &str = "bots.work_status:";
+const GENERATION_KEY: &str = "bots.work_status_generation:";
 const WATCH_KEY: &str = "work_status.watch:";
 const DAY_MS: i64 = 86_400_000;
 const DB: Failure = Failure::Failed("ledger");
@@ -56,9 +62,47 @@ pub fn issue_of_branch(name: &str) -> Option<u64> {
         .filter(|n| *n > 0)
 }
 
+fn without_quoted(body: &str) -> String {
+    let mut text = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(at) = rest.find("<!--") {
+        text.push_str(&rest[..at]);
+        text.push('\n');
+        rest = match rest[at + 4..].find("-->") {
+            Some(end) => &rest[at + 4 + end + 3..],
+            None => "",
+        };
+    }
+    text.push_str(rest);
+    let mut kept = String::with_capacity(text.len());
+    let mut fence: Option<&str> = None;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if let Some(open) = fence {
+            if trimmed.starts_with(open) {
+                fence = None;
+            }
+            continue;
+        }
+        if line.starts_with("    ") || line.starts_with('\t') {
+            continue;
+        }
+        if let Some(mark) = ["```", "~~~"].into_iter().find(|m| trimmed.starts_with(m)) {
+            fence = Some(mark);
+            continue;
+        }
+        if trimmed.starts_with('>') {
+            continue;
+        }
+        kept.push_str(line);
+        kept.push('\n');
+    }
+    kept
+}
+
 pub fn closing_in_body(body: &str) -> Vec<u64> {
     let mut found = Vec::new();
-    for line in body.lines() {
+    for line in without_quoted(body).lines() {
         let lower = line.to_ascii_lowercase();
         for keyword in ["closes", "fixes", "resolves"] {
             let mut from = 0;
@@ -75,8 +119,11 @@ pub fn closing_in_body(body: &str) -> Vec<u64> {
                     continue;
                 };
                 let digits: String = digits.chars().take_while(char::is_ascii_digit).collect();
+                if digits.len() > MAX_DIGITS {
+                    continue;
+                }
                 if let Some(n) = digits.parse::<u64>().ok().filter(|n| *n > 0) {
-                    if !found.contains(&n) {
+                    if !found.contains(&n) && found.len() < MAX_CLOSING {
                         found.push(n);
                     }
                 }
@@ -130,6 +177,22 @@ pub fn plan(rule: Rule, status: &IssueStatus) -> Plan {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fail {
+    pub count: u32,
+    pub next_ms: i64,
+}
+
+pub fn item_key(rule: Rule, number: u64) -> String {
+    format!("{}#{number}", rule.target())
+}
+
+pub fn backoff_ms(count: u32) -> i64 {
+    let doubled = BACKOFF_FIRST_MS.saturating_mul(1i64 << count.saturating_sub(1).min(20));
+    doubled.min(BACKOFF_MAX_MS)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkWatch {
@@ -139,6 +202,14 @@ pub struct WorkWatch {
     pub pulls: BTreeMap<u64, String>,
     #[serde(default)]
     pub next_ms: i64,
+    #[serde(default)]
+    pub seeded: bool,
+    #[serde(default)]
+    pub generation: u64,
+    #[serde(default)]
+    pub fails: BTreeMap<String, Fail>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<String>,
 }
 
 impl WorkWatch {
@@ -152,6 +223,30 @@ impl WorkWatch {
 
     pub fn due(&self, now_ms: i64) -> bool {
         now_ms >= self.next_ms
+    }
+
+    pub fn waiting(&self, key: &str, now_ms: i64) -> bool {
+        self.fails.get(key).is_some_and(|f| now_ms < f.next_ms)
+    }
+
+    pub fn failed(&mut self, key: &str, now_ms: i64) -> bool {
+        let count = self.fails.get(key).map_or(0, |f| f.count) + 1;
+        if count >= MAX_FAILS {
+            self.fails.remove(key);
+            return true;
+        }
+        self.fails.insert(
+            key.to_string(),
+            Fail {
+                count,
+                next_ms: now_ms.saturating_add(backoff_ms(count)),
+            },
+        );
+        false
+    }
+
+    pub fn recovered(&mut self, key: &str) {
+        self.fails.remove(key);
     }
 }
 
@@ -242,6 +337,9 @@ impl StatusMove<'_> {
                         Some(error.reason()),
                     )
                     .map_err(|_| DB)?;
+                self.store
+                    .work_refund(self.project, self.now)
+                    .map_err(|_| DB)?;
                 Err(error)
             }
         }
@@ -256,9 +354,26 @@ impl BotStore {
     }
 
     pub fn put_work_status(&self, project: &str, on: bool) -> Result<(), StoreError> {
+        let was = self.work_status_on(project)?;
         let value = if on { "on" } else { "off" };
         store::set_meta(&self.lock(), &format!("{SETTINGS_KEY}{project}"), value)
-            .map_err(StoreError::Db)
+            .map_err(StoreError::Db)?;
+        if on && !was {
+            let next = self.work_status_generation(project)?.saturating_add(1);
+            store::set_meta(
+                &self.lock(),
+                &format!("{GENERATION_KEY}{project}"),
+                &next.to_string(),
+            )
+            .map_err(StoreError::Db)?;
+        }
+        Ok(())
+    }
+
+    pub fn work_status_generation(&self, project: &str) -> Result<u64, StoreError> {
+        let found = store::meta(&self.lock(), &format!("{GENERATION_KEY}{project}"))
+            .map_err(StoreError::Db)?;
+        Ok(found.and_then(|v| v.parse().ok()).unwrap_or(0))
     }
 
     pub fn work_watch(&self, repo: &str) -> Result<Option<String>, StoreError> {
@@ -296,20 +411,50 @@ impl BotStore {
         since_ms: i64,
         limit: u32,
     ) -> Result<Vec<Row>, StoreError> {
-        let rows = self.publishes(super::publish_ledger::Query {
-            organization: None,
-            item: None,
-            project: Some(project),
-            limit,
-            before: None,
-        })?;
-        Ok(rows
-            .into_iter()
-            .filter(|r| r.key.starts_with(KEY_PREFIX) && r.state == "done" && r.at >= since_ms)
-            .collect())
+        let db = self.lock();
+        let mut stmt = db.prepare(
+            "SELECT key,item,action,target,state,sha,number,url,created_ms,error FROM bot_publishes
+             WHERE project=?1 AND substr(key,1,?2)=?3 AND state='done' AND created_ms>=?4
+             ORDER BY created_ms DESC, key DESC LIMIT ?5",
+        )?;
+        let rows = stmt.query_map(
+            params![
+                project,
+                KEY_PREFIX.len() as i64,
+                KEY_PREFIX,
+                since_ms,
+                limit.clamp(1, 201)
+            ],
+            super::publish_ledger::read,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    fn work_intent(&self, i: Intent<'_>) -> Result<Row, Failure> {
+    pub fn work_refund(&self, project: &str, now: i64) -> Result<(), StoreError> {
+        self.lock().execute(
+            "UPDATE bot_quota SET used = MAX(used - 1, 0) WHERE who = ?1 AND day = ?2 AND kind = ?3",
+            params![quota_key(project), now.div_euclid(DAY_MS), QUOTA],
+        )?;
+        Ok(())
+    }
+
+    pub fn work_settle(
+        &self,
+        repo: &Repo,
+        number: u64,
+        target: &str,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        let url = format!("https://github.com/{}/issues/{number}", repo.full());
+        let changed = self.lock().execute(
+            "UPDATE bot_publishes SET state='done', number=?2, url=?3, error=NULL, done_ms=?4
+             WHERE key=?1 AND state='intent'",
+            params![ledger_key(repo, number, target), number as i64, url, now],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn work_intent(&self, i: Intent<'_>) -> Result<Row, Failure> {
         let mut db = self.lock();
         let tx = db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -326,6 +471,23 @@ impl BotStore {
             if row.target != i.target || row.action != i.action {
                 return Err(Failure::Refused("changed_target"));
             }
+            if row.state != "failed" {
+                return Ok(row);
+            }
+            if !Self::reserve_quota(&tx, &quota_key(i.scope.project), QUOTA, CAP, i.now)
+                .map_err(|_| DB)?
+            {
+                return Err(Failure::Refused(QUOTA));
+            }
+            let row = tx
+                .query_row(
+                    "UPDATE bot_publishes SET state='intent', error=NULL, done_ms=NULL WHERE key=?1
+                     RETURNING key,item,action,target,state,sha,number,url,created_ms,error",
+                    [i.key],
+                    super::publish_ledger::read,
+                )
+                .map_err(|_| DB)?;
+            tx.commit().map_err(|_| DB)?;
             return Ok(row);
         }
         if !Self::reserve_quota(&tx, &quota_key(i.scope.project), QUOTA, CAP, i.now)

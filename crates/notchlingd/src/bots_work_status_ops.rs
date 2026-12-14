@@ -31,6 +31,12 @@ impl VerifyOps {
             .pick(text_of(args, "project"))
             .map_err(refusal)?;
         self.bots.visible(caller, &target.project)?;
+        if on && self.verifier.app_view(&target).id.is_none() {
+            return Err(refuse(
+                "Work Status needs the GitHub App for this project. Set it up first.",
+                "no_app_id",
+            ));
+        }
         let store = &self.bots.store;
         let was = store.work_status_on(&target.project).map_err(store_error)?;
         let repo = target.repo.full();
