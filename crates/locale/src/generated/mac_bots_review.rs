@@ -9,8 +9,16 @@ pub mod words {
             crate::format(Text(60395, 0), &[Arg::Str(findings), Arg::Str(high), Arg::Str(medium), Arg::Str(low), Arg::Str(large)])
         }
 
-        pub fn review_digest_title(count: impl Into<Num>) -> String {
+        pub fn review_digest_posted(count: impl Into<Num>) -> String {
             crate::format(Text(60395, 1), &[Arg::Num(count.into())])
+        }
+
+        pub fn review_digest_posted_open(count: impl Into<Num>) -> String {
+            crate::format(Text(60395, 2), &[Arg::Num(count.into())])
+        }
+
+        pub fn review_digest_title(count: impl Into<Num>) -> String {
+            crate::format(Text(60395, 3), &[Arg::Num(count.into())])
         }
     }
 }
@@ -19,11 +27,15 @@ pub(super) const MODULE: Module = Module {
     id: 60395,
     keys: &[
         "bots-review-digest-detail",
+        "bots-review-digest-posted",
+        "bots-review-digest-posted-open",
         "bots-review-digest-title",
     ],
     tables: &[
         Table::Full(&[
             Body::Parts(&[Part::Str(0), Part::Lit(" findings ("), Part::Str(1), Part::Lit(" high, "), Part::Str(2), Part::Lit(" medium, "), Part::Str(3), Part::Lit(" low). Not reviewed (too large or failed): "), Part::Str(4), Part::Lit(".")]),
+            Body::Plural(0, &[(Cat::One, &[Part::Lit("It posted 1 review on GitHub.")]), (Cat::Other, &[Part::Lit("It posted "), Part::Int(0), Part::Lit(" reviews on GitHub.")])]),
+            Body::Plural(0, &[(Cat::One, &[Part::Lit("It posted 1 review on GitHub. Click to open it.")]), (Cat::Other, &[Part::Lit("It posted "), Part::Int(0), Part::Lit(" reviews on GitHub. Click to open the newest.")])]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("The Reviewer checked 1 pull request")]), (Cat::Other, &[Part::Lit("The Reviewer checked "), Part::Int(0), Part::Lit(" pull requests")])]),
         ]),
     ],

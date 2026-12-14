@@ -302,3 +302,5 @@ bots-board-mark-at-once = { $count } at once
 bots-board-mark-tools = with { $tools }
 # Shown in a machine's card when no mark is set.
 bots-board-mark-none = No bot work
+# Button on a reviewed pull request that opens the review the Reviewer posted on GitHub in the browser.
+bots-board-review-open = Open Review

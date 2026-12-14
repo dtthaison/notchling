@@ -283,6 +283,10 @@ pub mod ops {
     pub const BOTS_VERIFY_SETTINGS_GET: &str = "bots.verify.settings.get";
     pub const BOTS_VERIFY_SETTINGS_REQUEST: &str = "bots.verify.settings.request";
     pub const BOTS_VERIFY_SETTINGS_APPLY: &str = "bots.verify.settings.apply";
+    pub const BOTS_REVIEW_RUN: &str = "bots.review.run";
+    pub const BOTS_REVIEW_SETTINGS_GET: &str = "bots.review.settings.get";
+    pub const BOTS_REVIEW_SETTINGS_REQUEST: &str = "bots.review.settings.request";
+    pub const BOTS_REVIEW_SETTINGS_APPLY: &str = "bots.review.settings.apply";
     pub const BOTS_POSTS: &str = "bots.posts";
     pub const BOTS_ISSUE_STATUS_GET: &str = "bots.issue_status.get";
     pub const BOTS_VERDICT_SEND_REQUEST: &str = "bots.verdict.send.request";

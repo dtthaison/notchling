@@ -9,3 +9,13 @@ bots-review-digest-title = { $count ->
 }
 # The line under that title: how many findings, by severity, and how many pull requests were too large. $findings, $high, $medium, $low and $large are counts.
 bots-review-digest-detail = { $findings } findings ({ $high } high, { $medium } medium, { $low } low). Not reviewed (too large or failed): { $large }.
+# Added after the detail line when the Reviewer posted reviews on GitHub and the newest one has a link: clicking the notice opens it. $count is how many reviews it posted.
+bots-review-digest-posted-open = { $count ->
+    [one] It posted 1 review on GitHub. Click to open it.
+   *[other] It posted { $count } reviews on GitHub. Click to open the newest.
+}
+# Added after the detail line when the Reviewer posted reviews on GitHub but has no link to them. $count is how many reviews it posted.
+bots-review-digest-posted = { $count ->
+    [one] It posted 1 review on GitHub.
+   *[other] It posted { $count } reviews on GitHub.
+}

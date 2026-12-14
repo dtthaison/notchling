@@ -106,6 +106,7 @@ pub fn recipes(
     replay: &OnceLock<ReplayBuilder>,
     reads: Arc<dyn GitHub>,
     review_poster: Arc<crate::bots_review_post::ReviewPoster>,
+    heads_slot: &OnceLock<Arc<ReviewHeads>>,
 ) -> Recipes {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -123,6 +124,8 @@ pub fn recipes(
     )
     .with_notices(Arc::new(InboxSetup::new(wired.inbox.clone())));
     heads.bind_after(review_poster);
+    let heads = Arc::new(heads);
+    let _ = heads_slot.set(heads.clone());
     let digest = ReviewDigest::new(Arc::new(InboxDigest::new(wired.inbox.clone())));
     let github: Arc<dyn GitHub> = reads;
     let session = Arc::new(ClaudePlanSession::new(
@@ -144,7 +147,7 @@ pub fn recipes(
         hook_command: hook_command(),
     });
     let recipes = Recipes::new()
-        .with(Arc::new(heads))
+        .with(heads)
         .with(Arc::new(digest))
         .with(Arc::new(PlanQueue::new(github.clone())))
         .with(Arc::new(plan));
@@ -624,6 +627,7 @@ pub fn wire(
     let replay_builder = OnceLock::new();
     let reads = app_reads(&store, wired, layout);
     let review_poster = review_poster(&store, wired, layout);
+    let heads_slot = OnceLock::new();
     let made = BotsLoop::for_daemon(
         layout,
         store.clone(),
@@ -641,6 +645,7 @@ pub fn wire(
             &replay_builder,
             reads.clone(),
             review_poster.clone(),
+            &heads_slot,
         ),
         plan_cards,
     );
@@ -663,6 +668,10 @@ pub fn wire(
         bots.dispatcher().bind_verifier(&verifier);
         bots.add_sweep(merge_cards.clone());
         bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
+        bots.add_sweep(crate::bots_review::poll::ReviewPoll::new(
+            store.clone(),
+            bots.dispatcher(),
+        ));
         bots.add_sweep(gate_sweep);
         bots.add_sweep(github_watch(&store, &verifier, wired, layout, reads));
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
@@ -709,6 +718,10 @@ pub fn wire(
     let keep = OutputsOps::new(group.clone(), outputs);
     let merge_ops = MergeOps::new(merge_cards, group.clone());
     let verify_ops = VerifyOps::new(verifier, group.clone());
+    let review_ops = crate::bots_review::ops::ReviewOps::new(group.clone());
+    if let Some(heads) = heads_slot.get() {
+        review_ops.bind_heads(heads.clone());
+    }
     verify_ops.bind_poster(poster.clone());
     let publish = publish.map(|publish| publish_ops(&store, &group, wired, publish));
     let cost = BotsCost::new(
@@ -778,6 +791,8 @@ pub fn wire(
     ops.with_group(merge_ops)
         .with_group(verify_ops.clone())
         .with_cited(verify_ops)
+        .with_group(review_ops.clone())
+        .with_cited(review_ops)
         .with_group(personal.clone())
         .with_cited(personal)
         .with_group(group.clone())

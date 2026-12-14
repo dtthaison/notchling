@@ -251,6 +251,20 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--dry-run]", "")
             .setup(Setup::SwitchOn("bots"))
             .parse_only("it needs a project with a GitHub repository"),
+        ex(GENERAL, "bot review <pr> --project <p> [--json] [--socket <path>]")
+            .sub("<pr>", "1")
+            .sub("<p>", "p")
+            .setup(Setup::SwitchOn("bots"))
+            .parse_only("it needs a project with a GitHub repository and an installed Reviewer"),
+        ex(GENERAL, "bot review settings --project <p> [--every <min>] [--post on|off] [--rules-file <path>] [--wait] [--dry-run] [--json] [--socket <path>]")
+            .sub("<p>", "p")
+            .sub("[--every <min>]", "--every 30")
+            .sub("[--post on|off]", "--post off")
+            .sub("[--rules-file <path>]", "")
+            .sub("[--wait]", "")
+            .sub("[--dry-run]", "")
+            .setup(Setup::SwitchOn("bots"))
+            .parse_only("it needs a project with a GitHub repository"),
         ex(GENERAL, "bot verdicts [--project <p>] [--limit <n>] [--json] [--socket <path>]")
             .sub("[--project <p>]", "")
             .sub("[--limit <n>]", "--limit 5"),

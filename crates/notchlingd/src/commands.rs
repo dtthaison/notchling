@@ -658,6 +658,8 @@ const VERDICT: &str =
 
 const VERIFY_SETTINGS: &str =
     "Posting more, reproducing elsewhere or trusting more reporters widens what the Verifier does: the user says yes on a card.";
+const REVIEW_SETTINGS: &str =
+    "Posting on GitHub, looking more often or reading another rules file widens what the Reviewer does: the user says yes on a card.";
 const VERIFY_POST: &str =
     "A Verifier comment speaks as the user's App on GitHub: the user words and sends it.";
 const BOT: &str = "The owner decides a bot's soul, memory and resume.";
@@ -731,6 +733,11 @@ pub const USER_ONLY: &[UserOnly] = &[
         "bots.verify.settings.apply",
         "Apply a wider Verifier settings change after a card's yes",
         VERIFY_SETTINGS,
+    ),
+    only(
+        "bots.review.settings.apply",
+        "Apply a wider Reviewer settings change after a card's yes",
+        REVIEW_SETTINGS,
     ),
     only(
         "bots.verdict.edit",

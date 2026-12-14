@@ -599,6 +599,8 @@ fn the_digest_item_carries_the_counts_and_no_rating_buttons() {
             too_large: 0,
         },
         at_ms: 0,
+        posted: 0,
+        review_url: None,
     };
     let item = digest_item(&digest);
     assert!(!item.id.starts_with(crate::bots_real::CARD_PREFIX));

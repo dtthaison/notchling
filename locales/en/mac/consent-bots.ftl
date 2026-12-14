@@ -127,6 +127,8 @@ consent-bots-media-remove = Delete this item from { $bot }: { $text }
 consent-bots-media-pin = Change what { $bot } keeps: { $text }
 # What a request does: an agent asks to change how the Verifier works in a project: whether it posts on GitHub, where it reproduces bugs, auto-queue, its daily caps and trusted reporters. $project is the project, $text lists each changed setting as name=value.
 consent-bots-verify-settings = Change the Verifier of { $project }: { $text }
+# What a request does: an agent asks to change how the Reviewer works in a project: whether it posts its reviews on GitHub, how often it looks for new pull request heads, and which file holds the project's rules. $project is the project, $text lists each changed setting as name=value.
+consent-bots-review-settings = Change the Reviewer of { $project }: { $text }
 # Inbox title of a request to forget a topic. $who is the agent asking.
 consent-bots-title-forget-about = { $who } asks your bot to forget a topic
 # Inbox title of a request to forget everything. $who is the agent asking.

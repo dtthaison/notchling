@@ -1,0 +1,78 @@
+use super::{opaque, Dispatcher, Why};
+use crate::bots_recipe::Recipe;
+use notchling_engine::bots::{Level, RunStart};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NowRefusal {
+    Off,
+    NoBot,
+    Paused,
+    NoTrigger,
+    Busy,
+    Skipped(Why),
+}
+
+impl Dispatcher {
+    pub(crate) fn run_now(
+        self: &Arc<Self>,
+        bot: &str,
+        project: &str,
+        recipe: &str,
+        with: Option<Arc<dyn Recipe>>,
+    ) -> Result<String, NowRefusal> {
+        if !self.parts.switches.bots.is_on() {
+            return Err(NowRefusal::Off);
+        }
+        let generation = self.generation.load(Ordering::SeqCst);
+        let now = self.parts.clock.now_ms();
+        let store = &self.parts.store;
+        let skipped = |_| NowRefusal::Skipped(Why::Store);
+        let instance = store
+            .list_instances(Some(project), None)
+            .map_err(skipped)?
+            .into_iter()
+            .find(|i| i.bot == bot && i.level != Level::Off)
+            .ok_or(NowRefusal::NoBot)?;
+        if store.paused(bot, project).map_err(skipped)? {
+            return Err(NowRefusal::Paused);
+        }
+        let trigger = store
+            .list_triggers(bot, project)
+            .map_err(skipped)?
+            .into_iter()
+            .find(|t| t.recipe == recipe && t.on)
+            .ok_or(NowRefusal::NoTrigger)?;
+        let recipe = with
+            .or_else(|| self.parts.recipes.get(&trigger.recipe))
+            .ok_or(NowRefusal::NoTrigger)?;
+        if self.lock().holds.contains_key(&trigger.id) {
+            return Err(NowRefusal::Skipped(Why::Held));
+        }
+        if store.trigger_running(&trigger.id).map_err(skipped)? {
+            return Err(NowRefusal::Busy);
+        }
+        let item = recipe.item(&trigger);
+        let items: Vec<String> = item.iter().cloned().collect();
+        self.admit(&instance, &recipe.tool(), &items, now)
+            .map_err(NowRefusal::Skipped)?;
+        if !self.permitted(&instance, generation) {
+            return Err(NowRefusal::Off);
+        }
+        let id = format!("run-{}-now-{now}", opaque(&trigger.id));
+        let key = format!("now:{}:{now}", trigger.id);
+        let run = self.new_run(id, key, &trigger, item);
+        match store.start_run(&run).map_err(skipped)? {
+            RunStart::Existing(_) => Err(NowRefusal::Busy),
+            RunStart::Started(run) => {
+                let id = run.id.clone();
+                if self.launch(&instance, &trigger, recipe, run, items, (now, generation)) {
+                    Ok(id)
+                } else {
+                    Err(NowRefusal::Skipped(Why::Lease))
+                }
+            }
+        }
+    }
+}
