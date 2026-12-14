@@ -718,7 +718,6 @@ pub fn wire(
     if let Some(checks) = reach_checks {
         let _ = crate::bots_reach::MEMBER_GATE.set(Arc::new(crate::bots_reach::ClusterGate {
             checks: checks.clone(),
-            store: store.clone(),
             switch: wired.switches.bots.clone(),
         }));
         personal.bind_reach(Arc::new(crate::bots_reach::ClusterReach::new(

@@ -562,33 +562,13 @@ fn a_member_job_that_panics_reports_a_failure() {
 }
 
 #[test]
-fn a_member_checks_its_switch_mark_and_organization_itself() {
+fn a_member_checks_its_switch_and_organization_itself_but_not_marks() {
     let status = json!({"me": "m1", "members": [{"id": "m1"}, {"id": "mac"}]});
-    let mark = |node: &str, kind| Mark {
-        node: node.into(),
-        kind,
-        at_once: 1,
-    };
-    let model = [mark("m1", MarkKind::Model)];
-    assert_eq!(
-        member_allows(false, &status, &model, "mac"),
-        Err("bots_off")
-    );
-    assert_eq!(
-        member_allows(true, &status, &model, "far"),
-        Err("not_member")
-    );
+    assert_eq!(member_allows(false, &status, "mac"), Err("bots_off"));
+    assert_eq!(member_allows(true, &status, "far"), Err("not_member"));
     let elsewhere = json!({"me": "m1", "members": [{"id": "mac"}]});
-    assert_eq!(
-        member_allows(true, &elsewhere, &model, "mac"),
-        Err("not_member")
-    );
-    let checks = [mark("m1", MarkKind::Checks), mark("mac", MarkKind::Model)];
-    assert_eq!(
-        member_allows(true, &status, &checks, "mac"),
-        Err("not_marked")
-    );
-    assert_eq!(member_allows(true, &status, &model, "mac"), Ok(()));
+    assert_eq!(member_allows(true, &elsewhere, "mac"), Err("not_member"));
+    assert_eq!(member_allows(true, &status, "mac"), Ok(()));
     let d = dir();
     let fleet = link(&d.0, maker());
     let e = fleet

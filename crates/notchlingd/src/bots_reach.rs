@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use notchling_engine::bots::marks::{Mark, MarkKind};
+use notchling_engine::bots::marks::MarkKind;
 use notchling_engine::bots::personal::brain::Choice;
 use notchling_engine::bots::personal::media::store::{MediaStore, Put};
 use notchling_engine::bots::personal::media::{from_base64, to_base64, MediaError, Origin, Trust};
@@ -74,12 +74,7 @@ pub(crate) trait MemberGate: Send + Sync {
     fn check(&self, organization: &str, caller: &str) -> Result<(), &'static str>;
 }
 
-pub(crate) fn member_allows(
-    on: bool,
-    status: &Value,
-    marks: &[Mark],
-    caller: &str,
-) -> Result<(), &'static str> {
+pub(crate) fn member_allows(on: bool, status: &Value, caller: &str) -> Result<(), &'static str> {
     if !on {
         return Err("bots_off");
     }
@@ -93,28 +88,19 @@ pub(crate) fn member_allows(
     if !ids.contains(&me) || !ids.contains(&caller) {
         return Err("not_member");
     }
-    if !marks
-        .iter()
-        .any(|m| m.node == me && m.kind == MarkKind::Model)
-    {
-        return Err("not_marked");
-    }
     Ok(())
 }
 
 pub(crate) struct ClusterGate {
     pub(crate) checks: Arc<NodeChecks>,
-    pub(crate) store: Arc<BotStore>,
     pub(crate) switch: Arc<SwitchFlag>,
 }
 
 impl MemberGate for ClusterGate {
     fn check(&self, organization: &str, caller: &str) -> Result<(), &'static str> {
-        let marks = self.store.marks(organization).map_err(|_| "no_store")?;
         member_allows(
             self.switch.is_on(),
             &self.checks.status(organization),
-            &marks,
             caller,
         )
     }
