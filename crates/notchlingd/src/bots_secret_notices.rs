@@ -12,7 +12,7 @@ pub const NOTICE_MS: i64 = 7 * DAY_MS;
 
 pub type NoticeSink = Arc<dyn Fn(Item) + Send + Sync>;
 
-fn notice(id: String, title: String, detail: String, now: i64) -> Item {
+pub(crate) fn notice(id: String, title: String, detail: String, now: i64) -> Item {
     Item {
         id,
         kind: Kind::Notice,
@@ -102,7 +102,11 @@ impl Broker {
         let ending = book.ending_soon(now, ENDING_WITHIN_MS);
         for rule in &ending {
             if let Some(until) = rule.until_ms {
-                sink(ending_item(&rule.id, &rule.bot, &rule.entry, until, now));
+                let mut item = ending_item(&rule.id, &rule.bot, &rule.entry, until, now);
+                if rule.connector == notchling_engine::bots::channels::telegram::ID {
+                    item.detail = t::bots::secrets_channel_ending_detail(&rule.bot, &rule.entry);
+                }
+                sink(item);
             }
         }
         ending.len()

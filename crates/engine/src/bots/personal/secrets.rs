@@ -54,6 +54,8 @@ pub struct UseRule {
     pub uses: Vec<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tainted_run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telegram: Option<crate::bots::channels::telegram::Pairing>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,6 +296,7 @@ impl SecretBook {
             last_use_ms: None,
             uses: Vec::new(),
             tainted_run: None,
+            telegram: None,
         };
         self.pending.remove(pos);
         self.rules.retain(|r| {

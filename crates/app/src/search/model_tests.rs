@@ -236,7 +236,7 @@ fn arrows_return_and_escape_do_what_the_swift_panel_does() {
     assert_eq!(m.selected, 0);
     assert_eq!(
         m.press(&Press::plain("enter", Some("\r"))),
-        Outcome::Open(m.items()[0].clone())
+        Outcome::Open(Box::new(m.items()[0].clone()))
     );
     m.query = "bri".into();
     assert_eq!(m.press(&Press::plain("escape", None)), Outcome::Cleared);
@@ -324,7 +324,7 @@ fn vault_entries_come_between_pages_and_sessions_and_return_edits_one() {
     assert_eq!(m.hints()[0], ("↩", "Edit"));
     assert_eq!(
         m.press(&Press::plain("enter", None)),
-        Outcome::Open(Item::Secret(token))
+        Outcome::Open(Box::new(Item::Secret(token)))
     );
     assert_eq!(
         m.press(&Press::command("c")),

@@ -215,6 +215,8 @@ fn old_entries_decode_without_how_to_and_expires() {
 fn asking_first_is_said() {
     let e = VaultEntry {
         ask: Some(true),
+        allow_rev: None,
+        allow_until: None,
         ..token("gh", "GH_TOKEN")
     };
     assert!(describe(&e, 0).ends_with("\n    The user approves each use."));

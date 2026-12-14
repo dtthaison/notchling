@@ -301,10 +301,15 @@ fn rig_for_claude(session: &str) -> Rig {
 fn answer_text(rig: &Rig) -> String {
     let got = rig
         .uses
-        .use_secrets(&caller(700), &json!({"names": ["one"]}))
+        .use_secrets(
+            &caller(700),
+            &json!({"names": ["one"], "folder": std::env::temp_dir(), "argv": ["printenv"]}),
+        )
         .expect("path")
         .expect("answered");
-    let env = got["env"].as_object().expect("env");
-    assert!(env["V"] == "NL-MARKER-1", "the value reaches the caller");
+    assert!(
+        super::has(&got, "V", "NL-MARKER-1"),
+        "the value reaches the command, not the caller"
+    );
     format!("{:?} {:?}", rig.masks, rig.marks.list())
 }

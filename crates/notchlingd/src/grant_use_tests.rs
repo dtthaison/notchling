@@ -281,7 +281,27 @@ pub(crate) fn put(rig: &Rig, job: &str, name: &str, var: &str, value: &str) {
 }
 
 fn use_args(names: &[&str]) -> Value {
-    json!({"names": names, "folder": "/work", "command": "make"})
+    json!({"names": names, "folder": std::env::temp_dir(), "argv": ["printenv"]})
+}
+
+pub(crate) fn printed(out: &Value) -> String {
+    assert!(out.get("env").is_none() && out.get("hide").is_none());
+    let ran = notchling_engine::vault::exec::Ran::from_json(out).expect("a command result");
+    String::from_utf8_lossy(&ran.stdout).into_owned()
+}
+
+pub(crate) fn has(out: &Value, var: &str, value: &str) -> bool {
+    let text = printed(out);
+    !out.to_string().contains(value)
+        && text
+            .lines()
+            .any(|l| l.starts_with(&format!("{var}=[secret:")))
+}
+
+pub(crate) fn lacks(out: &Value, var: &str) -> bool {
+    !printed(out)
+        .lines()
+        .any(|l| l.starts_with(&format!("{var}=")))
 }
 
 fn answer(rig: &Rig, pid: u32, names: &[&str]) -> Result<Value, ApiError> {
@@ -298,13 +318,11 @@ fn use_answers_from_the_jobs_grants() {
     put(&rig, JOB, "api-key", "API_TOKEN", "NL-MARKER-1");
     let out = answer(&rig, 700, &["API-KEY"]).expect("answered");
     assert!(
-        out["env"]["API_TOKEN"] == "NL-MARKER-1",
+        has(&out, "API_TOKEN", "NL-MARKER-1"),
         "the variable has its value"
     );
-    let hidden = out["hide"].as_object().expect("hide map");
-    assert!(hidden.contains_key("NL-MARKER-1"), "the value is hidden");
     assert!(
-        hidden.values().all(|m| m == "[secret:api-key]"),
+        printed(&out).contains("API_TOKEN=[secret:api-key]"),
         "the mask names the secret"
     );
     assert!(rig.fake.asked.lock().unwrap().is_empty(), "nothing asked");
@@ -340,8 +358,8 @@ fn caller_in_another_job_gets_only_its_own() {
     put(&rig, JOB, "api-key", "API_TOKEN", "NL-MARKER-1");
     put(&rig, OTHER_JOB, "other-key", "OTHER_TOKEN", "NL-MARKER-2");
     let out = answer(&rig, 900, &["other-key"]).expect("its own");
-    assert!(out["env"].get("API_TOKEN").is_none(), "not the other job's");
-    assert!(out["env"]["OTHER_TOKEN"] == "NL-MARKER-2", "its own value");
+    assert!(lacks(&out, "API_TOKEN"), "not the other job's");
+    assert!(has(&out, "OTHER_TOKEN", "NL-MARKER-2"), "its own value");
     let err = answer(&rig, 900, &["api-key"]).expect_err("not its grant");
     assert!(
         !err.message.contains("NL-MARKER"),
@@ -370,14 +388,14 @@ fn missing_name_requests_from_home_once() {
             .expect("stored");
     }));
     let out = answer(&rig, 700, &["held", "fresh"]).expect("answered");
-    assert!(out["env"]["HELD"] == "NL-MARKER-1", "the held name");
-    assert!(out["env"]["FRESH"] == "NL-MARKER-2", "the requested name");
+    assert!(has(&out, "HELD", "NL-MARKER-1"), "the held name");
+    assert!(has(&out, "FRESH", "NL-MARKER-2"), "the requested name");
     let asked = rig.fake.asked.lock().unwrap();
     assert_eq!(asked.len(), 1, "one request");
     assert_eq!(asked[0].0, id("vault"));
     assert_eq!(asked[0].1["names"], json!(["fresh"]));
     assert_eq!(asked[0].1["job"], JOB);
-    assert_eq!(asked[0].1["folder"], "/work");
+    assert_eq!(asked[0].1["folder"], json!(std::env::temp_dir()));
 }
 
 #[cfg(unix)]
@@ -467,3 +485,45 @@ mod deliver;
 mod fixes;
 #[path = "grant_worker_tests.rs"]
 mod worker;
+
+#[cfg(unix)]
+#[test]
+fn a_revoked_grant_stops_the_running_command() {
+    let rig = rig();
+    rig.roots.set(JOB, 500);
+    put(&rig, JOB, "api-key", "API_TOKEN", "NL-MARKER-1");
+    let uses = rig.uses.clone();
+    let started = std::time::Instant::now();
+    let user = std::thread::spawn(move || {
+        let args =
+            json!({"names": ["api-key"], "folder": std::env::temp_dir(), "argv": ["sleep 30"]});
+        uses.use_secrets(&caller(700), &args)
+            .expect("the worker path answers")
+    });
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    rig.store.remove_job(JOB).expect("revoked");
+    let out = user.join().unwrap().expect("ran");
+    let ran = notchling_engine::vault::exec::Ran::from_json(&out).expect("a command result");
+    assert_eq!(ran.exit, notchling_engine::vault::exec::STOPPED_RUN);
+    assert!(started.elapsed() < std::time::Duration::from_secs(15));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_grant_revoked_while_a_short_command_runs_reports_a_stop() {
+    let rig = rig();
+    rig.roots.set(JOB, 500);
+    put(&rig, JOB, "api-key", "API_TOKEN", "NL-MARKER-1");
+    let uses = rig.uses.clone();
+    let user = std::thread::spawn(move || {
+        let args = json!({"names": ["api-key"], "folder": std::env::temp_dir(), "argv": ["sleep 0.3; echo ran"]});
+        uses.use_secrets(&caller(700), &args)
+            .expect("the worker path answers")
+    });
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    rig.store.remove_job(JOB).expect("revoked");
+    let out = user.join().unwrap().expect("ran");
+    let ran = notchling_engine::vault::exec::Ran::from_json(&out).expect("a command result");
+    assert_eq!(ran.exit, notchling_engine::vault::exec::STOPPED_RUN);
+    assert!(ran.stdout.is_empty());
+}

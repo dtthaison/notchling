@@ -130,7 +130,7 @@ fn the_approval_for_a_machine_names_the_machine_and_no_agent_or_folder() {
         .call(
             &app(),
             ops::VAULT_APPROVAL_ANSWER,
-            &json!({"id": id, "decision": "once"}),
+            &json!({"id": id, "decision": "once", "digest": event["digest"]}),
         )
         .unwrap();
     assert_eq!(user.join().unwrap().unwrap()["secret"], PASSWORD);

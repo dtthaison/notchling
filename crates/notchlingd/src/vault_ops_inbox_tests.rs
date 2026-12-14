@@ -90,15 +90,14 @@ fn approval_raises_item_and_inbox_answer_decides() {
     let id = approval_item_id(&event);
     let item = r.item(&id);
     assert_eq!(item["kind"], "secret_approval");
-    assert_eq!(item["title"], "Allow gh for curl \"$GH_URL\"");
-    assert_eq!(item["detail"], "/w/app");
+    assert_eq!(item["title"], "Allow gh for echo \"$GH_URL\"");
+    assert_eq!(item["detail"], json!(std::env::temp_dir()));
     assert_eq!(item["state"], "open");
     assert_eq!(item["open"], json!({"vault_approval": event["id"]}));
     assert_eq!(
         item["actions"],
         json!([
             {"id": "allow_once", "label": "Allow Once", "primary": true},
-            {"id": "allow_always", "label": "Always Allow", "primary": false},
             {"id": "deny", "label": "Deny", "primary": false},
         ])
     );
@@ -107,7 +106,7 @@ fn approval_raises_item_and_inbox_answer_decides() {
     let got = r.answer(&id, "allow_once");
     assert_eq!(got["answered"], true);
     let reply = user.join().unwrap().unwrap();
-    assert_eq!(reply["env"]["GH_TOKEN"], "fake-token-value-0001");
+    assert!(reply.get("exit").is_some() && !reply.to_string().contains("fake-token-value-0001"));
     let item = r.item(&id);
     assert_eq!(item["state"], "answered");
     assert_eq!(item["answer"], "allow_once");
@@ -132,10 +131,24 @@ fn inbox_deny_and_always_decide_the_use() {
 
     let (user, event) = pending_use(&r.s);
     let id = approval_item_id(&event);
-    r.answer(&id, "allow_always");
-    user.join().unwrap().unwrap();
-    assert_eq!(r.item(&id)["answer"], "allow_always");
-    assert_eq!(r.s.ops.store.entry("gh").unwrap().unwrap().ask, Some(false));
+    let refused = r.inbox.call(
+        &app(),
+        ops::INBOX_ANSWER,
+        &json!({"id": id, "action": "allow_always"}),
+    );
+    assert!(
+        refused.is_err(),
+        "the Inbox and the phone never grant Always Allow"
+    );
+    r.s.ops
+        .call(
+            &app(),
+            ops::VAULT_APPROVAL_ANSWER,
+            &json!({"id": event["id"], "decision": "deny"}),
+        )
+        .unwrap();
+    assert!(user.join().unwrap().is_err());
+    assert_eq!(r.s.ops.store.entry("gh").unwrap().unwrap().ask, Some(true));
 }
 
 #[test]
@@ -159,7 +172,7 @@ fn window_answer_resolves_item() {
             .call(
                 &app(),
                 ops::VAULT_APPROVAL_ANSWER,
-                &json!({"id": event["id"], "decision": decision}),
+                &json!({"id": event["id"], "decision": decision, "for": "8h", "digest": event["digest"]}),
             )
             .unwrap();
         let _ = user.join().unwrap();
@@ -196,7 +209,11 @@ fn no_follower_refuses_a_use_at_once_but_a_request_is_saved() {
     seed(&r.s, true);
     let e =
         r.s.ops
-            .call(&agent(), ops::VAULT_USE, &json!({"names": ["gh"]}))
+            .call(
+                &agent(),
+                ops::VAULT_USE,
+                &json!({"names": ["gh"], "folder": std::env::temp_dir(), "argv": ["true"]}),
+            )
             .unwrap_err();
     assert_eq!(e.code, ErrorCode::NeedsApproval);
     assert!(r.list().is_empty());
@@ -317,7 +334,7 @@ fn an_op_thread_that_unwinds_after_the_raise_withdraws_its_item() {
     .join();
     let ops = r.s.ops.clone();
     let user = std::thread::spawn(move || {
-        let args = json!({"names": ["gh"], "folder": "/w/app", "command": "curl"});
+        let args = json!({"names": ["gh"], "folder": std::env::temp_dir(), "command": "curl", "argv": ["curl"]});
         ops.call(&agent(), ops::VAULT_USE, &args)
     });
     assert!(user.join().is_err());
@@ -459,7 +476,7 @@ fn a_clock_past_expiry_never_expires_a_wait_still_open() {
         .call(
             &app(),
             ops::VAULT_APPROVAL_ANSWER,
-            &json!({"id": event["id"], "decision": "once"}),
+            &json!({"id": event["id"], "decision": "once", "digest": event["digest"]}),
         )
         .unwrap();
     assert!(user.join().unwrap().is_ok());

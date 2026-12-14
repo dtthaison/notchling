@@ -24,6 +24,7 @@ const COMMAND_COLUMNS: usize = 62;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prompt {
     pub id: String,
+    pub digest: String,
     pub title: String,
     pub folder: String,
     pub claimed_folder: Option<String>,
@@ -42,6 +43,7 @@ impl Prompt {
         if let Some(machine) = &a.machine {
             return Prompt {
                 id: a.id.clone(),
+                digest: a.digest.clone(),
                 title: t::cluster::vault_approve_title(&names, machine),
                 folder: String::new(),
                 claimed_folder: None,
@@ -49,9 +51,7 @@ impl Prompt {
                 command: String::new(),
                 command_size: None,
                 explanation: t::cluster::vault_approve_note(),
-                always_tip: format!(
-                    "Stop asking for {names}; you can turn it back on in the vault"
-                ),
+                always_tip: t::vault::always_tip(&names),
                 warning: None,
                 unchecked: None,
             };
@@ -69,6 +69,7 @@ impl Prompt {
         let mismatch = matches == Some(false);
         Prompt {
             id: a.id.clone(),
+            digest: a.digest.clone(),
             title: format!("Allow an agent to use {names}?"),
             folder: real.clone().unwrap_or_else(|| claimed.clone()),
             claimed_folder: (mismatch || real.as_deref().is_some_and(|r| r != claimed))
@@ -77,7 +78,7 @@ impl Prompt {
             command: visible(&a.command),
             command_size: command_size(&a.command),
             explanation: EXPLANATION,
-            always_tip: format!("Stop asking for {names}; you can turn it back on in the vault"),
+            always_tip: t::vault::always_tip(&names),
             warning: mismatch.then_some(FOLDER_WARNING),
             unchecked: matches.is_none().then_some(FOLDER_UNCHECKED),
         }

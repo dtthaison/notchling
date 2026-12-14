@@ -310,7 +310,7 @@ impl SearchPanelView {
         };
         match self.model.press(&press) {
             Outcome::Moved => self.scroll_to_selected(),
-            Outcome::Open(item) => self.open(item, window, cx),
+            Outcome::Open(item) => self.open(*item, window, cx),
             Outcome::Hide { returning } => {
                 if !self.fixed {
                     panel::close(cx, window, returning);

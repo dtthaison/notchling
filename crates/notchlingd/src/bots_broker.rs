@@ -1,3 +1,4 @@
+use notchling_engine::bots::channels::telegram;
 use notchling_engine::bots::personal::connectors::{self, Connector};
 use notchling_engine::bots::personal::masks::MaskSet;
 use notchling_engine::bots::personal::secrets::{
@@ -25,6 +26,9 @@ pub trait SecretSource: Send + Sync {
     fn names(&self) -> Vec<String> {
         Vec::new()
     }
+    fn available(&self) -> bool {
+        true
+    }
     fn exists(&self, entry: &str) -> bool {
         self.value(entry).map(wipe_string).is_some()
     }
@@ -40,6 +44,10 @@ pub trait SecretSource: Send + Sync {
 pub struct VaultSource(pub Arc<crate::vault_ops::VaultOps>);
 
 impl SecretSource for VaultSource {
+    fn available(&self) -> bool {
+        self.0.is_on()
+    }
+
     fn value(&self, entry: &str) -> Option<String> {
         if !self.0.is_on() {
             return None;
@@ -93,6 +101,13 @@ pub struct PinnedLauncher;
 
 impl Launcher for PinnedLauncher {
     fn launch(&self, connector: &Connector) -> Launch {
+        if connector.id == telegram::ID {
+            return Launch {
+                program: crate::bots_personal_wire::own_exe().unwrap_or_default(),
+                args: vec![telegram::CHILD.into()],
+                path: String::new(),
+            };
+        }
         Launch {
             program: PathBuf::from(connector.program),
             args: connector.argv(),
@@ -740,3 +755,6 @@ pub fn contains_vault_ref(value: &Value) -> bool {
 #[cfg(all(test, unix))]
 #[path = "bots_broker_tests.rs"]
 pub(crate) mod tests;
+
+#[path = "bots_telegram.rs"]
+pub mod channel;

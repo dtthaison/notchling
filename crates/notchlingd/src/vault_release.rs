@@ -4,6 +4,7 @@ use notchling_engine::cluster::grant_files::GrantValue;
 use notchling_engine::cluster::grants::encode_env;
 use notchling_engine::vault::VaultValue;
 use notchling_events::kinds::choices::Answerer;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug)]
 pub struct ReleaseFor {
@@ -14,6 +15,13 @@ pub struct ReleaseFor {
 }
 
 pub const DENIED: &str = "denied";
+
+pub(super) fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
 
 pub fn was_denied(error: &ApiError) -> bool {
     error
@@ -33,8 +41,16 @@ pub(super) enum Who<'a> {
     Host,
 }
 
+pub struct PendingGrant {
+    span: AllowFor,
+    machine: Option<String>,
+    asking: Vec<VaultEntry>,
+}
+
+#[derive(Default)]
 pub struct Released {
     pub values: Vec<(VaultEntry, GrantValue)>,
+    pub grant: std::sync::Mutex<Option<PendingGrant>>,
     pub asked: bool,
     pub by: Option<Answerer>,
     pub device: Option<String>,
@@ -68,11 +84,13 @@ impl VaultOps {
         }
         trail.names = picked.iter().map(|e| e.name.clone()).collect();
         let fail = |e: ApiError| (e, SecretResult::Failed);
-        let asking: Vec<VaultEntry> = if matches!(who, Who::Host) {
-            Vec::new()
-        } else {
-            picked.iter().filter(|e| e.asks()).cloned().collect()
-        };
+        let now = now_secs();
+        let asking: Vec<VaultEntry> = picked
+            .iter()
+            .filter(|e| self.asks_for(who, e, now))
+            .cloned()
+            .collect();
+        let mut grant = None;
         if !asking.is_empty() {
             let asked = self
                 .approve(who, &asking, command, folder)
@@ -85,63 +103,112 @@ impl VaultOps {
                 return Err((self.switch.refusal(), SecretResult::Cancelled));
             }
             match asked.decision {
-                Decision::Deny => {
-                    let why = match asked.state {
-                        State::Answered => SecretResult::Denied,
-                        State::Expired => SecretResult::Expired,
-                        _ => SecretResult::Cancelled,
-                    };
-                    let said = match asked.note.as_deref() {
-                        Some(note) => {
-                            format!("The user didn't allow it and asked for a change: {note}")
-                        }
-                        None => "The user didn't allow it.".to_string(),
-                    };
-                    let mut error = said_no(&said).with_reason(match why {
-                        SecretResult::Denied => "denied",
-                        SecretResult::Expired => "expired",
-                        _ => "cancelled",
-                    });
-                    if why == SecretResult::Denied {
-                        error = error.with_field(DENIED, json!(true));
-                    }
-                    return Err((error, why));
-                }
+                Decision::Deny => return Err(refused(&asked)),
                 Decision::Once => {}
-                Decision::Always => {
-                    let ids: BTreeSet<String> = asking.iter().map(VaultEntry::id).collect();
-                    self.store
-                        .stop_asking(&ids)
-                        .map_err(|e| fail(failed(e.to_string())))?;
-                    let names: Vec<&str> = asking.iter().map(|e| e.name.as_str()).collect();
-                    self.publish_changed(&names, false);
-                    for name in &names {
-                        self.note_entry(name, EntryAction::AskFirstOff);
-                    }
-                }
+                Decision::Always(span) => grant = Some(span),
             }
+        }
+        let gone = || (caller_gone(), SecretResult::Cancelled);
+        if !notchling_local_api::caller_still_there() {
+            return Err(gone());
         }
         if let Err(why) = still() {
             let e = ApiError::new(ErrorCode::Forbidden, why);
             return Err((e, SecretResult::Cancelled));
         }
+        let shown: BTreeMap<String, String> =
+            picked.iter().map(|e| (e.id(), e.revision())).collect();
+        let approved: BTreeSet<String> = asking.iter().map(VaultEntry::id).collect();
+        let ids: Vec<String> = picked.iter().map(VaultEntry::id).collect();
+        let at = now_secs();
+        let same = |e: &VaultEntry| {
+            shown.get(&e.id()) == Some(&e.revision())
+                && (approved.contains(&e.id()) || !self.asks_for(who, e, at))
+        };
+        let Some(read) = self
+            .store
+            .values_if(&ids, &same)
+            .map_err(|e| fail(failed(e.to_string())))?
+        else {
+            return Err((drifted(), SecretResult::Cancelled));
+        };
         let mut pairs = Vec::new();
-        for entry in picked {
-            match self.store.value(&entry) {
-                Ok(Some(value)) => pairs.push((entry, value)),
-                Ok(None) => {
+        for (entry, value) in read {
+            match value {
+                Some(value) => pairs.push((entry, value)),
+                None => {
                     return Err(fail(failed(format!(
                         "{} has no value saved. Ask the user to update it with secret-request {}.",
                         entry.name, entry.name
                     ))))
                 }
-                Err(e) => return Err(fail(failed(e.to_string()))),
             }
         }
         if !self.switch.is_on() {
             return Err((self.switch.refusal(), SecretResult::Cancelled));
         }
+        if !notchling_local_api::caller_still_there() {
+            return Err(gone());
+        }
+        if let Err(why) = still() {
+            let e = ApiError::new(ErrorCode::Forbidden, why);
+            return Err((e, SecretResult::Cancelled));
+        }
+        trail.grant = grant.map(|span| PendingGrant {
+            span,
+            machine: match who {
+                Who::Machine(machine) => Some(machine.to_lowercase()),
+                Who::Caller(_) | Who::Grant(_) | Who::Host => None,
+            },
+            asking,
+        });
         Ok(pairs)
+    }
+
+    fn asks_for(&self, who: &Who<'_>, entry: &VaultEntry, now: i64) -> bool {
+        match who {
+            Who::Host => false,
+            Who::Machine(machine) => entry.asks() && !self.admin_allowed(entry, machine, now),
+            Who::Caller(_) | Who::Grant(_) => entry.asks_at(now),
+        }
+    }
+
+    fn admin_allowed(&self, entry: &VaultEntry, machine: &str, now: i64) -> bool {
+        self.admin_grants()
+            .get(&(entry.id(), machine.to_lowercase()))
+            .is_some_and(|(until, revision)| *until > now && *revision == entry.revision())
+    }
+
+    pub(super) fn keep_grant(&self, grant: Option<PendingGrant>) {
+        let Some(grant) = grant else {
+            return;
+        };
+        let until = now_secs().saturating_add(grant.span.secs());
+        if let Some(machine) = &grant.machine {
+            let mut grants = self.admin_grants();
+            for entry in &grant.asking {
+                grants.insert((entry.id(), machine.clone()), (until, entry.revision()));
+            }
+            return;
+        }
+        let shown: BTreeMap<String, String> = grant
+            .asking
+            .iter()
+            .map(|e| (e.id(), e.revision()))
+            .collect();
+        if self.store.allow_until(&shown, until).ok() != Some(true) {
+            return;
+        }
+        let names: Vec<&str> = grant.asking.iter().map(|e| e.name.as_str()).collect();
+        self.publish_changed(&names, false);
+        for name in &names {
+            self.note_entry(name, EntryAction::AskFirstOff);
+        }
+    }
+
+    pub(super) fn forget_admin_grants(&self, name: &str) {
+        let id = name.to_lowercase();
+        self.admin_grants().retain(|(entry, _), _| *entry != id);
     }
 
     pub fn release(
@@ -171,6 +238,7 @@ impl VaultOps {
                 }
                 Ok(Released {
                     values,
+                    grant: std::sync::Mutex::new(trail.grant.take()),
                     asked: trail.approval == Approval::Asked,
                     by: trail.by,
                     device: trail.device,
@@ -256,6 +324,7 @@ impl VaultOps {
                     if record && !self.note_used(&trail, SecretResult::Given, true) {
                         return Err(failed("The use could not be recorded.".to_string()));
                     }
+                    self.keep_grant(trail.grant.take());
                     Ok(zeroize::Zeroizing::new(std::mem::take(&mut value.secret)))
                 }
                 None => Err(failed("The key has no value saved.".to_string())),
@@ -314,8 +383,46 @@ impl VaultOps {
         trail.by = released.by.or(Some(Answerer::NoOne));
         trail.device = released.device.clone();
         trail.waited_ms = released.waited_ms;
-        self.note_used(&trail, SecretResult::Given, true)
+        if !self.note_used(&trail, SecretResult::Given, true) {
+            return false;
+        }
+        let grant = released
+            .grant
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        self.keep_grant(grant);
+        true
     }
+}
+
+fn refused(asked: &super::asks::Asked) -> (ApiError, SecretResult) {
+    let why = match asked.state {
+        State::Answered => SecretResult::Denied,
+        State::Expired => SecretResult::Expired,
+        _ => SecretResult::Cancelled,
+    };
+    let said = match asked.note.as_deref() {
+        Some(note) => format!("The user didn't allow it and asked for a change: {note}"),
+        None => "The user didn't allow it.".to_string(),
+    };
+    let mut error = said_no(&said).with_reason(match why {
+        SecretResult::Denied => "denied",
+        SecretResult::Expired => "expired",
+        _ => "cancelled",
+    });
+    if why == SecretResult::Denied {
+        error = error.with_field(DENIED, json!(true));
+    }
+    (error, why)
+}
+
+fn caller_gone() -> ApiError {
+    ApiError::new(
+        ErrorCode::Forbidden,
+        "The caller left before the secret was used, so nothing ran.",
+    )
+    .with_reason("caller_gone")
 }
 
 fn missing(who: &Who<'_>, name: &str, all: &[VaultEntry]) -> ApiError {

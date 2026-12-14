@@ -60,14 +60,14 @@ impl Secrets for VaultSecrets {
             .entry(entry)
             .map_err(|e| failed(e.to_string()))?
             .ok_or_else(|| bad(format!("{entry} isn't in the Vault.")))?;
-        let reply = self.0.call(
-            caller,
-            ops::VAULT_USE,
-            &json!({"names": [entry], "folder": folder, "command": command}),
-        )?;
-        reply["env"][&item.secret_var]
-            .as_str()
-            .map(str::to_string)
+        let pairs = self
+            .0
+            .release_inside(caller, &[entry.to_string()], (folder, command))?;
+        pairs
+            .into_iter()
+            .find(|(e, _)| e.id() == item.id())
+            .map(|(_, value)| value.secret.clone())
+            .filter(|s| !s.is_empty())
             .ok_or_else(|| failed(format!("{entry} has no value saved.")))
     }
 }

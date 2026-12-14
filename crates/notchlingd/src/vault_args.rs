@@ -6,7 +6,33 @@ use serde_json::Value;
 pub enum Decision {
     Deny,
     Once,
-    Always,
+    Always(AllowFor),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AllowFor {
+    Hours8,
+    Day1,
+    Days7,
+}
+
+impl AllowFor {
+    pub(crate) fn parse(text: &str) -> Option<AllowFor> {
+        match text {
+            "8h" => Some(AllowFor::Hours8),
+            "1d" => Some(AllowFor::Day1),
+            "7d" => Some(AllowFor::Days7),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn secs(self) -> i64 {
+        match self {
+            AllowFor::Hours8 => 8 * 3600,
+            AllowFor::Day1 => 24 * 3600,
+            AllowFor::Days7 => 7 * 24 * 3600,
+        }
+    }
 }
 
 impl Decision {
@@ -14,7 +40,6 @@ impl Decision {
         match text {
             "deny" => Some(Decision::Deny),
             "once" => Some(Decision::Once),
-            "always" => Some(Decision::Always),
             _ => None,
         }
     }
@@ -22,7 +47,7 @@ impl Decision {
         match self {
             Decision::Deny => "deny",
             Decision::Once => "once",
-            Decision::Always => "always",
+            Decision::Always(_) => "always",
         }
     }
 }
