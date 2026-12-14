@@ -9,6 +9,7 @@ fn sh(script: &str) -> TurnSpec {
         env: Vec::new(),
         own_group: false,
         stdin: None,
+        keep_fd: None,
     }
 }
 
@@ -127,6 +128,7 @@ fn a_program_that_is_not_there_is_a_spawn_error() {
         env: Vec::new(),
         own_group: false,
         stdin: None,
+        keep_fd: None,
     };
     assert!(RealSpawner.spawn(&spec).is_err());
     let mut spec = sh("true");

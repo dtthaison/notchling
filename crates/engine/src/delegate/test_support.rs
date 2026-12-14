@@ -88,6 +88,7 @@ pub fn rig(agy: AcpFake) -> Rig {
         agy: agy.clone() as Arc<dyn AcpSpawner>,
         agy_media_root: root.join("agy/brain"),
         agy_home: None,
+        agy_reading: None,
         outcome_seen: None,
         capture: Arc::new(|_, _| None),
         depth: 1,
@@ -134,6 +135,7 @@ impl ToolSpawner for ShScript {
                 .collect(),
             own_group: spec.own_group,
             stdin: spec.stdin.clone(),
+            keep_fd: spec.keep_fd,
         })
     }
 }

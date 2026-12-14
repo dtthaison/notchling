@@ -194,6 +194,7 @@ pub fn spec_with(
         env,
         own_group: true,
         stdin: Some(prompt_of(options)),
+        keep_fd: None,
     }
 }
 

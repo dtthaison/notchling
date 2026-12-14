@@ -132,21 +132,38 @@ pub struct Confirmation {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AccountError(String);
+pub struct AccountError {
+    message: String,
+    busy: bool,
+}
 
 impl AccountError {
     pub fn new(message: &str) -> AccountError {
-        AccountError(message.to_string())
+        AccountError {
+            message: message.to_string(),
+            busy: false,
+        }
+    }
+
+    pub fn busy(message: &str) -> AccountError {
+        AccountError {
+            message: message.to_string(),
+            busy: true,
+        }
     }
 
     pub fn message(&self) -> &str {
-        &self.0
+        &self.message
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.busy
     }
 }
 
 impl fmt::Display for AccountError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.message)
     }
 }
 

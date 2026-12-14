@@ -61,7 +61,7 @@ fn hit(account: &Value) -> Value {
 }
 
 #[test]
-fn the_agent_op_reports_a_fact_and_the_watcher_completes_it() {
+fn the_agent_op_names_a_private_seat_and_keeps_the_shared_login() {
     let (_tmp, flag, _, limits) = rig();
     assert_eq!(limits.spec(DELEGATE_QUOTA), Some(OpSpec::AGENT_ACTS));
     assert_eq!(limits.spec(DELEGATE_QUOTA_STATUS), Some(OpSpec::AGENT_READ));
@@ -94,15 +94,10 @@ fn the_agent_op_reports_a_fact_and_the_watcher_completes_it() {
     let report = limits
         .call(DELEGATE_QUOTA, &hit(&initial["account"]))
         .unwrap();
-    assert_eq!(report["progress"]["state"], "pending");
+    assert_eq!(report["progress"]["state"], "switched");
     assert_eq!(accounts.active_id().as_deref(), Some("first"));
-    assert_eq!(
-        limits
-            .call(DELEGATE_QUOTA, &hit(&initial["account"]))
-            .unwrap(),
-        report
-    );
     limits.tick_at(NOW);
+    assert_eq!(accounts.active_id().as_deref(), Some("first"));
     let status = limits
         .call(
             DELEGATE_QUOTA_STATUS,
@@ -273,4 +268,286 @@ fn the_login_listing_needs_the_callers_codex_home_and_says_off_and_reachable() {
         seen,
         vec![("first", true, false, true), ("second", false, true, false)]
     );
+}
+
+#[test]
+fn codex_hit_picks_again_after_no_room_without_an_idle_process_check() {
+    let (_tmp, flag, _, limits) = rig();
+    let accounts = Arc::new(Accounts(Mutex::new("first")));
+    limits.set_codex(accounts.clone(), Box::new(|| false));
+    flag.set(true);
+    limits
+        .call(
+            LIMITS_SET_MODE,
+            &json!({"provider":"codex","mode":"notifyAndSwitch"}),
+        )
+        .unwrap();
+    let report = |id: &str| {
+        limits
+            .call(
+                DELEGATE_QUOTA,
+                &json!({
+                    "tool":"codex", "account": id, "model":"gpt-6", "hit":{"label":"credits"}
+                }),
+            )
+            .unwrap()
+    };
+    let first = report("first");
+    assert_eq!(
+        first["progress"],
+        json!({"state":"switched","account":"second"})
+    );
+    let full = report("second");
+    assert_eq!(
+        full["progress"],
+        json!({"state":"noRoom","tried":["first","second"]})
+    );
+    let cleared = limits
+        .call(
+            DELEGATE_QUOTA,
+            &json!({
+                "tool":"codex", "account":"first", "model":"gpt-6", "cleared":true
+            }),
+        )
+        .unwrap();
+    assert_eq!(cleared["cleared"], true);
+    let later = report("second");
+    assert_ne!(later["id"], full["id"]);
+    assert_eq!(
+        later["progress"],
+        json!({"state":"switched","account":"first"})
+    );
+    assert_eq!(*accounts.0.lock().unwrap(), "first");
+}
+
+#[test]
+fn codex_home_requires_the_matching_scope_switch_and_locked_request() {
+    use crate::limits_sources::ProviderLimits;
+    use crate::providers_ops_tests::codex_login;
+    use notchling_engine::accounts::codex::store::delegate::{home, request};
+    use notchling_engine::accounts::codex::{CodexDeps, CodexPaths, CodexStore};
+    use notchling_engine::accounts::generic_password::FakeKeychain;
+    use notchling_engine::accounts::procs::{FakeApps, FakeProcs};
+    use notchling_engine::delegate::quota_switch::try_gate;
+    use notchling_engine::limits::mode::LimitMode;
+    use notchling_engine::providers::{AccountProvider, FakeHttp};
+    use std::fs;
+
+    let (tmp, flag, _, _) = rig();
+    flag.set(true);
+    let shared = tmp.path("codex");
+    fs::create_dir_all(&shared).unwrap();
+    let state = tmp.path("daemon/accounts");
+    let store = Arc::new(CodexStore::new(
+        CodexDeps {
+            keychain: Arc::new(FakeKeychain::new()),
+            http: Arc::new(FakeHttp::new()),
+            procs: Arc::new(FakeProcs::new().answer("/bin/ps -axo pid=,etime=,command=", "")),
+            apps: Arc::new(FakeApps::new()),
+            clock: Arc::new(|| NOW),
+        },
+        CodexPaths {
+            home: shared.clone(),
+            state_dir: state.clone(),
+            data_dir: tmp.root().to_owned(),
+        },
+    ));
+    let second = codex_login("fixture", "other", "workspace");
+    let first = codex_login("fixture", "active", "workspace");
+    for data in [&second, &first] {
+        fs::write(shared.join("auth.json"), data).unwrap();
+        store.sync(true);
+    }
+    let ops = QuotaOps::open(tmp.root().to_owned(), &shared);
+    ops.register(
+        Tool::Codex,
+        Arc::new(ProviderLimits::new(flag.clone(), store.clone())),
+    );
+    assert!(ops.codex_store.set(store).is_ok());
+    let config = LimitConfig::in_memory();
+    let scope = codex_scope(&shared);
+    let rows = ops.pool(Tool::Codex, &flag, &config, Some(&scope), NOW);
+    let account = &rows.iter().find(|r| !r.active).unwrap().id;
+    assert!(account.starts_with("acct-"));
+    let dir = home(&state, account).unwrap();
+    let call_as = |scope: &str, action: &str, nonce: &str| {
+        ops.call(
+            DELEGATE_QUOTA,
+            &json!({
+                "tool": "codex", "scope": scope, "account": account, "codexHome": action,
+                "nonce": nonce
+            }),
+            &flag,
+            &config,
+            NOW,
+        )
+        .unwrap()
+    };
+    let call = |scope: &str, action: &str| call_as(scope, action, "n1");
+    let denied = json!({"ok":false});
+    assert!(request(&dir, false, "n1"));
+    assert_eq!(call(&scope, "prepare"), denied);
+    config.set_mode(&CODEX, LimitMode::NotifyAndSwitch).unwrap();
+    assert_eq!(call(&scope, "prepare"), denied);
+    let _lock = try_gate(&dir, Tool::Codex, true).unwrap();
+    flag.set(false);
+    assert_eq!(call(&scope, "prepare"), denied);
+    flag.set(true);
+    assert_eq!(call("wrong", "prepare"), denied);
+    assert!(!dir.join("auth.json").exists());
+    assert_eq!(call(&scope, "prepare"), json!({"ok":true}));
+    assert!(fs::read(dir.join("auth.json")).unwrap() == second);
+    assert_eq!(call(&scope, "finish"), denied);
+    assert!(request(&dir, true, "late"));
+    assert_eq!(call_as(&scope, "finish", "late"), denied);
+    assert!(dir.join("auth.json").exists());
+    assert!(request(&dir, true, "n1"));
+    assert_eq!(call(&scope, "finish"), json!({"ok":true}));
+    assert!(!dir.join("delegate.run").exists());
+    assert!(
+        dir.join("auth.json").exists(),
+        "the run still holds the seat: the sweep removes the login later"
+    );
+    assert!(fs::read(shared.join("auth.json")).unwrap() == first);
+}
+
+#[test]
+fn move_updates_agy_without_waiting_for_the_shared_login() {
+    let (_tmp, flag, _, limits) = rig();
+    flag.set(true);
+    let accounts = Arc::new(Accounts(Mutex::new("first")));
+    limits.set_antigravity(accounts.clone(), Box::new(|| false));
+    limits
+        .call(
+            LIMITS_SET_MODE,
+            &json!({"provider":"antigravity","mode":"notifyAndSwitch"}),
+        )
+        .unwrap();
+    let reply = limits.call(DELEGATE_QUOTA, &hit(&json!("first"))).unwrap();
+    assert_eq!(
+        reply["progress"],
+        json!({"state":"switched","account":"second"})
+    );
+    limits.tick_at(NOW);
+    assert_eq!(accounts.active_id().as_deref(), Some("first"));
+}
+
+#[test]
+fn a_hit_that_cannot_move_still_says_the_limit_was_reached() {
+    let (_tmp, flag, room, limits) = rig();
+    flag.set(true);
+    let accounts = Arc::new(Accounts(Mutex::new("first")));
+    limits.set_antigravity(accounts, Box::new(|| false));
+    limits
+        .call(
+            LIMITS_SET_MODE,
+            &json!({"provider":"antigravity","mode":"notifyAndSwitch"}),
+        )
+        .unwrap();
+    let said = |at: f64| {
+        limits.tick_at(at);
+        room.named("limits.notice")
+            .iter()
+            .map(|n| n["text"].as_str().unwrap_or_default().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let moved = limits.call(DELEGATE_QUOTA, &hit(&json!("first"))).unwrap();
+    assert_eq!(
+        moved["progress"],
+        json!({"state":"switched","account":"second"})
+    );
+    assert!(said(NOW).is_empty());
+    let unmoved = limits
+        .call(
+            DELEGATE_QUOTA,
+            &json!({"tool":"agy","account":"first","model":"gemini-4-carbon","unmoved":true}),
+        )
+        .unwrap();
+    assert_eq!(unmoved["unmoved"], true);
+    let notices = said(NOW + 1.0);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("first@"), "{notices:?}");
+    assert_eq!(said(NOW + 2.0).len(), 1);
+    let full = limits.call(DELEGATE_QUOTA, &hit(&json!("second"))).unwrap();
+    assert_eq!(full["progress"]["state"], "noRoom");
+    let notices = said(NOW + 3.0);
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert!(notices[1].contains("second@"), "{notices:?}");
+}
+
+#[test]
+fn move_updates_both_tools_full_windows_until_the_reported_reset() {
+    let (_tmp, flag, _, limits) = rig();
+    flag.set(true);
+    for tool in [Tool::Codex, Tool::Agy] {
+        let accounts = Arc::new(Accounts(Mutex::new("first")));
+        let name = if tool == Tool::Codex {
+            limits.set_codex(accounts, Box::new(|| false));
+            "codex"
+        } else {
+            limits.set_antigravity(accounts, Box::new(|| false));
+            "antigravity"
+        };
+        limits
+            .call(
+                LIMITS_SET_MODE,
+                &json!({"provider":name,"mode":"notifyAndSwitch"}),
+            )
+            .unwrap();
+        let mut report = hit(&json!("first"));
+        report["tool"] = json!(tool.raw());
+        report["hit"]["label"] = json!("shared");
+        limits.call(DELEGATE_QUOTA, &report).unwrap();
+        let rows = limits.delegate_reports(tool, None);
+        let first = rows
+            .iter()
+            .find(|a| a.active)
+            .unwrap()
+            .report
+            .as_ref()
+            .unwrap();
+        assert!(first
+            .bars()
+            .any(|w| w.percent == 100.0 && w.resets_at == Some(NOW + 16860.0)));
+        assert!(rows
+            .iter()
+            .find(|a| !a.active)
+            .unwrap()
+            .report
+            .as_ref()
+            .unwrap()
+            .bars()
+            .all(|w| w.percent == 61.0));
+    }
+}
+
+#[test]
+fn move_updates_the_provider_usage_seen_by_accounts_and_the_notch() {
+    use crate::providers_ops_tests::{codex_login, Rig};
+    use notchling_engine::accounts::procs::{FakeApps, FakeProcs};
+    let p = Rig::new("move-usage", true, FakeProcs::new(), FakeApps::new());
+    let (_tmp, flag, _, limits) = rig();
+    flag.set(true);
+    let limits = Arc::new(limits);
+    limits.set_codex(Arc::new(Accounts(Mutex::new("first"))), Box::new(|| false));
+    p.ops.attach_limits(&limits);
+    std::fs::write(p.codex_auth(), codex_login("a@example.invalid", "u1", "w1")).unwrap();
+    p.http.ok(
+        200,
+        r#"{"rate_limit":{"primary_window":{"used_percent":42,"limit_window_seconds":18000}}}"#,
+    );
+    limits.record_hit(
+        Tool::Codex,
+        serde_json::from_value(hit(&json!("u1:w1"))).unwrap(),
+        NOW,
+    );
+    let r = p
+        .call(
+            notchling_local_api::ops::PROVIDERS_USAGE,
+            json!({"provider":"codex","refresh":true}),
+        )
+        .unwrap();
+    let window = &r["reports"]["u1:w1"]["groups"][0]["bars"][0];
+    assert_eq!(window["percent"], 100.0);
+    assert_eq!(window["resets_at"], NOW + 16860.0);
 }

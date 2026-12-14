@@ -232,3 +232,66 @@ fn limits_for_agy_show_every_account_of_the_callers_organization_with_its_pools(
         assert!(!text.contains(planted), "{planted} leaked in {text}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn limits_after_a_move_keep_the_full_login_full_until_reset_and_the_others_reading() {
+    let rig = rig_seen("agy-move", ProviderRegistry::new(), Some(10.0));
+    let docs: Vec<Value> = FOUR
+        .iter()
+        .map(|(id, _, _)| json!({"id": id, "email": format!("{id}@example.invalid")}))
+        .collect();
+    notchling_engine::store::put_doc(
+        &rig.data,
+        Kind::Antigravity.doc(),
+        &json!({ "accounts": docs }).to_string(),
+    )
+    .unwrap();
+    let orgs = Organizations::new(&rig.data).with_home(&rig.home);
+    for (id, _, _) in &FOUR[..4] {
+        orgs.set_organization(Kind::Antigravity, id, &rig.work)
+            .unwrap();
+    }
+    rig.ops
+        .limits
+        .set_antigravity(Arc::new(FourAgy), Box::new(|| true));
+    rig.ops
+        .limits
+        .call(
+            crate::limits_ops::LIMITS_SET_MODE,
+            &json!({"provider": "antigravity", "mode": "notifyAndSwitch"}),
+        )
+        .unwrap();
+    let reply = rig
+        .ops
+        .limits
+        .call(
+            ops::DELEGATE_QUOTA,
+            &json!({"tool": "agy", "account": "agy-2", "model": "gemini-4-carbon",
+                    "hit": {"label": "weekly", "resetsIn": 3600}}),
+        )
+        .unwrap();
+    assert_eq!(reply["progress"]["state"], json!("switched"), "{reply}");
+    let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
+    let reply = read(&rig, ops::LIMITS_SUMMARY, json!({"tool": "agy"}));
+    let accounts = reply["tool"]["accounts"].as_array().unwrap();
+    let row = |id: &str| {
+        let opaque = rig.ops.opaque_account_id(ProviderId::ANTIGRAVITY, id);
+        accounts
+            .iter()
+            .find(|row| row["account"].as_str().map(str::to_string) == opaque)
+            .unwrap()
+            .clone()
+    };
+    let full = row("agy-2");
+    assert_eq!(full["pools"][0]["name"], json!("Gemini Models"), "{reply}");
+    assert_eq!(full["pools"][0]["windows"][0]["percent"], json!(100.0));
+    assert_eq!(
+        full["pools"][0]["windows"][0]["resetsAt"],
+        json!(NOW + 3_600.0)
+    );
+    assert_eq!(full["pools"][1]["windows"][0]["percent"], json!(5.0));
+    let other = row("agy-1");
+    assert_eq!(other["pools"][0]["windows"][0]["percent"], json!(10.0));
+    assert_eq!(other["pools"][1]["windows"][0]["percent"], json!(20.0));
+}

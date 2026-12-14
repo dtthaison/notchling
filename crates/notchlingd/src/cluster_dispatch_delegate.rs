@@ -84,6 +84,7 @@ impl DelegateRunner for RealDelegate {
     fn run(&self, args: &[String]) -> (i32, String, String) {
         let mut deps = real::deps(&self.folders, self.stop.clone());
         deps.quota_switch = Some(self.quota.clone());
+        deps.pool = Some(self.quota.clone());
         let ctx = Context {
             cwd: Path::new("/"),
             home: Some(&self.folders.home),

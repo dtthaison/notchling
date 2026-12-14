@@ -306,6 +306,15 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
             home,
             &|key| std::env::var_os(key).is_some(),
         ));
+        if let Some(root) = home.parent() {
+            env.extend(crate::accounts::antigravity::scoped_home::delegate_env(
+                root,
+            ));
+            env.push((
+                "TMPDIR".into(),
+                root.join("tmp").to_string_lossy().into_owned(),
+            ));
+        }
         env.push(("HOME".to_string(), home.to_string_lossy().into_owned()));
     }
     let spawned = match deps
@@ -405,6 +414,12 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
     }
     o.seconds = started.elapsed().as_secs_f64();
     o.wrapped_up = handoff::wrapped_up(&o, options.timeout);
+    if let Some(read) = &deps.agy_reading {
+        let left = options.timeout.saturating_sub(started.elapsed());
+        if !left.is_zero() && !o.timed_out && !deps.stop.load(Ordering::SeqCst) {
+            read(left);
+        }
+    }
     conn.close();
     o
 }

@@ -137,6 +137,9 @@ delegate-agy-sign-in = That login needs to sign in again.
 # Refusal of delegate agy --account: the agy command line tool is not installed.
 delegate-agy-no-agy = agy isn't installed.
 
+# Error of a delegated Antigravity run on another login whose renewed login couldn't be saved back after the run.
+delegate-agy-save-failed = Couldn’t save the private Antigravity login.
+
 # Refusal of delegate agy --account for any other reason.
 delegate-agy-not-prepared = That login couldn't be prepared.
 
@@ -187,3 +190,27 @@ delegate-pool-off = { $account }: turned off for delegated work
 
 # The reason a tool is skipped for a delegated job when every one of its accounts is turned off for delegated work.
 delegate-pool-all-off = every account is turned off for delegated work
+
+# Error of a delegated Codex run that should run on another login in its own private Codex folder, when that login couldn't be put there. { $account } is the account's email or name.
+delegate-codex-home-failed = Couldn’t prepare the private Codex login for { $account }.
+
+# Error of a delegated Codex run on another login whose renewed login couldn't be saved back after the run. { $account } is the account's email or name.
+delegate-codex-save-failed = Couldn’t save the renewed Codex login for { $account }.
+
+# Warning line of a delegated Codex run that ran on another login in its own private Codex folder, when the conversation's file couldn't be copied back to Codex's own folder (the copy there is newer, the file is too large, or the copy failed). A later follow-up on that session may not see what this run said.
+delegate-codex-session-not-copied = This run’s turns weren’t copied back to Codex’s sessions, so a follow-up may not see them.
+
+# Why a delegated Codex or Antigravity run skipped an account: it has no room left. { $account } is the account's email or name.
+delegate-seat-full = { $account } has reached its usage limit.
+
+# Why a delegated Codex or Antigravity run skipped an account: it can't be used now (not reachable, or its login couldn't be prepared). { $account } is the account's email or name.
+delegate-seat-unavailable = { $account } is unavailable for this run.
+
+# Why a delegated Codex or Antigravity run skipped an account: its login has expired. { $account } is the account's email or name.
+delegate-seat-signed-out = { $account } needs to sign in again.
+
+# Line in a delegated run's result listing the accounts it ran on, in order. { $accounts } is a comma-separated list of account emails or names.
+delegate-seat-attempts = Accounts used in order: { $accounts }.
+
+# Line in a delegated run's result for one account it skipped. { $reason } is one of the reasons above, as a full sentence.
+delegate-seat-skipped = Skipped account. { $reason }
