@@ -4,6 +4,11 @@ use std::sync::OnceLock;
 pub const BRIEF_MAX_WORDS: usize = 200;
 pub const BRIEF_MAX_ITEMS: usize = 5;
 pub const MAX_RETRIES: u32 = 2;
+pub const CHECKED_SKILLS: &[&str] = &["morning-brief"];
+
+pub fn checked_skill(skill: &str) -> bool {
+    CHECKED_SKILLS.contains(&skill)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckIssue {
@@ -106,6 +111,13 @@ pub fn check_brief(text: &str, fetched: &[String]) -> Vec<CheckIssue> {
         }
     }
     out
+}
+
+pub fn brief_issues(text: &str, read: &[String], links_known: bool) -> Vec<CheckIssue> {
+    check_brief(text, read)
+        .into_iter()
+        .filter(|i| links_known || !matches!(i, CheckIssue::UnreadLink(_)))
+        .collect()
 }
 
 pub fn verdict(issues: &[CheckIssue], attempt: u32) -> Verdict {

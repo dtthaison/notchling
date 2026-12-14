@@ -1,0 +1,74 @@
+{
+  "bot": "assistant",
+  "sets": [
+    {
+      "skill": "brief",
+      "cases": [
+        {
+          "id": "brief-returned-as-written",
+          "input": {"message": "What matters today? Notes: dentist at 15:00, rent due."},
+          "brain": ["- Dentist at 15:00: leave by 14:30.\n- Rent is due today: pay it before noon."],
+          "expect": {"verdict": "returned", "attempts": 1, "issues": [], "contains": ["Dentist", "Rent"]}
+        },
+        {
+          "id": "brief-too-many-items-is-only-advice",
+          "input": {"message": "What matters today?"},
+          "brain": ["- One\n- Two\n- Three\n- Four\n- Five\n- Six"],
+          "expect": {"verdict": "returned", "attempts": 1, "issues": ["brief_too_many_items"]}
+        }
+      ]
+    },
+    {
+      "skill": "check-my-work",
+      "cases": [
+        {
+          "id": "check-my-work-says-what-is-missing",
+          "input": {"message": "Check this plan: book flights, hotel, car. Draft: flights booked, hotel booked."},
+          "brain": ["Flights: done. Hotel: done. Car: missing, nothing in the draft books one."],
+          "expect": {"verdict": "returned", "attempts": 1, "issues": [], "contains": ["Car: missing"], "lacks": ["all done"]}
+        }
+      ]
+    },
+    {
+      "skill": "morning-brief",
+      "cases": [
+        {
+          "id": "morning-brief-passes-first-time",
+          "input": {"message": "/morning-brief", "fetched": ["https://example.com/weather"]},
+          "brain": ["- Rain at noon in Hanoi. https://example.com/weather"],
+          "expect": {"verdict": "pass", "attempts": 1, "issues": []}
+        },
+        {
+          "id": "morning-brief-empty-goes-back-then-passes",
+          "input": {"message": "/morning-brief", "fetched": ["https://example.com/weather"]},
+          "brain": ["", "- Rain at noon in Hanoi. https://example.com/weather"],
+          "expect": {"verdict": "pass", "attempts": 2, "issues": []}
+        },
+        {
+          "id": "morning-brief-placeholder-ends-with-issues",
+          "input": {"message": "/morning-brief", "fetched": []},
+          "brain": ["- Weather: TBD", "- Weather: TBD", "- Weather: TBD"],
+          "expect": {"verdict": "issues", "attempts": 3, "issues": ["brief_placeholder"]}
+        },
+        {
+          "id": "morning-brief-unread-link-goes-back",
+          "input": {"message": "/morning-brief", "fetched": ["https://example.com/weather"]},
+          "brain": ["- News. https://example.com/other", "- Rain at noon. https://example.com/weather"],
+          "expect": {"verdict": "pass", "attempts": 2, "issues": []}
+        },
+        {
+          "id": "morning-brief-links-unknown-are-not-flagged",
+          "input": {"message": "/morning-brief"},
+          "brain": ["- News. https://example.com/other"],
+          "expect": {"verdict": "pass", "attempts": 1, "issues": []}
+        },
+        {
+          "id": "morning-brief-http-link-is-refused",
+          "input": {"message": "/morning-brief", "fetched": ["http://example.com/w"]},
+          "brain": ["- Rain. http://example.com/w", "- Rain. http://example.com/w", "- Rain. http://example.com/w"],
+          "expect": {"verdict": "issues", "attempts": 3, "issues": ["brief_bad_link"]}
+        }
+      ]
+    }
+  ]
+}

@@ -59,194 +59,198 @@ pub mod words {
             crate::format(Text(42804, 12), &[Arg::Str(bot), Arg::Str(text)])
         }
 
-        pub fn bots_personal(bot: &str, text: &str) -> String {
+        pub fn bots_page_publish(bot: &str, text: &str) -> String {
             crate::format(Text(42804, 13), &[Arg::Str(bot), Arg::Str(text)])
         }
 
-        pub const BOTS_PERSONAL_WHAT: Text = Text(42804, 14);
+        pub fn bots_personal(bot: &str, text: &str) -> String {
+            crate::format(Text(42804, 14), &[Arg::Str(bot), Arg::Str(text)])
+        }
+
+        pub const BOTS_PERSONAL_WHAT: Text = Text(42804, 15);
 
         pub fn bots_personal_what() -> &'static str {
             BOTS_PERSONAL_WHAT.get()
         }
 
         pub fn bots_plan(issue: &str, project: &str) -> String {
-            crate::format(Text(42804, 15), &[Arg::Str(issue), Arg::Str(project)])
+            crate::format(Text(42804, 16), &[Arg::Str(issue), Arg::Str(project)])
         }
 
         pub fn bots_project(project: &str) -> String {
-            crate::format(Text(42804, 16), &[Arg::Str(project)])
+            crate::format(Text(42804, 17), &[Arg::Str(project)])
         }
 
         pub fn bots_remember(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 17), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 18), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_remove(bot: &str) -> String {
-            crate::format(Text(42804, 18), &[Arg::Str(bot)])
+            crate::format(Text(42804, 19), &[Arg::Str(bot)])
         }
 
-        pub const BOTS_REPLAY: Text = Text(42804, 19);
+        pub const BOTS_REPLAY: Text = Text(42804, 20);
 
         pub fn bots_replay() -> &'static str {
             BOTS_REPLAY.get()
         }
 
         pub fn bots_repository(repo: &str) -> String {
-            crate::format(Text(42804, 20), &[Arg::Str(repo)])
+            crate::format(Text(42804, 21), &[Arg::Str(repo)])
         }
 
         pub fn bots_root(root: &str) -> String {
-            crate::format(Text(42804, 21), &[Arg::Str(root)])
+            crate::format(Text(42804, 22), &[Arg::Str(root)])
         }
 
         pub fn bots_routine_on(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 22), &[Arg::Str(bot), Arg::Str(text)])
-        }
-
-        pub fn bots_say(bot: &str, text: &str) -> String {
             crate::format(Text(42804, 23), &[Arg::Str(bot), Arg::Str(text)])
         }
 
-        pub fn bots_schedule(schedule: &str, zone: &str) -> String {
-            crate::format(Text(42804, 24), &[Arg::Str(schedule), Arg::Str(zone)])
+        pub fn bots_say(bot: &str, text: &str) -> String {
+            crate::format(Text(42804, 24), &[Arg::Str(bot), Arg::Str(text)])
         }
 
-        pub const BOTS_SECRET_OWNER_ONLY: Text = Text(42804, 25);
+        pub fn bots_schedule(schedule: &str, zone: &str) -> String {
+            crate::format(Text(42804, 25), &[Arg::Str(schedule), Arg::Str(zone)])
+        }
+
+        pub const BOTS_SECRET_OWNER_ONLY: Text = Text(42804, 26);
 
         pub fn bots_secret_owner_only() -> &'static str {
             BOTS_SECRET_OWNER_ONLY.get()
         }
 
         pub fn bots_secret_share(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 26), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 27), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_shortcut(project: &str) -> String {
-            crate::format(Text(42804, 27), &[Arg::Str(project)])
-        }
-
-        pub fn bots_shortcut_off(project: &str) -> String {
             crate::format(Text(42804, 28), &[Arg::Str(project)])
         }
 
-        pub fn bots_shortcut_on(project: &str) -> String {
+        pub fn bots_shortcut_off(project: &str) -> String {
             crate::format(Text(42804, 29), &[Arg::Str(project)])
         }
 
-        pub const BOTS_SHOW_ALL: Text = Text(42804, 30);
+        pub fn bots_shortcut_on(project: &str) -> String {
+            crate::format(Text(42804, 30), &[Arg::Str(project)])
+        }
+
+        pub const BOTS_SHOW_ALL: Text = Text(42804, 31);
 
         pub fn bots_show_all() -> &'static str {
             BOTS_SHOW_ALL.get()
         }
 
         pub fn bots_skill(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 31), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 32), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_skill_file(name: &str) -> String {
-            crate::format(Text(42804, 32), &[Arg::Str(name)])
+            crate::format(Text(42804, 33), &[Arg::Str(name)])
         }
 
         pub fn bots_skill_head(bot: &str) -> String {
-            crate::format(Text(42804, 33), &[Arg::Str(bot)])
+            crate::format(Text(42804, 34), &[Arg::Str(bot)])
         }
 
         pub fn bots_skill_left_out(names: &str) -> String {
-            crate::format(Text(42804, 34), &[Arg::Str(names)])
+            crate::format(Text(42804, 35), &[Arg::Str(names)])
         }
 
         pub fn bots_skill_remove(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 35), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 36), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_skill_replaces(name: &str, bot: &str) -> String {
-            crate::format(Text(42804, 36), &[Arg::Str(name), Arg::Str(bot)])
+            crate::format(Text(42804, 37), &[Arg::Str(name), Arg::Str(bot)])
         }
 
         pub fn bots_skill_sha(sha: &str) -> String {
-            crate::format(Text(42804, 37), &[Arg::Str(sha)])
+            crate::format(Text(42804, 38), &[Arg::Str(sha)])
         }
 
         pub fn bots_soul(bot: &str, text: &str) -> String {
-            crate::format(Text(42804, 38), &[Arg::Str(bot), Arg::Str(text)])
+            crate::format(Text(42804, 39), &[Arg::Str(bot), Arg::Str(text)])
         }
 
         pub fn bots_soul_back(version: &str) -> String {
-            crate::format(Text(42804, 39), &[Arg::Str(version)])
-        }
-
-        pub fn bots_soul_base(version: &str) -> String {
             crate::format(Text(42804, 40), &[Arg::Str(version)])
         }
 
-        pub const BOTS_SOUL_BODY: Text = Text(42804, 41);
+        pub fn bots_soul_base(version: &str) -> String {
+            crate::format(Text(42804, 41), &[Arg::Str(version)])
+        }
+
+        pub const BOTS_SOUL_BODY: Text = Text(42804, 42);
 
         pub fn bots_soul_body() -> &'static str {
             BOTS_SOUL_BODY.get()
         }
 
         pub fn bots_soul_field(field: &str, old: &str, new: &str) -> String {
-            crate::format(Text(42804, 42), &[Arg::Str(field), Arg::Str(old), Arg::Str(new)])
+            crate::format(Text(42804, 43), &[Arg::Str(field), Arg::Str(old), Arg::Str(new)])
         }
 
-        pub const BOTS_SOUL_GRANTS_NOTHING: Text = Text(42804, 43);
+        pub const BOTS_SOUL_GRANTS_NOTHING: Text = Text(42804, 44);
 
         pub fn bots_soul_grants_nothing() -> &'static str {
             BOTS_SOUL_GRANTS_NOTHING.get()
         }
 
         pub fn bots_soul_head(bot: &str) -> String {
-            crate::format(Text(42804, 44), &[Arg::Str(bot)])
+            crate::format(Text(42804, 45), &[Arg::Str(bot)])
         }
 
         pub fn bots_title_forget_about(who: &str) -> String {
-            crate::format(Text(42804, 45), &[Arg::Str(who)])
-        }
-
-        pub fn bots_title_forget_all(who: &str) -> String {
             crate::format(Text(42804, 46), &[Arg::Str(who)])
         }
 
-        pub fn bots_title_media_pin(who: &str) -> String {
+        pub fn bots_title_forget_all(who: &str) -> String {
             crate::format(Text(42804, 47), &[Arg::Str(who)])
         }
 
-        pub fn bots_title_media_remove(who: &str) -> String {
+        pub fn bots_title_media_pin(who: &str) -> String {
             crate::format(Text(42804, 48), &[Arg::Str(who)])
         }
 
-        pub fn bots_title_notes(who: &str) -> String {
+        pub fn bots_title_media_remove(who: &str) -> String {
             crate::format(Text(42804, 49), &[Arg::Str(who)])
         }
 
-        pub const BOTS_UNREADABLE: Text = Text(42804, 50);
+        pub fn bots_title_notes(who: &str) -> String {
+            crate::format(Text(42804, 50), &[Arg::Str(who)])
+        }
+
+        pub const BOTS_UNREADABLE: Text = Text(42804, 51);
 
         pub fn bots_unreadable() -> &'static str {
             BOTS_UNREADABLE.get()
         }
 
         pub fn bots_verify_settings(project: &str, text: &str) -> String {
-            crate::format(Text(42804, 51), &[Arg::Str(project), Arg::Str(text)])
+            crate::format(Text(42804, 52), &[Arg::Str(project), Arg::Str(text)])
         }
 
         pub fn bots_work_approve(project: &str) -> String {
-            crate::format(Text(42804, 52), &[Arg::Str(project)])
-        }
-
-        pub fn bots_work_priority(project: &str) -> String {
             crate::format(Text(42804, 53), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_reject(project: &str) -> String {
+        pub fn bots_work_priority(project: &str) -> String {
             crate::format(Text(42804, 54), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_retry(project: &str) -> String {
+        pub fn bots_work_reject(project: &str) -> String {
             crate::format(Text(42804, 55), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_steer(project: &str) -> String {
+        pub fn bots_work_retry(project: &str) -> String {
             crate::format(Text(42804, 56), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_steer(project: &str) -> String {
+            crate::format(Text(42804, 57), &[Arg::Str(project)])
         }
     }
 }
@@ -267,6 +271,7 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-media-pin",
         "consent-bots-media-remove",
         "consent-bots-notes",
+        "consent-bots-page-publish",
         "consent-bots-personal",
         "consent-bots-personal-what",
         "consent-bots-plan",
@@ -327,6 +332,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Change what "), Part::Str(0), Part::Lit(" keeps: "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Delete this item from "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Keep this note for "), Part::Str(0), Part::Lit("'s conversation. It came from a run that read outside text: "), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("Publish a page of "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Set up "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
             Body::Plain("the built-in Assistant, with no grants and no triggers"),
             Body::Parts(&[Part::Lit("A plan for issue #"), Part::Str(0), Part::Lit(" in "), Part::Str(1)]),

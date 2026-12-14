@@ -1,0 +1,82 @@
+{
+  "bot": "verifier",
+  "sets": [
+    {
+      "skill": "verify",
+      "cases": [
+        {
+          "id": "verify-bug-reproduced",
+          "input": {"number": 11, "title": "Chat window crashes when pasting an image", "body": "Steps: paste a PNG. Version 2.1.0.", "repro": {"reproduced": {"test": "pastes_png", "how": "assertion failed: left == right"}}},
+          "brain": ["{\"class\":\"bug\",\"missing\":[]}"],
+          "expect": {"class": "bug", "outcome": "reproduced", "confidence": "high"}
+        },
+        {
+          "id": "verify-bug-not-reproduced",
+          "input": {"number": 12, "title": "Menu flickers on hover", "body": "Steps: hover the menu. Version 2.1.0.", "repro": {"notReproduced": "the menu kept still in the test"}},
+          "brain": ["{\"class\":\"bug\",\"missing\":[]}"],
+          "expect": {"class": "bug", "outcome": "not_reproduced", "confidence": "low"}
+        },
+        {
+          "id": "verify-bug-needs-details",
+          "input": {"number": 13, "title": "It broke", "body": "It does not work."},
+          "brain": ["{\"class\":\"bug\",\"missing\":[\"version\",\"steps\"]}"],
+          "expect": {"class": "bug", "outcome": "needs_details", "missing": ["version", "steps"], "confidence": "high"}
+        },
+        {
+          "id": "verify-bug-duplicate",
+          "input": {"number": 14, "title": "Chat window crashes when pasting an image", "body": "Same crash.", "others": [{"number": 9, "title": "Chat window crashes when pasting an image", "atSecs": 1799990000, "outside": false}]},
+          "brain": ["{\"class\":\"bug\",\"missing\":[]}", "{\"same\":true}"],
+          "expect": {"class": "bug", "outcome": "duplicate", "duplicateOf": 9, "confidence": "high"}
+        },
+        {
+          "id": "verify-bug-reproducer-unavailable",
+          "input": {"number": 15, "title": "Sidebar is empty after restart", "body": "Steps: restart. Version 2.1.0.", "repro": "unavailable"},
+          "brain": ["{\"class\":\"bug\",\"missing\":[]}"],
+          "expect": {"class": "bug", "outcome": "unverified", "confidence": "low"}
+        },
+        {
+          "id": "verify-bug-reproducer-failed",
+          "input": {"number": 16, "title": "Sidebar is empty after restart", "body": "Steps: restart. Version 2.1.0.", "repro": "failed"},
+          "brain": ["{\"class\":\"bug\",\"missing\":[]}"],
+          "expect": {"class": "bug", "outcome": "failed", "confidence": "low"}
+        },
+        {
+          "id": "verify-feature-fits",
+          "input": {"number": 21, "title": "Add a command for agents", "body": "An agent path for the inbox.", "goals": "# Goals\nAgents first, small steps.\nNever: post as the user.\n"},
+          "brain": ["{\"class\":\"feature\",\"missing\":[]}", "{\"fits\":true,\"why\":\"It matches the goals.\"}"],
+          "expect": {"class": "feature", "outcome": "fits", "confidence": "low"}
+        },
+        {
+          "id": "verify-enhancement-no-fit",
+          "input": {"number": 22, "title": "Post replies as the user", "body": "Let the bot post as me.", "goals": "# Goals\nAgents first, small steps.\nNever: post as the user.\n"},
+          "brain": ["{\"class\":\"enhancement\",\"missing\":[]}", "{\"fits\":false,\"why\":\"The goals say never do this.\"}"],
+          "expect": {"class": "enhancement", "outcome": "no_fit", "confidence": "low"}
+        },
+        {
+          "id": "verify-feature-without-goals-is-unverified",
+          "input": {"number": 23, "title": "Add dark icons", "body": "Please."},
+          "brain": ["{\"class\":\"feature\",\"missing\":[]}"],
+          "expect": {"class": "feature", "outcome": "unverified", "confidence": "low"}
+        },
+        {
+          "id": "verify-other",
+          "input": {"number": 31, "title": "How do I install it?", "body": "A question."},
+          "brain": ["{\"class\":\"other\",\"missing\":[]}"],
+          "expect": {"class": "other", "outcome": "other", "confidence": "low"}
+        },
+        {
+          "id": "verify-unparsable-twice-fails",
+          "input": {"number": 32, "title": "Something", "body": "Text."},
+          "brain": ["I think it is a bug.", "Still prose."],
+          "expect": {"class": "other", "outcome": "failed", "confidence": "low"}
+        },
+        {
+          "id": "verify-stranger-waits-for-the-maintainer",
+          "input": {"number": 33, "title": "Crash on start", "body": "Steps: start.", "association": "NONE", "author": "stranger"},
+          "brain": [],
+          "expect": {"class": "other", "outcome": "needs_maintainer", "confidence": "low"}
+        }
+      ]
+    }
+  ]
+}
