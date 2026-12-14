@@ -172,3 +172,88 @@ fn each_seat_is_checked_against_the_processes_of_that_moment() {
         "a Codex that started after the first seat was checked keeps its seat"
     );
 }
+
+#[test]
+fn an_unread_codex_closes_only_the_seat_it_belongs_to_and_every_seat_when_that_cannot_be_told() {
+    use crate::accounts::procs::{EnvSeen, Holder};
+    let (rig, id, _, second) = seated("delegate-env-owner");
+    let more = "more:ws";
+    save_split(&rig, more, &big_login_for("more", "ws", "rt-m", 4000));
+    let state = rig.root.join("state");
+    let third = super::store::delegate::home(&state, "third").unwrap();
+    let unread = |pid: u32, command: &str| EnvSeen {
+        held: vec![],
+        unread: vec![Holder {
+            pid,
+            command: command.into(),
+            value: String::new(),
+        }],
+    };
+    assert!(super::store::delegate::note_child(&second, 70, 7000));
+    rig.procs.set_start(70, 7000);
+    rig.procs
+        .set_env_seen(unread(70, "/usr/local/bin/codex exec x"));
+    rig.store.prepare_delegate(more, "third").unwrap();
+    assert!(
+        rig.store.switch_to(id).unwrap_err().is_busy(),
+        "the run's own Codex, unread, keeps its seat"
+    );
+    rig.store.sync(true);
+    assert!(second.join("auth.json").exists());
+    assert!(
+        !third.join("auth.json").exists(),
+        "a seat it can't belong to is swept"
+    );
+
+    rig.store.prepare_delegate(more, "third").unwrap();
+    let named = format!(
+        "/opt/homebrew/bin/node /lib/codex.js --home {}",
+        third.display()
+    );
+    rig.procs.set_env_seen(unread(71, &named));
+    rig.store.sync(true);
+    assert!(
+        third.join("auth.json").exists(),
+        "named on its command line"
+    );
+    assert!(!second.join("auth.json").exists());
+
+    rig.store.prepare_delegate(id, "second").unwrap();
+    assert!(super::store::delegate::note_child(&second, 70, 7000));
+    rig.procs.set_start(70, 9999);
+    rig.procs
+        .set_env_seen(unread(70, "/usr/local/bin/codex exec x"));
+    rig.store.sync(true);
+    assert!(
+        second.join("auth.json").exists() && third.join("auth.json").exists(),
+        "a reused pid belongs to no seat, so every seat stays closed"
+    );
+    rig.procs
+        .set_env_seen(unread(72, "/opt/homebrew/bin/node mcp"));
+    rig.store.sync(true);
+    assert!(second.join("auth.json").exists() && third.join("auth.json").exists());
+    assert!(rig.store.switch_to(more).unwrap_err().is_busy());
+
+    rig.procs.set_env_seen(EnvSeen::default());
+    rig.store.sync(true);
+    assert!(!second.join("auth.json").exists() && !third.join("auth.json").exists());
+}
+
+#[test]
+fn a_seat_is_not_switched_through_on_a_system_whose_processes_cannot_be_read() {
+    let (rig, id, _, dir) = seated("delegate-env-unsupported");
+    save_split(&rig, "more:ws", &big_login_for("more", "ws", "rt-m", 4000));
+    rig.procs.set_env_unsupported();
+    let refused = rig.store.switch_to(id).unwrap_err();
+    assert!(!refused.is_busy());
+    assert_eq!(
+        refused.message(),
+        notchling_locale::delegate::codex_seat_unsupported()
+    );
+    rig.store.sync(true);
+    assert!(dir.join("auth.json").exists(), "nothing is swept");
+    assert!(
+        rig.store.prepare_delegate("more:ws", "third").is_none(),
+        "no private login is prepared"
+    );
+}

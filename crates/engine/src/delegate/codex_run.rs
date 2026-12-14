@@ -203,13 +203,6 @@ pub(super) fn run_in(
         stdin: None,
         keep_fd: None,
     };
-    #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        spec.keep_fd = seat.map(|seat| seat.as_raw_fd());
-    }
-    #[cfg(not(unix))]
-    let _ = seat;
     let home = private.unwrap_or(&deps.codex_home);
     spec.env.push((
         "CODEX_HOME".into(),
@@ -234,6 +227,9 @@ pub(super) fn run_in(
             crate::accounts::codex::store::delegate::note_child(dir, pid, start)
         })
     });
+    let supervisor = seat
+        .zip(process.pid())
+        .and_then(|(seat, pid)| super::seat_supervisor::Supervisor::start(seat, pid));
 
     let timed_out = Arc::new(AtomicBool::new(false));
     let (finished_tx, finished_rx) = channel::<()>();
@@ -266,6 +262,9 @@ pub(super) fn run_in(
     };
     drop(finished_tx);
     let _ = watcher.join();
+    if let Some(supervisor) = supervisor {
+        supervisor.settle();
+    }
     if let Some(dir) = private.filter(|_| noted) {
         let _ = std::fs::remove_file(dir.join(crate::accounts::codex::store::delegate::SEAT_PID));
     }

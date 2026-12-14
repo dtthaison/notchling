@@ -197,6 +197,9 @@ delegate-codex-home-failed = Couldn’t prepare the private Codex login for { $a
 # Error of a delegated Codex run on another login whose renewed login couldn't be saved back after the run. { $account } is the account's email or name.
 delegate-codex-save-failed = Couldn’t save the renewed Codex login for { $account }.
 
+# Error when switching the Codex account while a delegated run left a private login for it, on a system where Notchling can't read which processes use that login (it can on macOS and Linux only). Nothing changed.
+delegate-codex-seat-unsupported = Notchling can’t tell on this system whether a delegated run still uses this account’s login, so the account wasn’t changed.
+
 # Warning line of a delegated Codex run that ran on another login in its own private Codex folder, when the conversation's file couldn't be copied back to Codex's own folder (the copy there is newer, the file is too large, or the copy failed). A later follow-up on that session may not see what this run said.
 delegate-codex-session-not-copied = This run’s turns weren’t copied back to Codex’s sessions, so a follow-up may not see them.
 

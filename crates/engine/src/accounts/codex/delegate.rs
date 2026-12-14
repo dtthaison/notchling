@@ -1,5 +1,6 @@
 use super::{auth_path, lock, login, CodexStore};
 use crate::accounts::chunked::{rotate_codex, Checked};
+use crate::accounts::proc_env::{maybe_codex, Holder};
 use crate::delegate::options::Tool;
 use crate::delegate::quota_switch::try_gate;
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -211,14 +212,28 @@ fn expected(dir: &Path, saved: &[u8]) -> Result<bool, SeatError> {
     Ok(false)
 }
 
-fn home_among(dir: &Path, homes: Option<Vec<String>>) -> bool {
-    let Some(homes) = homes else {
-        return true;
-    };
-    let real = dir.canonicalize().ok();
-    homes.iter().any(|home| {
-        let home = Path::new(home);
-        home == dir || (real.is_some() && home.canonicalize().ok() == real)
+fn same_dir(dir: &Path, other: &Path) -> bool {
+    other == dir
+        || dir
+            .canonicalize()
+            .ok()
+            .is_some_and(|real| other.canonicalize().ok() == Some(real))
+}
+
+fn could_be_codex(command: &str) -> bool {
+    maybe_codex(command) || is_codex_command(command)
+}
+
+fn named_in(command: &str, seat: &Path) -> bool {
+    seat.to_str().is_some_and(|path| {
+        command.match_indices(path).any(|(at, _)| {
+            command[at + path.len()..]
+                .chars()
+                .next()
+                .is_none_or(|next| {
+                    next == '/' || next.is_whitespace() || next == '"' || next == '\''
+                })
+        })
     })
 }
 
@@ -232,6 +247,7 @@ fn has_login(dir: &Path) -> bool {
 pub(super) enum SeatError {
     Busy,
     Lock,
+    Unsupported,
     Unsaved,
     Files,
 }
@@ -322,6 +338,9 @@ impl CodexStore {
                 fs::TryLockError::WouldBlock => SeatError::Busy,
                 fs::TryLockError::Error(_) => SeatError::Lock,
             })?;
+            if has_login(&dir) && !self.deps.procs.reads_env() {
+                return Err(SeatError::Unsupported);
+            }
             if has_login(&dir) && self.seat_used(&dir) {
                 return Err(SeatError::Busy);
             }
@@ -352,7 +371,34 @@ impl CodexStore {
     }
 
     fn seat_used(&self, dir: &Path) -> bool {
-        home_among(dir, self.deps.procs.env_values("CODEX_HOME"))
+        let Some(seen) = self.deps.procs.env_seen("CODEX_HOME") else {
+            return true;
+        };
+        if seen
+            .held
+            .iter()
+            .any(|held| could_be_codex(&held.command) && same_dir(dir, Path::new(&held.value)))
+        {
+            return true;
+        }
+        if seen.unread.is_empty() {
+            return false;
+        }
+        let seats = self.seat_dirs();
+        seen.unread.iter().any(|unread| {
+            self.owner(unread, &seats)
+                .is_none_or(|seat| same_dir(dir, seat))
+        })
+    }
+
+    fn owner<'a>(&self, unread: &Holder, seats: &'a [PathBuf]) -> Option<&'a PathBuf> {
+        let mut owners = seats.iter().filter(|seat| {
+            seat_child(seat).is_some_and(|(pid, start)| {
+                pid == unread.pid && self.deps.procs.start_of(pid).is_none_or(|now| now == start)
+            }) || named_in(&unread.command, seat)
+        });
+        let owner = owners.next()?;
+        owners.next().is_none().then_some(owner)
     }
 
     fn release_seat(&self, dir: &Path) {

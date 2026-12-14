@@ -32,6 +32,7 @@ pub mod record;
 pub mod record_cache;
 pub mod role_models;
 pub mod role_view;
+mod seat_supervisor;
 pub mod second_opinion;
 pub mod second_opinion_host;
 pub mod second_opinion_store;

@@ -188,6 +188,11 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
 "#;
 
     fn setup(active: f64) -> (Rig, Arc<Flow>, Arc<FakeKeychain>) {
+        let (rig, flow, keychain, _) = setup_procs(active);
+        (rig, flow, keychain)
+    }
+
+    fn setup_procs(active: f64) -> (Rig, Arc<Flow>, Arc<FakeKeychain>, Arc<FakeProcs>) {
         let mut rig = rig(AcpFake::new());
         let flow = Flow::new(
             Tool::Codex,
@@ -214,18 +219,19 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
             br#"{"held":"user-1:ws-1"}"#,
         )
         .unwrap();
+        let procs = Arc::new(
+            FakeProcs::new()
+                .answer("/bin/ps -axo command=", "/bin/codex exec other")
+                .answer(
+                    "/bin/ps -axo pid=,etime=,command=",
+                    "  55 00:01 /bin/codex exec other\n",
+                ),
+        );
         let store = CodexStore::new(
             CodexDeps {
                 keychain: keychain.clone(),
                 http: Arc::new(FakeHttp::new()),
-                procs: Arc::new(
-                    FakeProcs::new()
-                        .answer("/bin/ps -axo command=", "/bin/codex exec other")
-                        .answer(
-                            "/bin/ps -axo pid=,etime=,command=",
-                            "  55 00:01 /bin/codex exec other\n",
-                        ),
-                ),
+                procs: procs.clone(),
                 apps: Arc::new(FakeApps::new()),
                 clock: Arc::new(|| NOW as f64),
             },
@@ -243,7 +249,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
         rig.deps.codex_binary = Some(script);
         rig.deps.codex = Arc::new(RealSpawner);
         rig.deps.path = "/usr/bin:/bin".into();
-        (rig, flow, keychain)
+        (rig, flow, keychain, procs)
     }
 
     fn run(rig: &Rig) -> (Value, record::Delegation) {
@@ -312,10 +318,11 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
     }
 
     #[test]
-    fn turns_a_newer_shared_copy_lacks_are_said_and_a_child_left_behind_keeps_the_seat() {
+    fn turns_a_newer_shared_copy_lacks_are_said_and_a_child_left_behind_never_holds_the_seat() {
+        use crate::accounts::procs::{EnvSeen, Holder};
         use crate::providers::AccountProvider;
-        use std::time::{Duration, Instant, SystemTime};
-        let (rig, flow, keychain) = setup(100.0);
+        use std::time::{Duration, SystemTime};
+        let (rig, flow, keychain, procs) = setup_procs(100.0);
         fs::write(rig.folder.join("turns"), b"").unwrap();
         let renewed = testkit::login_for("fixture", "other", "ws", 9e9, "renewed");
         fs::write(rig.folder.join("renew"), &renewed).unwrap();
@@ -338,30 +345,39 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
         assert!(fs::read(&shared).unwrap() == b"other turns");
         let dir = rig.root.join("quota/codex-delegates/second");
         assert!(
-            matches!(
-                try_gate(&dir, Tool::Codex, true),
-                Err(fs::TryLockError::WouldBlock)
-            ),
-            "the child the run left behind holds the seat"
+            try_gate(&dir, Tool::Codex, true).is_ok(),
+            "the child the run left behind doesn't hold the seat"
         );
         assert!(
             fs::read(dir.join("auth.json")).unwrap() == renewed,
-            "finish leaves the login the child still uses"
+            "finish leaves the login files for the sweep"
         );
         assert!(keychain.get(SERVICE, "other:ws").unwrap() == STANDARD.encode(&renewed));
         let store = flow.store.lock().unwrap();
         let store = store.as_ref().unwrap();
-        assert!(store.switch_to("other:ws").unwrap_err().is_busy());
+        let home = dir.to_string_lossy().into_owned();
+        let holder = |command: &str| Holder {
+            pid: 90,
+            command: command.into(),
+            value: home.clone(),
+        };
+        procs.set_env_seen(EnvSeen {
+            held: vec![holder("/usr/local/bin/codex mcp-server")],
+            unread: vec![],
+        });
+        assert!(
+            store.switch_to("other:ws").unwrap_err().is_busy(),
+            "a Codex still in the private home keeps its login from moving"
+        );
         store.sync(true);
-        assert!(dir.join("auth.json").is_file(), "held: nothing is swept");
-        fs::write(rig.folder.join("release"), b"").unwrap();
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while try_gate(&dir, Tool::Codex, true).is_err() {
-            assert!(Instant::now() < deadline, "the seat never came free");
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        assert!(dir.join("auth.json").is_file(), "in use: nothing is swept");
+        procs.set_env_seen(EnvSeen {
+            held: vec![holder("/bin/sh -c sleep 30"), holder("python3 serve.py")],
+            unread: vec![],
+        });
         store.sync(true);
         assert!(!dir.join("auth.json").exists() && !dir.join("login.id").exists());
+        fs::write(rig.folder.join("release"), b"").unwrap();
     }
 
     #[test]

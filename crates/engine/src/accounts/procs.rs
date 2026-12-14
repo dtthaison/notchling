@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+pub use crate::accounts::proc_env::{EnvSeen, Holder};
+
 pub trait LoginChild: Send {
     fn output(&mut self) -> String;
     fn exit_code(&mut self) -> Option<i32>;
@@ -25,8 +27,14 @@ pub trait Procs: Send + Sync {
     fn start_of(&self, _pid: u32) -> Option<u64> {
         None
     }
-    fn env_values(&self, _name: &str) -> Option<Vec<String>> {
+    fn env_values(&self, name: &str) -> Option<Vec<String>> {
+        self.env_seen(name).and_then(EnvSeen::values)
+    }
+    fn env_seen(&self, _name: &str) -> Option<EnvSeen> {
         None
+    }
+    fn reads_env(&self) -> bool {
+        true
     }
 }
 
@@ -134,11 +142,18 @@ mod real {
             crate::tools::codex::process::start_of(pid)
         }
 
-        fn env_values(&self, name: &str) -> Option<Vec<String>> {
-            use crate::accounts::proc_env::{scan, Reader, PS_ARGS};
+        fn env_seen(&self, name: &str) -> Option<EnvSeen> {
+            use crate::accounts::proc_env::{scan, Reader, PS_ARGS, READS_ENVIRONMENT};
+            if !READS_ENVIRONMENT {
+                return None;
+            }
             let ps = self.capture("/bin/ps", &PS_ARGS, Duration::from_secs(10))?;
             let mut reader = Reader::new();
             scan(&ps, std::process::id(), |pid| reader.read(pid, name))
+        }
+
+        fn reads_env(&self) -> bool {
+            crate::accounts::proc_env::READS_ENVIRONMENT
         }
 
         fn find_binary(&self, name: &str) -> Option<PathBuf> {
@@ -249,6 +264,8 @@ pub struct FakeProcs {
     env: Mutex<Option<Vec<String>>>,
     env_once: Mutex<std::collections::VecDeque<Vec<String>>>,
     env_unread: Mutex<bool>,
+    env_extra: Mutex<EnvSeen>,
+    env_unsupported: Mutex<bool>,
 }
 
 #[derive(Default)]
@@ -282,6 +299,14 @@ impl FakeProcs {
 
     pub fn push_env_values(&self, values: &[&str]) {
         lock(&self.env_once).push_back(values.iter().map(|v| v.to_string()).collect());
+    }
+
+    pub fn set_env_seen(&self, seen: EnvSeen) {
+        *lock(&self.env_extra) = seen;
+    }
+
+    pub fn set_env_unsupported(&self) {
+        *lock(&self.env_unsupported) = true;
     }
 
     pub fn set_env_unread(&self, unread: bool) {
@@ -359,14 +384,24 @@ impl Procs for FakeProcs {
         lock(&self.starts).get(&pid).copied()
     }
 
-    fn env_values(&self, _name: &str) -> Option<Vec<String>> {
-        if *lock(&self.env_unread) {
+    fn reads_env(&self) -> bool {
+        !*lock(&self.env_unsupported)
+    }
+
+    fn env_seen(&self, _name: &str) -> Option<EnvSeen> {
+        if *lock(&self.env_unread) || *lock(&self.env_unsupported) {
             return None;
         }
-        if let Some(once) = lock(&self.env_once).pop_front() {
-            return Some(once);
-        }
-        Some(lock(&self.env).clone().unwrap_or_default())
+        let values = lock(&self.env_once)
+            .pop_front()
+            .unwrap_or_else(|| lock(&self.env).clone().unwrap_or_default());
+        let mut seen = lock(&self.env_extra).clone();
+        seen.held.extend(values.into_iter().map(|value| Holder {
+            pid: 0,
+            command: "codex exec".into(),
+            value,
+        }));
+        Some(seen)
     }
 
     fn find_binary(&self, name: &str) -> Option<PathBuf> {
