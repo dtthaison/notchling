@@ -120,11 +120,12 @@ def baseline_reasons(repo: Path, base: str, head: str) -> List[str]:
     return _growth_reasons(repo, base, head, lint.BASELINE, "GUARD-BASELINE")
 
 
+def _provider_gap_groups(repo: Path, base: str, head: str) -> List[Tuple[List[str], List[str]]]:
+    return [(_growth_reasons(repo, base, head, Path(p), "GUARD-PROVIDER-GAPS"), [p]) for p in PROVIDER_FILES]
+
+
 def provider_gap_reasons(repo: Path, base: str, head: str) -> List[str]:
-    reasons: List[str] = []
-    for path in PROVIDER_FILES:
-        reasons += _growth_reasons(repo, base, head, Path(path), "GUARD-PROVIDER-GAPS")
-    return reasons
+    return [r for found, _ in _provider_gap_groups(repo, base, head) for r in found]
 
 
 def agent_path_reasons(repo: Path, base: str, head: str) -> List[str]:
@@ -143,7 +144,7 @@ def checkin_groups(repo: Path, base: str, head: str) -> List[Tuple[List[str], Li
     from guard import agentpaths, preview
 
     groups = [(baseline_reasons(repo, base, head), [lint.BASELINE.as_posix()])]
-    groups += [(_growth_reasons(repo, base, head, Path(p), "GUARD-PROVIDER-GAPS"), [p]) for p in PROVIDER_FILES]
+    groups += _provider_gap_groups(repo, base, head)
     groups.append((agent_path_reasons(repo, base, head), [agentpaths.GOLDEN.as_posix()]))
     found = preview_reasons(repo, base, head)
     inputs = [preview.GAPS.as_posix()] + (preview.fragments(repo, base, head) if found else [])
@@ -182,17 +183,24 @@ def approval_commits(reviews: List[Dict], maintainers: frozenset) -> List[str]:
     return out
 
 
-def flagged_paths(changes: List[Change], zones: Zones) -> Set[str]:
-    out = set(protected_paths(changes, zones)) | set(case_shadowed(changes, zones))
+def flagged_paths(changes: List[Change], zones: Zones) -> Optional[Set[str]]:
+    out: Set[str] = set()
+    attributed: Set[str] = set()
     for c in changes:
-        if schema.scan([c]) or capability.scan([c]) or weakening.scan([c]):
+        found = needs_maintainer([c], zones)
+        if found:
+            attributed.update(found)
             out.update([c.path] + ([c.old_path] if c.old_path else []))
+    if not set(needs_maintainer(changes, zones)) <= attributed:
+        return None
     return out
 
 
 def guarded_paths(changes: List[Change], zones: Zones,
-                  groups: List[Tuple[List[str], List[str]]]) -> Set[str]:
+                  groups: List[Tuple[List[str], List[str]]]) -> Optional[Set[str]]:
     out = flagged_paths(changes, zones)
+    if out is None:
+        return None
     for reasons, inputs in groups:
         if reasons:
             out.update(inputs)
@@ -217,7 +225,7 @@ def _blobs(repo: Path, sha: str) -> Dict[str, str]:
     return out
 
 
-def carried(repo: Path, base: str, head: str, approved: str, paths: Set[str]) -> bool:
+def carried(repo: Path, base: str, head: str, approved: str, paths: Optional[Set[str]]) -> bool:
     if not paths or not COMMIT_SHA.match(approved):
         return False
     try:

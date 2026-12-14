@@ -128,7 +128,7 @@ class WorkflowTests(unittest.TestCase):
         fetch = [l for l in text.splitlines() if "fetch --no-tags" in l]
         self.assertEqual(len(fetch), 2, fetch)
         self.assertIn("refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH", fetch[0])
-        self.assertTrue(fetch[1].rstrip(" \\").endswith('fetch --no-tags origin "$sha"'), fetch[1])
+        self.assertTrue(fetch[1].rstrip(" \\").endswith('fetch --no-tags origin "$sha" </dev/null'), fetch[1])
 
     def test_gate_fetches_only_hex_approved_commits(self):
         step = step_named(read(GATE), "Fetch the maintainer's approved commits")

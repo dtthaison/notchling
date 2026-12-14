@@ -9,11 +9,13 @@ from unittest import mock
 
 from guard.__main__ import main
 from guard.changes import Change, diff
-from guard.gate import (MAINTAINERS, added_paths, approval_commits, approved_head, baseline_reasons,
-                        carried, case_collisions, collision_reasons, decide, needs_maintainer)
+from guard import agentpaths, gate, preview, schema
+from guard.gate import (MAINTAINERS, PROVIDER_FILES, added_paths, approval_commits, approved_head,
+                        baseline_reasons, carried, case_collisions, checkin_groups, collision_reasons, decide,
+                        flagged_paths, guarded_paths, needs_maintainer)
 from guard.lint import BASELINE
 from guard.zones import Zones
-from tests.helpers import ENV, commit, git, head_of, make_repo
+from tests.helpers import ENV, commit, git, head_of, make_repo, move
 
 H = "a" * 40
 R = ["ZONE: build.sh"]
@@ -343,7 +345,7 @@ class GateCliTests(unittest.TestCase):
 
 class CarriedApprovalTests(unittest.TestCase):
     def setUp(self):
-        zones = json.dumps({"auto": ["docs/**", "crates/app/**"], "new_files_only": []})
+        zones = json.dumps({"auto": ["docs/**", "crates/app/**"], "new_files_only": ["changes/*.md"]})
         self.repo = make_repo({"tools/guard/zones.json": zones, "build.sh": "echo 1\n", "tools.sh": "echo t\n",
                                "docs/a.md": "a\n", "crates/app/x.rs": "fn x() {}\n"})
         git(self.repo, "checkout", "-q", "-b", "pr")
@@ -431,6 +433,55 @@ class CarriedApprovalTests(unittest.TestCase):
         self.approved = commit(self.repo, {BASELINE.as_posix(): json.dumps({"entries": ["NEW: x"]})})
         self.assert_carried(commit(self.repo, {"docs/b.md": "b\n"}))
 
+    def index_entry(self, mode, text_or_sha, path):
+        sha = text_or_sha
+        if mode != "160000":
+            sha = subprocess.run(["git", "-C", str(self.repo), "hash-object", "-w", "--stdin"],
+                                 input=text_or_sha.encode(), check=True, capture_output=True,
+                                 env=ENV).stdout.decode().strip()
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"{mode},{sha},{path}")
+        git(self.repo, "commit", "-q", "-m", "entry")
+        return head_of(self.repo)
+
+    def test_protected_file_renamed_after_approval_needs_a_new_one(self):
+        self.assert_needs_approval(move(self.repo, "build.sh", "build2.sh"))
+
+    def test_approved_file_deleted_after_approval_needs_a_new_one(self):
+        self.assert_needs_approval(commit(self.repo, {"build.sh": None}))
+
+    def test_untouched_protected_file_deleted_after_approval_needs_a_new_one(self):
+        self.assert_needs_approval(commit(self.repo, {"tools.sh": None}))
+
+    def test_approved_file_turned_into_a_symlink_needs_a_new_one(self):
+        self.assert_needs_approval(self.index_entry("120000", "echo 2\n", "build.sh"))
+
+    def test_new_gitlink_after_approval_needs_a_new_one(self):
+        self.assert_needs_approval(self.index_entry("160000", self.approved, "vendor/lib"))
+
+    def test_approved_gitlink_carries_until_it_moves(self):
+        base_commit = git(self.repo, "rev-parse", "main")
+        self.approved = self.index_entry("160000", base_commit, "vendor/lib")
+        self.assert_carried(commit(self.repo, {"docs/b.md": "b\n"}))
+        self.assert_needs_approval(self.index_entry("160000", self.approved, "vendor/lib"))
+
+    def test_case_collision_at_the_head_needs_a_new_one(self):
+        head = commit_exact(self.repo, {"docs/A.md": "a\n"})
+        code, out = self.gate(head)
+        self.assertEqual(code, 1, out)
+        self.assertIn("CASE-COLLISION: docs/A.md vs docs/a.md", out)
+
+    def test_new_file_main_added_meanwhile_is_free_until_the_pr_edits_it(self):
+        self.on_main({"changes/main-note.md": "from main\n"})
+        self.assert_carried(self.merge_main())
+        self.assert_needs_approval(commit(self.repo, {"changes/main-note.md": "edited\n"}))
+
+    def test_approved_commit_with_unrelated_history_falls_back(self):
+        git(self.repo, "checkout", "-q", "--orphan", "stranger")
+        stranger = commit(self.repo, {"build.sh": "echo 2\n"}, "stranger")
+        git(self.repo, "checkout", "-q", "-f", "pr")
+        head = commit(self.repo, {"docs/b.md": "b\n"})
+        self.assert_needs_approval(head, stranger)
+
     def test_a_guarded_path_missing_from_the_trees_falls_back(self):
         head = commit(self.repo, {"docs/b.md": "b\n"})
         self.assertFalse(carried(self.repo, "main", head, self.approved, {"build.sh", "no/such/path"}))
@@ -454,6 +505,90 @@ class CarriedApprovalTests(unittest.TestCase):
     def test_decide_without_a_carry_check_keeps_todays_rule(self):
         self.assertFalse(decide(R, [rev("dtthaison", "APPROVED", "b" * 40)], H).passed)
         self.assertTrue(decide(R, [rev("dtthaison", "APPROVED", "b" * 40)], H, lambda sha: True).passed)
+
+
+ALL = Zones(("**",), ())
+
+
+class GuardedPathsTests(unittest.TestCase):
+    def guarded(self, change, zones=ALL):
+        paths = guarded_paths([change], zones, [])
+        self.assertTrue(needs_maintainer([change], zones))
+        return paths
+
+    def test_zone(self):
+        self.assertIn("build.sh", self.guarded(Change("build.sh", "M"), Z))
+
+    def test_case_shadow(self):
+        zones = Zones(("docs/**", "!docs/decisions/**"), ())
+        self.assertIn("docs/Decisions/0001.md", self.guarded(Change("docs/Decisions/0001.md", "A"), zones))
+
+    def test_schema(self):
+        change = Change(schema.STORE, "M", added=((1, "CREATE TABLE t (a)"),))
+        self.assertIn(schema.STORE, self.guarded(change))
+
+    def test_capability(self):
+        change = Change("crates/app/x.rs", "M", added=((1, 'std::process::Command::new("sh");'),))
+        self.assertIn("crates/app/x.rs", self.guarded(change))
+
+    def test_weakening(self):
+        change = Change("docs/a.md", "M", added=((1, "a\u200bb"),))
+        self.assertIn("docs/a.md", self.guarded(change))
+
+    def test_rename_guards_both_ends(self):
+        self.assertEqual(guarded_paths([Change("b.sh", "R", "build.sh")], Z, []), {"b.sh", "build.sh"})
+
+    def test_clean_change_guards_nothing(self):
+        self.assertEqual(guarded_paths([Change("docs/a.md", "M", added=((1, "fine"),))], ALL, []), set())
+
+    def test_a_reason_no_single_change_explains_stops_the_carry(self):
+        def cross(changes, zones):
+            return ["X-CROSS: a vs b"] if len(changes) > 1 else []
+        with mock.patch("guard.gate.needs_maintainer", cross):
+            self.assertIsNone(flagged_paths([Change("a", "M"), Change("b", "M")], ALL))
+            self.assertIsNone(guarded_paths([Change("a", "M"), Change("b", "M")], ALL, []))
+
+    def groups(self, base_files, head_files):
+        repo = make_repo(base_files)
+        base = head_of(repo)
+        head = commit(repo, head_files)
+        return checkin_groups(repo, base, head)
+
+    def assert_guarded_by_checkin(self, groups, path):
+        self.assertTrue(any(found for found, _ in groups))
+        self.assertIn(path, guarded_paths([], ALL, groups))
+
+    def test_baseline(self):
+        path = BASELINE.as_posix()
+        groups = self.groups({path: json.dumps({"entries": []})}, {path: json.dumps({"entries": ["X: y"]})})
+        self.assert_guarded_by_checkin(groups, path)
+
+    def test_provider_gaps(self):
+        for path in PROVIDER_FILES:
+            groups = self.groups({path: json.dumps({"entries": []})}, {path: json.dumps({"entries": ["codex x"]})})
+            self.assert_guarded_by_checkin(groups, path)
+
+    def test_agent_paths(self):
+        path = agentpaths.GOLDEN.as_posix()
+        empty = {"commands": [], "planned": [], "userOnly": [], "internal": []}
+        grown = dict(empty, planned=[{"op": "a.two", "feature": "f", "phase": 2}])
+        groups = self.groups({path: json.dumps(empty)}, {path: json.dumps(grown)})
+        self.assert_guarded_by_checkin(groups, path)
+
+    def test_preview(self):
+        gaps = preview.GAPS.as_posix()
+        groups = self.groups({gaps: json.dumps({"entries": ["notchling turn.send"]})}, {"changes/agent.md": (
+            "---\nkind: feature\n---\nNotchling Agent is now a provider like Claude Code.\n")})
+        self.assert_guarded_by_checkin(groups, "changes/agent.md")
+        self.assertIn(gaps, guarded_paths([], ALL, groups))
+
+    def test_checkin_reasons_are_the_groups(self):
+        path = BASELINE.as_posix()
+        repo = make_repo({path: json.dumps({"entries": []})})
+        base = head_of(repo)
+        head = commit(repo, {path: json.dumps({"entries": ["X: y"]})})
+        self.assertEqual(gate.checkin_reasons(repo, base, head),
+                         [r for found, _ in checkin_groups(repo, base, head) for r in found])
 
 
 if __name__ == "__main__":

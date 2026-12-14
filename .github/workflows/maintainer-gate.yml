@@ -126,7 +126,7 @@ jobs:
             | while read -r sha; do
                 case "$sha" in *[!0-9a-f]*|"") continue;; esac
                 git cat-file -e "$sha^{commit}" 2>/dev/null && continue
-                git -c http.extraheader="$auth" fetch --no-tags origin "$sha" \
+                git -c http.extraheader="$auth" fetch --no-tags origin "$sha" </dev/null \
                   || echo "could not fetch $sha: an approval there counts only for that exact head"
               done
       - name: Decide and post the status
