@@ -53,11 +53,21 @@ pub mod words {
             WORK_STATUS_NO_APP_DETAIL.get()
         }
 
-        pub fn work_status_unreadable(repo: &str) -> String {
+        pub fn work_status_token(repo: &str) -> String {
             crate::format(Text(27654, 10), &[Arg::Str(repo)])
         }
 
-        pub const WORK_STATUS_UNREADABLE_DETAIL: Text = Text(27654, 11);
+        pub const WORK_STATUS_TOKEN_DETAIL: Text = Text(27654, 11);
+
+        pub fn work_status_token_detail() -> &'static str {
+            WORK_STATUS_TOKEN_DETAIL.get()
+        }
+
+        pub fn work_status_unreadable(repo: &str) -> String {
+            crate::format(Text(27654, 12), &[Arg::Str(repo)])
+        }
+
+        pub const WORK_STATUS_UNREADABLE_DETAIL: Text = Text(27654, 13);
 
         pub fn work_status_unreadable_detail() -> &'static str {
             WORK_STATUS_UNREADABLE_DETAIL.get()
@@ -78,6 +88,8 @@ pub(super) const MODULE: Module = Module {
         "bots-work-status-limit-detail",
         "bots-work-status-no-app",
         "bots-work-status-no-app-detail",
+        "bots-work-status-token",
+        "bots-work-status-token-detail",
         "bots-work-status-unreadable",
         "bots-work-status-unreadable-detail",
     ],
@@ -93,8 +105,10 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("No more Status moves today."),
             Body::Parts(&[Part::Lit("Work Status needs the GitHub App for "), Part::Str(0)]),
             Body::Plain("Set up the App for this project. Work Status starts again when it appears."),
+            Body::Parts(&[Part::Lit("Work Status can't get a GitHub token for "), Part::Str(0)]),
+            Body::Plain("GitHub answered in a way Work Status doesn't know. Check the App's install. Work Status tries again in five minutes."),
             Body::Parts(&[Part::Lit("Work Status can't read branches or pull requests in "), Part::Str(0)]),
-            Body::Plain("GitHub refused or didn't find the list. Check the repository name and the App's access. Work Status tries again in five minutes."),
+            Body::Plain("GitHub didn't give the list. Check the repository name and the App's access. Work Status tries again later."),
         ]),
     ],
 };

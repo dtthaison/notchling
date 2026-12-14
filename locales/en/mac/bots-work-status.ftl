@@ -17,4 +17,7 @@ bots-work-status-credentials = Work Status can't use the GitHub App for { $repo 
 bots-work-status-credentials-detail = The App's key was not released or GitHub refused its token. Check the App and the Vault. Work Status tries again in a few hours.
 # Notification title when Work Status can't read a repository's branches or pull requests. $repo is owner/repository.
 bots-work-status-unreadable = Work Status can't read branches or pull requests in { $repo }
-bots-work-status-unreadable-detail = GitHub refused or didn't find the list. Check the repository name and the App's access. Work Status tries again in five minutes.
+bots-work-status-unreadable-detail = GitHub didn't give the list. Check the repository name and the App's access. Work Status tries again later.
+# Notification title when GitHub gave an unexpected answer to Work Status asking for an App token. $repo is owner/repository.
+bots-work-status-token = Work Status can't get a GitHub token for { $repo }
+bots-work-status-token-detail = GitHub answered in a way Work Status doesn't know. Check the App's install. Work Status tries again in five minutes.

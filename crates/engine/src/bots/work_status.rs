@@ -26,6 +26,10 @@ pub const MAX_CLOSING: usize = 20;
 pub const MAX_FAILS: u32 = 5;
 pub const BACKOFF_FIRST_MS: i64 = 5 * 60_000;
 pub const BACKOFF_MAX_MS: i64 = 6 * 3_600_000;
+pub const LIST_BACKOFF_FIRST_MS: i64 = 60_000;
+pub const LIST_BACKOFF_MAX_MS: i64 = 3_600_000;
+pub const LIST_NOTICE_AFTER: u32 = 5;
+pub const UNAVAILABLE_BLOCK_AFTER: u32 = 3;
 const MAX_DIGITS: usize = 9;
 const SETTINGS_KEY: &str = "bots.work_status:";
 const GENERATION_KEY: &str = "bots.work_status_generation:";
@@ -188,6 +192,12 @@ pub fn item_key(rule: Rule, number: u64) -> String {
     format!("{}#{number}", rule.target())
 }
 
+pub fn list_backoff_ms(count: u32) -> i64 {
+    LIST_BACKOFF_FIRST_MS
+        .saturating_mul(1i64 << count.saturating_sub(1).min(20))
+        .min(LIST_BACKOFF_MAX_MS)
+}
+
 pub fn backoff_ms(count: u32) -> i64 {
     let doubled = BACKOFF_FIRST_MS.saturating_mul(1i64 << count.saturating_sub(1).min(20));
     doubled.min(BACKOFF_MAX_MS)
@@ -210,6 +220,10 @@ pub struct WorkWatch {
     pub fails: BTreeMap<String, Fail>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold: Option<Hold>,
+    #[serde(default)]
+    pub unavailable: u32,
+    #[serde(default)]
+    pub list_fails: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -517,7 +531,7 @@ impl BotStore {
             .optional()
             .map_err(|_| DB)?;
         if let Some(row) = old {
-            if row.target != i.target || row.action != i.action {
+            if !row.target.eq_ignore_ascii_case(i.target) || row.action != i.action {
                 return Err(Failure::Refused("changed_target"));
             }
             if row.state != "failed" {

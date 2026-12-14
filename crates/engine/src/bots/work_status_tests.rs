@@ -361,6 +361,27 @@ fn a_leftover_intent_that_is_retried_and_fails_does_not_lower_the_count() {
 }
 
 #[test]
+fn a_status_renamed_in_case_is_not_refused() {
+    let rig = Rig::new();
+    let to = target(Rule::Branch);
+    assert!(rig.run(9, &to, NOW).unwrap().fresh);
+    let renamed = PlanningStatus {
+        name: "In Progress".to_string(),
+        ..to
+    };
+    let again = rig.run(9, &renamed, NOW + 1).unwrap();
+    assert!(!again.fresh);
+    assert_eq!(rig.write.statuses().len(), 1);
+}
+
+#[test]
+fn list_reads_back_off_from_a_minute_to_an_hour() {
+    let minutes: Vec<i64> = (1..=9).map(|n| list_backoff_ms(n) / 60_000).collect();
+    assert_eq!(minutes, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+    assert_eq!(list_backoff_ms(500), LIST_BACKOFF_MAX_MS);
+}
+
+#[test]
 fn the_ledger_key_does_not_depend_on_the_case_of_the_status_name() {
     let rig = Rig::new();
     assert_eq!(

@@ -12,26 +12,48 @@ fn credentials_prefix() -> String {
 }
 
 #[test]
-fn a_key_that_is_unavailable_for_75_minutes_gives_up_no_item_and_the_moves_follow_when_it_works() {
+fn a_key_that_is_unavailable_twice_is_waited_for_and_the_third_time_blocks_as_credentials() {
     let w = work("ws-key-unavailable");
     pending(&w, 3);
     w.fail_key(Some(Failure::Failed("key_unavailable")));
-    for minute in (0..=75).step_by(5) {
+    for minute in [0, 5] {
+        assert_eq!(w.tick_at(minute).moved, []);
+        assert_eq!(w.held(), None);
+    }
+    assert_eq!(w.notices(NOTICE_PREFIX), 0);
+    assert_eq!(w.tick_at(10).moved, []);
+    assert_eq!(w.held(), Some("credentials"));
+    assert_eq!(w.notices(&credentials_prefix()), 1);
+    assert_eq!(w.key_asked(), 3);
+    for minute in (15..=75).step_by(5) {
         assert_eq!(w.tick_at(minute).moved, []);
     }
+    assert_eq!(w.key_asked(), 3);
     assert_eq!(w.writes(), 0);
-    assert!(w.notice_ids(NOTICE_PREFIX).len() <= 1);
-    assert_eq!(w.notices(NOTICE_PREFIX), 0);
     assert!(w.watch().fails.is_empty());
-    assert_eq!(w.held(), None);
+    assert_eq!(w.notice_ids(NOTICE_PREFIX).len(), 1);
     w.fail_key(None);
-    assert_eq!(w.tick_at(80).moved.len(), 3);
-    assert_eq!(w.writes(), 3);
-    assert!(w.watch().fails.is_empty());
+    assert_eq!(w.tick_at(369).moved, []);
+    assert_eq!(w.tick_at(370).moved.len(), 3);
+    assert_eq!(w.held(), None);
 }
 
 #[test]
-fn a_vault_that_is_unavailable_is_waited_for_without_counting_against_items() {
+fn a_key_that_works_in_between_resets_the_count_of_unavailable_answers() {
+    let w = work("ws-key-unavailable-reset");
+    pending(&w, 1);
+    w.fail_key(Some(Failure::Failed("key_unavailable")));
+    w.tick_at(0);
+    w.tick_at(5);
+    assert_eq!(w.watch().unavailable, 2);
+    w.fail_key(None);
+    assert_eq!(w.tick_at(10).moved, [(REPO.to_string(), 1, "In progress")]);
+    assert_eq!(w.watch().unavailable, 0);
+    assert_eq!(w.held(), None);
+}
+
+#[test]
+fn a_vault_that_is_unavailable_three_times_blocks_without_counting_against_items() {
     let w = work("ws-vault-unavailable");
     pending(&w, 2);
     w.fail_key(Some(Failure::Refused("vault_unavailable")));
@@ -39,9 +61,8 @@ fn a_vault_that_is_unavailable_is_waited_for_without_counting_against_items() {
         assert_eq!(w.tick_at(minute).moved, []);
     }
     assert!(w.watch().fails.is_empty());
-    assert_eq!(w.notices(NOTICE_PREFIX), 0);
-    w.fail_key(None);
-    assert_eq!(w.tick_at(80).moved.len(), 2);
+    assert_eq!(w.held(), Some("credentials"));
+    assert_eq!(w.notice_ids(NOTICE_PREFIX).len(), 1);
 }
 
 #[test]
@@ -269,4 +290,80 @@ fn a_board_whose_status_is_named_in_progress_settles_a_left_over_intent() {
     let done = w.r.ops.store.work_moves(PROJECT, 0, 10).unwrap();
     assert_eq!(done.len(), 1);
     assert_eq!(done[0].state, "done");
+}
+
+#[test]
+fn a_422_from_the_token_call_blocks_the_repo_and_calls_nothing_for_an_hour() {
+    let w = work("ws-token-422");
+    pending(&w, 2);
+    w.write.fail_next("POST", "access_tokens", 422);
+    assert_eq!(w.tick_at(0).moved, []);
+    assert_eq!(w.held(), Some("permission"));
+    let permission = format!("{NOTICE_PREFIX}{}:permission", REPO.to_ascii_lowercase());
+    assert_eq!(w.notices(&permission), 1);
+    let calls = w.write.calls().len();
+    let asked = w.key_asked();
+    let reads = w.reads();
+    for minute in 1..60 {
+        assert_eq!(w.tick_at(minute).moved, []);
+    }
+    assert_eq!(w.write.calls().len(), calls);
+    assert_eq!(w.key_asked(), asked);
+    assert_eq!(w.reads(), reads);
+    assert_eq!(w.notice_ids(NOTICE_PREFIX).len(), 1);
+    assert!(w.watch().fails.is_empty());
+}
+
+#[test]
+fn a_token_answer_nobody_knows_holds_for_five_minutes_with_one_notice() {
+    let w = work("ws-token-odd");
+    pending(&w, 1);
+    w.write.fail_next("POST", "access_tokens", 418);
+    assert_eq!(w.tick_at(0).moved, []);
+    assert_eq!(w.held(), None);
+    let asked = w.key_asked();
+    for minute in 1..5 {
+        w.tick_at(minute);
+    }
+    assert_eq!(w.key_asked(), asked);
+    let token = format!("{NOTICE_PREFIX}{}:token", REPO.to_ascii_lowercase());
+    assert_eq!(w.notice_ids(&token).len(), 1);
+    assert!(w.watch().fails.is_empty());
+    assert_eq!(w.tick_at(5).moved, [(REPO.to_string(), 1, "In progress")]);
+}
+
+#[test]
+fn a_token_call_that_times_out_or_fails_on_the_server_is_tried_again_after_a_minute() {
+    let w = work("ws-token-500");
+    pending(&w, 1);
+    w.write.fail_next("POST", "access_tokens", 502);
+    assert_eq!(w.tick_at(0).moved, []);
+    assert_eq!(w.notices(NOTICE_PREFIX), 0);
+    assert_eq!(w.tick_at(1).moved, [(REPO.to_string(), 1, "In progress")]);
+}
+
+#[test]
+fn a_list_that_fails_in_odd_ways_backs_off_and_raises_one_notice_after_five() {
+    let w = work("ws-list-backoff");
+    pending(&w, 1);
+    *lock(&w.board.list_status) = Some(418);
+    let unreadable = format!("{NOTICE_PREFIX}{}:unreadable", REPO.to_ascii_lowercase());
+    let schedule = [0, 1, 3, 7, 15, 31, 63];
+    for (round, pair) in schedule.windows(2).enumerate() {
+        let before = w.reads();
+        w.tick_at(pair[0]);
+        assert!(w.reads() > before, "minute {}", pair[0]);
+        assert_eq!(
+            w.notice_ids(&unreadable).len(),
+            usize::from(round >= 4),
+            "round {round}"
+        );
+        let waiting = w.reads();
+        w.tick_at(pair[1] - 1);
+        assert_eq!(w.reads(), waiting, "before minute {}", pair[1]);
+    }
+    assert_eq!(w.watch().list_fails, 6);
+    *lock(&w.board.list_status) = None;
+    assert_eq!(w.tick_at(63).moved, [(REPO.to_string(), 1, "In progress")]);
+    assert_eq!(w.watch().list_fails, 0);
 }
