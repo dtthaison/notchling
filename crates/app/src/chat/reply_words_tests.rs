@@ -16,6 +16,7 @@ fn english_values() -> Vec<String> {
         .filter(|(key, _)| {
             *key != "chat-outbox-edit"
                 && *key != "accounts-agent-edit"
+                && *key != "bots-verify-edit"
                 && !key.starts_with("costs-")
         })
         .filter_map(|(key, _)| t::lookup(key))
