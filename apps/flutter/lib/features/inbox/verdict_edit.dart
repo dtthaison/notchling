@@ -83,7 +83,8 @@ class _VerdictEditSheetState extends State<VerdictEditSheet> {
   Widget build(BuildContext context) {
     final AppL10n l10n = AppL10n.of(context);
     final Kit kit = Kit.of(context);
-    final bool changed = _text.text.trim().isNotEmpty && _text.text != widget.text;
+    final String now = _text.text.trim();
+    final bool changed = now.isNotEmpty && now != widget.text.trim();
     return Padding(
       padding: EdgeInsets.fromLTRB(
         Space.lg,

@@ -273,7 +273,7 @@ impl Poster {
                 login,
                 draft: text,
                 expires_ms: now + CARD_MS,
-                queue_label: self.card_label(target, row),
+                queueable: self.card_queueable(target, row),
             }),
             changed_ms: now,
             ..Default::default()
@@ -375,6 +375,7 @@ impl Poster {
             reason,
             comment_url: comment.url,
             status,
+            label_by: (label.as_deref() == Some(queue::ADDED)).then(|| login.clone()),
             label,
             changed_ms: self.now(),
             ..Default::default()
@@ -481,7 +482,7 @@ impl Poster {
                     "comment": card.draft.body,
                     "slot": card.draft.slot,
                     "status": card.draft.status,
-                    "label": card.queue_label,
+                    "label": self.label_hint(row, card),
                     "closes": close,
                     "editable": card.draft.slot.is_some(),
                 },
@@ -502,6 +503,15 @@ impl Poster {
             note: Mutex::new(None),
         };
         (self.ports.raise)(self.card_item(row, card), Some(Arc::new(answer)));
+    }
+
+    pub fn refresh_cards(&self, project: &str) {
+        self.expire();
+        for row in self.store.verdict_cards().unwrap_or_default() {
+            if row.project == project && row.posting.state == CARD {
+                self.raise_card(&row);
+            }
+        }
     }
 
     pub fn restore(&self) {
@@ -604,6 +614,7 @@ impl Poster {
     }
 
     pub fn edit(&self, repo: &str, number: u64, text: &str) -> Result<Posting, &'static str> {
+        self.expire();
         let row = self
             .store
             .verdict(repo, number)
@@ -633,6 +644,7 @@ impl Poster {
     }
 
     pub fn edit_item(&self, item_id: &str, text: &str) -> Result<Posting, &'static str> {
+        self.expire();
         let row = self
             .store
             .verdict_cards()
@@ -680,7 +692,7 @@ impl Poster {
                 login,
                 draft: text,
                 expires_ms: now + CARD_MS,
-                queue_label: self.card_label(target, &row),
+                queueable: self.card_queueable(target, &row),
             }),
             changed_ms: now,
             ..Default::default()

@@ -258,3 +258,28 @@ fn verdict_edit_needs_a_login_passes_item_and_text_and_audits_without_text() {
         .iter()
         .all(|e| !format!("{e:?}").contains("secret words")));
 }
+
+#[test]
+fn verdict_edit_needs_acting() {
+    let rig = Rig::new();
+    answered(&rig, "bots.verdictEdit", json!({"ok": true}));
+    rig.backend.with(|s| s.acting_off = true);
+    let (connection, io, _) = rig.login("phone");
+    let reply = ask(
+        &rig,
+        &connection,
+        &io,
+        json!({"id": 2, "op": "bots.verdictEdit", "itemId": "verify-post:o/r#5:1", "text": "x"}),
+    );
+    assert_eq!(error_code(&reply), Some("invalid"), "{reply}");
+    assert!(calls(&rig).is_empty());
+    rig.backend.with(|s| s.acting_off = false);
+    let reply = ask(
+        &rig,
+        &connection,
+        &io,
+        json!({"id": 3, "op": "bots.verdictEdit", "itemId": "verify-post:o/r#5:1", "text": "x"}),
+    );
+    assert!(is_ok(&reply), "{reply}");
+    assert_eq!(calls(&rig).len(), 1);
+}

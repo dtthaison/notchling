@@ -157,7 +157,7 @@ class _InboxCardState extends ConsumerState<InboxCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(item.title, style: kit.heading),
-            if (item.detail.isNotEmpty && item.verdict == null) ...<Widget>[
+            if (item.detail.isNotEmpty && verdictNeedsDetail(l10n, item.verdict)) ...<Widget>[
               const SizedBox(height: Space.xs),
               Text(item.detail, style: kit.bodySm),
             ],

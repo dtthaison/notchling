@@ -135,7 +135,13 @@ The Verifier and the Reviewer talk to GitHub as the GitHub App you made for your
 - **Who decides:** with Post set to Ask, or for someone outside the project, nothing goes out until you
   press Send on the card, on the Mac or the phone. With Post set to Auto, a collaborator's issue with a
   verdict that code checked is answered at once. Auto-queue is off until you allow it on a card; then a
-  collaborator's small issue that a test reproduced gets the label, at most 3 a day per project.
+  collaborator's small issue that a test reproduced gets the label, at most 3 a day per project. Small
+  means all three: the body is at most 4,000 characters, the title and body name at most 5 different
+  file paths (anything shaped like a path or a file name counts, links too), and none of them is a
+  protected path (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `docs/notes/`, or a path with an account or
+  settings part). The label goes on only when the issue's title and body are still the text the
+  verdict was made on, and the Builder takes it as queued only when the label's adder is this
+  project's own App and the ledger shows that App added it for that same text.
 - **Kept:** every write is written to the bots' ledger on this Mac before it is sent, so a restart never
   sends it twice. `notchling bot posts` lists them.
 - **No server, no webhook:** nothing on the Mac listens for GitHub, and the App's key stays in your Vault.

@@ -28,3 +28,6 @@ List<String> verdictLines(AppL10n l10n, VerdictCard verdict) => <String>[
     l10n.inboxVerdictStatusSame,
   if (verdict.label != null) l10n.inboxVerdictLabel(verdict.label!),
 ];
+
+bool verdictNeedsDetail(AppL10n l10n, VerdictCard? verdict) =>
+    verdict == null || verdictLines(l10n, verdict).isEmpty || (verdict.comment ?? '').trim().isEmpty;

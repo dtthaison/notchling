@@ -169,6 +169,9 @@ impl Router {
         connection: &Arc<Connection>,
     ) -> Result<Value, BridgeFailure> {
         let done = (|| {
+            if !self.backend.acting_on() {
+                return Err(BridgeFailure::invalid(super::live::ACTING_OFF));
+            }
             let mut args = Body::new();
             let item = text(body, "itemId")
                 .filter(|v| v.chars().count() <= ITEM_CHARS)

@@ -215,13 +215,20 @@ impl VerdictPublisher<'_> {
 }
 
 impl BotStore {
-    pub fn label_added(&self, repo: &str, number: u64) -> rusqlite::Result<bool> {
+    pub fn label_added(
+        &self,
+        repo: &str,
+        number: u64,
+        issue_hash: &str,
+        outcome: &str,
+    ) -> rusqlite::Result<bool> {
         let item = format!("{}#{number}", repo.to_ascii_lowercase());
+        let key = format!("verify:{item}:{issue_hash}:{outcome}:add_label");
         let found: Option<i64> = self
             .lock()
             .query_row(
-                "SELECT 1 FROM bot_publishes WHERE item = ?1 AND action = 'add_label' AND state = 'done'",
-                params![item],
+                "SELECT 1 FROM bot_publishes WHERE key = ?1 AND item = ?2 AND action = 'add_label' AND state = 'done'",
+                params![key, item],
                 |r| r.get(0),
             )
             .optional()?;

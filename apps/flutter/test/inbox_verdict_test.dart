@@ -179,6 +179,23 @@ void main() {
     expect(saved, <String>['Thanks, reproduced.']);
   });
 
+  testWidgets('a verdict without a comment falls back to the detail', (WidgetTester tester) async {
+    await show(tester, card(verdict: _verdict(extra: <String, Object?>{'comment': null})));
+    expect(find.text('$_comment\n\nMoves it to Todo'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('verdict-comment')), findsNothing);
+  });
+
+  testWidgets('the edit sheet treats only added spaces as unchanged', (WidgetTester tester) async {
+    final List<String> saved = <String>[];
+    await sheet(tester, (String text) async => saved.add(text));
+    await tester.enterText(find.byKey(const ValueKey<String>('verdict-edit-text')), '  $_comment \n');
+    await tester.pump();
+    expect(tester.widget<PrimaryButton>(find.widgetWithText(PrimaryButton, 'Save')).onPressed, isNull);
+    await tester.enterText(find.byKey(const ValueKey<String>('verdict-edit-text')), '$_comment More.');
+    await tester.pump();
+    expect(tester.widget<PrimaryButton>(find.widgetWithText(PrimaryButton, 'Save')).onPressed, isNotNull);
+  });
+
   testWidgets('an older Mac without the op gets a clear line, not a crash', (WidgetTester tester) async {
     await sheet(tester, (String text) async {
       throw const BridgeException('invalid', 'No such op "bots.verdictEdit".');

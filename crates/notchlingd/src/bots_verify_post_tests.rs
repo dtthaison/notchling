@@ -500,6 +500,27 @@ fn the_no_fit_card_closes_as_not_planned_and_a_same_outcome_recheck_posts_nothin
 }
 
 #[test]
+fn an_edit_after_the_card_expired_does_not_revive_it() {
+    let p = post_rig("post-expired-edit", Post::Ask);
+    p.run(&verdict(
+        51,
+        Outcome::Fits,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    let (item, _) = p.card(51);
+    p.r.clock.fetch_add(CARD_MS + 1, Ordering::SeqCst);
+    assert_eq!(
+        p.poster.edit_item(&item.id, "Small and on goal"),
+        Err("no_card")
+    );
+    assert_eq!(p.poster.edit(REPO, 51, "Small and on goal"), Err("no_card"));
+    let row = p.r.stored(51).unwrap();
+    assert_eq!(row.posting.state, SKIPPED);
+    assert_eq!(row.posting.reason.as_deref(), Some("expired"));
+}
+
+#[test]
 fn a_card_left_seven_days_ends_as_skipped_and_an_edit_stays_in_the_slot() {
     let p = post_rig("post-expiry", Post::Ask);
     p.run(&verdict(
