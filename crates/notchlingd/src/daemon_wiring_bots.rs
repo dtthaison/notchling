@@ -696,6 +696,7 @@ pub fn wire(
     }
     wired.bridge.work().bind_bots(group.clone());
     wired.bridge.work().bind_outputs(keep.clone());
+    wired.bridge.work().bind_poster(poster.clone());
     let ops = match publish {
         Some(publish) => ops.with_group(publish),
         None => ops,

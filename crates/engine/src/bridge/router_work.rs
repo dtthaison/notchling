@@ -9,6 +9,8 @@ type Body = Map<String, Value>;
 const STEER_CHARS: usize = 2000;
 const KEY_CHARS: usize = 128;
 const ID_CHARS: usize = 128;
+const ITEM_CHARS: usize = 320;
+const EDIT_CHARS: usize = 8_000;
 const STATES_MAX: usize = 12;
 const ACTIONS: [&str; 4] = ["approve", "reject", "park", "retry"];
 
@@ -150,6 +152,37 @@ impl Router {
             if let Some(sha) = body.get("expectedSha256").filter(|v| v.is_string()) {
                 args.insert("expectedSha256".into(), sha.clone());
             }
+            self.backend.work(op, Value::Object(args))
+        })();
+        let line = match &done {
+            Ok(_) => op.to_string(),
+            Err(_) => format!("{op}:refused"),
+        };
+        self.audit(connection, &line, None, None);
+        done
+    }
+
+    pub(crate) fn bots_verdict_edit(
+        &self,
+        op: &str,
+        body: &Body,
+        connection: &Arc<Connection>,
+    ) -> Result<Value, BridgeFailure> {
+        let done = (|| {
+            if !self.backend.acting_on() {
+                return Err(BridgeFailure::invalid(super::live::ACTING_OFF));
+            }
+            let mut args = Body::new();
+            let item = text(body, "itemId")
+                .filter(|v| v.chars().count() <= ITEM_CHARS)
+                .ok_or_else(|| BridgeFailure::invalid("Missing \"itemId\"."))?;
+            args.insert("itemId".into(), item.into());
+            let words = body
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|t| !t.trim().is_empty() && t.chars().count() <= EDIT_CHARS)
+                .ok_or_else(|| BridgeFailure::invalid("\"text\" is empty or too long."))?;
+            args.insert("text".into(), words.into());
             self.backend.work(op, Value::Object(args))
         })();
         let line = match &done {

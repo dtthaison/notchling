@@ -643,6 +643,9 @@ pub struct InboxItem {
     /// The lines of a bot's grant card (a bot_change consent for a grant). It is for reading: a grant is answered on the Mac.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grant: Option<InboxGrant>,
+    /// The Verifier's verdict on a GitHub issue, on its card (a consent with send and discard). An older phone shows the card from title and detail, which hold the same text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<InboxVerdict>,
 }
 
 /// Where the item came from.
@@ -2562,6 +2565,47 @@ pub struct InboxGrantStepUp {
     pub effort: Option<String>,
 }
 
+/// What a Verifier card would post on GitHub, as typed fields: the phone shows them read only, and Send posts exactly this.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InboxVerdict {
+    /// owner/repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// The issue's number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<i64>,
+    /// The issue's page on GitHub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// duplicate, reproduced, not_reproduced, needs_details, fits or no_fit; a phone shows an outcome it doesn't know as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// collaborator or stranger: who wrote the issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust: Option<String>,
+    /// high when code checked the evidence, else low.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<String>,
+    /// The comment text Send posts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    /// The part of the comment that may be changed: the duplicate's number, the test's name, the missing details or the reason. bots.verdictEdit replaces only this part; the rest of the comment stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<String>,
+    /// The issue Status Send moves it to; missing when it stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// The label Send adds; missing when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// True when Send closes the issue as not planned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closes: Option<bool>,
+    /// True when the comment's slot may be changed before Send: on the Mac, or from the phone with bots.verdictEdit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editable: Option<bool>,
+}
+
 /// Stops every personal bot's running turn on this Mac. Needs only the bridge, like work.stop.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BotsStopAllRequest {
@@ -3094,6 +3138,35 @@ pub struct BotsActionDecideResponseData {
     pub paused: Option<bool>,
 }
 
+/// The owner changes the slot of an open Verifier card's comment (InboxVerdict.slot) before Send. Only the paired phone may; the card is raised again with the new text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotsVerdictEditRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The Inbox item id of the card.
+    pub item_id: String,
+    /// The new slot text; the Mac keeps the rest of the comment and refuses text it can't put in.
+    pub text: String,
+}
+
+/// The text was saved on the card. An older Mac answers invalid with No such op.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsVerdictEditResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: BotsVerdictEditResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BotsVerdictEditResponseData {
+    pub ok: bool,
+}
+
 fn round<T: DeserializeOwned + Serialize>(value: &Value) -> Result<Value, serde_json::Error> {
     let typed: T = serde_json::from_value(value.clone())?;
     serde_json::to_value(typed)
@@ -3235,6 +3308,7 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "WorkProgress" => round::<WorkProgress>(value),
         "WorkProof" => round::<WorkProof>(value),
         "InboxGrant" => round::<InboxGrant>(value),
+        "InboxVerdict" => round::<InboxVerdict>(value),
         "BotsStopAllRequest" => round::<BotsStopAllRequest>(value),
         "BotsStopAllResponse" => round::<BotsStopAllResponse>(value),
         "BotMemoryEntry" => round::<BotMemoryEntry>(value),
@@ -3263,6 +3337,8 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "BotsActionsResponse" => round::<BotsActionsResponse>(value),
         "BotsActionDecideRequest" => round::<BotsActionDecideRequest>(value),
         "BotsActionDecideResponse" => round::<BotsActionDecideResponse>(value),
+        "BotsVerdictEditRequest" => round::<BotsVerdictEditRequest>(value),
+        "BotsVerdictEditResponse" => round::<BotsVerdictEditResponse>(value),
         _ => return None,
     })
 }
