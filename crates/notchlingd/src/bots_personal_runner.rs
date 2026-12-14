@@ -8,12 +8,12 @@ use notchling_engine::bots::personal::episodes::MARK_TAINTED;
 use notchling_engine::bots::personal::turns::Turn;
 
 use notchling_engine::bots::personal::brain::Choice;
-use notchling_engine::bots::personal::check_kit::{self, Verdict};
+use notchling_engine::bots::personal::check_kit::{self, Ending};
 use notchling_engine::bots::personal::def::Definition;
 use notchling_engine::bots::personal::digest;
 use notchling_engine::bots::personal::journal;
 use notchling_engine::bots::personal::routine_tick::{self, Finished};
-use notchling_engine::bots::personal::routines::{self, Clock, Routine};
+use notchling_engine::bots::personal::routines::{self, prompt_of, Clock, Routine};
 use notchling_engine::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
 use notchling_engine::bots::personal::{self as personal, BotHome};
 use notchling_locale as t;
@@ -56,18 +56,6 @@ impl Sweep for RoutineSweep {
     }
 }
 
-fn prompt_of(r: &Routine) -> String {
-    match &r.prompt {
-        Some(p) if !p.trim().is_empty() => p.clone(),
-        _ => r
-            .skills
-            .iter()
-            .map(|s| format!("/{s}"))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    }
-}
-
 pub type Fetched = Arc<dyn Fn(&Path, &str) -> Option<Vec<String>> + Send + Sync>;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -77,6 +65,7 @@ pub struct Ran {
     pub limit: Option<Option<i64>>,
     pub read: Vec<String>,
     pub unknown: bool,
+    pub links_known: bool,
     pub timed_out: bool,
 }
 
@@ -163,6 +152,24 @@ pub fn run_routine(
     run_routine_within(spawner, home, routine, (hash, pick), fetched, within)
 }
 
+impl check_kit::Attempt for Ran {
+    fn reply(&self) -> &str {
+        &self.reply
+    }
+
+    fn read(&self) -> &[String] {
+        &self.read
+    }
+
+    fn links_known(&self) -> bool {
+        self.links_known
+    }
+
+    fn stopped(&self) -> bool {
+        self.timed_out || self.limit.is_some()
+    }
+}
+
 pub fn run_routine_within(
     spawner: &dyn Spawner,
     home: &BotHome,
@@ -171,38 +178,33 @@ pub fn run_routine_within(
     fetched: Option<&Fetched>,
     within: Duration,
 ) -> Ran {
-    let base = prompt_of(routine);
-    let checked = routine.skills.iter().any(|s| check_kit::checked_skill(s));
-    let mut prompt = base.clone();
-    let mut attempt = 0;
-    loop {
-        let once = run_once(spawner, home, &prompt, brain, within);
-        let read = match (fetched, once.session.as_deref()) {
-            (Some(f), Some(session)) => f(home.root(), session),
-            _ => None,
-        };
-        let unknown = fetched.is_some() && read.is_none();
-        let read = read.unwrap_or_default();
-        let ran = Ran {
-            reply: once.text,
-            limit: once.limit,
-            read,
-            unknown,
-            timed_out: once.timed_out,
-            issues: Vec::new(),
-        };
-        if ran.timed_out || ran.limit.is_some() || !checked {
-            return ran;
-        }
-        let issues = check_kit::brief_issues(&ran.reply, &ran.read, fetched.is_some() && !unknown);
-        match check_kit::verdict(&issues, attempt) {
-            Verdict::Pass => return ran,
-            Verdict::EndWithIssues => return Ran { issues, ..ran },
-            Verdict::Again { .. } => {
-                attempt += 1;
-                prompt = format!("{base}\n\n{}", check_kit::feedback(&issues));
+    let done = check_kit::run_checked(
+        &prompt_of(routine),
+        routines::checked(routine),
+        &mut |prompt| {
+            let once = run_once(spawner, home, prompt, brain, within);
+            let read = match (fetched, once.session.as_deref()) {
+                (Some(f), Some(session)) => f(home.root(), session),
+                _ => None,
+            };
+            let unknown = fetched.is_some() && read.is_none();
+            Ran {
+                reply: once.text,
+                limit: once.limit,
+                read: read.unwrap_or_default(),
+                unknown,
+                links_known: fetched.is_some() && !unknown,
+                timed_out: once.timed_out,
+                issues: Vec::new(),
             }
-        }
+        },
+    );
+    match done.ending {
+        Ending::Issues => Ran {
+            issues: done.issues,
+            ..done.last
+        },
+        Ending::Stopped | Ending::Unchecked | Ending::Pass => done.last,
     }
 }
 

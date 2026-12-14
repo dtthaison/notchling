@@ -15,7 +15,7 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 const PROJECT: &str = "eval/project";
 const NOW_MS: i64 = 1_800_000_000_000;
@@ -24,9 +24,7 @@ const USAGE: &str = "bots.eval.run takes {\"bot\": text?, \"skill\": text?, \"li
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
-pub struct BotsEval {
-    live: OnceLock<Arc<RealReviewer>>,
-}
+pub struct BotsEval;
 
 pub enum Brain<'a> {
     Recorded(&'a [BrainReply]),
@@ -262,11 +260,7 @@ pub fn run_sets(sets: &[EvalSet], live: Option<&Arc<RealReviewer>>) -> Value {
 
 impl BotsEval {
     pub fn new() -> Arc<BotsEval> {
-        Arc::new(BotsEval::default())
-    }
-
-    pub fn bind_live(&self, real: Arc<RealReviewer>) {
-        let _ = self.live.set(real);
+        Arc::new(BotsEval)
     }
 
     fn run(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -296,11 +290,7 @@ impl BotsEval {
         if caller.tier != Tier::App {
             return Err(refuse(t::bots::assistant_eval_live_user_only(), "app_only"));
         }
-        let real = self
-            .live
-            .get()
-            .ok_or_else(|| refuse(t::bots::assistant_eval_no_live_brain(), "not_yet"))?;
-        Ok(run_sets(&sets, Some(real)))
+        Err(refuse(t::bots::assistant_eval_no_live_brain(), "not_yet"))
     }
 }
 

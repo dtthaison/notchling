@@ -177,3 +177,78 @@ pub fn fetched_in(transcript: &str) -> Vec<String> {
     out.dedup();
     out
 }
+
+pub trait Attempt {
+    fn reply(&self) -> &str;
+    fn read(&self) -> &[String];
+    fn links_known(&self) -> bool;
+    fn stopped(&self) -> bool;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    Stopped,
+    Unchecked,
+    Pass,
+    Issues,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checked<A> {
+    pub last: A,
+    pub ending: Ending,
+    pub issues: Vec<CheckIssue>,
+    pub attempts: u32,
+}
+
+pub fn run_checked<A: Attempt>(
+    base: &str,
+    checked: bool,
+    try_once: &mut dyn FnMut(&str) -> A,
+) -> Checked<A> {
+    let mut prompt = base.to_string();
+    let mut attempt = 0u32;
+    loop {
+        let last = try_once(&prompt);
+        let attempts = attempt + 1;
+        if last.stopped() {
+            return Checked {
+                last,
+                ending: Ending::Stopped,
+                issues: Vec::new(),
+                attempts,
+            };
+        }
+        let issues = brief_issues(last.reply(), last.read(), last.links_known());
+        if !checked {
+            return Checked {
+                last,
+                ending: Ending::Unchecked,
+                issues,
+                attempts,
+            };
+        }
+        match verdict(&issues, attempt) {
+            Verdict::Pass => {
+                return Checked {
+                    last,
+                    ending: Ending::Pass,
+                    issues: Vec::new(),
+                    attempts,
+                }
+            }
+            Verdict::EndWithIssues => {
+                return Checked {
+                    last,
+                    ending: Ending::Issues,
+                    issues,
+                    attempts,
+                }
+            }
+            Verdict::Again { .. } => {
+                attempt += 1;
+                prompt = format!("{base}\n\n{}", feedback(&issues));
+            }
+        }
+    }
+}

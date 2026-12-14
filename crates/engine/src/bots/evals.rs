@@ -1,19 +1,29 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use super::personal::check_kit::{self, Verdict};
-use super::personal::skills;
+use super::personal::check_kit::{self, Attempt, Ending};
+use super::personal::routines::{self, Routine};
 
 pub const ASSISTANT: &str = "assistant";
 pub const VERIFIER: &str = "verifier";
 pub const REVIEWER: &str = "reviewer";
 pub const SHOWN_REPLY: usize = 400;
 
-const BUILT_IN: &[&str] = &[
-    include_str!("../../data/bots/evals/assistant.json"),
-    include_str!("../../data/bots/evals/verifier.json"),
-    include_str!("../../data/bots/evals/reviewer.json"),
+pub const BUILT_IN: &[(&str, &str)] = &[
+    (
+        "assistant.json",
+        include_str!("../../data/bots/evals/assistant.json"),
+    ),
+    (
+        "verifier.json",
+        include_str!("../../data/bots/evals/verifier.json"),
+    ),
+    (
+        "reviewer.json",
+        include_str!("../../data/bots/evals/reviewer.json"),
+    ),
 ];
+pub const BROKEN_SKILL: &str = "set-file";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -88,6 +98,16 @@ impl PickError {
 
 pub fn parse_file(text: &str) -> Result<Vec<EvalSet>, String> {
     let file: SetFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    for set in &file.sets {
+        if set.cases.is_empty() {
+            return Err(format!("{} has no cases", set.skill));
+        }
+        for case in &set.cases {
+            if case.expect.as_object().is_none_or(Map::is_empty) {
+                return Err(format!("{} has an empty expect", case.id));
+            }
+        }
+    }
     Ok(file
         .sets
         .into_iter()
@@ -98,12 +118,31 @@ pub fn parse_file(text: &str) -> Result<Vec<EvalSet>, String> {
         .collect())
 }
 
-pub fn sets() -> Vec<EvalSet> {
-    BUILT_IN
+pub fn broken_set(name: &str, error: &str) -> EvalSet {
+    EvalSet {
+        bot: name.trim_end_matches(".json").to_string(),
+        skill: BROKEN_SKILL.to_string(),
+        cases: vec![EvalCase {
+            id: name.to_string(),
+            input: Value::Null,
+            brain: Vec::new(),
+            expect: json!({"error": error}),
+        }],
+    }
+}
+
+pub fn sets_from(files: &[(&str, &str)]) -> Vec<EvalSet> {
+    files
         .iter()
-        .filter_map(|text| parse_file(text).ok())
-        .flatten()
+        .flat_map(|(name, text)| match parse_file(text) {
+            Ok(sets) => sets,
+            Err(e) => vec![broken_set(name, &e)],
+        })
         .collect()
+}
+
+pub fn sets() -> Vec<EvalSet> {
+    sets_from(BUILT_IN)
 }
 
 pub fn bots() -> Vec<String> {
@@ -149,7 +188,7 @@ fn texts(v: Option<&Value>) -> Vec<String> {
 }
 
 pub fn matches(expect: &Value, got: &Value, reply: &str) -> bool {
-    let Some(want) = expect.as_object() else {
+    let Some(want) = expect.as_object().filter(|w| !w.is_empty()) else {
         return false;
     };
     want.iter().all(|(k, v)| match k.as_str() {
@@ -159,12 +198,43 @@ pub fn matches(expect: &Value, got: &Value, reply: &str) -> bool {
     })
 }
 
-pub fn skill_prompt(skill: &str, input: &Value) -> String {
-    let body = skills::builtin(skill)
-        .map(|b| b.skill_md().to_string())
-        .unwrap_or_default();
-    let message = input.get("message").and_then(Value::as_str).unwrap_or("");
-    format!("{body}\n\n{message}")
+pub fn routine_of(skill: &str, input: &Value) -> Routine {
+    Routine {
+        id: format!("eval-{skill}"),
+        cron: String::new(),
+        tz: String::new(),
+        prompt: input
+            .get("message")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        skills: vec![skill.to_string()],
+        skip: Vec::new(),
+        stale_after_ms: 0,
+    }
+}
+
+struct Shot {
+    reply: Option<String>,
+    read: Vec<String>,
+    links_known: bool,
+}
+
+impl Attempt for Shot {
+    fn reply(&self) -> &str {
+        self.reply.as_deref().unwrap_or("")
+    }
+
+    fn read(&self) -> &[String] {
+        &self.read
+    }
+
+    fn links_known(&self) -> bool {
+        self.links_known
+    }
+
+    fn stopped(&self) -> bool {
+        self.reply.is_none()
+    }
 }
 
 pub fn assistant_run(
@@ -175,46 +245,32 @@ pub fn assistant_run(
     let fetched = input.get("fetched").map(|v| texts(Some(v)));
     let links_known = fetched.is_some();
     let read = fetched.unwrap_or_default();
-    let checked = check_kit::checked_skill(skill);
-    let base = skill_prompt(skill, input);
-    let mut prompt = base.clone();
-    let mut attempt = 0u32;
-    loop {
-        let Some(reply) = ask(&prompt) else {
-            return (
-                json!({"verdict": "no_reply", "attempts": attempt, "issues": []}),
-                String::new(),
-            );
-        };
-        let issues = check_kit::brief_issues(&reply, &read, links_known);
-        let codes: Vec<&str> = issues.iter().map(|i| i.code()).collect();
-        if !checked {
-            return (
-                json!({"verdict": "returned", "attempts": attempt + 1, "issues": codes}),
-                reply,
-            );
+    let routine = routine_of(skill, input);
+    let done = check_kit::run_checked(
+        &routines::prompt_of(&routine),
+        routines::checked(&routine),
+        &mut |prompt| Shot {
+            reply: ask(prompt),
+            read: read.clone(),
+            links_known,
+        },
+    );
+    let mut codes: Vec<&str> = done.issues.iter().map(|i| i.code()).collect();
+    let reply = done.last.reply.clone().unwrap_or_default();
+    let got = match done.ending {
+        Ending::Stopped => {
+            json!({"verdict": "no_reply", "attempts": done.attempts - 1, "issues": []})
         }
-        match check_kit::verdict(&issues, attempt) {
-            Verdict::Pass => {
-                return (
-                    json!({"verdict": "pass", "attempts": attempt + 1, "issues": []}),
-                    reply,
-                )
-            }
-            Verdict::EndWithIssues => {
-                let mut codes = codes;
-                codes.dedup();
-                return (
-                    json!({"verdict": "issues", "attempts": attempt + 1, "issues": codes}),
-                    reply,
-                );
-            }
-            Verdict::Again { .. } => {
-                attempt += 1;
-                prompt = format!("{base}\n\n{}", check_kit::feedback(&issues));
-            }
+        Ending::Unchecked => {
+            json!({"verdict": "returned", "attempts": done.attempts, "issues": codes})
         }
-    }
+        Ending::Pass => json!({"verdict": "pass", "attempts": done.attempts, "issues": []}),
+        Ending::Issues => {
+            codes.dedup();
+            json!({"verdict": "issues", "attempts": done.attempts, "issues": codes})
+        }
+    };
+    (got, reply)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

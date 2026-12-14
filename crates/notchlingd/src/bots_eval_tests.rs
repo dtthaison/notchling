@@ -103,14 +103,24 @@ fn an_unknown_bot_or_skill_is_a_bad_request_that_exits_2() {
 }
 
 #[test]
-fn an_agent_cannot_start_a_live_run() {
+fn no_one_can_start_a_live_run_yet() {
     let eval = BotsEval::new();
     let e = eval
         .call(&agent_caller(), ops::BOTS_EVAL_RUN, &json!({"live": true}))
         .expect_err("refused");
     assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(reason(&e), Some("app_only"));
     let e = eval
         .call(&app(), ops::BOTS_EVAL_RUN, &json!({"live": true}))
-        .expect_err("no live brain in a test");
+        .expect_err("live runs are not available yet");
     assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(reason(&e), Some("not_yet"));
+    assert_eq!(
+        e.message,
+        notchling_locale::bots::assistant_eval_no_live_brain()
+    );
+}
+
+fn reason(e: &ApiError) -> Option<&str> {
+    e.data.as_ref().and_then(|d| d["reason"].as_str())
 }

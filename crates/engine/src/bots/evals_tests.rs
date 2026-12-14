@@ -122,3 +122,50 @@ fn a_full_brain_reply_keeps_its_error() {
     let line: serde_json::Value = serde_json::from_str(&full.line()).expect("line");
     assert_eq!(line["error"], "x");
 }
+
+#[test]
+fn every_built_in_case_has_a_non_empty_expect() {
+    for (name, text) in BUILT_IN {
+        let sets = parse_file(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for set in sets {
+            assert!(!set.cases.is_empty(), "{name} {}", set.skill);
+            for case in set.cases {
+                let expect = case.expect.as_object().expect("expect is an object");
+                assert!(!expect.is_empty(), "{name} {}", case.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_empty_expect_is_a_set_error_not_a_pass() {
+    let text = r#"{"bot": "assistant", "sets": [{"skill": "brief", "cases": [{"id": "c", "expect": {}}]}]}"#;
+    assert!(parse_file(text).unwrap_err().contains("empty expect"));
+    assert!(!matches(&json!({}), &json!({}), ""));
+}
+
+#[test]
+fn a_malformed_built_in_file_is_a_failing_case_named_after_it() {
+    let all = sets_from(&[("broken.json", "{not json"), BUILT_IN[0]]);
+    let broken = &all[0];
+    assert_eq!(broken.bot, "broken");
+    assert_eq!(broken.skill, BROKEN_SKILL);
+    assert_eq!(broken.cases[0].id, "broken.json");
+    let graded = CaseResult::graded(&broken.cases[0], json!({"verdict": "no_reply"}), "");
+    assert!(!graded.passed);
+    assert!(all.len() > 1);
+}
+
+#[test]
+fn the_replay_prompt_is_the_routine_prompt() {
+    let mut seen = Vec::new();
+    let input = json!({"message": "/morning-brief", "fetched": []});
+    let _ = assistant_run("morning-brief", &input, &mut |p| {
+        seen.push(p.to_string());
+        None
+    });
+    let routine = routine_of("morning-brief", &input);
+    assert_eq!(seen, vec![super::personal::routines::prompt_of(&routine)]);
+    let bare = routine_of("brief", &json!({}));
+    assert_eq!(super::personal::routines::prompt_of(&bare), "/brief");
+}

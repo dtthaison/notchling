@@ -3,7 +3,7 @@ use crate::bots_ops::{bad, refuse, text_of};
 use crate::setup_cards::shown;
 use notchling_engine::bots::personal::media::pages::{self, Pages};
 use notchling_engine::bots::personal::media::publish::{
-    self, preview, save_target, saved_target, Connector, LocalFolder, PublishError, Target,
+    self, save_target, saved_target, stage, Connector, LocalFolder, PublishError, Staged, Target,
     LOCAL_FOLDER,
 };
 use notchling_engine::consent::{BotChangeAction, State, BOT_CHANGE};
@@ -37,6 +37,17 @@ fn without_card(args: &Value) -> Value {
     out
 }
 
+pub(super) fn card_text(staged: &Staged, connector: &dyn Connector) -> String {
+    let place = connector.place();
+    let who = t::bots::assistant_page_publish_who_local();
+    let preview = staged.preview();
+    if connector.holds(&staged.name) {
+        t::bots::assistant_page_publish_card_replace(&place, who, &staged.row.title, &preview)
+    } else {
+        t::bots::assistant_page_publish_card(&place, who, &staged.row.title, &preview)
+    }
+}
+
 impl PersonalOps {
     pub(super) fn page_publish_request(
         &self,
@@ -47,10 +58,7 @@ impl PersonalOps {
         let id = text_of(args, "id").ok_or_else(|| bad(REQUEST_USAGE))?;
         let dir = pages::pages_dir(&self.data, home.organization(), home.bot());
         let pages = Pages::open(dir.clone());
-        let row = pages
-            .get(id)
-            .cloned()
-            .ok_or_else(|| publish_refused(&PublishError::Page(pages::PageError::NotFound)))?;
+        let staged = stage(&pages, id).map_err(|e| publish_refused(&e))?;
         let folder = match text_of(args, "to") {
             Some(to) => to.to_string(),
             None => saved_target(&dir)
@@ -61,19 +69,10 @@ impl PersonalOps {
         if caller.tier != Tier::App {
             self.switch.check()?;
         }
-        let html = pages
-            .html_path(&row.id)
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .unwrap_or_default();
-        let text = t::bots::assistant_page_publish_card(
-            &row.title,
-            &preview(&html),
-            &connector.place(),
-            t::bots::assistant_page_publish_who_local(),
-        );
+        let text = card_text(&staged, &connector);
         let apply = json!({"op": ops::BOTS_PAGE_PUBLISH, "args": {
-            "bot": home.bot(), "organization": home.organization(), "id": row.id,
-            "sha256": row.sha256, "to": connector.place()}});
+            "bot": home.bot(), "organization": home.organization(), "id": staged.row.id,
+            "sha256": staged.sha256, "to": connector.place()}});
         let card = self.card(
             caller,
             args,

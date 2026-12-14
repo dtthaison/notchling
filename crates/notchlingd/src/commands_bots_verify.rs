@@ -44,7 +44,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot eval",
         "notchling bot eval [<bot>] [--skill <skill>] [--live] [--json] [--socket <path>]",
-        "replay the built-in bot skills over recorded replies and report each case as passed or failed; --live asks a real model and only you can start it",
+        "replay the built-in bot skills over recorded replies and report each case as passed or failed; live runs (--live) aren't available yet",
         &[read("bots.eval.run")],
         "none",
         true,

@@ -1,13 +1,15 @@
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 use super::pages::{PageError, PageRow, Pages};
-use crate::bots::personal::home::write_atomic;
+use crate::bots::personal::home::{hex, write_atomic};
 
 pub const TARGET_FILE: &str = "publish.json";
 pub const LOCAL_FOLDER: &str = "local_folder";
 pub const PREVIEW_CHARS: usize = 280;
 const NAME_CHARS: usize = 40;
+const HIDDEN: &[&str] = &["noscript", "textarea", "template", "style", "script"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +48,7 @@ impl From<PageError> for PublishError {
 pub trait Connector {
     fn kind(&self) -> &'static str;
     fn place(&self) -> String;
+    fn holds(&self, name: &str) -> bool;
     fn publish(&self, name: &str, html: &[u8]) -> Result<String, PublishError>;
 }
 
@@ -58,13 +61,11 @@ impl LocalFolder {
         if !folder.is_absolute() {
             return Err(PublishError::Folder);
         }
-        let meta = std::fs::symlink_metadata(folder).map_err(|_| PublishError::Folder)?;
-        if !meta.file_type().is_dir() {
+        let real = folder.canonicalize().map_err(|_| PublishError::Folder)?;
+        if !real.is_dir() {
             return Err(PublishError::Folder);
         }
-        Ok(LocalFolder {
-            folder: folder.to_path_buf(),
-        })
+        Ok(LocalFolder { folder: real })
     }
 }
 
@@ -77,14 +78,30 @@ impl Connector for LocalFolder {
         self.folder.display().to_string()
     }
 
+    fn holds(&self, name: &str) -> bool {
+        std::fs::symlink_metadata(self.folder.join(name)).is_ok()
+    }
+
     fn publish(&self, name: &str, html: &[u8]) -> Result<String, PublishError> {
         let path = self.folder.join(name);
         if std::fs::symlink_metadata(&path).is_ok_and(|m| !m.file_type().is_file()) {
             return Err(PublishError::Folder);
         }
         write_atomic(&path, html).map_err(|e| PublishError::Io(e.to_string()))?;
-        Ok(format!("file://{}", path.display()))
+        Ok(file_link(&path))
     }
+}
+
+pub fn file_link(path: &Path) -> String {
+    let mut out = String::from("file://");
+    for b in path.to_string_lossy().bytes() {
+        if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 pub fn saved_target(dir: &Path) -> Option<Target> {
@@ -118,46 +135,104 @@ pub fn file_name(row: &PageRow) -> String {
     }
 }
 
+fn hidden_tag(rest: &str) -> Option<&'static str> {
+    let name = rest.strip_prefix('<')?;
+    HIDDEN.iter().copied().find(|tag| {
+        name.starts_with(tag)
+            && name[tag.len()..]
+                .bytes()
+                .next()
+                .is_none_or(|b| !b.is_ascii_alphanumeric() && b != b'-')
+    })
+}
+
+fn is_body(rest: &str) -> bool {
+    rest.strip_prefix("<body").is_some_and(|after| {
+        after
+            .bytes()
+            .next()
+            .is_none_or(|b| b.is_ascii_whitespace() || b == b'>' || b == b'/')
+    })
+}
+
+fn past(lower: &str, from: usize, needle: &str) -> usize {
+    lower[from..]
+        .find(needle)
+        .map_or(lower.len(), |at| from + at + needle.len())
+}
+
 pub fn preview(html: &str) -> String {
-    let body = html.find("<body").map_or(html, |at| &html[at..]);
+    let lower = html.to_ascii_lowercase();
     let mut out = String::new();
-    let mut in_tag = false;
-    let mut skip = false;
-    let lower = body.to_ascii_lowercase();
-    let mut i = 0;
-    for (at, c) in body.char_indices() {
-        if at < i {
-            continue;
-        }
-        if c == '<' {
-            in_tag = true;
-            let rest = &lower[at..];
-            if rest.starts_with("<style") || rest.starts_with("<script") {
-                skip = true;
-            } else if rest.starts_with("</style") || rest.starts_with("</script") {
-                skip = false;
-            }
-            continue;
-        }
-        if c == '>' && in_tag {
-            in_tag = false;
+    let mut body_at: Option<usize> = None;
+    let mut at = 0;
+    while at < html.len() {
+        let rest = &lower[at..];
+        if rest.starts_with("<!--") {
+            at = past(&lower, at + 4, "-->");
             out.push(' ');
             continue;
         }
-        if in_tag || skip {
+        if let Some(tag) = hidden_tag(rest) {
+            let close = format!("</{tag}");
+            let end = past(&lower, at + 1, &close);
+            at = past(&lower, end, ">");
+            out.push(' ');
             continue;
         }
-        if c == '&' {
-            if let Some(end) = body[at..].find(';').filter(|e| *e <= 8) {
+        if rest.starts_with('<') {
+            if body_at.is_none() && is_body(rest) {
+                body_at = Some(out.len());
+            }
+            at = past(&lower, at + 1, ">");
+            out.push(' ');
+            continue;
+        }
+        if rest.starts_with('&') {
+            if let Some(end) = rest.find(';').filter(|e| *e <= 8) {
                 out.push(' ');
-                i = at + end + 1;
+                at += end + 1;
                 continue;
             }
         }
+        let c = html[at..].chars().next().unwrap_or(' ');
         out.push(c);
+        at += c.len_utf8();
     }
-    let words: Vec<&str> = out.split_whitespace().collect();
+    let shown = body_at.map_or(out.as_str(), |b| &out[b..]);
+    let words: Vec<&str> = shown.split_whitespace().collect();
     words.join(" ").chars().take(PREVIEW_CHARS).collect()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Staged {
+    pub row: PageRow,
+    pub html: Vec<u8>,
+    pub sha256: String,
+    pub name: String,
+}
+
+impl Staged {
+    pub fn preview(&self) -> String {
+        preview(&String::from_utf8_lossy(&self.html))
+    }
+}
+
+pub fn stage(pages: &Pages, id: &str) -> Result<Staged, PublishError> {
+    let row = pages.get(id).cloned().ok_or(PageError::NotFound)?;
+    let path = pages.html_path(id).ok_or(PageError::NotFound)?;
+    let html = std::fs::read(&path).map_err(|e| PublishError::Io(e.to_string()))?;
+    let sha256 = hex(&Sha256::digest(&html));
+    if sha256 != row.sha256 {
+        return Err(PublishError::Changed);
+    }
+    let name = file_name(&row);
+    Ok(Staged {
+        row,
+        html,
+        sha256,
+        name,
+    })
 }
 
 pub fn publish(
@@ -166,12 +241,10 @@ pub fn publish(
     sha256: &str,
     connector: &dyn Connector,
 ) -> Result<PageRow, PublishError> {
-    let row = pages.get(id).cloned().ok_or(PageError::NotFound)?;
-    if row.sha256 != sha256 {
+    let staged = stage(pages, id)?;
+    if staged.sha256 != sha256 {
         return Err(PublishError::Changed);
     }
-    let path = pages.html_path(id).ok_or(PageError::NotFound)?;
-    let html = std::fs::read(&path).map_err(|e| PublishError::Io(e.to_string()))?;
-    let link = connector.publish(&file_name(&row), &html)?;
+    let link = connector.publish(&staged.name, &staged.html)?;
     Ok(pages.mark_published(id, &link)?)
 }
