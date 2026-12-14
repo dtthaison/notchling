@@ -43,6 +43,68 @@ fn codex_full_pool_records_both_seats_without_starting_codex() {
     assert_eq!(out["skippedAccounts"].as_array().unwrap().len(), 2);
 }
 
+#[test]
+fn explicit_named_agy_account_never_moves_to_another_seat() {
+    let mut mid_run = agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 61.0), ("second", 7.0)],
+        &mut mid_run,
+    );
+    mid_run.deps.pool = Some(flow.clone());
+    let ran = delegate(
+        &mid_run,
+        &[
+            "agy",
+            "--account",
+            "first",
+            "--model",
+            MODEL,
+            "--timeout",
+            "8",
+            "--json",
+            "--",
+            "review",
+        ],
+        None,
+    );
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    let out: Value = serde_json::from_str(&ran.out).unwrap();
+    assert!(out.get("retriedOn").is_none(), "{out}");
+    assert_eq!(mid_run.agy.spawned().len(), 1);
+    assert!(flow.seat_log.lock().unwrap().is_empty());
+
+    let mut pre_full = agy_rig();
+    let full_flow = Flow::new(
+        Tool::Agy,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 100.0), ("second", 7.0)],
+        &mut pre_full,
+    );
+    pre_full.deps.pool = Some(full_flow.clone());
+    let named_full = delegate(
+        &pre_full,
+        &[
+            "agy",
+            "--account",
+            "first",
+            "--model",
+            MODEL,
+            "--timeout",
+            "8",
+            "--json",
+            "--",
+            "review",
+        ],
+        None,
+    );
+    let out: Value = serde_json::from_str(&named_full.out).unwrap();
+    assert!(out.get("retriedOn").is_none(), "{out}");
+    assert_eq!(pre_full.agy.spawned().len(), 1);
+    assert!(full_flow.seat_log.lock().unwrap().is_empty());
+}
+
 #[cfg(unix)]
 mod binary {
     use super::*;

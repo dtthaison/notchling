@@ -396,21 +396,38 @@ pub(crate) fn finish(
     release(call, target)
 }
 
+pub(crate) fn prepare_seat(
+    call: &mut Call<'_>,
+    deps: &mut Deps,
+    job: &Job,
+    places: &Places<'_>,
+) -> Result<Seat, Failure> {
+    let picked = seat(call, (&job.account, job.model.as_deref()), &[], job.timeout)?;
+    match &picked {
+        Seat::Login(target) => {
+            if let Err(failure) = point_at(deps, target, places) {
+                release(call, target);
+                return Err(failure);
+            }
+        }
+        Seat::Active(_) => {
+            deps.pool = None;
+            deps.quota_switch = None;
+        }
+    }
+    Ok(picked)
+}
+
 pub(crate) fn prepare(
     call: &mut Call<'_>,
     deps: &mut Deps,
     job: &Job,
     places: &Places<'_>,
 ) -> Result<Option<AgyTarget>, Failure> {
-    let Seat::Login(target) = seat(call, (&job.account, job.model.as_deref()), &[], job.timeout)?
-    else {
-        return Ok(None);
-    };
-    if let Err(failure) = point_at(deps, &target, places) {
-        release(call, &target);
-        return Err(failure);
-    }
-    Ok(Some(target))
+    Ok(match prepare_seat(call, deps, job, places)? {
+        Seat::Login(target) => Some(target),
+        Seat::Active(_) => None,
+    })
 }
 
 #[cfg(test)]
@@ -438,6 +455,7 @@ pub(crate) struct Runner<'a> {
     pub left: &'a dyn Fn() -> Duration,
 }
 
+#[cfg(test)]
 pub(crate) fn follow(
     call: &mut Call<'_>,
     job: &Job,
@@ -446,8 +464,19 @@ pub(crate) fn follow(
     runner: Runner<'_>,
     note: &mut dyn std::io::Write,
 ) -> i32 {
+    follow_seat(call, job, (Seat::Login(first), code), places, runner, note)
+}
+
+pub(crate) fn follow_seat(
+    call: &mut Call<'_>,
+    job: &Job,
+    (first, code): (Seat, i32),
+    places: &Places<'_>,
+    runner: Runner<'_>,
+    note: &mut dyn std::io::Write,
+) -> i32 {
     let mut code = code;
-    let mut current = Seat::Login(first);
+    let mut current = first;
     let mut tried: Vec<String> = Vec::new();
     loop {
         let hit = limit_hit((runner.last)().as_ref());
@@ -645,6 +674,7 @@ pub(crate) fn point_at(
     if let Some(binary) = &target.program {
         deps.agy_binary = Some(binary.clone());
     }
+    deps.pool = None;
     if let Some(switch) = deps.quota_switch.take() {
         let id = target.id.clone();
         let claim = target.claim.clone();
@@ -659,6 +689,23 @@ pub(crate) fn point_at(
         settings,
     });
     Ok(())
+}
+
+pub(crate) fn rerun_deps(
+    mut deps: Deps,
+    quota: std::sync::Arc<dyn notchling_engine::delegate::quota_switch::QuotaSwitch>,
+    seen: notchling_engine::delegate::deps::OutcomeSeen,
+    target: Option<&AgyTarget>,
+    places: &Places<'_>,
+) -> Result<Deps, Failure> {
+    deps.pool = None;
+    deps.quota_switch = None;
+    deps.outcome_seen = Some(seen);
+    if let Some(target) = target {
+        deps.quota_switch = Some(quota);
+        point_at(&mut deps, target, places)?;
+    }
+    Ok(deps)
 }
 
 #[cfg(test)]

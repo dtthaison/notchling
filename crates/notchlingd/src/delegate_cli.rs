@@ -246,19 +246,19 @@ pub fn run(args: &[String]) -> i32 {
     };
     let mut agy_call = agy_delegate::socket_call(&layout.socket, agy_delegate::CALL);
     let agy_job = agy_delegate::job_of(args, &cwd, &folders.home);
-    let agy_target = match &agy_job {
-        Some(job) => match agy_delegate::prepare(&mut agy_call, &mut deps, job, &places) {
-            Ok(target) => target,
+    let agy_seat = match &agy_job {
+        Some(job) => match agy_delegate::prepare_seat(&mut agy_call, &mut deps, job, &places) {
+            Ok(seat) => Some(seat),
             Err(failure) => return failure.report(json),
         },
         None => None,
     };
     let agy_last: Arc<std::sync::Mutex<Option<notchling_engine::delegate::outcome::Outcome>>> =
         Arc::new(std::sync::Mutex::new(None));
-    if agy_target.is_some() {
+    if agy_seat.is_some() {
         deps.outcome_seen = Some(agy_seen(&agy_last));
     }
-    if let Some(target) = &agy_target {
+    if let Some(agy_delegate::Seat::Login(target)) = &agy_seat {
         let _ = writeln!(
             std::io::stderr(),
             "{}",
@@ -288,26 +288,27 @@ pub fn run(args: &[String]) -> i32 {
         .map(|_| crate::jobs_cli::delegate_begin(args, &parent_cwd));
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut code = command::run(args, &ctx, deps, &mut out, &mut err);
-    if let (Some(target), Some(job)) = (agy_target, &agy_job) {
+    if let (Some(first), Some(job)) = (agy_seat, &agy_job) {
         let last = agy_last.clone();
         let last_seen = move || last.lock().unwrap_or_else(|e| e.into_inner()).take();
         let left = || job.timeout.saturating_sub(started_at.elapsed());
         let mut rerun = |target: Option<&agy_delegate::AgyTarget>, remaining: Duration| {
-            let mut deps = real::deps(&folders, stop.clone());
-            deps.quota_switch = Some(quota_switch(&layout, &folders));
-            deps.outcome_seen = Some(agy_seen(&agy_last));
-            if let Some(target) = target {
-                agy_delegate::point_at(&mut deps, target, &places)?;
-            }
+            let deps = agy_delegate::rerun_deps(
+                real::deps(&folders, stop.clone()),
+                quota_switch(&layout, &folders),
+                agy_seen(&agy_last),
+                target,
+                &places,
+            )?;
             out.clear();
             err.clear();
             let retry = claude_delegate::retry_args(&job.base, remaining);
             Ok(command::run(&retry, &ctx, deps, &mut out, &mut err))
         };
-        code = agy_delegate::follow(
+        code = agy_delegate::follow_seat(
             &mut agy_call,
             job,
-            (target, code),
+            (first, code),
             &places,
             agy_delegate::Runner {
                 last: &last_seen,

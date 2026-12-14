@@ -747,3 +747,122 @@ fn a_resumed_conversation_goes_back_whole_and_a_newer_real_copy_is_kept() {
     assert_eq!(keep_run_files(&scoped, &real).0, 0);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off() {
+    let root = scratch("active-named");
+    let home = root.join("home");
+    let agy_dir = home.join(".gemini/antigravity-cli");
+    let places = Places {
+        real_home: &home,
+        agy_dir: &agy_dir,
+        cargo_home: None,
+    };
+    let quota = std::sync::Arc::new(crate::delegate_quota_cli::SocketQuota {
+        home: home.clone(),
+        socket: root.join("no.sock"),
+        codex_scope: String::new(),
+    });
+    let mut deps = deps_in(&root);
+    deps.pool = Some(quota.clone());
+    deps.quota_switch = Some(quota.clone());
+    let mut active_call = |_: &str, _: Value| -> Result<Value, Failure> {
+        Ok(json!({"active": true, "email": "a@example.com"}))
+    };
+    let named = job("a@example.com");
+    let picked = prepare_seat(&mut active_call, &mut deps, &named, &places).unwrap();
+    assert_eq!(picked, Seat::Active("a@example.com".to_string()));
+    assert!(deps.pool.is_none());
+    assert!(deps.quota_switch.is_none());
+
+    let mut sent: Vec<(String, Value)> = Vec::new();
+    let mut no_next = |op: &str, body: Value| -> Result<Value, Failure> {
+        sent.push((op.to_string(), body));
+        Ok(json!({}))
+    };
+    let named_queue = std::cell::RefCell::new(vec![Some(limited())]);
+    let named_last = || named_queue.borrow_mut().remove(0);
+    let mut named_runs = 0;
+    let mut named_run = |_: Option<&AgyTarget>, _: Duration| {
+        named_runs += 1;
+        Ok(0)
+    };
+    let left = || Duration::from_secs(300);
+    let mut note = Vec::new();
+    let named_code = follow_seat(
+        &mut no_next,
+        &named,
+        (Seat::Active("a@example.com".to_string()), 1),
+        &places,
+        Runner {
+            last: &named_last,
+            run: &mut named_run,
+            left: &left,
+        },
+        &mut note,
+    );
+    drop(no_next);
+    assert_eq!(named_code, contract::BUSY);
+    assert_eq!(named_runs, 0);
+    assert!(sent.is_empty());
+
+    let mut auto_sent: Vec<(String, Value)> = Vec::new();
+    let next = json!({
+        "active": false,
+        "id": "c",
+        "email": "c@example.com",
+        "home": root.join("c/home").to_string_lossy(),
+        "claim": "claim-c",
+    });
+    let mut auto_call = |op: &str, body: Value| -> Result<Value, Failure> {
+        auto_sent.push((op.to_string(), body));
+        Ok(if op == DELEGATE_AGY_ACCOUNT {
+            next.clone()
+        } else {
+            json!({"ok": true})
+        })
+    };
+    let auto_queue = std::cell::RefCell::new(vec![Some(limited()), None]);
+    let auto_last = || auto_queue.borrow_mut().remove(0);
+    let mut auto_runs = Vec::new();
+    let mut auto_run = |target: Option<&AgyTarget>, _: Duration| {
+        auto_runs.push(target.map(|t| t.id.clone()));
+        Ok(0)
+    };
+    let auto_code = follow_seat(
+        &mut auto_call,
+        &job("auto"),
+        (Seat::Active("a@example.com".to_string()), 1),
+        &places,
+        Runner {
+            last: &auto_last,
+            run: &mut auto_run,
+            left: &left,
+        },
+        &mut note,
+    );
+    drop(auto_call);
+    assert_eq!(auto_code, 0);
+    assert_eq!(auto_runs, vec![Some("c".to_string())]);
+    assert_eq!(auto_sent[0].1["skip"], json!(["a@example.com"]));
+
+    let seen: notchling_engine::delegate::deps::OutcomeSeen = std::sync::Arc::new(|_| {});
+    let base = deps_in(&root);
+    let seen_copy = seen.clone();
+    let active_rerun = rerun_deps(base, quota.clone(), seen_copy, None, &places).unwrap();
+    assert!(active_rerun.pool.is_none());
+    assert!(active_rerun.quota_switch.is_none());
+    let private_rerun = rerun_deps(
+        deps_in(&root),
+        quota,
+        seen,
+        Some(&login("c", &root.join("c/home"))),
+        &places,
+    )
+    .unwrap();
+    assert!(private_rerun.pool.is_none());
+    assert!(private_rerun.quota_switch.is_none());
+    assert!(private_rerun.agy_reading.is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+

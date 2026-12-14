@@ -56,6 +56,14 @@ pub fn run(
         Err(message) => return usage_error(err, &message),
     };
     deps.clean = parsed.clean;
+    if parsed
+        .account
+        .as_deref()
+        .is_some_and(|account| !account.trim().is_empty() && account.trim() != "auto")
+    {
+        deps.pool = None;
+        deps.quota_switch = None;
+    }
     let options = parsed.options;
     let reason = parsed
         .reason
