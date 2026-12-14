@@ -1,0 +1,4 @@
+---
+kind: internal
+---
+The maintainer gate keeps the maintainer's approval across later pushes that add nothing protected: an approval of an earlier commit still counts when every path the gate would flag at the new head (protected paths, capability, test-weakening and schema trips, and the files behind any baseline, provider-gap, agent-path or preview reason) has exactly the same before and after content, file mode included, at the new head and its merge base with main as at the approved commit and its merge base with main. So a merge from main, an edit inside the auto-merge zone, or a protected file put back to its approved content keeps the approval, while any new or different protected content, a protected file that main changed since, a case collision, or an approved commit that can't be found needs a new approval, as before.

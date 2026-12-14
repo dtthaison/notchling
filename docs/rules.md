@@ -10,7 +10,8 @@ and add a row here. Changing this file is a protected change.
 
 The rules that block a merge (`LINT-*`, `GUARD-*`) fail the `guard` job. The rules that send a pull
 request to the maintainer (`ZONE`, `CASE-COLLISION`, `CAP-*`, `WEAK-*`) set the `maintainer-gate`
-status; the pull request merges only after the maintainer approves its current head.
+status; the pull request merges only after the maintainer approves its current head, or an earlier commit
+when nothing protected changed since.
 
 ## Architecture lint
 
