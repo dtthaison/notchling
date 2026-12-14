@@ -609,7 +609,13 @@ pub struct Loaded {
 }
 
 pub fn load(root: &Path) -> Loaded {
-    let Some(bytes) = read_bytes_under(root, CONFIG_PATH, 256 * 1024) else {
+    load_from(read_bytes_under(root, CONFIG_PATH, 256 * 1024), &|p| {
+        probe_under(root, p, MAX_SCRIPT)
+    })
+}
+
+pub fn load_from(bytes: Option<Vec<u8>>, script: &dyn Fn(&str) -> Probe) -> Loaded {
+    let Some(bytes) = bytes else {
         return Loaded {
             file: None,
             error: None,
@@ -627,11 +633,10 @@ pub fn load(root: &Path) -> Loaded {
             }
         }
     };
-    let script = |p: &str| probe_under(root, p, MAX_SCRIPT);
     let sets = file
         .sets
         .keys()
-        .map(|name| match resolve(&file, name, &script) {
+        .map(|name| match resolve(&file, name, script) {
             Ok(set) => {
                 let h = hash(&set);
                 Ok((set, h))

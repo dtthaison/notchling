@@ -20,6 +20,9 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
+#[path = "checks_upgrades_pull.rs"]
+pub mod pull;
+
 pub const CARD_PREFIX: &str = "checks-upgrade:";
 pub const BRIEFS: &str = "checks/upgrade-briefs";
 
@@ -27,6 +30,8 @@ pub const BRIEFS: &str = "checks/upgrade-briefs";
 pub struct Upgrades {
     pub(crate) jobs: Option<Arc<Jobs>>,
     pub(crate) data_dir: Option<PathBuf>,
+    pub(crate) asks: std::sync::OnceLock<Weak<crate::checks_asks::ChecksAsks>>,
+    pub(crate) pulls: std::sync::OnceLock<Arc<dyn pull::Pulls>>,
 }
 
 impl Upgrades {
@@ -34,6 +39,8 @@ impl Upgrades {
         Upgrades {
             jobs: data_dir.map(|d| Arc::new(Jobs::new(d))),
             data_dir: data_dir.map(Path::to_path_buf),
+            asks: std::sync::OnceLock::new(),
+            pulls: std::sync::OnceLock::new(),
         }
     }
 }
@@ -72,9 +79,16 @@ pub fn card_item(job: &Job, project: &str, now_ms: i64) -> Item {
     }
 }
 
-pub fn note_landed(data_dir: &Path, project: &str, members: &[(u64, String)], now_ms: i64) {
+pub fn note_landed(
+    data_dir: &Path,
+    project: &str,
+    members: &[(u64, String)],
+    now_ms: i64,
+) -> Vec<Row> {
     let same = |row: &str| row == project || repo_of(Path::new(row)).as_deref() == Some(project);
-    let _ = Jobs::new(data_dir).landed(&same, members, now_ms);
+    Jobs::new(data_dir)
+        .landed(&same, members, now_ms)
+        .unwrap_or_default()
 }
 
 pub fn row_json(row: &Row) -> Value {
@@ -88,6 +102,7 @@ pub fn row_json(row: &Row) -> Value {
         "card": row.card,
         "builder": row.builder,
         "error": row.error,
+        "pullUrl": row.pull_url,
         "updatedMs": row.updated_ms,
     })
 }
@@ -122,13 +137,13 @@ fn text_arg<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, ApiError>
     }
 }
 
-fn job_arg(args: &Value, op: &str) -> Result<&'static Job, ApiError> {
+pub(crate) fn job_arg(args: &Value, op: &str) -> Result<&'static Job, ApiError> {
     let id = text_arg(args, "job")?
         .ok_or_else(|| ApiError::bad_request(t::settings::checks_upgrades_needs_job(op)))?;
     job(id).ok_or_else(|| ApiError::bad_request(t::settings::checks_upgrades_unknown(id)))
 }
 
-fn root_arg(args: &Value, op: &str) -> Result<String, ApiError> {
+pub(crate) fn root_arg(args: &Value, op: &str) -> Result<String, ApiError> {
     project_path(args)?
         .map(|p| p.display().to_string())
         .ok_or_else(|| {
@@ -280,10 +295,14 @@ impl ChecksOps {
         let row = match answer {
             "start" => self.start_job(&root, job, text_arg(args, "tool")?)?,
             "not_now" | "not-now" => self.decline_job(&root, job)?,
+            "open" => self.open_pull(&root, job)?,
             _ => return Err(ApiError::bad_request(t::settings::checks_upgrades_answer())),
         };
         if let Some(inbox) = self.gate.inbox.get() {
             inbox.withdraw(&card_id(&root, &job.id));
+            if answer == "open" {
+                inbox.withdraw(&pull::pull_card_id(&root, &job.id));
+            }
         }
         Ok(json!({"upgrade": row_json(&row)}))
     }

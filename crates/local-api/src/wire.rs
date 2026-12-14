@@ -407,6 +407,7 @@ pub mod ops {
     pub const CHECKS_UPGRADES_LIST: &str = "checks.upgrades.list";
     pub const CHECKS_UPGRADES_START: &str = "checks.upgrades.start";
     pub const CHECKS_UPGRADES_ANSWER: &str = "checks.upgrades.answer";
+    pub const CHECKS_UPGRADES_PULL: &str = "checks.upgrades.pull";
     pub const CHECKS_APPROVAL_REQUEST: &str = "checks.approval.request";
     pub const FILE_EDIT_REQUEST: &str = "file.edit_request";
     pub const FILE_EDIT_DONE: &str = "file.edit_done";

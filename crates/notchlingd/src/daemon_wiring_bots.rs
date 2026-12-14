@@ -420,6 +420,24 @@ fn bot_proposer(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dy
     ))
 }
 
+pub(crate) fn pull_maker(
+    wired: &Wired,
+    layout: &Layout,
+) -> crate::checks_upgrades::pull::MakeProposer {
+    let vault = wired.vault.clone();
+    let switches = [wired.switches.bots.clone(), wired.switches.vault.clone()];
+    let layout = layout.clone();
+    Arc::new(move || {
+        let store = Arc::new(BotStore::open(&layout.data_dir).ok()?);
+        let proposer: Arc<dyn Proposer> = Arc::new(BotProposer::new(
+            AppClient::new(Arc::new(Https)),
+            Arc::new(VaultKeys::new(vault.clone(), app_ids(&store, &layout))),
+            switches.clone(),
+        ));
+        Some((proposer, bot_project_repos(&store)))
+    })
+}
+
 fn real_publish(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Option<Arc<RealPublish>> {
     let root = layout.data_dir.join("bots").join("publish");
     std::fs::create_dir_all(&root).ok()?;
@@ -495,7 +513,12 @@ fn bot_project_repos(store: &Arc<BotStore>) -> Projects {
     })
 }
 
-pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
+pub fn wire(
+    ops: Ops,
+    wired: &Wired,
+    layout: &Layout,
+    upgrades: &Arc<crate::checks_ops::ChecksOps>,
+) -> Ops {
     let ops = ops.with_group(Arc::new(crate::bots_build_stubs::Stubs::new(
         wired.switches.bots.clone(),
     )));
@@ -536,6 +559,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         projects,
         Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
     );
+    train.link_upgrades(upgrades);
     let train_ops = DeliveryTrainOps::new(train.clone());
     let train_asks = DeliveryTrainAsks::new(wired.consent.clone(), train_ops.clone());
     train.set_notices(TrainNotes::new(

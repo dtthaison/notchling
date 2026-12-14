@@ -615,6 +615,27 @@ fn an_entry_written_before_the_counter_loads_and_saves() {
 }
 
 #[test]
+fn publish_scan_checks_each_blob_including_binary_data_and_escaped_values() {
+    let (_temp, item, store) = store("publish");
+    store
+        .save(
+            &VaultEntry::new("sample", Kind::Token),
+            Some(value("fixture\"marker")),
+            None,
+            "t",
+        )
+        .unwrap();
+    assert!(!store.contains_secret(&[b"fixture", b"\"marker"]).unwrap());
+    assert!(store
+        .contains_secret(&[b"plain", b"\xfffixture\"marker\0"])
+        .unwrap());
+    assert!(store.contains_secret(&[br#"fixture\"marker"#]).unwrap());
+    store.forget();
+    *item.fail_reads.lock().unwrap() = Some(KeychainError::Denied);
+    assert!(store.contains_secret(&[b"plain"]).is_err());
+}
+
+#[test]
 fn values_are_read_only_when_every_entry_still_passes_the_check() {
     let (_temp, item, store) = store("values-if");
     let now = "2026-12-13T00:00:00Z";

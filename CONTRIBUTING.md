@@ -30,7 +30,7 @@ Expect a first reply within about a week.
 3. **Branch.** Agents use `agent/<issue>-<slug>`, for example `agent/42-fix-peek-width`. People work on a fork, or a branch with any name.
 4. **Pull request.** One change per pull request, using the template. Sign off every commit (see [Sign-off](#sign-off-dco)).
 5. **Checks.** Every pull request runs the checks below. Each one is bound to the PR's head commit.
-6. **Merge.** Until Phase 5 the maintainer merges every pull request; agents never merge. From Phase 5, a pull request that touches only the auto-merge zone and passes every check may merge on its own. Anything else waits for the maintainer: `maintainer-gate` passes only after he approves the PR's current head commit, and a later push needs a new approval.
+6. **Merge.** Until Phase 5 the maintainer merges every pull request; agents never merge. From Phase 5, a pull request that touches only the auto-merge zone and passes every check may merge on its own. Anything else waits for the maintainer: `maintainer-gate` passes only after he approves the PR, and a later push needs a new approval when it adds or changes anything protected (a merge from `main` or an edit inside the zone keeps it).
 7. **Release.** The maintainer cuts a release with `tools/release/release.py` (see [Releasing](#releasing)).
 
 ### The checks
@@ -43,7 +43,7 @@ Expect a first reply within about a week.
 | `rust-test` | `cargo test --workspace --locked` on macOS, Linux and Windows; it fails unless all three pass | `cargo test --workspace --locked` |
 | `rust-clippy` | `cargo fmt --all --check`, then `cargo clippy --workspace --all-targets --locked -- -D warnings` | the same two commands |
 | `rust-deny` | `cargo deny check`: only the licenses `deny.toml` allows, no known advisories, crates only from crates.io | `cargo deny check` (install with `cargo install cargo-deny --locked`) |
-| `maintainer-gate` | Passes when the PR touches nothing protected, trips no capability and weakens no test, or when the maintainer approved its head commit | `PYTHONPATH=tools/guard python3 -m guard gate --base main --head HEAD` lists what would wait |
+| `maintainer-gate` | Passes when the PR touches nothing protected, trips no capability and weakens no test, or when the maintainer approved its head commit or an earlier one with nothing protected changed since | `PYTHONPATH=tools/guard python3 -m guard gate --base main --head HEAD` lists what would wait |
 
 Each rule a check enforces has an id (`LINT-…`, `CAP-…`, `WEAK-…`, `ZONE`, `GUARD-…`), and the failure names it. [docs/rules.md](docs/rules.md) says why each rule exists.
 

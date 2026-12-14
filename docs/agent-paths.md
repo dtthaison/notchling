@@ -264,7 +264,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling checks eval [run] <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]` | `checks.evals.run` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks eval show <run> [--json] [--socket <path>]` | `checks.evals.show` (agent) | none | 0 1 2 3 4 |
 | `notchling checks upgrade <job> [<path>] [--json] [--socket <path>]` | `checks.upgrades.start` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
-| `notchling checks upgrade start|not-now <job> [<path>] [--tool codex|agy|claude] [--json] [--socket <path>]` | `checks.upgrades.answer` (app, acts) | none | 0 1 2 3 4 |
+| `notchling checks upgrade start|not-now|open <job> [<path>] [--tool codex|agy|claude] [--json] [--socket <path>]` | `checks.upgrades.answer` (app, acts) | none | 0 1 2 3 4 |
+| `notchling checks upgrade pr <job> [<path>] [--json] [--socket <path>]` | `checks.upgrades.pull` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.approval.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling file edit-request <path> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `file.edit_request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 

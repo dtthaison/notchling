@@ -1,7 +1,8 @@
 name: Maintainer gate
 
 # Posts the `maintainer-gate` commit status on a PR's head: success when the PR touches nothing
-# protected, or when the maintainer approved that exact head; failure otherwise. The status is the
+# protected, or when the maintainer approved that head, or an earlier commit with nothing protected
+# changed since (see guard/gate.py `carried`); failure otherwise. The status is the
 # verdict, so the job itself passes once the status is posted (it fails only when it can't decide or
 # post): a PR that waits for the maintainer is not a failed run, and sends no failed-run email.
 #
@@ -11,8 +12,9 @@ name: Maintainer gate
 #
 # Safety: this runs with a write token (statuses), so it runs only the default branch's code. The
 # checkout names it (`ref:` is the repository's default branch, whatever the event or GitHub
-# version), and the PR head is fetched as data for `git diff` and never checked out or run. Event
-# fields reach the shell only through `env:`.
+# version), and the PR head and the maintainer's approved commits are fetched as data for `git diff`
+# and never checked out or run. Event fields reach the shell only through `env:`; commit ids from the
+# API are checked to be hex before they reach git.
 #
 # What counts as changed is always judged against the default branch, never against the PR's own
 # base: a status is per commit, so one judged against another branch (one that already holds a
@@ -111,15 +113,28 @@ jobs:
           set -euo pipefail
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -c http.extraheader="$auth" fetch --no-tags origin "pull/$PR_NUMBER/head" "refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
-      - name: Decide and post the status
+      - name: Fetch the maintainer's approved commits as data (never checked out)
         if: steps.pr.outputs.post == 'true'
         env:
           PR_NUMBER: ${{ steps.pr.outputs.number }}
-          HEAD_SHA: ${{ steps.pr.outputs.head }}
         run: |
           set -euo pipefail
           gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/reviews" --jq '.[]' \
             | python3 -c 'import json,sys; print(json.dumps([json.loads(l) for l in sys.stdin if l.strip()]))' > "$RUNNER_TEMP/reviews.json"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          python3 -c 'import json, sys; from guard.gate import MAINTAINERS, approval_commits; print("\n".join(approval_commits(json.load(open(sys.argv[1])), MAINTAINERS)))' "$RUNNER_TEMP/reviews.json" \
+            | while read -r sha; do
+                case "$sha" in *[!0-9a-f]*|"") continue;; esac
+                git cat-file -e "$sha^{commit}" 2>/dev/null && continue
+                git -c http.extraheader="$auth" fetch --no-tags origin "$sha" </dev/null \
+                  || echo "could not fetch $sha: an approval there counts only for that exact head"
+              done
+      - name: Decide and post the status
+        if: steps.pr.outputs.post == 'true'
+        env:
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+        run: |
+          set -euo pipefail
           base="$(git merge-base "origin/$DEFAULT_BRANCH" "$HEAD_SHA")"
           python3 -m guard gate --repo . --base "$base" --head "$HEAD_SHA" \
             --reviews "$RUNNER_TEMP/reviews.json" --post --target-url "$RUN_URL" \

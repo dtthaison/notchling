@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks upgrades [<path>] [--json] [--socket <path>]\n       notchling checks upgrade <job> [<path>] [--json] [--socket <path>]\n       notchling checks upgrade start|not-now <job> [<path>] [--tool codex|agy|claude] [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling checks upgrades [<path>] [--json] [--socket <path>]\n       notchling checks upgrade <job> [<path>] [--json] [--socket <path>]\n       notchling checks upgrade start|not-now|open <job> [<path>] [--tool codex|agy|claude] [--json] [--socket <path>]\n       notchling checks upgrade pr <job> [<path>] [--json] [--socket <path>]";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -31,10 +31,19 @@ pub fn parse(list: bool, args: &[String], cwd: &Path) -> Result<Args, String> {
             rest.next();
             Some("not_now")
         }
+        Some("open") if !list => {
+            rest.next();
+            Some("open")
+        }
+        Some("pr") if !list => {
+            rest.next();
+            Some("pr")
+        }
         _ => None,
     };
     let op = match (list, answer) {
         (true, _) => ops::CHECKS_UPGRADES_LIST,
+        (false, Some("pr")) => ops::CHECKS_UPGRADES_PULL,
         (false, Some(_)) => ops::CHECKS_UPGRADES_ANSWER,
         (false, None) => ops::CHECKS_UPGRADES_START,
     };
@@ -65,7 +74,7 @@ pub fn parse(list: bool, args: &[String], cwd: &Path) -> Result<Args, String> {
         return Err(usage());
     }
     body["path"] = json!(path.display().to_string());
-    if let Some(answer) = answer {
+    if let Some(answer) = answer.filter(|a| *a != "pr") {
         body["answer"] = json!(answer);
     }
     Ok(Args {
@@ -115,8 +124,16 @@ pub fn text_for(reply: &Value) -> String {
         return runs.iter().map(run_text).collect::<Vec<_>>().join("\n");
     }
     let mut lines = vec![run_text(&reply["upgrade"])];
-    if let Some(card) = reply["card"].as_str() {
-        lines.push(t::settings::checks_upgrades_card(card));
+    if let Some(number) = reply["upgrade"]["builder"]["pull"].as_u64() {
+        lines.push(t::settings::checks_upgrades_pull(&number.to_string()));
+    }
+    if let Some(url) = reply["upgrade"]["pullUrl"].as_str() {
+        lines.push(url.to_string());
+    }
+    match (reply["card"].as_str(), reply["files"].as_u64()) {
+        (Some(card), Some(_)) => lines.push(t::settings::checks_upgrades_pull_asked(card)),
+        (Some(card), None) => lines.push(t::settings::checks_upgrades_card(card)),
+        _ => {}
     }
     lines.join("\n")
 }
@@ -184,6 +201,13 @@ mod tests {
         );
         let a = p(false, &["not-now", "rust.cargo-deny"]).unwrap();
         assert_eq!(a.body["answer"], "not_now");
+        let a = p(false, &["pr", "rust.cargo-deny", "/p"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_UPGRADES_PULL);
+        assert_eq!(a.body, json!({"job": "rust.cargo-deny", "path": "/p"}));
+        let a = p(false, &["open", "rust.cargo-deny"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_UPGRADES_ANSWER);
+        assert_eq!(a.body["answer"], "open");
+        assert!(p(false, &["pr", "rust.cargo-deny", "--tool", "codex"]).is_err());
         assert!(p(false, &[]).is_err());
         assert!(p(false, &["rust.cargo-deny", "--tool", "codex"]).is_err());
     }
@@ -200,5 +224,14 @@ mod tests {
             json!({"jobs": [{"id": "rust.cargo-deny", "item": "dependency-policy", "size": "S"}]});
         assert!(text_for(&jobs).contains(t::settings::checks_item_dependency_policy()));
         assert!(text.starts_with("rust.x  asked"));
+        let asked = text_for(
+            &json!({"upgrade": {"job": "rust.x", "state": "filled"}, "card": "c2", "files": 3}),
+        );
+        assert!(asked.contains(&t::settings::checks_upgrades_pull_asked("c2")));
+        let opened = text_for(
+            &json!({"upgrade": {"job": "rust.x", "state": "filled", "builder": {"pull": 9}, "pullUrl": "https://github.com/o/r/pull/9"}}),
+        );
+        assert!(opened.contains(&t::settings::checks_upgrades_pull("9")));
+        assert!(opened.contains("https://github.com/o/r/pull/9"));
     }
 }

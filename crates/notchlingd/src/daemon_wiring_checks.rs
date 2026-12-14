@@ -29,6 +29,11 @@ impl Wired {
                 }),
             });
         }
+        if !layout.fixture {
+            checks.link_pulls(Arc::new(crate::checks_upgrades::pull::BotPulls {
+                make: crate::daemon_wiring_bots::pull_maker(self, layout),
+            }));
+        }
         checks.link_claude_settings(layout.claude_dir.join("settings.json"));
         checks.link_tree(std::sync::Arc::new(crate::checks_gate_run::git_tree));
         checks.link_board(self.bridge.gate_board());

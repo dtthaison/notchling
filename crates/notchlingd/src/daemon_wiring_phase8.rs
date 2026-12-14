@@ -2,12 +2,14 @@ use crate::daemon_wiring::{Ops, Wired};
 use crate::layout::Layout;
 
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
+    let checks = wired.checks_for(layout);
+    let ops = crate::checks_asks::wire(ops, wired.consent.clone(), checks.clone());
     let ops = crate::daemon_wiring_embed::wire(ops, wired, layout);
     let ops = crate::daemon_wiring_machines::wire(ops, wired, layout);
     let ops = crate::daemon_wiring_install::wire(ops, wired, layout);
     let ops = crate::daemon_wiring_updates::wire(ops, wired, layout);
     let ops = crate::daemon_wiring_endpoints::wire(ops, wired, layout);
-    let ops = crate::daemon_wiring_bots::wire(ops, wired, layout);
+    let ops = crate::daemon_wiring_bots::wire(ops, wired, layout, &checks);
     let ops = crate::file_asks::wire(ops, wired.consent.clone());
     ops.with_group(std::sync::Arc::new(
         crate::delegate_followup_ops::DelegateFollowup::for_daemon(layout),
