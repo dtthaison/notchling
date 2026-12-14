@@ -5,6 +5,7 @@ use crate::switches::SwitchFlag;
 use notchling_engine::bots::publish::Failure as KeyFailure;
 use notchling_engine::delivery::edit::Edit;
 use notchling_engine::delivery::pull::{self, Failure, Opened, Rest, Target};
+use notchling_engine::delivery::pull_tree::{self, TreePull};
 use notchling_engine::github::write::{AppClient, Token};
 use notchling_engine::github::{Error, Repo};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
@@ -28,6 +29,10 @@ pub trait Proposer: Send + Sync {
     fn open(&self, project: Option<&str>, repo: &Repo, edit: &Edit) -> Result<Opened, Failure>;
 
     fn open_file(&self, _: Option<&str>, _: &Repo, _: &FilePull) -> Result<Opened, Failure> {
+        Err(Failure::Github("not_set_up"))
+    }
+
+    fn open_tree(&self, _: Option<&str>, _: &Repo, _: &TreePull) -> Result<Opened, Failure> {
         Err(Failure::Github("not_set_up"))
     }
 }
@@ -94,18 +99,47 @@ impl BotProposer {
         &self,
         project: Option<&str>,
         repo: &Repo,
+        upgrade: Option<&TreePull>,
         work: impl FnOnce(&dyn Rest) -> Result<Opened, Failure>,
     ) -> Result<Opened, Failure> {
         let project = project.ok_or(Failure::Github("no_bot_project"))?;
+        let mut parts = Vec::new();
+        let (item, action) = if let Some(tree) = upgrade {
+            pull_tree::check(tree)?;
+            self.gate()
+                .map_err(|failure| Failure::Github(failure.reason()))?;
+            parts.extend([
+                tree.title.as_bytes(),
+                tree.body.as_bytes(),
+                tree.branch.as_bytes(),
+            ]);
+            for file in tree.files {
+                parts.push(file.path.as_bytes());
+                parts.extend(file.bytes.as_deref());
+            }
+            self.keys
+                .check_upload(&parts)
+                .map_err(|failure| Failure::Github(failure.reason()))?;
+            (tree.branch, "upgrade")
+        } else {
+            (ITEM, "propose")
+        };
         let token = self
             .app
-            .token::<KeyFailure>(
+            .token_for::<KeyFailure>(
+                item,
                 repo,
                 TOKEN_LIFE,
-                || self.keys.jwt(project, ITEM, &repo.full(), "propose"),
+                || self.keys.jwt(project, item, &repo.full(), action),
                 || self.gate(),
             )
             .map_err(|failure| Failure::Github(failure.reason()))?;
+        if parts
+            .iter()
+            .any(|part| token.appears_in(&String::from_utf8_lossy(part)))
+        {
+            return Err(Failure::Github("secret_in_change"));
+        }
         let gate = || self.gate();
         let call = Call {
             app: &self.app,
@@ -123,7 +157,7 @@ impl BotProposer {
 
 impl Proposer for BotProposer {
     fn open(&self, project: Option<&str>, repo: &Repo, edit: &Edit) -> Result<Opened, Failure> {
-        self.with_call(project, repo, |rest| {
+        self.with_call(project, repo, None, |rest| {
             pull::open(rest, repo, &edit.content, &edit.changes)
         })
     }
@@ -142,8 +176,19 @@ impl Proposer for BotProposer {
             adopt_title: &file.title,
             body: &body,
         };
-        self.with_call(project, repo, |rest| {
+        self.with_call(project, repo, None, |rest| {
             pull::open_to(rest, repo, &target, &file.content)
+        })
+    }
+
+    fn open_tree(
+        &self,
+        project: Option<&str>,
+        repo: &Repo,
+        tree: &TreePull,
+    ) -> Result<Opened, Failure> {
+        self.with_call(project, repo, Some(tree), |rest| {
+            pull_tree::open_tree(rest, repo, tree)
         })
     }
 }
@@ -185,7 +230,15 @@ impl DeliveryPropose {
 
 pub(crate) fn refused(failure: &Failure) -> ApiError {
     let reason = failure.reason();
+    use notchling_locale::inbox as words;
     let message = match reason {
+        "base_not_on_github" => words::upgrade_pull_base(),
+        "secret_in_change" => words::upgrade_pull_secret(),
+        "vault_unavailable" => words::upgrade_pull_vault(),
+        "branch_taken" => words::upgrade_pull_taken(),
+        "bad_publish_target" => words::upgrade_pull_target(),
+        "too_large" => words::upgrade_pull_large(),
+        "bad_path" => words::upgrade_pull_path(),
         "unchanged" => "The file on the default branch already says this.",
         "already_proposed" => "This change is already proposed on a branch of the project.",
         "not_set_up" => "Opening pull requests is not set up on this Mac yet.",
@@ -199,9 +252,7 @@ pub(crate) fn refused(failure: &Failure) -> ApiError {
         "github_auth" => "GitHub did not accept the bot's key. Check the App id and the key.",
         "key_invalid" => "The bot's key is not a valid GitHub App key.",
         "key_unavailable" => "The bot's key could not be read from the Vault.",
-        "github_forbidden" => {
-            "GitHub refused the bot. Check that the App is installed on the project."
-        }
+        "github_forbidden" => words::upgrade_pull_forbidden(),
         "github_not_found" => "GitHub has no such repository, or the bot can't see it.",
         "github_rate" => "GitHub is limiting requests. Try again later.",
         _ => "GitHub did not take the pull request.",

@@ -30,6 +30,10 @@ pub struct ProbePush {
 }
 
 pub trait Keys: Send + Sync {
+    fn check_upload(&self, _parts: &[&[u8]]) -> Result<(), Failure> {
+        Err(Failure::Refused("vault_unavailable"))
+    }
+
     fn jwt(
         &self,
         project: &str,
@@ -69,6 +73,14 @@ fn key_failure(error: &ApiError) -> Failure {
 }
 
 impl Keys for VaultKeys {
+    fn check_upload(&self, parts: &[&[u8]]) -> Result<(), Failure> {
+        match self.vault.store().contains_secret(parts) {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(Failure::Refused("secret_in_change")),
+            Err(_) => Err(Failure::Refused("vault_unavailable")),
+        }
+    }
+
     fn jwt(
         &self,
         project: &str,

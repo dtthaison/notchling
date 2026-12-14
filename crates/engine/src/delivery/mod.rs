@@ -4,6 +4,7 @@ pub mod edit;
 pub mod metrics;
 pub mod model;
 pub mod pull;
+pub mod pull_tree;
 pub mod source;
 pub mod store;
 pub mod tier;

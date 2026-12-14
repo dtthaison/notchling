@@ -289,7 +289,28 @@ pub struct Row {
     pub builder: Option<Builder>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_sets: Vec<String>,
     pub updated_ms: i64,
+}
+
+pub fn pullable(row: &Row) -> Result<String, String> {
+    if row.state != JobState::Filled {
+        return Err(t::settings::checks_upgrades_not_filled().to_string());
+    }
+    let builder = row
+        .builder
+        .as_ref()
+        .ok_or_else(|| t::settings::checks_upgrades_not_filled().to_string())?;
+    if builder.pull.is_some() {
+        return Err(t::settings::checks_upgrades_pull_open().to_string());
+    }
+    builder
+        .head
+        .clone()
+        .ok_or_else(|| t::settings::checks_upgrades_not_filled().to_string())
 }
 
 pub struct Outcome {
@@ -420,6 +441,8 @@ impl Jobs {
             card: None,
             builder: None,
             error: None,
+            pull_url: None,
+            changed_sets: Vec::new(),
             updated_ms: 0,
         });
         change(row)?;
@@ -482,6 +505,13 @@ impl Jobs {
             match row.state {
                 JobState::Asked | JobState::Failed | JobState::Unfilled | JobState::Declined => {}
                 JobState::Running => return Err(t::settings::checks_upgrades_busy().to_string()),
+                JobState::Filled if row.builder.as_ref().is_some_and(|b| b.pull.is_some()) => {
+                    if let Some(builder) = row.builder.as_mut() {
+                        builder.pull = None;
+                    }
+                    row.pull_url = None;
+                    row.changed_sets.clear();
+                }
                 JobState::Filled | JobState::Landed => {
                     return Err(t::settings::checks_upgrades_not_declinable().to_string())
                 }
@@ -530,6 +560,30 @@ impl Jobs {
                 return Err(t::settings::checks_upgrades_taken().to_string());
             }
             settle(row, job, outcome, now_ms);
+            Ok(())
+        })
+    }
+
+    pub fn opened(
+        &self,
+        project: &str,
+        job: &Job,
+        head: &str,
+        pull: (u64, &str),
+        changed_sets: Vec<String>,
+        now_ms: i64,
+    ) -> Result<Row, String> {
+        self.put(project, job, |row| {
+            if pullable(row)? != head {
+                return Err(t::settings::checks_upgrades_taken().to_string());
+            }
+            if let Some(builder) = row.builder.as_mut() {
+                builder.pull = Some(pull.0);
+            }
+            row.pull_url = Some(pull.1.to_string());
+            row.changed_sets = changed_sets;
+            row.error = None;
+            row.updated_ms = now_ms;
             Ok(())
         })
     }
@@ -587,9 +641,10 @@ impl Jobs {
             let Some(head) = builder.head.clone() else {
                 continue;
             };
-            let found = members
-                .iter()
-                .find(|(_, h)| h.len() >= 7 && head.starts_with(h.as_str()));
+            let opened = builder.pull;
+            let found = members.iter().find(|(n, h)| {
+                opened == Some(*n) || (h.len() >= 7 && head.starts_with(h.as_str()))
+            });
             if let Some((number, _)) = found {
                 builder.pull = Some(*number);
                 row.state = JobState::Landed;

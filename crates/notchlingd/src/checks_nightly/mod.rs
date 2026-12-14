@@ -146,7 +146,14 @@ impl Nightly {
     }
 
     pub fn configuration(&self, root: &Path) -> (Loaded, Option<Scope>) {
-        let mut loaded = config::load(root);
+        self.bind_configuration(root, config::load(root))
+    }
+
+    pub(crate) fn bind_configuration(
+        &self,
+        root: &Path,
+        mut loaded: Loaded,
+    ) -> (Loaded, Option<Scope>) {
         let mut bound = None;
         for entry in &mut loaded.sets {
             let Ok((set, hash)) = entry else { continue };
