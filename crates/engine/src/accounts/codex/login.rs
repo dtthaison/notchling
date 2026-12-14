@@ -170,9 +170,12 @@ pub fn running_work(ps: &str, app: bool) -> RunningWork {
     };
     for line in ps.lines() {
         let trimmed = line.trim();
-        if trimmed.to_ascii_lowercase().contains("codex.app/contents/")
-            || !super::store::delegate::is_codex_command(trimmed)
-        {
+        let bundled = trimmed.to_ascii_lowercase().contains("codex.app/contents/");
+        let exe = trimmed
+            .split_whitespace()
+            .next()
+            .and_then(|word| word.rsplit('/').next());
+        if (bundled && exe != Some("codex")) || !super::store::delegate::is_codex_command(trimmed) {
             continue;
         }
         if line.contains("app-server") {
@@ -338,5 +341,22 @@ mod tests {
             }
         );
         assert_eq!(running_work("", false), RunningWork::default());
+    }
+
+    #[test]
+    fn the_app_bundled_codex_binary_still_counts_as_server_and_session() {
+        let server = "/Applications/Codex.app/Contents/Resources/codex app-server --managed-daemon\n/Applications/Codex.app/Contents/MacOS/Codex\n/Applications/Codex.app/Contents/Frameworks/Codex Helper.app/Contents/MacOS/Codex Helper\n";
+        assert_eq!(
+            running_work(server, false),
+            RunningWork {
+                app: false,
+                server: true,
+                sessions: 0
+            }
+        );
+        let session = "/Applications/Codex.app/Contents/Resources/codex exec x\n";
+        let work = running_work(session, false);
+        assert_eq!(work.sessions, 1);
+        assert!(!idle_for_auto_switch(&work));
     }
 }
