@@ -531,11 +531,13 @@ fn an_older_phone_sees_the_same_verdict_card_without_the_verdict_field() {
     card.open.as_mut().unwrap()["verdict"] = serde_json::json!({
         "repo": "octo/hello", "number": 5, "outcome": "reproduced",
         "comment": "Reproduced.\u{200B}", "url": "https://evil.test/x", "editable": true,
+        "slot": "repro_\u{200B}issue",
     });
     let mut after = serde_json::to_value(wire_item(&card)).unwrap();
     let verdict = after.as_object_mut().unwrap().remove("verdict").unwrap();
     assert_eq!(after, before);
     assert_eq!(verdict["comment"], "Reproduced.");
+    assert_eq!(verdict["slot"], "repro_issue");
     assert_eq!(verdict["number"], 5);
     assert!(verdict.get("url").is_none());
 }

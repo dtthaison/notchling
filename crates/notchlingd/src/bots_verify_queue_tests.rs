@@ -130,3 +130,33 @@ fn the_fourth_auto_queue_label_of_a_day_is_held_with_one_notice() {
     notices.dedup();
     assert_eq!(notices.len(), 1);
 }
+
+#[test]
+fn a_card_names_the_queue_label_only_when_send_would_add_it() {
+    let p = post_rig("queue-card", Post::Ask);
+    p.statuses(true);
+    auto_queue_on(&p, true);
+    let label = |n: u64| p.card(n).0.open.unwrap()["verdict"]["label"].clone();
+    let small = reproduced(&p, 70, Trust::Collaborator, Confidence::High);
+    assert_eq!(small.posting.state, CARD);
+    assert_eq!(label(70), json!(QUEUED));
+    serve_issue(
+        &p,
+        71,
+        "It breaks when I edit AGENTS.md and the settings file.",
+    );
+    let big = p.run(&verdict(
+        71,
+        Outcome::Reproduced,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    assert_eq!(big.posting.state, CARD);
+    assert_eq!(label(71), Value::Null);
+    let edited = p.poster.edit(REPO, 70, "Reproduced it, thanks").unwrap();
+    assert_eq!(edited.card.unwrap().queue_label.as_deref(), Some(QUEUED));
+    assert_eq!(label(70), json!(QUEUED));
+    auto_queue_on(&p, false);
+    reproduced(&p, 72, Trust::Collaborator, Confidence::High);
+    assert_eq!(label(72), Value::Null);
+}

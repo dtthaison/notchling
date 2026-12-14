@@ -34,6 +34,7 @@
           "number": 5,
           "outcome": "reproduced",
           "repo": "octo/hello",
+          "slot": "repro_issue_5",
           "status": "Todo",
           "trust": "collaborator",
           "url": "https://github.com/octo/hello/issues/5"

@@ -273,6 +273,7 @@ impl Poster {
                 login,
                 draft: text,
                 expires_ms: now + CARD_MS,
+                queue_label: self.card_label(target, row),
             }),
             changed_ms: now,
             ..Default::default()
@@ -478,10 +479,11 @@ impl Poster {
                     "trust": row.trust,
                     "confidence": row.confidence,
                     "comment": card.draft.body,
+                    "slot": card.draft.slot,
                     "status": card.draft.status,
-                    "label": self.card_label(row),
+                    "label": card.queue_label,
                     "closes": close,
-                    "editable": true,
+                    "editable": card.draft.slot.is_some(),
                 },
             })),
             ..Default::default()
@@ -630,6 +632,19 @@ impl Poster {
         Ok(after)
     }
 
+    pub fn edit_item(&self, item_id: &str, text: &str) -> Result<Posting, &'static str> {
+        let row = self
+            .store
+            .verdict_cards()
+            .map_err(|_| "store")?
+            .into_iter()
+            .find(|r| {
+                r.posting.state == CARD && r.posting.card.as_ref().is_some_and(|c| c.id == item_id)
+            })
+            .ok_or("no_card")?;
+        self.edit(&row.repo, row.number, text)
+    }
+
     pub fn request(&self, target: &Target, number: u64) -> Result<Posting, &'static str> {
         self.expire();
         let row = self
@@ -665,6 +680,7 @@ impl Poster {
                 login,
                 draft: text,
                 expires_ms: now + CARD_MS,
+                queue_label: self.card_label(target, &row),
             }),
             changed_ms: now,
             ..Default::default()

@@ -3126,6 +3126,9 @@
     },
     {
      "$ref": "#/$defs/BotsActionDecideRequest"
+    },
+    {
+     "$ref": "#/$defs/BotsVerdictEditRequest"
     }
    ]
   },
@@ -4468,6 +4471,9 @@
     "comment": {
      "type": "string"
     },
+    "slot": {
+     "type": "string"
+    },
     "status": {
      "type": "string"
     },
@@ -5446,6 +5452,59 @@
        "type": "boolean"
       }
      },
+     "additionalProperties": true
+    }
+   },
+   "required": [
+    "ok",
+    "data"
+   ],
+   "additionalProperties": true
+  },
+  "BotsVerdictEditRequest": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "op": {
+     "type": "string",
+     "const": "bots.verdictEdit"
+    },
+    "itemId": {
+     "type": "string"
+    },
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "itemId",
+    "text"
+   ],
+   "additionalProperties": true
+  },
+  "BotsVerdictEditResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "ok": {
+     "type": "boolean",
+     "const": true
+    },
+    "data": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "ok"
+     ],
      "additionalProperties": true
     }
    },

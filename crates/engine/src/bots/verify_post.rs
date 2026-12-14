@@ -63,6 +63,8 @@ pub struct Card {
     pub login: String,
     pub draft: Draft,
     pub expires_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

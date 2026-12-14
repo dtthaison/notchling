@@ -103,6 +103,7 @@ fn grant_of(item: &Item) -> Option<wire::InboxGrant> {
 
 const VERDICT_WORD_CHARS: usize = 40;
 const VERDICT_TEXT_CHARS: usize = 4_000;
+const VERDICT_SLOT_CHARS: usize = 400;
 
 fn verdict_text(value: Option<&serde_json::Value>, max: usize) -> Option<String> {
     let text: String = value?
@@ -125,6 +126,7 @@ fn verdict_of(item: &Item) -> Option<wire::InboxVerdict> {
         trust: word("trust"),
         confidence: word("confidence"),
         comment: verdict_text(raw.get("comment"), VERDICT_TEXT_CHARS),
+        slot: verdict_text(raw.get("slot"), VERDICT_SLOT_CHARS),
         status: word("status"),
         label: word("label"),
         closes: raw.get("closes").and_then(serde_json::Value::as_bool),

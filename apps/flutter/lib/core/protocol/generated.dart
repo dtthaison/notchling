@@ -6231,6 +6231,7 @@ class InboxVerdict {
     this.trust,
     this.confidence,
     this.comment,
+    this.slot,
     this.status,
     this.label,
     this.closes,
@@ -6245,6 +6246,7 @@ class InboxVerdict {
     trust: _maybe(json, 'trust', _asString),
     confidence: _maybe(json, 'confidence', _asString),
     comment: _maybe(json, 'comment', _asString),
+    slot: _maybe(json, 'slot', _asString),
     status: _maybe(json, 'status', _asString),
     label: _maybe(json, 'label', _asString),
     closes: _maybe(json, 'closes', _asBool),
@@ -6259,6 +6261,7 @@ class InboxVerdict {
     if (trust != null) 'trust': trust,
     if (confidence != null) 'confidence': confidence,
     if (comment != null) 'comment': comment,
+    if (slot != null) 'slot': slot,
     if (status != null) 'status': status,
     if (label != null) 'label': label,
     if (closes != null) 'closes': closes,
@@ -6286,6 +6289,9 @@ class InboxVerdict {
   /// The comment text Send posts.
   final String? comment;
 
+  /// The part of the comment that may be changed: the duplicate's number, the test's name, the missing details or the reason. bots.verdictEdit replaces only this part; the rest of the comment stays.
+  final String? slot;
+
   /// The issue Status Send moves it to; missing when it stays.
   final String? status;
 
@@ -6295,7 +6301,7 @@ class InboxVerdict {
   /// True when Send closes the issue as not planned.
   final bool? closes;
 
-  /// True when the comment's text may be changed before Send, on the Mac.
+  /// True when the comment's slot may be changed before Send: on the Mac, or from the phone with bots.verdictEdit.
   final bool? editable;
 }
 
@@ -7622,6 +7628,83 @@ class BotsActionDecideResponseData {
   final bool? paused;
 }
 
+/// The owner changes the slot of an open Verifier card's comment (InboxVerdict.slot) before Send. Only the paired phone may; the card is raised again with the new text.
+class BotsVerdictEditRequest {
+  const BotsVerdictEditRequest({
+    this.id,
+    this.op = 'bots.verdictEdit',
+    required this.itemId,
+    required this.text,
+  });
+
+  factory BotsVerdictEditRequest.fromJson(JsonMap json) => BotsVerdictEditRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    itemId: _need(json, 'itemId', _asString),
+    text: _need(json, 'text', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'itemId': itemId,
+    'text': text,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The Inbox item id of the card.
+  final String itemId;
+
+  /// The new slot text; the Mac keeps the rest of the comment and refuses text it can't put in.
+  final String text;
+}
+
+/// The text was saved on the card. An older Mac answers invalid with No such op.
+class BotsVerdictEditResponse {
+  const BotsVerdictEditResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory BotsVerdictEditResponse.fromJson(JsonMap json) => BotsVerdictEditResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => BotsVerdictEditResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final BotsVerdictEditResponseData data;
+}
+
+/// The answer.
+class BotsVerdictEditResponseData {
+  const BotsVerdictEditResponseData({
+    required this.ok,
+  });
+
+  factory BotsVerdictEditResponseData.fromJson(JsonMap json) => BotsVerdictEditResponseData(
+    ok: _need(json, 'ok', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'ok': ok,
+  };
+
+  final bool ok;
+}
+
 /// Parses a map as the type named by the key and writes it back.
 final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Function(JsonMap)>{
   'Subagent': (JsonMap json) => Subagent.fromJson(json).toJson(),
@@ -7786,4 +7869,6 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'BotsActionsResponse': (JsonMap json) => BotsActionsResponse.fromJson(json).toJson(),
   'BotsActionDecideRequest': (JsonMap json) => BotsActionDecideRequest.fromJson(json).toJson(),
   'BotsActionDecideResponse': (JsonMap json) => BotsActionDecideResponse.fromJson(json).toJson(),
+  'BotsVerdictEditRequest': (JsonMap json) => BotsVerdictEditRequest.fromJson(json).toJson(),
+  'BotsVerdictEditResponse': (JsonMap json) => BotsVerdictEditResponse.fromJson(json).toJson(),
 };

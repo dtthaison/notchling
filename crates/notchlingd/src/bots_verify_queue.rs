@@ -27,9 +27,28 @@ fn eligible(settings: &VerifySettings, row: &VerdictRow, small: bool) -> bool {
 }
 
 impl Poster {
-    pub(super) fn card_label(&self, row: &VerdictRow) -> Option<&'static str> {
-        let settings = self.settings(&row.project);
-        eligible(&settings, row, true).then_some(QUEUED)
+    fn issue_facts(&self, target: &Target, number: u64) -> Result<Option<(bool, bool)>, String> {
+        let issue = match self.ports.reads.issue(&target.repo, number, None) {
+            Ok(page) => page.fresh(),
+            Err(error) => return Err(github_failure(error).reason().to_string()),
+        };
+        Ok(issue.map(|issue| {
+            (
+                !touches_protected(&[issue.title.expose(), issue.body.expose()]),
+                issue.has_label(QUEUED),
+            )
+        }))
+    }
+
+    pub(super) fn card_label(&self, target: &Target, row: &VerdictRow) -> Option<String> {
+        let settings = self.settings(&target.project);
+        if !eligible(&settings, row, true) {
+            return None;
+        }
+        match self.issue_facts(target, row.number) {
+            Ok(Some((small, false))) if eligible(&settings, row, small) => Some(QUEUED.into()),
+            _ => None,
+        }
     }
 
     pub(super) fn queue_label(
@@ -42,12 +61,12 @@ impl Poster {
         if !eligible(settings, row, true) {
             return None;
         }
-        let issue = match self.ports.reads.issue(&target.repo, row.number, None) {
-            Ok(page) => page.fresh()?,
-            Err(error) => return Some(github_failure(error).reason().to_string()),
+        let (small, labeled) = match self.issue_facts(target, row.number) {
+            Ok(Some(facts)) => facts,
+            Ok(None) => return None,
+            Err(reason) => return Some(reason),
         };
-        let small = !touches_protected(&[issue.title.expose(), issue.body.expose()]);
-        if !eligible(settings, row, small) || issue.has_label(QUEUED) {
+        if !eligible(settings, row, small) || labeled {
             return None;
         }
         match publisher.add_label() {

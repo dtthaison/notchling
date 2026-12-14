@@ -3460,6 +3460,9 @@
         },
         {
           "$ref": "#/$defs/BotsActionDecideRequest"
+        },
+        {
+          "$ref": "#/$defs/BotsVerdictEditRequest"
         }
       ]
     },
@@ -4939,6 +4942,10 @@
           "type": "string",
           "description": "The comment text Send posts."
         },
+        "slot": {
+          "type": "string",
+          "description": "The part of the comment that may be changed: the duplicate's number, the test's name, the missing details or the reason. bots.verdictEdit replaces only this part; the rest of the comment stays."
+        },
         "status": {
           "type": "string",
           "description": "The issue Status Send moves it to; missing when it stays."
@@ -4953,7 +4960,7 @@
         },
         "editable": {
           "type": "boolean",
-          "description": "True when the comment's text may be changed before Send, on the Mac."
+          "description": "True when the comment's slot may be changed before Send: on the Mac, or from the phone with bots.verdictEdit."
         }
       },
       "required": [],
@@ -6005,6 +6012,64 @@
               "type": "boolean"
             }
           },
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "BotsVerdictEditRequest": {
+      "type": "object",
+      "description": "The owner changes the slot of an open Verifier card's comment (InboxVerdict.slot) before Send. Only the paired phone may; the card is raised again with the new text.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "bots.verdictEdit"
+        },
+        "itemId": {
+          "type": "string",
+          "description": "The Inbox item id of the card."
+        },
+        "text": {
+          "type": "string",
+          "description": "The new slot text; the Mac keeps the rest of the comment and refuses text it can't put in."
+        }
+      },
+      "required": [
+        "op",
+        "itemId",
+        "text"
+      ],
+      "additionalProperties": true
+    },
+    "BotsVerdictEditResponse": {
+      "type": "object",
+      "description": "The text was saved on the card. An older Mac answers invalid with No such op.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ok"
+          ],
           "additionalProperties": true
         }
       },

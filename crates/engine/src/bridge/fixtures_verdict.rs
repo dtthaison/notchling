@@ -29,6 +29,7 @@ pub(super) fn inbox_list(run: &mut Run, phone: &Phone) {
             "trust": "collaborator",
             "confidence": "high",
             "comment": "Reproduced on `bbbbbbb` with `repro_issue_5`.",
+            "slot": "repro_issue_5",
             "status": "Todo",
             "label": "notchling:queued",
             "closes": false,
