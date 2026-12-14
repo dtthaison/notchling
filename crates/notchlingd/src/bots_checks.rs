@@ -19,14 +19,19 @@ use notchling_local_api::ApiError;
 use serde_json::{json, Value};
 
 use crate::bots_build_ports::{BuildFailure, CheckRequest, Checks, ChecksResult};
-use crate::bots_checks_node::{NODE_CHECK_START, NODE_CHECK_STATUS, NODE_CHECK_TOOLS};
+use crate::bots_checks_node::{
+    NODE_CHECK_START, NODE_CHECK_STATUS, NODE_CHECK_STOP, NODE_CHECK_TOOLS,
+};
 use crate::bots_marks_ops::machines_of;
+use crate::bots_recipe::CancelToken;
 
 pub(crate) const BOT: &str = "builder";
 pub(crate) const LOG_KIND: &str = "check_log";
 const STATUS_FAILURES: u32 = 3;
 const FILES_PER_CALL: usize = 8;
 const WAIT_GRACE_S: u64 = 60;
+const STOP_WAIT_S: u64 = 60;
+const HOLD_GRACE_MS: i64 = 60_000;
 const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
 
 pub(crate) trait Fleet: Send + Sync {
@@ -38,14 +43,20 @@ pub(crate) trait Fleet: Send + Sync {
 pub(crate) struct ClusterFleet {
     node: Arc<crate::cluster_node::ClusterNode>,
     peers: Arc<crate::cluster_workspace_send::NodePeers>,
+    registry: notchling_engine::machines::registry::RegistryFiles,
 }
 
 impl ClusterFleet {
     pub(crate) fn new(
         node: Arc<crate::cluster_node::ClusterNode>,
         peers: Arc<crate::cluster_workspace_send::NodePeers>,
+        registry: notchling_engine::machines::registry::RegistryFiles,
     ) -> Self {
-        Self { node, peers }
+        Self {
+            node,
+            peers,
+            registry,
+        }
     }
 
     fn id(node: &str) -> Result<notchling_engine::cluster::id::NodeId, ApiError> {
@@ -56,7 +67,18 @@ impl ClusterFleet {
 
 impl Fleet for ClusterFleet {
     fn status(&self) -> Value {
-        self.node.status()
+        let mut status = self.node.status();
+        let machines = self.registry.all();
+        if let Some(members) = status["members"].as_array_mut() {
+            for member in members {
+                let mut matches = machines.iter().filter(|m| member["name"] == m.name);
+                member["organization"] = match (matches.next(), matches.next()) {
+                    (Some(machine), None) => json!(machine.organization_id()),
+                    _ => Value::Null,
+                };
+            }
+        }
+        status
     }
 
     fn call(&self, node: &str, op: &str, args: Value) -> Result<Value, ApiError> {
@@ -253,6 +275,7 @@ enum Waited {
     Timeout,
     Failed,
     Lost,
+    Unconfirmed,
 }
 
 impl NodeChecks {
@@ -281,14 +304,22 @@ impl NodeChecks {
         self
     }
 
-    pub(crate) fn status(&self) -> Value {
-        self.fleet.status()
+    pub(crate) fn status(&self, organization: &str) -> Value {
+        let mut status = self.fleet.status();
+        if let Some(members) = status["members"].as_array_mut() {
+            members.retain(|m| match m.get("organization") {
+                None => organization == notchling_engine::organizations::PERSONAL_ID,
+                Some(Value::String(owner)) => owner == organization,
+                Some(_) => false,
+            });
+        }
+        status
     }
 
     pub(crate) fn machines(&self, organization: &str) -> Vec<Machine> {
         let marks = self.store.marks(organization).unwrap_or_default();
         machines_of(
-            &self.fleet.status(),
+            &self.status(organization),
             &marks,
             |node| {
                 self.fleet
@@ -297,16 +328,24 @@ impl NodeChecks {
                     .and_then(|reply| serde_json::from_value(reply["tools"].clone()).ok())
                     .unwrap_or_default()
             },
-            |node| self.store.running_checks(node).unwrap_or(0),
+            |node| self.store.busy_checks(node, (self.now)()).unwrap_or(0),
         )
     }
 
-    fn reserve(&self, key: CheckKey<'_>, job: &str) -> Result<Option<String>, BuildFailure> {
+    fn reserve(
+        &self,
+        key: CheckKey<'_>,
+        job: &str,
+        only: Option<&str>,
+    ) -> Result<Option<String>, BuildFailure> {
         let marks = self
             .store
             .marks(key.organization)
             .map_err(|_| failure("store_failed"))?;
         let mut machines = self.machines(key.organization);
+        if let Some(only) = only {
+            machines.retain(|machine| machine.id == only);
+        }
         let mut tools = vec!["runner"];
         if key.kinds.contains(&CheckKind::Flutter) {
             tools.push("flutter");
@@ -327,10 +366,22 @@ impl NodeChecks {
         Ok(None)
     }
 
-    fn wait(&self, node: &str, job: &str, timeout_s: u64) -> Waited {
-        let deadline = Instant::now() + Duration::from_secs(timeout_s + WAIT_GRACE_S);
+    fn wait(&self, node: &str, job: &str, timeout_s: u64, cancel: Option<&CancelToken>) -> Waited {
+        let mut deadline = Instant::now() + Duration::from_secs(timeout_s + WAIT_GRACE_S);
         let mut failures = 0;
+        let mut stop_sent = false;
         loop {
+            if !stop_sent && cancel.is_some_and(CancelToken::is_cancelled) {
+                if let Ok(reply) = self.fleet.call(node, NODE_CHECK_STOP, json!({"job": job})) {
+                    stop_sent = true;
+                    deadline = deadline.min(Instant::now() + Duration::from_secs(STOP_WAIT_S));
+                    match reply["state"].as_str() {
+                        Some("stopped") => return Waited::Lost,
+                        Some("lost") => return Waited::Unconfirmed,
+                        _ => {}
+                    }
+                }
+            }
             match self
                 .fleet
                 .call(node, NODE_CHECK_STATUS, json!({"job": job}))
@@ -341,21 +392,33 @@ impl NodeChecks {
                         Some("done") => return Waited::Done,
                         Some("timeout") => return Waited::Timeout,
                         Some("failed") => return Waited::Failed,
+                        Some("stopped") => return Waited::Lost,
+                        Some("lost") if cancel.is_some_and(CancelToken::is_cancelled) => {
+                            return Waited::Unconfirmed
+                        }
                         Some("lost") => return Waited::Lost,
                         _ => {}
                     }
                 }
                 Err(_) => {
                     failures += 1;
-                    if failures >= STATUS_FAILURES {
+                    if failures >= STATUS_FAILURES && !cancel.is_some_and(CancelToken::is_cancelled)
+                    {
                         return Waited::Lost;
                     }
                 }
             }
             if Instant::now() >= deadline {
+                if cancel.is_some_and(CancelToken::is_cancelled) {
+                    return Waited::Unconfirmed;
+                }
                 return Waited::Timeout;
             }
-            std::thread::sleep(self.poll);
+            if let Some(token) = cancel.filter(|t| !t.is_cancelled()) {
+                token.wait(self.poll);
+            } else {
+                std::thread::sleep(self.poll);
+            }
         }
     }
 
@@ -528,6 +591,7 @@ impl NodeChecks {
         &self,
         request: &CheckRequest,
         manifest: &CheckV1,
+        cancel: Option<&CancelToken>,
     ) -> Result<ChecksResult, BuildFailure> {
         let item = &request.item;
         let key = CheckKey {
@@ -539,7 +603,7 @@ impl NodeChecks {
             attempt: request.attempt,
             kinds: &manifest.kinds,
         };
-        let Some(node) = self.reserve(key, &manifest.job)? else {
+        let Some(node) = self.reserve(key, &manifest.job, request.only.as_deref())? else {
             return Ok(ChecksResult::NoMachine);
         };
         let lost = |this: &Self| -> Result<ChecksResult, BuildFailure> {
@@ -557,8 +621,24 @@ impl NodeChecks {
         let _ = self
             .store
             .set_checks_running(&item.organization, &manifest.job);
-        let waited = self.wait(&node, &manifest.job, manifest.timeout_s);
-        if matches!(waited, Waited::Lost) {
+        let waited = self.wait(&node, &manifest.job, manifest.timeout_s, cancel);
+        if matches!(waited, Waited::Unconfirmed) {
+            let now = (self.now)();
+            let run_ms = i64::try_from(manifest.timeout_s)
+                .unwrap_or(i64::MAX)
+                .saturating_mul(1000);
+            let _ = self.store.hold_checks(
+                &node,
+                &manifest.job,
+                now,
+                now.saturating_add(run_ms).saturating_add(HOLD_GRACE_MS),
+            );
+            let _ =
+                self.store
+                    .finish_checks(key, &manifest.job, |_| "lost", &[], &[], (self.now)());
+            return Err(failure("worker_unconfirmed"));
+        }
+        if matches!(waited, Waited::Lost) || cancel.is_some_and(CancelToken::is_cancelled) {
             return lost(self);
         }
         let brought = if matches!(waited, Waited::Done) {
@@ -623,9 +703,12 @@ impl NodeChecks {
         };
         runner_command(&manifest).map_err(|r| ApiError::bad_request(r).with_reason(r))?;
         let marks = self.store.marks(organization).unwrap_or_default();
-        if !marks
-            .iter()
-            .any(|m| m.node == node && m.kind == MarkKind::Checks)
+        if !self.status(organization)["members"]
+            .as_array()
+            .is_some_and(|members| members.iter().any(|m| m["id"] == node))
+            || !marks
+                .iter()
+                .any(|m| m.node == node && m.kind == MarkKind::Checks)
         {
             return Err(
                 ApiError::bad_request("That machine is not marked for checks.")
@@ -638,11 +721,11 @@ impl NodeChecks {
         self.fleet
             .call(node, NODE_CHECK_START, json!({"manifest": manifest}))
             .map_err(|e| e.with_reason("probe_failed"))?;
-        let state = match self.wait(node, &manifest.job, manifest.timeout_s) {
+        let state = match self.wait(node, &manifest.job, manifest.timeout_s, None) {
             Waited::Done => "done",
             Waited::Timeout => "timeout",
             Waited::Failed => "failed",
-            Waited::Lost => "lost",
+            Waited::Lost | Waited::Unconfirmed => "lost",
         };
         let steps: Vec<CheckStep> = if state == "done" {
             self.fetch(node, &manifest.job, &[RESULT_FILE.to_string()])
@@ -670,17 +753,35 @@ fn reason_of(reason: &'static str) -> &'static str {
     }
 }
 
-impl Checks for NodeChecks {
-    fn check(&self, request: CheckRequest) -> Result<ChecksResult, BuildFailure> {
+impl NodeChecks {
+    fn run_check(
+        &self,
+        request: CheckRequest,
+        cancel: Option<&CancelToken>,
+    ) -> Result<ChecksResult, BuildFailure> {
         request.manifest.validate_first().map_err(failure)?;
-        let first = self.attempt(&request, &request.manifest)?;
-        if !matches!(first, ChecksResult::Lost) {
+        let first = self.attempt(&request, &request.manifest, cancel)?;
+        if !matches!(first, ChecksResult::Lost) || cancel.is_some_and(CancelToken::is_cancelled) {
             return Ok(first);
         }
         let mut again = request.manifest.clone();
         again.job = format!("{}-r", again.job);
         again.validate().map_err(failure)?;
-        self.attempt(&request, &again)
+        self.attempt(&request, &again, cancel)
+    }
+}
+
+impl Checks for NodeChecks {
+    fn check(&self, request: CheckRequest) -> Result<ChecksResult, BuildFailure> {
+        self.run_check(request, None)
+    }
+
+    fn check_until(
+        &self,
+        request: CheckRequest,
+        cancel: &CancelToken,
+    ) -> Result<ChecksResult, BuildFailure> {
+        self.run_check(request, Some(cancel))
     }
 }
 

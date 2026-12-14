@@ -2,7 +2,7 @@ use crate::checks_ops::{project_path, ChecksOps};
 use notchling_engine::checks::approvals::{Approval, Approvals, SetState};
 use notchling_engine::checks::config::{self, Loaded, ResolvedSet};
 use notchling_engine::checks::last_runs::{LastRun, LastRuns};
-use notchling_engine::checks::runner::{run_set, sandbox_available, RunPlan};
+use notchling_engine::checks::runner::{run_set_until, sandbox_available, RunPlan};
 use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -193,7 +193,7 @@ impl ChecksOps {
     pub(crate) fn config_op(&self, args: &Value) -> Result<Value, ApiError> {
         let root = required_path(args, "checks.config.get")?;
         let project = root.display().to_string();
-        let loaded = config::load(&root);
+        let (loaded, scope) = self.nightly.configuration(&root);
         let approvals = self.sets.approvals()?;
         let sets: Vec<Value> = loaded
             .sets
@@ -213,6 +213,12 @@ impl ChecksOps {
                         "steps": set.steps,
                         "files": files_of(set),
                     });
+                    if set.name == "nightly" {
+                        if let Some(scope) = &scope {
+                            row["organization"] = json!(scope.org);
+                            row["repo"] = json!(scope.repo);
+                        }
+                    }
                     if let Some(a) = approved {
                         row["approvedHash"] = json!(a.hash);
                         row["approvedAt"] = json!(a.at);
@@ -251,7 +257,7 @@ impl ChecksOps {
             ));
         };
         let project = root.display().to_string();
-        let loaded = config::load(&root);
+        let (loaded, _) = self.nightly.configuration(&root);
         let (_, hash) = find(&loaded, &name)?;
         if hash != want {
             return Err(
@@ -274,9 +280,21 @@ impl ChecksOps {
     }
 
     pub(crate) fn run_op(&self, args: &Value) -> Result<Value, ApiError> {
+        self.run_op_until(args, &|| false, false)
+    }
+
+    pub(crate) fn run_op_until(
+        &self,
+        args: &Value,
+        cancel: &dyn Fn() -> bool,
+        warm: bool,
+    ) -> Result<Value, ApiError> {
         let main = required_path(args, "checks.run")?;
         let name = set_name(args)?;
         let project = main.display().to_string();
+        if name == "nightly" {
+            return Err(ApiError::bad_request("use_nightly_run_now"));
+        }
         let root = worktree_of(args, &main)?;
         let loaded = config::load(&root);
         let (set, hash) = find(&loaded, &name)?;
@@ -341,8 +359,24 @@ impl ChecksOps {
                 )),
             }
         };
-        let result = run_set(set, &plan, &|n| std::env::var(n).ok(), &still_approved);
+        if warm {
+            self.warm_note(&project, notchling_engine::checks::warm::Event::Started);
+        }
+        let result = run_set_until(
+            set,
+            &plan,
+            &|n| std::env::var(n).ok(),
+            &still_approved,
+            cancel,
+        );
         let _ = std::fs::remove_dir_all(&temp);
+        if cancel() {
+            return Err(ApiError::new(
+                ErrorCode::Unavailable,
+                "The run was stopped by a newer edit.",
+            )
+            .with_data(json!({"reason": "busy", "cancelled": true})));
+        }
         let run = json!({"at": at, "hash": hash, "result": result});
         let mut reply = json!({"run": run});
         if let Some(error) = self

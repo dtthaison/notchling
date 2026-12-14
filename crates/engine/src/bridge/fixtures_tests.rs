@@ -164,7 +164,7 @@ fn work(run: &mut Run) {
     let phone = connect();
     let ops = "work.list work.get work.steer work.decide work.stop work.outputs output.get \
                work.proof bots.stopAll bots.memory bots.journal bots.secrets bots.secrets.revoke \
-               media.list media.thumb media.get";
+               media.list media.thumb media.get bots.actions bots.actionDecide";
     for op in ops.split_whitespace() {
         let stem: String = op
             .split('.')

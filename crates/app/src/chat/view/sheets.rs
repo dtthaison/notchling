@@ -108,10 +108,17 @@ impl ChatView {
         self.show_sized(entity, layout::THREE_PART, cx);
     }
 
+    pub fn show_bot_actions(&mut self, cx: &mut Context<Self>) {
+        let actions = self.acts(cx).actions;
+        let entity = cx.new(|cx| crate::bots::view::BotsView::live(actions, cx));
+        entity.update(cx, |view, cx| view.open_actions(cx));
+        self.show_sized(entity, layout::THREE_PART, cx);
+    }
+
     pub(super) fn open_bots_sheet(&mut self, cx: &mut Context<Self>) {
         let actions = self.acts(cx).actions;
         let entity = cx.new(|cx| crate::bots::view::BotsView::live(actions, cx));
-        self.show(entity, cx);
+        self.show_sized(entity, layout::THREE_PART, cx);
     }
 
     pub fn show_secret(&mut self, name: &str, window: &mut gpui::Window, cx: &mut Context<Self>) {

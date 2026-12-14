@@ -4,23 +4,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, px, AnyElement, Context, Div, Entity, EventEmitter, PathPromptOptions, Render,
-    SharedString, Stateful, Subscription, Window,
+    div, prelude::*, px, AnyElement, Context, Div, Entity, PathPromptOptions, SharedString,
+    Stateful, Subscription, Window,
 };
-use notchling_kit::metric::{RADIUS_CARD, SIDE_PADDING};
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{
-    button, card, label, scrollable, window_appearance, KitPart, KitStyled, TextEditor,
-    TextEditorEvent,
-};
-use notchling_kit::{Appearance, Icon, Ink, TypeRole};
+use notchling_kit::ui::{button, card, label, KitStyled, TextEditor, TextEditorEvent};
+use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::assistant::{
-    fetch_with, install_request, journal, journal_request, new_chat_request, pause_request,
+    fetch_selected, install_request, journal, journal_request, new_chat_request, pause_request,
     remove_broken_request, say_request, skill_confirm_request, skill_preview,
     skill_preview_request, soul_save_request, stop_request, JournalPick, Page, Personal,
-    SkillPreview,
+    PersonalKey, SkillPreview,
 };
 use super::assistant_page::{
     can_save_soul, can_say, change_of, journal_day, journal_days, status_ink, Tab,
@@ -32,15 +28,13 @@ use crate::acting::Request;
 use crate::actions::Actions;
 use crate::mac::gate;
 use crate::phone::bridge::now_ms;
-use crate::sheets::header::sheet_header_closing;
 
 const SAY_LINES: usize = 4;
 const SOUL_LINES: usize = 14;
 
-pub struct Back;
-
 pub struct AssistantView {
     pub(super) actions: Option<Arc<Actions>>,
+    pub(super) target: Option<PersonalKey>,
     fixed_now: Option<i64>,
     pub(super) personal: Option<Personal>,
     pub(super) page: Option<Page>,
@@ -59,25 +53,32 @@ pub struct AssistantView {
     journal_pick: JournalPick,
     pub(super) pending_skill: Option<SkillPreview>,
     pub(super) skill_all: bool,
+    pub(super) editing: Option<String>,
+    pub(super) action_text: Entity<TextEditor>,
+    pub(super) action_draft: String,
     pub(super) secrets: Option<super::assistant_secrets::Secrets>,
     _events: Vec<Subscription>,
 }
-
-impl EventEmitter<Back> for AssistantView {}
 
 impl AssistantView {
     fn new(actions: Option<Arc<Actions>>, cx: &mut Context<Self>) -> AssistantView {
         let say = cx.new(|cx| TextEditor::new(t::bots::assistant_say_placeholder(), SAY_LINES, cx));
         let soul = cx.new(|cx| TextEditor::new("", SOUL_LINES, cx));
+        let action_text = cx.new(|cx| TextEditor::new("", SOUL_LINES, cx));
         let events = vec![
             cx.subscribe(&say, |this, _, event: &TextEditorEvent, cx| match event {
                 TextEditorEvent::Submit => this.send_say(cx),
                 TextEditorEvent::Changed => cx.notify(),
             }),
             cx.subscribe(&soul, |_, _, _: &TextEditorEvent, cx| cx.notify()),
+            cx.subscribe(&action_text, |this, editor, _: &TextEditorEvent, cx| {
+                this.action_draft = editor.read(cx).text().to_owned();
+                cx.notify();
+            }),
         ];
         AssistantView {
             actions,
+            target: None,
             fixed_now: None,
             personal: None,
             page: None,
@@ -96,13 +97,21 @@ impl AssistantView {
             journal_pick: JournalPick::default(),
             pending_skill: None,
             skill_all: false,
+            editing: None,
+            action_text,
+            action_draft: String::new(),
             secrets: None,
             _events: events,
         }
     }
 
-    pub fn live(actions: Arc<Actions>, cx: &mut Context<Self>) -> AssistantView {
+    pub fn live(
+        actions: Arc<Actions>,
+        target: Option<PersonalKey>,
+        cx: &mut Context<Self>,
+    ) -> AssistantView {
         let mut view = AssistantView::new(Some(actions), cx);
+        view.target = target;
         view.refresh(cx);
         cx.spawn(async move |this, cx| loop {
             cx.background_executor()
@@ -159,10 +168,13 @@ impl AssistantView {
             .as_ref()
             .map(|p| p.thumbs.clone())
             .unwrap_or_default();
+        let target = self.target.clone();
         cx.spawn(async move |this, cx| {
             let reply = cx
                 .background_executor()
-                .spawn(async move { fetch_with(&|request| actions.read(request), &had) })
+                .spawn(async move {
+                    fetch_selected(&|request| actions.read(request), &had, target.as_ref())
+                })
                 .await;
             this.update(cx, |view, cx| {
                 view.busy = false;
@@ -485,6 +497,7 @@ impl AssistantView {
             |_| Some(install_request(false)),
         );
         card(a)
+            .debug_selector(|| "bots-assistant-none-card".into())
             .px(px(12.0))
             .py(px(10.0))
             .flex()
@@ -548,41 +561,41 @@ impl AssistantView {
         if !bot.role.is_empty() {
             meta = format!("{} · {meta}", bot.role);
         }
-        card(a)
-            .px(px(12.0))
-            .py(px(10.0))
+        div()
             .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(10.0))
+            .flex_col()
+            .gap(px(8.0))
             .child(
                 div()
-                    .flex_1()
-                    .min_w(px(160.0))
                     .flex()
-                    .flex_col()
-                    .gap(px(2.0))
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(Self::dot(status_ink(bot.paused, &page.turns), a))
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(Self::dot(status_ink(bot.paused, &page.turns), a))
-                            .child(label(&bot.name, TypeRole::Heading, Ink::Text, a))
-                            .child(label(status_word, TypeRole::Meta, Ink::TextMuted, a)),
-                    )
-                    .child(label(&meta, TypeRole::Meta, Ink::TextFaint, a)),
+                        label(&bot.name, TypeRole::Heading, Ink::Text, a)
+                            .min_w(px(0.0))
+                            .elide(),
+                    ),
             )
+            .child(label(status_word, TypeRole::Body, Ink::TextMuted, a))
+            .child(label(&meta, TypeRole::Meta, Ink::TextFaint, a))
             .child(
                 div()
                     .id("bots-assistant-controls")
                     .debug_selector(|| "bots-assistant-controls".to_owned())
                     .flex()
+                    .flex_wrap()
                     .gap(px(8.0))
+                    .pt(px(4.0))
                     .child(new_chat)
                     .child(pause)
                     .child(stop),
             )
+    }
+
+    pub(super) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        cx.notify();
     }
 
     fn tabs(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
@@ -592,17 +605,25 @@ impl AssistantView {
         });
         div()
             .debug_selector(|| "bots-assistant-tabs".to_owned())
-            .child(segmented_full(
-                "bots-assistant-tab",
-                &Tab::options(),
-                self.tab.key(),
-                a,
-                cx,
-                on,
-            ))
+            .child(
+                segmented_full(
+                    "bots-assistant-tab",
+                    &Tab::options(),
+                    self.tab.key(),
+                    a,
+                    cx,
+                    on,
+                )
+                .flex_wrap(),
+            )
     }
 
-    fn body(&self, window: &Window, a: Appearance, cx: &mut Context<Self>) -> Div {
+    pub(super) fn content(
+        &self,
+        window: &Window,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> (Div, Option<Div>) {
         let mut body = div().flex().flex_col().gap(px(12.0));
         if let Some(reason) = &self.error {
             body = body.child(label(
@@ -616,69 +637,31 @@ impl AssistantView {
             body = body.child(label(note, TypeRole::Body, Ink::Expired, a));
         }
         let Some(personal) = self.personal.clone() else {
-            return body.child(label(
-                t::bots::assistant_loading(),
-                TypeRole::Body,
-                Ink::TextMuted,
-                a,
-            ));
+            return (
+                body.child(label(
+                    t::bots::assistant_loading(),
+                    TypeRole::Body,
+                    Ink::TextMuted,
+                    a,
+                )),
+                None,
+            );
         };
         body = body.children(self.problems(&personal, a, cx));
         let Some(page) = self.page.clone() else {
-            return body.child(self.none_card(a, cx));
+            let absent = if self.target.is_some() {
+                label(t::bots::work_missing(), TypeRole::Body, Ink::TextMuted, a)
+                    .debug_selector(|| "bots-assistant-gone".into())
+            } else {
+                self.none_card(a, cx)
+            };
+            return (body.child(absent), None);
         };
-        body.child(self.head(&page, a, cx))
-            .child(self.tabs(a, cx))
-            .child(self.tab_body(&page, window, a, cx))
+        let details = self.head(&page, a, cx);
+        (
+            body.child(self.tabs(a, cx))
+                .child(self.tab_body(&page, window, a, cx)),
+            Some(details),
+        )
     }
-}
-
-impl Render for AssistantView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let a = window_appearance(window);
-        let header = sheet_header_closing(
-            Icon::Cpu,
-            t::bots::assistant_title(),
-            Vec::new(),
-            a,
-            cx,
-            |_: &mut AssistantView, _, cx| cx.emit(Back),
-        );
-        let body = self.body(window, a, cx);
-        div()
-            .relative()
-            .size_full()
-            .flex()
-            .flex_col()
-            .rounded(px(RADIUS_CARD))
-            .overflow_hidden()
-            .fill(Ink::Window, a)
-            .part("Assistant Page", a, cx)
-            .child(header)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .flex()
-                    .flex_col()
-                    .child(scrollable(
-                        div()
-                            .id("bots-assistant-body")
-                            .debug_selector(|| "bots-assistant-body".to_owned())
-                            .flex_1()
-                            .min_h(px(0.0))
-                            .overflow_y_scroll()
-                            .p(px(SIDE_PADDING))
-                            .child(body),
-                    )),
-            )
-    }
-}
-
-pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
-    let shown = super::renders_assistant::shown(name)?;
-    Some(
-        cx.new(|cx| AssistantView::fixed(shown, super::renders::NOW_MS, cx))
-            .into(),
-    )
 }

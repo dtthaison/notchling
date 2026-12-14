@@ -56,6 +56,8 @@ struct RawIssue {
     title: Option<String>,
     body: Option<String>,
     updated_at: String,
+    #[serde(default)]
+    author_association: Option<String>,
     user: Option<User>,
     #[serde(default)]
     labels: Vec<Label>,
@@ -127,6 +129,7 @@ fn issue(raw: RawIssue) -> Issue {
         number: raw.number,
         is_pull_request: raw.pull_request.is_some(),
         state: cut(&raw.state, 20),
+        association: cut(raw.author_association.as_deref().unwrap_or_default(), 30),
         author: author(raw.user),
         labels: labels(raw.labels),
         updated_at: raw.updated_at,

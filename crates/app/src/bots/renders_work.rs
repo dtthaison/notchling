@@ -10,17 +10,17 @@ const DAY: i64 = 24 * HOUR;
 pub const VIEWS: [ViewSpec; 6] = [
     ViewSpec {
         name: "bots-work",
-        size: (620.0, 980.0),
+        size: (960.0, 900.0),
         about: "the Bots board with the work list by state, one row in each state (made-up data)",
     },
     ViewSpec {
         name: "bots-work-empty",
-        size: (620.0, 360.0),
+        size: (960.0, 560.0),
         about: "the Bots board when the bots have no work yet (made-up data)",
     },
     ViewSpec {
         name: "bots-work-proposed",
-        size: (620.0, 420.0),
+        size: (960.0, 560.0),
         about: "the work list with a proposed item whose title an agent wrote, shown in the box for an agent's words (made-up data)",
     },
     ViewSpec {
@@ -258,8 +258,8 @@ pub fn build(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
     Some(
         cx.new(|cx| {
             let mut view = match which {
-                Page::Busy => BotsView::fixed(board(Shown::Busy), NOW_MS, false),
-                _ => BotsView::fixed(quiet, NOW_MS, false),
+                Page::Busy => BotsView::fixed(board(Shown::Busy), NOW_MS, false, cx),
+                _ => BotsView::fixed(quiet, NOW_MS, false, cx),
             };
             let room =
                 |get: Value, outputs: Option<Value>| Room::from_reply(&get, outputs.as_ref());

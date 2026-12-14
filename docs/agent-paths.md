@@ -126,6 +126,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot publishes [--item <id>] [--project <p>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `bots.publishes` (agent) | none | 0 1 2 3 4 |
 | `notchling bot pr ready <number> [--project <p>] [--json] [--socket <path>]` | `bots.pr.ready` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot verify <issue> [--project <p>] [--json] [--socket <path>]` | `bots.verify` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot verify settings [--project <p>] [--post auto|ask|off] [--reproduce-on mac|<machine>] [--auto-queue on|off] [--cap <kind>=<n>]... [--trusted <login,login>] [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.verify.settings.get` (agent), `bots.verify.settings.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot verdicts [--project <p>] [--limit <n>] [--json] [--socket <path>]` | `bots.verdicts` (agent) | none | 0 1 2 3 4 |
 | `notchling bot probe publish --issue <n> [--project <p>] [--live] [--json] [--socket <path>]` | `bots.publish.probe` (app, acts) | none | 0 1 2 3 4 |
 | `notchling bot checks <item> [--json] [--socket <path>]` | `bots.checks` (agent) | none | 0 1 2 3 4 |
@@ -196,6 +197,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot media pin|unpin <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.media.pin` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot media remove <bot> <id> [--org <organization>] [--json] [--socket <path>]` | `bots.media.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot generators <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.generators` (agent) | none | 0 1 2 3 4 |
+| `notchling bot actions <bot> [--pending] [--org <organization>] [--json] [--socket <path>]` | `bots.actions` (agent) | none | 0 1 2 3 4 |
+| `notchling bot action propose <bot> --run <id> --tool <name> --class <class> --target <text> --payload-file <file> [--plan <text>] [--chat <id>] [--tainted] [--private] [--org <organization>] [--json] [--socket <path>]` | `bots.action.propose` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot action revoke <bot> <grant> [--org <organization>] [--json] [--socket <path>]` | `bots.action.grant.revoke` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot media add <bot> --file <path> [--caption <text>] [--org <organization>] [--json] [--socket <path>]` | `bots.media.put` (app, acts) | none | 0 1 2 3 4 |
 | `notchling bot pages <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.pages` (agent) | none | 0 1 2 3 4 |
 | `notchling bot page make <bot> --title <text> [--body-file <file>] [--media <id,id>] [--org <organization>] [--json] [--socket <path>]` | `bots.page.make` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
@@ -233,13 +237,16 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]` | `delivery.train.resume` (app, acts) | none | 0 1 2 3 4 |
 | `notchling delivery train ask --reason <text> [--project <owner/repo>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `delivery.train.ask` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]` | `delivery.train.log` (agent) | none | 0 1 2 3 4 |
+| `notchling checks nightly status [<path>] [--json] [--socket <path>]` | `checks.nightly.status` (agent) | none | 0 1 2 3 4 |
+| `notchling checks nightly run-now [<path>] [--json] [--socket <path>]` | `checks.nightly.run_now` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling checks nightly window <HH:MM-HH:MM> [<path>] [--json] [--socket <path>]` | `checks.nightly.window` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks scan [<path>] [--json] [--socket <path>]` | `checks.scan` (agent) | none | 0 1 2 3 4 |
 | `notchling checks scorecard [<path>] [--json] [--socket <path>]` | `checks.scorecard` (agent) | none | 0 1 2 3 4 |
 | `notchling checks config [<path>] [--json] [--socket <path>]` | `checks.config.get` (agent) | none | 0 1 2 3 4 |
 | `notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]` | `checks.run` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]` | `checks.config.approve` (app, acts) | none | 0 1 2 3 4 |
 | `notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]` | `checks.gate.status` (agent) | none | 0 1 2 3 4 |
-| `notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--json] [--socket <path>]` | `checks.gate.set` (app, acts) | none | 0 1 2 3 4 |
+| `notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--warm on|off] [--json] [--socket <path>]` | `checks.gate.set` (app, acts) | none | 0 1 2 3 4 |
 | `notchling checks gate pause|resume --session <id> [--json] [--socket <path>]` | `checks.gate.pause` (app, acts) | none | 0 1 2 3 4 |
 | `notchling checks mistakes [list] [<path>] [--fingerprint <fp>] [--json] [--socket <path>]` | `checks.mistakes.list` (agent) | none | 0 1 2 3 4 |
 | `notchling checks mistakes propose <fp> [<path>] [--json] [--socket <path>]` | `checks.mistakes.propose` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
@@ -316,12 +323,14 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `bots.memory.apply` | Change a bot's memory | The owner decides a bot's soul, memory and resume. |
 | `bots.skill.install` | Give a bot a skill | The owner decides a bot's soul, memory and resume. |
 | `bots.memory.undo` | Undo a bot's memory change | The owner decides a bot's soul, memory and resume. |
+| `bots.action.decide` | Answer a bot's action card | The owner decides a bot's soul, memory and resume. |
 | `bots.secret.share` | Let a bot use a secret | Values never reach an agent. |
 | `github.app.create` | Create the organization's GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `github.app.create.paste` | Finish creating the GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `github.app.link` | Use an existing GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `github.app.forget` | Forget the GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `github.app.flow` | Open the GitHub App page after a card's yes | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
+| `bots.verify.settings.apply` | Apply a wider Verifier settings change after a card's yes | Posting more, reproducing elsewhere or trusting more reporters widens what the Verifier does: the user says yes on a card. |
 
 ## Internal
 

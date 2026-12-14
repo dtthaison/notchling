@@ -34,7 +34,17 @@ fn bad(text: &str) -> ApiError {
 pub fn step_lines(steps: &[config::Step]) -> String {
     steps
         .iter()
-        .map(|s| format!("{}: {}", s.id, s.run.join(" ")))
+        .map(|s| {
+            format!(
+                "{}{}: {}",
+                s.id,
+                s.machines
+                    .as_ref()
+                    .map(|m| format!(" [{m}]"))
+                    .unwrap_or_default(),
+                s.run.join(" ")
+            )
+        })
         .collect::<Vec<_>>()
         .join("; ")
 }
@@ -105,7 +115,7 @@ impl ChecksAsks {
         let root = required_path(args, ops::CHECKS_APPROVAL_REQUEST)?;
         let name = set_name(args)?;
         let project = root.display().to_string();
-        let loaded = config::load(&root);
+        let (loaded, scope) = self.checks.nightly.configuration(&root);
         let (set, hash) = find(&loaded, &name)?;
         let approved = self
             .checks
@@ -131,7 +141,11 @@ impl ChecksAsks {
             }
         }
         let files = files_of(set);
-        let vars = card_vars(&project, set, hash)?;
+        let label = match scope.filter(|_| name == "nightly") {
+            Some(s) => notchling_locale::inbox::nightly_scope(&project, &s.org, &s.repo),
+            None => project.clone(),
+        };
+        let vars = card_vars(&label, set, hash)?;
         let opening = Opening {
             parts: None,
             kind: CHECKS_APPROVE,
@@ -172,7 +186,7 @@ impl ChecksAsks {
         let project = row.change["project"].as_str().unwrap_or_default();
         let name = row.change["set"].as_str().unwrap_or_default();
         let shown_hash = row.change["hash"].as_str().unwrap_or_default();
-        let loaded = config::load(&PathBuf::from(project));
+        let (loaded, _) = self.checks.nightly.configuration(&PathBuf::from(project));
         match find(&loaded, name) {
             Ok((_, hash)) if hash == shown_hash => Ok(()),
             Ok(_) => Err(format!("the {name} set changed since the card was shown")),

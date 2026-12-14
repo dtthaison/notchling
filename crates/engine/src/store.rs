@@ -8,10 +8,13 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 22;
+pub(crate) const SCHEMA: i64 = 23;
 
+#[path = "store_columns.rs"]
+mod columns;
 #[path = "store_repair.rs"]
 mod repair;
+use columns::ADDED_COLUMNS;
 
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -449,8 +452,7 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              organization TEXT NOT NULL, node TEXT NOT NULL, kind TEXT NOT NULL,
              at_once INTEGER NOT NULL DEFAULT 1, set_ms INTEGER NOT NULL,
              PRIMARY KEY (organization, node, kind));
-         CREATE TABLE IF NOT EXISTS work_requests (
-             caller TEXT NOT NULL,
+         CREATE TABLE IF NOT EXISTS work_requests (caller TEXT NOT NULL,
              op TEXT NOT NULL,
              key TEXT NOT NULL,
              args_sha TEXT NOT NULL,
@@ -459,7 +461,8 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              PRIMARY KEY (caller, op, key));",
         )
     })?;
-    let finished = add_missing_columns(db)
+    let finished = crate::checks::nightly::create_tables(db)
+        .and_then(|()| add_missing_columns(db))
         .and_then(|()| if version < 16 { backfill(db) } else { Ok(()) })
         .and_then(|()| repair::personal_bots(db, version))
         .and_then(|()| repair::skill_rows(db, version))
@@ -472,81 +475,6 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
     }
     finished
 }
-
-const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
-    ("outbox", "anchor_file", "TEXT"),
-    ("outbox", "anchor_slack_ms", "INTEGER"),
-    ("outbox", "aside_at_ms", "INTEGER"),
-    ("outbox", "aside_ms", "INTEGER"),
-    ("outbox", "hold_ms", "INTEGER"),
-    ("outbox", "joined", "INTEGER NOT NULL DEFAULT 0"),
-    ("outbox", "awaited", "INTEGER NOT NULL DEFAULT 0"),
-    ("outbox", "strike", "INTEGER NOT NULL DEFAULT 0"),
-    ("outbox", "done_from", "INTEGER"),
-    ("outbox", "woke", "INTEGER NOT NULL DEFAULT 0"),
-    ("outbox", "unsent", "INTEGER NOT NULL DEFAULT 0"),
-    ("outbox", "handed", "INTEGER NOT NULL DEFAULT 0"),
-    ("consents", "request", "TEXT NOT NULL DEFAULT 'null'"),
-    ("consents", "extended", "INTEGER NOT NULL DEFAULT 0"),
-    ("consents", "note", "TEXT"),
-    ("bot_instances", "paused", "INTEGER NOT NULL DEFAULT 0"),
-    ("work_items", "organization", "TEXT NOT NULL DEFAULT ''"),
-    ("work_items", "origin", "TEXT NOT NULL DEFAULT 'agent'"),
-    ("work_items", "detail", "TEXT"),
-    ("work_items", "since_ms", "INTEGER"),
-    ("work_items", "rev", "INTEGER NOT NULL DEFAULT 0"),
-    ("work_items", "seen", "INTEGER NOT NULL DEFAULT 1"),
-    ("work_items", "size", "TEXT"),
-    ("work_items", "proposed_by", "TEXT"),
-    ("work_items", "issue", "INTEGER"),
-    ("work_items", "pinned_sha", "TEXT"),
-    ("work_items", "closed_ms", "INTEGER"),
-    ("work_items", "until_ms", "INTEGER"),
-    ("work_items", "attempt", "INTEGER NOT NULL DEFAULT 0"),
-    ("work_items", "held", "INTEGER NOT NULL DEFAULT 0"),
-    ("work_items", "spec", "TEXT"),
-    ("work_events", "by", "TEXT NOT NULL DEFAULT 'code'"),
-    ("work_events", "card", "TEXT"),
-    ("work_events", "device", "TEXT"),
-    ("work_notes", "for_bot", "TEXT"),
-    ("work_notes", "used_by", "TEXT"),
-    ("work_notes", "used_ms", "INTEGER"),
-    ("work_notes", "device", "TEXT"),
-    ("bot_outputs", "trigger_id", "TEXT"),
-    ("bot_outputs", "keep", "TEXT NOT NULL DEFAULT 'text'"),
-    ("bot_outputs", "masked", "INTEGER NOT NULL DEFAULT 0"),
-    ("bot_outputs", "removed_ms", "INTEGER"),
-    ("bot_outputs", "place", "TEXT NOT NULL DEFAULT 'home'"),
-    ("bot_outputs", "name", "TEXT"),
-    ("bot_outputs", "step", "TEXT"),
-    ("work_items", "branch", "TEXT"),
-    ("work_items", "worktree", "TEXT"),
-    ("work_items", "base_sha", "TEXT"),
-    ("work_items", "head_sha", "TEXT"),
-    ("work_items", "pr", "INTEGER"),
-    ("work_items", "writer_runs", "INTEGER DEFAULT 0"),
-    ("work_items", "step_ups", "INTEGER DEFAULT 0"),
-    ("work_items", "fix_rounds", "INTEGER DEFAULT 0"),
-    ("work_items", "review_rounds", "INTEGER DEFAULT 0"),
-    ("work_items", "ci_rounds", "INTEGER DEFAULT 0"),
-    ("work_items", "check_ms", "INTEGER DEFAULT 0"),
-    ("work_items", "units", "REAL DEFAULT 0"),
-    ("work_items", "week_share", "REAL"),
-    ("work_items", "park_step", "TEXT"),
-    ("work_items", "notice_ms", "INTEGER"),
-    ("bot_grants", "powers", "TEXT"),
-    ("bot_grants", "renewed_ms", "INTEGER"),
-    ("bot_runs", "step", "TEXT"),
-    ("bot_runs", "delegate", "TEXT"),
-    ("bot_runs", "units", "REAL"),
-    ("bot_outputs", "duration_ms", "INTEGER"),
-    ("bot_outputs", "width", "INTEGER"),
-    ("bot_outputs", "height", "INTEGER"),
-    ("bot_outputs", "preview", "TEXT"),
-    ("bot_outputs", "generated", "INTEGER DEFAULT 0"),
-    ("bot_outputs", "check_id", "TEXT"),
-    ("bot_instances", "plan_shortcut", "INTEGER DEFAULT 0"),
-];
 
 fn backfill(db: &Connection) -> Result<(), String> {
     db.execute_batch(

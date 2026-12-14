@@ -26,6 +26,12 @@ pub trait GitHub: Send + Sync {
         etag: Option<&Etag>,
     ) -> Result<Page<Vec<Issue>>, Error>;
     fn open_issues(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Issue>>, Error>;
+    fn issues_since(
+        &self,
+        repo: &Repo,
+        since: Option<&str>,
+        etag: Option<&Etag>,
+    ) -> Result<Page<Vec<Issue>>, Error>;
     fn closed_issues(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Issue>>, Error>;
     fn issue_timeline(
         &self,
@@ -57,6 +63,17 @@ pub fn system_clock() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+fn valid_since(since: &str) -> Result<(), Error> {
+    let ok = (1..=40).contains(&since.len())
+        && since
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b':' | b'.' | b'+'));
+    if !ok {
+        return Err(Error::Invalid("since must be a timestamp"));
+    }
+    Ok(())
 }
 
 fn valid_number(number: u64) -> Result<(), Error> {
@@ -217,6 +234,28 @@ impl<T: Transport> GitHub for Api<T> {
             .query("state", "open")
             .query("sort", "created")
             .query("direction", "desc")
+            .query("per_page", PER_PAGE)
+            .etag(etag);
+        self.fetch(request, |r| wire::issues(&r.body))
+    }
+
+    fn issues_since(
+        &self,
+        repo: &Repo,
+        since: Option<&str>,
+        etag: Option<&Etag>,
+    ) -> Result<Page<Vec<Issue>>, Error> {
+        let request = Request::new(repo.path("issues"), JSON);
+        let request = match since {
+            Some(since) => {
+                valid_since(since)?;
+                request.query("state", "all").query("since", since)
+            }
+            None => request.query("state", "open"),
+        };
+        let request = request
+            .query("sort", "updated")
+            .query("direction", "asc")
             .query("per_page", PER_PAGE)
             .etag(etag);
         self.fetch(request, |r| wire::issues(&r.body))

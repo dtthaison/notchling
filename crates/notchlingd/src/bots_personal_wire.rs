@@ -111,9 +111,21 @@ pub fn bind_brain(
     personal.bind_killer(Arc::new(move |home: &std::path::Path| {
         procs.kill(&key_of(home))
     }));
+    let judge_run = process_run(
+        exe.clone(),
+        crate::bots_personal_judge::JUDGE_TIMEOUT_SECS + 60,
+    );
     let run = process_run(exe, POOL_TIMEOUT_SECS);
     let settings: PathBuf = layout.data_dir.join("settings.json");
     let catalog = wired.catalog.clone();
+    bind_judge(
+        personal,
+        layout,
+        judge_run,
+        run.clone(),
+        settings.clone(),
+        catalog.clone(),
+    );
     let limits = wired.limits.clone();
     personal.bind_holds(hold_sink(
         limits.clone(),
@@ -128,6 +140,34 @@ pub fn bind_brain(
         let choices = pool_from(&run, role, &claude, &window)?;
         Ok((choices, holds_wired.holds(now_ms as f64 / 1000.0)))
     }));
+}
+
+fn bind_judge(
+    personal: &Arc<PersonalOps>,
+    layout: &Layout,
+    judge_run: Run,
+    pool_run: Run,
+    settings: PathBuf,
+    catalog: Arc<crate::catalog_ops::CatalogService>,
+) {
+    let pool: crate::bots_personal_judge::Pool = Arc::new(move || {
+        let claude = claude_account::enabled(Some(&settings));
+        let window = |tool: &str, model: &str| {
+            catalog_tool(tool).and_then(|t| catalog.context_window(t, model))
+        };
+        pool_from(
+            &pool_run,
+            crate::bots_personal_judge::JUDGE_ROLE,
+            &claude,
+            &window,
+        )
+        .unwrap_or_default()
+    });
+    personal.bind_judge(crate::bots_personal_judge::delegate_judge(
+        judge_run,
+        pool,
+        layout.data_dir.join("bots").join("judge"),
+    ));
 }
 
 pub fn hold_sink(
@@ -197,6 +237,25 @@ pub fn notice_item(
     n: &crate::bots_personal_ops::runner::BotNotice,
 ) -> notchling_engine::inbox::Item {
     use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
+    let done = Action {
+        id: ActionId::Done,
+        label: notchling_locale::inbox::decided_done().to_string(),
+        primary: false,
+    };
+    let (actions, open) = match action_bot(&n.id) {
+        Some(bot) => (
+            vec![
+                Action {
+                    id: ActionId::Open,
+                    label: notchling_locale::bots::assistant_action_notice_open().to_string(),
+                    primary: true,
+                },
+                done,
+            ],
+            Some(serde_json::json!({"bot_actions": bot})),
+        ),
+        None => (vec![done], None),
+    };
     Item {
         id: n.id.clone(),
         kind: Kind::Notice,
@@ -209,14 +268,17 @@ pub fn notice_item(
         },
         created_ms: n.at,
         expires_ms: Some(n.at + 7 * 86_400_000),
-        actions: vec![Action {
-            id: ActionId::Done,
-            label: notchling_locale::inbox::decided_done().to_string(),
-            primary: false,
-        }],
+        actions,
         state: State::Open,
+        open,
         ..Default::default()
     }
+}
+
+pub fn action_bot(id: &str) -> Option<&str> {
+    let rest = id.strip_prefix(crate::bots_personal_ops::ACTION_NOTICE)?;
+    let (place, _) = rest.rsplit_once(':')?;
+    place.rsplit_once('/').map(|(_, bot)| bot)
 }
 
 pub fn fetched_reader(projects: PathBuf) -> crate::bots_personal_ops::runner::Fetched {
@@ -244,6 +306,7 @@ pub fn bind_routines(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired
     personal.bind_notify(Arc::new(move |n| {
         inbox.raise(notice_item(&n), None);
     }));
+    personal.recover_actions(crate::acting_ops::now_ms());
     let scheduled = personal.clone();
     wired.awake.bind_scheduled(Box::new(move || {
         scheduled.awake_wanted(crate::acting_ops::now_ms())
@@ -253,6 +316,9 @@ pub fn bind_routines(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired
             personal.clone(),
         )));
         bots.add_sweep(Arc::new(crate::bots_personal_ops::MediaSweep(
+            personal.clone(),
+        )));
+        bots.add_sweep(Arc::new(crate::bots_personal_ops::ActionSweep(
             personal.clone(),
         )));
     }

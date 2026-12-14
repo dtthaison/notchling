@@ -506,6 +506,9 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-bots-media-pin" => {
             t::consent::bots_media_pin(&clean(args, "bot", 64)?, &arg(args, "text")?)
         }
+        "consent-bots-verify-settings" => {
+            t::consent::bots_verify_settings(&clean(args, "project", 64)?, &arg(args, "text")?)
+        }
         "consent-bots-soul" => t::consent::bots_soul(&clean(args, "bot", 64)?, &arg(args, "text")?),
         "consent-bots-personal" => {
             t::consent::bots_personal(&clean(args, "bot", 64)?, &arg(args, "text")?)

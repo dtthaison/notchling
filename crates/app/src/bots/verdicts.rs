@@ -20,6 +20,9 @@ pub struct VerdictRow {
     pub duplicate_of: Option<u64>,
     pub missing: Vec<String>,
     pub test: Option<String>,
+    pub reporter: Option<String>,
+    pub confidence: Option<String>,
+    pub ran_on: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -47,6 +50,7 @@ fn outcome_of(word: &str) -> &'static str {
         "not_reproduced" => "not_reproduced",
         "needs_details" => "needs_details",
         "unverified" => "unverified",
+        "needs_maintainer" => "needs_maintainer",
         "fits" => "fits",
         "no_fit" => "no_fit",
         "other" => "other",
@@ -76,6 +80,11 @@ fn verdict_of(value: &Value) -> Option<VerdictRow> {
             .collect(),
         test: text(value, "test")
             .map(|name| plain(&name, TEST_CHARS))
+            .filter(|name| !name.is_empty()),
+        reporter: text(value, "reporter").filter(|w| w == "collaborator" || w == "stranger"),
+        confidence: text(value, "confidence").filter(|w| w == "high" || w == "low"),
+        ran_on: text(value, "ranOn")
+            .map(|name| plain(&name, WORD_CHARS))
             .filter(|name| !name.is_empty()),
     })
 }
@@ -108,6 +117,7 @@ fn outcome_word(outcome: &str) -> &'static str {
         "not_reproduced" => t::bots::verify_outcome_not_reproduced(),
         "needs_details" => t::bots::verify_outcome_needs_details(),
         "unverified" => t::bots::verify_outcome_unverified(),
+        "needs_maintainer" => t::bots::verify_outcome_needs_maintainer(),
         "fits" => t::bots::verify_outcome_fits(),
         "no_fit" => t::bots::verify_outcome_no_fit(),
         "other" => t::bots::verify_outcome_other(),
@@ -121,6 +131,25 @@ pub fn verdict_line(row: &VerdictRow) -> String {
         class_word(&row.class),
         outcome_word(&row.outcome),
     )
+}
+
+pub fn verdict_facts(row: &VerdictRow) -> Vec<String> {
+    let reporter = row.reporter.as_deref().map(|w| match w {
+        "collaborator" => t::bots::verify_reporter_collaborator().to_string(),
+        _ => t::bots::verify_reporter_stranger().to_string(),
+    });
+    let confidence = row.confidence.as_deref().map(|w| match w {
+        "high" => t::bots::verify_confidence_high().to_string(),
+        _ => t::bots::verify_confidence_low().to_string(),
+    });
+    let ran = row.ran_on.as_deref().map(|on| match on {
+        "mac" => t::bots::verify_ran_on_mac().to_string(),
+        on => match on.strip_prefix("offline:") {
+            Some(machine) => t::bots::verify_ran_on_mac_offline(machine),
+            None => t::bots::verify_ran_on(on),
+        },
+    });
+    [reporter, confidence, ran].into_iter().flatten().collect()
 }
 
 pub fn verdict_note(row: &VerdictRow) -> Option<String> {

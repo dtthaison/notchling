@@ -280,6 +280,9 @@ pub mod ops {
     pub const BOTS_PR_READY: &str = "bots.pr.ready";
     pub const BOTS_VERIFY: &str = "bots.verify";
     pub const BOTS_VERDICTS: &str = "bots.verdicts";
+    pub const BOTS_VERIFY_SETTINGS_GET: &str = "bots.verify.settings.get";
+    pub const BOTS_VERIFY_SETTINGS_REQUEST: &str = "bots.verify.settings.request";
+    pub const BOTS_VERIFY_SETTINGS_APPLY: &str = "bots.verify.settings.apply";
     pub const GITHUB_APP_GET: &str = "github.app.get";
     pub const GITHUB_APP_CHECK: &str = "github.app.check";
     pub const GITHUB_PERMISSIONS: &str = "github.permissions";
@@ -350,6 +353,10 @@ pub mod ops {
     pub const BOTS_PAGE_MAKE: &str = "bots.page.make";
     pub const BOTS_PAGES: &str = "bots.pages";
     pub const BOTS_PAGE_REMOVE: &str = "bots.page.remove";
+    pub const BOTS_ACTIONS: &str = "bots.actions";
+    pub const BOTS_ACTION_PROPOSE: &str = "bots.action.propose";
+    pub const BOTS_ACTION_DECIDE: &str = "bots.action.decide";
+    pub const BOTS_ACTION_GRANT_REVOKE: &str = "bots.action.grant.revoke";
     pub const BOTS_MEMORY_SEARCH: &str = "bots.memory.search";
     pub const BOTS_MEMORY_REBUILD: &str = "bots.memory.rebuild";
     pub const BOTS_MEMORY_NOTES: &str = "bots.memory.notes";
@@ -381,6 +388,9 @@ pub mod ops {
     pub const CHECKS_MISTAKES_PROPOSE: &str = "checks.mistakes.propose";
     pub const CHECKS_MISTAKES_RECORD: &str = "checks.mistakes.record";
     pub const CHECKS_MISTAKES_ANSWER: &str = "checks.mistakes.answer";
+    pub const CHECKS_NIGHTLY_STATUS: &str = "checks.nightly.status";
+    pub const CHECKS_NIGHTLY_RUN_NOW: &str = "checks.nightly.run_now";
+    pub const CHECKS_NIGHTLY_WINDOW: &str = "checks.nightly.window";
     pub const CHECKS_EVALS_LIST: &str = "checks.evals.list";
     pub const CHECKS_EVALS_RUN: &str = "checks.evals.run";
     pub const CHECKS_UPGRADES_LIST: &str = "checks.upgrades.list";

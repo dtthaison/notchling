@@ -82,7 +82,7 @@ pub struct Plan {
 pub struct ClusterAsks {
     me: Weak<ClusterAsks>,
     consent: Arc<ConsentOps>,
-    admin: Arc<dyn Admin>,
+    pub(crate) admin: Arc<dyn Admin>,
     cluster_on: SwitchOn,
     clock: Clock,
     held: Mutex<HashMap<String, Held>>,

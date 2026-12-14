@@ -16,6 +16,19 @@ impl Wired {
             peer: Arc::new(move |pid, session| peer.started_by_session(pid, session)),
         });
         checks.link_inbox(self.inbox.clone());
+        if !layout.fixture {
+            let cluster = self.switches.cluster.clone();
+            let acting = self.acting.clone();
+            checks.link_nightly(crate::checks_nightly::Runtime {
+                enabled: Arc::new(move || cluster.is_on() && acting.is_on()),
+                http: Arc::new(notchling_engine::providers::http_real::TlsHttp),
+                fleet: Arc::new(crate::checks_nightly::remote::Live {
+                    admin: self.cluster_asks_for(layout).admin.clone(),
+                    dispatch: self.cluster.dispatch.clone(),
+                    peers: self.cluster.check_peers.clone(),
+                }),
+            });
+        }
         checks.link_claude_settings(layout.claude_dir.join("settings.json"));
         checks.link_tree(std::sync::Arc::new(crate::checks_gate_run::git_tree));
         checks.link_board(self.bridge.gate_board());
@@ -62,15 +75,18 @@ impl Wired {
             })
         }));
         let every = self.every.clone();
-        checks.link_turn_tokens(Arc::new(move |row| {
-            let path = every
-                .agents(now_ms())
-                .into_iter()
-                .find(|a| a.id == row)?
-                .transcript_path?;
-            crate::checks_turn_end::codex_tail_tokens(std::path::Path::new(&path))
+        let acting = self.acting.clone();
+        let agy = layout.antigravity_dir();
+        checks.link_turn_tokens(Arc::new(move |row, kind, since| {
+            let agents = if notchling_engine::checks::turn_end::TurnTool::of(row).is_some() {
+                every.agents(now_ms())
+            } else {
+                acting.agents_now()
+            };
+            crate::checks_turn_end::usage::tokens(&agents, &agy, row, kind, since)
         }));
         let every = Arc::downgrade(&self.every);
+        let acting = Arc::downgrade(&self.acting);
         crate::checks_turn_end::spawn_watch(
             Arc::downgrade(&checks),
             Arc::new(move || {
@@ -79,6 +95,7 @@ impl Wired {
                     .map(|e| e.agents(now_ms()))
                     .unwrap_or_default()
             }),
+            Arc::new(move || acting.upgrade().map(|a| a.agents_now()).unwrap_or_default()),
         );
         checks
     }

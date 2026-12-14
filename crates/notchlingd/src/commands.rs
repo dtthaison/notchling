@@ -656,6 +656,8 @@ const SCOPE: &str = "It changes what an agent may see.";
 const VERDICT: &str =
     "The rating is the user's measure of the reviewer: an agent would mark its own work useful.";
 
+const VERIFY_SETTINGS: &str =
+    "Posting more, reproducing elsewhere or trusting more reporters widens what the Verifier does: the user says yes on a card.";
 const BOT: &str = "The owner decides a bot's soul, memory and resume.";
 const GITHUB_APP: &str =
     "The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app.";
@@ -702,6 +704,7 @@ pub const USER_ONLY: &[UserOnly] = &[
     only("bots.memory.apply", "Change a bot's memory", BOT),
     only("bots.skill.install", "Give a bot a skill", BOT),
     only("bots.memory.undo", "Undo a bot's memory change", BOT),
+    only("bots.action.decide", "Answer a bot's action card", BOT),
     only("bots.secret.share", "Let a bot use a secret", VALUES),
     only(
         "github.app.create",
@@ -719,6 +722,11 @@ pub const USER_ONLY: &[UserOnly] = &[
         "github.app.flow",
         "Open the GitHub App page after a card's yes",
         GITHUB_APP,
+    ),
+    only(
+        "bots.verify.settings.apply",
+        "Apply a wider Verifier settings change after a card's yes",
+        VERIFY_SETTINGS,
     ),
 ];
 

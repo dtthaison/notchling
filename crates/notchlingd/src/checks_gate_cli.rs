@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]\n       notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--json] [--socket <path>]\n       notchling checks gate pause|resume --session <id> [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]\n       notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--warm on|off] [--json] [--socket <path>]\n       notchling checks gate pause|resume --session <id> [--json] [--socket <path>]";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -56,6 +56,13 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
                     _ => return Err(usage()),
                 };
                 body["feedback"][tool] = json!(on);
+            }
+            "--warm" if op == ops::CHECKS_GATE_SET => {
+                body["warmStart"] = json!(match value()?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err(usage()),
+                });
             }
             flag if flag.starts_with("--") => return Err(usage()),
             word if path.is_none() && op != ops::CHECKS_GATE_PAUSE => {
@@ -120,6 +127,21 @@ fn row_text(row: &Value) -> String {
         text.push_str(&notchling_locale::inbox::checks_gate_feedback_tools(
             &fed.join(", "),
         ));
+    }
+    if row["warmStart"] == json!(true) {
+        text.push_str("  ");
+        text.push_str(notchling_locale::inbox::checks_gate_warm_on());
+    }
+    if let Some(percent) = row["warm"]["hitRate"].as_u64() {
+        text.push_str("  ");
+        text.push_str(&notchling_locale::inbox::checks_gate_warm_rate(percent));
+    }
+    if let Some(tokens) = row["saved"]["tokens"]
+        .as_u64()
+        .filter(|_| row["saved"]["estimate"] == true)
+    {
+        text.push_str("  ");
+        text.push_str(&notchling_locale::cost::report_saved_checks(tokens));
     }
     text
 }
@@ -238,18 +260,39 @@ mod tests {
     }
 
     #[test]
-    fn status_shows_feedback_in_the_users_words_and_never_an_estimate() {
+    fn status_labels_the_estimate_and_omits_it_without_history() {
         let plain = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass", "feedback": []});
         assert_eq!(row_text(&plain), "/p  on  retries 3  on timeout pass");
         let both = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass",
             "feedback": ["codex", "antigravity"], "saved": {"tokens": 120_400, "estimate": true}});
         let text = row_text(&both);
         assert!(
-            text.ends_with(&notchling_locale::inbox::checks_gate_feedback_tools(
+            text.contains(&notchling_locale::inbox::checks_gate_feedback_tools(
                 "codex, antigravity"
             ))
         );
-        assert!(!text.contains("120"));
+        assert!(text.contains("120") && text.contains("estimate"), "{text}");
+    }
+
+    #[test]
+    fn warm_start_is_set_with_a_flag_and_shown_with_its_rate() {
+        let a = p(&["on", "--warm", "on"]).unwrap();
+        assert_eq!(
+            a.body,
+            json!({"on": true, "path": "/work", "warmStart": true})
+        );
+        let a = p(&["off", "--warm", "off"]).unwrap();
+        assert_eq!(a.body["warmStart"], json!(false));
+        assert!(p(&["on", "--warm", "yes"]).is_err());
+        assert!(p(&["status", "--warm", "on"]).is_err());
+        let row = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass",
+            "feedback": [], "warmStart": true, "warm": {"ready": 4, "hitRate": 80}});
+        let text = row_text(&row);
+        assert!(text.contains(notchling_locale::inbox::checks_gate_warm_on()));
+        assert!(text.ends_with(&notchling_locale::inbox::checks_gate_warm_rate(80u64)));
+        let early = json!({"project": "/p", "on": true, "maxRetries": 3, "onTimeout": "pass",
+            "feedback": [], "warmStart": true, "warm": {"ready": 1}});
+        assert!(row_text(&early).ends_with(notchling_locale::inbox::checks_gate_warm_on()));
     }
 
     #[test]

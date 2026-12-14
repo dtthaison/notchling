@@ -208,6 +208,7 @@ fn steps(count: usize) -> Vec<Step> {
         .map(|i| Step {
             id: format!("s{i}"),
             run: vec!["make".to_string(), format!("t{i}")],
+            machines: None,
             layer: None,
             timeout_seconds: None,
         })

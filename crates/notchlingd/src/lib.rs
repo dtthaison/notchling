@@ -53,6 +53,7 @@ pub mod ask_wiring;
 pub mod attach;
 pub mod awake_loop;
 pub mod awake_ops;
+pub mod bots_action_sender;
 pub mod bots_acts;
 pub mod bots_asks;
 pub mod bots_bind;
@@ -89,6 +90,7 @@ pub mod bots_merge;
 pub mod bots_merge_ops;
 pub mod bots_ops;
 pub mod bots_personal_brain;
+pub mod bots_personal_judge;
 pub mod bots_personal_ops;
 pub mod bots_personal_wire;
 pub mod bots_plan;
@@ -118,6 +120,7 @@ pub mod bots_secret_notices;
 pub mod bots_session_stop;
 pub mod bots_verify;
 pub mod bots_verify_ops;
+pub mod bots_verify_repro;
 pub mod bots_worktrees;
 pub mod bots_writer;
 pub mod bridge_backend;
@@ -141,6 +144,7 @@ pub mod checks_gate_run;
 pub mod checks_mistakes;
 pub mod checks_mistakes_build;
 pub mod checks_mistakes_cli;
+mod checks_nightly;
 pub mod checks_ops;
 pub mod checks_sets;
 pub mod checks_turn_end;
@@ -320,6 +324,8 @@ pub mod github_app_receiver;
 pub mod github_app_vault;
 pub mod github_app_wiring;
 pub mod github_cli;
+pub mod github_watch;
+pub mod github_watch_inbox;
 pub mod grant_broker;
 pub mod grant_calls;
 pub mod grant_janitor;
@@ -829,7 +835,7 @@ mod whats_new_cli_tests;
 mod work_acts_retry_tests;
 
 use cli::Command;
-use layout::Layout;
+use layout::{client_layout, Layout};
 use std::path::Path;
 pub const LOG_NAME: &str = "notchlingd.log";
 
@@ -968,10 +974,6 @@ fn layout_for(socket: Option<&Path>) -> Option<Layout> {
         eprintln!("notchling: no home folder in the environment, so no data folder");
     }
     layout
-}
-
-fn client_layout(socket: Option<&Path>, json: bool) -> Result<Layout, i32> {
-    Layout::from_env(socket).ok_or_else(|| contract::Failure::not_running().report(json))
 }
 
 fn run_daemon(socket: Option<&Path>) -> i32 {

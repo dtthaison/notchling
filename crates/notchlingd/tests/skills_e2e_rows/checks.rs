@@ -3,6 +3,9 @@ use super::{ex, Example};
 
 pub(crate) fn checks_rows() -> Vec<Example> {
     vec![
+        ex(GENERAL,"checks nightly status [<path>] [--json] [--socket <path>]").sub("[<path>]","").parse_only("nightly needs a project and a cluster"),
+        ex(GENERAL,"checks nightly run-now [<path>] [--json] [--socket <path>]").sub("[<path>]","").parse_only("nightly needs a project and a cluster"),
+        ex(GENERAL,"checks nightly window <HH:MM-HH:MM> [<path>] [--json] [--socket <path>]").sub("[<path>]","").sub("<HH:MM-HH:MM>","01:00-06:00").parse_only("nightly needs a project and a cluster"),
         ex(GENERAL, "checks scan [<path>] [--json] [--socket <path>]")
             .sub("[<path>]", "")
             .parse_only("it reads the current folder"),
@@ -39,13 +42,14 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .parse_only("it reads the gate's data folder"),
         ex(
             GENERAL,
-            "checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--json] [--socket <path>]",
+            "checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--warm on|off] [--json] [--socket <path>]",
         )
         .sub("on|off", "on")
         .sub("[<path>]", "")
         .sub("[--retries <1-5>]", "--retries 3")
         .sub("[--on-timeout pass|block]", "--on-timeout pass")
         .sub("[--feedback codex|antigravity=on|off]", "--feedback codex=on")
+        .sub("[--warm on|off]", "--warm on")
         .parse_only("only the user turns the gate on"),
         ex(
             GENERAL,

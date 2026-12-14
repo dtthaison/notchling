@@ -27,14 +27,54 @@ TEST_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,239}\Z")
 MAX_FILE = 2 * 1024 * 1024
 MAX_OUTPUT = MAX_FILE - 1024
 MAX_TIMEOUT = 3600
+MAX_EVIDENCE = 64 * 1024
 
 
 class Refused(Exception):
     pass
 
 
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+BWRAP = "/usr/bin/bwrap"
+SYSTEM = ("/bin", "/usr/bin", "/usr/lib", "/usr/libexec", "/usr/share", "/lib", "/lib64",
+          "/System/Library", "/Library/Developer/CommandLineTools", "/Applications/Xcode.app/Contents/Developer")
+
+
+def fenced(argv, platform=None, exists=os.path.exists, *, writes=(), reads=()):
+    platform = platform or sys.platform
+    allowed = [p for p in SYSTEM if exists(p)] + [str(p) for p in reads if exists(p)]
+    if platform == "darwin" and exists(SANDBOX_EXEC):
+        profile = ["(version 1)", "(deny default)", "(deny network*)", "(allow process-exec process-fork)",
+                   "(allow sysctl-read)", "(allow file-read* file-write* (literal \"/dev/null\"))",
+                   "(allow file-read* (literal \"/dev/urandom\") (literal \"/dev/random\"))"]
+        args = [SANDBOX_EXEC]
+        for i, path in enumerate(allowed):
+            args.extend(["-D", f"R{i}={path}"])
+            profile.append(f'(allow file-read* (subpath (param "R{i}")))')
+        for i, path in enumerate(writes):
+            args.extend(["-D", f"W{i}={Path(path).resolve()}"])
+            profile.append(f'(allow file-read* file-write* (subpath (param "W{i}")))')
+        return [*args, "-p", "\n".join(profile), *argv]
+    if platform.startswith("linux") and exists(BWRAP):
+        args = [BWRAP, "--die-with-parent", "--unshare-all", "--dev", "/dev", "--proc", "/proc"]
+        for path in allowed:
+            args.extend(["--ro-bind", path, path])
+        for path in writes:
+            args.extend(["--bind", str(path), str(path)])
+        return [*args, "--", *argv]
+    raise Refused("runner_error")
+
+
 class Deadline(Exception):
     pass
+
+
+class Stopped(Exception):
+    pass
+
+
+def on_stop(signum, frame):
+    raise Stopped()
 
 
 @dataclass
@@ -66,12 +106,14 @@ def run_process(argv, cwd, env, deadline, max_output=MAX_OUTPUT):
                     output.extend(block[:keep])
                     clipped |= len(block) > keep
             code = child.wait(timeout=max(0, deadline - time.monotonic()))
-        except (Deadline, subprocess.TimeoutExpired):
+        except (Deadline, subprocess.TimeoutExpired, Stopped) as error:
             try:
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
             child.wait(timeout=5)
+            if isinstance(error, Stopped):
+                raise
             raise Deadline() from None
         if clipped:
             output.extend(b"\n[output truncated]\n")
@@ -191,6 +233,12 @@ class Check:
 
     def step(self, name, status, output, start):
         log = name + ".log"
+        if name.startswith("repro_"):
+            test = self.manifest["test"]
+            tail = output[-MAX_EVIDENCE:].decode("utf-8", "replace")
+            output = json.dumps({"test": test["filter"], "package": test["package"], "kind": test["kind"],
+                                 "result": status, "step": name, "output": tail},
+                                separators=(",", ":")).encode()
         put(self.out, log, output[:MAX_OUTPUT].decode("utf-8", "replace").encode()[:MAX_OUTPUT]
             .decode("utf-8", "ignore").encode())
         self.steps.append({"name": name, "result": status,
@@ -274,7 +322,8 @@ class Check:
         base, sha = self.manifest["base"], self.manifest["sha"]
         line = self.git("rev-list", "--first-parent", "--reverse", f"{base}..{sha}",
                         why="repro_unclear").decode("ascii").splitlines()
-        if len(line) < 2 or not SHA.fullmatch(line[0]):
+        only_main = self.manifest["kinds"] == ["repro_main"]
+        if len(line) < (1 if only_main else 2) or not SHA.fullmatch(line[0]):
             raise Refused("repro_unclear")
         parents = self.git("rev-list", "--parents", "-n", "1", line[0]).decode("ascii").split()
         if parents != [line[0], base]:
@@ -282,6 +331,23 @@ class Check:
         if lock_hashes(self.repo, line[0], self.env, self.deadline, self.process) != self.manifest["lock"]:
             raise Refused("needs_network")
         return line[0]
+
+    def confined(self, argv, cwd=None):
+        home = Path(self.env["HOME"])
+        reads = [home / ".cargo/bin", home / ".rustup/toolchains", home / ".rustup/settings.toml",
+                 Path(self.env["PUB_CACHE"]).parent, Path("/opt/notchling/flutter")]
+        private = self.scratch / "home"
+        temp = self.scratch / "tmp"
+        target = self.scratch / "target"
+        writes = [private, temp, target]
+        phone = self.repo / "apps/flutter"
+        if phone.is_dir():
+            writes.extend([phone / ".dart_tool", phone / "build"])
+        for path in writes:
+            path.mkdir(parents=True, exist_ok=True)
+        env = dict(self.env, HOME=str(private), TMPDIR=str(temp))
+        return self.process(fenced(argv, writes=writes, reads=[*reads, self.repo]), cwd or self.repo, env,
+                            self.deadline)
 
     def repro(self, kind, start):
         test = self.manifest["test"]
@@ -292,21 +358,21 @@ class Check:
         package = test["package"]
         is_cargo = test["kind"] == "cargo"
         if is_cargo:
-            outcome = self.call(["cargo", "test", "--offline", "--locked", "-p", package,
-                                 "--", "--exact", name])
+            outcome = self.confined(["cargo", "test", "--offline", "--locked", "-p", package,
+                                        "--", "--exact", name])
             prefix = b"test " + name.encode() + b" ... "
             markers = [line[len(prefix):] for line in outcome.output.splitlines() if line.startswith(prefix)]
         elif test["kind"] == "python":
             qualified = f"{package}.{name}"
-            outcome = self.call([sys.executable, "-m", "unittest", "-v", qualified])
+            outcome = self.confined([sys.executable, "-m", "unittest", "-v", qualified])
             markers = [line.rsplit(b" ... ", 1)[1] for line in outcome.output.splitlines()
                        if line.startswith(name.split(".")[-1].encode() + b" (" + package.encode())
                        and b" ... " in line]
         else:
             phone = self.repo / "apps/flutter"
-            self.flutter_preface(phone)
-            outcome = self.call(["flutter", "test", "--no-pub", "--reporter", "json",
-                                 "--plain-name", name, package], phone)
+            self.flutter_preface(phone, confined=True)
+            outcome = self.confined(["flutter", "test", "--no-pub", "--reporter", "json",
+                                        "--plain-name", name, package], phone)
             markers = flutter_tests(outcome.output, name)
         valid = ((markers == [b"ok"] and outcome.code == 0)
                  or (markers == ([b"FAILED"] if is_cargo else [b"FAIL"])
@@ -317,11 +383,12 @@ class Check:
         result = "pass" if outcome.code == 0 else "fail"
         self.step(kind, result, f"{revision}\n".encode() + outcome.output, start)
 
-    def flutter_preface(self, phone):
+    def flutter_preface(self, phone, confined=False):
         for folder in ("assets/viz/vendor", "assets/viz/fonts", "assets/models"):
             (phone / folder).mkdir(parents=True, exist_ok=True)
         (phone / "assets/models/ggml-small-q5_1.bin").touch()
-        fetched = self.call(["flutter", "pub", "get", "--offline", "--enforce-lockfile"], phone)
+        run = self.confined if confined else self.call
+        fetched = run(["flutter", "pub", "get", "--offline", "--enforce-lockfile"], phone)
         if fetched.code:
             raise Refused("needs_network")
 
@@ -489,10 +556,11 @@ def main(argv=None):
         if args.prefetch is not None and args.job is None and name != "notchling-agent" and os.geteuid() != 0:
             print(prefetch(args.prefetch, CACHE_ROOT, home))
         elif args.job is not None and args.prefetch is None and name == "notchling-agent":
+            signal.signal(signal.SIGTERM, on_stop)
             run_job(args.job, DROP_ROOT, CACHE_ROOT, home)
         else:
             raise Refused("runner_error")
-    except (Refused, Deadline, OSError, ValueError, subprocess.SubprocessError) as error:
+    except (Refused, Deadline, Stopped, OSError, ValueError, subprocess.SubprocessError) as error:
         print(str(error) if isinstance(error, Refused) else "runner_error", file=sys.stderr)
         return 1
     return 0
