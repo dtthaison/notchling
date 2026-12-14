@@ -224,6 +224,8 @@ pub struct WorkWatch {
     pub unavailable: u32,
     #[serde(default)]
     pub list_fails: u32,
+    #[serde(default)]
+    pub step_fails: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

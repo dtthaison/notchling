@@ -367,3 +367,80 @@ fn a_list_that_fails_in_odd_ways_backs_off_and_raises_one_notice_after_five() {
     assert_eq!(w.tick_at(63).moved, [(REPO.to_string(), 1, "In progress")]);
     assert_eq!(w.watch().list_fails, 0);
 }
+
+#[test]
+fn gh_signed_out_for_three_hours_costs_few_calls_and_raises_one_notice() {
+    let w = work("ws-gh-out");
+    pending(&w, 1);
+    w.board.get_down.store(true, Ordering::SeqCst);
+    w.board.graphql_down.store(true, Ordering::SeqCst);
+    let unreadable = format!("{NOTICE_PREFIX}{}:unreadable", REPO.to_ascii_lowercase());
+    let before = w.reads();
+    for minute in 0..180 {
+        w.tick_at(minute);
+    }
+    let calls = w.reads() - before;
+    assert!(calls <= 10, "{calls} calls");
+    assert_eq!(w.notice_ids(NOTICE_PREFIX).len(), 1);
+    assert_eq!(w.notice_ids(&unreadable).len(), 1);
+}
+
+#[test]
+fn one_blip_from_gh_recovers_within_a_minute() {
+    let w = work("ws-gh-blip");
+    pending(&w, 1);
+    w.board.get_down.store(true, Ordering::SeqCst);
+    assert_eq!(w.tick_at(0).moved, []);
+    w.board.get_down.store(false, Ordering::SeqCst);
+    assert_eq!(w.tick_at(1).moved, [(REPO.to_string(), 1, "In progress")]);
+    assert_eq!(w.watch().list_fails, 0);
+}
+
+#[test]
+fn per_item_reads_that_keep_failing_back_off_and_raise_one_notice() {
+    let w = work("ws-item-out");
+    pending(&w, 1);
+    w.board.graphql_down.store(true, Ordering::SeqCst);
+    let unreadable = format!("{NOTICE_PREFIX}{}:unreadable", REPO.to_ascii_lowercase());
+    let before = w.reads();
+    for minute in 0..180 {
+        w.tick_at(minute);
+    }
+    let calls = w.reads() - before;
+    assert!(calls <= 24, "{calls} calls");
+    assert_eq!(w.notice_ids(&unreadable).len(), 1);
+    assert_eq!(w.watch().list_fails, 0);
+    assert!(w.watch().step_fails >= 5);
+    w.board.graphql_down.store(false, Ordering::SeqCst);
+    w.tick_at(240);
+    assert_eq!(w.watch().step_fails, 0);
+}
+
+#[test]
+fn a_token_call_that_keeps_failing_on_the_server_backs_off_and_raises_one_notice() {
+    let w = work("ws-token-out");
+    pending(&w, 1);
+    let token = format!("{NOTICE_PREFIX}{}:token", REPO.to_ascii_lowercase());
+    for minute in 0..180 {
+        w.write.fail_next("POST", "access_tokens", 502);
+        w.tick_at(minute);
+    }
+    assert!(w.watch().step_fails >= 5);
+    assert_eq!(w.notice_ids(&token).len(), 1);
+    assert!(w.reads() < 60);
+}
+
+#[test]
+fn a_good_branch_read_clears_the_list_count_even_when_the_tick_then_fails() {
+    let w = work("ws-list-reset");
+    pending(&w, 1);
+    *lock(&w.board.list_status) = Some(418);
+    w.tick_at(0);
+    w.tick_at(1);
+    assert_eq!(w.watch().list_fails, 2);
+    *lock(&w.board.list_status) = None;
+    w.board.graphql_down.store(true, Ordering::SeqCst);
+    w.tick_at(3);
+    assert_eq!(w.watch().list_fails, 0);
+    assert_eq!(w.watch().step_fails, 1);
+}

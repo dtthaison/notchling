@@ -84,6 +84,13 @@ fn transient(error: &Error) -> bool {
     )
 }
 
+#[derive(Clone, Copy)]
+enum Fault {
+    Listing,
+    Reading,
+    Token,
+}
+
 fn until_ms(backoff: Backoff) -> i64 {
     i64::try_from(backoff.not_before)
         .unwrap_or(i64::MAX / 1000)
@@ -198,7 +205,8 @@ impl WorkStatus {
             Step::Hold(until) => watch.next_ms = watch.next_ms.max(until),
             Step::Delay(ms) => watch.next_ms = now + ms,
             Step::Blocked(kind) => watch.hold_for(kind, self.app_state(target), now),
-            Step::Settled | Step::Deferred | Step::Halt => {}
+            Step::Settled => watch.step_fails = 0,
+            Step::Deferred | Step::Halt => {}
         }
         self.save(&target.repo.full(), watch);
     }
@@ -214,12 +222,13 @@ impl WorkStatus {
         {
             Ok(Page::Fresh { value, .. }) => value,
             Ok(Page::NotModified { .. }) => return Step::Retry,
-            Err(error) => return self.read_failed(target, watch, &error, now),
+            Err(error) => return self.read_failed(target, watch, &error, Fault::Listing, now),
         };
+        watch.list_fails = 0;
         let pulls = match self.reads().open_pulls(&target.repo, None) {
             Ok(Page::Fresh { value, .. }) => value,
             Ok(Page::NotModified { .. }) => return Step::Retry,
-            Err(error) => return self.read_failed(target, watch, &error, now),
+            Err(error) => return self.read_failed(target, watch, &error, Fault::Reading, now),
         };
         watch.branches = branches.into_iter().map(|b| b.name).collect();
         watch.pulls = pulls
@@ -228,24 +237,41 @@ impl WorkStatus {
             .collect();
         watch.seeded = true;
         watch.list_fails = 0;
+        watch.step_fails = 0;
         Step::Settled
     }
 
-    fn read_failed(&self, target: &Target, watch: &mut WorkWatch, error: &Error, now: i64) -> Step {
+    fn flaky(&self, target: &Target, watch: &mut WorkWatch, fault: Fault, now: i64) -> Step {
+        let count = match fault {
+            Fault::Listing => &mut watch.list_fails,
+            Fault::Reading | Fault::Token => &mut watch.step_fails,
+        };
+        *count = count.saturating_add(1);
+        let count = *count;
+        if count >= LIST_NOTICE_AFTER {
+            match fault {
+                Fault::Token => self.tell_token(target, now),
+                Fault::Listing | Fault::Reading => self.tell_unreadable(target, now),
+            }
+        }
+        Step::Delay(list_backoff_ms(count))
+    }
+
+    fn read_failed(
+        &self,
+        target: &Target,
+        watch: &mut WorkWatch,
+        error: &Error,
+        fault: Fault,
+        now: i64,
+    ) -> Step {
         match error {
             Error::RateLimited(backoff) => Step::Hold(hold_until(*backoff, now)),
             Error::NotFound | Error::Forbidden | Error::Invalid(_) => {
                 self.tell_unreadable(target, now);
                 Step::Halt
             }
-            Error::Server(_) | Error::Timeout | Error::Unavailable(_) => Step::Retry,
-            _ => {
-                watch.list_fails = watch.list_fails.saturating_add(1);
-                if watch.list_fails >= LIST_NOTICE_AFTER {
-                    self.tell_unreadable(target, now);
-                }
-                Step::Delay(list_backoff_ms(watch.list_fails))
-            }
+            _ => self.flaky(target, watch, fault, now),
         }
     }
 
@@ -255,9 +281,13 @@ impl WorkStatus {
             .branches_matching(&target.repo, BRANCH_PREFIX, None);
         let current: BTreeSet<String> = match page {
             Ok(Page::Fresh { value, .. }) => value.into_iter().map(|b| b.name).collect(),
-            Ok(Page::NotModified { .. }) => return Step::Settled,
-            Err(error) => return self.read_failed(target, watch, &error, now),
+            Ok(Page::NotModified { .. }) => {
+                watch.list_fails = 0;
+                return Step::Settled;
+            }
+            Err(error) => return self.read_failed(target, watch, &error, Fault::Listing, now),
         };
+        watch.list_fails = 0;
         watch.branches.retain(|name| current.contains(name));
         let fresh: Vec<(String, u64)> = current
             .into_iter()
@@ -285,15 +315,9 @@ impl WorkStatus {
     fn pulls(&self, target: &Target, watch: &mut WorkWatch, now: i64, tick: &mut Tick) -> Step {
         let page = self.reads().open_pulls(&target.repo, None);
         let pulls = match page {
-            Ok(Page::Fresh { value, .. }) => {
-                watch.list_fails = 0;
-                value
-            }
-            Ok(Page::NotModified { .. }) => {
-                watch.list_fails = 0;
-                return Step::Settled;
-            }
-            Err(error) => return self.read_failed(target, watch, &error, now),
+            Ok(Page::Fresh { value, .. }) => value,
+            Ok(Page::NotModified { .. }) => return Step::Settled,
+            Err(error) => return self.read_failed(target, watch, &error, Fault::Reading, now),
         };
         let open: BTreeSet<u64> = pulls.iter().map(|p| p.number).collect();
         watch.pulls.retain(|number, _| open.contains(number));
@@ -315,7 +339,9 @@ impl WorkStatus {
             let mut numbers = match self.reads().pull_closing(&target.repo, pull.number) {
                 Ok(found) => found,
                 Err(Error::RateLimited(backoff)) => return Step::Hold(hold_until(backoff, now)),
-                Err(error) if transient(&error) => return Step::Retry,
+                Err(error) if transient(&error) => {
+                    return self.flaky(target, watch, Fault::Reading, now)
+                }
                 Err(_) => closing_in_body(pull.body.expose()),
             };
             numbers.sort_unstable();
@@ -356,7 +382,9 @@ impl WorkStatus {
         let status = match self.reads().issue_status(&target.repo, number, true) {
             Ok(status) => status,
             Err(Error::Unreadable(_) | Error::NotFound) => return Step::Settled,
-            Err(error) if transient(&error) => return Step::Retry,
+            Err(error) if transient(&error) => {
+                return self.flaky(target, watch, Fault::Reading, now)
+            }
             Err(Error::RateLimited(backoff)) => return Step::Hold(hold_until(backoff, now)),
             Err(_) => return self.item_failed(target, rule, number, watch, now),
         };
@@ -430,7 +458,7 @@ impl WorkStatus {
     ) -> Step {
         let failure = match error {
             TokenError::Keys(failure) => failure,
-            TokenError::Github(error) => return self.token_refused(target, &error, now),
+            TokenError::Github(error) => return self.token_refused(target, &error, watch, now),
         };
         match failure.reason() {
             "no_app_id" => {
@@ -454,7 +482,13 @@ impl WorkStatus {
         }
     }
 
-    fn token_refused(&self, target: &Target, error: &Error, now: i64) -> Step {
+    fn token_refused(
+        &self,
+        target: &Target,
+        error: &Error,
+        watch: &mut WorkWatch,
+        now: i64,
+    ) -> Step {
         match error {
             Error::NotFound => {
                 self.tell_no_app(target, now);
@@ -472,7 +506,7 @@ impl WorkStatus {
             Error::Server(_)
             | Error::Status(500..=599)
             | Error::Timeout
-            | Error::Unavailable(_) => Step::Retry,
+            | Error::Unavailable(_) => self.flaky(target, watch, Fault::Token, now),
             _ => {
                 self.tell_token(target, now);
                 Step::Hold(now + EVERY_MS)

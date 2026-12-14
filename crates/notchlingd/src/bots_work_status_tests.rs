@@ -61,6 +61,8 @@ struct Board {
     limited_reply: Mutex<Option<bool>>,
     progress: Mutex<Option<String>>,
     reads: AtomicUsize,
+    get_down: AtomicBool,
+    graphql_down: AtomicBool,
 }
 
 impl Board {
@@ -91,6 +93,11 @@ impl Transport for Shared {
     fn graphql(&self, request: &GraphQl) -> Result<Response, notchling_engine::github::Error> {
         let this = &self.0;
         this.reads.fetch_add(1, Ordering::SeqCst);
+        if this.graphql_down.load(Ordering::SeqCst) {
+            return Err(notchling_engine::github::Error::Unavailable(
+                "gh signed out",
+            ));
+        }
         if let Some(until) = *lock(&this.limited) {
             return Err(notchling_engine::github::Error::RateLimited(
                 notchling_engine::github::Backoff { not_before: until },
@@ -149,6 +156,11 @@ impl Transport for Shared {
     fn get(&self, request: &Request) -> Result<Response, notchling_engine::github::Error> {
         let this = &self.0;
         this.reads.fetch_add(1, Ordering::SeqCst);
+        if this.get_down.load(Ordering::SeqCst) {
+            return Err(notchling_engine::github::Error::Unavailable(
+                "gh signed out",
+            ));
+        }
         if let Some(status) = *lock(&this.list_status) {
             return Ok(Response::new(status, &[], "{}"));
         }
