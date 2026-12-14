@@ -665,6 +665,7 @@ pub fn wire(
         group.bind_dispatcher(&dispatcher);
         group.bind_stopper(dispatcher);
     }
+    let reach_checks = checks.clone();
     if let Some(checks) = checks {
         group.bind_checks(checks);
     }
@@ -714,6 +715,13 @@ pub fn wire(
         inbox.raise(item, None);
     }));
     personal.bind_broker(broker.clone());
+    if let Some(checks) = reach_checks {
+        personal.bind_reach(Arc::new(crate::bots_reach::ClusterReach::new(
+            checks,
+            store.clone(),
+            layout.data_dir.clone(),
+        )));
+    }
     let poller = Arc::downgrade(&personal);
     std::thread::spawn(move || {
         let mut polled = 0;

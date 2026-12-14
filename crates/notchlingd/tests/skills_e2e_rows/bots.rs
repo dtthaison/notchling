@@ -10,6 +10,7 @@ const EPISODE: &str = "it needs an episode, which only an ended conversation mak
 const CHAT: &str = "it needs a conversation with the bot, which only a turn starts";
 const MEDIA: &str = "it needs a media item, which only the owner or a bot run adds";
 const ACTION_FILE: &str = "it needs a payload file that a bot run writes";
+const CLUSTER: &str = "it needs a cluster machine of the organization that is marked to run models";
 const GRANT: &str = "it needs a standing grant, which only the owner gives on a card";
 fn personal(row: Example) -> Example {
     row.sub("<bot>", "assistant")
@@ -113,6 +114,11 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("<id>", "m1")
             .sub("[--size 256|1024]", "--size 256")
             .parse_only(MEDIA),
+        personal(ex(GENERAL, "bot machine <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot pin|unpin <bot> [<machine>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("pin|unpin", "pin")
+            .sub("[<machine>]", "m1")
+            .parse_only(CLUSTER),
         personal(ex(GENERAL, "bot media pin|unpin <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
             .sub("pin|unpin", "pin")
             .sub("<id>", "m1")

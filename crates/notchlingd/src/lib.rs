@@ -105,6 +105,7 @@ pub mod bots_publish_config;
 pub mod bots_publish_git;
 pub mod bots_publish_ops;
 pub mod bots_publish_probe;
+mod bots_reach;
 pub mod bots_reads;
 pub mod bots_real;
 pub mod bots_recipe;

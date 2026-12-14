@@ -348,6 +348,7 @@ pub struct WorkspaceCalls {
     inner: Arc<dyn LocalCalls>,
     workspace: Arc<Workspace>,
     checks: Option<CheckNode>,
+    bot_runs: Option<crate::bots_reach::MemberRuns>,
     worker: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     shells: Option<Arc<crate::shell_jobs::ShellJobs>>,
 }
@@ -360,7 +361,13 @@ impl WorkspaceCalls {
             checks: None,
             worker: None,
             shells: None,
+            bot_runs: None,
         }
+    }
+
+    pub(crate) fn with_bot_runs(mut self, runs: crate::bots_reach::MemberRuns) -> Self {
+        self.bot_runs = Some(runs);
+        self
     }
 
     pub(crate) fn with_checks(
@@ -376,6 +383,23 @@ impl WorkspaceCalls {
     }
 
     fn internal(&self, op: &str, args: &Value, origin: &Origin) -> Option<Result<Value, ApiError>> {
+        if crate::bots_reach::is_node_op(op) {
+            return Some(if origin.tier != OriginTier::Node {
+                Err(
+                    ApiError::new(ErrorCode::Forbidden, "Only a cluster node may call this.")
+                        .with_reason("internal_op"),
+                )
+            } else {
+                match self.bot_runs.as_ref() {
+                    Some(runs) => runs.call(op, args),
+                    None => Err(ApiError::new(
+                        ErrorCode::Forbidden,
+                        "This machine cannot run bots.",
+                    )
+                    .with_reason("no_machine")),
+                }
+            });
+        }
         if !matches!(
             op,
             NODE_CHECK_START

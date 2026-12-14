@@ -28,12 +28,24 @@ pub struct BotRow {
     pub colour: String,
     pub paused: bool,
     pub soul_version: u64,
+    pub runs_on: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersonalKey {
     pub organization: String,
     pub bot: String,
+}
+
+pub fn runs_on_line(place: &Value) -> Option<String> {
+    let pinned = place.get("pinned").and_then(Value::as_str)?;
+    if let Some(node) = place.get("node").and_then(Value::as_str) {
+        return Some(t::bots::assistant_runs_on(node));
+    }
+    Some(match place.get("fallback").and_then(Value::as_str) {
+        Some("offline") => t::bots::assistant_runs_here_offline(pinned),
+        _ => t::bots::assistant_runs_here(pinned),
+    })
 }
 
 impl BotRow {
@@ -410,6 +422,7 @@ pub fn personal(list: &Value) -> Personal {
             colour: text(b, "colour"),
             paused: b.get("paused").and_then(Value::as_bool) == Some(true),
             soul_version: b.get("soulVersion").and_then(Value::as_u64).unwrap_or(0),
+            runs_on: b.get("place").and_then(runs_on_line),
         })
         .collect();
     let broken = rows(list, "broken")

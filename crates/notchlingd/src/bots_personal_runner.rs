@@ -563,7 +563,7 @@ impl PersonalOps {
         };
         let me = self.clone();
         let job = move || {
-            let spawner = me.spawner();
+            let (spawner, homecoming) = me.spawner_for(&home);
             me.begin_routine_run(&home, &routine_tick::run_id(&routine.id, fire_at));
             let ran = run_routine(
                 spawner.as_ref(),
@@ -573,6 +573,10 @@ impl PersonalOps {
                 pick.as_ref(),
                 me.fetched.get(),
             );
+            if let Some(coming) = homecoming {
+                let run = routine_tick::run_id(&routine.id, fire_at);
+                let _ = coming.bring(&home, &run, (me.now)());
+            }
             me.settle(&home, &routine, (fire_at, started), pick.as_ref(), ran);
         };
         (self.spawn)(Box::new(job));

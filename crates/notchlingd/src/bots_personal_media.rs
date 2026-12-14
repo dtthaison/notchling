@@ -135,7 +135,7 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         | ops::BOTS_MEDIA_REMOVE
         | ops::BOTS_PAGE_REMOVE => Some(OpSpec::AGENT_ACTS),
         ops::BOTS_MEDIA_PUT => Some(OpSpec::APP),
-        _ => None,
+        _ => super::reach_ops::spec(op),
     }
 }
 
@@ -292,6 +292,9 @@ impl PersonalOps {
         op: &str,
         args: &Value,
     ) -> Result<Value, ApiError> {
+        if super::reach_ops::spec(op).is_some() {
+            return self.call_reach(caller, op, args);
+        }
         with_media_lock(|| self.call_media_locked(caller, op, args))
     }
 

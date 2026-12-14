@@ -357,6 +357,8 @@ pub mod ops {
     pub const BOTS_MEDIA_READ: &str = "bots.media.read";
     pub const BOTS_MEDIA_THUMB: &str = "bots.media.thumb";
     pub const BOTS_MEDIA_PIN: &str = "bots.media.pin";
+    pub const BOTS_PIN: &str = "bots.pin";
+    pub const BOTS_MACHINE: &str = "bots.machine";
     pub const BOTS_MEDIA_PUT: &str = "bots.media.put";
     pub const BOTS_MEDIA_REMOVE: &str = "bots.media.remove";
     pub const BOTS_GENERATORS: &str = "bots.generators";

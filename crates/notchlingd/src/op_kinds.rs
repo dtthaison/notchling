@@ -398,6 +398,8 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::BOTS_GENERATORS, Home::Quiet),
     (ops::BOTS_PAGES, Home::Quiet),
     (ops::BOTS_MEDIA_PIN, Home::Called),
+    (ops::BOTS_PIN, Home::Called),
+    (ops::BOTS_MACHINE, Home::Quiet),
     (ops::BOTS_MEDIA_REMOVE, Home::Called),
     (ops::BOTS_PAGE_REMOVE, Home::Called),
     (ops::BOTS_ACTIONS, Home::Quiet),

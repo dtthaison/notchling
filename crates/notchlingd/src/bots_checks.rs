@@ -304,6 +304,10 @@ impl NodeChecks {
         self
     }
 
+    pub(crate) fn fleet(&self) -> Arc<dyn Fleet> {
+        self.fleet.clone()
+    }
+
     pub(crate) fn status(&self, organization: &str) -> Value {
         let mut status = self.fleet.status();
         if let Some(members) = status["members"].as_array_mut() {

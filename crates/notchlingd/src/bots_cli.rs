@@ -336,6 +336,17 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             }
             Ok(Plan::Call(ops::BOTS_MEDIA_THUMB, args))
         }
+        ["machine", bot] => Ok(Plan::Call(ops::BOTS_MACHINE, personal(scanned, bot))),
+        ["pin", bot, node] => {
+            let mut args = personal(scanned, bot);
+            args["node"] = json!(node);
+            Ok(Plan::Call(ops::BOTS_PIN, args))
+        }
+        ["unpin", bot] => {
+            let mut args = personal(scanned, bot);
+            args["node"] = Value::Null;
+            Ok(Plan::Call(ops::BOTS_PIN, args))
+        }
         ["media", state @ ("pin" | "unpin"), bot, id] => {
             let mut args = personal(scanned, bot);
             args["id"] = json!(id);

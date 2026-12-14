@@ -369,3 +369,9 @@ bots-assistant-action-unknown-title = { $bot } may not have sent with { $tool }
 bots-assistant-action-unknown-detail = Check whether it went out, then retry or leave it in the Actions tab.
 # Button on a failed card that tries the send again.
 bots-assistant-action-retry = Retry
+# A personal bot's row: the bot is pinned to another machine of the cluster and runs there. $machine is the machine's name.
+bots-assistant-runs-on = Runs on { $machine }
+# A personal bot's row: the bot is pinned to a machine that is offline, so it runs on this Mac for now. $machine is the machine's name.
+bots-assistant-runs-here-offline = { $machine } is offline: runs on this Mac
+# A personal bot's row: the bot is pinned to a machine that can't take it now (it left the cluster or is no longer marked to run models), so it runs on this Mac. $machine is the machine's name.
+bots-assistant-runs-here = Can't run on { $machine }: runs on this Mac

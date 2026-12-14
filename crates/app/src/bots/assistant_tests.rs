@@ -359,3 +359,26 @@ fn personal_pages_read_only_the_selected_bot_and_organization() {
     .expect("gone");
     assert!(gone.is_none());
 }
+
+#[test]
+fn a_pinned_bot_row_says_where_it_runs_and_why_it_fell_back() {
+    assert_eq!(runs_on_line(&json!({})), None);
+    assert_eq!(
+        runs_on_line(&json!({"pinned": "m1", "node": "m1"})).as_deref(),
+        Some("Runs on m1")
+    );
+    assert_eq!(
+        runs_on_line(&json!({"pinned": "m1", "fallback": "offline"})).as_deref(),
+        Some("m1 is offline: runs on this Mac")
+    );
+    assert_eq!(
+        runs_on_line(&json!({"pinned": "m1", "fallback": "not_marked"})).as_deref(),
+        Some("Can't run on m1: runs on this Mac")
+    );
+    let list = json!({"bots": [{"bot": "assistant", "organization": "personal",
+        "place": {"pinned": "m1", "node": null, "fallback": "offline"}}]});
+    assert_eq!(
+        personal(&list).bots[0].runs_on.as_deref(),
+        Some("m1 is offline: runs on this Mac")
+    );
+}
