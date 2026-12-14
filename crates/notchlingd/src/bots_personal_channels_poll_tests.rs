@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,31 +28,56 @@ const STRANGER: i64 = 9;
 const DAY: i64 = 24 * 60 * 60 * 1000;
 const START: i64 = 1_800_000_000_000;
 
-const CHILD: &str = r#"#!/bin/sh
-while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-  [ -z "$id" ] && continue
-  case "$line" in
-    *'"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
-    *'{"Poll":'*) body=$(cat "DIR/updates.json" 2>/dev/null)
-       [ -z "$body" ] && body='[]'
-       : > "DIR/updates.json"
-       printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$body" ;;
-    *) printf '%s\n' "$line" >> "DIR/sent.log"
-       printf '{"jsonrpc":"2.0","id":%s,"result":true}\n' "$id" ;;
-  esac
-done
-"#;
+const CHILD_TEST: &str = "bots_personal_ops::channels_ops::poll_tests::a_fake_telegram_child";
+const CHILD_DIR: &str = "fake-telegram-dir=";
 
 struct Child(PathBuf);
 
 impl Launcher for Child {
     fn launch(&self, _connector: &Connector) -> Launch {
         Launch {
-            program: PathBuf::from("/bin/sh"),
-            args: vec![self.0.to_string_lossy().into_owned()],
-            path: "/usr/bin:/bin".to_string(),
+            program: std::env::current_exe().expect("the test binary"),
+            args: vec![
+                CHILD_TEST.to_string(),
+                "--exact".to_string(),
+                "--test-threads=1".to_string(),
+                format!("{CHILD_DIR}{}", self.0.to_string_lossy()),
+            ],
+            path: String::new(),
         }
+    }
+}
+
+#[test]
+fn a_fake_telegram_child() {
+    let Some(dir) = std::env::args().find_map(|a| a.strip_prefix(CHILD_DIR).map(PathBuf::from))
+    else {
+        return;
+    };
+    for line in std::io::stdin().lock().lines() {
+        let line = line.expect("request");
+        let msg: Value = serde_json::from_str(&line).expect("json");
+        let Some(id) = msg["id"].as_u64() else {
+            continue;
+        };
+        let result = if msg["method"] == "initialize" {
+            json!({})
+        } else if msg["params"]["request"].get("Poll").is_some() {
+            let waiting = dir.join("updates.json");
+            let body = std::fs::read_to_string(&waiting).unwrap_or_default();
+            std::fs::write(&waiting, "").expect("taken");
+            serde_json::from_str(&body).unwrap_or_else(|_| json!([]))
+        } else {
+            let mut log = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("sent.log"))
+                .expect("log");
+            writeln!(log, "{line}").expect("logged");
+            json!(true)
+        };
+        let reply = json!({"jsonrpc": "2.0", "id": id, "result": result});
+        writeln!(std::io::stdout(), "\n{reply}").expect("reply");
     }
 }
 
@@ -91,8 +117,6 @@ fn rig(replies: Vec<Vec<BrainEvent>>) -> Rig {
         .expect("install");
     ops.bind_who(Arc::new(|_| Some(PERSONAL_ID.to_string())));
     ops.bind_spawner(Arc::new(FakeSpawner::new(replies)));
-    let script = dir.join("fake-telegram.sh");
-    std::fs::write(&script, CHILD.replace("DIR", &dir.to_string_lossy())).expect("script");
     let read = clock.clone();
     let broker = Arc::new(
         Broker::new(
@@ -102,7 +126,7 @@ fn rig(replies: Vec<Vec<BrainEvent>>) -> Rig {
                 ("telegram-other".to_string(), TOKEN.to_string()),
                 ("telegram-short".to_string(), "abc".to_string()),
             ]))),
-            Arc::new(Child(script)),
+            Arc::new(Child(dir.clone())),
             Arc::new(move || read.load(Ordering::SeqCst)),
         )
         .with_deadline(Duration::from_secs(10)),
