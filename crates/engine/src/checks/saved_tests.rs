@@ -22,6 +22,7 @@ fn history(ci: &[u64], gate: &[Sample]) -> History {
     History {
         ci_fixes: ci.iter().map(|t| at(30, *t)).collect(),
         gate_fixes: gate.to_vec(),
+        ..Default::default()
     }
 }
 
@@ -62,9 +63,23 @@ fn medians_and_short_numbers() {
     assert_eq!(median(&[5]), Some(5));
     assert_eq!(median(&[3, 1, 2]), Some(2));
     assert_eq!(median(&[4, 1, 3, 2]), Some(2));
+    assert_eq!(median(&[u64::MAX, u64::MAX]), Some(u64::MAX));
     assert_eq!(short(950), "950");
     assert_eq!(short(120_400), "120k");
     assert_eq!(short(2_450_000), "2.5M");
+}
+
+#[test]
+fn a_red_head_counts_once_per_project_across_restarts() {
+    let dir = temp("ci");
+    SavedStore::new(&dir)
+        .record_ci("/p", "abc", at(1, 20))
+        .unwrap();
+    let store = SavedStore::new(&dir);
+    store.record_ci("/p", "abc", at(0, 40)).unwrap();
+    store.record_ci("/q", "abc", at(0, 30)).unwrap();
+    assert_eq!(store.history("/p").ci_fixes, vec![at(1, 20)]);
+    assert_eq!(store.history("/q").ci_fixes, vec![at(0, 30)]);
 }
 
 #[test]

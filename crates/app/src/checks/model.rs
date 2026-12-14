@@ -44,6 +44,8 @@ pub struct ChecksModel {
     pub scanning: bool,
     pub gate_on: std::collections::BTreeSet<String>,
     pub gate_retries: std::collections::BTreeMap<String, u32>,
+    pub gate_warm: std::collections::BTreeSet<String>,
+    pub warm_rate: std::collections::BTreeMap<String, u32>,
     pub slot: Option<bool>,
     pub gate_busy: bool,
     pub mistakes: Vec<MistakeRow>,
@@ -506,10 +508,26 @@ impl ChecksModel {
         } else {
             self.gate_on.remove(project);
         }
+        if row.get("warmStart").and_then(Value::as_bool) == Some(true) {
+            self.gate_warm.insert(project.to_owned());
+        } else {
+            self.gate_warm.remove(project);
+        }
+        match row
+            .get("warm")
+            .and_then(|w| w.get("hitRate"))
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+        {
+            Some(rate) => self.warm_rate.insert(project.to_owned(), rate),
+            None => self.warm_rate.remove(project),
+        };
     }
 
     pub fn set_gate(&mut self, reply: &Value) {
         self.gate_on.clear();
+        self.gate_warm.clear();
+        self.warm_rate.clear();
         for row in reply
             .get("projects")
             .and_then(Value::as_array)
@@ -560,6 +578,26 @@ impl ChecksModel {
         let project = self.chosen.clone()?;
         self.gate_busy = true;
         let on = !self.gate_is_on(&project);
+        Some((project, on))
+    }
+
+    pub fn warm_is_on(&self, project: &str) -> bool {
+        self.gate_warm.contains(project)
+    }
+
+    pub fn warm_rate_note(&self, project: &str) -> Option<String> {
+        self.warm_rate
+            .get(project)
+            .map(|rate| t::settings::checks_gate_warm_rate(*rate))
+    }
+
+    pub fn begin_warm(&mut self) -> Option<(String, bool)> {
+        if self.gate_busy {
+            return None;
+        }
+        let project = self.chosen.clone()?;
+        self.gate_busy = true;
+        let on = !self.warm_is_on(&project);
         Some((project, on))
     }
 

@@ -61,144 +61,186 @@ pub mod words {
             crate::format(Text(49773, 10), &[Arg::Str(number)])
         }
 
-        pub const WORK_NONE: Text = Text(49773, 11);
+        pub const WORK_MISSING: Text = Text(49773, 11);
+
+        pub fn work_missing() -> &'static str {
+            WORK_MISSING.get()
+        }
+
+        pub const WORK_NO_MATCH: Text = Text(49773, 12);
+
+        pub fn work_no_match() -> &'static str {
+            WORK_NO_MATCH.get()
+        }
+
+        pub const WORK_NONE: Text = Text(49773, 13);
 
         pub fn work_none() -> &'static str {
             WORK_NONE.get()
         }
 
-        pub const WORK_NOTHING: Text = Text(49773, 12);
+        pub const WORK_NOTHING: Text = Text(49773, 14);
 
         pub fn work_nothing() -> &'static str {
             WORK_NOTHING.get()
         }
 
-        pub const WORK_OPEN_PLAN: Text = Text(49773, 13);
+        pub const WORK_OPEN_PLAN: Text = Text(49773, 15);
 
         pub fn work_open_plan() -> &'static str {
             WORK_OPEN_PLAN.get()
         }
 
-        pub const WORK_OPEN_TIP: Text = Text(49773, 14);
+        pub const WORK_OPEN_TIP: Text = Text(49773, 16);
 
         pub fn work_open_tip() -> &'static str {
             WORK_OPEN_TIP.get()
         }
 
-        pub const WORK_PARK: Text = Text(49773, 15);
+        pub const WORK_PARK: Text = Text(49773, 17);
 
         pub fn work_park() -> &'static str {
             WORK_PARK.get()
         }
 
-        pub const WORK_REJECT: Text = Text(49773, 16);
+        pub const WORK_PERSONAL: Text = Text(49773, 18);
+
+        pub fn work_personal() -> &'static str {
+            WORK_PERSONAL.get()
+        }
+
+        pub const WORK_PROJECT: Text = Text(49773, 19);
+
+        pub fn work_project() -> &'static str {
+            WORK_PROJECT.get()
+        }
+
+        pub const WORK_PROJECTS: Text = Text(49773, 20);
+
+        pub fn work_projects() -> &'static str {
+            WORK_PROJECTS.get()
+        }
+
+        pub const WORK_REFRESH: Text = Text(49773, 21);
+
+        pub fn work_refresh() -> &'static str {
+            WORK_REFRESH.get()
+        }
+
+        pub const WORK_REJECT: Text = Text(49773, 22);
 
         pub fn work_reject() -> &'static str {
             WORK_REJECT.get()
         }
 
-        pub const WORK_RETRY: Text = Text(49773, 17);
+        pub const WORK_RETRY: Text = Text(49773, 23);
 
         pub fn work_retry() -> &'static str {
             WORK_RETRY.get()
         }
 
-        pub const WORK_STATE_BLOCKED: Text = Text(49773, 18);
+        pub const WORK_SEARCH: Text = Text(49773, 24);
+
+        pub fn work_search() -> &'static str {
+            WORK_SEARCH.get()
+        }
+
+        pub const WORK_STATE_BLOCKED: Text = Text(49773, 25);
 
         pub fn work_state_blocked() -> &'static str {
             WORK_STATE_BLOCKED.get()
         }
 
-        pub const WORK_STATE_BUILDING: Text = Text(49773, 19);
+        pub const WORK_STATE_BUILDING: Text = Text(49773, 26);
 
         pub fn work_state_building() -> &'static str {
             WORK_STATE_BUILDING.get()
         }
 
-        pub const WORK_STATE_CLOSED: Text = Text(49773, 20);
+        pub const WORK_STATE_CLOSED: Text = Text(49773, 27);
 
         pub fn work_state_closed() -> &'static str {
             WORK_STATE_CLOSED.get()
         }
 
-        pub const WORK_STATE_DONE: Text = Text(49773, 21);
+        pub const WORK_STATE_DONE: Text = Text(49773, 28);
 
         pub fn work_state_done() -> &'static str {
             WORK_STATE_DONE.get()
         }
 
-        pub const WORK_STATE_FINISHED: Text = Text(49773, 22);
+        pub const WORK_STATE_FINISHED: Text = Text(49773, 29);
 
         pub fn work_state_finished() -> &'static str {
             WORK_STATE_FINISHED.get()
         }
 
-        pub const WORK_STATE_PARKED: Text = Text(49773, 23);
+        pub const WORK_STATE_PARKED: Text = Text(49773, 30);
 
         pub fn work_state_parked() -> &'static str {
             WORK_STATE_PARKED.get()
         }
 
-        pub const WORK_STATE_PLANNING: Text = Text(49773, 24);
+        pub const WORK_STATE_PLANNING: Text = Text(49773, 31);
 
         pub fn work_state_planning() -> &'static str {
             WORK_STATE_PLANNING.get()
         }
 
-        pub const WORK_STATE_PROPOSED: Text = Text(49773, 25);
+        pub const WORK_STATE_PROPOSED: Text = Text(49773, 32);
 
         pub fn work_state_proposed() -> &'static str {
             WORK_STATE_PROPOSED.get()
         }
 
-        pub const WORK_STATE_QUEUED: Text = Text(49773, 26);
+        pub const WORK_STATE_QUEUED: Text = Text(49773, 33);
 
         pub fn work_state_queued() -> &'static str {
             WORK_STATE_QUEUED.get()
         }
 
-        pub const WORK_STATE_REVIEW: Text = Text(49773, 27);
+        pub const WORK_STATE_REVIEW: Text = Text(49773, 34);
 
         pub fn work_state_review() -> &'static str {
             WORK_STATE_REVIEW.get()
         }
 
-        pub const WORK_STATE_WAITING: Text = Text(49773, 28);
+        pub const WORK_STATE_WAITING: Text = Text(49773, 35);
 
         pub fn work_state_waiting() -> &'static str {
             WORK_STATE_WAITING.get()
         }
 
-        pub const WORK_STOP: Text = Text(49773, 29);
+        pub const WORK_STOP: Text = Text(49773, 36);
 
         pub fn work_stop() -> &'static str {
             WORK_STOP.get()
         }
 
         pub fn work_tasks(done: &str, total: &str) -> String {
-            crate::format(Text(49773, 30), &[Arg::Str(done), Arg::Str(total)])
+            crate::format(Text(49773, 37), &[Arg::Str(done), Arg::Str(total)])
         }
 
-        pub const WORK_TITLE: Text = Text(49773, 31);
+        pub const WORK_TITLE: Text = Text(49773, 38);
 
         pub fn work_title() -> &'static str {
             WORK_TITLE.get()
         }
 
         pub fn work_top_blocked(count: &str) -> String {
-            crate::format(Text(49773, 32), &[Arg::Str(count)])
+            crate::format(Text(49773, 39), &[Arg::Str(count)])
         }
 
         pub fn work_top_proposed(count: &str) -> String {
-            crate::format(Text(49773, 33), &[Arg::Str(count)])
+            crate::format(Text(49773, 40), &[Arg::Str(count)])
         }
 
         pub fn work_top_running(count: &str) -> String {
-            crate::format(Text(49773, 34), &[Arg::Str(count)])
+            crate::format(Text(49773, 41), &[Arg::Str(count)])
         }
 
         pub fn work_top_waiting(count: &str) -> String {
-            crate::format(Text(49773, 35), &[Arg::Str(count)])
+            crate::format(Text(49773, 42), &[Arg::Str(count)])
         }
     }
 }
@@ -217,13 +259,20 @@ pub(super) const MODULE: Module = Module {
         "bots-work-held",
         "bots-work-in-state",
         "bots-work-issue",
+        "bots-work-missing",
+        "bots-work-no-match",
         "bots-work-none",
         "bots-work-nothing",
         "bots-work-open-plan",
         "bots-work-open-tip",
         "bots-work-park",
+        "bots-work-personal",
+        "bots-work-project",
+        "bots-work-projects",
+        "bots-work-refresh",
         "bots-work-reject",
         "bots-work-retry",
+        "bots-work-search",
         "bots-work-state-blocked",
         "bots-work-state-building",
         "bots-work-state-closed",
@@ -256,13 +305,20 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Held"),
             Body::Parts(&[Part::Str(0), Part::Lit(" for "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("#"), Part::Str(0)]),
+            Body::Plain("This bot is no longer installed."),
+            Body::Plain("No matching bots"),
             Body::Plain("No work matches."),
             Body::Plain("No work yet. A bot proposes work, or an issue that carries the queued label becomes an item."),
             Body::Plain("Open Plan"),
             Body::Plain("Open the room of this item"),
             Body::Plain("Park"),
+            Body::Plain("Personal Bots"),
+            Body::Plain("Project"),
+            Body::Plain("Project Bots"),
+            Body::Plain("Refresh Bots"),
             Body::Plain("Reject"),
             Body::Plain("Retry"),
+            Body::Plain("Search bots"),
             Body::Plain("Blocked"),
             Body::Plain("Building"),
             Body::Plain("Closed"),

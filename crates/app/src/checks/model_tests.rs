@@ -98,6 +98,31 @@ fn the_gate_is_off_until_turned_on_and_one_flip_at_a_time() {
 }
 
 #[test]
+fn warm_start_is_off_until_turned_on_and_its_rate_shows_once_given() {
+    let mut model = renders::model();
+    let project = model.chosen.clone().unwrap_or_default();
+    model.set_gate(&json!({"projects": [{"project": project, "on": true}]}));
+    assert!(!model.warm_is_on(&project));
+    assert_eq!(model.warm_rate_note(&project), None);
+    assert_eq!(model.begin_warm(), Some((project.clone(), true)));
+    assert!(model.begin_warm().is_none());
+    assert!(model.begin_gate().is_none());
+    model.gated(Ok(json!({"project": {"project": project, "on": true,
+        "warmStart": true, "warm": {"ready": 4, "hitRate": 80}}})));
+    assert!(model.warm_is_on(&project));
+    assert_eq!(
+        model.warm_rate_note(&project),
+        Some(t::settings::checks_gate_warm_rate(80u32))
+    );
+    assert_eq!(model.begin_warm(), Some((project.clone(), false)));
+    model.gated(Ok(
+        json!({"project": {"project": project, "on": true, "warmStart": false}}),
+    ));
+    assert!(!model.warm_is_on(&project));
+    assert_eq!(model.warm_rate_note(&project), None);
+}
+
+#[test]
 fn off_unix_the_gate_card_says_it_works_on_macos_and_linux_only() {
     assert_eq!(ChecksModel::gate_platform_note(true), None);
     assert_eq!(
