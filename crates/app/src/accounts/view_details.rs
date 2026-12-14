@@ -36,10 +36,10 @@ fn detail_line(line: &LimitLine, a: Appearance) -> Div {
                 .child(label(&line.percent_text, TypeRole::Label, Ink::Text, a)),
         )
         .child(
-            div()
-                .w_full()
-                .flex()
-                .child(bar(line.percent, line.fill, 6.0, a)),
+            div().w_full().flex().child(
+                bar(line.percent, line.fill, 6.0, a)
+                    .debug_selector(|| format!("detail-bar-{}", line.label)),
+            ),
         )
         .children(
             line.resets
@@ -50,7 +50,7 @@ fn detail_line(line: &LimitLine, a: Appearance) -> Div {
 }
 
 fn detail_limits(groups: &[LimitGroup], a: Appearance) -> Div {
-    let mut column = div().flex().flex_col().gap(px(12.0)).w_full();
+    let mut column = div().flex().flex_col().gap(px(12.0));
     for group in groups {
         let mut block = div().w_full().flex().flex_col().gap(px(8.0));
         if let Some(name) = &group.name {
@@ -93,6 +93,7 @@ impl AccountsView {
         scrollable(
             div()
                 .id("accounts-details")
+                .debug_selector(|| "accounts-details".into())
                 .flex_1()
                 .min_h(px(0.0))
                 .overflow_y_scroll()
@@ -261,3 +262,7 @@ impl AccountsView {
         buttons
     }
 }
+
+#[cfg(test)]
+#[path = "view_details_tests.rs"]
+mod tests;

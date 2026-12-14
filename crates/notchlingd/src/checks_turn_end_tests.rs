@@ -69,7 +69,7 @@ fn bare(name: &str) -> Rig {
     let idle = Arc::new(AtomicBool::new(true));
     let i = idle.clone();
     checks.link_idle(Arc::new(move |_| i.load(Ordering::SeqCst)));
-    checks.link_turn_tokens(Arc::new(|row| (row == "codex:c1").then_some(12_000)));
+    checks.link_turn_tokens(Arc::new(|row, _, _| (row == "codex:c1").then_some(12_000)));
     Rig {
         dir,
         checks,
@@ -170,7 +170,7 @@ fn an_unapproved_set_passes_without_a_reply() {
 }
 
 #[test]
-fn the_estimate_stays_hidden_until_a_ci_fix_source_exists() {
+fn the_estimate_needs_three_ci_fixes_and_a_recent_gate_fix() {
     let r = rig("hidden");
     r.set(json!({"on": true})).unwrap();
     assert!(r.status()["projects"][0].get("saved").is_none());
@@ -208,7 +208,12 @@ fn the_estimate_stays_hidden_until_a_ci_fix_source_exists() {
             },
         )
         .unwrap();
-    assert!(r.status()["projects"][0].get("saved").is_none());
+    assert_eq!(
+        r.status()["projects"][0]["saved"],
+        json!({
+            "tokens": 90_000, "fixes": 1, "baseline": 100_000, "estimate": true
+        })
+    );
 }
 
 #[cfg(target_os = "macos")]

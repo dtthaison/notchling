@@ -329,3 +329,33 @@ fn a_refresh_reuses_held_thumbnails_and_keeps_at_most_the_shown_ones() {
     assert_eq!(asked.borrow().len(), THUMBS_SHOWN - 1);
     assert!(!asked.borrow().contains(&"m0".to_string()));
 }
+
+#[test]
+fn personal_pages_read_only_the_selected_bot_and_organization() {
+    let list = json!({"bots": [
+        {"bot": "assistant", "organization": "personal"},
+        {"bot": "helper", "organization": "one"},
+        {"bot": "helper", "organization": "two"}
+    ]});
+    let key = personal(&list).bots[2].key();
+    let read = |r: &crate::acting::Request| {
+        if r.op == ops::BOTS_PERSONAL_LIST {
+            return Ok(list.clone());
+        }
+        assert_eq!(r.args["bot"], "helper");
+        assert_eq!(r.args["organization"], "two");
+        Ok(json!({}))
+    };
+    let (_, page) = fetch_selected(&read, &Default::default(), Some(&key)).expect("page");
+    assert_eq!(page.expect("helper").bot.key(), key);
+    let (_, gone) = fetch_selected(
+        &|r| {
+            assert_eq!(r.op, ops::BOTS_PERSONAL_LIST);
+            Ok(listed())
+        },
+        &Default::default(),
+        Some(&key),
+    )
+    .expect("gone");
+    assert!(gone.is_none());
+}

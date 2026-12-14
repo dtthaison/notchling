@@ -2,7 +2,7 @@ use crate::checks_ops::{project_path, ChecksOps};
 use notchling_engine::checks::approvals::{Approval, Approvals, SetState};
 use notchling_engine::checks::config::{self, Loaded, ResolvedSet};
 use notchling_engine::checks::last_runs::{LastRun, LastRuns};
-use notchling_engine::checks::runner::{run_set, sandbox_available, RunPlan};
+use notchling_engine::checks::runner::{run_set_until, sandbox_available, RunPlan};
 use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -280,6 +280,15 @@ impl ChecksOps {
     }
 
     pub(crate) fn run_op(&self, args: &Value) -> Result<Value, ApiError> {
+        self.run_op_until(args, &|| false, false)
+    }
+
+    pub(crate) fn run_op_until(
+        &self,
+        args: &Value,
+        cancel: &dyn Fn() -> bool,
+        warm: bool,
+    ) -> Result<Value, ApiError> {
         let main = required_path(args, "checks.run")?;
         let name = set_name(args)?;
         let project = main.display().to_string();
@@ -350,8 +359,24 @@ impl ChecksOps {
                 )),
             }
         };
-        let result = run_set(set, &plan, &|n| std::env::var(n).ok(), &still_approved);
+        if warm {
+            self.warm_note(&project, notchling_engine::checks::warm::Event::Started);
+        }
+        let result = run_set_until(
+            set,
+            &plan,
+            &|n| std::env::var(n).ok(),
+            &still_approved,
+            cancel,
+        );
         let _ = std::fs::remove_dir_all(&temp);
+        if cancel() {
+            return Err(ApiError::new(
+                ErrorCode::Unavailable,
+                "The run was stopped by a newer edit.",
+            )
+            .with_data(json!({"reason": "busy", "cancelled": true})));
+        }
         let run = json!({"at": at, "hash": hash, "result": result});
         let mut reply = json!({"run": run});
         if let Some(error) = self

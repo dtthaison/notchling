@@ -16,6 +16,7 @@ pub mod runner;
 pub mod saved;
 pub mod turn_end;
 pub mod upgrades;
+pub mod warm;
 
 use std::path::Path;
 

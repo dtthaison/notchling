@@ -89,3 +89,20 @@ bots-work-stop = Stop
 bots-work-open-plan = Open Plan
 # Tip of a row: it opens the item's room.
 bots-work-open-tip = Open the room of this item
+
+## Sidebar and Details Panel
+
+# Placeholder of the search box at the top of the Bots Sidebar.
+bots-work-search = Search bots
+# Sidebar line when the search matches no bot.
+bots-work-no-match = No matching bots
+# Sidebar heading over the user's own bots (the Assistant and others).
+bots-work-personal = Personal Bots
+# Sidebar heading over the bots that work on a project.
+bots-work-projects = Project Bots
+# Details Panel heading over the project a selected bot works on.
+bots-work-project = Project
+# Tip of the header button that reads the bots again.
+bots-work-refresh = Refresh Bots
+# Shown when the selected bot was removed since the list was read.
+bots-work-missing = This bot is no longer installed.

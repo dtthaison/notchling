@@ -171,9 +171,18 @@ pub fn ejected(
     project: &str,
     at: u64,
     pr: u64,
+    head: &str,
     reason: &str,
 ) -> Result<(), String> {
-    note(data_dir, project, at, Kind::Ejected, vec![pr], reason)
+    note(
+        data_dir,
+        project,
+        at,
+        Kind::Ejected,
+        vec![pr],
+        Some(head),
+        reason,
+    )
 }
 
 pub fn held(
@@ -183,11 +192,11 @@ pub fn held(
     prs: Vec<u64>,
     reason: &str,
 ) -> Result<(), String> {
-    note(data_dir, project, at, Kind::Held, prs, reason)
+    note(data_dir, project, at, Kind::Held, prs, None, reason)
 }
 
 pub fn resumed(data_dir: &Path, project: &str, at: u64, prs: Vec<u64>) -> Result<(), String> {
-    note(data_dir, project, at, Kind::Resumed, prs, "")
+    note(data_dir, project, at, Kind::Resumed, prs, None, "")
 }
 
 fn note(
@@ -196,6 +205,7 @@ fn note(
     at: u64,
     kind: Kind,
     prs: Vec<u64>,
+    head: Option<&str>,
     reason: &str,
 ) -> Result<(), String> {
     store::update_doc(data_dir, DOC, |old| {
@@ -211,7 +221,7 @@ fn note(
                 project: project.to_string(),
                 kind,
                 prs,
-                sha: None,
+                sha: head.map(str::to_owned),
                 reason: (!reason.is_empty()).then_some(reason),
                 waited: Vec::new(),
             },
