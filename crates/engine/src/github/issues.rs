@@ -1,4 +1,4 @@
-use super::{Error, Untrusted};
+use super::{Backoff, Error, Untrusted};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -77,8 +77,12 @@ impl PlanningStatus {
 pub(super) fn status(body: &str) -> Result<IssueStatus, Error> {
     let bad = Error::Unreadable("issue status");
     let json: Value = serde_json::from_str(body).map_err(|_| bad.clone())?;
-    if json["errors"].as_array().is_some_and(|v| !v.is_empty()) {
-        return Err(bad);
+    if let Some(errors) = json["errors"].as_array().filter(|v| !v.is_empty()) {
+        return Err(if errors.iter().any(|e| e["type"] == "RATE_LIMITED") {
+            Error::RateLimited(Backoff::NONE)
+        } else {
+            bad
+        });
     }
     let repo = &json["data"]["repository"];
     let issue = &repo["issue"];
@@ -109,8 +113,12 @@ pub(super) fn status(body: &str) -> Result<IssueStatus, Error> {
 pub(super) fn closing(body: &str, repo: &str) -> Result<Vec<u64>, Error> {
     let bad = Error::Unreadable("closing references");
     let json: Value = serde_json::from_str(body).map_err(|_| bad.clone())?;
-    if json["errors"].as_array().is_some_and(|v| !v.is_empty()) {
-        return Err(bad);
+    if let Some(errors) = json["errors"].as_array().filter(|v| !v.is_empty()) {
+        return Err(if errors.iter().any(|e| e["type"] == "RATE_LIMITED") {
+            Error::RateLimited(Backoff::NONE)
+        } else {
+            bad
+        });
     }
     let nodes = json["data"]["repository"]["pullRequest"]["closingIssuesReferences"]["nodes"]
         .as_array()

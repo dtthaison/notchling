@@ -209,7 +209,33 @@ pub struct WorkWatch {
     #[serde(default)]
     pub fails: BTreeMap<String, Fail>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hold: Option<String>,
+    pub hold: Option<Hold>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Held {
+    Permission,
+    NoApp,
+    Credentials,
+}
+
+impl Held {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Permission => "permission",
+            Self::NoApp => "no_app",
+            Self::Credentials => "credentials",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hold {
+    pub kind: Held,
+    pub app: String,
+    pub since_ms: i64,
 }
 
 impl WorkWatch {
@@ -248,6 +274,20 @@ impl WorkWatch {
     pub fn recovered(&mut self, key: &str) {
         self.fails.remove(key);
     }
+
+    pub fn holds(&self, app: &str, now_ms: i64) -> bool {
+        self.hold.as_ref().is_some_and(|hold| {
+            hold.app == app && now_ms < hold.since_ms.saturating_add(BACKOFF_MAX_MS)
+        })
+    }
+
+    pub fn hold_for(&mut self, kind: Held, app: String, now_ms: i64) {
+        self.hold = Some(Hold {
+            kind,
+            app,
+            since_ms: now_ms,
+        });
+    }
 }
 
 pub fn quota_key(project: &str) -> String {
@@ -256,8 +296,9 @@ pub fn quota_key(project: &str) -> String {
 
 pub fn ledger_key(repo: &Repo, number: u64, target: &str) -> String {
     format!(
-        "{KEY_PREFIX}{}#{number}:{target}",
-        repo.full().to_ascii_lowercase()
+        "{KEY_PREFIX}{}#{number}:{}",
+        repo.full().to_ascii_lowercase(),
+        target.to_ascii_lowercase()
     )
 }
 
@@ -276,6 +317,12 @@ pub struct StatusMove<'a> {
 pub struct Moved {
     pub row: Row,
     pub fresh: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Intended {
+    pub row: Row,
+    pub charged: bool,
 }
 
 impl StatusMove<'_> {
@@ -301,7 +348,7 @@ impl StatusMove<'_> {
             sha: None,
             now: self.now,
         };
-        let row = self.store.work_intent(intent)?;
+        let Intended { row, charged } = self.store.work_intent(intent)?;
         if row.state == "done" {
             return Ok(Moved { row, fresh: false });
         }
@@ -337,9 +384,11 @@ impl StatusMove<'_> {
                         Some(error.reason()),
                     )
                     .map_err(|_| DB)?;
-                self.store
-                    .work_refund(self.project, self.now)
-                    .map_err(|_| DB)?;
+                if charged {
+                    self.store
+                        .work_refund(self.project, self.now)
+                        .map_err(|_| DB)?;
+                }
                 Err(error)
             }
         }
@@ -454,7 +503,7 @@ impl BotStore {
         Ok(changed > 0)
     }
 
-    pub fn work_intent(&self, i: Intent<'_>) -> Result<Row, Failure> {
+    pub fn work_intent(&self, i: Intent<'_>) -> Result<Intended, Failure> {
         let mut db = self.lock();
         let tx = db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -472,7 +521,10 @@ impl BotStore {
                 return Err(Failure::Refused("changed_target"));
             }
             if row.state != "failed" {
-                return Ok(row);
+                return Ok(Intended {
+                    row,
+                    charged: false,
+                });
             }
             if !Self::reserve_quota(&tx, &quota_key(i.scope.project), QUOTA, CAP, i.now)
                 .map_err(|_| DB)?
@@ -488,7 +540,7 @@ impl BotStore {
                 )
                 .map_err(|_| DB)?;
             tx.commit().map_err(|_| DB)?;
-            return Ok(row);
+            return Ok(Intended { row, charged: true });
         }
         if !Self::reserve_quota(&tx, &quota_key(i.scope.project), QUOTA, CAP, i.now)
             .map_err(|_| DB)?
@@ -514,7 +566,7 @@ impl BotStore {
             )
             .map_err(|_| DB)?;
         tx.commit().map_err(|_| DB)?;
-        Ok(row)
+        Ok(Intended { row, charged: true })
     }
 }
 

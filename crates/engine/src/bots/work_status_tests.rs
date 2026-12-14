@@ -190,7 +190,7 @@ fn a_move_writes_once_and_a_replay_writes_nothing() {
     assert!(first.fresh);
     assert_eq!(first.row.state, "done");
     assert_eq!(first.row.target, "In progress");
-    assert_eq!(first.row.key, "work-status:octo/hello#142:In progress");
+    assert_eq!(first.row.key, "work-status:octo/hello#142:in progress");
     let again = rig.run(142, &to, NOW + 1).unwrap();
     assert!(!again.fresh);
     assert_eq!(rig.write.statuses().len(), 1);
@@ -325,6 +325,65 @@ fn a_failed_move_gives_its_charge_back_and_the_retry_charges_once() {
 }
 
 #[test]
+fn a_leftover_intent_that_is_retried_and_fails_does_not_lower_the_count() {
+    let rig = Rig::new();
+    let to = target(Rule::Branch);
+    let key = ledger_key(&rig.repo, 9, &to.name);
+    let scope = || Scope {
+        organization: "o",
+        project: "p",
+        item: "octo/hello#9",
+        state: "work_status",
+        attempt: 0,
+        step: ACTION,
+        index: None,
+        run: None,
+    };
+    let intent = |now| Intent {
+        key: &key,
+        scope: scope(),
+        action: ACTION,
+        target: &to.name,
+        sha: None,
+        now,
+    };
+    let first = rig.store.work_intent(intent(NOW)).unwrap();
+    assert!(first.charged);
+    assert_eq!(rig.store.work_moves_today("p", NOW).unwrap(), 1);
+    let again = rig.store.work_intent(intent(NOW + 1)).unwrap();
+    assert!(!again.charged);
+    rig.write.fail_next("POST", "/graphql", 422);
+    assert!(rig.run(9, &to, NOW + 2).is_err());
+    assert_eq!(rig.store.work_moves_today("p", NOW).unwrap(), 1);
+    rig.write.fail_next("POST", "/graphql", 422);
+    assert!(rig.run(9, &to, NOW + 3).is_err());
+    assert_eq!(rig.store.work_moves_today("p", NOW).unwrap(), 1);
+}
+
+#[test]
+fn the_ledger_key_does_not_depend_on_the_case_of_the_status_name() {
+    let rig = Rig::new();
+    assert_eq!(
+        ledger_key(&rig.repo, 9, "In Progress"),
+        ledger_key(&rig.repo, 9, "In progress")
+    );
+}
+
+#[test]
+fn a_hold_lasts_until_the_app_changes_or_six_hours_pass() {
+    let mut watch = WorkWatch::default();
+    assert!(!watch.holds("a", 0));
+    watch.hold_for(Held::NoApp, "a".into(), 1_000);
+    assert!(watch.holds("a", 1_000 + BACKOFF_MAX_MS - 1));
+    assert!(!watch.holds("a", 1_000 + BACKOFF_MAX_MS));
+    assert!(!watch.holds("b", 2_000));
+    assert_eq!(WorkWatch::from_json(&watch.to_json()), watch);
+    assert_eq!(Held::Permission.name(), "permission");
+    assert_eq!(Held::NoApp.name(), "no_app");
+    assert_eq!(Held::Credentials.name(), "credentials");
+}
+
+#[test]
 fn a_row_left_as_intent_is_finished_as_done() {
     let rig = Rig::new();
     let key = ledger_key(&rig.repo, 9, "In progress");
@@ -349,6 +408,8 @@ fn a_row_left_as_intent_is_finished_as_done() {
             now: NOW,
         })
         .unwrap();
+    assert!(row.charged);
+    let row = row.row;
     assert_eq!(row.state, "intent");
     assert!(rig
         .store

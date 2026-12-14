@@ -2,7 +2,7 @@ use super::{refusal, VerifyOps};
 use crate::bots_ops::{bad, refuse, store_error, text_of};
 use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
 use crate::setup_cards::{fact, session_of, shown};
-use notchling_engine::bots::work_status::CAP;
+use notchling_engine::bots::work_status::{WorkWatch, CAP};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
 use notchling_local_api::{ops, ApiError, Caller};
@@ -13,11 +13,25 @@ const SET_USAGE: &str =
 const APPLY_USAGE: &str = "bots.work_status.apply takes {\"project\": text, \"on\": bool}";
 
 impl VerifyOps {
-    pub(super) fn work_status_json(&self, project: &str, now: i64) -> Result<Value, ApiError> {
+    pub(super) fn work_status_json(
+        &self,
+        project: &str,
+        repo: &str,
+        now: i64,
+    ) -> Result<Value, ApiError> {
         let store = &self.bots.store;
         let on = store.work_status_on(project).map_err(store_error)?;
         let moved = store.work_moves_today(project, now).map_err(store_error)?;
-        Ok(json!({"on": on, "movedToday": moved, "cap": CAP}))
+        let generation = store.work_status_generation(project).map_err(store_error)?;
+        let held = store
+            .work_watch(repo)
+            .map_err(store_error)?
+            .as_deref()
+            .map(WorkWatch::from_json)
+            .filter(|watch| on && watch.generation == generation)
+            .and_then(|watch| watch.hold)
+            .map(|hold| hold.kind.name());
+        Ok(json!({"on": on, "movedToday": moved, "cap": CAP, "held": held}))
     }
 
     pub(super) fn work_status_set(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

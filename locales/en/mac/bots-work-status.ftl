@@ -11,3 +11,10 @@ bots-work-status-no-app-detail = Set up the App for this project. Work Status st
 # Notification title when Work Status gave up on one issue. $number is an issue number, $repo is owner/repository.
 bots-work-status-failed = Work Status couldn't move #{ $number } in { $repo }
 bots-work-status-failed-detail = It tried five times. Move the issue by hand.
+
+# Notification title when Work Status can't get the GitHub App's key or token. $repo is owner/repository.
+bots-work-status-credentials = Work Status can't use the GitHub App for { $repo }
+bots-work-status-credentials-detail = The App's key was not released or GitHub refused its token. Check the App and the Vault. Work Status tries again in a few hours.
+# Notification title when Work Status can't read a repository's branches or pull requests. $repo is owner/repository.
+bots-work-status-unreadable = Work Status can't read branches or pull requests in { $repo }
+bots-work-status-unreadable-detail = GitHub refused or didn't find the list. Check the repository name and the App's access. Work Status tries again in five minutes.

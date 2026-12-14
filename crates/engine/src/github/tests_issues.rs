@@ -79,6 +79,23 @@ fn a_graphql_errors_reply_is_unreadable() {
 }
 
 #[test]
+fn a_rate_limited_graphql_reply_is_a_rate_limit() {
+    let body = r#"{"data": null, "errors": [{"type": "RATE_LIMITED", "message": "API rate limit exceeded"}]}"#;
+    let gh = FakeGitHub::fake();
+    gh.transport().ok("graphql", body, None);
+    assert_eq!(
+        gh.issue_status(&repo(), 9, false),
+        Err(Error::RateLimited(Backoff::NONE))
+    );
+    let gh = FakeGitHub::fake();
+    gh.transport().ok("graphql", body, None);
+    assert_eq!(
+        gh.pull_closing(&repo(), 50),
+        Err(Error::RateLimited(Backoff::NONE))
+    );
+}
+
+#[test]
 fn branches_matching_reads_the_refs_and_follows_pages() {
     let gh = FakeGitHub::fake();
     let first = Response::new(

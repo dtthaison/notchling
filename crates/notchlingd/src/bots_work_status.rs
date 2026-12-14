@@ -6,7 +6,7 @@ use notchling_engine::bots::publish::Failure;
 use notchling_engine::bots::publish_verdict::MISSING;
 use notchling_engine::bots::verify_trust::Trust;
 use notchling_engine::bots::work_status::{
-    closing_in_body, issue_of_branch, item_key, plan, Plan, Rule, StatusMove, WorkWatch,
+    closing_in_body, issue_of_branch, item_key, plan, Held, Plan, Rule, StatusMove, WorkWatch,
     BRANCH_PREFIX, CAP, EVERY_MS, MAX_CLOSING, PER_TICK, QUOTA, SOON_MS,
 };
 use notchling_engine::bots::BotStore;
@@ -37,7 +37,7 @@ enum Step {
     Retry,
     Halt,
     Hold(i64),
-    Blocked,
+    Blocked(Held),
 }
 
 pub struct WorkStatus {
@@ -77,10 +77,11 @@ fn until_ms(backoff: Backoff) -> i64 {
         .saturating_mul(1000)
 }
 
-fn read_step(error: &Error) -> Step {
-    match error {
-        Error::RateLimited(backoff) => Step::Hold(until_ms(*backoff)),
-        _ => Step::Retry,
+fn hold_until(backoff: Backoff, now: i64) -> i64 {
+    if backoff.is_none() {
+        now.saturating_add(RATE_HOLD_MS)
+    } else {
+        until_ms(backoff)
     }
 }
 
@@ -139,8 +140,8 @@ impl WorkStatus {
                 ..WorkWatch::default()
             };
         }
-        if let Some(held) = &watch.hold {
-            if *held == self.app_state(target) {
+        if watch.hold.is_some() {
+            if watch.holds(&self.app_state(target), now) {
                 return;
             }
             watch.hold = None;
@@ -151,7 +152,7 @@ impl WorkStatus {
         watch.next_ms = now + EVERY_MS;
         if !watch.seeded {
             tick.asked += 1;
-            let step = self.seed(target, &mut watch);
+            let step = self.seed(target, &mut watch, now);
             self.finish(target, &mut watch, step, now);
             return;
         }
@@ -182,7 +183,7 @@ impl WorkStatus {
         match step {
             Step::Retry => watch.next_ms = now + SOON_MS,
             Step::Hold(until) => watch.next_ms = watch.next_ms.max(until),
-            Step::Blocked => watch.hold = Some(self.app_state(target)),
+            Step::Blocked(kind) => watch.hold_for(kind, self.app_state(target), now),
             Step::Settled | Step::Deferred | Step::Halt => {}
         }
         self.save(&target.repo.full(), watch);
@@ -192,19 +193,19 @@ impl WorkStatus {
         let _ = self.store.put_work_watch(repo, &watch.to_json());
     }
 
-    fn seed(&self, target: &Target, watch: &mut WorkWatch) -> Step {
+    fn seed(&self, target: &Target, watch: &mut WorkWatch, now: i64) -> Step {
         let branches = match self
             .reads()
             .branches_matching(&target.repo, BRANCH_PREFIX, None)
         {
             Ok(Page::Fresh { value, .. }) => value,
             Ok(Page::NotModified { .. }) => return Step::Retry,
-            Err(error) => return read_step(&error),
+            Err(error) => return self.read_failed(target, &error, now),
         };
         let pulls = match self.reads().open_pulls(&target.repo, None) {
             Ok(Page::Fresh { value, .. }) => value,
             Ok(Page::NotModified { .. }) => return Step::Retry,
-            Err(error) => return read_step(&error),
+            Err(error) => return self.read_failed(target, &error, now),
         };
         watch.branches = branches.into_iter().map(|b| b.name).collect();
         watch.pulls = pulls
@@ -215,6 +216,17 @@ impl WorkStatus {
         Step::Settled
     }
 
+    fn read_failed(&self, target: &Target, error: &Error, now: i64) -> Step {
+        match error {
+            Error::RateLimited(backoff) => Step::Hold(hold_until(*backoff, now)),
+            Error::NotFound | Error::Forbidden | Error::Invalid(_) => {
+                self.tell_unreadable(target, now);
+                Step::Halt
+            }
+            _ => Step::Retry,
+        }
+    }
+
     fn branches(&self, target: &Target, watch: &mut WorkWatch, now: i64, tick: &mut Tick) -> Step {
         let page = self
             .reads()
@@ -222,7 +234,7 @@ impl WorkStatus {
         let current: BTreeSet<String> = match page {
             Ok(Page::Fresh { value, .. }) => value.into_iter().map(|b| b.name).collect(),
             Ok(Page::NotModified { .. }) => return Step::Settled,
-            Err(error) => return read_step(&error),
+            Err(error) => return self.read_failed(target, &error, now),
         };
         watch.branches.retain(|name| current.contains(name));
         let fresh: Vec<(String, u64)> = current
@@ -253,7 +265,7 @@ impl WorkStatus {
         let pulls = match page {
             Ok(Page::Fresh { value, .. }) => value,
             Ok(Page::NotModified { .. }) => return Step::Settled,
-            Err(error) => return read_step(&error),
+            Err(error) => return self.read_failed(target, &error, now),
         };
         let open: BTreeSet<u64> = pulls.iter().map(|p| p.number).collect();
         watch.pulls.retain(|number, _| open.contains(number));
@@ -274,7 +286,7 @@ impl WorkStatus {
             }
             let mut numbers = match self.reads().pull_closing(&target.repo, pull.number) {
                 Ok(found) => found,
-                Err(Error::RateLimited(backoff)) => return Step::Hold(until_ms(backoff)),
+                Err(Error::RateLimited(backoff)) => return Step::Hold(hold_until(backoff, now)),
                 Err(error) if transient(&error) => return Step::Retry,
                 Err(_) => closing_in_body(pull.body.expose()),
             };
@@ -317,7 +329,7 @@ impl WorkStatus {
             Ok(status) => status,
             Err(Error::Unreadable(_) | Error::NotFound) => return Step::Settled,
             Err(error) if transient(&error) => return Step::Retry,
-            Err(Error::RateLimited(backoff)) => return Step::Hold(until_ms(backoff)),
+            Err(Error::RateLimited(backoff)) => return Step::Hold(hold_until(backoff, now)),
             Err(_) => return self.item_failed(target, rule, number, watch, now),
         };
         if status
@@ -348,11 +360,7 @@ impl WorkStatus {
         );
         let token = match token {
             Ok(token) => token,
-            Err(failure) if matches!(failure.reason(), "no_app_id" | "github_not_found") => {
-                self.tell_no_app(target, now);
-                return Step::Blocked;
-            }
-            Err(failure) => return self.failed(target, failure, rule, number, watch, now),
+            Err(failure) => return self.token_failed(target, failure, now),
         };
         let moved = StatusMove {
             store: &self.store,
@@ -374,6 +382,28 @@ impl WorkStatus {
                 Step::Settled
             }
             Err(failure) => self.failed(target, failure, rule, number, watch, now),
+        }
+    }
+
+    fn token_failed(&self, target: &Target, failure: Failure, now: i64) -> Step {
+        if matches!(failure.reason(), "no_app_id" | "github_not_found") {
+            self.tell_no_app(target, now);
+            return Step::Blocked(Held::NoApp);
+        }
+        self.repo_step(target, failure, now).unwrap_or(Step::Retry)
+    }
+
+    fn repo_step(&self, target: &Target, failure: Failure, now: i64) -> Option<Step> {
+        match failure.reason() {
+            "key_unavailable" | "vault_unavailable" => Some(Step::Hold(now + EVERY_MS)),
+            "key_denied" | "key_not_released" | "key_invalid" | "github_auth"
+            | "github_forbidden" => {
+                self.tell_credentials(target, now);
+                Some(Step::Blocked(Held::Credentials))
+            }
+            "switch_off" | "vault_off" => Some(Step::Halt),
+            "github_rate" => Some(Step::Hold(now + RATE_HOLD_MS)),
+            _ => None,
         }
     }
 
@@ -404,16 +434,15 @@ impl WorkStatus {
     ) -> Step {
         if failure == MISSING {
             self.tell_missing(target, now);
-            return Step::Blocked;
+            return Step::Blocked(Held::Permission);
         }
-        match failure.reason() {
-            QUOTA => {
-                self.tell_limit(target, now);
-                Step::Halt
-            }
-            "switch_off" | "vault_off" => Step::Halt,
-            "github_rate" => Step::Hold(now + RATE_HOLD_MS),
-            _ => self.item_failed(target, rule, number, watch, now),
+        if failure.reason() == QUOTA {
+            self.tell_limit(target, now);
+            return Step::Halt;
+        }
+        match self.repo_step(target, failure, now) {
+            Some(step) => step,
+            None => self.item_failed(target, rule, number, watch, now),
         }
     }
 
@@ -444,6 +473,26 @@ impl WorkStatus {
         let title = t::bots::work_status_no_app(&repo);
         (self.poster.ports().raise)(
             notice(id, title, t::bots::work_status_no_app_detail(), now),
+            None,
+        );
+    }
+
+    fn tell_credentials(&self, target: &Target, now: i64) {
+        let repo = target.repo.full();
+        let id = format!("{NOTICE_PREFIX}{}:credentials", repo.to_ascii_lowercase());
+        let title = t::bots::work_status_credentials(&repo);
+        (self.poster.ports().raise)(
+            notice(id, title, t::bots::work_status_credentials_detail(), now),
+            None,
+        );
+    }
+
+    fn tell_unreadable(&self, target: &Target, now: i64) {
+        let repo = target.repo.full();
+        let id = format!("{NOTICE_PREFIX}{}:unreadable", repo.to_ascii_lowercase());
+        let title = t::bots::work_status_unreadable(&repo);
+        (self.poster.ports().raise)(
+            notice(id, title, t::bots::work_status_unreadable_detail(), now),
             None,
         );
     }

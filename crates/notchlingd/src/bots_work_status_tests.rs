@@ -4,7 +4,7 @@ use crate::bots_verify::post::Ports;
 use crate::bots_verify::tests::{rig, Rig, NOW_MS, PROJECT, REPO};
 use crate::bots_verify::AppView;
 use crate::inbox_ops::Responder;
-use notchling_engine::github::issues::{PLANNING_STATUSES, PULL_CLOSING};
+use notchling_engine::github::issues::{ISSUE_STATUS, PLANNING_STATUSES, PULL_CLOSING};
 use notchling_engine::github::write::AppClient;
 use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT};
 use notchling_engine::github::{Api, GraphQl, Request, Response, Transport};
@@ -18,12 +18,22 @@ const MINUTE_MS: i64 = 60_000;
 
 type Shown = Arc<Mutex<AppView>>;
 
-struct Keyed(Shown);
+#[derive(Default)]
+struct Key {
+    fail: Mutex<Option<Failure>>,
+    asked: AtomicUsize,
+}
+
+struct Keyed(Shown, Arc<Key>);
 
 impl Keys for Keyed {
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
+        self.1.asked.fetch_add(1, Ordering::SeqCst);
         if lock(&self.0).id.is_none() {
             return Err(Failure::Refused("no_app_id"));
+        }
+        if let Some(failure) = *lock(&self.1.fail) {
+            return Err(failure);
         }
         Ok(Zeroizing::new(FAKE_JWT.to_string()))
     }
@@ -47,7 +57,18 @@ struct Board {
     broken: Mutex<BTreeSet<u64>>,
     closing_fails: AtomicBool,
     limited: Mutex<Option<u64>>,
+    list_status: Mutex<Option<u16>>,
+    limited_reply: Mutex<Option<bool>>,
+    progress: Mutex<Option<String>>,
     reads: AtomicUsize,
+}
+
+impl Board {
+    fn progress_name(&self) -> String {
+        lock(&self.progress)
+            .clone()
+            .unwrap_or_else(|| "In progress".to_string())
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -75,6 +96,13 @@ impl Transport for Shared {
                 notchling_engine::github::Backoff { not_before: until },
             ));
         }
+        if lock(&this.limited_reply).is_some() {
+            return Ok(Response::new(
+                200,
+                &[],
+                r#"{"data": null, "errors": [{"type": "RATE_LIMITED", "message": "limit"}]}"#,
+            ));
+        }
         let body = if request.query == PULL_CLOSING {
             if this.closing_fails.load(Ordering::SeqCst) {
                 return Ok(Response::new(422, &[], "{}"));
@@ -89,10 +117,11 @@ impl Transport for Shared {
             json!({"data": {"repository": {"pullRequest":
                 {"closingIssuesReferences": {"nodes": nodes}}}}})
         } else {
-            assert_eq!(request.query, PLANNING_STATUSES);
+            assert!(request.query == PLANNING_STATUSES || request.query == ISSUE_STATUS);
             if lock(&this.broken).contains(&request.number) {
                 return Ok(Response::new(422, &[], "{}"));
             }
+            let progress = this.progress_name();
             let issue = match lock(&this.issues).get(&request.number) {
                 Some((open, name)) => json!({
                     "id": format!("I_{}", request.number),
@@ -104,7 +133,7 @@ impl Transport for Shared {
             let nodes: Vec<Value> = [
                 ("S_backlog", "Backlog"),
                 ("S_todo", "Todo"),
-                ("S_prog", "In progress"),
+                ("S_prog", progress.as_str()),
                 ("S_review", "In review"),
                 ("S_dup", "Duplicate"),
                 ("S_np", "Not planned"),
@@ -120,6 +149,9 @@ impl Transport for Shared {
     fn get(&self, request: &Request) -> Result<Response, notchling_engine::github::Error> {
         let this = &self.0;
         this.reads.fetch_add(1, Ordering::SeqCst);
+        if let Some(status) = *lock(&this.list_status) {
+            return Ok(Response::new(status, &[], "{}"));
+        }
         let key = request.key();
         let body = if key.contains("matching-refs") {
             let refs: Vec<Value> = lock(&this.branches)
@@ -153,6 +185,8 @@ struct Work {
     board: Arc<Board>,
     write: Arc<FakeWrite>,
     raised: Raised,
+    key: Arc<Key>,
+    poster: Arc<Poster>,
     work: Arc<WorkStatus>,
 }
 
@@ -175,6 +209,7 @@ fn work_unseeded(tag: &str) -> Work {
         grants: "issues:write".into(),
     }));
     let shown = app.clone();
+    let key = Arc::new(Key::default());
     r.verifier
         .set_app_state(Arc::new(move |_| lock(&shown).clone()));
     let board = Arc::new(Board::default());
@@ -185,7 +220,7 @@ fn work_unseeded(tag: &str) -> Work {
         r.ops.store.clone(),
         Ports {
             app: AppClient::new(write.clone()),
-            keys: Arc::new(Keyed(app.clone())),
+            keys: Arc::new(Keyed(app.clone(), key.clone())),
             reads: Arc::new(Api::new(Shared(board.clone()))),
             gate: Arc::new(|| Ok(())),
             login: Arc::new(|_| Some("notchling-agents[bot]".to_string())),
@@ -194,7 +229,7 @@ fn work_unseeded(tag: &str) -> Work {
             now: Arc::new(|| NOW_MS),
         },
     );
-    let work = WorkStatus::new(r.ops.store.clone(), poster, r.verifier.clone());
+    let work = WorkStatus::new(r.ops.store.clone(), poster.clone(), r.verifier.clone());
     r.ops.store.put_work_status(PROJECT, true).unwrap();
     Work {
         r,
@@ -202,6 +237,8 @@ fn work_unseeded(tag: &str) -> Work {
         board,
         write,
         raised,
+        key,
+        poster,
         work,
     }
 }
@@ -278,6 +315,37 @@ impl Work {
             .iter()
             .filter(|i| i.id.starts_with(prefix))
             .count()
+    }
+
+    fn notice_ids(&self, prefix: &str) -> BTreeSet<String> {
+        lock(&self.raised)
+            .iter()
+            .filter(|i| i.id.starts_with(prefix))
+            .map(|i| i.id.clone())
+            .collect()
+    }
+
+    fn watch(&self) -> WorkWatch {
+        self.r
+            .ops
+            .store
+            .work_watch(REPO)
+            .unwrap()
+            .as_deref()
+            .map(WorkWatch::from_json)
+            .unwrap_or_default()
+    }
+
+    fn held(&self) -> Option<&'static str> {
+        self.watch().hold.map(|h| h.kind.name())
+    }
+
+    fn fail_key(&self, failure: Option<Failure>) {
+        *lock(&self.key.fail) = failure;
+    }
+
+    fn key_asked(&self) -> usize {
+        self.key.asked.load(Ordering::SeqCst)
     }
 }
 
@@ -369,12 +437,7 @@ fn at_most_forty_moves_a_day_and_one_notice_when_the_cap_is_hit() {
     assert_eq!(w.moves().len(), 40);
     assert_eq!(w.r.ops.store.work_moves_today(PROJECT, NOW_MS).unwrap(), 40);
     assert!(w.notices(NOTICE_PREFIX) >= 1);
-    let ids: std::collections::BTreeSet<String> = lock(&w.raised)
-        .iter()
-        .filter(|i| i.id.starts_with(NOTICE_PREFIX))
-        .map(|i| i.id.clone())
-        .collect();
-    assert_eq!(ids.len(), 1);
+    assert_eq!(w.notice_ids(NOTICE_PREFIX).len(), 1);
 }
 
 #[test]
@@ -543,8 +606,12 @@ fn one_issue_that_cannot_be_read_does_not_stop_the_next_branch() {
     let reads = w.reads();
     assert_eq!(w.tick_at(1).moved, []);
     assert_eq!(w.reads(), reads);
+    assert_eq!(w.tick_at(5).moved, []);
+    assert_eq!(w.watch().fails["In progress#1"].count, 2);
     lock(&w.board.broken).clear();
-    assert_eq!(w.tick_at(5).moved, [(REPO.to_string(), 1, "In progress")]);
+    assert_eq!(w.tick_at(10).moved, []);
+    assert_eq!(w.tick_at(14).moved, []);
+    assert_eq!(w.tick_at(15).moved, [(REPO.to_string(), 1, "In progress")]);
 }
 
 #[test]
@@ -627,13 +694,15 @@ fn with_no_app_id_one_notice_is_raised_and_nothing_is_read_until_the_app_appears
     assert_eq!(w.tick_at(0).moved, []);
     assert_eq!(w.notices(NOTICE_PREFIX), 1);
     let reads = w.reads();
-    for minute in [5, 10, 60, 600] {
+    for minute in [5, 10, 60, 359] {
         assert_eq!(w.tick_at(minute).moved, []);
     }
     assert_eq!(w.reads(), reads);
     assert_eq!(w.notices(NOTICE_PREFIX), 1);
+    assert_eq!(w.held(), Some("no_app"));
     lock(&w.app).id = Some("123".into());
-    assert_eq!(w.tick_at(700).moved, [(REPO.to_string(), 5, "In progress")]);
+    assert_eq!(w.tick_at(360).moved, [(REPO.to_string(), 5, "In progress")]);
+    assert_eq!(w.held(), None);
 }
 
 #[test]
@@ -665,14 +734,16 @@ fn after_a_missing_permission_the_write_is_not_sent_again_until_the_grants_chang
         )),
         1
     );
-    for minute in [5, 10, 60, 600] {
+    for minute in [5, 10, 60, 359] {
         assert_eq!(w.tick_at(minute).moved, []);
     }
     assert_eq!(w.writes(), 1);
     assert_eq!(w.notices(NOTICE_PREFIX), 1);
+    assert_eq!(w.held(), Some("permission"));
     lock(&w.app).grants = "issues:write projects:write".into();
-    assert_eq!(w.tick_at(700).moved, [(REPO.to_string(), 5, "In progress")]);
+    assert_eq!(w.tick_at(360).moved, [(REPO.to_string(), 5, "In progress")]);
     assert_eq!(w.writes(), 2);
+    assert_eq!(w.held(), None);
 }
 
 #[test]
@@ -701,7 +772,8 @@ fn a_row_left_as_intent_after_a_restart_is_finished_when_the_issue_is_already_th
                 sha: None,
                 now: NOW_MS - 1,
             })
-            .unwrap();
+            .unwrap()
+            .row;
     assert_eq!(row.state, "intent");
     w.issue(142, true, Some("In progress"));
     w.branch("agent/142-x");
@@ -740,3 +812,6 @@ fn turning_work_status_on_without_a_github_app_id_is_refused() {
         )
         .is_ok());
 }
+
+#[path = "bots_work_status_hold_tests.rs"]
+mod holds;

@@ -149,7 +149,7 @@ impl VerifyOps {
             "open": found.open,
             "status": found.name,
             "category": found.category,
-            "workStatus": self.work_status_json(&target.project, (self.poster()?.ports().now)())?,
+            "workStatus": self.work_status_json(&target.project, &target.repo.full(), (self.poster()?.ports().now)())?,
         }))
     }
 

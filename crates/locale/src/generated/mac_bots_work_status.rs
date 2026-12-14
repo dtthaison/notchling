@@ -5,42 +5,62 @@ pub mod words {
     pub mod bots {
         use crate::{Arg, Text};
 
-        pub fn work_status_digest(repo: &str) -> String {
+        pub fn work_status_credentials(repo: &str) -> String {
             crate::format(Text(27654, 0), &[Arg::Str(repo)])
         }
 
+        pub const WORK_STATUS_CREDENTIALS_DETAIL: Text = Text(27654, 1);
+
+        pub fn work_status_credentials_detail() -> &'static str {
+            WORK_STATUS_CREDENTIALS_DETAIL.get()
+        }
+
+        pub fn work_status_digest(repo: &str) -> String {
+            crate::format(Text(27654, 2), &[Arg::Str(repo)])
+        }
+
         pub fn work_status_digest_line(number: &str, status: &str) -> String {
-            crate::format(Text(27654, 1), &[Arg::Str(number), Arg::Str(status)])
+            crate::format(Text(27654, 3), &[Arg::Str(number), Arg::Str(status)])
         }
 
         pub fn work_status_failed(number: &str, repo: &str) -> String {
-            crate::format(Text(27654, 2), &[Arg::Str(number), Arg::Str(repo)])
+            crate::format(Text(27654, 4), &[Arg::Str(number), Arg::Str(repo)])
         }
 
-        pub const WORK_STATUS_FAILED_DETAIL: Text = Text(27654, 3);
+        pub const WORK_STATUS_FAILED_DETAIL: Text = Text(27654, 5);
 
         pub fn work_status_failed_detail() -> &'static str {
             WORK_STATUS_FAILED_DETAIL.get()
         }
 
         pub fn work_status_limit(repo: &str) -> String {
-            crate::format(Text(27654, 4), &[Arg::Str(repo)])
+            crate::format(Text(27654, 6), &[Arg::Str(repo)])
         }
 
-        pub const WORK_STATUS_LIMIT_DETAIL: Text = Text(27654, 5);
+        pub const WORK_STATUS_LIMIT_DETAIL: Text = Text(27654, 7);
 
         pub fn work_status_limit_detail() -> &'static str {
             WORK_STATUS_LIMIT_DETAIL.get()
         }
 
         pub fn work_status_no_app(repo: &str) -> String {
-            crate::format(Text(27654, 6), &[Arg::Str(repo)])
+            crate::format(Text(27654, 8), &[Arg::Str(repo)])
         }
 
-        pub const WORK_STATUS_NO_APP_DETAIL: Text = Text(27654, 7);
+        pub const WORK_STATUS_NO_APP_DETAIL: Text = Text(27654, 9);
 
         pub fn work_status_no_app_detail() -> &'static str {
             WORK_STATUS_NO_APP_DETAIL.get()
+        }
+
+        pub fn work_status_unreadable(repo: &str) -> String {
+            crate::format(Text(27654, 10), &[Arg::Str(repo)])
+        }
+
+        pub const WORK_STATUS_UNREADABLE_DETAIL: Text = Text(27654, 11);
+
+        pub fn work_status_unreadable_detail() -> &'static str {
+            WORK_STATUS_UNREADABLE_DETAIL.get()
         }
     }
 }
@@ -48,6 +68,8 @@ pub mod words {
 pub(super) const MODULE: Module = Module {
     id: 27654,
     keys: &[
+        "bots-work-status-credentials",
+        "bots-work-status-credentials-detail",
         "bots-work-status-digest",
         "bots-work-status-digest-line",
         "bots-work-status-failed",
@@ -56,9 +78,13 @@ pub(super) const MODULE: Module = Module {
         "bots-work-status-limit-detail",
         "bots-work-status-no-app",
         "bots-work-status-no-app-detail",
+        "bots-work-status-unreadable",
+        "bots-work-status-unreadable-detail",
     ],
     tables: &[
         Table::Full(&[
+            Body::Parts(&[Part::Lit("Work Status can't use the GitHub App for "), Part::Str(0)]),
+            Body::Plain("The App's key was not released or GitHub refused its token. Check the App and the Vault. Work Status tries again in a few hours."),
             Body::Parts(&[Part::Lit("Work Status moves for "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("#"), Part::Str(0), Part::Lit(" moved to "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Work Status couldn't move #"), Part::Str(0), Part::Lit(" in "), Part::Str(1)]),
@@ -67,6 +93,8 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("No more Status moves today."),
             Body::Parts(&[Part::Lit("Work Status needs the GitHub App for "), Part::Str(0)]),
             Body::Plain("Set up the App for this project. Work Status starts again when it appears."),
+            Body::Parts(&[Part::Lit("Work Status can't read branches or pull requests in "), Part::Str(0)]),
+            Body::Plain("GitHub refused or didn't find the list. Check the repository name and the App's access. Work Status tries again in five minutes."),
         ]),
     ],
 };
