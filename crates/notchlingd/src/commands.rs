@@ -706,6 +706,8 @@ pub const USER_ONLY: &[UserOnly] = &[
     only("bots.memory.undo", "Undo a bot's memory change", BOT),
     only("bots.action.decide", "Answer a bot's action card", BOT),
     only("bots.secret.share", "Let a bot use a secret", VALUES),
+    only("bots.channel.add", "Connect a bot to Telegram", VALUES),
+    only("bots.channel.pair", "Pair a Telegram account", VALUES),
     only(
         "github.app.create",
         "Create the organization's GitHub App",

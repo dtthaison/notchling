@@ -306,6 +306,8 @@ fn remove_stop_asking_and_expiry() {
     let (_temp, item, store) = store("remove");
     let gh = VaultEntry {
         ask: Some(true),
+        allow_rev: None,
+        allow_until: None,
         ..VaultEntry::new("gh", Kind::Token)
     };
     store
@@ -631,4 +633,40 @@ fn publish_scan_checks_each_blob_including_binary_data_and_escaped_values() {
     store.forget();
     *item.fail_reads.lock().unwrap() = Some(KeychainError::Denied);
     assert!(store.contains_secret(&[b"plain"]).is_err());
+}
+
+#[test]
+fn values_are_read_only_when_every_entry_still_passes_the_check() {
+    let (_temp, item, store) = store("values-if");
+    let now = "2026-12-13T00:00:00Z";
+    let a = store
+        .save(
+            &VaultEntry::new("a", Kind::Token),
+            Some(value("fake-a-0001")),
+            None,
+            now,
+        )
+        .unwrap()
+        .entry;
+    let b = store
+        .save(
+            &VaultEntry::new("b", Kind::Token),
+            Some(value("fake-b-0001")),
+            None,
+            now,
+        )
+        .unwrap()
+        .entry;
+    store.forget();
+    let reads = *item.reads.lock().unwrap();
+    let ids = vec![a.id(), b.id()];
+    let refused = store.values_if(&ids, &|e| e.id() != b.id()).unwrap();
+    assert!(refused.is_none());
+    assert_eq!(*item.reads.lock().unwrap(), reads);
+    let missing = store.values_if(&["gone".to_string()], &|_| true).unwrap();
+    assert!(missing.is_none());
+    let got = store.values_if(&ids, &|_| true).unwrap().unwrap();
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0].0.revision(), a.revision());
+    assert_eq!(got[1].1.as_ref().unwrap().secret, "fake-b-0001");
 }

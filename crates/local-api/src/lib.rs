@@ -9,6 +9,7 @@ mod presence;
 mod record;
 pub mod server;
 pub mod spawn;
+mod still_there;
 pub mod tier;
 pub mod transport;
 pub mod wire;
@@ -25,6 +26,8 @@ mod server_audit_tests;
 mod server_events_tests;
 #[cfg(test)]
 mod server_scoped_tests;
+#[cfg(test)]
+mod still_there_tests;
 
 #[cfg(test)]
 mod agent_called_tests;
@@ -41,6 +44,7 @@ pub use server::{
     ServerHandle,
 };
 pub use spawn::{ensure_daemon, ensure_daemon_with, spawn_allowed, SpawnOptions, Started};
+pub use still_there::{caller_still_there, watch as watch_caller, Watched};
 pub use tier::{Allowlist, APP_TIER_PATHS_ENV};
 pub use wire::{
     ops, topics, ApiError, ClientKind, DaemonStatus, ErrorCode, Event, HelloReply, Tier,

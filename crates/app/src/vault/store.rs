@@ -384,8 +384,13 @@ impl Vault {
             .map_err(|e| message(&e))
     }
 
-    pub fn answer(&self, switches: &Switches, id: &str, decision: Decision) -> Result<(), String> {
-        self.send(switches, &Call::approval_answer(id, decision))
+    pub fn answer(
+        &self,
+        switches: &Switches,
+        (id, digest): (&str, Option<&str>),
+        decision: Decision,
+    ) -> Result<(), String> {
+        self.send(switches, &Call::approval_answer(id, digest, decision))
             .map(|_| ())
     }
 }
@@ -457,7 +462,7 @@ mod tests {
         );
         assert_eq!(
             vault
-                .answer(&Switches::detached(), "ap-1", Decision::Once)
+                .answer(&Switches::detached(), ("ap-1", Some("d1")), Decision::Once)
                 .unwrap_err(),
             crate::acting::DETACHED_MESSAGE
         );
@@ -483,7 +488,13 @@ mod tests {
         assert!(!format!("{:?}", vault.snapshot()).contains("s3cret"));
         vault.remove(&on, "npm").unwrap();
         assert_eq!(vault.snapshot().entries.len(), 1);
-        vault.answer(&on, "ap-1", Decision::Always).unwrap();
+        vault
+            .answer(
+                &on,
+                ("ap-1", Some("d1")),
+                Decision::Always(super::super::wire::AllowFor::Hours8),
+            )
+            .unwrap();
         let sent: Vec<String> = calls.lock().unwrap().iter().map(|c| c.0.clone()).collect();
         assert_eq!(
             sent,

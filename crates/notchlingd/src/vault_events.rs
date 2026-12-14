@@ -18,6 +18,7 @@ pub(super) struct Trail {
     pub(super) by: Option<Answerer>,
     pub(super) device: Option<String>,
     pub(super) waited_ms: Option<u64>,
+    pub(super) grant: Option<super::release::PendingGrant>,
 }
 
 impl Trail {
@@ -30,6 +31,7 @@ impl Trail {
             by: Some(Answerer::NoOne),
             device: None,
             waited_ms: None,
+            grant: None,
         }
     }
 }

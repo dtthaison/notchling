@@ -100,7 +100,12 @@ pub struct Saved {
 struct Cache {
     values: Option<BTreeMap<String, VaultValue>>,
     generation: u64,
+    kept_at: Option<std::time::Instant>,
 }
+
+pub type Picked = (VaultEntry, Option<VaultValue>);
+
+pub const IDLE_LOCK: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 pub struct VaultStore {
     index: VaultIndex,
@@ -139,6 +144,7 @@ impl VaultStore {
         let mut cache = self.cache();
         if cache.generation == generation {
             cache.values = Some(values);
+            cache.kept_at = Some(std::time::Instant::now());
         }
     }
 
@@ -158,7 +164,19 @@ impl VaultStore {
         cache.generation = cache.generation.wrapping_add(1);
     }
 
+    pub fn forget_if_idle(&self, idle: std::time::Duration) -> bool {
+        let stale = {
+            let cache = self.cache();
+            cache.values.is_some() && cache.kept_at.is_none_or(|at| at.elapsed() >= idle)
+        };
+        if stale {
+            self.forget();
+        }
+        stale
+    }
+
     fn load(&self, generation: u64) -> Result<BTreeMap<String, VaultValue>, VaultError> {
+        self.forget_if_idle(IDLE_LOCK);
         if let Some(values) = &self.cache().values {
             return Ok(values.clone());
         }
@@ -203,6 +221,33 @@ impl VaultStore {
         let _held = self.lock();
         let generation = self.generation();
         Ok(self.load(generation)?.remove(&entry.id()))
+    }
+
+    pub fn values_if(
+        &self,
+        ids: &[String],
+        still: &dyn Fn(&VaultEntry) -> bool,
+    ) -> Result<Option<Vec<Picked>>, VaultError> {
+        let _held = self.lock();
+        let index = self.index.read()?;
+        let mut picked = Vec::new();
+        for id in ids {
+            match index.iter().find(|e| &e.id() == id) {
+                Some(entry) if still(entry) => picked.push(entry.clone()),
+                _ => return Ok(None),
+            }
+        }
+        let generation = self.generation();
+        let mut values = self.load(generation)?;
+        Ok(Some(
+            picked
+                .into_iter()
+                .map(|entry| {
+                    let value = values.remove(&entry.id());
+                    (entry, value)
+                })
+                .collect(),
+        ))
     }
 
     pub fn save(
@@ -374,6 +419,35 @@ impl VaultStore {
                 })
                 .collect())
         })?)
+    }
+
+    pub fn allow_until(
+        &self,
+        shown: &BTreeMap<String, String>,
+        until: i64,
+    ) -> Result<bool, VaultError> {
+        let _held = self.lock();
+        let list = self.index.read()?;
+        let all_same = shown.iter().all(|(id, revision)| {
+            list.iter()
+                .any(|e| &e.id() == id && &e.revision() == revision)
+        });
+        if !all_same {
+            return Ok(false);
+        }
+        self.index.update(|list| {
+            Ok(list
+                .into_iter()
+                .map(|mut e| {
+                    if let Some(revision) = shown.get(&e.id()) {
+                        e.allow_until = Some(until);
+                        e.allow_rev = Some(revision.clone());
+                    }
+                    e
+                })
+                .collect())
+        })?;
+        Ok(true)
     }
 
     pub fn set_expires(&self, name: &str, day: Option<&str>) -> Result<bool, VaultError> {

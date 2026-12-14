@@ -101,12 +101,16 @@ pub(crate) fn checks_rows() -> Vec<Example> {
             .parse_only("it reads the evals' data folder"),
         ex(
             GENERAL,
-            "checks eval <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]",
+            "checks eval [run] <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]",
         )
+        .sub("[run]", "run")
         .sub("<id>", "no-comments")
         .sub("[<path>]", "")
         .sub("[--trials <5-20>]", "--trials 5")
         .parse_only("it raises an Inbox card and spends tokens"),
+        ex(GENERAL, "checks eval show <run> [--json] [--socket <path>]")
+            .sub("<run>", "ev_0123456789ab")
+            .parse_only("it reads the evals' data folder"),
         ex(GENERAL, "checks upgrades [<path>] [--json] [--socket <path>]")
             .sub("[<path>]", "")
             .parse_only("it scans the project folder"),

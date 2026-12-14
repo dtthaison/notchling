@@ -18,7 +18,7 @@ impl Processes for FakeProcesses {
         Some(if pid == 41 { "zsh" } else { "claude" }.to_string())
     }
     fn cwd(&self, _pid: u32) -> Option<PathBuf> {
-        Some(PathBuf::from("/w/app"))
+        Some(std::env::temp_dir())
     }
     fn resolve(&self, _path: &Path) -> Option<PathBuf> {
         None
@@ -31,10 +31,10 @@ fn the_approval_says_what_the_daemon_checked_about_the_caller() {
     let s = setup("verified", true);
     seed(&s, true);
     let (user, event) = pending_use(&s);
-    assert_eq!(event["folder"], "/w/app");
+    assert_eq!(event["folder"], json!(std::env::temp_dir()));
     assert_eq!(
         event["verified"],
-        json!({"exe": "/fake/peer/notchling", "pid": std::process::id(), "cwd": "/w/app",
+        json!({"exe": "/fake/peer/notchling", "pid": std::process::id(), "cwd": std::env::temp_dir(),
                "parents": ["zsh", "claude"], "folder_matches": true})
     );
     let id = event["id"].clone();

@@ -21,7 +21,7 @@ fn the_prompt_says_the_swift_panels_words() {
     assert_eq!(p.explanation, EXPLANATION);
     assert_eq!(
         p.always_tip,
-        "Stop asking for github, npm; you can turn it back on in the vault"
+        "Stop asking for github, npm for a while: 8 hours, 1 day or 7 days"
     );
     assert_eq!(
         (p.requested_by, p.warning, p.claimed_folder),
@@ -112,7 +112,7 @@ fn allow_waits_for_arming_after_the_window_shows_and_deny_never_does() {
     assert!(!m.live(Decision::Once, 10_000), "not shown yet");
     m.shown(1_000);
     assert!(!m.live(Decision::Once, 1_000 + ARMING_MS - 1));
-    assert!(!m.live(Decision::Always, 1_100));
+    assert!(!m.live(Decision::Always(super::super::wire::AllowFor::Days7), 1_100));
     assert_eq!(m.answer(Decision::Once, 1_100), None, "a click too soon");
     assert!(m.live(Decision::Deny, 1_000));
     assert!(m.live(Decision::Once, 1_000 + ARMING_MS));
@@ -192,4 +192,15 @@ fn the_prompt_for_a_machine_names_notchling_and_the_machine_and_has_no_folder() 
     assert!(p.folder.is_empty() && p.command.is_empty());
     assert!(p.warning.is_none() && p.unchecked.is_none() && p.claimed_folder.is_none());
     assert!(p.requested_by.is_none());
+}
+
+#[test]
+fn the_card_keeps_the_digest_it_was_shown_and_the_answer_sends_it() {
+    let shown = Approval::from_event(&json!({"id": "ap-9", "names": ["gh"], "command": "gh api",
+        "folder": "/w", "digest": "abc123"}))
+    .unwrap();
+    let p = Prompt::new(&shown);
+    assert_eq!(p.digest, "abc123");
+    let call = super::super::wire::Call::approval_answer(&p.id, Some(&p.digest), Decision::Once);
+    assert_eq!(call.args["digest"], "abc123");
 }

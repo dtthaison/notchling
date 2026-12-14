@@ -218,6 +218,12 @@ fn eval_rows_show_the_last_verdict_arms_and_tokens() {
     assert!(eval_line(&judged)
         .0
         .contains(t::settings::checks_evals_judged()));
+    let harmful = json!({"eval": "x", "state": "done", "verdict": "harmful", "checked": true});
+    let (line, dot) = eval_line(&harmful);
+    assert!(line.starts_with(t::settings::checks_evals_harmful()));
+    assert_eq!(dot, Dot::Missing);
+    let drop = json!({"eval": "x", "state": "done", "verdict": "drop", "checked": true});
+    assert_eq!(eval_line(&drop).1, Dot::Muted);
 }
 
 #[test]

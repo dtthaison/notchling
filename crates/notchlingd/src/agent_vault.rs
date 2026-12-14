@@ -93,6 +93,8 @@ impl Vault for HeldKey {
         }
         Ok(vec![VaultEntry {
             ask: None,
+            allow_rev: None,
+            allow_until: None,
             expires: None,
             how_to: None,
             kind: Kind::Token,
