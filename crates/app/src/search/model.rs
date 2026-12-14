@@ -113,7 +113,7 @@ impl Press {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     Moved,
-    Open(Item),
+    Open(Box<Item>),
     Hide { returning: bool },
     Cleared,
     Complete,
@@ -321,7 +321,7 @@ impl SearchModel {
             }
             "enter" => {
                 return match self.current() {
-                    Some(item) => Outcome::Open(item.clone()),
+                    Some(item) => Outcome::Open(Box::new(item.clone())),
                     None => Outcome::Ignored,
                 };
             }

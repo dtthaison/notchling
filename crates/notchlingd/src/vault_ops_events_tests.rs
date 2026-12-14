@@ -12,7 +12,7 @@ use notchling_events::{Device, Ref};
 const TOKEN: &str = "fake-token-value-0001";
 
 fn use_gh() -> Value {
-    json!({"names": ["gh"], "folder": "/w/app", "command": "FOO=1 /usr/bin/curl \"$GH_URL\""})
+    json!({"names": ["gh"], "folder": std::env::temp_dir(), "command": "FOO=1 /bin/echo \"$GH_URL\"", "argv": ["FOO=1 /bin/echo \"$GH_URL\""]})
 }
 
 fn phone_scope(device: &str) -> Scope {
@@ -52,12 +52,15 @@ fn a_use_commits_before_the_values_leave() {
     let s = setup("ev-commit-first", true);
     seed(&s, false);
     let reply = s.ops.call(&agent(), ops::VAULT_USE, &use_gh()).unwrap();
-    assert_eq!(reply["env"]["GH_TOKEN"], TOKEN);
+    assert!(reply.get("exit").is_some() && !reply.to_string().contains(TOKEN));
     assert_eq!(s.sink.commits(), 1);
     let used = of(&s.sink, "vault.secret_used");
     assert_eq!(used.len(), 1);
-    assert_eq!(text(&used[0], "command_exe").as_deref(), Some("curl"));
-    assert_eq!(text(&used[0], "folder").as_deref(), Some("/w/app"));
+    assert_eq!(text(&used[0], "command_exe").as_deref(), Some("echo"));
+    assert_eq!(
+        text(&used[0], "folder"),
+        Some(std::env::temp_dir().display().to_string())
+    );
     assert!(!format!("{:?}", s.sink.events()).contains(TOKEN));
 }
 
@@ -80,7 +83,7 @@ fn the_macs_answer_is_recorded_as_asked_and_mac() {
         .call(
             &app(),
             ops::VAULT_APPROVAL_ANSWER,
-            &json!({"id": event["id"], "decision": "once"}),
+            &json!({"id": event["id"], "decision": "once", "digest": event["digest"]}),
         )
         .unwrap();
     user.join().unwrap().unwrap();
@@ -258,10 +261,7 @@ fn entry_changed_on_save_and_remove() {
     s.ops
         .call(&app(), ops::VAULT_REMOVE, &json!({"name": "gh"}))
         .unwrap();
-    assert_eq!(
-        actions(),
-        ["saved", "ask_first_on", "ask_first_off", "removed"]
-    );
+    assert_eq!(actions(), ["saved", "saved", "ask_first_off", "removed"]);
     assert!(!format!("{:?}", s.sink.events()).contains(TOKEN));
 }
 
@@ -271,7 +271,14 @@ fn always_allow_pushes_ask_first_off() {
     seed(&s, true);
     let (user, event) = pending_use(&s);
     let id = format!("vault-approval:{}", event["id"].as_str().unwrap());
-    inbox.decide(&id, Action::AllowAlways, "mac").unwrap();
+    assert!(inbox.decide(&id, Action::AllowAlways, "mac").is_err());
+    s.ops
+        .call(
+            &app(),
+            ops::VAULT_APPROVAL_ANSWER,
+            &json!({"id": event["id"], "decision": "always", "for": "8h", "digest": event["digest"]}),
+        )
+        .unwrap();
     user.join().unwrap().unwrap();
     let last = of(&s.sink, "vault.entry_changed")
         .iter()

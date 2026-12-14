@@ -12,10 +12,12 @@ use notchling_kit::ui::{
 };
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 
+use notchling_locale as t;
+
 use super::approval::{ApprovalModel, ALWAYS, COMMAND, DENY, FOLDER, ONCE, WINDOW_TITLE};
 use super::presence::{Done, Presence};
 use super::store::Vault;
-use super::wire::{Approval, Decision};
+use super::wire::{AllowFor, Approval, Decision};
 use crate::mac::gate;
 use crate::sheets::header::sheet_header_closing;
 use crate::switches::feed::SwitchFeed;
@@ -31,6 +33,7 @@ pub struct VaultApprovalView {
     vault: Arc<Vault>,
     model: ApprovalModel,
     fixed: bool,
+    choosing: bool,
     presence: Presence,
     visible: bool,
     active: bool,
@@ -70,6 +73,7 @@ impl VaultApprovalView {
             vault,
             model,
             fixed: false,
+            choosing: false,
             presence,
             visible: !presence.embedded(),
             active: window.is_window_active(),
@@ -93,6 +97,7 @@ impl VaultApprovalView {
             vault: Arc::new(Vault::fixed(Vec::new())),
             model,
             fixed: true,
+            choosing: false,
             presence,
             visible: true,
             active: true,
@@ -176,11 +181,12 @@ impl VaultApprovalView {
             return;
         };
         let (vault, switches) = (self.vault.clone(), self.feed.switches());
+        let digest = self.model.prompt.digest.clone();
         cx.spawn(async move |this, cx| {
             let sent = id.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { vault.answer(&switches, &sent, decision) })
+                .spawn(async move { vault.answer(&switches, (&sent, Some(&digest)), decision) })
                 .await;
             this.update(cx, |view, cx| {
                 if result.is_ok() {
@@ -276,13 +282,59 @@ impl Render for VaultApprovalView {
                 b.on_click(cx.listener(move |this, _, _, cx| this.answer(decision, cx)))
             })
         };
+        let always_live = switched_on && self.model.live(Decision::Once, now);
         let always = gate::tip_text(
-            act("vault-always", ALWAYS, ButtonKind::Ghost, Decision::Always),
+            button(
+                SharedString::from(prompt.element("vault-always")),
+                ALWAYS,
+                ButtonKind::Ghost,
+                if always_live {
+                    PartState::Rest
+                } else {
+                    PartState::Disabled
+                },
+                a,
+            )
+            .when(always_live && !self.fixed, |b| {
+                b.on_click(cx.listener(|this, _, _, cx| {
+                    this.choosing = true;
+                    cx.notify();
+                }))
+            }),
             prompt.always_tip.clone().into(),
             a,
         );
         let deny = act("vault-deny", DENY, ButtonKind::Secondary, Decision::Deny);
         let once = act("vault-once", ONCE, ButtonKind::Primary, Decision::Once);
+        let spans = [
+            (AllowFor::Hours8, t::vault::allow_hours_eight()),
+            (AllowFor::Day1, t::vault::allow_day_one()),
+            (AllowFor::Days7, t::vault::allow_days_seven()),
+        ];
+        let choices: Vec<_> = spans
+            .into_iter()
+            .map(|(span, title)| {
+                act(
+                    &format!("vault-always-{}", span.wire()),
+                    title,
+                    ButtonKind::Ghost,
+                    Decision::Always(span),
+                )
+            })
+            .collect();
+        let back = button(
+            SharedString::from(prompt.element("vault-always-back")),
+            t::vault::allow_back(),
+            ButtonKind::Secondary,
+            PartState::Rest,
+            a,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.choosing = false;
+            cx.notify();
+        }));
+        let choosing = self.choosing;
+        let allow_for = label(t::vault::allow_for(), TypeRole::Meta, Ink::TextMuted, a);
         let folder = div()
             .flex()
             .flex_col()
@@ -363,10 +415,18 @@ impl Render for VaultApprovalView {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(always)
-                    .child(div().flex_1())
-                    .child(deny)
-                    .child(once),
+                    .when(choosing, |row| {
+                        row.child(allow_for)
+                            .children(choices)
+                            .child(div().flex_1())
+                            .child(back)
+                    })
+                    .when(!choosing, |row| {
+                        row.child(always)
+                            .child(div().flex_1())
+                            .child(deny)
+                            .child(once)
+                    }),
             );
         let frame = div()
             .id(SharedString::from(prompt.element("vault-approval")))

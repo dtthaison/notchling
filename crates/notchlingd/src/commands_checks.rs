@@ -127,7 +127,7 @@ pub const ROWS: &[Row] = &[
     row(
         "checks evals",
         "notchling checks evals [<path>] [--json] [--socket <path>]",
-        "the project's evals from .notchling/evals and their last runs: passes with and without the subject, tokens, time and the verdict (keep, drop, toolable, unclear)",
+        "the project's evals from .notchling/evals and their last runs: passes with and without the subject, tokens, time and the verdict (keep: earns its place, drop: no effect, harmful, toolable, unclear)",
         &[read("checks.evals.list")],
         "none",
         true,
@@ -146,12 +146,22 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "checks eval",
-        "notchling checks eval <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]",
-        "run an eval: the same task with and without its rule or skill, each run in its own worktree with a clean config through the Delegation pool's code pick, graded by an approved check set; an agent's run waits for Run It on an Inbox card since it spends tokens",
+        "notchling checks eval [run] <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]",
+        "run an eval: the same task with and without its rule or skill, each run in its own worktree with a clean config through the Delegation pool's code pick, graded by an approved check set, scored by an optional judge from another model family; an agent's run waits for Run It on an Inbox card since it spends tokens",
         &[acts("checks.evals.run")],
         "request",
         true,
         ACT_EXITS,
+        "notchling",
+    ),
+    row(
+        "checks eval show",
+        "notchling checks eval show <run> [--json] [--socket <path>]",
+        "one eval run: each arm's passes, tokens, seconds and judge score, the verdict and its cost",
+        &[read("checks.evals.show")],
+        "none",
+        true,
+        READ_EXITS,
         "notchling",
     ),
     row(

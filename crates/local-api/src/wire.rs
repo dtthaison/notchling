@@ -323,6 +323,12 @@ pub mod ops {
     pub const BOTS_SECRET_REQUEST: &str = "bots.secret.request";
     pub const BOTS_CONNECTOR_TOOLS: &str = "bots.connector.tools";
     pub const BOTS_CONNECTOR_CALL: &str = "bots.connector.call";
+    pub const BOTS_CHANNELS: &str = "bots.channels";
+    pub const BOTS_CHANNEL_REQUEST: &str = "bots.channel.request";
+    pub const BOTS_CHANNEL_ADD: &str = "bots.channel.add";
+    pub const BOTS_CHANNEL_PAIR_REQUEST: &str = "bots.channel.pair.request";
+    pub const BOTS_CHANNEL_PAIR: &str = "bots.channel.pair";
+    pub const BOTS_CHANNEL_REMOVE: &str = "bots.channel.remove";
     pub const BOTS_SKILLS: &str = "bots.skills";
     pub const BOTS_SKILL_GET: &str = "bots.skill.get";
     pub const BOTS_SKILL_PREVIEW: &str = "bots.skill.preview";
@@ -393,6 +399,7 @@ pub mod ops {
     pub const CHECKS_NIGHTLY_WINDOW: &str = "checks.nightly.window";
     pub const CHECKS_EVALS_LIST: &str = "checks.evals.list";
     pub const CHECKS_EVALS_RUN: &str = "checks.evals.run";
+    pub const CHECKS_EVALS_SHOW: &str = "checks.evals.show";
     pub const CHECKS_UPGRADES_LIST: &str = "checks.upgrades.list";
     pub const CHECKS_UPGRADES_START: &str = "checks.upgrades.start";
     pub const CHECKS_UPGRADES_ANSWER: &str = "checks.upgrades.answer";

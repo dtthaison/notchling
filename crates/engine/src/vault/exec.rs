@@ -1,0 +1,196 @@
+use super::runner::{command_for, exit_code, pump, COULD_NOT_RUN};
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+pub const MAX_OUTPUT: usize = 300 * 1024;
+pub const RUN_LIMIT: Duration = Duration::from_secs(30 * 60);
+pub const STOPPED_RUN: i32 = 125;
+const DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+const TICK: Duration = Duration::from_millis(50);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Run {
+    pub argv: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    pub env: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ran {
+    pub exit: i32,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub cut: bool,
+}
+
+impl Ran {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "exit": self.exit,
+            "stdout": STANDARD.encode(&self.stdout),
+            "stderr": STANDARD.encode(&self.stderr),
+            "cut": self.cut,
+        })
+    }
+
+    pub fn from_json(value: &Value) -> Option<Ran> {
+        let bytes = |key: &str| -> Option<Vec<u8>> {
+            STANDARD.decode(value.get(key)?.as_str()?.as_bytes()).ok()
+        };
+        Some(Ran {
+            exit: i32::try_from(value.get("exit")?.as_i64()?).ok()?,
+            stdout: bytes("stdout")?,
+            stderr: bytes("stderr")?,
+            cut: value.get("cut").and_then(Value::as_bool).unwrap_or(false),
+        })
+    }
+
+    pub fn stopped() -> Ran {
+        Ran {
+            exit: STOPPED_RUN,
+            ..Ran::default()
+        }
+    }
+
+    fn failed(line: String) -> Ran {
+        Ran {
+            exit: COULD_NOT_RUN,
+            stdout: Vec::new(),
+            stderr: line.into_bytes(),
+            cut: false,
+        }
+    }
+}
+
+struct Capped {
+    buf: Vec<u8>,
+    max: usize,
+    cut: bool,
+}
+
+impl Capped {
+    fn new(max: usize) -> Capped {
+        Capped {
+            buf: Vec::new(),
+            max,
+            cut: false,
+        }
+    }
+}
+
+impl Write for Capped {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        let room = self.max.saturating_sub(self.buf.len());
+        if data.len() > room {
+            self.cut = true;
+        }
+        self.buf.extend_from_slice(&data[..data.len().min(room)]);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+pub fn run(
+    request: &Run,
+    secrets: &BTreeMap<String, String>,
+    hide: &BTreeMap<String, String>,
+    limit: Duration,
+    still: &(dyn Fn() -> bool + Sync),
+) -> Ran {
+    let Some(mut command) = command_for(&request.argv) else {
+        return Ran::failed("No command to run.\n".to_string());
+    };
+    command.env_clear().envs(&request.env);
+    if !request.env.contains_key("PATH") {
+        command.env("PATH", DEFAULT_PATH);
+    }
+    command.envs(secrets);
+    if let Some(cwd) = &request.cwd {
+        command.current_dir(cwd);
+    }
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    own_group(&mut command);
+    if !still() {
+        return Ran::stopped();
+    }
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(e) => return Ran::failed(format!("Couldn't run {}: {e}\n", request.argv[0])),
+    };
+    let pid = child.id();
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        end_group(pid);
+        let _ = child.kill();
+        let _ = child.wait();
+        return Ran::failed("Couldn't read the command's output.\n".to_string());
+    };
+    let mut out = Capped::new(MAX_OUTPUT);
+    let mut err = Capped::new(MAX_OUTPUT);
+    let started = Instant::now();
+    let exit = std::thread::scope(|scope| {
+        let (o, e) = (&mut out, &mut err);
+        scope.spawn(move || pump(stdout, hide, o));
+        scope.spawn(move || pump(stderr, hide, e));
+        let exit = loop {
+            if !still() || started.elapsed() >= limit {
+                end_group(pid);
+                let _ = child.kill();
+                let _ = child.wait();
+                break STOPPED_RUN;
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break exit_code(status),
+                Ok(None) => {}
+                Err(_) => break COULD_NOT_RUN,
+            }
+            std::thread::sleep(TICK);
+        };
+        end_group(pid);
+        exit
+    });
+    if exit != STOPPED_RUN && !still() {
+        return Ran::stopped();
+    }
+    let cut = out.cut || err.cut;
+    Ran {
+        exit,
+        stdout: out.buf,
+        stderr: err.buf,
+        cut,
+    }
+}
+
+#[cfg(unix)]
+fn own_group(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+}
+
+#[cfg(not(unix))]
+fn own_group(_: &mut std::process::Command) {}
+
+#[cfg(unix)]
+fn end_group(pid: u32) {
+    if let Ok(pid) = libc::pid_t::try_from(pid) {
+        if pid > 0 {
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn end_group(_: u32) {}

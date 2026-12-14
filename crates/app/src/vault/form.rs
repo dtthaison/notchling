@@ -122,7 +122,7 @@ impl Form {
             expires: String::new(),
             expiry_chosen: true,
             no_expiry: true,
-            ask: false,
+            ask: true,
             user_var,
             secret_var,
             custom_vars: false,
@@ -439,7 +439,7 @@ impl Form {
         entry.note = self.note.trim().to_owned();
         entry.how_to = Some(self.how_to.trim().to_owned()).filter(|h| !h.is_empty());
         entry.expires = expires;
-        entry.ask = self.ask.then_some(true);
+        entry.ask = Some(self.ask);
         let (user_var, secret_var) = if self.custom_vars {
             (self.user_var.clone(), self.secret_var.clone())
         } else {

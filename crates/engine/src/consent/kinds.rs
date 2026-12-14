@@ -513,7 +513,9 @@ pub fn daemon_only(name: &str) -> bool {
 }
 
 pub fn phone_may_allow(kind: &str, change: &serde_json::Value) -> bool {
-    if kind == BOT_CHANGE && change["action"] == "secret_share" {
+    if kind == BOT_CHANGE
+        && (change["action"] == "secret_share" || change["apply"]["op"] == "bots.channel.pair")
+    {
         return false;
     }
     kind != PLAN

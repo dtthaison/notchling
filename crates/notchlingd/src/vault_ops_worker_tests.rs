@@ -22,16 +22,16 @@ fn stub(answer: Option<Result<Value, ApiError>>) -> Arc<Stub> {
 }
 
 fn wanted() -> Value {
-    json!({"names": ["gh"], "folder": "/w", "command": "make"})
+    json!({"names": ["gh"], "folder": std::env::temp_dir(), "command": "echo", "argv": ["echo"]})
 }
 
 #[test]
 fn a_worker_answers_vault_use_from_its_grants_with_the_vault_switch_off() {
     let s = setup("worker-on", false);
-    let worker = stub(Some(Ok(json!({"env": {"T": "x"}, "hide": {}}))));
+    let worker = stub(Some(Ok(json!({"exit": 0, "stdout": "", "stderr": ""}))));
     s.ops.set_worker(worker.clone());
     let got = s.ops.call(&agent(), ops::VAULT_USE, &wanted()).unwrap();
-    assert_eq!(got["env"]["T"], "x");
+    assert_eq!(got["exit"], 0);
     assert_eq!(worker.asked.load(Ordering::SeqCst), 1);
     assert_eq!(*s.item.reads.lock().unwrap(), 0, "the keychain wasn't read");
 }
@@ -55,7 +55,7 @@ fn the_vault_node_and_a_machine_in_no_cluster_stay_as_today() {
     let worker = stub(None);
     s.ops.set_worker(worker.clone());
     let got = s.ops.call(&agent(), ops::VAULT_USE, &wanted()).unwrap();
-    assert!(got["env"].is_object(), "the local vault answered");
+    assert!(got["exit"].is_i64(), "the local vault answered");
     assert_eq!(worker.asked.load(Ordering::SeqCst), 1);
     s.switch.set(false);
     let e = err(s.ops.call(&agent(), ops::VAULT_USE, &wanted()));

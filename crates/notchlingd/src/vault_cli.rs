@@ -2,7 +2,7 @@ use crate::contract::{self, Failure};
 use crate::settings_cli::Flags;
 use notchling_engine::vault::list::describe;
 use notchling_engine::vault::naming;
-use notchling_engine::vault::{expiry, runner, Kind, VaultEntry, VaultRequest, USE_TIMEOUT};
+use notchling_engine::vault::{exec, expiry, Kind, VaultEntry, VaultRequest, USE_TIMEOUT};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -341,22 +341,41 @@ pub fn secret(args: &[String]) -> i32 {
     let folder = std::env::current_dir()
         .map(|d| d.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let args = json!({"names": parsed.names, "command": shown(&parsed.command), "folder": folder});
-    let reply = match ask(parsed.socket.as_deref(), ops::VAULT_USE, args, USE_TIMEOUT) {
+    let env: BTreeMap<String, String> = std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .collect();
+    let args = json!({"names": parsed.names, "command": shown(&parsed.command), "argv": parsed.command,
+                      "folder": folder, "env": env});
+    let reply = match ask(
+        parsed.socket.as_deref(),
+        ops::VAULT_USE,
+        args,
+        USE_TIMEOUT + exec::RUN_LIMIT,
+    ) {
         Ok(reply) => reply,
         Err(failure) => return stopped(failure, json),
     };
-    let map = |key: &str| -> BTreeMap<String, String> {
-        reply
-            .get(key)
-            .cloned()
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default()
+    let Some(ran) = exec::Ran::from_json(&reply) else {
+        return stopped(
+            Failure::usage("The daemon's answer had no command result.".to_string()),
+            json,
+        );
     };
-    let (env, hide) = (map("env"), map("hide"));
-    let mut out = std::io::stdout();
-    let mut err = std::io::stderr();
-    runner::run(&parsed.command, &env, &hide, &mut out, &mut err)
+    write_ran(&ran, &mut std::io::stdout(), &mut std::io::stderr())
+}
+
+pub fn write_ran(ran: &exec::Ran, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    let _ = out.write_all(&ran.stdout);
+    let _ = out.flush();
+    let _ = err.write_all(&ran.stderr);
+    if ran.cut {
+        let _ = writeln!(
+            err,
+            "notchling: the output was longer than the Vault keeps and was cut."
+        );
+    }
+    let _ = err.flush();
+    ran.exit
 }
 
 pub fn secret_request(args: &[String]) -> i32 {

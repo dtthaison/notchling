@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks evals [<path>] [--json] [--socket <path>]\n       notchling checks eval <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]\n       eval runs the same task with and without the eval's subject; an agent's run waits for the user's Run It on an Inbox card, since it spends tokens";
+pub const USAGE: &str = "Usage: notchling checks evals [<path>] [--json] [--socket <path>]\n       notchling checks eval list [<path>] [--json] [--socket <path>]\n       notchling checks eval [run] <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]\n       notchling checks eval show <run> [--json] [--socket <path>]\n       eval runs the same task with and without the eval's subject; an agent's run waits for the user's Run It on an Inbox card, since it spends tokens";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -20,10 +20,21 @@ fn usage() -> String {
 }
 
 pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
-    let mut rest = args.iter();
+    let mut rest = args.iter().peekable();
     let op = match rest.next().map(String::as_str) {
         Some("evals") => ops::CHECKS_EVALS_LIST,
-        Some("eval") => ops::CHECKS_EVALS_RUN,
+        Some("eval") => {
+            let sub = match rest.peek().map(|s| s.as_str()) {
+                Some("list") => Some(ops::CHECKS_EVALS_LIST),
+                Some("run") => Some(ops::CHECKS_EVALS_RUN),
+                Some("show") => Some(ops::CHECKS_EVALS_SHOW),
+                _ => None,
+            };
+            if sub.is_some() {
+                rest.next();
+            }
+            sub.unwrap_or(ops::CHECKS_EVALS_RUN)
+        }
         _ => return Err(usage()),
     };
     let mut body = json!({});
@@ -44,6 +55,18 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
         }
     }
     let mut words = words.into_iter();
+    if op == ops::CHECKS_EVALS_SHOW {
+        body["run"] = json!(words.next().ok_or_else(usage)?);
+        if words.next().is_some() {
+            return Err(usage());
+        }
+        return Ok(Args {
+            op,
+            body,
+            json: json_out,
+            socket,
+        });
+    }
     if op == ops::CHECKS_EVALS_RUN {
         body["eval"] = json!(words.next().ok_or_else(usage)?);
     }
@@ -86,6 +109,9 @@ fn run_line(run: &Value) -> String {
     if let Some(tokens) = run["cost"]["tokens"].as_u64().filter(|n| *n > 0) {
         line.push_str(&format!("  {}", t::settings::checks_evals_tokens(tokens)));
     }
+    if run["checked"] == Value::Bool(false) && run["judged"] == Value::Bool(true) {
+        line.push_str(&format!("  {}", t::settings::checks_evals_judged()));
+    }
     if let Some(fp) = run["fingerprint"].as_str() {
         line.push_str(&format!("  {fp}"));
     }
@@ -95,6 +121,26 @@ fn run_line(run: &Value) -> String {
 pub fn text_for(reply: &Value) -> String {
     if let Some(run) = reply.get("run") {
         let mut lines = vec![run_line(run)];
+        for arm in ["with", "without"] {
+            let r = &run["results"][arm];
+            if r.is_null() {
+                continue;
+            }
+            let mut line = t::settings::checks_evals_arm_line(
+                arm,
+                &r["pass"].as_u64().unwrap_or(0).to_string(),
+                &r["trials"].as_u64().unwrap_or(0).to_string(),
+                r["tokens"].as_u64().unwrap_or(0),
+                &r["secs"].as_f64().unwrap_or(0.0).to_string(),
+            );
+            if let Some(score) = r["score"].as_f64() {
+                line.push_str(&format!(
+                    " · {}",
+                    t::settings::checks_evals_score(&score.to_string())
+                ));
+            }
+            lines.push(format!("  {line}"));
+        }
         if let Some(card) = run["card"].as_str().filter(|_| run["state"] == "asked") {
             lines.push(t::settings::checks_evals_card(card));
         }
@@ -178,6 +224,51 @@ mod tests {
         assert!(p(&["evals", "--trials", "3"]).is_err());
         assert!(p(&["eval", "x", "--trials", "many"]).is_err());
         assert!(p(&["eval", "x", "/a", "/b"]).is_err());
+    }
+
+    #[test]
+    fn eval_list_run_and_show_name_their_ops() {
+        let a = p(&["eval", "list", "--json"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_EVALS_LIST);
+        assert_eq!(a.body, json!({"path": "/work"}));
+        let a = p(&["eval", "run", "list"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_EVALS_RUN);
+        assert_eq!(a.body["eval"], "list");
+        let a = p(&["eval", "show", "ev_1", "--json"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_EVALS_SHOW);
+        assert_eq!(a.body, json!({"run": "ev_1"}));
+        assert!(a.json);
+        assert!(p(&["eval", "show"]).is_err());
+        assert!(p(&["eval", "show", "a", "b"]).is_err());
+        assert!(p(&["eval", "show", "a", "--trials", "5"]).is_err());
+    }
+
+    #[test]
+    fn a_shown_run_lists_each_arm_with_its_cost_and_score() {
+        let run = json!({"eval": "x", "run": "ev_1", "state": "done", "verdict": "harmful",
+            "results": {"with": {"pass": 1, "trials": 5, "tokens": 900, "secs": 12.5, "score": 4.5},
+                        "without": {"pass": 5, "trials": 5, "tokens": 800, "secs": 10.0}}});
+        let text = text_for(&json!({"run": run}));
+        assert!(text.contains("harmful"));
+        assert!(text.contains(&t::settings::checks_evals_arm_line(
+            "with", "1", "5", 900u64, "12.5"
+        )));
+        assert!(text.contains(&t::settings::checks_evals_arm_line(
+            "without", "5", "5", 800u64, "10"
+        )));
+        assert!(text.contains(&t::settings::checks_evals_score("4.5")));
+    }
+
+    #[test]
+    fn a_judge_only_run_says_judged_not_checked() {
+        let run = json!({"eval": "x", "run": "ev_1", "state": "done", "verdict": "unclear",
+            "checked": false, "judged": true,
+            "results": {"with": {"pass": 0, "trials": 5}, "without": {"pass": 0, "trials": 5}}});
+        let text = text_for(&json!({"run": run}));
+        assert!(text.contains(t::settings::checks_evals_judged()));
+        let checked = json!({"eval": "x", "run": "ev_1", "state": "done", "verdict": "keep",
+            "checked": true, "judged": true, "results": {}});
+        assert!(!text_for(&json!({"run": checked})).contains(t::settings::checks_evals_judged()));
     }
 
     #[test]
