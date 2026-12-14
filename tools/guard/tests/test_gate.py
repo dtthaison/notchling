@@ -9,8 +9,8 @@ from unittest import mock
 
 from guard.__main__ import main
 from guard.changes import Change, diff
-from guard.gate import (MAINTAINERS, added_paths, approved_head, baseline_reasons, case_collisions,
-                        collision_reasons, decide, needs_maintainer)
+from guard.gate import (MAINTAINERS, added_paths, approval_commits, approved_head, baseline_reasons,
+                        carried, case_collisions, collision_reasons, decide, needs_maintainer)
 from guard.lint import BASELINE
 from guard.zones import Zones
 from tests.helpers import ENV, commit, git, head_of, make_repo
@@ -339,6 +339,121 @@ class GateCliTests(unittest.TestCase):
     def test_cli_passes_zone_only(self):
         repo, base, head = self.repo_with_zones({"crates/engine/src/search/S.swift": "let a = 2\n"})
         self.assertEqual(self.run_cli(["gate", "--repo", str(repo), "--base", base, "--head", head])[0], 0)
+
+
+class CarriedApprovalTests(unittest.TestCase):
+    def setUp(self):
+        zones = json.dumps({"auto": ["docs/**", "crates/app/**"], "new_files_only": []})
+        self.repo = make_repo({"tools/guard/zones.json": zones, "build.sh": "echo 1\n", "tools.sh": "echo t\n",
+                               "docs/a.md": "a\n", "crates/app/x.rs": "fn x() {}\n"})
+        git(self.repo, "checkout", "-q", "-b", "pr")
+        self.approved = commit(self.repo, {"build.sh": "echo 2\n"})
+
+    def on_main(self, files):
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, files)
+        git(self.repo, "checkout", "-q", "pr")
+
+    def merge_main(self):
+        git(self.repo, "merge", "-q", "--no-edit", "main")
+        return head_of(self.repo)
+
+    def gate(self, head, approved=None):
+        base = git(self.repo, "merge-base", "main", head)
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump([rev("dtthaison", "APPROVED", approved or self.approved)], f)
+        try:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = main(["gate", "--repo", str(self.repo), "--base", base, "--head", head, "--reviews", f.name])
+        finally:
+            os.unlink(f.name)
+        return code, out.getvalue()
+
+    def assert_carried(self, head):
+        code, out = self.gate(head)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"Approved by the maintainer at {self.approved[:7]}, nothing protected since", out)
+
+    def assert_needs_approval(self, head, approved=None):
+        code, out = self.gate(head, approved)
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL Needs the maintainer", out)
+
+    def test_merge_from_main_keeps_the_approval(self):
+        self.on_main({"tools.sh": "echo main\n", "docs/a.md": "main\n"})
+        self.assert_carried(self.merge_main())
+
+    def test_new_protected_file_after_approval_needs_a_new_one(self):
+        self.assert_needs_approval(commit(self.repo, {"tools.sh": "echo evil\n"}))
+
+    def test_further_edit_of_the_approved_file_needs_a_new_one(self):
+        self.assert_needs_approval(commit(self.repo, {"build.sh": "echo 3\n"}))
+
+    def test_unprotected_edit_keeps_the_approval(self):
+        self.assert_carried(commit(self.repo, {"docs/b.md": "b\n"}))
+
+    def test_capability_in_the_zone_after_approval_needs_a_new_one(self):
+        self.assert_needs_approval(commit(self.repo, {"crates/app/x.rs": "fn x() { std::process::Command::new(\"sh\"); }\n"}))
+
+    def test_protected_file_reverted_to_the_approved_content_keeps_it(self):
+        commit(self.repo, {"build.sh": "echo 3\n"})
+        self.assert_carried(commit(self.repo, {"build.sh": "echo 2\n"}))
+
+    def test_main_changing_the_approved_file_needs_a_new_one(self):
+        self.on_main({"build.sh": "echo main\n"})
+        git(self.repo, "merge", "-q", "--no-edit", "-s", "ours", "main")
+        self.assert_needs_approval(head_of(self.repo))
+
+    def test_mode_change_after_approval_needs_a_new_one(self):
+        git(self.repo, "update-index", "--chmod=+x", "build.sh")
+        git(self.repo, "commit", "-q", "-m", "x")
+        self.assert_needs_approval(head_of(self.repo))
+
+    def test_baseline_growth_after_approval_needs_a_new_one(self):
+        grown = json.dumps({"entries": ["NEW-RULE: x"]})
+        self.assert_needs_approval(commit(self.repo, {BASELINE.as_posix(): grown}))
+
+    def test_baseline_growth_in_the_zone_after_approval_needs_a_new_one(self):
+        zones = json.dumps({"auto": ["docs/**", BASELINE.as_posix()], "new_files_only": []})
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, {"tools/guard/zones.json": zones})
+        git(self.repo, "checkout", "-q", "pr")
+        self.approved = self.merge_main()
+        self.assert_needs_approval(commit(self.repo, {BASELINE.as_posix(): json.dumps({"entries": ["NEW: x"]})}))
+
+    def test_approved_baseline_growth_carries_over_a_docs_edit(self):
+        zones = json.dumps({"auto": ["docs/**", BASELINE.as_posix()], "new_files_only": []})
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, {"tools/guard/zones.json": zones})
+        git(self.repo, "checkout", "-q", "pr")
+        self.merge_main()
+        self.approved = commit(self.repo, {BASELINE.as_posix(): json.dumps({"entries": ["NEW: x"]})})
+        self.assert_carried(commit(self.repo, {"docs/b.md": "b\n"}))
+
+    def test_a_guarded_path_missing_from_the_trees_falls_back(self):
+        head = commit(self.repo, {"docs/b.md": "b\n"})
+        self.assertFalse(carried(self.repo, "main", head, self.approved, {"build.sh", "no/such/path"}))
+        self.assertTrue(carried(self.repo, "main", head, self.approved, {"build.sh"}))
+        self.assertFalse(carried(self.repo, "main", head, self.approved, set()))
+
+    def test_unknown_approved_commit_falls_back(self):
+        head = commit(self.repo, {"docs/b.md": "b\n"})
+        self.assert_needs_approval(head, "b" * 40)
+
+    def test_malformed_approved_commit_falls_back(self):
+        head = commit(self.repo, {"docs/b.md": "b\n"})
+        self.assert_needs_approval(head, "--output=/tmp/x")
+
+    def test_later_changes_requested_stops_the_carry(self):
+        head = commit(self.repo, {"docs/b.md": "b\n"})
+        reviews = [rev("dtthaison", "APPROVED", self.approved, 1), rev("dtthaison", "CHANGES_REQUESTED", self.approved, 2)]
+        self.assertEqual(approval_commits(reviews, MAINTAINERS), [])
+        self.assertFalse(decide(R, reviews, head, lambda sha: True).passed)
+
+    def test_decide_without_a_carry_check_keeps_todays_rule(self):
+        self.assertFalse(decide(R, [rev("dtthaison", "APPROVED", "b" * 40)], H).passed)
+        self.assertTrue(decide(R, [rev("dtthaison", "APPROVED", "b" * 40)], H, lambda sha: True).passed)
 
 
 if __name__ == "__main__":

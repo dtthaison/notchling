@@ -126,12 +126,19 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('"origin/$DEFAULT_BRANCH"', mb[0])
         self.assertNotIn("base_ref", mb[0])
         fetch = [l for l in text.splitlines() if "fetch --no-tags" in l]
-        self.assertEqual(len(fetch), 1, fetch)
+        self.assertEqual(len(fetch), 2, fetch)
         self.assertIn("refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH", fetch[0])
+        self.assertTrue(fetch[1].rstrip(" \\").endswith('fetch --no-tags origin "$sha"'), fetch[1])
+
+    def test_gate_fetches_only_hex_approved_commits(self):
+        step = step_named(read(GATE), "Fetch the maintainer's approved commits")
+        self.assertIn("approval_commits", step)
+        self.assertIn('case "$sha" in *[!0-9a-f]*|"") continue;; esac', step)
+        self.assertNotIn("checkout", step)
 
     def test_gate_steps_after_lookup_run_only_when_it_says_post(self):
         text = read(GATE)
-        for name in ("Fetch the PR head", "Decide and post"):
+        for name in ("Fetch the PR head", "Fetch the maintainer's approved commits", "Decide and post"):
             self.assertRegex(step_named(text, name), r"(?m)^        if: steps\.pr\.outputs\.post == 'true'\s*$", name)
 
     def lookup(self, listed, base_env=None):

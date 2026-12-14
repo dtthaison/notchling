@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from guard import capability, lint, schema, tier, weakening
 from guard.changes import Change
@@ -19,6 +20,7 @@ PROVIDER_FILES = (
     "crates/engine/src/contract/gaps.json",
     "crates/engine/src/contract/unwired.json",
 )
+COMMIT_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 
 
 @dataclass(frozen=True)
@@ -137,9 +139,20 @@ def preview_reasons(repo: Path, base: str, head: str) -> List[str]:
     return preview.reasons(repo, base, head)
 
 
+def checkin_groups(repo: Path, base: str, head: str) -> List[Tuple[List[str], List[str]]]:
+    from guard import agentpaths, preview
+
+    groups = [(baseline_reasons(repo, base, head), [lint.BASELINE.as_posix()])]
+    groups += [(_growth_reasons(repo, base, head, Path(p), "GUARD-PROVIDER-GAPS"), [p]) for p in PROVIDER_FILES]
+    groups.append((agent_path_reasons(repo, base, head), [agentpaths.GOLDEN.as_posix()]))
+    found = preview_reasons(repo, base, head)
+    inputs = [preview.GAPS.as_posix()] + (preview.fragments(repo, base, head) if found else [])
+    groups.append((found, inputs))
+    return groups
+
+
 def checkin_reasons(repo: Path, base: str, head: str) -> List[str]:
-    return (baseline_reasons(repo, base, head) + provider_gap_reasons(repo, base, head)
-            + agent_path_reasons(repo, base, head) + preview_reasons(repo, base, head))
+    return [r for reasons, _ in checkin_groups(repo, base, head) for r in reasons]
 
 
 def tier_guard_reasons(repo: Path, base: str, head: str, changes: List[Change]) -> List[str]:
@@ -147,24 +160,95 @@ def tier_guard_reasons(repo: Path, base: str, head: str, changes: List[Change]) 
             + checkin_reasons(repo, base, head))
 
 
-def approved_head(reviews: List[Dict], head_sha: str, maintainers: frozenset) -> bool:
+def latest_approvals(reviews: List[Dict], maintainers: frozenset) -> List[Dict]:
     latest: Dict[str, Dict] = {}
     for r in sorted(reviews, key=lambda r: r.get("submitted_at") or ""):
         login = (r.get("user") or {}).get("login")
         if login in maintainers and r.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
             latest[login] = r
-    return any(r["state"] == "APPROVED" and r.get("commit_id") == head_sha for r in latest.values())
+    return [r for r in latest.values() if r["state"] == "APPROVED"]
+
+
+def approved_head(reviews: List[Dict], head_sha: str, maintainers: frozenset) -> bool:
+    return any(r.get("commit_id") == head_sha for r in latest_approvals(reviews, maintainers))
+
+
+def approval_commits(reviews: List[Dict], maintainers: frozenset) -> List[str]:
+    out: List[str] = []
+    for r in latest_approvals(reviews, maintainers):
+        sha = r.get("commit_id")
+        if isinstance(sha, str) and COMMIT_SHA.match(sha) and sha not in out:
+            out.append(sha)
+    return out
+
+
+def flagged_paths(changes: List[Change], zones: Zones) -> Set[str]:
+    out = set(protected_paths(changes, zones)) | set(case_shadowed(changes, zones))
+    for c in changes:
+        if schema.scan([c]) or capability.scan([c]) or weakening.scan([c]):
+            out.update([c.path] + ([c.old_path] if c.old_path else []))
+    return out
+
+
+def guarded_paths(changes: List[Change], zones: Zones,
+                  groups: List[Tuple[List[str], List[str]]]) -> Set[str]:
+    out = flagged_paths(changes, zones)
+    for reasons, inputs in groups:
+        if reasons:
+            out.update(inputs)
+    return out
+
+
+def _git_out(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def _blobs(repo: Path, sha: str) -> Dict[str, str]:
+    raw = subprocess.run(["git", "-C", str(repo), "ls-tree", "-r", "-z", "--full-tree", sha],
+                         check=True, capture_output=True).stdout.decode("utf-8", errors="replace")
+    out: Dict[str, str] = {}
+    for entry in raw.split("\0"):
+        if not entry:
+            continue
+        meta, path = entry.split("\t", 1)
+        mode, _, oid = meta.split(" ")
+        out[path] = f"unclear in {sha}" if path in out else f"{mode} {oid}"
+    return out
+
+
+def carried(repo: Path, base: str, head: str, approved: str, paths: Set[str]) -> bool:
+    if not paths or not COMMIT_SHA.match(approved):
+        return False
+    try:
+        _git_out(repo, "cat-file", "-e", f"{approved}^{{commit}}")
+        now_base = _git_out(repo, "merge-base", base, head)
+        was_base = _git_out(repo, "merge-base", base, approved)
+        trees = [_blobs(repo, sha) for sha in (now_base, head, was_base, approved)]
+    except Exception:
+        return False
+    now_base_tree, now_head_tree, was_base_tree, was_head_tree = trees
+    if any(p not in now_base_tree and p not in now_head_tree for p in paths):
+        return False
+    return all((now_base_tree.get(p), now_head_tree.get(p)) == (was_base_tree.get(p), was_head_tree.get(p))
+               for p in paths)
 
 
 def _fit(text: str) -> str:
     return text if len(text) <= SUMMARY_MAX else text[:SUMMARY_MAX - 1] + "…"
 
 
-def decide(reasons: List[str], reviews: List[Dict], head_sha: str) -> Decision:
+def decide(reasons: List[str], reviews: List[Dict], head_sha: str,
+           carries: Optional[Callable[[str], bool]] = None) -> Decision:
     if not reasons:
         return Decision(True, "Nothing protected", [])
     if approved_head(reviews, head_sha, MAINTAINERS):
         return Decision(True, _fit(f"Approved by the maintainer at {head_sha[:7]}"), list(reasons))
+    if carries is not None:
+        for sha in approval_commits(reviews, MAINTAINERS):
+            if sha != head_sha and carries(sha):
+                return Decision(True, _fit(f"Approved by the maintainer at {sha[:7]}, nothing protected since"),
+                                list(reasons))
     more = f" (+{len(reasons) - 1} more)" if len(reasons) > 1 else ""
     first = reasons[0]
     room = SUMMARY_MAX - len("Needs the maintainer: ") - len(more)
@@ -208,9 +292,16 @@ def main(repo: Path, base: str, head: str, reviews_file: Optional[Path], post: b
     head_sha = subprocess.run(["git", "-C", str(repo), "rev-parse", head], check=True,
                               capture_output=True, text=True).stdout.strip()
     changes = diff(Path(repo), base, head)
-    reasons = needs_maintainer(changes, zones) + collision_reasons(Path(repo), base, head, changes)
-    reasons += checkin_reasons(Path(repo), base, head)
-    decision = decide(reasons, reviews, head_sha)
+    collisions = collision_reasons(Path(repo), base, head, changes)
+    groups = checkin_groups(Path(repo), base, head)
+    reasons = needs_maintainer(changes, zones) + collisions + [r for found, _ in groups for r in found]
+
+    def carries(approved: str) -> bool:
+        if collisions:
+            return False
+        return carried(Path(repo), base, head_sha, approved, guarded_paths(changes, zones, groups))
+
+    decision = decide(reasons, reviews, head_sha, carries)
     verdict: Optional[tier.Verdict] = None
     shown = decision
     try:

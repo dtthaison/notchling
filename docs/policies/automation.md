@@ -25,7 +25,9 @@ What exists and runs now:
 - **`maintainer-gate`** (`.github/workflows/maintainer-gate.yml`): a status on every pull request into
   `main`. It fails when the pull request touches anything outside the auto-merge zone, uses a
   capability, weakens a test or adds a path that differs from a protected one only by case, until the
-  maintainer approves its current head commit. It runs `main`'s code and never checks out the pull
+  maintainer approves its current head commit, or an earlier one when every protected path has the same
+  change as at that commit (a merge from `main` or an edit inside the zone keeps the approval). It runs
+  `main`'s code and never checks out the pull
   request's. It starts after the `Pull request signal` or `Review signal` workflow finishes
   (`workflow_run`), not on `pull_request_target`, which GitHub blocks by default on public
   repositories.
