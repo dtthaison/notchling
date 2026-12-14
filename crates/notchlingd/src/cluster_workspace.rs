@@ -391,7 +391,7 @@ impl WorkspaceCalls {
                 )
             } else {
                 match self.bot_runs.as_ref() {
-                    Some(runs) => runs.call(op, args),
+                    Some(runs) => runs.call(op, args, origin.node.as_str()),
                     None => Err(ApiError::new(
                         ErrorCode::Forbidden,
                         "This machine cannot run bots.",

@@ -73,6 +73,7 @@ pub struct PersonalOps {
     judge: OnceLock<actions_ops::Judge>,
     broker: OnceLock<Arc<crate::bots_broker::Broker>>,
     reach: OnceLock<Arc<dyn crate::bots_reach::Reach>>,
+    remote: reach_ops::Remotes,
     recall_state: recall_ops::RecallState,
 }
 
@@ -158,6 +159,7 @@ impl PersonalOps {
             fetched: OnceLock::new(),
             broker: OnceLock::new(),
             reach: OnceLock::new(),
+            remote: reach_ops::Remotes::default(),
             recall_state: recall_ops::RecallState::default(),
             sender: OnceLock::new(),
             judge: OnceLock::new(),
@@ -377,6 +379,9 @@ impl PersonalOps {
                 let mut row = bot_json(h, s);
                 row["working"] = json!(self.working(h));
                 row["place"] = json!(self.place_of(h));
+                if let Some(notes) = self.reach_notes(h) {
+                    row["reach"] = notes;
+                }
                 row
             })
             .collect();
@@ -541,7 +546,8 @@ impl PersonalOps {
         let turn = self.with_media(&home, &conv, turn, &media)?;
         drop(held);
         let turn = self.auto_recall(&home, &conv, turn);
-        let (spawner, homecoming) = self.spawner_for(&home);
+        let placed = self.spawner_for(&home, reach_ops::TURN_LIMIT);
+        let spawner = placed.spawner();
         let clock = self.now.clone();
         let bot = home.bot().to_string();
         let job_turn = turn.clone();
@@ -559,9 +565,7 @@ impl PersonalOps {
                 &marks,
             );
             turns::report_hold(&job_conv, &job_turn.id, sink.as_ref());
-            if let Some(coming) = homecoming {
-                let _ = coming.bring(&home, &job_turn.id, clock());
-            }
+            placed.done(&home, &job_turn.id, clock());
         };
         if args.get("wait").and_then(Value::as_bool) == Some(true) {
             job();
@@ -615,6 +619,7 @@ impl PersonalOps {
         let stopped = c.stop(&id, (self.now)()).map_err(|e| turn_refused(&e))?;
         drop(c);
         let _ = self.killer.get().map(|kill| kill(home.root()));
+        self.stop_remote(home);
         self.runs_killed(home);
         Ok(Some(stopped))
     }
@@ -960,6 +965,7 @@ mod actions_ops;
 pub mod channels_ops;
 #[path = "bots_personal_media.rs"]
 mod media_ops;
+pub(crate) use media_ops::with_media_lock;
 #[path = "bots_personal_more.rs"]
 mod more;
 #[path = "bots_personal_reach.rs"]

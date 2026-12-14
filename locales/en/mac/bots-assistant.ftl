@@ -375,3 +375,17 @@ bots-assistant-runs-on = Runs on { $machine }
 bots-assistant-runs-here-offline = { $machine } is offline: runs on this Mac
 # A personal bot's row: the bot is pinned to a machine that can't take it now (it left the cluster or is no longer marked to run models), so it runs on this Mac. $machine is the machine's name.
 bots-assistant-runs-here = Can't run on { $machine }: runs on this Mac
+# A personal bot's row: the bot's pinned machine could not start its last turn or routine, so that one ran on this Mac. $machine is the machine's name.
+bots-assistant-reach-fell-back = { $machine } couldn't start the last run: it ran on this Mac
+# A personal bot's row: files the bot made on another machine could not be saved on this Mac (too large, storage full or not allowed). They stay on that machine for up to a day. $machine is the machine's name.
+bots-assistant-reach-failed = { $count ->
+    [one] 1 file from { $machine } couldn't be saved
+   *[other] { $count } files from { $machine } couldn't be saved
+}
+# A personal bot's row: files the bot made on another machine never came to this Mac and were deleted there after a day. $machine is the machine's name.
+bots-assistant-reach-dropped = { $count ->
+    [one] 1 file from { $machine } was dropped after a day
+   *[other] { $count } files from { $machine } were dropped after a day
+}
+# A personal bot's row: files the bot made on another machine are still waiting there and will come to this Mac when it answers. $machine is the machine's name.
+bots-assistant-reach-owed = Files from { $machine } are still on the way

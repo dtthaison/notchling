@@ -1,17 +1,24 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use notchling_engine::bots::personal::reach::{
-    self, check_pin, load_pin, pin_path, place, Pin, Place,
+    self, check_pin, load_notes, load_pin, notes_path, pin_path, place, save_notes, FellBack, Pin,
+    Place,
 };
-use notchling_engine::bots::personal::turns::Spawner;
+use notchling_engine::bots::personal::routines::RUN_DEADLINE_MS;
+use notchling_engine::bots::personal::turns::{BrainRun, Spawner, TurnRequest};
 use notchling_engine::bots::personal::BotHome;
 use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use serde_json::{json, Value};
 
 use super::PersonalOps;
+use crate::bots_ops::Clock;
 use crate::bots_ops::{bad, refuse};
-use crate::bots_reach::{Homecoming, Reach};
+use crate::bots_reach::{Homecoming, Reach, FILE_WITHIN};
 use crate::setup_cards::shown;
 
 const PIN_USAGE: &str =
@@ -22,6 +29,104 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         ops::BOTS_MACHINE => Some(OpSpec::AGENT_READ),
         ops::BOTS_PIN => Some(OpSpec::AGENT_ACTS),
         _ => None,
+    }
+}
+
+pub(super) const TURN_LIMIT: Duration =
+    Duration::from_secs(crate::bots_personal_brain::TURN_TIMEOUT_SECS);
+pub(super) const ROUTINE_LIMIT: Duration = Duration::from_millis(RUN_DEADLINE_MS as u64);
+const SWEEP_RUN: &str = "homecoming";
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(super) struct Remote {
+    spawner: Arc<dyn Spawner>,
+    stopped: AtomicBool,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Remotes(Arc<Mutex<HashMap<PathBuf, Arc<Remote>>>>);
+
+pub(super) struct Placed {
+    spawner: Arc<dyn Spawner>,
+    coming: Option<Homecoming>,
+    remote: Option<(Remotes, Arc<Remote>)>,
+}
+
+impl Placed {
+    fn here(local: Arc<dyn Spawner>) -> Placed {
+        Placed {
+            spawner: local,
+            coming: None,
+            remote: None,
+        }
+    }
+
+    pub(super) fn spawner(&self) -> Arc<dyn Spawner> {
+        self.spawner.clone()
+    }
+
+    pub(super) fn done(self, home: &BotHome, run: &str, now: i64) {
+        if let Some((remotes, remote)) = &self.remote {
+            let mut live = lock(&remotes.0);
+            if live
+                .get(home.root())
+                .is_some_and(|r| Arc::ptr_eq(r, remote))
+            {
+                live.remove(home.root());
+            }
+            if remote.stopped.load(Ordering::SeqCst) {
+                return;
+            }
+        }
+        if let Some(coming) = self.coming {
+            let _ = coming.bring(home, run, now);
+        }
+    }
+}
+
+struct Placing {
+    remote: Arc<dyn Spawner>,
+    local: Arc<dyn Spawner>,
+    notes: PathBuf,
+    node: String,
+    now: Clock,
+}
+
+impl Placing {
+    fn note(&self, fell_back: Option<FellBack>) {
+        let mut notes = load_notes(&self.notes);
+        if notes.fell_back == fell_back {
+            return;
+        }
+        notes.fell_back = fell_back;
+        let _ = save_notes(&self.notes, &notes);
+    }
+}
+
+impl Spawner for Placing {
+    fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
+        match self.remote.start(req) {
+            Ok(run) => {
+                self.note(None);
+                Ok(run)
+            }
+            Err(reason) => {
+                self.note(Some(FellBack {
+                    node: self.node.clone(),
+                    reason,
+                    at_ms: (self.now)(),
+                }));
+                self.local.start(req)
+            }
+        }
+    }
+
+    fn stop(&self, home: &Path) -> bool {
+        let remote = self.remote.stop(home);
+        self.local.stop(home) || remote
     }
 }
 
@@ -48,19 +153,84 @@ impl PersonalOps {
         place(pin.as_ref(), &members)
     }
 
-    pub(super) fn spawner_for(&self, home: &BotHome) -> (Arc<dyn Spawner>, Option<Homecoming>) {
+    pub(super) fn spawner_for(&self, home: &BotHome, limit: Duration) -> Placed {
+        let local = self.spawner();
         let placed = self.place_of(home);
-        match (placed.node, self.reach.get()) {
-            (Some(node), Some(reach)) => (
-                reach.spawner(home.organization(), &node),
-                Some(Homecoming {
-                    reach: reach.clone(),
-                    data: self.data.clone(),
-                    node,
-                }),
-            ),
-            _ => (self.spawner(), None),
+        let notes = notes_path(&self.data, home.organization(), home.bot());
+        let Some(reach) = self.reach.get() else {
+            return Placed::here(local);
+        };
+        let owed = load_notes(&notes).owed;
+        let coming = |node: &str| Homecoming {
+            fleet: reach.fleet(),
+            data: self.data.clone(),
+            node: node.to_string(),
+            within: FILE_WITHIN,
+        };
+        let Some(node) = placed.node else {
+            return Placed {
+                coming: owed.as_deref().map(coming),
+                ..Placed::here(local)
+            };
+        };
+        let remote = Arc::new(Remote {
+            spawner: Arc::new(Placing {
+                remote: reach.spawner(home.organization(), &node, limit),
+                local,
+                notes,
+                node: node.clone(),
+                now: self.now.clone(),
+            }),
+            stopped: AtomicBool::new(false),
+        });
+        lock(&self.remote.0).insert(home.root().to_path_buf(), remote.clone());
+        Placed {
+            spawner: remote.spawner.clone(),
+            coming: Some(coming(&node)),
+            remote: Some((self.remote.clone(), remote)),
         }
+    }
+
+    pub(super) fn stop_remote(&self, home: &BotHome) {
+        let remote = lock(&self.remote.0).get(home.root()).cloned();
+        if let Some(remote) = remote {
+            remote.stopped.store(true, Ordering::SeqCst);
+            remote.spawner.stop(home.root());
+        }
+    }
+
+    pub(super) fn reach_notes(&self, home: &BotHome) -> Option<Value> {
+        let notes = load_notes(&notes_path(&self.data, home.organization(), home.bot()));
+        (!notes.is_empty()).then(|| json!(notes))
+    }
+
+    pub fn reach_sweep(&self, now: i64) -> usize {
+        if !self.switch.is_on() {
+            return 0;
+        }
+        let Some(reach) = self.reach.get() else {
+            return 0;
+        };
+        let Ok(all) = notchling_engine::bots::personal::list(&self.store, &self.data) else {
+            return 0;
+        };
+        let mut brought = 0;
+        for (home, _) in &all.bots {
+            let notes = notes_path(&self.data, home.organization(), home.bot());
+            let Some(node) = load_notes(&notes).owed else {
+                continue;
+            };
+            let coming = Homecoming {
+                fleet: reach.fleet(),
+                data: self.data.clone(),
+                node,
+                within: FILE_WITHIN,
+            };
+            if let Ok(got) = coming.bring(home, SWEEP_RUN, now) {
+                brought += got.ids.len();
+            }
+        }
+        brought
     }
 
     pub(super) fn call_reach(

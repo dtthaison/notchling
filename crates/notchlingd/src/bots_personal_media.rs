@@ -243,6 +243,7 @@ pub struct MediaSweep(pub std::sync::Arc<PersonalOps>);
 impl crate::bots_loop::Sweep for MediaSweep {
     fn sweep(&self, now_ms: i64) {
         let _ = self.0.media_sweep(now_ms);
+        let _ = self.0.reach_sweep(now_ms);
     }
 }
 

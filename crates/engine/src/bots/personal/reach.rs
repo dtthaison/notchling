@@ -1,6 +1,7 @@
 use std::fs;
-use std::io;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -11,6 +12,11 @@ pub const KEEP_MS: i64 = 86_400_000;
 pub const MAX_RETURN: u64 = 200 * 1024 * 1024;
 pub const MAX_FILES: usize = 64;
 pub const CHUNK: u64 = 256 * 1024;
+pub const MIN_CHUNK: u64 = 64 * 1024;
+pub const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
+pub const MAX_STAGED_BYTES: u64 = 8 * 1024 * 1024;
+pub const NOTE_KEEP_MS: i64 = 7 * KEEP_MS;
+const NOTE_MAX: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -148,9 +154,6 @@ impl Outbox {
         if bytes.len() as u64 > MAX_RETURN {
             return Err("too_big");
         }
-        if self.list(run).len() >= MAX_FILES {
-            return Err("too_many");
-        }
         let kept = Kept {
             name: name.to_string(),
             sha256: hex(&Sha256::digest(bytes)),
@@ -163,6 +166,100 @@ impl Outbox {
         write_atomic(&dir.join(format!("{}.json", kept.sha256)), &meta)
             .map_err(|_| "write_failed")?;
         Ok(kept)
+    }
+
+    pub fn keep_file(
+        &self,
+        run: &str,
+        name: &str,
+        src: &Path,
+        now: i64,
+    ) -> Result<Kept, &'static str> {
+        let dir = self.dir(run)?;
+        if !valid_name(name) {
+            return Err("bad_name");
+        }
+        let meta = fs::symlink_metadata(src).map_err(|_| "not_found")?;
+        if !meta.is_file() {
+            return Err("not_found");
+        }
+        if meta.len() > MAX_RETURN {
+            return Err("too_big");
+        }
+        fs::create_dir_all(&dir).map_err(|_| "write_failed")?;
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = dir.join(format!(".in-{}-{n}", std::process::id()));
+        let copied = copy_hashed(src, &tmp);
+        let (sha, size) = match copied {
+            Ok(done) => done,
+            Err(reason) => {
+                let _ = fs::remove_file(&tmp);
+                return Err(reason);
+            }
+        };
+        let kept = Kept {
+            name: name.to_string(),
+            sha256: sha,
+            size,
+            kept_ms: now,
+        };
+        let meta = serde_json::to_vec(&kept).map_err(|_| "write_failed")?;
+        fs::rename(&tmp, dir.join(format!("{}.bin", kept.sha256))).map_err(|_| {
+            let _ = fs::remove_file(&tmp);
+            "write_failed"
+        })?;
+        write_atomic(&dir.join(format!("{}.json", kept.sha256)), &meta)
+            .map_err(|_| "write_failed")?;
+        Ok(kept)
+    }
+
+    pub fn waiting(&self, run: &str) -> Vec<Kept> {
+        let mut kept = self.list(run);
+        kept.sort_by(|a, b| {
+            a.kept_ms
+                .cmp(&b.kept_ms)
+                .then(a.name.cmp(&b.name))
+                .then(a.sha256.cmp(&b.sha256))
+        });
+        kept.truncate(MAX_FILES);
+        kept
+    }
+
+    fn dropped_path(&self, run: &str) -> Result<PathBuf, &'static str> {
+        valid_run(run)
+            .then(|| {
+                self.root
+                    .join(format!("{}.dropped.json", run.replace(':', "_")))
+            })
+            .ok_or("bad_run")
+    }
+
+    pub fn take_dropped(&self, run: &str) -> Vec<String> {
+        let Ok(path) = self.dropped_path(run) else {
+            return Vec::new();
+        };
+        let names: Vec<String> = fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let _ = fs::remove_file(&path);
+        names
+    }
+
+    fn note_dropped(&self, run: &str, name: &str) {
+        let Ok(path) = self.dropped_path(run) else {
+            return;
+        };
+        let mut names: Vec<String> = fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        names.push(name.to_string());
+        let from = names.len().saturating_sub(NOTE_MAX);
+        if let Ok(bytes) = serde_json::to_vec(&names[from..]) {
+            let _ = write_atomic(&path, &bytes);
+        }
     }
 
     pub fn list(&self, run: &str) -> Vec<Kept> {
@@ -193,13 +290,16 @@ impl Outbox {
         if !meta.is_file() {
             return Err("not_found");
         }
-        let bytes = fs::read(&path).map_err(|_| "not_found")?;
-        let from = usize::try_from(from).map_err(|_| "bad_offset")?;
-        if from > bytes.len() {
+        if from > meta.len() {
             return Err("bad_offset");
         }
-        let end = bytes.len().min(from + CHUNK as usize);
-        Ok(bytes[from..end].to_vec())
+        let mut file = fs::File::open(&path).map_err(|_| "not_found")?;
+        file.seek(SeekFrom::Start(from)).map_err(|_| "bad_offset")?;
+        let mut bytes = Vec::new();
+        file.take(CHUNK)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "not_found")?;
+        Ok(bytes)
     }
 
     pub fn ack(&self, run: &str, sha: &str) -> bool {
@@ -230,6 +330,7 @@ impl Outbox {
             for kept in self.list(&run) {
                 if now - kept.kept_ms >= KEEP_MS {
                     self.ack(&run, &kept.sha256);
+                    self.note_dropped(&run, &kept.name);
                     dropped.push((run.clone(), kept));
                 }
             }
@@ -238,8 +339,31 @@ impl Outbox {
     }
 }
 
+fn copy_hashed(src: &Path, to: &Path) -> Result<(String, u64), &'static str> {
+    let mut from = fs::File::open(src).map_err(|_| "not_found")?;
+    let mut out = fs::File::create(to).map_err(|_| "write_failed")?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut size = 0u64;
+    loop {
+        let n = from.read(&mut buf).map_err(|_| "not_found")?;
+        if n == 0 {
+            break;
+        }
+        size += n as u64;
+        if size > MAX_RETURN {
+            return Err("too_big");
+        }
+        hasher.update(&buf[..n]);
+        out.write_all(&buf[..n]).map_err(|_| "write_failed")?;
+    }
+    out.sync_all().map_err(|_| "write_failed")?;
+    Ok((hex(&hasher.finalize()), size))
+}
+
 pub fn take_home(
     kept: &Kept,
+    deadline: Instant,
     mut fetch: impl FnMut(u64) -> Result<Vec<u8>, &'static str>,
 ) -> Result<Vec<u8>, &'static str> {
     if !valid_sha(&kept.sha256) || !valid_name(&kept.name) {
@@ -250,8 +374,15 @@ pub fn take_home(
     }
     let mut bytes = Vec::new();
     while (bytes.len() as u64) < kept.size {
+        if Instant::now() >= deadline {
+            return Err("too_slow");
+        }
         let chunk = fetch(bytes.len() as u64)?;
-        if chunk.is_empty() || bytes.len() as u64 + chunk.len() as u64 > kept.size {
+        let got = bytes.len() as u64 + chunk.len() as u64;
+        if chunk.is_empty() || got > kept.size {
+            return Err("bad_files");
+        }
+        if (chunk.len() as u64) < MIN_CHUNK && got < kept.size {
             return Err("bad_files");
         }
         bytes.extend_from_slice(&chunk);
@@ -262,8 +393,29 @@ pub fn take_home(
     Ok(bytes)
 }
 
-pub fn made_files(out: &Path) -> Vec<(String, Vec<u8>)> {
-    let mut files: Vec<(String, Vec<u8>)> = fs::read_dir(out)
+pub fn first_within(files: Vec<Kept>) -> Result<Vec<Kept>, &'static str> {
+    if files.len() > MAX_FILES {
+        return Err("too_many");
+    }
+    let mut total = 0u64;
+    Ok(files
+        .into_iter()
+        .take_while(|k| {
+            total = total.saturating_add(k.size);
+            total <= MAX_TOTAL
+        })
+        .collect())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Made {
+    pub name: String,
+    pub path: PathBuf,
+    pub size: u64,
+}
+
+pub fn made_files(out: &Path) -> Vec<Made> {
+    let mut files: Vec<Made> = fs::read_dir(out)
         .into_iter()
         .flatten()
         .flatten()
@@ -273,19 +425,31 @@ pub fn made_files(out: &Path) -> Vec<(String, Vec<u8>)> {
             valid_name(&name).then_some(name)
         })
         .filter_map(|name| {
-            let meta = fs::symlink_metadata(out.join(&name)).ok()?;
-            (meta.is_file() && meta.len() <= MAX_RETURN)
-                .then(|| fs::read(out.join(&name)).ok().map(|b| (name, b)))
-                .flatten()
+            let path = out.join(&name);
+            let meta = fs::symlink_metadata(&path).ok()?;
+            (meta.is_file() && meta.len() <= MAX_RETURN).then_some(Made {
+                name,
+                path,
+                size: meta.len(),
+            })
         })
         .collect();
-    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files.sort_by(|a, b| a.name.cmp(&b.name));
     files.truncate(MAX_FILES);
+    let mut total = 0u64;
+    files.retain(|m| {
+        let fits = total + m.size <= MAX_TOTAL;
+        if fits {
+            total += m.size;
+        }
+        fits
+    });
     files
 }
 
 pub fn bucket(organization: &str, bot: &str) -> String {
-    format!("{organization}.{bot}")
+    let digest = Sha256::digest(format!("{organization}\n{bot}").as_bytes());
+    format!("b{}", hex(&digest))
 }
 
 pub fn event_json(event: &super::turns::BrainEvent) -> serde_json::Value {
@@ -339,11 +503,152 @@ pub fn ends(event: &super::turns::BrainEvent) -> bool {
     )
 }
 
-pub fn staged_path(root: &Path, rel: &str) -> Option<PathBuf> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Staged {
+    Dir(PathBuf),
+    File(PathBuf),
+}
+
+pub fn staged_path(root: &Path, rel: &str) -> Option<Staged> {
+    if rel.ends_with('@') {
+        return None;
+    }
+    let (rel, dir) = match rel.strip_suffix('/') {
+        Some(rel) => (rel, true),
+        None => (rel, false),
+    };
     let path = Path::new(rel);
     let plain = !rel.is_empty()
+        && !rel.ends_with('/')
         && path
             .components()
             .all(|c| matches!(c, std::path::Component::Normal(_)));
-    plain.then(|| root.join(path))
+    if !plain {
+        return None;
+    }
+    let path = root.join(path);
+    Some(if dir {
+        Staged::Dir(path)
+    } else {
+        Staged::File(path)
+    })
+}
+
+pub fn to_stage(entries: Vec<(String, Vec<u8>)>) -> Result<Vec<(String, Vec<u8>)>, &'static str> {
+    if entries.iter().any(|(path, _)| path.ends_with('@')) {
+        return Err("symlink");
+    }
+    let total: u64 = entries.iter().map(|(_, bytes)| bytes.len() as u64).sum();
+    if total > MAX_STAGED_BYTES {
+        return Err("too_big");
+    }
+    Ok(entries)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteFile {
+    pub name: String,
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub reason: String,
+    pub node: String,
+    pub at_ms: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FellBack {
+    pub node: String,
+    pub reason: String,
+    pub at_ms: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owed: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<NoteFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dropped: Vec<NoteFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fell_back: Option<FellBack>,
+}
+
+pub fn notes_path(data: &Path, organization: &str, bot: &str) -> PathBuf {
+    data.join("bots")
+        .join("reach")
+        .join(organization)
+        .join("notes")
+        .join(format!("{bot}.json"))
+}
+
+pub fn load_notes(path: &Path) -> Notes {
+    fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_notes(path: &Path, notes: &Notes) -> io::Result<()> {
+    if notes.is_empty() {
+        return match fs::remove_file(path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    write_atomic(path, &serde_json::to_vec(notes).map_err(io::Error::other)?)
+}
+
+impl Notes {
+    pub fn is_empty(&self) -> bool {
+        self.owed.is_none()
+            && self.failed.is_empty()
+            && self.dropped.is_empty()
+            && self.fell_back.is_none()
+    }
+
+    pub fn failed(&mut self, file: NoteFile) {
+        self.failed.retain(|f| f.sha256 != file.sha256);
+        self.failed.push(file);
+        let from = self.failed.len().saturating_sub(NOTE_MAX);
+        self.failed.drain(..from);
+    }
+
+    pub fn stored(&mut self, sha: &str) {
+        self.failed.retain(|f| f.sha256 != sha);
+    }
+
+    pub fn dropped(&mut self, names: &[String], node: &str, now: i64) {
+        let gone: Vec<String> = self
+            .failed
+            .iter()
+            .filter(|f| names.contains(&f.name))
+            .map(|f| f.sha256.clone())
+            .collect();
+        self.failed.retain(|f| !gone.contains(&f.sha256));
+        self.dropped.extend(names.iter().map(|name| NoteFile {
+            name: name.clone(),
+            node: node.to_string(),
+            at_ms: now,
+            ..NoteFile::default()
+        }));
+        let from = self.dropped.len().saturating_sub(NOTE_MAX);
+        self.dropped.drain(..from);
+    }
+
+    pub fn prune(&mut self, now: i64) {
+        self.failed.retain(|f| now - f.at_ms < NOTE_KEEP_MS);
+        self.dropped.retain(|f| now - f.at_ms < NOTE_KEEP_MS);
+        if self
+            .fell_back
+            .as_ref()
+            .is_some_and(|f| now - f.at_ms >= NOTE_KEEP_MS)
+        {
+            self.fell_back = None;
+        }
+    }
 }

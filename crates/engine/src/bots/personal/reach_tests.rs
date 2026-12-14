@@ -1,6 +1,11 @@
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use super::reach::*;
+
+fn soon() -> Instant {
+    Instant::now() + Duration::from_secs(30)
+}
 
 struct Dir(PathBuf);
 
@@ -88,7 +93,10 @@ fn outputs_come_home_checked_and_the_member_keeps_nothing_after_the_ack() {
     let bytes: Vec<u8> = (0..(CHUNK as usize * 2 + 10)).map(|i| i as u8).collect();
     let kept = outbox.keep("run-1", "photo.png", &bytes, 100).unwrap();
     assert_eq!(outbox.list("run-1"), vec![kept.clone()]);
-    let home = take_home(&kept, |from| outbox.chunk("run-1", &kept.sha256, from)).unwrap();
+    let home = take_home(&kept, soon(), |from| {
+        outbox.chunk("run-1", &kept.sha256, from)
+    })
+    .unwrap();
     assert_eq!(home, bytes);
     assert!(outbox.ack("run-1", &kept.sha256));
     assert!(outbox.list("run-1").is_empty());
@@ -104,16 +112,22 @@ fn a_changed_or_short_file_is_refused_at_home() {
         kept_ms: 0,
     };
     assert_eq!(
-        take_home(&kept, |_| Ok(b"abc".to_vec())),
+        take_home(&kept, soon(), |_| Ok(b"abc".to_vec())),
         Err("hash_mismatch")
     );
-    assert_eq!(take_home(&kept, |_| Ok(Vec::new())), Err("bad_files"));
-    assert_eq!(take_home(&kept, |_| Ok(b"abcd".to_vec())), Err("bad_files"));
+    assert_eq!(
+        take_home(&kept, soon(), |_| Ok(Vec::new())),
+        Err("bad_files")
+    );
+    assert_eq!(
+        take_home(&kept, soon(), |_| Ok(b"abcd".to_vec())),
+        Err("bad_files")
+    );
     let big = Kept {
         size: MAX_RETURN + 1,
         ..kept
     };
-    assert_eq!(take_home(&big, |_| Ok(Vec::new())), Err("too_big"));
+    assert_eq!(take_home(&big, soon(), |_| Ok(Vec::new())), Err("too_big"));
 }
 
 #[test]
@@ -140,7 +154,7 @@ fn only_plain_files_in_out_are_sent_home() {
     std::fs::create_dir(d.0.join("sub")).unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink("/etc/hosts", d.0.join("link")).unwrap();
-    let names: Vec<String> = made_files(&d.0).into_iter().map(|(n, _)| n).collect();
+    let names: Vec<String> = made_files(&d.0).into_iter().map(|m| m.name).collect();
     assert_eq!(names, vec!["a.txt", "b.txt"]);
 }
 
@@ -169,12 +183,160 @@ fn brain_events_cross_the_node_link_unchanged() {
 #[test]
 fn staged_files_stay_inside_the_staged_home() {
     let root = std::path::Path::new("/r");
-    assert_eq!(staged_path(root, "SOUL.md"), Some(root.join("SOUL.md")));
+    assert_eq!(
+        staged_path(root, "SOUL.md"),
+        Some(Staged::File(root.join("SOUL.md")))
+    );
     assert_eq!(
         staged_path(root, "skills/a/SKILL.md"),
-        Some(root.join("skills/a/SKILL.md"))
+        Some(Staged::File(root.join("skills/a/SKILL.md")))
     );
     assert_eq!(staged_path(root, "../x"), None);
     assert_eq!(staged_path(root, "/etc/x"), None);
     assert_eq!(staged_path(root, ""), None);
+}
+
+#[test]
+fn a_staged_directory_entry_is_a_directory_and_a_symlink_is_refused() {
+    let root = std::path::Path::new("/r");
+    assert_eq!(
+        staged_path(root, "skills/foo/"),
+        Some(Staged::Dir(root.join("skills/foo")))
+    );
+    assert_eq!(staged_path(root, "skills/link@"), None);
+    assert_eq!(staged_path(root, "skills//"), None);
+    assert_eq!(
+        to_stage(vec![("skills/x@".into(), b"/etc".to_vec())]),
+        Err("symlink")
+    );
+    let big = vec![0u8; (MAX_STAGED_BYTES + 1) as usize];
+    assert_eq!(to_stage(vec![("SOUL.md".into(), big)]), Err("too_big"));
+    assert!(to_stage(vec![("skills/a/".into(), Vec::new())]).is_ok());
+}
+
+#[test]
+fn tiny_chunks_and_a_passed_deadline_are_refused_at_home() {
+    let d = dir();
+    let outbox = Outbox::new(d.0.clone());
+    let bytes = vec![7u8; (MIN_CHUNK * 2) as usize];
+    let kept = outbox.keep("r", "a.bin", &bytes, 0).unwrap();
+    assert_eq!(
+        take_home(&kept, soon(), |from| {
+            outbox
+                .chunk("r", &kept.sha256, from)
+                .map(|c| c[..1024.min(c.len())].to_vec())
+        }),
+        Err("bad_files")
+    );
+    assert_eq!(
+        take_home(&kept, Instant::now(), |from| outbox.chunk(
+            "r",
+            &kept.sha256,
+            from
+        )),
+        Err("too_slow")
+    );
+    let small = outbox.keep("r", "s.txt", b"tail", 0).unwrap();
+    assert_eq!(
+        take_home(&small, soon(), |from| outbox.chunk(
+            "r",
+            &small.sha256,
+            from
+        )),
+        Ok(b"tail".to_vec())
+    );
+}
+
+#[test]
+fn the_file_cap_counts_one_run_not_leftovers() {
+    let d = dir();
+    let outbox = Outbox::new(d.0.join("outbox"));
+    for i in 0..MAX_FILES {
+        outbox
+            .keep(
+                "r",
+                &format!("old-{i:02}.txt"),
+                format!("{i}").as_bytes(),
+                0,
+            )
+            .unwrap();
+    }
+    let out = d.0.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("new.txt"), b"fresh").unwrap();
+    let made = made_files(&out);
+    assert_eq!(made.len(), 1);
+    let kept = outbox
+        .keep_file("r", &made[0].name, &made[0].path, 5)
+        .unwrap();
+    assert_eq!(kept.size, 5);
+    assert_eq!(outbox.list("r").len(), MAX_FILES + 1);
+    let waiting = outbox.waiting("r");
+    assert_eq!(waiting.len(), MAX_FILES);
+    assert!(waiting.iter().all(|k| k.name.starts_with("old-")));
+    assert_eq!(
+        outbox.chunk("r", &kept.sha256, 0).unwrap(),
+        b"fresh".to_vec()
+    );
+}
+
+#[test]
+fn made_files_stop_at_the_total_cap_without_reading_them() {
+    let d = dir();
+    let made = made_files(&d.0);
+    assert!(made.is_empty());
+    let one = Kept {
+        name: "a".into(),
+        sha256: "0".repeat(64),
+        size: MAX_TOTAL / 2 + 1,
+        kept_ms: 0,
+    };
+    let taken = first_within(vec![one.clone(), one.clone()]).unwrap();
+    assert_eq!(taken, vec![one.clone()]);
+    assert_eq!(first_within(vec![one; MAX_FILES + 1]), Err("too_many"));
+}
+
+#[test]
+fn buckets_fit_a_run_and_do_not_collide() {
+    let a = bucket("org.a", "b");
+    let b = bucket("org", "a.b");
+    assert_ne!(a, b);
+    assert!(valid_run(&a) && valid_run(&b));
+    let long = bucket(&"o".repeat(64), &"b".repeat(64));
+    assert!(valid_run(&long));
+}
+
+#[test]
+fn files_the_sweep_drops_are_told_once() {
+    let d = dir();
+    let outbox = Outbox::new(d.0.clone());
+    outbox.keep("r", "lost.txt", b"x", 0).unwrap();
+    outbox.sweep(KEEP_MS);
+    assert_eq!(outbox.take_dropped("r"), vec!["lost.txt".to_string()]);
+    assert!(outbox.take_dropped("r").is_empty());
+}
+
+#[test]
+fn notes_keep_failures_until_stored_and_clear_when_empty() {
+    let d = dir();
+    let path = notes_path(&d.0, "personal", "assistant");
+    let mut notes = load_notes(&path);
+    assert!(notes.is_empty());
+    notes.failed(NoteFile {
+        name: "a.exe".into(),
+        sha256: "1".repeat(64),
+        reason: "refused".into(),
+        node: "m1".into(),
+        at_ms: 0,
+    });
+    notes.dropped(&["b.txt".to_string()], "m1", 0);
+    save_notes(&path, &notes).unwrap();
+    let back = load_notes(&path);
+    assert_eq!(back.failed.len(), 1);
+    assert_eq!(back.dropped[0].name, "b.txt");
+    notes.stored(&"1".repeat(64));
+    notes.prune(NOTE_KEEP_MS);
+    assert!(notes.is_empty());
+    save_notes(&path, &notes).unwrap();
+    assert!(!path.exists());
 }

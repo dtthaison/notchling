@@ -1,5 +1,6 @@
 use super::*;
-use crate::bots_reach::tests::{dir, link, maker, FleetReach};
+use crate::bots_reach::tests::{dir, link, link_with, maker, slow, whose, within, FleetReach};
+use notchling_engine::bots::personal::turns::Spawner;
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 fn pinned_rig(
@@ -10,15 +11,141 @@ fn pinned_rig(
     Arc<crate::bots_reach::tests::LinkFleet>,
     crate::setup_testkit::Cards,
 ) {
+    let (d, ops, fleet, cards, _) = pinned_rig_with(tag, None);
+    (d, ops, fleet, cards)
+}
+
+fn pinned_rig_with(
+    tag: &str,
+    brain: Option<Arc<dyn Spawner>>,
+) -> (
+    crate::bots_reach::tests::Dir,
+    Arc<PersonalOps>,
+    Arc<crate::bots_reach::tests::LinkFleet>,
+    crate::setup_testkit::Cards,
+    Jobs,
+) {
     let d = dir();
-    let (spawn, _) = held();
+    let (spawn, jobs) = held();
     let ops = installed(&d.0, spawn);
     ops.bind_who(Arc::new(|_| Some(PERSONAL_ID.to_string())));
     let cards = personal_cards(tag);
     ops.bind_consent(cards.consent.clone());
-    let fleet = link(&d.0, maker());
+    let fleet = match brain {
+        Some(brain) => link_with(&d.0, brain),
+        None => link(&d.0, maker()),
+    };
     ops.bind_reach(Arc::new(FleetReach(fleet.clone(), d.0.clone())));
-    (d, ops, fleet, cards)
+    (d, ops, fleet, cards, jobs)
+}
+
+fn pin(ops: &PersonalOps) {
+    ops.call(
+        &app(),
+        ops::BOTS_PIN,
+        &json!({"bot": "assistant", "node": "m1"}),
+    )
+    .expect("pin");
+}
+
+fn media_count(ops: &PersonalOps) -> usize {
+    let media = ops
+        .call(&app(), ops::BOTS_MEDIA_LIST, &json!({"bot": "assistant"}))
+        .expect("media");
+    media["items"].as_array().map_or(0, Vec::len)
+}
+
+#[test]
+fn stop_reaches_the_remote_run_and_its_outputs_stay_away() {
+    let brain = slow();
+    let (_d, ops, fleet, _cards, jobs) = pinned_rig_with("machine-stop", Some(brain.clone()));
+    pin(&ops);
+    ops.call(
+        &app(),
+        ops::BOTS_SAY,
+        &json!({"bot": "assistant", "text": "go"}),
+    )
+    .expect("say");
+    let job = jobs.lock().expect("jobs").pop().expect("job");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        job();
+        let _ = tx.send(());
+    });
+    within(10, {
+        let brain = brain.clone();
+        move || {
+            while !brain.started.load(AtomicOrdering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+    });
+    ops.call(
+        &app(),
+        ops::BOTS_PERSONAL_STOP,
+        &json!({"bot": "assistant"}),
+    )
+    .expect("stop");
+    rx.recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the remote run ended");
+    assert!(brain.stopped.load(AtomicOrdering::SeqCst));
+    assert_eq!(media_count(&ops), 0);
+    let left = fleet
+        .member
+        .call(crate::bots_reach::NODE_BOT_OUTBOX, &whose(), "mac")
+        .expect("outbox");
+    assert_eq!(left["files"], json!([]));
+}
+
+#[test]
+fn outputs_left_by_a_failed_trip_come_home_on_the_sweep() {
+    let (_d, ops, fleet, _cards) = pinned_rig("machine-retry");
+    pin(&ops);
+    crate::bots_reach::tests::fail(&fleet, crate::bots_reach::NODE_BOT_OUTBOX);
+    let said = within(20, {
+        let ops = ops.clone();
+        move || {
+            ops.call(
+                &app(),
+                ops::BOTS_SAY,
+                &json!({"bot": "assistant", "text": "hello", "wait": true}),
+            )
+        }
+    })
+    .expect("say");
+    assert_eq!(said["turn"]["reply"], "ran: hello");
+    assert_eq!(media_count(&ops), 0);
+    let listed = ops
+        .call(&app(), ops::BOTS_PERSONAL_LIST, &json!({}))
+        .expect("list");
+    assert_eq!(listed["bots"][0]["reach"]["owed"], "m1", "{listed}");
+    crate::bots_reach::tests::heal(&fleet);
+    assert_eq!(ops.reach_sweep(2_000), 1);
+    assert_eq!(media_count(&ops), 1);
+}
+
+#[test]
+fn a_member_gone_before_the_start_falls_back_here_and_the_row_says_so() {
+    let (_d, ops, fleet, _cards) = pinned_rig("machine-gone");
+    pin(&ops);
+    crate::bots_reach::tests::fail(&fleet, crate::bots_reach::NODE_BOT_START);
+    within(20, {
+        let ops = ops.clone();
+        move || {
+            ops.call(
+                &app(),
+                ops::BOTS_SAY,
+                &json!({"bot": "assistant", "text": "hi", "wait": true}),
+            )
+        }
+    })
+    .expect("say here");
+    let listed = ops
+        .call(&app(), ops::BOTS_PERSONAL_LIST, &json!({}))
+        .expect("list");
+    let fell = &listed["bots"][0]["reach"]["fellBack"];
+    assert_eq!(fell["node"], "m1", "{listed}");
+    assert_eq!(fell["reason"], "unreachable");
 }
 
 #[test]
@@ -90,10 +217,7 @@ fn a_pinned_bot_runs_on_its_member_and_its_outputs_come_home() {
     assert_eq!(media["items"].as_array().map(Vec::len), Some(1), "{media}");
     let left = fleet
         .member
-        .call(
-            crate::bots_reach::NODE_BOT_OUTBOX,
-            &json!({"run": "personal.assistant"}),
-        )
+        .call(crate::bots_reach::NODE_BOT_OUTBOX, &whose(), "mac")
         .expect("outbox");
     assert_eq!(left["files"], json!([]));
     assert!(d
