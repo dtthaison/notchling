@@ -199,3 +199,15 @@ fn the_preview_reads_many_ampersands_without_a_semicolon() {
     assert!(shown.starts_with("& &"));
     assert_eq!(preview("<body>a&ééééé;b&amp;c</body>"), "a&ééééé;b c");
 }
+
+#[test]
+fn the_preview_reads_many_comments_in_one_pass() {
+    let html = format!(
+        "<body>A{}B<!-- x - -- y --!>C</body>",
+        "<!---->".repeat(100_000)
+    );
+    let begun = std::time::Instant::now();
+    let shown = preview(&html);
+    assert!(begun.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(shown, "A B C");
+}

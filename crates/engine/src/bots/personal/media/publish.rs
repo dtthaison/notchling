@@ -169,13 +169,18 @@ fn comment_end(lower: &str, from: usize) -> usize {
     if rest.starts_with("->") {
         return from + 2;
     }
-    let plain = rest.find("-->").map(|at| at + 3);
-    let bang = rest.find("--!>").map(|at| at + 4);
-    let close = match (plain, bang) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    };
-    close.map_or(lower.len(), |end| from + end)
+    let mut at = 0;
+    while let Some(dash) = rest[at..].find("--") {
+        let after = at + dash + 2;
+        if rest[after..].starts_with('>') {
+            return from + after + 1;
+        }
+        if rest[after..].starts_with("!>") {
+            return from + after + 2;
+        }
+        at = at + dash + 1;
+    }
+    lower.len()
 }
 
 fn tag_end(lower: &str, from: usize) -> usize {

@@ -171,14 +171,15 @@ fn the_replay_prompt_is_the_routine_prompt() {
 }
 
 #[test]
-fn a_broken_set_is_kept_whatever_the_skill_filter() {
+fn a_broken_set_is_kept_beside_a_real_skill_but_never_hides_a_typo() {
     let all = || sets_from(&[("assistant.json", "{not json"), BUILT_IN[0]]);
     let picked = pick_from(all(), Some(ASSISTANT), Some("brief")).expect("picked");
     assert!(picked.iter().any(|s| s.skill == BROKEN_SKILL));
     assert!(picked.iter().any(|s| s.skill == "brief"));
-    let picked = pick_from(all(), None, Some("juggle")).expect("broken only");
-    assert_eq!(picked.len(), 1);
-    assert_eq!(picked[0].cases[0].id, "assistant.json");
+    assert_eq!(
+        pick_from(all(), None, Some("juggle")).unwrap_err(),
+        PickError::UnknownSkill("juggle".into())
+    );
     assert!(pick_from(all(), Some(VERIFIER), Some("brief")).is_err());
     assert_eq!(
         pick_from(sets(), Some(ASSISTANT), Some("juggle")).unwrap_err(),

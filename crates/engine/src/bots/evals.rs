@@ -173,13 +173,16 @@ pub fn pick_from(
     let Some(skill) = skill else {
         return Ok(of_bot);
     };
-    let picked: Vec<EvalSet> = of_bot
+    let (broken, real): (Vec<EvalSet>, Vec<EvalSet>) =
+        of_bot.into_iter().partition(|s| s.skill == BROKEN_SKILL);
+    let mut picked: Vec<EvalSet> = real
         .into_iter()
-        .filter(|s| s.skill == BROKEN_SKILL || s.skill.eq_ignore_ascii_case(skill.trim()))
+        .filter(|s| s.skill.eq_ignore_ascii_case(skill.trim()))
         .collect();
     if picked.is_empty() {
         return Err(PickError::UnknownSkill(skill.to_string()));
     }
+    picked.extend(broken);
     Ok(picked)
 }
 
