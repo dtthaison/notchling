@@ -161,6 +161,49 @@ fn past(lower: &str, from: usize, needle: &str) -> usize {
         .map_or(lower.len(), |at| from + at + needle.len())
 }
 
+fn comment_end(lower: &str, from: usize) -> usize {
+    let rest = &lower[from..];
+    if rest.starts_with('>') {
+        return from + 1;
+    }
+    if rest.starts_with("->") {
+        return from + 2;
+    }
+    let plain = rest.find("-->").map(|at| at + 3);
+    let bang = rest.find("--!>").map(|at| at + 4);
+    let close = match (plain, bang) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    close.map_or(lower.len(), |end| from + end)
+}
+
+fn tag_end(lower: &str, from: usize) -> usize {
+    let mut quote: Option<u8> = None;
+    let mut last = 0u8;
+    for (i, b) in lower.bytes().enumerate().skip(from) {
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'>' => return i + 1,
+            None if (b == b'"' || b == b'\'') && last == b'=' => quote = Some(b),
+            None => {}
+        }
+        if !b.is_ascii_whitespace() {
+            last = b;
+        }
+    }
+    lower.len()
+}
+
+fn entity_end(rest: &str) -> Option<usize> {
+    let mut limit = rest.len().min(10);
+    while !rest.is_char_boundary(limit) {
+        limit -= 1;
+    }
+    rest[..limit].find(';').filter(|e| *e <= 8)
+}
+
 pub fn preview(html: &str) -> String {
     let lower = html.to_ascii_lowercase();
     let mut out = String::new();
@@ -169,7 +212,7 @@ pub fn preview(html: &str) -> String {
     while at < html.len() {
         let rest = &lower[at..];
         if rest.starts_with("<!--") {
-            at = past(&lower, at + 4, "-->");
+            at = comment_end(&lower, at + 4);
             out.push(' ');
             continue;
         }
@@ -184,12 +227,12 @@ pub fn preview(html: &str) -> String {
             if body_at.is_none() && is_body(rest) {
                 body_at = Some(out.len());
             }
-            at = past(&lower, at + 1, ">");
+            at = tag_end(&lower, at + 1);
             out.push(' ');
             continue;
         }
         if rest.starts_with('&') {
-            if let Some(end) = rest.find(';').filter(|e| *e <= 8) {
+            if let Some(end) = entity_end(rest) {
                 out.push(' ');
                 at += end + 1;
                 continue;

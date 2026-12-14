@@ -169,3 +169,19 @@ fn the_replay_prompt_is_the_routine_prompt() {
     let bare = routine_of("brief", &json!({}));
     assert_eq!(super::personal::routines::prompt_of(&bare), "/brief");
 }
+
+#[test]
+fn a_broken_set_is_kept_whatever_the_skill_filter() {
+    let all = || sets_from(&[("assistant.json", "{not json"), BUILT_IN[0]]);
+    let picked = pick_from(all(), Some(ASSISTANT), Some("brief")).expect("picked");
+    assert!(picked.iter().any(|s| s.skill == BROKEN_SKILL));
+    assert!(picked.iter().any(|s| s.skill == "brief"));
+    let picked = pick_from(all(), None, Some("juggle")).expect("broken only");
+    assert_eq!(picked.len(), 1);
+    assert_eq!(picked[0].cases[0].id, "assistant.json");
+    assert!(pick_from(all(), Some(VERIFIER), Some("brief")).is_err());
+    assert_eq!(
+        pick_from(sets(), Some(ASSISTANT), Some("juggle")).unwrap_err(),
+        PickError::UnknownSkill("juggle".into())
+    );
+}

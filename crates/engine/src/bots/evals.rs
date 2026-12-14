@@ -152,7 +152,14 @@ pub fn bots() -> Vec<String> {
 }
 
 pub fn pick(bot: Option<&str>, skill: Option<&str>) -> Result<Vec<EvalSet>, PickError> {
-    let all = sets();
+    pick_from(sets(), bot, skill)
+}
+
+pub fn pick_from(
+    all: Vec<EvalSet>,
+    bot: Option<&str>,
+    skill: Option<&str>,
+) -> Result<Vec<EvalSet>, PickError> {
     let of_bot: Vec<EvalSet> = match bot {
         Some(b) => all
             .into_iter()
@@ -168,7 +175,7 @@ pub fn pick(bot: Option<&str>, skill: Option<&str>) -> Result<Vec<EvalSet>, Pick
     };
     let picked: Vec<EvalSet> = of_bot
         .into_iter()
-        .filter(|s| s.skill.eq_ignore_ascii_case(skill.trim()))
+        .filter(|s| s.skill == BROKEN_SKILL || s.skill.eq_ignore_ascii_case(skill.trim()))
         .collect();
     if picked.is_empty() {
         return Err(PickError::UnknownSkill(skill.to_string()));

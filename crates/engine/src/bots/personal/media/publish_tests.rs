@@ -178,3 +178,24 @@ fn the_preview_skips_comments_hidden_tags_and_finds_any_body_case() {
     assert_eq!(preview("<p>Bare</p><!-- unclosed <script"), "Bare");
     assert_eq!(preview("no tags at all"), "no tags at all");
 }
+
+#[test]
+fn the_preview_reads_quoted_attributes_and_browser_comment_ends() {
+    assert_eq!(
+        preview("<body><div title=\"> fake\" data-x='> also'>Real</div></body>"),
+        "Real"
+    );
+    assert_eq!(preview("<body><p class=it's>Kept</p></body>"), "Kept");
+    assert_eq!(preview("<body>A<!-->B<!--->C</body>"), "A B C");
+    assert_eq!(preview("<body>A<!-- hidden --!>B</body>"), "A B");
+}
+
+#[test]
+fn the_preview_reads_many_ampersands_without_a_semicolon() {
+    let html = format!("<body>{}é&amp;x</body>", "& ".repeat(50_000));
+    let begun = std::time::Instant::now();
+    let shown = preview(&html);
+    assert!(begun.elapsed() < std::time::Duration::from_secs(5));
+    assert!(shown.starts_with("& &"));
+    assert_eq!(preview("<body>a&ééééé;b&amp;c</body>"), "a&ééééé;b c");
+}
