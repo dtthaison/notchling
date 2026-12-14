@@ -839,24 +839,124 @@ pub mod words {
             UPGRADE_NOT_NOW.get()
         }
 
-        pub const UPGRADE_START: Text = Text(196, 157);
+        pub const UPGRADE_PULL_BASE: Text = Text(196, 157);
+
+        pub fn upgrade_pull_base() -> &'static str {
+            UPGRADE_PULL_BASE.get()
+        }
+
+        pub fn upgrade_pull_body(job: &str, item: &str) -> String {
+            crate::format(Text(196, 158), &[Arg::Str(job), Arg::Str(item)])
+        }
+
+        pub const UPGRADE_PULL_CONFIG: Text = Text(196, 159);
+
+        pub fn upgrade_pull_config() -> &'static str {
+            UPGRADE_PULL_CONFIG.get()
+        }
+
+        pub fn upgrade_pull_detail(branch: &str, project: &str, files: &str) -> String {
+            crate::format(Text(196, 160), &[Arg::Str(branch), Arg::Str(project), Arg::Str(files)])
+        }
+
+        pub const UPGRADE_PULL_FORBIDDEN: Text = Text(196, 161);
+
+        pub fn upgrade_pull_forbidden() -> &'static str {
+            UPGRADE_PULL_FORBIDDEN.get()
+        }
+
+        pub const UPGRADE_PULL_GIT: Text = Text(196, 162);
+
+        pub fn upgrade_pull_git() -> &'static str {
+            UPGRADE_PULL_GIT.get()
+        }
+
+        pub const UPGRADE_PULL_LARGE: Text = Text(196, 163);
+
+        pub fn upgrade_pull_large() -> &'static str {
+            UPGRADE_PULL_LARGE.get()
+        }
+
+        pub fn upgrade_pull_name(job: &str) -> String {
+            crate::format(Text(196, 164), &[Arg::Str(job)])
+        }
+
+        pub const UPGRADE_PULL_OPEN: Text = Text(196, 165);
+
+        pub fn upgrade_pull_open() -> &'static str {
+            UPGRADE_PULL_OPEN.get()
+        }
+
+        pub const UPGRADE_PULL_PATH: Text = Text(196, 166);
+
+        pub fn upgrade_pull_path() -> &'static str {
+            UPGRADE_PULL_PATH.get()
+        }
+
+        pub fn upgrade_pull_review(job: &str) -> String {
+            crate::format(Text(196, 167), &[Arg::Str(job)])
+        }
+
+        pub const UPGRADE_PULL_SECRET: Text = Text(196, 168);
+
+        pub fn upgrade_pull_secret() -> &'static str {
+            UPGRADE_PULL_SECRET.get()
+        }
+
+        pub fn upgrade_pull_sets(sets: &str) -> String {
+            crate::format(Text(196, 169), &[Arg::Str(sets)])
+        }
+
+        pub const UPGRADE_PULL_TAKEN: Text = Text(196, 170);
+
+        pub fn upgrade_pull_taken() -> &'static str {
+            UPGRADE_PULL_TAKEN.get()
+        }
+
+        pub const UPGRADE_PULL_TARGET: Text = Text(196, 171);
+
+        pub fn upgrade_pull_target() -> &'static str {
+            UPGRADE_PULL_TARGET.get()
+        }
+
+        pub const UPGRADE_PULL_TIMEOUT: Text = Text(196, 172);
+
+        pub fn upgrade_pull_timeout() -> &'static str {
+            UPGRADE_PULL_TIMEOUT.get()
+        }
+
+        pub fn upgrade_pull_title(job: &str) -> String {
+            crate::format(Text(196, 173), &[Arg::Str(job)])
+        }
+
+        pub fn upgrade_pull_unshown(set: &str) -> String {
+            crate::format(Text(196, 174), &[Arg::Str(set)])
+        }
+
+        pub const UPGRADE_PULL_VAULT: Text = Text(196, 175);
+
+        pub fn upgrade_pull_vault() -> &'static str {
+            UPGRADE_PULL_VAULT.get()
+        }
+
+        pub const UPGRADE_START: Text = Text(196, 176);
 
         pub fn upgrade_start() -> &'static str {
             UPGRADE_START.get()
         }
 
         pub fn upgrade_title(job: &str) -> String {
-            crate::format(Text(196, 158), &[Arg::Str(job)])
+            crate::format(Text(196, 177), &[Arg::Str(job)])
         }
 
-        pub const WORKER_SWITCH_GONE: Text = Text(196, 159);
+        pub const WORKER_SWITCH_GONE: Text = Text(196, 178);
 
         pub fn worker_switch_gone() -> &'static str {
             WORKER_SWITCH_GONE.get()
         }
 
         pub fn worker_switch_title(switch: &str, machine: &str) -> String {
-            crate::format(Text(196, 160), &[Arg::Str(switch), Arg::Str(machine)])
+            crate::format(Text(196, 179), &[Arg::Str(switch), Arg::Str(machine)])
         }
     }
 }
@@ -1021,6 +1121,25 @@ pub(super) const MODULE: Module = Module {
         "inbox-upgrade-brief-packages",
         "inbox-upgrade-detail",
         "inbox-upgrade-not-now",
+        "inbox-upgrade-pull-base",
+        "inbox-upgrade-pull-body",
+        "inbox-upgrade-pull-config",
+        "inbox-upgrade-pull-detail",
+        "inbox-upgrade-pull-forbidden",
+        "inbox-upgrade-pull-git",
+        "inbox-upgrade-pull-large",
+        "inbox-upgrade-pull-name",
+        "inbox-upgrade-pull-open",
+        "inbox-upgrade-pull-path",
+        "inbox-upgrade-pull-review",
+        "inbox-upgrade-pull-secret",
+        "inbox-upgrade-pull-sets",
+        "inbox-upgrade-pull-taken",
+        "inbox-upgrade-pull-target",
+        "inbox-upgrade-pull-timeout",
+        "inbox-upgrade-pull-title",
+        "inbox-upgrade-pull-unshown",
+        "inbox-upgrade-pull-vault",
         "inbox-upgrade-start",
         "inbox-upgrade-title",
         "inbox-worker-switch-gone",
@@ -1185,6 +1304,25 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Packages: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Fills "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(". Size "), Part::Str(2), Part::Lit(". A builder makes the change on its own branch.")]),
             Body::Plain("Not Now"),
+            Body::Plain("GitHub cannot find the base commit. Update the local clone from GitHub and retry."),
+            Body::Parts(&[Part::Lit("Opened by Notchling for the upgrade job "), Part::Str(0), Part::Lit(". Its builder filled the scorecard item "), Part::Str(1), Part::Lit(".")]),
+            Body::Plain("Check the upgrade's checks.json and its scripts. Notchling could not read the check sets."),
+            Body::Parts(&[Part::Lit("The project's bot opens a pull request from "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(", changing "), Part::Str(2), Part::Lit(" files. It goes to GitHub and Delivery's merge train.")]),
+            Body::Plain("GitHub refused the bot. Check the App installation and its permissions, including Workflows for workflow files."),
+            Body::Plain("Git could not read the upgrade branch. Check the local clone and its origin."),
+            Body::Plain("An upgrade can change up to 300 files and 8 MiB."),
+            Body::Parts(&[Part::Lit("Checks: "), Part::Str(0)]),
+            Body::Plain("Open"),
+            Body::Plain("Check the changed paths and file modes. Paths must be valid UTF-8 and submodules are unsupported."),
+            Body::Parts(&[Part::Lit("Upgrade "), Part::Str(0), Part::Lit(" changes this check set. Update the local project before approving it.")]),
+            Body::Plain("The change contains a secret. Remove it before opening a pull request."),
+            Body::Parts(&[Part::Lit("These check sets changed and need approval on each Mac before they can run after merge: "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("The remote branch has different changes. Use another branch or move it yourself before retrying."),
+            Body::Plain("Check the upgrade branch name, commit and pull request title."),
+            Body::Plain("Git took too long to read the upgrade branch. Try again."),
+            Body::Parts(&[Part::Lit("Open pull request? · "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("Review "), Part::Str(0), Part::Lit(" in Settings > Checks after updating the project. Its full details cannot be shown here.")]),
+            Body::Plain("The Vault could not check the files for secrets. Check Vault access and try again."),
             Body::Plain("Start"),
             Body::Parts(&[Part::Lit("Start upgrade? · "), Part::Str(0)]),
             Body::Plain("That machine is no longer in the cluster."),

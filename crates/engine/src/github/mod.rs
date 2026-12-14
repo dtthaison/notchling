@@ -5,6 +5,7 @@ pub mod cli;
 pub mod fake;
 pub mod http;
 pub mod installs;
+pub mod issues;
 pub mod manifest;
 pub mod model;
 pub mod needs;
@@ -39,6 +40,8 @@ mod tests_app_read;
 mod tests_cli;
 #[cfg(test)]
 mod tests_http;
+#[cfg(test)]
+mod tests_issues;
 #[cfg(test)]
 mod tests_poll;
 #[cfg(test)]

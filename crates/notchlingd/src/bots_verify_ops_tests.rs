@@ -40,6 +40,7 @@ fn row(project: &str, number: u64, created_ms: i64) -> VerdictRow {
         issue_hash: "hash".into(),
         trust: None,
         confidence: None,
+        posting: Default::default(),
         ran_on: None,
         created_ms,
     }

@@ -101,7 +101,7 @@ fn an_item_whose_grant_ended_while_asking_is_not_released() {
     );
     let reg = s.ops.store.entry("reg").unwrap().unwrap();
     let shown = BTreeMap::from([(reg.id(), reg.revision())]);
-    assert!(s.ops.store.allow_until(&shown, now_secs() + 1).unwrap());
+    assert!(s.ops.store.allow_until(&shown, now_secs() + 4).unwrap());
     let (user, event) = pending(&s, |ops| {
         ops.call(
             &agent(),
@@ -110,7 +110,7 @@ fn an_item_whose_grant_ended_while_asking_is_not_released() {
         )
     });
     assert_eq!(event["names"], json!(["gh"]));
-    std::thread::sleep(Duration::from_millis(2100));
+    std::thread::sleep(Duration::from_millis(5100));
     answer(&s, &event, "once", None).unwrap();
     assert!(user.join().unwrap().is_err());
 }

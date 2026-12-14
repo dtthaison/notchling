@@ -46,7 +46,7 @@ pub struct Opened {
     pub adopt: bool,
 }
 
-fn failed(error: Error) -> Failure {
+pub(super) fn failed(error: Error) -> Failure {
     Failure::Github(match error {
         Error::NotFound | Error::Status(404) => "github_not_found",
         Error::Status(401) => "github_auth",
@@ -95,7 +95,7 @@ fn body(changes: &[Change], adopt: bool) -> String {
     text
 }
 
-fn ref_path(branch: &str) -> String {
+pub(super) fn ref_path(branch: &str) -> String {
     branch
         .split('/')
         .map(component)
@@ -236,6 +236,14 @@ pub fn open_to(
 }
 
 fn has_open_pull(rest: &dyn Rest, repo: &Repo, branch: &str) -> Result<bool, Failure> {
+    Ok(!open_pulls(rest, repo, branch)?.is_empty())
+}
+
+pub(super) fn open_pulls(
+    rest: &dyn Rest,
+    repo: &Repo,
+    branch: &str,
+) -> Result<Vec<Value>, Failure> {
     let head = format!("{}:{branch}", repo.owner());
     let listed = rest
         .request(
@@ -247,10 +255,10 @@ fn has_open_pull(rest: &dyn Rest, repo: &Repo, branch: &str) -> Result<bool, Fai
             None,
         )
         .map_err(failed)?;
-    listed
-        .as_array()
-        .map(|open| !open.is_empty())
-        .ok_or(Failure::Github("github_response"))
+    match listed {
+        Value::Array(pulls) => Ok(pulls),
+        _ => Err(Failure::Github("github_response")),
+    }
 }
 
 fn reuse(rest: &dyn Rest, repo: &Repo, branch: &str, sha: &str) -> Result<(), Failure> {

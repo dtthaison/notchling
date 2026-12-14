@@ -73,6 +73,10 @@ fn a_stop_after_a_block_still_asks_the_daemon() {
     });
     let opts = options(&socket, &dir, 300);
     assert_eq!(decide(&fixture("stop-after-block.json"), &opts), None);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !accepted.load(Ordering::SeqCst) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let asked = accepted.load(Ordering::SeqCst);
     if !asked {
         let _ = UnixStream::connect(&socket);

@@ -108,8 +108,10 @@ impl GraphQl {
 
     pub fn read_only(&self) -> bool {
         let lower = self.query.to_ascii_lowercase();
-        self.query == ISSUE_EDITS_QUERY
-            && lower.starts_with("query")
+        matches!(
+            self.query,
+            ISSUE_EDITS_QUERY | super::issues::ISSUE_STATUS | super::issues::PLANNING_STATUSES
+        ) && lower.starts_with("query")
             && !lower.contains("mutation")
             && !lower.contains("subscription")
     }

@@ -199,6 +199,24 @@ impl VaultStore {
         Ok(())
     }
 
+    pub fn contains_secret(&self, parts: &[&[u8]]) -> Result<bool, VaultError> {
+        let values = {
+            let _held = self.lock();
+            self.load(self.generation())?
+        };
+        let mut forms = BTreeMap::new();
+        for value in values.into_values() {
+            forms.extend(super::hide_forms(&value.secret, ""));
+            super::wipe_string(value.secret);
+        }
+        let found = parts.iter().any(|part| {
+            let text = String::from_utf8_lossy(part);
+            forms.keys().any(|value| text.contains(value))
+        });
+        super::wipe_forms(forms);
+        Ok(found)
+    }
+
     pub fn value(&self, entry: &VaultEntry) -> Result<Option<VaultValue>, VaultError> {
         let _held = self.lock();
         let generation = self.generation();

@@ -167,7 +167,7 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_EVALS_SHOW => Some(OpSpec::AGENT_READ),
             ops::CHECKS_EVALS_RUN => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_UPGRADES_LIST => Some(OpSpec::AGENT_READ),
-            ops::CHECKS_UPGRADES_START => Some(OpSpec::AGENT_ACTS),
+            ops::CHECKS_UPGRADES_START | ops::CHECKS_UPGRADES_PULL => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_UPGRADES_ANSWER => Some(OpSpec::APP),
             ops::CHECKS_GATE_REQUEST => Some(OpSpec::AGENT_HOOK),
             ops::CHECKS_CONFIG_APPROVE | ops::CHECKS_GATE_SET | ops::CHECKS_GATE_PAUSE => {
@@ -199,6 +199,7 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_UPGRADES_LIST => self.upgrades_list(args),
             ops::CHECKS_UPGRADES_START => self.upgrades_start(args),
             ops::CHECKS_UPGRADES_ANSWER => self.upgrades_answer(args),
+            ops::CHECKS_UPGRADES_PULL => self.upgrades_pull(args),
             ops::CHECKS_SCAN => self.scan_op(args),
             ops::CHECKS_SCORECARD => self.scorecard_op(args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),

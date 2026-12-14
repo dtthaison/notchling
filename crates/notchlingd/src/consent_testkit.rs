@@ -43,6 +43,16 @@ pub(crate) fn consent_at(
     sink: Arc<MemorySink>,
     clock: crate::consent_ops::Clock,
 ) -> Arc<ConsentOps> {
+    consent_as(room, inbox, sink, clock, verified("s-test"))
+}
+
+pub(crate) fn consent_as(
+    room: Arc<dyn Room>,
+    inbox: Arc<InboxOps>,
+    sink: Arc<MemorySink>,
+    clock: crate::consent_ops::Clock,
+    who: AgentIdentity,
+) -> Arc<ConsentOps> {
     let consent = ConsentOps::with_clock(
         Arc::new(ConsentStore::in_memory_for_tests()),
         room,
@@ -50,7 +60,7 @@ pub(crate) fn consent_at(
         Some(Events::fixed(sink, Salt([3; 32]))),
         clock,
     );
-    consent.bind_identity(Arc::new(|_| verified("s-test")));
+    consent.bind_identity(Arc::new(move |_| who.clone()));
     consent.start();
     consent
 }

@@ -3,6 +3,9 @@ use crate::commands::{acts, app, read, row, waits, with_switch, Row, ACT_EXITS, 
 #[path = "commands_bots_secrets.rs"]
 pub mod secrets;
 
+#[path = "commands_bots_verify.rs"]
+pub mod verify;
+
 pub const ROWS: &[Row] = &[
     row(
         "bot list",
@@ -127,7 +130,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot verify",
         "notchling bot verify <issue> [--project <p>] [--json] [--socket <path>]",
-        "have the Verifier look at an open issue now: it classifies it, checks a bug for a duplicate and missing details, tries to reproduce it, and judges a feature against the project's goals; it only reads GitHub and stores the verdict (see bot verdicts), and posts nothing",
+        "have the Verifier look at an open issue now: it classifies it, checks a bug for a duplicate and missing details, tries to reproduce it, and judges a feature against the project's goals; it stores the verdict (see bot verdicts) and posts it by the project's Post setting: at once for a collaborator's confident verdict when Post is auto, otherwise on a card you answer",
         &[with_switch(acts("bots.verify"), "bots")],
         "none",
         true,
@@ -137,7 +140,7 @@ pub const ROWS: &[Row] = &[
     waits(row(
         "bot verify settings",
         "notchling bot verify settings [--project <p>] [--post auto|ask|off] [--reproduce-on mac|<machine>] [--auto-queue on|off] [--cap <kind>=<n>]... [--trusted <login,login>] [--wait] [--dry-run] [--json] [--socket <path>]",
-        "the Verifier's settings for a project: whether it posts (auto, ask or off; nothing is posted yet), where it reproduces bugs (this Mac or a machine), auto-queue, its daily caps and the trusted reporters; with a flag it changes them: a narrower change (posting less, reproducing on this Mac, lower caps, fewer trusted reporters) applies at once, a wider one asks you on a card",
+        "the Verifier's settings for a project: whether it posts (auto, ask or off), where it reproduces bugs (this Mac or a machine), auto-queue, its daily caps and the trusted reporters; with a flag it changes them: a narrower change (posting less, reproducing on this Mac, lower caps, fewer trusted reporters) applies at once, a wider one asks you on a card",
         &[
             read("bots.verify.settings.get"),
             with_switch(acts("bots.verify.settings.request"), "bots"),
@@ -147,16 +150,6 @@ pub const ROWS: &[Row] = &[
         ACT_EXITS,
         "notchling",
     )),
-    row(
-        "bot verdicts",
-        "notchling bot verdicts [--project <p>] [--limit <n>] [--json] [--socket <path>]",
-        "what the Verifier decided about the latest issues, newest first: class, outcome, the evidence it found (model text), the duplicate it named and the details it found missing",
-        &[read("bots.verdicts")],
-        "none",
-        true,
-        READ_EXITS,
-        "notchling",
-    ),
     row(
         "bot probe publish",
         "notchling bot probe publish --issue <n> [--project <p>] [--live] [--json] [--socket <path>]",

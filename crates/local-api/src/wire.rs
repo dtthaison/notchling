@@ -283,6 +283,10 @@ pub mod ops {
     pub const BOTS_VERIFY_SETTINGS_GET: &str = "bots.verify.settings.get";
     pub const BOTS_VERIFY_SETTINGS_REQUEST: &str = "bots.verify.settings.request";
     pub const BOTS_VERIFY_SETTINGS_APPLY: &str = "bots.verify.settings.apply";
+    pub const BOTS_POSTS: &str = "bots.posts";
+    pub const BOTS_ISSUE_STATUS_GET: &str = "bots.issue_status.get";
+    pub const BOTS_VERDICT_SEND_REQUEST: &str = "bots.verdict.send.request";
+    pub const BOTS_VERDICT_EDIT: &str = "bots.verdict.edit";
     pub const GITHUB_APP_GET: &str = "github.app.get";
     pub const GITHUB_APP_CHECK: &str = "github.app.check";
     pub const GITHUB_PERMISSIONS: &str = "github.permissions";
@@ -403,6 +407,7 @@ pub mod ops {
     pub const CHECKS_UPGRADES_LIST: &str = "checks.upgrades.list";
     pub const CHECKS_UPGRADES_START: &str = "checks.upgrades.start";
     pub const CHECKS_UPGRADES_ANSWER: &str = "checks.upgrades.answer";
+    pub const CHECKS_UPGRADES_PULL: &str = "checks.upgrades.pull";
     pub const CHECKS_APPROVAL_REQUEST: &str = "checks.approval.request";
     pub const FILE_EDIT_REQUEST: &str = "file.edit_request";
     pub const FILE_EDIT_DONE: &str = "file.edit_done";

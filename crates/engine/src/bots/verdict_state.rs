@@ -1,6 +1,7 @@
 use rusqlite::{params, OptionalExtension};
 
 use super::store::{BotStore, StoreError};
+use super::verify_post::Posting;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerdictRow {
@@ -16,12 +17,13 @@ pub struct VerdictRow {
     pub issue_hash: String,
     pub trust: Option<String>,
     pub confidence: Option<String>,
+    pub posting: Posting,
     pub ran_on: Option<String>,
     pub created_ms: i64,
 }
 
 const FIELDS: &str = "project, repo, number, class, outcome, detail, duplicate_of, missing, test,
-                      issue_hash, created_ms, trust, confidence, ran_on";
+                      issue_hash, created_ms, trust, confidence, ran_on, posting";
 
 fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<VerdictRow> {
     let missing: String = r.get(7)?;
@@ -42,21 +44,47 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<VerdictRow> {
         trust: r.get(11)?,
         confidence: r.get(12)?,
         ran_on: r.get(13)?,
+        posting: r
+            .get::<_, Option<String>>(14)?
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default(),
     })
 }
 
+fn encode(post: &Posting) -> Result<String, StoreError> {
+    serde_json::to_string(post).map_err(|e| StoreError::Db(e.to_string()))
+}
+
 impl BotStore {
+    pub fn change_post(&self, row: &VerdictRow, after: &Posting) -> Result<bool, StoreError> {
+        Ok(self.lock().execute(
+            "UPDATE bot_verdicts SET posting=?1 WHERE project=?2 AND repo=?3 AND number=?4
+             AND issue_hash=?5 AND created_ms=?6 AND outcome=?7 AND (posting IS NULL OR posting=?8)",
+            params![encode(after)?,row.project,row.repo.to_ascii_lowercase(),row.number as i64,
+                    row.issue_hash,row.created_ms,row.outcome,encode(&row.posting)?],
+        )? == 1)
+    }
+
+    pub fn verdict_cards(&self) -> Result<Vec<VerdictRow>, StoreError> {
+        let db = self.lock();
+        let mut stmt = db.prepare(&format!(
+            "SELECT {FIELDS} FROM bot_verdicts WHERE json_extract(posting, '$.card') IS NOT NULL"
+        ))?;
+        let rows = stmt.query_map([], read)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn put_verdict(&self, row: &VerdictRow) -> Result<(), StoreError> {
         let missing = serde_json::to_string(&row.missing).unwrap_or_else(|_| "[]".into());
         self.lock().execute(
             "INSERT INTO bot_verdicts (repo, number, project, class, outcome, detail,
                                        duplicate_of, missing, test, issue_hash, created_ms,
-                                       trust, confidence, ran_on)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                                       trust, confidence, ran_on, posting)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(repo, number) DO UPDATE SET
                  project = ?3, class = ?4, outcome = ?5, detail = ?6, duplicate_of = ?7,
                  missing = ?8, test = ?9, issue_hash = ?10, created_ms = ?11,
-                 trust = ?12, confidence = ?13, ran_on = ?14",
+                 trust = ?12, confidence = ?13, ran_on = ?14, posting = ?15",
             params![
                 row.repo.to_ascii_lowercase(),
                 row.number as i64,
@@ -71,7 +99,8 @@ impl BotStore {
                 row.created_ms,
                 row.trust,
                 row.confidence,
-                row.ran_on
+                row.ran_on,
+                encode(&row.posting)?
             ],
         )?;
         Ok(())

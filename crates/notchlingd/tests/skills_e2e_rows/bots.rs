@@ -254,6 +254,20 @@ pub(crate) fn bots_rows() -> Vec<Example> {
         ex(GENERAL, "bot verdicts [--project <p>] [--limit <n>] [--json] [--socket <path>]")
             .sub("[--project <p>]", "")
             .sub("[--limit <n>]", "--limit 5"),
+        ex(GENERAL, "bot posts [--project <p>] [--kind comment|status|label|review] [--limit <n>] [--json] [--socket <path>]")
+            .sub("[--project <p>]", "")
+            .sub("[--kind comment|status|label|review]", "--kind comment")
+            .sub("[--limit <n>]", "--limit 5"),
+        ex(GENERAL, "bot status <issue> [--project <p>] [--json] [--socket <path>]")
+            .sub("<issue>", "1")
+            .sub("[--project <p>]", "")
+            .setup(Setup::SwitchOn("bots"))
+            .parse_only("it reads the issue's Status on GitHub"),
+        ex(GENERAL, "bot verdict send <issue> [--project <p>] [--json] [--socket <path>]")
+            .sub("<issue>", "1")
+            .sub("[--project <p>]", "")
+            .setup(Setup::SwitchOn("bots"))
+            .parse_only("it needs a project with a GitHub repository and a held verdict"),
         ex(GENERAL, "bot issue open --title <text> --body-file <file> [--small] [--repro <file>] [--project <p>] [--json] [--socket <path>]")
             .sub("<text>", "t")
             .sub("<file>", "/nowhere")

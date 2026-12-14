@@ -368,7 +368,7 @@ impl ChecksView {
         .detach();
     }
 
-    fn start_upgrade(&mut self, job: String, cx: &mut Context<Self>) {
+    fn start_upgrade(&mut self, job: String, open: bool, cx: &mut Context<Self>) {
         let (Some(actions), Some(project)) =
             (self.actions.clone(), self.model.upgrades_for.clone())
         else {
@@ -378,7 +378,11 @@ impl ChecksView {
         self.model.upgrade_error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let request = wire::upgrade_start(&project, &job);
+            let request = if open {
+                wire::upgrade_open(&project, &job)
+            } else {
+                wire::upgrade_start(&project, &job)
+            };
             let sent = cx
                 .background_executor()
                 .spawn(async move { actions.send_full(&request) })
@@ -437,6 +441,32 @@ impl ChecksView {
             if let Some(error) = &row.error {
                 line = line.child(label(error, TypeRole::Meta, Ink::TextFaint, a));
             }
+            if let Some(pull) = &row.pull {
+                line = line.child(label(pull, TypeRole::Meta, Ink::TextMuted, a));
+            }
+            if row.pullable {
+                let state = if self.model.upgrade_busy || self.actions.is_none() {
+                    PartState::Disabled
+                } else {
+                    PartState::Rest
+                };
+                let id = gpui::SharedString::from(format!("checks-upgrade-pull-{}", row.job));
+                let mut open = button(
+                    id,
+                    t::settings::checks_upgrades_open_pull(),
+                    ButtonKind::Secondary,
+                    state,
+                    a,
+                );
+                if state == PartState::Rest {
+                    let job = row.job.clone();
+                    open =
+                        open.on_click(cx.listener(move |this, _, _, cx| {
+                            this.start_upgrade(job.clone(), true, cx)
+                        }));
+                }
+                line = line.child(div().flex_1()).child(open);
+            }
             if row.startable {
                 let state = if self.model.upgrade_busy || self.actions.is_none() {
                     PartState::Disabled
@@ -453,9 +483,9 @@ impl ChecksView {
                 );
                 if state == PartState::Rest {
                     let job = row.job.clone();
-                    start = start.on_click(
-                        cx.listener(move |this, _, _, cx| this.start_upgrade(job.clone(), cx)),
-                    );
+                    start = start.on_click(cx.listener(move |this, _, _, cx| {
+                        this.start_upgrade(job.clone(), false, cx)
+                    }));
                 }
                 line = line.child(div().flex_1()).child(start);
             }

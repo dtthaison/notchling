@@ -53,7 +53,7 @@ pub struct Query<'a> {
     pub before: Option<(i64, &'a str)>,
 }
 
-fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+pub(super) fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     Ok(Row {
         key: r.get(0)?,
         item: r.get(1)?,
