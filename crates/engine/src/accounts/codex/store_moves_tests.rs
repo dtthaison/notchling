@@ -194,6 +194,7 @@ fn later(first: &Rig, ps: &str, by: u64) -> (Rig, Arc<AtomicU64>) {
     (rig, late)
 }
 
+#[cfg(unix)]
 #[test]
 fn a_codex_started_while_the_switch_waited_for_the_login_file_keeps_the_seat_closed() {
     use std::os::fd::AsRawFd;
