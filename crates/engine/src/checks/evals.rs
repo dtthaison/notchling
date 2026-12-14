@@ -29,6 +29,23 @@ const KEYS: &[&str] = &[
     "task", "start", "subject", "grade", "fakes", "network", "trials", "judge",
 ];
 const GRADE_KEYS: &[&str] = &["set", "measure"];
+const JUDGE_KEYS: &[&str] = &["tool", "model", "effort", "prompt"];
+pub const JUDGE_TOOLS: &[&str] = &["codex", "agy"];
+pub const DEFAULT_JUDGE: &str = "codex";
+pub const MAX_SCORE: f64 = 10.0;
+const AGENT_FAMILY: &[&str] = &["claude", "opus", "sonnet", "haiku", "fable"];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Judge {
+    pub tool: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +67,8 @@ pub struct EvalDef {
     pub fakes: Vec<String>,
     pub trials: u32,
     pub judged: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judge: Option<Judge>,
     pub unknown: Vec<String>,
 }
 
@@ -186,7 +205,8 @@ pub fn parse(id: &str, text: &str) -> Result<EvalDef, String> {
         }
         measure.push(Measure { id, step });
     }
-    let judged = value.get("judge").is_some_and(|j| !j.is_null());
+    let judge = parse_judge(&value, &mut unknown)?;
+    let judged = judge.is_some();
     if grade_set.is_none() && !judged {
         return Err("grade.set names the check set that decides pass or fail".to_string());
     }
@@ -201,8 +221,112 @@ pub fn parse(id: &str, text: &str) -> Result<EvalDef, String> {
         fakes,
         trials,
         judged,
+        judge,
         unknown,
     })
+}
+
+pub fn same_family(model: &str) -> bool {
+    let lower = model.to_ascii_lowercase();
+    AGENT_FAMILY.iter().any(|f| lower.contains(f))
+}
+
+fn parse_judge(value: &Value, unknown: &mut Vec<String>) -> Result<Option<Judge>, String> {
+    let judge = match value.get("judge") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(j) => j,
+    };
+    let Some(object) = judge.as_object() else {
+        return Err("judge must be an object".to_string());
+    };
+    unknown.extend(
+        object
+            .keys()
+            .filter(|k| !JUDGE_KEYS.contains(&k.as_str()))
+            .map(|k| format!("judge.{k}")),
+    );
+    let tool = text_of(judge, "tool")?
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| DEFAULT_JUDGE.to_string());
+    if !JUDGE_TOOLS.contains(&tool.as_str()) {
+        return Err(format!(
+            "judge.tool {tool} must be codex or agy: a model family other than the agent's"
+        ));
+    }
+    let model = text_of(judge, "model")?.filter(|m| !m.is_empty());
+    if model.as_deref().is_some_and(same_family) {
+        return Err("judge.model must come from a model family other than the agent's".to_string());
+    }
+    let effort = text_of(judge, "effort")?.filter(|e| !e.is_empty());
+    let prompt = text_of(judge, "prompt")?.filter(|p| !p.is_empty());
+    if prompt.as_ref().is_some_and(|p| p.len() > MAX_TASK) {
+        return Err(format!("judge.prompt is longer than {MAX_TASK} bytes"));
+    }
+    Ok(Some(Judge {
+        tool,
+        model,
+        effort,
+        prompt,
+    }))
+}
+
+pub fn judge_brief(eval: &EvalDef) -> String {
+    let mut brief = format!(
+        "Read the files in this folder. An agent was given the task below and its changes are here. \
+Do not change any file. Score how well the task is done from 0 to {MAX_SCORE}, \
+and end your reply with one line: Score: <number>.\n\nTask:\n{}\n",
+        eval.task
+    );
+    if let Some(criteria) = eval.judge.as_ref().and_then(|j| j.prompt.as_deref()) {
+        brief.push_str(&format!("\nScore it on this:\n{criteria}\n"));
+    }
+    brief
+}
+
+pub fn score_of(reply: &str) -> Option<f64> {
+    reply.lines().rev().find_map(|line| {
+        let lower = line
+            .trim()
+            .trim_start_matches(|c: char| !c.is_alphanumeric())
+            .to_ascii_lowercase();
+        let rest = lower.strip_prefix("score")?;
+        let rest = rest.trim_start_matches(|c: char| c == ':' || c == '*' || c.is_whitespace());
+        let number: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        let n: f64 = number.trim_end_matches('.').parse().ok()?;
+        (0.0..=MAX_SCORE).contains(&n).then_some(n)
+    })
+}
+
+pub fn judge_args(
+    judge: &Judge,
+    model: &str,
+    effort: &str,
+    folder: &Path,
+    prompt_file: &Path,
+    reason: &str,
+) -> Vec<String> {
+    let mut args = vec![judge.tool.clone()];
+    if !model.is_empty() {
+        args.extend(["--model".to_string(), model.to_string()]);
+    }
+    if !effort.is_empty() {
+        args.extend(["--effort".to_string(), effort.to_string()]);
+    }
+    args.extend([
+        "--json".to_string(),
+        "--folder".to_string(),
+        folder.display().to_string(),
+        "--reason".to_string(),
+        reason.to_string(),
+        "--prompt-file".to_string(),
+        prompt_file.display().to_string(),
+        "--timeout".to_string(),
+        TRIAL_SECS.to_string(),
+    ]);
+    args
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -295,7 +419,12 @@ pub fn no_symlink(base: &Path, rel: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub const RULE_FILES: &[&str] = &["CLAUDE.md", "CLAUDE.local.md"];
+pub const RULE_FILES: &[&str] = &[
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    ".claude/CLAUDE.md",
+    ".claude/rules",
+];
 
 pub fn ancestor_rules(folder: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = folder.ancestors().skip(1).map(Path::to_path_buf).collect();
@@ -462,6 +591,10 @@ pub struct Trial {
     pub measures: BTreeMap<String, i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judge_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -473,6 +606,8 @@ pub struct Tally {
     pub secs: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<f64>,
 }
 
 impl Tally {
@@ -488,12 +623,16 @@ impl Tally {
 pub fn tally(trials: &[Trial], arm: Arm) -> Tally {
     let mine: Vec<&Trial> = trials.iter().filter(|t| t.arm == Some(arm)).collect();
     let calls: Vec<u64> = mine.iter().filter_map(|t| t.tool_calls).collect();
+    let scores: Vec<f64> = mine.iter().filter_map(|t| t.score).collect();
+    let score = (!scores.is_empty())
+        .then(|| (scores.iter().sum::<f64>() / scores.len() as f64 * 10.0).round() / 10.0);
     Tally {
         trials: mine.len() as u32,
         pass: mine.iter().filter(|t| t.pass).count() as u32,
         tokens: mine.iter().filter_map(|t| t.tokens).sum(),
         secs: (mine.iter().map(|t| t.secs).sum::<f64>() * 10.0).round() / 10.0,
         tool_calls: (!calls.is_empty()).then(|| calls.iter().sum()),
+        score,
     }
 }
 
@@ -504,6 +643,7 @@ pub enum Verdict {
     Drop,
     Toolable,
     Unclear,
+    Harmful,
 }
 
 impl Verdict {
@@ -513,6 +653,7 @@ impl Verdict {
             Verdict::Drop => "drop",
             Verdict::Toolable => "toolable",
             Verdict::Unclear => "unclear",
+            Verdict::Harmful => "harmful",
         }
     }
 }
@@ -557,8 +698,8 @@ pub fn decide(trials: &[Trial], checked: bool) -> (Verdict, Option<String>) {
             (Verdict::Drop, None)
         };
     }
-    if delta < 0.0 {
-        return (Verdict::Drop, None);
+    if delta <= -KEEP_DELTA + f64::EPSILON {
+        return (Verdict::Harmful, None);
     }
     (Verdict::Unclear, None)
 }
@@ -611,6 +752,8 @@ pub struct EvalRun {
     pub eval_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judge_model: Option<String>,
     #[serde(default)]
     pub results: BTreeMap<String, Tally>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -644,6 +787,7 @@ impl EvalRun {
             model: String::new(),
             eval_hash: None,
             tool: None,
+            judge_model: None,
             results: BTreeMap::new(),
             verdict: None,
             fingerprint: None,
@@ -665,7 +809,11 @@ impl EvalRun {
         self.verdict = Some(verdict);
         self.fingerprint = print;
         self.cost = Cost {
-            tokens: self.trial_rows.iter().filter_map(|t| t.tokens).sum(),
+            tokens: self
+                .trial_rows
+                .iter()
+                .map(|t| t.tokens.unwrap_or(0) + t.judge_tokens.unwrap_or(0))
+                .sum(),
             runner_secs: (self.trial_rows.iter().map(|t| t.secs).sum::<f64>() * 10.0).round()
                 / 10.0,
         };
