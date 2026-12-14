@@ -37,6 +37,8 @@ type OnCall = Box<dyn Fn(usize) + Send + Sync>;
 #[derive(Default)]
 struct FakeBrain {
     seen: Mutex<Vec<Vec<String>>>,
+    judge_saw_subject: Mutex<Vec<bool>>,
+    judge_model: Mutex<Option<String>>,
     on_call: Mutex<Option<OnCall>>,
 }
 
@@ -51,11 +53,26 @@ impl crate::cluster_dispatch_delegate::DelegateRunner for FakeBrain {
             hook(n);
         }
         let out = if args.first().is_some_and(|a| a == "claude") {
-            r#"{"tool":"claude","ok":true,"seconds":12,"tokens":1000}"#
+            r#"{"tool":"claude","ok":true,"seconds":12,"tokens":1000}"#.to_string()
         } else {
-            r#"{"tool":"agy","ok":true,"seconds":3,"tokens":200,"reply":"Reads well.\nScore: 8"}"#
+            let folder = args
+                .iter()
+                .position(|a| a == "--folder")
+                .and_then(|i| args.get(i + 1))
+                .map(PathBuf::from);
+            self.judge_saw_subject
+                .lock()
+                .unwrap()
+                .push(folder.is_some_and(|f| f.join(SUBJECT).exists()));
+            let model = match self.judge_model.lock().unwrap().as_ref() {
+                Some(m) => format!(r#","model":"{m}""#),
+                None => String::new(),
+            };
+            format!(
+                r#"{{"tool":"agy","ok":true,"seconds":3,"tokens":200,"reply":"Reads well.\nScore: 8"{model}}}"#
+            )
         };
-        (0, out.to_string(), String::new())
+        (0, out, String::new())
     }
 }
 
@@ -750,20 +767,122 @@ fn a_judge_from_another_family_scores_each_trial_and_show_returns_the_run() {
         .is_err());
 }
 
-#[test]
-fn a_judge_picked_from_the_agent_family_runs_on_the_tool_default() {
-    let eval = notchling_engine::checks::evals::parse(
-        "p",
-        r#"{"task":"t","subject":"a.md","judge":{"tool":"agy"}}"#,
+fn judged(r: &Rig, judge: &str) -> Result<Value, notchling_local_api::ApiError> {
+    let eval = r.dir.join("project/.notchling/evals/prose");
+    std::fs::create_dir_all(&eval).unwrap();
+    std::fs::write(
+        eval.join("eval.json"),
+        format!(r#"{{"task":"Add a parser.","subject":"{SUBJECT}","judge":{judge}}}"#),
     )
     .unwrap();
-    let picks = vec![(
-        "agy".to_string(),
-        "claude-sonnet-5-5".to_string(),
-        "high".to_string(),
-    )];
-    let (judge, model, effort) = judge_pick(&eval, &picks).unwrap();
-    assert_eq!(judge.tool, "agy");
-    assert_eq!(model, "");
-    assert_eq!(effort, "high");
+    r.call(
+        Tier::App,
+        ops::CHECKS_EVALS_RUN,
+        json!({"path": r.project(), "eval": "prose"}),
+    )
+}
+
+#[test]
+fn a_judge_pick_never_keeps_a_model_or_effort_from_the_agent_family() {
+    let eval = |judge: &str| {
+        notchling_engine::checks::evals::parse(
+            "p",
+            &format!(r#"{{"task":"t","subject":"a.md","judge":{judge}}}"#),
+        )
+        .unwrap()
+    };
+    let pick = |t: &str, m: &str, e: &str| (t.to_string(), m.to_string(), e.to_string());
+    let claude = vec![pick("agy", "claude-sonnet-5-5", "high")];
+    assert!(judge_pick(&eval(r#"{"tool":"agy"}"#), &claude).is_err());
+    assert!(judge_pick(&eval(r#"{"tool":"agy"}"#), &[]).is_err());
+    assert!(judge_pick(
+        &eval(r#"{"tool":"codex"}"#),
+        &[pick("agy", "gemini-4-carbon", "high")]
+    )
+    .is_err());
+    let (_, model, effort) = judge_pick(
+        &eval(r#"{"tool":"agy"}"#),
+        &[pick("agy", "gemini-4-carbon", "high")],
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        (model.as_str(), effort.as_str()),
+        ("gemini-4-carbon", "high")
+    );
+    let (_, model, effort) = judge_pick(&eval(r#"{"tool":"agy","model":"gpt-6.2-sol"}"#), &claude)
+        .unwrap()
+        .unwrap();
+    assert_eq!((model.as_str(), effort.as_str()), ("gpt-6.2-sol", ""));
+    assert!(judge_pick(
+        &notchling_engine::checks::evals::parse(
+            "p",
+            r#"{"task":"t","subject":"a.md","grade":{"set":"fast"}}"#
+        )
+        .unwrap(),
+        &claude
+    )
+    .unwrap()
+    .is_none());
+}
+
+#[test]
+fn an_eval_whose_judge_has_no_other_family_model_is_refused_before_any_run() {
+    let r = rig("judge-none", true);
+    let err = judged(&r, r#"{"tool":"codex"}"#).unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    assert!(err
+        .message
+        .contains(&notchling_locale::settings::checks_evals_judge_none(
+            "codex"
+        )));
+    assert!(r.brain.seen.lock().unwrap().is_empty());
+    assert!(r.trees.added.lock().unwrap().is_empty());
+    let listed = r
+        .call(
+            Tier::Agent,
+            ops::CHECKS_EVALS_LIST,
+            json!({"path": r.project()}),
+        )
+        .unwrap();
+    assert!(listed["runs"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn the_judge_never_sees_the_subject_file() {
+    let r = rig("judge-blind", true);
+    judged(&r, r#"{"tool":"agy"}"#).unwrap();
+    r.wait();
+    let saw = r.brain.judge_saw_subject.lock().unwrap().clone();
+    assert_eq!(saw.len(), 10);
+    assert!(saw.iter().all(|s| !s));
+}
+
+#[test]
+fn a_score_from_a_judge_in_the_agent_family_is_dropped() {
+    let r = rig("judge-family", true);
+    *r.brain.judge_model.lock().unwrap() = Some("claude-sonnet-5-5".to_string());
+    let started = judged(&r, r#"{"tool":"agy"}"#).unwrap();
+    let run = started["run"]["run"].as_str().unwrap().to_string();
+    r.wait();
+    let shown = r
+        .call(Tier::Agent, ops::CHECKS_EVALS_SHOW, json!({"run": run}))
+        .unwrap();
+    assert!(shown["run"]["results"]["with"]["score"].is_null());
+    assert!(shown["run"]["results"]["without"]["score"].is_null());
+}
+
+#[test]
+fn a_judge_brief_that_cannot_be_written_fails_the_start() {
+    let r = rig("judge-file", true);
+    let id = notchling_engine::checks::evals::run_id("prose", T0);
+    let blocker = r
+        .dir
+        .join("data")
+        .join(crate::checks_evals::BRIEFS)
+        .join(format!("{id}-judge.md"));
+    std::fs::create_dir_all(&blocker).unwrap();
+    let err = judged(&r, r#"{"tool":"agy"}"#).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Internal);
+    assert!(r.brain.seen.lock().unwrap().is_empty());
 }

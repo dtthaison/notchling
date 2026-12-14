@@ -109,6 +109,9 @@ fn run_line(run: &Value) -> String {
     if let Some(tokens) = run["cost"]["tokens"].as_u64().filter(|n| *n > 0) {
         line.push_str(&format!("  {}", t::settings::checks_evals_tokens(tokens)));
     }
+    if run["checked"] == Value::Bool(false) && run["judged"] == Value::Bool(true) {
+        line.push_str(&format!("  {}", t::settings::checks_evals_judged()));
+    }
     if let Some(fp) = run["fingerprint"].as_str() {
         line.push_str(&format!("  {fp}"));
     }
@@ -254,6 +257,18 @@ mod tests {
             "without", "5", "5", 800u64, "10"
         )));
         assert!(text.contains(&t::settings::checks_evals_score("4.5")));
+    }
+
+    #[test]
+    fn a_judge_only_run_says_judged_not_checked() {
+        let run = json!({"eval": "x", "run": "ev_1", "state": "done", "verdict": "unclear",
+            "checked": false, "judged": true,
+            "results": {"with": {"pass": 0, "trials": 5}, "without": {"pass": 0, "trials": 5}}});
+        let text = text_for(&json!({"run": run}));
+        assert!(text.contains(t::settings::checks_evals_judged()));
+        let checked = json!({"eval": "x", "run": "ev_1", "state": "done", "verdict": "keep",
+            "checked": true, "judged": true, "results": {}});
+        assert!(!text_for(&json!({"run": checked})).contains(t::settings::checks_evals_judged()));
     }
 
     #[test]

@@ -209,21 +209,25 @@ struct JudgeRun {
 
 pub const JUDGE_ROLE: &str = "review";
 
-fn judge_pick(eval: &EvalDef, picks: &[Pick]) -> Option<(Judge, String, String)> {
-    let judge = eval.judge.clone()?;
+pub(crate) fn judge_pick(
+    eval: &EvalDef,
+    picks: &[Pick],
+) -> Result<Option<(Judge, String, String)>, String> {
+    let Some(judge) = eval.judge.clone() else {
+        return Ok(None);
+    };
     let pick = pick_of(picks, Some(&judge.tool)).ok();
-    let model = judge
-        .model
-        .clone()
-        .or_else(|| pick.as_ref().map(|p| p.1.clone()))
-        .filter(|m| !same_family(m))
-        .unwrap_or_default();
-    let effort = judge
-        .effort
-        .clone()
-        .or_else(|| pick.map(|p| p.2))
-        .unwrap_or_default();
-    Some((judge, model, effort))
+    if let Some(model) = judge.model.clone() {
+        let effort = judge.effort.clone().unwrap_or_default();
+        return Ok(Some((judge, model, effort)));
+    }
+    match pick {
+        Some((_, model, effort)) if !model.is_empty() && !same_family(&model) => {
+            let effort = judge.effort.clone().unwrap_or(effort);
+            Ok(Some((judge, model, effort)))
+        }
+        _ => Err(t::settings::checks_evals_judge_none(&judge.tool)),
+    }
 }
 
 fn judge_file(data_dir: &Path, run: &EvalRun, eval: &EvalDef) -> Result<PathBuf, String> {
@@ -239,6 +243,9 @@ impl Job {
         let Some(j) = &self.judge else {
             return;
         };
+        if prepare(folder, Arm::Without, &self.eval.subject, &self.body).is_err() {
+            return;
+        }
         let args = judge_args(
             &j.judge,
             &j.model,
@@ -252,7 +259,8 @@ impl Job {
             return;
         };
         trial.judge_tokens = answer.tokens;
-        if code == 0 && answer.ok {
+        let own_family = answer.model.as_deref().is_some_and(same_family);
+        if code == 0 && answer.ok && !own_family {
             trial.score = score_of(&answer.reply);
         }
     }
@@ -417,6 +425,7 @@ impl ChecksOps {
         let pick = self
             .eval_pick()
             .map_err(|e| ApiError::new(ErrorCode::Unavailable, e))?;
+        self.eval_judge(&eval)?;
         let now = (self.clock)();
         let mut run = EvalRun::new(&project, &eval, &run_id(&eval.id, now), trials, now);
         run.tool = Some(pick.0.clone());
@@ -448,6 +457,16 @@ impl ChecksOps {
         }
         let kept = store.get(&run.run).unwrap_or(run);
         Ok(json!({"run": kept}))
+    }
+
+    fn eval_judge(&self, eval: &EvalDef) -> Result<Option<(Judge, String, String)>, ApiError> {
+        let picks = self
+            .mistakes
+            .launcher
+            .as_ref()
+            .and_then(|l| l.picker.get().map(|p| p.picks(JUDGE_ROLE)))
+            .unwrap_or_default();
+        judge_pick(eval, &picks).map_err(ApiError::bad_request)
     }
 
     pub(crate) fn start_eval(&self, run_id: &str) -> Result<(), ApiError> {
@@ -509,6 +528,13 @@ impl ChecksOps {
             .upgrade()
             .ok_or_else(|| ApiError::internal("the daemon is stopping"))?;
         let grader = self.grader();
+        let judge_parts = match self.eval_judge(&eval)? {
+            Some(pick) => {
+                let brief = judge_file(&data_dir, &run, &eval).map_err(ApiError::internal)?;
+                Some((pick, brief))
+            }
+            None => None,
+        };
         store
             .update(run_id, |r| {
                 if !startable(r.state) {
@@ -525,33 +551,19 @@ impl ChecksOps {
             .clone();
         let run_name = run.run.clone();
         let effort = launcher.pick(Some(TOOL)).map(|p| p.2).unwrap_or_default();
-        let judge_picks = launcher
-            .picker
-            .get()
-            .map(|p| p.picks(JUDGE_ROLE))
-            .unwrap_or_default();
-        let judge = match judge_pick(&eval, &judge_picks)
-            .and_then(|pick| Some((pick, judge_file(&data_dir, &run, &eval).ok()?)))
-        {
-            Some(((judge, model, effort), brief)) => {
-                let shown = if model.is_empty() {
-                    judge.tool.clone()
-                } else {
-                    format!("{} {model}", judge.tool)
-                };
-                let _ = store.update(run_id, |r| {
-                    r.judge_model = Some(shown.clone());
-                    Ok(())
-                });
-                Some(JudgeRun {
-                    judge,
-                    model,
-                    effort,
-                    brief,
-                })
+        let judge = judge_parts.map(|((judge, model, effort), brief)| {
+            let shown = format!("{} {model}", judge.tool);
+            let _ = store.update(run_id, |r| {
+                r.judge_model = Some(shown.clone());
+                Ok(())
+            });
+            JudgeRun {
+                judge,
+                model,
+                effort,
+                brief,
             }
-            None => None,
-        };
+        });
         let job = Job {
             judge,
             eval,

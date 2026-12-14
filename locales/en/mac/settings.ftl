@@ -1718,6 +1718,9 @@ settings-checks-evals-score = judge score { $score }/10
 # Shown on an eval graded only by a judge model.
 settings-checks-evals-judged = Judged, not checked
 
+# An eval that wasn't started because its judge has no model from another family than the agent. $tool is the judge's tool, codex or agy.
+settings-checks-evals-judge-none = The judge needs a model from another family than the agent. Set judge.model, or pick a { $tool } model for Review in Delegation.
+
 # The state of an eval run without a verdict yet.
 settings-checks-evals-asked = Waiting for Run It
 settings-checks-evals-running = Running
