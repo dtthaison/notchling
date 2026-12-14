@@ -22,6 +22,7 @@ fn about_to_move(tag: &str, ps: &str) -> (Rig, &'static str) {
             "/opt/homebrew/bin/codex app-server --managed-daemon\n",
         )
         .binary("codex", std::path::Path::new("/opt/homebrew/bin/codex"));
+    procs.set_start(40, 111);
     let rig = Rig::new(tag, procs, FakeApps::new().running(APP_BUNDLE_ID));
     let id = "other:ws";
     let login = big_login_for("other", "ws", "rt-old", 4000);
@@ -83,7 +84,6 @@ fn a_move_that_cannot_be_recorded_is_refused_or_retried_and_an_unreadable_histor
 fn the_server_the_switch_restarted_does_not_keep_the_seat_closed() {
     let old = "  40 10:00 /opt/homebrew/bin/codex app-server --managed-daemon\n";
     let (rig, id) = about_to_move("delegate-restarted", old);
-    rig.procs.set_start(40, 111);
     rig.store.switch_to("user-1:ws-1").unwrap();
     assert!(rig.store.prepare_delegate(id, "second").is_none());
     rig.procs.set_answer(
@@ -170,7 +170,6 @@ fn a_seat_whose_lock_is_held_is_left_alone_and_other_seats_children_close_none()
 
     let old = "  40 10:00 /usr/local/bin/codex exec x\n";
     let (rig, id) = about_to_move("delegate-other-seat", old);
-    rig.procs.set_start(40, 111);
     rig.store.switch_to("user-1:ws-1").unwrap();
     let other = super::store::delegate::home(&rig.root.join("state"), "third").unwrap();
     assert!(note_child(&other, 40, 999));
@@ -249,4 +248,108 @@ fn a_codex_started_while_the_switch_waited_for_the_login_file_keeps_the_seat_clo
         .procs
         .set_answer(PS, "  71 00:10 /usr/local/bin/codex exec z\n");
     again.store.prepare_delegate(id, "third").unwrap();
+}
+
+#[test]
+fn missing_or_out_of_band_move_history_keeps_every_possibly_visited_seat_closed() {
+    let old = "  40 05:00 /usr/local/bin/codex exec x\n";
+    let fresh = Rig::new(
+        "delegate-missing-history",
+        FakeProcs::new().answer(PS, old),
+        FakeApps::new(),
+    );
+    let active = big_login_for("user-1", "ws-1", "rt-a", 4000);
+    let second = big_login_for("other", "ws", "rt-b", 4000);
+    let third = big_login_for("third", "ws", "rt-c", 4000);
+    save_split(&fresh, "user-1:ws-1", &active);
+    save_split(&fresh, "other:ws", &second);
+    save_split(&fresh, "third:ws", &third);
+    fresh.live(&third);
+    assert!(!fresh.root.join("state/codex-left.json").exists());
+    assert!(fresh.store.prepare_delegate("other:ws", "second").is_none());
+    fresh.store.sync(true);
+    assert!(fresh.store.prepare_delegate("other:ws", "second").is_none());
+    fresh.procs.set_answer(PS, "  50 00:01 /bin/zsh\n");
+    fresh.store.switch_to("user-1:ws-1").unwrap();
+    fresh.store.prepare_delegate("third:ws", "third").unwrap();
+    fresh.store.finish_delegate("third:ws", "third").unwrap();
+
+    fresh.live(&second);
+    let mid = "  88 01:00 /usr/local/bin/codex exec mid\n";
+    let restarted = Rig::at(
+        fresh.root.clone(),
+        fresh.keychain.clone(),
+        FakeProcs::new().answer(PS, mid),
+        FakeApps::new(),
+    );
+    assert!(
+        restarted
+            .store
+            .prepare_delegate("third:ws", "third")
+            .is_none(),
+        "an uncaptured out-of-band move may have visited third:ws"
+    );
+    restarted.store.sync(true);
+    assert!(
+        restarted
+            .store
+            .prepare_delegate("third:ws", "third")
+            .is_none(),
+        "sync keeps third:ws closed while pid 88 from the gap still runs"
+    );
+    restarted
+        .procs
+        .set_answer(PS, "  99 00:01 /usr/local/bin/codex exec after\n");
+    restarted
+        .store
+        .prepare_delegate("third:ws", "third")
+        .unwrap();
+}
+
+#[test]
+fn wrapper_and_desktop_codex_processes_keep_a_left_seat_closed() {
+    for (i, (ps, open)) in [
+        (
+            "  41 05:00 node /Users/me/.nvm/versions/node/v22.0.0/bin/codex exec x\n",
+            false,
+        ),
+        (
+            "  42 05:00 /opt/homebrew/bin/node --no-warnings /opt/homebrew/lib/node_modules/@openai/codex/bin/cli.js\n",
+            false,
+        ),
+        ("  43 05:00 /bin/sh /usr/local/bin/codex exec x\n", false),
+        (
+            "  44 05:00 /usr/bin/env node /Users/me/.local/bin/codex.js\n",
+            false,
+        ),
+        (
+            "  45 05:00 /usr/local/bin/codex-aarch64-apple-darwin exec x\n",
+            false,
+        ),
+        (
+            "  46 05:00 /Applications/Codex.app/Contents/MacOS/Codex\n",
+            false,
+        ),
+        ("  47 05:00 node /Users/me/myapp/server.js codex\n", true),
+        ("  48 05:00 vim codex\n", true),
+        ("  49 05:00 /bin/zsh\n", true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let rig = Rig::new(
+            &format!("delegate-codex-cmd-{i}"),
+            FakeProcs::new().answer(PS, ps),
+            FakeApps::new(),
+        );
+        let id = "other:ws";
+        let login = big_login_for("other", "ws", "rt-old", 4000);
+        save_split(&rig, id, &login);
+        rig.live(&login);
+        rig.store.sync(true);
+        rig.live(&big_login_for("user-1", "ws-1", "rt-a", 4000));
+        rig.store.sync(true);
+        let got = rig.store.prepare_delegate(id, "second").is_some();
+        assert_eq!(got, open, "{ps}");
+    }
 }

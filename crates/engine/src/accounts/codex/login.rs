@@ -169,12 +169,10 @@ pub fn running_work(ps: &str, app: bool) -> RunningWork {
         ..RunningWork::default()
     };
     for line in ps.lines() {
-        let command = line
-            .split(' ')
-            .find(|s| !s.is_empty())
-            .and_then(|s| s.rsplit('/').next())
-            .unwrap_or("");
-        if command != "codex" {
+        let trimmed = line.trim();
+        if trimmed.to_ascii_lowercase().contains("codex.app/contents/")
+            || !super::store::delegate::is_codex_command(trimmed)
+        {
             continue;
         }
         if line.contains("app-server") {

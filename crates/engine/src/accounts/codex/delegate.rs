@@ -70,13 +70,88 @@ impl Proc {
     }
 }
 
+fn is_codex_script(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let base = lower.rsplit('/').next().unwrap_or(&lower);
+    base.starts_with("codex")
+        || lower
+            .split('/')
+            .any(|part| part == "codex" || part == "codex.app")
+}
+
+pub(crate) fn is_codex_command(command: &str) -> bool {
+    if command.to_ascii_lowercase().contains("codex.app/contents/") {
+        return true;
+    }
+    let mut words = command.split_whitespace();
+    let Some(mut prog) = words.next() else {
+        return false;
+    };
+    if prog
+        .rsplit('/')
+        .next()
+        .unwrap_or(prog)
+        .eq_ignore_ascii_case("env")
+    {
+        prog = loop {
+            let Some(next) = words.next() else {
+                return false;
+            };
+            if next == "-u" {
+                let _ = words.next();
+                continue;
+            }
+            if next.starts_with('-') || next.contains('=') {
+                continue;
+            }
+            break next;
+        };
+    }
+    let base = prog.rsplit('/').next().unwrap_or(prog).to_ascii_lowercase();
+    if base.starts_with("codex") {
+        return true;
+    }
+    if !matches!(
+        base.as_str(),
+        "node" | "nodejs" | "bun" | "deno" | "sh" | "bash" | "zsh" | "dash"
+    ) {
+        return false;
+    }
+    while let Some(word) = words.next() {
+        if matches!(word, "-r" | "--require" | "--import" | "--loader") {
+            let _ = words.next();
+            continue;
+        }
+        if matches!(word, "-c" | "-e" | "--eval") {
+            return words
+                .next()
+                .map(|s| s.trim_start_matches(['"', '\'']))
+                .is_some_and(is_codex_script);
+        }
+        if word.starts_with('-') {
+            continue;
+        }
+        return is_codex_script(word);
+    }
+    false
+}
+
+fn split_ps_line(line: &str) -> Option<(u32, f64, &str)> {
+    let line = line.trim_start();
+    let end_pid = line.find(char::is_whitespace)?;
+    let pid = line[..end_pid].parse().ok()?;
+    let rest = line[end_pid..].trim_start();
+    let end_age = rest.find(char::is_whitespace)?;
+    let age = seconds(&rest[..end_age])?;
+    let command = rest[end_age..].trim_start();
+    (!command.is_empty()).then_some((pid, age, command))
+}
+
 fn procs(ps: &str, before: f64) -> Vec<Proc> {
     ps.lines()
         .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            let pid = words.next()?.parse().ok()?;
-            let age = seconds(words.next()?)?;
-            let codex = words.next()?.rsplit('/').next() == Some("codex");
+            let (pid, age, command) = split_ps_line(line)?;
+            let codex = is_codex_command(command);
             Some(Proc {
                 pid,
                 from: before - age - 1.0,
@@ -370,28 +445,39 @@ impl CodexStore {
 
     fn prepare_locked(&self, id: &str, dir: &Path, nonce: &str) -> Option<()> {
         let shared = &self.paths.home;
-        if lock(&self.inner).active.as_deref() == Some(id)
-            || login::identity(&fs::read(auth_path(shared)).ok()?)?.id == id
-        {
-            return None;
-        }
+        let current = login::identity(&fs::read(auth_path(shared)).ok()?)?.id;
+        let checks = {
+            let inner = lock(&self.inner);
+            if inner.active.as_deref() == Some(id) || current == id {
+                return None;
+            }
+            let mut checks: Vec<super::Left> = Vec::new();
+            if let Some(left) = inner.left_at.get(id) {
+                checks.push(left.clone());
+            }
+            if let Some(at) = inner.unknown_before {
+                checks.push(super::Left {
+                    at,
+                    procs: inner.unknown_procs.clone(),
+                    pending: false,
+                });
+            }
+            if inner.held.as_deref() != Some(current.as_str()) {
+                checks.push(super::Left {
+                    at: self.now(),
+                    procs: None,
+                    pending: false,
+                });
+            }
+            checks
+        };
         if dir.canonicalize().ok()? == shared.canonicalize().ok()? {
             return None;
         }
         if self.seat_used(dir) {
             return None;
         }
-        let left = {
-            let inner = lock(&self.inner);
-            inner.left_at.get(id).cloned().or_else(|| {
-                inner.unknown_before.map(|at| super::Left {
-                    at,
-                    procs: None,
-                    pending: false,
-                })
-            })
-        };
-        if let Some(left) = left {
+        if !checks.is_empty() {
             let procs = self.procs_now()?;
             let private: Vec<(u32, u64)> = self
                 .seat_dirs()
@@ -400,12 +486,14 @@ impl CodexStore {
                 .collect();
             if procs.iter().any(|p| {
                 p.codex
-                    && (left.pending || p.from < left.at + STARTED_MARGIN)
                     && !private.iter().any(|(pid, start)| p.is_child(*pid, *start))
-                    && left
-                        .procs
-                        .as_ref()
-                        .is_none_or(|old| old.iter().any(|o| p.is_noted(o)))
+                    && checks.iter().any(|left| {
+                        (left.pending || p.from < left.at + STARTED_MARGIN)
+                            && left
+                                .procs
+                                .as_ref()
+                                .is_none_or(|old| old.iter().any(|o| p.is_noted(o)))
+                    })
             }) {
                 return None;
             }

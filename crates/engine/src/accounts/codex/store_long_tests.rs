@@ -13,7 +13,7 @@ use std::sync::Arc;
 fn rig(tag: &str) -> Rig {
     Rig::new(
         tag,
-        FakeProcs::new(),
+        FakeProcs::new().answer(PS, ""),
         FakeApps::new().running(APP_BUNDLE_ID),
     )
 }

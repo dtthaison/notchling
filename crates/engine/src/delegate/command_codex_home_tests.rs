@@ -113,12 +113,23 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
         let keychain =
             Arc::new(FakeKeychain::new().with(SERVICE, "other:ws", &STANDARD.encode(&saved)));
         fs::write(rig.folder.join("expected"), saved).unwrap();
+        fs::create_dir_all(rig.root.join("quota")).unwrap();
+        fs::write(
+            rig.root.join("quota/codex-left.json"),
+            br#"{"held":"user-1:ws-1"}"#,
+        )
+        .unwrap();
         let store = CodexStore::new(
             CodexDeps {
                 keychain: keychain.clone(),
                 http: Arc::new(FakeHttp::new()),
                 procs: Arc::new(
-                    FakeProcs::new().answer("/bin/ps -axo command=", "/bin/codex exec other"),
+                    FakeProcs::new()
+                        .answer("/bin/ps -axo command=", "/bin/codex exec other")
+                        .answer(
+                            "/bin/ps -axo pid=,etime=,command=",
+                            "  55 00:01 /bin/codex exec other\n",
+                        ),
                 ),
                 apps: Arc::new(FakeApps::new()),
                 clock: Arc::new(|| NOW as f64),
