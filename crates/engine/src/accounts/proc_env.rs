@@ -429,7 +429,7 @@ mod tests {
     #[test]
     fn other_systems_say_they_cannot_read_an_environment() {
         use crate::accounts::procs::{Procs, SystemProcs};
-        assert!(!READS_ENVIRONMENT);
+        const { assert!(!READS_ENVIRONMENT) };
         assert_eq!(Reader::new().read(std::process::id(), "PATH"), Seen::Unread);
         let procs = SystemProcs {
             home: std::env::temp_dir(),
@@ -449,7 +449,7 @@ mod tests {
         let pid = child.id();
         let _ = child.wait();
         let mut reader = Reader::new();
-        assert!(READS_ENVIRONMENT);
+        const { assert!(READS_ENVIRONMENT) };
         assert_eq!(reader.read(pid, "PATH"), Seen::Gone);
     }
 
