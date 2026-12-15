@@ -378,12 +378,30 @@ impl NodeChecks {
         )
     }
 
+    pub(crate) fn free_stopped_holds(&self) -> usize {
+        let held = self.store.held_jobs((self.now)()).unwrap_or_default();
+        held.iter()
+            .filter(|(node, job)| {
+                self.fleet
+                    .call(node, NODE_CHECK_STATUS, json!({"job": job}))
+                    .is_ok_and(|reply| {
+                        matches!(
+                            reply["state"].as_str(),
+                            Some("stopped" | "done" | "failed" | "timeout")
+                        )
+                    })
+            })
+            .filter(|(node, job)| self.store.free_hold(node, job).unwrap_or(false))
+            .count()
+    }
+
     fn reserve(
         &self,
         key: CheckKey<'_>,
         job: &str,
         only: Option<&str>,
     ) -> Result<Option<String>, BuildFailure> {
+        self.free_stopped_holds();
         let marks = self
             .store
             .marks(key.organization)

@@ -605,6 +605,27 @@ fn an_agents_check_never_reads_the_key() {
 }
 
 #[test]
+fn a_live_check_resumes_the_organizations_signed_out_poll() {
+    let r = rig("gh-check-resume");
+    linked(&r);
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = asked.clone();
+    r.ops.bind_resume(Arc::new(move |org: &str| {
+        seen.lock().unwrap().push(org.to_string());
+        2
+    }));
+    let agent = r
+        .ops
+        .call(&caller(Tier::Agent), ops::GITHUB_APP_CHECK, &json!({}))
+        .unwrap();
+    assert_eq!(agent["resumed"], 0);
+    assert!(asked.lock().unwrap().is_empty());
+    let live = r.call(ops::GITHUB_APP_CHECK, json!({})).unwrap();
+    assert_eq!(live["resumed"], 2);
+    assert_eq!(*asked.lock().unwrap(), [PERSONAL_ID]);
+}
+
+#[test]
 fn the_pasted_address_never_comes_back() {
     let r = rig("gh-paste-private");
     let code = "pastedcode9f8e7d";

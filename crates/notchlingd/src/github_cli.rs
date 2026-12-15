@@ -4,9 +4,9 @@ use crate::jobs_cli::{consent_of, scan, through_card, Scanned};
 use notchling_local_api::ops;
 use serde_json::json;
 
-pub const USAGE: &str = "Usage: notchling github app [--org <organization>]\n       notchling github app check [--org <organization>]\n       notchling github permissions [--org <organization>]\n       notchling github app request create|link|forget [--org <organization>] [--features <list>] [--vault-key keep|remove] [--reason <text>]\n       Create Bot, Use Existing Bot and Forget Bot run in the app: Accounts \u{203a} GitHub; a request asks the user on an Inbox card; every command takes [--json]";
+pub const USAGE: &str = "Usage: notchling github app [--org <organization>]\n       notchling github app check [--org <organization>]\n       notchling github permissions [--org <organization>]\n       notchling github poll [--project <project>]\n       notchling github app request create|link|forget [--org <organization>] [--features <list>] [--vault-key keep|remove] [--reason <text>]\n       Create Bot, Use Existing Bot and Forget Bot run in the app: Accounts \u{203a} GitHub; a request asks the user on an Inbox card; every command takes [--json]";
 
-pub const OWN: [&str; 3] = ["--org", "--features", "--vault-key"];
+pub const OWN: [&str; 4] = ["--org", "--features", "--project", "--vault-key"];
 
 const DONE: &str = "Done: the user finished the GitHub bot request.";
 
@@ -20,6 +20,13 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
         ["app"] => Ok(Plan::Call(ops::GITHUB_APP_GET, args)),
         ["app", "check"] => Ok(Plan::Call(ops::GITHUB_APP_CHECK, args)),
         ["permissions"] => Ok(Plan::Call(ops::GITHUB_PERMISSIONS, args)),
+        ["poll"] => {
+            let mut args = json!({});
+            if let Some(project) = scanned.one("project") {
+                args["project"] = json!(project);
+            }
+            Ok(Plan::Call(ops::GITHUB_POLL_NOW, args))
+        }
         ["app", "request", action @ ("create" | "link" | "forget")] => {
             if let Some(list) = scanned.one("features").filter(|_| *action == "create") {
                 args["features"] = json!(list);
