@@ -443,6 +443,11 @@ impl AccountAsks {
     ) -> Result<Plan, ApiError> {
         let acct = self.found(seen, id)?;
         let before = self.active_of(seen, &acct);
+        let lane = seen
+            .lanes
+            .iter()
+            .find(|l| acct.kind == Kind::Claude && l.account_id == acct.raw);
+        let heir = lane.and_then(|_| self.lane_heir_of(seen, &acct, mine));
         let mut owned = vec![Owned::Account(acct.kind, acct.raw.clone())];
         if let Some(b) = &before {
             owned.push(Owned::Account(b.kind, b.raw.clone()));
@@ -450,15 +455,18 @@ impl AccountAsks {
         if acct.kind == Kind::Claude {
             owned.extend(self.main_folders(seen));
         }
+        if let Some(lane) = lane {
+            owned.extend(self.lane_folders(seen, lane));
+        }
         self.owners(&owned, mine)?;
         self.gate(false)?;
         if before.as_ref().is_some_and(|b| b.raw == acct.raw) {
             return Err(bad_why("That account is already in use.", "already_set"));
         }
         if acct.kind == Kind::Claude {
-            if seen.lanes.iter().any(|l| l.account_id == acct.raw) {
+            if lane.is_some() && heir.is_none() {
                 return Err(bad_why(
-                    "That account is in a lane. Close the lane first.",
+                    "That account is in a lane, and no other signed-in account is free to take its place. Add an account or close the lane first.",
                     "in_lane",
                 ));
             }
@@ -479,8 +487,17 @@ impl AccountAsks {
         let mut change = base(acct.tool);
         change["account"] = json!(acct.id);
         change["before"] = json!(before.as_ref().map(|b| b.id.clone()));
-        change["apply"] = if acct.kind == Kind::Claude {
-            json!({"op": ops::ACCOUNTS_SWITCH, "args": {"id": acct.id}})
+        let lane_move = lane.zip(heir.as_ref()).map(|(lane, heir)| {
+            json!({"lane": self.book.lane_id(&lane.name),
+                "from": acct.id, "to": heir.id})
+        });
+        change["laneMove"] = json!(lane_move);
+        change["apply"] = if let Some(heir) = &heir {
+            json!({"op": ops::ACCOUNTS_SWITCH, "args": {"id": acct.id, "laneTo": heir.id,
+                "lane": lane.and_then(|l| self.book.lane_id(&l.name)),
+                "before": before.as_ref().map(|b| b.id.clone())}})
+        } else if acct.kind == Kind::Claude {
+            json!({"op": ops::ACCOUNTS_SWITCH, "args": {"id": acct.id, "plain": true}})
         } else {
             json!({"op": ops::PROVIDERS_SWITCH,
                 "args": {"provider": acct.provider, "id": acct.id, "confirm": true}})
@@ -504,6 +521,17 @@ impl AccountAsks {
             Kind::Codex => facts.push(fact("consent-account-switch-codex", json!({}))),
             Kind::Antigravity => facts.push(fact("consent-account-switch-antigravity", json!({}))),
             _ => {}
+        }
+        if let (Some(lane), Some(heir)) = (lane, &heir) {
+            facts.push(fact("consent-lane-name", json!({"lane": lane.name})));
+            facts.push(fact(
+                "consent-lane-switch",
+                json!({"before": shown, "account": masked(&heir.email, &heir.id)}),
+            ));
+            facts.push(fact(
+                "consent-lane-sessions",
+                json!({"count": seen.in_lane(lane).count()}),
+            ));
         }
         Ok(Plan {
             target: format!("switch:{}", acct.id),
@@ -640,12 +668,19 @@ impl AccountAsks {
         let seen = self.seen();
         let op = change["apply"]["op"].as_str()?;
         let mut out = change["apply"]["args"].clone();
-        for key in ["id", "account", "target"] {
+        for key in ["id", "account", "target", "laneTo"] {
             if key == "id" && op == ops::SESSION_MOVE {
                 continue;
             }
             if let Some(id) = out.get(key).and_then(Value::as_str).map(str::to_string) {
                 out[key] = json!(self.find(&seen, &id)?.raw);
+            }
+        }
+        if op == ops::ACCOUNTS_SWITCH && out.get("laneTo").is_some() {
+            let lane = out["lane"].as_str()?.to_string();
+            out["lane"] = json!(self.lane_by(&seen, &lane)?.name);
+            if let Some(before) = out["before"].as_str().map(str::to_string) {
+                out["before"] = json!(self.find(&seen, &before)?.raw);
             }
         }
         if op == ops::LANES_REMOVE || op == ops::LANES_SWITCH {
@@ -811,7 +846,12 @@ impl AccountAsks {
         let action = change["action"].as_str().unwrap_or_default();
         let mut out = json!({"action": action, "done": true});
         match action {
-            "switch" => out["account"] = change["account"].clone(),
+            "switch" => {
+                out["account"] = change["account"].clone();
+                if !change["laneMove"].is_null() && !reply["laneMoved"].is_null() {
+                    out["laneMove"] = change["laneMove"].clone();
+                }
+            }
             "refresh" => {
                 out["account"] = change["account"].clone();
                 if !reply["trace"].is_null() {

@@ -6,7 +6,7 @@ use crate::layout::Layout;
 use crate::op_group::OpGroup;
 use crate::switches::{SwitchFlag, ACCOUNTS_OFF};
 use notchling_engine::accounts::claude::{
-    account_value, AccountError, ClaudeAccounts, ClaudeEnv, Snapshot,
+    account_value, AccountError, ClaudeAccounts, ClaudeEnv, LaneSwap, Snapshot, SwitchWhy,
 };
 use notchling_engine::accounts::http::{
     HttpClient, HttpRequest, HttpResponse, LiveHttp, NoNetwork,
@@ -359,9 +359,34 @@ impl OpGroup for AccountsOps {
         match op {
             ops::ACCOUNTS_SWITCH => {
                 let id = text_arg(args, "id")?.to_string();
+                let swap = match args.get("laneTo").and_then(Value::as_str) {
+                    Some(to) => Some(LaneSwap {
+                        to: to.to_string(),
+                        lane: text_arg(args, "lane")?.to_string(),
+                        before: args
+                            .get("before")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                    }),
+                    None => None,
+                };
+                let plain = args.get("plain").and_then(Value::as_bool) == Some(true);
                 self.slow(ops::ACCOUNTS_SWITCH, move |ctx| {
-                    let snap = ctx.store.switch_to(&id).map_err(failed)?;
-                    ctx.done(ctx.snapshot_json(&snap))
+                    if plain {
+                        let snap = ctx.store.switch_to(&id).map_err(failed)?;
+                        return ctx.done(ctx.snapshot_json(&snap));
+                    }
+                    let done = ctx
+                        .store
+                        .switch_swapping(&id, swap.as_ref(), &SwitchWhy::USER)
+                        .map_err(failed)?;
+                    let mut reply = ctx.snapshot_json(&done.snapshot);
+                    if let Some(moved) = done.lane_move {
+                        reply["laneMoved"] = json!({"lane": moved.lane,
+                            "from": moved.from, "to": moved.to});
+                        reply["lanes"] = ctx.lanes_json()["lanes"].clone();
+                    }
+                    ctx.done(reply)
                 })
             }
             ops::ACCOUNTS_REMOVE => {
