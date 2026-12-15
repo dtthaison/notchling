@@ -1,4 +1,5 @@
 use super::*;
+use crate::control::run::is_daemon_auth;
 use crate::sessions::testutil::TempDir;
 use std::sync::Mutex;
 
@@ -160,7 +161,7 @@ fn ending_waits_until_the_supervisor_is_gone() {
     let paused = std::cell::Cell::new(0);
     let started = || {
         polls.set(polls.get() + 1);
-        (polls.get() <= 4).then(|| "Mon  Dec 14 20:13:31 2026".to_string())
+        (polls.get() <= 4).then(|| "Mon Dec 14 20:13:31 2026".to_string())
     };
     let term = || {
         termed.set(termed.get() + 1);

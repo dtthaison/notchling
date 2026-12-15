@@ -113,7 +113,12 @@ fn restart_service_stops_only_the_daemon_of_that_lane() {
     );
     assert_eq!(
         commands[0].env.get("CLAUDE_CONFIG_DIR"),
-        Some(&Some(r.lane.to_string_lossy().into_owned()))
+        Some(&Some(
+            std::fs::canonicalize(&r.lane)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        ))
     );
     assert!(r.supervisors.0.lock().unwrap().is_empty());
     assert!(r.lane.join("daemon").is_dir());
