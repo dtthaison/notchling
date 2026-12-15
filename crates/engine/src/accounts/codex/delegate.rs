@@ -1,5 +1,6 @@
 use super::{auth_path, lock, login, CodexStore};
 use crate::accounts::chunked::{rotate_codex, Checked};
+use crate::accounts::proc_env::{could_be_codex, names_codex_path, runs_codex_package, Holder};
 use crate::delegate::options::Tool;
 use crate::delegate::quota_switch::try_gate;
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -68,6 +69,15 @@ impl Proc {
     fn is_child(&self, pid: u32, start: u64) -> bool {
         self.pid == pid && self.start == Some(start)
     }
+
+    fn still_on(&self, left: &super::Left) -> bool {
+        self.codex
+            && (left.pending || self.from < left.at + STARTED_MARGIN)
+            && left
+                .procs
+                .as_ref()
+                .is_none_or(|old| old.iter().any(|o| self.is_noted(o)))
+    }
 }
 
 fn is_codex_script(path: &str) -> bool {
@@ -80,7 +90,10 @@ fn is_codex_script(path: &str) -> bool {
 }
 
 pub(crate) fn is_codex_command(command: &str) -> bool {
-    if command.to_ascii_lowercase().contains("codex.app/contents/") {
+    if command.to_ascii_lowercase().contains("codex.app/contents/")
+        || names_codex_path(command)
+        || runs_codex_package(command)
+    {
         return true;
     }
     let mut words = command.split_whitespace();
@@ -211,14 +224,24 @@ fn expected(dir: &Path, saved: &[u8]) -> Result<bool, SeatError> {
     Ok(false)
 }
 
-fn home_among(dir: &Path, homes: Option<Vec<String>>) -> bool {
-    let Some(homes) = homes else {
-        return true;
-    };
-    let real = dir.canonicalize().ok();
-    homes.iter().any(|home| {
-        let home = Path::new(home);
-        home == dir || (real.is_some() && home.canonicalize().ok() == real)
+fn same_dir(dir: &Path, other: &Path) -> bool {
+    other == dir
+        || dir
+            .canonicalize()
+            .ok()
+            .is_some_and(|real| other.canonicalize().ok() == Some(real))
+}
+
+fn named_in(command: &str, seat: &Path) -> bool {
+    seat.to_str().is_some_and(|path| {
+        command.match_indices(path).any(|(at, _)| {
+            command[at + path.len()..]
+                .chars()
+                .next()
+                .is_none_or(|next| {
+                    next == '/' || next.is_whitespace() || next == '"' || next == '\''
+                })
+        })
     })
 }
 
@@ -232,6 +255,7 @@ fn has_login(dir: &Path) -> bool {
 pub(super) enum SeatError {
     Busy,
     Lock,
+    Unsupported,
     Unsaved,
     Files,
 }
@@ -322,6 +346,9 @@ impl CodexStore {
                 fs::TryLockError::WouldBlock => SeatError::Busy,
                 fs::TryLockError::Error(_) => SeatError::Lock,
             })?;
+            if has_login(&dir) && !self.deps.procs.reads_env() {
+                return Err(SeatError::Unsupported);
+            }
             if has_login(&dir) && self.seat_used(&dir) {
                 return Err(SeatError::Busy);
             }
@@ -329,6 +356,45 @@ impl CodexStore {
             held.push(gate);
         }
         Ok(held)
+    }
+
+    pub(super) fn expire_moves(&self) {
+        let recorded = {
+            let inner = lock(&self.inner);
+            !inner.left_at.is_empty() || inner.unknown_before.is_some()
+        };
+        if !recorded {
+            return;
+        }
+        let before = self.now();
+        let Some(procs) = self.procs_now() else {
+            return;
+        };
+        let gone = |left: &super::Left| {
+            !left.pending && left.at < before && !procs.iter().any(|p| p.still_on(left))
+        };
+        let changed = {
+            let mut inner = lock(&self.inner);
+            let count = inner.left_at.len();
+            inner.left_at.retain(|_, left| !gone(left));
+            let mut changed = inner.left_at.len() != count;
+            if let Some(at) = inner.unknown_before {
+                let unknown = super::Left {
+                    at,
+                    procs: inner.unknown_procs.clone(),
+                    pending: false,
+                };
+                if inner.held.is_some() && gone(&unknown) {
+                    inner.unknown_before = None;
+                    inner.unknown_procs = None;
+                    changed = true;
+                }
+            }
+            changed
+        };
+        if changed {
+            let _ = self.save_moves();
+        }
     }
 
     pub(super) fn sweep_seats(&self) {
@@ -352,7 +418,41 @@ impl CodexStore {
     }
 
     fn seat_used(&self, dir: &Path) -> bool {
-        home_among(dir, self.deps.procs.env_values("CODEX_HOME"))
+        let Some(seen) = self.deps.procs.env_seen("CODEX_HOME") else {
+            return true;
+        };
+        if seen
+            .held
+            .iter()
+            .any(|held| could_be_codex(&held.command) && same_dir(dir, Path::new(&held.value)))
+        {
+            return true;
+        }
+        if seen.unread.is_empty() {
+            return false;
+        }
+        let seats = self.seat_dirs();
+        seen.unread.iter().any(|unread| {
+            self.owner(unread, &seats)
+                .is_none_or(|seat| same_dir(dir, seat))
+        })
+    }
+
+    fn owner<'a>(&self, unread: &Holder, seats: &'a [PathBuf]) -> Option<&'a PathBuf> {
+        let claimed = seats
+            .iter()
+            .any(|seat| seat_child(seat).is_some_and(|(pid, _)| pid == unread.pid));
+        let now = if claimed {
+            Some(self.deps.procs.start_of(unread.pid)?)
+        } else {
+            None
+        };
+        let mut owners = seats.iter().filter(|seat| {
+            seat_child(seat).is_some_and(|(pid, start)| pid == unread.pid && now == Some(start))
+                || named_in(&unread.command, seat)
+        });
+        let owner = owners.next()?;
+        owners.next().is_none().then_some(owner)
     }
 
     fn release_seat(&self, dir: &Path) {
@@ -485,15 +585,8 @@ impl CodexStore {
                 .filter_map(|seat| seat_child(seat))
                 .collect();
             if procs.iter().any(|p| {
-                p.codex
-                    && !private.iter().any(|(pid, start)| p.is_child(*pid, *start))
-                    && checks.iter().any(|left| {
-                        (left.pending || p.from < left.at + STARTED_MARGIN)
-                            && left
-                                .procs
-                                .as_ref()
-                                .is_none_or(|old| old.iter().any(|o| p.is_noted(o)))
-                    })
+                !private.iter().any(|(pid, start)| p.is_child(*pid, *start))
+                    && checks.iter().any(|left| p.still_on(left))
             }) {
                 return None;
             }

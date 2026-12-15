@@ -353,3 +353,63 @@ fn a_private_run_notes_its_child_while_it_runs_and_only_then() {
     assert_eq!(seen.split(' ').next(), Some(own.trim()));
     assert!(!home.join("codex.pid").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_seat_guard_that_cannot_start_is_reported_and_codex_holds_the_seat_itself() {
+    use std::os::fd::AsRawFd;
+    let mut rig = rig(AcpFake::new());
+    let home = rig.root.join("seat");
+    std::fs::create_dir_all(&home).unwrap();
+    let options = rig.options(Tool::Codex, "x");
+    let seat = crate::delegate::quota_switch::try_gate(&home, Tool::Codex, true).unwrap();
+
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let guarded = run_in(&options, &rig.deps, Some((&home, &seat)));
+    assert_eq!(guarded.error, None);
+    assert!(guarded.warnings.is_empty(), "{:?}", guarded.warnings);
+    assert_eq!(rig.codex.specs()[0].keep_fd, None);
+
+    rig.deps.seat_shell = rig.root.join("no-shell");
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let unguarded = run_in(&options, &rig.deps, Some((&home, &seat)));
+    assert_eq!(unguarded.error, None);
+    assert_eq!(unguarded.warnings.len(), 1, "{:?}", unguarded.warnings);
+    assert!(unguarded.warnings[0].contains("No such file"));
+    assert_eq!(rig.codex.specs()[1].keep_fd, Some(seat.as_raw_fd()));
+
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let shared = run(&options, &rig.deps);
+    assert!(shared.warnings.is_empty());
+    assert_eq!(rig.codex.specs()[2].keep_fd, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn without_its_guard_a_child_codex_leaves_behind_keeps_the_seat_closed() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.seat_shell = rig.root.join("no-shell");
+    rig.deps.codex = Arc::new(ShScript {
+        script: format!(
+            "(n=0; while [ \"$n\" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done) >/dev/null 2>&1 & echo $! > \"$CODEX_HOME/left\"; echo '{STARTED}'; echo '{MESSAGE}'; echo '{DONE}'"
+        ),
+    });
+    let home = rig.root.join("seat");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut options = rig.options(Tool::Codex, "x");
+    options.timeout = Duration::from_secs(20);
+    let seat = crate::delegate::quota_switch::try_gate(&home, Tool::Codex, true).unwrap();
+    let outcome = run_in(&options, &rig.deps, Some((&home, &seat)));
+    drop(seat);
+    let left: i32 = std::fs::read_to_string(home.join("left"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let closed = crate::delegate::quota_switch::try_gate(&home, Tool::Codex, true).is_err();
+    // SAFETY: the child the run left behind is ours to stop.
+    unsafe { libc::kill(left, libc::SIGKILL) };
+    assert_eq!(outcome.error, None);
+    assert_eq!(outcome.warnings.len(), 1);
+    assert!(closed, "the child Codex left behind holds the seat");
+}

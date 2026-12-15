@@ -72,6 +72,7 @@ pub struct Deps {
     pub confine: bool,
     pub clean: bool,
     pub end_checks: Option<EndChecks>,
+    pub seat_shell: PathBuf,
 }
 
 impl Deps {
