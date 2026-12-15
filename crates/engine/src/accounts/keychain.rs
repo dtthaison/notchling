@@ -44,7 +44,7 @@ impl fmt::Display for KeychainError {
             }
             KeychainError::Run(why) => write!(f, "couldn't run security: {why}"),
             KeychainError::TooLong => f.write_str(
-                "the login is over the 4 KB that security takes on stdin, and Notchling never puts one on a command line",
+                "the login is too long for the 4 KB line security takes on stdin, and Notchling never puts one on a command line",
             ),
             KeychainError::BadName => f.write_str("a Keychain name with a quote, backslash or control character"),
             KeychainError::NotStored => f.write_str("the Keychain item didn't keep the new value"),
