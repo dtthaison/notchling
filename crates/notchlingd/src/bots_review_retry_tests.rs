@@ -2,14 +2,11 @@ use super::*;
 use crate::bots_review::{pull_quota_who, OneReview, PULL_DAILY_CAP, PULL_QUOTA_KIND};
 use crate::bots_review_ports::{ReviewError, ReviewRequest};
 use notchling_engine::bots::review_post::{HeadMemo, Seen, POST_DAILY_CAP};
+use notchling_engine::github::Error;
 
 const REVIEWS: &str = "/pulls/7/reviews";
+const PULL_7: &str = "repos/octo/hello/pulls/7";
 const MINUTE: i64 = 60_000;
-
-fn one_pull_json() -> String {
-    let list = pulls_json(7, "octo", &[]);
-    list[1..list.len() - 1].to_string()
-}
 
 fn timeline_asks(rig: &Rig) -> usize {
     rig.github
@@ -340,4 +337,118 @@ fn a_rules_file_github_cannot_read_is_said_apart_from_a_missing_one() {
         let body = rig.write.reviews()[0]["body"].as_str().unwrap().to_string();
         assert!(body.contains(said), "{body}");
     }
+}
+
+fn failed_first_post(rig: &Rig) -> ReviewHeads {
+    rig.serve("octo", &[], &diff("src/a.rs", 3));
+    rig.write.fail_next("POST", REVIEWS, 502);
+    let heads = rig.heads(Arc::new(FakeReviewer::new(vec![Ok(reply("claim"))])));
+    rig.tick(&heads, "r1");
+    let record = rig.record().unwrap();
+    assert_eq!(record.state, FAILED);
+    assert!(!record.settled);
+    heads
+}
+
+fn later_heads(rig: &Rig, github: &Arc<FakeGitHub>) -> ReviewHeads {
+    let seen: Arc<dyn GitHub> = github.clone();
+    let heads = ReviewHeads::new(
+        seen,
+        Arc::new(FakeReviewer::new(Vec::new())),
+        Arc::new(OutputStore::new(&rig.dir)),
+    );
+    heads.bind_after(rig.poster());
+    heads
+}
+
+#[test]
+fn a_due_post_whose_pull_is_beyond_the_first_page_is_still_posted() {
+    let rig = Rig::new(true);
+    failed_first_post(&rig);
+    let github = Arc::new(FakeGitHub::fake());
+    let t = github.transport();
+    t.ok(PULLS, "[]", None);
+    t.ok(PULL_7, &one_pull_json(), None);
+    t.ok(&format!("{PULL_7}{DIFF_ROUTE}"), &diff("src/a.rs", 3), None);
+    t.ok(
+        "repos/octo/hello/contents/AGENTS.md?ref=main",
+        "rules",
+        None,
+    );
+    let heads = later_heads(&rig, &github);
+    rig.clock.set(rig.record().unwrap().next_ms);
+    rig.tick(&heads, "r2");
+    let record = rig.record().unwrap();
+    assert!(record.posted(), "{record:?}");
+    assert_eq!(rig.write.reviews().len(), 1);
+}
+
+#[test]
+fn a_due_post_whose_pull_cannot_be_read_ends_failed_after_the_retry_limit() {
+    let rig = Rig::new(true);
+    failed_first_post(&rig);
+    let github = Arc::new(FakeGitHub::fake());
+    let t = github.transport();
+    t.fail(PULLS, Error::Unavailable("down"));
+    t.fail(PULL_7, Error::Unavailable("down"));
+    let heads = later_heads(&rig, &github);
+    let mut waits = Vec::new();
+    for n in 0..10 {
+        let record = rig.record().unwrap();
+        if record.settled {
+            break;
+        }
+        waits.push(record.next_ms - rig.clock.now_ms());
+        rig.clock.set(record.next_ms);
+        rig.tick(&heads, &format!("r{n}"));
+    }
+    let record = rig.record().unwrap();
+    assert!(record.settled, "{record:?}");
+    assert_eq!(record.state, FAILED);
+    assert_eq!(record.reason.as_deref(), Some("pull_unreadable"));
+    assert_eq!(record.tries, RETRY_MAX);
+    assert_eq!(
+        waits,
+        vec![5 * MINUTE, 10 * MINUTE, 20 * MINUTE, 40 * MINUTE]
+    );
+    let asked = |g: &Arc<FakeGitHub>| {
+        g.transport()
+            .requests()
+            .iter()
+            .filter(|r| r.key().ends_with("/pulls/7"))
+            .count()
+    };
+    let before = asked(&github);
+    rig.clock.advance(24 * 60 * MINUTE);
+    rig.tick(&heads, "late");
+    assert_eq!(asked(&github), before);
+    let raised = rig.raised.lock().unwrap().clone();
+    assert_eq!(raised.len(), 1);
+    assert!(raised[0].starts_with(FAILED_PREFIX));
+}
+
+#[test]
+fn a_due_post_whose_saved_review_is_gone_ends_failed_after_the_retry_limit() {
+    let rig = Rig::new(true);
+    failed_first_post(&rig);
+    std::fs::remove_dir_all(&rig.dir).unwrap();
+    std::fs::create_dir_all(&rig.dir).unwrap();
+    let github = Arc::new(FakeGitHub::fake());
+    let t = github.transport();
+    t.ok(PULLS, &pulls_json(7, "octo", &[]), None);
+    t.ok(PULL_7, &one_pull_json(), None);
+    let heads = later_heads(&rig, &github);
+    for n in 0..10 {
+        let record = rig.record().unwrap();
+        if record.settled {
+            break;
+        }
+        rig.clock.set(record.next_ms);
+        rig.tick(&heads, &format!("r{n}"));
+    }
+    let record = rig.record().unwrap();
+    assert!(record.settled, "{record:?}");
+    assert_eq!(record.state, FAILED);
+    assert_eq!(record.reason.as_deref(), Some("repost_failed"));
+    assert_eq!(rig.write.reviews().len(), 0);
 }

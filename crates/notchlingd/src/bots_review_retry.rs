@@ -1,14 +1,22 @@
 use super::{read_rules, Key, OneReview, ReviewHeads, MAX_PER_RUN};
 use crate::bots_recipe::RunCtx;
-use crate::bots_review_post::{Done, FAILED};
+use crate::bots_review_post::{backoff_ms, Done, FAILED, RETRY_MAX};
 use notchling_engine::bots::review::Findings;
 use notchling_engine::bots::review_post::PostRecord;
 use notchling_engine::bots::review_state::ReviewRow;
-use notchling_engine::github::{Pull, Repo};
+use notchling_engine::github::{Error, Pull, Repo};
 use serde_json::{json, Value};
 
 pub const SCAN: u32 = 20;
 pub const MOVED: &str = "moved";
+pub const PULL_UNREADABLE: &str = "pull_unreadable";
+pub const REPOST_FAILED: &str = "repost_failed";
+
+pub enum Repost {
+    Busy,
+    Unavailable,
+    Done(PostRecord),
+}
 
 struct Saved {
     findings: Findings,
@@ -56,20 +64,52 @@ impl ReviewHeads {
         if due.is_empty() {
             return;
         }
-        let Some(pulls) = self
-            .github
-            .open_pulls(repo, None)
-            .ok()
-            .and_then(|page| page.fresh())
-        else {
+        for row in &due {
+            match self.github.pull(repo, row.pull, None) {
+                Ok(page) => match page.fresh() {
+                    Some(pull) if pull.head_sha == row.head_sha => {
+                        match self.repost(ctx, repo, root, &pull, row) {
+                            Repost::Busy | Repost::Done(_) => {}
+                            Repost::Unavailable => self.miss(ctx, repo, row, REPOST_FAILED, now),
+                        }
+                    }
+                    Some(_) => self.drop_post(ctx, row, now),
+                    None => self.miss(ctx, repo, row, PULL_UNREADABLE, now),
+                },
+                Err(Error::NotFound) => self.drop_post(ctx, row, now),
+                Err(_) => self.miss(ctx, repo, row, PULL_UNREADABLE, now),
+            }
+        }
+    }
+
+    fn miss(&self, ctx: &RunCtx, repo: &Repo, row: &ReviewRow, reason: &str, now: i64) {
+        let Some(old) = self.post_of(ctx, row) else {
             return;
         };
-        for row in &due {
-            match pulls.iter().find(|p| p.number == row.pull) {
-                Some(pull) if pull.head_sha == row.head_sha => {
-                    self.repost(ctx, repo, root, pull, row);
-                }
-                _ => self.drop_post(ctx, row, now),
+        let tries = old.tries + 1;
+        let out = if tries < RETRY_MAX {
+            PostRecord {
+                tries,
+                next_ms: now + backoff_ms(tries),
+                changed_ms: now,
+                ..old
+            }
+        } else {
+            PostRecord {
+                state: FAILED.into(),
+                reason: Some(reason.into()),
+                tries,
+                settled: true,
+                changed_ms: now,
+                ..old
+            }
+        };
+        let _ = ctx
+            .store
+            .put_review_post(&row.project, &row.repo, row.pull, &row.head_sha, &out);
+        if out.settled {
+            if let Some(after) = self.after.get() {
+                after.gave_up(repo, row.pull, &row.head_sha, &out);
             }
         }
     }
@@ -97,8 +137,10 @@ impl ReviewHeads {
         root: &str,
         pull: &Pull,
         row: &ReviewRow,
-    ) -> Option<PostRecord> {
-        let after = self.after.get()?;
+    ) -> Repost {
+        let Some(after) = self.after.get() else {
+            return Repost::Unavailable;
+        };
         let project = &ctx.instance.project;
         let key: Key = (
             project.clone(),
@@ -106,13 +148,25 @@ impl ReviewHeads {
             pull.number,
             pull.head_sha.clone(),
         );
-        let _claim = self.claim(&key)?;
-        let saved = saved_of(&self.outputs.read(&row.output).ok()?)?;
-        let diff = self
+        let Some(_claim) = self.claim(&key) else {
+            return Repost::Busy;
+        };
+        let Some(saved) = self
+            .outputs
+            .read(&row.output)
+            .ok()
+            .and_then(|bytes| saved_of(&bytes))
+        else {
+            return Repost::Unavailable;
+        };
+        let Some(diff) = self
             .github
             .pull_diff(repo, pull.number, None)
-            .ok()?
-            .fresh()?;
+            .ok()
+            .and_then(|page| page.fresh())
+        else {
+            return Repost::Unavailable;
+        };
         let settings = ctx.store.review_settings(project).unwrap_or_default();
         let read = read_rules(
             self.github.as_ref(),
@@ -121,7 +175,7 @@ impl ReviewHeads {
             &pull.base_ref,
         );
         let (rules_missing, rules_unreadable) = read.notes(&settings.rules_file);
-        Some(after.reviewed(&Done {
+        Repost::Done(after.reviewed(&Done {
             project,
             organization: &ctx.instance.organization,
             root,
@@ -159,7 +213,7 @@ impl ReviewHeads {
             return OneReview::AlreadyDone;
         };
         match self.repost(ctx, repo, root, pull, &row) {
-            Some(out) if out.posted() => OneReview::Reviewed,
+            Repost::Done(out) if out.posted() => OneReview::Reviewed,
             _ => OneReview::Skipped,
         }
     }

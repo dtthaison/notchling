@@ -1,11 +1,12 @@
 use super::api::Api;
-use super::http::{GraphQl, Request, Response, Transport};
+use super::http::{GraphQl, Request, Response, Transport, DIFF};
 use super::types::Error;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
 pub const NOW: u64 = 1_700_000_000;
 pub const GRAPHQL: &str = "graphql";
+pub const DIFF_ROUTE: &str = "@diff";
 
 #[derive(Clone)]
 enum Reply {
@@ -98,7 +99,10 @@ impl Transport for FakeTransport {
 
     fn get(&self, request: &Request) -> Result<Response, Error> {
         lock(&self.seen).push(request.clone());
-        match self.next(&request.key()) {
+        let key = request.key();
+        let diff_key = format!("{key}{DIFF_ROUTE}");
+        let own = request.accept == DIFF && lock(&self.routes).contains_key(&diff_key);
+        match self.next(if own { &diff_key } else { &key }) {
             None => Err(Error::Unavailable("no fake route")),
             Some(Reply::Fail(error)) => Err(error),
             Some(Reply::Response(response)) => {

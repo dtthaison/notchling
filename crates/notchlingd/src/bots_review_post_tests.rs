@@ -11,7 +11,8 @@ use notchling_engine::bots::{
     CatchUp, Follow, Instance, Level, Overlap, Run, TemplateRef, Trigger, TriggerKind,
 };
 use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT};
-use notchling_engine::github::{FakeGitHub, GitHub};
+
+use notchling_engine::github::{FakeGitHub, GitHub, DIFF_ROUTE};
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -42,6 +43,11 @@ fn pulls_json(number: u64, author: &str, labels: &[&str]) -> String {
         "user": {"login": author}, "labels": labels,
     }])
     .to_string()
+}
+
+fn one_pull_json() -> String {
+    let list = pulls_json(7, "octo", &[]);
+    list[1..list.len() - 1].to_string()
 }
 
 fn diff(file: &str, lines: usize) -> String {
@@ -152,7 +158,8 @@ impl Rig {
     fn serve(&self, author: &str, labels: &[&str], text: &str) {
         let t = self.github.transport();
         t.ok(PULLS, &pulls_json(7, author, labels), None);
-        t.ok(&format!("{PULLS}/7"), text, None);
+        t.ok(&format!("{PULLS}/7"), &one_pull_json(), None);
+        t.ok(&format!("{PULLS}/7{DIFF_ROUTE}"), text, None);
         t.ok(
             "repos/octo/hello/contents/AGENTS.md?ref=main",
             "BASE RULES: tests first",

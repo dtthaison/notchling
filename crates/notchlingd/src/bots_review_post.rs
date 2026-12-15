@@ -46,6 +46,7 @@ pub struct Done<'a> {
 
 pub trait AfterReview: Send + Sync {
     fn reviewed(&self, done: &Done<'_>) -> PostRecord;
+    fn gave_up(&self, _repo: &Repo, _number: u64, _head_sha: &str, _out: &PostRecord) {}
 }
 
 pub type Gate = Arc<dyn Fn() -> Result<(), Failure> + Send + Sync>;
@@ -196,16 +197,21 @@ impl AfterReview for ReviewPoster {
                 .put_review_post(done.project, &repo_text, done.number, done.head_sha, &out);
         out
     }
+
+    fn gave_up(&self, repo: &Repo, number: u64, head_sha: &str, out: &PostRecord) {
+        let now = (self.ports.now)();
+        (self.ports.raise)(failed_item(repo, number, head_sha, out, now), None);
+    }
 }
 
 pub fn backoff_ms(tries: u32) -> i64 {
     RETRY_FIRST_MS << tries.saturating_sub(1).min(16)
 }
 
-pub fn failed_item(done: &Done<'_>, out: &PostRecord, now: i64) -> Item {
-    let pull = format!("{}#{}", done.repo.full(), done.number);
+pub fn failed_item(repo: &Repo, number: u64, head_sha: &str, out: &PostRecord, now: i64) -> Item {
+    let pull = format!("{}#{}", repo.full(), number);
     notice(
-        format!("{FAILED_PREFIX}{pull}:{}", done.head_sha),
+        format!("{FAILED_PREFIX}{pull}:{head_sha}"),
         t::bots::review_post_failed_title(&pull),
         t::bots::review_post_failed_detail(
             &out.tries.to_string(),
@@ -261,7 +267,10 @@ impl ReviewPoster {
             ..out
         };
         if !was_settled {
-            (self.ports.raise)(failed_item(done, &out, now), None);
+            (self.ports.raise)(
+                failed_item(done.repo, done.number, done.head_sha, &out, now),
+                None,
+            );
         }
         out
     }
