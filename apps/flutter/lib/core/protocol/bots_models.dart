@@ -599,3 +599,54 @@ class GrantModel {
   final String model;
   final String effort;
 }
+
+class VerdictCard {
+  const VerdictCard({
+    this.repo,
+    this.number,
+    this.url,
+    this.outcome,
+    this.trust,
+    this.confidence,
+    this.comment,
+    this.slot,
+    this.status,
+    this.label,
+    this.closes = false,
+    this.editable = false,
+  });
+
+  static VerdictCard? read(Object? raw) {
+    if (raw is! Map<Object?, Object?>) return null;
+    final Json json = raw.cast<String, Object?>();
+    return VerdictCard(
+      repo: json.strOrNull('repo'),
+      number: _intOrNull(json, 'number'),
+      url: json.strOrNull('url'),
+      outcome: json.strOrNull('outcome'),
+      trust: json.strOrNull('trust'),
+      confidence: json.strOrNull('confidence'),
+      comment: json.strOrNull('comment'),
+      slot: json.strOrNull('slot'),
+      status: json.strOrNull('status'),
+      label: json.strOrNull('label'),
+      closes: json['closes'] == true,
+      editable: json['editable'] == true,
+    );
+  }
+
+  final String? repo;
+  final int? number;
+  final String? url;
+  final String? outcome;
+  final String? trust;
+  final String? confidence;
+  final String? comment;
+  final String? slot;
+  final String? status;
+  final String? label;
+  final bool closes;
+  final bool editable;
+
+  bool get canEdit => editable && (slot ?? '').trim().isNotEmpty;
+}

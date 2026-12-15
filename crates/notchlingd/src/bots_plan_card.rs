@@ -1,9 +1,10 @@
 use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
+use crate::bots_verify::post::queue::auto_queued;
 use crate::consent_ops::{Clock, ConsentOps, Handler, Opening};
 use crate::setup_cards::fact;
 use notchling_engine::bots::notes::STEER_CHARS;
 use notchling_engine::bots::outputs::Trust;
-use notchling_engine::bots::preflight::{check_filed, Preflight, Reason};
+use notchling_engine::bots::preflight::{check_filed, Adders, Preflight, Reason};
 use notchling_engine::bots::propose::{Proposal, Proposed};
 use notchling_engine::bots::{Actor, Ask, BotStore, ItemEvent, State, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
@@ -314,8 +315,13 @@ impl Handler for PlanApply {
             &repo,
             number,
             Some(sha),
-            &filed,
-            &by_policy,
+            &Adders {
+                filed: &filed,
+                by_policy: &by_policy,
+                auto_queued: &|actor: &str, n: u64| {
+                    auto_queued(&self.store, project, &repo, actor, n)
+                },
+            },
         ) {
             Preflight::Ready(_) => Ok(()),
             Preflight::Refused(reason) => {

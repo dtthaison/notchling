@@ -1272,6 +1272,121 @@
   "@inboxUnsupported": {
     "description": "Shown in the Inbox."
   },
+  "inboxVerdictCloses": "Closes it as not planned",
+  "@inboxVerdictCloses": {
+    "description": "Line of a Verifier card: Send closes the issue."
+  },
+  "inboxVerdictComment": "The comment",
+  "@inboxVerdictComment": {
+    "description": "Heading above the comment text Send posts."
+  },
+  "inboxVerdictConfidenceHigh": "Code checked the evidence",
+  "@inboxVerdictConfidenceHigh": {
+    "description": "Line of a Verifier card: code checked the evidence."
+  },
+  "inboxVerdictConfidenceLow": "No code checked the evidence",
+  "@inboxVerdictConfidenceLow": {
+    "description": "Line of a Verifier card: no code checked the evidence."
+  },
+  "inboxVerdictEdit": "Edit Text",
+  "@inboxVerdictEdit": {
+    "description": "Button on a Verifier card that opens the comment for editing."
+  },
+  "inboxVerdictEditCancel": "Cancel",
+  "@inboxVerdictEditCancel": {
+    "description": "Button that closes the edit sheet without saving."
+  },
+  "inboxVerdictEditSave": "Save",
+  "@inboxVerdictEditSave": {
+    "description": "Button that saves the edited comment on the card. It does not post it."
+  },
+  "inboxVerdictEditTitle": "Edit the comment",
+  "@inboxVerdictEditTitle": {
+    "description": "Title of the sheet where the comment is edited."
+  },
+  "inboxVerdictEditUnsupported": "This Mac can't take edits from the phone. Edit the text on the Mac.",
+  "@inboxVerdictEditUnsupported": {
+    "description": "Shown when the Mac is too old to take an edit from the phone."
+  },
+  "inboxVerdictHeading": "What Send posts on GitHub",
+  "@inboxVerdictHeading": {
+    "description": "Heading of the lines that say what Send posts on GitHub."
+  },
+  "inboxVerdictIssue": "Issue {repo} #{number}",
+  "@inboxVerdictIssue": {
+    "description": "Line of a Verifier card. $repo is owner/repository and $number is the issue's number.",
+    "placeholders": {
+      "repo": {
+        "type": "String"
+      },
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxVerdictLabel": "Adds the label {label}",
+  "@inboxVerdictLabel": {
+    "description": "Line of a Verifier card. $label is a GitHub label's name.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxVerdictOutcome": "Verdict: {outcome}",
+  "@inboxVerdictOutcome": {
+    "description": "Line of a Verifier card. $outcome is one of the inbox-verdict-outcome words below, or the Mac's own word.",
+    "placeholders": {
+      "outcome": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxVerdictOutcomeDuplicate": "duplicate",
+  "@inboxVerdictOutcomeDuplicate": {
+    "description": "A verdict: the issue repeats an earlier one."
+  },
+  "inboxVerdictOutcomeFits": "fits the goals",
+  "@inboxVerdictOutcomeFits": {
+    "description": "A verdict: the feature fits the project's goals."
+  },
+  "inboxVerdictOutcomeNeedsDetails": "needs details",
+  "@inboxVerdictOutcomeNeedsDetails": {
+    "description": "A verdict: the issue needs more details from its writer."
+  },
+  "inboxVerdictOutcomeNoFit": "doesn't fit the goals",
+  "@inboxVerdictOutcomeNoFit": {
+    "description": "A verdict: the feature does not fit the project's goals."
+  },
+  "inboxVerdictOutcomeNotReproduced": "not reproduced",
+  "@inboxVerdictOutcomeNotReproduced": {
+    "description": "A verdict: the bug could not be reproduced."
+  },
+  "inboxVerdictOutcomeReproduced": "reproduced",
+  "@inboxVerdictOutcomeReproduced": {
+    "description": "A verdict: the bug was reproduced."
+  },
+  "inboxVerdictStatus": "Moves it to {status}",
+  "@inboxVerdictStatus": {
+    "description": "Line of a Verifier card. $status is a status name on the project board.",
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxVerdictStatusSame": "Its status stays",
+  "@inboxVerdictStatusSame": {
+    "description": "Line of a Verifier card: Send leaves the status as it is."
+  },
+  "inboxVerdictTrustCollaborator": "Written by a collaborator",
+  "@inboxVerdictTrustCollaborator": {
+    "description": "Line of a Verifier card: the issue's writer works on the project."
+  },
+  "inboxVerdictTrustStranger": "Written by someone outside the project",
+  "@inboxVerdictTrustStranger": {
+    "description": "Line of a Verifier card: the issue's writer is not a collaborator."
+  },
   "itemExpired": "Expired",
   "@itemExpired": {
     "description": "The result of an inbox item nobody answered in time. Shown in the Inbox."

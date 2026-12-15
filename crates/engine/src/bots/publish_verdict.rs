@@ -200,7 +200,7 @@ impl VerdictPublisher<'_> {
 
     pub fn add_label(&self) -> Result<Row, Failure> {
         let n = self.verdict.number;
-        let label = "notchling:queued";
+        let label = super::preflight::QUEUED;
         self.publish("add_label", "labels", label, None, || {
             let path = repo_path(self.repo, &format!("/issues/{n}/labels"));
             self.app
@@ -215,6 +215,26 @@ impl VerdictPublisher<'_> {
 }
 
 impl BotStore {
+    pub fn label_added(
+        &self,
+        repo: &str,
+        number: u64,
+        issue_hash: &str,
+        outcome: &str,
+    ) -> rusqlite::Result<bool> {
+        let item = format!("{}#{number}", repo.to_ascii_lowercase());
+        let key = format!("verify:{item}:{issue_hash}:{outcome}:add_label");
+        let found: Option<i64> = self
+            .lock()
+            .query_row(
+                "SELECT 1 FROM bot_publishes WHERE key = ?1 AND item = ?2 AND action = 'add_label' AND state = 'done'",
+                params![key, item],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found.is_some())
+    }
+
     fn verdict_intent(
         &self,
         i: Intent<'_>,
