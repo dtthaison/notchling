@@ -232,8 +232,8 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(out.splitlines(), ["run=false", "args=--workspace", 'systems=["ubuntu-latest"]'])
         out = subprocess.run(
             ["python3", str(ROOT / "tools/ci/scope.py"), "--event", "pull_request",
-             "--files-from", self.files(b"crates/kit/a.rs\n"), "--metadata", self.meta],
-            check=True, capture_output=True, text=True,
+             "--files-from", self.files(b"crates/kit/a.rs\n"), "--metadata", self.meta, "--base", "HEAD"],
+            check=True, capture_output=True, text=True, cwd=ROOT,
         ).stdout
         self.assertEqual(out.splitlines(), ["run=true", "args=-p notchling-app -p notchling-kit -p notchling-notchlingd",
                                             'systems=["ubuntu-latest"]'])
