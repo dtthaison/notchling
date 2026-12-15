@@ -204,6 +204,25 @@ pub fn clean(text: &str, role: SessionRole) -> Option<String> {
     Some(t.chars().take(MAX_MESSAGE_CHARS).collect())
 }
 
+const SYNTHETIC_TAGS: [&str; 9] = [
+    "<bash-",
+    "<local-command-",
+    "<command-",
+    "<system-reminder",
+    "<task-notification",
+    "<user-prompt-submit-hook",
+    "<agent-message",
+    "<ide_",
+    "<teammate-message",
+];
+
+pub fn usable_title(text: &str) -> bool {
+    let t = text.trim();
+    let mut chars = t.chars();
+    let bash = chars.next() == Some('!') && chars.next().is_none_or(char::is_whitespace);
+    !t.is_empty() && !bash && !SYNTHETIC_TAGS.iter().any(|tag| t.starts_with(tag))
+}
+
 fn is_newline(c: char) -> bool {
     matches!(
         c,

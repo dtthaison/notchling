@@ -63,7 +63,6 @@ impl VerifyOps {
             .filter(|p| project.is_none_or(|want| want == p))
             .filter(|p| self.bots.visible(caller, p).is_ok())
             .collect();
-        let now = crate::acting_ops::now_ms();
         let deadline = std::time::Instant::now() + POLL_DEADLINE;
         let mut waiting = Vec::new();
         let mut asked = 0;
@@ -71,7 +70,7 @@ impl VerifyOps {
         let mut events = Vec::new();
         let mut started = Vec::new();
         for project in &projects {
-            let tick = watch.poll_now(Some(project), now, deadline);
+            let tick = watch.poll_now(Some(project), &crate::acting_ops::now_ms, deadline);
             waiting.extend(tick.waiting);
             asked += tick.asked;
             not_modified += tick.not_modified;

@@ -473,3 +473,64 @@ fn items_carry_the_real_path_even_under_a_symlinked_projects_root() {
     let want = fs::canonicalize(dir.path("main/projects/-w-a/one.jsonl")).unwrap();
     assert_eq!(page.items[0].path.as_deref(), want.to_str());
 }
+
+fn custom(title: &str) -> String {
+    format!(r#"{{"type":"custom-title","customTitle":"{title}","sessionId":"s"}}"#)
+}
+
+fn bash_input(command: &str) -> String {
+    format!(
+        r#"{{"type":"user","cwd":"/w/a","message":{{"role":"user","content":"<bash-input>{command}</bash-input>"}}}}"#
+    )
+}
+
+#[test]
+fn a_bash_command_title_never_names_a_past_session() {
+    let dir = TempDir::new("hist-bang-title");
+    put(
+        &dir,
+        "lane",
+        "-w-a",
+        "moved",
+        &[
+            custom("! gh pr review 435 --approve"),
+            bash_input("gh pr review 435 --approve"),
+            user("fix the notch", "/w/a"),
+        ],
+        100,
+    );
+    put(
+        &dir,
+        "lane",
+        "-w-a",
+        "renamed",
+        &[
+            custom("notchling"),
+            custom("! gh pr review 435 --approve"),
+            user("fix the notch", "/w/a"),
+        ],
+        200,
+    );
+    put(
+        &dir,
+        "lane",
+        "-w-a",
+        "only-bang",
+        &[
+            bash_input("git status"),
+            user("! git status", "/w/a"),
+            user("fix the notch", "/w/a"),
+        ],
+        300,
+    );
+    let page = run(&History::new(), &dir, &[], None, 30);
+    let title = |id: &str| {
+        page.items
+            .iter()
+            .find(|i| i.id == id)
+            .map(|i| i.title.as_str())
+    };
+    assert_eq!(title("moved"), Some("fix the notch"));
+    assert_eq!(title("renamed"), Some("notchling"));
+    assert_eq!(title("only-bang"), Some("fix the notch"));
+}

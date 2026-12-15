@@ -1,5 +1,7 @@
 use super::lanes::{config_dirs, Roots};
-use crate::search::{claude_line, first_line_title, SessionRole, TranscriptLine, MAX_LINE_BYTES};
+use crate::search::{
+    claude_line, first_line_title, usable_title, SessionRole, TranscriptLine, MAX_LINE_BYTES,
+};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -251,19 +253,20 @@ fn head_of(data: &[u8]) -> Option<Head> {
         if line.is_empty() || line.len() > MAX_LINE_BYTES {
             continue;
         }
-        if let Some(text) = summary_of(line) {
+        if let Some(text) = summary_of(line).filter(|t| usable_title(t)) {
             summary = Some(text);
             continue;
         }
         match claude_line(line) {
-            Some(TranscriptLine::CustomTitle(t)) => custom = Some(t),
-            Some(TranscriptLine::AiTitle(t)) => ai = Some(t),
+            Some(TranscriptLine::CustomTitle(t)) if usable_title(&t) => custom = Some(t),
+            Some(TranscriptLine::AiTitle(t)) if usable_title(&t) => ai = Some(t),
+            Some(TranscriptLine::CustomTitle(_) | TranscriptLine::AiTitle(_)) => {}
             Some(TranscriptLine::Message { role, text, cwd }) => {
                 messages += 1;
                 if folder.is_none() {
                     folder = cwd.filter(|c| !c.is_empty());
                 }
-                if role == SessionRole::User && prompt.is_none() {
+                if role == SessionRole::User && prompt.is_none() && usable_title(&text) {
                     prompt = Some(text);
                 }
             }
@@ -287,6 +290,12 @@ fn head_of(data: &[u8]) -> Option<Head> {
         })
         .unwrap_or_default();
     Some(Head { title, folder })
+}
+
+pub fn title_of(path: &Path) -> Option<String> {
+    let size = fs::metadata(path).ok()?.len();
+    let head = head_of(&window(path, size)?)?;
+    Some(head.title).filter(|t| usable_title(t))
 }
 
 type Cached = (i64, u64, Option<Head>);

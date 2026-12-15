@@ -1,7 +1,9 @@
 use super::agent::{Agent, AgentGroup, AgentTarget};
 use super::blocker::Blocker;
+use super::history::title_of;
 use super::iso::parse_iso_ms;
 use super::lanes::{config_dirs, Roots};
+use crate::search::usable_title;
 use crate::transcript::locate::{job_transcript_live, JobPaths};
 use crate::transcript::model::Timestamp;
 use serde_json::Value;
@@ -116,9 +118,18 @@ pub fn agent_from_job(
 
     let suggestion = suggested_reply(job, group, &label, state, status, blocker.is_some());
 
+    let name = match str_field(job, "name") {
+        Some(name) if usable_title(name) => name.to_string(),
+        Some(_) => transcript_path
+            .as_deref()
+            .and_then(|path| title_of(Path::new(path)))
+            .unwrap_or_else(|| short_id.to_string()),
+        None => short_id.to_string(),
+    };
+
     Agent {
         id: session_id.unwrap_or(short_id).to_string(),
-        name: str_field(job, "name").unwrap_or(short_id).to_string(),
+        name,
         project: last_component(&cwd),
         cwd,
         group,
@@ -217,7 +228,9 @@ pub fn agent_from_session(s: &Value, host_app: &dyn Fn(u32) -> Option<String>) -
     let headless = str_field(s, "entrypoint") == Some("sdk-cli");
     Some(Agent {
         id: id.to_string(),
-        name: str_field(s, "name").map_or_else(|| last_component(&cwd), String::from),
+        name: str_field(s, "name")
+            .filter(|name| usable_title(name))
+            .map_or_else(|| last_component(&cwd), String::from),
         project: last_component(&cwd),
         cwd,
         group,

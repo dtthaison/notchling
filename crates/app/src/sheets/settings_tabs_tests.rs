@@ -114,6 +114,7 @@ fn every_row_there_was_is_in_exactly_one_place() {
         "checkForUpdates",
         "showWhatsNew",
         "showInDock",
+        "githubPollMinutes",
         "searchShortcut",
         "semanticSearch",
         "searchIndexRange",

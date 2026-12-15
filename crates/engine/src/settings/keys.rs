@@ -315,6 +315,9 @@ pub const KEYS: &[KeySpec] = &[
     key("agentIdleMinutes", K::Int, D::Int(10), false, "Minutes a Notchling Agent session may sit idle before its host closes (1 to 120); a closed session resumes on its next message")
         .ranged(1, 120)
         .free("Keep Idle Sessions For", "Minutes an idle Notchling Agent session stays open before it closes, 1 to 120", "a memory preference"),
+    key("githubPollMinutes", K::Int, D::Int(5), false, "Minutes between checks of GitHub for new and changed issues of followed projects (2 to 60)")
+        .ranged(2, 60)
+        .free("Check GitHub Every", "Minutes between checks of GitHub for new and changed issues of followed projects, 2 to 60", "a rate preference inside GitHub's own limits"),
     key("showInDock", K::Bool, D::Bool(true), false, "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open")
         .free("Show in Dock", "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open", "a display preference"),
     key("searchShortcut", K::String, D::Str("ctrl+alt+p"), false, "The global key that opens Search from any app: modifiers and a key joined by +, such as ctrl+alt+p, or off")

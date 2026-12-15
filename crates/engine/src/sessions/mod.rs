@@ -20,6 +20,8 @@ mod jobs_prompt_tests;
 #[cfg(test)]
 mod jobs_tests;
 #[cfg(test)]
+mod monitor_continued_tests;
+#[cfg(test)]
 mod monitor_exited_tests;
 #[cfg(test)]
 mod monitor_tests;

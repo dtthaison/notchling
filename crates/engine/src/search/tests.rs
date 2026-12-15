@@ -565,3 +565,17 @@ fn ruling_caps_count_scalars_not_grapheme_clusters() {
         Some(MAX_MESSAGE_CHARS)
     );
 }
+
+#[test]
+fn a_shell_command_line_is_not_a_usable_title() {
+    assert!(!usable_title("! gh pr review 435"));
+    assert!(!usable_title("  !  git status"));
+    assert!(!usable_title("!"));
+    assert!(!usable_title("<bash-input>ls</bash-input>"));
+    assert!(!usable_title("<local-command-caveat>x"));
+    assert!(!usable_title(""));
+    assert!(usable_title("notchling"));
+    assert!(usable_title("!important fix"));
+    assert!(usable_title("<Modal> focus trap"));
+    assert!(usable_title("<T: Send> bound"));
+}
