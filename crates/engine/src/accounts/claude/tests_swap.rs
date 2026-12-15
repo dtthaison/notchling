@@ -396,3 +396,153 @@ fn a_consented_swap_for_an_account_that_left_its_lane_is_refused() {
     assert_eq!(w.chain.get(LIVE_SERVICE, "me"), live);
     assert_eq!(w.store.snapshot().active, Some(id(1)));
 }
+
+#[test]
+fn a_lane_that_cannot_be_checked_offline_is_never_saved_under_the_account() {
+    let (w, lane, service) = world("swap-offline");
+    w.chain.put(
+        &service,
+        "me",
+        &json!({"claudeAiOauth": oauth(3, 9, LATER)}).to_string(),
+    );
+    let live = w.chain.get(LIVE_SERVICE, "me");
+    let saved = w.chain.get(SAVED_SERVICE, &id(2));
+
+    let e = w
+        .store
+        .switch_swapping(&id(2), None, &SwitchWhy::USER)
+        .unwrap_err();
+
+    assert!(e.0.contains("couldn't be saved"), "{e}");
+    assert_eq!(w.chain.get(SAVED_SERVICE, &id(2)), saved);
+    assert_eq!(w.chain.get(LIVE_SERVICE, "me"), live);
+    assert_eq!(w.store.lanes(), vec![lane]);
+}
+
+struct Rotate {
+    inner: Arc<crate::accounts::fake::MemoryKeychain>,
+    armed: std::sync::Mutex<Option<(String, String)>>,
+}
+
+impl crate::accounts::keychain::SecurityRunner for Rotate {
+    fn run(
+        &self,
+        args: &[String],
+        stdin: Option<&[u8]>,
+    ) -> Result<crate::accounts::keychain::SecurityOutput, crate::accounts::keychain::KeychainError>
+    {
+        let reads_saved = args.first().map(String::as_str) == Some("find-generic-password")
+            && args.iter().any(|a| a == SAVED_SERVICE)
+            && args.iter().any(|a| *a == id(2));
+        if reads_saved {
+            if let Some((service, value)) = self.armed.lock().unwrap().take() {
+                self.inner.put(&service, "me", &value);
+            }
+        }
+        self.inner.run(args, stdin)
+    }
+}
+
+#[test]
+fn a_rollback_puts_back_the_login_the_lane_held_when_it_was_saved() {
+    let rotate = std::sync::OnceLock::new();
+    let w = World::over("swap-rotated", |chain| {
+        let r = Arc::new(Rotate {
+            inner: chain,
+            armed: std::sync::Mutex::new(None),
+        });
+        let _ = rotate.set(r.clone());
+        r
+    });
+    let rotate = rotate.get().unwrap().clone();
+    w.signed_in(1, 1);
+    w.answers_profile(1);
+    w.saved(2, 1, LATER);
+    w.tmp.write("home/.claude/settings.json", "{}");
+    w.store.sync().unwrap();
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    let service = service_for(&lane.path).unwrap();
+    w.answers_profile(2);
+    let rotated = json!({"claudeAiOauth": oauth(2, 2, LATER)}).to_string();
+    *rotate.armed.lock().unwrap() = Some((service.clone(), rotated));
+    w.tmp.write("home/.claude.json", "{broken");
+
+    let e = w
+        .store
+        .switch_swapping(&id(2), None, &SwitchWhy::USER)
+        .unwrap_err();
+
+    assert!(e.0.contains("claude.json"), "{e}");
+    assert_eq!(
+        lane_item(&w, &service)["claudeAiOauth"]["accessToken"],
+        "test-access-2-2",
+        "the rotated login is back, not the one read before it rotated"
+    );
+    assert_eq!(
+        w.saved_item(2)["claudeAiOauth"]["accessToken"],
+        "test-access-2-2"
+    );
+}
+
+struct AfterLive {
+    inner: Arc<crate::accounts::fake::MemoryKeychain>,
+    then: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl crate::accounts::keychain::SecurityRunner for AfterLive {
+    fn run(
+        &self,
+        args: &[String],
+        stdin: Option<&[u8]>,
+    ) -> Result<crate::accounts::keychain::SecurityOutput, crate::accounts::keychain::KeychainError>
+    {
+        let out = self.inner.run(args, stdin);
+        let writes_live = args.first().map(String::as_str) == Some("-i")
+            && String::from_utf8_lossy(stdin.unwrap_or_default())
+                .contains(&format!("-s \"{LIVE_SERVICE}\""));
+        if writes_live {
+            if let Some(then) = self.then.lock().unwrap().take() {
+                then();
+            }
+        }
+        out
+    }
+}
+
+#[test]
+fn a_swap_that_happened_is_reported_even_if_the_list_cannot_be_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    let hook = std::sync::OnceLock::new();
+    let w = World::over("swap-list-fails", |chain| {
+        let r = Arc::new(AfterLive {
+            inner: chain,
+            then: std::sync::Mutex::new(None),
+        });
+        let _ = hook.set(r.clone());
+        r
+    });
+    let hook = hook.get().unwrap().clone();
+    w.signed_in(1, 1);
+    w.answers_profile(1);
+    w.saved(2, 1, LATER);
+    w.tmp.write("home/.claude/settings.json", "{}");
+    w.store.sync().unwrap();
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    w.answers_profile(2);
+    let db = crate::store::db_path(&w.tmp.path("data"));
+    *hook.then.lock().unwrap() = Some(Box::new(move || {
+        std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o444)).unwrap();
+    }));
+
+    let done = w
+        .store
+        .switch_swapping(&id(2), None, &SwitchWhy::USER)
+        .unwrap();
+
+    assert_eq!(done.lane_move.map(|m| m.to), Some(id(1)));
+    assert_eq!(w.store.lanes()[0].account_id, id(1));
+    assert_ne!(w.store.lanes(), vec![lane]);
+    assert!(of(&w.sink, "lane.changed")
+        .iter()
+        .any(|e| text(e, "action").as_deref() == Some("switched")));
+}

@@ -71,10 +71,11 @@ fn a_switch_that_moves_no_lane_stays_as_it_was() {
     assert!(row.change["laneMove"].is_null());
     assert_eq!(
         row.change["apply"],
-        json!({"op": ops::ACCOUNTS_SWITCH, "args": {"id": r.acct(A2)}})
+        json!({"op": ops::ACCOUNTS_SWITCH, "args": {"id": r.acct(A2), "plain": true}})
     );
     assert_eq!(lines(&row), ["consent-account", "consent-account-switch"]);
     r.apply(&id, json!({"active": A2})).unwrap();
+    assert_eq!(r.ran()[0].1, json!({"id": A2, "plain": true}));
     assert_eq!(
         r.row(&id).result,
         Some(json!({"action": "switch", "done": true, "account": r.acct(A2)}))

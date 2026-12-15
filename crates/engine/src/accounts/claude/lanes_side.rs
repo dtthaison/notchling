@@ -274,8 +274,10 @@ impl ClaudeAccounts {
             if !outlives(&oauth, &saved.object("claudeAiOauth")) {
                 return Ok(false);
             }
-        } else if let Some(profile) = access_token(&oauth).and_then(|t| self.profile(&t)) {
-            if account_id_from_profile(&profile).as_deref() != Some(lane.account_id.as_str()) {
+        } else {
+            let profile = access_token(&oauth).and_then(|t| self.profile(&t));
+            let who = profile.as_ref().and_then(account_id_from_profile);
+            if who.as_deref() != Some(lane.account_id.as_str()) {
                 return Ok(false);
             }
         }

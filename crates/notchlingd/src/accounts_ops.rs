@@ -370,7 +370,12 @@ impl OpGroup for AccountsOps {
                     }),
                     None => None,
                 };
+                let plain = args.get("plain").and_then(Value::as_bool) == Some(true);
                 self.slow(ops::ACCOUNTS_SWITCH, move |ctx| {
+                    if plain {
+                        let snap = ctx.store.switch_to(&id).map_err(failed)?;
+                        return ctx.done(ctx.snapshot_json(&snap));
+                    }
                     let done = ctx
                         .store
                         .switch_swapping(&id, swap.as_ref(), &SwitchWhy::USER)

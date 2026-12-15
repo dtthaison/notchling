@@ -14,7 +14,7 @@ fn table(r: &Rig) -> Vec<(&'static str, Value, &'static str, Value)> {
             "switch",
             json!({"account": r.acct(A2)}),
             ops::ACCOUNTS_SWITCH,
-            json!({"id": A2}),
+            json!({"id": A2, "plain": true}),
         ),
         (
             "switch",

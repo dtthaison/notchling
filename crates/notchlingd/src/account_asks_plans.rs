@@ -497,7 +497,7 @@ impl AccountAsks {
                 "lane": lane.and_then(|l| self.book.lane_id(&l.name)),
                 "before": before.as_ref().map(|b| b.id.clone())}})
         } else if acct.kind == Kind::Claude {
-            json!({"op": ops::ACCOUNTS_SWITCH, "args": {"id": acct.id}})
+            json!({"op": ops::ACCOUNTS_SWITCH, "args": {"id": acct.id, "plain": true}})
         } else {
             json!({"op": ops::PROVIDERS_SWITCH,
                 "args": {"provider": acct.provider, "id": acct.id, "confirm": true}})

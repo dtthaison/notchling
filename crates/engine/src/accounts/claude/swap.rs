@@ -112,6 +112,11 @@ impl ClaudeAccounts {
         let old_profile = self.saved_profile(id)?;
         self.return_login(&lane)?;
         self.lane_login_is_saved(&lane)?;
+        let old_oauth = self
+            .env
+            .lanes
+            .login(&self.env.keys, &lane)?
+            .unwrap_or(old_oauth);
         self.env
             .lanes
             .set_login(&self.env.keys, &lane, &oauth)
@@ -142,7 +147,12 @@ impl ClaudeAccounts {
         if let Some(entry) = list.iter_mut().find(|a| a.id == id) {
             entry.needs_login = false;
         }
-        self.save_list(&list)?;
+        if let Err(e) = self.save_list(&list) {
+            eprintln!(
+                "notchling: the {} lane swap is done, but the account list couldn't be saved: {}",
+                lane.name, e.0
+            );
+        }
         self.push_lane(&lane.name, LaneAction::Switched, Some(&heir));
         Ok(Switched {
             snapshot: Snapshot {
