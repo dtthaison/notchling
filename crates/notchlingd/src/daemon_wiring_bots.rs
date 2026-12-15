@@ -35,6 +35,7 @@ use crate::bots_session_stop::JobSessionStop;
 use crate::bots_verify::post::{Ports, Poster};
 use crate::bots_verify::{thread_spawn as verify_spawn, Verifier};
 use crate::bots_verify_ops::VerifyOps;
+use crate::bots_work_status::WorkStatus;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
@@ -338,6 +339,22 @@ fn github_watch(
     verifier.set_app_login(Arc::new(move |target| {
         github_app_wiring::login_for(&orgs, &home, Path::new(&target.root))
     }));
+    let ids = app_ids(store, layout);
+    let lookup = store.clone();
+    let data_dir = layout.data_dir.clone();
+    verifier.set_app_state(Arc::new(move |target| {
+        let organization =
+            crate::bots_verify_repro::remote::project_organization(&lookup, &target.project);
+        let grants = notchling_engine::github::installs::rows(&data_dir, &organization)
+            .iter()
+            .map(|r| format!("{}:{}:{}", r.installation_id, r.suspended, r.permissions))
+            .collect::<Vec<_>>()
+            .join(";");
+        crate::bots_verify::AppView {
+            id: ids(&target.project).map(|app| app.id),
+            grants,
+        }
+    }));
     let switch = wired.switches.bots.clone();
     verifier.set_stranger_ask(Arc::new(
         crate::bots_verify::stranger::InboxStrangerAsk::new(
@@ -627,6 +644,11 @@ pub fn wire(
         bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
         bots.add_sweep(gate_sweep);
         bots.add_sweep(github_watch(&store, &verifier, wired, layout, reads));
+        bots.add_sweep(WorkStatus::new(
+            store.clone(),
+            poster.clone(),
+            verifier.clone(),
+        ));
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
         bots.add_sweep(Arc::new(WorktreeSweep {

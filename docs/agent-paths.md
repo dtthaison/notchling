@@ -224,6 +224,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot verdicts [--project <p>] [--limit <n>] [--json] [--socket <path>]` | `bots.verdicts` (agent) | none | 0 1 2 3 4 |
 | `notchling bot posts [--project <p>] [--kind comment|status|label|review] [--limit <n>] [--json] [--socket <path>]` | `bots.posts` (agent) | none | 0 1 2 3 4 |
 | `notchling bot status <issue> [--project <p>] [--json] [--socket <path>]` | `bots.issue_status.get` (agent) | none | 0 1 2 3 4 |
+| `notchling bot work-status [--project <p>] on|off [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.work_status.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot verdict send <issue> [--project <p>] [--json] [--socket <path>]` | `bots.verdict.send.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot eval [<bot>] [--skill <skill>] [--live] [--json] [--socket <path>]` | `bots.eval.run` (agent) | none | 0 1 2 3 4 |
 | `notchling bot page publish <bot> <page> [--to <folder>] [--org <organization>] [--json] [--socket <path>]` | `bots.page.publish.request` (agent, acts), `bots.page.publish` (app, acts) | request | 0 1 2 3 4 5 6 7 124 |
@@ -344,6 +345,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `github.app.forget` | Forget the GitHub App | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `github.app.flow` | Open the GitHub App page after a card's yes | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `bots.verify.settings.apply` | Apply a wider Verifier settings change after a card's yes | Posting more, reproducing elsewhere or trusting more reporters widens what the Verifier does: the user says yes on a card. |
+| `bots.work_status.apply` | Turn Work Status on after a card's yes | Turning Work Status on lets the bot move issues on the project board: the user says yes on a card. |
 | `bots.verdict.edit` | Edit what a Verifier card will post | A Verifier comment speaks as the user's App on GitHub: the user words and sends it. |
 
 ## Internal

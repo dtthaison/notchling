@@ -31,12 +31,20 @@ struct RawPull {
     title: Option<String>,
     body: Option<String>,
     draft: Option<bool>,
+    #[serde(default)]
+    author_association: Option<String>,
     updated_at: String,
     head: Branch,
     base: Branch,
     user: Option<User>,
     #[serde(default)]
     labels: Vec<Label>,
+}
+
+#[derive(Deserialize)]
+struct RawRef {
+    #[serde(rename = "ref")]
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -113,6 +121,7 @@ fn pull(raw: RawPull) -> Result<Pull, Error> {
         head_ref: cut(&raw.head.name, REF_MAX),
         base_ref: cut(&raw.base.name, REF_MAX),
         author: author(raw.user),
+        association: cut(raw.author_association.as_deref().unwrap_or_default(), 30),
         is_draft: raw.draft.unwrap_or(false),
         labels: labels(raw.labels),
         updated_at: raw.updated_at,
@@ -142,6 +151,16 @@ fn issue(raw: RawIssue) -> Issue {
 
 pub fn pulls(text: &str) -> Result<Vec<Pull>, Error> {
     json::<Vec<RawPull>>(text)?.into_iter().map(pull).collect()
+}
+
+pub fn branches(text: &str) -> Result<Vec<super::model::Branch>, Error> {
+    Ok(json::<Vec<RawRef>>(text)?
+        .into_iter()
+        .filter_map(|r| r.name.strip_prefix("refs/heads/").map(str::to_string))
+        .map(|name| super::model::Branch {
+            name: cut(&name, REF_MAX),
+        })
+        .collect())
 }
 
 pub fn one_pull(text: &str) -> Result<Pull, Error> {

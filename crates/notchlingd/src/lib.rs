@@ -122,6 +122,7 @@ pub mod bots_session_stop;
 pub mod bots_verify;
 pub mod bots_verify_ops;
 pub mod bots_verify_repro;
+pub mod bots_work_status;
 pub mod bots_worktrees;
 pub mod bots_writer;
 pub mod bridge_backend;
@@ -834,7 +835,6 @@ mod watch_cli_tests;
 mod whats_new_cli_tests;
 #[cfg(test)]
 mod work_acts_retry_tests;
-
 use cli::Command;
 use layout::{client_layout, Layout};
 use std::path::Path;

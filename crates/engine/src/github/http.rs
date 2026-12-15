@@ -110,7 +110,10 @@ impl GraphQl {
         let lower = self.query.to_ascii_lowercase();
         matches!(
             self.query,
-            ISSUE_EDITS_QUERY | super::issues::ISSUE_STATUS | super::issues::PLANNING_STATUSES
+            ISSUE_EDITS_QUERY
+                | super::issues::ISSUE_STATUS
+                | super::issues::PLANNING_STATUSES
+                | super::issues::PULL_CLOSING
         ) && lower.starts_with("query")
             && !lower.contains("mutation")
             && !lower.contains("subscription")

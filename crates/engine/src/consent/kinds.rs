@@ -84,6 +84,7 @@ pub enum BotChangeAction {
     MediaRemove,
     MediaPin,
     VerifySettings,
+    WorkStatus,
     PagePublish,
 }
 
@@ -112,6 +113,7 @@ impl BotChangeAction {
             Self::MediaRemove => "consent-bots-media-remove",
             Self::MediaPin => "consent-bots-media-pin",
             Self::VerifySettings => "consent-bots-verify-settings",
+            Self::WorkStatus => "consent-bots-work-status",
             Self::PagePublish => "consent-bots-page-publish",
         }
     }

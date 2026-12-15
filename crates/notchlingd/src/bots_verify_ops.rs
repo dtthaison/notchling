@@ -169,6 +169,8 @@ impl OpGroup for VerifyOps {
             ops::BOTS_VERIFY_SETTINGS_GET => Some(OpSpec::AGENT_READ),
             ops::BOTS_VERIFY_SETTINGS_REQUEST => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_VERIFY_SETTINGS_APPLY => Some(OpSpec::APP),
+            ops::BOTS_WORK_STATUS_SET => Some(OpSpec::AGENT_ACTS),
+            ops::BOTS_WORK_STATUS_APPLY => Some(OpSpec::APP),
             ops::BOTS_POSTS | ops::BOTS_ISSUE_STATUS_GET => Some(OpSpec::AGENT_READ),
             ops::BOTS_VERDICT_SEND_REQUEST => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_VERDICT_EDIT => Some(OpSpec::APP),
@@ -183,6 +185,8 @@ impl OpGroup for VerifyOps {
             ops::BOTS_VERIFY_SETTINGS_GET => self.settings(caller, args),
             ops::BOTS_VERIFY_SETTINGS_REQUEST => self.settings_request(caller, args),
             ops::BOTS_VERIFY_SETTINGS_APPLY => self.settings_apply(caller, args),
+            ops::BOTS_WORK_STATUS_SET => self.work_status_set(caller, args),
+            ops::BOTS_WORK_STATUS_APPLY => self.work_status_apply(caller, args),
             ops::BOTS_POSTS => self.posts(caller, args),
             ops::BOTS_ISSUE_STATUS_GET => self.issue_status(caller, args),
             ops::BOTS_VERDICT_SEND_REQUEST => self.send_request(caller, args),
@@ -197,6 +201,9 @@ mod settings_change;
 
 #[path = "bots_verify_posts_ops.rs"]
 pub(crate) mod posts;
+
+#[path = "bots_work_status_ops.rs"]
+mod work_status_ops;
 
 #[cfg(test)]
 #[path = "bots_verify_ops_tests.rs"]
