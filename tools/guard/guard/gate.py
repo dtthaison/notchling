@@ -20,6 +20,7 @@ PROVIDER_FILES = (
     "crates/engine/src/contract/gaps.json",
     "crates/engine/src/contract/unwired.json",
 )
+CHAIN_LIMIT = 500
 COMMIT_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 
 
@@ -225,21 +226,177 @@ def _blobs(repo: Path, sha: str) -> Dict[str, str]:
     return out
 
 
-def carried(repo: Path, base: str, head: str, approved: str, paths: Optional[Set[str]]) -> bool:
+def _run(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "--literal-pathspecs", "-C", str(repo), *args], check=check, capture_output=True)
+
+
+Trees = Tuple[Dict[str, str], Dict[str, str], Dict[str, str], Dict[str, str]]
+
+
+def _first_parent_chain(repo: Path, head: str, approved: str) -> Optional[List[List[str]]]:
+    raw = _run(repo, "rev-list", "--first-parent", "--parents", f"--max-count={CHAIN_LIMIT}", head).stdout
+    chain: List[List[str]] = []
+    for line in raw.decode("ascii", errors="replace").splitlines():
+        sha, *parents = line.split()
+        if sha == approved:
+            return chain
+        chain.append([sha] + parents)
+    return None
+
+
+def _touched(repo: Path, sha: str) -> Set[str]:
+    raw = _run(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--no-renames", "--root", sha).stdout
+    return {fold(p) for p in raw.decode("utf-8", errors="replace").split("\0") if p}
+
+
+def _default_line(repo: Path, default: str) -> Set[str]:
+    raw = _run(repo, "rev-list", "--first-parent", default).stdout
+    return set(raw.decode("ascii", errors="replace").split())
+
+
+def _plain_main_merge(repo: Path, line: Set[str], merge: str, p1: str, p2: str) -> bool:
+    if p2 not in line:
+        return False
+    result = _run(repo, "merge-tree", "--write-tree", p1, p2, check=False)
+    if result.returncode != 0:
+        return False
+    lines = result.stdout.decode("ascii", errors="replace").splitlines()
+    clean = lines[0].strip() if lines else ""
+    return bool(COMMIT_SHA.match(clean)) and clean == _git_out(repo, "rev-parse", f"{merge}^{{tree}}")
+
+
+MODE_LINES = ("old mode ", "new mode ", "new file mode ", "deleted file mode ")
+HUNK_HEADER = re.compile(r"^@@ -\S+ \+\S+ @@ ?(.*)$")
+
+
+def _own_changes(repo: Path, old: str, new: str, path: str) -> Optional[Tuple[Tuple[str, ...], Tuple[str, ...]]]:
+    out = _run(repo, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3",
+               old, new, "--", path).stdout.decode("utf-8", errors="replace")
+    lines = out.split("\n")
+    first = next((i for i, line in enumerate(lines) if line.startswith("@@")), len(lines))
+    header = lines[:first]
+    if any(line.startswith("Binary files ") or line.startswith("GIT binary patch") for line in header):
+        return None
+    modes = tuple(line for line in header if line.startswith(MODE_LINES))
+    if not modes and first == len(lines):
+        return None
+    body: List[str] = []
+    for line in lines[first:]:
+        m = HUNK_HEADER.match(line)
+        body.append("@@ " + m.group(1) if m else line)
+    return modes, tuple(body)
+
+
+def _mode(entry: Optional[str]) -> Optional[str]:
+    return entry.split(" ", 1)[0] if entry else None
+
+
+def _same_own_changes(repo: Path, paths: Set[str], shas: Tuple[str, str, str, str], trees: Trees) -> bool:
+    now_base, now_head, was_base, was_head = shas
+    nb, nh, wb, wh = trees
+    for p in paths:
+        entries = (nb.get(p), nh.get(p), wb.get(p), wh.get(p))
+        if any(e is not None and e.startswith("unclear") for e in entries):
+            return False
+        if (_mode(entries[0]), _mode(entries[1])) != (_mode(entries[2]), _mode(entries[3])):
+            return False
+        if (entries[0], entries[1]) == (entries[2], entries[3]):
+            continue
+        now = _own_changes(repo, now_base, now_head, p)
+        was = _own_changes(repo, was_base, was_head, p)
+        if now is None or was is None or now != was:
+            return False
+    return True
+
+
+def _single_merge_base(repo: Path, one: str, two: str) -> bool:
+    return len(_git_out(repo, "merge-base", "--all", one, two).split()) == 1
+
+
+def _carried_over_main_merges(repo: Path, base: str, head: str, approved: str, paths: Set[str],
+                              shas: Tuple[str, str, str, str], trees: Trees, default: Optional[str],
+                              clean_commit: Optional[Callable[[str, str], bool]]) -> bool:
+    if not default:
+        return False
+    now_base, _, was_base, _ = shas
+    if _run(repo, "merge-base", "--is-ancestor", was_base, now_base, check=False).returncode != 0:
+        return False
+    chain = _first_parent_chain(repo, head, approved)
+    if not chain:
+        return False
+    line = _default_line(repo, default)
+    folded = {fold(p) for p in paths}
+    for sha, *parents in chain:
+        if len(parents) == 1:
+            if _touched(repo, sha) & folded:
+                return False
+            if clean_commit is None or not clean_commit(parents[0], sha):
+                return False
+        elif len(parents) == 2:
+            if not _plain_main_merge(repo, line, sha, parents[0], parents[1]):
+                return False
+        else:
+            return False
+    return _same_own_changes(repo, paths, shas, trees)
+
+
+def bases(repo: Path, base: str, head: str, approved: str, default: Optional[str]) -> Optional[Tuple[str, str]]:
+    if default:
+        if not (_single_merge_base(repo, default, head) and _single_merge_base(repo, default, approved)):
+            return None
+        now_base = _git_out(repo, "merge-base", default, head)
+        was_base = _git_out(repo, "merge-base", default, approved)
+        if now_base != _git_out(repo, "rev-parse", f"{base}^{{commit}}"):
+            return None
+        return now_base, was_base
+    return _git_out(repo, "merge-base", base, head), _git_out(repo, "merge-base", base, approved)
+
+
+def carried(repo: Path, base: str, head: str, approved: str, paths: Optional[Set[str]],
+            default: Optional[str] = None, approved_paths: Optional[Set[str]] = None,
+            clean_commit: Optional[Callable[[str, str], bool]] = None) -> bool:
     if not paths or not COMMIT_SHA.match(approved):
         return False
     try:
         _git_out(repo, "cat-file", "-e", f"{approved}^{{commit}}")
-        now_base = _git_out(repo, "merge-base", base, head)
-        was_base = _git_out(repo, "merge-base", base, approved)
+        found = bases(repo, base, head, approved, default)
+        if found is None:
+            return False
+        now_base, was_base = found
         trees = [_blobs(repo, sha) for sha in (now_base, head, was_base, approved)]
     except Exception:
         return False
+    checked = set(paths) | set(approved_paths or ())
     now_base_tree, now_head_tree, was_base_tree, was_head_tree = trees
-    if any(p not in now_base_tree and p not in now_head_tree for p in paths):
+    if any(p not in now_base_tree and p not in now_head_tree for p in checked):
         return False
-    return all((now_base_tree.get(p), now_head_tree.get(p)) == (was_base_tree.get(p), was_head_tree.get(p))
-               for p in paths)
+    if all((now_base_tree.get(p), now_head_tree.get(p)) == (was_base_tree.get(p), was_head_tree.get(p))
+           for p in checked):
+        return True
+    if approved_paths is None:
+        return False
+    try:
+        return _carried_over_main_merges(repo, base, head, approved, checked,
+                                         (now_base, head, was_base, approved), tuple(trees), default, clean_commit)
+    except Exception:
+        return False
+
+
+def _new_in_the_pr(repo: Path, changes: List[Change], base_shas: Tuple[str, str]) -> List[Change]:
+    def absent(path: Optional[str]) -> bool:
+        return path is not None and all(
+            _run(repo, "cat-file", "-e", f"{sha}:{path}", check=False).returncode != 0 for sha in base_shas)
+
+    out: List[Change] = []
+    for c in changes:
+        if c.status == "D" and absent(c.path):
+            continue
+        if c.status == "M" and absent(c.path):
+            c = Change(c.path, "A", None, c.added, c.removed, c.binary)
+        elif c.status == "R" and absent(c.path) and absent(c.old_path):
+            c = Change(c.path, "A", None, c.added, c.removed, c.binary)
+        out.append(c)
+    return out
 
 
 def _fit(text: str) -> str:
@@ -291,7 +448,8 @@ def post_tier_status(head_sha: str, verdict: tier.Verdict, target_url: Optional[
 
 
 def main(repo: Path, base: str, head: str, reviews_file: Optional[Path], post: bool,
-         target_url: Optional[str] = None, rules_ref: Optional[str] = None) -> int:
+         target_url: Optional[str] = None, rules_ref: Optional[str] = None,
+         default_ref: Optional[str] = None) -> int:
     from guard.changes import diff
     from guard.zones import load
 
@@ -307,7 +465,26 @@ def main(repo: Path, base: str, head: str, reviews_file: Optional[Path], post: b
     def carries(approved: str) -> bool:
         if collisions:
             return False
-        return carried(Path(repo), base, head_sha, approved, guarded_paths(changes, zones, groups))
+        try:
+            found = bases(Path(repo), base, head_sha, approved, default_ref)
+            if found is None:
+                return False
+            was_base = found[1]
+            approved_paths = guarded_paths(diff(Path(repo), was_base, approved), zones,
+                                           checkin_groups(Path(repo), was_base, approved))
+        except Exception:
+            return False
+        if approved_paths is None:
+            return False
+
+        def clean_commit(parent: str, sha: str) -> bool:
+            step = diff(Path(repo), parent, sha)
+            return not (needs_maintainer(_new_in_the_pr(Path(repo), step, found), zones)
+                        + collision_reasons(Path(repo), parent, sha, step)
+                        + checkin_reasons(Path(repo), parent, sha))
+
+        return carried(Path(repo), base, head_sha, approved, guarded_paths(changes, zones, groups),
+                       default_ref, approved_paths, clean_commit)
 
     decision = decide(reasons, reviews, head_sha, carries)
     verdict: Optional[tier.Verdict] = None
