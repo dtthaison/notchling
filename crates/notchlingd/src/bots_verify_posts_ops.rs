@@ -46,7 +46,7 @@ fn number(args: &Value, usage: &'static str) -> Result<u64, ApiError> {
         .ok_or_else(|| bad(usage))
 }
 
-fn post_refusal(why: &'static str) -> ApiError {
+pub(crate) fn post_refusal(why: &'static str) -> ApiError {
     let text = match why {
         "no_verdict" => "That issue has no verdict yet.",
         "not_held" => "That verdict was already posted, skipped or is waiting on a card.",
@@ -149,6 +149,7 @@ impl VerifyOps {
             "open": found.open,
             "status": found.name,
             "category": found.category,
+            "workStatus": self.work_status_json(&target.project, &target.repo.full(), (self.poster()?.ports().now)())?,
         }))
     }
 

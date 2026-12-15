@@ -222,13 +222,27 @@ impl BotsView {
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> Div {
+        let mut out = div().flex().gap(px(4.0));
+        if let Some(url) = row.review_url.clone() {
+            let id = format!("bots-open-review-{project}-{}-{}", row.pull, row.short_head);
+            out = out.child(
+                button(
+                    SharedString::from(id),
+                    t::bots::board_review_open(),
+                    ButtonKind::Ghost,
+                    PartState::Rest,
+                    a,
+                )
+                .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
+            );
+        }
         if let Some(useful) = row.feedback {
             let word = if useful {
                 t::bots::board_review_rated_useful()
             } else {
                 t::bots::board_review_rated_not_useful()
             };
-            return div().child(label(word, TypeRole::Meta, Ink::TextMuted, a));
+            return out.child(label(word, TypeRole::Meta, Ink::TextMuted, a));
         }
         let live = self.actions.is_some() && rateable(row);
         let state = if live {
@@ -236,7 +250,6 @@ impl BotsView {
         } else {
             PartState::Disabled
         };
-        let mut out = div().flex().gap(px(4.0));
         for (useful, title) in [
             (true, t::bots::board_review_useful()),
             (false, t::bots::board_review_not_useful()),

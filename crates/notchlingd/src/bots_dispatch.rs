@@ -686,5 +686,8 @@ impl Dispatcher {
 
 #[path = "bots_dispatch_hold.rs"]
 mod hold;
+#[path = "bots_dispatch_now.rs"]
+mod now;
+pub use now::NowRefusal;
 #[path = "bots_dispatch_items.rs"]
 mod items;

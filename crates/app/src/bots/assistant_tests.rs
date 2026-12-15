@@ -359,3 +359,50 @@ fn personal_pages_read_only_the_selected_bot_and_organization() {
     .expect("gone");
     assert!(gone.is_none());
 }
+
+#[test]
+fn a_pinned_bot_row_says_where_it_runs_and_why_it_fell_back() {
+    assert_eq!(runs_on_line(&json!({})), None);
+    assert_eq!(
+        runs_on_line(&json!({"pinned": "m1", "node": "m1"})).as_deref(),
+        Some("Runs on m1")
+    );
+    assert_eq!(
+        runs_on_line(&json!({"pinned": "m1", "fallback": "offline"})).as_deref(),
+        Some("m1 is offline: runs on this Mac")
+    );
+    assert_eq!(
+        runs_on_line(&json!({"pinned": "m1", "fallback": "not_marked"})).as_deref(),
+        Some("Can't run on m1: runs on this Mac")
+    );
+    let list = json!({"bots": [{"bot": "assistant", "organization": "personal",
+        "place": {"pinned": "m1", "node": null, "fallback": "offline"}}]});
+    assert_eq!(
+        personal(&list).bots[0].runs_on.as_deref(),
+        Some("m1 is offline: runs on this Mac")
+    );
+}
+
+#[test]
+fn a_pinned_bot_row_tells_what_happened_to_its_files() {
+    assert_eq!(reach_line(&json!({})), None);
+    let reach = json!({
+        "fellBack": {"node": "m1", "reason": "unreachable", "atMs": 1},
+        "failed": [{"name": "a", "sha256": "x", "reason": "refused", "node": "m1", "atMs": 1}],
+        "dropped": [{"name": "b", "node": "m1", "atMs": 1}, {"name": "c", "node": "m1", "atMs": 1}],
+        "owed": "m1"
+    });
+    assert_eq!(
+        reach_line(&reach).as_deref(),
+        Some(
+            "m1 couldn't start the last run: it ran on this Mac · 1 file from m1 couldn't be saved \
+             · 2 files from m1 were dropped after a day · Files from m1 are still on the way"
+        )
+    );
+    let list = json!({"bots": [{"bot": "assistant", "organization": "personal",
+        "place": {"pinned": "m1", "node": "m1"}, "reach": {"owed": "m1"}}]});
+    assert_eq!(
+        personal(&list).bots[0].runs_on.as_deref(),
+        Some("Runs on m1 · Files from m1 are still on the way")
+    );
+}

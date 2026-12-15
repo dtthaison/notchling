@@ -16,3 +16,34 @@ github-comments-fits = This fits the project's goals: { $reason }.
 github-comments-outside = This is outside what the project plans to do.
 # $login is the GitHub App login. $owner owns the repository.
 github-comments-signature = Checked by `{ $login }` for `{ $owner }` (automated).
+
+## The Reviewer's pull request review
+
+# First line of a review with no findings.
+github-comments-review-good = Looks good.
+# First line of a review with findings.
+github-comments-review-has = Has findings.
+# Counts of findings by severity.
+github-comments-review-counts = { $high } high, { $medium } medium, { $low } low.
+# $sha is the short commit hash reviewed. $model is the model that reviewed it.
+github-comments-review-head = Reviewed `{ $sha }` with { $model }.
+# $file is the rules file the review looked for on the base branch.
+github-comments-review-no-rules = No `{ $file }` on the base branch: reviewed without the project's rules.
+# $file is the rules file the review tried to read on the base branch; GitHub did not answer, so the review went ahead without it.
+github-comments-review-rules-unreadable = Could not read `{ $file }` on the base branch: reviewed without the project's rules.
+# $sha is the earlier short commit hash. $count is how many earlier findings are gone.
+github-comments-review-fixed = Fixed since `{ $sha }`: { $count }
+# One fixed finding. $file and $line locate it, $claim says what it was.
+github-comments-review-fixed-item = `{ $file }:{ $line }`: { $claim }
+# Heading for findings that are not on a changed line.
+github-comments-review-other = Not on a changed line:
+# Heading for findings beyond the inline comment limit.
+github-comments-review-more = More findings:
+# Heading over the findings that were meant as line comments, when GitHub refused the line comments and the review lists them in its summary instead.
+github-comments-review-inline = On changed lines:
+# One finding in the summary. $severity is high, medium or low.
+github-comments-review-item = `{ $file }:{ $line }` ({ $severity }): { $claim }
+# One inline comment on a changed line. $severity is high, medium or low.
+github-comments-review-comment = { $severity }: { $claim }
+# Last line of every review. $login is the GitHub App login.
+github-comments-review-footer = Automated review by `{ $login }`. It never approves or requests changes.

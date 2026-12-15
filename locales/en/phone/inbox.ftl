@@ -170,3 +170,74 @@ inbox-grant-ends = This lasts until { $date }
 
 # The end of a long list on a grant card. $list is the shown part and $count is a number.
 inbox-grant-more = { $list } and { $count } more
+
+## A Verifier card: what Send posts on a GitHub issue
+
+# Heading of the lines that say what Send posts on GitHub.
+inbox-verdict-heading = What Send posts on GitHub
+
+# Line of a Verifier card. $repo is owner/repository and $number is the issue's number.
+inbox-verdict-issue = Issue { $repo } #{ $number }
+
+# Line of a Verifier card. $outcome is one of the inbox-verdict-outcome words below, or the Mac's own word.
+inbox-verdict-outcome = Verdict: { $outcome }
+
+# A verdict: the issue repeats an earlier one.
+inbox-verdict-outcome-duplicate = duplicate
+
+# A verdict: the bug was reproduced.
+inbox-verdict-outcome-reproduced = reproduced
+
+# A verdict: the bug could not be reproduced.
+inbox-verdict-outcome-not-reproduced = not reproduced
+
+# A verdict: the issue needs more details from its writer.
+inbox-verdict-outcome-needs-details = needs details
+
+# A verdict: the feature fits the project's goals.
+inbox-verdict-outcome-fits = fits the goals
+
+# A verdict: the feature does not fit the project's goals.
+inbox-verdict-outcome-no-fit = doesn't fit the goals
+
+# Line of a Verifier card: the issue's writer works on the project.
+inbox-verdict-trust-collaborator = Written by a collaborator
+
+# Line of a Verifier card: the issue's writer is not a collaborator.
+inbox-verdict-trust-stranger = Written by someone outside the project
+
+# Line of a Verifier card: code checked the evidence.
+inbox-verdict-confidence-high = Code checked the evidence
+
+# Line of a Verifier card: no code checked the evidence.
+inbox-verdict-confidence-low = No code checked the evidence
+
+# Line of a Verifier card. $status is a status name on the project board.
+inbox-verdict-status = Moves it to { $status }
+
+# Line of a Verifier card: Send leaves the status as it is.
+inbox-verdict-status-same = Its status stays
+
+# Line of a Verifier card. $label is a GitHub label's name.
+inbox-verdict-label = Adds the label { $label }
+
+# Line of a Verifier card: Send closes the issue.
+inbox-verdict-closes = Closes it as not planned
+
+# Heading above the comment text Send posts.
+inbox-verdict-comment = The comment
+
+# Button on a Verifier card that opens the comment for editing.
+inbox-verdict-edit = Edit Text
+
+# Title of the sheet where the comment is edited.
+inbox-verdict-edit-title = Edit the comment
+
+# Button that saves the edited comment on the card. It does not post it.
+inbox-verdict-edit-save = Save
+
+# Button that closes the edit sheet without saving.
+inbox-verdict-edit-cancel = Cancel
+
+# Shown when the Mac is too old to take an edit from the phone.
+inbox-verdict-edit-unsupported = This Mac can't take edits from the phone. Edit the text on the Mac.

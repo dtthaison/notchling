@@ -44,6 +44,31 @@ pub fn github_failure(error: Error) -> Failure {
     }
 }
 
+pub fn send_status(
+    app: &AppClient,
+    token: &Arc<Token>,
+    input: serde_json::Value,
+) -> Result<(), Failure> {
+    let body = json!({"query":MUTATION,"variables":{"input":input}});
+    let answer = app
+        .request(token, "POST", "/graphql", Some(&body))
+        .map_err(github_failure)?;
+    if answer["errors"]
+        .as_array()
+        .is_some_and(|errors| errors.iter().any(|e| e["type"] == "FORBIDDEN"))
+    {
+        return Err(MISSING);
+    }
+    let changed = &answer["data"]["setIssueStatus"]["issue"];
+    if !answer["errors"].is_null()
+        || changed["id"] != input["issueId"]
+        || changed["status"]["id"] != input["statusId"]
+    {
+        return Err(Failure::Failed("status_response"));
+    }
+    Ok(())
+}
+
 pub fn quota_key(project: &str) -> String {
     format!("verify-post:{project}")
 }
@@ -173,24 +198,7 @@ impl VerdictPublisher<'_> {
             _ => return Err(Failure::Refused("invalid_status")),
         }
         self.publish("set_status", "status", change.name, None, || {
-            let body = json!({"query":MUTATION,"variables":{"input":input}});
-            let answer = self
-                .app
-                .request(self.token, "POST", "/graphql", Some(&body))
-                .map_err(github_failure)?;
-            if answer["errors"]
-                .as_array()
-                .is_some_and(|errors| errors.iter().any(|e| e["type"] == "FORBIDDEN"))
-            {
-                return Err(MISSING);
-            }
-            let changed = &answer["data"]["setIssueStatus"]["issue"];
-            if !answer["errors"].is_null()
-                || changed["id"] != change.issue_id
-                || changed["status"]["id"] != change.status_id
-            {
-                return Err(Failure::Failed("status_response"));
-            }
+            send_status(self.app, self.token, input)?;
             Ok(ResultRef {
                 number: Some(self.verdict.number),
                 url: Some(self.url()),
@@ -200,7 +208,7 @@ impl VerdictPublisher<'_> {
 
     pub fn add_label(&self) -> Result<Row, Failure> {
         let n = self.verdict.number;
-        let label = "notchling:queued";
+        let label = super::preflight::QUEUED;
         self.publish("add_label", "labels", label, None, || {
             let path = repo_path(self.repo, &format!("/issues/{n}/labels"));
             self.app
@@ -215,6 +223,26 @@ impl VerdictPublisher<'_> {
 }
 
 impl BotStore {
+    pub fn label_added(
+        &self,
+        repo: &str,
+        number: u64,
+        issue_hash: &str,
+        outcome: &str,
+    ) -> rusqlite::Result<bool> {
+        let item = format!("{}#{number}", repo.to_ascii_lowercase());
+        let key = format!("verify:{item}:{issue_hash}:{outcome}:add_label");
+        let found: Option<i64> = self
+            .lock()
+            .query_row(
+                "SELECT 1 FROM bot_publishes WHERE key = ?1 AND item = ?2 AND action = 'add_label' AND state = 'done'",
+                params![key, item],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found.is_some())
+    }
+
     fn verdict_intent(
         &self,
         i: Intent<'_>,

@@ -13,6 +13,7 @@ pub mod journal;
 pub mod masks;
 pub mod media;
 pub mod memory;
+pub mod reach;
 pub mod recall;
 pub mod reminders;
 pub mod routine_tick;
@@ -48,6 +49,8 @@ mod home_tests;
 mod journal_tests;
 #[cfg(test)]
 mod memory_tests;
+#[cfg(test)]
+mod reach_tests;
 #[cfg(test)]
 mod recall_rereview_tests;
 #[cfg(test)]

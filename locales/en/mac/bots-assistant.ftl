@@ -369,3 +369,61 @@ bots-assistant-action-unknown-title = { $bot } may not have sent with { $tool }
 bots-assistant-action-unknown-detail = Check whether it went out, then retry or leave it in the Actions tab.
 # Button on a failed card that tries the send again.
 bots-assistant-action-retry = Retry
+# A personal bot's row: the bot is pinned to another machine of the cluster and runs there. $machine is the machine's name.
+bots-assistant-runs-on = Runs on { $machine }
+# A personal bot's row: the bot is pinned to a machine that is offline, so it runs on this Mac for now. $machine is the machine's name.
+bots-assistant-runs-here-offline = { $machine } is offline: runs on this Mac
+# A personal bot's row: the bot is pinned to a machine that can't take it now (it left the cluster or is no longer marked to run models), so it runs on this Mac. $machine is the machine's name.
+bots-assistant-runs-here = Can't run on { $machine }: runs on this Mac
+# A personal bot's row: the bot's pinned machine could not start its last turn or routine, so that one ran on this Mac. $machine is the machine's name.
+bots-assistant-reach-fell-back = { $machine } couldn't start the last run: it ran on this Mac
+# A personal bot's row: files the bot made on another machine could not be saved on this Mac (too large, storage full or not allowed). Files too large or not allowed are deleted on that machine; files that didn't fit stay there for up to a day and are tried again. $machine is the machine's name.
+bots-assistant-reach-failed = { $count ->
+    [one] 1 file from { $machine } couldn't be saved
+   *[other] { $count } files from { $machine } couldn't be saved
+}
+# A personal bot's row: files the bot made on another machine never came to this Mac and were deleted there after a day. $machine is the machine's name.
+bots-assistant-reach-dropped = { $count ->
+    [one] 1 file from { $machine } was dropped after a day
+   *[other] { $count } files from { $machine } were dropped after a day
+}
+# A personal bot's row: files the bot made on another machine are still waiting there and will come to this Mac when it answers. $machine is the machine's name.
+bots-assistant-reach-owed = Files from { $machine } are still on the way
+# Inbox notice title: a personal bot is pinned to another machine of the cluster, that machine refused to run it, so it ran on this Mac instead. $bot is the bot's name, $machine is the machine's name.
+bots-assistant-reach-refused-title = { $bot } ran on this Mac: { $machine } refused it
+# Inbox notice detail: the pinned machine has Bots turned off.
+bots-assistant-reach-refused-bots-off = Bots are off on that machine. Turn Bots on there, or unpin the bot to run it on this Mac.
+# Inbox notice detail: the pinned machine doesn't see this Mac as a member of its cluster in the bot's organization.
+bots-assistant-reach-refused-not-member = That machine doesn't see this Mac in its cluster for this organization. Check the cluster, or unpin the bot.
+# Inbox notice detail: the bot's folder holds a symbolic link, which is never sent to another machine.
+bots-assistant-reach-refused-symlink = The bot's folder has a symbolic link, which isn't sent to other machines. Remove the link, or unpin the bot.
+# Inbox notice detail: the bot's folder is larger than what is sent to another machine.
+bots-assistant-reach-refused-too-big = The bot's folder is too large to send to another machine. Make it smaller, or unpin the bot.
+
+## Replay cases of built-in skills (notchling bot eval)
+
+# Refused when bot eval names a bot with no replay set. $bot is the name given, $known the bots that have one, comma-separated.
+bots-assistant-eval-unknown-bot = No replay set for { $bot }. Bots with one: { $known }
+# Refused when bot eval names a skill with no replay set. $skill is the name given.
+bots-assistant-eval-unknown-skill = No replay set for the skill { $skill }.
+# Refused when an agent asks for a live eval run, which would spend real model turns.
+bots-assistant-eval-live-user-only = Live runs aren't available yet, and an agent can't start one: they spend model turns.
+# Refused when anyone asks for a live eval run: only replays over recorded replies work so far.
+bots-assistant-eval-no-live-brain = Live runs aren't available yet. Run without --live to replay the recorded replies.
+
+## Publishing a bot's page
+
+# What the publish card shows, where the page goes first. $place is where it goes, $who who can see it there, $title the page's title, $preview its first words.
+bots-assistant-page-publish-card = Goes to { $place }. { $who } { $title }: { $preview }
+# The same card when a copy of the page is already in that folder: publishing writes over it.
+bots-assistant-page-publish-card-replace = Goes to { $place } and replaces the earlier copy there. { $who } { $title }: { $preview }
+# Who can see a page published to a folder on this Mac.
+bots-assistant-page-publish-who-local = Anyone who can open that folder on this Mac can read it.
+# Refused when a publish names no folder and none was picked before.
+bots-assistant-page-publish-no-target = Pick a folder for published pages first, with --to <folder>.
+# Refused when the folder for published pages is not a folder on this Mac.
+bots-assistant-page-publish-bad-folder = That is not a folder on this Mac. Give its full path.
+# Refused when the page changed after the card was raised.
+bots-assistant-page-publish-changed = The page changed after the card was raised. Ask again.
+# Refused when bots.page.publish is called without an approved card.
+bots-assistant-page-publish-needs-card = A page is published only from its card.

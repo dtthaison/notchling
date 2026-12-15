@@ -1,0 +1,6 @@
+{
+  "id": 97,
+  "itemId": "verify-post:octo/hello#5:1793541465000",
+  "op": "bots.verdictEdit",
+  "text": "Reproduced on `bbbbbbb` with `repro_issue_5`. Thanks for the clear steps."
+}

@@ -22,6 +22,7 @@ use std::time::Duration;
 const FLUSH_DEADLINE: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_secs(1);
 const LEAVE_WAIT: Duration = Duration::from_secs(5);
+const WITHDRAW_WAIT: Duration = Duration::from_secs(5);
 const ANSWERED_BY: &str = "mac";
 const MAY_ALLOW: [&str; 2] = ["mac", "phone"];
 pub(crate) const NO_SUCH_ITEM: &str = "No such inbox item.";
@@ -476,6 +477,20 @@ impl InboxOps {
     pub fn close_item(&self, id: &str, closing: Closing<'_>, outcome: Option<Outcome>) {
         let now = (self.clock)();
         let mut inner = lock(&self.inner);
+        if matches!(closing, Closing::Withdraw) {
+            let waited = std::time::Instant::now();
+            while inner.deciding.contains_key(id) {
+                let left = WITHDRAW_WAIT.saturating_sub(waited.elapsed());
+                if left.is_zero() {
+                    break;
+                }
+                inner = self
+                    .decided
+                    .wait_timeout(inner, left)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+            }
+        }
         let first = match closing {
             Closing::Resolve { state, answer, by } => {
                 inner.book.resolve(id, state, answer, by, now)

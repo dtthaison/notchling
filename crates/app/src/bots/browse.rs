@@ -66,7 +66,9 @@ pub fn entries(board: Option<&Board>, personal: &Personal, query: &str) -> Vec<E
             selection: Selection::Personal(Some(bot.key())),
             group: Group::Personal,
             title: bot.name.clone(),
-            subtitle: if bot.role.is_empty() {
+            subtitle: if let Some(line) = &bot.runs_on {
+                line.clone()
+            } else if bot.role.is_empty() {
                 bot.organization.clone()
             } else {
                 bot.role.clone()

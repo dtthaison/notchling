@@ -227,6 +227,22 @@ impl BotStore {
         Ok(reserved)
     }
 
+    pub fn take_quotas(
+        &self,
+        wants: &[(&str, &str, u32)],
+        now: i64,
+    ) -> Result<Option<usize>, StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for (at, (who, kind, cap)) in wants.iter().enumerate() {
+            if !Self::reserve_quota(&tx, who, kind, *cap, now)? {
+                return Ok(Some(at));
+            }
+        }
+        tx.commit()?;
+        Ok(None)
+    }
+
     pub(super) fn reserve_quota(
         tx: &rusqlite::Transaction<'_>,
         who: &str,

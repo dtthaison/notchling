@@ -17,16 +17,33 @@ fn shows(pty: &mut LiveTerminal, needle: &str) -> bool {
     pty.screen().iter().any(|l| l.contains(needle))
 }
 
+const DEADLINE: Duration = Duration::from_secs(5);
+
+fn wait_shows(pty: &mut LiveTerminal, needle: &str) {
+    let end = Instant::now() + DEADLINE;
+    loop {
+        let screen = pty.screen();
+        if screen.iter().any(|l| l.contains(needle)) {
+            return;
+        }
+        assert!(
+            Instant::now() < end,
+            "{needle:?} never showed within {DEADLINE:?}: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn types_into_the_pty_and_reads_its_screen() {
     let mut pty = sh("printf 'ready\\n'; IFS= read -r line; printf 'got:%s\\n' \"$line\"; sleep 5");
     assert!(pty.wait_quiet(Duration::from_millis(200), Duration::from_secs(5)));
-    assert!(shows(&mut pty, "ready"), "{:?}", pty.screen());
+    wait_shows(&mut pty, "ready");
     let before = pty.now_ms();
     pty.write(b"hi\r").expect("writes");
     pty.sleep(Duration::from_millis(400));
     assert!(pty.now_ms() >= before + 400);
-    assert!(shows(&mut pty, "got:hi"), "{:?}", pty.screen());
+    wait_shows(&mut pty, "got:hi");
 }
 
 #[test]
@@ -67,14 +84,13 @@ fn script(program: &str, wait_timeout_secs: u64) -> PtyScript {
 #[test]
 fn a_script_waits_for_its_prompt_then_plays_its_keys() {
     let script = script(
-        "sleep 0.3; printf 'Yes, I trust this folder\\n'; IFS= read -r a; printf 'after:%s\\n' \"$a\" | od -c | head -1; sleep 5",
+        "trap '' INT; sleep 0.3; printf 'Yes, I trust this folder\\n'; IFS= read -r a; printf 'after:%s\\n' \"$a\" | od -c | head -1; sleep 5",
         5,
     );
     let mut pty = LiveTerminal::spawn(&script_command(&script, Path::new("/unused/claude")))
         .expect("sh starts");
     assert!(play_script(&script, &mut pty));
-    let text = pty.screen().join("\n");
-    assert!(text.contains("033   [   B"), "{text}");
+    wait_shows(&mut pty, "033   [   B");
 }
 
 #[test]

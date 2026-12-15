@@ -11,6 +11,7 @@ pub struct Pull {
     pub head_ref: String,
     pub base_ref: String,
     pub author: String,
+    pub association: String,
     pub is_draft: bool,
     pub labels: Vec<String>,
     pub updated_at: String,
@@ -23,6 +24,11 @@ impl Pull {
     pub fn has_label(&self, label: &str) -> bool {
         self.labels.iter().any(|l| l == label)
     }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Branch {
+    pub name: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -88,6 +94,7 @@ pub struct TimelineEvent {
 pub struct TimelinePage {
     pub count: usize,
     pub events: Vec<TimelineEvent>,
+    pub last: Option<u32>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]

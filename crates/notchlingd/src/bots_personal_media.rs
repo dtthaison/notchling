@@ -133,9 +133,10 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         ops::BOTS_MEDIA_PIN
         | ops::BOTS_PAGE_MAKE
         | ops::BOTS_MEDIA_REMOVE
-        | ops::BOTS_PAGE_REMOVE => Some(OpSpec::AGENT_ACTS),
-        ops::BOTS_MEDIA_PUT => Some(OpSpec::APP),
-        _ => None,
+        | ops::BOTS_PAGE_REMOVE
+        | ops::BOTS_PAGE_PUBLISH_REQUEST => Some(OpSpec::AGENT_ACTS),
+        ops::BOTS_MEDIA_PUT | ops::BOTS_PAGE_PUBLISH => Some(OpSpec::APP),
+        _ => super::reach_ops::spec(op),
     }
 }
 
@@ -243,6 +244,7 @@ pub struct MediaSweep(pub std::sync::Arc<PersonalOps>);
 impl crate::bots_loop::Sweep for MediaSweep {
     fn sweep(&self, now_ms: i64) {
         let _ = self.0.media_sweep(now_ms);
+        let _ = self.0.reach_sweep(now_ms);
     }
 }
 
@@ -292,6 +294,9 @@ impl PersonalOps {
         op: &str,
         args: &Value,
     ) -> Result<Value, ApiError> {
+        if super::reach_ops::spec(op).is_some() {
+            return self.call_reach(caller, op, args);
+        }
         with_media_lock(|| self.call_media_locked(caller, op, args))
     }
 
@@ -311,6 +316,8 @@ impl PersonalOps {
             ops::BOTS_PAGE_MAKE => self.page_make(caller, args),
             ops::BOTS_PAGES => self.pages_list(caller, args),
             ops::BOTS_PAGE_REMOVE => self.page_remove(caller, args),
+            ops::BOTS_PAGE_PUBLISH_REQUEST => self.page_publish_request(caller, args),
+            ops::BOTS_PAGE_PUBLISH => self.page_publish(caller, args),
             ops::BOTS_MEDIA_REMOVE => self.media_remove(caller, args),
             ops::BOTS_GENERATORS => self.generators(caller, args),
             _ => Err(bad("unknown op")),

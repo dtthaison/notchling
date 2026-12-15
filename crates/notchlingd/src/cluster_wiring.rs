@@ -549,11 +549,13 @@ impl ClusterParts {
             Arc::new(NodePeers::new(holder.clone())),
         );
         let workspace_calls: Arc<dyn LocalCalls> = Arc::new(SnapCalls::new(
-            Arc::new(WorkspaceCalls::new(sessions_calls, workspace).with_checks(
-                checks,
-                check_worker,
-                shells.clone(),
-            )),
+            Arc::new(
+                WorkspaceCalls::new(sessions_calls, workspace)
+                    .with_checks(checks, check_worker, shells.clone())
+                    .with_bot_runs(crate::bots_reach::MemberRuns::real(
+                        layout.cluster_dir().join("bot-runs"),
+                    )),
+            ),
             snap.node.clone(),
         ));
         let uses = Arc::new(

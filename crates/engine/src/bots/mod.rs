@@ -8,6 +8,7 @@ pub mod commit_split;
 pub mod cost;
 pub mod dedupe;
 pub mod diff_scan;
+pub mod evals;
 pub mod grants;
 pub mod issue_form;
 pub mod issue_policy;
@@ -41,6 +42,7 @@ pub mod reports;
 pub mod requests;
 pub mod result;
 pub mod review;
+pub mod review_post;
 pub mod review_state;
 pub mod run_sessions;
 pub mod spec;
@@ -55,10 +57,13 @@ pub mod verify;
 pub mod verify_post;
 pub mod verify_settings;
 pub mod verify_trust;
+pub mod work_status;
 pub mod worktrees;
 pub mod write_fence;
 pub mod zone;
 
+#[cfg(test)]
+mod evals_tests;
 #[cfg(test)]
 mod outputs_media_tests;
 #[cfg(test)]

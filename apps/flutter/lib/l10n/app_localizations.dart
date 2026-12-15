@@ -1671,6 +1671,144 @@ abstract class AppL10n {
   /// **'Notchling on this Mac has no inbox yet.'**
   String get inboxUnsupported;
 
+  /// Line of a Verifier card: Send closes the issue.
+  ///
+  /// In en, this message translates to:
+  /// **'Closes it as not planned'**
+  String get inboxVerdictCloses;
+
+  /// Heading above the comment text Send posts.
+  ///
+  /// In en, this message translates to:
+  /// **'The comment'**
+  String get inboxVerdictComment;
+
+  /// Line of a Verifier card: code checked the evidence.
+  ///
+  /// In en, this message translates to:
+  /// **'Code checked the evidence'**
+  String get inboxVerdictConfidenceHigh;
+
+  /// Line of a Verifier card: no code checked the evidence.
+  ///
+  /// In en, this message translates to:
+  /// **'No code checked the evidence'**
+  String get inboxVerdictConfidenceLow;
+
+  /// Button on a Verifier card that opens the comment for editing.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Text'**
+  String get inboxVerdictEdit;
+
+  /// Button that closes the edit sheet without saving.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get inboxVerdictEditCancel;
+
+  /// Button that saves the edited comment on the card. It does not post it.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get inboxVerdictEditSave;
+
+  /// Title of the sheet where the comment is edited.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit the comment'**
+  String get inboxVerdictEditTitle;
+
+  /// Shown when the Mac is too old to take an edit from the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'This Mac can\'t take edits from the phone. Edit the text on the Mac.'**
+  String get inboxVerdictEditUnsupported;
+
+  /// Heading of the lines that say what Send posts on GitHub.
+  ///
+  /// In en, this message translates to:
+  /// **'What Send posts on GitHub'**
+  String get inboxVerdictHeading;
+
+  /// Line of a Verifier card. $repo is owner/repository and $number is the issue's number.
+  ///
+  /// In en, this message translates to:
+  /// **'Issue {repo} #{number}'**
+  String inboxVerdictIssue(String repo, String number);
+
+  /// Line of a Verifier card. $label is a GitHub label's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Adds the label {label}'**
+  String inboxVerdictLabel(String label);
+
+  /// Line of a Verifier card. $outcome is one of the inbox-verdict-outcome words below, or the Mac's own word.
+  ///
+  /// In en, this message translates to:
+  /// **'Verdict: {outcome}'**
+  String inboxVerdictOutcome(String outcome);
+
+  /// A verdict: the issue repeats an earlier one.
+  ///
+  /// In en, this message translates to:
+  /// **'duplicate'**
+  String get inboxVerdictOutcomeDuplicate;
+
+  /// A verdict: the feature fits the project's goals.
+  ///
+  /// In en, this message translates to:
+  /// **'fits the goals'**
+  String get inboxVerdictOutcomeFits;
+
+  /// A verdict: the issue needs more details from its writer.
+  ///
+  /// In en, this message translates to:
+  /// **'needs details'**
+  String get inboxVerdictOutcomeNeedsDetails;
+
+  /// A verdict: the feature does not fit the project's goals.
+  ///
+  /// In en, this message translates to:
+  /// **'doesn\'t fit the goals'**
+  String get inboxVerdictOutcomeNoFit;
+
+  /// A verdict: the bug could not be reproduced.
+  ///
+  /// In en, this message translates to:
+  /// **'not reproduced'**
+  String get inboxVerdictOutcomeNotReproduced;
+
+  /// A verdict: the bug was reproduced.
+  ///
+  /// In en, this message translates to:
+  /// **'reproduced'**
+  String get inboxVerdictOutcomeReproduced;
+
+  /// Line of a Verifier card. $status is a status name on the project board.
+  ///
+  /// In en, this message translates to:
+  /// **'Moves it to {status}'**
+  String inboxVerdictStatus(String status);
+
+  /// Line of a Verifier card: Send leaves the status as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Its status stays'**
+  String get inboxVerdictStatusSame;
+
+  /// Line of a Verifier card: the issue's writer works on the project.
+  ///
+  /// In en, this message translates to:
+  /// **'Written by a collaborator'**
+  String get inboxVerdictTrustCollaborator;
+
+  /// Line of a Verifier card: the issue's writer is not a collaborator.
+  ///
+  /// In en, this message translates to:
+  /// **'Written by someone outside the project'**
+  String get inboxVerdictTrustStranger;
+
   /// The result of an inbox item nobody answered in time. Shown in the Inbox.
   ///
   /// In en, this message translates to:

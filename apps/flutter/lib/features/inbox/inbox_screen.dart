@@ -18,6 +18,8 @@ import 'grant_lines.dart';
 import 'inbox_alerts.dart';
 import 'inbox_notifier.dart';
 import 'promote_confirm.dart';
+import 'verdict_edit.dart';
+import 'verdict_lines.dart';
 
 class InboxScreen extends ConsumerWidget {
   const InboxScreen({super.key});
@@ -155,7 +157,7 @@ class _InboxCardState extends ConsumerState<InboxCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(item.title, style: kit.heading),
-            if (item.detail.isNotEmpty) ...<Widget>[
+            if (item.detail.isNotEmpty && verdictNeedsDetail(l10n, item.verdict)) ...<Widget>[
               const SizedBox(height: Space.xs),
               Text(item.detail, style: kit.bodySm),
             ],
@@ -176,6 +178,22 @@ class _InboxCardState extends ConsumerState<InboxCard> {
                   padding: const EdgeInsets.only(bottom: Space.xs),
                   child: Text(line, style: kit.bodySm),
                 ),
+            ],
+            if (item.verdict != null) ...<Widget>[
+              const SizedBox(height: Space.sm),
+              Text(l10n.inboxVerdictHeading, style: kit.meta),
+              const SizedBox(height: Space.xs),
+              for (final String line in verdictLines(l10n, item.verdict!))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.xs),
+                  child: Text(line, style: kit.bodySm),
+                ),
+              if ((item.verdict!.comment ?? '').isNotEmpty) ...<Widget>[
+                const SizedBox(height: Space.xs),
+                Text(l10n.inboxVerdictComment, style: kit.meta),
+                const SizedBox(height: Space.xs),
+                SelectableText(item.verdict!.comment!, key: const ValueKey<String>('verdict-comment'), style: kit.bodySm),
+              ],
             ],
             if (item.isBlocking && item.waitingSince != null) ...<Widget>[
               const SizedBox(height: Space.xs),
@@ -214,6 +232,12 @@ class _InboxCardState extends ConsumerState<InboxCard> {
                 children: <Widget>[
                   for (final InboxAction action in item.actions)
                     if (action.id != 'change') _button(context, l10n, action),
+                  if (item.verdict?.canEdit == true)
+                    SecondaryButton(
+                      label: l10n.inboxVerdictEdit,
+                      icon: Icons.edit_outlined,
+                      onPressed: busy || _asking ? null : () => unawaited(_editVerdict(context)),
+                    ),
                   if (noPrimaryKinds.contains(item.kind))
                     SecondaryButton(
                       label: l10n.machinesChoose,
@@ -255,6 +279,18 @@ class _InboxCardState extends ConsumerState<InboxCard> {
     } finally {
       if (mounted) setState(() => _asking = false);
     }
+  }
+
+  Future<void> _editVerdict(BuildContext context) async {
+    final BridgeClient? client = ref.read(bridgeClientProvider);
+    final String? slot = item.verdict?.slot;
+    if (client == null || slot == null) return;
+    final bool saved = await showVerdictEditSheet(
+      context,
+      text: slot,
+      save: (String text) => client.verdictEdit(item.id, text),
+    );
+    if (saved && mounted) await ref.read(inboxProvider.notifier).refresh();
   }
 
   Widget _button(BuildContext context, AppL10n l10n, InboxAction action) {
