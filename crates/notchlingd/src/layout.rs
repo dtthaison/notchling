@@ -196,6 +196,10 @@ pub fn client_layout(socket: Option<&Path>, json: bool) -> Result<Layout, i32> {
     Layout::from_env(socket).ok_or_else(|| crate::contract::Failure::not_running().report(json))
 }
 
+pub fn with_env_layout(socket: Option<&Path>, run: impl FnOnce(&Layout) -> i32) -> i32 {
+    Layout::from_env(socket).map_or(0, |l| run(&l))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

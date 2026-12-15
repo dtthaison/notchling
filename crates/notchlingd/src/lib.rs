@@ -274,7 +274,6 @@ pub mod cost_report_ops;
 pub mod cost_report_text;
 pub mod cost_setup_cli;
 pub mod daemon;
-mod daemon_start;
 pub mod daemon_wiring;
 pub mod daemon_wiring_bots;
 pub(crate) mod daemon_wiring_checks;
@@ -838,12 +837,10 @@ mod watch_cli_tests;
 mod whats_new_cli_tests;
 #[cfg(test)]
 mod work_acts_retry_tests;
-
 use cli::Command;
-use daemon_start::{layout_for, run_daemon};
-use layout::{client_layout, Layout};
+use layout::{client_layout, with_env_layout, Layout};
+use std::path::Path;
 pub const LOG_NAME: &str = "notchlingd.log";
-
 pub fn run(command: Command) -> i32 {
     match command {
         Command::Version => {
@@ -945,30 +942,42 @@ pub fn run(command: Command) -> i32 {
         Command::Asks { args } => ask_cli::run_asks(&args, None),
         Command::Answer { args } => ask_cli::run_answer(&args, None),
         Command::Service { action, dir } => service::run_service(action, dir.as_deref()),
-        Command::AgySidecar => match Layout::from_env(None) {
-            Some(l) => agy_sidecar_run::run(&l),
-            None => 0,
-        },
-        Command::AgyHook { event } => match Layout::from_env(None) {
-            Some(l) => agy_hook_run::run(&l, &event),
-            None => 0,
-        },
-        Command::HookFence => match Layout::from_env(None) {
-            Some(l) => hook_fence::run(&l),
-            None => 0,
-        },
-        Command::HookGuard => match Layout::from_env(None) {
-            Some(l) => hook_guard::run(&l),
-            None => 0,
-        },
-        Command::HookGate => match Layout::from_env(None) {
-            Some(l) => hook_gate::run(&l),
-            None => 0,
-        },
+        Command::AgySidecar => with_env_layout(None, agy_sidecar_run::run),
+        Command::AgyHook { event } => with_env_layout(None, |l| agy_hook_run::run(l, &event)),
+        Command::HookFence => with_env_layout(None, hook_fence::run),
+        Command::HookGuard => with_env_layout(None, hook_guard::run),
+        Command::HookGate => with_env_layout(None, hook_gate::run),
         Command::HookBot { run, fetch } => hook_bots::main(&run, fetch),
-        Command::Hook { socket } => match Layout::from_env(socket.as_deref()) {
-            Some(l) => hook::run(&l),
-            None => 0,
-        },
+        Command::Hook { socket } => with_env_layout(socket.as_deref(), hook::run),
+    }
+}
+
+fn layout_for(socket: Option<&Path>) -> Option<Layout> {
+    let layout = Layout::from_env(socket);
+    if layout.is_none() {
+        eprintln!("notchling: no home folder in the environment, so no data folder");
+    }
+    layout
+}
+
+fn run_daemon(socket: Option<&Path>) -> i32 {
+    let Some(layout) = layout_for(socket) else {
+        return 1;
+    };
+    signals::install();
+    match daemon::run(
+        layout,
+        daemon::DaemonOptions::default(),
+        &signals::stop_requested,
+    ) {
+        Ok(()) => 0,
+        Err(e @ daemon::DaemonError::AlreadyRunning(_)) => {
+            eprintln!("notchling: {e}");
+            0
+        }
+        Err(e) => {
+            eprintln!("notchling: {e}");
+            1
+        }
     }
 }

@@ -463,6 +463,7 @@ fn a_bot_with_a_skill_folder_runs_on_a_member() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_symlink_in_a_pinned_folder_is_refused_before_sending() {
     let d = dir();
     let (data, home) = laid(&d);
