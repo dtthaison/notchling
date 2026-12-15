@@ -520,7 +520,7 @@ class CarriedAcrossMainMergeTests(unittest.TestCase):
         return "".join(lines)
 
     def setUp(self):
-        zones = json.dumps({"auto": ["docs/**"], "new_files_only": []})
+        zones = json.dumps({"auto": ["docs/**"], "new_files_only": ["changes/*.md"]})
         self.repo = make_repo({"tools/guard/zones.json": zones, "build.sh": self.text(), "other.sh": self.text(),
                                "docs/a.md": "a\n"})
         git(self.repo, "checkout", "-q", "-b", "pr")
@@ -541,8 +541,8 @@ class CarriedAcrossMainMergeTests(unittest.TestCase):
         git(self.repo, "commit", "-q", "--no-edit")
         return head_of(self.repo)
 
-    def carries(self, head, approved=None, default="main"):
-        base = git(self.repo, "merge-base", "main", head)
+    def carries(self, head, approved=None, default="main", base=None):
+        base = base or git(self.repo, "merge-base", "main", head)
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
             json.dump([rev("dtthaison", "APPROVED", approved or self.approved)], f)
         try:
@@ -716,6 +716,76 @@ class CarriedAcrossMainMergeTests(unittest.TestCase):
         self.approved = commit(self.repo, {"build.sh": self.text(L2="Binary files a and b differ\n")})
         self.on_main({"build.sh": self.text(L9="echo nine\n")})
         self.assertTrue(self.carries(self.merge_main()))
+
+    def test_restoring_an_approved_file_to_main_with_no_main_edit_on_the_kept_file_does_not_carry(self):
+        self.approve_both_files()
+        commit(self.repo, {"other.sh": self.text()})
+        self.on_main({"docs/a.md": "main\n"})
+        self.assertFalse(self.carries(self.merge_main()))
+
+    def test_restoring_an_approved_file_to_main_without_any_merge_does_not_carry(self):
+        self.approve_both_files()
+        self.assertFalse(self.carries(commit(self.repo, {"other.sh": self.text()})))
+
+    def test_unreadable_approved_diff_does_not_carry_even_on_the_plain_path(self):
+        head = commit(self.repo, {"docs/b.md": "b\n"})
+        self.assertTrue(self.carries(head))
+        real = gate.checkin_groups
+        calls = []
+
+        def flaky(repo, base, head):
+            calls.append(head)
+            if len(calls) > 1:
+                raise RuntimeError("boom")
+            return real(repo, base, head)
+
+        with mock.patch.object(gate, "checkin_groups", flaky):
+            self.assertFalse(self.carries(head))
+
+    def test_a_base_that_is_not_the_merge_base_with_the_default_branch_does_not_carry(self):
+        self.on_main({"build.sh": self.text(L9="echo nine\n")})
+        head = self.merge_main()
+        older = git(self.repo, "rev-parse", "main~1")
+        self.assertTrue(self.carries(head))
+        self.assertFalse(self.carries(head, base=older))
+
+    def test_criss_cross_history_with_the_default_branch_does_not_count(self):
+        git(self.repo, "checkout", "-q", "-b", "left", "main")
+        left = commit(self.repo, {"docs/l.md": "l\n"})
+        git(self.repo, "checkout", "-q", "-b", "right", "main")
+        right = commit(self.repo, {"docs/r.md": "r\n"})
+        git(self.repo, "checkout", "-q", "-b", "m1", left)
+        git(self.repo, "merge", "-q", "--no-edit", right)
+        first = head_of(self.repo)
+        git(self.repo, "checkout", "-q", "-b", "m2", right)
+        git(self.repo, "merge", "-q", "--no-edit", left)
+        second = head_of(self.repo)
+        self.assertIsNone(gate.bases(self.repo, first, second, left, first))
+        tip = git(self.repo, "rev-parse", "main")
+        self.assertEqual(gate.bases(self.repo, tip, left, left, "main"), (tip, tip))
+
+    def test_an_empty_diff_is_never_the_same_change(self):
+        head = commit(self.repo, {"docs/b.md": "b\n"})
+        self.assertIsNone(gate._own_changes(self.repo, self.approved, head, "build.sh"))
+        self.assertIsNone(gate._own_changes(self.repo, self.approved, head, "BUILD.SH"))
+        self.assertIsNotNone(gate._own_changes(self.repo, git(self.repo, "rev-parse", "main"), head, "build.sh"))
+
+    def test_a_file_the_pr_created_in_a_new_files_zone_can_be_edited_and_removed_later(self):
+        self.on_main({"build.sh": self.text(L9="echo nine\n")})
+        commit(self.repo, {"changes/mine.md": "one\n"})
+        commit(self.repo, {"changes/mine.md": "two\n"})
+        self.assertTrue(self.carries(self.merge_main()))
+        self.assertTrue(self.carries(commit(self.repo, {"changes/mine.md": None})))
+
+    def test_a_new_files_file_that_main_added_is_still_not_editable_after_the_approval(self):
+        self.on_main({"changes/main.md": "from main\n", "build.sh": self.text(L9="echo nine\n")})
+        self.merge_main()
+        self.assertFalse(self.carries(commit(self.repo, {"changes/main.md": "edited\n"})))
+
+    def test_a_pr_created_protected_file_edited_later_is_still_not_carried(self):
+        self.on_main({"build.sh": self.text(L9="echo nine\n")})
+        commit(self.repo, {"extra.sh": "one\n"})
+        self.assertFalse(self.carries(commit(self.repo, {"extra.sh": "two\n"})))
 
     def test_gate_reports_the_carry(self):
         self.on_main({"build.sh": self.text(L9="echo nine\n")})

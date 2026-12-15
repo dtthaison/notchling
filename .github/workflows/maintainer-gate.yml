@@ -8,7 +8,8 @@ name: Maintainer gate
 # head's), or a two-parent merge whose second parent is on the default branch's first-parent line and
 # whose tree is exactly what `git merge-tree` makes of its parents (no hand-edited resolution), and the
 # PR's own changes (with three lines of context) in each protected file must be the same as at the
-# approved commit. Any doubt asks again. The status is the
+# approved commit; the merge bases of the head and of the approved commit with the default branch must
+# each be unique, and the head's must be the base the run computed. Any doubt asks again. The status is the
 # verdict, so the job itself passes once the status is posted (it fails only when it can't decide or
 # post): a PR that waits for the maintainer is not a failed run, and sends no failed-run email.
 #
