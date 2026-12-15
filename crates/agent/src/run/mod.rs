@@ -34,6 +34,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 pub const MAX_STEPS: u32 = 200;
 const REPEATED: &str = "Stopped: the same call came three times.";
 const INTERRUPTED: &str = "Interrupted by the user.";
+const NO_TOOLS: &str = "You have no tools here: answer in text. The call was not run.";
 const CUT_CALL: &str = "The answer was cut off, so this call's arguments are incomplete and it was not run. Send the call again, shorter.";
 const BAD_RETRIES: u32 = 2;
 const BAD_STOP: &str =
@@ -767,6 +768,9 @@ impl<'a> Session<'a> {
         });
         if cut && !call.is_complete() {
             return Ran::bad(CUT_CALL.to_string());
+        }
+        if self.tools_off {
+            return Ran::bad(NO_TOOLS.to_string());
         }
         let Some(tool) = self.registry.get(&call.name).filter(|_| {
             self.input

@@ -425,3 +425,26 @@ fn two_calls_with_the_same_id_get_different_ids_and_different_spill_files() {
     assert!(std::fs::read_to_string(&p1).unwrap().starts_with('b'));
     let _ = std::fs::remove_dir_all(std::path::Path::new(&p0).parent().unwrap());
 }
+
+#[test]
+fn with_tools_off_a_tool_call_the_model_sends_anyway_is_never_run() {
+    let f = fake();
+    f.push(Ok(tool_answer("c1", "Echo", r#"{"text":"pong"}"#)));
+    f.push(Ok(text_answer("Plain answer.")));
+    let reg = echo();
+    let (mut s, _) = session(&f, &reg, config(ToolsMode::Off), None);
+    let (out, seen) = go(&mut s, "say pong");
+    assert_eq!(out.stop, Stop::Done);
+    assert_eq!(out.text, "Plain answer.");
+    assert!(
+        !seen.iter().any(|line| line == "result:pong:false"),
+        "{seen:?}"
+    );
+    assert!(
+        seen.iter().any(|line| line.starts_with("result:")
+            && line.contains("no tools")
+            && line.ends_with(":true")),
+        "{seen:?}"
+    );
+    assert!(bodies(&f).iter().all(|body| body.get("tools").is_none()));
+}

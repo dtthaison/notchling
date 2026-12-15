@@ -492,7 +492,7 @@ fn installed_in(dir: &Path, test: &str) -> Option<String> {
         .and_then(|at| name_of(&at))
 }
 
-fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
+pub fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
     let TestFile { source, package } =
         serde_json::from_str(reply).map_err(|_| ReproError::Failed)?;
     if source.len() > 64 * 1024
@@ -599,7 +599,7 @@ impl ReproWriter for DelegateWriter {
     }
 }
 
-const ENFORCING: &[&str] = &[];
+const ENFORCING: &[&str] = &[super::agent::TOOL];
 
 pub fn enforces_tools_off(tool: &str) -> bool {
     ENFORCING.contains(&tool)
