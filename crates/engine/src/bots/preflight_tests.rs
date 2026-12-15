@@ -1,4 +1,4 @@
-use super::preflight::{check, check_filed, text_sha256, Preflight, Reason, QUEUED};
+use super::preflight::{check, check_filed, text_sha256, Adders, Preflight, Reason, QUEUED};
 use crate::github::{Error, FakeGitHub, Repo};
 use serde_json::{json, Value};
 
@@ -656,7 +656,17 @@ fn app_issue() -> Value {
 fn an_app_authored_issue_is_refused_without_a_ledger_row() {
     let case = case().issue(app_issue());
     case.refused(Reason::NotFiled);
-    let out = check_filed(&case.serve(), &repo(), 5, None, &|_| false, &|_| false);
+    let out = check_filed(
+        &case.serve(),
+        &repo(),
+        5,
+        None,
+        &Adders {
+            filed: &|_| false,
+            by_policy: &|_| false,
+            auto_queued: &|_, _| false,
+        },
+    );
     assert_eq!(out, Preflight::Refused(Reason::NotFiled));
     assert_eq!(Reason::NotFiled.code(), "not_filed");
     assert!(!Reason::NotFiled.closes());
@@ -666,9 +676,29 @@ fn an_app_authored_issue_is_refused_without_a_ledger_row() {
 #[test]
 fn an_app_authored_issue_is_accepted_with_a_ledger_row_for_that_number() {
     let case = case().issue(app_issue());
-    let out = check_filed(&case.serve(), &repo(), 5, None, &|n| n == 5, &|_| false);
+    let out = check_filed(
+        &case.serve(),
+        &repo(),
+        5,
+        None,
+        &Adders {
+            filed: &|n| n == 5,
+            by_policy: &|_| false,
+            auto_queued: &|_, _| false,
+        },
+    );
     assert!(matches!(out, Preflight::Ready(_)), "{out:?}");
-    let out = check_filed(&case.serve(), &repo(), 5, None, &|n| n == 6, &|_| false);
+    let out = check_filed(
+        &case.serve(),
+        &repo(),
+        5,
+        None,
+        &Adders {
+            filed: &|n| n == 6,
+            by_policy: &|_| false,
+            auto_queued: &|_, _| false,
+        },
+    );
     assert_eq!(out, Preflight::Refused(Reason::NotFiled));
 }
 
@@ -683,7 +713,17 @@ fn the_app_login_is_compared_case_insensitively_with_or_without_bot() {
 #[test]
 fn another_author_needs_no_ledger_row() {
     let case = case().issue(with(issue(), "user", json!({"login": "notchling-agent"})));
-    let out = check_filed(&case.serve(), &repo(), 5, None, &|_| false, &|_| false);
+    let out = check_filed(
+        &case.serve(),
+        &repo(),
+        5,
+        None,
+        &Adders {
+            filed: &|_| false,
+            by_policy: &|_| false,
+            auto_queued: &|_, _| false,
+        },
+    );
     assert!(matches!(out, Preflight::Ready(_)), "{out:?}");
 }
 
@@ -701,8 +741,11 @@ fn policy_check(case: &Case, filed: bool, by_policy: bool) -> Preflight {
         &repo(),
         5,
         None,
-        &move |_| filed,
-        &move |_| by_policy,
+        &Adders {
+            filed: &move |_| filed,
+            by_policy: &move |_| by_policy,
+            auto_queued: &|_, _| false,
+        },
     )
 }
 
@@ -748,4 +791,40 @@ fn the_maintainer_still_queues_an_issue_without_any_policy_row() {
     let case = case();
     let out = policy_check(&case, false, false);
     assert!(matches!(out, Preflight::Ready(_)), "{out:?}");
+}
+
+fn auto_queue_check(case: &Case, on: bool) -> Preflight {
+    let auto_queued = move |login: &str, n: u64| on && n == 5 && login == "acme-bot[bot]";
+    check_filed(
+        &case.serve(),
+        &repo(),
+        5,
+        None,
+        &Adders {
+            filed: &|_| false,
+            by_policy: &|_| false,
+            auto_queued: &auto_queued,
+        },
+    )
+}
+
+#[test]
+fn the_apps_label_on_a_collaborators_issue_counts_only_while_auto_queue_is_on() {
+    let case = policy_case("acme-bot[bot]", "someone");
+    let out = auto_queue_check(&case, true);
+    assert!(matches!(out, Preflight::Ready(_)), "{out:?}");
+    assert_eq!(
+        auto_queue_check(&case, false),
+        Preflight::Refused(Reason::NotMaintainer)
+    );
+    case.refused(Reason::NotMaintainer);
+}
+
+#[test]
+fn auto_queue_on_does_not_accept_another_adder() {
+    let case = policy_case("stranger", "someone");
+    assert_eq!(
+        auto_queue_check(&case, true),
+        Preflight::Refused(Reason::NotMaintainer)
+    );
 }

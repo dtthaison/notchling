@@ -126,3 +126,47 @@ fn runner_evidence_after_the_first_five_lines_is_still_quoted() {
     assert_eq!(body.matches("\n- `").count(), 2);
     assert!(!body.contains("Compiling") && !body.contains("private"));
 }
+
+#[test]
+fn auto_queue_needs_the_setting_a_collaborator_a_confident_reproduction_and_a_small_issue() {
+    use Outcome::*;
+    let (c, s) = (Trust::Collaborator, Trust::Stranger);
+    let (high, low) = (Confidence::High, Confidence::Low);
+    assert!(auto_queue(true, c, high, Reproduced, true));
+    assert!(!auto_queue(false, c, high, Reproduced, true));
+    assert!(!auto_queue(true, s, high, Reproduced, true));
+    assert!(!auto_queue(true, c, low, Reproduced, true));
+    assert!(!auto_queue(true, c, high, Reproduced, false));
+    for outcome in Outcome::ALL.into_iter().filter(|o| *o != Reproduced) {
+        assert!(!auto_queue(true, c, high, outcome, true), "{outcome:?}");
+    }
+}
+
+#[test]
+fn a_small_issue_is_short_names_few_paths_and_no_protected_one() {
+    assert!(small_issue(
+        "Crash in src/a.rs",
+        "It fails in src/b.rs and src/c.rs."
+    ));
+    assert!(!small_issue("Fix", &"x".repeat(SMALL_BODY_CHARS + 1)));
+    assert!(small_issue("Fix", &"x".repeat(SMALL_BODY_CHARS)));
+    let six = (0..=SMALL_PATHS)
+        .map(|n| format!("src/f{n}.rs"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(!small_issue("Fix", &six));
+    assert!(small_issue(
+        "Fix",
+        "src/a.rs src/a.rs src/A.rs src/a.rs src/a.rs src/a.rs"
+    ));
+    assert!(!small_issue("Edit AGENTS.md", "short"));
+    assert!(!small_issue("Fix", "see ~/.claude/settings.json"));
+}
+
+#[test]
+fn a_posting_without_a_label_reads_and_writes_as_before() {
+    let old: Posting = serde_json::from_str(r#"{"state":"posted","changedMs":5}"#).unwrap();
+    assert_eq!(old.label, None);
+    let text = serde_json::to_string(&old).unwrap();
+    assert!(!text.contains("label"));
+}

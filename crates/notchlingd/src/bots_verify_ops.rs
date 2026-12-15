@@ -196,7 +196,7 @@ impl OpGroup for VerifyOps {
 mod settings_change;
 
 #[path = "bots_verify_posts_ops.rs"]
-mod posts;
+pub(crate) mod posts;
 
 #[cfg(test)]
 #[path = "bots_verify_ops_tests.rs"]

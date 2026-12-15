@@ -500,6 +500,27 @@ fn the_no_fit_card_closes_as_not_planned_and_a_same_outcome_recheck_posts_nothin
 }
 
 #[test]
+fn an_edit_after_the_card_expired_does_not_revive_it() {
+    let p = post_rig("post-expired-edit", Post::Ask);
+    p.run(&verdict(
+        51,
+        Outcome::Fits,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    let (item, _) = p.card(51);
+    p.r.clock.fetch_add(CARD_MS + 1, Ordering::SeqCst);
+    assert_eq!(
+        p.poster.edit_item(&item.id, "Small and on goal"),
+        Err("no_card")
+    );
+    assert_eq!(p.poster.edit(REPO, 51, "Small and on goal"), Err("no_card"));
+    let row = p.r.stored(51).unwrap();
+    assert_eq!(row.posting.state, SKIPPED);
+    assert_eq!(row.posting.reason.as_deref(), Some("expired"));
+}
+
+#[test]
 fn a_card_left_seven_days_ends_as_skipped_and_an_edit_stays_in_the_slot() {
     let p = post_rig("post-expiry", Post::Ask);
     p.run(&verdict(
@@ -563,3 +584,45 @@ mod review;
 
 #[path = "bots_verify_post_inbox_tests.rs"]
 mod inbox;
+
+#[path = "bots_verify_queue_tests.rs"]
+mod queue_tests;
+
+#[test]
+fn the_phone_edits_an_open_card_by_its_item_id_through_the_bridge() {
+    use crate::bridge_work::WorkBridge;
+    let p = post_rig("post-phone-edit", Post::Ask);
+    let bridge = WorkBridge::new();
+    let call = |args: Value| bridge.call("bots.verdictEdit", args);
+    let none = call(json!({"itemId": "verify-post:x", "text": "Hi"})).unwrap_err();
+    assert!(none.message.contains("not set up"), "{}", none.message);
+    bridge.bind_poster(p.poster.clone());
+    p.run(&verdict(
+        50,
+        Outcome::Fits,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    let (item, _) = p.card(50);
+    let missing = call(json!({"itemId": "verify-post:octo/hello#9:1", "text": "Hi"})).unwrap_err();
+    assert!(
+        missing.message.contains("no open card"),
+        "{}",
+        missing.message
+    );
+    assert!(call(json!({"itemId": item.id, "text": " "})).is_err());
+    let done = call(json!({"itemId": item.id, "text": "Small and on goal"})).unwrap();
+    assert_eq!(done, json!({"ok": true}));
+    let row = p.r.stored(50).unwrap();
+    let body = row.posting.card.unwrap().draft.body;
+    assert!(body.starts_with("This fits the project's goals: Small and on goal."));
+    let (again, _) = p.card(50);
+    assert_eq!(again.id, item.id);
+    let verdict = &again.open.unwrap()["verdict"];
+    assert!(verdict["comment"]
+        .as_str()
+        .unwrap()
+        .contains("Small and on goal"));
+    assert_eq!(verdict["slot"], json!("Small and on goal"));
+    assert_eq!(verdict["editable"], json!(true));
+}
