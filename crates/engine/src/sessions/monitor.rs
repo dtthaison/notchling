@@ -3,6 +3,7 @@ use super::exited_store::{ExitedStore, Row};
 use super::jobs::{agent_from_job, agent_from_session, rank, read_jobs, read_sessions, Rank};
 use super::lanes::{config_dirs, Roots};
 use crate::settings::KeepFinished;
+use crate::transcript::continued;
 use crate::transcript::util::modified_secs;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -87,6 +88,7 @@ impl Monitor {
         let exited_before = self.store.as_ref().map(|_| self.exited_ids());
         let mut claimed: HashSet<String> = HashSet::new();
         let mut job_ended: HashSet<String> = HashSet::new();
+        let mut moved: Vec<(String, String)> = Vec::new();
 
         for config in config_dirs(roots) {
             let lane_path = config.lane.as_ref().map(|l| l.path.clone());
@@ -108,6 +110,13 @@ impl Monitor {
                 let live_session = session_by_job.get(short_id).copied();
                 let mut agent = agent_from_job(job, short_id, live_session, &modified_secs);
                 agent.config_dir = lane_path.clone();
+                if let Some(from) = job
+                    .get("movedFromSessionId")
+                    .and_then(Value::as_str)
+                    .filter(|from| !from.is_empty() && *from != agent.id)
+                {
+                    moved.push((from.to_string(), agent.id.clone()));
+                }
                 let this = rank(job);
                 if let Some(index) = result.iter().position(|a| a.id == agent.id) {
                     match job_rank.get(&agent.id) {
@@ -199,6 +208,7 @@ impl Monitor {
 
         result.extend(live.into_values());
         result.extend(self.exited.values().cloned());
+        mark_continued(&mut result, &moved);
 
         result.retain(|a| a.group != AgentGroup::Completed || a.since_ms > cutoff);
         result.sort_by(|a, b| {
@@ -212,5 +222,46 @@ impl Monitor {
 
     pub fn config_dir_for_session(&self, id: &str) -> Option<String> {
         self.lane_of_session.get(id).cloned()
+    }
+}
+
+fn is_session(agent: &Agent, id: &str) -> bool {
+    agent.id == id || agent.resume_session_id.as_deref() == Some(id)
+}
+
+fn mark_continued(rows: &mut [Agent], moved: &[(String, String)]) {
+    let mut found: Vec<(usize, String)> = Vec::new();
+    let mut note = |old: usize, new: usize, rows: &[Agent]| {
+        if old != new && !found.iter().any(|(i, _)| *i == old) {
+            found.push((old, rows[new].name.clone()));
+        }
+    };
+    for (from, to) in moved {
+        let Some(new) = rows.iter().position(|a| a.id == *to) else {
+            continue;
+        };
+        for old in (0..rows.len()).filter(|i| is_session(&rows[*i], from)) {
+            note(old, new, rows);
+        }
+    }
+    for old in 0..rows.len() {
+        if rows[old].group != AgentGroup::Completed {
+            continue;
+        }
+        let Some(to) = rows[old]
+            .transcript_path
+            .as_deref()
+            .and_then(continued::next)
+        else {
+            continue;
+        };
+        if let Some(new) = rows.iter().position(|a| is_session(a, &to)) {
+            note(old, new, rows);
+        }
+    }
+    for (old, name) in found {
+        if rows[old].group == AgentGroup::Completed {
+            rows[old].detail = Some(notchling_locale::chat::continued_in(&name));
+        }
     }
 }

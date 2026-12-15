@@ -204,6 +204,13 @@ pub fn clean(text: &str, role: SessionRole) -> Option<String> {
     Some(t.chars().take(MAX_MESSAGE_CHARS).collect())
 }
 
+pub fn usable_title(text: &str) -> bool {
+    let t = text.trim();
+    let mut chars = t.chars();
+    let bash = chars.next() == Some('!') && chars.next().is_none_or(char::is_whitespace);
+    !t.is_empty() && !bash && !t.starts_with('<')
+}
+
 fn is_newline(c: char) -> bool {
     matches!(
         c,
