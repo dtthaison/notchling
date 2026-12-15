@@ -521,7 +521,8 @@ class CarriedAcrossMainMergeTests(unittest.TestCase):
 
     def setUp(self):
         zones = json.dumps({"auto": ["docs/**"], "new_files_only": []})
-        self.repo = make_repo({"tools/guard/zones.json": zones, "build.sh": self.text(), "docs/a.md": "a\n"})
+        self.repo = make_repo({"tools/guard/zones.json": zones, "build.sh": self.text(), "other.sh": self.text(),
+                               "docs/a.md": "a\n"})
         git(self.repo, "checkout", "-q", "-b", "pr")
         self.approved = commit(self.repo, {"build.sh": self.text(L2="echo two\n")})
 
@@ -540,9 +541,18 @@ class CarriedAcrossMainMergeTests(unittest.TestCase):
         git(self.repo, "commit", "-q", "--no-edit")
         return head_of(self.repo)
 
-    def carries(self, head):
+    def carries(self, head, approved=None, default="main"):
         base = git(self.repo, "merge-base", "main", head)
-        return carried(self.repo, base, head, self.approved, {"build.sh"})
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump([rev("dtthaison", "APPROVED", approved or self.approved)], f)
+        try:
+            out = io.StringIO()
+            args = ["gate", "--repo", str(self.repo), "--base", base, "--head", head, "--reviews", f.name]
+            with redirect_stdout(out):
+                code = main(args + (["--default-ref", default] if default else []))
+        finally:
+            os.unlink(f.name)
+        return code == 0 and "Approved by the maintainer at" in out.getvalue()
 
     def test_clean_merge_of_main_touching_the_approved_file_carries(self):
         self.on_main({"build.sh": self.text(L9="echo nine\n"), "docs/a.md": "main\n"})
@@ -620,23 +630,96 @@ class CarriedAcrossMainMergeTests(unittest.TestCase):
     def test_rewritten_approved_commit_falls_back(self):
         self.on_main({"build.sh": self.text(L9="echo nine\n")})
         git(self.repo, "commit", "-q", "--amend", "--allow-empty", "-m", "amended")
+        self.assertFalse(self.carries(self.merge_main()))
+
+    def test_unknown_approved_commit_falls_back(self):
+        self.on_main({"build.sh": self.text(L9="echo nine\n")})
+        self.assertFalse(self.carries(self.merge_main(), "c" * 40))
+
+    def test_without_the_default_branch_tip_a_merge_is_not_carried(self):
+        self.on_main({"build.sh": self.text(L9="echo nine\n")})
+        self.assertFalse(self.carries(self.merge_main(), default=None))
+
+    def approve_both_files(self):
+        git(self.repo, "reset", "-q", "--hard", "main")
+        self.approved = commit(self.repo, {"build.sh": self.text(L2="echo two\n"), "other.sh": self.text(L2="echo two\n")})
+
+    def test_restoring_another_approved_file_to_main_before_a_merge_does_not_carry(self):
+        self.approve_both_files()
+        commit(self.repo, {"other.sh": self.text()})
+        self.on_main({"build.sh": self.text(L9="echo nine\n")})
+        self.assertFalse(self.carries(self.merge_main()))
+
+    def test_restoring_another_approved_file_to_main_after_a_merge_does_not_carry(self):
+        self.approve_both_files()
+        self.on_main({"build.sh": self.text(L9="echo nine\n")})
+        self.merge_main()
+        self.assertFalse(self.carries(commit(self.repo, {"other.sh": self.text()})))
+
+    def test_reverting_a_file_to_dodge_a_conflict_does_not_carry(self):
+        self.approve_both_files()
+        self.on_main({"other.sh": self.text(L2="echo main\n"), "build.sh": self.text(L9="echo nine\n")})
+        commit(self.repo, {"other.sh": self.text()})
+        self.assertFalse(self.carries(self.merge_main()))
+
+    def test_changing_and_reverting_a_file_the_approval_never_touched_does_not_carry(self):
+        commit(self.repo, {"other.sh": self.text(L3="echo evil\n")})
+        commit(self.repo, {"other.sh": self.text()})
+        self.on_main({"build.sh": self.text(L9="echo nine\n")})
+        self.assertFalse(self.carries(self.merge_main()))
+
+    def test_main_editing_next_to_the_approved_change_does_not_carry(self):
+        self.on_main({"build.sh": self.text(L4="echo main\n")})
         head = self.merge_main()
-        self.assertFalse(carried(self.repo, git(self.repo, "merge-base", "main", head), head, "c" * 40, {"build.sh"}))
+        self.assertEqual(git(self.repo, "show", f"{head}:build.sh"), self.text(L2="echo two\n", L4="echo main\n").strip())
+        self.assertFalse(self.carries(head))
+
+    def test_approved_change_that_a_merge_leaves_in_place_among_far_main_edits_carries(self):
+        self.on_main({"build.sh": self.text(L8="echo main\n")})
+        self.assertTrue(self.carries(self.merge_main()))
+
+    def test_side_commit_already_in_main_is_not_the_default_branch_line(self):
+        git(self.repo, "checkout", "-q", "-b", "old", "main")
+        side = commit(self.repo, {"docs/old.md": "o\n"})
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-edit", "old")
+        commit(self.repo, {"build.sh": self.text(L9="echo nine\n")})
+        git(self.repo, "checkout", "-q", "pr")
+        git(self.repo, "merge", "-q", "--no-edit", side)
+        self.assertFalse(self.carries(self.merge_main()))
+
+    def test_two_merge_bases_do_not_count_as_one(self):
+        git(self.repo, "checkout", "-q", "-b", "left", "main")
+        left = commit(self.repo, {"docs/l.md": "l\n"})
+        git(self.repo, "checkout", "-q", "-b", "right", "main")
+        right = commit(self.repo, {"docs/r.md": "r\n"})
+        git(self.repo, "checkout", "-q", "-b", "m1", left)
+        git(self.repo, "merge", "-q", "--no-edit", right)
+        first = head_of(self.repo)
+        git(self.repo, "checkout", "-q", "-b", "m2", right)
+        git(self.repo, "merge", "-q", "--no-edit", left)
+        second = head_of(self.repo)
+        self.assertFalse(gate._single_merge_base(self.repo, first, second))
+        self.assertTrue(gate._single_merge_base(self.repo, left, first))
+
+    def test_mode_only_approval_carries_over_a_merge_that_edits_the_content(self):
+        git(self.repo, "reset", "-q", "--hard", "main")
+        os.chmod(self.repo / "build.sh", 0o755)
+        git(self.repo, "add", "build.sh")
+        git(self.repo, "commit", "-q", "-m", "mode")
+        self.approved = head_of(self.repo)
+        self.on_main({"build.sh": self.text(L9="echo nine\n")})
+        self.assertTrue(self.carries(self.merge_main()))
+
+    def test_approved_line_that_names_a_binary_diff_still_compares(self):
+        git(self.repo, "reset", "-q", "--hard", "main")
+        self.approved = commit(self.repo, {"build.sh": self.text(L2="Binary files a and b differ\n")})
+        self.on_main({"build.sh": self.text(L9="echo nine\n")})
+        self.assertTrue(self.carries(self.merge_main()))
 
     def test_gate_reports_the_carry(self):
         self.on_main({"build.sh": self.text(L9="echo nine\n")})
-        head = self.merge_main()
-        base = git(self.repo, "merge-base", "main", head)
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-            json.dump([rev("dtthaison", "APPROVED", self.approved)], f)
-        try:
-            out = io.StringIO()
-            with redirect_stdout(out):
-                code = main(["gate", "--repo", str(self.repo), "--base", base, "--head", head, "--reviews", f.name])
-        finally:
-            os.unlink(f.name)
-        self.assertEqual(code, 0, out.getvalue())
-        self.assertIn(f"Approved by the maintainer at {self.approved[:7]}", out.getvalue())
+        self.assertTrue(self.carries(self.merge_main()))
 
 
 class GuardedPathsTests(unittest.TestCase):
