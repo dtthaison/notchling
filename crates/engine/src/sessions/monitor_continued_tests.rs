@@ -28,11 +28,13 @@ struct World {
 
 fn world() -> World {
     let tmp = TempDir::new("monitor-continued");
-    let lanes = format!(
-        r#"[{{"name":"b","path":"{}/lanes/b","accountID":"acc","email":"b@example.com"}}]"#,
-        tmp.root().display()
-    );
-    tmp.write("data/lanes.json", &lanes);
+    let lanes = serde_json::json!([{
+        "name": "b",
+        "path": tmp.path("lanes/b").to_string_lossy(),
+        "accountID": "acc",
+        "email": "b@example.com",
+    }]);
+    tmp.write("data/lanes.json", &lanes.to_string());
     let roots = Roots::new(&tmp.path("home"), &tmp.path("data"));
     World { tmp, roots }
 }
@@ -43,13 +45,22 @@ fn iso(day: u32) -> String {
 
 fn job(w: &World, dir: &str, short: &str, session: &str, name: &str, state: &str, extra: &str) {
     let link = w.tmp.path(&format!("{dir}/projects/-w/{session}.jsonl"));
+    let mut state = serde_json::json!({
+        "state": state,
+        "sessionId": session,
+        "name": name,
+        "cwd": "/w",
+        "linkScanPath": link.to_string_lossy(),
+        "updatedAt": iso(3),
+    });
+    let more: serde_json::Value =
+        serde_json::from_str(&format!("{{{}}}", extra.trim_start_matches(','))).expect("extra");
+    if let (Some(base), Some(more)) = (state.as_object_mut(), more.as_object()) {
+        base.extend(more.clone());
+    }
     w.tmp.write(
         &format!("{dir}/jobs/{short}/state.json"),
-        &format!(
-            r#"{{"state":"{state}","sessionId":"{session}","name":"{name}","cwd":"/w","linkScanPath":"{}","updatedAt":"{}"{extra}}}"#,
-            link.display(),
-            iso(3)
-        ),
+        &state.to_string(),
     );
 }
 

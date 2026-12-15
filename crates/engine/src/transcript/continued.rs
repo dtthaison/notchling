@@ -255,8 +255,10 @@ pub fn earlier(path: &str) -> Vec<String> {
 }
 
 pub fn next(path: &str) -> Option<String> {
-    let folder = folder(Path::new(path).parent()?)?;
-    let entry = folder.files.get(path)?;
+    let dir = Path::new(path).parent()?;
+    let folder = folder(dir)?;
+    let key = dir.join(Path::new(path).file_name()?);
+    let entry = folder.files.get(key.to_str()?)?;
     entry
         .links
         .iter()

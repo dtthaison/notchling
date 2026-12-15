@@ -91,6 +91,15 @@ pub fn is_add_files(key: &str, platform: bool, shift: bool, alt: bool, control: 
     key == "u" && platform && !shift && !alt && !control
 }
 
+pub fn is_suggestion_key(key: &str, platform: bool, shift: bool, alt: bool, control: bool) -> bool {
+    key == "tab" && !platform && !shift && !alt && !control
+}
+
+pub fn suggestion(text: &str, shown: bool) -> Option<&str> {
+    let text = text.trim();
+    (shown && !text.is_empty()).then_some(text)
+}
+
 pub fn can_resume_session(session: &Session) -> bool {
     session.tool == Tool::Claude
         && session.agent.can_resume()
@@ -171,6 +180,21 @@ mod tests {
         assert!(!is_add_files("u", false, false, false, false));
         assert!(!is_add_files("u", true, true, false, false));
         assert!(!is_add_files("i", true, false, false, false));
+    }
+
+    #[test]
+    fn only_a_bare_tab_takes_the_suggestion() {
+        assert!(is_suggestion_key("tab", false, false, false, false));
+        assert!(!is_suggestion_key("tab", false, true, false, false));
+        assert!(!is_suggestion_key("tab", true, false, false, false));
+        assert!(!is_suggestion_key("enter", false, false, false, false));
+    }
+
+    #[test]
+    fn a_blank_suggestion_or_a_hidden_one_shows_nothing() {
+        assert_eq!(suggestion(" next step ", true), Some("next step"));
+        assert_eq!(suggestion("next step", false), None);
+        assert_eq!(suggestion("  ", true), None);
     }
 
     #[test]
