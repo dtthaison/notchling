@@ -133,8 +133,9 @@ pub(super) fn spec(op: &str) -> Option<OpSpec> {
         ops::BOTS_MEDIA_PIN
         | ops::BOTS_PAGE_MAKE
         | ops::BOTS_MEDIA_REMOVE
-        | ops::BOTS_PAGE_REMOVE => Some(OpSpec::AGENT_ACTS),
-        ops::BOTS_MEDIA_PUT => Some(OpSpec::APP),
+        | ops::BOTS_PAGE_REMOVE
+        | ops::BOTS_PAGE_PUBLISH_REQUEST => Some(OpSpec::AGENT_ACTS),
+        ops::BOTS_MEDIA_PUT | ops::BOTS_PAGE_PUBLISH => Some(OpSpec::APP),
         _ => super::reach_ops::spec(op),
     }
 }
@@ -315,6 +316,8 @@ impl PersonalOps {
             ops::BOTS_PAGE_MAKE => self.page_make(caller, args),
             ops::BOTS_PAGES => self.pages_list(caller, args),
             ops::BOTS_PAGE_REMOVE => self.page_remove(caller, args),
+            ops::BOTS_PAGE_PUBLISH_REQUEST => self.page_publish_request(caller, args),
+            ops::BOTS_PAGE_PUBLISH => self.page_publish(caller, args),
             ops::BOTS_MEDIA_REMOVE => self.media_remove(caller, args),
             ops::BOTS_GENERATORS => self.generators(caller, args),
             _ => Err(bad("unknown op")),

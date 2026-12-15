@@ -225,6 +225,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot posts [--project <p>] [--kind comment|status|label|review] [--limit <n>] [--json] [--socket <path>]` | `bots.posts` (agent) | none | 0 1 2 3 4 |
 | `notchling bot status <issue> [--project <p>] [--json] [--socket <path>]` | `bots.issue_status.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot verdict send <issue> [--project <p>] [--json] [--socket <path>]` | `bots.verdict.send.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot eval [<bot>] [--skill <skill>] [--live] [--json] [--socket <path>]` | `bots.eval.run` (agent) | none | 0 1 2 3 4 |
+| `notchling bot page publish <bot> <page> [--to <folder>] [--org <organization>] [--json] [--socket <path>]` | `bots.page.publish.request` (agent, acts), `bots.page.publish` (app, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot machine <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.where` (agent) | none | 0 1 2 3 4 |
 | `notchling bot pin|unpin <bot> [<machine>] [--org <organization>] [--json] [--socket <path>]` | `bots.pin` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling github app [--org <organization>] [--json] [--socket <path>]` | `github.app.get` (agent) | none | 0 1 2 3 4 |

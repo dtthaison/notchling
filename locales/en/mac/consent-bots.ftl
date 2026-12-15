@@ -123,6 +123,8 @@ consent-bots-forget-all = Make { $bot } forget everything. Its soul and grants s
 consent-bots-notes = Keep this note for { $bot }'s conversation. It came from a run that read outside text: { $text }
 # What a request does: an agent asks to delete a picture, clip, sound or file your personal bot keeps. $bot is the bot's name, $text the item's name.
 consent-bots-media-remove = Delete this item from { $bot }: { $text }
+# What a request does: an agent asks to publish a page your personal bot made. $bot is the bot's name, $text shows the page's title and first words, where it goes and who can see it there.
+consent-bots-page-publish = Publish a page of { $bot }: { $text }
 # What a request does: an agent asks to pin or unpin an item your personal bot keeps. A pinned item is never cleared out to make room; an unpinned one can be. $bot is the bot's name, $text says pin or unpin and the item's name.
 consent-bots-media-pin = Change what { $bot } keeps: { $text }
 # What a request does: an agent asks to run a personal bot on another machine of the cluster, in the same organization. Its runs happen there and what it makes comes back to this Mac. $bot is the bot's name, $text names the machine.

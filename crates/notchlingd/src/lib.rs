@@ -81,6 +81,7 @@ pub mod bots_commit;
 pub mod bots_cost;
 pub mod bots_digest;
 pub mod bots_dispatch;
+pub mod bots_eval;
 pub mod bots_fence;
 pub mod bots_gateway;
 pub mod bots_issue;

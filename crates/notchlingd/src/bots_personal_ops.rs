@@ -943,6 +943,7 @@ impl Cited for PersonalOps {
             || op == ops::BOTS_MEMORY_NOTES_SET
             || op == ops::BOTS_MEDIA_REMOVE
             || op == ops::BOTS_PAGE_REMOVE
+            || op == ops::BOTS_PAGE_PUBLISH
             || op == ops::BOTS_MEDIA_PIN
             || op == ops::BOTS_PIN)
             && args.get("consentId").is_some_and(|id| !id.is_null())
@@ -970,6 +971,8 @@ pub(crate) use media_ops::with_media_lock;
 mod more;
 #[path = "bots_personal_reach.rs"]
 mod reach_ops;
+#[path = "bots_personal_publish.rs"]
+mod publish_ops;
 #[path = "bots_personal_recall.rs"]
 mod recall_ops;
 #[path = "bots_personal_routines.rs"]
