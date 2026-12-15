@@ -12,6 +12,7 @@ pub const KNOWN_MAX: usize = 2_000;
 pub const RECHECK_GAP_MS: i64 = 30 * MINUTE_MS;
 pub const PAGE: usize = 100;
 pub const SIGNED_OUT_RETRY_MS: i64 = 60 * MINUTE_MS;
+pub const POLL_NOW_GAP_MS: i64 = MINUTE_MS;
 
 pub fn every_ms(minutes: Option<i64>) -> i64 {
     minutes
@@ -132,6 +133,13 @@ impl RepoWatch {
 
     pub fn due(&self, now_ms: i64) -> bool {
         now_ms >= self.next_ms
+    }
+
+    pub fn may_poll_now(&self, now_ms: i64, every_ms: i64) -> bool {
+        self.due(now_ms)
+            || (!self.signed_out
+                && self.slow_ms == 0
+                && now_ms >= self.next_ms - every_ms + POLL_NOW_GAP_MS)
     }
 
     pub fn not_modified(&mut self, now_ms: i64, every_ms: i64) {

@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 const VERIFY_USAGE: &str = "bots.verify takes {\"number\": number, \"project\": text?}";
 const VERDICTS_USAGE: &str = "bots.verdicts takes {\"project\": text?, \"limit\": number?}";
 const LIMIT_DEFAULT: u64 = 10;
+const POLL_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 const LIMIT_MAX: u64 = 50;
 const DETAIL_SHOWN: usize = 300;
 const MISSING_SHOWN: usize = 60;
@@ -63,12 +64,15 @@ impl VerifyOps {
             .filter(|p| self.bots.visible(caller, p).is_ok())
             .collect();
         let now = crate::acting_ops::now_ms();
+        let deadline = std::time::Instant::now() + POLL_DEADLINE;
+        let mut waiting = Vec::new();
         let mut asked = 0;
         let mut not_modified = 0;
         let mut events = Vec::new();
         let mut started = Vec::new();
         for project in &projects {
-            let tick = watch.poll_now(Some(project), now);
+            let tick = watch.poll_now(Some(project), now, deadline);
+            waiting.extend(tick.waiting);
             asked += tick.asked;
             not_modified += tick.not_modified;
             events.extend(tick.events);
@@ -84,6 +88,7 @@ impl VerifyOps {
             "notModified": not_modified,
             "events": events,
             "started": started,
+            "waiting": waiting,
         }))
     }
 

@@ -79,18 +79,58 @@ fn two_ticks_that_get_not_modified_start_no_run_and_no_model_call() {
     assert_eq!(sent, ["\"e1\"", "\"e1\""]);
 }
 
+fn soon() -> std::time::Instant {
+    std::time::Instant::now() + std::time::Duration::from_secs(60)
+}
+
 #[test]
 fn a_poll_now_asks_github_before_the_interval_for_the_named_project_only() {
     let r = rig("watch-now");
     let (w, _) = watch(&r);
     r.github.transport().ok(LIST, "[]", Some("\"e1\""));
     w.tick(NOW_MS);
-    assert_eq!(w.poll_now(Some("elsewhere"), NOW_MS + 60_000).asked, 0);
-    let now = w.poll_now(Some(PROJECT), NOW_MS + 60_000);
+    assert_eq!(
+        w.poll_now(Some("elsewhere"), NOW_MS + 60_000, soon()).asked,
+        0
+    );
+    let early = w.poll_now(Some(PROJECT), NOW_MS + 59_999, soon());
+    assert_eq!(early.asked, 0);
+    assert_eq!(early.waiting, [REPO]);
+    let now = w.poll_now(Some(PROJECT), NOW_MS + 60_000, soon());
     assert_eq!(now.asked, 1);
     assert_eq!(now.not_modified, 1);
-    assert_eq!(w.poll_now(None, NOW_MS + 61_000).asked, 1);
+    assert_eq!(w.poll_now(None, NOW_MS + 61_000, soon()).asked, 0);
+    assert_eq!(w.poll_now(None, NOW_MS + 120_000, soon()).asked, 1);
     assert_eq!(r.github.transport().requests().len(), 3);
+    let past = w.poll_now(None, NOW_MS + 600_000, std::time::Instant::now());
+    assert_eq!(past.asked, 0);
+    assert_eq!(past.waiting, [REPO]);
+}
+
+#[test]
+fn a_poll_now_waits_out_a_rate_limit_and_a_refusal() {
+    let r = rig("watch-now-limited");
+    let (w, _) = watch(&r);
+    r.github.transport().fail(
+        LIST,
+        Error::RateLimited(notchling_engine::github::rate::Backoff {
+            not_before: ((NOW_MS + 3_600_000) / 1000) as u64,
+        }),
+    );
+    w.tick(NOW_MS);
+    let slow = RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap()).slow_ms;
+    for later in [60_000, 600_000, 3_599_000] {
+        assert_eq!(w.poll_now(None, NOW_MS + later, soon()).asked, 0);
+    }
+    let state = RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap());
+    assert_eq!(state.slow_ms, slow);
+    assert_eq!(r.github.transport().requests().len(), 1);
+    let r = rig("watch-now-refused");
+    let (w, _) = watch(&r);
+    r.github.transport().fail(LIST, Error::Forbidden);
+    w.tick(NOW_MS);
+    assert_eq!(w.poll_now(None, NOW_MS + 120_000, soon()).asked, 0);
+    assert_eq!(r.github.transport().requests().len(), 1);
 }
 
 #[test]
@@ -238,6 +278,42 @@ fn the_daily_verdict_cap_holds_new_issues_with_one_notice() {
     let tomorrow = w.tick(NOW_MS + DAY_MS);
     assert_eq!(tomorrow.started, [(REPO.to_string(), 6)]);
     assert_eq!(r.judge.asked().len(), 2);
+}
+
+#[test]
+fn a_polled_check_stopped_before_it_starts_keeps_the_days_cap() {
+    let r = crate::bots_verify::tests::rig_with("watch-cap-cancel", "maintainer", true);
+    let (w, _) = watch(&r);
+    let mut settings = r.ops.store.verify_settings(PROJECT).expect("settings");
+    settings.caps.insert("verdicts".into(), 1);
+    r.ops
+        .store
+        .put_verify_settings(PROJECT, &settings)
+        .expect("save");
+    let list = Value::Array(vec![
+        issue(5, "2026-12-01T10:00:00Z", "MEMBER"),
+        issue(6, "2026-12-01T10:00:01Z", "MEMBER"),
+    ])
+    .to_string();
+    r.github.transport().ok(LIST, &list, None);
+    r.lists(&[], &[]);
+    let tick = w.tick(NOW_MS);
+    assert_eq!(tick.started, [(REPO.to_string(), 5)]);
+    assert_eq!(r.verifier.stop(Some(PROJECT)), 1);
+    r.run_jobs();
+    assert!(r.judge.asked().is_empty());
+    let who = crate::github_watch::verdicts_key(PROJECT);
+    assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 1);
+    r.github.transport().ok(SINCE, "[]", None);
+    r.put(5, "Issue 5 about something");
+    r.put(6, "Issue 6 about something");
+    r.say(OTHER);
+    r.say(OTHER);
+    let later = w.tick(NOW_MS + 300_000);
+    assert!(!later.started.contains(&(REPO.to_string(), 6)));
+    r.run_jobs();
+    assert!(r.judge.asked().len() <= 1);
+    assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 1);
 }
 
 #[test]
