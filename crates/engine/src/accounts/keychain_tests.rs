@@ -157,12 +157,62 @@ fn a_login_too_long_as_hex_goes_as_quoted_text_on_stdin() {
     }
 }
 
+fn login_with_mcp_logins(bytes: usize) -> String {
+    let build = |servers: &serde_json::Map<String, serde_json::Value>, pad: &str| {
+        serde_json::json!({
+            "claudeAiOauth": {"accessToken": "test-secret", "refreshToken": "test-refresh"},
+            "mcpOAuth": servers,
+            "note": "it's a \"quoted\" path C:\\x",
+            "pad": pad,
+        })
+        .to_string()
+    };
+    let mut servers = serde_json::Map::new();
+    let mut i = 0;
+    while build(&servers, "").len() + 300 < bytes {
+        servers.insert(
+            format!("server-{i}|0123456789abcdef"),
+            serde_json::json!({
+                "serverName": format!("server-{i}"),
+                "accessToken": "test-mcp-token",
+                "expiresAt": 0,
+                "scope": "a b é",
+            }),
+        );
+        i += 1;
+    }
+    let short = build(&servers, "").len();
+    build(&servers, &"p".repeat(bytes - short))
+}
+
 #[test]
-fn the_text_line_escapes_quotes_and_backslashes_only() {
-    let line = text_line("svc", "acct", r#"a"b\c $d é"#).unwrap();
+fn a_login_over_4000_bytes_with_mcp_logins_is_written_on_stdin() {
+    let value = login_with_mcp_logins(4_010);
+    assert_eq!(value.len(), 4_010);
+    let chain = Arc::new(MemoryKeychain::new());
+    keys(&chain)
+        .write("Claude Code-credentials", "me", &value)
+        .unwrap();
+    assert_eq!(
+        chain.get("Claude Code-credentials", "me").as_deref(),
+        Some(value.as_str())
+    );
+    for call in chain.calls() {
+        let joined = call.join(" ");
+        assert!(!joined.contains("test-secret"), "never on argv: {joined}");
+        assert!(
+            !joined.contains("test-mcp-token"),
+            "never on argv: {joined}"
+        );
+    }
+}
+
+#[test]
+fn the_text_line_is_single_quoted_and_escapes_only_quotes_and_backslashes() {
+    let line = text_line("svc", "acct", r#"a"b\c'd $e é"#).unwrap();
     assert_eq!(
         line.expose(),
-        "add-generic-password -U -a \"acct\" -s \"svc\" -w \"a\\\"b\\\\c $d é\"\n"
+        r#"add-generic-password -U -a "acct" -s "svc" -w 'a"b\\c\'d $e é'"#.to_string() + "\n"
     );
     assert_eq!(format!("{line:?}"), "[secret]");
 }
