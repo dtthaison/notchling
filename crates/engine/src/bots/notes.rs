@@ -213,6 +213,13 @@ impl BotStore {
         Ok(u32::try_from(used).unwrap_or(u32::MAX))
     }
 
+    pub fn give_quota(&self, who: &str, kind: &str, now: i64) -> Result<bool, StoreError> {
+        Ok(self.lock().execute(
+            "UPDATE bot_quota SET used = used - 1 WHERE who = ?1 AND day = ?2 AND kind = ?3 AND used > 0",
+            params![who, now.div_euclid(DAY_MS), kind],
+        )? == 1)
+    }
+
     pub fn take_quota(
         &self,
         who: &str,
@@ -277,6 +284,13 @@ impl BotStore {
             "UPDATE bot_instances SET paused = ?2 WHERE (?1 IS NULL OR project = ?1)",
             params![project, paused],
         )?)
+    }
+
+    pub fn set_bot_paused(&self, bot: &str, project: &str) -> Result<bool, StoreError> {
+        Ok(self.lock().execute(
+            "UPDATE bot_instances SET paused = 1 WHERE bot = ?1 AND project = ?2 AND paused = 0",
+            params![bot, project],
+        )? == 1)
     }
 
     pub fn paused(&self, bot: &str, project: &str) -> Result<bool, StoreError> {

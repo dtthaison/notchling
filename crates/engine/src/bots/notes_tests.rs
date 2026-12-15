@@ -84,6 +84,32 @@ fn the_quota_counts_per_who_kind_and_day() {
 }
 
 #[test]
+fn a_given_back_quota_frees_one_use_of_that_day_only() {
+    let store = BotStore::in_memory_for_tests();
+    assert!(store.take_quota("a", "k", 1, 1_000).unwrap());
+    assert!(!store.take_quota("a", "k", 1, 1_000).unwrap());
+    assert!(!store.give_quota("a", "k", 1_000 + DAY_MS).unwrap());
+    assert!(store.give_quota("a", "k", 1_000).unwrap());
+    assert_eq!(store.quota_used("a", "k", 1_000).unwrap(), 0);
+    assert!(!store.give_quota("a", "k", 1_000).unwrap());
+    assert!(store.take_quota("a", "k", 1, 1_000).unwrap());
+}
+
+#[test]
+fn pausing_one_bot_leaves_the_others_of_its_project() {
+    let store = BotStore::in_memory_for_tests();
+    let template = templates::find("maintainer").unwrap();
+    for (instance, _) in template.instances("a", "personal", &[]) {
+        store.upsert_instance(&instance).unwrap();
+    }
+    assert!(store.set_bot_paused("builder", "a").unwrap());
+    assert!(!store.set_bot_paused("builder", "a").unwrap());
+    assert!(!store.set_bot_paused("ghost", "a").unwrap());
+    assert!(store.paused("builder", "a").unwrap());
+    assert_eq!(store.set_paused(Some("a"), true).unwrap(), 5);
+}
+
+#[test]
 fn priority_is_set_and_logged() {
     let store = store_with_item();
     store.set_priority("w-1", "high", 5).unwrap();

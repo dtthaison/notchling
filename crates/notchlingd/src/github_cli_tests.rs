@@ -23,6 +23,15 @@ fn the_reads_and_the_check_map_to_their_ops() {
 }
 
 #[test]
+fn poll_maps_to_the_poll_now_op_with_its_project() {
+    assert_eq!(call(&["poll"]).unwrap(), (ops::GITHUB_POLL_NOW, json!({})));
+    assert_eq!(
+        call(&["poll", "--project", "notchling"]).unwrap(),
+        (ops::GITHUB_POLL_NOW, json!({"project": "notchling"}))
+    );
+}
+
+#[test]
 fn create_link_and_forget_are_not_commands() {
     for words in [&["app", "create"][..], &["app", "use"], &["app", "forget"]] {
         assert!(call(words).is_err());

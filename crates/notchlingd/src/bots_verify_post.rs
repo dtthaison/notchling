@@ -36,6 +36,7 @@ pub const CARD: &str = "card";
 pub const HELD: &str = "held";
 pub const SKIPPED: &str = "skipped";
 pub const FAILED: &str = "failed";
+pub const FAILS_TO_PAUSE: u32 = 3;
 
 pub type Gate = Arc<dyn Fn() -> Result<(), Failure> + Send + Sync>;
 pub type Leaks = Arc<dyn Fn(&str, &str) -> Vec<String> + Send + Sync>;
@@ -210,6 +211,28 @@ impl Poster {
         (self.ports.raise)(notice(id, title, detail, now), None);
     }
 
+    fn count_failure(&self, target: &Target) {
+        let Ok(fails) = self.store.count_post_failure(&target.project) else {
+            return;
+        };
+        if fails < FAILS_TO_PAUSE {
+            return;
+        }
+        let _ = self.store.clear_post_failures(&target.project);
+        if !self
+            .store
+            .set_bot_paused(BOT, &target.project)
+            .unwrap_or(false)
+        {
+            return;
+        }
+        let now = self.now();
+        let repo = target.repo.full();
+        let id = format!("{NOTICE_PREFIX}{}:paused:{now}", repo.to_ascii_lowercase());
+        let title = t::bots::verify_paused(&repo);
+        (self.ports.raise)(notice(id, title, t::bots::verify_check_app(), now), None);
+    }
+
     fn tell_missing(&self, target: &Target) {
         let now = self.now();
         let repo = target.repo.full();
@@ -298,8 +321,16 @@ impl Poster {
             }
             return held("secret_in_body", now);
         }
+        if self.store.paused(BOT, &target.project).unwrap_or(true) {
+            return held("paused", now);
+        }
         match self.write(target, &organization, row, text) {
-            Ok(posting) => posting,
+            Ok(posting) => {
+                if posting.state == POSTED {
+                    let _ = self.store.clear_post_failures(&target.project);
+                }
+                posting
+            }
             Err(failure) => {
                 let reason = failure.reason();
                 if failure == MISSING {
@@ -310,6 +341,7 @@ impl Poster {
                     self.tell_limit(target, reason);
                     return held(reason, now);
                 }
+                self.count_failure(target);
                 Posting {
                     base: row.posting.base.clone(),
                     state: FAILED.into(),
