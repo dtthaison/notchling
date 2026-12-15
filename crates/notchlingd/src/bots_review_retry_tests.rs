@@ -567,3 +567,39 @@ fn a_post_another_run_is_sending_is_not_counted_as_a_miss() {
     assert!(!after.settled);
     assert_eq!(rig.write.reviews().len(), 0);
 }
+
+#[test]
+fn a_one_pull_run_on_a_closed_pull_settles_its_post_without_writing() {
+    let rig = Rig::new(true);
+    failed_first_post(&rig);
+    let github = Arc::new(FakeGitHub::fake());
+    ready_pull(&github, &pull_json_with("state", "closed"));
+    let one = crate::bots_review::poll::OneHead::new(Arc::new(later_heads(&rig, &github)), 7);
+    let out = one.run(rig.ctx("one"), CancelToken::new());
+    assert_eq!(out, RecipeOutcome::Blocked);
+    let record = rig.record().unwrap();
+    assert!(record.settled, "{record:?}");
+    assert_eq!(record.reason.as_deref(), Some("closed"));
+    assert_eq!(rig.posts(), 1);
+    assert_eq!(rig.write.reviews().len(), 0);
+}
+
+#[test]
+fn a_one_pull_run_on_a_closed_pull_starts_no_review() {
+    let rig = Rig::new(true);
+    let github = Arc::new(FakeGitHub::fake());
+    ready_pull(&github, &pull_json_with("state", "closed"));
+    let reviewer = Arc::new(FakeReviewer::new(vec![Ok(reply("claim"))]));
+    let heads: Arc<dyn GitHub> = github.clone();
+    let heads = ReviewHeads::new(
+        heads,
+        reviewer.clone(),
+        Arc::new(OutputStore::new(&rig.dir)),
+    );
+    heads.bind_after(rig.poster());
+    let one = crate::bots_review::poll::OneHead::new(Arc::new(heads), 7);
+    let out = one.run(rig.ctx("one"), CancelToken::new());
+    assert_eq!(out, RecipeOutcome::Blocked);
+    assert!(reviewer.calls().is_empty());
+    assert_eq!(rig.posts(), 0);
+}

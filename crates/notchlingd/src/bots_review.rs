@@ -204,6 +204,9 @@ fn is_bot(login: &str) -> bool {
 }
 
 pub fn wanted(pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
+    if pull.closed {
+        return false;
+    }
     if pull.is_draft && is_bot(&pull.author) {
         return false;
     }
@@ -664,6 +667,10 @@ impl ReviewHeads {
         else {
             return OneReview::Skipped;
         };
+        if pull.closed {
+            self.settle_closed(ctx, &repo, &pull);
+            return OneReview::NotWanted;
+        }
         if !wanted(&pull, &repo, &mapped.trusted)
             || !self.label_ok(project, &pull, &repo, &mapped.trusted)
         {

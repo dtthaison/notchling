@@ -117,8 +117,24 @@ impl ReviewHeads {
         }
     }
 
+    pub(super) fn settle_closed(&self, ctx: &RunCtx, repo: &Repo, pull: &Pull) {
+        let row = ctx
+            .store
+            .review_at(
+                &ctx.instance.project,
+                &repo.full(),
+                pull.number,
+                &pull.head_sha,
+            )
+            .ok()
+            .flatten();
+        if let Some(row) = row {
+            self.drop_post(ctx, &row, CLOSED, ctx.clock.now_ms());
+        }
+    }
+
     fn drop_post(&self, ctx: &RunCtx, row: &ReviewRow, reason: &str, now: i64) {
-        let Some(old) = self.post_of(ctx, row).filter(|p| p.due(now)) else {
+        let Some(old) = self.post_of(ctx, row).filter(|p| p.open() && !p.settled) else {
             return;
         };
         let out = PostRecord {
