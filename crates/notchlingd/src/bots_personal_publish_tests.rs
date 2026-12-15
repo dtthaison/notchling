@@ -136,7 +136,14 @@ fn a_request_opens_a_card_with_the_preview_the_folder_and_who_can_see_it() {
     assert_eq!(opened["to"], to.as_str());
     assert_eq!(opened["kind"], "local_folder");
     let row = cards.consent.get_row(&card_id(&opened)).expect("row");
-    let facts = row.facts.to_string();
+    let facts = row
+        .facts
+        .as_array()
+        .expect("facts")
+        .iter()
+        .filter_map(|fact| fact["args"]["text"].as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
     assert!(facts.contains("Weekly Brief"), "{facts}");
     assert!(facts.contains("Rain on Tuesday, sun after."), "{facts}");
     assert!(facts.contains(&to), "{facts}");

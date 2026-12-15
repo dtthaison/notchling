@@ -283,6 +283,16 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--dry-run]", "--dry-run")
             .setup(Setup::SwitchOn("bots"))
             .parse_only(STATE),
+        personal(
+            ex(GENERAL, "bot eval [<bot>] [--skill <skill>] [--live] [--json] [--socket <path>]")
+                .sub("[<bot>]", "assistant")
+                .sub("[--skill <skill>]", "")
+                .sub("[--live]", ""),
+        ),
+        personal(ex(GENERAL, "bot page publish <bot> <page> [--to <folder>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("<page>", "p1")
+            .sub("[--to <folder>]", "")
+            .parse_only("it needs a page, which only a bot run or the owner makes, and the owner's card"),
         ex(GENERAL, "bot replays [<id>] [--json] [--socket <path>]")
             .sub("[<id>]", ""),
         ex(GENERAL, "bot shortcut --project <p> on|off [--wait] [--dry-run] [--json] [--socket <path>]")
