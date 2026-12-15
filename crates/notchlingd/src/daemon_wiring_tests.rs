@@ -714,6 +714,10 @@ fn a_closed_wiring_is_freed_with_nothing_holding_its_parts() {
             })*
         }};
     }
+    let node = w.cluster.node.as_ref().ok().map(Arc::downgrade);
+    if let Some(node) = node {
+        held.push(("cluster.node", Box::new(move || node.strong_count())));
+    }
     watch!(
         acting,
         codex,
@@ -824,4 +828,46 @@ fn a_second_release_returns_at_once_while_a_flush_still_hangs() {
         waited < std::time::Duration::from_secs(1),
         "the second release waited {waited:?} for the flush"
     );
+}
+
+#[test]
+fn a_second_wiring_in_one_process_uses_its_own_member_brain_gate_and_fence() {
+    let root = std::env::temp_dir().join(format!("nl-wiring-twice-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut last = None;
+    for attempt in 0..5 {
+        let mut wires = Vec::new();
+        for tag in ["one", "two"] {
+            let layout = Layout::resolve(
+                None,
+                Some(root.join(format!("{tag}-{attempt}")).as_os_str()),
+                || None,
+            )
+            .unwrap();
+            let sessions = Arc::new(Mutex::new(json!([])));
+            let w = Wired::build(
+                &layout,
+                sessions.clone(),
+                Arc::new(FakeRoom::default()),
+                (0, 0),
+            );
+            let ops = w.ops(&layout, sessions, FirstScan::open(), Duration::ZERO);
+            wires.push((layout, w, ops));
+        }
+        let second = &wires[1];
+        let homes = notchling_engine::bots::personal::home::homes_root(&second.0.data_dir);
+        let fence = crate::bots_fence::installed_homes();
+        let brain = crate::bots_reach::member_brain().is_some();
+        let gate = crate::bots_reach::member_gate().is_some();
+        let first = wires.remove(0);
+        drop(first);
+        let after = crate::bots_reach::member_brain().is_some();
+        last = Some((fence.clone(), homes.clone(), brain, gate, after));
+        if fence == Some(homes) && brain && gate && after {
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    panic!("{last:?}");
 }

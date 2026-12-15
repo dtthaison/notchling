@@ -91,25 +91,32 @@ impl BotRunFence {
     }
 }
 
-static FENCE: std::sync::OnceLock<BotRunFence> = std::sync::OnceLock::new();
+static FENCE: std::sync::Mutex<Option<Arc<BotRunFence>>> = std::sync::Mutex::new(None);
+
+fn installed() -> Option<Arc<BotRunFence>> {
+    FENCE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
 
 pub fn install(fence: BotRunFence) {
-    let _ = FENCE.set(fence);
+    *FENCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(fence));
 }
 
 pub fn check(caller: &Caller, op: &str) -> Result<(), ApiError> {
-    match FENCE.get() {
+    match installed() {
         Some(fence) => fence.check(caller, op),
         None => Ok(()),
     }
 }
 
 pub fn bot_of(caller: &Caller) -> Option<(String, String)> {
-    FENCE.get()?.bot_of(caller.pid?)
+    installed()?.bot_of(caller.pid?)
 }
 
 pub fn descends_from(pid: u32, ancestor: u32) -> bool {
-    FENCE
-        .get()
-        .is_some_and(|fence| fence.descends_from(pid, ancestor))
+    installed().is_some_and(|fence| fence.descends_from(pid, ancestor))
+}
+
+#[cfg(test)]
+pub(crate) fn installed_homes() -> Option<PathBuf> {
+    installed().map(|fence| fence.homes.clone())
 }

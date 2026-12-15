@@ -6,6 +6,7 @@
   "actions/download-artifact",
   "actions/setup-python",
   "actions/upload-artifact",
-  "subosito/flutter-action"
+  "subosito/flutter-action",
+  "Swatinem/rust-cache"
  ]
 }
