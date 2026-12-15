@@ -542,7 +542,17 @@ fn a_swap_that_happened_is_reported_even_if_the_list_cannot_be_saved() {
     assert_eq!(done.lane_move.map(|m| m.to), Some(id(1)));
     assert_eq!(w.store.lanes()[0].account_id, id(1));
     assert_ne!(w.store.lanes(), vec![lane]);
-    assert!(of(&w.sink, "lane.changed")
-        .iter()
-        .any(|e| text(e, "action").as_deref() == Some("switched")));
+    let switched: Vec<_> = of(&w.sink, "lane.changed")
+        .into_iter()
+        .filter(|e| text(e, "action").as_deref() == Some("switched"))
+        .map(|e| e.outcome)
+        .collect();
+    assert_eq!(
+        switched,
+        [
+            notchling_events::spec::Outcome::Ok,
+            notchling_events::spec::Outcome::Failed
+        ],
+        "the swap is told, and the unsaved list is logged as a failure"
+    );
 }

@@ -3,6 +3,7 @@ use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, Snapshot, State, S
 use crate::accounts::Login;
 use crate::lanes::Lane;
 use notchling_events::kinds::accounts::LaneAction;
+use notchling_events::spec::Outcome;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaneMove {
@@ -147,13 +148,16 @@ impl ClaudeAccounts {
         if let Some(entry) = list.iter_mut().find(|a| a.id == id) {
             entry.needs_login = false;
         }
-        if let Err(e) = self.save_list(&list) {
-            eprintln!(
-                "notchling: the {} lane swap is done, but the account list couldn't be saved: {}",
-                lane.name, e.0
+        let saved = self.save_list(&list);
+        self.push_lane(&lane.name, LaneAction::Switched, Some(&heir));
+        if saved.is_err() {
+            self.push_lane_as(
+                &lane.name,
+                LaneAction::Switched,
+                Some(&heir),
+                Outcome::Failed,
             );
         }
-        self.push_lane(&lane.name, LaneAction::Switched, Some(&heir));
         Ok(Switched {
             snapshot: Snapshot {
                 accounts: list,
