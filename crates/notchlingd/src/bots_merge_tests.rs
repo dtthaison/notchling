@@ -16,6 +16,7 @@ pub(crate) fn pull(number: u64, author: &str, draft: bool) -> Pull {
         head_ref: format!("agent/{number}"),
         base_ref: "main".into(),
         author: author.into(),
+        association: String::new(),
         is_draft: draft,
         labels: Vec::new(),
         updated_at: "2026-12-03T00:00:00Z".into(),

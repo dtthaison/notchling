@@ -51,6 +51,7 @@ fn request() -> ReviewRequest {
         title: "t".into(),
         body: "b".into(),
         diff: "+x\n".into(),
+        rules: None,
         truncated: false,
     }
 }

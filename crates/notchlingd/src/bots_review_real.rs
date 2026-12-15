@@ -344,7 +344,8 @@ impl Reviewer for RealReviewer {
             title: &request.title,
             body: &request.body,
         };
-        let Some(text) = review::prompt(&meta, &request.diff) else {
+        let Some(text) = review::prompt_ruled(&meta, &request.diff, request.rules.as_deref())
+        else {
             return Err(ReviewError::Failed);
         };
         let out = self.run_model(&pick, &text, cancel)?;

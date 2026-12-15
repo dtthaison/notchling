@@ -167,6 +167,10 @@ impl Poster {
         self.ports.reads.issue_status(&target.repo, number, false)
     }
 
+    pub fn ports(&self) -> &Ports {
+        &self.ports
+    }
+
     pub fn bind_leaks(&self, leaks: Leaks) {
         let _ = self.leaks.set(leaks);
     }

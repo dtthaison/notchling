@@ -309,6 +309,11 @@ fn outside_pull_is_skipped_unless_labelled() {
     rig.list(&[outside, labelled, friend], Some("W/\"e1\""));
     rig.diff(9, DIFF);
     rig.diff(10, DIFF);
+    rig.github.transport().ok(
+        "repos/octo/hello/issues/9/timeline?per_page=100&page=1",
+        r#"[{"event":"labeled","created_at":"2026-11-28T10:00:00Z","label":{"name":"notchling:review"},"actor":{"login":"octo","type":"User"}}]"#,
+        None,
+    );
     let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
     let recipe = rig.recipe(reviewer.clone());
     assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
@@ -594,6 +599,8 @@ fn the_digest_item_carries_the_counts_and_no_rating_buttons() {
             too_large: 0,
         },
         at_ms: 0,
+        posted: 0,
+        review_url: None,
     };
     let item = digest_item(&digest);
     assert!(!item.id.starts_with(crate::bots_real::CARD_PREFIX));

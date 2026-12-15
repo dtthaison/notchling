@@ -24,7 +24,7 @@ pub use cli::{GhCli, GhTransport, GH_NOT_FOUND, GH_SIGNED_OUT};
 pub use fake::{FakeGitHub, FakeTransport};
 pub use http::{GraphQl, Request, Response, Transport, ISSUE_EDITS_QUERY};
 pub use model::{
-    CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelineEvent, TimelinePage,
+    Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelineEvent, TimelinePage,
 };
 pub use poll::PollState;
 pub use rate::{Backoff, RateLimit};

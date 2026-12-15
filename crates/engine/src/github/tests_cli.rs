@@ -241,3 +241,20 @@ fn the_edit_history_query_has_no_write_in_it() {
     assert!(!query.contains("mutation") && !query.contains("subscription"));
     assert!(GraphQl::issue_edits("o", "r", 1).read_only());
 }
+
+#[test]
+fn a_rules_lookup_sends_the_base_ref_once_encoded_by_gh() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(
+        |_| true,
+        CommandResult::ok(&output("HTTP/2.0 200 OK", "", "rules")),
+    );
+    let found = cli(&runner)
+        .file_at(&repo(), "docs/AGENTS.md", "release/1.0")
+        .unwrap();
+    assert_eq!(found.as_deref(), Some("rules"));
+    let text = first(&runner).text();
+    assert!(text.contains("-f ref=release/1.0"), "{text}");
+    assert!(!text.contains("%2F"), "{text}");
+    assert!(text.ends_with("repos/octo/hello/contents/docs/AGENTS.md"));
+}

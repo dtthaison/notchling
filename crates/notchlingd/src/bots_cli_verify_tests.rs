@@ -58,3 +58,55 @@ fn a_cap_without_a_number_is_a_usage_error() {
         .collect();
     assert!(plan(&scan_with_flags(&raw, USAGE, &own(), FLAGS).unwrap()).is_err());
 }
+
+#[test]
+fn review_runs_one_pull_request() {
+    match plan_of(&["review", "12", "--project", "p"]) {
+        Plan::Call(op, args) => {
+            assert_eq!(op, ops::BOTS_REVIEW_RUN);
+            assert_eq!(args, json!({"project": "p", "pull": 12}));
+        }
+        _ => panic!("a call"),
+    }
+}
+
+#[test]
+fn review_settings_read_without_a_flag_and_ask_with_one() {
+    match plan_of(&["review", "settings", "--project", "p"]) {
+        Plan::Call(op, args) => {
+            assert_eq!(op, ops::BOTS_REVIEW_SETTINGS_GET);
+            assert_eq!(args, json!({"project": "p"}));
+        }
+        _ => panic!("a read"),
+    }
+    let got = plan_of(&[
+        "review",
+        "settings",
+        "--project",
+        "p",
+        "--every",
+        "15",
+        "--post",
+        "on",
+        "--rules-file",
+        "docs/RULES.md",
+    ]);
+    match got {
+        Plan::Card(op, body) => {
+            assert_eq!(op, ops::BOTS_REVIEW_SETTINGS_REQUEST);
+            assert_eq!(body["everyMinutes"], 15);
+            assert_eq!(body["post"], true);
+            assert_eq!(body["rulesFile"], "docs/RULES.md");
+        }
+        _ => panic!("a request"),
+    }
+}
+
+#[test]
+fn review_settings_refuse_a_bad_post_word() {
+    let raw: Vec<String> = ["review", "settings", "--project", "p", "--post", "maybe"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert!(plan(&scan_with_flags(&raw, USAGE, &own(), FLAGS).unwrap()).is_err());
+}

@@ -152,6 +152,20 @@ type Key = (String, u64);
 
 pub type AppLogin = Arc<dyn Fn(&Target) -> Option<String> + Send + Sync>;
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AppView {
+    pub id: Option<String>,
+    pub grants: String,
+}
+
+impl AppView {
+    pub fn fingerprint(&self) -> String {
+        format!("{}|{}", self.id.as_deref().unwrap_or_default(), self.grants)
+    }
+}
+
+pub type AppState = Arc<dyn Fn(&Target) -> AppView + Send + Sync>;
+
 pub trait AfterVerdict: Send + Sync {
     fn verdict(&self, target: &Target, before: Option<&VerdictRow>, row: &VerdictRow);
 }
@@ -172,6 +186,7 @@ pub struct Verifier {
     now: Clock,
     flying: Mutex<HashMap<Key, (String, CancelToken)>>,
     app_login: Mutex<Option<AppLogin>>,
+    app_state: Mutex<Option<AppState>>,
     stranger_ask: Mutex<Option<Arc<dyn StrangerAsk>>>,
     after: Mutex<Option<Arc<dyn AfterVerdict>>>,
 }
@@ -195,6 +210,7 @@ impl Verifier {
             now,
             flying: Mutex::new(HashMap::new()),
             app_login: Mutex::new(None),
+            app_state: Mutex::new(None),
             stranger_ask: Mutex::new(None),
             after: Mutex::new(None),
         })
@@ -202,6 +218,15 @@ impl Verifier {
 
     pub fn set_app_login(&self, login: AppLogin) {
         *lock(&self.app_login) = Some(login);
+    }
+
+    pub fn set_app_state(&self, state: AppState) {
+        *lock(&self.app_state) = Some(state);
+    }
+
+    pub(crate) fn app_view(&self, target: &Target) -> AppView {
+        let state = lock(&self.app_state).clone();
+        state.map(|f| f(target)).unwrap_or_default()
     }
 
     pub(crate) fn restore_asks(&self) {

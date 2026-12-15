@@ -134,3 +134,18 @@ fn plain_drops_the_invisible_characters_the_daemon_drops() {
     }
     assert_eq!(plain("a\u{E01F0}b", 20), "a\u{E01F0}b");
 }
+
+#[test]
+fn only_a_github_review_link_reaches_the_row() {
+    let row = |url: &str| {
+        let reply = json!({"reviews": [{"repo": "o/r", "pull": 1, "head": "h", "total": 0,
+            "findings": [], "reviewUrl": url}]});
+        reviews_of(&reply).rows[0].review_url.clone()
+    };
+    let good = "https://github.com/o/r/pull/1#pullrequestreview-9";
+    assert_eq!(row(good), Some(good.to_string()));
+    assert_eq!(row("http://github.com/o/r/pull/1"), None);
+    assert_eq!(row("https://evil.example/o/r"), None);
+    assert_eq!(row("https://github.com/o/r pull"), None);
+    assert_eq!(reviews_of(&reply()).rows[0].review_url, None);
+}

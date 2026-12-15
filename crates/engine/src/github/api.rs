@@ -1,12 +1,13 @@
 use super::http::{GraphQl, Request, Response, Transport, DIFF, JSON};
 use super::issues::{self, Comment, IssueStatus};
-use super::model::{CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelinePage};
+use super::model::{Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelinePage};
 use super::types::{Error, Etag, Page, Repo};
 use super::wire;
 
 const PER_PAGE: &str = "100";
 const LABEL_MAX: usize = 50;
 const MAX_PAGE: u32 = 50;
+const MAX_BRANCH_PAGES: u32 = 10;
 
 pub trait GitHub: Send + Sync {
     fn open_pulls(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Pull>>, Error>;
@@ -16,6 +17,13 @@ pub trait GitHub: Send + Sync {
         number: u64,
         etag: Option<&Etag>,
     ) -> Result<Page<Vec<PullFile>>, Error>;
+    fn branches_matching(
+        &self,
+        repo: &Repo,
+        prefix: &str,
+        etag: Option<&Etag>,
+    ) -> Result<Page<Vec<Branch>>, Error>;
+    fn pull_closing(&self, repo: &Repo, number: u64) -> Result<Vec<u64>, Error>;
     fn pull_diff(&self, repo: &Repo, number: u64, etag: Option<&Etag>)
         -> Result<Page<Diff>, Error>;
     fn pull(&self, repo: &Repo, number: u64, etag: Option<&Etag>) -> Result<Page<Pull>, Error>;
@@ -59,6 +67,9 @@ pub trait GitHub: Send + Sync {
         repo: &Repo,
         etag: Option<&Etag>,
     ) -> Result<Page<CheckSummary>, Error>;
+    fn file_at(&self, _repo: &Repo, _path: &str, _git_ref: &str) -> Result<Option<String>, Error> {
+        Err(Error::Unavailable("file_at"))
+    }
 }
 
 pub struct Api<T: Transport> {
@@ -100,6 +111,20 @@ fn valid_sha(sha: &str) -> Result<(), Error> {
         Ok(())
     } else {
         Err(Error::Invalid("sha must be 40 or 64 lowercase hex digits"))
+    }
+}
+
+fn valid_prefix(prefix: &str) -> Result<(), Error> {
+    let ok = (1..=LABEL_MAX).contains(&prefix.len())
+        && prefix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.'))
+        && !prefix.starts_with('/')
+        && !prefix.contains("..");
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::Invalid("prefix has odd characters"))
     }
 }
 
@@ -174,6 +199,23 @@ impl<T: Transport> Api<T> {
 }
 
 impl<T: Transport> GitHub for Api<T> {
+    fn file_at(&self, repo: &Repo, path: &str, git_ref: &str) -> Result<Option<String>, Error> {
+        if path.split('/').any(|p| p.is_empty() || p == "..") || git_ref.is_empty() {
+            return Err(Error::Unavailable("file_at"));
+        }
+        let parts: Vec<String> = path.split('/').map(super::write::component).collect();
+        let request = Request::new(
+            repo.path(&format!("contents/{}", parts.join("/"))),
+            super::http::RAW,
+        )
+        .query("ref", git_ref);
+        match self.fetch(request, |r| Ok(r.body.clone())) {
+            Ok(Page::Fresh { value, .. }) => Ok(Some(value)),
+            Ok(Page::NotModified { .. }) | Err(Error::NotFound) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     fn open_pulls(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Pull>>, Error> {
         let request = Request::new(repo.path("pulls"), JSON)
             .query("state", "open")
@@ -195,6 +237,75 @@ impl<T: Transport> GitHub for Api<T> {
             .query("per_page", PER_PAGE)
             .etag(etag);
         self.fetch(request, |r| wire::files(&r.body))
+    }
+
+    fn branches_matching(
+        &self,
+        repo: &Repo,
+        prefix: &str,
+        etag: Option<&Etag>,
+    ) -> Result<Page<Vec<Branch>>, Error> {
+        valid_prefix(prefix)?;
+        let request = Request::new(
+            repo.path(&format!("git/matching-refs/heads/{prefix}")),
+            JSON,
+        )
+        .query("per_page", PER_PAGE)
+        .etag(etag);
+        let first = self.fetch(request, |r| wire::branches(&r.body))?;
+        let Page::Fresh {
+            mut value,
+            etag,
+            more,
+            rate,
+        } = first
+        else {
+            return Ok(first);
+        };
+        let mut more = more;
+        for page in 2..=MAX_BRANCH_PAGES {
+            if !more {
+                break;
+            }
+            let request = Request::new(
+                repo.path(&format!("git/matching-refs/heads/{prefix}")),
+                JSON,
+            )
+            .query("per_page", PER_PAGE)
+            .query("page", &page.to_string());
+            match self.fetch(request, |r| wire::branches(&r.body))? {
+                Page::Fresh {
+                    value: rest,
+                    more: next,
+                    ..
+                } => {
+                    value.extend(rest);
+                    more = next;
+                }
+                Page::NotModified { .. } => break,
+            }
+        }
+        Ok(Page::Fresh {
+            value,
+            etag,
+            more,
+            rate,
+        })
+    }
+
+    fn pull_closing(&self, repo: &Repo, number: u64) -> Result<Vec<u64>, Error> {
+        valid_number(number)?;
+        let request = GraphQl {
+            owner: repo.owner().into(),
+            name: repo.name().into(),
+            number,
+            query: issues::PULL_CLOSING,
+        };
+        let full = repo.full();
+        let response = self.transport.graphql(&request)?;
+        self.answer(response, |r| issues::closing(&r.body, &full))?
+            .fresh()
+            .ok_or(Error::Unreadable("closing references"))
     }
 
     fn pull(&self, repo: &Repo, number: u64, etag: Option<&Etag>) -> Result<Page<Pull>, Error> {
@@ -345,7 +456,12 @@ impl<T: Transport> GitHub for Api<T> {
         let request = Request::new(repo.path(&format!("issues/{number}/timeline")), JSON)
             .query("per_page", PER_PAGE)
             .query("page", &page.to_string());
-        self.fetch(request, |r| wire::timeline(&r.body))
+        self.fetch(request, |r| {
+            wire::timeline(&r.body).map(|page| TimelinePage {
+                last: r.last_page(),
+                ..page
+            })
+        })
     }
 
     fn issue_edits(&self, repo: &Repo, number: u64) -> Result<Page<EditHistory>, Error> {
