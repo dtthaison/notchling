@@ -694,6 +694,7 @@ type Strong = Box<dyn Fn() -> usize>;
 
 #[test]
 fn a_closed_wiring_is_freed_with_nothing_holding_its_parts() {
+    let _turn = crate::slots_turn_tests::slots_turn();
     let root = std::env::temp_dir().join(format!("nl-wiring-freed-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
@@ -830,44 +831,47 @@ fn a_second_release_returns_at_once_while_a_flush_still_hangs() {
     );
 }
 
+fn slot_addresses() -> (Option<usize>, Option<usize>) {
+    (
+        crate::bots_reach::member_brain().map(|brain| Arc::as_ptr(&brain) as *const () as usize),
+        crate::bots_reach::member_gate().map(|gate| Arc::as_ptr(&gate) as *const () as usize),
+    )
+}
+
 #[test]
 fn a_second_wiring_in_one_process_uses_its_own_member_brain_gate_and_fence() {
+    let _turn = crate::slots_turn_tests::slots_turn();
     let root = std::env::temp_dir().join(format!("nl-wiring-twice-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let mut last = None;
-    for attempt in 0..5 {
-        let mut wires = Vec::new();
-        for tag in ["one", "two"] {
-            let layout = Layout::resolve(
-                None,
-                Some(root.join(format!("{tag}-{attempt}")).as_os_str()),
-                || None,
-            )
-            .unwrap();
-            let sessions = Arc::new(Mutex::new(json!([])));
-            let w = Wired::build(
-                &layout,
-                sessions.clone(),
-                Arc::new(FakeRoom::default()),
-                (0, 0),
-            );
-            let ops = w.ops(&layout, sessions, FirstScan::open(), Duration::ZERO);
-            wires.push((layout, w, ops));
-        }
-        let second = &wires[1];
-        let homes = notchling_engine::bots::personal::home::homes_root(&second.0.data_dir);
-        let fence = crate::bots_fence::installed_homes();
-        let brain = crate::bots_reach::member_brain().is_some();
-        let gate = crate::bots_reach::member_gate().is_some();
-        let first = wires.remove(0);
-        drop(first);
-        let after = crate::bots_reach::member_brain().is_some();
-        last = Some((fence.clone(), homes.clone(), brain, gate, after));
-        if fence == Some(homes) && brain && gate && after {
-            let _ = std::fs::remove_dir_all(&root);
-            return;
-        }
+    let mut wires = Vec::new();
+    let mut seen = Vec::new();
+    for tag in ["one", "two"] {
+        let layout = Layout::resolve(None, Some(root.join(tag).as_os_str()), || None).unwrap();
+        let sessions = Arc::new(Mutex::new(json!([])));
+        let w = Wired::build(
+            &layout,
+            sessions.clone(),
+            Arc::new(FakeRoom::default()),
+            (0, 0),
+        );
+        let ops = w.ops(&layout, sessions, FirstScan::open(), Duration::ZERO);
+        seen.push((slot_addresses(), crate::bots_fence::installed_homes()));
+        wires.push((layout, w, ops));
     }
+    let ((brain_one, gate_one), fence_one) = seen[0].clone();
+    let ((brain_two, gate_two), fence_two) = seen[1].clone();
+    assert!(brain_one.is_some() && gate_one.is_some(), "{seen:?}");
+    assert!(brain_two.is_some() && gate_two.is_some(), "{seen:?}");
+    assert_ne!(brain_one, brain_two);
+    assert_ne!(gate_one, gate_two);
+    assert_ne!(fence_one, fence_two);
+    let homes = notchling_engine::bots::personal::home::homes_root(&wires[1].0.data_dir);
+    assert_eq!(fence_two, Some(homes));
+    assert!(wires[1].1.switches.bots.set(true));
+    let first = wires.remove(0);
+    drop(first);
+    assert_eq!(slot_addresses(), (brain_two, gate_two));
+    let gate = crate::bots_reach::member_gate().unwrap();
+    assert_ne!(gate.check("personal", "nobody"), Err("bots_off"));
     let _ = std::fs::remove_dir_all(&root);
-    panic!("{last:?}");
 }
