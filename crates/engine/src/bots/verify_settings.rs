@@ -21,7 +21,7 @@ pub const CAP_MAX: u32 = 1_000;
 const SETTINGS_KEY: &str = "bots.verify.settings:";
 const ASK_PREFIX: &str = "bots.verify.ask:";
 const WATCH_KEY: &str = "github.watch:";
-const POST_FAILS_KEY: &str = "bots.verify.post_fails:";
+pub(super) const POST_FAILS_KEY: &str = "bots.verify.post_fails:";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Post {

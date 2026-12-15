@@ -14,7 +14,7 @@ pub const ROWS: &[Row] = &[
     row(
         "github app check",
         "notchling github app check [--org <organization>] [--json] [--socket <path>]",
-        "sign in as the organization's GitHub App and list its installations again; reads only, raises one Inbox card per newly missing permission",
+        "sign in as the organization's GitHub App and list its installations again; reads only, raises one Inbox card per newly missing permission, and when the check from the app succeeds, polls again at once the repositories whose poll GitHub refused",
         &[acts("github.app.check")],
         "none",
         true,
@@ -34,7 +34,7 @@ pub const ROWS: &[Row] = &[
     row(
         "github poll",
         "notchling github poll [--project <project>] [--json] [--socket <path>]",
-        "read GitHub now for the repositories of the projects the Verifier looks after, instead of waiting for the next poll; reads only, and new issues start checks as a poll would",
+        "read GitHub now for the repositories of the projects the Verifier looks after, instead of waiting for the next poll; at most once a minute per repository and never while GitHub asked to wait; what it finds starts checks as a poll would, and those can post verdicts",
         &[acts("github.poll.now")],
         "none",
         true,

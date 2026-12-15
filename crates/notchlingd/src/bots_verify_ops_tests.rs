@@ -339,5 +339,13 @@ fn poll_now_reads_github_for_the_project_and_needs_a_running_poll() {
     assert_eq!(got["projects"], json!([PROJECT]));
     assert_eq!(got["asked"], 1);
     assert_eq!(got["started"], json!([]));
+    assert_eq!(got["waiting"], json!([]));
     assert_eq!(g.spec(ops::GITHUB_POLL_NOW), Some(OpSpec::AGENT_ACTS));
+    r.ops.switch.set(false);
+    let asked = r.github.transport().requests().len();
+    assert_eq!(
+        reason(poll(&g, json!({"project": PROJECT})).unwrap_err()),
+        "switch_off"
+    );
+    assert_eq!(r.github.transport().requests().len(), asked);
 }
