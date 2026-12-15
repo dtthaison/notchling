@@ -19,8 +19,8 @@ use super::render_map::WindowRegion;
 use super::ChatView;
 use crate::chat::claude_picker::Kind;
 use crate::chat::composer::{
-    action, add_allowed, add_menu_for, is_add_files, is_suggestion_key, with_slash, Action, Add,
-    AddItem,
+    action, add_allowed, add_menu_for, is_add_files, is_suggestion_key, suggestion_line,
+    with_slash, Action, Add, AddItem, SUGGESTION_CUT,
 };
 use crate::chat::pickers;
 use crate::chat::prompts::error_text;
@@ -46,7 +46,7 @@ fn inset(base: f32, edge: f32) -> f32 {
 
 fn placeholder(view: &ChatView, enabled: bool) -> String {
     if let Some(text) = view.shown_suggestion(enabled) {
-        return text.to_owned();
+        return suggestion_line(text, SUGGESTION_CUT);
     }
     match view.selected_session() {
         Some(s) if is_draft(&s.agent.id) => t::chat::first_message_placeholder(),

@@ -100,6 +100,17 @@ pub fn suggestion(text: &str, shown: bool) -> Option<&str> {
     (shown && !text.is_empty()).then_some(text)
 }
 
+pub const SUGGESTION_CUT: usize = 60;
+
+pub fn suggestion_line(text: &str, limit: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= limit {
+        return flat;
+    }
+    let kept: String = flat.chars().take(limit.saturating_sub(1)).collect();
+    format!("{}…", kept.trim_end())
+}
+
 pub fn can_resume_session(session: &Session) -> bool {
     session.tool == Tool::Claude
         && session.agent.can_resume()
@@ -195,6 +206,23 @@ mod tests {
         assert_eq!(suggestion(" next step ", true), Some("next step"));
         assert_eq!(suggestion("next step", false), None);
         assert_eq!(suggestion("  ", true), None);
+    }
+
+    #[test]
+    fn a_long_suggestion_is_one_line_cut_with_an_ellipsis() {
+        assert_eq!(
+            suggestion_line("send me the steps", 60),
+            "send me the steps"
+        );
+        assert_eq!(suggestion_line("one\n\ntwo   three", 60), "one two three");
+        let long = "word ".repeat(40);
+        let cut = suggestion_line(&long, SUGGESTION_CUT);
+        assert!(cut.chars().count() <= SUGGESTION_CUT);
+        assert!(cut.ends_with('…'));
+        assert!(!cut.contains('\n'));
+        assert_eq!(suggestion_line("abcdef", 6), "abcdef");
+        assert_eq!(suggestion_line("abcdefg", 6), "abcde…");
+        assert_eq!(suggestion_line("ab cd efg", 6), "ab cd…");
     }
 
     #[test]
