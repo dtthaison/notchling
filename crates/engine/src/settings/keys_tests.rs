@@ -108,6 +108,20 @@ fn agent_default_mode_takes_plan_ask_or_edits_never_full_and_asks_the_user() {
 }
 
 #[test]
+fn github_poll_minutes_runs_two_to_60_defaults_to_5_and_is_free_for_agents() {
+    let key = spec("githubPollMinutes").expect("the githubPollMinutes key");
+    assert_eq!(key.kind, Kind::Int);
+    assert_eq!(key.default_value(), Some(json!(5)));
+    assert_eq!(key.range, Some((2, 60)));
+    assert_eq!(key.normalize(json!(1)), json!(2));
+    assert_eq!(key.normalize(json!(500)), json!(60));
+    assert_eq!(key.normalize(json!(15)), json!(15));
+    assert!(!key.accepts(&json!("5")));
+    assert_eq!(key.access, Access::Free);
+    assert_eq!(key.title, "Check GitHub Every");
+}
+
+#[test]
 fn agent_idle_minutes_runs_one_to_120_defaults_to_10_and_is_free_for_agents() {
     let key = spec("agentIdleMinutes").expect("the agentIdleMinutes key");
     assert_eq!(key.kind, Kind::Int);

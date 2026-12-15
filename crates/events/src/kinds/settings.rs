@@ -60,6 +60,7 @@ log_choice! {
         AgentDefaultEndpoint = "agentDefaultEndpoint",
         AgentDefaultMode = "agentDefaultMode",
         AgentIdleMinutes = "agentIdleMinutes",
+        GithubPollMinutes = "githubPollMinutes",
         ShowInDock = "showInDock",
         SearchShortcut = "searchShortcut",
         ClusterFailover = "clusterFailover",

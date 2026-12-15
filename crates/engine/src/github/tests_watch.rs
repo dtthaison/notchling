@@ -302,3 +302,33 @@ fn a_reserved_recheck_survives_a_timestamp_only_update() {
     assert_eq!(kept.updated_at, "b");
     assert!(!watch.holds(&again[0], "r2"));
 }
+
+#[test]
+fn a_forced_poll_waits_a_minute_after_the_last_poll_even_when_the_interval_grew() {
+    let mut watch = RepoWatch::default();
+    watch.not_modified(0, 5 * MINUTE_MS);
+    let longer = 60 * MINUTE_MS;
+    assert!(!watch.may_poll_now(30_000, longer));
+    assert!(!watch.may_poll_now(POLL_NOW_GAP_MS - 1, longer));
+    assert!(watch.may_poll_now(POLL_NOW_GAP_MS, longer));
+}
+
+#[test]
+fn a_forced_poll_waits_a_minute_after_the_last_poll_even_when_the_interval_shrank() {
+    let mut watch = RepoWatch::default();
+    watch.not_modified(0, 60 * MINUTE_MS);
+    let shorter = 2 * MINUTE_MS;
+    assert!(!watch.may_poll_now(POLL_NOW_GAP_MS - 1, shorter));
+    assert!(watch.may_poll_now(POLL_NOW_GAP_MS, shorter));
+}
+
+#[test]
+fn a_saved_watch_without_the_last_poll_time_falls_back_to_the_interval() {
+    let mut watch = RepoWatch::from_json(r#"{"nextMs":300000}"#);
+    assert_eq!(watch.last_poll_ms, None);
+    assert!(!watch.may_poll_now(POLL_NOW_GAP_MS - 1, EVERY));
+    assert!(watch.may_poll_now(POLL_NOW_GAP_MS, EVERY));
+    watch.fresh("o/r", &[], None, 10, EVERY);
+    assert_eq!(watch.last_poll_ms, Some(10));
+    assert_eq!(RepoWatch::from_json(&watch.to_json()), watch);
+}

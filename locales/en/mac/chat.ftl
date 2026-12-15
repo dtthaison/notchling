@@ -104,6 +104,8 @@ chat-continue-unavailable = Only Claude Code and Codex sessions can continue els
 chat-continue-tool-not-yet = { $tool } (not yet)
 # Tooltip of a tool choice in the Continue On sheet that can't be used yet.
 chat-continue-tool-not-yet-tip = Continuing on this tool isn't built yet.
+# Detail of a stopped session row whose conversation went on as another session. { $name } is the new session's name.
+chat-continued-in = Continued in { $name }
 # Shown in the Continue On sheet when no model list is known for the chosen tool.
 chat-continue-no-models = No model list for this tool yet.
 chat-session-remove-running = Stop this session before removing it.

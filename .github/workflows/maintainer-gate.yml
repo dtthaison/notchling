@@ -2,7 +2,14 @@ name: Maintainer gate
 
 # Posts the `maintainer-gate` commit status on a PR's head: success when the PR touches nothing
 # protected, or when the maintainer approved that head, or an earlier commit with nothing protected
-# changed since (see guard/gate.py `carried`); failure otherwise. The status is the
+# changed since (see guard/gate.py `carried`); failure otherwise. An approval also carries over a merge
+# of the default branch (`--default-ref`): each commit since is either one that touches no protected
+# path (judged by the full zone rules, and not in the protected paths of either the approved diff or the
+# head's), or a two-parent merge whose second parent is on the default branch's first-parent line and
+# whose tree is exactly what `git merge-tree` makes of its parents (no hand-edited resolution), and the
+# PR's own changes (with three lines of context) in each protected file must be the same as at the
+# approved commit; the merge bases of the head and of the approved commit with the default branch must
+# each be unique, and the head's must be the base the run computed. Any doubt asks again. The status is the
 # verdict, so the job itself passes once the status is posted (it fails only when it can't decide or
 # post): a PR that waits for the maintainer is not a failed run, and sends no failed-run email.
 #
@@ -138,4 +145,4 @@ jobs:
           base="$(git merge-base "origin/$DEFAULT_BRANCH" "$HEAD_SHA")"
           python3 -m guard gate --repo . --base "$base" --head "$HEAD_SHA" \
             --reviews "$RUNNER_TEMP/reviews.json" --post --target-url "$RUN_URL" \
-            --rules-ref "origin/$DEFAULT_BRANCH"
+            --rules-ref "origin/$DEFAULT_BRANCH" --default-ref "origin/$DEFAULT_BRANCH"
