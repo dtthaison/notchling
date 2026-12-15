@@ -412,26 +412,6 @@ fn list(
     row
 }
 
-fn github_poll_row(read: &dyn Fn(&str) -> Option<Value>) -> Row {
-    let (min, max) = spec("githubPollMinutes")
-        .and_then(|s| s.range)
-        .unwrap_or((2, 60));
-    Row {
-        key: "githubPollMinutes",
-        title: t::settings::github_poll_minutes(),
-        field: Field::Stepper {
-            value: value(read, "githubPollMinutes")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(5)
-                .clamp(min, max),
-            min,
-            max,
-            step: 1,
-            unit: Unit::Minutes,
-        },
-    }
-}
-
 pub fn sections(read: &dyn Fn(&str) -> Option<Value>, daemon: &Daemon) -> Vec<Section> {
     let mut show_notch = toggle(read, "hideNotch", t::settings::hide_notch());
     if let Field::Toggle { on, inverted } = &mut show_notch.field {
@@ -451,7 +431,7 @@ pub fn sections(read: &dyn Fn(&str) -> Option<Value>, daemon: &Daemon) -> Vec<Se
                 toggle(read, updates::SETTING_KEY, t::settings::check_for_updates()),
                 toggle(read, "showWhatsNew", t::settings::show_whats_new()),
                 toggle(read, dock::KEY, t::settings::show_in_dock()),
-                github_poll_row(read),
+                super::settings_github::poll_row(read),
             ],
             footer: None,
         },

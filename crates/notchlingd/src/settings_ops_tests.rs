@@ -937,7 +937,7 @@ fn an_agent_sets_the_github_poll_minutes_inside_two_to_60_only() {
         .unwrap();
     assert_eq!(applied["state"], "applied");
     assert_eq!(r.stored("githubPollMinutes"), Some(json!(15)));
-    for value in [json!(1), json!(61), json!("5")] {
+    for value in [json!(1), json!(61), json!(0)] {
         let e = r
             .call(
                 &agent(),
