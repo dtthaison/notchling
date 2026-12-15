@@ -452,6 +452,8 @@ pub mod skill_sessions;
 pub mod skills_family;
 pub mod skills_index;
 pub mod skills_scan;
+#[cfg(test)]
+pub(crate) mod slots_turn_tests;
 pub mod snap_copy;
 pub mod snap_db;
 pub mod snap_files;

@@ -835,6 +835,8 @@ impl Wired {
         first_scan: Arc<FirstScan>,
         first_wait: Duration,
     ) -> Ops {
+        #[cfg(test)]
+        let _turn = crate::slots_turn_tests::slots_turn();
         let folders = listed_folders(
             live_folders(
                 sessions.clone(),
