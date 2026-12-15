@@ -399,11 +399,17 @@ fn github_watch(
             Arc::new(crate::acting_ops::now_ms),
         ),
     ));
-    GithubWatch::new(
+    let settings = layout.data_dir.join("settings.json");
+    GithubWatch::polling(
         store.clone(),
         reads,
         verifier.clone(),
         Arc::new(InboxWatchNotices::new(wired.inbox.clone())),
+        Arc::new(move || {
+            notchling_engine::settings::Settings::open(&settings)
+                .ok()
+                .and_then(|s| s.get_i64("githubPollMinutes"))
+        }),
     )
 }
 

@@ -923,3 +923,29 @@ fn the_agent_defaults_refuse_full_and_minutes_out_of_range() {
     assert!(r.stored("agentDefaultMode").is_none());
     assert!(r.stored("agentIdleMinutes").is_none());
 }
+
+#[test]
+fn an_agent_sets_the_github_poll_minutes_inside_two_to_60_only() {
+    let r = rig("github-poll-minutes");
+    r.app_follows_the_inbox();
+    let applied = r
+        .call(
+            &agent(),
+            ops::SETTINGS_SET,
+            json!({"key": "githubPollMinutes", "value": 15}),
+        )
+        .unwrap();
+    assert_eq!(applied["state"], "applied");
+    assert_eq!(r.stored("githubPollMinutes"), Some(json!(15)));
+    for value in [json!(1), json!(61), json!("5")] {
+        let e = r
+            .call(
+                &agent(),
+                ops::SETTINGS_SET,
+                json!({"key": "githubPollMinutes", "value": value}),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::BadRequest, "{value}");
+    }
+    assert_eq!(r.stored("githubPollMinutes"), Some(json!(15)));
+}
