@@ -331,7 +331,7 @@ class _ComposerState extends State<Composer> {
                 cursorColor: shell ? kit.shell : kit.accent,
                 decoration: InputDecoration(
                   hintText: suggestion ?? l10n.chatComposerHint,
-                  hintMaxLines: 1,
+                  hintMaxLines: suggestion == null ? 3 : 1,
                   suffixIcon: suggestion == null
                       ? null
                       : TextButton(
