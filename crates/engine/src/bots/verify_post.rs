@@ -1,3 +1,4 @@
+use super::issue_policy::{named_paths, touches_protected};
 use super::publish_text::{check_text, valid_sha};
 use super::verdict_state::VerdictRow;
 use super::verify::Outcome;
@@ -28,6 +29,29 @@ pub fn plan(post: Post, trust: Trust, confidence: Confidence, outcome: Outcome) 
     }
 }
 
+pub fn auto_queue(
+    on: bool,
+    trust: Trust,
+    confidence: Confidence,
+    outcome: Outcome,
+    small: bool,
+) -> bool {
+    on && small
+        && trust == Trust::Collaborator
+        && confidence == Confidence::High
+        && outcome == Outcome::Reproduced
+}
+
+pub const SMALL_BODY_CHARS: usize = 4000;
+pub const SMALL_PATHS: usize = 5;
+
+pub fn small_issue(title: &str, body: &str) -> bool {
+    let texts = [title, body];
+    body.chars().count() <= SMALL_BODY_CHARS
+        && named_paths(&texts) <= SMALL_PATHS
+        && !touches_protected(&texts)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Posting {
@@ -38,6 +62,10 @@ pub struct Posting {
     pub status: Option<String>,
     pub card: Option<Card>,
     pub changed_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label_by: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +76,8 @@ pub struct Card {
     pub login: String,
     pub draft: Draft,
     pub expires_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queueable: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
