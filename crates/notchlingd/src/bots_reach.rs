@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use notchling_engine::bots::marks::MarkKind;
@@ -37,8 +37,26 @@ const LOST_AFTER: u32 = 20;
 const MAX_DROPPED: usize = 32;
 pub(crate) const FILE_WITHIN: Duration = Duration::from_secs(600);
 
-pub(crate) static MEMBER_BRAIN: OnceLock<Weak<dyn Spawner>> = OnceLock::new();
-pub(crate) static MEMBER_GATE: OnceLock<Arc<dyn MemberGate>> = OnceLock::new();
+static MEMBER_BRAIN: Mutex<Option<Weak<dyn Spawner>>> = Mutex::new(None);
+static MEMBER_GATE: Mutex<Option<Arc<dyn MemberGate>>> = Mutex::new(None);
+
+pub(crate) fn set_member_brain(brain: Weak<dyn Spawner>) {
+    *lock(&MEMBER_BRAIN) = Some(brain);
+}
+
+pub(crate) fn member_brain() -> Option<Arc<dyn Spawner>> {
+    lock(&MEMBER_BRAIN)
+        .clone()
+        .and_then(|brain| brain.upgrade())
+}
+
+pub(crate) fn set_member_gate(gate: Arc<dyn MemberGate>) {
+    *lock(&MEMBER_GATE) = Some(gate);
+}
+
+pub(crate) fn member_gate() -> Option<Arc<dyn MemberGate>> {
+    lock(&MEMBER_GATE).clone()
+}
 
 pub(crate) fn is_node_op(op: &str) -> bool {
     matches!(
@@ -91,6 +109,11 @@ pub(crate) fn member_allows(on: bool, status: &Value, caller: &str) -> Result<()
         return Err("not_member");
     }
     Ok(())
+}
+
+pub(crate) fn status_of(node: &Weak<crate::cluster_node::ClusterNode>) -> Value {
+    node.upgrade()
+        .map_or_else(|| json!({"me": null, "members": []}), |node| node.status())
 }
 
 pub(crate) type ClusterStatus = Arc<dyn Fn() -> Value + Send + Sync>;
@@ -683,11 +706,7 @@ impl MemberRuns {
     }
 
     pub(crate) fn real(root: PathBuf) -> Self {
-        Self::new(
-            root,
-            Arc::new(|| MEMBER_BRAIN.get().and_then(Weak::upgrade)),
-            Arc::new(|| MEMBER_GATE.get().cloned()),
-        )
+        Self::new(root, Arc::new(member_brain), Arc::new(member_gate))
     }
 
     fn outbox(&self) -> Outbox {
@@ -933,3 +952,7 @@ impl MemberRuns {
 #[cfg(test)]
 #[path = "bots_reach_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "bots_reach_gone_tests.rs"]
+mod gone_tests;
