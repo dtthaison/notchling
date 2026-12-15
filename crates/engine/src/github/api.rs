@@ -67,6 +67,9 @@ pub trait GitHub: Send + Sync {
         repo: &Repo,
         etag: Option<&Etag>,
     ) -> Result<Page<CheckSummary>, Error>;
+    fn file_at(&self, _repo: &Repo, _path: &str, _git_ref: &str) -> Result<Option<String>, Error> {
+        Err(Error::Unavailable("file_at"))
+    }
 }
 
 pub struct Api<T: Transport> {
@@ -196,6 +199,23 @@ impl<T: Transport> Api<T> {
 }
 
 impl<T: Transport> GitHub for Api<T> {
+    fn file_at(&self, repo: &Repo, path: &str, git_ref: &str) -> Result<Option<String>, Error> {
+        if path.split('/').any(|p| p.is_empty() || p == "..") || git_ref.is_empty() {
+            return Err(Error::Unavailable("file_at"));
+        }
+        let parts: Vec<String> = path.split('/').map(super::write::component).collect();
+        let request = Request::new(
+            repo.path(&format!("contents/{}", parts.join("/"))),
+            super::http::RAW,
+        )
+        .query("ref", git_ref);
+        match self.fetch(request, |r| Ok(r.body.clone())) {
+            Ok(Page::Fresh { value, .. }) => Ok(Some(value)),
+            Ok(Page::NotModified { .. }) | Err(Error::NotFound) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     fn open_pulls(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Pull>>, Error> {
         let request = Request::new(repo.path("pulls"), JSON)
             .query("state", "open")
@@ -436,7 +456,12 @@ impl<T: Transport> GitHub for Api<T> {
         let request = Request::new(repo.path(&format!("issues/{number}/timeline")), JSON)
             .query("per_page", PER_PAGE)
             .query("page", &page.to_string());
-        self.fetch(request, |r| wire::timeline(&r.body))
+        self.fetch(request, |r| {
+            wire::timeline(&r.body).map(|page| TimelinePage {
+                last: r.last_page(),
+                ..page
+            })
+        })
     }
 
     fn issue_edits(&self, repo: &Repo, number: u64) -> Result<Page<EditHistory>, Error> {

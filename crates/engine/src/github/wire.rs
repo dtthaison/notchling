@@ -265,6 +265,7 @@ pub fn timeline(text: &str) -> Result<TimelinePage, Error> {
     Ok(TimelinePage {
         count: raw.len(),
         events,
+        last: None,
     })
 }
 

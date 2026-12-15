@@ -28,12 +28,59 @@ pub struct BotRow {
     pub colour: String,
     pub paused: bool,
     pub soul_version: u64,
+    pub runs_on: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersonalKey {
     pub organization: String,
     pub bot: String,
+}
+
+pub fn runs_on_line(place: &Value) -> Option<String> {
+    let pinned = place.get("pinned").and_then(Value::as_str)?;
+    if let Some(node) = place.get("node").and_then(Value::as_str) {
+        return Some(t::bots::assistant_runs_on(node));
+    }
+    Some(match place.get("fallback").and_then(Value::as_str) {
+        Some("offline") => t::bots::assistant_runs_here_offline(pinned),
+        _ => t::bots::assistant_runs_here(pinned),
+    })
+}
+
+pub fn reach_line(reach: &Value) -> Option<String> {
+    let mut lines = Vec::new();
+    if let Some(node) = reach["fellBack"]["node"].as_str() {
+        lines.push(t::bots::assistant_reach_fell_back(node));
+    }
+    let files = |key: &str| {
+        let files = reach[key].as_array().map(Vec::as_slice).unwrap_or_default();
+        files
+            .last()
+            .and_then(|f| f["node"].as_str())
+            .map(|node| (files.len() as u64, node.to_string()))
+    };
+    if let Some((count, node)) = files("failed") {
+        lines.push(t::bots::assistant_reach_failed(count, &node));
+    }
+    if let Some((count, node)) = files("dropped") {
+        lines.push(t::bots::assistant_reach_dropped(count, &node));
+    }
+    if let Some(node) = reach["owed"].as_str() {
+        lines.push(t::bots::assistant_reach_owed(node));
+    }
+    (!lines.is_empty()).then(|| lines.join(" · "))
+}
+
+fn runs_on_of(row: &Value) -> Option<String> {
+    let lines: Vec<String> = [
+        row.get("place").and_then(runs_on_line),
+        row.get("reach").and_then(reach_line),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!lines.is_empty()).then(|| lines.join(" · "))
 }
 
 impl BotRow {
@@ -410,6 +457,7 @@ pub fn personal(list: &Value) -> Personal {
             colour: text(b, "colour"),
             paused: b.get("paused").and_then(Value::as_bool) == Some(true),
             soul_version: b.get("soulVersion").and_then(Value::as_u64).unwrap_or(0),
+            runs_on: runs_on_of(b),
         })
         .collect();
     let broken = rows(list, "broken")

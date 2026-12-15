@@ -106,6 +106,7 @@ pub mod bots_publish_config;
 pub mod bots_publish_git;
 pub mod bots_publish_ops;
 pub mod bots_publish_probe;
+mod bots_reach;
 pub mod bots_reads;
 pub mod bots_real;
 pub mod bots_recipe;
@@ -114,6 +115,7 @@ mod bots_replay_case;
 pub mod bots_replay_host;
 pub mod bots_review;
 pub mod bots_review_ports;
+pub mod bots_review_post;
 pub mod bots_review_real;
 pub mod bots_review_step;
 pub mod bots_reviews;
@@ -836,10 +838,9 @@ mod whats_new_cli_tests;
 #[cfg(test)]
 mod work_acts_retry_tests;
 use cli::Command;
-use layout::{client_layout, Layout};
+use layout::{client_layout, with_env_layout, Layout};
 use std::path::Path;
 pub const LOG_NAME: &str = "notchlingd.log";
-
 pub fn run(command: Command) -> i32 {
     match command {
         Command::Version => {
@@ -941,31 +942,13 @@ pub fn run(command: Command) -> i32 {
         Command::Asks { args } => ask_cli::run_asks(&args, None),
         Command::Answer { args } => ask_cli::run_answer(&args, None),
         Command::Service { action, dir } => service::run_service(action, dir.as_deref()),
-        Command::AgySidecar => match Layout::from_env(None) {
-            Some(l) => agy_sidecar_run::run(&l),
-            None => 0,
-        },
-        Command::AgyHook { event } => match Layout::from_env(None) {
-            Some(l) => agy_hook_run::run(&l, &event),
-            None => 0,
-        },
-        Command::HookFence => match Layout::from_env(None) {
-            Some(l) => hook_fence::run(&l),
-            None => 0,
-        },
-        Command::HookGuard => match Layout::from_env(None) {
-            Some(l) => hook_guard::run(&l),
-            None => 0,
-        },
-        Command::HookGate => match Layout::from_env(None) {
-            Some(l) => hook_gate::run(&l),
-            None => 0,
-        },
+        Command::AgySidecar => with_env_layout(None, agy_sidecar_run::run),
+        Command::AgyHook { event } => with_env_layout(None, |l| agy_hook_run::run(l, &event)),
+        Command::HookFence => with_env_layout(None, hook_fence::run),
+        Command::HookGuard => with_env_layout(None, hook_guard::run),
+        Command::HookGate => with_env_layout(None, hook_gate::run),
         Command::HookBot { run, fetch } => hook_bots::main(&run, fetch),
-        Command::Hook { socket } => match Layout::from_env(socket.as_deref()) {
-            Some(l) => hook::run(&l),
-            None => 0,
-        },
+        Command::Hook { socket } => with_env_layout(socket.as_deref(), hook::run),
     }
 }
 

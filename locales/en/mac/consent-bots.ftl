@@ -127,8 +127,12 @@ consent-bots-media-remove = Delete this item from { $bot }: { $text }
 consent-bots-page-publish = Publish a page of { $bot }: { $text }
 # What a request does: an agent asks to pin or unpin an item your personal bot keeps. A pinned item is never cleared out to make room; an unpinned one can be. $bot is the bot's name, $text says pin or unpin and the item's name.
 consent-bots-media-pin = Change what { $bot } keeps: { $text }
+# What a request does: an agent asks to run a personal bot on another machine of the cluster, in the same organization. Its runs happen there and what it makes comes back to this Mac. $bot is the bot's name, $text names the machine.
+consent-bots-machine-pin = Run { $bot } on: { $text }
 # What a request does: an agent asks to change how the Verifier works in a project: whether it posts on GitHub, where it reproduces bugs, auto-queue, its daily caps and trusted reporters. $project is the project, $text lists each changed setting as name=value.
 consent-bots-verify-settings = Change the Verifier of { $project }: { $text }
+# What a request does: an agent asks to change how the Reviewer works in a project: whether it posts its reviews on GitHub, how often it looks for new pull request heads, and which file holds the project's rules. $project is the project, $text lists each changed setting as name=value.
+consent-bots-review-settings = Change the Reviewer of { $project }: { $text }
 # What a request does: an agent asks to turn on Work Status in a project. The bot then moves an issue to In progress when a branch for it appears and to In review when a pull request that closes it opens, with no comment. $project is the project.
 consent-bots-work-status = Turn on Work Status for { $project }: move issues to In progress and In review on GitHub.
 # Inbox title of a request to forget a topic. $who is the agent asking.
@@ -141,3 +145,5 @@ consent-bots-title-notes = { $who } asks your bot to keep a note from outside te
 consent-bots-title-media-remove = { $who } asks to delete an item your bot keeps
 # Inbox title of a request to pin or unpin an item a personal bot keeps. $who is the agent asking.
 consent-bots-title-media-pin = { $who } asks to pin or unpin an item your bot keeps
+# Inbox title of a request to run a personal bot on another machine of the cluster. $who is the agent asking.
+consent-bots-title-machine-pin = { $who } asks to run your bot on another machine

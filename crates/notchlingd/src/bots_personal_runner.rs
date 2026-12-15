@@ -560,7 +560,8 @@ impl PersonalOps {
         };
         let me = self.clone();
         let job = move || {
-            let spawner = me.spawner();
+            let placed = me.spawner_for(&home, super::reach_ops::ROUTINE_LIMIT);
+            let spawner = placed.spawner();
             me.begin_routine_run(&home, &routine_tick::run_id(&routine.id, fire_at));
             let ran = run_routine(
                 spawner.as_ref(),
@@ -569,6 +570,11 @@ impl PersonalOps {
                 &hash,
                 pick.as_ref(),
                 me.fetched.get(),
+            );
+            placed.done(
+                &home,
+                &routine_tick::run_id(&routine.id, fire_at),
+                (me.now)(),
             );
             me.settle(&home, &routine, (fire_at, started), pick.as_ref(), ran);
         };

@@ -94,6 +94,7 @@ pub struct TimelineEvent {
 pub struct TimelinePage {
     pub count: usize,
     pub events: Vec<TimelineEvent>,
+    pub last: Option<u32>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]

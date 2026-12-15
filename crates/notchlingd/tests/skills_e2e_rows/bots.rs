@@ -10,6 +10,7 @@ const EPISODE: &str = "it needs an episode, which only an ended conversation mak
 const CHAT: &str = "it needs a conversation with the bot, which only a turn starts";
 const MEDIA: &str = "it needs a media item, which only the owner or a bot run adds";
 const ACTION_FILE: &str = "it needs a payload file that a bot run writes";
+const CLUSTER: &str = "it needs a cluster machine of the organization that is marked to run models";
 const GRANT: &str = "it needs a standing grant, which only the owner gives on a card";
 fn personal(row: Example) -> Example {
     row.sub("<bot>", "assistant")
@@ -113,6 +114,11 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("<id>", "m1")
             .sub("[--size 256|1024]", "--size 256")
             .parse_only(MEDIA),
+        personal(ex(GENERAL, "bot machine <bot> [--org <organization>] [--json] [--socket <path>]")),
+        personal(ex(GENERAL, "bot pin|unpin <bot> [<machine>] [--org <organization>] [--json] [--socket <path>]"))
+            .sub("pin|unpin", "pin")
+            .sub("[<machine>]", "m1")
+            .parse_only(CLUSTER),
         personal(ex(GENERAL, "bot media pin|unpin <bot> <id> [--org <organization>] [--json] [--socket <path>]"))
             .sub("pin|unpin", "pin")
             .sub("<id>", "m1")
@@ -247,6 +253,20 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--auto-queue on|off]", "")
             .sub("[--cap <kind>=<n>]...", "")
             .sub("[--trusted <login,login>]", "")
+            .sub("[--wait]", "")
+            .sub("[--dry-run]", "")
+            .setup(Setup::SwitchOn("bots"))
+            .parse_only("it needs a project with a GitHub repository"),
+        ex(GENERAL, "bot review <pr> --project <p> [--json] [--socket <path>]")
+            .sub("<pr>", "1")
+            .sub("<p>", "p")
+            .setup(Setup::SwitchOn("bots"))
+            .parse_only("it needs a project with a GitHub repository and an installed Reviewer"),
+        ex(GENERAL, "bot review settings --project <p> [--every <min>] [--post on|off] [--rules-file <path>] [--wait] [--dry-run] [--json] [--socket <path>]")
+            .sub("<p>", "p")
+            .sub("[--every <min>]", "--every 30")
+            .sub("[--post on|off]", "--post off")
+            .sub("[--rules-file <path>]", "")
             .sub("[--wait]", "")
             .sub("[--dry-run]", "")
             .setup(Setup::SwitchOn("bots"))

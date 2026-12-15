@@ -106,6 +106,8 @@ pub fn recipes(
     builders: Option<BuilderEdges>,
     replay: &OnceLock<ReplayBuilder>,
     reads: Arc<dyn GitHub>,
+    review_poster: Arc<crate::bots_review_post::ReviewPoster>,
+    heads_slot: &OnceLock<Arc<ReviewHeads>>,
 ) -> Recipes {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -122,6 +124,9 @@ pub fn recipes(
         Arc::new(OutputStore::new(&layout.data_dir)),
     )
     .with_notices(Arc::new(InboxSetup::new(wired.inbox.clone())));
+    heads.bind_after(review_poster);
+    let heads = Arc::new(heads);
+    let _ = heads_slot.set(heads.clone());
     let digest = ReviewDigest::new(Arc::new(InboxDigest::new(wired.inbox.clone())));
     let github: Arc<dyn GitHub> = reads;
     let session = Arc::new(ClaudePlanSession::new(
@@ -143,7 +148,7 @@ pub fn recipes(
         hook_command: hook_command(),
     });
     let recipes = Recipes::new()
-        .with(Arc::new(heads))
+        .with(heads)
         .with(Arc::new(digest))
         .with(Arc::new(PlanQueue::new(github.clone())))
         .with(Arc::new(plan));
@@ -276,6 +281,36 @@ fn build_verifier(
         Arc::new(reproducer),
         verify_spawn(),
         Arc::new(crate::acting_ops::now_ms),
+    )
+}
+
+fn review_poster(
+    store: &Arc<BotStore>,
+    wired: &Wired,
+    layout: &Layout,
+) -> Arc<crate::bots_review_post::ReviewPoster> {
+    let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
+    let home = layout.home();
+    let (bots, vault) = (wired.switches.bots.clone(), wired.switches.vault.clone());
+    let inbox = wired.inbox.clone();
+    crate::bots_review_post::ReviewPoster::new(
+        store.clone(),
+        crate::bots_review_post::ReviewPorts {
+            app: AppClient::new(Arc::new(Https)),
+            keys: Arc::new(VaultKeys::new(wired.vault.clone(), app_ids(store, layout))),
+            gate: Arc::new(move || match (bots.is_on(), vault.is_on()) {
+                (false, _) => Err(Failure::Refused("switch_off")),
+                (_, false) => Err(Failure::Refused("vault_off")),
+                _ => Ok(()),
+            }),
+            login: Arc::new(move |root| {
+                github_app_wiring::login_for(&orgs, &home, Path::new(root))
+            }),
+            raise: Arc::new(move |item, answer| {
+                inbox.raise(item, answer);
+            }),
+            now: Arc::new(crate::acting_ops::now_ms),
+        },
     )
 }
 
@@ -608,6 +643,8 @@ pub fn wire(
     });
     let replay_builder = OnceLock::new();
     let reads = app_reads(&store, wired, layout);
+    let review_poster = review_poster(&store, wired, layout);
+    let heads_slot = OnceLock::new();
     let made = BotsLoop::for_daemon(
         layout,
         store.clone(),
@@ -624,6 +661,8 @@ pub fn wire(
             builders,
             &replay_builder,
             reads.clone(),
+            review_poster.clone(),
+            &heads_slot,
         ),
         plan_cards,
     );
@@ -638,10 +677,18 @@ pub fn wire(
     );
     let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref());
     let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
+    let review_leaks = broker.clone();
+    review_poster.bind_leaks(Arc::new(move |organization, text| {
+        review_leaks.leaks_in(organization, crate::bots_review::BOT, text)
+    }));
     if let Some(bots) = &made {
         bots.dispatcher().bind_verifier(&verifier);
         bots.add_sweep(merge_cards.clone());
         bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
+        bots.add_sweep(crate::bots_review::poll::ReviewPoll::new(
+            store.clone(),
+            bots.dispatcher(),
+        ));
         bots.add_sweep(gate_sweep);
         bots.add_sweep(github_watch(&store, &verifier, wired, layout, reads));
         bots.add_sweep(WorkStatus::new(
@@ -687,12 +734,17 @@ pub fn wire(
         group.bind_dispatcher(&dispatcher);
         group.bind_stopper(dispatcher);
     }
+    let reach_checks = checks.clone();
     if let Some(checks) = checks {
         group.bind_checks(checks);
     }
     let keep = OutputsOps::new(group.clone(), outputs);
     let merge_ops = MergeOps::new(merge_cards, group.clone());
     let verify_ops = VerifyOps::new(verifier, group.clone());
+    let review_ops = crate::bots_review::ops::ReviewOps::new(group.clone());
+    if let Some(heads) = heads_slot.get() {
+        review_ops.bind_heads(heads.clone());
+    }
     verify_ops.bind_poster(poster.clone());
     let publish = publish.map(|publish| publish_ops(&store, &group, wired, publish));
     let cost = BotsCost::new(
@@ -738,6 +790,23 @@ pub fn wire(
         inbox.raise(item, None);
     }));
     personal.bind_broker(broker.clone());
+    if let Some(checks) = reach_checks {
+        if let Ok(node) = wired.cluster.node.as_ref() {
+            let node = node.clone();
+            let _ = crate::bots_reach::MEMBER_GATE.set(Arc::new(crate::bots_reach::ClusterGate {
+                cluster: Arc::new(move || node.status()),
+                registry: notchling_engine::machines::registry::RegistryFiles::single(
+                    &layout.data_dir,
+                ),
+                switch: wired.switches.bots.clone(),
+            }));
+        }
+        personal.bind_reach(Arc::new(crate::bots_reach::ClusterReach::new(
+            checks,
+            store.clone(),
+            layout.data_dir.clone(),
+        )));
+    }
     let poller = Arc::downgrade(&personal);
     std::thread::spawn(move || {
         let mut polled = 0;
@@ -764,6 +833,8 @@ pub fn wire(
     ops.with_group(merge_ops)
         .with_group(verify_ops.clone())
         .with_cited(verify_ops)
+        .with_group(review_ops.clone())
+        .with_cited(review_ops)
         .with_group(personal.clone())
         .with_cited(personal)
         .with_group(group.clone())

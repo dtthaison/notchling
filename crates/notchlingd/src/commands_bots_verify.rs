@@ -1,5 +1,12 @@
 use crate::commands::{acts, app, read, row, waits, with_switch, Row, ACT_EXITS, READ_EXITS};
 
+pub(crate) const VERIFY_SETTINGS: &str =
+    "Posting more, reproducing elsewhere or trusting more reporters widens what the Verifier does: the user says yes on a card.";
+pub(crate) const REVIEW_SETTINGS: &str =
+    "Posting on GitHub, looking more often or reading another rules file widens what the Reviewer does: the user says yes on a card.";
+pub(crate) const WORK_STATUS: &str =
+    "Turning Work Status on lets the bot move issues on the project board: the user says yes on a card.";
+
 pub const ROWS: &[Row] = &[
     row(
         "bot verdicts",
@@ -51,6 +58,29 @@ pub const ROWS: &[Row] = &[
         ACT_EXITS,
         "notchling",
     ),
+    row(
+        "bot review",
+        "notchling bot review <pr> --project <p> [--json] [--socket <path>]",
+        "have the Reviewer review one pull request now, through the bots' limits and grants: it reviews the head if the author is trusted or a collaborator added the review label, stores the findings (see bot reviews) and posts a comment-only review on GitHub when the project's Post setting is on",
+        &[with_switch(acts("bots.review.run"), "bots")],
+        "none",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
+    waits(row(
+        "bot review settings",
+        "notchling bot review settings --project <p> [--every <min>] [--post on|off] [--rules-file <path>] [--wait] [--dry-run] [--json] [--socket <path>]",
+        "the Reviewer's settings for a project: how often it looks for new pull request heads (5 to 60 minutes), whether it posts its reviews on GitHub, and the rules file it reads from the base branch; with a flag it changes them: a narrower change (posting off, looking less often) applies at once, a wider one asks you on a card",
+        &[
+            read("bots.review.settings.get"),
+            with_switch(acts("bots.review.settings.request"), "bots"),
+        ],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    )),
     row(
         "bot eval",
         "notchling bot eval [<bot>] [--skill <skill>] [--live] [--json] [--socket <path>]",

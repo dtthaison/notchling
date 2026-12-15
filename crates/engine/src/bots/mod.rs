@@ -42,6 +42,7 @@ pub mod reports;
 pub mod requests;
 pub mod result;
 pub mod review;
+pub mod review_post;
 pub mod review_state;
 pub mod run_sessions;
 pub mod spec;

@@ -201,3 +201,45 @@ fn a_head_that_did_not_move_is_reviewed_under_itself() {
     assert_eq!(reviewer.calls(), vec![(7, SHA_A.to_string())]);
     assert!(rig.store.has_review("p1", "octo/hello", 7, SHA_A).unwrap());
 }
+
+fn one_pull(rig: &Rig, spec: Spec) {
+    let list = pulls_json(&[spec]);
+    let one = list
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_string();
+    rig.github.transport().ok(&format!("{PULLS}/7"), &one, None);
+    rig.diff(7, DIFF);
+    rig.github.transport().ok(&format!("{PULLS}/7"), &one, None);
+}
+
+#[test]
+fn review_one_reviews_a_wanted_pull_once_and_skips_one_no_one_trusted() {
+    use crate::bots_review::OneReview;
+    let rig = Rig::new();
+    one_pull(&rig, spec(7, SHA_A));
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[Severity::Low])]));
+    let recipe = rig.recipe(reviewer.clone());
+    let ctx = rig.ctx("one");
+    let cancel = CancelToken::new();
+    assert_eq!(recipe.review_one(&ctx, &cancel, 7), OneReview::Reviewed);
+    assert_eq!(row_of(&rig, 7, SHA_A).low, 1);
+    assert_eq!(recipe.review_one(&ctx, &cancel, 7), OneReview::AlreadyDone);
+    assert_eq!(reviewer.calls(), vec![(7, SHA_A.to_string())]);
+
+    let stranger = Rig::new();
+    one_pull(
+        &stranger,
+        Spec {
+            author: "someone",
+            ..spec(7, SHA_B)
+        },
+    );
+    let unused = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let recipe = stranger.recipe(unused.clone());
+    assert_eq!(
+        recipe.review_one(&stranger.ctx("one"), &CancelToken::new(), 7),
+        OneReview::NotWanted
+    );
+    assert!(unused.calls().is_empty());
+}
