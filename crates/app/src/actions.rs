@@ -28,6 +28,7 @@ pub const SESSION_CALL_TIMEOUT: Duration = Duration::from_secs(60);
 pub const CODE_CALL_TIMEOUT: Duration = Duration::from_secs(300);
 pub const CHECKS_RUN_CALL_TIMEOUT: Duration =
     Duration::from_secs(notchling_engine::checks::config::MAX_BUDGET_SECONDS + 60);
+pub const LANE_SERVICE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const PROMOTE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const TAILSCALE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const MACHINES_APPLY_CALL_TIMEOUT: Duration = Duration::from_secs(3600);
@@ -96,9 +97,10 @@ pub fn call_timeout(op: &str) -> Duration {
         COST_PLAN_CALL_TIMEOUT
     } else if op == api_ops::COST_SETUP_APPLY || op == api_ops::COST_SETUP_CHECK {
         COST_APPLY_CALL_TIMEOUT
+    } else if op == ops::LANES_RESTART_SERVICE {
+        LANE_SERVICE_CALL_TIMEOUT
     } else if (op.starts_with("session.") && op != ops::SESSION_SEND)
         || op == ops::FOLDER_TRUST
-        || op == ops::LANES_RESTART_SERVICE
         || op == ops::CLUSTER_FOLLOW
         || op == ops::SHELL_STOP
         || op == api_ops::CLUSTER_MOVE_HOME
@@ -453,6 +455,19 @@ mod tests {
     }
 
     #[test]
+    fn a_lane_service_restart_waits_longer_than_the_daemons_stop_and_wait() {
+        assert_eq!(
+            call_timeout(ops::LANES_RESTART_SERVICE),
+            LANE_SERVICE_CALL_TIMEOUT
+        );
+        assert!(
+            LANE_SERVICE_CALL_TIMEOUT.as_secs()
+                > notchling_engine::control::lane_service::STOP_TIMEOUT_SECS
+                    + notchling_engine::control::lane_service::END_WAIT_MS / 1000
+        );
+    }
+
+    #[test]
     fn calls_that_type_into_a_session_wait_longer_than_the_daemon_does() {
         for op in [
             ops::SESSION_REPLY,
@@ -463,7 +478,6 @@ mod tests {
             ops::SESSION_COMMAND,
             ops::SESSION_NEW,
             ops::FOLDER_TRUST,
-            ops::LANES_RESTART_SERVICE,
             ops::SESSION_MOVE,
             ops::SESSION_STOP,
             ops::SESSION_REMOVE,
