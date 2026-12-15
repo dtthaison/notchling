@@ -58,7 +58,10 @@ pub struct GithubWatch {
     github: Arc<dyn GitHub>,
     verifier: Arc<Verifier>,
     notices: Arc<dyn WatchNotices>,
+    minutes: PollMinutes,
 }
+
+pub type PollMinutes = Arc<dyn Fn() -> Option<i64> + Send + Sync>;
 
 pub fn verdicts_key(project: &str) -> String {
     format!("{VERDICTS}:{project}")
@@ -71,11 +74,22 @@ impl GithubWatch {
         verifier: Arc<Verifier>,
         notices: Arc<dyn WatchNotices>,
     ) -> Arc<GithubWatch> {
+        GithubWatch::polling(store, github, verifier, notices, Arc::new(|| None))
+    }
+
+    pub fn polling(
+        store: Arc<BotStore>,
+        github: Arc<dyn GitHub>,
+        verifier: Arc<Verifier>,
+        notices: Arc<dyn WatchNotices>,
+        minutes: PollMinutes,
+    ) -> Arc<GithubWatch> {
         Arc::new(GithubWatch {
             store,
             github,
             verifier,
             notices,
+            minutes,
         })
     }
 
@@ -170,7 +184,12 @@ impl GithubWatch {
         tick
     }
 
-    pub fn poll_now(&self, project: Option<&str>, now_ms: i64, deadline: Instant) -> Tick {
+    pub fn poll_now(
+        &self,
+        project: Option<&str>,
+        now: &dyn Fn() -> i64,
+        deadline: Instant,
+    ) -> Tick {
         self.verifier.restore_asks();
         let mut tick = Tick::default();
         for target in self.verifier.targets() {
@@ -181,7 +200,7 @@ impl GithubWatch {
                 tick.waiting.push(target.repo.full());
                 continue;
             }
-            self.tick_repo(&target, now_ms, &mut tick, true);
+            self.tick_repo(&target, now(), &mut tick, true);
         }
         tick
     }
@@ -220,7 +239,7 @@ impl GithubWatch {
             .as_deref()
             .map(RepoWatch::from_json)
             .unwrap_or_default();
-        let every = every_ms(None);
+        let every = every_ms((self.minutes)());
         let may = if force {
             watch.may_poll_now(now_ms, every)
         } else {

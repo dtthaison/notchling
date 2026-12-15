@@ -1354,6 +1354,9 @@ settings-agent-default-mode-ask = Ask
 # Choice for the default mode: the agent edits files without asking and still asks before commands.
 settings-agent-default-mode-edits = Edits
 
+# Row in the General section: how often Notchling asks GitHub about new and changed issues of followed projects. A stepper shows minutes.
+settings-github-poll-minutes = Check GitHub Every
+
 # Row in the Notchling Agent section: how long an idle session stays open before it closes. A stepper shows minutes.
 settings-agent-idle-minutes = Keep Idle Sessions For
 
@@ -1545,6 +1548,9 @@ settings-about-press-manage-endpoints = Adds and changes endpoints in Accounts.
 
 # Under Default Mode.
 settings-about-agent-default-mode = Picks the mode a new { -brand-notchling } Agent session starts in.
+
+# Under Check GitHub Every.
+settings-about-github-poll-minutes = Sets how often Notchling looks for new and changed issues on GitHub.
 
 # Under Keep Idle Sessions For.
 settings-about-agent-idle-minutes = Sets how long an idle session stays open.

@@ -120,6 +120,8 @@ pub struct RepoWatch {
     pub notice_ms: Option<i64>,
     #[serde(default)]
     pub signed_out: bool,
+    #[serde(default)]
+    pub last_poll_ms: Option<i64>,
 }
 
 impl RepoWatch {
@@ -139,12 +141,17 @@ impl RepoWatch {
         self.due(now_ms)
             || (!self.signed_out
                 && self.slow_ms == 0
-                && now_ms >= self.next_ms - every_ms + POLL_NOW_GAP_MS)
+                && now_ms
+                    >= self
+                        .last_poll_ms
+                        .unwrap_or(self.next_ms - every_ms)
+                        .saturating_add(POLL_NOW_GAP_MS))
     }
 
     pub fn not_modified(&mut self, now_ms: i64, every_ms: i64) {
         self.slow_ms = 0;
         self.signed_out = false;
+        self.last_poll_ms = Some(now_ms);
         self.next_ms = now_ms + every_ms;
     }
 
@@ -157,6 +164,7 @@ impl RepoWatch {
         every_ms: i64,
     ) -> Vec<Event> {
         self.slow_ms = 0;
+        self.last_poll_ms = Some(now_ms);
         self.next_ms = now_ms + every_ms;
         self.signed_out = false;
         let newest = issues.iter().map(|i| i.updated_at.as_str()).max();
@@ -257,6 +265,7 @@ impl RepoWatch {
                 Failure::Backoff { notice }
             }
             _ => {
+                self.last_poll_ms = Some(now_ms);
                 self.next_ms = now_ms + every_ms;
                 Failure::Skipped
             }

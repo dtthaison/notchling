@@ -109,9 +109,19 @@ fn pausing_one_bot_leaves_the_others_of_its_project() {
     assert_eq!(store.set_paused(Some("a"), true).unwrap(), 5);
 }
 
+fn with_instances(store: &BotStore, projects: &[&str]) {
+    let template = templates::find("maintainer").unwrap();
+    for project in projects {
+        for (instance, _) in template.instances(project, "personal", &[]) {
+            store.upsert_instance(&instance).unwrap();
+        }
+    }
+}
+
 #[test]
 fn resuming_a_project_clears_its_failed_post_count_only() {
     let store = BotStore::in_memory_for_tests();
+    with_instances(&store, &["a", "b"]);
     for project in ["a", "b"] {
         store.count_post_failure(project).unwrap();
         store.count_post_failure(project).unwrap();
@@ -121,7 +131,24 @@ fn resuming_a_project_clears_its_failed_post_count_only() {
     store.set_paused(Some("a"), false).unwrap();
     assert_eq!(store.count_post_failure("a").unwrap(), 1);
     assert_eq!(store.count_post_failure("b").unwrap(), 3);
+    store.set_paused(Some("b"), true).unwrap();
     store.set_paused(None, false).unwrap();
+    assert_eq!(store.count_post_failure("b").unwrap(), 1);
+}
+
+#[test]
+fn an_unpause_of_a_running_project_keeps_its_failed_post_count() {
+    let store = BotStore::in_memory_for_tests();
+    with_instances(&store, &["a", "b"]);
+    for project in ["a", "b"] {
+        store.count_post_failure(project).unwrap();
+        store.count_post_failure(project).unwrap();
+    }
+    store.set_paused(Some("a"), false).unwrap();
+    assert_eq!(store.count_post_failure("a").unwrap(), 3);
+    store.set_paused(Some("b"), true).unwrap();
+    store.set_paused(None, false).unwrap();
+    assert_eq!(store.count_post_failure("a").unwrap(), 4);
     assert_eq!(store.count_post_failure("b").unwrap(), 1);
 }
 
