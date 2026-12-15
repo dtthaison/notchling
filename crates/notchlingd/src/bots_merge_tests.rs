@@ -18,6 +18,7 @@ pub(crate) fn pull(number: u64, author: &str, draft: bool) -> Pull {
         author: author.into(),
         association: String::new(),
         is_draft: draft,
+        closed: false,
         labels: Vec::new(),
         updated_at: "2026-12-03T00:00:00Z".into(),
         title_hash: "h".into(),

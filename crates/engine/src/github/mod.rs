@@ -21,7 +21,7 @@ pub mod write_fake;
 pub use api::{Api, GitHub};
 pub use app_read::{AppRead, AppReadTransport, NoTokens, ReadTokens};
 pub use cli::{GhCli, GhTransport, GH_NOT_FOUND, GH_SIGNED_OUT};
-pub use fake::{FakeGitHub, FakeTransport};
+pub use fake::{FakeGitHub, FakeTransport, DIFF_ROUTE};
 pub use http::{GraphQl, Request, Response, Transport, ISSUE_EDITS_QUERY};
 pub use model::{
     Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelineEvent, TimelinePage,
