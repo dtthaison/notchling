@@ -208,4 +208,191 @@ fn the_heir_is_the_main_login_else_the_first_free_signed_in_account() {
     assert_eq!(lane_heir(&list, Some(&id(3)), &lanes, &id(2)), Some(id(1)));
     assert_eq!(lane_heir(&list[1..2], Some(&id(1)), &lanes, &id(2)), None);
     assert_eq!(lane_heir(&list[..3], None, &[lane(1)], &id(2)), None);
+    assert_eq!(lane_heir(&list, Some(&id(5)), &lanes, &id(2)), Some(id(5)));
+    assert_eq!(lane_heir(&list, Some(&id(4)), &lanes, &id(2)), Some(id(1)));
+    assert_eq!(
+        lane_heir(&list, Some(&id(1)), &[lane(1), lane(2)], &id(2)),
+        Some(id(4))
+    );
+}
+
+fn swap(lane: &crate::lanes::Lane, to: u8, before: Option<u8>) -> LaneSwap {
+    LaneSwap {
+        to: id(to),
+        lane: lane.name.clone(),
+        before: before.map(id),
+    }
+}
+
+fn two_lanes(tag: &str) -> (World, crate::lanes::Lane, crate::lanes::Lane) {
+    let w = World::new(tag);
+    w.signed_in(1, 1);
+    w.answers_profile(1);
+    w.saved(2, 1, LATER);
+    w.saved(3, 1, LATER);
+    w.saved(4, 1, LATER);
+    w.tmp.write("home/.claude/settings.json", "{}");
+    w.store.sync().unwrap();
+    let two = w.store.open_lane(&id(2)).unwrap();
+    let three = w.store.open_lane(&id(3)).unwrap();
+    (w, two, three)
+}
+
+#[test]
+fn a_lane_is_never_handed_the_account_another_lane_already_holds() {
+    let (w, two, three) = two_lanes("swap-two-lanes");
+    w.signed_in(3, 2);
+    w.answers_profile(3);
+    let live = w.chain.get(LIVE_SERVICE, "me");
+    let held = w.chain.get(&service_for(&two.path).unwrap(), "me");
+
+    let e = w
+        .store
+        .switch_swapping(&id(2), Some(&swap(&two, 3, Some(3))), &SwitchWhy::USER)
+        .unwrap_err();
+
+    assert!(e.0.contains("no other signed-in account is free"), "{e}");
+    assert_eq!(w.chain.get(LIVE_SERVICE, "me"), live);
+    assert_eq!(w.chain.get(&service_for(&two.path).unwrap(), "me"), held);
+    assert_eq!(w.store.lanes(), vec![two.clone(), three]);
+
+    let done = w
+        .store
+        .switch_swapping(&id(2), None, &SwitchWhy::USER)
+        .unwrap();
+    assert_eq!(done.lane_move.map(|m| m.to), Some(id(4)));
+    let held_by: Vec<_> = w
+        .store
+        .lanes()
+        .iter()
+        .map(|l| l.account_id.clone())
+        .collect();
+    assert_eq!(held_by, [id(4), id(3)]);
+}
+
+#[test]
+fn a_failed_profile_write_puts_the_lane_back_and_leaves_main_alone() {
+    let (w, lane, service) = world("swap-profile");
+    let live = w.chain.get(LIVE_SERVICE, "me");
+    let held = w.chain.get(&service, "me");
+    let list = w.store.saved_list();
+    std::fs::write(
+        std::path::Path::new(&lane.path).join(".claude.json"),
+        "{broken",
+    )
+    .unwrap();
+
+    let e = w
+        .store
+        .switch_swapping(&id(2), None, &SwitchWhy::USER)
+        .unwrap_err();
+
+    assert!(e.0.contains("lane's profile"), "{e}");
+    assert_eq!(
+        w.chain.get(&service, "me"),
+        held,
+        "the lane has its login back"
+    );
+    assert_eq!(w.chain.get(LIVE_SERVICE, "me"), live, "main is untouched");
+    assert_eq!(w.store.lanes(), vec![lane]);
+    assert_eq!(w.store.snapshot().active, Some(id(1)));
+    assert_eq!(w.store.saved_list(), list);
+    assert!(of(&w.sink, "lane.changed")
+        .iter()
+        .all(|e| text(e, "action").as_deref() != Some("switched")));
+}
+
+#[test]
+fn a_lane_without_a_login_is_refused_before_main_is_touched() {
+    let (w, lane, service) = world("swap-signed-out");
+    w.chain
+        .put(&service, "me", &json!({"mcpOAuth": {"m": 1}}).to_string());
+    let live = w.chain.get(LIVE_SERVICE, "me");
+    let held = w.chain.get(&service, "me");
+
+    let e = w
+        .store
+        .switch_swapping(&id(2), None, &SwitchWhy::USER)
+        .unwrap_err();
+
+    assert!(e.0.contains("is signed out"), "{e}");
+    assert_eq!(w.chain.get(LIVE_SERVICE, "me"), live);
+    assert_eq!(w.chain.get(&service, "me"), held);
+    assert_eq!(w.store.lanes(), vec![lane]);
+    assert_eq!(w.store.snapshot().active, Some(id(1)));
+    assert_eq!(w.token_requests(), 0);
+}
+
+#[test]
+fn a_lane_signed_in_as_someone_else_is_refused_before_main_is_touched() {
+    let (w, lane, service) = world("swap-other-login");
+    w.chain.put(
+        &service,
+        "me",
+        &json!({"claudeAiOauth": oauth(3, 9, LATER)}).to_string(),
+    );
+    w.answers_profile(3);
+    let live = w.chain.get(LIVE_SERVICE, "me");
+    let saved = w.chain.get(SAVED_SERVICE, &id(2));
+
+    let e = w
+        .store
+        .switch_swapping(&id(2), None, &SwitchWhy::USER)
+        .unwrap_err();
+
+    assert!(e.0.contains("couldn't be saved"), "{e}");
+    assert_eq!(w.chain.get(LIVE_SERVICE, "me"), live);
+    assert_eq!(w.chain.get(SAVED_SERVICE, &id(2)), saved);
+    assert_eq!(w.store.lanes(), vec![lane]);
+}
+
+#[test]
+fn a_consented_swap_runs_only_while_main_and_the_lane_are_as_they_were() {
+    let (w, lane, _) = world("swap-consented");
+    let ok = swap(&lane, 1, Some(1));
+    let live = w.chain.get(LIVE_SERVICE, "me");
+
+    for stale in [
+        LaneSwap {
+            lane: "elsewhere".into(),
+            ..ok.clone()
+        },
+        LaneSwap {
+            before: None,
+            ..ok.clone()
+        },
+        LaneSwap {
+            before: Some(id(3)),
+            ..ok.clone()
+        },
+    ] {
+        let e = w
+            .store
+            .switch_swapping(&id(2), Some(&stale), &SwitchWhy::USER)
+            .unwrap_err();
+        assert!(e.0.contains("Ask again"), "{e}");
+        assert_eq!(w.chain.get(LIVE_SERVICE, "me"), live);
+        assert_eq!(w.store.lanes(), vec![lane.clone()]);
+    }
+
+    let done = w
+        .store
+        .switch_swapping(&id(2), Some(&ok), &SwitchWhy::USER)
+        .unwrap();
+    assert_eq!(done.lane_move.map(|m| m.to), Some(id(1)));
+}
+
+#[test]
+fn a_consented_swap_for_an_account_that_left_its_lane_is_refused() {
+    let (w, lane, _) = world("swap-left-lane");
+    let live = w.chain.get(LIVE_SERVICE, "me");
+
+    let e = w
+        .store
+        .switch_swapping(&id(3), Some(&swap(&lane, 1, Some(1))), &SwitchWhy::USER)
+        .unwrap_err();
+
+    assert!(e.0.contains("Ask again"), "{e}");
+    assert_eq!(w.chain.get(LIVE_SERVICE, "me"), live);
+    assert_eq!(w.store.snapshot().active, Some(id(1)));
 }

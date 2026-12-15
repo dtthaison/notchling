@@ -107,6 +107,10 @@ fn each_account_fact_line_renders_its_english_text() {
             "The lane of c***@w***.com signs in as b***@w***.com instead".into(),
         ),
         (
+            json!({"line": "consent-lane-name", "args": {"lane": "cat"}}),
+            "The lane that changes: cat".into(),
+        ),
+        (
             json!({"line": "consent-lane-sessions", "args": {"count": 0}}),
             "Sessions running in that lane now: 0".into(),
         ),

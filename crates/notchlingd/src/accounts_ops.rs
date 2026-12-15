@@ -6,7 +6,7 @@ use crate::layout::Layout;
 use crate::op_group::OpGroup;
 use crate::switches::{SwitchFlag, ACCOUNTS_OFF};
 use notchling_engine::accounts::claude::{
-    account_value, AccountError, ClaudeAccounts, ClaudeEnv, Snapshot, SwitchWhy,
+    account_value, AccountError, ClaudeAccounts, ClaudeEnv, LaneSwap, Snapshot, SwitchWhy,
 };
 use notchling_engine::accounts::http::{
     HttpClient, HttpRequest, HttpResponse, LiveHttp, NoNetwork,
@@ -359,14 +359,21 @@ impl OpGroup for AccountsOps {
         match op {
             ops::ACCOUNTS_SWITCH => {
                 let id = text_arg(args, "id")?.to_string();
-                let lane_to = args
-                    .get("laneTo")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
+                let swap = match args.get("laneTo").and_then(Value::as_str) {
+                    Some(to) => Some(LaneSwap {
+                        to: to.to_string(),
+                        lane: text_arg(args, "lane")?.to_string(),
+                        before: args
+                            .get("before")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                    }),
+                    None => None,
+                };
                 self.slow(ops::ACCOUNTS_SWITCH, move |ctx| {
                     let done = ctx
                         .store
-                        .switch_swapping(&id, lane_to.as_deref(), &SwitchWhy::USER)
+                        .switch_swapping(&id, swap.as_ref(), &SwitchWhy::USER)
                         .map_err(failed)?;
                     let mut reply = ctx.snapshot_json(&done.snapshot);
                     if let Some(moved) = done.lane_move {

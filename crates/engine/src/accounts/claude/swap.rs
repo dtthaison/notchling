@@ -1,5 +1,5 @@
 use super::profile::valid_id;
-use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, Snapshot, SwitchWhy};
+use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, Snapshot, State, SwitchWhy};
 use crate::accounts::Login;
 use crate::lanes::Lane;
 use notchling_events::kinds::accounts::LaneAction;
@@ -9,6 +9,13 @@ pub struct LaneMove {
     pub lane: String,
     pub from: String,
     pub to: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LaneSwap {
+    pub to: String,
+    pub lane: String,
+    pub before: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,14 +30,16 @@ pub fn lane_heir(
     lanes: &[Lane],
     leaving: &str,
 ) -> Option<String> {
-    let usable = |a: &&ClaudeAccount| !a.needs_login && a.id != leaving;
+    let usable = |a: &&ClaudeAccount| {
+        !a.needs_login && a.id != leaving && !lanes.iter().any(|l| l.account_id == a.id)
+    };
     if let Some(main) = active.and_then(|id| accounts.iter().filter(usable).find(|a| a.id == id)) {
         return Some(main.id.clone());
     }
     accounts
         .iter()
         .filter(usable)
-        .find(|a| Some(a.id.as_str()) != active && !lanes.iter().any(|l| l.account_id == a.id))
+        .find(|a| Some(a.id.as_str()) != active)
         .map(|a| a.id.clone())
 }
 
@@ -38,35 +47,37 @@ impl ClaudeAccounts {
     pub fn switch_swapping(
         &self,
         id: &str,
-        lane_to: Option<&str>,
+        swap: Option<&LaneSwap>,
         why: &SwitchWhy,
     ) -> Result<Switched, AccountError> {
-        if !valid_id(id) {
+        if !valid_id(id) || swap.is_some_and(|s| !valid_id(&s.to)) {
             return Err(err("That isn't an account id."));
-        }
-        if self.env.lanes.lane_for_account(id).is_none() {
-            let snapshot = self.switch_for(id, why)?;
-            return Ok(Switched {
-                snapshot,
-                lane_move: None,
-            });
         }
         let mut state = self.lock();
         let mut list = self.saved_list();
         self.capture(&mut state, &mut list)?;
         let mut lanes = self.env.lanes.all();
-        let i = lanes
-            .iter()
-            .position(|l| l.account_id == id)
-            .ok_or_else(|| err("That account left its lane. Try again."))?;
+        let Some(i) = lanes.iter().position(|l| l.account_id == id) else {
+            if swap.is_some() {
+                return Err(stale());
+            }
+            let snapshot = self.switch_captured(&mut state, list, id, why)?;
+            return Ok(Switched {
+                snapshot,
+                lane_move: None,
+            });
+        };
         let lane = lanes[i].clone();
         if state.active.as_deref() == Some(id) {
             return Err(err("That account is already the main login."));
         }
-        let heir = match lane_to {
-            Some(to) => {
-                let free = state.active.as_deref() == Some(to)
-                    || !lanes.iter().any(|l| l.account_id == to);
+        if swap.is_some_and(|s| s.lane != lane.name || s.before != state.active) {
+            return Err(stale());
+        }
+        let heir = match swap {
+            Some(swap) => {
+                let to = swap.to.as_str();
+                let free = !lanes.iter().any(|l| l.account_id == to);
                 let listed = list.iter().any(|a| a.id == to && !a.needs_login);
                 (to != id && free && listed).then(|| to.to_string())
             }
@@ -76,6 +87,12 @@ impl ClaudeAccounts {
             err(format!(
                 "{} is in use in the {} lane, and no other signed-in account is free to take its place. Add an account, or close that lane first.",
                 lane.email, lane.name
+            ))
+        })?;
+        let old_oauth = self.env.lanes.login(&self.env.keys, &lane)?.ok_or_else(|| {
+            err(format!(
+                "The {} lane is signed out, so its account can't move to the main login. Sign in to the lane or close it first.",
+                lane.name
             ))
         })?;
         let heir_email = list
@@ -93,7 +110,6 @@ impl ClaudeAccounts {
         let profile = self.saved_profile(&heir)?;
         self.live_is_saved(&state)?;
         let old_profile = self.saved_profile(id)?;
-        let old_oauth = self.env.lanes.login(&self.env.keys, &lane)?;
         self.return_login(&lane)?;
         self.lane_login_is_saved(&lane)?;
         self.env
@@ -104,15 +120,21 @@ impl ClaudeAccounts {
                     "Couldn't write the lane's login to the Keychain: {e}"
                 ))
             })?;
-        let _ = self.env.lanes.set_profile(&lane, &profile);
+        if let Err(e) = self.env.lanes.set_profile(&lane, &profile) {
+            let undone = self.put_lane_back(&lane, Some(&old_oauth), &old_profile, false);
+            return Err(joined(
+                format!("Couldn't write the lane's profile: {e}"),
+                undone,
+            ));
+        }
         lanes[i].account_id = heir.clone();
         lanes[i].email = heir_email;
         if let Err(e) = self.env.lanes.save(&lanes) {
-            let undone = self.put_lane_back(&lane, old_oauth.as_ref(), &old_profile, false);
+            let undone = self.put_lane_back(&lane, Some(&old_oauth), &old_profile, false);
             return Err(joined(e.to_string(), undone));
         }
         if let Err(e) = self.activate(id) {
-            let undone = self.put_lane_back(&lane, old_oauth.as_ref(), &old_profile, true);
+            let undone = self.put_lane_back(&lane, Some(&old_oauth), &old_profile, true);
             return Err(joined(e.0, undone));
         }
         state.active = Some(id.to_string());
@@ -132,6 +154,35 @@ impl ClaudeAccounts {
                 from: id.to_string(),
                 to: heir,
             }),
+        })
+    }
+
+    pub(super) fn switch_captured(
+        &self,
+        state: &mut State,
+        mut list: Vec<ClaudeAccount>,
+        id: &str,
+        why: &SwitchWhy,
+    ) -> Result<Snapshot, AccountError> {
+        if state.active.as_deref() != Some(id) {
+            if let Some(lane) = self.env.lanes.lane_for_account(id) {
+                return Err(err(format!(
+                    "{} is in use in the {} lane. Switch or close that lane first.",
+                    lane.email, lane.name
+                )));
+            }
+            self.live_is_saved(state)?;
+            self.activate(id)?;
+            state.active = Some(id.to_string());
+            self.note_active(state, why);
+        }
+        if let Some(entry) = list.iter_mut().find(|a| a.id == id) {
+            entry.needs_login = false;
+        }
+        self.save_list(&list)?;
+        Ok(Snapshot {
+            accounts: list,
+            active: state.active.clone(),
         })
     }
 
@@ -180,6 +231,10 @@ impl ClaudeAccounts {
             )
         })
     }
+}
+
+fn stale() -> AccountError {
+    err("The accounts or the lane changed since you were asked. Ask again.")
 }
 
 fn joined(message: String, undone: Option<String>) -> AccountError {

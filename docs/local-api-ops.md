@@ -18,7 +18,7 @@ the check still reaches nothing.
 | Op | Tier | Args | Reply |
 | --- | --- | --- | --- |
 | `accounts.list` | app | `{sync?: bool}` | `{on, active, accounts: [{id, email, plan, needsLogin, lane}]}`; `sync` reads the live login first (switch on) |
-| `accounts.switch` | app | `{id, laneTo?}` | as `accounts.list`; an account in a lane swaps with the main login (the lane takes `laneTo`, else the main login's account, else the first free signed-in account) and the reply adds `laneMoved: {lane, from, to}` and `lanes` |
+| `accounts.switch` | app | `{id, laneTo?, lane?, before?}` | as `accounts.list`; an account in a lane swaps with the main login (the lane takes `laneTo`, else the main login's account, else the first signed-in account that no lane holds) and the reply adds `laneMoved: {lane, from, to}` and `lanes`. A consented swap sends `laneTo` with `lane` (the lane's name) and `before` (the main login's account, or null), and is refused as stale under the lock if the lane or the main login changed |
 | `accounts.add.begin` | app | `{}` | `{login, url}`: open `url` in the browser |
 | `accounts.add.finish` | app | `{login, cancel?: bool}` | `{login, state: "waiting" \| "added" \| "failed" \| "cancelled", account?, error?}`, after up to 4 s |
 | `accounts.remove` | app | `{id}` | as `accounts.list` |
@@ -1738,7 +1738,7 @@ Actions and their `args` (an unknown key is `usage`; ids are `acct-` or `lane-` 
 
 | Action | `args` | The app-tier op it runs on Allow |
 | --- | --- | --- |
-| `switch` | `{account}` (the tool is found from the id) | `accounts.switch` (Claude Code), `providers.switch` (Codex, Antigravity). A Claude Code account that a lane uses swaps with the main login on one card: `change.laneMove` is `{lane, from, to}` (opaque ids), the apply args carry `laneTo`, the facts add `consent-lane-switch` and `consent-lane-sessions`, and `result.laneMove` repeats it |
+| `switch` | `{account}` (the tool is found from the id) | `accounts.switch` (Claude Code), `providers.switch` (Codex, Antigravity). A Claude Code account that a lane uses swaps with the main login on one card: `change.laneMove` is `{lane, from, to}` (opaque ids), the apply args carry `laneTo`, `lane` and `before`, the facts add `consent-lane-name`, `consent-lane-switch` and `consent-lane-sessions`, and `result.laneMove` repeats it only when the reply says the lane moved |
 | `add` | `{tool: "claude"\|"codex"\|"agy"}` | `accounts.add.begin`, `providers.add.begin` |
 | `remove` | `{account}` | `accounts.remove`, `providers.remove` |
 | `move_all` | `{to: <account>\|"main"}` (Claude Code only) | `accounts.move_all` |
