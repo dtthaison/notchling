@@ -42,6 +42,24 @@ pub fn settings_args(scanned: &Scanned) -> Option<Value> {
     Some(Value::Object(args))
 }
 
+pub fn review_settings_args(scanned: &Scanned, project: &str) -> Option<Value> {
+    let mut args = json!({"project": project});
+    if let Some(every) = scanned.one("every") {
+        args["everyMinutes"] = json!(every.parse::<u32>().ok()?);
+    }
+    if let Some(post) = scanned.one("post") {
+        args["post"] = json!(match post {
+            "on" => true,
+            "off" => false,
+            _ => return None,
+        });
+    }
+    if let Some(file) = scanned.one("rules-file") {
+        args["rulesFile"] = json!(file);
+    }
+    Some(args)
+}
+
 pub fn issue_args(scanned: &Scanned, n: &str) -> Option<Value> {
     let number = n.parse::<u64>().ok().filter(|n| *n > 0)?;
     let mut args = json!({"number": number});

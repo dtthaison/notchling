@@ -6,6 +6,18 @@ pub const FINDINGS_SHOWN: usize = 3;
 pub const CLAIM_CHARS: usize = 200;
 const FILE_CHARS: usize = 120;
 const HEAD_CHARS: usize = 7;
+const URL_CHARS: usize = 300;
+const GITHUB: &str = "https://github.com/";
+
+fn review_url(value: &Value) -> Option<String> {
+    text(value, "reviewUrl").filter(|url| {
+        url.starts_with(GITHUB)
+            && url.len() <= URL_CHARS
+            && !url
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || invisible(c))
+    })
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FindingRow {
@@ -26,6 +38,7 @@ pub struct ReviewRow {
     pub feedback: Option<bool>,
     pub findings: Vec<FindingRow>,
     pub more: bool,
+    pub review_url: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -124,6 +137,7 @@ fn review_of(value: &Value) -> Option<ReviewRow> {
             || listed > findings.len()
             || value.get("findingsCut").and_then(Value::as_bool) == Some(true),
         findings,
+        review_url: review_url(value),
     })
 }
 

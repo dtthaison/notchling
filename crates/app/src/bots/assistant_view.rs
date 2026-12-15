@@ -561,6 +561,9 @@ impl AssistantView {
         if !bot.role.is_empty() {
             meta = format!("{} · {meta}", bot.role);
         }
+        if let Some(line) = &bot.runs_on {
+            meta = format!("{meta} · {line}");
+        }
         div()
             .flex()
             .flex_col()

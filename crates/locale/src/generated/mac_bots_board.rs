@@ -293,440 +293,446 @@ pub mod words {
             BOARD_REVIEW_NOT_USEFUL.get()
         }
 
-        pub const BOARD_REVIEW_RATED_NOT_USEFUL: Text = Text(9792, 52);
+        pub const BOARD_REVIEW_OPEN: Text = Text(9792, 52);
+
+        pub fn board_review_open() -> &'static str {
+            BOARD_REVIEW_OPEN.get()
+        }
+
+        pub const BOARD_REVIEW_RATED_NOT_USEFUL: Text = Text(9792, 53);
 
         pub fn board_review_rated_not_useful() -> &'static str {
             BOARD_REVIEW_RATED_NOT_USEFUL.get()
         }
 
-        pub const BOARD_REVIEW_RATED_USEFUL: Text = Text(9792, 53);
+        pub const BOARD_REVIEW_RATED_USEFUL: Text = Text(9792, 54);
 
         pub fn board_review_rated_useful() -> &'static str {
             BOARD_REVIEW_RATED_USEFUL.get()
         }
 
-        pub const BOARD_REVIEW_SKIPPED: Text = Text(9792, 54);
+        pub const BOARD_REVIEW_SKIPPED: Text = Text(9792, 55);
 
         pub fn board_review_skipped() -> &'static str {
             BOARD_REVIEW_SKIPPED.get()
         }
 
-        pub const BOARD_REVIEW_USEFUL: Text = Text(9792, 55);
+        pub const BOARD_REVIEW_USEFUL: Text = Text(9792, 56);
 
         pub fn board_review_useful() -> &'static str {
             BOARD_REVIEW_USEFUL.get()
         }
 
-        pub const BOARD_REVIEWS: Text = Text(9792, 56);
+        pub const BOARD_REVIEWS: Text = Text(9792, 57);
 
         pub fn board_reviews() -> &'static str {
             BOARD_REVIEWS.get()
         }
 
-        pub const BOARD_ROOT_LABEL: Text = Text(9792, 57);
+        pub const BOARD_ROOT_LABEL: Text = Text(9792, 58);
 
         pub fn board_root_label() -> &'static str {
             BOARD_ROOT_LABEL.get()
         }
 
-        pub const BOARD_ROOT_PLACEHOLDER: Text = Text(9792, 58);
+        pub const BOARD_ROOT_PLACEHOLDER: Text = Text(9792, 59);
 
         pub fn board_root_placeholder() -> &'static str {
             BOARD_ROOT_PLACEHOLDER.get()
         }
 
         pub fn board_run_line(when: &str, machine: &str, tool: &str) -> String {
-            crate::format(Text(9792, 59), &[Arg::Str(when), Arg::Str(machine), Arg::Str(tool)])
+            crate::format(Text(9792, 60), &[Arg::Str(when), Arg::Str(machine), Arg::Str(tool)])
         }
 
         pub fn board_run_line_now(machine: &str, tool: &str) -> String {
-            crate::format(Text(9792, 60), &[Arg::Str(machine), Arg::Str(tool)])
+            crate::format(Text(9792, 61), &[Arg::Str(machine), Arg::Str(tool)])
         }
 
-        pub const BOARD_RUNS: Text = Text(9792, 61);
+        pub const BOARD_RUNS: Text = Text(9792, 62);
 
         pub fn board_runs() -> &'static str {
             BOARD_RUNS.get()
         }
 
-        pub const BOARD_SCHEDULE: Text = Text(9792, 62);
+        pub const BOARD_SCHEDULE: Text = Text(9792, 63);
 
         pub fn board_schedule() -> &'static str {
             BOARD_SCHEDULE.get()
         }
 
         pub fn board_schedule_at_time(time: &str) -> String {
-            crate::format(Text(9792, 63), &[Arg::Str(time)])
+            crate::format(Text(9792, 64), &[Arg::Str(time)])
         }
 
         pub fn board_schedule_cron(cron: &str, zone: &str) -> String {
-            crate::format(Text(9792, 64), &[Arg::Str(cron), Arg::Str(zone)])
+            crate::format(Text(9792, 65), &[Arg::Str(cron), Arg::Str(zone)])
         }
 
-        pub const BOARD_SCHEDULE_DUE: Text = Text(9792, 65);
+        pub const BOARD_SCHEDULE_DUE: Text = Text(9792, 66);
 
         pub fn board_schedule_due() -> &'static str {
             BOARD_SCHEDULE_DUE.get()
         }
 
-        pub const BOARD_SCHEDULE_EMPTY: Text = Text(9792, 66);
+        pub const BOARD_SCHEDULE_EMPTY: Text = Text(9792, 67);
 
         pub fn board_schedule_empty() -> &'static str {
             BOARD_SCHEDULE_EMPTY.get()
         }
 
         pub fn board_schedule_event(event: &str) -> String {
-            crate::format(Text(9792, 67), &[Arg::Str(event)])
+            crate::format(Text(9792, 68), &[Arg::Str(event)])
         }
 
         pub fn board_schedule_hourly(minute: &str) -> String {
-            crate::format(Text(9792, 68), &[Arg::Str(minute)])
+            crate::format(Text(9792, 69), &[Arg::Str(minute)])
         }
 
         pub fn board_schedule_in_minutes(minutes: &str) -> String {
-            crate::format(Text(9792, 69), &[Arg::Str(minutes)])
+            crate::format(Text(9792, 70), &[Arg::Str(minutes)])
         }
 
         pub fn board_schedule_last_run(outcome: &str, when: &str) -> String {
-            crate::format(Text(9792, 70), &[Arg::Str(outcome), Arg::Str(when)])
+            crate::format(Text(9792, 71), &[Arg::Str(outcome), Arg::Str(when)])
         }
 
         pub fn board_schedule_last_skip(when: &str, reason: &str) -> String {
-            crate::format(Text(9792, 71), &[Arg::Str(when), Arg::Str(reason)])
+            crate::format(Text(9792, 72), &[Arg::Str(when), Arg::Str(reason)])
         }
 
-        pub const BOARD_SCHEDULE_MANUAL: Text = Text(9792, 72);
+        pub const BOARD_SCHEDULE_MANUAL: Text = Text(9792, 73);
 
         pub fn board_schedule_manual() -> &'static str {
             BOARD_SCHEDULE_MANUAL.get()
         }
 
-        pub const BOARD_SCHEDULE_OFF: Text = Text(9792, 73);
+        pub const BOARD_SCHEDULE_OFF: Text = Text(9792, 74);
 
         pub fn board_schedule_off() -> &'static str {
             BOARD_SCHEDULE_OFF.get()
         }
 
         pub fn board_schedule_on_date(date: &str, time: &str) -> String {
-            crate::format(Text(9792, 74), &[Arg::Str(date), Arg::Str(time)])
-        }
-
-        pub fn board_schedule_on_time(date: &str, time: &str) -> String {
             crate::format(Text(9792, 75), &[Arg::Str(date), Arg::Str(time)])
         }
 
-        pub fn board_schedule_once(when: &str) -> String {
-            crate::format(Text(9792, 76), &[Arg::Str(when)])
+        pub fn board_schedule_on_time(date: &str, time: &str) -> String {
+            crate::format(Text(9792, 76), &[Arg::Str(date), Arg::Str(time)])
         }
 
-        pub const BOARD_SCHEDULE_RECIPE_BUILD_BUG: Text = Text(9792, 77);
+        pub fn board_schedule_once(when: &str) -> String {
+            crate::format(Text(9792, 77), &[Arg::Str(when)])
+        }
+
+        pub const BOARD_SCHEDULE_RECIPE_BUILD_BUG: Text = Text(9792, 78);
 
         pub fn board_schedule_recipe_build_bug() -> &'static str {
             BOARD_SCHEDULE_RECIPE_BUILD_BUG.get()
         }
 
-        pub const BOARD_SCHEDULE_RECIPE_BUILD_DOCS: Text = Text(9792, 78);
+        pub const BOARD_SCHEDULE_RECIPE_BUILD_DOCS: Text = Text(9792, 79);
 
         pub fn board_schedule_recipe_build_docs() -> &'static str {
             BOARD_SCHEDULE_RECIPE_BUILD_DOCS.get()
         }
 
-        pub const BOARD_SCHEDULE_RECIPE_BUILD_FEATURE: Text = Text(9792, 79);
+        pub const BOARD_SCHEDULE_RECIPE_BUILD_FEATURE: Text = Text(9792, 80);
 
         pub fn board_schedule_recipe_build_feature() -> &'static str {
             BOARD_SCHEDULE_RECIPE_BUILD_FEATURE.get()
         }
 
-        pub const BOARD_SCHEDULE_RECIPE_DIGEST: Text = Text(9792, 80);
+        pub const BOARD_SCHEDULE_RECIPE_DIGEST: Text = Text(9792, 81);
 
         pub fn board_schedule_recipe_digest() -> &'static str {
             BOARD_SCHEDULE_RECIPE_DIGEST.get()
         }
 
-        pub const BOARD_SCHEDULE_RECIPE_HEADS: Text = Text(9792, 81);
+        pub const BOARD_SCHEDULE_RECIPE_HEADS: Text = Text(9792, 82);
 
         pub fn board_schedule_recipe_heads() -> &'static str {
             BOARD_SCHEDULE_RECIPE_HEADS.get()
         }
 
-        pub const BOARD_SCHEDULE_RECIPE_PLAN: Text = Text(9792, 82);
+        pub const BOARD_SCHEDULE_RECIPE_PLAN: Text = Text(9792, 83);
 
         pub fn board_schedule_recipe_plan() -> &'static str {
             BOARD_SCHEDULE_RECIPE_PLAN.get()
         }
 
-        pub const BOARD_SCHEDULE_RECIPE_PLAN_QUEUE: Text = Text(9792, 83);
+        pub const BOARD_SCHEDULE_RECIPE_PLAN_QUEUE: Text = Text(9792, 84);
 
         pub fn board_schedule_recipe_plan_queue() -> &'static str {
             BOARD_SCHEDULE_RECIPE_PLAN_QUEUE.get()
         }
 
         pub fn board_schedule_today(time: &str) -> String {
-            crate::format(Text(9792, 84), &[Arg::Str(time)])
-        }
-
-        pub fn board_schedule_tomorrow(time: &str) -> String {
             crate::format(Text(9792, 85), &[Arg::Str(time)])
         }
 
-        pub const BOARD_SCHEDULE_UNAVAILABLE: Text = Text(9792, 86);
+        pub fn board_schedule_tomorrow(time: &str) -> String {
+            crate::format(Text(9792, 86), &[Arg::Str(time)])
+        }
+
+        pub const BOARD_SCHEDULE_UNAVAILABLE: Text = Text(9792, 87);
 
         pub fn board_schedule_unavailable() -> &'static str {
             BOARD_SCHEDULE_UNAVAILABLE.get()
         }
 
         pub fn board_schedule_weekdays(time: &str) -> String {
-            crate::format(Text(9792, 87), &[Arg::Str(time)])
+            crate::format(Text(9792, 88), &[Arg::Str(time)])
         }
 
-        pub const BOARD_SCHEDULE_WHY_CARDS: Text = Text(9792, 88);
+        pub const BOARD_SCHEDULE_WHY_CARDS: Text = Text(9792, 89);
 
         pub fn board_schedule_why_cards() -> &'static str {
             BOARD_SCHEDULE_WHY_CARDS.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_FIVE_HOUR: Text = Text(9792, 89);
+        pub const BOARD_SCHEDULE_WHY_FIVE_HOUR: Text = Text(9792, 90);
 
         pub fn board_schedule_why_five_hour() -> &'static str {
             BOARD_SCHEDULE_WHY_FIVE_HOUR.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_HELD: Text = Text(9792, 90);
+        pub const BOARD_SCHEDULE_WHY_HELD: Text = Text(9792, 91);
 
         pub fn board_schedule_why_held() -> &'static str {
             BOARD_SCHEDULE_WHY_HELD.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_LEASE: Text = Text(9792, 91);
+        pub const BOARD_SCHEDULE_WHY_LEASE: Text = Text(9792, 92);
 
         pub fn board_schedule_why_lease() -> &'static str {
             BOARD_SCHEDULE_WHY_LEASE.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_NO_GRANT: Text = Text(9792, 92);
+        pub const BOARD_SCHEDULE_WHY_NO_GRANT: Text = Text(9792, 93);
 
         pub fn board_schedule_why_no_grant() -> &'static str {
             BOARD_SCHEDULE_WHY_NO_GRANT.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_NO_READING: Text = Text(9792, 93);
+        pub const BOARD_SCHEDULE_WHY_NO_READING: Text = Text(9792, 94);
 
         pub fn board_schedule_why_no_reading() -> &'static str {
             BOARD_SCHEDULE_WHY_NO_READING.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_OVERLAP: Text = Text(9792, 94);
+        pub const BOARD_SCHEDULE_WHY_OVERLAP: Text = Text(9792, 95);
 
         pub fn board_schedule_why_overlap() -> &'static str {
             BOARD_SCHEDULE_WHY_OVERLAP.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_SESSIONS: Text = Text(9792, 95);
+        pub const BOARD_SCHEDULE_WHY_SESSIONS: Text = Text(9792, 96);
 
         pub fn board_schedule_why_sessions() -> &'static str {
             BOARD_SCHEDULE_WHY_SESSIONS.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_SESSIONS_IN_PROJECT: Text = Text(9792, 96);
+        pub const BOARD_SCHEDULE_WHY_SESSIONS_IN_PROJECT: Text = Text(9792, 97);
 
         pub fn board_schedule_why_sessions_in_project() -> &'static str {
             BOARD_SCHEDULE_WHY_SESSIONS_IN_PROJECT.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_STORE: Text = Text(9792, 97);
+        pub const BOARD_SCHEDULE_WHY_STORE: Text = Text(9792, 98);
 
         pub fn board_schedule_why_store() -> &'static str {
             BOARD_SCHEDULE_WHY_STORE.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_UNUSABLE: Text = Text(9792, 98);
+        pub const BOARD_SCHEDULE_WHY_UNUSABLE: Text = Text(9792, 99);
 
         pub fn board_schedule_why_unusable() -> &'static str {
             BOARD_SCHEDULE_WHY_UNUSABLE.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_WEEKLY: Text = Text(9792, 99);
+        pub const BOARD_SCHEDULE_WHY_WEEKLY: Text = Text(9792, 100);
 
         pub fn board_schedule_why_weekly() -> &'static str {
             BOARD_SCHEDULE_WHY_WEEKLY.get()
         }
 
-        pub const BOARD_SET_REPO: Text = Text(9792, 100);
+        pub const BOARD_SET_REPO: Text = Text(9792, 101);
 
         pub fn board_set_repo() -> &'static str {
             BOARD_SET_REPO.get()
         }
 
-        pub const BOARD_SET_REPO_TIP: Text = Text(9792, 101);
+        pub const BOARD_SET_REPO_TIP: Text = Text(9792, 102);
 
         pub fn board_set_repo_tip() -> &'static str {
             BOARD_SET_REPO_TIP.get()
         }
 
-        pub const BOARD_STEP_BUDGET: Text = Text(9792, 102);
+        pub const BOARD_STEP_BUDGET: Text = Text(9792, 103);
 
         pub fn board_step_budget() -> &'static str {
             BOARD_STEP_BUDGET.get()
         }
 
-        pub const BOARD_STEP_CHECKING: Text = Text(9792, 103);
+        pub const BOARD_STEP_CHECKING: Text = Text(9792, 104);
 
         pub fn board_step_checking() -> &'static str {
             BOARD_STEP_CHECKING.get()
         }
 
-        pub const BOARD_STEP_CHECKING_REPRO: Text = Text(9792, 104);
+        pub const BOARD_STEP_CHECKING_REPRO: Text = Text(9792, 105);
 
         pub fn board_step_checking_repro() -> &'static str {
             BOARD_STEP_CHECKING_REPRO.get()
         }
 
-        pub const BOARD_STEP_CI: Text = Text(9792, 105);
+        pub const BOARD_STEP_CI: Text = Text(9792, 106);
 
         pub fn board_step_ci() -> &'static str {
             BOARD_STEP_CI.get()
         }
 
-        pub const BOARD_STEP_CI_RED: Text = Text(9792, 106);
+        pub const BOARD_STEP_CI_RED: Text = Text(9792, 107);
 
         pub fn board_step_ci_red() -> &'static str {
             BOARD_STEP_CI_RED.get()
         }
 
-        pub const BOARD_STEP_FIXING: Text = Text(9792, 107);
+        pub const BOARD_STEP_FIXING: Text = Text(9792, 108);
 
         pub fn board_step_fixing() -> &'static str {
             BOARD_STEP_FIXING.get()
         }
 
-        pub const BOARD_STEP_LIMIT: Text = Text(9792, 108);
+        pub const BOARD_STEP_LIMIT: Text = Text(9792, 109);
 
         pub fn board_step_limit() -> &'static str {
             BOARD_STEP_LIMIT.get()
         }
 
-        pub const BOARD_STEP_NEEDS_NETWORK: Text = Text(9792, 109);
+        pub const BOARD_STEP_NEEDS_NETWORK: Text = Text(9792, 110);
 
         pub fn board_step_needs_network() -> &'static str {
             BOARD_STEP_NEEDS_NETWORK.get()
         }
 
-        pub const BOARD_STEP_NO_MACHINE: Text = Text(9792, 110);
+        pub const BOARD_STEP_NO_MACHINE: Text = Text(9792, 111);
 
         pub fn board_step_no_machine() -> &'static str {
             BOARD_STEP_NO_MACHINE.get()
         }
 
-        pub const BOARD_STEP_PROTECTED: Text = Text(9792, 111);
+        pub const BOARD_STEP_PROTECTED: Text = Text(9792, 112);
 
         pub fn board_step_protected() -> &'static str {
             BOARD_STEP_PROTECTED.get()
         }
 
-        pub const BOARD_STEP_PUBLISHING: Text = Text(9792, 112);
+        pub const BOARD_STEP_PUBLISHING: Text = Text(9792, 113);
 
         pub fn board_step_publishing() -> &'static str {
             BOARD_STEP_PUBLISHING.get()
         }
 
-        pub const BOARD_STEP_RE_REVIEWING: Text = Text(9792, 113);
+        pub const BOARD_STEP_RE_REVIEWING: Text = Text(9792, 114);
 
         pub fn board_step_re_reviewing() -> &'static str {
             BOARD_STEP_RE_REVIEWING.get()
         }
 
-        pub const BOARD_STEP_READY: Text = Text(9792, 114);
+        pub const BOARD_STEP_READY: Text = Text(9792, 115);
 
         pub fn board_step_ready() -> &'static str {
             BOARD_STEP_READY.get()
         }
 
-        pub const BOARD_STEP_REPRO_UNCLEAR: Text = Text(9792, 115);
+        pub const BOARD_STEP_REPRO_UNCLEAR: Text = Text(9792, 116);
 
         pub fn board_step_repro_unclear() -> &'static str {
             BOARD_STEP_REPRO_UNCLEAR.get()
         }
 
-        pub const BOARD_STEP_REVIEW_SPLIT: Text = Text(9792, 116);
+        pub const BOARD_STEP_REVIEW_SPLIT: Text = Text(9792, 117);
 
         pub fn board_step_review_split() -> &'static str {
             BOARD_STEP_REVIEW_SPLIT.get()
         }
 
-        pub const BOARD_STEP_REVIEWING: Text = Text(9792, 117);
+        pub const BOARD_STEP_REVIEWING: Text = Text(9792, 118);
 
         pub fn board_step_reviewing() -> &'static str {
             BOARD_STEP_REVIEWING.get()
         }
 
-        pub const BOARD_STEP_STEP_UP: Text = Text(9792, 118);
+        pub const BOARD_STEP_STEP_UP: Text = Text(9792, 119);
 
         pub fn board_step_step_up() -> &'static str {
             BOARD_STEP_STEP_UP.get()
         }
 
-        pub const BOARD_STEP_TOO_BIG: Text = Text(9792, 119);
+        pub const BOARD_STEP_TOO_BIG: Text = Text(9792, 120);
 
         pub fn board_step_too_big() -> &'static str {
             BOARD_STEP_TOO_BIG.get()
         }
 
-        pub const BOARD_STEP_VAULT_OFF: Text = Text(9792, 120);
+        pub const BOARD_STEP_VAULT_OFF: Text = Text(9792, 121);
 
         pub fn board_step_vault_off() -> &'static str {
             BOARD_STEP_VAULT_OFF.get()
         }
 
-        pub const BOARD_STEP_WIP: Text = Text(9792, 121);
+        pub const BOARD_STEP_WIP: Text = Text(9792, 122);
 
         pub fn board_step_wip() -> &'static str {
             BOARD_STEP_WIP.get()
         }
 
-        pub const BOARD_STEP_WRITING: Text = Text(9792, 122);
+        pub const BOARD_STEP_WRITING: Text = Text(9792, 123);
 
         pub fn board_step_writing() -> &'static str {
             BOARD_STEP_WRITING.get()
         }
 
-        pub const BOARD_STOP: Text = Text(9792, 123);
+        pub const BOARD_STOP: Text = Text(9792, 124);
 
         pub fn board_stop() -> &'static str {
             BOARD_STOP.get()
         }
 
-        pub const BOARD_STOP_ALL: Text = Text(9792, 124);
+        pub const BOARD_STOP_ALL: Text = Text(9792, 125);
 
         pub fn board_stop_all() -> &'static str {
             BOARD_STOP_ALL.get()
         }
 
-        pub const BOARD_STOP_ALL_TIP: Text = Text(9792, 125);
+        pub const BOARD_STOP_ALL_TIP: Text = Text(9792, 126);
 
         pub fn board_stop_all_tip() -> &'static str {
             BOARD_STOP_ALL_TIP.get()
         }
 
-        pub const BOARD_STOP_TIP: Text = Text(9792, 126);
+        pub const BOARD_STOP_TIP: Text = Text(9792, 127);
 
         pub fn board_stop_tip() -> &'static str {
             BOARD_STOP_TIP.get()
         }
 
-        pub const BOARD_TIP: Text = Text(9792, 127);
+        pub const BOARD_TIP: Text = Text(9792, 128);
 
         pub fn board_tip() -> &'static str {
             BOARD_TIP.get()
         }
 
-        pub const BOARD_TITLE: Text = Text(9792, 128);
+        pub const BOARD_TITLE: Text = Text(9792, 129);
 
         pub fn board_title() -> &'static str {
             BOARD_TITLE.get()
         }
 
         pub fn board_waiting(count: impl Into<Num>) -> String {
-            crate::format(Text(9792, 129), &[Arg::Num(count.into())])
+            crate::format(Text(9792, 130), &[Arg::Num(count.into())])
         }
     }
 }
@@ -786,6 +792,7 @@ pub(super) const MODULE: Module = Module {
         "bots-board-review-model",
         "bots-board-review-more",
         "bots-board-review-not-useful",
+        "bots-board-review-open",
         "bots-board-review-rated-not-useful",
         "bots-board-review-rated-useful",
         "bots-board-review-skipped",
@@ -919,6 +926,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Written by the model"),
             Body::Plain("More findings are in notchling bot reviews."),
             Body::Plain("Not Useful"),
+            Body::Plain("Open Review"),
             Body::Plain("Rated not useful"),
             Body::Plain("Rated useful"),
             Body::Plain("Not reviewed"),

@@ -45,6 +45,7 @@ fn rig() -> (Root, Ops) {
 }
 
 const READS: &[&str] = &[
+    ops::BOTS_WHERE,
     ops::BOTS_ACTIONS,
     ops::GITHUB_APP_GET,
     ops::GITHUB_PERMISSIONS,
@@ -162,6 +163,7 @@ const READS: &[&str] = &[
     ops::DELIVERY_GATE_STATUS,
     ops::BOTS_VERDICTS,
     ops::BOTS_VERIFY_SETTINGS_GET,
+    ops::BOTS_REVIEW_SETTINGS_GET,
     ops::BOTS_POSTS,
     ops::BOTS_ISSUE_STATUS_GET,
     ops::PROJECTS_LIST,
@@ -179,7 +181,9 @@ const READS: &[&str] = &[
 ];
 
 const ACTS: &[&str] = &[
+    ops::BOTS_PIN,
     ops::GITHUB_APP_CHECK,
+    ops::GITHUB_POLL_NOW,
     ops::GITHUB_APP_REQUEST,
     ops::BOTS_SKILL_PREVIEW,
     ops::PROJECTS_SET,
@@ -214,6 +218,9 @@ const ACTS: &[&str] = &[
     ops::DELIVERY_QUARANTINE_PROPOSE,
     ops::BOTS_MARK_SET,
     ops::BOTS_VERIFY_SETTINGS_REQUEST,
+    ops::BOTS_REVIEW_RUN,
+    ops::BOTS_REVIEW_SETTINGS_REQUEST,
+    ops::BOTS_WORK_STATUS_SET,
     ops::BOTS_VERDICT_SEND_REQUEST,
     ops::BOTS_GRANT_REQUEST,
     ops::BOTS_REPLAY,

@@ -84,6 +84,17 @@ impl Response {
         self.header("link")
             .is_some_and(|link| link.contains("rel=\"next\""))
     }
+
+    pub fn last_page(&self) -> Option<u32> {
+        let link = self.header("link")?;
+        let part = link.split(',').find(|part| part.contains("rel=\"last\""))?;
+        let url = part.split('>').next()?.trim().trim_start_matches('<');
+        let query = url.split_once('?')?.1;
+        query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("page="))
+            .and_then(|n| n.parse().ok())
+    }
 }
 
 pub const ISSUE_EDITS_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){lastEditedAt userContentEdits(first:100){nodes{editedAt deletedAt}pageInfo{hasNextPage}}}}}";
@@ -110,7 +121,10 @@ impl GraphQl {
         let lower = self.query.to_ascii_lowercase();
         matches!(
             self.query,
-            ISSUE_EDITS_QUERY | super::issues::ISSUE_STATUS | super::issues::PLANNING_STATUSES
+            ISSUE_EDITS_QUERY
+                | super::issues::ISSUE_STATUS
+                | super::issues::PLANNING_STATUSES
+                | super::issues::PULL_CLOSING
         ) && lower.starts_with("query")
             && !lower.contains("mutation")
             && !lower.contains("subscription")

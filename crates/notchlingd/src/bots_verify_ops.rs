@@ -2,6 +2,7 @@ use crate::bots_ops::{bad, refuse, store_error, text_of, BotsOps};
 use crate::bots_reviews::shown;
 use crate::bots_verify::post::Poster;
 use crate::bots_verify::{Refusal, Verifier};
+use crate::github_watch::GithubWatch;
 use crate::op_group::OpGroup;
 use notchling_engine::bots::verdict_state::VerdictRow;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
@@ -21,6 +22,7 @@ pub struct VerifyOps {
     verifier: Arc<Verifier>,
     bots: Arc<BotsOps>,
     poster: OnceLock<Arc<Poster>>,
+    watch: OnceLock<Arc<GithubWatch>>,
 }
 
 impl VerifyOps {
@@ -29,11 +31,60 @@ impl VerifyOps {
             verifier,
             bots,
             poster: OnceLock::new(),
+            watch: OnceLock::new(),
         })
     }
 
     pub fn bind_poster(&self, poster: Arc<Poster>) {
         let _ = self.poster.set(poster);
+    }
+
+    pub fn bind_watch(&self, watch: Arc<GithubWatch>) {
+        let _ = self.watch.set(watch);
+    }
+
+    fn poll_now(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.bots.gate()?;
+        let project = text_of(args, "project");
+        if let Some(project) = project {
+            self.bots.visible(caller, project)?;
+            self.verifier.pick(Some(project)).map_err(refusal)?;
+        }
+        let watch = self
+            .watch
+            .get()
+            .ok_or_else(|| refuse("The GitHub poll is not running.", "no_poll"))?;
+        let projects: BTreeSet<String> = self
+            .verifier
+            .targets()
+            .into_iter()
+            .map(|t| t.project)
+            .filter(|p| project.is_none_or(|want| want == p))
+            .filter(|p| self.bots.visible(caller, p).is_ok())
+            .collect();
+        let now = crate::acting_ops::now_ms();
+        let mut asked = 0;
+        let mut not_modified = 0;
+        let mut events = Vec::new();
+        let mut started = Vec::new();
+        for project in &projects {
+            let tick = watch.poll_now(Some(project), now);
+            asked += tick.asked;
+            not_modified += tick.not_modified;
+            events.extend(tick.events);
+            started.extend(
+                tick.started
+                    .into_iter()
+                    .map(|(p, n)| json!({"project": p, "number": n})),
+            );
+        }
+        Ok(json!({
+            "projects": projects,
+            "asked": asked,
+            "notModified": not_modified,
+            "events": events,
+            "started": started,
+        }))
     }
 
     fn verify(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -164,11 +215,13 @@ pub(crate) fn refusal(why: Refusal) -> ApiError {
 impl OpGroup for VerifyOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::BOTS_VERIFY => Some(OpSpec::AGENT_ACTS),
+            ops::BOTS_VERIFY | ops::GITHUB_POLL_NOW => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_VERDICTS => Some(OpSpec::AGENT_READ),
             ops::BOTS_VERIFY_SETTINGS_GET => Some(OpSpec::AGENT_READ),
             ops::BOTS_VERIFY_SETTINGS_REQUEST => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_VERIFY_SETTINGS_APPLY => Some(OpSpec::APP),
+            ops::BOTS_WORK_STATUS_SET => Some(OpSpec::AGENT_ACTS),
+            ops::BOTS_WORK_STATUS_APPLY => Some(OpSpec::APP),
             ops::BOTS_POSTS | ops::BOTS_ISSUE_STATUS_GET => Some(OpSpec::AGENT_READ),
             ops::BOTS_VERDICT_SEND_REQUEST => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_VERDICT_EDIT => Some(OpSpec::APP),
@@ -179,10 +232,13 @@ impl OpGroup for VerifyOps {
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::BOTS_VERIFY => self.verify(caller, args),
+            ops::GITHUB_POLL_NOW => self.poll_now(caller, args),
             ops::BOTS_VERDICTS => self.verdicts(caller, args),
             ops::BOTS_VERIFY_SETTINGS_GET => self.settings(caller, args),
             ops::BOTS_VERIFY_SETTINGS_REQUEST => self.settings_request(caller, args),
             ops::BOTS_VERIFY_SETTINGS_APPLY => self.settings_apply(caller, args),
+            ops::BOTS_WORK_STATUS_SET => self.work_status_set(caller, args),
+            ops::BOTS_WORK_STATUS_APPLY => self.work_status_apply(caller, args),
             ops::BOTS_POSTS => self.posts(caller, args),
             ops::BOTS_ISSUE_STATUS_GET => self.issue_status(caller, args),
             ops::BOTS_VERDICT_SEND_REQUEST => self.send_request(caller, args),
@@ -197,6 +253,9 @@ mod settings_change;
 
 #[path = "bots_verify_posts_ops.rs"]
 pub(crate) mod posts;
+
+#[path = "bots_work_status_ops.rs"]
+mod work_status_ops;
 
 #[cfg(test)]
 #[path = "bots_verify_ops_tests.rs"]

@@ -738,6 +738,20 @@ fn one_issue_never_runs_twice_at_once() {
 }
 
 #[test]
+fn a_check_stopped_before_it_starts_gives_its_verdict_quota_back() {
+    let r = rig_with("verify-cancel-quota", "maintainer", true);
+    open_range(&r, &[12]);
+    let target = r.target();
+    let who = crate::github_watch::verdicts_key(PROJECT);
+    assert_eq!(r.verifier.start(&target, 12), Ok(()));
+    assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 1);
+    assert_eq!(r.verifier.stop(Some(PROJECT)), 1);
+    r.run_jobs();
+    assert!(r.judge.asked().is_empty());
+    assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 0);
+}
+
+#[test]
 fn nothing_is_ever_written_to_github() {
     let r = rig("verify-reads-only");
     open_range(&r, &[10, 11, 12]);

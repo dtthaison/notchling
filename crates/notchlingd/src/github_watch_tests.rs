@@ -80,6 +80,43 @@ fn two_ticks_that_get_not_modified_start_no_run_and_no_model_call() {
 }
 
 #[test]
+fn a_poll_now_asks_github_before_the_interval_for_the_named_project_only() {
+    let r = rig("watch-now");
+    let (w, _) = watch(&r);
+    r.github.transport().ok(LIST, "[]", Some("\"e1\""));
+    w.tick(NOW_MS);
+    assert_eq!(w.poll_now(Some("elsewhere"), NOW_MS + 60_000).asked, 0);
+    let now = w.poll_now(Some(PROJECT), NOW_MS + 60_000);
+    assert_eq!(now.asked, 1);
+    assert_eq!(now.not_modified, 1);
+    assert_eq!(w.poll_now(None, NOW_MS + 61_000).asked, 1);
+    assert_eq!(r.github.transport().requests().len(), 3);
+}
+
+#[test]
+fn signing_in_again_resumes_a_refused_poll_of_that_organization_at_once() {
+    let r = rig("watch-sign-in");
+    let (w, _) = watch(&r);
+    r.github.transport().fail(LIST, Error::Forbidden);
+    w.tick(NOW_MS);
+    assert_eq!(w.tick(NOW_MS + 60_000).asked, 0);
+    assert_eq!(w.sign_in_again("elsewhere"), 0);
+    assert_eq!(
+        w.sign_in_again(notchling_engine::organizations::PERSONAL_ID),
+        1
+    );
+    assert_eq!(w.tick(NOW_MS + 60_000).asked, 1);
+    let fresh = rig("watch-sign-in-fresh");
+    let (w, _) = watch(&fresh);
+    fresh.github.transport().ok(LIST, "[]", Some("\"e1\""));
+    w.tick(NOW_MS);
+    assert_eq!(
+        w.sign_in_again(notchling_engine::organizations::PERSONAL_ID),
+        0
+    );
+}
+
+#[test]
 fn a_tick_before_the_interval_asks_github_nothing() {
     let r = rig("watch-early");
     let (w, _) = watch(&r);

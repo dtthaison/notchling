@@ -152,6 +152,20 @@ type Key = (String, u64);
 
 pub type AppLogin = Arc<dyn Fn(&Target) -> Option<String> + Send + Sync>;
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AppView {
+    pub id: Option<String>,
+    pub grants: String,
+}
+
+impl AppView {
+    pub fn fingerprint(&self) -> String {
+        format!("{}|{}", self.id.as_deref().unwrap_or_default(), self.grants)
+    }
+}
+
+pub type AppState = Arc<dyn Fn(&Target) -> AppView + Send + Sync>;
+
 pub trait AfterVerdict: Send + Sync {
     fn verdict(&self, target: &Target, before: Option<&VerdictRow>, row: &VerdictRow);
 }
@@ -172,6 +186,7 @@ pub struct Verifier {
     now: Clock,
     flying: Mutex<HashMap<Key, (String, CancelToken)>>,
     app_login: Mutex<Option<AppLogin>>,
+    app_state: Mutex<Option<AppState>>,
     stranger_ask: Mutex<Option<Arc<dyn StrangerAsk>>>,
     after: Mutex<Option<Arc<dyn AfterVerdict>>>,
 }
@@ -195,6 +210,7 @@ impl Verifier {
             now,
             flying: Mutex::new(HashMap::new()),
             app_login: Mutex::new(None),
+            app_state: Mutex::new(None),
             stranger_ask: Mutex::new(None),
             after: Mutex::new(None),
         })
@@ -202,6 +218,15 @@ impl Verifier {
 
     pub fn set_app_login(&self, login: AppLogin) {
         *lock(&self.app_login) = Some(login);
+    }
+
+    pub fn set_app_state(&self, state: AppState) {
+        *lock(&self.app_state) = Some(state);
+    }
+
+    pub(crate) fn app_view(&self, target: &Target) -> AppView {
+        let state = lock(&self.app_state).clone();
+        state.map(|f| f(target)).unwrap_or_default()
     }
 
     pub(crate) fn restore_asks(&self) {
@@ -698,7 +723,7 @@ impl Verifier {
         issue: &Issue,
         pending: Option<(&mut RepoWatch, i64)>,
         ask: Option<&(String, String)>,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Option<i64>, Refusal> {
         let number = issue.number;
         let repo = target.repo.full();
         let settings = self
@@ -757,7 +782,12 @@ impl Verifier {
         if let Some((watch, _)) = pending {
             *watch = next;
         }
-        Ok(())
+        Ok((!reserved).then_some(now))
+    }
+
+    fn give_back_verdict(&self, project: &str, taken_ms: i64) {
+        let who = crate::github_watch::verdicts_key(project);
+        let _ = self.store.give_quota(&who, "verdicts", taken_ms);
     }
 
     fn dispatch(
@@ -775,7 +805,7 @@ impl Verifier {
             return Err(Refusal::Busy);
         }
         let hold = Hold::new(self.me.clone(), &target.repo, number);
-        self.admit(
+        let charged = self.admit(
             target,
             &issue,
             pending,
@@ -790,6 +820,9 @@ impl Verifier {
                 if token.is_cancelled() {
                     if let Some((id, value)) = approval.as_ref().and_then(|a| a.ticket.as_ref()) {
                         verifier.give_back(id, value);
+                    }
+                    if let Some(taken_ms) = charged {
+                        verifier.give_back_verdict(&target.project, taken_ms);
                     }
                     return;
                 }

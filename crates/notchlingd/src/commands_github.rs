@@ -31,6 +31,16 @@ pub const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling",
     ),
+    row(
+        "github poll",
+        "notchling github poll [--project <project>] [--json] [--socket <path>]",
+        "read GitHub now for the repositories of the projects the Verifier looks after, instead of waiting for the next poll; reads only, and new issues start checks as a poll would",
+        &[acts("github.poll.now")],
+        "none",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
     waits(row(
         "github app request",
         "notchling github app request create|link|forget [--org <organization>] [--features <list>] [--vault-key keep|remove] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--json]",

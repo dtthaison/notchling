@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use notchling_engine::bots::personal::brain::{Choice, Hold};
+use notchling_engine::bots::personal::turns::Spawner;
 use notchling_engine::catalog::Tool as CatalogTool;
 use notchling_engine::delegate::claude_account;
 use notchling_engine::delegate::options::Tool;
@@ -90,7 +91,7 @@ pub fn bind_brain(
     }));
     let procs = Procs::default();
     let prompts = layout.data_dir.join("bots").join("prompts");
-    personal.bind_spawner(Arc::new(
+    let brain: Arc<dyn Spawner> = Arc::new(
         DelegateBrain::new(
             process_run(exe.clone(), TURN_TIMEOUT_SECS + 60),
             procs.clone(),
@@ -107,7 +108,9 @@ pub fn bind_brain(
             TurnEdge::Brain { home, pid } => broker.brain_started(home, pid),
             TurnEdge::End { home } => broker.end_turn(home),
         })),
-    ));
+    );
+    let _ = crate::bots_reach::MEMBER_BRAIN.set(Arc::downgrade(&brain));
+    personal.bind_spawner(brain);
     personal.bind_killer(Arc::new(move |home: &std::path::Path| {
         procs.kill(&key_of(home))
     }));

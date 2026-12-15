@@ -20,6 +20,7 @@ struct State {
     issues: Vec<Value>,
     comments: Vec<Value>,
     labels: Vec<(u64, String)>,
+    reviews: Vec<Value>,
     parents: Vec<(u64, u64)>,
     mints: u32,
     next: u64,
@@ -46,6 +47,13 @@ fn reply(status: u16, body: Value) -> Result<WriteResponse, Error> {
 
 fn number(path: &str, prefix: &str) -> Option<u64> {
     path.strip_prefix(prefix)?.split('/').next()?.parse().ok()
+}
+
+fn reviews_of(tail: &str) -> Option<u64> {
+    tail.strip_prefix("/pulls/")?
+        .strip_suffix("/reviews")?
+        .parse()
+        .ok()
 }
 
 fn proof_head(body: &str) -> String {
@@ -105,6 +113,21 @@ impl FakeWrite {
         lock(&self.state).pulls.clone()
     }
 
+    pub fn reviews(&self) -> Vec<Value> {
+        lock(&self.state).reviews.clone()
+    }
+
+    pub fn add_review(&self, pull: u64, commit: &str, login: &str) {
+        let mut state = lock(&self.state);
+        state.next += 1;
+        let id = state.next;
+        state.reviews.push(json!({
+            "id": id, "pull": pull, "commit_id": commit, "event": "COMMENT",
+            "user": {"login": login},
+            "html_url": format!("https://github.com/{}/pull/{pull}#pullrequestreview-{id}", self.repo),
+        }));
+    }
+
     pub fn issues(&self) -> Vec<Value> {
         lock(&self.state).issues.clone()
     }
@@ -159,6 +182,7 @@ impl FakeWrite {
                 .iter()
                 .chain(&state.issues)
                 .chain(&state.comments)
+                .chain(&state.reviews)
                 .any(|v| v.to_string().contains(text))
     }
 }
@@ -235,6 +259,29 @@ impl WriteTransport for FakeWrite {
                 });
                 state.pulls.push(pull.clone());
                 reply(201, pull)
+            }
+            ("GET", _) if reviews_of(tail).is_some() => {
+                let n = reviews_of(tail).unwrap_or(0);
+                let rows = state
+                    .reviews
+                    .iter()
+                    .filter(|r| r["pull"] == n)
+                    .cloned()
+                    .collect();
+                reply(200, paged(rows))
+            }
+            ("POST", _) if reviews_of(tail).is_some() => {
+                let n = reviews_of(tail).unwrap_or(0);
+                let body = body.cloned().unwrap_or_default();
+                state.next += 1;
+                let id = state.next;
+                let review = json!({
+                    "id": id, "pull": n, "commit_id": body["commit_id"], "event": body["event"],
+                    "body": body["body"], "comments": body["comments"], "user": {"login": APP},
+                    "html_url": format!("https://github.com/{}/pull/{n}#pullrequestreview-{id}", self.repo),
+                });
+                state.reviews.push(review.clone());
+                reply(200, review)
             }
             ("GET", _) if number(tail, "/pulls/").is_some() => {
                 let n = number(tail, "/pulls/").unwrap_or(0);

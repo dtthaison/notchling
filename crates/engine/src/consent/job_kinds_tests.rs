@@ -274,6 +274,7 @@ fn bot_change_titles_follow_the_action() {
         ("notes", "asks your bot to keep a note from outside text"),
         ("media_remove", "asks to delete an item your bot keeps"),
         ("media_pin", "asks to pin or unpin an item your bot keeps"),
+        ("machine_pin", "asks to run your bot on another machine"),
         ("install", "asks to set up a bot"),
     ] {
         let row = row_of(BOT_CHANGE, AnswerOn::Mac, json!({"action": action}));

@@ -180,6 +180,7 @@ pub fn reviewer_case(input: &Value, brain: &Brain<'_>) -> Value {
                 body: text_of(input, "body").unwrap_or("").into(),
                 diff: diff.into(),
                 truncated,
+                rules: None,
             },
             &CancelToken::new(),
         ),

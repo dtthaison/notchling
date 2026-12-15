@@ -1,9 +1,11 @@
-use super::{Error, Untrusted};
+use super::{Backoff, Error, Untrusted};
 use serde::Deserialize;
 use serde_json::Value;
 
 pub const ISSUE_STATUS: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){id state status{name category{key}}}}}";
 pub const PLANNING_STATUSES: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){id state status{name category{key}}} planningStatuses(first:20){nodes{id name category{key}}}}}";
+
+pub const PULL_CLOSING: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){closingIssuesReferences(first:20){nodes{number repository{nameWithOwner}}}}}}";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Comment {
@@ -61,21 +63,26 @@ pub struct PlanningStatus {
 
 impl PlanningStatus {
     pub fn matches(&self, target: &str) -> bool {
-        let expected = match target {
-            "Duplicate" => "duplicate",
-            "Not planned" => "not_planned",
-            "Todo" => "planned",
+        let expected: &[&str] = match target {
+            "Duplicate" => &["duplicate"],
+            "Not planned" => &["not_planned"],
+            "Todo" => &["planned"],
+            "In progress" | "In review" => &["in_progress", "started"],
             _ => return false,
         };
-        self.name.eq_ignore_ascii_case(target) && self.category == expected
+        self.name.eq_ignore_ascii_case(target) && expected.contains(&self.category.as_str())
     }
 }
 
 pub(super) fn status(body: &str) -> Result<IssueStatus, Error> {
     let bad = Error::Unreadable("issue status");
     let json: Value = serde_json::from_str(body).map_err(|_| bad.clone())?;
-    if json["errors"].as_array().is_some_and(|v| !v.is_empty()) {
-        return Err(bad);
+    if let Some(errors) = json["errors"].as_array().filter(|v| !v.is_empty()) {
+        return Err(if errors.iter().any(|e| e["type"] == "RATE_LIMITED") {
+            Error::RateLimited(Backoff::NONE)
+        } else {
+            bad
+        });
     }
     let repo = &json["data"]["repository"];
     let issue = &repo["issue"];
@@ -101,4 +108,28 @@ pub(super) fn status(body: &str) -> Result<IssueStatus, Error> {
             .map(String::from),
         statuses,
     })
+}
+
+pub(super) fn closing(body: &str, repo: &str) -> Result<Vec<u64>, Error> {
+    let bad = Error::Unreadable("closing references");
+    let json: Value = serde_json::from_str(body).map_err(|_| bad.clone())?;
+    if let Some(errors) = json["errors"].as_array().filter(|v| !v.is_empty()) {
+        return Err(if errors.iter().any(|e| e["type"] == "RATE_LIMITED") {
+            Error::RateLimited(Backoff::NONE)
+        } else {
+            bad
+        });
+    }
+    let nodes = json["data"]["repository"]["pullRequest"]["closingIssuesReferences"]["nodes"]
+        .as_array()
+        .ok_or(bad)?;
+    Ok(nodes
+        .iter()
+        .filter(|n| {
+            n["repository"]["nameWithOwner"]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(repo))
+        })
+        .filter_map(|n| n["number"].as_u64().filter(|n| *n > 0))
+        .collect())
 }

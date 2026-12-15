@@ -283,6 +283,12 @@ pub mod ops {
     pub const BOTS_VERIFY_SETTINGS_GET: &str = "bots.verify.settings.get";
     pub const BOTS_VERIFY_SETTINGS_REQUEST: &str = "bots.verify.settings.request";
     pub const BOTS_VERIFY_SETTINGS_APPLY: &str = "bots.verify.settings.apply";
+    pub const BOTS_REVIEW_RUN: &str = "bots.review.run";
+    pub const BOTS_REVIEW_SETTINGS_GET: &str = "bots.review.settings.get";
+    pub const BOTS_REVIEW_SETTINGS_REQUEST: &str = "bots.review.settings.request";
+    pub const BOTS_REVIEW_SETTINGS_APPLY: &str = "bots.review.settings.apply";
+    pub const BOTS_WORK_STATUS_SET: &str = "bots.work_status.set";
+    pub const BOTS_WORK_STATUS_APPLY: &str = "bots.work_status.apply";
     pub const BOTS_POSTS: &str = "bots.posts";
     pub const BOTS_ISSUE_STATUS_GET: &str = "bots.issue_status.get";
     pub const BOTS_VERDICT_SEND_REQUEST: &str = "bots.verdict.send.request";
@@ -296,6 +302,7 @@ pub mod ops {
     pub const GITHUB_APP_FORGET: &str = "github.app.forget";
     pub const GITHUB_APP_REQUEST: &str = "github.app.request";
     pub const GITHUB_APP_FLOW: &str = "github.app.flow";
+    pub const GITHUB_POLL_NOW: &str = "github.poll.now";
     pub const BOTS_PROPOSE: &str = "bots.propose";
     pub const BOTS_INSTALL: &str = "bots.install";
     pub const BOTS_TRIGGER_ADD: &str = "bots.trigger.add";
@@ -357,6 +364,8 @@ pub mod ops {
     pub const BOTS_MEDIA_READ: &str = "bots.media.read";
     pub const BOTS_MEDIA_THUMB: &str = "bots.media.thumb";
     pub const BOTS_MEDIA_PIN: &str = "bots.media.pin";
+    pub const BOTS_PIN: &str = "bots.pin";
+    pub const BOTS_WHERE: &str = "bots.where";
     pub const BOTS_MEDIA_PUT: &str = "bots.media.put";
     pub const BOTS_MEDIA_REMOVE: &str = "bots.media.remove";
     pub const BOTS_GENERATORS: &str = "bots.generators";

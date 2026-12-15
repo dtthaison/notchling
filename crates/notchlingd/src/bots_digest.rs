@@ -2,6 +2,7 @@ use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::inbox_ops::InboxOps;
 use notchling_engine::bots::review_state::ReviewRow;
 use notchling_engine::bots::templates::DIGEST_RECIPE;
+use notchling_engine::bots::BotStore;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
 use std::sync::Arc;
@@ -10,6 +11,7 @@ pub const DIGEST_PREFIX: &str = "bot-digest:";
 pub const DAY_MS: i64 = 86_400_000;
 pub const KEEP_MS: i64 = 3 * DAY_MS;
 pub const TOOL: &str = "none";
+const GITHUB: &str = "https://github.com/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Summary {
@@ -45,6 +47,30 @@ pub struct Digest {
     pub project: String,
     pub summary: Summary,
     pub at_ms: i64,
+    pub posted: u32,
+    pub review_url: Option<String>,
+}
+
+pub fn posted_of(store: &BotStore, rows: &[ReviewRow]) -> (u32, Option<String>) {
+    let mut posted = 0;
+    let mut latest: Option<(i64, String)> = None;
+    for row in rows {
+        let Ok(Some(post)) = store.review_post(&row.project, &row.repo, row.pull, &row.head_sha)
+        else {
+            continue;
+        };
+        if !post.posted() {
+            continue;
+        }
+        posted += 1;
+        let Some(url) = post.review_url.filter(|u| u.starts_with(GITHUB)) else {
+            continue;
+        };
+        if latest.as_ref().is_none_or(|(at, _)| row.created_ms >= *at) {
+            latest = Some((row.created_ms, url));
+        }
+    }
+    (posted, latest.map(|(_, url)| url))
 }
 
 pub trait DigestSink: Send + Sync {
@@ -85,11 +111,14 @@ impl Recipe for ReviewDigest {
         let summary = Summary::of(&rows);
         let now = ctx.clock.now_ms();
         if summary.worth_a_notice() {
+            let (posted, review_url) = posted_of(&ctx.store, &rows);
             let digest = Digest {
                 id: digest_id(project, now),
                 project: project.clone(),
                 summary,
                 at_ms: now,
+                posted,
+                review_url,
             };
             if !self.sink.post(&digest) {
                 return RecipeOutcome::Failed;
@@ -106,17 +135,30 @@ impl Recipe for ReviewDigest {
 
 pub fn digest_item(digest: &Digest) -> Item {
     let s = &digest.summary;
+    let mut detail = t::bots::review_digest_detail(
+        &s.findings.to_string(),
+        &s.high.to_string(),
+        &s.medium.to_string(),
+        &s.low.to_string(),
+        &s.too_large.to_string(),
+    );
+    if digest.posted > 0 {
+        detail.push(' ');
+        detail.push_str(&if digest.review_url.is_some() {
+            t::bots::review_digest_posted_open(i64::from(digest.posted))
+        } else {
+            t::bots::review_digest_posted(i64::from(digest.posted))
+        });
+    }
     Item {
         id: digest.id.clone(),
         kind: Kind::Notice,
         title: t::bots::review_digest_title(s.reviewed),
-        detail: t::bots::review_digest_detail(
-            &s.findings.to_string(),
-            &s.high.to_string(),
-            &s.medium.to_string(),
-            &s.low.to_string(),
-            &s.too_large.to_string(),
-        ),
+        detail,
+        open: digest
+            .review_url
+            .as_ref()
+            .map(|url| serde_json::json!({"url": url})),
         source: Source {
             node: None,
             session: None,

@@ -163,12 +163,48 @@ impl GithubWatch {
         self.verifier.restore_asks();
         let mut tick = Tick::default();
         for target in self.verifier.targets() {
-            self.tick_repo(&target, now_ms, &mut tick);
+            self.tick_repo(&target, now_ms, &mut tick, false);
         }
         tick
     }
 
-    fn tick_repo(&self, target: &Target, now_ms: i64, tick: &mut Tick) {
+    pub fn poll_now(&self, project: Option<&str>, now_ms: i64) -> Tick {
+        self.verifier.restore_asks();
+        let mut tick = Tick::default();
+        for target in self.verifier.targets() {
+            if project.is_none_or(|p| p == target.project) {
+                self.tick_repo(&target, now_ms, &mut tick, true);
+            }
+        }
+        tick
+    }
+
+    pub fn sign_in_again(&self, organization: &str) -> usize {
+        self.verifier
+            .targets()
+            .iter()
+            .filter(|target| {
+                crate::bots_verify_repro::remote::project_organization(&self.store, &target.project)
+                    == organization
+            })
+            .filter(|target| {
+                let repo = target.repo.full();
+                let Ok(Some(previous)) = self.store.watch_state(&repo) else {
+                    return false;
+                };
+                let mut watch = RepoWatch::from_json(&previous);
+                if !watch.signed_out {
+                    return false;
+                }
+                watch.sign_in_again();
+                self.store
+                    .save_watch(&repo, Some(&previous), &watch.to_json(), None)
+                    .unwrap_or(false)
+            })
+            .count()
+    }
+
+    fn tick_repo(&self, target: &Target, now_ms: i64, tick: &mut Tick, force: bool) {
         let repo = target.repo.full();
         let Ok(previous) = self.store.watch_state(&repo) else {
             return;
@@ -177,7 +213,7 @@ impl GithubWatch {
             .as_deref()
             .map(RepoWatch::from_json)
             .unwrap_or_default();
-        if !watch.due(now_ms) {
+        if !force && !watch.due(now_ms) {
             return;
         }
         self.settle(target, &mut watch);

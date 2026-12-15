@@ -584,6 +584,32 @@ fn an_unconfirmed_cancel_holds_the_workers_place_until_the_job_deadline() {
 }
 
 #[test]
+fn a_held_place_is_freed_once_the_node_says_the_job_stopped() {
+    let r = rig("unconfirmed-freed", &[("w1", true)], &["w1"]);
+    r.fleet
+        .script
+        .lock()
+        .unwrap()
+        .insert("chk-1".into(), VecDeque::from(["running", "lost"]));
+    *r.fleet.stop_ignored.lock().unwrap() = true;
+    let cancel = crate::bots_recipe::CancelToken::new();
+    cancel.cancel();
+    r.checks
+        .check_until(request(vec![CheckKind::Full]), &cancel)
+        .unwrap_err();
+    assert_eq!(r.checks.free_stopped_holds(), 0);
+    assert_eq!(r.store.busy_checks("w1", 1_000).unwrap(), 1);
+    r.fleet
+        .script
+        .lock()
+        .unwrap()
+        .insert("chk-1".into(), VecDeque::from(["stopped"]));
+    assert_eq!(r.checks.free_stopped_holds(), 1);
+    assert_eq!(r.store.busy_checks("w1", 1_000).unwrap(), 0);
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
 fn a_node_that_stops_answering_is_lost() {
     let r = rig("silent", &[("w1", true)], &["w1"]);
     *r.fleet.status_fails.lock().unwrap() = true;

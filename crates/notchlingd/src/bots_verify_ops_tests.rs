@@ -315,3 +315,29 @@ fn verify_settings_reads_the_defaults_then_what_was_saved() {
         .expect_err("no project");
     assert_eq!(reason(missing), "no_project");
 }
+
+#[test]
+fn poll_now_reads_github_for_the_project_and_needs_a_running_poll() {
+    let r = rig("verify-op-poll");
+    let g = group(&r);
+    let poll = |g: &VerifyOps, args: Value| g.call(&agent_caller(), ops::GITHUB_POLL_NOW, &args);
+    assert_eq!(reason(poll(&g, json!({})).unwrap_err()), "no_poll");
+    g.bind_watch(GithubWatch::new(
+        r.ops.store.clone(),
+        r.github.clone(),
+        r.verifier.clone(),
+        Arc::new(crate::github_watch::NoNotices),
+    ));
+    assert_eq!(
+        reason(poll(&g, json!({"project": "ghost"})).unwrap_err()),
+        "no_project"
+    );
+    r.github
+        .transport()
+        .ok("repos/octo/hello/issues?state=open", "[]", Some("\"e1\""));
+    let got = poll(&g, json!({"project": PROJECT})).unwrap();
+    assert_eq!(got["projects"], json!([PROJECT]));
+    assert_eq!(got["asked"], 1);
+    assert_eq!(got["started"], json!([]));
+    assert_eq!(g.spec(ops::GITHUB_POLL_NOW), Some(OpSpec::AGENT_ACTS));
+}
