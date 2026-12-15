@@ -6,6 +6,7 @@ use std::time::Duration;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ControlError {
     Untrusted(String),
+    DaemonAuth(String),
     TrustFailed,
     Failed(String),
     Kept(Kept),
@@ -14,9 +15,9 @@ pub enum ControlError {
 impl std::fmt::Display for ControlError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ControlError::Untrusted(message) | ControlError::Failed(message) => {
-                f.write_str(message)
-            }
+            ControlError::Untrusted(message)
+            | ControlError::DaemonAuth(message)
+            | ControlError::Failed(message) => f.write_str(message),
             ControlError::Kept(kept) => write!(f, "Claude Code kept {}. {}", kept.job, kept.why),
             ControlError::TrustFailed => f.write_str(
                 "Couldn't trust the folder. Run claude there once and accept its prompt.",
@@ -35,6 +36,10 @@ pub struct Report {
 
 pub fn is_untrusted(message: &str) -> bool {
     message.contains("not trusted")
+}
+
+pub fn is_daemon_auth(message: &str) -> bool {
+    message.contains("EAUTH")
 }
 
 pub fn job_id_in_launch_output(text: &str) -> Option<String> {
@@ -110,10 +115,12 @@ fn run_step(run: &RunStep, launcher: &dyn Launcher) -> Result<Option<String>, Co
             "claude {program} exited with code {}.",
             out.code
         ))),
+        Expect::ExitZero if is_daemon_auth(text) => Err(ControlError::DaemonAuth(text.to_string())),
         Expect::ExitZero => Err(ControlError::Failed(text.to_string())),
         Expect::JobId => match job_id_in_launch_output(&combined) {
             Some(id) => Ok(Some(id)),
             None if is_untrusted(&combined) => Err(ControlError::Untrusted(text.to_string())),
+            None if is_daemon_auth(&combined) => Err(ControlError::DaemonAuth(text.to_string())),
             None if text.is_empty() => Err(ControlError::Failed(format!(
                 "claude --bg exited with code {}.",
                 out.code

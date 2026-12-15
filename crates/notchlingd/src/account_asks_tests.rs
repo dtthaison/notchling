@@ -71,6 +71,12 @@ fn table(r: &Rig) -> Vec<(&'static str, Value, &'static str, Value)> {
             json!({"name": "cat"}),
         ),
         (
+            "lane_restart_service",
+            json!({"lane": r.lane("cat")}),
+            ops::LANES_RESTART_SERVICE,
+            json!({"name": "cat"}),
+        ),
+        (
             "lane_switch",
             json!({"lane": r.lane("cat"), "account": r.acct(A2)}),
             ops::LANES_SWITCH,
@@ -162,6 +168,7 @@ fn another_organizations_account_is_refused_with_never_before_a_card_for_every_a
         ("move", json!({"session": "agent-3", "to": r.lane("cat")})),
         ("move", json!({"session": "agent-1", "to": r.lane("zed")})),
         ("lane_remove", json!({"lane": r.lane("zed")})),
+        ("lane_restart_service", json!({"lane": r.lane("zed")})),
     ];
     for (action, args) in u1 {
         let refused = r.ask(action, args.clone()).unwrap_err();

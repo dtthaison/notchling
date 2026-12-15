@@ -133,6 +133,13 @@ fn section_title(section: Section, a: Appearance) -> Div {
         .child(label(section.title(), TypeRole::Section, Ink::TextFaint, a))
 }
 
+fn service_lost_lane(failure: &crate::actions::SendFailure) -> Option<String> {
+    let data = failure.data.as_ref()?;
+    (data["reason"] == "daemon_auth")
+        .then(|| data["lane"].as_str().map(str::to_owned))
+        .flatten()
+}
+
 pub struct NewSessionView {
     pub model: NewSession,
     pub path: Entity<TextEditor>,
@@ -226,11 +233,17 @@ impl NewSessionView {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { actions.send(&request) })
+                .spawn(async move { actions.send_full(&request) })
                 .await;
             let reply = result.as_ref().ok().cloned();
-            let result = result.map(|_| ());
+            let lost = result.as_ref().err().and_then(service_lost_lane);
+            let result = result.map(|_| ()).map_err(|failure| failure.message);
             this.update(cx, |view, cx| {
+                if let (Some(lane), false) = (lost, worker || agent) {
+                    view.model.service_lost(lane);
+                    cx.notify();
+                    return;
+                }
                 if let (Some((folder, config_dir)), Some(reply)) = (claude, &reply) {
                     if let Some(job) = reply["jobId"].as_str() {
                         cx.emit(StartedJob {
@@ -302,6 +315,13 @@ impl NewSessionView {
             return;
         }
         if !self.model.start_control(self.acts.acting()).enabled {
+            return;
+        }
+        if self.model.restart_pending() {
+            if let Some(request) = self.model.restart_step() {
+                self.send(request, |m, r| m.restarted(r), cx);
+            }
+            cx.notify();
             return;
         }
         let confirm = self.model.confirming();
@@ -573,8 +593,11 @@ impl NewSessionView {
 
     fn footer(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
         let control = self.model.start_control(self.acts.acting());
-        let failed = matches!(self.model.stage, Stage::Failed(_) | Stage::Untrusted)
-            || self.model.on_worker() && self.model.node_row().is_some_and(|r| r.reason.is_some());
+        let failed = matches!(
+            self.model.stage,
+            Stage::Failed(_) | Stage::Untrusted | Stage::ServiceLost(_)
+        ) || self.model.on_worker()
+            && self.model.node_row().is_some_and(|r| r.reason.is_some());
         let line = label(
             &self.model.footer(),
             TypeRole::Meta,
@@ -586,6 +609,9 @@ impl NewSessionView {
         .line_clamp(2);
         let title = match &self.model.stage {
             Stage::Confirm { button, .. } => button.clone(),
+            Stage::ServiceLost(_) | Stage::ConfirmRestart(_) => {
+                t::chat::lane_service_restart().to_owned()
+            }
             Stage::Sent(_) => t::cluster::sent_done().to_owned(),
             _ => t::chat::sheet_start().to_owned(),
         };

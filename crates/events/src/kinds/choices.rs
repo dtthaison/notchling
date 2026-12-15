@@ -218,6 +218,7 @@ log_choice! {
         LaneCreate = "lane_create",
         LaneRemove = "lane_remove",
         LaneSwitch = "lane_switch",
+        LaneRestartService = "lane_restart_service",
         SessionMove = "session_move",
         MachineAdd = "machine_add",
         MachineFix = "machine_fix",

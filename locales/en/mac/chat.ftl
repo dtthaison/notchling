@@ -125,6 +125,14 @@ chat-remove-notchling-note = { -brand-notchling } moves this session to the Tras
 chat-remove-kept = { -brand-claude-code } kept this session. Its worktree is still at { $worktree }. { $why }
 # The same line when { -brand-claude-code } names no worktree; $why is its reason, in its words.
 chat-remove-kept-no-worktree = { -brand-claude-code } kept this session. { $why }
+# The error line when a lane's { -brand-claude-code } background service can't start sessions because it lost its control key.
+chat-lane-service-lost = This lane's { -brand-claude-code } background service lost its key. Restart it to start sessions here.
+# The note before a lane's background service is restarted; the lane's running sessions end.
+chat-lane-service-restart-note = Restarting the lane service ends the sessions running in this lane.
+# The button that restarts a lane's { -brand-claude-code } background service.
+chat-lane-service-restart = Restart Lane Service
+# The line while a lane's background service restarts.
+chat-lane-service-restarting = Restarting the lane service…
 chat-remove = Remove
 chat-cancel = Cancel
 # Shown in the Chat window's error line; $error is the reason.

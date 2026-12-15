@@ -188,6 +188,7 @@ fn account_title(row: &Consent, who: &str) -> String {
         Some("lane_create") => format!("{who} asks to open a lane"),
         Some("lane_remove") => format!("{who} asks to close a lane"),
         Some("lane_switch") => format!("{who} asks to change the account of a lane"),
+        Some("lane_restart_service") => format!("{who} asks to restart the service of a lane"),
         _ => format!("{who} asks for your yes"),
     }
 }

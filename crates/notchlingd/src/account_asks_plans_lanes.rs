@@ -283,6 +283,45 @@ impl AccountAsks {
         })
     }
 
+    pub(super) fn plan_lane_restart_service(
+        &self,
+        seen: &Seen,
+        id: &str,
+        base: impl Fn(&str) -> Value,
+        mine: &str,
+    ) -> Result<Plan, ApiError> {
+        let lane = self
+            .lane_by(seen, id)
+            .ok_or_else(|| bad_why(NO_LANE, "no_lane"))?;
+        let acct = self
+            .lane_acct(seen, lane)
+            .ok_or_else(|| bad_why(NO_LANE, "no_lane"))?;
+        let mut owned = vec![Owned::Account(Kind::Claude, acct.raw.clone())];
+        owned.extend(self.lane_folders(seen, lane));
+        self.owners(&owned, mine)?;
+        self.gate(true)?;
+        let shown = masked(&acct.email, &acct.id);
+        let mut change = base("claude");
+        change["lane"] = json!(id);
+        change["account"] = json!(acct.id);
+        change["apply"] = json!({"op": ops::LANES_RESTART_SERVICE, "args": {"name": id}});
+        Ok(Plan {
+            target: format!("lane_restart_service:{id}"),
+            change,
+            facts: json!([
+                fact(
+                    "consent-account",
+                    json!({"tool": "claude", "account": shown, "organization": mine})
+                ),
+                fact("consent-lane-service", json!({"account": shown})),
+                fact(
+                    "consent-lane-sessions",
+                    json!({"count": seen.in_lane(lane).count()})
+                ),
+            ]),
+        })
+    }
+
     pub(super) fn plan_lane_switch(
         &self,
         seen: &Seen,

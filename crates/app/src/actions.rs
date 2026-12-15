@@ -98,6 +98,7 @@ pub fn call_timeout(op: &str) -> Duration {
         COST_APPLY_CALL_TIMEOUT
     } else if (op.starts_with("session.") && op != ops::SESSION_SEND)
         || op == ops::FOLDER_TRUST
+        || op == ops::LANES_RESTART_SERVICE
         || op == ops::CLUSTER_FOLLOW
         || op == ops::SHELL_STOP
         || op == api_ops::CLUSTER_MOVE_HOME
@@ -462,6 +463,7 @@ mod tests {
             ops::SESSION_COMMAND,
             ops::SESSION_NEW,
             ops::FOLDER_TRUST,
+            ops::LANES_RESTART_SERVICE,
             ops::SESSION_MOVE,
             ops::SESSION_STOP,
             ops::SESSION_REMOVE,

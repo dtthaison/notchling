@@ -28,7 +28,7 @@ When a tool is at its limit, wait for the reset that `limits` shows, or ask to s
 
 ## Change an account or a lane
 
-Switching and logging in always goes through a card. Every change here, `accounts switch`, `add`, `remove`, `refresh`, `move-all` and `move`, and `lanes create`, `remove` and `switch`, always asks the user on a card that names the tool, the account by a masked email, the organization and the change. No account change is free for an agent, and an account of another organization is never changed.
+Switching and logging in always goes through a card. Every change here, `accounts switch`, `add`, `remove`, `refresh`, `move-all` and `move`, and `lanes create`, `remove`, `switch` and `restart-service`, always asks the user on a card that names the tool, the account by a masked email, the organization and the change. No account change is free for an agent, and an account of another organization is never changed.
 
 1. Check it first. A dry run changes nothing and opens no card.
 2. Send it with `--reason` and `--key`, and `--no-wait` to get exit 6 at once with the request id.
@@ -44,6 +44,7 @@ Switching and logging in always goes through a card. Every change here, `account
 '{binary}' lanes create <account> --dry-run --json
 '{binary}' lanes remove <lane> --dry-run --json
 '{binary}' lanes switch <lane> <account> --dry-run --json
+'{binary}' lanes restart-service <lane> --dry-run --json
 ```
 
 Then the same line with `--reason "<what and why>" --key <key> --no-wait --json` instead of `--dry-run`, and:

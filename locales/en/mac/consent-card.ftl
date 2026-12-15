@@ -283,6 +283,8 @@ consent-card-fact-lane-create = Open a lane for { $account }, so sessions can ru
 consent-card-fact-lane-close = Close the lane of { $account }
 # What the request does: change the account of a lane. $before is the old account, $account the new one (masked emails).
 consent-card-fact-lane-switch = The lane of { $before } signs in as { $account } instead
+# What the request does: restart the { -brand-claude-code } background service of a lane, which ends the lane's running sessions. $account is the lane's account (a masked email).
+consent-card-fact-lane-service = Restart the background service of the lane of { $account }, so it makes a new key
 # What the request touches: sessions running in a lane. $count is how many.
 consent-card-fact-lane-sessions = Sessions running in that lane now: { $count }
 # A role in a cluster.
