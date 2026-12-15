@@ -470,3 +470,54 @@ fn a_busy_status_newer_than_the_job_still_wins() {
     assert_eq!(b.group, AgentGroup::Working);
     assert!(!b.at_prompt);
 }
+
+#[test]
+fn an_idle_job_carries_the_suggested_reply_from_its_state_file() {
+    let tmp = TempDir::new("suggest");
+    tmp.write(
+        "c/jobs/aa11bb22/state.json",
+        r#"{"state":"running","sessionId":"s1","suggestedReply":"  send me the steps  "}"#,
+    );
+    let jobs = read_jobs(&tmp.path("c"));
+    let live = json!({"status": "idle"});
+    let a = agent_from_job(&jobs["aa11bb22"], "aa11bb22", Some(&live), &none);
+    assert_eq!(a.group, AgentGroup::Completed);
+    assert_eq!(a.suggested_reply.as_deref(), Some("send me the steps"));
+}
+
+#[test]
+fn no_suggestion_while_a_turn_runs_or_when_the_job_has_none() {
+    let with = json!({"suggestedReply": "next step"});
+    let busy = json!({"status": "busy"});
+    let a = agent_from_job(
+        &job("working", with.clone()),
+        "ab12cd34",
+        Some(&busy),
+        &none,
+    );
+    assert_eq!(a.suggested_reply, None);
+    let blocked = agent_from_job(&job("blocked", with), "ab12cd34", None, &none);
+    assert_eq!(blocked.suggested_reply, None);
+    let idle = json!({"status": "idle"});
+    let none_set = agent_from_job(&job("running", json!({})), "ab12cd34", Some(&idle), &none);
+    assert_eq!(none_set.suggested_reply, None);
+    let blank = job("running", json!({"suggestedReply": "   "}));
+    let b = agent_from_job(&blank, "ab12cd34", Some(&idle), &none);
+    assert_eq!(b.suggested_reply, None);
+}
+
+#[test]
+fn the_suggestion_reaches_the_sessions_json_as_suggested_reply() {
+    let idle = json!({"status": "idle"});
+    let with = job("running", json!({"suggestedReply": "next step"}));
+    let a = agent_from_job(&with, "ab12cd34", Some(&idle), &none);
+    assert_eq!(
+        serde_json::to_value(&a).unwrap()["suggestedReply"],
+        "next step"
+    );
+    let b = agent_from_job(&job("running", json!({})), "ab12cd34", Some(&idle), &none);
+    assert_eq!(
+        serde_json::to_value(&b).unwrap()["suggestedReply"],
+        Value::Null
+    );
+}

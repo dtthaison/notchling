@@ -613,6 +613,7 @@ class Session {
     this.folderGone,
     this.bot,
     this.gate,
+    this.suggestedReply,
   });
 
   factory Session.fromJson(JsonMap json) => Session(
@@ -637,6 +638,7 @@ class Session {
     folderGone: _maybe(json, 'folderGone', _asBool),
     bot: _maybe(json, 'bot', (Object? v) => SessionBot.fromJson(_asMap(v))),
     gate: _maybe(json, 'gate', (Object? v) => SessionGate.fromJson(_asMap(v))),
+    suggestedReply: _maybe(json, 'suggestedReply', _asString),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -661,6 +663,7 @@ class Session {
     if (folderGone != null) 'folderGone': folderGone,
     if (bot != null) 'bot': bot!.toJson(),
     if (gate != null) 'gate': gate!.toJson(),
+    if (suggestedReply != null) 'suggestedReply': suggestedReply,
   };
 
   final String id;
@@ -700,6 +703,9 @@ class Session {
   final bool? folderGone;
   final SessionBot? bot;
   final SessionGate? gate;
+
+  /// The next prompt Claude Code suggests for an idle background job, as it shows in the job's input box. Sent only while the job is idle and has one. The phone shows it as grey text in an empty reply box and takes it on a tap; it is never sent by itself. Additive: an older Mac sends none, an older phone ignores it.
+  final String? suggestedReply;
 }
 
 /// A picture a chat message refers to. Only this description travels in the chat; the bytes come from chat.image.
