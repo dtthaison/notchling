@@ -146,3 +146,85 @@ fn restart_service_refuses_an_unknown_lane_and_runs_nothing_while_acting_is_off(
     assert!(off.fake.calls().is_empty());
     assert!(off.supervisors.0.lock().unwrap().is_empty());
 }
+
+fn lanes_file(r: &Rig, lanes: Value) {
+    std::fs::write(r._dir.0.join("lanes.json"), lanes.to_string()).unwrap();
+}
+
+fn lane_entry(name: &str, path: &str) -> Value {
+    json!({"name": name, "path": path, "accountID": "acc-w", "email": "w@example.com"})
+}
+
+fn refused(r: &Rig) -> ApiError {
+    let e = call(r, ops::LANES_RESTART_SERVICE, json!({"name": "work"})).unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert!(r.fake.calls().is_empty());
+    assert!(r.supervisors.0.lock().unwrap().is_empty());
+    e
+}
+
+#[test]
+fn a_lane_folder_that_is_the_main_folder_through_a_symlink_is_refused() {
+    let r = rig("symlink-main", true);
+    let main = r._dir.0.join("claude");
+    std::fs::create_dir_all(&main).unwrap();
+    let link = r._dir.0.join("lanes").join("alias");
+    std::os::unix::fs::symlink(&main, &link).unwrap();
+    lanes_file(&r, json!([lane_entry("work", &link.to_string_lossy())]));
+    refused(&r);
+}
+
+#[test]
+fn a_lane_folder_with_dot_dot_that_reaches_the_main_folder_is_refused() {
+    let r = rig("dotdot-main", true);
+    let main = r._dir.0.join("claude");
+    std::fs::create_dir_all(&main).unwrap();
+    let sneaky = r
+        ._dir
+        .0
+        .join("lanes")
+        .join("work")
+        .join("..")
+        .join("..")
+        .join("claude");
+    lanes_file(&r, json!([lane_entry("work", &sneaky.to_string_lossy())]));
+    refused(&r);
+}
+
+#[test]
+fn a_relative_lane_path_is_refused() {
+    let r = rig("relative", true);
+    lanes_file(&r, json!([lane_entry("work", "lanes/work")]));
+    refused(&r);
+}
+
+#[test]
+fn two_lanes_on_one_folder_are_refused() {
+    let r = rig("twice", true);
+    let lane = r.lane.to_string_lossy().into_owned();
+    let alias = r._dir.0.join("alias");
+    std::os::unix::fs::symlink(&r.lane, &alias).unwrap();
+    lanes_file(
+        &r,
+        json!([
+            lane_entry("work", &lane),
+            lane_entry("twin", &alias.to_string_lossy())
+        ]),
+    );
+    let e = refused(&r);
+    assert_eq!(e.data.unwrap()["reason"], "lane_folder_shared");
+}
+
+#[test]
+fn a_symlinked_lane_folder_restarts_through_its_real_path() {
+    let r = rig("symlink-ok", true);
+    let alias = r._dir.0.join("alias");
+    std::os::unix::fs::symlink(&r.lane, &alias).unwrap();
+    lanes_file(&r, json!([lane_entry("work", &alias.to_string_lossy())]));
+    call(&r, ops::LANES_RESTART_SERVICE, json!({"name": "work"})).unwrap();
+    let real = std::fs::canonicalize(&r.lane).unwrap();
+    assert_eq!(
+        r.fake.commands()[0].env.get("CLAUDE_CONFIG_DIR"),
+        Some(&Some(real.to_string_lossy().into_owned()))
+    );
+}

@@ -253,11 +253,26 @@ impl ActingOps {
             .into_iter()
             .find(|lane| lane.name == name)
             .ok_or_else(|| bad("No lane has that name.").with_reason("no_lane"))?;
-        let dir = Path::new(&lane.path);
-        if !dir.is_dir() || dir == self.roots.main_dir {
-            return Err(bad("That lane has no folder.").with_reason("no_lane"));
+        let no_folder = || bad("That lane has no folder.").with_reason("no_lane");
+        let raw = Path::new(&lane.path);
+        if !raw.is_absolute() {
+            return Err(no_folder());
         }
-        restart_service(dir, self.launcher.as_ref(), self.supervisors.as_ref()).map_err(failed)?;
+        let dir = std::fs::canonicalize(raw).map_err(|_| no_folder())?;
+        if !dir.is_dir() {
+            return Err(no_folder());
+        }
+        let is_dir = |path: &Path| std::fs::canonicalize(path).is_ok_and(|c| c == dir);
+        if is_dir(&self.roots.main_dir) || self.roots.main_dir == dir {
+            return Err(no_folder());
+        }
+        let shared = read_lanes(&self.roots.lanes_file)
+            .iter()
+            .any(|other| other.name != lane.name && is_dir(Path::new(&other.path)));
+        if shared {
+            return Err(bad("Another lane uses that folder.").with_reason("lane_folder_shared"));
+        }
+        restart_service(&dir, self.launcher.as_ref(), self.supervisors.as_ref()).map_err(failed)?;
         Ok(json!({"restarted": true, "lane": lane.name}))
     }
 

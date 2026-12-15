@@ -14,8 +14,8 @@ pub mod wake;
 pub use git::{plan_git_status, GitInfo};
 pub use kept::Kept;
 pub use lane_service::{
-    plan_stop_service, read_supervisor, restart_service, NoSupervisors, RealSupervisors, Restarted,
-    Supervisor, Supervisors,
+    end_and_wait, plan_stop_service, read_supervisor, restart_service, NoSupervisors,
+    RealSupervisors, Restarted, Supervisor, Supervisors,
 };
 pub use launcher::{Call, FakeLauncher, LaunchError, LaunchOutput, Launcher, RealLauncher};
 pub use move_all::{plan_move_all_jobs, JobMove, MoveAllPlan, MoveJob};

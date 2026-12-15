@@ -145,3 +145,128 @@ fn the_status_file_names_the_supervisor() {
     std::fs::write(lane.join("daemon.status.json"), "not json").unwrap();
     assert_eq!(read_supervisor(&lane), None);
 }
+
+fn supervisor() -> Supervisor {
+    Supervisor {
+        pid: 4242,
+        started: "Mon Dec 14 20:13:31 2026".into(),
+    }
+}
+
+#[test]
+fn ending_waits_until_the_supervisor_is_gone() {
+    let polls = std::cell::Cell::new(0);
+    let termed = std::cell::Cell::new(0);
+    let paused = std::cell::Cell::new(0);
+    let started = || {
+        polls.set(polls.get() + 1);
+        (polls.get() <= 4).then(|| "Mon  Dec 14 20:13:31 2026".to_string())
+    };
+    let term = || {
+        termed.set(termed.get() + 1);
+        true
+    };
+    let pause = |_| paused.set(paused.get() + 1);
+    assert!(end_and_wait(&supervisor(), &started, &term, &pause, 5_000));
+    assert_eq!(termed.get(), 1);
+    assert!(paused.get() >= 2);
+}
+
+#[test]
+fn a_supervisor_that_ignores_term_is_not_reported_as_ended() {
+    let paused = std::cell::Cell::new(0u64);
+    let started = || Some("Mon Dec 14 20:13:31 2026".to_string());
+    let pause = |ms| paused.set(paused.get() + ms);
+    assert!(!end_and_wait(
+        &supervisor(),
+        &started,
+        &|| true,
+        &pause,
+        1_000
+    ));
+    assert!(paused.get() >= 1_000);
+}
+
+#[test]
+fn a_reused_pid_with_another_start_time_is_gone_and_is_never_signalled() {
+    let termed = std::cell::Cell::new(false);
+    let started = || Some("Tue Dec 15 09:00:00 2026".to_string());
+    let term = || {
+        termed.set(true);
+        true
+    };
+    assert!(!end_and_wait(
+        &supervisor(),
+        &started,
+        &term,
+        &|_| {},
+        1_000
+    ));
+    assert!(!termed.get());
+}
+
+#[test]
+fn a_pid_that_changes_its_start_time_while_ending_counts_as_gone() {
+    let polls = std::cell::Cell::new(0);
+    let started = || {
+        polls.set(polls.get() + 1);
+        Some(if polls.get() <= 2 {
+            "Mon Dec 14 20:13:31 2026".to_string()
+        } else {
+            "Tue Dec 15 09:00:00 2026".to_string()
+        })
+    };
+    assert!(end_and_wait(
+        &supervisor(),
+        &started,
+        &|| true,
+        &|_| {},
+        5_000
+    ));
+}
+
+#[test]
+fn a_failed_signal_or_an_unknown_start_ends_nothing() {
+    let started = || Some("Mon Dec 14 20:13:31 2026".to_string());
+    assert!(!end_and_wait(
+        &supervisor(),
+        &started,
+        &|| false,
+        &|_| {},
+        1_000
+    ));
+    let unknown = Supervisor {
+        pid: 4242,
+        started: String::new(),
+    };
+    assert!(!end_and_wait(&unknown, &started, &|| true, &|_| {}, 1_000));
+}
+
+#[test]
+fn only_the_daemons_control_key_error_is_a_daemon_auth_error() {
+    assert!(is_daemon_auth(EAUTH_TEXT));
+    for other in [
+        "REAUTH required for the MCP server",
+        "PREAUTH failed in /work/REAUTH-fix",
+        "npm ERR! code EAUTH",
+        "EAUTH: the proxy needs a login",
+        "DEAUTH_ERROR control key",
+        "the control key is fine",
+    ] {
+        assert!(!is_daemon_auth(other), "{other}");
+    }
+}
+
+#[test]
+fn an_unrelated_eauth_keeps_its_own_text() {
+    let launcher = FakeLauncher::new();
+    launcher.push_output(Ok(LaunchOutput::failed(
+        1,
+        "REAUTH needed for /work/REAUTH-fix",
+    )));
+    let error = execute(&start_plan("/lanes/work"), &launcher, &|_| {}).unwrap_err();
+    assert_eq!(
+        error,
+        ControlError::Failed("REAUTH needed for /work/REAUTH-fix".into())
+    );
+}

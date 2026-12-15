@@ -39,7 +39,17 @@ pub fn is_untrusted(message: &str) -> bool {
 }
 
 pub fn is_daemon_auth(message: &str) -> bool {
-    message.contains("EAUTH")
+    let lower = message.to_ascii_lowercase();
+    lower.contains("control key") && has_word(message, "EAUTH")
+}
+
+fn has_word(text: &str, word: &str) -> bool {
+    let word_char = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    text.match_indices(word).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + word.len()..].chars().next();
+        !before.is_some_and(word_char) && !after.is_some_and(word_char)
+    })
 }
 
 pub fn job_id_in_launch_output(text: &str) -> Option<String> {
