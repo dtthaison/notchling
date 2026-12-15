@@ -100,6 +100,12 @@ pub fn suggestion(text: &str, shown: bool) -> Option<&str> {
     (shown && !text.is_empty()).then_some(text)
 }
 
+pub const SUGGESTION_CUT: usize = 200;
+
+pub fn suggestion_line(text: &str) -> String {
+    notchling_kit::text_edit::one_line(text, SUGGESTION_CUT)
+}
+
 pub fn can_resume_session(session: &Session) -> bool {
     session.tool == Tool::Claude
         && session.agent.can_resume()
@@ -195,6 +201,15 @@ mod tests {
         assert_eq!(suggestion(" next step ", true), Some("next step"));
         assert_eq!(suggestion("next step", false), None);
         assert_eq!(suggestion("  ", true), None);
+    }
+
+    #[test]
+    fn a_suggestion_is_one_line_however_long() {
+        assert_eq!(suggestion_line("one\ntwo"), "one two");
+        let long = "word ".repeat(100);
+        let cut = suggestion_line(&long);
+        assert!(cut.chars().count() <= SUGGESTION_CUT);
+        assert!(cut.ends_with('…') && !cut.contains('\n'));
     }
 
     #[test]

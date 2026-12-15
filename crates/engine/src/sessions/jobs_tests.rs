@@ -521,3 +521,18 @@ fn the_suggestion_reaches_the_sessions_json_as_suggested_reply() {
         Value::Null
     );
 }
+
+#[test]
+fn an_ended_job_never_carries_a_suggestion() {
+    let with = json!({"suggestedReply": "next step"});
+    for state in ["done", "failed", "stopped", "error", "exited"] {
+        let a = agent_from_job(&job(state, with.clone()), "ab12cd34", None, &none);
+        assert_eq!(a.suggested_reply, None, "{state}");
+        let idle = json!({"status": "idle"});
+        let b = agent_from_job(&job(state, with.clone()), "ab12cd34", Some(&idle), &none);
+        assert_eq!(b.suggested_reply, None, "{state} with a stale idle status");
+    }
+    let idle = json!({"status": "idle"});
+    let ok = agent_from_job(&job("running", with), "ab12cd34", Some(&idle), &none);
+    assert_eq!(ok.suggested_reply.as_deref(), Some("next step"));
+}
