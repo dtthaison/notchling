@@ -83,6 +83,22 @@ pub struct Clock {
     pub running: bool,
 }
 
+pub fn prompt_of(r: &Routine) -> String {
+    match &r.prompt {
+        Some(p) if !p.trim().is_empty() => p.clone(),
+        _ => r
+            .skills
+            .iter()
+            .map(|s| format!("/{s}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
+pub fn checked(r: &Routine) -> bool {
+    r.skills.iter().any(|s| super::check_kit::checked_skill(s))
+}
+
 pub fn decide(r: &Routine, clock: Clock, now: i64) -> RoutineDecision {
     let t = r.trigger("bot", clock.on, clock.since);
     let (fire_at, missed, busy) = match trigger::due(&t, clock.last_fired, now, clock.running) {

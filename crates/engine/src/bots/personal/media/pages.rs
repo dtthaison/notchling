@@ -342,4 +342,20 @@ impl Pages {
         }
         Ok(row)
     }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn mark_published(&mut self, id: &str, link: &str) -> Result<PageRow, PageError> {
+        let row = self
+            .rows
+            .iter_mut()
+            .find(|r| r.id == id)
+            .ok_or(PageError::NotFound)?;
+        row.published = Some(link.to_string());
+        let row = row.clone();
+        self.save()?;
+        Ok(row)
+    }
 }

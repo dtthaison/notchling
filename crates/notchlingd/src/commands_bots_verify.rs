@@ -1,4 +1,4 @@
-use crate::commands::{acts, read, row, waits, with_switch, Row, ACT_EXITS, READ_EXITS};
+use crate::commands::{acts, app, read, row, waits, with_switch, Row, ACT_EXITS, READ_EXITS};
 
 pub const ROWS: &[Row] = &[
     row(
@@ -64,4 +64,24 @@ pub const ROWS: &[Row] = &[
         ACT_EXITS,
         "notchling",
     )),
+    row(
+        "bot eval",
+        "notchling bot eval [<bot>] [--skill <skill>] [--live] [--json] [--socket <path>]",
+        "replay the built-in bot skills over recorded replies and report each case as passed or failed; live runs (--live) aren't available yet",
+        &[read("bots.eval.run")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
+        "bot page publish",
+        "notchling bot page publish <bot> <page> [--to <folder>] [--org <organization>] [--json] [--socket <path>]",
+        "ask to publish a local page to a folder on this Mac: a card shows its preview, where it goes and who can see it; the folder is kept for the next time",
+        &[with_switch(acts("bots.page.publish.request"), "bots"), app("bots.page.publish")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
 ];
