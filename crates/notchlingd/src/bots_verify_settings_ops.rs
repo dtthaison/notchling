@@ -98,6 +98,14 @@ pub(super) fn settings_json(project: &str, repo: &str, s: &VerifySettings) -> Va
 }
 
 impl VerifyOps {
+    fn refresh_cards(&self, project: &str, before: &VerifySettings, after: &VerifySettings) {
+        if before.auto_queue != after.auto_queue {
+            if let Some(poster) = self.poster.get() {
+                poster.refresh_cards(project);
+            }
+        }
+    }
+
     fn machine_ok(&self, project: &str, settings: &VerifySettings) -> Result<(), ApiError> {
         let machine = settings.reproduce_on.as_str();
         if machine.is_empty() || machine == MAC {
@@ -142,6 +150,7 @@ impl VerifyOps {
             store
                 .put_verify_settings(&target.project, &after)
                 .map_err(store_error)?;
+            self.refresh_cards(&target.project, &before, &after);
             let mut shown = settings_json(&target.project, &repo, &after);
             shown["applied"] = json!(true);
             return Ok(shown);
@@ -199,9 +208,13 @@ impl VerifyOps {
             }
         }
         self.machine_ok(&target.project, &settings)?;
+        let before = store
+            .verify_settings(&target.project)
+            .map_err(store_error)?;
         store
             .put_verify_settings(&target.project, &settings)
             .map_err(store_error)?;
+        self.refresh_cards(&target.project, &before, &settings);
         let mut shown = settings_json(&target.project, &target.repo.full(), &settings);
         shown["applied"] = json!(true);
         Ok(shown)

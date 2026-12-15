@@ -90,6 +90,8 @@ bots-verify-limit = The Verifier reached a limit for { $repo }
 bots-verify-limit-comments = No more comments today.
 bots-verify-limit-status = No more Status changes today.
 bots-verify-limit-cards = Answer a pending card to make room for another.
+# Auto-queue added its daily number of queue labels; the issue waits for a person.
+bots-verify-limit-labels = No more queue labels today. The issue waits for you to queue it.
 bots-verify-limit-rechecks = This issue has reached its recheck limit.
 bots-verify-limit-reproductions = No more reproduction attempts today.
 bots-verify-paused = The Verifier paused after three failed posts for { $repo }.

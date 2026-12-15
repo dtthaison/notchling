@@ -16,6 +16,8 @@ const OUTPUT_CAP: usize = 60_000;
 const STOP_MAX: usize = 200;
 const FINISHED: [&str; 2] = ["done", "closed"];
 const NO_BOTS: &str = "This Mac has no bots.";
+const NO_POSTER: &str = "Posting is not set up on this Mac.";
+const EDIT_USAGE: &str = "bots.verdictEdit takes {\"itemId\": text, \"text\": text}";
 const PR_HOST: &str = "https://github.com/";
 const WEEK_ROWS: [&str; 3] = ["building", "review", "parked"];
 
@@ -23,6 +25,7 @@ pub struct WorkBridge {
     bots: OnceLock<Arc<BotsOps>>,
     outputs: OnceLock<Arc<OutputsOps>>,
     personal: OnceLock<Arc<crate::bots_personal_ops::PersonalOps>>,
+    poster: OnceLock<Arc<crate::bots_verify::post::Poster>>,
 }
 
 fn fail(e: ApiError) -> BridgeFailure {
@@ -94,6 +97,7 @@ impl WorkBridge {
             bots: OnceLock::new(),
             outputs: OnceLock::new(),
             personal: OnceLock::new(),
+            poster: OnceLock::new(),
         })
     }
 
@@ -109,11 +113,35 @@ impl WorkBridge {
         let _ = self.personal.set(personal);
     }
 
+    pub fn bind_poster(&self, poster: Arc<crate::bots_verify::post::Poster>) {
+        let _ = self.poster.set(poster);
+    }
+
+    fn verdict_edit(&self, args: &Value) -> Result<Value, BridgeFailure> {
+        let poster = self
+            .poster
+            .get()
+            .ok_or_else(|| BridgeFailure::invalid(NO_POSTER))?;
+        let item = text(args, "itemId").ok_or_else(|| BridgeFailure::invalid(EDIT_USAGE))?;
+        let words = args
+            .get("text")
+            .and_then(Value::as_str)
+            .filter(|t| !t.trim().is_empty())
+            .ok_or_else(|| BridgeFailure::invalid(EDIT_USAGE))?;
+        poster
+            .edit_item(item, words)
+            .map_err(|why| fail(crate::bots_verify_ops::posts::post_refusal(why)))?;
+        Ok(json!({"ok": true}))
+    }
+
     pub fn bot_badges(&self) -> Vec<(std::path::PathBuf, Value)> {
         self.personal.get().map(|p| p.badges()).unwrap_or_default()
     }
 
     pub fn call(&self, op: &str, args: Value) -> Result<Value, BridgeFailure> {
+        if op == "bots.verdictEdit" {
+            return self.verdict_edit(&args);
+        }
         if op.starts_with("bots.") || op.starts_with("media.") {
             return crate::bridge_bots::call(self.personal.get().map(|p| p.as_ref()), op, &args);
         }

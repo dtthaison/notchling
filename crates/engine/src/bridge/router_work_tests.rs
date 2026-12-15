@@ -213,3 +213,73 @@ fn a_message_naming_bot_media_gets_its_media_refs_and_keeps_its_text() {
     assert!(answer["messages"][1].get("media").is_none());
     assert_eq!(calls(&rig).len(), 1);
 }
+
+#[test]
+fn verdict_edit_needs_a_login_passes_item_and_text_and_audits_without_text() {
+    let rig = Rig::new();
+    answered(&rig, "bots.verdictEdit", json!({"ok": true}));
+    let (stranger, stranger_io) = rig.connect("192.168.1.99");
+    let refused = ask(
+        &rig,
+        &stranger,
+        &stranger_io,
+        json!({"id": 1, "op": "bots.verdictEdit", "itemId": "verify-post:o/r#5:1", "text": "x"}),
+    );
+    assert!(!is_ok(&refused), "{refused}");
+    assert!(calls(&rig).is_empty());
+    let (connection, io, _) = rig.login("phone");
+    let empty = ask(
+        &rig,
+        &connection,
+        &io,
+        json!({"id": 2, "op": "bots.verdictEdit", "itemId": "verify-post:o/r#5:1", "text": "  "}),
+    );
+    assert_eq!(error_code(&empty), Some("invalid"), "{empty}");
+    let good = ask(
+        &rig,
+        &connection,
+        &io,
+        json!({"id": 3, "op": "bots.verdictEdit", "itemId": "verify-post:o/r#5:1", "text": "secret words", "extra": 1}),
+    );
+    assert!(is_ok(&good), "{good}");
+    assert_eq!(data(&good)["ok"], json!(true));
+    assert_eq!(
+        calls(&rig),
+        vec![(
+            "bots.verdictEdit".to_string(),
+            json!({"itemId": "verify-post:o/r#5:1", "text": "secret words"})
+        )]
+    );
+    let audit = rig.audit.recent();
+    let ops: Vec<&str> = audit.iter().map(|e| e.op.as_str()).collect();
+    assert!(ops.contains(&"bots.verdictEdit"), "{ops:?}");
+    assert!(ops.contains(&"bots.verdictEdit:refused"), "{ops:?}");
+    assert!(audit
+        .iter()
+        .all(|e| !format!("{e:?}").contains("secret words")));
+}
+
+#[test]
+fn verdict_edit_needs_acting() {
+    let rig = Rig::new();
+    answered(&rig, "bots.verdictEdit", json!({"ok": true}));
+    rig.backend.with(|s| s.acting_off = true);
+    let (connection, io, _) = rig.login("phone");
+    let reply = ask(
+        &rig,
+        &connection,
+        &io,
+        json!({"id": 2, "op": "bots.verdictEdit", "itemId": "verify-post:o/r#5:1", "text": "x"}),
+    );
+    assert_eq!(error_code(&reply), Some("invalid"), "{reply}");
+    assert!(calls(&rig).is_empty());
+    rig.backend.with(|s| s.acting_off = false);
+    let reply = ask(
+        &rig,
+        &connection,
+        &io,
+        json!({"id": 3, "op": "bots.verdictEdit", "itemId": "verify-post:o/r#5:1", "text": "x"}),
+    );
+    assert!(is_ok(&reply), "{reply}");
+    assert_eq!(calls(&rig).len(), 1);
+}
