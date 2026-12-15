@@ -124,7 +124,7 @@ pub fn agent_from_job(
         detail,
         since_ms,
         target: AgentTarget::Job(short_id.to_string()),
-        suggested_reply: str_field(job, "suggestedReply").map(String::from),
+        suggested_reply: suggested_reply(job, group),
         transcript_path,
         host: "Background".to_string(),
         headless: false,
@@ -161,6 +161,13 @@ pub(crate) fn stale_busy(job: &Value, live: Option<&Value>) -> bool {
     }
     matches!(str_field(job, "state"), Some("done" | "blocked"))
         && str_field(job, "tempo") != Some("active")
+}
+
+fn suggested_reply(job: &Value, group: AgentGroup) -> Option<String> {
+    str_field(job, "suggestedReply")
+        .map(str::trim)
+        .filter(|text| !text.is_empty() && group == AgentGroup::Completed)
+        .map(String::from)
 }
 
 fn turn_is_over(job: &Value, status: Option<&str>) -> bool {

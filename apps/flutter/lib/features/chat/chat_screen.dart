@@ -262,6 +262,7 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
                         bool? canMessage,
                         String? cwd,
                         bool? folderGone,
+                        String? suggestedReply,
                         String? tool,
                         String? model,
                         String? effort,
@@ -277,6 +278,7 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
                             canMessage: session?.canMessage,
                             cwd: session?.cwd,
                             folderGone: session?.folderGone,
+                            suggestedReply: session?.suggestedReply,
                             tool: session?.tool,
                             model: session?.facts?.model,
                             effort: session?.facts?.effort,
@@ -319,6 +321,9 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
                         onDismissVoice: () =>
                             ref.read(voiceProvider.notifier).dismissProblem(),
                         commands: ref.watch(slashCommandsProvider(id)),
+                        suggestion: view.canMessage == true
+                            ? view.suggestedReply
+                            : null,
                         folder: view.cwd,
                         onSendText:
                             view.canMessage == true &&
