@@ -54,8 +54,8 @@ fn the_claude_page_has_in_use_switch_signed_out_and_lane_rows() {
     let ops = &p.rows[1];
     assert_eq!(ops.subtitle, "Max 5x · night lane");
     assert!(
-        ops.switch.is_none(),
-        "an account live in a lane isn't switched to"
+        ops.switch.is_some(),
+        "an account live in a lane is switched to, and swaps with the main login"
     );
     let RowContent::Limits(groups) = &ops.content else {
         panic!("an account that isn't in use shows its own read");

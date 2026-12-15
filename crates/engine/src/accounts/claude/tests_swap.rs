@@ -1,0 +1,211 @@
+use super::tests_support::*;
+use super::*;
+use crate::lanes::service_for;
+use serde_json::Value;
+
+fn world(tag: &str) -> (World, crate::lanes::Lane, String) {
+    let w = World::new(tag);
+    w.signed_in(1, 1);
+    w.answers_profile(1);
+    w.saved(2, 1, LATER);
+    w.saved(3, 1, LATER);
+    w.tmp.write("home/.claude/settings.json", "{}");
+    w.store.sync().unwrap();
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    let service = service_for(&lane.path).unwrap();
+    (w, lane, service)
+}
+
+fn lane_item(w: &World, service: &str) -> Value {
+    serde_json::from_str(&w.chain.get(service, "me").unwrap_or_default()).unwrap_or(Value::Null)
+}
+
+fn lane_config(lane: &crate::lanes::Lane) -> String {
+    std::fs::read_to_string(std::path::Path::new(&lane.path).join(".claude.json"))
+        .unwrap_or_default()
+}
+
+#[test]
+fn switching_main_to_a_lanes_account_hands_the_lane_the_main_login() {
+    let (w, lane, service) = world("swap-ok");
+    w.chain.put(
+        &service,
+        "me",
+        &json!({"claudeAiOauth": oauth(2, 2, LATER), "mcpOAuth": {"m": 1}}).to_string(),
+    );
+    w.answers_profile(2);
+
+    let done = w
+        .store
+        .switch_swapping(&id(2), None, &SwitchWhy::USER)
+        .unwrap();
+
+    assert_eq!(
+        done.lane_move,
+        Some(LaneMove {
+            lane: lane.name.clone(),
+            from: id(2),
+            to: id(1)
+        })
+    );
+    assert_eq!(done.snapshot.active, Some(id(2)));
+    assert_eq!(
+        w.live_item()["claudeAiOauth"]["accessToken"],
+        "test-access-2-2",
+        "main took the lane's newer login"
+    );
+    assert_eq!(
+        w.live_item()["mcpOAuth"],
+        json!({"srv": {"accessToken": "test-mcp"}}),
+        "only claudeAiOauth is replaced"
+    );
+    let held = lane_item(&w, &service);
+    assert_eq!(held["claudeAiOauth"]["accessToken"], "test-access-1-1");
+    assert_eq!(held["mcpOAuth"], json!({"m": 1}));
+    assert!(lane_config(&lane).contains(&email(1)));
+    assert!(w.config_text().contains(&email(2)));
+    let lanes = w.store.lanes();
+    assert_eq!(
+        (lanes[0].account_id.as_str(), lanes[0].email.as_str()),
+        (id(1).as_str(), email(1).as_str())
+    );
+    assert_eq!(
+        w.saved_item(2)["claudeAiOauth"]["refreshToken"],
+        "test-refresh-2-2"
+    );
+    assert_eq!(w.token_requests(), 0, "no token was refreshed");
+    let actions: Vec<_> = of(&w.sink, "lane.changed")
+        .iter()
+        .filter_map(|e| text(e, "action"))
+        .collect();
+    assert_eq!(actions, ["created", "switched"]);
+    assert_eq!(
+        switched(&w.sink).pop().and_then(|e| text(&e, "to")),
+        Some(id(2))
+    );
+}
+
+#[test]
+fn without_a_main_login_the_lane_falls_back_to_a_free_account() {
+    let w = World::new("swap-fallback");
+    w.tmp.write("home/.claude.json", "{}");
+    w.tmp.write("home/.claude/settings.json", "{}");
+    w.saved(2, 1, LATER);
+    w.saved(3, 1, LATER);
+    w.saved(4, 1, LATER);
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    w.store.open_lane(&id(3)).unwrap();
+
+    let done = w
+        .store
+        .switch_swapping(&id(2), None, &SwitchWhy::USER)
+        .unwrap();
+
+    assert_eq!(done.lane_move.map(|m| m.to), Some(id(4)));
+    assert_eq!(w.store.snapshot().active, Some(id(2)));
+    let held = lane_item(&w, &service_for(&lane.path).unwrap());
+    assert_eq!(held["claudeAiOauth"]["accessToken"], "test-access-4-1");
+}
+
+#[test]
+fn with_nothing_to_hand_over_the_switch_says_why_and_changes_nothing() {
+    let w = World::new("swap-none");
+    w.tmp.write("home/.claude.json", "{}");
+    w.tmp.write("home/.claude/settings.json", "{}");
+    w.saved(2, 1, LATER);
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    let service = service_for(&lane.path).unwrap();
+    let before = w.chain.get(&service, "me");
+
+    let e = w
+        .store
+        .switch_swapping(&id(2), None, &SwitchWhy::USER)
+        .unwrap_err();
+
+    assert!(e.0.contains("no other signed-in account is free"), "{e}");
+    assert_eq!(w.chain.get(&service, "me"), before);
+    assert_eq!(w.store.lanes(), vec![lane]);
+    assert!(w.chain.get(LIVE_SERVICE, "me").is_none());
+}
+
+#[test]
+fn a_failure_part_way_puts_the_lane_back_and_leaves_main_signed_in() {
+    let (w, lane, service) = world("swap-rollback");
+    let live = w.chain.get(LIVE_SERVICE, "me");
+    let held = w.chain.get(&service, "me");
+    let config = lane_config(&lane);
+    w.tmp.write("home/.claude.json", "{broken");
+
+    let e = w
+        .store
+        .switch_swapping(&id(2), None, &SwitchWhy::USER)
+        .unwrap_err();
+
+    assert!(
+        e.0.contains("claude.json"),
+        "it failed on main's config: {e}"
+    );
+    assert!(!e.0.contains("couldn't be put back"), "{e}");
+    let wrote = w
+        .chain
+        .calls()
+        .iter()
+        .filter(|c| c.iter().any(|a| a.contains(&service)))
+        .count();
+    assert!(wrote > 2, "the lane was written, then written back");
+    assert_eq!(w.chain.get(LIVE_SERVICE, "me"), live, "main is untouched");
+    assert_eq!(
+        w.chain.get(&service, "me"),
+        held,
+        "the lane has its login back"
+    );
+    assert_eq!(w.store.lanes(), vec![lane.clone()]);
+    assert_eq!(lane_config(&lane), config);
+    assert_eq!(w.store.snapshot().active, Some(id(1)));
+    assert!(of(&w.sink, "lane.changed")
+        .iter()
+        .all(|e| text(e, "action").as_deref() != Some("switched")));
+}
+
+#[test]
+fn an_account_outside_every_lane_switches_the_plain_way() {
+    let (w, _, _) = world("swap-plain");
+    let done = w
+        .store
+        .switch_swapping(&id(3), None, &SwitchWhy::USER)
+        .unwrap();
+    assert_eq!(done.lane_move, None);
+    assert_eq!(done.snapshot.active, Some(id(3)));
+}
+
+#[test]
+fn the_heir_is_the_main_login_else_the_first_free_signed_in_account() {
+    let acct = |n: u8, needs_login: bool| ClaudeAccount {
+        id: id(n),
+        email: email(n),
+        plan: String::new(),
+        needs_login,
+        organization: None,
+    };
+    let lane = |n: u8| crate::lanes::Lane {
+        name: format!("l{n}"),
+        path: String::new(),
+        account_id: id(n),
+        email: email(n),
+        folder: None,
+        temporary: false,
+    };
+    let list = [
+        acct(1, false),
+        acct(2, false),
+        acct(3, true),
+        acct(4, false),
+        acct(5, false),
+    ];
+    let lanes = [lane(2), lane(4)];
+    assert_eq!(lane_heir(&list, Some(&id(1)), &lanes, &id(2)), Some(id(1)));
+    assert_eq!(lane_heir(&list, None, &lanes, &id(2)), Some(id(1)));
+    assert_eq!(lane_heir(&list, Some(&id(3)), &lanes, &id(2)), Some(id(1)));
+    assert_eq!(lane_heir(&list[1..2], Some(&id(1)), &lanes, &id(2)), None);
+    assert_eq!(lane_heir(&list[..3], None, &[lane(1)], &id(2)), None);
+}

@@ -3,10 +3,12 @@ mod events;
 mod lanes_side;
 pub mod profile;
 pub mod signin;
+mod swap;
 mod tokens;
 
 pub use events::SwitchWhy;
 pub use lanes_side::MoveAllAccounts;
+pub use swap::{lane_heir, LaneMove, Switched};
 pub use tokens::Renewal;
 
 use crate::accounts::http::{HttpClient, HttpRequest, PROFILE_URL};
@@ -500,3 +502,5 @@ mod tests_preserve;
 mod tests_safe;
 #[cfg(test)]
 mod tests_support;
+#[cfg(test)]
+mod tests_swap;

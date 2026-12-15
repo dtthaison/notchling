@@ -218,7 +218,7 @@ impl ClaudeAccounts {
         ))
     }
 
-    fn login_for_lane(
+    pub(super) fn login_for_lane(
         &self,
         state: &mut State,
         list: &mut [ClaudeAccount],
@@ -236,7 +236,7 @@ impl ClaudeAccounts {
             .ok_or_else(signed_out)
     }
 
-    fn saved_profile(&self, id: &str) -> Result<serde_json::Value, AccountError> {
+    pub(super) fn saved_profile(&self, id: &str) -> Result<serde_json::Value, AccountError> {
         self.saved_login(id)?
             .and_then(|s| s.get("oauthAccount").cloned())
             .ok_or_else(|| {
@@ -244,7 +244,7 @@ impl ClaudeAccounts {
             })
     }
 
-    fn lane_login_is_saved(&self, lane: &Lane) -> Result<(), AccountError> {
+    pub(super) fn lane_login_is_saved(&self, lane: &Lane) -> Result<(), AccountError> {
         let Some(oauth) = self.env.lanes.login(&self.env.keys, lane)? else {
             return Ok(());
         };

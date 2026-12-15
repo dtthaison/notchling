@@ -18,7 +18,7 @@ the check still reaches nothing.
 | Op | Tier | Args | Reply |
 | --- | --- | --- | --- |
 | `accounts.list` | app | `{sync?: bool}` | `{on, active, accounts: [{id, email, plan, needsLogin, lane}]}`; `sync` reads the live login first (switch on) |
-| `accounts.switch` | app | `{id}` | as `accounts.list` |
+| `accounts.switch` | app | `{id, laneTo?}` | as `accounts.list`; an account in a lane swaps with the main login (the lane takes `laneTo`, else the main login's account, else the first free signed-in account) and the reply adds `laneMoved: {lane, from, to}` and `lanes` |
 | `accounts.add.begin` | app | `{}` | `{login, url}`: open `url` in the browser |
 | `accounts.add.finish` | app | `{login, cancel?: bool}` | `{login, state: "waiting" \| "added" \| "failed" \| "cancelled", account?, error?}`, after up to 4 s |
 | `accounts.remove` | app | `{id}` | as `accounts.list` |
@@ -1738,7 +1738,7 @@ Actions and their `args` (an unknown key is `usage`; ids are `acct-` or `lane-` 
 
 | Action | `args` | The app-tier op it runs on Allow |
 | --- | --- | --- |
-| `switch` | `{account}` (the tool is found from the id) | `accounts.switch` (Claude Code), `providers.switch` (Codex, Antigravity) |
+| `switch` | `{account}` (the tool is found from the id) | `accounts.switch` (Claude Code), `providers.switch` (Codex, Antigravity). A Claude Code account that a lane uses swaps with the main login on one card: `change.laneMove` is `{lane, from, to}` (opaque ids), the apply args carry `laneTo`, the facts add `consent-lane-switch` and `consent-lane-sessions`, and `result.laneMove` repeats it |
 | `add` | `{tool: "claude"\|"codex"\|"agy"}` | `accounts.add.begin`, `providers.add.begin` |
 | `remove` | `{account}` | `accounts.remove`, `providers.remove` |
 | `move_all` | `{to: <account>\|"main"}` (Claude Code only) | `accounts.move_all` |
@@ -1761,7 +1761,7 @@ Refusals, in this order and all before a card:
 - `forbidden` reason `unknown_owner`: the daemon cannot say which organization an account is in. Ownership comes from the `Organizations` listing for the tool and never defaults to Personal: a closed view, a listing that cannot be read, an account the listing does not name and an organization id the document does not know are all `unknown_owner`. A listed account with no organization field is Personal by design. Only the user can change it, in the app.
 - `forbidden` reason `never`, field `never: true`, "Only you can do this, in Notchling.": something the change touches is in another organization. This covers the target account, the account in use before, the lane's account and, for `switch` of the main login, `move_all` and `lane_switch`, the folder of every session running on that login or lane. `add` checks no owner: the new account joins the caller's organization.
 - `forbidden` reason `switch_off`: the `accounts` switch is off; `move`, and `move_all` when jobs would move, also need `acting` (the error carries `switch` and `ask`).
-- `bad_request` reason `already_set` (nothing to do), `in_lane`, `in_use` or `main_login`, or `forbidden` reason `busy` or `signed_out` (the account needs a new sign-in, in Notchling): the precondition for that action does not hold, for example `remove` of the account in use is `in_use`, `lane_create` for the main login is `main_login`, `lane_remove` while sessions run in the lane is `in_use`, and `add` while a sign-in for that tool is under way is `busy`. A Codex or Antigravity account Notchling cannot switch to is `bad_value`.
+- `bad_request` reason `already_set` (nothing to do), `in_lane` (a `switch` to a lane's account when no other signed-in account of the organization is free to take the lane, or a `remove` of a lane's account), `in_use` or `main_login`, or `forbidden` reason `busy` or `signed_out` (the account needs a new sign-in, in Notchling): the precondition for that action does not hold, for example `remove` of the account in use is `in_use`, `lane_create` for the main login is `main_login`, `lane_remove` while sessions run in the lane is `in_use`, and `add` while a sign-in for that tool is under way is `busy`. A Codex or Antigravity account Notchling cannot switch to is `bad_value`.
 
 Planning makes no slow or outward call: it reads only the saved accounts, the lanes, the providers' state, the agents, the organizations and the switches, never the Keychain, `ps` or the network. A dry run opens nothing, runs nothing, follows nothing and writes nothing.
 
