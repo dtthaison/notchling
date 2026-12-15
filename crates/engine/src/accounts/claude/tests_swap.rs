@@ -491,11 +491,13 @@ fn a_rollback_puts_back_the_login_the_lane_held_when_it_was_saved() {
     );
 }
 
+#[cfg(unix)]
 struct AfterLive {
     inner: Arc<crate::accounts::fake::MemoryKeychain>,
     then: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
+#[cfg(unix)]
 impl crate::accounts::keychain::SecurityRunner for AfterLive {
     fn run(
         &self,
@@ -516,6 +518,7 @@ impl crate::accounts::keychain::SecurityRunner for AfterLive {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_swap_that_happened_is_reported_even_if_the_list_cannot_be_saved() {
     use std::os::unix::fs::PermissionsExt;
