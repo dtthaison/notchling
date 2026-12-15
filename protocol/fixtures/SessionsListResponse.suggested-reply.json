@@ -86,10 +86,10 @@
         "name": "Pick a database",
         "project": "app",
         "startedAt": 1793540865000,
-        "state": "done",
+        "state": "needsInput",
         "statusUpdatedAt": 1793541465000,
         "subagents": [],
-        "suggestedReply": "send me the steps to create the app",
+        "suggestedReply": "use SQLite",
         "tool": "claude"
       },
       {

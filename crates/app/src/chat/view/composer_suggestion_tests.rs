@@ -3,6 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{px, size, TestAppContext};
+use notchling_engine::sessions::AgentGroup;
 
 use super::super::ChatView;
 use crate::acting::Acting;
@@ -10,6 +11,7 @@ use crate::actions::Actions;
 use crate::chat::data::DataRoot;
 use crate::chat::loader::Loader;
 use crate::chat::outgoing::Outgoing;
+use crate::chat::prompts::Preview;
 use crate::mac::shell::AppActions;
 
 fn allow_acting(cx: &mut TestAppContext) {
@@ -41,7 +43,10 @@ fn with_suggestion_text(view: &mut ChatView, text: &str) -> String {
     let id = view.selected.clone().expect("a selected session");
     for session in view.sessions.iter_mut().filter(|s| s.agent.id == id) {
         session.agent.suggested_reply = Some(text.to_owned());
+        session.agent.group = AgentGroup::Completed;
+        session.agent.blocker = None;
     }
+    view.prompt.shown = None;
     let mut conversation = (*view.conversation).clone();
     conversation.queued.clear();
     view.conversation = std::sync::Arc::new(conversation);
@@ -156,4 +161,29 @@ fn a_long_suggestion_never_makes_the_box_taller(cx: &mut TestAppContext) {
     let short = measure(cx, Some("next".into()));
     assert_eq!(none, short);
     assert_eq!(none, long);
+}
+
+#[gpui::test]
+fn the_suggestion_hides_while_a_question_or_permission_card_is_up(cx: &mut TestAppContext) {
+    let chat = open(cx);
+    chat.update(cx, |view, _| {
+        with_suggestion(view);
+        assert!(shown(view).is_some());
+        view.prompt.apply_preview(Preview::Question);
+        assert_eq!(shown(view), None);
+        view.prompt.apply_preview(Preview::Permission);
+        assert_eq!(shown(view), None);
+    });
+}
+
+#[gpui::test]
+fn a_blocked_row_that_asked_in_text_still_shows_the_suggestion(cx: &mut TestAppContext) {
+    let chat = open(cx);
+    chat.update(cx, |view, _| {
+        let id = with_suggestion(view);
+        for session in view.sessions.iter_mut().filter(|s| s.agent.id == id) {
+            session.agent.group = AgentGroup::NeedsInput;
+        }
+        assert_eq!(shown(view).as_deref(), Some(SUGGESTION));
+    });
 }

@@ -496,8 +496,8 @@ fn no_suggestion_while_a_turn_runs_or_when_the_job_has_none() {
         &none,
     );
     assert_eq!(a.suggested_reply, None);
-    let blocked = agent_from_job(&job("blocked", with), "ab12cd34", None, &none);
-    assert_eq!(blocked.suggested_reply, None);
+    let running = agent_from_job(&job("running", with), "ab12cd34", Some(&busy), &none);
+    assert_eq!(running.suggested_reply, None);
     let idle = json!({"status": "idle"});
     let none_set = agent_from_job(&job("running", json!({})), "ab12cd34", Some(&idle), &none);
     assert_eq!(none_set.suggested_reply, None);
@@ -535,4 +535,47 @@ fn an_ended_job_never_carries_a_suggestion() {
     let idle = json!({"status": "idle"});
     let ok = agent_from_job(&job("running", with), "ab12cd34", Some(&idle), &none);
     assert_eq!(ok.suggested_reply.as_deref(), Some("next step"));
+}
+
+fn text_ask(extra: Value) -> Value {
+    let mut base = json!({
+        "tempo": "blocked",
+        "needs": "Which database should the service use?",
+        "suggestedReply": "use SQLite",
+    });
+    for (k, v) in extra.as_object().cloned().unwrap_or_default() {
+        base[k] = v;
+    }
+    job("blocked", base)
+}
+
+#[test]
+fn a_blocked_job_that_asked_in_text_keeps_its_suggestion_while_idle() {
+    let idle = json!({"status": "idle"});
+    let a = agent_from_job(&text_ask(json!({})), "ab12cd34", Some(&idle), &none);
+    assert_eq!(a.group, AgentGroup::NeedsInput);
+    assert_eq!(a.suggested_reply.as_deref(), Some("use SQLite"));
+    let no_live = agent_from_job(&text_ask(json!({})), "ab12cd34", None, &none);
+    assert_eq!(no_live.suggested_reply.as_deref(), Some("use SQLite"));
+}
+
+#[test]
+fn a_waiting_dialog_or_a_running_turn_never_offers_the_suggestion() {
+    let waiting = json!({"status": "waiting"});
+    let a = agent_from_job(&text_ask(json!({})), "ab12cd34", Some(&waiting), &none);
+    assert_eq!(a.suggested_reply, None);
+    let attach = text_ask(json!({"needs": "Trust this folder? — attach to respond"}));
+    let idle = json!({"status": "idle"});
+    let b = agent_from_job(&attach, "ab12cd34", Some(&idle), &none);
+    assert!(b.blocker.is_some());
+    assert_eq!(b.suggested_reply, None);
+    let busy = json!({"status": "busy"});
+    let c = agent_from_job(&text_ask(json!({})), "ab12cd34", Some(&busy), &none);
+    assert_eq!(c.suggested_reply, None);
+    let working = job(
+        "working",
+        json!({"tempo": "active", "suggestedReply": "use SQLite"}),
+    );
+    let d = agent_from_job(&working, "ab12cd34", None, &none);
+    assert_eq!(d.suggested_reply, None);
 }

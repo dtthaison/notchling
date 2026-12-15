@@ -14,6 +14,7 @@ impl ChatView {
             && !self.editing_here()
             && !self.selected_working()
             && self.tools.draft(id).is_empty()
+            && self.prompt.shown.is_none()
             && !self.message_in_flight(&session.agent)
             && super::tool::adapter(session).hand_off(self).is_none();
         crate::chat::composer::suggestion(text, shown)
