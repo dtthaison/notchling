@@ -29,5 +29,4 @@ pub const FAMILY: Family = Family {
         ops::BOTS_SECRET_REVOKE,
         ops::BOTS_SECRET_SHARE_REQUEST,
     ],
-    ..Family::NONE
 };

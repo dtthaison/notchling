@@ -28,5 +28,4 @@ pub const FAMILY: Family = Family {
         ops::OUTPUTS_PIN,
         ops::OUTPUTS_REMOVE,
     ],
-    ..Family::NONE
 };

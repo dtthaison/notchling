@@ -73,5 +73,4 @@ pub const FAMILY: Family = Family {
         ops::WORK_TASK_ADD,
         ops::WORK_TASK_UPDATE,
     ],
-    ..Family::NONE
 };

@@ -32,5 +32,4 @@ pub const FAMILY: Family = Family {
         ops::BOTS_SKILL_REMOVE,
         ops::BOTS_SKILL_REQUEST,
     ],
-    ..Family::NONE
 };

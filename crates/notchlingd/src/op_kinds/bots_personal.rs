@@ -34,5 +34,4 @@ pub const FAMILY: Family = Family {
         ops::BOTS_PERSONAL_REMOVE,
         ops::BOTS_PERSONAL_STOP,
     ],
-    ..Family::NONE
 };

@@ -89,5 +89,4 @@ pub const FAMILY: Family = Family {
         ops::CHECKS_UPGRADES_PULL,
         ops::CHECKS_UPGRADES_START,
     ],
-    ..Family::NONE
 };

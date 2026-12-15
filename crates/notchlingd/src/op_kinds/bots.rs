@@ -202,5 +202,4 @@ pub const FAMILY: Family = Family {
         ops::BOTS_VERDICT_SEND_REQUEST,
         ops::BOTS_WORK_STATUS_SET,
     ],
-    ..Family::NONE
 };

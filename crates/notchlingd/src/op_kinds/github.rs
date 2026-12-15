@@ -41,5 +41,4 @@ pub const FAMILY: Family = Family {
         ops::GITHUB_APP_REQUEST,
         ops::GITHUB_POLL_NOW,
     ],
-    ..Family::NONE
 };

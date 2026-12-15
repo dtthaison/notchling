@@ -30,5 +30,4 @@ pub const FAMILY: Family = Family {
         ops::BOTS_SOUL_PROPOSE,
         ops::BOTS_SOUL_REVERT_REQUEST,
     ],
-    ..Family::NONE
 };

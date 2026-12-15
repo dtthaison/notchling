@@ -100,5 +100,4 @@ pub const FAMILY: Family = Family {
         ops::SWITCH_OFF,
         ops::SWITCH_REQUEST,
     ],
-    ..Family::NONE
 };

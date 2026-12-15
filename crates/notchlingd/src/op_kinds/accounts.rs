@@ -34,5 +34,4 @@ pub const FAMILY: Family = Family {
     acts: &[
         ops::ACCOUNTS_REQUEST,
     ],
-    ..Family::NONE
 };

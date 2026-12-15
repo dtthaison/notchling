@@ -64,5 +64,4 @@ pub const FAMILY: Family = Family {
         ops::DELIVERY_TRAIN_ASK,
         ops::DELIVERY_TRAIN_HOLD,
     ],
-    ..Family::NONE
 };

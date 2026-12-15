@@ -26,5 +26,4 @@ pub const FAMILY: Family = Family {
         ops::BOTS_VERIFY,
         ops::BOTS_VERIFY_SETTINGS_REQUEST,
     ],
-    ..Family::NONE
 };

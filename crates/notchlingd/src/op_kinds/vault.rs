@@ -41,5 +41,4 @@ pub const FAMILY: Family = Family {
         ops::VAULT_REQUEST,
         ops::VAULT_USE,
     ],
-    ..Family::NONE
 };

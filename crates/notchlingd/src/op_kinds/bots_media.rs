@@ -38,5 +38,4 @@ pub const FAMILY: Family = Family {
         ops::BOTS_MEDIA_PIN,
         ops::BOTS_MEDIA_REMOVE,
     ],
-    ..Family::NONE
 };

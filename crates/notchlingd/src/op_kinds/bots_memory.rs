@@ -53,5 +53,4 @@ pub const FAMILY: Family = Family {
         ops::BOTS_MEMORY_PROPOSE,
         ops::BOTS_MEMORY_REBUILD,
     ],
-    ..Family::NONE
 };

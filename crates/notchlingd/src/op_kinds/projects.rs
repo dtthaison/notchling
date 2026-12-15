@@ -25,5 +25,4 @@ pub const FAMILY: Family = Family {
     acts: &[
         ops::PROJECTS_SET,
     ],
-    ..Family::NONE
 };

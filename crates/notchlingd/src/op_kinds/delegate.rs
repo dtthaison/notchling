@@ -45,5 +45,4 @@ pub const FAMILY: Family = Family {
         ops::DELEGATE_FOLLOWUP,
         ops::DELEGATE_QUOTA,
     ],
-    ..Family::NONE
 };
