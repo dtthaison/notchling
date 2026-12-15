@@ -23,6 +23,8 @@ chat-new-messages = New messages
 
 # Shown in the Chat screen.
 chat-composer-hint = Message this session
+# Button at the end of the reply box while Claude Code's suggested next prompt is the grey text in it.
+chat-suggestion-use = Use
 
 # Shown in the Chat screen.
 chat-send = Send
