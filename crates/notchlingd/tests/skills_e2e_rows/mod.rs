@@ -576,6 +576,10 @@ pub(crate) fn accounts_rows() -> Vec<Example> {
         .run(r#"lanes switch lane-1 acct-1111111111111111 --dry-run --json"#)
         .setup(Setup::SwitchOn("accounts"))
         .parse_only("it needs a signed-in account or lane; the fixture has none"),
+        ex(ACCOUNTS, r#"lanes restart-service <lane>"#)
+            .run(r#"lanes restart-service lane-1 --dry-run --json"#)
+            .setup(Setup::SwitchOn("accounts"))
+            .parse_only("it needs a signed-in account or lane; the fixture has none"),
         ex(ACCOUNTS, r#"lanes restart-service <lane> --dry-run --json"#)
             .run(r#"lanes restart-service lane-1 --dry-run --json"#)
             .setup(Setup::SwitchOn("accounts"))
