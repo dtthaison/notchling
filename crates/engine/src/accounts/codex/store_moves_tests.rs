@@ -354,3 +354,62 @@ fn wrapper_and_desktop_codex_processes_keep_a_left_seat_closed() {
         assert_eq!(got, open, "{ps}");
     }
 }
+
+#[test]
+fn an_observed_move_is_remembered_across_a_daemon_start_and_forgotten_once_its_codex_is_gone() {
+    let old = "  40 10:00 /usr/local/bin/codex exec x\n";
+    let (rig, id) = about_to_move("delegate-observed", old);
+    rig.live(&big_login_for("user-1", "ws-1", "rt-a", 4000));
+    rig.store.sync(true);
+    assert!(rig.store.prepare_delegate(id, "second").is_none());
+    let file = rig.root.join("state/codex-left.json");
+    let (again, late) = later(&rig, old, 0);
+    assert!(
+        again.store.prepare_delegate(id, "second").is_none(),
+        "remembered before the first sync"
+    );
+    late.store(30, Ordering::SeqCst);
+    again.store.sync(true);
+    assert!(
+        again.store.prepare_delegate(id, "second").is_none(),
+        "pid 40 still runs on the login it left"
+    );
+    let kept = std::fs::read_to_string(&file).unwrap();
+    assert!(kept.contains(id), "{kept}");
+    again
+        .procs
+        .set_answer(PS, "  77 00:01 /usr/local/bin/codex exec y\n");
+    again.store.sync(true);
+    let expired: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(expired["left"], serde_json::json!({}));
+    assert!(expired["unknown_before"].is_null());
+    assert_eq!(expired["held"], "user-1:ws-1");
+    again.store.prepare_delegate(id, "second").unwrap();
+
+    let (third, _) = later(&again, "  80 05:00 /usr/local/bin/codex exec z\n", 60);
+    third.store.sync(true);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(&file).unwrap()).unwrap()
+            ["left"],
+        serde_json::json!({}),
+        "nothing expired comes back after another start"
+    );
+}
+
+#[test]
+fn a_move_still_being_written_is_never_expired() {
+    let shell = "  40 10:00 /bin/zsh\n";
+    let (first, _) = about_to_move("delegate-expire-pending", shell);
+    let file = first.root.join("state/codex-left.json");
+    std::fs::write(
+        &file,
+        br#"{"held":"user-1:ws-1","left":{"other:ws":{"at":1.0,"procs":[],"pending":true}}}"#,
+    )
+    .unwrap();
+    let (rig, late) = later(&first, shell, 0);
+    late.store(30, Ordering::SeqCst);
+    rig.store.sync(true);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("other:ws"), "{text}");
+}

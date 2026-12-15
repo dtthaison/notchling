@@ -1,6 +1,6 @@
 use crate::switches::{SwitchFlag, ACCOUNTS_OFF};
 use notchling_engine::accounts::generic_password::{Keychain, KeychainError};
-use notchling_engine::accounts::procs::{Apps, DidNotQuit, LoginChild, LoginSpawn, Procs};
+use notchling_engine::accounts::procs::{Apps, DidNotQuit, EnvSeen, LoginChild, LoginSpawn, Procs};
 use notchling_engine::providers::{HttpClient, HttpRequest, HttpResponse};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -90,8 +90,12 @@ impl<T: Procs + ?Sized> Procs for Gated<T> {
         self.on().then(|| self.inner.start_of(pid)).flatten()
     }
 
-    fn env_values(&self, name: &str) -> Option<Vec<String>> {
-        self.on().then(|| self.inner.env_values(name)).flatten()
+    fn env_seen(&self, name: &str) -> Option<EnvSeen> {
+        self.on().then(|| self.inner.env_seen(name)).flatten()
+    }
+
+    fn reads_env(&self) -> bool {
+        self.inner.reads_env()
     }
 }
 
