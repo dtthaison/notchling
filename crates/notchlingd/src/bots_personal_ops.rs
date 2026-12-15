@@ -969,10 +969,10 @@ mod media_ops;
 pub(crate) use media_ops::with_media_lock;
 #[path = "bots_personal_more.rs"]
 mod more;
-#[path = "bots_personal_reach.rs"]
-mod reach_ops;
 #[path = "bots_personal_publish.rs"]
 mod publish_ops;
+#[path = "bots_personal_reach.rs"]
+mod reach_ops;
 #[path = "bots_personal_recall.rs"]
 mod recall_ops;
 #[path = "bots_personal_routines.rs"]

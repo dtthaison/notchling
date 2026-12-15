@@ -990,10 +990,10 @@ mod routines_tests;
 mod actions_tests;
 #[path = "bots_personal_media_tests.rs"]
 mod media_tests;
-#[path = "bots_personal_reach_tests.rs"]
-mod reach_tests;
 #[path = "bots_personal_publish_tests.rs"]
 mod publish_tests;
+#[path = "bots_personal_reach_tests.rs"]
+mod reach_tests;
 #[path = "bots_personal_recall_tests.rs"]
 mod recall_tests;
 #[path = "bots_personal_review_tests.rs"]

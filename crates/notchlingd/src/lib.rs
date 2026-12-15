@@ -274,6 +274,7 @@ pub mod cost_report_ops;
 pub mod cost_report_text;
 pub mod cost_setup_cli;
 pub mod daemon;
+mod daemon_start;
 pub mod daemon_wiring;
 pub mod daemon_wiring_bots;
 pub(crate) mod daemon_wiring_checks;
@@ -837,10 +838,12 @@ mod watch_cli_tests;
 mod whats_new_cli_tests;
 #[cfg(test)]
 mod work_acts_retry_tests;
+
 use cli::Command;
+use daemon_start::{layout_for, run_daemon};
 use layout::{client_layout, Layout};
-use std::path::Path;
 pub const LOG_NAME: &str = "notchlingd.log";
+
 pub fn run(command: Command) -> i32 {
     match command {
         Command::Version => {
@@ -967,35 +970,5 @@ pub fn run(command: Command) -> i32 {
             Some(l) => hook::run(&l),
             None => 0,
         },
-    }
-}
-
-fn layout_for(socket: Option<&Path>) -> Option<Layout> {
-    let layout = Layout::from_env(socket);
-    if layout.is_none() {
-        eprintln!("notchling: no home folder in the environment, so no data folder");
-    }
-    layout
-}
-
-fn run_daemon(socket: Option<&Path>) -> i32 {
-    let Some(layout) = layout_for(socket) else {
-        return 1;
-    };
-    signals::install();
-    match daemon::run(
-        layout,
-        daemon::DaemonOptions::default(),
-        &signals::stop_requested,
-    ) {
-        Ok(()) => 0,
-        Err(e @ daemon::DaemonError::AlreadyRunning(_)) => {
-            eprintln!("notchling: {e}");
-            0
-        }
-        Err(e) => {
-            eprintln!("notchling: {e}");
-            1
-        }
     }
 }
