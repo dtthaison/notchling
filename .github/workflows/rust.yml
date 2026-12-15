@@ -13,14 +13,14 @@ name: rust
 # organization-owned repos (docs/decisions/0009-rulesets-as-code.md), so today it never fires: macOS
 # and Windows run on the push to main after the merge, except for the pull request rules below.
 # A pull request runs Linux (cargo nextest, a failed test retried once, then the doctests). It runs
-# macOS too, on GitHub's runner, when it changes anything under crates/app/, locales/, assets/, this
-# file, the build (Cargo.lock, the toolchain, a Cargo.toml or build.rs, vendor/, .cargo/,
-# crates/platform/), or a .rs file whose new or old text names target_os, target_family or gpui, or
-# unix or windows inside a cfg, cfg! or cfg_attr condition. It runs Windows too when it changes the
-# build, or a .rs file whose new or old text names unix or windows inside such a condition,
-# target_family, target_os = "windows", std::os::windows or std::os::unix. When scope cannot read
-# the diff it runs all three. Anything else that breaks only macOS or Windows is caught after the
-# merge, on main.
+# macOS too (on the maintainer's Mac for this repository's branches, on GitHub's runner for a fork)
+# when it changes anything under crates/app/, locales/, assets/, this file, the build (Cargo.lock,
+# the toolchain, a Cargo.toml or build.rs, vendor/, .cargo/, crates/platform/), or a .rs file whose
+# new or old text names target_os, target_family or gpui, or unix or windows inside a cfg, cfg! or
+# cfg_attr condition. It runs Windows too when it changes the build, or a .rs file whose new or old
+# text names unix or windows inside such a condition, target_family, target_os = "windows",
+# std::os::windows or std::os::unix. When scope cannot read the diff it runs all three. Anything
+# else that breaks only macOS or Windows is caught after the merge, on main.
 # The `scope` job (tools/ci/scope.py) picks the systems, skips the test matrix when no changed file
 # can affect Rust, and otherwise tests only the changed crates and the crates that depend on them. It
 # runs everything when unsure: a change to Cargo.lock, the toolchain, protocol/, locales/, vendor/,
@@ -76,9 +76,10 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.scope.outputs.systems) }}
-    # macOS runs on the maintainer's own Mac (label m1-macos) for pushes to main only; a pull request
-    # (own or fork) and a merge group use GitHub's runner. The cargo target stays between runs on that Mac.
-    runs-on: ${{ (matrix.os == 'macos-latest' && github.event_name == 'push') && fromJSON('["self-hosted","m1-macos"]') || matrix.os }}
+    # macOS runs on the maintainer's own Mac (label m1-macos) for pushes to main and for pull
+    # requests from this repository; a fork's pull request and a merge group use GitHub's runner.
+    # The cargo target stays between runs on that Mac.
+    runs-on: ${{ (matrix.os == 'macos-latest' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","m1-macos"]') || matrix.os }}
     env:
       SCOPE_ARGS: ${{ needs.scope.outputs.args }}
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 90 || 60 }}
