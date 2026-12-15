@@ -763,3 +763,48 @@ fn an_item_raised_again_while_its_responder_runs_keeps_its_new_responder() {
         vec![("a".to_string(), ActionId::Deny)]
     );
 }
+
+struct WithdrawsAsItAnswers {
+    ops: Arc<InboxOps>,
+    closer: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl Responder for WithdrawsAsItAnswers {
+    fn answered(&self, item: &Item, _action: ActionId) -> bool {
+        let (started, signal) = std::sync::mpsc::channel();
+        let ops = self.ops.clone();
+        let id = item.id.clone();
+        let closer = std::thread::spawn(move || {
+            let _ = started.send(());
+            let shown = inbox::outcome(inbox::OutcomeState::Withdrawn, None, NOW);
+            ops.close_item(&id, crate::inbox_ops::Closing::Withdraw, Some(shown));
+        });
+        *self.closer.lock().unwrap() = Some(closer);
+        signal
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the withdraw never started");
+        std::thread::sleep(Duration::from_millis(100));
+        true
+    }
+}
+
+#[test]
+fn a_withdraw_racing_an_answer_leaves_the_item_answered_with_a_withdrawn_outcome() {
+    let r = rig();
+    let responder = Arc::new(WithdrawsAsItAnswers {
+        ops: r.ops.clone(),
+        closer: Mutex::new(None),
+    });
+    r.ops.raise(item("a"), Some(responder.clone()));
+    let out = r.ops.decide("a", ActionId::Allow, "mac").unwrap();
+    assert!(out.answered);
+    let closer = responder.closer.lock().unwrap().take().unwrap();
+    closer.join().unwrap();
+    let shown = r.ops.items().into_iter().find(|i| i.id == "a").unwrap();
+    assert_eq!(shown.state, State::Answered);
+    assert_eq!(shown.answer, Some(ActionId::Allow));
+    assert_eq!(
+        shown.outcome.map(|o| o.state),
+        Some(inbox::OutcomeState::Withdrawn)
+    );
+}
