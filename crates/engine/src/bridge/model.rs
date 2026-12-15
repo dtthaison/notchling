@@ -98,6 +98,7 @@ pub struct Session {
     pub folder_gone: bool,
     pub bot: Option<wire::SessionBot>,
     pub gate: Option<wire::SessionGate>,
+    pub suggested_reply: Option<String>,
 }
 
 impl Session {
@@ -130,6 +131,7 @@ impl Session {
             folder_gone: false,
             bot: None,
             gate: None,
+            suggested_reply: None,
         }
     }
 
@@ -167,6 +169,7 @@ impl Session {
             folder_gone: self.folder_gone.then_some(true),
             bot: self.bot.clone(),
             gate: self.gate.clone(),
+            suggested_reply: self.suggested_reply.clone(),
         }
     }
 }

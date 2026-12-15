@@ -322,6 +322,7 @@ fn queries(run: &mut Run) {
     let bot = Some("SessionsListResponse.bot");
     run.round_trip(&phone, "SessionsListRequest", none(), bot);
     phone.rig.backend.with(|s| s.sessions[1].bot = None);
+    suggested::sessions_list(run, &phone);
     phone.rig.backend.with(|s| {
         let row = &mut s.sessions[3];
         row.id = "notchling:5a1b0001-0000-4000-8000-000000000001".into();
@@ -753,6 +754,8 @@ fn inbox(run: &mut Run) {
     verdict::inbox_list(run, &phone);
 }
 
+#[path = "fixtures_suggested.rs"]
+mod suggested;
 #[path = "fixtures_verdict.rs"]
 mod verdict;
 
