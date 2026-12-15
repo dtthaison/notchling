@@ -499,7 +499,7 @@ fn the_pull_request_template_moves_nothing_even_when_the_references_cannot_be_re
     let w = work("ws-template");
     w.board.closing_fails.store(true, Ordering::SeqCst);
     closed(&w, 1..=200);
-    let template = include_str!("../../../.github/PULL_REQUEST_TEMPLATE.md");
+    let template = "## What this changes\n\n<!-- One change per pull request. Link the issue: Fixes #123 -->\n\n## How I checked it\n\n<!-- For a bug fix, name the test that fails on main and passes here. -->\n\n- [ ] A new feature has its command and agent-tier op with `--json` (docs/goals.md, goal 6)\n- [ ] Changelog: a fragment in `changes/` ([changes/README.md](../changes/README.md))\n";
     w.pull(900, template, "2026-12-01T10:00:00Z");
     assert_eq!(w.tick_at(0).moved, []);
     assert!(w.moves().is_empty());
