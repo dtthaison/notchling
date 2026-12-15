@@ -1,0 +1,10 @@
+pub const DELEGATE_AGY_ACCOUNT: &str = "delegate.agy_account";
+pub const DELEGATE_AGY_DONE: &str = "delegate.agy_done";
+pub const DELEGATE_BEGIN: &str = "delegate.begin";
+pub const DELEGATE_CLAUDE_ACCOUNT: &str = "delegate.claude_account";
+pub const DELEGATE_CLAUDE_DONE: &str = "delegate.claude_done";
+pub const DELEGATE_CLAUDE_STARTED: &str = "delegate.claude_started";
+pub const DELEGATE_END: &str = "delegate.end";
+pub const DELEGATE_FOLLOWUP: &str = "delegate.followup";
+pub const DELEGATE_QUOTA: &str = "delegate.quota";
+pub const DELEGATE_QUOTA_STATUS: &str = "delegate.quota_status";

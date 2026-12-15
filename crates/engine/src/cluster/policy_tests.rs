@@ -174,11 +174,15 @@ fn every_rule_names_a_known_op() {
         "login.revoke",
         "node.inbox",
     ];
-    let wire = std::fs::read_to_string(concat!(
+    let mut wire = String::new();
+    for entry in std::fs::read_dir(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../local-api/src/wire.rs"
+        "/../local-api/src/wire/ops"
     ))
-    .expect("local-api wire.rs");
+    .expect("local-api ops")
+    {
+        wire += &std::fs::read_to_string(entry.unwrap().path()).unwrap();
+    }
     for rule in RULES {
         let quoted = format!("\"{}\"", rule.op);
         assert!(

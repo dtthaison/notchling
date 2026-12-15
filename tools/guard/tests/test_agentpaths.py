@@ -363,6 +363,21 @@ class SpecTests(unittest.TestCase):
         self.assertIn("2026-12-01-x-design.md", problems[0])
 
 
+    def test_check_reads_the_ops_of_a_folder(self):
+        repo = make_repo({
+            "crates/local-api/src/wire.rs": "pub mod ops;\n",
+            "crates/local-api/src/wire/ops/mod.rs": "families! {\n    a,\n}\n",
+            "crates/local-api/src/wire/ops/a.rs": 'pub const A: &str = "a.one";\npub const B: &str = "a.two";\n',
+            "crates/local-api/src/wire/ops/b.rs": 'pub const C: &str = "a.three";\n',
+            "crates/notchlingd/src/commands.rs": commands_rs("a"),
+            GOLDEN: golden(commands=[("a", ["a.one", "a.two"])], planned=["a.three"]),
+        })
+        self.assertEqual(agentpaths.check(repo), [])
+        (repo / "crates/local-api/src/wire/ops/b.rs").write_text('pub const C: &str = "a.three";\npub const D: &str = "a.four";\n')
+        problems = agentpaths.check(repo)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("a.four", problems[0])
+
     def test_check_walks_subfolders_and_flags_undated_files(self):
         repo = make_repo({
             "crates/local-api/src/wire.rs": WIRE,

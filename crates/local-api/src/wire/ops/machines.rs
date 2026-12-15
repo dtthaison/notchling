@@ -1,0 +1,9 @@
+pub const MACHINES_APPLY: &str = "machines.apply";
+pub const MACHINES_CHECK: &str = "machines.check";
+pub const MACHINES_LIST: &str = "machines.list";
+pub const MACHINES_PEERS: &str = "machines.peers";
+pub const MACHINES_PLAN: &str = "machines.plan";
+pub const MACHINES_REMOTE: &str = "machines.remote";
+pub const MACHINES_REQUEST: &str = "machines.request";
+pub const MACHINES_UPDATE: &str = "machines.update";
+pub const MACHINES_UPDATE_STATUS: &str = "machines.update.status";

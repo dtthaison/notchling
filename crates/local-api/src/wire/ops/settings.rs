@@ -1,0 +1,9 @@
+pub const SETTINGS_ASKED: &str = "settings.asked";
+pub const SETTINGS_GET: &str = "settings.get";
+pub const SETTINGS_GET_ACTING: &str = "settings.get_acting";
+pub const SETTINGS_LIST: &str = "settings.list";
+pub const SETTINGS_OPEN: &str = "settings.open";
+pub const SETTINGS_SET: &str = "settings.set";
+pub const SETTINGS_SET_ACTING: &str = "settings.set_acting";
+pub const SETTINGS_SET_SWITCH: &str = "settings.set_switch";
+pub const SETTINGS_SWITCHES: &str = "settings.switches";

@@ -360,11 +360,9 @@ fn the_cluster_only_takes_machines_while_one_exists() {
 #[cfg(unix)]
 #[test]
 fn no_local_api_op_changes_machines() {
-    let wire = include_str!("../../../local-api/src/wire.rs");
-    let start = wire.find("pub mod ops {").expect("the ops");
-    let end = wire[start..].find("\n}\n").expect("their end") + start;
-    let names: Vec<&str> = wire[start..end]
-        .lines()
+    let names: Vec<&str> = notchling_local_api::ops::SOURCES
+        .iter()
+        .flat_map(|source| source.lines())
         .filter(|l| l.trim_start().starts_with("pub const"))
         .filter_map(|l| l.split('"').nth(1))
         .collect();

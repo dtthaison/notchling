@@ -6,3 +6,10 @@
 *.wav binary
 *.db binary
 *.bin binary
+crates/notchlingd/tests/golden/agent-paths.json linguist-generated=true
+crates/events/tests/golden/log-kinds.json linguist-generated=true
+docs/agent-paths.md linguist-generated=true
+docs/log-kinds.md linguist-generated=true
+crates/locale/src/generated.rs linguist-generated=true
+crates/locale/src/generated/*.rs linguist-generated=true
+crates/protocol/src/generated.rs linguist-generated=true
