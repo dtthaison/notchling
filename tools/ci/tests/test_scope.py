@@ -137,6 +137,21 @@ class DecideTests(unittest.TestCase):
     def test_a_push_always_runs_the_whole_workspace(self):
         self.assertEqual(scope.decide("push", "HEAD^1", None, None)[:2], (True, scope.FULL))
         self.assertEqual(scope.decide("", "HEAD^1", None, None)[:2], (True, scope.FULL))
+        self.assertEqual(scope.decide("merge_group", "HEAD^1", None, None)[:2], (True, scope.FULL))
+
+    def test_only_a_pull_request_skips_macos_and_windows(self):
+        for event in ("push", "merge_group", ""):
+            self.assertEqual(scope.systems(event, True, "HEAD^1", None)[0], scope.SYSTEMS, event)
+        self.assertEqual(scope.systems("pull_request", False, "x", None)[0], ["ubuntu-latest"])
+        self.assertEqual(scope.systems("pull_request", True, "x", os.path.join(self.tmp.name, "missing"))[0],
+                         ["macos-latest", "ubuntu-latest"])
+
+    def test_a_pull_request_with_macos_system_code_runs_macos(self):
+        plain = self.files(b"crates/app/src/chat/view/a.rs\ndocs/x.md\n")
+        self.assertEqual(scope.systems("pull_request", True, "x", plain), (["ubuntu-latest"], "Linux only"))
+        mac = self.files(b"crates/kit/src/a.rs\ncrates/app/src/mac/tray.rs\n")
+        self.assertEqual(scope.systems("pull_request", True, "x", mac),
+                         (["macos-latest", "ubuntu-latest"], "macOS too: crates/app/src/mac/tray.rs"))
 
     def test_nul_and_newline_lists_are_read(self):
         a = scope.decide("pull_request", "x", self.files(b"crates/kit/src/a.rs\0docs/a.md\0"), self.meta)
@@ -160,13 +175,21 @@ class DecideTests(unittest.TestCase):
              "--files-from", self.files(b"docs/a.md\n"), "--metadata", self.meta],
             check=True, capture_output=True, text=True,
         ).stdout
-        self.assertEqual(out.splitlines(), ["run=false", "args=--workspace"])
+        self.assertEqual(out.splitlines(), ["run=false", "args=--workspace", 'systems=["ubuntu-latest"]'])
         out = subprocess.run(
             ["python3", str(ROOT / "tools/ci/scope.py"), "--event", "pull_request",
              "--files-from", self.files(b"crates/kit/a.rs\n"), "--metadata", self.meta],
             check=True, capture_output=True, text=True,
         ).stdout
-        self.assertEqual(out.splitlines(), ["run=true", "args=-p notchling-app -p notchling-kit -p notchling-notchlingd"])
+        self.assertEqual(out.splitlines(), ["run=true", "args=-p notchling-app -p notchling-kit -p notchling-notchlingd",
+                                            'systems=["ubuntu-latest"]'])
+        out = subprocess.run(
+            ["python3", str(ROOT / "tools/ci/scope.py"), "--event", "merge_group",
+             "--files-from", self.files(b"docs/a.md\n"), "--metadata", self.meta],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        self.assertEqual(out.splitlines(), ["run=true", "args=--workspace",
+                                            'systems=["macos-latest","ubuntu-latest","windows-latest"]'])
 
     def test_git_diff_reads_the_merge_commits_first_parent(self):
         git = shutil.which("git")
@@ -200,6 +223,21 @@ class DecideTests(unittest.TestCase):
             self.assertEqual(scope.changed_files("HEAD^1"), ["docs/new name.md"])
         finally:
             os.chdir(cwd)
+
+
+class MacosTests(unittest.TestCase):
+    def test_build_files_and_the_macos_system_layer_run_macos(self):
+        for path in ("crates/platform/src/watch.rs", "crates/app/src/mac/vault_prompts.rs", "vendor/gpui/src/a.rs",
+                     "Cargo.lock", "rust-toolchain.toml", "crates/engine/Cargo.toml", "crates/engine/build.rs",
+                     ".cargo/config.toml"):
+            self.assertEqual(scope.macos_reason(["docs/a.md", path]), path)
+
+    def test_portable_and_view_code_stays_on_linux(self):
+        self.assertIsNone(scope.macos_reason([
+            "crates/engine/src/a.rs", "crates/app/src/chat/view/row_menu.rs", "crates/app/src/machinery.rs",
+            "locales/en/a.ftl", "protocol/schema.json", ".github/workflows/rust.yml", "tools/ci/scope.py",
+            ".config/nextest.toml", "README.md",
+        ]))
 
 
 def owner_closure(meta, names):

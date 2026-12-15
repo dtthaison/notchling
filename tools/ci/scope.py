@@ -11,6 +11,7 @@ PREFIX_FULL = (
     "protocol/",
     "locales/",
     ".cargo/",
+    ".config/",
     "tools/ci/",
 )
 
@@ -133,6 +134,42 @@ def plan(files, metadata):
     return True, sorted(reverse_closure(by_name, changed))
 
 
+SYSTEMS = ["macos-latest", "ubuntu-latest", "windows-latest"]
+
+MACOS_PREFIX = (
+    "vendor/",
+    ".cargo/",
+    "crates/platform/",
+    "crates/app/src/mac/",
+)
+
+MACOS_EXACT = {"Cargo.lock", "rust-toolchain.toml", "rust-toolchain"}
+
+MACOS_NAMES = {"Cargo.toml", "build.rs"}
+
+
+def macos_reason(files):
+    for path in files:
+        if path in MACOS_EXACT or path.startswith(MACOS_PREFIX) or os.path.basename(path) in MACOS_NAMES:
+            return path
+    return None
+
+
+def systems(event, run, base, files_from):
+    if event != "pull_request":
+        return list(SYSTEMS), "every system"
+    if not run:
+        return ["ubuntu-latest"], "no tests"
+    try:
+        files = read_files(files_from) if files_from else changed_files(base)
+        reason = macos_reason([f for f in files if f])
+    except Exception as exc:
+        return ["macos-latest", "ubuntu-latest"], "macOS too: unsure (%s)" % type(exc).__name__
+    if reason is None:
+        return ["ubuntu-latest"], "Linux only"
+    return ["macos-latest", "ubuntu-latest"], "macOS too: " + reason
+
+
 def cargo_args(packages):
     if packages is FULL:
         return "--workspace"
@@ -204,9 +241,12 @@ def main(argv=None):
     args = cargo_args(packages)
     if not valid_args(args):
         run, args, why = True, "--workspace", "unsure: full workspace"
+    oses, where = systems(ns.event, run, ns.base, ns.files_from)
     print(why, file=sys.stderr)
+    print(where, file=sys.stderr)
     print("run=" + ("true" if run else "false"))
     print("args=" + args)
+    print("systems=" + json.dumps(oses, separators=(",", ":")))
     return 0
 
 

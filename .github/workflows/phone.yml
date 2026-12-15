@@ -2,8 +2,13 @@ name: phone
 
 # No `paths:` filter: phone-analyze and phone-test are required checks on main, and a filtered
 # workflow never reports on a pull request that touches nothing under apps/flutter/, so it would wait forever.
+# Instead each job checks the pull request's files first and, when none is under apps/flutter/ or
+# protocol/ (the tests read its fixtures) and this file is unchanged, passes without running Flutter.
+# A push to main and a merge group always run. Both jobs run on Linux with the Flutter SDK and the
+# pub cache cached by flutter-action.
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
@@ -15,7 +20,7 @@ env:
 
 jobs:
   phone-analyze:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
@@ -24,21 +29,39 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+          fetch-depth: 2
+      - id: scope
+        name: Phone files changed
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = "pull_request" ] && files="$(git diff --name-only HEAD^1 HEAD)" && [ -n "$files" ]; then
+            printf '%s\n' "$files" | grep -qE '^(apps/flutter/|protocol/|\.github/workflows/phone\.yml$)' || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.run == 'true'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-      - name: Placeholder assets (git-ignored; analyze and tests only need the paths)
+          cache: true
+      - if: steps.scope.outputs.run == 'true'
+        name: Placeholder assets (git-ignored; analyze and tests only need the paths)
         run: |
           mkdir -p assets/viz/vendor assets/viz/fonts assets/models
           touch assets/models/ggml-small-q5_1.bin
-      - run: flutter pub get
-      - run: flutter gen-l10n
-      - run: git diff --exit-code -- lib/l10n
-      - run: flutter analyze
+      - if: steps.scope.outputs.run == 'true'
+        run: flutter pub get
+      - if: steps.scope.outputs.run == 'true'
+        run: flutter gen-l10n
+      - if: steps.scope.outputs.run == 'true'
+        run: git diff --exit-code -- lib/l10n
+      - if: steps.scope.outputs.run == 'true'
+        run: flutter analyze
 
   phone-test:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
       run:
@@ -47,13 +70,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+          fetch-depth: 2
+      - id: scope
+        name: Phone files changed
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = "pull_request" ] && files="$(git diff --name-only HEAD^1 HEAD)" && [ -n "$files" ]; then
+            printf '%s\n' "$files" | grep -qE '^(apps/flutter/|protocol/|\.github/workflows/phone\.yml$)' || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.run == 'true'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-      - name: Placeholder assets (git-ignored; analyze and tests only need the paths)
+          cache: true
+      - if: steps.scope.outputs.run == 'true'
+        name: Placeholder assets (git-ignored; analyze and tests only need the paths)
         run: |
           mkdir -p assets/viz/vendor assets/viz/fonts assets/models
           touch assets/models/ggml-small-q5_1.bin
-      - run: flutter pub get
-      - run: flutter test
+      - if: steps.scope.outputs.run == 'true'
+        run: flutter pub get
+      - if: steps.scope.outputs.run == 'true'
+        run: flutter test

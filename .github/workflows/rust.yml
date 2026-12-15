@@ -3,21 +3,29 @@ name: rust
 # The Rust workspace (crates/): tests on three systems, rustfmt and clippy, and cargo-deny (licenses,
 # advisories, sources). No `paths:` filter: rust-test, rust-clippy and rust-deny are required checks
 # on main, and a filtered workflow never reports on a pull request that touches no Rust. The
-# toolchain comes from rust-toolchain.toml (rustup is on the runners); no third-party actions.
+# toolchain comes from rust-toolchain.toml (rustup is on the runners); the only third-party action is
+# Swatinem/rust-cache, pinned.
 #
-# Where tests run: a push to main always runs the whole workspace on all three systems, and macOS
-# runs on the maintainer's own Mac (label m1-macos), whose queue is long. It has two runners; each
-# keeps its own cargo target folder (deleted at job start when over 25 GB) and builds with four jobs.
-# A pull request, from this repository or a fork, runs macOS on GitHub's own runner (the repository
-# is public, so it is free and parallel), with the cargo registry and target folder cached. A pull
-# request also runs less: the `scope` job (tools/ci/scope.py) skips the test matrix when no changed
-# file can affect Rust, and otherwise tests only the changed crates and the crates that depend on
-# them. It runs everything when unsure: a change to Cargo.lock, the toolchain, protocol/, locales/,
-# vendor/ or this file. The jobs that are required checks always run: rust-test accepts a skipped
-# matrix only when scope said nothing needed it. A macOS job GitHub cancelled (no machine) is run
-# once more by rust-macos-retry, since a run cannot be re-run from inside itself.
+# Where tests run: a push to main and a merge queue group (merge_group) run the whole workspace on
+# all three systems. On a push, macOS runs on the maintainer's own Mac (label m1-macos), whose queue
+# is long. It has two runners; each keeps its own cargo target folder (deleted at job start when over
+# 25 GB) and builds with four jobs. A merge group runs macOS on GitHub's own runner.
+# A pull request runs Linux only (cargo nextest, failed tests retried twice, then the doctests), and
+# macOS too when it changes the build (Cargo.lock, the toolchain, a Cargo.toml or build.rs, vendor/,
+# .cargo/) or the macOS system layer (crates/platform/, crates/app/src/mac/), on GitHub's runner.
+# Windows never runs on a pull request. Authors build and test on a Mac before pushing, so a pull
+# request that breaks only macOS or Windows is caught after the merge, on main.
+# The `scope` job (tools/ci/scope.py) picks the systems, skips the test matrix when no changed file
+# can affect Rust, and otherwise tests only the changed crates and the crates that depend on them. It
+# runs everything when unsure: a change to Cargo.lock, the toolchain, protocol/, locales/, vendor/,
+# .config/ or this file. The jobs that are required checks always run: rust-test accepts a skipped
+# matrix only when scope said nothing needed it, and fewer than three systems only on a pull
+# request. A macOS job GitHub cancelled (no machine) is run once more by rust-macos-retry, since a run
+# cannot be re-run from inside itself. Swatinem/rust-cache keeps the dependencies (not the
+# workspace's own crates) and saves only from main, so a pull request never fills the cache.
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
@@ -33,6 +41,8 @@ env:
   CARGO_ZIGBUILD_VERSION: "0.24.1"
   ZIG_VERSION: "0.16.0"
   ZIG_SHA256: "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
+  NEXTEST_VERSION: "0.9.152"
+  NEXTEST_SHA256: "d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a"
 
 jobs:
   scope:
@@ -41,6 +51,7 @@ jobs:
     outputs:
       run: ${{ steps.scope.outputs.run }}
       args: ${{ steps.scope.outputs.args }}
+      systems: ${{ steps.scope.outputs.systems }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -58,9 +69,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(needs.scope.outputs.systems) }}
     # macOS runs on the maintainer's own Mac (label m1-macos) for pushes to main only; a pull request
-    # (own or fork) uses GitHub's runner. The cargo target stays between runs on that Mac.
+    # (own or fork) and a merge group use GitHub's runner. The cargo target stays between runs on that Mac.
     runs-on: ${{ (matrix.os == 'macos-latest' && github.event_name == 'push') && fromJSON('["self-hosted","m1-macos"]') || matrix.os }}
     env:
       SCOPE_ARGS: ${{ needs.scope.outputs.args }}
@@ -75,18 +86,23 @@ jobs:
           if [ -d "$dir" ] && [ "$(du -sk "$dir" | cut -f1)" -gt 26214400 ]; then rm -rf "$dir"; fi
           echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
           echo "CARGO_BUILD_JOBS=4" >> "$GITHUB_ENV"
-      - if: runner.environment == 'github-hosted' && matrix.os != 'ubuntu-latest'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: rust-${{ runner.os }}-
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - if: matrix.os == 'ubuntu-latest'
-        run: cargo test $SCOPE_ARGS --locked
+        name: Install cargo-nextest
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$RUNNER_TEMP/nextest.tar.gz" "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${NEXTEST_VERSION}/cargo-nextest-${NEXTEST_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${NEXTEST_SHA256}  $RUNNER_TEMP/nextest.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/nextest"
+          tar -xzf "$RUNNER_TEMP/nextest.tar.gz" -C "$RUNNER_TEMP/nextest"
+          echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
+      - if: matrix.os == 'ubuntu-latest'
+        run: cargo nextest run $SCOPE_ARGS --locked --profile ci --retries 2
+      - if: matrix.os == 'ubuntu-latest'
+        run: cargo test --doc $SCOPE_ARGS --locked
       # GitHub's macOS and Windows runners are slow enough that a timing test can miss once. Each failed
       # test runs once more on its own; a real failure fails twice. Retried tests are listed in the log.
       - if: matrix.os != 'ubuntu-latest'
@@ -114,28 +130,22 @@ jobs:
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" --paginate --jq '.jobs[] | select(.name | startswith("rust-matrix (")) | "\(.name)\t\(.conclusion)"')
           echo "$jobs"
           test "$(echo "$jobs" | grep -c 'macos-latest).*cancelled$')" = 1
-          test "$(echo "$jobs" | grep -c 'ubuntu-latest).*success$')" = 1
-          test "$(echo "$jobs" | grep -c 'windows-latest).*success$')" = 1
+          test -z "$(echo "$jobs" | grep -v 'macos-latest)' | grep -v 'success$')"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: rust-${{ runner.os }}-
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: cargo test, failed tests retried once
         shell: bash
         run: bash tools/ci/cargo-test-retry.sh
 
-  # A pull request can read the cache of main, not of another pull request, and main's macOS tests
-  # run on the maintainer's Mac, which saves nothing to GitHub. This job builds the tests on GitHub's
-  # macOS runner after each push to main so that pull requests start from a warm cache. It is not a
-  # required check, and a failure here fails nothing.
+  # A pull request or merge group can read the cache of main, not of another pull request, and main's
+  # macOS tests run on the maintainer's Mac, which saves nothing to GitHub. This job builds the tests on
+  # GitHub's macOS runner after each push to main so that macOS runs start with the dependencies built.
+  # It is not a required check, and a failure here fails nothing.
   rust-cache-warm:
     if: github.event_name == 'push'
     runs-on: macos-latest
@@ -145,18 +155,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: rust-${{ runner.os }}-
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --workspace --locked --no-run
 
-  # One required check for the whole matrix: it fails unless macOS, Linux and Windows all passed.
+  # One required check for the whole matrix: it fails unless every system scope picked passed, and
+  # scope must pick all three for anything but a pull request.
   rust-test:
     needs: [scope, rust-matrix, rust-macos-retry]
     if: always()
@@ -168,8 +174,12 @@ jobs:
           SCOPE: ${{ needs.scope.outputs.run }}
           RESULT: ${{ needs.rust-matrix.result }}
           RETRY: ${{ needs.rust-macos-retry.result }}
+          SYSTEMS: ${{ needs.scope.outputs.systems }}
+          EVENT: ${{ github.event_name }}
         run: |
-          echo "scope run: $SCOPE, rust-matrix: $RESULT, rust-macos-retry: $RETRY"
+          echo "scope run: $SCOPE, systems: $SYSTEMS, rust-matrix: $RESULT, rust-macos-retry: $RETRY"
+          if [ "$EVENT" != "pull_request" ]; then test "$SYSTEMS" = '["macos-latest","ubuntu-latest","windows-latest"]'; fi
+          case "$SYSTEMS" in *'"ubuntu-latest"'*) ;; *) exit 1;; esac
           if [ "$SCOPE" = "false" ]; then test "$RESULT" = "skipped"; exit; fi
           if [ "$RESULT" = "success" ]; then exit 0; fi
           test "$SCOPE" = "true" && test "$RESULT" = "cancelled" && test "$RETRY" = "success"
@@ -181,13 +191,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-  # cargo-deny runs on oracle-sg for pushes to main and pull requests from this repository (the binary is
+  # cargo-deny runs on oracle-sg for pushes to main, merge groups and pull requests from this repository (the binary is
   # installed there; a fork's pull request stays on GitHub's runners and builds it).
   rust-deny:
-    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","oracle-sg"]') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","oracle-sg"]') || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

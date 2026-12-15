@@ -249,6 +249,24 @@ class WorkflowTests(unittest.TestCase):
         for name in ("guard", "phone-analyze", "phone-test", "rust-test", "rust-clippy", "rust-deny"):
             self.assertIn(name, found)
 
+    def test_required_check_workflows_run_in_a_merge_group(self):
+        for f in ("guard.yml", "phone.yml", "rust.yml"):
+            on = read(".github/workflows/" + f).split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+            self.assertRegex(on, r"(?m)^  merge_group:\s*$", f)
+            self.assertRegex(on, r"(?m)^  pull_request:\s*$", f)
+
+    def test_rust_cache_saves_only_from_main(self):
+        for f in sorted(WORKFLOWS.glob("*.yml")):
+            for step in re.split(r"(?m)^(?=\s+- )", read(f".github/workflows/{f.name}")):
+                if "Swatinem/rust-cache@" in step:
+                    self.assertIn("save-if: ${{ github.ref == 'refs/heads/main' }}", step, f.name)
+
+    def test_rust_test_needs_every_system_outside_a_pull_request(self):
+        text = read(".github/workflows/rust.yml")
+        job = text.split("\n  rust-test:\n", 1)[1].split("\n  rust-clippy:\n", 1)[0]
+        self.assertIn("if: always()", job)
+        self.assertIn('if [ "$EVENT" != "pull_request" ]; then test "$SYSTEMS" = \'["macos-latest","ubuntu-latest","windows-latest"]\'; fi', job)
+
     def test_rust_clippy_job_checks_formatting_before_clippy(self):
         text = read(".github/workflows/rust.yml")
         job = text.split("\n  rust-clippy:\n", 1)[1].split("\n  rust-deny:\n", 1)[0]
