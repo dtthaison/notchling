@@ -922,6 +922,85 @@ class AppL10nEn extends AppL10n {
   String get inboxUnsupported => 'Notchling on this Mac has no inbox yet.';
 
   @override
+  String get inboxVerdictCloses => 'Closes it as not planned';
+
+  @override
+  String get inboxVerdictComment => 'The comment';
+
+  @override
+  String get inboxVerdictConfidenceHigh => 'Code checked the evidence';
+
+  @override
+  String get inboxVerdictConfidenceLow => 'No code checked the evidence';
+
+  @override
+  String get inboxVerdictEdit => 'Edit Text';
+
+  @override
+  String get inboxVerdictEditCancel => 'Cancel';
+
+  @override
+  String get inboxVerdictEditSave => 'Save';
+
+  @override
+  String get inboxVerdictEditTitle => 'Edit the comment';
+
+  @override
+  String get inboxVerdictEditUnsupported =>
+      'This Mac can\'t take edits from the phone. Edit the text on the Mac.';
+
+  @override
+  String get inboxVerdictHeading => 'What Send posts on GitHub';
+
+  @override
+  String inboxVerdictIssue(String repo, String number) {
+    return 'Issue $repo #$number';
+  }
+
+  @override
+  String inboxVerdictLabel(String label) {
+    return 'Adds the label $label';
+  }
+
+  @override
+  String inboxVerdictOutcome(String outcome) {
+    return 'Verdict: $outcome';
+  }
+
+  @override
+  String get inboxVerdictOutcomeDuplicate => 'duplicate';
+
+  @override
+  String get inboxVerdictOutcomeFits => 'fits the goals';
+
+  @override
+  String get inboxVerdictOutcomeNeedsDetails => 'needs details';
+
+  @override
+  String get inboxVerdictOutcomeNoFit => 'doesn\'t fit the goals';
+
+  @override
+  String get inboxVerdictOutcomeNotReproduced => 'not reproduced';
+
+  @override
+  String get inboxVerdictOutcomeReproduced => 'reproduced';
+
+  @override
+  String inboxVerdictStatus(String status) {
+    return 'Moves it to $status';
+  }
+
+  @override
+  String get inboxVerdictStatusSame => 'Its status stays';
+
+  @override
+  String get inboxVerdictTrustCollaborator => 'Written by a collaborator';
+
+  @override
+  String get inboxVerdictTrustStranger =>
+      'Written by someone outside the project';
+
+  @override
   String get itemExpired => 'Expired';
 
   @override

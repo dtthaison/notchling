@@ -63,13 +63,23 @@ fn path_is_protected(path: &str) -> bool {
         .any(|part| PROTECTED_PARTS.contains(&part))
 }
 
-pub fn touches_protected(texts: &[&str]) -> bool {
-    texts.iter().any(|text| {
+fn paths<'a>(texts: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
+    texts.iter().flat_map(|text| {
         text.split(|c: char| !(c.is_ascii_alphanumeric() || "_./~-".contains(c)))
             .map(|token| token.trim_end_matches('.').trim_start_matches('-'))
             .filter(|token| !token.is_empty() && token_is_path(token))
-            .any(path_is_protected)
     })
+}
+
+pub fn touches_protected(texts: &[&str]) -> bool {
+    paths(texts).any(path_is_protected)
+}
+
+pub fn named_paths(texts: &[&str]) -> usize {
+    paths(texts)
+        .map(str::to_ascii_lowercase)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
 }
 
 pub fn title_key(title: &str) -> String {

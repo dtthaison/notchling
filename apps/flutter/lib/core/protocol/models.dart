@@ -183,6 +183,7 @@ class InboxItem {
     this.place,
     this.workItem,
     this.grant,
+    this.verdict,
   });
 
   factory InboxItem.fromJson(Json json) => InboxItem(
@@ -216,6 +217,7 @@ class InboxItem {
         : null,
     workItem: json.strOrNull('workItem'),
     grant: GrantCard.read(json['grant']),
+    verdict: VerdictCard.read(json['verdict']),
   );
 
   final String id;
@@ -238,6 +240,7 @@ class InboxItem {
   final InboxPlace? place;
   final String? workItem;
   final GrantCard? grant;
+  final VerdictCard? verdict;
 
   bool get isOpen => state == 'open';
   bool get isBlocking => isOpen && blocking == true;
@@ -267,6 +270,7 @@ class InboxItem {
     place: place,
     workItem: workItem,
     grant: grant,
+    verdict: verdict,
   );
 
   String? answerLabel() {

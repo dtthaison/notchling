@@ -1,7 +1,8 @@
 use crate::bots_build_ports::BuildFailure;
+use crate::bots_verify::post::queue::auto_queued;
 use notchling_engine::bots::build_caps::{self, Scope};
 use notchling_engine::bots::preflight::{self, Preflight, Reason};
-use notchling_engine::bots::Detail;
+use notchling_engine::bots::{BotStore, Detail};
 use notchling_engine::github::{GitHub, Repo};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -74,14 +75,28 @@ pub trait Preflights: Send + Sync {
     fn check(&self, repo: &str, number: u64, pinned: Option<&str>) -> Gate0;
 }
 
-pub struct GithubPreflight(pub Arc<dyn GitHub>);
+pub struct GithubPreflight(pub Arc<dyn GitHub>, pub Option<Arc<BotStore>>);
 
 impl Preflights for GithubPreflight {
     fn check(&self, repo: &str, number: u64, pinned: Option<&str>) -> Gate0 {
         let Ok(repo) = Repo::parse(repo) else {
             return Gate0::Failed;
         };
-        match preflight::check(&*self.0, &repo, number, pinned) {
+        let store = self.1.as_deref();
+        let auto_queued = |actor: &str, n: u64| {
+            store.is_some_and(|s| {
+                s.projects_for_repo(&repo.full())
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|project| auto_queued(s, project, &repo, actor, n))
+            })
+        };
+        let adders = preflight::Adders {
+            filed: &|_| false,
+            by_policy: &|_| false,
+            auto_queued: &auto_queued,
+        };
+        match preflight::check_filed(&*self.0, &repo, number, pinned, &adders) {
             Preflight::Ready(_) => Gate0::Ready,
             Preflight::Refused(reason) => Gate0::Refused(reason),
             Preflight::Failed(_) => Gate0::Failed,
