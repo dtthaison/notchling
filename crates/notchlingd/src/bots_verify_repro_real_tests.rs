@@ -307,6 +307,8 @@ fn a_virtual_workspace_gets_the_test_in_a_member_package() {
             std::fs::write(at.join("src/lib.rs"), "").unwrap();
         }
     }
+    assert_eq!(member_packages(dir), vec!["demo-app", "demo-engine"]);
+    assert!(member_packages(&dir.join("crates/app")).is_empty());
     let first = r##"{"source":"#[test] fn repro_issue_9() {}"}"##;
     install_test(dir, "repro_issue_9", first).unwrap();
     assert!(dir.join("crates/engine/tests/repro_issue_9.rs").is_file());

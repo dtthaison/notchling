@@ -88,8 +88,11 @@ pub struct GithubAppOps {
     pending: Mutex<HashMap<String, Pending>>,
     last_refresh: AtomicI64,
     extra_seen: Mutex<HashSet<String>>,
+    resume: std::sync::OnceLock<Resume>,
     me: Weak<GithubAppOps>,
 }
+
+pub type Resume = Arc<dyn Fn(&str) -> usize + Send + Sync>;
 
 fn bad(text: impl Into<String>) -> ApiError {
     ApiError::bad_request(text)
@@ -221,8 +224,13 @@ impl GithubAppOps {
             pending: Mutex::default(),
             last_refresh: AtomicI64::new(i64::MIN / 2),
             extra_seen: Mutex::default(),
+            resume: std::sync::OnceLock::new(),
             me: me.clone(),
         })
+    }
+
+    pub fn bind_resume(&self, resume: Resume) {
+        let _ = self.resume.set(resume);
     }
 
     fn pending(&self) -> std::sync::MutexGuard<'_, HashMap<String, Pending>> {
@@ -388,11 +396,14 @@ impl GithubAppOps {
             .app(org)?
             .ok_or_else(|| failed("This organization has no bot.").with_reason("no_app"))?;
         let live = caller.tier == Tier::App;
+        let mut resumed = 0;
         if live {
             self.live(org, &app)?;
+            resumed = self.resume.get().map_or(0, |resume| resume(org));
         }
         let mut view = self.get(args)?;
         view["live"] = json!(live);
+        view["resumed"] = json!(resumed);
         Ok(view)
     }
 

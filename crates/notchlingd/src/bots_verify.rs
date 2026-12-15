@@ -723,7 +723,7 @@ impl Verifier {
         issue: &Issue,
         pending: Option<(&mut RepoWatch, i64)>,
         ask: Option<&(String, String)>,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Option<i64>, Refusal> {
         let number = issue.number;
         let repo = target.repo.full();
         let settings = self
@@ -782,7 +782,12 @@ impl Verifier {
         if let Some((watch, _)) = pending {
             *watch = next;
         }
-        Ok(())
+        Ok((!reserved).then_some(now))
+    }
+
+    fn give_back_verdict(&self, project: &str, taken_ms: i64) {
+        let who = crate::github_watch::verdicts_key(project);
+        let _ = self.store.give_quota(&who, "verdicts", taken_ms);
     }
 
     fn dispatch(
@@ -800,7 +805,7 @@ impl Verifier {
             return Err(Refusal::Busy);
         }
         let hold = Hold::new(self.me.clone(), &target.repo, number);
-        self.admit(
+        let charged = self.admit(
             target,
             &issue,
             pending,
@@ -815,6 +820,9 @@ impl Verifier {
                 if token.is_cancelled() {
                     if let Some((id, value)) = approval.as_ref().and_then(|a| a.ticket.as_ref()) {
                         verifier.give_back(id, value);
+                    }
+                    if let Some(taken_ms) = charged {
+                        verifier.give_back_verdict(&target.project, taken_ms);
                     }
                     return;
                 }

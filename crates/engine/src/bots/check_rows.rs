@@ -106,6 +106,33 @@ impl BotStore {
         Ok(())
     }
 
+    pub fn held_jobs(&self, now: i64) -> Result<Vec<(String, String)>, StoreError> {
+        let db = self.lock();
+        let mut query = db.prepare(
+            "SELECT key FROM meta WHERE substr(key, 1, length(?1)) = ?1
+             AND CAST(value AS INTEGER) > ?2 ORDER BY key",
+        )?;
+        let keys = query.query_map(params![HOLD_PREFIX, now], |row| row.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for key in keys {
+            let key = key?;
+            if let Some((node, job)) = key
+                .strip_prefix(HOLD_PREFIX)
+                .and_then(|rest| rest.rsplit_once(':'))
+            {
+                out.push((node.to_string(), job.to_string()));
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn free_hold(&self, node: &str, job: &str) -> Result<bool, StoreError> {
+        Ok(self.lock().execute(
+            "DELETE FROM meta WHERE key = ?1",
+            params![format!("{HOLD_PREFIX}{node}:{job}")],
+        )? == 1)
+    }
+
     pub fn lose_open_checks(&self, now: i64) -> Result<usize, StoreError> {
         Ok(self.lock().execute(
             "UPDATE bot_checks SET state='lost', ended_ms=?1 WHERE state IN ('queued','running')",
@@ -252,6 +279,21 @@ mod tests {
             )
             .unwrap();
         store
+    }
+
+    #[test]
+    fn a_freed_hold_gives_its_place_back_before_its_deadline() {
+        let store = marked_store();
+        store.hold_checks("worker", "one", 20, 500).unwrap();
+        store.hold_checks("other", "two", 20, 30).unwrap();
+        assert_eq!(
+            store.held_jobs(100).unwrap(),
+            vec![("worker".to_string(), "one".to_string())]
+        );
+        assert!(store.free_hold("worker", "one").unwrap());
+        assert!(!store.free_hold("worker", "one").unwrap());
+        assert_eq!(store.busy_checks("worker", 100).unwrap(), 0);
+        assert!(store.held_jobs(100).unwrap().is_empty());
     }
 
     #[test]

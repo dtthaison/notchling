@@ -21,6 +21,7 @@ pub const CAP_MAX: u32 = 1_000;
 const SETTINGS_KEY: &str = "bots.verify.settings:";
 const ASK_PREFIX: &str = "bots.verify.ask:";
 const WATCH_KEY: &str = "github.watch:";
+const POST_FAILS_KEY: &str = "bots.verify.post_fails:";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Post {
@@ -169,6 +170,28 @@ impl BotStore {
         let text = serde_json::to_string(settings).map_err(|e| StoreError::Db(e.to_string()))?;
         store::set_meta(&self.lock(), &format!("{SETTINGS_KEY}{project}"), &text)
             .map_err(StoreError::Db)
+    }
+
+    pub fn count_post_failure(&self, project: &str) -> Result<u32, StoreError> {
+        let key = format!("{POST_FAILS_KEY}{project}");
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let before = store::meta(&tx, &key)
+            .map_err(StoreError::Db)?
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(0);
+        let now = before.saturating_add(1);
+        store::set_meta(&tx, &key, &now.to_string()).map_err(StoreError::Db)?;
+        tx.commit()?;
+        Ok(now)
+    }
+
+    pub fn clear_post_failures(&self, project: &str) -> Result<(), StoreError> {
+        self.lock().execute(
+            "DELETE FROM meta WHERE key = ?1",
+            rusqlite::params![format!("{POST_FAILS_KEY}{project}")],
+        )?;
+        Ok(())
     }
 
     pub fn watch_state(&self, repo: &str) -> Result<Option<String>, StoreError> {
