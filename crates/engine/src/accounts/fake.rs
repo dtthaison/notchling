@@ -3,6 +3,8 @@ use super::keychain::{hex, KeychainError, SecurityOutput, SecurityRunner, NOT_FO
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+const SECURITY_LINE_BUFFER: usize = 4096;
+
 #[derive(Default)]
 pub struct MemoryKeychain {
     items: Mutex<BTreeMap<(String, String), String>>,
@@ -59,13 +61,14 @@ impl MemoryKeychain {
     }
 
     fn text(line: &str) -> Option<String> {
-        let start = line.find("-w \"")? + 4;
-        let mut out = String::new();
+        let start = line.find("-w ")? + 3;
         let mut chars = line[start..].chars();
+        let quote = chars.next().filter(|q| *q == '"' || *q == '\'')?;
+        let mut out = String::new();
         while let Some(c) = chars.next() {
             match c {
                 '\\' => out.push(chars.next()?),
-                '"' => return Some(out),
+                c if c == quote => return Some(out),
                 c => out.push(c),
             }
         }
@@ -111,7 +114,11 @@ impl SecurityRunner for MemoryKeychain {
         let out = |status: i32, stdout: Vec<u8>| Ok(SecurityOutput { status, stdout });
         match args.first().map(String::as_str) {
             Some("-i") => {
-                let line = String::from_utf8_lossy(stdin.unwrap_or_default()).into_owned();
+                let input = stdin.unwrap_or_default();
+                if input.len() >= SECURITY_LINE_BUFFER {
+                    return out(1, Vec::new());
+                }
+                let line = String::from_utf8_lossy(input).into_owned();
                 out(self.add(line.trim_end()), Vec::new())
             }
             Some("find-generic-password") => {

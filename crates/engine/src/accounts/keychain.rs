@@ -5,7 +5,7 @@ use std::time::Duration;
 
 pub const SECURITY: &str = "/usr/bin/security";
 pub const NOT_FOUND: i32 = 44;
-pub const MAX_LINE: usize = 4000;
+pub const MAX_LINE: usize = 4096;
 pub const TIMEOUT: Duration = Duration::from_secs(120);
 
 pub struct SecurityOutput {
@@ -44,7 +44,7 @@ impl fmt::Display for KeychainError {
             }
             KeychainError::Run(why) => write!(f, "couldn't run security: {why}"),
             KeychainError::TooLong => f.write_str(
-                "the login is too long to pass to security on stdin, and Notchling never puts one on a command line",
+                "the login is too long for the 4 KB line security takes on stdin, and Notchling never puts one on a command line",
             ),
             KeychainError::BadName => f.write_str("a Keychain name with a quote, backslash or control character"),
             KeychainError::NotStored => f.write_str("the Keychain item didn't keep the new value"),
@@ -192,9 +192,8 @@ pub fn text_line(service: &str, account: &str, value: &str) -> Result<Secret, Ke
     if value.chars().any(char::is_control) {
         return Err(KeychainError::TooLong);
     }
-    let quoted = value.replace('\\', "\\\\").replace('"', "\\\"");
-    let line =
-        format!("add-generic-password -U -a \"{account}\" -s \"{service}\" -w \"{quoted}\"\n");
+    let quoted = value.replace('\\', "\\\\").replace('\'', "\\'");
+    let line = format!("add-generic-password -U -a \"{account}\" -s \"{service}\" -w '{quoted}'\n");
     if line.len() >= MAX_LINE {
         return Err(KeychainError::TooLong);
     }

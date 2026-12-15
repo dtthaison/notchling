@@ -90,19 +90,20 @@ fn a_poll_now_asks_github_before_the_interval_for_the_named_project_only() {
     r.github.transport().ok(LIST, "[]", Some("\"e1\""));
     w.tick(NOW_MS);
     assert_eq!(
-        w.poll_now(Some("elsewhere"), NOW_MS + 60_000, soon()).asked,
+        w.poll_now(Some("elsewhere"), &|| NOW_MS + 60_000, soon())
+            .asked,
         0
     );
-    let early = w.poll_now(Some(PROJECT), NOW_MS + 59_999, soon());
+    let early = w.poll_now(Some(PROJECT), &|| NOW_MS + 59_999, soon());
     assert_eq!(early.asked, 0);
     assert_eq!(early.waiting, [REPO]);
-    let now = w.poll_now(Some(PROJECT), NOW_MS + 60_000, soon());
+    let now = w.poll_now(Some(PROJECT), &|| NOW_MS + 60_000, soon());
     assert_eq!(now.asked, 1);
     assert_eq!(now.not_modified, 1);
-    assert_eq!(w.poll_now(None, NOW_MS + 61_000, soon()).asked, 0);
-    assert_eq!(w.poll_now(None, NOW_MS + 120_000, soon()).asked, 1);
+    assert_eq!(w.poll_now(None, &|| NOW_MS + 61_000, soon()).asked, 0);
+    assert_eq!(w.poll_now(None, &|| NOW_MS + 120_000, soon()).asked, 1);
     assert_eq!(r.github.transport().requests().len(), 3);
-    let past = w.poll_now(None, NOW_MS + 600_000, std::time::Instant::now());
+    let past = w.poll_now(None, &|| NOW_MS + 600_000, std::time::Instant::now());
     assert_eq!(past.asked, 0);
     assert_eq!(past.waiting, [REPO]);
 }
@@ -120,7 +121,7 @@ fn a_poll_now_waits_out_a_rate_limit_and_a_refusal() {
     w.tick(NOW_MS);
     let slow = RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap()).slow_ms;
     for later in [60_000, 600_000, 3_599_000] {
-        assert_eq!(w.poll_now(None, NOW_MS + later, soon()).asked, 0);
+        assert_eq!(w.poll_now(None, &|| NOW_MS + later, soon()).asked, 0);
     }
     let state = RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap());
     assert_eq!(state.slow_ms, slow);
@@ -129,7 +130,7 @@ fn a_poll_now_waits_out_a_rate_limit_and_a_refusal() {
     let (w, _) = watch(&r);
     r.github.transport().fail(LIST, Error::Forbidden);
     w.tick(NOW_MS);
-    assert_eq!(w.poll_now(None, NOW_MS + 120_000, soon()).asked, 0);
+    assert_eq!(w.poll_now(None, &|| NOW_MS + 120_000, soon()).asked, 0);
     assert_eq!(r.github.transport().requests().len(), 1);
 }
 
@@ -568,4 +569,77 @@ fn a_comment_by_the_reporter_or_a_collaborator_rechecks_and_a_strangers_does_not
     }
     assert!(shown("@someone: Version 2.1, steps attached."));
     assert!(!shown("Same here."));
+}
+
+fn polling_watch(r: &Rig, minutes: Arc<std::sync::atomic::AtomicI64>) -> Arc<GithubWatch> {
+    GithubWatch::polling(
+        r.ops.store.clone(),
+        r.github.clone(),
+        r.verifier.clone(),
+        Arc::new(Told::default()),
+        Arc::new(move || Some(minutes.load(std::sync::atomic::Ordering::SeqCst))),
+    )
+}
+
+#[test]
+fn the_poll_minutes_setting_sets_the_gap_and_a_change_applies_without_a_restart() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    let r = rig("watch-minutes");
+    let minutes = Arc::new(AtomicI64::new(10));
+    let w = polling_watch(&r, minutes.clone());
+    r.github.transport().ok(LIST, "[]", Some("\"e1\""));
+    assert_eq!(w.tick(NOW_MS).asked, 1);
+    assert_eq!(w.tick(NOW_MS + 5 * 60_000).asked, 0);
+    assert_eq!(w.tick(NOW_MS + 9 * 60_000).asked, 0);
+    assert_eq!(w.tick(NOW_MS + 10 * 60_000).asked, 1);
+    minutes.store(2, Ordering::SeqCst);
+    assert_eq!(w.tick(NOW_MS + 11 * 60_000).asked, 0);
+    assert_eq!(w.tick(NOW_MS + 20 * 60_000).asked, 1);
+    assert_eq!(w.tick(NOW_MS + 22 * 60_000).asked, 1);
+}
+
+#[test]
+fn a_poll_now_keeps_its_one_minute_gap_below_the_shortest_interval() {
+    use std::sync::atomic::AtomicI64;
+    let r = rig("watch-minutes-now");
+    let w = polling_watch(&r, Arc::new(AtomicI64::new(2)));
+    r.github.transport().ok(LIST, "[]", Some("\"e1\""));
+    w.tick(NOW_MS);
+    assert_eq!(
+        w.poll_now(None, &|| NOW_MS + 59_999, soon()).waiting,
+        [REPO]
+    );
+    assert_eq!(w.poll_now(None, &|| NOW_MS + 60_000, soon()).asked, 1);
+}
+
+#[test]
+fn a_poll_now_reads_the_clock_again_for_each_repo() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let r = rig("watch-clock");
+    let other = format!("{}/other", std::env::temp_dir().display());
+    r.ops.install("maintainer", "elsewhere");
+    r.ops
+        .store
+        .set_project_repo(&notchling_engine::bots::review_state::ProjectRepo {
+            project: "elsewhere".into(),
+            repo: "octo/world".into(),
+            root: other,
+            trusted: vec![],
+        })
+        .expect("second repo");
+    let (w, _) = watch(&r);
+    r.github.transport().ok(LIST, "[]", Some("\"e1\""));
+    r.github
+        .transport()
+        .ok("repos/octo/world/issues?state=open", "[]", Some("\"e2\""));
+    assert_eq!(w.tick(NOW_MS).asked, 2);
+    let calls = AtomicUsize::new(0);
+    let clock = || {
+        let n = calls.fetch_add(1, Ordering::SeqCst) as i64;
+        NOW_MS + 59_999 + n
+    };
+    let tick = w.poll_now(None, &clock, soon());
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(tick.asked, 1);
+    assert_eq!(tick.waiting.len(), 1);
 }

@@ -146,3 +146,15 @@ fn an_empty_or_unreadable_file_has_no_links() {
     assert_eq!(earlier(&path_of(&dir, "b")), Vec::<String>::new());
     assert_eq!(tail_reads(&dir.path("p")), 2, "the empty file is not read");
 }
+
+#[test]
+fn next_names_the_session_a_transcript_was_continued_in() {
+    let dir = TempDir::new("continued-next");
+    dir.write("p/a.jsonl", &(said("a") + &continued("a", "b")));
+    dir.write("p/b.jsonl", &said("b"));
+    dir.write("p/c.jsonl", &(said("c") + &continued("other", "x")));
+    assert_eq!(next(&path_of(&dir, "a")), Some("b".to_string()));
+    assert_eq!(next(&path_of(&dir, "b")), None);
+    assert_eq!(next(&path_of(&dir, "c")), None);
+    assert_eq!(next(&path_of(&dir, "missing")), None);
+}

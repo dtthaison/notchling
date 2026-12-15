@@ -254,6 +254,18 @@ pub fn earlier(path: &str) -> Vec<String> {
     chain
 }
 
+pub fn next(path: &str) -> Option<String> {
+    let dir = Path::new(path).parent()?;
+    let folder = folder(dir)?;
+    let key = dir.join(Path::new(path).file_name()?);
+    let entry = folder.files.get(key.to_str()?)?;
+    entry
+        .links
+        .iter()
+        .max_by(|a, b| a.at.total_cmp(&b.at))
+        .map(|link| link.to.clone())
+}
+
 pub fn find_earlier(projects_dir: &str, session_id: &str, cwd: &str) -> Option<String> {
     let mut cwds = vec![cwd.to_string()];
     if let Some(rest) = cwd.strip_prefix("/private") {
