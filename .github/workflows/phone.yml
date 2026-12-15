@@ -4,8 +4,9 @@ name: phone
 # workflow never reports on a pull request that touches nothing under apps/flutter/, so it would wait forever.
 # Instead each job checks the pull request's files first and, when none is under apps/flutter/ or
 # protocol/ (the tests read its fixtures) and this file is unchanged, passes without running Flutter.
-# A push to main and a merge group always run. Both jobs run on Linux with the Flutter SDK and the
-# pub cache cached by flutter-action.
+# A push to main and a merge group always run. The Flutter SDK and the pub cache are cached by
+# flutter-action. phone-analyze runs on Linux; phone-test stays on macOS because the goldens under
+# test/goldens/ are drawn on a Mac and differ by about 1% on Linux.
 on:
   pull_request:
   merge_group:
@@ -61,7 +62,7 @@ jobs:
         run: flutter analyze
 
   phone-test:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 30
     defaults:
       run:
