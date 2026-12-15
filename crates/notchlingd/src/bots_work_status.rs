@@ -201,12 +201,15 @@ impl WorkStatus {
 
     fn finish(&self, target: &Target, watch: &mut WorkWatch, step: Step, now: i64) {
         match step {
-            Step::Retry => watch.next_ms = now + SOON_MS,
+            Step::Retry => {
+                watch.step_fails = 0;
+                watch.next_ms = now + SOON_MS;
+            }
             Step::Hold(until) => watch.next_ms = watch.next_ms.max(until),
             Step::Delay(ms) => watch.next_ms = now + ms,
             Step::Blocked(kind) => watch.hold_for(kind, self.app_state(target), now),
-            Step::Settled => watch.step_fails = 0,
-            Step::Deferred | Step::Halt => {}
+            Step::Settled | Step::Deferred => watch.step_fails = 0,
+            Step::Halt => {}
         }
         self.save(&target.repo.full(), watch);
     }

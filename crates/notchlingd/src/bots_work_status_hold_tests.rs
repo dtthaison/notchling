@@ -444,3 +444,17 @@ fn a_good_branch_read_clears_the_list_count_even_when_the_tick_then_fails() {
     assert_eq!(w.watch().list_fails, 0);
     assert_eq!(w.watch().step_fails, 1);
 }
+
+#[test]
+fn a_good_read_that_ends_in_a_retry_clears_the_failed_read_count() {
+    let w = work("ws-retry-reset");
+    pending(&w, PER_TICK as u64 + 1);
+    w.board.graphql_down.store(true, Ordering::SeqCst);
+    for minute in [0, 60, 120] {
+        w.tick_at(minute);
+    }
+    assert_eq!(w.watch().step_fails, 3);
+    w.board.graphql_down.store(false, Ordering::SeqCst);
+    w.tick_at(240);
+    assert_eq!(w.watch().step_fails, 0);
+}
