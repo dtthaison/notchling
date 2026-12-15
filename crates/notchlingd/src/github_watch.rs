@@ -10,6 +10,7 @@ use notchling_engine::github::watch::{
 };
 use notchling_engine::github::{timestamp, GitHub, Issue, Page, Untrusted};
 use std::sync::Arc;
+use std::time::Instant;
 
 pub const TICK_MS: i64 = 60_000;
 pub const VERDICTS: &str = "verdicts";
@@ -42,6 +43,7 @@ pub struct Tick {
     pub not_modified: usize,
     pub events: Vec<String>,
     pub started: Vec<(String, u64)>,
+    pub waiting: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,13 +170,18 @@ impl GithubWatch {
         tick
     }
 
-    pub fn poll_now(&self, project: Option<&str>, now_ms: i64) -> Tick {
+    pub fn poll_now(&self, project: Option<&str>, now_ms: i64, deadline: Instant) -> Tick {
         self.verifier.restore_asks();
         let mut tick = Tick::default();
         for target in self.verifier.targets() {
-            if project.is_none_or(|p| p == target.project) {
-                self.tick_repo(&target, now_ms, &mut tick, true);
+            if project.is_some_and(|p| p != target.project) {
+                continue;
             }
+            if Instant::now() >= deadline {
+                tick.waiting.push(target.repo.full());
+                continue;
+            }
+            self.tick_repo(&target, now_ms, &mut tick, true);
         }
         tick
     }
@@ -213,11 +220,19 @@ impl GithubWatch {
             .as_deref()
             .map(RepoWatch::from_json)
             .unwrap_or_default();
-        if !force && !watch.due(now_ms) {
+        let every = every_ms(None);
+        let may = if force {
+            watch.may_poll_now(now_ms, every)
+        } else {
+            watch.due(now_ms)
+        };
+        if !may {
+            if force {
+                tick.waiting.push(repo);
+            }
             return;
         }
         self.settle(target, &mut watch);
-        let every = every_ms(None);
         tick.asked += 1;
         let mut batch = None;
         let page =

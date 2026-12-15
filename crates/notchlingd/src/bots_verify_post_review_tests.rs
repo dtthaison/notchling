@@ -261,3 +261,20 @@ fn a_card_asked_for_again_gets_an_id_the_inbox_book_accepts() {
     assert_eq!(book.get(&second.id).unwrap().state, State::Open);
     assert!(lock(&p.withdrawn).contains(&first.id));
 }
+
+#[test]
+fn a_paused_verifier_still_posts_a_card_the_user_sends() {
+    let p = post_rig("review-paused-send", Post::Ask);
+    p.statuses(true);
+    assert_eq!(p.run(&fits(204)).posting.state, CARD);
+    assert!(p
+        .r
+        .ops
+        .store
+        .set_bot_paused(crate::bots_verify::BOT, crate::bots_verify::tests::PROJECT)
+        .unwrap());
+    let (item, answer) = p.card(204);
+    assert!(answer.answered_by(&item, ActionId::Send, "mac"));
+    assert_eq!(p.r.stored(204).unwrap().posting.state, POSTED);
+    assert_eq!(p.posted().len(), 1);
+}

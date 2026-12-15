@@ -280,10 +280,22 @@ impl BotStore {
     }
 
     pub fn set_paused(&self, project: Option<&str>, paused: bool) -> Result<usize, StoreError> {
-        Ok(self.lock().execute(
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
             "UPDATE bot_instances SET paused = ?2 WHERE (?1 IS NULL OR project = ?1)",
             params![project, paused],
-        )?)
+        )?;
+        if !paused {
+            let prefix = super::verify_settings::POST_FAILS_KEY;
+            tx.execute(
+                "DELETE FROM meta WHERE substr(key, 1, length(?1)) = ?1
+                 AND (?2 IS NULL OR key = ?1 || ?2)",
+                params![prefix, project],
+            )?;
+        }
+        tx.commit()?;
+        Ok(changed)
     }
 
     pub fn set_bot_paused(&self, bot: &str, project: &str) -> Result<bool, StoreError> {

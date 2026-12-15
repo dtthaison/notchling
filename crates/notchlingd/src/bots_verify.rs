@@ -725,6 +725,7 @@ impl Verifier {
         ask: Option<&(String, String)>,
     ) -> Result<Option<i64>, Refusal> {
         let number = issue.number;
+        let polled = pending.is_some();
         let repo = target.repo.full();
         let settings = self
             .store
@@ -782,7 +783,7 @@ impl Verifier {
         if let Some((watch, _)) = pending {
             *watch = next;
         }
-        Ok((!reserved).then_some(now))
+        Ok((!polled && !reserved).then_some(now))
     }
 
     fn give_back_verdict(&self, project: &str, taken_ms: i64) {
