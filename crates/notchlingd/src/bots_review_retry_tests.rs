@@ -427,6 +427,50 @@ fn a_due_post_whose_pull_cannot_be_read_ends_failed_after_the_retry_limit() {
     assert!(raised[0].starts_with(FAILED_PREFIX));
 }
 
+fn pull_json_with(field: &str, value: &str) -> String {
+    let mut pull: serde_json::Value = serde_json::from_str(&one_pull_json()).unwrap();
+    match field {
+        "state" => pull["state"] = json!(value),
+        _ => pull["head"]["sha"] = json!(value),
+    }
+    pull.to_string()
+}
+
+fn settle(rig: &Rig, heads: &ReviewHeads) {
+    for n in 0..10 {
+        let record = rig.record().unwrap();
+        if record.settled {
+            break;
+        }
+        rig.clock.set(record.next_ms);
+        rig.tick(heads, &format!("r{n}"));
+    }
+}
+
+fn gave_up_once(rig: &Rig, reason: &str) {
+    let record = rig.record().unwrap();
+    assert!(record.settled, "{record:?}");
+    assert_eq!(record.state, FAILED);
+    assert_eq!(record.reason.as_deref(), Some(reason));
+    assert_eq!(record.tries, RETRY_MAX);
+    let raised = rig.raised.lock().unwrap().clone();
+    assert_eq!(raised.len(), 1);
+    assert!(raised[0].starts_with(FAILED_PREFIX));
+    assert_eq!(rig.write.reviews().len(), 0);
+}
+
+fn ready_pull(github: &Arc<FakeGitHub>, pull: &str) {
+    let t = github.transport();
+    t.ok(PULLS, "[]", None);
+    t.ok(PULL_7, pull, None);
+    t.ok(&format!("{PULL_7}{DIFF_ROUTE}"), &diff("src/a.rs", 3), None);
+    t.ok(
+        "repos/octo/hello/contents/AGENTS.md?ref=main",
+        "rules",
+        None,
+    );
+}
+
 #[test]
 fn a_due_post_whose_saved_review_is_gone_ends_failed_after_the_retry_limit() {
     let rig = Rig::new(true);
@@ -434,21 +478,92 @@ fn a_due_post_whose_saved_review_is_gone_ends_failed_after_the_retry_limit() {
     std::fs::remove_dir_all(&rig.dir).unwrap();
     std::fs::create_dir_all(&rig.dir).unwrap();
     let github = Arc::new(FakeGitHub::fake());
-    let t = github.transport();
-    t.ok(PULLS, &pulls_json(7, "octo", &[]), None);
-    t.ok(PULL_7, &one_pull_json(), None);
+    ready_pull(&github, &one_pull_json());
     let heads = later_heads(&rig, &github);
-    for n in 0..10 {
-        let record = rig.record().unwrap();
-        if record.settled {
-            break;
-        }
-        rig.clock.set(record.next_ms);
-        rig.tick(&heads, &format!("r{n}"));
-    }
+    settle(&rig, &heads);
+    gave_up_once(&rig, "repost_failed");
+}
+
+#[test]
+fn a_due_post_whose_diff_cannot_be_read_ends_failed_after_the_retry_limit() {
+    let rig = Rig::new(true);
+    failed_first_post(&rig);
+    let github = Arc::new(FakeGitHub::fake());
+    let t = github.transport();
+    t.ok(PULLS, "[]", None);
+    t.ok(PULL_7, &one_pull_json(), None);
+    t.fail(&format!("{PULL_7}{DIFF_ROUTE}"), Error::Unavailable("down"));
+    let heads = later_heads(&rig, &github);
+    settle(&rig, &heads);
+    gave_up_once(&rig, "repost_failed");
+}
+
+#[test]
+fn a_due_post_whose_pull_answers_not_found_is_counted_and_ends_with_a_notice() {
+    let rig = Rig::new(true);
+    failed_first_post(&rig);
+    let github = Arc::new(FakeGitHub::fake());
+    let t = github.transport();
+    t.ok(PULLS, "[]", None);
+    t.fail(PULL_7, Error::NotFound);
+    let heads = later_heads(&rig, &github);
+    rig.clock.set(rig.record().unwrap().next_ms);
+    rig.tick(&heads, "r2");
+    let record = rig.record().unwrap();
+    assert!(!record.settled, "{record:?}");
+    assert_eq!(record.tries, 2);
+    settle(&rig, &heads);
+    gave_up_once(&rig, "pull_not_found");
+}
+
+#[test]
+fn a_closed_pull_is_not_posted_to_and_its_post_is_settled() {
+    let rig = Rig::new(true);
+    failed_first_post(&rig);
+    let github = Arc::new(FakeGitHub::fake());
+    ready_pull(&github, &pull_json_with("state", "closed"));
+    let heads = later_heads(&rig, &github);
+    rig.clock.set(rig.record().unwrap().next_ms);
+    rig.tick(&heads, "r2");
     let record = rig.record().unwrap();
     assert!(record.settled, "{record:?}");
-    assert_eq!(record.state, FAILED);
-    assert_eq!(record.reason.as_deref(), Some("repost_failed"));
+    assert_eq!(record.reason.as_deref(), Some("closed"));
+    assert_eq!(rig.write.reviews().len(), 0);
+}
+
+#[test]
+fn a_due_post_whose_head_moved_is_settled_without_a_post() {
+    let rig = Rig::new(true);
+    failed_first_post(&rig);
+    let github = Arc::new(FakeGitHub::fake());
+    ready_pull(
+        &github,
+        &pull_json_with("head", "2222222222222222222222222222222222222222"),
+    );
+    let heads = later_heads(&rig, &github);
+    rig.clock.set(rig.record().unwrap().next_ms);
+    rig.tick(&heads, "r2");
+    let record = rig.record().unwrap();
+    assert!(record.settled, "{record:?}");
+    assert_eq!(record.reason.as_deref(), Some("moved"));
+    assert_eq!(rig.write.reviews().len(), 0);
+}
+
+#[test]
+fn a_post_another_run_is_sending_is_not_counted_as_a_miss() {
+    let rig = Rig::new(true);
+    failed_first_post(&rig);
+    let github = Arc::new(FakeGitHub::fake());
+    ready_pull(&github, &one_pull_json());
+    let heads = later_heads(&rig, &github);
+    let before = rig.record().unwrap();
+    let held = heads.hold_for_tests(("p1".into(), "octo/hello".into(), 7, SHA_A.into()));
+    assert!(held.is_some());
+    rig.clock.set(before.next_ms);
+    rig.tick(&heads, "r2");
+    let after = rig.record().unwrap();
+    assert_eq!(after.tries, before.tries);
+    assert_eq!(after.next_ms, before.next_ms);
+    assert!(!after.settled);
     assert_eq!(rig.write.reviews().len(), 0);
 }

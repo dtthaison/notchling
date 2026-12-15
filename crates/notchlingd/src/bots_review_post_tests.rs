@@ -11,7 +11,6 @@ use notchling_engine::bots::{
     CatchUp, Follow, Instance, Level, Overlap, Run, TemplateRef, Trigger, TriggerKind,
 };
 use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT};
-
 use notchling_engine::github::{FakeGitHub, GitHub, DIFF_ROUTE};
 use serde_json::json;
 use std::path::PathBuf;

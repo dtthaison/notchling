@@ -135,6 +135,11 @@ impl ReviewHeads {
         self.tally.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    #[cfg(test)]
+    pub(crate) fn hold_for_tests(&self, key: Key) -> Option<impl Sized + '_> {
+        self.claim(&key)
+    }
+
     fn claim(&self, key: &Key) -> Option<Claim<'_>> {
         self.tally().claimed.insert(key.clone()).then(|| Claim {
             heads: self,

@@ -9,6 +9,8 @@ use serde_json::{json, Value};
 
 pub const SCAN: u32 = 20;
 pub const MOVED: &str = "moved";
+pub const CLOSED: &str = "closed";
+pub const PULL_NOT_FOUND: &str = "pull_not_found";
 pub const PULL_UNREADABLE: &str = "pull_unreadable";
 pub const REPOST_FAILED: &str = "repost_failed";
 
@@ -67,23 +69,24 @@ impl ReviewHeads {
         for row in &due {
             match self.github.pull(repo, row.pull, None) {
                 Ok(page) => match page.fresh() {
+                    Some(pull) if pull.closed => self.drop_post(ctx, row, CLOSED, now),
                     Some(pull) if pull.head_sha == row.head_sha => {
                         match self.repost(ctx, repo, root, &pull, row) {
                             Repost::Busy | Repost::Done(_) => {}
                             Repost::Unavailable => self.miss(ctx, repo, row, REPOST_FAILED, now),
                         }
                     }
-                    Some(_) => self.drop_post(ctx, row, now),
+                    Some(_) => self.drop_post(ctx, row, MOVED, now),
                     None => self.miss(ctx, repo, row, PULL_UNREADABLE, now),
                 },
-                Err(Error::NotFound) => self.drop_post(ctx, row, now),
+                Err(Error::NotFound) => self.miss(ctx, repo, row, PULL_NOT_FOUND, now),
                 Err(_) => self.miss(ctx, repo, row, PULL_UNREADABLE, now),
             }
         }
     }
 
     fn miss(&self, ctx: &RunCtx, repo: &Repo, row: &ReviewRow, reason: &str, now: i64) {
-        let Some(old) = self.post_of(ctx, row) else {
+        let Some(old) = self.post_of(ctx, row).filter(|p| p.due(now)) else {
             return;
         };
         let tries = old.tries + 1;
@@ -114,13 +117,13 @@ impl ReviewHeads {
         }
     }
 
-    fn drop_post(&self, ctx: &RunCtx, row: &ReviewRow, now: i64) {
-        let Some(old) = self.post_of(ctx, row) else {
+    fn drop_post(&self, ctx: &RunCtx, row: &ReviewRow, reason: &str, now: i64) {
+        let Some(old) = self.post_of(ctx, row).filter(|p| p.due(now)) else {
             return;
         };
         let out = PostRecord {
             state: FAILED.into(),
-            reason: Some(MOVED.into()),
+            reason: Some(reason.into()),
             settled: true,
             changed_ms: now,
             ..old
