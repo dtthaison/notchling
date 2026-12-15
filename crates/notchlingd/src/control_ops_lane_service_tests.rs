@@ -168,6 +168,7 @@ fn refused(r: &Rig) -> ApiError {
     e
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lane_folder_that_is_the_main_folder_through_a_symlink_is_refused() {
     let r = rig("symlink-main", true);
@@ -203,6 +204,7 @@ fn a_relative_lane_path_is_refused() {
     refused(&r);
 }
 
+#[cfg(unix)]
 #[test]
 fn two_lanes_on_one_folder_are_refused() {
     let r = rig("twice", true);
@@ -220,6 +222,7 @@ fn two_lanes_on_one_folder_are_refused() {
     assert_eq!(e.data.unwrap()["reason"], "lane_folder_shared");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlinked_lane_folder_restarts_through_its_real_path() {
     let r = rig("symlink-ok", true);
