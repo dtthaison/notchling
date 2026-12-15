@@ -321,6 +321,85 @@ fn auto_posts_a_collaborators_confident_verdict_with_the_ledger_row_first() {
 }
 
 #[test]
+fn three_failed_posts_in_a_row_pause_the_verifier_and_say_so_once() {
+    let p = post_rig("post-pause", Post::Auto);
+    p.statuses(true);
+    for number in [11, 12, 13] {
+        p.write
+            .fail_next("POST", &format!("/issues/{number}/comments"), 500);
+        let row = p.run(&verdict(
+            number,
+            Outcome::NeedsDetails,
+            Trust::Collaborator,
+            Confidence::High,
+        ));
+        assert_eq!(row.posting.state, FAILED);
+    }
+    assert!(p
+        .r
+        .ops
+        .store
+        .paused(crate::bots_verify::BOT, PROJECT)
+        .unwrap());
+    let title = t::bots::verify_paused(REPO);
+    let said = |p: &PostRig| {
+        lock(&p.raised)
+            .iter()
+            .filter(|(i, _)| i.title == title)
+            .count()
+    };
+    assert_eq!(said(&p), 1);
+    p.no_comments(14);
+    let row = p.run(&verdict(
+        14,
+        Outcome::NeedsDetails,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    assert_eq!(row.posting.state, HELD);
+    assert_eq!(row.posting.reason.as_deref(), Some("paused"));
+    assert!(p.posted().is_empty());
+    assert_eq!(said(&p), 1);
+}
+
+#[test]
+fn a_post_that_lands_clears_the_failures_before_it() {
+    let p = post_rig("post-pause-reset", Post::Auto);
+    p.statuses(true);
+    for number in [11, 12] {
+        p.write
+            .fail_next("POST", &format!("/issues/{number}/comments"), 500);
+        p.run(&verdict(
+            number,
+            Outcome::NeedsDetails,
+            Trust::Collaborator,
+            Confidence::High,
+        ));
+    }
+    p.no_comments(13);
+    let row = p.run(&verdict(
+        13,
+        Outcome::NeedsDetails,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    assert_eq!(row.posting.state, POSTED);
+    p.write.fail_next("POST", "/issues/14/comments", 500);
+    p.run(&verdict(
+        14,
+        Outcome::NeedsDetails,
+        Trust::Collaborator,
+        Confidence::High,
+    ));
+    assert!(!p
+        .r
+        .ops
+        .store
+        .paused(crate::bots_verify::BOT, PROJECT)
+        .unwrap());
+}
+
+#[test]
 fn a_marker_already_on_the_issue_means_no_second_comment_after_a_restart() {
     let p = post_rig("post-marker", Post::Auto);
     p.statuses(true);

@@ -460,6 +460,16 @@ pub fn member_dirs(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
+pub fn member_packages(dir: &Path) -> Vec<String> {
+    if name_of(dir).is_some() {
+        return Vec::new();
+    }
+    member_dirs(dir)
+        .iter()
+        .filter_map(|at| name_of(at))
+        .collect()
+}
+
 pub fn package_dir(dir: &Path, wanted: Option<&str>) -> Option<PathBuf> {
     if manifest_of(dir).is_none() || name_of(dir).is_some() {
         return Some(dir.to_path_buf());

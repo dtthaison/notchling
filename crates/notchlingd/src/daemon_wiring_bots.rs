@@ -593,7 +593,7 @@ pub fn wire(
         crate::github_app_asks::background(),
     );
     let ops = ops
-        .with_group(github_app)
+        .with_group(github_app.clone())
         .with_group(github_asks.clone())
         .with_cited(github_asks);
     let proposer = bot_proposer(&store, wired, layout);
@@ -681,6 +681,7 @@ pub fn wire(
     review_poster.bind_leaks(Arc::new(move |organization, text| {
         review_leaks.leaks_in(organization, crate::bots_review::BOT, text)
     }));
+    let mut poll_watch = None;
     if let Some(bots) = &made {
         bots.dispatcher().bind_verifier(&verifier);
         bots.add_sweep(merge_cards.clone());
@@ -690,7 +691,11 @@ pub fn wire(
             bots.dispatcher(),
         ));
         bots.add_sweep(gate_sweep);
-        bots.add_sweep(github_watch(&store, &verifier, wired, layout, reads));
+        let watch = github_watch(&store, &verifier, wired, layout, reads);
+        poll_watch = Some(watch.clone());
+        let resumes = watch.clone();
+        github_app.bind_resume(Arc::new(move |org| resumes.sign_in_again(org)));
+        bots.add_sweep(watch);
         bots.add_sweep(WorkStatus::new(
             store.clone(),
             poster.clone(),
@@ -746,6 +751,9 @@ pub fn wire(
         review_ops.bind_heads(heads.clone());
     }
     verify_ops.bind_poster(poster.clone());
+    if let Some(watch) = poll_watch {
+        verify_ops.bind_watch(watch);
+    }
     let publish = publish.map(|publish| publish_ops(&store, &group, wired, publish));
     let cost = BotsCost::new(
         group.clone(),

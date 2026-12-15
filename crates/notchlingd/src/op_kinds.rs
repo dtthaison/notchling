@@ -245,6 +245,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::GITHUB_APP_GET, Home::Quiet),
     (ops::GITHUB_PERMISSIONS, Home::Quiet),
     (ops::GITHUB_APP_CHECK, Home::Called),
+    (ops::GITHUB_POLL_NOW, Home::Called),
     (ops::GITHUB_APP_CREATE, Home::Called),
     (ops::GITHUB_APP_CREATE_PASTE, Home::Called),
     (ops::GITHUB_APP_LINK, Home::Called),
