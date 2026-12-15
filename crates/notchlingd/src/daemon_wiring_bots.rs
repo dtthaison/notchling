@@ -801,10 +801,8 @@ pub fn wire(
     if let Some(checks) = reach_checks {
         if let Ok(node) = wired.cluster.node.as_ref() {
             let node = Arc::downgrade(node);
-            let _ = crate::bots_reach::MEMBER_GATE.set(Arc::new(crate::bots_reach::ClusterGate {
-                cluster: Arc::new(move || {
-                    node.upgrade().map(|node| node.status()).unwrap_or_default()
-                }),
+            crate::bots_reach::set_member_gate(Arc::new(crate::bots_reach::ClusterGate {
+                cluster: Arc::new(move || crate::bots_reach::status_of(&node)),
                 registry: notchling_engine::machines::registry::RegistryFiles::single(
                     &layout.data_dir,
                 ),

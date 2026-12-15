@@ -137,6 +137,75 @@ class DecideTests(unittest.TestCase):
     def test_a_push_always_runs_the_whole_workspace(self):
         self.assertEqual(scope.decide("push", "HEAD^1", None, None)[:2], (True, scope.FULL))
         self.assertEqual(scope.decide("", "HEAD^1", None, None)[:2], (True, scope.FULL))
+        self.assertEqual(scope.decide("merge_group", "HEAD^1", None, None)[:2], (True, scope.FULL))
+
+    def test_only_a_pull_request_skips_macos_and_windows(self):
+        for event in ("push", "merge_group", ""):
+            self.assertEqual(scope.systems(event, True, "HEAD^1", None)[0], scope.SYSTEMS, event)
+        self.assertEqual(scope.systems("pull_request", False, "x", None)[0], ["ubuntu-latest"])
+        self.assertEqual(scope.systems("pull_request", True, "x", os.path.join(self.tmp.name, "missing"))[0],
+                         scope.SYSTEMS)
+
+    def test_a_pull_request_with_macos_system_code_runs_macos(self):
+        plain = self.files(b"crates/engine/src/a.rs\ndocs/x.md\n")
+        self.assertEqual(scope.systems("pull_request", True, "x", plain, lambda p: ["fn a() {}"]),
+                         (["ubuntu-latest"], "Linux only"))
+        mac = self.files(b"crates/kit/src/a.rs\ncrates/app/src/mac/tray.rs\n")
+        self.assertEqual(scope.systems("pull_request", True, "x", mac, lambda p: []),
+                         (["macos-latest", "ubuntu-latest"], "macOS too: crates/app/src/mac/tray.rs"))
+
+    def test_a_pull_request_with_unix_or_windows_code_runs_windows(self):
+        files = self.files(b"crates/engine/src/a.rs\n")
+        self.assertEqual(scope.systems("pull_request", True, "x", files, lambda p: ["use std::os::unix::fs;"]),
+                         (["ubuntu-latest", "windows-latest"], "Windows too: crates/engine/src/a.rs"))
+        self.assertEqual(scope.systems("pull_request", True, "x", files, lambda p: ["#[cfg(windows)]"]),
+                         (["macos-latest", "ubuntu-latest", "windows-latest"],
+                          "macOS too: crates/engine/src/a.rs; Windows too: crates/engine/src/a.rs"))
+        build = self.files(b"Cargo.lock\n")
+        self.assertEqual(scope.systems("pull_request", True, "x", build, lambda p: [])[0], scope.SYSTEMS)
+
+    def test_an_empty_pull_request_diff_runs_macos(self):
+        self.assertEqual(scope.systems("pull_request", True, "x", self.files(b""), lambda p: [])[0],
+                         ["macos-latest", "ubuntu-latest"])
+
+    def test_old_and_new_file_text_are_both_read(self):
+        git = shutil.which("git")
+        if not git:
+            self.skipTest("no git")
+        repo = os.path.join(self.tmp.name, "repo")
+        os.mkdir(repo)
+        env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
+                   GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+        def g(*args):
+            subprocess.run([git, "-C", repo, *args], check=True, capture_output=True, env=env)
+
+        g("init", "-q", "-b", "main")
+        Path(repo, "gone.rs").write_text("#[cfg(unix)]\nfn a() {}\n")
+        Path(repo, "kept.rs").write_text("fn b() {}\n")
+        g("add", "-A")
+        g("commit", "-q", "-m", "base")
+        os.remove(os.path.join(repo, "gone.rs"))
+        Path(repo, "kept.rs").write_text("use gpui::App;\n")
+        g("add", "-A")
+        g("commit", "-q", "-m", "pr")
+        cwd = os.getcwd()
+        os.chdir(repo)
+        try:
+            texts = scope.git_texts("HEAD^1")
+            self.assertEqual(texts("gone.rs"), ["#[cfg(unix)]\nfn a() {}\n"])
+            self.assertEqual(texts("kept.rs"), ["use gpui::App;\n", "fn b() {}\n"])
+            self.assertEqual(scope.systems("pull_request", True, "HEAD^1", None),
+                             (["macos-latest", "ubuntu-latest", "windows-latest"],
+                              "macOS too: gone.rs; Windows too: gone.rs"))
+            self.assertIsNone(scope.file_text("HEAD", "gone.rs"))
+            with self.assertRaises(RuntimeError):
+                scope.file_text("no-such-rev", "kept.rs")
+            files = self.files(b"kept.rs\n")
+            self.assertEqual(scope.systems("pull_request", True, "no-such-rev", files),
+                             (scope.SYSTEMS, "macOS and Windows too: unsure (RuntimeError)"))
+        finally:
+            os.chdir(cwd)
 
     def test_nul_and_newline_lists_are_read(self):
         a = scope.decide("pull_request", "x", self.files(b"crates/kit/src/a.rs\0docs/a.md\0"), self.meta)
@@ -160,13 +229,21 @@ class DecideTests(unittest.TestCase):
              "--files-from", self.files(b"docs/a.md\n"), "--metadata", self.meta],
             check=True, capture_output=True, text=True,
         ).stdout
-        self.assertEqual(out.splitlines(), ["run=false", "args=--workspace"])
+        self.assertEqual(out.splitlines(), ["run=false", "args=--workspace", 'systems=["ubuntu-latest"]'])
         out = subprocess.run(
             ["python3", str(ROOT / "tools/ci/scope.py"), "--event", "pull_request",
-             "--files-from", self.files(b"crates/kit/a.rs\n"), "--metadata", self.meta],
+             "--files-from", self.files(b"crates/kit/a.rs\n"), "--metadata", self.meta, "--base", "HEAD"],
+            check=True, capture_output=True, text=True, cwd=ROOT,
+        ).stdout
+        self.assertEqual(out.splitlines(), ["run=true", "args=-p notchling-app -p notchling-kit -p notchling-notchlingd",
+                                            'systems=["ubuntu-latest"]'])
+        out = subprocess.run(
+            ["python3", str(ROOT / "tools/ci/scope.py"), "--event", "merge_group",
+             "--files-from", self.files(b"docs/a.md\n"), "--metadata", self.meta],
             check=True, capture_output=True, text=True,
         ).stdout
-        self.assertEqual(out.splitlines(), ["run=true", "args=-p notchling-app -p notchling-kit -p notchling-notchlingd"])
+        self.assertEqual(out.splitlines(), ["run=true", "args=--workspace",
+                                            'systems=["macos-latest","ubuntu-latest","windows-latest"]'])
 
     def test_git_diff_reads_the_merge_commits_first_parent(self):
         git = shutil.which("git")
@@ -200,6 +277,58 @@ class DecideTests(unittest.TestCase):
             self.assertEqual(scope.changed_files("HEAD^1"), ["docs/new name.md"])
         finally:
             os.chdir(cwd)
+
+
+class MacosTests(unittest.TestCase):
+    def test_build_files_app_code_and_assets_run_macos(self):
+        for path in ("crates/platform/src/watch.rs", "crates/app/src/mac/vault_prompts.rs", "vendor/gpui/src/a.rs",
+                     "Cargo.lock", "rust-toolchain.toml", "crates/engine/Cargo.toml", "crates/engine/build.rs",
+                     ".cargo/config.toml", "crates/app/src/chat/view/row_menu.rs", "crates/app/tests/render.rs",
+                     "locales/en/a.ftl", "assets/icons/a.svg", ".github/workflows/rust.yml"):
+            self.assertEqual(scope.macos_reason(["docs/a.md", path]), path)
+
+    def test_system_specific_code_runs_macos(self):
+        for text in ('#[cfg(target_os = "macos")]', "#[cfg(unix)]", "#[cfg(windows)]", "use gpui::App;"):
+            self.assertEqual(scope.macos_reason(["crates/notchlingd/src/hook.rs"], lambda p: [text]),
+                             "crates/notchlingd/src/hook.rs", text)
+        self.assertIsNone(scope.macos_reason(["docs/a.md"], lambda p: ["gpui"]))
+
+    def test_portable_code_stays_on_linux(self):
+        self.assertIsNone(scope.macos_reason([
+            "crates/engine/src/a.rs", "crates/notchlingd/src/ops.rs", "protocol/schema.json",
+            "tools/ci/scope.py", ".config/nextest.toml", "README.md",
+        ], lambda p: ["fn a() {}"]))
+
+
+class WindowsTests(unittest.TestCase):
+    def test_build_files_and_system_code_run_windows(self):
+        for path in ("Cargo.lock", "crates/engine/Cargo.toml", "vendor/gpui/src/a.rs", "crates/engine/build.rs"):
+            self.assertEqual(scope.windows_reason(["docs/a.md", path]), path)
+        for text in ("#[cfg(windows)]", 'cfg(target_os = "windows")', "std::os::windows::ffi", "std::os::unix::fs",
+                     "#[cfg(unix)]"):
+            self.assertEqual(scope.windows_reason(["crates/engine/src/a.rs"], lambda p: [text]),
+                             "crates/engine/src/a.rs", text)
+
+    def test_every_form_of_a_system_condition_matches(self):
+        for text in ("if cfg!(windows) {", "if cfg!(unix) {", "#[cfg(not(windows))]", "#[cfg(all(unix, test))]",
+                     "#[cfg(any(windows, target_os = \"linux\"))]", "#[cfg_attr(windows, allow(dead_code))]",
+                     "#[cfg(\n    all(\n        test,\n        unix\n    )\n)]", '#[cfg(target_family = "windows")]',
+                     '#[cfg(target_os="windows")]', '#[cfg(target_os = "windows")]'):
+            self.assertTrue(scope.windows_text(text), text)
+            self.assertTrue(scope.macos_text(text), text)
+        self.assertTrue(scope.windows_text("use std::os::unix::fs;"))
+
+    def test_system_words_outside_a_condition_do_not_match(self):
+        for text in ("mod unix_paths;", "let windows = 2;", '#[cfg(test)]\nfn a() { let unix = "windows"; }',
+                     "fn cfg_unix() {}", "#[cfg(feature = \"unixy\")]"):
+            self.assertFalse(scope.windows_text(text), text)
+            self.assertFalse(scope.macos_text(text), text)
+        self.assertFalse(scope.windows_text('#[cfg(target_os = "macos")]\nuse gpui::App;'))
+
+    def test_mac_only_code_stays_off_windows(self):
+        self.assertIsNone(scope.windows_reason(
+            ["crates/app/src/chat/view/row_menu.rs", "locales/en/a.ftl", ".github/workflows/rust.yml"],
+            lambda p: ['#[cfg(target_os = "macos")]', "use gpui::App;"]))
 
 
 def owner_closure(meta, names):
@@ -255,6 +384,16 @@ class RealTreeTests(unittest.TestCase):
                     missed.append("%s reads %s" % (rel, inside))
         self.assertGreater(found, 5)
         self.assertEqual(missed, [], "add these to scope.READERS or scope.OWNERS")
+
+    def test_files_with_system_conditions_in_every_form_match(self):
+        for path in ("crates/agent/src/mcp/launch.rs", "crates/agent/src/rules.rs",
+                     "crates/engine/src/cluster/grant_files.rs", "crates/engine/src/cluster/login_files.rs",
+                     "crates/local-api/src/testutil.rs", "crates/notchlingd/src/install_ops.rs",
+                     "crates/notchlingd/src/bots_ops_tests.rs", "crates/app/src/checks/view.rs",
+                     "crates/engine/src/organizations/folders.rs"):
+            text = (ROOT / path).read_text()
+            self.assertTrue(scope.windows_text(text), path)
+            self.assertTrue(scope.macos_text(text), path)
 
     def test_every_crate_is_a_package_directory(self):
         _, dirs = scope.workspace(self.meta)
