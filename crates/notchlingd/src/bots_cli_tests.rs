@@ -489,3 +489,29 @@ fn a_share_may_be_kept_to_the_users_own_chats() {
         )
     );
 }
+
+#[test]
+fn eval_and_page_publish_map_to_their_ops() {
+    assert_eq!(call(&["eval"]), (ops::BOTS_EVAL_RUN, json!({})));
+    assert_eq!(
+        call(&["eval", "assistant", "--skill", "morning-brief"]),
+        (
+            ops::BOTS_EVAL_RUN,
+            json!({"bot": "assistant", "skill": "morning-brief"})
+        )
+    );
+    assert_eq!(
+        call(&["eval", "--live"]),
+        (ops::BOTS_EVAL_RUN, json!({"live": true}))
+    );
+    let (op, args) = call(&["page", "publish", "assistant", "p1", "--to", "/tmp/out"]);
+    assert_eq!(op, ops::BOTS_PAGE_PUBLISH_REQUEST);
+    assert_eq!(args["bot"], "assistant");
+    assert_eq!(args["id"], "p1");
+    assert_eq!(args["to"], "/tmp/out");
+    let (_, args) = call(&["page", "publish", "assistant", "p1"]);
+    assert!(args.get("to").is_none());
+    for word in ["eval", "page publish"] {
+        assert!(USAGE.contains(&format!("notchling bot {word}")), "{word}");
+    }
+}

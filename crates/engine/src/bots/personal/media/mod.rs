@@ -1,5 +1,6 @@
 pub mod generate;
 pub mod pages;
+pub mod publish;
 pub mod sniff;
 pub mod store;
 pub mod thumbs;
@@ -8,6 +9,8 @@ pub mod thumbs;
 mod generate_tests;
 #[cfg(test)]
 mod pages_tests;
+#[cfg(test)]
+mod publish_tests;
 #[cfg(test)]
 mod sniff_tests;
 #[cfg(test)]
