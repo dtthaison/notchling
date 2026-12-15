@@ -315,6 +315,9 @@ pub struct Session {
     pub bot: Option<SessionBot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<SessionGate>,
+    /// The next prompt Claude Code suggests for an idle background job, as it shows in the job's input box. Sent only while the job is idle and has one. The phone shows it as grey text in an empty reply box and takes it on a tap; it is never sent by itself. Additive: an older Mac sends none, an older phone ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_reply: Option<String>,
 }
 
 fn default_session_tool() -> String {

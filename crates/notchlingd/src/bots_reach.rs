@@ -40,8 +40,8 @@ pub(crate) const FILE_WITHIN: Duration = Duration::from_secs(600);
 static MEMBER_BRAIN: Mutex<Option<Weak<dyn Spawner>>> = Mutex::new(None);
 static MEMBER_GATE: Mutex<Option<Arc<dyn MemberGate>>> = Mutex::new(None);
 
-pub(crate) fn set_member_brain(brain: Weak<dyn Spawner>) {
-    *lock(&MEMBER_BRAIN) = Some(brain);
+pub(crate) fn set_member_brain(brain: Option<Weak<dyn Spawner>>) {
+    *lock(&MEMBER_BRAIN) = brain;
 }
 
 pub(crate) fn member_brain() -> Option<Arc<dyn Spawner>> {
@@ -50,8 +50,8 @@ pub(crate) fn member_brain() -> Option<Arc<dyn Spawner>> {
         .and_then(|brain| brain.upgrade())
 }
 
-pub(crate) fn set_member_gate(gate: Arc<dyn MemberGate>) {
-    *lock(&MEMBER_GATE) = Some(gate);
+pub(crate) fn set_member_gate(gate: Option<Arc<dyn MemberGate>>) {
+    *lock(&MEMBER_GATE) = gate;
 }
 
 pub(crate) fn member_gate() -> Option<Arc<dyn MemberGate>> {

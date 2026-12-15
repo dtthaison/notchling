@@ -449,6 +449,7 @@ class Session {
     this.tool = 'claude',
     this.folderGone = false,
     this.bot,
+    this.suggestedReply,
   });
 
   factory Session.fromJson(Json json) {
@@ -480,6 +481,7 @@ class Session {
       tool: json.strOrNull('tool') ?? 'claude',
       folderGone: json['folderGone'] == true,
       bot: BotBadge.tryParse(json['bot']),
+      suggestedReply: json.strOrNull('suggestedReply'),
     );
   }
 
@@ -509,6 +511,8 @@ class Session {
   final bool folderGone;
 
   final BotBadge? bot;
+
+  final String? suggestedReply;
 
   int get runningSubagents => subagents.where((Subagent s) => s.running).length;
   bool get canMessage => control != SessionControl.viewOnly;
