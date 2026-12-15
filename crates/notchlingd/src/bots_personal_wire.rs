@@ -109,7 +109,7 @@ pub fn bind_brain(
             TurnEdge::End { home } => broker.end_turn(home),
         })),
     );
-    let _ = crate::bots_reach::MEMBER_BRAIN.set(brain.clone());
+    let _ = crate::bots_reach::MEMBER_BRAIN.set(Arc::downgrade(&brain));
     personal.bind_spawner(brain);
     personal.bind_killer(Arc::new(move |home: &std::path::Path| {
         procs.kill(&key_of(home))

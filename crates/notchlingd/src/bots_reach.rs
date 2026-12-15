@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use notchling_engine::bots::marks::MarkKind;
@@ -37,7 +37,7 @@ const LOST_AFTER: u32 = 20;
 const MAX_DROPPED: usize = 32;
 pub(crate) const FILE_WITHIN: Duration = Duration::from_secs(600);
 
-pub(crate) static MEMBER_BRAIN: OnceLock<Arc<dyn Spawner>> = OnceLock::new();
+pub(crate) static MEMBER_BRAIN: OnceLock<Weak<dyn Spawner>> = OnceLock::new();
 pub(crate) static MEMBER_GATE: OnceLock<Arc<dyn MemberGate>> = OnceLock::new();
 
 pub(crate) fn is_node_op(op: &str) -> bool {
@@ -98,12 +98,12 @@ pub(crate) type ClusterStatus = Arc<dyn Fn() -> Value + Send + Sync>;
 pub(crate) struct ClusterGate {
     pub(crate) cluster: ClusterStatus,
     pub(crate) registry: RegistryFiles,
-    pub(crate) switch: Arc<SwitchFlag>,
+    pub(crate) switch: Weak<SwitchFlag>,
 }
 
 impl MemberGate for ClusterGate {
     fn check(&self, organization: &str, caller: &str) -> Result<(), &'static str> {
-        if !self.switch.is_on() {
+        if !self.switch.upgrade().is_some_and(|switch| switch.is_on()) {
             return Err("bots_off");
         }
         let status = of_organization(
@@ -685,7 +685,7 @@ impl MemberRuns {
     pub(crate) fn real(root: PathBuf) -> Self {
         Self::new(
             root,
-            Arc::new(|| MEMBER_BRAIN.get().cloned()),
+            Arc::new(|| MEMBER_BRAIN.get().and_then(Weak::upgrade)),
             Arc::new(|| MEMBER_GATE.get().cloned()),
         )
     }
