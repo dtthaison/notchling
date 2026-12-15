@@ -4,7 +4,7 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
-## [2.7.0] - 2026-12-14
+## [2.7.0] - 2026-12-15
 
 ### Added
 
@@ -38,6 +38,11 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 - Search machines and worker jobs in the standalone Machines window. Filter by organization or status, review one machine at a time, and find morning tasks in the sidebar.
 - Settings has a Sidebar and search, a short description for each setting, and a Changed page that lists what you changed.
 - A delegated job in Chat's Details Panel names the machine it runs on after the tool, for example `Running · Claude Code · m1 · <account> · opus high`. A job on this Mac shows its name only when the cluster has more than one machine. `notchling delegate --machine <node> --json` also prints the machine. The phone's subagent rows don't show it yet: the optional `agentconsole.v1` field is left for a later change.
+- `notchling bot eval [<bot>] [--skill <skill>]` replays every built-in bot skill (the Assistant's skills, the Verifier and the Reviewer) over recorded brain replies and reports pass or fail per case; live runs (`--live`) aren't available yet. `notchling bot page publish <bot> <page> [--to <folder>]` raises a card with the page's preview, where it goes and who can see it, and publishes the page to a folder on this Mac only after you say yes; publishing it again replaces the earlier copy.
+- A personal bot can be pinned to a cluster machine of its organization that is marked to run models: its runs happen there and what it makes comes back to this Mac. The machine checks for itself that it belongs to the organization and has Bots on. A machine that is offline, or that can't start a run, falls back to this Mac, and the bot's row says so; so do files that couldn't be saved here or were dropped after a day. Stop ends the run on the machine too. `notchling bot pin`, `bot unpin` and `bot machine`; an agent's pin asks on an Inbox card.
+- The Verifier can queue issues for the Builder by itself: with Auto-queue on for a project, a collaborator's small issue that a test reproduced gets the `notchling:queued` label, at most 3 a day; the 4th waits with a notice. Small means a body of at most 4,000 characters that names at most 5 file paths and no protected one (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `docs/notes/`, account or settings paths); an issue edited after its verdict gets no label, and the Builder only takes a label the project's own App added. It is off by default and turning it on needs your yes on a card. The phone shows the Verifier's cards with the verdict, and you can Send, Skip or edit the text there.
+- The Reviewer can post its review on the pull request through the Organization's GitHub App: one comment-only review per head, with line comments on changed lines, the rest in the summary, and the findings fixed since the last head. It reads the project's rules from the base branch, never from the pull request. Posting is off until it is turned on for the project, and `bots.reviews` shows `posted`, `reviewUrl` and `fixed`. It looks for new pull request heads every 5 minutes, or the project's own interval (5 to 60), through the bots' switch, grants and limits. `notchling bot review <pr> --project <p>` reviews one pull request now, and `notchling bot review settings` reads or changes the interval, Post and the rules file: a narrower change applies at once, a wider one asks on a card. The Bots board has an Open Review button on a posted review, and the daily digest says how many reviews it posted and opens the newest. A post GitHub refuses or fails is tried again from the saved findings, with no new model run: after 5, 10, 20 and 40 minutes, then one Inbox notice; a post held by the daily cap goes out the next day. It reviews a pull request at most 6 times a day.
+- Work Status moves an issue to In progress when an agent branch for it appears and to In review when a pull request that closes it opens, with no comment: turn it on or off with `notchling bot work-status`. Only pull requests from collaborators move issues, drafts are skipped, and what already exists when it is turned on moves nothing.
 
 ### Changed
 
@@ -64,6 +69,8 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 - A right-click menu near the bottom of Chat opens upward so it stays inside the window.
 - Notchling no longer rebuilds the transcript of every row on each idle tick, so CPU stays low with many sessions.
 - A command that is stopped because its secret was revoked gives back nothing, even when it printed before the stop.
+- A delegated Codex run on another login no longer keeps that login closed to switches after it ends because of a process it left behind, and a Codex process that exits or can't be read while Notchling checks no longer closes every other run's login. Logins Codex moved away from stay protected across a restart only while a Codex process from before the move still runs. A process that uses a run's login folder but isn't recognised as Codex, such as a renamed Codex binary, no longer keeps that login closed.
+- An allowed request that is withdrawn before it applies keeps its answer in the Inbox and shows a withdrawn outcome.
 
 ## [2.6.0] - 2026-12-09
 
