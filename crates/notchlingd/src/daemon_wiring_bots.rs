@@ -713,6 +713,7 @@ pub fn wire(
         Arc::new(crate::bots_ports::SystemClock),
     );
     let issues = BotsIssue::new(group.clone(), thread_spawn());
+    let eval = crate::bots_eval::BotsEval::new();
     if let Some(bots) = wired.bots.get() {
         bots.add_sweep(issues.clone());
     }
@@ -769,6 +770,7 @@ pub fn wire(
         .with_group(cost)
         .with_group(issues)
         .with_group(replay)
+        .with_group(eval)
         .with_group(keep)
         .with_cited(group)
 }

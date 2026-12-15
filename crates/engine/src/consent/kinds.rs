@@ -85,6 +85,7 @@ pub enum BotChangeAction {
     MediaPin,
     VerifySettings,
     WorkStatus,
+    PagePublish,
 }
 
 impl BotChangeAction {
@@ -113,6 +114,7 @@ impl BotChangeAction {
             Self::MediaPin => "consent-bots-media-pin",
             Self::VerifySettings => "consent-bots-verify-settings",
             Self::WorkStatus => "consent-bots-work-status",
+            Self::PagePublish => "consent-bots-page-publish",
         }
     }
 }

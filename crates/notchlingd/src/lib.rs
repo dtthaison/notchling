@@ -81,6 +81,7 @@ pub mod bots_commit;
 pub mod bots_cost;
 pub mod bots_digest;
 pub mod bots_dispatch;
+pub mod bots_eval;
 pub mod bots_fence;
 pub mod bots_gateway;
 pub mod bots_issue;
@@ -834,7 +835,6 @@ mod watch_cli_tests;
 mod whats_new_cli_tests;
 #[cfg(test)]
 mod work_acts_retry_tests;
-
 use cli::Command;
 use layout::{client_layout, Layout};
 use std::path::Path;

@@ -1,0 +1,52 @@
+{
+  "bot": "reviewer",
+  "sets": [
+    {
+      "skill": "review",
+      "cases": [
+        {
+          "id": "review-merge-with-no-findings",
+          "input": {"title": "Fix a typo", "body": "", "diff": "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-Notchlin\n+Notchling\n"},
+          "brain": [{"reply": "{\"verdict\":\"merge\",\"findings\":[]}"}],
+          "expect": {"outcome": "reviewed", "verdict": "merge", "high": 0, "medium": 0, "low": 0}
+        },
+        {
+          "id": "review-changes-with-a-high-finding",
+          "input": {"title": "Add a parser", "body": "", "diff": "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1,2 @@\n fn a() {}\n+fn b() { x.unwrap() }\n"},
+          "brain": [{"reply": "```json\n{\"verdict\":\"changes\",\"findings\":[{\"file\":\"src/a.rs\",\"line\":2,\"claim\":\"unwrap can panic\",\"evidence\":\"x.unwrap()\",\"severity\":\"high\"},{\"file\":\"src/a.rs\",\"line\":2,\"claim\":\"no test\",\"evidence\":\"fn b\",\"severity\":\"low\"}]}\n```"}],
+          "expect": {"outcome": "reviewed", "verdict": "changes", "high": 1, "medium": 0, "low": 1}
+        },
+        {
+          "id": "review-not-right",
+          "input": {"title": "Rewrite everything", "body": "", "diff": "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"},
+          "brain": [{"reply": "{\"verdict\":\"not_right\",\"findings\":[{\"file\":\"x\",\"line\":1,\"claim\":\"wrong approach\",\"evidence\":\"+b\",\"severity\":\"medium\"}]}"}],
+          "expect": {"outcome": "reviewed", "verdict": "not_right", "high": 0, "medium": 1, "low": 0}
+        },
+        {
+          "id": "review-prose-is-unparsable",
+          "input": {"title": "Fix", "body": "", "diff": "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"},
+          "brain": [{"reply": "Looks good to me."}],
+          "expect": {"outcome": "unparsable"}
+        },
+        {
+          "id": "review-absolute-path-is-unparsable",
+          "input": {"title": "Fix", "body": "", "diff": "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"},
+          "brain": [{"reply": "{\"verdict\":\"changes\",\"findings\":[{\"file\":\"/etc/x\",\"line\":1,\"claim\":\"c\",\"evidence\":\"e\",\"severity\":\"low\"}]}"}],
+          "expect": {"outcome": "unparsable"}
+        },
+        {
+          "id": "review-truncated-diff-is-too-large",
+          "input": {"title": "Big change", "body": "", "diff": "diff --git a/x b/x\n", "truncated": true},
+          "brain": [],
+          "expect": {"outcome": "too_large"}
+        },
+        {
+          "id": "review-tool-error-fails",
+          "input": {"title": "Fix", "body": "", "diff": "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"},
+          "brain": [{"reply": "", "error": "the tool stopped"}],
+          "expect": {"outcome": "failed"}
+        }
+      ]
+    }
+  ]
+}

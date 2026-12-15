@@ -369,3 +369,31 @@ bots-assistant-action-unknown-title = { $bot } may not have sent with { $tool }
 bots-assistant-action-unknown-detail = Check whether it went out, then retry or leave it in the Actions tab.
 # Button on a failed card that tries the send again.
 bots-assistant-action-retry = Retry
+
+## Replay cases of built-in skills (notchling bot eval)
+
+# Refused when bot eval names a bot with no replay set. $bot is the name given, $known the bots that have one, comma-separated.
+bots-assistant-eval-unknown-bot = No replay set for { $bot }. Bots with one: { $known }
+# Refused when bot eval names a skill with no replay set. $skill is the name given.
+bots-assistant-eval-unknown-skill = No replay set for the skill { $skill }.
+# Refused when an agent asks for a live eval run, which would spend real model turns.
+bots-assistant-eval-live-user-only = Live runs aren't available yet, and an agent can't start one: they spend model turns.
+# Refused when anyone asks for a live eval run: only replays over recorded replies work so far.
+bots-assistant-eval-no-live-brain = Live runs aren't available yet. Run without --live to replay the recorded replies.
+
+## Publishing a bot's page
+
+# What the publish card shows, where the page goes first. $place is where it goes, $who who can see it there, $title the page's title, $preview its first words.
+bots-assistant-page-publish-card = Goes to { $place }. { $who } { $title }: { $preview }
+# The same card when a copy of the page is already in that folder: publishing writes over it.
+bots-assistant-page-publish-card-replace = Goes to { $place } and replaces the earlier copy there. { $who } { $title }: { $preview }
+# Who can see a page published to a folder on this Mac.
+bots-assistant-page-publish-who-local = Anyone who can open that folder on this Mac can read it.
+# Refused when a publish names no folder and none was picked before.
+bots-assistant-page-publish-no-target = Pick a folder for published pages first, with --to <folder>.
+# Refused when the folder for published pages is not a folder on this Mac.
+bots-assistant-page-publish-bad-folder = That is not a folder on this Mac. Give its full path.
+# Refused when the page changed after the card was raised.
+bots-assistant-page-publish-changed = The page changed after the card was raised. Ask again.
+# Refused when bots.page.publish is called without an approved card.
+bots-assistant-page-publish-needs-card = A page is published only from its card.
