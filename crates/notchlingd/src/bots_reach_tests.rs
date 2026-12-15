@@ -160,7 +160,7 @@ pub(crate) fn link_gated(root: &Path, brain: Arc<dyn Spawner>, gate: GateSlot) -
     })
 }
 
-fn why(e: &ApiError) -> Option<&str> {
+pub(crate) fn why(e: &ApiError) -> Option<&str> {
     e.data.as_ref().and_then(|d| d["reason"].as_str())
 }
 
@@ -655,7 +655,7 @@ fn a_member_checks_its_switch_and_organization_itself_but_not_marks() {
     assert_eq!(why(&e), Some("no_machine"));
 }
 
-fn gate_over(
+pub(crate) fn gate_over(
     d: &Dir,
     machines: &[notchling_engine::machines::registry::Machine],
 ) -> (ClusterGate, Arc<SwitchFlag>) {
