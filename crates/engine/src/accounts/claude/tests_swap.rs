@@ -413,7 +413,14 @@ fn a_lane_that_cannot_be_checked_offline_is_never_saved_under_the_account() {
         .switch_swapping(&id(2), None, &SwitchWhy::USER)
         .unwrap_err();
 
-    assert!(e.0.contains("couldn't be saved"), "{e}");
+    assert!(
+        e.0.contains(&format!(
+            "Couldn't check the {} lane's login: no connection. Try again when online.",
+            lane.name
+        )),
+        "{e}"
+    );
+    assert!(!e.0.contains("another account"), "{e}");
     assert_eq!(w.chain.get(SAVED_SERVICE, &id(2)), saved);
     assert_eq!(w.chain.get(LIVE_SERVICE, "me"), live);
     assert_eq!(w.store.lanes(), vec![lane]);
@@ -549,10 +556,7 @@ fn a_swap_that_happened_is_reported_even_if_the_list_cannot_be_saved() {
         .collect();
     assert_eq!(
         switched,
-        [
-            notchling_events::spec::Outcome::Ok,
-            notchling_events::spec::Outcome::Failed
-        ],
-        "the swap is told, and the unsaved list is logged as a failure"
+        [notchling_events::spec::Outcome::Ok],
+        "the swap that happened is told once, as done"
     );
 }

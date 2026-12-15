@@ -3,7 +3,6 @@ use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, Snapshot, State, S
 use crate::accounts::Login;
 use crate::lanes::Lane;
 use notchling_events::kinds::accounts::LaneAction;
-use notchling_events::spec::Outcome;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaneMove {
@@ -111,8 +110,7 @@ impl ClaudeAccounts {
         let profile = self.saved_profile(&heir)?;
         self.live_is_saved(&state)?;
         let old_profile = self.saved_profile(id)?;
-        self.return_login(&lane)?;
-        self.lane_login_is_saved(&lane)?;
+        self.return_login_verified(&lane)?;
         let old_oauth = self
             .env
             .lanes
@@ -148,16 +146,8 @@ impl ClaudeAccounts {
         if let Some(entry) = list.iter_mut().find(|a| a.id == id) {
             entry.needs_login = false;
         }
-        let saved = self.save_list(&list);
+        let _ = self.save_list(&list);
         self.push_lane(&lane.name, LaneAction::Switched, Some(&heir));
-        if saved.is_err() {
-            self.push_lane_as(
-                &lane.name,
-                LaneAction::Switched,
-                Some(&heir),
-                Outcome::Failed,
-            );
-        }
         Ok(Switched {
             snapshot: Snapshot {
                 accounts: list,

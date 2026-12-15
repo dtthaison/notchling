@@ -76,16 +76,6 @@ impl ClaudeAccounts {
     }
 
     pub(super) fn push_lane(&self, lane: &str, action: LaneAction, account: Option<&str>) {
-        self.push_lane_as(lane, action, account, Outcome::Ok);
-    }
-
-    pub(super) fn push_lane_as(
-        &self,
-        lane: &str,
-        action: LaneAction,
-        account: Option<&str>,
-        outcome: Outcome,
-    ) {
         self.env.events.push(Event::new(
             &LaneChanged {
                 lane: Ref::<Lane>::new(lane),
@@ -93,7 +83,7 @@ impl ClaudeAccounts {
                 account: account.map(Ref::<Account>::new),
                 holder: None,
             },
-            outcome,
+            Outcome::Ok,
             self.now(),
         ));
     }
