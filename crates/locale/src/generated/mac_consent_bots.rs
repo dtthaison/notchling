@@ -253,8 +253,12 @@ pub mod words {
             crate::format(Text(42804, 57), &[Arg::Str(project)])
         }
 
-        pub fn bots_work_steer(project: &str) -> String {
+        pub fn bots_work_status(project: &str) -> String {
             crate::format(Text(42804, 58), &[Arg::Str(project)])
+        }
+
+        pub fn bots_work_steer(project: &str) -> String {
+            crate::format(Text(42804, 59), &[Arg::Str(project)])
         }
     }
 }
@@ -320,6 +324,7 @@ pub(super) const MODULE: Module = Module {
         "consent-bots-work-priority",
         "consent-bots-work-reject",
         "consent-bots-work-retry",
+        "consent-bots-work-status",
         "consent-bots-work-steer",
     ],
     tables: &[
@@ -382,6 +387,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Raises the priority of a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Closes a work item in "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Brings a work item in "), Part::Str(0), Part::Lit(" back to work")]),
+            Body::Parts(&[Part::Lit("Turn on Work Status for "), Part::Str(0), Part::Lit(": move issues to In progress and In review on GitHub.")]),
             Body::Parts(&[Part::Lit("Adds a note that steers the bots on a work item in "), Part::Str(0)]),
         ]),
     ],

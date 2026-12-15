@@ -1,5 +1,12 @@
 use crate::commands::{acts, app, read, row, waits, with_switch, Row, ACT_EXITS, READ_EXITS};
 
+pub(crate) const VERIFY_SETTINGS: &str =
+    "Posting more, reproducing elsewhere or trusting more reporters widens what the Verifier does: the user says yes on a card.";
+pub(crate) const REVIEW_SETTINGS: &str =
+    "Posting on GitHub, looking more often or reading another rules file widens what the Reviewer does: the user says yes on a card.";
+pub(crate) const WORK_STATUS: &str =
+    "Turning Work Status on lets the bot move issues on the project board: the user says yes on a card.";
+
 pub const ROWS: &[Row] = &[
     row(
         "bot verdicts",
@@ -24,13 +31,23 @@ pub const ROWS: &[Row] = &[
     row(
         "bot status",
         "notchling bot status <issue> [--project <p>] [--json] [--socket <path>]",
-        "an issue's GitHub Status and whether it is open",
+        "an issue's GitHub Status, whether it is open, and whether Work Status is on for the project with its moves today and whether it is held",
         &[with_switch(read("bots.issue_status.get"), "bots")],
         "none",
         true,
         READ_EXITS,
         "notchling",
     ),
+    waits(row(
+        "bot work-status",
+        "notchling bot work-status [--project <p>] on|off [--wait] [--dry-run] [--json] [--socket <path>]",
+        "Turn Work Status on or off for a project: the bot moves an issue to In progress when its agent branch appears and to In review when a pull request that closes it opens, never backwards, with no comment and at most 40 moves a day. Off applies at once; on asks the user on a card. See bot status for the state",
+        &[with_switch(acts("bots.work_status.set"), "bots")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    )),
     row(
         "bot verdict send",
         "notchling bot verdict send <issue> [--project <p>] [--json] [--socket <path>]",

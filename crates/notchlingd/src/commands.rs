@@ -1,3 +1,4 @@
+use crate::commands_bots::verify::{REVIEW_SETTINGS, VERIFY_SETTINGS, WORK_STATUS};
 use serde_json::{json, Value};
 
 pub struct OpUse {
@@ -656,10 +657,6 @@ const SCOPE: &str = "It changes what an agent may see.";
 const VERDICT: &str =
     "The rating is the user's measure of the reviewer: an agent would mark its own work useful.";
 
-const VERIFY_SETTINGS: &str =
-    "Posting more, reproducing elsewhere or trusting more reporters widens what the Verifier does: the user says yes on a card.";
-const REVIEW_SETTINGS: &str =
-    "Posting on GitHub, looking more often or reading another rules file widens what the Reviewer does: the user says yes on a card.";
 const VERIFY_POST: &str =
     "A Verifier comment speaks as the user's App on GitHub: the user words and sends it.";
 const BOT: &str = "The owner decides a bot's soul, memory and resume.";
@@ -738,6 +735,11 @@ pub const USER_ONLY: &[UserOnly] = &[
         "bots.review.settings.apply",
         "Apply a wider Reviewer settings change after a card's yes",
         REVIEW_SETTINGS,
+    ),
+    only(
+        "bots.work_status.apply",
+        "Turn Work Status on after a card's yes",
+        WORK_STATUS,
     ),
     only(
         "bots.verdict.edit",

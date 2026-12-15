@@ -287,6 +287,8 @@ pub mod ops {
     pub const BOTS_REVIEW_SETTINGS_GET: &str = "bots.review.settings.get";
     pub const BOTS_REVIEW_SETTINGS_REQUEST: &str = "bots.review.settings.request";
     pub const BOTS_REVIEW_SETTINGS_APPLY: &str = "bots.review.settings.apply";
+    pub const BOTS_WORK_STATUS_SET: &str = "bots.work_status.set";
+    pub const BOTS_WORK_STATUS_APPLY: &str = "bots.work_status.apply";
     pub const BOTS_POSTS: &str = "bots.posts";
     pub const BOTS_ISSUE_STATUS_GET: &str = "bots.issue_status.get";
     pub const BOTS_VERDICT_SEND_REQUEST: &str = "bots.verdict.send.request";

@@ -123,6 +123,7 @@ pub mod bots_session_stop;
 pub mod bots_verify;
 pub mod bots_verify_ops;
 pub mod bots_verify_repro;
+pub mod bots_work_status;
 pub mod bots_worktrees;
 pub mod bots_writer;
 pub mod bridge_backend;
@@ -839,7 +840,6 @@ use cli::Command;
 use layout::{client_layout, Layout};
 use std::path::Path;
 pub const LOG_NAME: &str = "notchlingd.log";
-
 pub fn run(command: Command) -> i32 {
     match command {
         Command::Version => {

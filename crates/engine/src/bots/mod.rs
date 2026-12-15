@@ -57,6 +57,7 @@ pub mod verify;
 pub mod verify_post;
 pub mod verify_settings;
 pub mod verify_trust;
+pub mod work_status;
 pub mod worktrees;
 pub mod write_fence;
 pub mod zone;
