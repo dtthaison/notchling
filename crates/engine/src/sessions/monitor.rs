@@ -244,23 +244,21 @@ fn target_of(rows: &[Agent], old: usize, moved: &[(String, String)]) -> Option<u
         .and_then(continued::next)
         .and_then(|to| rows.iter().position(|a| is_session(a, &to)))
         .filter(valid);
-    if last.is_some() {
-        return last;
-    }
     let mut named: Vec<usize> = moved
         .iter()
         .filter(|(from, _)| is_session(&rows[old], from))
         .filter_map(|(_, to)| rows.iter().position(|a| a.id == *to))
         .filter(valid)
         .collect();
-    named.sort_by_key(|i| {
+    named.extend(last);
+    named.into_iter().max_by_key(|i| {
         (
             rows[*i].group != AgentGroup::Completed,
             rows[*i].since_ms,
+            Some(*i) == last,
             std::cmp::Reverse(rows[*i].id.clone()),
         )
-    });
-    named.pop()
+    })
 }
 
 fn leads_back(links: &[Option<usize>], from: usize) -> Option<Vec<usize>> {

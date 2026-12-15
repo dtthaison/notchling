@@ -345,3 +345,83 @@ fn a_job_named_after_a_bash_command_with_no_transcript_falls_back_to_its_short_i
     let rows = poll(&w.roots);
     assert_eq!(row(&rows, "new-conv").name, "cc33dd44");
 }
+
+#[test]
+fn a_live_move_wins_over_an_older_continued_in_record() {
+    let w = world();
+    job(
+        &w,
+        "home/.claude",
+        "aa11bb22",
+        "conv-a",
+        "first",
+        "stopped",
+        "",
+    );
+    job(&w, "lanes/b", "cc33dd44", "conv-b", "second", "stopped", "");
+    job(
+        &w,
+        "lanes/b",
+        "ee55ff66",
+        "conv-c",
+        "third",
+        "working",
+        r#","movedFromSessionId":"conv-a""#,
+    );
+    transcript(
+        &w,
+        "home/.claude",
+        "conv-a",
+        &[said("hi"), continued("conv-a", "conv-b")],
+    );
+    let rows = poll(&w.roots);
+    assert_eq!(
+        row(&rows, "conv-a").detail.as_deref(),
+        Some("Continued in third")
+    );
+}
+
+#[test]
+fn a_bounce_back_does_not_drop_the_link_of_the_row_that_moved_on() {
+    let w = world();
+    job(
+        &w,
+        "home/.claude",
+        "aa11bb22",
+        "conv-a",
+        "first",
+        "stopped",
+        "",
+    );
+    job(&w, "lanes/b", "cc33dd44", "conv-b", "second", "stopped", "");
+    job(
+        &w,
+        "lanes/b",
+        "ee55ff66",
+        "conv-c",
+        "third",
+        "working",
+        r#","movedFromSessionId":"conv-a""#,
+    );
+    transcript(
+        &w,
+        "home/.claude",
+        "conv-a",
+        &[said("hi"), continued("conv-a", "conv-b")],
+    );
+    transcript(
+        &w,
+        "lanes/b",
+        "conv-b",
+        &[said("hi"), continued("conv-b", "conv-a")],
+    );
+    let rows = poll(&w.roots);
+    assert_eq!(
+        row(&rows, "conv-a").detail.as_deref(),
+        Some("Continued in third")
+    );
+    assert_eq!(
+        row(&rows, "conv-b").detail.as_deref(),
+        Some("Continued in first")
+    );
+}
