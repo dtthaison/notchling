@@ -136,38 +136,86 @@ def plan(files, metadata):
 
 SYSTEMS = ["macos-latest", "ubuntu-latest", "windows-latest"]
 
-MACOS_PREFIX = (
-    "vendor/",
-    ".cargo/",
-    "crates/platform/",
-    "crates/app/src/mac/",
-)
+BUILD_PREFIX = ("vendor/", ".cargo/", "crates/platform/")
 
-MACOS_EXACT = {"Cargo.lock", "rust-toolchain.toml", "rust-toolchain"}
+BUILD_EXACT = {"Cargo.lock", "rust-toolchain.toml", "rust-toolchain"}
 
-MACOS_NAMES = {"Cargo.toml", "build.rs"}
+BUILD_NAMES = {"Cargo.toml", "build.rs"}
+
+MACOS_PREFIX = ("crates/app/", "locales/", "assets/")
+
+MACOS_EXACT = {".github/workflows/rust.yml"}
+
+MACOS_WORDS = ("target_os", "cfg(unix)", "cfg(windows)", "gpui")
+
+WINDOWS_WORDS = ("cfg(windows)", 'target_os = "windows"', "std::os::windows", "std::os::unix", "cfg(unix)")
 
 
-def macos_reason(files):
+def build_file(path):
+    return path in BUILD_EXACT or path.startswith(BUILD_PREFIX) or os.path.basename(path) in BUILD_NAMES
+
+
+def file_text(rev, path):
+    out = subprocess.run(["git", "show", "%s:%s" % (rev, path)], capture_output=True)
+    if out.returncode != 0:
+        return None
+    return out.stdout.decode("utf-8", "replace")
+
+
+def git_texts(base):
+    def texts(path):
+        return [t for t in (file_text("HEAD", path), file_text(base, path)) if t is not None]
+
+    return texts
+
+
+def mentions(path, texts, words):
+    return path.endswith(".rs") and any(w in t for t in texts(path) for w in words)
+
+
+def macos_reason(files, texts=lambda path: []):
     for path in files:
-        if path in MACOS_EXACT or path.startswith(MACOS_PREFIX) or os.path.basename(path) in MACOS_NAMES:
+        if build_file(path) or path in MACOS_EXACT or path.startswith(MACOS_PREFIX):
+            return path
+    for path in files:
+        if mentions(path, texts, MACOS_WORDS):
             return path
     return None
 
 
-def systems(event, run, base, files_from):
+def windows_reason(files, texts=lambda path: []):
+    for path in files:
+        if build_file(path):
+            return path
+    for path in files:
+        if mentions(path, texts, WINDOWS_WORDS):
+            return path
+    return None
+
+
+def systems(event, run, base, files_from, texts=None):
     if event != "pull_request":
         return list(SYSTEMS), "every system"
     if not run:
         return ["ubuntu-latest"], "no tests"
     try:
-        files = read_files(files_from) if files_from else changed_files(base)
-        reason = macos_reason([f for f in files if f])
+        files = [f for f in (read_files(files_from) if files_from else changed_files(base)) if f]
+        if not files:
+            return ["macos-latest", "ubuntu-latest"], "macOS too: empty diff"
+        texts = texts or git_texts(base)
+        mac = macos_reason(files, texts)
+        win = windows_reason(files, texts)
     except Exception as exc:
         return ["macos-latest", "ubuntu-latest"], "macOS too: unsure (%s)" % type(exc).__name__
-    if reason is None:
-        return ["ubuntu-latest"], "Linux only"
-    return ["macos-latest", "ubuntu-latest"], "macOS too: " + reason
+    oses = ["ubuntu-latest"]
+    why = []
+    if mac is not None:
+        oses.insert(0, "macos-latest")
+        why.append("macOS too: " + mac)
+    if win is not None:
+        oses.append("windows-latest")
+        why.append("Windows too: " + win)
+    return oses, "; ".join(why) or "Linux only"
 
 
 def cargo_args(packages):

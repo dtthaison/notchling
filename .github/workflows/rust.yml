@@ -6,15 +6,19 @@ name: rust
 # toolchain comes from rust-toolchain.toml (rustup is on the runners); the only third-party action is
 # Swatinem/rust-cache, pinned.
 #
-# Where tests run: a push to main and a merge queue group (merge_group) run the whole workspace on
-# all three systems. On a push, macOS runs on the maintainer's own Mac (label m1-macos), whose queue
-# is long. It has two runners; each keeps its own cargo target folder (deleted at job start when over
-# 25 GB) and builds with four jobs. A merge group runs macOS on GitHub's own runner.
-# A pull request runs Linux only (cargo nextest, failed tests retried twice, then the doctests), and
-# macOS too when it changes the build (Cargo.lock, the toolchain, a Cargo.toml or build.rs, vendor/,
-# .cargo/) or the macOS system layer (crates/platform/, crates/app/src/mac/), on GitHub's runner.
-# Windows never runs on a pull request. Authors build and test on a Mac before pushing, so a pull
-# request that breaks only macOS or Windows is caught after the merge, on main.
+# Where tests run: a push to main runs the whole workspace on all three systems. macOS runs on the
+# maintainer's own Mac (label m1-macos), whose queue is long. It has two runners; each keeps its own
+# cargo target folder (deleted at job start when over 25 GB) and builds with four jobs. The
+# merge_group trigger is kept for a merge queue, but GitHub offers the queue only to
+# organization-owned repos (docs/decisions/0009-rulesets-as-code.md), so today it never fires: macOS
+# and Windows run on the push to main after the merge, except for the pull request rules below.
+# A pull request runs Linux (cargo nextest, a failed test retried once, then the doctests). It runs
+# macOS too, on GitHub's runner, when it changes anything under crates/app/, locales/, assets/, this
+# file, the build (Cargo.lock, the toolchain, a Cargo.toml or build.rs, vendor/, .cargo/,
+# crates/platform/), or a .rs file whose new or old text names target_os, cfg(unix), cfg(windows) or
+# gpui. It runs Windows too when it changes the build, or a .rs file whose new or old text names
+# cfg(windows), target_os = "windows", std::os::windows, std::os::unix or cfg(unix). Anything else
+# that breaks only macOS or Windows is caught after the merge, on main.
 # The `scope` job (tools/ci/scope.py) picks the systems, skips the test matrix when no changed file
 # can affect Rust, and otherwise tests only the changed crates and the crates that depend on them. It
 # runs everything when unsure: a change to Cargo.lock, the toolchain, protocol/, locales/, vendor/,
@@ -100,7 +104,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/nextest.tar.gz" -C "$RUNNER_TEMP/nextest"
           echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
       - if: matrix.os == 'ubuntu-latest'
-        run: cargo nextest run $SCOPE_ARGS --locked --profile ci --retries 2
+        run: cargo nextest run $SCOPE_ARGS --locked --profile ci
       - if: matrix.os == 'ubuntu-latest'
         run: cargo test --doc $SCOPE_ARGS --locked
       # GitHub's macOS and Windows runners are slow enough that a timing test can miss once. Each failed

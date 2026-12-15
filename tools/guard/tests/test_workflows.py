@@ -266,6 +266,7 @@ class WorkflowTests(unittest.TestCase):
         job = text.split("\n  rust-test:\n", 1)[1].split("\n  rust-clippy:\n", 1)[0]
         self.assertIn("if: always()", job)
         self.assertIn('if [ "$EVENT" != "pull_request" ]; then test "$SYSTEMS" = \'["macos-latest","ubuntu-latest","windows-latest"]\'; fi', job)
+        self.assertIn('case "$SYSTEMS" in *\'"ubuntu-latest"\'*) ;; *) exit 1;; esac', job)
 
     def test_rust_clippy_job_checks_formatting_before_clippy(self):
         text = read(".github/workflows/rust.yml")
