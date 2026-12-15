@@ -9,6 +9,7 @@ name: Guard
 # (regenerating them from the schema changes nothing). No secrets.
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 

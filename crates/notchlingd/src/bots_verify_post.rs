@@ -280,6 +280,9 @@ impl Poster {
             return held("no_draft", now);
         };
         if decided == Plan::Auto {
+            if self.store.paused(BOT, &target.project).unwrap_or(true) {
+                return held("paused", now);
+            }
             return self.send(target, row, &text);
         }
         if self.open_cards(&target.project) >= settings.cap("cards") as usize {
@@ -320,9 +323,6 @@ impl Poster {
                 (self.ports.raise)(leak_item(BOT, &entry, CONNECTOR, now), None);
             }
             return held("secret_in_body", now);
-        }
-        if self.store.paused(BOT, &target.project).unwrap_or(true) {
-            return held("paused", now);
         }
         match self.write(target, &organization, row, text) {
             Ok(posting) => {

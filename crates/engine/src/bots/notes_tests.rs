@@ -110,6 +110,22 @@ fn pausing_one_bot_leaves_the_others_of_its_project() {
 }
 
 #[test]
+fn resuming_a_project_clears_its_failed_post_count_only() {
+    let store = BotStore::in_memory_for_tests();
+    for project in ["a", "b"] {
+        store.count_post_failure(project).unwrap();
+        store.count_post_failure(project).unwrap();
+    }
+    store.set_paused(Some("a"), true).unwrap();
+    assert_eq!(store.count_post_failure("a").unwrap(), 3);
+    store.set_paused(Some("a"), false).unwrap();
+    assert_eq!(store.count_post_failure("a").unwrap(), 1);
+    assert_eq!(store.count_post_failure("b").unwrap(), 3);
+    store.set_paused(None, false).unwrap();
+    assert_eq!(store.count_post_failure("b").unwrap(), 1);
+}
+
+#[test]
 fn priority_is_set_and_logged() {
     let store = store_with_item();
     store.set_priority("w-1", "high", 5).unwrap();

@@ -135,6 +135,11 @@ impl ReviewHeads {
         self.tally.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    #[cfg(test)]
+    pub(crate) fn hold_for_tests(&self, key: Key) -> Option<impl Sized + '_> {
+        self.claim(&key)
+    }
+
     fn claim(&self, key: &Key) -> Option<Claim<'_>> {
         self.tally().claimed.insert(key.clone()).then(|| Claim {
             heads: self,
@@ -199,6 +204,9 @@ fn is_bot(login: &str) -> bool {
 }
 
 pub fn wanted(pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
+    if pull.closed {
+        return false;
+    }
     if pull.is_draft && is_bot(&pull.author) {
         return false;
     }
@@ -659,6 +667,10 @@ impl ReviewHeads {
         else {
             return OneReview::Skipped;
         };
+        if pull.closed {
+            self.settle_closed(ctx, &repo, &pull);
+            return OneReview::NotWanted;
+        }
         if !wanted(&pull, &repo, &mapped.trusted)
             || !self.label_ok(project, &pull, &repo, &mapped.trusted)
         {
