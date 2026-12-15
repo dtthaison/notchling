@@ -519,6 +519,9 @@ class AppL10nEn extends AppL10n {
   String get chatSlashUsage => 'Show plan usage limits';
 
   @override
+  String get chatSuggestionUse => 'Use';
+
+  @override
   String get chatTakeoverBody =>
       'The Mac will reopen this session in Console\'s Terminal (claude --resume). The original must be closed. If Claude asks anything, answer on the Mac.';
 

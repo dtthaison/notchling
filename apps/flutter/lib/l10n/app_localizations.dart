@@ -1011,6 +1011,12 @@ abstract class AppL10n {
   /// **'Show plan usage limits'**
   String get chatSlashUsage;
 
+  /// Button at the end of the reply box while Claude Code's suggested next prompt is the grey text in it.
+  ///
+  /// In en, this message translates to:
+  /// **'Use'**
+  String get chatSuggestionUse;
+
   /// Shown in the Chat screen.
   ///
   /// In en, this message translates to:
