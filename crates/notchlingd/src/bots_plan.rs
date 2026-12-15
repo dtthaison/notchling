@@ -2,6 +2,7 @@ use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
 use crate::bots_plan_notices::{Blocked, PlanNotices};
 use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession, PlanStart};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
+use crate::bots_verify::post::queue::auto_queued;
 use crate::bots_worktrees::PlanWorktrees;
 use notchling_engine::bots::dedupe::item_id;
 use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
@@ -156,14 +157,14 @@ impl Recipe for PlanQueue {
                     .issue_queued_by_policy(&repo.full(), n)
                     .unwrap_or(false)
             };
-            match preflight::check_filed(
-                &*self.github,
-                &repo,
-                issue.number,
-                None,
-                &filed,
-                &by_policy,
-            ) {
+            let auto_queued =
+                |actor: &str, n: u64| auto_queued(&ctx.store, &project, &repo, actor, n);
+            let adders = preflight::Adders {
+                filed: &filed,
+                by_policy: &by_policy,
+                auto_queued: &auto_queued,
+            };
+            match preflight::check_filed(&*self.github, &repo, issue.number, None, &adders) {
                 Preflight::Ready(checked) => {
                     let labeled_ms = i64::try_from(checked.labeled_at)
                         .unwrap_or(i64::MAX)
@@ -577,8 +578,13 @@ impl Recipe for PlanRecipe {
             &repo,
             number,
             item.pinned_sha.as_deref(),
-            &filed,
-            &by_policy,
+            &preflight::Adders {
+                filed: &filed,
+                by_policy: &by_policy,
+                auto_queued: &|actor: &str, n: u64| {
+                    auto_queued(&ctx.store, &item.project, &repo, actor, n)
+                },
+            },
         ) {
             Preflight::Ready(checked) => checked,
             Preflight::Refused(reason) => return self.refuse(&ctx, &item, reason),

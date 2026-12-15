@@ -123,7 +123,23 @@ pub fn check(
     number: u64,
     expect_sha256: Option<&str>,
 ) -> Preflight {
-    check_filed(github, repo, number, expect_sha256, &|_| false, &|_| false)
+    check_filed(github, repo, number, expect_sha256, &Adders::none())
+}
+
+pub struct Adders<'a> {
+    pub filed: &'a dyn Fn(u64) -> bool,
+    pub by_policy: &'a dyn Fn(u64) -> bool,
+    pub auto_queued: &'a dyn Fn(&str, u64) -> bool,
+}
+
+impl Adders<'static> {
+    pub fn none() -> Adders<'static> {
+        Adders {
+            filed: &|_| false,
+            by_policy: &|_| false,
+            auto_queued: &|_, _| false,
+        }
+    }
 }
 
 pub fn check_filed(
@@ -131,10 +147,9 @@ pub fn check_filed(
     repo: &Repo,
     number: u64,
     expect_sha256: Option<&str>,
-    filed: &dyn Fn(u64) -> bool,
-    by_policy: &dyn Fn(u64) -> bool,
+    adders: &Adders<'_>,
 ) -> Preflight {
-    match run(github, repo, number, expect_sha256, filed, by_policy) {
+    match run(github, repo, number, expect_sha256, adders) {
         Ok(Ok(checked)) => Preflight::Ready(checked),
         Ok(Err(reason)) => Preflight::Refused(reason),
         Err(error) => Preflight::Failed(error),
@@ -153,8 +168,7 @@ fn run(
     repo: &Repo,
     number: u64,
     expect_sha256: Option<&str>,
-    filed: &dyn Fn(u64) -> bool,
-    by_policy: &dyn Fn(u64) -> bool,
+    adders: &Adders<'_>,
 ) -> Step {
     let Page::Fresh { value: issue, .. } = github.issue(repo, number, None)? else {
         return Err(Error::Unreadable("the issue"));
@@ -165,7 +179,7 @@ fn run(
     if issue.state != "open" {
         return Ok(Err(Reason::NotOpen));
     }
-    if is_app(&issue.author) && !filed(number) {
+    if is_app(&issue.author) && !(adders.filed)(number) {
         return Ok(Err(Reason::NotFiled));
     }
     if issue.has_label(STUCK) {
@@ -180,8 +194,9 @@ fn run(
         return Ok(Err(Reason::NoQueueEvent));
     };
     let actor = events[last].actor.as_deref();
-    let by_app = actor.is_some_and(is_app) && is_app(&issue.author) && by_policy(number);
-    if !is_maintainer(actor, repo) && !by_app {
+    let by_app = actor.is_some_and(is_app) && is_app(&issue.author) && (adders.by_policy)(number);
+    let by_auto_queue = actor.is_some_and(|login| (adders.auto_queued)(login, number));
+    if !is_maintainer(actor, repo) && !by_app && !by_auto_queue {
         return Ok(Err(Reason::NotMaintainer));
     }
     if events[last + 1..]

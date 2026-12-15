@@ -164,7 +164,7 @@ fn work(run: &mut Run) {
     let phone = connect();
     let ops = "work.list work.get work.steer work.decide work.stop work.outputs output.get \
                work.proof bots.stopAll bots.memory bots.journal bots.secrets bots.secrets.revoke \
-               media.list media.thumb media.get bots.actions bots.actionDecide";
+               media.list media.thumb media.get bots.actions bots.actionDecide bots.verdictEdit";
     for op in ops.split_whitespace() {
         let stem: String = op
             .split('.')
@@ -749,7 +749,12 @@ fn inbox(run: &mut Run) {
         json!({}),
         Some("InboxListResponse.grant"),
     );
+
+    verdict::inbox_list(run, &phone);
 }
+
+#[path = "fixtures_verdict.rs"]
+mod verdict;
 
 fn machines(run: &mut Run) {
     let phone = connect();
