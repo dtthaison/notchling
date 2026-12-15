@@ -655,28 +655,33 @@ fn a_member_checks_its_switch_and_organization_itself_but_not_marks() {
     assert_eq!(why(&e), Some("no_machine"));
 }
 
-fn gate_over(d: &Dir, machines: &[notchling_engine::machines::registry::Machine]) -> ClusterGate {
+fn gate_over(
+    d: &Dir,
+    machines: &[notchling_engine::machines::registry::Machine],
+) -> (ClusterGate, Arc<SwitchFlag>) {
     let registry = RegistryFiles::single(&d.0.join("registry"));
     if !machines.is_empty() {
         assert!(registry.save(machines));
     }
     let status = json!({"me": "m1", "members": [
         {"id": "m1", "name": "worker"}, {"id": "mac", "name": "Mac"}]});
-    ClusterGate {
+    let switch = SwitchFlag::in_memory("bots", "Bots are off.", true);
+    let gate = ClusterGate {
         cluster: Arc::new(move || status.clone()),
         registry,
-        switch: SwitchFlag::in_memory("bots", "Bots are off.", true),
-    }
+        switch: Arc::downgrade(&switch),
+    };
+    (gate, switch)
 }
 
 #[test]
 fn a_member_with_no_machines_trusts_its_own_cluster_for_membership() {
     let d = dir();
-    let gate = gate_over(&d, &[]);
+    let (gate, switch) = gate_over(&d, &[]);
     assert_eq!(gate.check("personal", "mac"), Ok(()));
     assert_eq!(gate.check("personal", "far"), Err("not_member"));
     assert_eq!(gate.check("work", "mac"), Err("not_member"));
-    gate.switch.set(false);
+    switch.set(false);
     assert_eq!(gate.check("personal", "mac"), Err("bots_off"));
 }
 
@@ -685,7 +690,7 @@ fn a_member_that_knows_only_the_mac_puts_the_whole_cluster_in_its_organization()
     let d = dir();
     let mut mac = notchling_engine::machines::registry::Machine::new("Mac", "mac.local", "me");
     mac.organization = Some("work".into());
-    let gate = gate_over(&d, &[mac]);
+    let (gate, _switch) = gate_over(&d, &[mac]);
     assert_eq!(gate.check("work", "mac"), Ok(()));
     assert_eq!(gate.check("work", "far"), Err("not_member"));
     assert_eq!(gate.check("personal", "mac"), Err("not_member"));
