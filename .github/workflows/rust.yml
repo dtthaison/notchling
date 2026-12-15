@@ -15,10 +15,12 @@ name: rust
 # A pull request runs Linux (cargo nextest, a failed test retried once, then the doctests). It runs
 # macOS too, on GitHub's runner, when it changes anything under crates/app/, locales/, assets/, this
 # file, the build (Cargo.lock, the toolchain, a Cargo.toml or build.rs, vendor/, .cargo/,
-# crates/platform/), or a .rs file whose new or old text names target_os, cfg(unix), cfg(windows) or
-# gpui. It runs Windows too when it changes the build, or a .rs file whose new or old text names
-# cfg(windows), target_os = "windows", std::os::windows, std::os::unix or cfg(unix). Anything else
-# that breaks only macOS or Windows is caught after the merge, on main.
+# crates/platform/), or a .rs file whose new or old text names target_os, target_family or gpui, or
+# unix or windows inside a cfg, cfg! or cfg_attr condition. It runs Windows too when it changes the
+# build, or a .rs file whose new or old text names unix or windows inside such a condition,
+# target_family, target_os = "windows", std::os::windows or std::os::unix. When scope cannot read
+# the diff it runs all three. Anything else that breaks only macOS or Windows is caught after the
+# merge, on main.
 # The `scope` job (tools/ci/scope.py) picks the systems, skips the test matrix when no changed file
 # can affect Rust, and otherwise tests only the changed crates and the crates that depend on them. It
 # runs everything when unsure: a change to Cargo.lock, the toolchain, protocol/, locales/, vendor/,

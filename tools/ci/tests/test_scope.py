@@ -144,7 +144,7 @@ class DecideTests(unittest.TestCase):
             self.assertEqual(scope.systems(event, True, "HEAD^1", None)[0], scope.SYSTEMS, event)
         self.assertEqual(scope.systems("pull_request", False, "x", None)[0], ["ubuntu-latest"])
         self.assertEqual(scope.systems("pull_request", True, "x", os.path.join(self.tmp.name, "missing"))[0],
-                         ["macos-latest", "ubuntu-latest"])
+                         scope.SYSTEMS)
 
     def test_a_pull_request_with_macos_system_code_runs_macos(self):
         plain = self.files(b"crates/engine/src/a.rs\ndocs/x.md\n")
@@ -198,6 +198,12 @@ class DecideTests(unittest.TestCase):
             self.assertEqual(scope.systems("pull_request", True, "HEAD^1", None),
                              (["macos-latest", "ubuntu-latest", "windows-latest"],
                               "macOS too: gone.rs; Windows too: gone.rs"))
+            self.assertIsNone(scope.file_text("HEAD", "gone.rs"))
+            with self.assertRaises(RuntimeError):
+                scope.file_text("no-such-rev", "kept.rs")
+            files = self.files(b"kept.rs\n")
+            self.assertEqual(scope.systems("pull_request", True, "no-such-rev", files),
+                             (scope.SYSTEMS, "macOS and Windows too: unsure (RuntimeError)"))
         finally:
             os.chdir(cwd)
 
@@ -303,6 +309,22 @@ class WindowsTests(unittest.TestCase):
             self.assertEqual(scope.windows_reason(["crates/engine/src/a.rs"], lambda p: [text]),
                              "crates/engine/src/a.rs", text)
 
+    def test_every_form_of_a_system_condition_matches(self):
+        for text in ("if cfg!(windows) {", "if cfg!(unix) {", "#[cfg(not(windows))]", "#[cfg(all(unix, test))]",
+                     "#[cfg(any(windows, target_os = \"linux\"))]", "#[cfg_attr(windows, allow(dead_code))]",
+                     "#[cfg(\n    all(\n        test,\n        unix\n    )\n)]", '#[cfg(target_family = "windows")]',
+                     '#[cfg(target_os="windows")]', '#[cfg(target_os = "windows")]'):
+            self.assertTrue(scope.windows_text(text), text)
+            self.assertTrue(scope.macos_text(text), text)
+        self.assertTrue(scope.windows_text("use std::os::unix::fs;"))
+
+    def test_system_words_outside_a_condition_do_not_match(self):
+        for text in ("mod unix_paths;", "let windows = 2;", '#[cfg(test)]\nfn a() { let unix = "windows"; }',
+                     "fn cfg_unix() {}", "#[cfg(feature = \"unixy\")]"):
+            self.assertFalse(scope.windows_text(text), text)
+            self.assertFalse(scope.macos_text(text), text)
+        self.assertFalse(scope.windows_text('#[cfg(target_os = "macos")]\nuse gpui::App;'))
+
     def test_mac_only_code_stays_off_windows(self):
         self.assertIsNone(scope.windows_reason(
             ["crates/app/src/chat/view/row_menu.rs", "locales/en/a.ftl", ".github/workflows/rust.yml"],
@@ -362,6 +384,16 @@ class RealTreeTests(unittest.TestCase):
                     missed.append("%s reads %s" % (rel, inside))
         self.assertGreater(found, 5)
         self.assertEqual(missed, [], "add these to scope.READERS or scope.OWNERS")
+
+    def test_files_with_system_conditions_in_every_form_match(self):
+        for path in ("crates/agent/src/mcp/launch.rs", "crates/agent/src/rules.rs",
+                     "crates/engine/src/cluster/grant_files.rs", "crates/engine/src/cluster/login_files.rs",
+                     "crates/local-api/src/testutil.rs", "crates/notchlingd/src/install_ops.rs",
+                     "crates/notchlingd/src/bots_ops_tests.rs", "crates/app/src/checks/view.rs",
+                     "crates/engine/src/organizations/folders.rs"):
+            text = (ROOT / path).read_text()
+            self.assertTrue(scope.windows_text(text), path)
+            self.assertTrue(scope.macos_text(text), path)
 
     def test_every_crate_is_a_package_directory(self):
         _, dirs = scope.workspace(self.meta)

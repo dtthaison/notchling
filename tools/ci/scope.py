@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -146,19 +147,55 @@ MACOS_PREFIX = ("crates/app/", "locales/", "assets/")
 
 MACOS_EXACT = {".github/workflows/rust.yml"}
 
-MACOS_WORDS = ("target_os", "cfg(unix)", "cfg(windows)", "gpui")
+MACOS_WORDS = ("target_os", "gpui")
 
-WINDOWS_WORDS = ("cfg(windows)", 'target_os = "windows"', "std::os::windows", "std::os::unix", "cfg(unix)")
+WINDOWS_WORDS = ("std::os::windows", "std::os::unix")
+
+CFG_START = re.compile(r"\bcfg(?:_attr)?!?\s*\(")
+
+SYSTEM_WORD = re.compile(r"\b(?:unix|windows)\b")
+
+WINDOWS_TARGET = re.compile(r'\btarget_family\b|\btarget_os\s*=\s*"windows"')
+
+
+def cfg_bodies(text):
+    for match in CFG_START.finditer(text):
+        depth = 1
+        i = match.end()
+        while i < len(text) and depth:
+            depth += {"(": 1, ")": -1}.get(text[i], 0)
+            i += 1
+        yield text[match.end() : i - 1]
+
+
+def names_a_system(text):
+    return bool(WINDOWS_TARGET.search(text)) or any(SYSTEM_WORD.search(body) for body in cfg_bodies(text))
+
+
+def macos_text(text):
+    return any(w in text for w in MACOS_WORDS) or names_a_system(text)
+
+
+def windows_text(text):
+    return any(w in text for w in WINDOWS_WORDS) or names_a_system(text)
 
 
 def build_file(path):
     return path in BUILD_EXACT or path.startswith(BUILD_PREFIX) or os.path.basename(path) in BUILD_NAMES
 
 
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True)
+
+
 def file_text(rev, path):
-    out = subprocess.run(["git", "show", "%s:%s" % (rev, path)], capture_output=True)
-    if out.returncode != 0:
+    if git("rev-parse", "--verify", "--quiet", rev + "^{commit}").returncode != 0:
+        raise RuntimeError("no commit " + rev)
+    if git("cat-file", "-e", "%s:%s" % (rev, path)).returncode != 0:
         return None
+    out = git("cat-file", "blob", "%s:%s" % (rev, path))
+    if out.returncode != 0:
+        raise RuntimeError("git cat-file failed for %s:%s" % (rev, path))
     return out.stdout.decode("utf-8", "replace")
 
 
@@ -169,8 +206,8 @@ def git_texts(base):
     return texts
 
 
-def mentions(path, texts, words):
-    return path.endswith(".rs") and any(w in t for t in texts(path) for w in words)
+def mentions(path, texts, test):
+    return path.endswith(".rs") and any(test(t) for t in texts(path))
 
 
 def macos_reason(files, texts=lambda path: []):
@@ -178,7 +215,7 @@ def macos_reason(files, texts=lambda path: []):
         if build_file(path) or path in MACOS_EXACT or path.startswith(MACOS_PREFIX):
             return path
     for path in files:
-        if mentions(path, texts, MACOS_WORDS):
+        if mentions(path, texts, macos_text):
             return path
     return None
 
@@ -188,7 +225,7 @@ def windows_reason(files, texts=lambda path: []):
         if build_file(path):
             return path
     for path in files:
-        if mentions(path, texts, WINDOWS_WORDS):
+        if mentions(path, texts, windows_text):
             return path
     return None
 
@@ -206,7 +243,7 @@ def systems(event, run, base, files_from, texts=None):
         mac = macos_reason(files, texts)
         win = windows_reason(files, texts)
     except Exception as exc:
-        return ["macos-latest", "ubuntu-latest"], "macOS too: unsure (%s)" % type(exc).__name__
+        return list(SYSTEMS), "macOS and Windows too: unsure (%s)" % type(exc).__name__
     oses = ["ubuntu-latest"]
     why = []
     if mac is not None:
