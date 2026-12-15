@@ -44,6 +44,7 @@ pub fn session(agent: &Agent) -> Session {
     session.status_updated_ms = agent.since_ms as f64;
     session.started_ms = agent.since_ms as f64;
     session.transcript_path = agent.transcript_path.clone();
+    session.suggested_reply = agent.suggested_reply.clone();
     session
 }
 

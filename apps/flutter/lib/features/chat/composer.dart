@@ -33,6 +33,7 @@ class Composer extends StatefulWidget {
     this.onDismissVoice,
     this.focusNode,
     this.commands = const <SlashCommand>[],
+    this.suggestion,
     this.folder,
     this.onAttach,
     this.onSendText,
@@ -61,6 +62,7 @@ class Composer extends StatefulWidget {
   final VoidCallback onDismissError;
 
   final List<SlashCommand> commands;
+  final String? suggestion;
   final String? folder;
 
   final VoidCallback? onAttach;
@@ -186,8 +188,17 @@ class _ComposerState extends State<Composer> {
     );
   }
 
+  void _useSuggestion(String text) {
+    widget.controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _focus.requestFocus();
+  }
+
   Widget _box(BuildContext context, Kit kit, AppL10n l10n, String text) {
     final bool sending = widget.send is SendSending;
+    final String? suggestion = text.isEmpty ? widget.suggestion : null;
     final bool shell = ShellCommand.isCommand(text);
     final String? slashTyped =
         text.startsWith('/') && !text.contains(RegExp(r'\s'))
@@ -319,7 +330,16 @@ class _ComposerState extends State<Composer> {
                 style: shell ? kit.mono.copyWith(fontSize: 14.5) : kit.body,
                 cursorColor: shell ? kit.shell : kit.accent,
                 decoration: InputDecoration(
-                  hintText: l10n.chatComposerHint,
+                  hintText: suggestion ?? l10n.chatComposerHint,
+                  hintMaxLines: 3,
+                  suffixIcon: suggestion == null
+                      ? null
+                      : TextButton(
+                          onPressed: sending
+                              ? null
+                              : () => _useSuggestion(suggestion),
+                          child: Text(l10n.chatSuggestionUse),
+                        ),
                   filled: false,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,

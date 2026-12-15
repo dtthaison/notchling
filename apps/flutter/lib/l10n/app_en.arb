@@ -705,6 +705,10 @@
   "@chatSlashUsage": {
     "description": "What the /usage command does, in the list of commands the Chat screen shows while the Mac has not sent its own. Don't translate the command or file names."
   },
+  "chatSuggestionUse": "Use",
+  "@chatSuggestionUse": {
+    "description": "Button at the end of the reply box while Claude Code's suggested next prompt is the grey text in it."
+  },
   "chatTakeoverBody": "The Mac will reopen this session in Console's Terminal (claude --resume). The original must be closed. If Claude asks anything, answer on the Mac.",
   "@chatTakeoverBody": {
     "description": "Shown in the Chat screen."
