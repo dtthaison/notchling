@@ -5,7 +5,7 @@ pub const ROWS: &[Row] = &[
         "bot machine",
         "notchling bot machine <bot> [--org <organization>] [--json] [--socket <path>]",
         "where a personal bot runs: the cluster machine it is pinned to, or this Mac and why",
-        &[read("bots.machine")],
+        &[read("bots.where")],
         "none",
         true,
         READ_EXITS,

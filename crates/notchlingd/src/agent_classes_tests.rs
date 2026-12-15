@@ -45,7 +45,7 @@ fn rig() -> (Root, Ops) {
 }
 
 const READS: &[&str] = &[
-    ops::BOTS_MACHINE,
+    ops::BOTS_WHERE,
     ops::BOTS_ACTIONS,
     ops::GITHUB_APP_GET,
     ops::GITHUB_PERMISSIONS,

@@ -336,7 +336,7 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             }
             Ok(Plan::Call(ops::BOTS_MEDIA_THUMB, args))
         }
-        ["machine", bot] => Ok(Plan::Call(ops::BOTS_MACHINE, personal(scanned, bot))),
+        ["machine", bot] => Ok(Plan::Call(ops::BOTS_WHERE, personal(scanned, bot))),
         ["pin", bot, node] => {
             let mut args = personal(scanned, bot);
             args["node"] = json!(node);

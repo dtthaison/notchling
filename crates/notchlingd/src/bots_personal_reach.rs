@@ -28,7 +28,7 @@ const PIN_USAGE: &str =
 
 pub(super) fn spec(op: &str) -> Option<OpSpec> {
     match op {
-        ops::BOTS_MACHINE => Some(OpSpec::AGENT_READ),
+        ops::BOTS_WHERE => Some(OpSpec::AGENT_READ),
         ops::BOTS_PIN => Some(OpSpec::AGENT_ACTS),
         _ => None,
     }
@@ -301,7 +301,7 @@ impl PersonalOps {
         args: &Value,
     ) -> Result<Value, ApiError> {
         match op {
-            ops::BOTS_MACHINE => {
+            ops::BOTS_WHERE => {
                 let (home, _) = self.open(caller, args)?;
                 Ok(
                     json!({"bot": home.bot(), "organization": home.organization(),

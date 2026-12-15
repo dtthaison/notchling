@@ -178,12 +178,12 @@ fn an_agent_pin_asks_on_a_card_and_only_a_marked_member_can_take_the_bot() {
         .expect("card");
     assert_eq!(opened["applied"], false);
     let before = ops
-        .call(&agent(), ops::BOTS_MACHINE, &json!({"bot": "assistant"}))
+        .call(&agent(), ops::BOTS_WHERE, &json!({"bot": "assistant"}))
         .expect("where");
     assert_eq!(before["place"]["pinned"], Value::Null);
     allow(&ops, &cards.consent, &opened["card"]).expect("applied");
     let after = ops
-        .call(&agent(), ops::BOTS_MACHINE, &json!({"bot": "assistant"}))
+        .call(&agent(), ops::BOTS_WHERE, &json!({"bot": "assistant"}))
         .expect("where");
     assert_eq!(after["place"]["node"], "m1");
     let unpinned = ops
