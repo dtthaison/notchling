@@ -146,11 +146,162 @@ fn a_row_with_no_continuation_keeps_its_own_detail() {
         "old-conv",
         "notchling",
         "stopped",
-        "",
+        r#","detail":"limit reached""#,
     );
     transcript(&w, "home/.claude", "old-conv", &[said("fix the notch")]);
     let rows = poll(&w.roots);
-    assert_eq!(row(&rows, "old-conv").detail, None);
+    assert_eq!(
+        row(&rows, "old-conv").detail.as_deref(),
+        Some("limit reached")
+    );
+}
+
+#[test]
+fn two_rows_continued_in_each_other_do_not_point_at_each_other() {
+    let w = world();
+    job(
+        &w,
+        "home/.claude",
+        "aa11bb22",
+        "conv-a",
+        "first",
+        "stopped",
+        "",
+    );
+    job(&w, "lanes/b", "cc33dd44", "conv-b", "second", "stopped", "");
+    transcript(
+        &w,
+        "home/.claude",
+        "conv-a",
+        &[said("hi"), continued("conv-a", "conv-b")],
+    );
+    transcript(
+        &w,
+        "lanes/b",
+        "conv-b",
+        &[said("hi"), continued("conv-b", "conv-a")],
+    );
+    let rows = poll(&w.roots);
+    let linked = rows
+        .iter()
+        .filter(|a| {
+            a.detail
+                .as_deref()
+                .is_some_and(|d| d.starts_with("Continued in"))
+        })
+        .count();
+    assert_eq!(linked, 1);
+}
+
+#[test]
+fn a_row_never_continues_in_a_row_of_its_own_conversation() {
+    let w = world();
+    job(
+        &w,
+        "home/.claude",
+        "aa11bb22",
+        "conv",
+        "first",
+        "stopped",
+        "",
+    );
+    job(
+        &w,
+        "lanes/b",
+        "cc33dd44",
+        "fresh",
+        "second",
+        "working",
+        r#","resumeSessionId":"conv""#,
+    );
+    transcript(
+        &w,
+        "home/.claude",
+        "conv",
+        &[said("hi"), continued("conv", "fresh")],
+    );
+    let rows = poll(&w.roots);
+    assert_eq!(row(&rows, "conv").detail, None);
+}
+
+#[test]
+fn the_last_continued_in_wins_over_an_earlier_stopped_move() {
+    let w = world();
+    job(
+        &w,
+        "home/.claude",
+        "aa11bb22",
+        "old-conv",
+        "first",
+        "stopped",
+        "",
+    );
+    job(
+        &w,
+        "lanes/b",
+        "cc33dd44",
+        "mid-conv",
+        "middle",
+        "stopped",
+        r#","movedFromSessionId":"old-conv""#,
+    );
+    job(
+        &w,
+        "lanes/b",
+        "ee55ff66",
+        "last-conv",
+        "latest",
+        "working",
+        "",
+    );
+    transcript(
+        &w,
+        "home/.claude",
+        "old-conv",
+        &[said("hi"), continued("old-conv", "last-conv")],
+    );
+    let rows = poll(&w.roots);
+    assert_eq!(
+        row(&rows, "old-conv").detail.as_deref(),
+        Some("Continued in latest")
+    );
+}
+
+#[test]
+fn a_moved_job_prefers_a_live_target_over_a_stopped_one() {
+    let w = world();
+    job(
+        &w,
+        "home/.claude",
+        "aa11bb22",
+        "old-conv",
+        "first",
+        "stopped",
+        "",
+    );
+    job(
+        &w,
+        "lanes/b",
+        "cc33dd44",
+        "mid-conv",
+        "middle",
+        "stopped",
+        r#","movedFromSessionId":"old-conv""#,
+    );
+    job(
+        &w,
+        "lanes/b",
+        "ee55ff66",
+        "last-conv",
+        "latest",
+        "working",
+        r#","movedFromSessionId":"old-conv""#,
+    );
+    let rows = poll(&w.roots);
+    assert_eq!(
+        row(&rows, "old-conv").detail.as_deref(),
+        Some("Continued in latest")
+    );
 }
 
 #[test]

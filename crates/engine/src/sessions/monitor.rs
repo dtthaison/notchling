@@ -208,9 +208,9 @@ impl Monitor {
 
         result.extend(live.into_values());
         result.extend(self.exited.values().cloned());
-        mark_continued(&mut result, &moved);
 
         result.retain(|a| a.group != AgentGroup::Completed || a.since_ms > cutoff);
+        mark_continued(&mut result, &moved);
         result.sort_by(|a, b| {
             a.group
                 .cmp(&b.group)
@@ -229,39 +229,77 @@ fn is_session(agent: &Agent, id: &str) -> bool {
     agent.id == id || agent.resume_session_id.as_deref() == Some(id)
 }
 
-fn mark_continued(rows: &mut [Agent], moved: &[(String, String)]) {
-    let mut found: Vec<(usize, String)> = Vec::new();
-    let mut note = |old: usize, new: usize, rows: &[Agent]| {
-        if old != new && !found.iter().any(|(i, _)| *i == old) {
-            found.push((old, rows[new].name.clone()));
-        }
-    };
-    for (from, to) in moved {
-        let Some(new) = rows.iter().position(|a| a.id == *to) else {
-            continue;
-        };
-        for old in (0..rows.len()).filter(|i| is_session(&rows[*i], from)) {
-            note(old, new, rows);
-        }
-    }
-    for old in 0..rows.len() {
-        if rows[old].group != AgentGroup::Completed {
-            continue;
-        }
-        let Some(to) = rows[old]
-            .transcript_path
+fn same_conversation(a: &Agent, b: &Agent) -> bool {
+    is_session(b, &a.id)
+        || a.resume_session_id
             .as_deref()
-            .and_then(continued::next)
-        else {
-            continue;
-        };
-        if let Some(new) = rows.iter().position(|a| is_session(a, &to)) {
-            note(old, new, rows);
+            .is_some_and(|resumed| is_session(b, resumed))
+}
+
+fn target_of(rows: &[Agent], old: usize, moved: &[(String, String)]) -> Option<usize> {
+    let valid = |new: &usize| !same_conversation(&rows[old], &rows[*new]);
+    let last = rows[old]
+        .transcript_path
+        .as_deref()
+        .and_then(continued::next)
+        .and_then(|to| rows.iter().position(|a| is_session(a, &to)))
+        .filter(valid);
+    if last.is_some() {
+        return last;
+    }
+    let mut named: Vec<usize> = moved
+        .iter()
+        .filter(|(from, _)| is_session(&rows[old], from))
+        .filter_map(|(_, to)| rows.iter().position(|a| a.id == *to))
+        .filter(valid)
+        .collect();
+    named.sort_by_key(|i| {
+        (
+            rows[*i].group != AgentGroup::Completed,
+            rows[*i].since_ms,
+            std::cmp::Reverse(rows[*i].id.clone()),
+        )
+    });
+    named.pop()
+}
+
+fn leads_back(links: &[Option<usize>], from: usize) -> Option<Vec<usize>> {
+    let mut path = vec![from];
+    let mut at = links[from]?;
+    while at != from {
+        if path.contains(&at) || path.len() > links.len() {
+            return None;
+        }
+        path.push(at);
+        at = links[at]?;
+    }
+    Some(path)
+}
+
+fn mark_continued(rows: &mut [Agent], moved: &[(String, String)]) {
+    let mut links: Vec<Option<usize>> = (0..rows.len())
+        .map(|old| {
+            if rows[old].group == AgentGroup::Completed {
+                target_of(rows, old, moved)
+            } else {
+                None
+            }
+        })
+        .collect();
+    for start in 0..rows.len() {
+        while let Some(cycle) = leads_back(&links, start) {
+            let newest = cycle
+                .into_iter()
+                .max_by(|a, b| {
+                    (rows[*a].since_ms, &rows[*a].id).cmp(&(rows[*b].since_ms, &rows[*b].id))
+                })
+                .unwrap_or(start);
+            links[newest] = None;
         }
     }
-    for (old, name) in found {
-        if rows[old].group == AgentGroup::Completed {
-            rows[old].detail = Some(notchling_locale::chat::continued_in(&name));
+    for (old, new) in links.iter().enumerate() {
+        if let Some(new) = new {
+            rows[old].detail = Some(notchling_locale::chat::continued_in(&rows[*new].name));
         }
     }
 }

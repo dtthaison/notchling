@@ -266,7 +266,7 @@ fn head_of(data: &[u8]) -> Option<Head> {
                 if folder.is_none() {
                     folder = cwd.filter(|c| !c.is_empty());
                 }
-                if role == SessionRole::User && prompt.is_none() {
+                if role == SessionRole::User && prompt.is_none() && usable_title(&text) {
                     prompt = Some(text);
                 }
             }

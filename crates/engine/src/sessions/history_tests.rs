@@ -516,7 +516,11 @@ fn a_bash_command_title_never_names_a_past_session() {
         "lane",
         "-w-a",
         "only-bang",
-        &[bash_input("git status"), user("fix the notch", "/w/a")],
+        &[
+            bash_input("git status"),
+            user("! git status", "/w/a"),
+            user("fix the notch", "/w/a"),
+        ],
         300,
     );
     let page = run(&History::new(), &dir, &[], None, 30);

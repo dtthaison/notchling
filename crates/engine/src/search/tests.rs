@@ -576,4 +576,6 @@ fn a_shell_command_line_is_not_a_usable_title() {
     assert!(!usable_title(""));
     assert!(usable_title("notchling"));
     assert!(usable_title("!important fix"));
+    assert!(usable_title("<Modal> focus trap"));
+    assert!(usable_title("<T: Send> bound"));
 }
