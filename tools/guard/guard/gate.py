@@ -20,6 +20,7 @@ PROVIDER_FILES = (
     "crates/engine/src/contract/gaps.json",
     "crates/engine/src/contract/unwired.json",
 )
+CHAIN_LIMIT = 500
 COMMIT_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 
 
@@ -225,6 +226,91 @@ def _blobs(repo: Path, sha: str) -> Dict[str, str]:
     return out
 
 
+def _run(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "--literal-pathspecs", "-C", str(repo), *args], check=check, capture_output=True)
+
+
+def _first_parent_chain(repo: Path, head: str, approved: str) -> Optional[List[List[str]]]:
+    raw = _run(repo, "rev-list", "--first-parent", "--parents", f"--max-count={CHAIN_LIMIT}", head).stdout
+    chain: List[List[str]] = []
+    for line in raw.decode("ascii", errors="replace").splitlines():
+        sha, *parents = line.split()
+        if sha == approved:
+            return chain
+        chain.append([sha] + parents)
+    return None
+
+
+def _touched(repo: Path, sha: str) -> Set[str]:
+    raw = _run(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--no-renames", "--root", sha).stdout
+    return {fold(p) for p in raw.decode("utf-8", errors="replace").split("\0") if p}
+
+
+def _plain_main_merge(repo: Path, base: str, merge: str, p1: str, p2: str) -> bool:
+    if _run(repo, "merge-base", "--is-ancestor", p2, base, check=False).returncode != 0:
+        return False
+    result = _run(repo, "merge-tree", "--write-tree", p1, p2, check=False)
+    if result.returncode != 0:
+        return False
+    lines = result.stdout.decode("ascii", errors="replace").splitlines()
+    clean = lines[0].strip() if lines else ""
+    return bool(COMMIT_SHA.match(clean)) and clean == _git_out(repo, "rev-parse", f"{merge}^{{tree}}")
+
+
+def _own_lines(repo: Path, old: str, new: str, path: str) -> Optional[List[str]]:
+    out = _run(repo, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=0",
+               old, new, "--", path).stdout.decode("utf-8", errors="replace")
+    if "Binary files" in out or "GIT binary patch" in out:
+        return None
+    lines = out.split("\n")
+    first = next((i for i, line in enumerate(lines) if line.startswith("@@")), None)
+    if first is None:
+        return None
+    return [line for line in lines[first:] if not line.startswith("@@")]
+
+
+def _mode(entry: Optional[str]) -> Optional[str]:
+    return entry.split(" ", 1)[0] if entry else None
+
+
+def _same_own_changes(repo: Path, paths: Set[str], shas: Tuple[str, str, str, str],
+                      trees: Tuple[Dict[str, str], Dict[str, str], Dict[str, str], Dict[str, str]]) -> bool:
+    now_base, now_head, was_base, was_head = shas
+    nb, nh, wb, wh = trees
+    for p in paths:
+        entries = (nb.get(p), nh.get(p), wb.get(p), wh.get(p))
+        if any(e is not None and e.startswith("unclear") for e in entries):
+            return False
+        if (_mode(entries[0]), _mode(entries[1])) != (_mode(entries[2]), _mode(entries[3])):
+            return False
+        if (entries[0], entries[1]) == (entries[2], entries[3]):
+            continue
+        now = _own_lines(repo, now_base, now_head, p)
+        was = _own_lines(repo, was_base, was_head, p)
+        if now is None or was is None or now != was:
+            return False
+    return True
+
+
+def _carried_over_main_merges(repo: Path, base: str, head: str, approved: str, paths: Set[str],
+                              shas: Tuple[str, str, str, str],
+                              trees: Tuple[Dict[str, str], Dict[str, str], Dict[str, str], Dict[str, str]]) -> bool:
+    chain = _first_parent_chain(repo, head, approved)
+    if not chain:
+        return False
+    folded = {fold(p) for p in paths}
+    for sha, *parents in chain:
+        if len(parents) == 1:
+            if _touched(repo, sha) & folded:
+                return False
+        elif len(parents) == 2:
+            if not _plain_main_merge(repo, base, sha, parents[0], parents[1]):
+                return False
+        else:
+            return False
+    return _same_own_changes(repo, paths, shas, trees)
+
+
 def carried(repo: Path, base: str, head: str, approved: str, paths: Optional[Set[str]]) -> bool:
     if not paths or not COMMIT_SHA.match(approved):
         return False
@@ -238,8 +324,14 @@ def carried(repo: Path, base: str, head: str, approved: str, paths: Optional[Set
     now_base_tree, now_head_tree, was_base_tree, was_head_tree = trees
     if any(p not in now_base_tree and p not in now_head_tree for p in paths):
         return False
-    return all((now_base_tree.get(p), now_head_tree.get(p)) == (was_base_tree.get(p), was_head_tree.get(p))
-               for p in paths)
+    if all((now_base_tree.get(p), now_head_tree.get(p)) == (was_base_tree.get(p), was_head_tree.get(p))
+           for p in paths):
+        return True
+    try:
+        return _carried_over_main_merges(repo, base, head, approved, paths,
+                                         (now_base, head, was_base, approved), tuple(trees))
+    except Exception:
+        return False
 
 
 def _fit(text: str) -> str:
