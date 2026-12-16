@@ -96,3 +96,43 @@ fn the_same_folder_scans_the_same_way_twice() {
         .unwrap_or_default();
     assert_eq!(a, b);
 }
+
+#[test]
+fn saved_scorecards_survive_a_restart() {
+    let tmp = crate::limits_ops_tests::TempDir::new("checks-ops-saved-cards");
+    let data = tmp.path("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let path = fixture("rust");
+    let first = ChecksOps::with_data(Arc::new(|| 0), Some(&data), None);
+    first
+        .call(&agent(), ops::CHECKS_SCAN, &json!({"path": path}))
+        .expect("scan");
+    assert!(data.join(SCORECARDS_FILE).is_file());
+    drop(first);
+    let again = ChecksOps::with_data(Arc::new(|| 0), Some(&data), None);
+    let all = again
+        .call(&agent(), ops::CHECKS_SCORECARD, &json!({}))
+        .expect("all");
+    assert_eq!(all["scorecards"].as_array().map(Vec::len), Some(1));
+    assert_eq!(all["scorecards"][0]["project"], json!(path));
+}
+
+#[test]
+fn a_project_with_a_gate_setting_is_scanned_on_its_own() {
+    let tmp = crate::limits_ops_tests::TempDir::new("checks-ops-known-cards");
+    let data = tmp.path("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let path = fixture("go");
+    let checks = ChecksOps::with_data(Arc::new(|| 0), Some(&data), None);
+    let settings = checks.gate.settings.as_ref().unwrap();
+    let gate = notchling_engine::checks::gate::ProjectGate {
+        on: true,
+        ..settings.get(&path)
+    };
+    settings.put(&path, gate).unwrap();
+    let all = checks
+        .call(&agent(), ops::CHECKS_SCORECARD, &json!({}))
+        .expect("all");
+    assert_eq!(all["scorecards"][0]["project"], json!(path));
+    assert_eq!(all["scorecards"][0]["stacks"], json!(["go"]));
+}

@@ -13,3 +13,9 @@ consent-checks-network-off = blocked
 consent-checks-none = none
 # Shown instead of the request when it is too long to show in full, so nothing that runs is hidden.
 consent-checks-unshown = This request is too long to show in full here. Deny it, and approve the set in Settings > Checks, where every step is listed.
+# One line of the Set up checks card: turn on Gate on Stop. $project is the project folder; $set is the set the gate runs, like fast; $retries is how many times Claude Code is sent back before the gate gives up.
+consent-checks-setup-gate = Turn on Gate on Stop for { $project }: the { $set } set runs each time Claude Code stops, with { $retries } retries.
+# One line of the Set up checks card, shown when Claude Code's Stop hook is missing from its settings.
+consent-checks-setup-hook = Install Claude Code's Stop hook, keeping your other hooks and a backup of settings.json.
+# The card that asks you to turn Gate on Stop off. $project is the project folder.
+consent-checks-gate-off = Turn Gate on Stop off for { $project }. Claude Code then stops without the checks passing.

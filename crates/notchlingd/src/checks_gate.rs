@@ -62,6 +62,7 @@ pub struct Gate {
     blocked: Mutex<std::collections::HashMap<String, (String, i64)>>,
     pub(crate) warm: Option<WarmStore>,
     pub(crate) warm_trees: Mutex<std::collections::HashMap<String, String>>,
+    pub(crate) install_hook: OnceLock<crate::checks_asks::setup::Installer>,
 }
 
 impl Gate {
@@ -195,6 +196,18 @@ impl ChecksOps {
 
     pub fn link_claude_settings(&self, path: PathBuf) {
         let _ = self.gate.claude_settings.set(path);
+    }
+
+    pub fn link_install_hook(&self, install: crate::checks_asks::setup::Installer) {
+        let _ = self.gate.install_hook.set(install);
+    }
+
+    pub(crate) fn gate_slot(&self) -> Option<bool> {
+        self.slot()
+    }
+
+    pub(crate) fn gate_settings_of(&self, project: &str) -> Result<ProjectGate, ApiError> {
+        Ok(self.gate.settings()?.get(project))
     }
 
     fn slot(&self) -> Option<bool> {
