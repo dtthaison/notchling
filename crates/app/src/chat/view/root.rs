@@ -183,7 +183,7 @@ impl Render for ChatView {
             .children(accounts::render_menu(self, a, cx))
             .children(row_menu::render(self, a, cx))
             .children(copy_menu::render(self, a, cx))
-            .children(sheets::render(self, a))
+            .children(sheets::render(self, a, window, cx))
             .children(vault_cards::sheet(self, a, window, cx))
             .children(phone::render(self.phone.as_ref(), a, cx))
             .children(inbox::render(self.inbox_panel.as_ref(), cx))
