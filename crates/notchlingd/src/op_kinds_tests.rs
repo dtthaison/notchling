@@ -3,7 +3,7 @@ use crate::commands::{rows, INTERNAL, PLANNED, USER_ONLY};
 use crate::daemon::FirstScan;
 use crate::daemon_wiring::{Ops, Wired};
 use crate::layout::Layout;
-use crate::op_kinds::{family_lists, home, homes, known_ops, Family, Home, FAMILIES};
+use crate::op_kinds::{family_lists, home, homes, known_ops, Family, Home, FAMILIES, FAMILY_NAMES};
 use crate::quiet_ops::QUIET_READS;
 use notchling_events::registry;
 use notchling_local_api::{ops, Handler, OpHome, OpSpec, Tier};
@@ -244,4 +244,19 @@ fn the_registry_and_the_tiers_agree() {
     }
     wired.close();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn every_family_file_is_registered() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/op_kinds");
+    let mut files: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+        .collect();
+    files.sort();
+    let mut registered: Vec<String> = FAMILY_NAMES.iter().map(|name| (*name).to_owned()).collect();
+    registered.sort();
+    assert_eq!(files, registered);
 }

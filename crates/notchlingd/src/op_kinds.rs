@@ -31,6 +31,8 @@ impl Family {
 macro_rules! families {
     ($($family:ident),* $(,)?) => {
         $(mod $family;)*
+        #[cfg(test)]
+        pub const FAMILY_NAMES: &[&str] = &[$(stringify!($family)),*];
         pub const FAMILIES: &[&Family] = &[$(&$family::FAMILY),*];
     };
 }

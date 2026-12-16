@@ -35,3 +35,22 @@ fn no_op_or_constant_is_listed_twice() {
         }
     }
 }
+
+#[test]
+fn every_family_file_is_registered() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/wire/ops");
+    let mut files: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+        .filter(|stem| stem != "mod")
+        .collect();
+    files.sort();
+    let mut registered: Vec<String> = ops::FAMILIES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect();
+    registered.sort();
+    assert_eq!(files, registered);
+}

@@ -4,6 +4,7 @@ macro_rules! families {
             mod $family;
             pub use $family::*;
         )*
+        pub const FAMILIES: &[&str] = &[$(stringify!($family)),*];
         pub const SOURCES: &[&str] = &[$(include_str!(concat!(stringify!($family), ".rs"))),*];
     };
 }

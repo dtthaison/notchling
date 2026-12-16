@@ -54,7 +54,7 @@ crates/notchlingd/src/delivery_* crates/app/src/welcome/updates.rs
 DEFAULT_T0 = ("docs/**", "!docs/local/**", "README.md", "locales/**", "crates/locale/src/generated/**")
 DEFAULT_T0_NEW_ONLY = ("changes/*.md", "!changes/README.md")
 DEFAULT_TESTS = _words("""
-crates/*/tests/** crates/**/tests/** crates/**/*_tests.rs crates/**/*_test.rs crates/**/tests.rs
+crates/*/tests/** crates/**/tests/** crates/**/*_tests.rs crates/**/*_test.rs crates/**/tests.rs crates/notchlingd/src/op_kinds/**
 apps/flutter/test/** **/*_test.dart tools/*/tests/**
 """)
 DEFAULT_GENERATED = ("Cargo.lock", "crates/locale/src/generated/**", "**/fixtures/**", "**/goldens/**")

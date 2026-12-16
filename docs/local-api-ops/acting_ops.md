@@ -7,8 +7,8 @@ hook's request. Built and switched off: while [`Acting`] is off every acting op 
 | Op | Tier | Args | Reply |
 | --- | --- | --- | --- |
 | `session.reply` | app | `{id, text, clear_box?: bool}` | `{"sent": true}`, or the queued shape `{"sent": true, "state": "queued", "waiting": <position>, "outboxId"}`; it saves an Outbox row and waits up to 50 s (below) |
-| `session.unsay` | agent, acts | see [`outbox_ops.rs`](#outbox_opsrs) | |
-| `session.send`, `outbox.*` | app | see [`outbox_ops.rs`](#outbox_opsrs) | |
+| `session.unsay` | agent, acts | see [`outbox_ops.rs`](outbox_ops.md#outbox_opsrs) | |
+| `session.send`, `outbox.*` | app | see [`outbox_ops.rs`](outbox_ops.md#outbox_opsrs) | |
 | `session.held.discard` | app | `{id}` | `{"discarded": true}` when it removed any message waiting in the session's Outbox, `{"discarded": false}` when none waited; kept for older clients, it is `outbox.discard` of that session |
 | `session.answer` | app | `{id, answers: [[n...] or "text"], question?: {items}}` | `{"answered": "hook" or "terminal", "promptId"?}` |
 | `session.permission` | app | `{id, decision: "allow"/"deny"/"always", message?}` | `{"decided": decision, "promptId"}` |

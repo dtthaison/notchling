@@ -172,6 +172,7 @@ class PathTierTests(unittest.TestCase):
         self.assertEqual(judge(chg("crates/engine/tests/new.rs", "A", added=["assert!(true);"])).tier, T0)
         self.assertEqual(judge(chg("crates/app/src/chat_tests.rs", "A", added=["x"])).tier, T0)
         self.assertEqual(judge(chg("apps/flutter/test/a_test.dart", "A", added=["x"])).tier, T0)
+        self.assertEqual(judge(chg("crates/notchlingd/src/op_kinds/new.rs", "A", added=["x"])).tier, T0)
 
     def test_case_games_do_not_escape_a_t2_path(self):
         self.assertEqual(judge(chg("Docs/Notes/x.md", "A")).tier, T2)
