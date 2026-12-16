@@ -71,6 +71,21 @@ pub fn lines(reply: &Value) -> Vec<String> {
             out.push(format!("{title}: {}", list.join(", ")));
         }
     }
+    let through: Vec<String> = reply
+        .get("ops")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|o| o.get("now").and_then(Value::as_str) == Some("via"))
+        .filter_map(|o| {
+            let op = o.get("op").and_then(Value::as_str)?;
+            let via = o.get("via").and_then(Value::as_str)?;
+            Some(format!("{op} (use {via})"))
+        })
+        .collect();
+    if !through.is_empty() {
+        out.push(format!("Through another op: {}", through.join(", ")));
+    }
     out
 }
 
