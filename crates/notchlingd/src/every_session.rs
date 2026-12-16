@@ -2,12 +2,15 @@ use crate::agy_ops::AgyOps;
 use crate::layout::Layout;
 use notchling_engine::bridge::foreign::{self, ForeignRow, Tool};
 use notchling_engine::bridge::live::ForeignLive;
+use notchling_engine::cluster::Qualified;
 use notchling_engine::contract::flows::delegate_jobs;
+use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::agy::app_store;
 use notchling_engine::tools::agy::summaries::Row;
 use notchling_engine::tools::codex::list as codex_list;
 use notchling_engine::tools::notchling_agent::list as notchling_list;
+use notchling_local_api::ApiError;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::io::Read;
@@ -185,16 +188,29 @@ impl EverySession {
     }
 }
 
-pub fn tool_of(row_id: &str) -> &'static str {
-    if row_id.starts_with("codex:") {
-        CODEX
-    } else if row_id.starts_with("agy:") || row_id.starts_with("antigravity:") {
-        ANTIGRAVITY
-    } else if row_id.starts_with(notchling_list::ROW_PREFIX) {
-        NOTCHLING
-    } else {
-        CLAUDE
+pub const UNKNOWN_TOOL: &str = "Notchling doesn't know which tool runs that session.";
+
+pub fn row_tool(row_id: &str) -> Option<RowTool> {
+    if let Some(q) = Qualified::parse(row_id) {
+        return row_tool(&q.id);
     }
+    RowTool::of_row(row_id).or_else(|| {
+        let bare = !row_id.is_empty() && !row_id.contains(':');
+        bare.then_some(RowTool::Claude)
+    })
+}
+
+pub fn tool_of(row_id: &str) -> Option<&'static str> {
+    row_tool(row_id).map(|tool| match tool {
+        RowTool::Claude => CLAUDE,
+        RowTool::Codex => CODEX,
+        RowTool::Antigravity => ANTIGRAVITY,
+        RowTool::Notchling => NOTCHLING,
+    })
+}
+
+pub fn unknown_tool() -> ApiError {
+    ApiError::bad_request(UNKNOWN_TOOL).with_reason("unknown_tool")
 }
 
 fn pid_alive(pid: u32) -> bool {

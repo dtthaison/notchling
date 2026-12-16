@@ -52,13 +52,13 @@ impl GateTool {
         GateTool::Notchling,
     ];
 
-    pub fn of(row_id: &str) -> GateTool {
-        match Tool::of_row(row_id) {
+    pub fn of(row_id: &str) -> Option<GateTool> {
+        Tool::of_row(row_id).map(|tool| match tool {
             Tool::Claude => GateTool::Claude,
             Tool::Codex => GateTool::Codex,
             Tool::Antigravity => GateTool::Antigravity,
             Tool::Notchling => GateTool::Notchling,
-        }
+        })
     }
 
     pub fn as_str(self) -> &'static str {

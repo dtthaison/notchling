@@ -94,5 +94,14 @@ pub fn support(c: Capability) -> Support {
         Capability::TurnGate => Support::native(
             "After the turn: Codex has no Stop hook, so a failure goes back as the next message",
         ),
+        Capability::SessionHistory => Support::gap(
+            "phase 6: #476, paged history of finished sessions reads Claude Code transcripts only",
+        ),
+        Capability::ConversationVisualize => {
+            Support::gap("phase 6: #476, viz reads Claude Code transcripts only")
+        }
+        Capability::TurnSuggestedReply => {
+            Support::gap("phase 6: #476, suggested replies come from Claude Code job files only")
+        }
     }
 }

@@ -59,7 +59,7 @@ pub fn codex_session_live(every: Arc<crate::every_session::EverySession>) -> Bus
         let now = crate::acting_ops::now_ms();
         every.agents(now).iter().any(|a| {
             let idle_for = now - a.since_ms;
-            crate::every_session::tool_of(&a.id) == crate::every_session::CODEX
+            crate::every_session::tool_of(&a.id) == Some(crate::every_session::CODEX)
                 && (idle_for < CODEX_LIVE_MS
                     || (a.group == notchling_engine::sessions::AgentGroup::Working
                         && idle_for < CODEX_WORKING_MS))

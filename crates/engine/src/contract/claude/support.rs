@@ -73,7 +73,9 @@ pub fn support(c: Capability) -> Support {
         Capability::UsageLimits => Support::native("Plan limits from the provider's usage source"),
         Capability::UsageCost => Support::native("Transcript usage priced from the catalog"),
         Capability::CatalogModels => Support::native("Anthropic's list in data/catalog.json"),
-        Capability::DelegateTarget => Support::gap("phase 3: notchling delegate claude"),
+        Capability::DelegateTarget => {
+            Support::native("notchling delegate claude runs claude -p (delegate/claude_run.rs)")
+        }
         Capability::DelegateCaller => Support::native("CLAUDE_CODE_SESSION_ID"),
         Capability::SetupRules => Support::gap("design: 0019"),
         Capability::SetupSkills => Support::native("install::skills writes the notchling-* skills"),
@@ -90,6 +92,15 @@ pub fn support(c: Capability) -> Support {
         Capability::PhoneReply => Support::native("The terminal channel takes phone replies"),
         Capability::TurnGate => {
             Support::native("Holds the turn: the Stop hook runs notchling hook --gate")
+        }
+        Capability::SessionHistory => {
+            Support::native("Show Completed pages finished transcripts in every lane")
+        }
+        Capability::ConversationVisualize => {
+            Support::native("viz reads the transcript for the phone's Images tab")
+        }
+        Capability::TurnSuggestedReply => {
+            Support::native("suggestedReply in the background job's state")
         }
     }
 }

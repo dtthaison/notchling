@@ -98,6 +98,21 @@ fn stop_and_remove_run_claude_for_the_job() {
 }
 
 #[test]
+fn a_row_of_no_known_tool_is_refused_never_run_as_claude() {
+    let (_d, s, fake) = control("unknown-tool", true);
+    for op in [ops::SESSION_STOP, ops::SESSION_REMOVE] {
+        let err = s.ops.call(&app(), op, &json!({"id": "zz:1"})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadRequest, "{op}");
+        assert_eq!(
+            err.data.as_ref().and_then(|d| d["reason"].as_str()),
+            Some("unknown_tool"),
+            "{op}"
+        );
+    }
+    assert!(fake.calls().is_empty());
+}
+
+#[test]
 fn foreign_codex_session_stop_and_remove_reach_the_provider() {
     use crate::codex_ops::tests::{setup, SESSION};
     use notchling_engine::tools::codex::fake::FakeRun;

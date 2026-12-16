@@ -91,7 +91,7 @@ impl LiveDirectory {
     }
 
     fn agent(&self, id: &str) -> Option<Agent> {
-        if matches!(tool_of(id), "codex" | "antigravity" | "notchling") {
+        if matches!(tool_of(id)?, "codex" | "antigravity" | "notchling") {
             return self.every.agents(now_ms()).into_iter().find(|a| a.id == id);
         }
         let found = {
@@ -108,7 +108,8 @@ impl LiveDirectory {
     }
 }
 
-fn target_of(agent: Agent) -> Target {
+fn target_of(agent: Agent) -> Option<Target> {
+    let tool = tool_of(&agent.id)?;
     let state = if agent.can_resume() {
         TargetState::Resumable
     } else if !agent.headless
@@ -136,15 +137,15 @@ fn target_of(agent: Agent) -> Target {
     } else {
         agent.name.clone()
     };
-    Target {
-        tool: tool_of(&agent.id),
+    Some(Target {
+        tool,
         id: agent.id,
         folder: agent.cwd,
         name,
         remote: agent.node.is_some(),
         state,
         also,
-    }
+    })
 }
 
 pub(crate) fn hosted_override(
@@ -216,14 +217,14 @@ pub(crate) fn agent_target(
 
 impl Directory for LiveDirectory {
     fn find(&self, id: &str) -> Option<Target> {
-        if tool_of(id) == "notchling" {
+        if tool_of(id) == Some("notchling") {
             return self.hosted_target(id, false);
         }
-        self.agent(id).map(target_of)
+        self.agent(id).and_then(target_of)
     }
 
     fn find_removable(&self, id: &str) -> Option<Target> {
-        if tool_of(id) != "notchling" {
+        if tool_of(id) != Some("notchling") {
             return self.find(id);
         }
         self.hosted_target(id, true)
@@ -297,9 +298,10 @@ impl Directory for LiveDirectory {
         let Some(agent) = self.agent(id) else {
             return Gist::default();
         };
-        let (Some(tool), Some(path)) =
-            (Tool::of_row(tool_of(id)), agent.transcript_path.as_deref())
-        else {
+        let (Some(tool), Some(path)) = (
+            tool_of(id).and_then(Tool::of_row),
+            agent.transcript_path.as_deref(),
+        ) else {
             return Gist::default();
         };
         continue_on::gist(tool, Path::new(path))
