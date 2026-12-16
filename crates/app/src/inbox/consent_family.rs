@@ -529,6 +529,14 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-bots-review-settings" => {
             t::consent::bots_review_settings(&clean(args, "project", 64)?, &arg(args, "text")?)
         }
+        "consent-bots-bot-settings" => {
+            t::consent::bots_bot_settings(&clean(args, "project", 64)?, &arg(args, "text")?)
+        }
+        "consent-bots-publish-probe-live" => t::consent::bots_publish_probe_live(
+            &clean(args, "issue", 12)?,
+            &clean(args, "project", 64)?,
+            &capped(&arg(args, "repo")?),
+        ),
         "consent-bots-enable" => t::consent::bots_enable(
             &clean(args, "bot", 24)?,
             &clean(args, "project", 64)?,

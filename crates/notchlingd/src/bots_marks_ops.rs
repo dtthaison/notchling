@@ -101,6 +101,12 @@ impl BotsOps {
             ops::BOTS_CHECKS_PROBE => {
                 self.gate()?;
                 let node = text_of(args, "node").ok_or_else(|| bad(PROBE_USAGE))?;
+                if caller.tier != Tier::App && self.organization(caller).is_none() {
+                    return Err(refuse(
+                        "Run this from a verified agent session in a project of an organization.",
+                        "unverified",
+                    ));
+                }
                 self.fleet_checks()?.probe(&self.mark_org(caller), node)
             }
             other => Err(ApiError::internal(format!("{other} has no handler"))),

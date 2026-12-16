@@ -102,17 +102,15 @@ fn every_op_has_the_tier_the_plan_names() {
         ops::WORK_PRIORITY_SET,
         ops::WORK_STEER,
         ops::PROJECTS_SET,
-    ] {
-        assert_eq!(r.ops.spec(op), Some(OpSpec::AGENT_ACTS), "{op}");
-    }
-    for op in [
-        ops::BOTS_INSTALL,
-        ops::BOTS_FEEDBACK,
         ops::BOTS_TRIGGER_ADD,
         ops::BOTS_TRIGGER_UPDATE,
         ops::BOTS_TRIGGER_REMOVE,
         ops::BOTS_LEVEL_SET,
+        ops::BOTS_CHECKS_PROBE,
     ] {
+        assert_eq!(r.ops.spec(op), Some(OpSpec::AGENT_ACTS), "{op}");
+    }
+    for op in [ops::BOTS_INSTALL, ops::BOTS_FEEDBACK] {
         assert_eq!(r.ops.spec(op), Some(OpSpec::APP), "{op}");
     }
     assert_eq!(r.ops.spec("bots.nothing"), None);

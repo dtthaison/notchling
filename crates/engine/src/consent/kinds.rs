@@ -90,6 +90,7 @@ pub enum BotChangeAction {
     PagePublish,
     Enable,
     Disable,
+    BotSettings,
 }
 
 impl BotChangeAction {
@@ -123,6 +124,7 @@ impl BotChangeAction {
             Self::PagePublish => "consent-bots-page-publish",
             Self::Enable => "consent-bots-enable",
             Self::Disable => "consent-bots-disable",
+            Self::BotSettings => "consent-bots-bot-settings",
         }
     }
 }
