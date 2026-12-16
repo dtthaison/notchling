@@ -38,7 +38,7 @@ fn agent_sessions_under_a_fixture_root_are_listed_with_their_tool() {
     assert_eq!(done.group, AgentGroup::Completed);
     let values = every.values(now_ms());
     assert!(values.iter().all(|v| v["tool"] == "notchling"));
-    assert_eq!(tool_of(&done.id), "notchling");
+    assert_eq!(tool_of(&done.id), Some("notchling"));
 }
 
 #[test]

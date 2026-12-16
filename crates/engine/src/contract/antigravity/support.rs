@@ -85,7 +85,9 @@ pub fn support(c: Capability) -> Support {
         }
         Capability::SetupRules => Support::gap("design: 0019"),
         Capability::SetupSkills => Support::native("install::skills writes the notchling-* skills"),
-        Capability::SetupHooks => Support::gap("design: 0019 (planned not applicable)"),
+        Capability::SetupHooks => Support::native(
+            "The sidecar writes PreToolUse and PreInvocation to hooks.json; agy has no Stop hook",
+        ),
         Capability::VersionDetect => Support::gap("design: version-sync"),
         Capability::VersionUpdate => Support::gap("design: version-sync"),
         Capability::SearchText => {
@@ -103,5 +105,14 @@ pub fn support(c: Capability) -> Support {
         Capability::TurnGate => Support::native(
             "After the turn: agy has no Stop hook, so a failure goes back as the next message",
         ),
+        Capability::SessionHistory => {
+            Support::gap("phase 6: #476, Show Completed reads Claude Code transcripts only")
+        }
+        Capability::ConversationVisualize => {
+            Support::gap("phase 6: #476, viz reads Claude Code transcripts only")
+        }
+        Capability::TurnSuggestedReply => {
+            Support::gap("phase 6: #476, suggested replies come from Claude Code job files only")
+        }
     }
 }

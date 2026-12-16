@@ -95,10 +95,15 @@ fn retries_run_out_into_a_pass() {
 
 #[test]
 fn each_tool_declares_its_mode() {
-    assert_eq!(GateTool::of("abc-123"), GateTool::Claude);
-    assert_eq!(GateTool::of("notchling:abc"), GateTool::Notchling);
-    assert_eq!(GateTool::of("codex:abc"), GateTool::Codex);
-    assert_eq!(GateTool::of("agy:abc"), GateTool::Antigravity);
+    assert_eq!(
+        GateTool::of("fee7356b-b891-4f6f-b4e7-35f7093b251c"),
+        Some(GateTool::Claude)
+    );
+    assert_eq!(GateTool::of("abc-123"), None);
+    assert_eq!(GateTool::of("zz:abc"), None);
+    assert_eq!(GateTool::of("notchling:abc"), Some(GateTool::Notchling));
+    assert_eq!(GateTool::of("codex:abc"), Some(GateTool::Codex));
+    assert_eq!(GateTool::of("agy:abc"), Some(GateTool::Antigravity));
     assert_eq!(GateTool::Notchling.row_prefix(), "notchling:");
     let shown = modes(None);
     assert_eq!(shown["claude"], "blocking");

@@ -53,19 +53,21 @@ impl Tool {
         self as usize
     }
 
-    pub fn of_row(row_id: &str) -> Tool {
+    pub fn of_row(row_id: &str) -> Option<Tool> {
         if row_id.starts_with("codex:") || row_id.starts_with("codex-new:") {
-            Tool::Codex
+            Some(Tool::Codex)
         } else if row_id.starts_with("antigravity:")
             || row_id.starts_with("antigravity-new:")
             || row_id.starts_with("agy:")
             || row_id.starts_with("agy-new:")
         {
-            Tool::Antigravity
+            Some(Tool::Antigravity)
         } else if row_id.starts_with("notchling:") || row_id.starts_with("notchling-new:") {
-            Tool::Notchling
+            Some(Tool::Notchling)
+        } else if is_claude_id(row_id) {
+            Some(Tool::Claude)
         } else {
-            Tool::Claude
+            None
         }
     }
 
@@ -77,4 +79,9 @@ impl Tool {
             Tool::Notchling => "notchling:",
         }
     }
+}
+
+fn is_claude_id(row_id: &str) -> bool {
+    super::channel_remote::is_uuid(row_id)
+        || (row_id.len() == 8 && row_id.bytes().all(|b| b.is_ascii_hexdigit()))
 }

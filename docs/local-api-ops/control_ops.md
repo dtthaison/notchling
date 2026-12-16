@@ -6,8 +6,8 @@ op ([`crate::acting_ops`] checks both before these run).
 
 | Op | Args | Reply |
 | --- | --- | --- |
-| `session.stop` | `{id}` | `{"stopped": true}`; a Notchling Agent row closes its host (`bad_request` reason `usage` when it isn't hosted) |
-| `session.remove` | `{id}` | `{"removed": true}`; a Notchling Agent row first closes its idle host, and a working one is refused (`usage`, "That session is still running.") |
+| `session.stop` | `{id}` | `{"stopped": true}`; a Notchling Agent row closes its host (`bad_request` reason `usage` when it isn't hosted); an id with a prefix no tool owns (`zz:1`) or an empty one is `bad_request` reason `unknown_tool`, never run as Claude Code |
+| `session.remove` | `{id}` | `{"removed": true}`; a Notchling Agent row first closes its idle host, and a working one is refused (`usage`, "That session is still running."); an id no tool owns is `unknown_tool`, as for `session.stop` |
 | `session.resume` | `{id}` | for a Notchling Agent row `{"resumed": true, "id"}`: the daemon opens a host that loads the session's transcript |
 | `session.continue` | `{id, account?, model?, tool?}` | the same conversation on another account or model: `{jobId}` from `session.resume` with `config_dir` and `model`; from another tool, a new Claude Code session in the same folder that gets a handoff (first prompt, last reply, check `git status` and `git diff`), `{jobId, continuedFrom, handoff: true, messageQueued}`. Needs one of the three; `account` is `main` or a lane's name, account id or email |
 | `session.new` | `{folder, config_dir?, flags?: ["--model", <an allowed model>], text?}` | `{"jobId": "6ce4c19c" or null}`; from a node (a cluster dispatch) `text` is the session's first message, queued on the new job like `session.send` (the outbox finds the job from its own files when the session list hasn't caught up, for up to 5 s), and the reply adds `messageQueued: bool` and, when it is false, `warning`; the home keeps the warning as the job's detail. Any other caller's `text` is ignored |

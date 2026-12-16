@@ -4,10 +4,10 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 
 | Tool | Native | Fallback | Not applicable | Gap | Unwired |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | 50 | 2 | 1 | 4 | 32 |
-| Codex | 37 | 1 | 8 | 11 | 21 |
-| Antigravity | 35 | 0 | 10 | 12 | 21 |
-| Notchling Agent | 33 | 0 | 20 | 4 | 6 |
+| Claude Code | 54 | 2 | 1 | 3 | 36 |
+| Codex | 37 | 1 | 8 | 14 | 21 |
+| Antigravity | 36 | 0 | 10 | 14 | 22 |
+| Notchling Agent | 33 | 0 | 20 | 7 | 6 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -41,6 +41,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `session.continue` | N: Resume on another account or model, or start from a handoff | N: A Claude Code session that starts from a handoff | NA: A handoff reads Claude Code and Codex transcripts only | NA: The hosted agent has no handoff to continue from |
 | `session.mcp_add` | N: claude mcp add, with sign-in in a terminal | NA: The sheet adds servers to Claude Code only | NA: The sheet adds servers to Claude Code only | NA: The sheet adds servers to Claude Code only |
 | `folder.trust` | N: Trust Folder · unwired | NA: codex exec asks no trust question; the sandbox is set per turn | N: trustedWorkspaces through agy_trust · unwired | N: Its own trusted folder list |
+| `session.history` | N: Show Completed pages finished transcripts in every lane · unwired | GAP: phase 6: #476, Show Completed reads Claude Code transcripts only | GAP: phase 6: #476, Show Completed reads Claude Code transcripts only | GAP: phase 6: #476, Show Completed reads Claude Code transcripts only |
 
 ## Conversation
 
@@ -49,6 +50,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `conversation.read` | N: The session's transcript · unwired | N: The rollout reader · unwired | N: ACP session/load, else the log · unwired | N: Its own transcript |
 | `conversation.follow` | N: File watch on the transcript · unwired | N: File watch on the rollout, --json for its own runs · unwired | N: ACP updates, else the log · unwired | N: A file watch on its transcript |
 | `conversation.context` | N: Transcript usage; the window comes from the catalog · unwired | N: model_context_window in the rollout · unwired | N: Tokens in the log; the window is the catalog's · unwired | N: Usage lines and the endpoint's window |
+| `conversation.visualize` | N: viz reads the transcript for the phone's Images tab · unwired | GAP: phase 6: #476, viz reads Claude Code transcripts only | GAP: phase 6: #476, viz reads Claude Code transcripts only | GAP: phase 6: #476, viz reads Claude Code transcripts only |
 
 ## Subagents
 
@@ -81,6 +83,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `prompt.permission` | N: PermissionRequest hook · unwired | NA: Codex turns run in a sandbox and never ask | N: ACP request_permission · unwired | N: ACP request_permission, as a permission card |
 | `command.slash` | N: slash.rs lists and runs them · unwired | GAP: phase 5: Codex's slash commands in Chat | GAP: phase 5: available_commands_update in Chat | GAP: v2: slash commands |
 | `turn.gate` | N: Holds the turn: the Stop hook runs notchling hook --gate · unwired | N: After the turn: Codex has no Stop hook, so a failure goes back as the next message · unwired | N: After the turn: agy has no Stop hook, so a failure goes back as the next message · unwired | N: Holds the turn: the agent loop asks _notchling/gate before it ends a turn · unwired |
+| `turn.suggested_reply` | N: suggestedReply in the background job's state · unwired | GAP: phase 6: #476, suggested replies come from Claude Code job files only | GAP: phase 6: #476, suggested replies come from Claude Code job files only | GAP: phase 6: #476, suggested replies come from Claude Code job files only |
 
 ## Accounts and usage
 
@@ -96,7 +99,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
-| `delegate.target` | GAP: phase 3: notchling delegate claude | N: codex exec · unwired | N: agy acp · unwired | GAP: v2: notchling delegate to its agent |
+| `delegate.target` | N: notchling delegate claude runs claude -p (delegate/claude_run.rs) · unwired | N: codex exec · unwired | N: agy acp · unwired | GAP: v2: notchling delegate to its agent |
 | `delegate.caller` | N: CLAUDE_CODE_SESSION_ID · unwired | GAP: phase 3: CODEX_THREAD_ID | GAP: phase 3: NOTCHLING_SESSION, then the process tree | N: NOTCHLING_AGENT_SESSION · unwired |
 
 ## Setup
@@ -105,7 +108,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | --- | --- | --- | --- | --- |
 | `setup.rules` | GAP: design: 0019 | GAP: design: 0019 | GAP: design: 0019 | NA: Its rules are built in |
 | `setup.skills` | N: install::skills writes the notchling-* skills · unwired | N: install::skills writes the notchling-* skills · unwired | N: install::skills writes the notchling-* skills · unwired | N: It reads the skill folders itself · unwired |
-| `setup.hooks` | N: install::hooks writes Notchling's six hooks · unwired | GAP: design: 0019 (planned not applicable) | GAP: design: 0019 (planned not applicable) | NA: Notchling is its host |
+| `setup.hooks` | N: install::hooks writes Notchling's six hooks · unwired | GAP: design: 0019 (planned not applicable) | N: The sidecar writes PreToolUse and PreInvocation to hooks.json; agy has no Stop hook · unwired | NA: Notchling is its host |
 
 ## Versions
 
