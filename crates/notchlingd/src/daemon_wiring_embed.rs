@@ -150,7 +150,7 @@ fn controls(wired: &Wired, layout: &Layout, embed: &Arc<EmbedOps>) -> Controls {
             write_setting(&writer, key, value, ask)
         }),
         refresh: Arc::new(move || poker.poke_search()),
-        cancel: Arc::new(move |id: &str| cancels.cancel_fetch(id)),
+        cancel: Arc::new(move |id: &str| cancels.fetcher.cancel(id)),
     }
 }
 

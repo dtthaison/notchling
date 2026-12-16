@@ -162,7 +162,7 @@ struct Wake {
 
 pub struct EmbedOps {
     parts: EmbedParts,
-    fetcher: Arc<Fetcher>,
+    pub(crate) fetcher: Arc<Fetcher>,
     loaded: Mutex<Option<Arc<Loaded>>>,
     epoch: AtomicU64,
     settings_docs: Mutex<Vec<(String, String)>>,
@@ -902,10 +902,6 @@ impl EmbedOps {
     fn fetch_cancel(&self, args: &Value) -> Result<Value, ApiError> {
         let entry = entry_of(args, ops::EMBED_FETCH_CANCEL)?;
         Ok(json!({"cancelled": self.fetcher.cancel(&entry.id)}))
-    }
-
-    pub fn cancel_fetch(&self, id: &str) -> bool {
-        self.fetcher.cancel(id)
     }
 
     fn remove(&self, args: &Value) -> Result<Value, ApiError> {
