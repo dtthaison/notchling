@@ -172,7 +172,8 @@ fn bot_title(row: &Consent, who: &str) -> String {
         Some("media_remove") => notchling_locale::consent::bots_title_media_remove(who),
         Some("media_pin") => notchling_locale::consent::bots_title_media_pin(who),
         Some("machine_pin") => notchling_locale::consent::bots_title_machine_pin(who),
-        _ => format!("{who} asks to set up a bot"),
+        Some("bot_settings") => notchling_locale::consent::bots_title_bot_settings(who),
+        _ =>format!("{who} asks to set up a bot"),
     }
 }
 

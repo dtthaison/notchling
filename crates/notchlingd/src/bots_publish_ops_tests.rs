@@ -13,8 +13,49 @@ fn the_ops_have_the_tiers_the_plan_names() {
     let probe = probe_rig::rig(Ok(probe_rig::target()));
     let group = PublishOps::new(r.store.clone(), r.ops.clone(), probe.probe);
     assert_eq!(group.spec(ops::BOTS_PUBLISHES), Some(OpSpec::AGENT_READ));
-    assert_eq!(group.spec(ops::BOTS_PUBLISH_PROBE), Some(OpSpec::APP));
+    assert_eq!(group.spec(ops::BOTS_PUBLISH_PROBE), Some(OpSpec::AGENT_ACTS));
     assert_eq!(group.spec(ops::BOTS_CHECKS), None);
+}
+
+#[test]
+fn an_agent_probes_dry_for_free_and_a_live_probe_asks_on_one_card() {
+    let r = ops_rig("publishes-agent", true);
+    let probe = probe_rig::rig(Ok(probe_rig::target()));
+    let group = PublishOps::new(r.store.clone(), r.ops.clone(), probe.probe);
+    let dry = group
+        .call(
+            &agent_caller(),
+            ops::BOTS_PUBLISH_PROBE,
+            &json!({"issue": 9}),
+        )
+        .expect("dry run");
+    assert_eq!(dry["live"], false, "{dry}");
+    assert_eq!(dry["acted"], false, "{dry}");
+    let asked = group
+        .call(
+            &agent_caller(),
+            ops::BOTS_PUBLISH_PROBE,
+            &json!({"issue": 9, "live": true, "project": "p"}),
+        )
+        .expect("card");
+    assert_eq!(asked["state"], "waiting", "{asked}");
+    assert_eq!(asked["request"]["kind"], "bot_change");
+    let id = asked["request"]["id"].as_str().unwrap();
+    let row = r.c.consent.get_row(id).unwrap();
+    assert_eq!(row.change["apply"]["op"], ops::BOTS_PUBLISH_PROBE);
+    assert_eq!(row.change["apply"]["args"]["live"], true);
+    assert_eq!(row.change["project"], "p");
+    assert_eq!(
+        group
+            .call(
+                &agent_caller(),
+                ops::BOTS_PUBLISH_PROBE,
+                &json!({"issue": 9, "live": true}),
+            )
+            .unwrap_err()
+            .code,
+        notchling_local_api::ErrorCode::BadRequest
+    );
 }
 
 #[test]

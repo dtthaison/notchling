@@ -162,6 +162,23 @@ fn every_op_is_listed_once_with_a_closed_now() {
 }
 
 #[test]
+fn the_bots_change_ops_have_an_agent_path() {
+    let agent = caller(Tier::Agent, Some(7));
+    let a = ask(&group(&["bots"], Arc::new(FakeRoom::default())), &agent);
+    for op in [
+        "bots.trigger.add",
+        "bots.trigger.update",
+        "bots.trigger.remove",
+        "bots.level.set",
+        "bots.publish.probe",
+    ] {
+        assert_eq!(now_of(&a, op)["now"], "needs_consent", "{op}");
+    }
+    assert_eq!(now_of(&a, "bots.checks.probe")["now"], "open");
+    assert_eq!(now_of(&a, "bots.media.put")["now"], "app_only");
+}
+
+#[test]
 fn an_app_op_with_an_agent_path_names_it_and_one_without_stays_app_only() {
     let agent = caller(Tier::Agent, Some(7));
     let a = ask(&group(&[], Arc::new(FakeRoom::default())), &agent);
@@ -182,8 +199,7 @@ fn an_app_op_with_an_agent_path_names_it_and_one_without_stays_app_only() {
         "checks.gate.pause",
         "outbox.edit",
         "embed.settings",
-        "bots.trigger.add",
-        "bots.trigger.remove",
+        "bots.media.put",
         "bridge.status",
         "embed.fetch.cancel",
         "git.status",

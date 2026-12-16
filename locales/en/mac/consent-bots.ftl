@@ -139,6 +139,8 @@ consent-bots-work-status = Turn on Work Status for { $project }: move issues to 
 consent-bots-enable = Turn on the { $bot } of { $project } for { $repo }.
 # What a request does: an agent asks to turn off a bot for a GitHub repository. $bot is the bot's name (Reviewer or Verifier), $project is the project and $repo is the repository as owner/name.
 consent-bots-disable = Turn off the { $bot } of { $project } for { $repo }.
+# What a request does: an agent asks to change when or how far the bots of a project run: add, turn on, turn off or remove a trigger, change a bot's level, or post as the GitHub App in a live publish probe. More runs cost tokens and GitHub actions. $project is the project, $text lists each change as bot: old → new.
+consent-bots-bot-settings = Change the bots of { $project }: { $text }
 # Inbox title of a request to forget a topic. $who is the agent asking.
 consent-bots-title-forget-about = { $who } asks your bot to forget a topic
 # Inbox title of a request to forget everything. $who is the agent asking.
@@ -151,3 +153,5 @@ consent-bots-title-media-remove = { $who } asks to delete an item your bot keeps
 consent-bots-title-media-pin = { $who } asks to pin or unpin an item your bot keeps
 # Inbox title of a request to run a personal bot on another machine of the cluster. $who is the agent asking.
 consent-bots-title-machine-pin = { $who } asks to run your bot on another machine
+# Inbox title of a request to change when or how far the bots of a project run. $who is the agent asking.
+consent-bots-title-bot-settings = { $who } asks to change your bots

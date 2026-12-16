@@ -1,15 +1,18 @@
+use crate::bots_acts::change_asks::Widening;
 use crate::bots_ops::{bad, store_error, text_of, BotsOps};
 use crate::bots_publish_probe::PublishProbe;
 use crate::op_group::OpGroup;
 use notchling_engine::bots::publish_ledger::Query;
 use notchling_engine::bots::BotStore;
-use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
 const LIMIT_DEFAULT: u64 = 50;
 const LIMIT_MAX: u64 = 200;
-const USAGE: &str = "bots.publishes takes {\"item\": text, \"project\": text, \"limit\": 1 to 200, \"before\": text}";
+const PROBE_USAGE: &str =
+    "bots.publish.probe takes {\"issue\": number, \"live\": bool, \"project\": text}";
+const USAGE: &str ="bots.publishes takes {\"item\": text, \"project\": text, \"limit\": 1 to 200, \"before\": text}";
 
 pub struct PublishOps {
     store: Arc<BotStore>,
@@ -58,13 +61,46 @@ impl PublishOps {
         };
         Ok(json!({"rows": rows, "next": next}))
     }
+
+    fn probe_for(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        if caller.tier == Tier::App {
+            return self.probe.call(args);
+        }
+        let project = text_of(args, "project");
+        if let Some(project) = project {
+            self.bots.visible(caller, project)?;
+        }
+        if args.get("live").and_then(Value::as_bool) != Some(true) {
+            return self.probe.call(args);
+        }
+        self.bots.gate()?;
+        let issue = args
+            .get("issue")
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0 && i64::try_from(*n).is_ok())
+            .ok_or_else(|| bad(PROBE_USAGE))?;
+        let project = project.ok_or_else(|| {
+            bad("Say which project with project.").with_reason("no_project")
+        })?;
+        self.bots.ask_change(
+            caller,
+            args,
+            Widening {
+                op: ops::BOTS_PUBLISH_PROBE,
+                project,
+                bot: "",
+                apply: json!({"issue": issue, "live": true, "project": project}),
+                text: format!("publish probe on #{issue}: dry run → live"),
+            },
+        )
+    }
 }
 
 impl OpGroup for PublishOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
             ops::BOTS_PUBLISHES => Some(OpSpec::AGENT_READ),
-            ops::BOTS_PUBLISH_PROBE => Some(OpSpec::APP),
+            ops::BOTS_PUBLISH_PROBE => Some(OpSpec::AGENT_ACTS),
             _ => None,
         }
     }
@@ -72,7 +108,7 @@ impl OpGroup for PublishOps {
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::BOTS_PUBLISHES => self.publishes(caller, args),
-            ops::BOTS_PUBLISH_PROBE => self.probe.call(args),
+            ops::BOTS_PUBLISH_PROBE => self.probe_for(caller, args),
             _ => Err(ApiError::bad_request("Unknown op.")),
         }
     }

@@ -1,0 +1,301 @@
+use crate::bots_ops::tests::{reason, rig, run_apply, Rig};
+use crate::consent_testkit::{agent_caller, item_for};
+use crate::op_group::OpGroup;
+use notchling_engine::bots::review_state::ProjectRepo;
+use notchling_engine::consent::BOT_CHANGE;
+use notchling_local_api::{ops, ErrorCode};
+use serde_json::{json, Value};
+
+fn mapped(r: &Rig, project: &str) {
+    r.store
+        .set_project_repo(&ProjectRepo {
+            project: project.to_string(),
+            repo: format!("owner/{project}"),
+            root: format!("/work/{project}"),
+            trusted: Vec::new(),
+        })
+        .unwrap();
+}
+
+fn working_in(r: &Rig, project: &str) {
+    r.c.who.lock().unwrap().folder = Some(format!("/work/{project}/src"));
+}
+
+fn own(tag: &str) -> Rig {
+    let r = rig(tag, true);
+    r.install("maintainer", "p");
+    r.install("maintainer", "q");
+    mapped(&r, "p");
+    mapped(&r, "q");
+    working_in(&r, "p");
+    r
+}
+
+fn level_of(r: &Rig, bot: &str, project: &str) -> String {
+    r.agent(ops::BOTS_GET, json!({"bot": bot, "project": project}))
+        .unwrap()["level"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+fn card_id(reply: &Value) -> String {
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    assert_eq!(reply["request"]["kind"], "bot_change", "{reply}");
+    reply["request"]["id"].as_str().unwrap().to_string()
+}
+
+fn manual(r: &Rig, project: &str, recipe: &str) -> String {
+    r.app(
+        ops::BOTS_TRIGGER_ADD,
+        json!({"bot": "reviewer", "project": project, "recipe": recipe, "kind": "manual"}),
+    )
+    .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+fn on_of(r: &Rig, project: &str, id: &str) -> Option<bool> {
+    r.store
+        .list_triggers("reviewer", project)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.id == id)
+        .map(|t| t.on)
+}
+
+fn waiting(r: &Rig, op: &str, project: &str, bot: &str) -> usize {
+    r.c.consent
+        .waiting_for(BOT_CHANGE, &format!("{op}:{project}/{bot}"))
+        .len()
+}
+
+#[test]
+fn lowering_a_level_in_its_own_project_is_free() {
+    let r = own("change-level-free");
+    let out = r
+        .agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "watch"}),
+        )
+        .unwrap();
+    assert_eq!(out["level"], "watch");
+    assert_eq!(level_of(&r, "builder", "p"), "watch");
+    assert_eq!(waiting(&r, ops::BOTS_LEVEL_SET, "p", "builder"), 0);
+}
+
+#[test]
+fn raising_a_level_opens_one_card_and_changes_nothing_until_yes() {
+    let r = own("change-level-raise");
+    r.app(
+        ops::BOTS_LEVEL_SET,
+        json!({"project": "p", "bot": "builder", "level": "watch"}),
+    )
+    .unwrap();
+    let asked = r
+        .agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "active", "reason": "ship it"}),
+        )
+        .unwrap();
+    let id = card_id(&asked);
+    assert_eq!(waiting(&r, ops::BOTS_LEVEL_SET, "p", "builder"), 1);
+    assert_eq!(level_of(&r, "builder", "p"), "watch");
+    let row = r.c.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["apply"]["op"], ops::BOTS_LEVEL_SET);
+    assert_eq!(row.change["project"], "p");
+    assert_eq!(row.change["apply"]["args"]["was"]["builder"], "watch");
+    let text = row.facts[0]["args"]["text"].as_str().unwrap_or_default();
+    assert!(text.contains("builder: watch → active"), "{}", row.facts);
+    if let Some(inbox) = r.c.consent.inbox.as_ref() {
+        assert!(!item_for(inbox, &id).is_null());
+    }
+    run_apply(&r, &id, |_| {}).unwrap();
+    assert_eq!(level_of(&r, "builder", "p"), "active");
+}
+
+#[test]
+fn a_no_leaves_the_level_as_it_was() {
+    let r = own("change-level-no");
+    r.app(
+        ops::BOTS_LEVEL_SET,
+        json!({"project": "p", "bot": "builder", "level": "off"}),
+    )
+    .unwrap();
+    let id = card_id(
+        &r.agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "active"}),
+        )
+        .unwrap(),
+    );
+    r.c.consent.decide(&id, false, None, "mac", None).unwrap();
+    assert!(run_apply(&r, &id, |_| {}).is_err());
+    assert_eq!(level_of(&r, "builder", "p"), "off");
+}
+
+#[test]
+fn a_card_that_went_stale_changes_nothing() {
+    let r = own("change-level-stale");
+    r.app(
+        ops::BOTS_LEVEL_SET,
+        json!({"project": "p", "bot": "builder", "level": "off"}),
+    )
+    .unwrap();
+    let id = card_id(
+        &r.agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "active"}),
+        )
+        .unwrap(),
+    );
+    r.app(
+        ops::BOTS_LEVEL_SET,
+        json!({"project": "p", "bot": "builder", "level": "watch"}),
+    )
+    .unwrap();
+    let e = run_apply(&r, &id, |_| {}).unwrap_err();
+    assert_eq!(reason(e), "settings_changed");
+    assert_eq!(level_of(&r, "builder", "p"), "watch");
+}
+
+#[test]
+fn another_projects_bot_asks_even_to_narrow() {
+    let r = own("change-other");
+    let asked = r
+        .agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "q", "bot": "builder", "level": "off"}),
+        )
+        .unwrap();
+    let id = card_id(&asked);
+    assert_eq!(level_of(&r, "builder", "q"), "active");
+    assert_eq!(r.c.consent.get_row(&id).unwrap().change["project"], "q");
+    let trigger = manual(&r, "q", "other");
+    let removed = r
+        .agent(ops::BOTS_TRIGGER_REMOVE, json!({"id": trigger}))
+        .unwrap();
+    card_id(&removed);
+    assert_eq!(on_of(&r, "q", &trigger), Some(true));
+}
+
+#[test]
+fn an_agent_with_no_project_folder_asks() {
+    let r = own("change-no-folder");
+    r.c.who.lock().unwrap().folder = None;
+    let asked = r
+        .agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "watch"}),
+        )
+        .unwrap();
+    card_id(&asked);
+    assert_eq!(level_of(&r, "builder", "p"), "active");
+}
+
+#[test]
+fn another_organizations_project_is_not_there() {
+    let r = own("change-org");
+    r.c.who.lock().unwrap().organization = Some("org-a".to_string());
+    let e = r
+        .agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "watch"}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(e), "no_project");
+    assert_eq!(waiting(&r, ops::BOTS_LEVEL_SET, "p", "builder"), 0);
+}
+
+#[test]
+fn turning_a_trigger_off_or_removing_it_is_free_and_on_asks() {
+    let r = own("change-trigger");
+    let id = manual(&r, "p", "mine");
+    let off = r
+        .agent(ops::BOTS_TRIGGER_UPDATE, json!({"id": id, "on": false}))
+        .unwrap();
+    assert_eq!(off["on"], false);
+    assert_eq!(on_of(&r, "p", &id), Some(false));
+    let asked = r
+        .agent(ops::BOTS_TRIGGER_UPDATE, json!({"id": id, "on": true}))
+        .unwrap();
+    let card = card_id(&asked);
+    assert_eq!(waiting(&r, ops::BOTS_TRIGGER_UPDATE, "p", "reviewer"), 1);
+    assert_eq!(on_of(&r, "p", &id), Some(false));
+    run_apply(&r, &card, |_| {}).unwrap();
+    assert_eq!(on_of(&r, "p", &id), Some(true));
+    let gone = r
+        .agent(ops::BOTS_TRIGGER_REMOVE, json!({"id": id}))
+        .unwrap();
+    assert_eq!(gone["removed"], true);
+    assert_eq!(on_of(&r, "p", &id), None);
+}
+
+#[test]
+fn a_stale_trigger_card_changes_nothing() {
+    let r = own("change-trigger-stale");
+    let id = manual(&r, "p", "mine");
+    r.app(ops::BOTS_TRIGGER_UPDATE, json!({"id": id, "on": false}))
+        .unwrap();
+    let card = card_id(
+        &r.agent(ops::BOTS_TRIGGER_UPDATE, json!({"id": id, "on": true}))
+            .unwrap(),
+    );
+    let e = run_apply(&r, &card, |a| a["on"] = json!(false)).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    r.app(ops::BOTS_TRIGGER_UPDATE, json!({"id": id, "on": true}))
+        .unwrap();
+    let e = run_apply(&r, &card, |_| {}).unwrap_err();
+    assert_eq!(reason(e), "settings_changed");
+}
+
+#[test]
+fn adding_a_trigger_asks_and_adds_only_on_yes() {
+    let r = own("change-trigger-add");
+    let before = r.store.list_triggers("reviewer", "p").unwrap().len();
+    let asked = r
+        .agent(
+            ops::BOTS_TRIGGER_ADD,
+            json!({"bot": "reviewer", "project": "p", "recipe": "more", "kind": "cron", "expr": "0 * * * *"}),
+        )
+        .unwrap();
+    let card = card_id(&asked);
+    assert_eq!(waiting(&r, ops::BOTS_TRIGGER_ADD, "p", "reviewer"), 1);
+    assert_eq!(r.store.list_triggers("reviewer", "p").unwrap().len(), before);
+    let done = run_apply(&r, &card, |_| {}).unwrap();
+    assert!(done["id"].is_string(), "{done}");
+    assert_eq!(
+        r.store.list_triggers("reviewer", "p").unwrap().len(),
+        before + 1
+    );
+}
+
+#[test]
+fn a_trigger_card_is_stale_when_the_triggers_changed() {
+    let r = own("change-trigger-add-stale");
+    let card = card_id(
+        &r.agent(
+            ops::BOTS_TRIGGER_ADD,
+            json!({"bot": "reviewer", "project": "p", "recipe": "more", "kind": "manual"}),
+        )
+        .unwrap(),
+    );
+    manual(&r, "p", "meanwhile");
+    let e = run_apply(&r, &card, |_| {}).unwrap_err();
+    assert_eq!(reason(e), "settings_changed");
+}
+
+#[test]
+fn the_checks_probe_is_an_agent_op_behind_the_switch() {
+    let r = rig("change-checks-probe", false);
+    assert_eq!(
+        r.ops.spec(ops::BOTS_CHECKS_PROBE),
+        Some(notchling_local_api::OpSpec::AGENT_ACTS)
+    );
+    let e = r
+        .ops
+        .call(&agent_caller(), ops::BOTS_CHECKS_PROBE, &json!({"node": "m1"}))
+        .unwrap_err();
+    assert_eq!(reason(e), "switch_off");
+}
