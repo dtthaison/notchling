@@ -164,7 +164,10 @@ impl Responder for OfferAnswer {
             return false;
         };
         match action {
-            ActionId::Choice1 => asks.offer_set_up(&self.root).is_ok(),
+            ActionId::Choice1 => {
+                asks.offer_not_now(&self.root, &self.hash, &item.id);
+                asks.offer_set_up(&self.root).is_ok()
+            }
             ActionId::Choice2 => {
                 asks.offer_not_now(&self.root, &self.hash, &item.id);
                 true
@@ -258,6 +261,7 @@ impl ChecksAsks {
                 Some(State::Open) => {
                     if self.set_up_already(root)? {
                         inbox.withdraw(&mark.item);
+                        self.offer_not_now(root, &hash, &mark.item);
                     } else if !lock(&self.checks.offers.bound).contains(&mark.item) {
                         self.raise_offer(inbox, root, mark);
                     }
@@ -267,7 +271,13 @@ impl ChecksAsks {
                 _ => {}
             }
         }
-        if self.set_up_already(root)? || self.open_setup(&project).is_some() {
+        if self.set_up_already(root)? {
+            if let Some(mark) = earlier.filter(|m| m.hash == hash) {
+                self.offer_not_now(root, &hash, &mark.item);
+            }
+            return None;
+        }
+        if self.open_setup(&project).is_some() {
             return None;
         }
         if let Some(old) = earlier.filter(|m| state(m) == Some(State::Open)) {

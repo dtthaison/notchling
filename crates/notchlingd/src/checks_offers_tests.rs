@@ -357,3 +357,50 @@ fn a_linked_notchling_folder_is_never_offered() {
     assert!(r.tick().is_empty());
     assert!(r.open_offers().is_empty());
 }
+
+#[test]
+fn a_project_set_up_and_then_turned_off_is_not_offered_again() {
+    let r = rig("set-up-then-off");
+    assert_eq!(r.tick().len(), 1);
+    r.set_up();
+    assert!(r.tick().is_empty());
+    r.checks
+        .call(
+            &app_caller(),
+            ops::CHECKS_GATE_SET,
+            &json!({"path": r.path(), "on": false}),
+        )
+        .expect("gate off");
+    assert!(r.tick().is_empty());
+    assert!(r.open_offers().is_empty());
+}
+
+#[test]
+fn set_up_marks_the_file_dealt_with_so_a_pruned_item_is_not_offered_again() {
+    let r = rig("set-up-dealt");
+    let first = r.tick();
+    r.inbox
+        .decide(&first[0], ActionId::Choice1, "mac")
+        .expect("set up");
+    let kept = Offers::new(Some(&r.data)).book();
+    let mark = kept.declined.get(&r.path()).expect("set up is recorded");
+    assert_eq!(mark.item, first[0]);
+}
+
+#[test]
+fn a_project_set_up_after_a_restart_and_then_turned_off_is_not_offered_again() {
+    let r = rig("restart-set-up-off");
+    assert_eq!(r.tick().len(), 1);
+    r.inbox.flush();
+    r.inbox.load();
+    r.set_up();
+    assert!(r.tick().is_empty());
+    r.checks
+        .call(
+            &app_caller(),
+            ops::CHECKS_GATE_SET,
+            &json!({"path": r.path(), "on": false}),
+        )
+        .expect("gate off");
+    assert!(r.tick().is_empty());
+}
