@@ -38,7 +38,10 @@ fn every_action_line_has_words_and_a_missing_arg_shows_nothing() {
         &json!({"count": "3", "name": "shop", "text": "hello"}),
     )
     .unwrap();
-    assert!(discard.contains('3') && discard.contains("shop"), "{discard}");
+    assert!(
+        discard.contains('3') && discard.contains("shop"),
+        "{discard}"
+    );
     assert!(outbox_line("consent-outbox-edit", &json!({"old": "a"})).is_none());
     assert!(outbox_line("consent-something-else", &json!({})).is_none());
 }

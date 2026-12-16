@@ -117,8 +117,7 @@ impl Handler for Apply {
         _device: Option<&str>,
     ) -> Result<Value, Failure> {
         let ops = self.0.upgrade().ok_or_else(Failure::unspoken)?;
-        ops.apply_card(&row.change)
-            .map_err(|e| Failure::of_api(&e))
+        ops.apply_card(&row.change).map_err(|e| Failure::of_api(&e))
     }
 
     fn shape(&self, _row: &Consent, view: &mut Value, agent: bool) {
@@ -276,8 +275,10 @@ impl OutboxOps {
         run: impl FnOnce() -> Result<Value, ApiError>,
     ) -> Result<Value, ApiError> {
         if dry_run(args) {
-            return Ok(json!({"dryRun": true, "op": op, "would": "apply", "free": true,
-                "state": "dry_run", "error": null}));
+            return Ok(
+                json!({"dryRun": true, "op": op, "would": "apply", "free": true,
+                "state": "dry_run", "error": null}),
+            );
         }
         Ok(freed(run()?, "applied"))
     }
@@ -305,9 +306,7 @@ impl OutboxOps {
         if !dry_run(args) {
             if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
                 match consent.earlier(caller, OUTBOX, key)? {
-                    Some(first) if first.request == request => {
-                        return Ok(shown(consent, &first))
-                    }
+                    Some(first) if first.request == request => return Ok(shown(consent, &first)),
                     Some(_) => return Err(bad(KEY_REUSED).with_reason("key_reused")),
                     None => {}
                 }

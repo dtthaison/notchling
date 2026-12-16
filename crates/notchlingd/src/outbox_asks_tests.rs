@@ -6,7 +6,7 @@ use crate::consent_testkit::{agent_caller, shell, verified};
 use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
 use crate::limits_ops_tests::TempDir;
-use notchling_engine::consent::ConsentStore;
+use notchling_engine::consent::{Consent, ConsentStore};
 use notchling_engine::outbox::OutboxStore;
 use notchling_engine::sessions::Roots;
 use notchling_events::{MemorySink, Salt};
@@ -124,7 +124,9 @@ fn own_session_changes_apply_free_with_no_card() {
         .agent(ops::OUTBOX_HOLD, json!({"id": id, "on": true}))
         .unwrap();
     assert_eq!(held["free"], json!(true), "{held}");
-    let gone = r.agent(ops::OUTBOX_DISCARD, json!({"session": OWN})).unwrap();
+    let gone = r
+        .agent(ops::OUTBOX_DISCARD, json!({"session": OWN}))
+        .unwrap();
     assert_eq!(gone["state"], "applied", "{gone}");
     assert!(r.rows(OWN).is_empty());
     assert_eq!(r.cards(), 0);
@@ -136,7 +138,10 @@ fn another_sessions_message_opens_one_card_and_waits_for_yes() {
     let _who = bind_identity(Some(verified(OWN)));
     let id = r.plant(OTHER, SECRET);
     let out = r
-        .agent(ops::OUTBOX_EDIT, json!({"id": id, "text": "changed by an agent"}))
+        .agent(
+            ops::OUTBOX_EDIT,
+            json!({"id": id, "text": "changed by an agent"}),
+        )
         .unwrap();
     let card = r.card_of(&out);
     assert_eq!(r.cards(), 1);
@@ -169,7 +174,11 @@ fn a_message_changed_since_the_card_refuses() {
         .unwrap();
     let card = r.card_of(&out);
     r.ops
-        .call(&app(), ops::OUTBOX_EDIT, &json!({"id": id, "text": "user text"}))
+        .call(
+            &app(),
+            ops::OUTBOX_EDIT,
+            &json!({"id": id, "text": "user text"}),
+        )
         .unwrap();
     let done = r.answer(&card, true);
     assert_ne!(done.state.as_str(), "applied");
@@ -188,7 +197,10 @@ fn a_dry_run_opens_no_card() {
     assert_eq!(free["free"], json!(true), "{free}");
     assert_eq!(free["dryRun"], json!(true));
     let asked = r
-        .agent(ops::OUTBOX_EDIT, json!({"id": other, "text": "x", "dryRun": true}))
+        .agent(
+            ops::OUTBOX_EDIT,
+            json!({"id": other, "text": "x", "dryRun": true}),
+        )
         .unwrap();
     assert_eq!(asked["would"], "ask", "{asked}");
     assert!(!asked.to_string().contains(SECRET), "{asked}");
