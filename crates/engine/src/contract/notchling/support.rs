@@ -86,7 +86,7 @@ pub fn support(c: Capability) -> Support {
             "Holds the turn: the agent loop asks _notchling/gate before it ends a turn",
         ),
         Capability::SessionHistory => {
-            Support::gap("phase 6: #476, Show Completed reads Claude Code transcripts only")
+            Support::gap("phase 6: #476, paged history of finished sessions reads Claude Code transcripts only")
         }
         Capability::ConversationVisualize => {
             Support::gap("phase 6: #476, viz reads Claude Code transcripts only")

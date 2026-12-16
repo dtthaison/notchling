@@ -41,7 +41,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `session.continue` | N: Resume on another account or model, or start from a handoff | N: A Claude Code session that starts from a handoff | NA: A handoff reads Claude Code and Codex transcripts only | NA: The hosted agent has no handoff to continue from |
 | `session.mcp_add` | N: claude mcp add, with sign-in in a terminal | NA: The sheet adds servers to Claude Code only | NA: The sheet adds servers to Claude Code only | NA: The sheet adds servers to Claude Code only |
 | `folder.trust` | N: Trust Folder · unwired | NA: codex exec asks no trust question; the sandbox is set per turn | N: trustedWorkspaces through agy_trust · unwired | N: Its own trusted folder list |
-| `session.history` | N: Show Completed pages finished transcripts in every lane · unwired | GAP: phase 6: #476, Show Completed reads Claude Code transcripts only | GAP: phase 6: #476, Show Completed reads Claude Code transcripts only | GAP: phase 6: #476, Show Completed reads Claude Code transcripts only |
+| `session.history` | N: Show Completed pages finished transcripts in every lane · unwired | GAP: phase 6: #476, paged history of finished sessions reads Claude Code transcripts only | GAP: phase 6: #476, paged history of finished sessions reads Claude Code transcripts only | GAP: phase 6: #476, paged history of finished sessions reads Claude Code transcripts only |
 
 ## Conversation
 

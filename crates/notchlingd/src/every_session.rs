@@ -191,9 +191,12 @@ impl EverySession {
 pub const UNKNOWN_TOOL: &str = "Notchling doesn't know which tool runs that session.";
 
 pub fn row_tool(row_id: &str) -> Option<RowTool> {
+    if let Some(q) = Qualified::parse(row_id) {
+        return row_tool(&q.id);
+    }
     RowTool::of_row(row_id).or_else(|| {
         let bare = !row_id.is_empty() && !row_id.contains(':');
-        (bare || Qualified::parse(row_id).is_some()).then_some(RowTool::Claude)
+        bare.then_some(RowTool::Claude)
     })
 }
 

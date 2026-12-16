@@ -105,9 +105,9 @@ pub fn support(c: Capability) -> Support {
         Capability::TurnGate => Support::native(
             "After the turn: agy has no Stop hook, so a failure goes back as the next message",
         ),
-        Capability::SessionHistory => {
-            Support::gap("phase 6: #476, Show Completed reads Claude Code transcripts only")
-        }
+        Capability::SessionHistory => Support::gap(
+            "phase 6: #476, paged history of finished sessions reads Claude Code transcripts only",
+        ),
         Capability::ConversationVisualize => {
             Support::gap("phase 6: #476, viz reads Claude Code transcripts only")
         }
