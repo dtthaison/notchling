@@ -1,6 +1,6 @@
 use crate::checks_gate::project_of;
 use crate::checks_gate_run::git_lines;
-use notchling_engine::checks::gate::summary;
+use notchling_engine::checks::gate::{could_not_run, summary};
 use notchling_engine::checks::runner::{RunResult, Verdict};
 use notchling_engine::delegate::deps::{EndChecks, Ended};
 use notchling_local_api::{ops, ApiError, Client, ClientKind};
@@ -20,7 +20,10 @@ pub fn ended_of(reply: &Value) -> Option<Ended> {
     let result: RunResult = serde_json::from_value(result).ok()?;
     Some(match result.verdict {
         Verdict::Pass | Verdict::Skipped => Ended::Green,
-        _ => Ended::Failed(summary(&result)),
+        _ => match could_not_run(&result) {
+            Some(notice) => Ended::Skipped(notice),
+            None => Ended::Failed(summary(&result)),
+        },
     })
 }
 

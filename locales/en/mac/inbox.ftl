@@ -164,6 +164,12 @@ inbox-checks-gate-step-failed = failed
 inbox-checks-gate-timed-out = timed out
 inbox-checks-gate-could-not-run = could not run
 inbox-checks-gate-skipped = skipped
+# After a failed step in that list: the exit code its program ended with. $code is a number.
+inbox-checks-gate-exit = (exit { $code })
+# The output of a step whose program could not be started at all. $reason is the system's error.
+inbox-checks-gate-spawn-failed = couldn't run: { $reason }
+# The end-of-job check of `notchling delegate` when every step it ran could not be started, so the job is not counted as failing. $steps lists the steps.
+inbox-checks-gate-not-run = Checks couldn't run: { $steps }. Run them by hand.
 # The reason given to the agent when the fast checks ran past their budget. $seconds is the budget.
 inbox-checks-gate-unfinished = Checks did not finish in { $seconds } s; run `notchling checks run fast` and fix what fails.
 # The reply Notchling queues to a Codex or Antigravity session when its turn ended with failing checks and the user turned on Send Failures to the Agent. $summary is the failure summary from the project's tools.

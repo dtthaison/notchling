@@ -477,6 +477,7 @@ impl GitRun {
             }],
             env_pass: vec![],
             network: false,
+            loopback: false,
             writes: vec![],
             scripts: BTreeMap::new(),
         };
@@ -559,6 +560,7 @@ impl ReproRun for GitRun {
             }],
             env_pass: vec![],
             network: false,
+            loopback: false,
             writes: vec![],
             scripts: BTreeMap::new(),
         };

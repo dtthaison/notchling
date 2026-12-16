@@ -27,6 +27,19 @@ fn a_failing_set_carries_its_summary() {
 }
 
 #[test]
+fn a_set_whose_steps_all_could_not_run_is_skipped_not_failed() {
+    let mut answer = reply("error");
+    answer["run"]["result"]["steps"][0]["output"] = json!("couldn't run: No such file");
+    if let Some(step) = answer["run"]["result"]["steps"][0].as_object_mut() {
+        step.remove("exit");
+    }
+    let Some(Ended::Skipped(notice)) = ended_of(&answer) else {
+        panic!("not skipped: {:?}", ended_of(&answer));
+    };
+    assert_eq!(notice, "Checks couldn't run: unit. Run them by hand.");
+}
+
+#[test]
 fn no_result_or_no_checks_file_is_no_answer() {
     assert_eq!(ended_of(&json!({})), None);
     let dir = std::env::temp_dir().join(format!("nl-delegate-checks-{}", std::process::id()));

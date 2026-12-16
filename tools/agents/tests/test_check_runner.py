@@ -463,5 +463,16 @@ class MainTests(unittest.TestCase):
         job.assert_not_called()
 
 
+class ScratchTests(unittest.TestCase):
+    def test_the_scratch_folder_is_made_under_tmpdir(self):
+        with tempfile.TemporaryDirectory() as base:
+            with mock.patch.dict(os.environ, {"TMPDIR": base}), mock.patch.object(tempfile, "tempdir", None):
+                with runner.scratch_folder() as made:
+                    self.assertEqual(Path(made).resolve().parent, Path(base).resolve())
+                    self.assertTrue(Path(made).name.startswith("notchling-check-"))
+                    self.assertTrue(Path(made).is_dir())
+            self.assertFalse(Path(made).exists())
+
+
 if __name__ == "__main__":
     unittest.main()

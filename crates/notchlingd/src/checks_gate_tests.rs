@@ -324,7 +324,10 @@ fn a_failing_set_blocks_then_gives_up_with_one_card() {
     let first = r.stop(false);
     assert_eq!(first["gate"]["verdict"], "block", "{first}");
     let reason = first["gate"]["reason"].as_str().unwrap_or_default();
-    assert!(reason.starts_with("Checks failed: no failed: "), "{reason}");
+    assert!(
+        reason.starts_with("Checks failed: no failed (exit "),
+        "{reason}"
+    );
     assert!(reason.contains("nothing-here"), "{reason}");
     assert_eq!(r.stop(true)["gate"]["verdict"], "block");
     let third = r.stop(true);

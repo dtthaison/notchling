@@ -1,0 +1,324 @@
+use super::*;
+use crate::checks::config::{self, ResolvedSet, Step};
+use std::collections::BTreeMap;
+
+fn temp(name: &str) -> PathBuf {
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-checks-sbx-{name}-{}", std::process::id())),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    for sub in ["project/.git", "project/.notchling", "tmp", "home/.cargo"] {
+        std::fs::create_dir_all(dir.join(sub)).ok();
+    }
+    dir.canonicalize().unwrap_or(dir)
+}
+
+fn set(name: &str, pass: &[&str], steps: &[(&str, &[&str])]) -> ResolvedSet {
+    ResolvedSet {
+        name: name.to_string(),
+        budget_seconds: 20,
+        steps: steps
+            .iter()
+            .map(|(id, run)| Step {
+                id: id.to_string(),
+                run: run.iter().map(|a| a.to_string()).collect(),
+                machines: None,
+                layer: None,
+                timeout_seconds: None,
+            })
+            .collect(),
+        env_pass: pass.iter().map(|p| p.to_string()).collect(),
+        network: false,
+        loopback: false,
+        writes: Vec::new(),
+        scripts: BTreeMap::new(),
+    }
+}
+
+fn plan(dir: &Path, sandbox: bool) -> RunPlan {
+    RunPlan {
+        project: dir.join("project"),
+        temp: dir.join("tmp"),
+        home: None,
+        sandbox,
+        deny: Vec::new(),
+    }
+}
+
+fn configure(dir: &Path, target: &str) {
+    std::fs::write(
+        dir.join("home/.cargo/config.toml"),
+        format!("[build]\ntarget-dir = {target:?}\n"),
+    )
+    .unwrap();
+}
+
+fn env_of(dir: &Path, extra: &[(&str, String)]) -> impl Fn(&str) -> Option<String> {
+    let mut vars: Vec<(String, String)> = vec![
+        ("PATH".into(), "/usr/bin:/bin".into()),
+        ("HOME".into(), dir.join("home").display().to_string()),
+    ];
+    vars.extend(extra.iter().map(|(k, v)| (k.to_string(), v.clone())));
+    move |name: &str| vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+}
+
+fn writable(
+    s: &ResolvedSet,
+    argv: &[&str],
+    p: &RunPlan,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    let argv: Vec<String> = argv.iter().map(|a| a.to_string()).collect();
+    let cmd = command(s, &argv, p, &[], env);
+    let args: Vec<String> = cmd
+        .get_args()
+        .filter_map(|a| a.to_str())
+        .map(str::to_string)
+        .collect();
+    let profile = args
+        .iter()
+        .find(|a| a.contains("(version 1)"))
+        .cloned()
+        .unwrap_or_default();
+    args.iter()
+        .filter_map(|a| a.strip_prefix("W").and_then(|rest| rest.split_once('=')))
+        .map(|(i, path)| {
+            assert!(profile.contains(&format!("(param \"W{i}\")")), "{profile}");
+            path.to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn a_cargo_step_may_write_the_build_folder_its_cargo_config_names() {
+    let dir = temp("config");
+    let target = dir.join("cache/target");
+    std::fs::create_dir_all(&target).unwrap();
+    configure(&dir, &target.display().to_string());
+    let s = set("full", &["PATH", "HOME"], &[]);
+    let env = env_of(&dir, &[]);
+    let p = plan(&dir, true);
+    assert_eq!(
+        writable(&s, &["cargo", "clippy", "--offline"], &p, &env),
+        vec![target.display().to_string()]
+    );
+    assert_eq!(
+        writable(
+            &s,
+            &["env", "RUSTFLAGS=-Dwarnings", "cargo", "test"],
+            &p,
+            &env
+        ),
+        vec![target.display().to_string()]
+    );
+    assert!(writable(&s, &["python3", "tools/x.py"], &p, &env).is_empty());
+    let repro = set("repro", &["HOME"], &[]);
+    assert!(writable(&repro, &["cargo", "test"], &p, &env).is_empty());
+    assert!(writable(&s, &["cargo", "test"], &plan(&dir, false), &env).is_empty());
+}
+
+#[test]
+fn a_passed_cargo_target_dir_wins_over_the_config_and_an_unpassed_one_is_ignored() {
+    let dir = temp("env");
+    let configured = dir.join("cache/configured");
+    let chosen = dir.join("cache/chosen");
+    std::fs::create_dir_all(&configured).unwrap();
+    std::fs::create_dir_all(&chosen).unwrap();
+    configure(&dir, &configured.display().to_string());
+    let env = env_of(&dir, &[("CARGO_TARGET_DIR", chosen.display().to_string())]);
+    let p = plan(&dir, true);
+    let passing = set("full", &["PATH", "HOME", "CARGO_TARGET_DIR"], &[]);
+    assert_eq!(
+        writable(&passing, &["cargo", "build"], &p, &env),
+        vec![chosen.display().to_string()]
+    );
+    let not_passing = set("full", &["PATH", "HOME"], &[]);
+    assert_eq!(
+        writable(&not_passing, &["cargo", "build"], &p, &env),
+        vec![configured.display().to_string()]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_folder_that_is_home_a_link_or_holds_the_project_is_refused() {
+    let dir = temp("refused");
+    let s = set("full", &["PATH", "HOME", "CARGO_TARGET_DIR"], &[]);
+    let p = plan(&dir, true);
+    let outside = dir.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("linked")).unwrap();
+    for bad in [
+        dir.join("home"),
+        dir.join("linked"),
+        dir.join("project"),
+        dir.clone(),
+        dir.join("project/.git"),
+        PathBuf::from("/"),
+    ] {
+        configure(&dir, &bad.display().to_string());
+        let env = env_of(&dir, &[]);
+        assert!(
+            writable(&s, &["cargo", "test"], &p, &env).is_empty(),
+            "{}",
+            bad.display()
+        );
+        let env = env_of(&dir, &[("CARGO_TARGET_DIR", bad.display().to_string())]);
+        assert!(
+            writable(&s, &["cargo", "test"], &p, &env).is_empty(),
+            "{}",
+            bad.display()
+        );
+    }
+}
+
+#[test]
+fn a_loopback_profile_allows_localhost_and_still_denies_unix_sockets() {
+    let loopback = net_profile(0, 0, Net::Loopback);
+    let deny = loopback.find("(deny network*)\n").unwrap();
+    let allow = loopback.find(LOOPBACK).unwrap();
+    assert!(allow > deny, "{loopback}");
+    assert!(loopback.contains("(deny network* (local unix-socket))"));
+    assert!(loopback.contains("(deny network* (remote unix-socket))"));
+    assert!(!loopback.contains("SystemConfiguration.configd"));
+    let off = profile(0, 0, false);
+    assert_eq!(off, net_profile(0, 0, Net::Off));
+    assert!(!off.contains("localhost"));
+    assert!(!profile(0, 0, true).contains("localhost"));
+}
+
+#[test]
+fn network_loopback_is_read_per_set_and_hashed_only_when_used() {
+    let text = r#"{"version":1,"sets":{
+        "fast":{"steps":[{"id":"a","run":["cargo","fmt"]}]},
+        "full":{"extends":"fast","network":"loopback","steps":[{"id":"b","run":["cargo","test"]}]}},
+        "network":false}"#;
+    let file = config::parse(text).unwrap();
+    assert!(file.unknown.is_empty(), "{:?}", file.unknown);
+    let probe = |_: &str| crate::checks::files::Probe::Missing;
+    let full = config::resolve(&file, "full", &probe).unwrap();
+    assert!(full.loopback && !full.network);
+    assert_eq!(Net::of(&full), Net::Loopback);
+    assert!(config::canonical(&full).contains("\"network\":\"loopback\""));
+    let fast = config::resolve(&file, "fast", &probe).unwrap();
+    assert!(!fast.loopback && !fast.network);
+    assert!(config::canonical(&fast).contains("\"network\":false"));
+    let top = r#"{"version":1,"sets":{"a":{}},"network":"loopback"}"#;
+    let a = config::resolve(&config::parse(top).unwrap(), "a", &probe).unwrap();
+    assert!(a.loopback);
+    for bad in [r#""all""#, "1", "null"] {
+        let text = format!(r#"{{"version":1,"sets":{{"a":{{"network":{bad}}}}}}}"#);
+        assert!(config::parse(&text).is_err(), "{bad}");
+        let text = format!(r#"{{"version":1,"sets":{{"a":{{}}}},"network":{bad}}}"#);
+        assert!(config::parse(&text).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_step_whose_program_cannot_start_could_not_run() {
+    let dir = temp("spawn");
+    let s = set("fast", &["PATH"], &[("x", &["/no/such/program-nl"])]);
+    let env = env_of(&dir, &[]);
+    let step = run_step(&s, 0, &plan(&dir, false), &[], Duration::from_secs(5), &env);
+    assert_eq!(step.verdict, Verdict::Error);
+    assert_eq!(step.exit, None);
+    assert!(step.output.starts_with("couldn't run: "), "{}", step.output);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_step_is_summed_up_by_its_exit_code() {
+    let dir = temp("exit");
+    let s = set(
+        "fast",
+        &["PATH"],
+        &[(
+            "python",
+            &["/bin/sh", "-c", "echo Ran 2 tests; echo OK; exit 3"],
+        )],
+    );
+    let env = env_of(&dir, &[]);
+    let result = run_set(&s, &plan(&dir, false), &env, &|| Ok(()));
+    assert_eq!(result.steps[0].exit, Some(3));
+    assert_eq!(
+        crate::checks::gate::summary(&result),
+        "Checks failed: python failed (exit 3)"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_sandbox_with_loopback_lets_a_local_server_answer_and_nothing_else() {
+    if !sandbox_available() {
+        return;
+    }
+    let dir = temp("loopback-run");
+    let probe = "import socket,sys\ns=socket.socket()\ntry:\n s.bind(('127.0.0.1',0))\n s.listen(1)\n c=socket.create_connection(s.getsockname(),2)\nexcept PermissionError:\n sys.exit(7)\no=socket.socket()\no.settimeout(1)\ntry:\n o.connect(('192.0.2.1',9))\nexcept PermissionError:\n sys.exit(0)\nexcept OSError:\n sys.exit(8)\nsys.exit(9)";
+    let mut s = set(
+        "full",
+        &["PATH"],
+        &[("net", &["/usr/bin/python3", "-I", "-c", probe])],
+    );
+    let env = env_of(&dir, &[]);
+    let shut = run_set(&s, &plan(&dir, true), &env, &|| Ok(()));
+    assert_eq!(shut.steps[0].exit, Some(7), "{:?}", shut.steps[0]);
+    s.loopback = true;
+    let local = run_set(&s, &plan(&dir, true), &env, &|| Ok(()));
+    assert_eq!(local.steps[0].exit, Some(0), "{:?}", local.steps[0]);
+}
+
+#[test]
+fn only_a_bare_cargo_with_home_passed_gets_the_configured_folder() {
+    let dir = temp("bare");
+    let target = dir.join("cache/target");
+    std::fs::create_dir_all(&target).unwrap();
+    configure(&dir, &target.display().to_string());
+    let env = env_of(&dir, &[]);
+    let p = plan(&dir, true);
+    let with_home = set("full", &["PATH", "HOME"], &[]);
+    assert!(writable(&with_home, &["./cargo", "test"], &p, &env).is_empty());
+    assert!(writable(&with_home, &["tools/cargo", "test"], &p, &env).is_empty());
+    let no_home = set("full", &["PATH"], &[]);
+    assert!(writable(&no_home, &["cargo", "test"], &p, &env).is_empty());
+}
+
+#[test]
+fn a_configured_folder_inside_a_private_home_folder_is_refused() {
+    let dir = temp("private");
+    for inner in [
+        ".ssh/target",
+        "Library/target",
+        ".claude/target",
+        ".cargo/bin",
+        ".rustup/x",
+    ] {
+        let target = dir.join("home").join(inner);
+        std::fs::create_dir_all(&target).unwrap();
+        configure(&dir, &target.display().to_string());
+        let s = set("full", &["PATH", "HOME"], &[]);
+        let env = env_of(&dir, &[]);
+        assert!(
+            writable(&s, &["cargo", "test"], &plan(&dir, true), &env).is_empty(),
+            "{inner}"
+        );
+    }
+}
+
+#[test]
+fn a_configured_folder_in_library_caches_is_granted_but_a_file_is_not() {
+    let dir = temp("caches");
+    let target = dir.join("home/Library/Caches/cargo-target");
+    std::fs::create_dir_all(&target).unwrap();
+    configure(&dir, &target.display().to_string());
+    let s = set("full", &["PATH", "HOME"], &[]);
+    let env = env_of(&dir, &[]);
+    let p = plan(&dir, true);
+    assert_eq!(
+        writable(&s, &["cargo", "test"], &p, &env),
+        vec![target.display().to_string()]
+    );
+    let file = dir.join("home/rc");
+    std::fs::write(&file, "x").unwrap();
+    configure(&dir, &file.display().to_string());
+    assert!(writable(&s, &["cargo", "test"], &p, &env).is_empty());
+}

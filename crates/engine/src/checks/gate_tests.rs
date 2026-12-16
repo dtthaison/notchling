@@ -304,3 +304,75 @@ fn restore_if_puts_back_only_when_nothing_else_changed_the_gate() {
         .unwrap());
     assert_eq!(settings.get("/p"), changed);
 }
+
+#[test]
+fn a_failed_step_with_an_exit_code_is_summed_up_by_it_not_its_last_line() {
+    let mut python = step("python", Verdict::Fail, "Ran 3 tests\n\nOK\n");
+    python.exit = Some(1);
+    let text = summary(&run(Verdict::Fail, vec![python]));
+    assert_eq!(text, "Checks failed: python failed (exit 1)");
+}
+
+#[test]
+fn a_failed_step_keeps_the_line_that_names_the_failure() {
+    let mut python = step(
+        "python",
+        Verdict::Fail,
+        "Ran 9 tests\nFAILED (errors=2)\nRan 3 tests\n\nOK\n",
+    );
+    python.exit = Some(1);
+    let text = summary(&run(Verdict::Fail, vec![python]));
+    assert_eq!(
+        text,
+        "Checks failed: python failed (exit 1): FAILED (errors=2)"
+    );
+    let mut ls = step(
+        "no",
+        Verdict::Fail,
+        "ls: nothing-here: No such file or directory\n",
+    );
+    ls.exit = Some(1);
+    let text = summary(&run(Verdict::Fail, vec![ls]));
+    assert_eq!(
+        text,
+        "Checks failed: no failed (exit 1): ls: nothing-here: No such file or directory"
+    );
+}
+
+#[test]
+fn a_set_whose_failing_steps_all_could_not_run_is_named_as_not_run() {
+    let errors = run(
+        Verdict::Error,
+        vec![
+            step("fmt", Verdict::Pass, ""),
+            step("clippy", Verdict::Error, "couldn't run: gone"),
+            step("python", Verdict::Error, "couldn't run: no such file"),
+        ],
+    );
+    assert_eq!(
+        could_not_run(&errors).as_deref(),
+        Some("Checks couldn't run: clippy, python. Run them by hand.")
+    );
+    assert_eq!(could_not_run(&failed("x")), None);
+    let mixed = run(
+        Verdict::Error,
+        vec![
+            step("a", Verdict::Error, ""),
+            step("b", Verdict::Fail, "boom"),
+        ],
+    );
+    assert_eq!(could_not_run(&mixed), None);
+    assert_eq!(could_not_run(&run(Verdict::Pass, vec![])), None);
+    let changed = run(
+        Verdict::Error,
+        vec![
+            step(
+                "fmt",
+                Verdict::Error,
+                "The set changed since it was approved",
+            ),
+            step("clippy", Verdict::Skipped, ""),
+        ],
+    );
+    assert_eq!(could_not_run(&changed), None);
+}

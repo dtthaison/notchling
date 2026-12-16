@@ -463,6 +463,10 @@ def flutter_tests(output, name):
     return results
 
 
+def scratch_folder():
+    return tempfile.TemporaryDirectory(prefix="notchling-check-")
+
+
 def run_job(job, root, cache, home, process=run_process):
     if not JOB.fullmatch(job):
         raise Refused("runner_error")
@@ -474,7 +478,7 @@ def run_job(job, root, cache, home, process=run_process):
         validate(manifest, job)
         out = os.open("out", flags, dir_fd=job_fd)
         try:
-            with tempfile.TemporaryDirectory(prefix="notchling-check-", dir="/tmp") as scratch:
+            with scratch_folder() as scratch:
                 return Check(job, folder, out, manifest, cache, Path(scratch), home, process).execute()
         finally:
             os.close(out)
