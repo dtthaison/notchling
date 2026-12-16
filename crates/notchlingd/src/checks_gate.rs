@@ -528,38 +528,7 @@ impl ChecksOps {
         })?;
         let project = root.display().to_string();
         let settings = self.gate.settings()?;
-        let mut gate = settings.get(&project);
-        match args.get("on") {
-            Some(Value::Bool(on)) => gate.on = *on,
-            None | Some(Value::Null) => {}
-            Some(_) => return Err(ApiError::bad_request("on is true or false")),
-        }
-        match args.get("maxRetries") {
-            None | Some(Value::Null) => {}
-            Some(v) => match v.as_u64() {
-                Some(n) if (RETRIES_RANGE.0 as u64..=RETRIES_RANGE.1 as u64).contains(&n) => {
-                    gate.max_retries = n as u32
-                }
-                _ => {
-                    return Err(ApiError::bad_request(format!(
-                        "maxRetries is {} to {}",
-                        RETRIES_RANGE.0, RETRIES_RANGE.1
-                    )))
-                }
-            },
-        }
-        match args.get("onTimeout").map(Value::as_str) {
-            None => {}
-            Some(Some("pass")) => gate.on_timeout = OnTimeout::Pass,
-            Some(Some("block")) => gate.on_timeout = OnTimeout::Block,
-            Some(_) => return Err(ApiError::bad_request("onTimeout is \"pass\" or \"block\"")),
-        }
-        set_feedback(&mut gate, args.get("feedback"))?;
-        match args.get("warmStart") {
-            None | Some(Value::Null) => {}
-            Some(Value::Bool(on)) => gate.warm = *on,
-            Some(_) => return Err(ApiError::bad_request("warmStart is true or false")),
-        }
+        let gate = edited(settings.get(&project), args)?;
         settings
             .put(&project, gate.clone())
             .map_err(ApiError::internal)?;
@@ -568,6 +537,10 @@ impl ChecksOps {
             reply["slot"] = json!(slot);
         }
         Ok(reply)
+    }
+
+    pub(crate) fn gate_paused(&self, session: &str) -> bool {
+        self.book().chain(session).is_some_and(|c| c.paused)
     }
 
     pub(crate) fn gate_pause(&self, args: &Value) -> Result<Value, ApiError> {
@@ -584,6 +557,41 @@ impl ChecksOps {
         self.book().pause(session, paused);
         Ok(json!({"session": session, "paused": paused}))
     }
+}
+
+pub(crate) fn edited(mut gate: ProjectGate, args: &Value) -> Result<ProjectGate, ApiError> {
+    match args.get("on") {
+        Some(Value::Bool(on)) => gate.on = *on,
+        None | Some(Value::Null) => {}
+        Some(_) => return Err(ApiError::bad_request("on is true or false")),
+    }
+    match args.get("maxRetries") {
+        None | Some(Value::Null) => {}
+        Some(v) => match v.as_u64() {
+            Some(n) if (RETRIES_RANGE.0 as u64..=RETRIES_RANGE.1 as u64).contains(&n) => {
+                gate.max_retries = n as u32
+            }
+            _ => {
+                return Err(ApiError::bad_request(format!(
+                    "maxRetries is {} to {}",
+                    RETRIES_RANGE.0, RETRIES_RANGE.1
+                )))
+            }
+        },
+    }
+    match args.get("onTimeout").map(Value::as_str) {
+        None => {}
+        Some(Some("pass")) => gate.on_timeout = OnTimeout::Pass,
+        Some(Some("block")) => gate.on_timeout = OnTimeout::Block,
+        Some(_) => return Err(ApiError::bad_request("onTimeout is \"pass\" or \"block\"")),
+    }
+    set_feedback(&mut gate, args.get("feedback"))?;
+    match args.get("warmStart") {
+        None | Some(Value::Null) => {}
+        Some(Value::Bool(on)) => gate.warm = *on,
+        Some(_) => return Err(ApiError::bad_request("warmStart is true or false")),
+    }
+    Ok(gate)
 }
 
 fn gate_row(project: &str, gate: &ProjectGate) -> Value {

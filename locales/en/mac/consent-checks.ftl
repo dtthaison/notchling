@@ -21,3 +21,19 @@ consent-checks-setup-gate = Turn on Gate on Stop for { $project }: the { $set } 
 consent-checks-setup-hook = Install Claude Code's Stop hook, keeping your other hooks and a backup of settings.json.
 # The card that asks you to turn Gate on Stop off. $project is the project folder.
 consent-checks-gate-off = Turn Gate on Stop off for { $project }. Claude Code then stops without the checks passing.
+# One line of the card that asks you to change Gate on Stop's settings: the retries. $project is the project folder; $to and $from are how many times the agent is sent back before the gate gives up, after and before the change.
+consent-checks-gate-set-retries = Gate on Stop for { $project }: send the agent back up to { $to } times instead of { $from } before giving up.
+# One line of the card that asks you to change Gate on Stop's settings. $project is the project folder.
+consent-checks-gate-set-timeout-pass = Gate on Stop for { $project }: when the checks run out of time, let the agent stop instead of sending it back.
+# One line of the card that asks you to change Gate on Stop's settings. $project is the project folder.
+consent-checks-gate-set-timeout-block = Gate on Stop for { $project }: when the checks run out of time, send the agent back instead of letting it stop.
+# One line of the card that asks you to change Gate on Stop's settings. $project is the project folder; $tool is Codex or Antigravity.
+consent-checks-gate-set-feedback-off = Gate on Stop for { $project }: a { $tool } turn that ends with failing checks no longer gets the failure as a reply.
+# One line of the card that asks you to change Gate on Stop's settings. $project is the project folder; $tool is Codex or Antigravity.
+consent-checks-gate-set-feedback-on = Gate on Stop for { $project }: a { $tool } turn that ends with failing checks gets the failure as a reply.
+# One line of the card that asks you to change Gate on Stop's settings: warm start runs the fast set early once the agent is quiet after an edit. $project is the project folder.
+consent-checks-gate-set-warm-off = Gate on Stop for { $project }: turn warm start off, so the checks start only when the agent stops.
+# One line of the card that asks you to change Gate on Stop's settings: warm start runs the fast set early once the agent is quiet after an edit. $project is the project folder.
+consent-checks-gate-set-warm-on = Gate on Stop for { $project }: turn warm start on, so the checks start once the agent is quiet after an edit.
+# The card that asks you to pause Gate on Stop for one session. $session is the session's id; $project is the project folder. The pause holds until the session is resumed or Notchling restarts.
+consent-checks-gate-pause = Pause Gate on Stop for session { $session } in { $project } until it is resumed or Notchling restarts. Its turns then end without the checks passing.

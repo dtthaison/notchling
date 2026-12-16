@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks scan|scorecard|config [<path>] [--json] [--socket <path>]\n       notchling checks offers [<path>] [--json] [--socket <path>]\n       notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]\n       notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]\n       notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       request-approval puts a card in front of the user showing the set, its steps and the files hashed; Approve approves exactly that hash, and an agent never approves a set itself\n       notchling checks gate [status|on|off|pause|resume] …";
+pub const USAGE: &str = "Usage: notchling checks scan|scorecard|config [<path>] [--json] [--socket <path>]\n       notchling checks offers [<path>] [--json] [--socket <path>]\n       notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]\n       notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]\n       notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       request-approval puts a card in front of the user showing the set, its steps and the files hashed; Approve approves exactly that hash, and an agent never approves a set itself\n       notchling checks gate [status|on|off|pause|resume|set|request-off|request-pause|request-resume] …";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -417,6 +417,100 @@ pub fn setup(args: &[String], off: bool) -> i32 {
     })
 }
 
+pub const GATE_ASK_USAGE: &str = "Usage: notchling checks gate set [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       notchling checks gate request-pause|request-resume [<path>] [--session <id>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       a change that only holds the agent harder (more retries, block on timeout, feedback on, warm start on) applies at once; a looser one, or a pause, asks the user on one card; resuming is free; a pause needs --reason";
+
+const GATE_SET_OWN: [&str; 4] = ["--retries", "--on-timeout", "--feedback", "--warm"];
+const GATE_PAUSE_OWN: [&str; 1] = ["--session"];
+
+fn on_off(word: &str) -> Result<bool, String> {
+    match word {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err(GATE_ASK_USAGE.to_string()),
+    }
+}
+
+pub fn gate_ask_body(
+    args: &[String],
+    cwd: &Path,
+    pause: Option<bool>,
+) -> Result<(Value, crate::jobs_cli::Scanned), String> {
+    let own: &[&str] = match pause {
+        Some(_) => &GATE_PAUSE_OWN,
+        None => &GATE_SET_OWN,
+    };
+    let scanned = scan_with_flags(args, GATE_ASK_USAGE, own, &[])?;
+    if pause != Some(false) && scanned.flags.reason.as_deref().is_none_or(str::is_empty) {
+        return Err(GATE_ASK_USAGE.to_string());
+    }
+    let path = match scanned.words.as_slice() {
+        [] => None,
+        [word] if Path::new(word).is_absolute() => Some(PathBuf::from(word)),
+        [word] => Some(cwd.join(word)),
+        _ => return Err(GATE_ASK_USAGE.to_string()),
+    };
+    let mut body = json!({"consent": consent_of(&scanned)});
+    match pause {
+        Some(paused) => {
+            body["paused"] = json!(paused);
+            if let Some(session) = scanned.one("session") {
+                body["session"] = json!(session);
+            }
+            if let Some(path) = path {
+                body["path"] = json!(path.display().to_string());
+            }
+        }
+        None => {
+            let path = path.unwrap_or_else(|| cwd.to_path_buf());
+            body["path"] = json!(path.display().to_string());
+            if let Some(n) = scanned.one("retries") {
+                let n: u64 = n.parse().map_err(|_| GATE_ASK_USAGE.to_string())?;
+                body["maxRetries"] = json!(n);
+            }
+            match scanned.one("on-timeout") {
+                None => {}
+                Some(word @ ("pass" | "block")) => body["onTimeout"] = json!(word),
+                Some(_) => return Err(GATE_ASK_USAGE.to_string()),
+            }
+            for pair in scanned.all("feedback") {
+                let (tool, state) = pair
+                    .split_once('=')
+                    .ok_or_else(|| GATE_ASK_USAGE.to_string())?;
+                body["feedback"][tool] = json!(on_off(state)?);
+            }
+            if let Some(word) = scanned.one("warm") {
+                body["warmStart"] = json!(on_off(word)?);
+            }
+        }
+    }
+    if scanned.flags.dry_run {
+        body["dryRun"] = json!(true);
+    }
+    Ok((body, scanned))
+}
+
+pub fn gate_ask(args: &[String], pause: Option<bool>) -> i32 {
+    let json = contract::wants_json(args);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (body, scanned) = match gate_ask_body(args, &cwd, pause) {
+        Ok(parts) => parts,
+        Err(m) => return Failure::usage(m).report(json),
+    };
+    let op = match pause {
+        Some(_) => ops::CHECKS_GATE_REQUEST_PAUSE,
+        None => ops::CHECKS_GATE_REQUEST_SET,
+    };
+    through_card(op, body, &scanned, GATE_ASK_USAGE, move |_, free| {
+        let text = match (pause, free) {
+            (Some(false), _) => "Done: Gate on Stop holds this session again.",
+            (Some(true), _) => "Done: Gate on Stop is paused for the session (the user said yes).",
+            (None, true) => "Done: the change only holds the agent harder, so it applied at once.",
+            (None, false) => "Done: Gate on Stop's settings changed (the user said yes).",
+        };
+        text.to_string()
+    })
+}
+
 pub fn run(args: &[String]) -> i32 {
     if args.first().is_some_and(|a| a == "setup") {
         return setup(&args[1..], false);
@@ -424,6 +518,14 @@ pub fn run(args: &[String]) -> i32 {
     if args.first().is_some_and(|a| a == "gate") && args.get(1).is_some_and(|a| a == "request-off")
     {
         return setup(&args[2..], true);
+    }
+    if args.first().is_some_and(|a| a == "gate") {
+        match args.get(1).map(String::as_str) {
+            Some("set") => return gate_ask(&args[2..], None),
+            Some("request-pause") => return gate_ask(&args[2..], Some(true)),
+            Some("request-resume") => return gate_ask(&args[2..], Some(false)),
+            _ => {}
+        }
     }
     if args.first().is_some_and(|a| a == "nightly") {
         return crate::checks_nightly::cli::run(&args[1..]);

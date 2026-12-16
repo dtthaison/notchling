@@ -148,3 +148,49 @@ fn setup_sends_the_folder_retries_warm_and_reason() {
     let (off, _) = setup_body(&words(&["--reason", "slow"]), &cwd, true).expect("off");
     assert_eq!(off["path"], json!(cwd.display().to_string()));
 }
+
+#[test]
+fn gate_set_and_pause_send_the_fields_the_gate_takes() {
+    let cwd = std::env::temp_dir().join("w");
+    let (body, _) = gate_ask_body(
+        &words(&[
+            "--retries",
+            "4",
+            "--on-timeout",
+            "block",
+            "--feedback",
+            "codex=on",
+            "--feedback",
+            "antigravity=off",
+            "--warm",
+            "off",
+            "--reason",
+            "strict",
+        ]),
+        &cwd,
+        None,
+    )
+    .expect("set");
+    assert_eq!(body["path"], json!(cwd.display().to_string()));
+    assert_eq!(body["maxRetries"], 4);
+    assert_eq!(body["onTimeout"], "block");
+    assert_eq!(body["feedback"], json!({"codex": true, "antigravity": false}));
+    assert_eq!(body["warmStart"], false);
+    assert_eq!(body["consent"]["reason"], "strict");
+    assert!(body.get("on").is_none());
+    assert!(gate_ask_body(&words(&["--retries", "4"]), &cwd, None).is_err());
+    assert!(gate_ask_body(&words(&["--warm", "maybe", "--reason", "x"]), &cwd, None).is_err());
+    let (pause, _) = gate_ask_body(
+        &words(&["--session", "s1", "--reason", "flaky"]),
+        &cwd,
+        Some(true),
+    )
+    .expect("pause");
+    assert_eq!(pause["session"], "s1");
+    assert_eq!(pause["paused"], true);
+    assert!(pause.get("path").is_none());
+    assert!(gate_ask_body(&words(&["--session", "s1"]), &cwd, Some(true)).is_err());
+    let (resume, _) = gate_ask_body(&words(&[]), &cwd, Some(false)).expect("resume");
+    assert_eq!(resume["paused"], false);
+    assert!(gate_ask_body(&words(&["--retries", "2", "--reason", "x"]), &cwd, Some(true)).is_err());
+}

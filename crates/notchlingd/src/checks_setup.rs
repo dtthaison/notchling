@@ -242,7 +242,7 @@ impl ChecksAsks {
         )
     }
 
-    fn open_card(
+    pub(super) fn open_card(
         &self,
         caller: &Caller,
         args: &Value,

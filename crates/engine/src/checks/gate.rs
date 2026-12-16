@@ -69,6 +69,72 @@ impl ProjectGate {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GateChange {
+    pub field: &'static str,
+    pub tool: Option<TurnTool>,
+    pub from: String,
+    pub to: String,
+    pub looser: bool,
+}
+
+fn on_off(on: bool) -> String {
+    if on { "on" } else { "off" }.to_string()
+}
+
+fn timeout_word(on_timeout: OnTimeout) -> String {
+    match on_timeout {
+        OnTimeout::Pass => "pass",
+        OnTimeout::Block => "block",
+    }
+    .to_string()
+}
+
+pub fn changes(before: &ProjectGate, after: &ProjectGate) -> Vec<GateChange> {
+    let mut out = Vec::new();
+    if before.retries() != after.retries() {
+        out.push(GateChange {
+            field: "maxRetries",
+            tool: None,
+            from: before.retries().to_string(),
+            to: after.retries().to_string(),
+            looser: after.retries() < before.retries(),
+        });
+    }
+    if before.on_timeout != after.on_timeout {
+        out.push(GateChange {
+            field: "onTimeout",
+            tool: None,
+            from: timeout_word(before.on_timeout),
+            to: timeout_word(after.on_timeout),
+            looser: after.on_timeout == OnTimeout::Pass,
+        });
+    }
+    for tool in TurnTool::ALL {
+        let was = before.feedback.contains(&tool);
+        let now = after.feedback.contains(&tool);
+        if was != now {
+            out.push(GateChange {
+                field: "feedback",
+                tool: Some(tool),
+                from: on_off(was),
+                to: on_off(now),
+                looser: !now,
+            });
+        }
+    }
+    if before.warm != after.warm {
+        out.push(GateChange {
+            field: "warmStart",
+            tool: None,
+            from: on_off(before.warm),
+            to: on_off(after.warm),
+            looser: !after.warm,
+        });
+    }
+    out
+}
+
 pub fn budget_seconds(set_budget: Option<u64>) -> u64 {
     set_budget
         .unwrap_or(BUDGET_SECONDS)

@@ -376,3 +376,43 @@ fn a_set_whose_failing_steps_all_could_not_run_is_named_as_not_run() {
     );
     assert_eq!(could_not_run(&changed), None);
 }
+
+#[test]
+fn holding_the_agent_longer_is_stricter_and_letting_it_go_is_looser() {
+    let before = ProjectGate {
+        on: true,
+        max_retries: 3,
+        on_timeout: OnTimeout::Pass,
+        headless: false,
+        feedback: [TurnTool::Codex].into_iter().collect(),
+        warm: false,
+    };
+    assert!(changes(&before, &before).is_empty());
+    let stricter = ProjectGate {
+        max_retries: 5,
+        on_timeout: OnTimeout::Block,
+        feedback: TurnTool::ALL.into_iter().collect(),
+        warm: true,
+        ..before.clone()
+    };
+    let up = changes(&before, &stricter);
+    let fields: Vec<&str> = up.iter().map(|c| c.field).collect();
+    assert_eq!(fields, ["maxRetries", "onTimeout", "feedback", "warmStart"]);
+    assert!(up.iter().all(|c| !c.looser), "{up:?}");
+    assert_eq!(up[2].tool, Some(TurnTool::Antigravity));
+    assert_eq!((up[0].from.as_str(), up[0].to.as_str()), ("3", "5"));
+    let down = changes(&stricter, &before);
+    assert_eq!(down.len(), 4);
+    assert!(down.iter().all(|c| c.looser), "{down:?}");
+    assert_eq!((down[1].from.as_str(), down[1].to.as_str()), ("block", "pass"));
+    let fewer = ProjectGate {
+        max_retries: 1,
+        warm: true,
+        ..before.clone()
+    };
+    let mixed = changes(&before, &fewer);
+    assert_eq!(
+        mixed.iter().map(|c| (c.field, c.looser)).collect::<Vec<_>>(),
+        [("maxRetries", true), ("warmStart", false)]
+    );
+}

@@ -479,6 +479,35 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-checks-gate-off" => {
             t::consent::checks_gate_off(&whole(args, "project", card::PROJECT)?)
         }
+        "consent-checks-gate-set-retries" => t::consent::checks_gate_set_retries(
+            &whole(args, "project", card::PROJECT)?,
+            &clean(args, "to", 4)?,
+            &clean(args, "from", 4)?,
+        ),
+        "consent-checks-gate-set-timeout-pass" => {
+            t::consent::checks_gate_set_timeout_pass(&whole(args, "project", card::PROJECT)?)
+        }
+        "consent-checks-gate-set-timeout-block" => {
+            t::consent::checks_gate_set_timeout_block(&whole(args, "project", card::PROJECT)?)
+        }
+        "consent-checks-gate-set-feedback-off" => t::consent::checks_gate_set_feedback_off(
+            &whole(args, "project", card::PROJECT)?,
+            &clean(args, "tool", 16)?,
+        ),
+        "consent-checks-gate-set-feedback-on" => t::consent::checks_gate_set_feedback_on(
+            &whole(args, "project", card::PROJECT)?,
+            &clean(args, "tool", 16)?,
+        ),
+        "consent-checks-gate-set-warm-off" => {
+            t::consent::checks_gate_set_warm_off(&whole(args, "project", card::PROJECT)?)
+        }
+        "consent-checks-gate-set-warm-on" => {
+            t::consent::checks_gate_set_warm_on(&whole(args, "project", card::PROJECT)?)
+        }
+        "consent-checks-gate-pause" => t::consent::checks_gate_pause(
+            &clean(args, "session", 128)?,
+            &whole(args, "project", card::PROJECT)?,
+        ),
         "consent-cost-apply" => t::consent::cost_apply(count(args)?),
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),
