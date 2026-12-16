@@ -116,6 +116,8 @@ pub fn agent_from_job(
         modified,
     );
 
+    let suggestion = suggested_reply(job, group, &label, state, status, blocker.is_some());
+
     let name = match str_field(job, "name") {
         Some(name) if usable_title(name) => name.to_string(),
         Some(_) => transcript_path
@@ -135,7 +137,7 @@ pub fn agent_from_job(
         detail,
         since_ms,
         target: AgentTarget::Job(short_id.to_string()),
-        suggested_reply: suggested_reply(job, group),
+        suggested_reply: suggestion,
         transcript_path,
         host: "Background".to_string(),
         headless: false,
@@ -174,10 +176,23 @@ pub(crate) fn stale_busy(job: &Value, live: Option<&Value>) -> bool {
         && str_field(job, "tempo") != Some("active")
 }
 
-fn suggested_reply(job: &Value, group: AgentGroup) -> Option<String> {
+fn suggested_reply(
+    job: &Value,
+    group: AgentGroup,
+    label: &str,
+    state: &str,
+    status: Option<&str>,
+    dialog: bool,
+) -> Option<String> {
+    let ended = matches!(state, "done" | "failed" | "stopped" | "error" | "exited");
+    let idle = group == AgentGroup::Completed && label == "Idle" && !ended;
+    let text_ask = group == AgentGroup::NeedsInput
+        && (state == "blocked" || str_field(job, "tempo") == Some("blocked"))
+        && status != Some("waiting")
+        && !dialog;
     str_field(job, "suggestedReply")
         .map(str::trim)
-        .filter(|text| !text.is_empty() && group == AgentGroup::Completed)
+        .filter(|text| !text.is_empty() && (idle || text_ask))
         .map(String::from)
 }
 

@@ -1,6 +1,7 @@
 mod click;
 #[cfg(test)]
 mod click_tests;
+mod cut;
 mod history;
 mod moves;
 #[cfg(test)]
@@ -9,6 +10,7 @@ mod tests;
 use std::ops::Range;
 
 pub use click::{dragged, target_range, unit_for, Press};
+pub use cut::one_line;
 use history::{Group, History, State};
 pub use moves::Unit;
 

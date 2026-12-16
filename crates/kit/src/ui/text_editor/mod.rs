@@ -136,6 +136,7 @@ pub struct TextEditor {
     edit: TextEdit,
     focus: FocusHandle,
     placeholder: SharedString,
+    placeholder_fit: bool,
     enabled: bool,
     max_lines: usize,
     multiline: bool,
@@ -178,6 +179,7 @@ impl TextEditor {
             edit: TextEdit::default(),
             focus: cx.focus_handle(),
             placeholder: SharedString::from(placeholder.to_owned()),
+            placeholder_fit: false,
             enabled: true,
             max_lines,
             multiline: true,
@@ -290,6 +292,13 @@ impl TextEditor {
     pub fn set_placeholder(&mut self, placeholder: &str, cx: &mut Context<Self>) {
         if self.placeholder.as_ref() != placeholder {
             self.placeholder = SharedString::from(placeholder.to_owned());
+            cx.notify();
+        }
+    }
+
+    pub fn set_placeholder_fit(&mut self, fit: bool, cx: &mut Context<Self>) {
+        if self.placeholder_fit != fit {
+            self.placeholder_fit = fit;
             cx.notify();
         }
     }
