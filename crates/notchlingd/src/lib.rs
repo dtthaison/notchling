@@ -138,6 +138,7 @@ pub mod capabilities_ops;
 pub mod catalog_ops;
 pub mod chat_cli;
 pub mod chat_ops;
+pub mod checks_agent_gate;
 pub mod checks_asks;
 pub mod checks_cli;
 pub mod checks_evals;

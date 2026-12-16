@@ -149,9 +149,11 @@ fn admit(stream: UnixStream, shared: &Arc<Shared>, mut door: MutexGuard<'_, Door
         number,
         out: out.clone(),
     });
+    let gated = Arc::new(AtomicBool::new(false));
     *shared.slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(Far {
         prompter,
         conn: conn.clone(),
+        gated: gated.clone(),
     });
     drop(door);
     let tx = shared.tx.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -162,6 +164,7 @@ fn admit(stream: UnixStream, shared: &Arc<Shared>, mut door: MutexGuard<'_, Door
         state: shared.state.clone(),
         signal: shared.state.signal.clone(),
         detach: Some(Box::new(move || leaving.release(number))),
+        gated: Some(gated),
     }));
 }
 

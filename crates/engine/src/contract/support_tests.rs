@@ -157,3 +157,19 @@ fn notchling_reads_natively_and_drives_in_phase_five() {
         Support::Gap { plan, .. } if plan.starts_with("v2: ")
     ));
 }
+
+#[test]
+fn turn_gate_has_a_row_for_every_tool() {
+    assert_eq!(Capability::parse("turn.gate"), Some(Capability::TurnGate));
+    for p in all() {
+        let support = p.support(Capability::TurnGate);
+        assert_eq!(support.kind(), Kind::Native, "{}", p.tool().name());
+        let blocking = matches!(p.tool(), Tool::Claude | Tool::Notchling);
+        assert_eq!(
+            support.line().starts_with("Holds the turn"),
+            blocking,
+            "{}",
+            p.tool().name()
+        );
+    }
+}

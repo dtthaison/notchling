@@ -137,6 +137,29 @@ fn the_gate_is_off_until_the_user_turns_it_on() {
 }
 
 #[test]
+fn status_lists_a_mode_for_each_tool() {
+    let r = rig("modes", FAILING);
+    let status = r
+        .checks
+        .call(
+            &caller(Tier::Agent, ClientKind::Cli),
+            ops::CHECKS_GATE_STATUS,
+            &json!({"path": r.project()}),
+        )
+        .unwrap();
+    for (tool, mode) in [
+        ("claude", "blocking"),
+        ("notchling", "blocking"),
+        ("codex", "after_turn"),
+        ("antigravity", "after_turn"),
+    ] {
+        assert_eq!(status["tools"][tool], mode, "{tool}");
+    }
+    assert_eq!(status["projects"][0]["tools"]["codex"], "none");
+    assert_eq!(status["projects"][0]["tools"]["notchling"], "blocking");
+}
+
+#[test]
 fn only_the_hook_may_ask() {
     let r = rig("client", FAILING);
     let err = r

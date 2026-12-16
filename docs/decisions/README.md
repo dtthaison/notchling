@@ -37,6 +37,7 @@ Most of them come from the design, [revision 2](https://github.com/dtthaison/not
 | [XXXX](XXXX-localization-fluent-source.md) | One English source in Fluent, every platform's words generated from it | Accepted |
 | [XXXX](XXXX-one-typed-event-stream.md) | One typed event stream: kinds in a registry, fields from a closed list with no text, the daemon the only writer, a sealed Audit | Proposed |
 | [XXXX](XXXX-provider-capability-contract.md) | One capability contract for every tool: 39 capabilities in four states, two shrink-only files, a conformance suite and a generated matrix | Proposed |
+| [XXXX](XXXX-every-feature-names-its-tool-and-forge-coverage.md) | Every feature names its coverage for each tool and forge: one engine capability with an adapter per tool, no default tool, forges behind one interface, guarded | Proposed |
 | [XXXX](XXXX-tool-versions-follow-the-mac.md) | Tool versions follow the Mac: workers run the Mac's checked versions, rolled out by one click | Proposed |
 | [XXXX](XXXX-workers-follow-the-mac-on-click.md) | Workers follow the Mac's tool versions on the user's click: exact versions only, never automatic, never a failed version; amends the line above | Accepted |
 | [XXXX](XXXX-workers-get-their-own-tool-logins.md) | A Worker gets its own Codex login by device sign-in approved on this Mac, never a copied login; missing tools are installed on the user's click | Accepted |

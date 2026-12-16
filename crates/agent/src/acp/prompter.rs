@@ -3,6 +3,7 @@ use super::wire::kind_of;
 use crate::permission::{Answer, Asking, Prompter};
 use crate::secrets::Masker;
 use crate::tools::Class;
+use notchling_engine::checks::turn_gate::{TurnEnd, TurnVerdict, METHOD as GATE};
 use notchling_engine::tools::acp::Connection;
 use serde_json::{json, Map, Value};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -377,6 +378,14 @@ impl Prompter for AcpPrompter {
             .filter(|a| !a.is_empty())
             .map(str::to_string)
     }
+
+    fn turn_gate(&self, end: &TurnEnd) -> Option<TurnVerdict> {
+        let params = serde_json::to_value(end).ok()?;
+        match self.exchange(GATE, params) {
+            Reply::Answer(value) => Some(TurnVerdict::parse(&value)),
+            _ => Some(TurnVerdict::Pass),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -422,6 +431,83 @@ mod tests {
         let seen = tap.0.lock().unwrap().clone();
         conn.close();
         seen
+    }
+
+    struct Daemon {
+        conn: std::sync::OnceLock<Connection>,
+        answer: Option<Value>,
+    }
+
+    impl Handler for Daemon {
+        fn notification(&self, _method: &str, _params: &Value) {}
+
+        fn request(&self, id: &Value, _method: &str, _params: &Value) {
+            let Some(conn) = self.conn.get() else {
+                return;
+            };
+            match &self.answer {
+                Some(answer) => conn.respond(id, answer.clone()),
+                None => conn.respond_error(
+                    id,
+                    notchling_engine::tools::acp::METHOD_NOT_FOUND,
+                    "Not supported",
+                ),
+            }
+        }
+
+        fn exit(&self, _message: Option<String>) {}
+    }
+
+    fn gate_with(answer: Option<Value>) -> Option<TurnVerdict> {
+        let (agent, client) = pipe::pair();
+        let agent_conn = Connection::over(agent.reader, agent.writer, "agent");
+        let client_conn = Connection::over(client.reader, client.writer, "client");
+        let daemon = Arc::new(Daemon {
+            conn: std::sync::OnceLock::new(),
+            answer,
+        });
+        let _ = daemon.conn.set(client_conn.clone());
+        agent_conn.start(Arc::new(Tap(Mutex::new(Vec::new()))));
+        client_conn.start(daemon);
+        let out = Out::over(&agent_conn);
+        let prompter = AcpPrompter::new(
+            agent_conn,
+            out,
+            "s1",
+            &Masker::none(),
+            Arc::new(|| false),
+            Duration::from_secs(5),
+        );
+        let end = TurnEnd {
+            provider: notchling_engine::checks::turn_gate::GateTool::Notchling,
+            session: "s1".to_string(),
+            project: "/work".to_string(),
+            changed_files: Vec::new(),
+            retry: false,
+        };
+        let verdict = prompter.turn_gate(&end);
+        client_conn.close();
+        verdict
+    }
+
+    #[test]
+    fn a_daemon_that_refuses_the_gate_method_lets_the_turn_end() {
+        assert_eq!(gate_with(None), Some(TurnVerdict::Pass));
+    }
+
+    #[test]
+    fn the_daemon_verdict_comes_back_from_the_gate() {
+        let verdict = gate_with(Some(
+            json!({"verdict": "fail", "feedback": "Checks failed: test", "attempt": 1, "max": 3}),
+        ));
+        assert_eq!(
+            verdict,
+            Some(TurnVerdict::Fail {
+                feedback: "Checks failed: test".to_string(),
+                attempt: 1,
+                max: 3
+            })
+        );
     }
 
     #[test]

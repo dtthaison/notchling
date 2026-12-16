@@ -78,6 +78,42 @@ fn a_failed_scan_says_why_and_an_empty_reply_chooses_nothing() {
 }
 
 #[test]
+fn the_gate_card_names_each_tool_and_its_mode_from_the_status_rows() {
+    let tools = json!({"claude": "blocking", "codex": "none", "antigravity": "after_turn",
+        "notchling": "blocking"});
+    assert_eq!(
+        ChecksModel::gate_tool_lines(&tools),
+        vec![
+            t::settings::checks_gate_tool_holds("Claude Code"),
+            t::settings::checks_gate_tool_holds("Notchling Agent"),
+            t::settings::checks_gate_tool_off("Codex"),
+            t::settings::checks_gate_tool_after("Antigravity"),
+        ]
+    );
+    assert_eq!(
+        t::settings::checks_gate_tool_after("Codex"),
+        "Codex: feedback after the turn"
+    );
+    assert!(ChecksModel::gate_tool_lines(&json!({})).is_empty());
+    let mut model = renders::model();
+    model.set_gate(&json!({
+        "tools": {"claude": "blocking", "codex": "after_turn"},
+        "projects": [{"project": "/a", "on": true, "tools": {"codex": "none"}}],
+    }));
+    assert_eq!(
+        model.gate_tools("/a"),
+        vec![t::settings::checks_gate_tool_off("Codex")]
+    );
+    assert_eq!(
+        model.gate_tools("/other"),
+        vec![
+            t::settings::checks_gate_tool_holds("Claude Code"),
+            t::settings::checks_gate_tool_after("Codex"),
+        ]
+    );
+}
+
+#[test]
 fn the_gate_is_off_until_turned_on_and_one_flip_at_a_time() {
     let mut model = renders::model();
     let project = model.chosen.clone().unwrap_or_default();

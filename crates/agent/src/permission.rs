@@ -70,6 +70,13 @@ pub trait Prompter: Send + Sync {
     }
 
     fn ask(&self, question: &str, options: &[String]) -> Option<String>;
+
+    fn turn_gate(
+        &self,
+        _end: &notchling_engine::checks::turn_gate::TurnEnd,
+    ) -> Option<notchling_engine::checks::turn_gate::TurnVerdict> {
+        None
+    }
 }
 
 struct Terminal {

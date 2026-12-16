@@ -88,5 +88,8 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionNewApp => Support::native("New Session sheet, Claude Code section"),
         Capability::SessionNewAgent => Support::native("session.start with tool claude"),
         Capability::PhoneReply => Support::native("The terminal channel takes phone replies"),
+        Capability::TurnGate => {
+            Support::native("Holds the turn: the Stop hook runs notchling hook --gate")
+        }
     }
 }

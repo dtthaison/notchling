@@ -1,10 +1,12 @@
 mod compact;
 mod compact_resume;
+mod gate;
 pub mod guard;
 mod shell;
 mod tool_approval;
 
 pub use compact::ContextUsage;
+pub use gate::PrompterGate;
 pub use shell::ShellRun;
 mod input;
 mod mailbox;
@@ -142,6 +144,7 @@ pub struct Session<'a> {
     used_ids: HashSet<String>,
     spills: u32,
     shells: u32,
+    gate: Option<Arc<dyn notchling_engine::checks::turn_gate::TurnGate>>,
 }
 
 #[derive(Default)]
@@ -231,6 +234,7 @@ impl<'a> Session<'a> {
             used_ids: HashSet::new(),
             spills: 0,
             shells: 0,
+            gate: None,
         }
     }
 
@@ -480,6 +484,7 @@ impl<'a> Session<'a> {
             context: ContextUsage::default(),
         };
         let mut doom = DoomLoop::default();
+        let mut gated = 0;
         self.bad_streak = 0;
         loop {
             if cancel.load(Ordering::SeqCst) {
@@ -574,6 +579,9 @@ impl<'a> Session<'a> {
                 }
             };
             if self.step(turn, &mut out, completion, cancel, &mut doom, on) {
+                if out.stop == Stop::Done && self.gate_again(turn, &mut gated, cancel, on) {
+                    continue;
+                }
                 break;
             }
         }

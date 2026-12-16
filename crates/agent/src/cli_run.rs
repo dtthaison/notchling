@@ -538,8 +538,9 @@ pub(crate) fn run_prompt(
                 None => (None, prompter),
             }
         };
-        let mut session =
-            session.with_permissions(Permissions::new(a.mode, Some(prompter)).with_rules(rules));
+        let mut session = session
+            .with_turn_gate(Arc::new(crate::run::PrompterGate(prompter.clone())))
+            .with_permissions(Permissions::new(a.mode, Some(prompter)).with_rules(rules));
         #[cfg(unix)]
         let remote: Option<&dyn repl::Remote> = attach.as_ref().map(|a| a as &dyn repl::Remote);
         #[cfg(not(unix))]

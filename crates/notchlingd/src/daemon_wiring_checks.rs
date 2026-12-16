@@ -16,6 +16,12 @@ impl Wired {
             peer: Arc::new(move |pid, session| peer.started_by_session(pid, session)),
         });
         checks.link_inbox(self.inbox.clone());
+        self.hosts
+            .runner
+            .link_turn_gate(Arc::new(crate::checks_agent_gate::AgentGate {
+                checks: Arc::downgrade(&checks),
+                wait: crate::checks_gate::GATE_WAIT,
+            }));
         if !layout.fixture {
             let cluster = self.switches.cluster.clone();
             let acting = self.acting.clone();
