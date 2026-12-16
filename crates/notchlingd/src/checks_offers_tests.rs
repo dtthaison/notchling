@@ -333,6 +333,7 @@ fn a_file_changed_back_is_offered_again() {
     assert_eq!(r.open_offers(), third);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_linked_checks_json_is_never_offered() {
     let r = rig("linked-file");
@@ -346,6 +347,7 @@ fn a_linked_checks_json_is_never_offered() {
     assert_eq!(r.list()["offers"], json!([]));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_linked_notchling_folder_is_never_offered() {
     let r = rig("linked-dir");
