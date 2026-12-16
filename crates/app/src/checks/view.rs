@@ -196,6 +196,8 @@ impl ChecksView {
             flip = flip.on_click(cx.listener(|this, _, _, cx| this.flip_warm(cx)));
         }
         let mut words = div()
+            .flex_1()
+            .min_w(px(0.0))
             .flex()
             .flex_col()
             .gap(px(2.0))
@@ -221,7 +223,7 @@ impl ChecksView {
             .gap(px(8.0))
             .pt(px(SPACE[2]))
             .child(words)
-            .child(flip)
+            .child(flip.flex_shrink_0())
     }
 
     fn gate_card(&self, project: &str, a: Appearance, cx: &mut Context<Self>) -> Div {
@@ -242,6 +244,8 @@ impl ChecksView {
         }
         let dot_kind = if on { Dot::Good } else { Dot::Muted };
         let mut words = div()
+            .flex_1()
+            .min_w(px(0.0))
             .flex()
             .flex_col()
             .gap(px(2.0))
@@ -281,7 +285,7 @@ impl ChecksView {
             .justify_between()
             .gap(px(8.0))
             .child(words)
-            .child(flip);
+            .child(flip.flex_shrink_0());
         let gated = card(a).p(px(SPACE[2])).flex().flex_col().child(row);
         if on {
             gated.child(self.warm_row(project, state, a, cx))
@@ -591,15 +595,21 @@ impl ChecksView {
             let id = row.id.clone();
             run = run.on_click(cx.listener(move |this, _, _, cx| this.run_eval(id.clone(), cx)));
         }
-        let mut words = div().flex().flex_col().gap(px(2.0)).child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(dot(row.dot, a))
-                .child(label(&row.id, TypeRole::Label, Ink::Text, a))
-                .child(label(&row.subject, TypeRole::Meta, Ink::TextFaint, a)),
-        );
+        let mut words = div()
+            .flex_1()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(dot(row.dot, a))
+                    .child(label(&row.id, TypeRole::Label, Ink::Text, a))
+                    .child(label(&row.subject, TypeRole::Meta, Ink::TextFaint, a)),
+            );
         if !row.line.is_empty() {
             words = words.child(label(&row.line, TypeRole::Meta, Ink::TextFaint, a));
         }
@@ -609,7 +619,7 @@ impl ChecksView {
             .justify_between()
             .gap(px(8.0))
             .child(words)
-            .child(run)
+            .child(run.flex_shrink_0())
     }
 
     fn evals_card(&self, project: &str, a: Appearance, cx: &mut Context<Self>) -> Div {
