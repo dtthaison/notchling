@@ -1,4 +1,5 @@
 use crate::commands_bots::verify::{REVIEW_SETTINGS, VERIFY_SETTINGS, WORK_STATUS};
+use crate::commands_github::{GITHUB_APP, GITHUB_ENABLE};
 use serde_json::{json, Value};
 
 pub struct OpUse {
@@ -660,8 +661,6 @@ const VERDICT: &str =
 const VERIFY_POST: &str =
     "A Verifier comment speaks as the user's App on GitHub: the user words and sends it.";
 const BOT: &str = "The owner decides a bot's soul, memory and resume.";
-const GITHUB_APP: &str =
-    "The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app.";
 
 pub const USER_ONLY: &[UserOnly] = &[
     only("session.permission", "Answer a permission prompt", PROMPT),
@@ -736,6 +735,7 @@ pub const USER_ONLY: &[UserOnly] = &[
         "Apply a wider Reviewer settings change after a card's yes",
         REVIEW_SETTINGS,
     ),
+    only("github.enable.apply", "Turn a bot on or off", GITHUB_ENABLE),
     only(
         "bots.work_status.apply",
         "Turn Work Status on after a card's yes",

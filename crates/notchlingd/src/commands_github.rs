@@ -1,4 +1,10 @@
-use crate::commands::{acts, read, row, waits, Row, ACT_EXITS, READ_EXITS};
+use crate::commands::{acts, read, row, waits, with_switch, Row, ACT_EXITS, READ_EXITS};
+
+pub(crate) const GITHUB_APP: &str =
+    "The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app.";
+
+pub(crate) const GITHUB_ENABLE: &str =
+    "Turning a bot on lets it read and write on a repository: the user says yes on a card.";
 
 pub const ROWS: &[Row] = &[
     row(
@@ -31,6 +37,36 @@ pub const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling",
     ),
+    row(
+        "github repos",
+        "notchling github repos [--org <organization>] [--json] [--socket <path>]",
+        "the repositories each installation of the organization's GitHub App can reach, with whether each is private or archived and its default branch; at most 500 an installation, and the list says when it was cut",
+        &[read("github.repos")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
+        "github grants",
+        "notchling github grants [--org <organization>] [--json] [--socket <path>]",
+        "for each bot feature (Core, Verifier, Work Status, Reviewer, Merge Cards, Builder) the permissions it needs, whether the organization has it turned on, and which of them each installation of the GitHub App still lacks; reads what was last checked, nothing from GitHub",
+        &[read("github.grants")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    waits(row(
+        "github enable",
+        "notchling github enable <owner/repo> --bot reviewer|verifier [--off] [--wait] [--dry-run] [--json] [--socket <path>]",
+        "turn the Reviewer or the Verifier on (or off with --off) for the project that has this repository; on is refused unless the organization's GitHub App can reach the repository, and a change asks the user on a card; a bot already that way answers at once",
+        &[with_switch(acts("github.enable"), "bots")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    )),
     row(
         "github poll",
         "notchling github poll [--project <project>] [--json] [--socket <path>]",

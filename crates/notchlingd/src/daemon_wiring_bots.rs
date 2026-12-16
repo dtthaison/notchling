@@ -759,6 +759,7 @@ pub fn wire(
         review_ops.bind_heads(heads.clone());
     }
     verify_ops.bind_poster(poster.clone());
+    verify_ops.bind_app(github_app.clone());
     if let Some(watch) = poll_watch {
         verify_ops.bind_watch(watch);
     }

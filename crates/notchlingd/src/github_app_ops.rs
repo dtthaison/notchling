@@ -363,6 +363,17 @@ impl GithubAppOps {
         }))
     }
 
+    fn jwt_for(&self, app_id: &str, org: &str, entry: &str) -> Result<Zeroizing<String>, ApiError> {
+        if !self.vault.has(org, entry) {
+            return Err(failed("The key isn't in this organization's Vault.").with_reason("no_key"));
+        }
+        let key = self.vault.read(org, entry).map_err(|_| {
+            failed("The key couldn't be read from the Vault.").with_reason("no_key")
+        })?;
+        (self.signer)(app_id, &key)
+            .map_err(|_| failed("The key couldn't sign for the App.").with_reason("bad_key"))
+    }
+
     fn lookup(
         &self,
         app_id: &str,
@@ -370,15 +381,7 @@ impl GithubAppOps {
         entry: &str,
         want_info: bool,
     ) -> Result<(Vec<manifest::Installation>, Option<AppInfo>), ApiError> {
-        if !self.vault.has(org, entry) {
-            return Err(failed("The key isn't in this organization's Vault.").with_reason("no_key"));
-        }
-        let key = self.vault.read(org, entry).map_err(|_| {
-            failed("The key couldn't be read from the Vault.").with_reason("no_key")
-        })?;
-        let jwt = (self.signer)(app_id, &key)
-            .map_err(|_| failed("The key couldn't sign for the App.").with_reason("bad_key"))?;
-        drop(key);
+        let jwt = self.jwt_for(app_id, org, entry)?;
         let info = if want_info {
             app_info(self.transport.as_ref(), &jwt).ok()
         } else {
@@ -747,7 +750,10 @@ impl GithubAppOps {
 impl OpGroup for GithubAppOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::GITHUB_APP_GET | ops::GITHUB_PERMISSIONS => Some(OpSpec::AGENT_READ),
+            ops::GITHUB_APP_GET
+            | ops::GITHUB_PERMISSIONS
+            | ops::GITHUB_REPOS
+            | ops::GITHUB_GRANTS => Some(OpSpec::AGENT_READ),
             ops::GITHUB_APP_CHECK => Some(OpSpec::AGENT_ACTS),
             ops::GITHUB_APP_CREATE
             | ops::GITHUB_APP_CREATE_PASTE
@@ -761,6 +767,8 @@ impl OpGroup for GithubAppOps {
         match op {
             ops::GITHUB_APP_GET => self.get(args),
             ops::GITHUB_PERMISSIONS => self.permissions(args),
+            ops::GITHUB_REPOS => self.repos(args),
+            ops::GITHUB_GRANTS => self.grants(args),
             ops::GITHUB_APP_CHECK => self.check(caller, args),
             ops::GITHUB_APP_CREATE => self.create(args),
             ops::GITHUB_APP_CREATE_PASTE => self.paste(args),
@@ -770,6 +778,9 @@ impl OpGroup for GithubAppOps {
         }
     }
 }
+
+#[path = "github_app_repos.rs"]
+mod repos_ops;
 
 #[cfg(test)]
 #[path = "github_app_ops_tests.rs"]

@@ -11,6 +11,7 @@ pub mod model;
 pub mod needs;
 pub mod poll;
 pub mod rate;
+pub mod repos;
 pub mod scrub;
 pub mod types;
 pub mod watch;
