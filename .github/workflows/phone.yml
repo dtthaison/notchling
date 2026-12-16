@@ -6,7 +6,9 @@ name: phone
 # protocol/ (the tests read its fixtures) and this file is unchanged, passes without running Flutter.
 # A push to main and a merge group always run. The Flutter SDK and the pub cache are cached by
 # flutter-action. phone-analyze runs on Linux; phone-test stays on macOS because the goldens under
-# test/goldens/ are drawn on a Mac and differ by about 1% on Linux.
+# test/goldens/ are drawn on a Mac and differ by about 1% on Linux. Like the Rust macOS jobs, a push to main
+# and a pull request from this repository run it on the self-hosted m1; a fork and a merge group use GitHub's
+# runner, which has run out of macOS capacity for hours at a time.
 on:
   pull_request:
   merge_group:
@@ -62,7 +64,7 @@ jobs:
         run: flutter analyze
 
   phone-test:
-    runs-on: macos-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","m1-macos"]') || 'macos-latest' }}
     timeout-minutes: 30
     defaults:
       run:
