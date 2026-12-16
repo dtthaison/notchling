@@ -30,7 +30,7 @@ impl Home {
     fn held_elsewhere(&self) -> File {
         std::fs::create_dir_all(self.0.join("run")).unwrap();
         let file = open_lock(&lock_path(&self.0, ID)).unwrap();
-        file.try_lock().unwrap();
+        assert!(shared::try_lock(&file));
         file
     }
 
@@ -59,6 +59,29 @@ fn a_running_session_holds_a_lock_with_its_pid_and_start_and_empties_it_on_exit(
     drop(lease);
     assert_eq!(home.lock_text(), "");
     assert_eq!(shared::read_holder(&lock_path(&home.0, ID)), None);
+}
+
+#[test]
+fn a_held_lease_can_be_read_by_another_handle_and_reads_as_held_until_dropped() {
+    let home = Home::new("readable");
+    let pid = std::process::id();
+    let me = Holder {
+        pid,
+        start: shared::start_of(pid).unwrap(),
+    };
+    let alive = |other: u32| other == pid;
+    let lease = Lease::acquire_as(&home.0, ID, me).unwrap();
+    assert_eq!(shared::read_holder(&lock_path(&home.0, ID)), Some(me));
+    assert!(shared::held_by_lock(&home.0, ID, &alive));
+    assert!(shared::held(&home.0, ID, 0, i64::MAX, &alive));
+    assert_eq!(shared::id_held_by(&home.0, me).as_deref(), Some(ID));
+    assert!(shared::claim(&home.0, ID).is_none());
+    drop(lease);
+    assert_eq!(shared::read_holder(&lock_path(&home.0, ID)), None);
+    assert!(!shared::held_by_lock(&home.0, ID, &alive));
+    assert!(!shared::held(&home.0, ID, 0, i64::MAX, &alive));
+    assert_eq!(shared::id_held_by(&home.0, me), None);
+    assert!(shared::claim(&home.0, ID).is_some());
 }
 
 #[test]
@@ -174,7 +197,7 @@ fn a_lease_for_a_session_that_is_gone_keeps_the_lock_file_so_two_holders_never_m
     let other = open_lock(&path).unwrap();
     let missed = Lease::acquire_for(&home.0, ID, || Err::<(), &str>("gone"));
     assert!(matches!(missed, Some(Err("gone"))));
-    other.try_lock().unwrap();
+    assert!(shared::try_lock(&other));
     assert!(Lease::acquire(&home.0, ID).is_none());
     assert!(Lease::acquire_for(&home.0, ID, || Ok::<u8, &str>(7)).is_none());
     drop(other);
