@@ -104,6 +104,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::LANES_CREATE, Home::Kind("lane.changed")),
     (ops::LANES_REMOVE, Home::Kind("lane.changed")),
     (ops::LANES_SWITCH, Home::Kind("lane.changed")),
+    (ops::LANES_RESTART_SERVICE, Home::Called),
     (ops::PROVIDERS_LIST, Home::Quiet),
     (ops::PROVIDERS_SWITCH, Home::Called),
     (ops::PROVIDERS_ADD_BEGIN, Home::Called),

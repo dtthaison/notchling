@@ -9,7 +9,9 @@ use crate::outbox_ops::OutboxOps;
 use crate::prompts::{fit_list, Kind, Prompt, PromptStore};
 use crate::screen_keep::keep_screen;
 use crate::typing_locks::TypingLocks;
-use notchling_engine::control::{Command, LaunchError, LaunchOutput, Launcher, PtyScript};
+use notchling_engine::control::{
+    Command, LaunchError, LaunchOutput, Launcher, NoSupervisors, PtyScript, Supervisors,
+};
 use notchling_engine::reply::exec::{
     execute_clearing, Clearing, Failure, Outcome, Pty, QueueLog, ScreenCheck, TranscriptLog,
 };
@@ -34,7 +36,7 @@ pub const HOOK_WAIT: Duration = Duration::from_secs(290);
 
 pub const STOPPING_FOR: Duration = Duration::from_secs(20);
 
-pub const ACTING_OPS: [&str; 16] = [
+pub const ACTING_OPS: [&str; 17] = [
     ops::SESSION_REPLY,
     ops::SESSION_ANSWER,
     ops::SESSION_PERMISSION,
@@ -51,15 +53,17 @@ pub const ACTING_OPS: [&str; 16] = [
     ops::SESSION_DIALOG_PICK,
     ops::SESSION_DIALOG_DISMISS,
     ops::AGENT_PERMISSION,
+    ops::LANES_RESTART_SERVICE,
 ];
 
-pub const CONTROL_OPS: [&str; 6] = [
+pub const CONTROL_OPS: [&str; 7] = [
     ops::SESSION_STOP,
     ops::SESSION_REMOVE,
     ops::SESSION_NEW,
     ops::FOLDER_TRUST,
     ops::SESSION_MOVE,
     ops::SESSION_COMMAND,
+    ops::LANES_RESTART_SERVICE,
 ];
 
 pub const TOPICS: [&str; 2] = [topics::PROMPTS, topics::SETTINGS];
@@ -146,6 +150,7 @@ pub struct ActingOps {
     pub(crate) room: Arc<dyn Room>,
     pub(crate) attacher: Box<dyn Attacher>,
     pub(crate) launcher: Arc<dyn Launcher>,
+    pub(crate) supervisors: Arc<dyn Supervisors>,
     pub(crate) pause: Pause,
     typing: TypingLocks,
     pub(crate) respawns: TypingLocks,
@@ -186,6 +191,7 @@ impl ActingOps {
             room,
             attacher,
             launcher: Arc::new(NoLaunch),
+            supervisors: Arc::new(NoSupervisors),
             pause: Box::new(|ms| std::thread::sleep(Duration::from_millis(ms))),
             typing: TypingLocks::new(),
             respawns: TypingLocks::new(),
@@ -316,6 +322,11 @@ impl ActingOps {
     pub fn with_launcher(mut self, launcher: Arc<dyn Launcher>, pause: Pause) -> ActingOps {
         self.launcher = launcher;
         self.pause = pause;
+        self
+    }
+
+    pub fn with_supervisors(mut self, supervisors: Arc<dyn Supervisors>) -> ActingOps {
+        self.supervisors = supervisors;
         self
     }
 

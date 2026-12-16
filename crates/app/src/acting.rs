@@ -23,6 +23,7 @@ pub mod ops {
     pub const SESSION_NEW: &str = "session.new";
     pub const FOLDER_TRUST: &str = "folder.trust";
     pub const SESSION_MOVE: &str = "session.move";
+    pub const LANES_RESTART_SERVICE: &str = "lanes.restart_service";
     pub const SESSION_COMMAND: &str = "session.command";
     pub const SESSION_QUESTION: &str = "session.question";
     pub const SESSION_DIALOG: &str = "session.dialog";
@@ -400,6 +401,10 @@ impl Request {
             args["flags"] = json!(flags);
         }
         Request::new(ops::SESSION_NEW, args)
+    }
+
+    pub fn restart_lane_service(lane: &str) -> Request {
+        Request::new(ops::LANES_RESTART_SERVICE, json!({ "name": lane }))
     }
 
     pub fn trust_folder(folder: &str, config_dir: Option<&str>) -> Request {
