@@ -141,10 +141,10 @@ packages:
     dependency: transitive
     description:
       name: ffmpeg_kit_flutter_new_min
-      sha256: "1fce79b73ebbcf34e1063ed84cacc4920adfbb8631877e585302e68157b0ace3"
+      sha256: "37beafe03cd07f2596634cd339e74b1644144d865bb6355fd402378c86027dd4"
       url: "https://pub.dev"
     source: hosted
-    version: "2.1.0"
+    version: "3.7.2"
   ffmpeg_kit_flutter_platform_interface:
     dependency: transitive
     description:
@@ -894,10 +894,10 @@ packages:
     dependency: "direct main"
     description:
       name: whisper_ggml
-      sha256: "3b9bab1300b0985ac8fbba2d14106d57a1daa2ee05f0e30f01455f695ba4b354"
+      sha256: b04b1102f23336595cc2a8db5a2f1471feef6b664dc43486b7b3ef44a3cf2fa4
       url: "https://pub.dev"
     source: hosted
-    version: "2.10.0"
+    version: "2.14.1"
   win32:
     dependency: transitive
     description:
