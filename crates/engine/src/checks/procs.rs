@@ -233,9 +233,12 @@ pub fn is_orphan(ident: Ident, parent: u32, since: (u64, u64), owner: u32) -> bo
     parent == 1 && ident.uid == owner && started_since(ident.start, since)
 }
 
-pub fn marks_ours(in_step_folders: bool, sandbox_denies_network: bool) -> bool {
-    in_step_folders || sandbox_denies_network
+pub fn marks_ours(in_step_folders: bool, ours_by_sandbox: bool) -> bool {
+    in_step_folders || ours_by_sandbox
 }
+
+#[cfg(target_os = "macos")]
+const FILTER_PATH: libc::c_int = 1;
 
 #[cfg(target_os = "macos")]
 extern "C" {
@@ -252,13 +255,38 @@ pub fn sandbox_denies_network(pid: u32) -> bool {
     unsafe { sandbox_check(pid as libc::pid_t, c"network-outbound".as_ptr(), 0) == 1 }
 }
 
+#[cfg(target_os = "macos")]
+pub fn sandbox_reads(pid: u32, folder: &Path) -> bool {
+    let Ok(path) = std::ffi::CString::new(folder.as_os_str().as_encoded_bytes()) else {
+        return false;
+    };
+    unsafe {
+        sandbox_check(
+            pid as libc::pid_t,
+            c"file-read-data".as_ptr(),
+            FILTER_PATH,
+            path.as_ptr(),
+        ) == 0
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 pub fn sandbox_denies_network(_pid: u32) -> bool {
     false
 }
 
-pub fn sweep_orphans(since: (u64, u64), roots: &[&Path]) -> usize {
-    sweep_with(since, roots, &sandbox_denies_network)
+#[cfg(not(target_os = "macos"))]
+pub fn sandbox_reads(_pid: u32, _folder: &Path) -> bool {
+    false
+}
+
+pub fn our_sandbox(pid: u32, temp: &Path) -> bool {
+    sandbox_denies_network(pid) && sandbox_reads(pid, temp)
+}
+
+pub fn sweep_orphans(since: (u64, u64), roots: &[&Path], temp: &Path) -> usize {
+    let temp = temp.canonicalize().unwrap_or_else(|_| temp.to_path_buf());
+    sweep_with(since, roots, &|pid| our_sandbox(pid, &temp))
 }
 
 pub fn sweep_with(since: (u64, u64), roots: &[&Path], denied: &dyn Fn(u32) -> bool) -> usize {

@@ -757,36 +757,52 @@ fn quiet(command: &mut std::process::Command) {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn an_orphan_under_a_network_denying_sandbox_is_swept_wherever_it_runs_and_an_unsandboxed_one_is_not(
-) {
+fn only_an_orphan_under_our_sandbox_is_swept_wherever_it_runs() {
     let dir = temp("sandbox-orphan");
-    let sandboxed = dir.join("sandboxed.pid");
+    let home = dir.join("tmp").canonicalize().unwrap();
+    let ours = dir.join("ours.pid");
+    let app = dir.join("app.pid");
     let free = dir.join("free.pid");
     let since = super::super::procs::now();
     let script = |to: &Path| format!("cd /usr/bin; (/bin/sleep 60 & echo $! > {})", to.display());
-    quiet(std::process::Command::new(SANDBOX_EXEC).args([
-        "-p",
-        "(version 1)(allow default)(deny network*)",
-        "/bin/sh",
-        "-c",
-        &script(&sandboxed),
-    ]));
+    let under = |profile: &str, to: &Path| {
+        quiet(std::process::Command::new(SANDBOX_EXEC).args([
+            "-p",
+            profile,
+            "/bin/sh",
+            "-c",
+            &script(to),
+        ]));
+    };
+    under("(version 1)(allow default)(deny network*)", &ours);
+    under(
+        &format!(
+            "(version 1)(allow default)(deny network*)(deny file-read-data (subpath \"{}\"))",
+            home.display()
+        ),
+        &app,
+    );
     quiet(std::process::Command::new("/bin/sh").args(["-c", &script(&free)]));
-    let denied = pid_in(&sandboxed);
-    let spared = pid_in(&free);
-    super::super::procs::sweep_orphans(since, &[Path::new("/nl-nowhere")]);
-    let swept = wait_gone(denied);
-    let kept = alive(spared);
+    let (ours, app, free) = (pid_in(&ours), pid_in(&app), pid_in(&free));
+    super::super::procs::sweep_orphans(since, &[Path::new("/nl-nowhere")], &home);
+    let swept = wait_gone(ours);
+    std::thread::sleep(Duration::from_millis(300));
+    let (app_kept, free_kept) = (alive(app), alive(free));
     unsafe {
-        libc::kill(denied, libc::SIGKILL);
-        libc::kill(spared, libc::SIGKILL);
+        for pid in [ours, app, free] {
+            libc::kill(pid, libc::SIGKILL);
+        }
     }
     assert!(
         swept,
-        "the sandboxed orphan outside the step folders survived"
+        "the orphan under our sandbox outside the step folders survived"
     );
     assert!(
-        kept,
+        app_kept,
+        "a sandboxed app that cannot read the step's temp folder was killed"
+    );
+    assert!(
+        free_kept,
         "an unsandboxed process outside the step folders was killed"
     );
 }
@@ -808,7 +824,7 @@ fn the_children_of_a_swept_orphan_are_swept_too_wherever_they_run() {
     );
     quiet(std::process::Command::new("/bin/sh").args(["-c", &script]));
     let child = pid_in(&pidfile);
-    super::super::procs::sweep_orphans(since, &[home.as_path()]);
+    super::super::procs::sweep_orphans(since, &[home.as_path()], &home);
     let swept = wait_gone(child);
     unsafe {
         libc::kill(child, libc::SIGKILL);

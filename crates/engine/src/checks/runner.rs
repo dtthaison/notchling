@@ -427,7 +427,11 @@ pub fn run_step_until(
     #[cfg(unix)]
     if tracking {
         seen.kill();
-        super::procs::sweep_orphans(since, &[plan.temp.as_path(), plan.project.as_path()]);
+        super::procs::sweep_orphans(
+            since,
+            &[plan.temp.as_path(), plan.project.as_path()],
+            plan.temp.as_path(),
+        );
     }
     let (output, cut) = tail(&mut log);
     match status {
