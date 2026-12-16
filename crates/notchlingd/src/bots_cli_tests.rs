@@ -238,10 +238,46 @@ fn propose_and_install_open_one_card_with_the_consent_options() {
     assert!(plan_of(&["propose", "maintainer"]).is_err());
 }
 
+fn card(words: &[&str]) -> (String, Value) {
+    let Plan::Card(op, mut body) = plan_of(words).unwrap() else {
+        panic!("not a card")
+    };
+    assert!(body["consent"].is_object(), "{body}");
+    if let Some(map) = body.as_object_mut() {
+        map.remove("consent");
+    }
+    (op.to_string(), body)
+}
+
+#[test]
+fn trigger_level_and_live_probe_go_through_a_card_with_a_reason() {
+    let Plan::Card(op, body) =
+        plan_of(&["level", "active", "--project", "p", "--reason", "ship it"]).unwrap()
+    else {
+        panic!("not a card")
+    };
+    assert_eq!(op, ops::BOTS_LEVEL_SET);
+    assert_eq!(body["consent"]["reason"], "ship it");
+    assert_eq!(
+        card(&["trigger", "on", "t-1"]),
+        (
+            ops::BOTS_TRIGGER_UPDATE.to_string(),
+            json!({"id": "t-1", "on": true})
+        )
+    );
+    assert_eq!(
+        card(&["trigger", "off", "t-1"]),
+        (
+            ops::BOTS_TRIGGER_UPDATE.to_string(),
+            json!({"id": "t-1", "on": false})
+        )
+    );
+}
+
 #[test]
 fn trigger_add_takes_exactly_one_kind() {
     assert_eq!(
-        call(&[
+        card(&[
             "trigger",
             "add",
             "reviewer",
@@ -257,13 +293,13 @@ fn trigger_add_takes_exactly_one_kind() {
             "20"
         ]),
         (
-            ops::BOTS_TRIGGER_ADD,
+            ops::BOTS_TRIGGER_ADD.to_string(),
             json!({"bot": "reviewer", "project": "p", "recipe": "review", "kind": "cron",
                 "expr": "*/5 * * * *", "tz": "Asia/Ho_Chi_Minh", "share": 20})
         )
     );
     assert_eq!(
-        call(&[
+        card(&[
             "trigger",
             "add",
             "scout",
@@ -277,7 +313,7 @@ fn trigger_add_takes_exactly_one_kind() {
         "manual"
     );
     assert_eq!(
-        call(&[
+        card(&[
             "trigger",
             "add",
             "scout",
@@ -292,7 +328,7 @@ fn trigger_add_takes_exactly_one_kind() {
         "push"
     );
     assert_eq!(
-        call(&[
+        card(&[
             "trigger",
             "add",
             "scout",
@@ -341,17 +377,17 @@ fn trigger_add_takes_exactly_one_kind() {
     ])
     .is_err());
     assert_eq!(
-        call(&["trigger", "remove", "t-1"]),
-        (ops::BOTS_TRIGGER_REMOVE, json!({"id": "t-1"}))
+        card(&["trigger", "remove", "t-1"]),
+        (ops::BOTS_TRIGGER_REMOVE.to_string(), json!({"id": "t-1"}))
     );
 }
 
 #[test]
 fn level_names_the_project_and_optionally_the_bot() {
     assert_eq!(
-        call(&["level", "watch", "--project", "p", "--bot", "builder"]),
+        card(&["level", "watch", "--project", "p", "--bot", "builder"]),
         (
-            ops::BOTS_LEVEL_SET,
+            ops::BOTS_LEVEL_SET.to_string(),
             json!({"level": "watch", "project": "p", "bot": "builder"})
         )
     );
@@ -414,10 +450,14 @@ fn phase_three_bot_commands_route_to_the_reserved_ops() {
         ),
         (&["replays", "r"], ops::BOTS_REPLAYS),
     ] {
-        assert_eq!(call(words).0, op);
+        if op == ops::BOTS_PUBLISH_PROBE {
+            assert_eq!(card(words).0, op);
+        } else {
+            assert_eq!(call(words).0, op);
+        }
     }
     assert_eq!(
-        call(&["probe", "publish", "--issue", "1", "--live"]).1,
+        card(&["probe", "publish", "--issue", "1", "--live"]).1,
         json!({"issue": 1, "live": true})
     );
 
@@ -514,4 +554,12 @@ fn eval_and_page_publish_map_to_their_ops() {
     for word in ["eval", "page publish"] {
         assert!(USAGE.contains(&format!("notchling bot {word}")), "{word}");
     }
+}
+
+#[test]
+fn a_free_change_or_a_dry_run_never_says_the_user_said_yes() {
+    let free = super::done_line(&serde_json::json!({"free": true, "state": "applied"}));
+    assert_eq!(free, "Done.");
+    let dry = super::done_line(&serde_json::json!({"dryRun": true, "free": true}));
+    assert_eq!(dry, "Dry run: nothing changed.");
 }

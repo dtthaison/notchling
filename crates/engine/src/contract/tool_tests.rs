@@ -24,14 +24,18 @@ fn tool_reads_agy_and_writes_antigravity() {
 
 #[test]
 fn row_ids_name_their_tool() {
-    assert_eq!(Tool::of_row("aa11bb22"), Tool::Claude);
-    assert_eq!(Tool::of_row("codex:t1"), Tool::Codex);
-    assert_eq!(Tool::of_row("codex-new:1"), Tool::Codex);
+    assert_eq!(Tool::of_row("aa11bb22"), Some(Tool::Claude));
+    assert_eq!(
+        Tool::of_row("6f1c2a9e-3b7d-4e21-9a0c-5d8e7f6a1b2c"),
+        Some(Tool::Claude)
+    );
+    assert_eq!(Tool::of_row("codex:t1"), Some(Tool::Codex));
+    assert_eq!(Tool::of_row("codex-new:1"), Some(Tool::Codex));
     for id in ["agy:c1", "agy-new:1", "antigravity:c1", "antigravity-new:1"] {
-        assert_eq!(Tool::of_row(id), Tool::Antigravity, "{id}");
+        assert_eq!(Tool::of_row(id), Some(Tool::Antigravity), "{id}");
     }
-    assert_eq!(Tool::of_row("notchling:s1"), Tool::Notchling);
-    assert_eq!(Tool::of_row("notchling-new:1"), Tool::Notchling);
+    assert_eq!(Tool::of_row("notchling:s1"), Some(Tool::Notchling));
+    assert_eq!(Tool::of_row("notchling-new:1"), Some(Tool::Notchling));
     assert_eq!(Tool::Notchling.row_prefix(), "notchling:");
     assert_eq!(Tool::Claude.row_prefix(), "");
     assert_eq!(Tool::Codex.row_prefix(), "codex:");
@@ -39,8 +43,24 @@ fn row_ids_name_their_tool() {
 }
 
 #[test]
-fn fifty_seven_capabilities_with_unique_ids() {
-    assert_eq!(Capability::ALL.len(), 57);
+fn a_row_of_no_known_tool_has_no_tool() {
+    for id in [
+        "zz:1",
+        "",
+        "not-a-uuid",
+        "zz:6f1c2a9e-3b7d-4e21-9a0c-5d8e7f6a1b2c",
+        "6f1c2a9e-3b7d-4e21-9a0c-5d8e7f6a1b2",
+        "6f1c2a9e3b7d4e219a0c5d8e7f6a1b2c",
+        "aa11bb2z",
+        "aa11bb223",
+    ] {
+        assert_eq!(Tool::of_row(id), None, "{id}");
+    }
+}
+
+#[test]
+fn sixty_capabilities_with_unique_ids() {
+    assert_eq!(Capability::ALL.len(), 60);
     let mut seen = std::collections::HashSet::new();
     for c in Capability::ALL {
         assert!(seen.insert(c.id()), "{} twice", c.id());
@@ -60,7 +80,7 @@ fn fifty_seven_capabilities_with_unique_ids() {
         .iter()
         .map(|g| Capability::ALL.iter().filter(|c| c.group() == *g).count())
         .collect();
-    assert_eq!(counts, [19, 3, 5, 3, 9, 5, 2, 3, 2, 1, 5]);
+    assert_eq!(counts, [20, 4, 5, 3, 10, 5, 2, 3, 2, 1, 5]);
     let order: Vec<Group> = Capability::ALL.iter().map(|c| c.group()).collect();
     let mut sorted = order.clone();
     sorted.sort();

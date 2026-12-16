@@ -95,14 +95,68 @@ fn the_design_gaps_are_the_setup_and_version_rows() {
             Capability::VersionUpdate
         ]
     );
-    let other = [
-        Capability::SetupRules,
-        Capability::SetupHooks,
-        Capability::VersionDetect,
-        Capability::VersionUpdate,
+    assert_eq!(
+        design(codex()),
+        [
+            Capability::SetupRules,
+            Capability::SetupHooks,
+            Capability::VersionDetect,
+            Capability::VersionUpdate,
+        ]
+    );
+    assert_eq!(
+        design(&AntigravityProvider),
+        [
+            Capability::SetupRules,
+            Capability::VersionDetect,
+            Capability::VersionUpdate,
+        ]
+    );
+}
+
+#[test]
+fn the_cells_the_audit_found_wrong_say_what_the_code_does() {
+    assert_eq!(
+        ClaudeProvider.support(Capability::DelegateTarget).kind(),
+        Kind::Native
+    );
+    assert_eq!(
+        AntigravityProvider.support(Capability::SetupHooks).kind(),
+        Kind::Native
+    );
+    for p in all() {
+        let reply = p.support(Capability::PhoneReply).kind();
+        let expected = if p.tool() == Tool::Notchling {
+            Kind::Gap
+        } else {
+            Kind::Native
+        };
+        assert_eq!(reply, expected, "{}", p.tool().name());
+    }
+}
+
+#[test]
+fn claude_only_features_state_their_gap_for_every_other_tool() {
+    let rows = [
+        ("session.history", Capability::SessionHistory),
+        ("conversation.visualize", Capability::ConversationVisualize),
+        ("turn.suggested_reply", Capability::TurnSuggestedReply),
     ];
-    assert_eq!(design(codex()), other);
-    assert_eq!(design(&AntigravityProvider), other);
+    for (id, c) in rows {
+        assert_eq!(Capability::parse(id), Some(c));
+        for p in all() {
+            let support = p.support(c);
+            let expected = if p.tool() == Tool::Claude {
+                Kind::Native
+            } else {
+                Kind::Gap
+            };
+            assert_eq!(support.kind(), expected, "{} {id}", p.tool().name());
+            if expected == Kind::Gap {
+                assert!(support.line().contains("#476"), "{} {id}", p.tool().name());
+            }
+        }
+    }
 }
 
 #[test]

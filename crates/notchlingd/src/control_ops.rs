@@ -279,10 +279,11 @@ impl ActingOps {
     fn stop_session(&self, args: &Value) -> Result<Value, ApiError> {
         let id = text_arg(args, "id")?;
         match crate::every_session::tool_of(id) {
-            "codex" => self.codex()?.stop_session(args),
-            "antigravity" => self.agy()?.stop_session(args),
-            "notchling" => self.hosts()?.stop(id),
-            _ => {
+            None => Err(crate::every_session::unknown_tool()),
+            Some("codex") => self.codex()?.stop_session(args),
+            Some("antigravity") => self.agy()?.stop_session(args),
+            Some("notchling") => self.hosts()?.stop(id),
+            Some(_) => {
                 let plan = plan_stop(&self.agent(args)?, &self.roots).map_err(refused)?;
                 self.run(&plan)?;
                 Ok(json!({"stopped": true}))
@@ -293,10 +294,11 @@ impl ActingOps {
     fn remove_session(&self, args: &Value) -> Result<Value, ApiError> {
         let id = text_arg(args, "id")?;
         match crate::every_session::tool_of(id) {
-            "codex" => self.codex()?.remove_session(args),
-            "antigravity" => self.agy()?.remove_session(args, self.launcher.as_ref()),
-            "notchling" => self.remove_agent_session(id),
-            _ => {
+            None => Err(crate::every_session::unknown_tool()),
+            Some("codex") => self.codex()?.remove_session(args),
+            Some("antigravity") => self.agy()?.remove_session(args, self.launcher.as_ref()),
+            Some("notchling") => self.remove_agent_session(id),
+            Some(_) => {
                 let agent = self.agent(args)?;
                 let plan = plan_remove(&agent, &self.roots).map_err(refused)?;
                 self.run(&plan)?;

@@ -188,6 +188,10 @@ pub(crate) fn first_call_wait(op: &str) -> Duration {
     }
 }
 
+pub(crate) fn free_reply(reply: &Value) -> bool {
+    reply.get("free").and_then(Value::as_bool) == Some(true)
+}
+
 pub(crate) fn through_card(
     op: &str,
     body: Value,
@@ -210,7 +214,7 @@ pub(crate) fn through_card(
         Ok(reply) => reply,
         Err(failure) => return failure.report(json),
     };
-    if first.get("free").and_then(Value::as_bool) == Some(true) {
+    if free_reply(&first) {
         if json {
             println!("{}", contract::pretty(&first));
         } else {

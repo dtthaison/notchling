@@ -89,6 +89,17 @@ fn id_of(sent: &Value) -> String {
 }
 
 #[test]
+fn a_send_to_a_row_of_no_known_tool_is_refused() {
+    let r = rig();
+    let err = call(&r, ops::SESSION_SEND, json!({"id": "zz:1", "text": "hi"})).unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    assert_eq!(
+        err.data.as_ref().and_then(|d| d["reason"].as_str()),
+        Some("unknown_tool")
+    );
+}
+
+#[test]
 fn send_saves_and_answers_at_once() {
     let r = rig();
     let started = Instant::now();

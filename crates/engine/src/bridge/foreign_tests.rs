@@ -94,6 +94,24 @@ fn session_mapping() {
     assert_eq!(claude.to_wire().tool, "claude");
 }
 
+#[test]
+fn the_phone_can_message_codex_and_antigravity_rows() {
+    for id in ["codex:abc", "agy:9"] {
+        let mapped = session(&row(id, SINCE), false, None).expect(id);
+        assert_eq!(mapped.control, Control::Job(id.into()));
+        assert_eq!(
+            mapped.to_wire().control,
+            notchling_protocol::generated::SessionControl::Job,
+            "{id}"
+        );
+    }
+    let agent = session(&row("notchling:abc", SINCE), false, None).expect("notchling");
+    assert_eq!(
+        agent.to_wire().control,
+        notchling_protocol::generated::SessionControl::ViewOnly
+    );
+}
+
 fn options(list: &[(&str, &str)]) -> Vec<PermissionOption> {
     list.iter()
         .map(|(id, kind)| PermissionOption {

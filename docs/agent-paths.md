@@ -125,18 +125,18 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot templates [--json] [--socket <path>]` | `bots.templates` (agent) | none | 0 1 2 3 4 |
 | `notchling bot stop --project <project> [--json] | notchling bot stop <bot> [--org <organization>] [--json] | notchling bot stop all [--json] [--socket <path>]` | `bots.stop` (agent, acts), `bots.personal.stop` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron>] [--purpose <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `bots.propose` (agent, acts), `bots.install` (app, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling bot trigger add <bot> --project <project> --recipe <name> [--cron <expr>] [--tz <zone>] [--at <ms>] [--event <name>] [--share <n>] [--json] | notchling bot trigger remove <id> [--json] [--socket <path>]` | `bots.trigger.add` (app, acts), `bots.trigger.update` (app, acts), `bots.trigger.remove` (app, acts) | none | 0 1 2 3 4 |
-| `notchling bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--json] [--socket <path>]` | `bots.level.set` (app, acts) | none | 0 1 2 3 4 |
+| `notchling bot trigger add <bot> --project <project> --recipe <name> [--cron <expr>] [--tz <zone>] [--at <ms>] [--event <name>] [--share <n>] | notchling bot trigger on|off|remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `bots.trigger.add` (agent, acts), `bots.trigger.update` (agent, acts), `bots.trigger.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `bots.level.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot publishes [--item <id>] [--project <p>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `bots.publishes` (agent) | none | 0 1 2 3 4 |
 | `notchling bot pr ready <number> [--project <p>] [--json] [--socket <path>]` | `bots.pr.ready` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot verify <issue> [--project <p>] [--json] [--socket <path>]` | `bots.verify` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot verify settings [--project <p>] [--post auto|ask|off] [--reproduce-on mac|<machine>] [--auto-queue on|off] [--cap <kind>=<n>]... [--trusted <login,login>] [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.verify.settings.get` (agent), `bots.verify.settings.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling bot probe publish --issue <n> [--project <p>] [--live] [--json] [--socket <path>]` | `bots.publish.probe` (app, acts) | none | 0 1 2 3 4 |
+| `notchling bot probe publish --issue <n> [--project <p>] [--live] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `bots.publish.probe` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot checks <item> [--json] [--socket <path>]` | `bots.checks` (agent) | none | 0 1 2 3 4 |
 | `notchling bot marks [--json] [--socket <path>]` | `bots.marks` (agent) | none | 0 1 2 3 4 |
 | `notchling bot mark <node> <kind> on|off [--at-once <n>] [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.mark.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot where [--item <id>] [--json] [--socket <path>]` | `bots.placement` (agent) | none | 0 1 2 3 4 |
-| `notchling bot probe checks --node <name> [--json] [--socket <path>]` | `bots.checks.probe` (app, acts) | none | 0 1 2 3 4 |
+| `notchling bot probe checks --node <name> [--json] [--socket <path>]` | `bots.checks.probe` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling bot grant <bot> --project <p> [--publish <actions>] [--no-checks] [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.grant.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot shortcut --project <p> on|off [--wait] [--dry-run] [--json] [--socket <path>]` | `projects.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling work proof <id> [--json] [--socket <path>]` | `work.proof` (agent) | none | 0 1 2 3 4 |
@@ -285,6 +285,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling checks setup [<path>] [--retries <1-5>] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.setup.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks offers [<path>] [--json] [--socket <path>]` | `checks.offers.list` (agent) | none | 0 1 2 3 4 |
 | `notchling checks gate request-off [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.gate.request_off` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling checks gate set [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.gate.request_set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling checks gate request-pause|request-resume [<path>] [--session <id>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.gate.request_pause` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling file edit-request <path> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `file.edit_request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 
 ## Planned
