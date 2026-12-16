@@ -3,10 +3,12 @@ mod events;
 mod lanes_side;
 pub mod profile;
 pub mod signin;
+mod swap;
 mod tokens;
 
 pub use events::SwitchWhy;
 pub use lanes_side::MoveAllAccounts;
+pub use swap::{lane_heir, LaneMove, LaneSwap, Switched};
 pub use tokens::Renewal;
 
 use crate::accounts::http::{HttpClient, HttpRequest, PROFILE_URL};
@@ -230,26 +232,7 @@ impl ClaudeAccounts {
         let mut state = self.lock();
         let mut list = self.saved_list();
         self.capture(&mut state, &mut list)?;
-        if state.active.as_deref() != Some(id) {
-            if let Some(lane) = self.env.lanes.lane_for_account(id) {
-                return Err(err(format!(
-                    "{} is in use in the {} lane. Switch or close that lane first.",
-                    lane.email, lane.name
-                )));
-            }
-            self.live_is_saved(&state)?;
-            self.activate(id)?;
-            state.active = Some(id.to_string());
-            self.note_active(&mut state, why);
-        }
-        if let Some(entry) = list.iter_mut().find(|a| a.id == id) {
-            entry.needs_login = false;
-        }
-        self.save_list(&list)?;
-        Ok(Snapshot {
-            accounts: list,
-            active: state.active.clone(),
-        })
+        self.switch_captured(&mut state, list, id, why)
     }
 
     pub fn add(&self, oauth: &Login) -> Result<ClaudeAccount, AccountError> {
@@ -500,3 +483,5 @@ mod tests_preserve;
 mod tests_safe;
 #[cfg(test)]
 mod tests_support;
+#[cfg(test)]
+mod tests_swap;

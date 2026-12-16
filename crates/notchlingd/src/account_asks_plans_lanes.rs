@@ -1,6 +1,24 @@
 use super::*;
+use notchling_engine::accounts::claude::{lane_heir, ClaudeAccount};
 
 impl AccountAsks {
+    pub(super) fn lane_heir_of(&self, seen: &Seen, leaving: &Acct, mine: &str) -> Option<Acct> {
+        let ours: Vec<ClaudeAccount> = seen
+            .snap
+            .accounts
+            .iter()
+            .filter(|a| self.owner(Kind::Claude, &a.id).as_deref() == Some(mine))
+            .cloned()
+            .collect();
+        let raw = lane_heir(
+            &ours,
+            seen.snap.active.as_deref(),
+            &seen.lanes,
+            &leaving.raw,
+        )?;
+        self.claude_by_raw(seen, &raw)
+    }
+
     pub(super) fn plan_move_all(
         &self,
         seen: &Seen,
@@ -283,7 +301,7 @@ impl AccountAsks {
         })
     }
 
-    pub(super) fn plan_lane_restart_service(
+    pub(super) fn plan_lane_service(
         &self,
         seen: &Seen,
         id: &str,

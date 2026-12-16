@@ -57,6 +57,7 @@ Then the same line with `--reason "<what and why>" --key <key> --no-wait --json`
 - On exit 124 ask again only if you still need it, with a new `--key`.
 - If you were denied with a note, change what it says and ask again with `--retry-of <id>`.
 - `accounts refresh <account>` reads the limits of an Antigravity account that is not in use, by running agy as that account in a private folder. It is refused for the account in use, for one an agy started under, and more than once a minute. It never changes the account in use. When the read ends, `request.result.trace` (or `request.error.trace` for a failure) says the agy version, the time it took, the error code, whether the refresh token changed and whether a change was saved, never a token.
+- `accounts switch` to an account that a lane uses swaps the two on the same card: the lane takes the account the main login leaves, or another free signed-in account, and the card and `--json` (`laneMove`) name the lane. With no account free for the lane it is refused with `in_lane`.
 - `accounts add` opens the login for the user to finish in the tool's own window. You never type or read the login.
 
 ## When it is refused

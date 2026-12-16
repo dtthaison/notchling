@@ -127,3 +127,73 @@ fn removing_an_account_records_account_login() {
     assert_eq!(text(&logins[0], "action").as_deref(), Some("removed"));
     assert_eq!(text(&logins[0], "account").as_deref(), Some(ID2));
 }
+
+#[test]
+fn switching_to_a_lanes_account_swaps_it_and_records_both_changes() {
+    let chain = Arc::new(MemoryKeychain::new());
+    let http = Arc::new(ScriptedHttp::new());
+    let w = world("log-op-swap", true, chain.clone(), http.clone());
+    signed_in_as_one(&w, &chain, &http);
+    std::fs::create_dir_all(w.d.0.join("home/.claude")).unwrap();
+    std::fs::create_dir_all(w.d.0.join("data/daemon")).unwrap();
+    std::fs::write(
+        w.d.0.join("data/daemon/accounts.json"),
+        format!(r#"[{{"id":"{ID2}","email":"two@example.com","plan":"Pro"}}]"#),
+    )
+    .unwrap();
+    let made = w
+        .ops
+        .call(&app(), ops::LANES_CREATE, &json!({"account": ID2}))
+        .unwrap();
+    let name = made["lane"]["name"].as_str().unwrap().to_string();
+
+    let reply = w
+        .ops
+        .call(&app(), ops::ACCOUNTS_SWITCH, &json!({"id": ID2}))
+        .unwrap();
+
+    assert_eq!(reply["active"], ID2);
+    assert_eq!(
+        reply["laneMoved"],
+        json!({"lane": name, "from": ID2, "to": ID1})
+    );
+    assert_eq!(reply["lanes"][0]["accountID"], ID1);
+    assert_eq!(to(&w).last().map(String::as_str), Some(ID2));
+    let lane_events: Vec<_> = of(&w.sink, "lane.changed")
+        .iter()
+        .filter_map(|e| text(e, "action"))
+        .collect();
+    assert_eq!(lane_events, ["created", "switched"]);
+}
+
+#[test]
+fn a_plain_switch_never_swaps_a_lane_that_the_account_entered_after_the_card() {
+    let chain = Arc::new(MemoryKeychain::new());
+    let http = Arc::new(ScriptedHttp::new());
+    let w = world("log-op-plain", true, chain.clone(), http.clone());
+    signed_in_as_one(&w, &chain, &http);
+    std::fs::create_dir_all(w.d.0.join("home/.claude")).unwrap();
+    std::fs::create_dir_all(w.d.0.join("data/daemon")).unwrap();
+    std::fs::write(
+        w.d.0.join("data/daemon/accounts.json"),
+        format!(r#"[{{"id":"{ID2}","email":"two@example.com","plan":"Pro"}}]"#),
+    )
+    .unwrap();
+    w.ops
+        .call(&app(), ops::LANES_CREATE, &json!({"account": ID2}))
+        .unwrap();
+
+    let e = w
+        .ops
+        .call(
+            &app(),
+            ops::ACCOUNTS_SWITCH,
+            &json!({"id": ID2, "plain": true}),
+        )
+        .unwrap_err();
+
+    assert!(e.message.contains("lane"), "{}", e.message);
+    let lanes = w.ops.call(&app(), ops::LANES_LIST, &json!({})).unwrap();
+    assert_eq!(lanes["lanes"][0]["accountID"], ID2);
+    assert_eq!(to(&w), [ID1]);
+}

@@ -14,7 +14,7 @@ fn table(r: &Rig) -> Vec<(&'static str, Value, &'static str, Value)> {
             "switch",
             json!({"account": r.acct(A2)}),
             ops::ACCOUNTS_SWITCH,
-            json!({"id": A2}),
+            json!({"id": A2, "plain": true}),
         ),
         (
             "switch",
@@ -503,7 +503,6 @@ fn each_no_op_and_precondition_refuses_with_its_reason() {
     let r = rig("noop");
     let cases: Vec<(&str, Value, &str)> = vec![
         ("switch", json!({"account": r.acct(A1)}), "already_set"),
-        ("switch", json!({"account": r.acct(A3)}), "in_lane"),
         ("switch", json!({"account": r.codex(C1)}), "already_set"),
         ("remove", json!({"account": r.acct(A1)}), "in_use"),
         ("remove", json!({"account": r.acct(A3)}), "in_lane"),
