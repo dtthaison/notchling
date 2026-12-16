@@ -539,6 +539,30 @@ impl ChecksOps {
         Ok(reply)
     }
 
+    pub(crate) fn gate_set_if(
+        &self,
+        project: &str,
+        expected: &ProjectGate,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
+        let settings = self.gate.settings()?;
+        let gate = edited(expected.clone(), args)?;
+        if !settings
+            .restore_if(project, expected, gate.clone())
+            .map_err(ApiError::internal)?
+        {
+            return Err(ApiError::bad_request(
+                "Gate on Stop changed while this was asked. Read it again and retry.",
+            )
+            .with_reason("stale"));
+        }
+        let mut reply = json!({"project": self.with_stats(gate_row(project, &gate))});
+        if let Some(slot) = self.slot() {
+            reply["slot"] = json!(slot);
+        }
+        Ok(reply)
+    }
+
     pub(crate) fn gate_paused(&self, session: &str) -> bool {
         self.book().chain(session).is_some_and(|c| c.paused)
     }

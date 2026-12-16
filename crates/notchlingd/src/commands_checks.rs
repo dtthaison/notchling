@@ -237,7 +237,7 @@ pub const ROWS: &[Row] = &[
     waits(row(
         "checks gate set",
         "notchling checks gate set [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
-        "change Gate on Stop's settings for a project as an agent: a change that only holds the agent harder (more retries, block on timeout, feedback on, warm start on) applies at once; any looser change asks the user on one card listing every change old to new; turning the gate on is checks setup, off is checks gate request-off",
+        "change Gate on Stop's settings for a project as an agent: a change to your own project's gate that only holds the agent harder (more retries, block on timeout) applies at once; anything else asks the user on one card listing every change old to new; a gate that is off is set through checks setup, and turned off with checks gate request-off",
         &[acts("checks.gate.request_set")],
         "request",
         true,
@@ -247,7 +247,7 @@ pub const ROWS: &[Row] = &[
     waits(row(
         "checks gate request-pause",
         "notchling checks gate request-pause|request-resume [<path>] [--session <id>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
-        "as an agent, ask the user on a card to pause Gate on Stop for a session (yours unless --session names another) until it is resumed or Notchling restarts; resuming is free and needs no card",
+        "as an agent, ask the user on a card to pause Gate on Stop for your own session in your own project until it is resumed or Notchling restarts; resuming your paused session is free and needs no card",
         &[acts("checks.gate.request_pause")],
         "request",
         true,

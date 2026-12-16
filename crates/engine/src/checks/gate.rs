@@ -75,7 +75,7 @@ pub struct GateChange {
     pub tool: Option<TurnTool>,
     pub from: String,
     pub to: String,
-    pub looser: bool,
+    pub stricter: bool,
 }
 
 fn on_off(on: bool) -> String {
@@ -98,7 +98,7 @@ pub fn changes(before: &ProjectGate, after: &ProjectGate) -> Vec<GateChange> {
             tool: None,
             from: before.retries().to_string(),
             to: after.retries().to_string(),
-            looser: after.retries() < before.retries(),
+            stricter: after.retries() > before.retries(),
         });
     }
     if before.on_timeout != after.on_timeout {
@@ -107,7 +107,7 @@ pub fn changes(before: &ProjectGate, after: &ProjectGate) -> Vec<GateChange> {
             tool: None,
             from: timeout_word(before.on_timeout),
             to: timeout_word(after.on_timeout),
-            looser: after.on_timeout == OnTimeout::Pass,
+            stricter: after.on_timeout == OnTimeout::Block,
         });
     }
     for tool in TurnTool::ALL {
@@ -119,7 +119,7 @@ pub fn changes(before: &ProjectGate, after: &ProjectGate) -> Vec<GateChange> {
                 tool: Some(tool),
                 from: on_off(was),
                 to: on_off(now),
-                looser: !now,
+                stricter: false,
             });
         }
     }
@@ -129,7 +129,7 @@ pub fn changes(before: &ProjectGate, after: &ProjectGate) -> Vec<GateChange> {
             tool: None,
             from: on_off(before.warm),
             to: on_off(after.warm),
-            looser: !after.warm,
+            stricter: false,
         });
     }
     out
@@ -308,7 +308,11 @@ impl GateBook {
     }
 
     pub fn pause(&mut self, session: &str, paused: bool) {
-        self.entry(session).paused = paused;
+        if paused {
+            self.entry(session).paused = true;
+        } else if let Some(chain) = self.chains.get_mut(session) {
+            chain.paused = false;
+        }
     }
 
     pub fn begin(&mut self, session: &str, stop_hook_active: bool, max: u32) -> Option<PassReason> {

@@ -398,12 +398,16 @@ fn holding_the_agent_longer_is_stricter_and_letting_it_go_is_looser() {
     let up = changes(&before, &stricter);
     let fields: Vec<&str> = up.iter().map(|c| c.field).collect();
     assert_eq!(fields, ["maxRetries", "onTimeout", "feedback", "warmStart"]);
-    assert!(up.iter().all(|c| !c.looser), "{up:?}");
+    assert_eq!(
+        up.iter().map(|c| c.stricter).collect::<Vec<_>>(),
+        [true, true, false, false],
+        "feedback and warm start never hold the agent harder"
+    );
     assert_eq!(up[2].tool, Some(TurnTool::Antigravity));
     assert_eq!((up[0].from.as_str(), up[0].to.as_str()), ("3", "5"));
     let down = changes(&stricter, &before);
     assert_eq!(down.len(), 4);
-    assert!(down.iter().all(|c| c.looser), "{down:?}");
+    assert!(down.iter().all(|c| !c.stricter), "{down:?}");
     assert_eq!(
         (down[1].from.as_str(), down[1].to.as_str()),
         ("block", "pass")
@@ -417,8 +421,19 @@ fn holding_the_agent_longer_is_stricter_and_letting_it_go_is_looser() {
     assert_eq!(
         mixed
             .iter()
-            .map(|c| (c.field, c.looser))
+            .map(|c| (c.field, c.stricter))
             .collect::<Vec<_>>(),
-        [("maxRetries", true), ("warmStart", false)]
+        [("maxRetries", false), ("warmStart", false)]
     );
+}
+
+#[test]
+fn resuming_an_unknown_session_makes_no_chain() {
+    let mut book = GateBook::default();
+    book.pause("nobody", false);
+    assert!(book.chain("nobody").is_none());
+    book.pause("s1", true);
+    assert!(book.chain("s1").is_some_and(|c| c.paused));
+    book.pause("s1", false);
+    assert!(book.chain("s1").is_some_and(|c| !c.paused));
 }

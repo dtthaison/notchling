@@ -536,10 +536,32 @@ impl Rig {
     }
 
     fn pause_gate(&self, mut args: Value) -> Result<Value, ApiError> {
-        args["path"] = json!(self.path());
         args["reason"] = json!("flaky test");
         self.asks
             .call(&agent_caller(), ops::CHECKS_GATE_REQUEST_PAUSE, &args)
+    }
+
+    fn me(&self) -> notchling_local_api::Bound {
+        self.as_root(&self.path())
+    }
+
+    fn as_root(&self, root: &str) -> notchling_local_api::Bound {
+        notchling_local_api::bind_identity(Some(notchling_local_api::AgentIdentity {
+            root: Some(root.to_string()),
+            ..crate::consent_testkit::verified("s-test")
+        }))
+    }
+
+    fn chain_of(&self, session: &str) -> Option<Value> {
+        let status = self
+            .checks
+            .call(
+                &agent_caller(),
+                ops::CHECKS_GATE_STATUS,
+                &json!({"session": session}),
+            )
+            .expect("status");
+        status.get("chain").cloned()
     }
 }
 
@@ -558,28 +580,106 @@ fn gate_set_and_pause_are_agent_acts_and_only_a_card_claims_pause() {
 #[test]
 fn a_stricter_gate_change_from_an_agent_applies_with_no_card() {
     use notchling_engine::checks::gate::OnTimeout;
-    use notchling_engine::checks::turn_end::TurnTool;
     let r = rig("gate-set-strict");
     r.gate_on_at_two();
+    let _me = r.me();
     let reply = r
-        .set_gate(json!({"maxRetries": 4, "onTimeout": "block", "feedback": {"codex": true}, "warmStart": true}))
+        .set_gate(json!({"maxRetries": 4, "onTimeout": "block"}))
         .expect("stricter");
     assert_eq!(reply["free"], true, "{reply}");
     assert_eq!(reply["state"], "applied");
-    assert_eq!(reply["changes"].as_array().map(Vec::len), Some(4));
+    assert_eq!(reply["changes"].as_array().map(Vec::len), Some(2));
     let gate = r.gate();
     assert!(gate.on);
     assert_eq!(gate.retries(), 4);
     assert_eq!(gate.on_timeout, OnTimeout::Block);
-    assert!(gate.feedback.contains(&TurnTool::Codex));
-    assert!(gate.warm);
     assert_eq!(r.open_cards("#gate-set"), 0);
+}
+
+#[test]
+fn feedback_on_and_warm_start_on_ask_on_a_card() {
+    use notchling_engine::checks::turn_end::TurnTool;
+    let r = rig("gate-set-neutral");
+    r.gate_on_at_two();
+    let _me = r.me();
+    for args in [
+        json!({"feedback": {"codex": true}}),
+        json!({"warmStart": true}),
+    ] {
+        let reply = r.set_gate(args.clone()).expect("asks");
+        assert_eq!(reply["state"], "waiting", "{args} {reply}");
+    }
+    assert_eq!(r.open_cards("#gate-set"), 2);
+    assert!(!r.gate().feedback.contains(&TurnTool::Codex));
+    assert!(!r.gate().warm);
+}
+
+#[test]
+fn a_stricter_change_to_another_project_asks_on_a_card() {
+    for (i, terminal) in [false, true].into_iter().enumerate() {
+        let r = rig(&format!("gate-set-other-{i}"));
+        r.gate_on_at_two();
+        let elsewhere = r.tmp.path("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let root = if terminal {
+            "Terminal".to_string()
+        } else {
+            elsewhere.display().to_string()
+        };
+        let _them = r.as_root(&root);
+        let reply = r.set_gate(json!({"maxRetries": 3})).expect("asks");
+        assert_eq!(reply["state"], "waiting", "{root} {reply}");
+        let id = reply["request"]["id"].as_str().unwrap().to_string();
+        assert!(r.consent.deny_by_app(&id));
+        assert_eq!(r.gate().retries(), 2);
+    }
+}
+
+#[test]
+fn a_gate_that_is_off_is_set_through_setup() {
+    let r = rig("gate-set-off");
+    let _me = r.me();
+    let err = r.set_gate(json!({"maxRetries": 4})).expect_err("off");
+    assert_eq!(reason(&err), "gate_off");
+    assert!(
+        err.message.contains("checks.setup.request"),
+        "{}",
+        err.message
+    );
+    assert!(!r.gate_on());
+    assert_eq!(r.open_cards("#gate"), 0);
+}
+
+#[test]
+fn the_free_write_refuses_a_gate_that_changed_since_it_was_read() {
+    let r = rig("gate-set-race");
+    r.gate_on_at_two();
+    let read = r.gate();
+    r.checks
+        .call(
+            &app_caller(),
+            ops::CHECKS_GATE_SET,
+            &json!({"path": r.path(), "onTimeout": "block"}),
+        )
+        .expect("user");
+    let err = r
+        .checks
+        .gate_set_if(&r.path(), &read, &json!({"maxRetries": 4}))
+        .expect_err("stale");
+    assert_eq!(reason(&err), "stale");
+    assert_eq!(r.gate().retries(), 2);
+    let now = r.gate();
+    r.checks
+        .gate_set_if(&r.path(), &now, &json!({"maxRetries": 4}))
+        .expect("fresh");
+    assert_eq!(r.gate().retries(), 4);
 }
 
 #[test]
 fn a_looser_gate_change_makes_one_card_and_changes_nothing_until_yes() {
     let r = rig("gate-set-loose");
     r.gate_on_at_two();
+    let _me = r.me();
     let reply = r
         .set_gate(json!({"maxRetries": 1, "warmStart": true}))
         .expect("looser");
@@ -591,8 +691,8 @@ fn a_looser_gate_change_makes_one_card_and_changes_nothing_until_yes() {
     assert_eq!(
         row.change["changes"],
         json!([
-            {"field": "maxRetries", "from": "2", "to": "1", "looser": true},
-            {"field": "warmStart", "from": "off", "to": "on", "looser": false},
+            {"field": "maxRetries", "from": "2", "to": "1", "stricter": false},
+            {"field": "warmStart", "from": "off", "to": "on", "stricter": false},
         ])
     );
     let lines: Vec<&str> = row
@@ -624,17 +724,17 @@ fn a_looser_gate_change_makes_one_card_and_changes_nothing_until_yes() {
 fn no_to_a_looser_gate_change_leaves_the_gate() {
     let r = rig("gate-set-deny");
     r.gate_on_at_two();
-    let reply = r
-        .set_gate(json!({"feedback": {"codex": true}}))
-        .expect("stricter");
+    let _me = r.me();
+    let reply = r.set_gate(json!({"onTimeout": "block"})).expect("stricter");
     assert_eq!(reply["free"], true);
-    let reply = r
-        .set_gate(json!({"feedback": {"codex": false}}))
-        .expect("looser");
+    let reply = r.set_gate(json!({"onTimeout": "pass"})).expect("looser");
     let id = reply["request"]["id"].as_str().unwrap().to_string();
     assert!(r.consent.deny_by_app(&id));
     assert!(r.cite(&id, ops::CHECKS_GATE_SET).is_err());
-    assert_eq!(r.gate().feedback.len(), 1);
+    assert_eq!(
+        r.gate().on_timeout,
+        notchling_engine::checks::gate::OnTimeout::Block
+    );
 }
 
 #[test]
@@ -669,6 +769,7 @@ fn gate_set_refuses_on_off_and_no_change() {
 #[test]
 fn resuming_is_free_and_pausing_makes_a_card() {
     let r = rig("gate-pause");
+    let _me = r.me();
     let reply = r.pause_gate(json!({})).expect("pause");
     assert_eq!(reply["state"], "waiting", "{reply}");
     assert_eq!(r.open_cards("#gate-pause:"), 1);
@@ -694,6 +795,7 @@ fn resuming_is_free_and_pausing_makes_a_card() {
 #[test]
 fn no_to_a_pause_leaves_the_gate_holding() {
     let r = rig("gate-pause-deny");
+    let _me = r.me();
     let reply = r.pause_gate(json!({})).expect("pause");
     let id = reply["request"]["id"].as_str().unwrap().to_string();
     let session = r.consent.get_row(&id).unwrap().change["session"]
@@ -703,6 +805,57 @@ fn no_to_a_pause_leaves_the_gate_holding() {
     assert!(r.consent.deny_by_app(&id));
     assert!(r.cite(&id, ops::CHECKS_GATE_PAUSE).is_err());
     assert!(!r.checks.gate_paused(&session));
+}
+
+#[test]
+fn an_agent_pauses_only_its_own_session_in_its_own_project() {
+    let r = rig("gate-pause-own");
+    let elsewhere = r.tmp.path("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let elsewhere = std::fs::canonicalize(&elsewhere).unwrap();
+    {
+        let _me = r.me();
+        let err = r
+            .pause_gate(json!({"session": "someone-else"}))
+            .expect_err("other session");
+        assert_eq!(reason(&err), "not_own_session");
+        let err = r
+            .pause_gate(json!({"session": "someone-else", "paused": false}))
+            .expect_err("other session");
+        assert_eq!(reason(&err), "not_own_session");
+        let err = r
+            .pause_gate(json!({"path": elsewhere.display().to_string()}))
+            .expect_err("other project");
+        assert_eq!(reason(&err), "not_own_project");
+        let reply = r
+            .pause_gate(json!({"session": "s-test", "path": r.path()}))
+            .expect("own");
+        assert_eq!(reply["state"], "waiting", "{reply}");
+    }
+    let _shell = r.as_root("Terminal");
+    let err = r.pause_gate(json!({})).expect_err("no project");
+    assert_eq!(reason(&err), "not_own_project");
+    assert_eq!(r.open_cards("#gate-pause:"), 1);
+    assert!(r.chain_of("someone-else").is_none());
+}
+
+#[test]
+fn resuming_a_session_that_is_not_paused_makes_no_chain() {
+    let r = rig("gate-resume-unknown");
+    let _me = r.me();
+    let err = r
+        .pause_gate(json!({"paused": false}))
+        .expect_err("not paused");
+    assert_eq!(reason(&err), "not_paused");
+    assert!(r.chain_of("s-test").is_none());
+    r.checks
+        .call(
+            &app_caller(),
+            ops::CHECKS_GATE_PAUSE,
+            &json!({"session": "never-seen", "paused": false}),
+        )
+        .expect("app resume");
+    assert!(r.chain_of("never-seen").is_none());
 }
 
 fn wire_install_off(r: &Rig) {
