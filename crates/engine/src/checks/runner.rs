@@ -242,7 +242,10 @@ fn configured_target(cargo_home: &Path) -> Option<PathBuf> {
     Some(cargo_home.parent()?.join(dir))
 }
 
-const GUARDED_IN_HOME: [&str; 9] = [
+const GUARDED_IN_HOME: [&str; 12] = [
+    ".cargo",
+    ".rustup",
+    ".local",
     ".ssh",
     ".gnupg",
     ".claude",
@@ -255,6 +258,9 @@ const GUARDED_IN_HOME: [&str; 9] = [
 ];
 
 fn guarded_in_home(home: &Path, target: &Path) -> bool {
+    if target.starts_with(home.join("Library/Caches")) && target != home.join("Library/Caches") {
+        return false;
+    }
     GUARDED_IN_HOME.iter().any(|inner| {
         let guarded = home.join(inner);
         guarded.starts_with(target) || target.starts_with(&guarded)
@@ -286,7 +292,7 @@ pub fn cargo_target(
         }
     };
     let target = std::fs::canonicalize(&wanted).ok()?;
-    if target != wanted || target.parent().is_none() {
+    if target != wanted || target.parent().is_none() || !target.is_dir() {
         return None;
     }
     if home.is_some_and(|h| h.starts_with(&target) || guarded_in_home(h, &target)) {

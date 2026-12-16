@@ -285,7 +285,13 @@ fn only_a_bare_cargo_with_home_passed_gets_the_configured_folder() {
 #[test]
 fn a_configured_folder_inside_a_private_home_folder_is_refused() {
     let dir = temp("private");
-    for inner in [".ssh/target", "Library/target", ".claude/target"] {
+    for inner in [
+        ".ssh/target",
+        "Library/target",
+        ".claude/target",
+        ".cargo/bin",
+        ".rustup/x",
+    ] {
         let target = dir.join("home").join(inner);
         std::fs::create_dir_all(&target).unwrap();
         configure(&dir, &target.display().to_string());
@@ -296,4 +302,23 @@ fn a_configured_folder_inside_a_private_home_folder_is_refused() {
             "{inner}"
         );
     }
+}
+
+#[test]
+fn a_configured_folder_in_library_caches_is_granted_but_a_file_is_not() {
+    let dir = temp("caches");
+    let target = dir.join("home/Library/Caches/cargo-target");
+    std::fs::create_dir_all(&target).unwrap();
+    configure(&dir, &target.display().to_string());
+    let s = set("full", &["PATH", "HOME"], &[]);
+    let env = env_of(&dir, &[]);
+    let p = plan(&dir, true);
+    assert_eq!(
+        writable(&s, &["cargo", "test"], &p, &env),
+        vec![target.display().to_string()]
+    );
+    let file = dir.join("home/rc");
+    std::fs::write(&file, "x").unwrap();
+    configure(&dir, &file.display().to_string());
+    assert!(writable(&s, &["cargo", "test"], &p, &env).is_empty());
 }

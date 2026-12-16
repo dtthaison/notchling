@@ -207,6 +207,7 @@ impl ChecksOps {
                         "state": state_of(approved.as_ref(), hash),
                         "budgetSeconds": set.budget_seconds,
                         "network": set.network,
+                        "loopback": set.loopback,
                         "env": set.env_pass,
                         "writes": set.writes,
                         "scripts": set.scripts,
