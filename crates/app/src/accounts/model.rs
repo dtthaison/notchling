@@ -210,8 +210,7 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                 email: a.email.clone(),
                 subtitle,
                 in_use,
-                switch: (!in_use && !a.needs_login && a.lane.is_none())
-                    .then(|| gate(switches, busy)),
+                switch: (!in_use && !a.needs_login).then(|| gate(switches, busy)),
                 menu: vec![MenuItem {
                     title: "Remove…",
                     action: RowAction::Remove,

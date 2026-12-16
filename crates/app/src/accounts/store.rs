@@ -438,7 +438,13 @@ impl Accounts {
 
     pub fn switch_claude(&self, switches: &Switches, id: &str) -> Result<(), String> {
         let v = self.send(switches, &Call::accounts_switch(id))?;
-        self.update(|s| s.claude = parse_claude_list(&v));
+        let lanes = v.get("lanes").map(|_| parse_lanes(&v));
+        self.update(|s| {
+            s.claude = parse_claude_list(&v);
+            if let Some(lanes) = lanes {
+                s.lanes = lanes;
+            }
+        });
         Ok(())
     }
 
