@@ -14,7 +14,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::sync::{Once, OnceLock};
+use std::sync::{Mutex, Once};
 use std::time::Duration;
 
 pub const ROLE: &str = "code";
@@ -134,11 +134,15 @@ pub(super) fn recent_git(runner: &dyn Runner) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct GitGate(OnceLock<bool>);
+pub(super) struct GitGate(Mutex<bool>);
 
 impl GitGate {
     pub(super) fn allows(&self, runner: &dyn Runner) -> bool {
-        *self.0.get_or_init(|| recent_git(runner))
+        let mut known = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !*known {
+            *known = recent_git(runner);
+        }
+        *known
     }
 }
 

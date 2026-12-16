@@ -711,3 +711,26 @@ fn a_git_older_than_2_31_or_one_that_does_not_answer_makes_no_tree() {
         let _ = std::fs::remove_dir_all(&work);
     }
 }
+
+#[test]
+fn only_a_good_git_answer_is_kept_and_a_bad_one_is_asked_again() {
+    let runner = Arc::new(ScriptedRunner::new());
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = asked.clone();
+    runner.on_call(
+        |argv| argv.iter().any(|a| a == "--version"),
+        move |_| {
+            let nth = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            CommandResult::ok(if nth == 0 {
+                "git version 2.30.1\n"
+            } else {
+                "git version 2.39.5\n"
+            })
+        },
+    );
+    let gate = GitGate::default();
+    assert!(!gate.allows(runner.as_ref()));
+    assert!(gate.allows(runner.as_ref()));
+    assert!(gate.allows(runner.as_ref()));
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2);
+}

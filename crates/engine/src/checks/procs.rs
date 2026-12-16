@@ -218,22 +218,94 @@ fn under(places: &[PathBuf], roots: &[PathBuf]) -> bool {
         .any(|place| roots.iter().any(|root| place.starts_with(root)))
 }
 
+pub const SWEEP_PASSES: usize = 10;
+
+#[cfg(target_os = "macos")]
+const CLOCK_MARGIN: u64 = 0;
+#[cfg(not(target_os = "macos"))]
+const CLOCK_MARGIN: u64 = 1;
+
+pub fn started_since(start: (u64, u64), since: (u64, u64)) -> bool {
+    (start.0 + CLOCK_MARGIN, start.1) >= since
+}
+
+pub fn is_orphan(ident: Ident, parent: u32, since: (u64, u64), owner: u32) -> bool {
+    parent == 1 && ident.uid == owner && started_since(ident.start, since)
+}
+
+pub fn marks_ours(in_step_folders: bool, sandbox_denies_network: bool) -> bool {
+    in_step_folders || sandbox_denies_network
+}
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn sandbox_check(
+        pid: libc::pid_t,
+        operation: *const libc::c_char,
+        filter: libc::c_int,
+        ...
+    ) -> libc::c_int;
+}
+
+#[cfg(target_os = "macos")]
+pub fn sandbox_denies_network(pid: u32) -> bool {
+    unsafe { sandbox_check(pid as libc::pid_t, c"network-outbound".as_ptr(), 0) == 1 }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn sandbox_denies_network(_pid: u32) -> bool {
+    false
+}
+
 pub fn sweep_orphans(since: (u64, u64), roots: &[&Path]) -> usize {
+    sweep_with(since, roots, &sandbox_denies_network)
+}
+
+pub fn sweep_with(since: (u64, u64), roots: &[&Path], denied: &dyn Fn(u32) -> bool) -> usize {
     let roots: Vec<PathBuf> = roots
         .iter()
         .map(|root| root.canonicalize().unwrap_or_else(|_| root.to_path_buf()))
         .collect();
-    let mut killed = 0;
-    for pid in all_pids() {
-        let Some((ident, parent)) = ident_of(pid) else {
-            continue;
-        };
-        if parent != 1 || ident.uid != mine() || ident.start < since {
-            continue;
+    let owner = mine();
+    let mut total = 0;
+    for pass in 0..SWEEP_PASSES {
+        if pass > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        if under(&places_of(pid), &roots) && kill_if_same(pid, ident) {
-            killed += 1;
+        let snapshot: BTreeMap<u32, (Ident, u32)> = all_pids()
+            .into_iter()
+            .filter_map(|pid| ident_of(pid).map(|found| (pid, found)))
+            .collect();
+        let mut children: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for (pid, (_, parent)) in &snapshot {
+            children.entry(*parent).or_default().push(*pid);
+        }
+        let mut done = BTreeSet::new();
+        let mut killed = 0;
+        for (pid, (ident, parent)) in &snapshot {
+            if !is_orphan(*ident, *parent, since, owner) {
+                continue;
+            }
+            if !marks_ours(under(&places_of(*pid), &roots), denied(*pid)) {
+                continue;
+            }
+            let mut queue = vec![*pid];
+            while let Some(next) = queue.pop() {
+                if !done.insert(next) {
+                    continue;
+                }
+                if let Some((found, _)) = snapshot.get(&next) {
+                    if kill_if_same(next, *found) {
+                        killed += 1;
+                    }
+                }
+                queue.extend(children.get(&next).into_iter().flatten().copied());
+            }
+        }
+        total += killed;
+        if killed == 0 {
+            break;
         }
     }
-    killed
+    total
 }

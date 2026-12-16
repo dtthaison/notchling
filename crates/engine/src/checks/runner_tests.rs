@@ -726,6 +726,98 @@ fn a_double_forked_session_leader_in_the_step_folders_is_swept_and_one_elsewhere
 
 #[cfg(unix)]
 #[test]
+fn an_orphan_is_ours_only_by_owner_parent_and_start_and_by_either_folder_or_sandbox() {
+    use super::super::procs::{is_orphan, marks_ours, Ident};
+    let since = (1_000_000, 0);
+    let ident = |uid, secs| Ident {
+        start: (secs, 0),
+        uid,
+    };
+    assert!(is_orphan(ident(501, 1_000_005), 1, since, 501));
+    assert!(!is_orphan(ident(501, 1_000_005), 2, since, 501));
+    assert!(!is_orphan(ident(502, 1_000_005), 1, since, 501));
+    assert!(!is_orphan(ident(501, 999_000), 1, since, 501));
+    assert!(marks_ours(true, false));
+    assert!(marks_ours(false, true));
+    assert!(marks_ours(true, true));
+    assert!(!marks_ours(false, false));
+}
+
+#[cfg(target_os = "macos")]
+fn quiet(command: &mut std::process::Command) {
+    use std::process::Stdio;
+    let status = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_orphan_under_a_network_denying_sandbox_is_swept_wherever_it_runs_and_an_unsandboxed_one_is_not(
+) {
+    let dir = temp("sandbox-orphan");
+    let sandboxed = dir.join("sandboxed.pid");
+    let free = dir.join("free.pid");
+    let since = super::super::procs::now();
+    let script = |to: &Path| format!("cd /usr/bin; (/bin/sleep 60 & echo $! > {})", to.display());
+    quiet(std::process::Command::new(SANDBOX_EXEC).args([
+        "-p",
+        "(version 1)(allow default)(deny network*)",
+        "/bin/sh",
+        "-c",
+        &script(&sandboxed),
+    ]));
+    quiet(std::process::Command::new("/bin/sh").args(["-c", &script(&free)]));
+    let denied = pid_in(&sandboxed);
+    let spared = pid_in(&free);
+    super::super::procs::sweep_orphans(since, &[Path::new("/nl-nowhere")]);
+    let swept = wait_gone(denied);
+    let kept = alive(spared);
+    unsafe {
+        libc::kill(denied, libc::SIGKILL);
+        libc::kill(spared, libc::SIGKILL);
+    }
+    assert!(
+        swept,
+        "the sandboxed orphan outside the step folders survived"
+    );
+    assert!(
+        kept,
+        "an unsandboxed process outside the step folders was killed"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_children_of_a_swept_orphan_are_swept_too_wherever_they_run() {
+    let dir = temp("orphan-children");
+    let home = dir.join("tmp");
+    let pidfile = dir.join("child.pid");
+    let since = super::super::procs::now();
+    let perl = format!(
+        "POSIX::setsid(); if (!fork) {{ chdir('/usr/bin'); open(F, '>{}'); print F $$; close F; exec('/bin/sleep', '60'); }} sleep 60",
+        pidfile.display()
+    );
+    let script = format!(
+        "cd {} && (/usr/bin/perl -MPOSIX -e \"{perl}\" &)",
+        home.display()
+    );
+    quiet(std::process::Command::new("/bin/sh").args(["-c", &script]));
+    let child = pid_in(&pidfile);
+    super::super::procs::sweep_orphans(since, &[home.as_path()]);
+    let swept = wait_gone(child);
+    unsafe {
+        libc::kill(child, libc::SIGKILL);
+    }
+    assert!(swept, "the child of a swept orphan survived");
+}
+
+#[cfg(unix)]
+#[test]
 fn step_output_cannot_be_replaced_by_the_child() {
     let dir = temp("output-fd");
     let s = set(
