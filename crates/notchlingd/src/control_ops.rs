@@ -8,15 +8,15 @@ use notchling_engine::control::session::home_of;
 use notchling_engine::control::slash::{route, Route};
 use notchling_engine::control::{
     claude_json_for, execute, plan_move, plan_move_with, plan_new_session, plan_remove,
-    plan_resume_on, plan_stop, plan_trust_folder, ControlError, Kept, NewSession, Outcome, Plan,
-    PlanError, Step, LOGIN_TOKEN_VAR,
+    plan_resume_on, plan_stop, plan_trust_folder, restart_service, ControlError, Kept, NewSession,
+    Outcome, Plan, PlanError, Step, LOGIN_TOKEN_VAR,
 };
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::limits::renew::renew_command;
 use notchling_engine::outbox::Via;
 use notchling_engine::reply::plan as keys_plan;
 use notchling_engine::sessions::history::{self, Item};
-use notchling_engine::sessions::lanes::lane_at_path;
+use notchling_engine::sessions::lanes::{lane_at_path, read_lanes};
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::notchling_agent::remove::{self as agent_remove, Refusal};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode};
@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 
 pub const TRUST_WINDOW: Duration = Duration::from_secs(10 * 60);
 pub const SIGNED_OUT: &str = "worker_claude_signed_out";
+pub const DAEMON_AUTH: &str = "daemon_auth";
 const SIGNED_OUT_TEXT: &str =
     "Claude Code isn't signed in on this machine. Sign in there, then dispatch again.";
 const STATUS_WAIT: Duration = Duration::from_secs(15);
@@ -71,6 +72,22 @@ fn failed(e: ControlError) -> ApiError {
     match e {
         ControlError::Kept(kept) => kept_refusal(&kept),
         other => ApiError::new(ErrorCode::Failed, other.to_string()),
+    }
+}
+
+fn auth_lost(
+    roots: &notchling_engine::sessions::Roots,
+    dir: Option<&str>,
+    e: ControlError,
+) -> ApiError {
+    match (&e, dir.and_then(|d| lane_at_path(roots, d))) {
+        (ControlError::DaemonAuth(_), Some(lane)) => ApiError::new(
+            ErrorCode::Failed,
+            notchling_locale::chat::lane_service_lost(),
+        )
+        .with_reason(DAEMON_AUTH)
+        .with_field("lane", json!(lane.name)),
+        _ => failed(e),
     }
 }
 
@@ -177,7 +194,13 @@ impl ActingOps {
                         refusals.insert(real, Instant::now());
                     }
                 }
-                Err(failed(e))
+                Err(auth_lost(
+                    &self.roots,
+                    elsewhere
+                        .as_ref()
+                        .map_or(agent.config_dir.as_deref(), Option::as_deref),
+                    e,
+                ))
             }
         }
     }
@@ -219,8 +242,38 @@ impl ActingOps {
                 Ok(json!({"jobId": self.run(&plan)?}))
             }
             ops::SESSION_COMMAND => self.command(args),
+            ops::LANES_RESTART_SERVICE => self.restart_lane_service(args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
+    }
+
+    fn restart_lane_service(&self, args: &Value) -> Result<Value, ApiError> {
+        let name = text_arg(args, "name")?;
+        let lane = read_lanes(&self.roots.lanes_file)
+            .into_iter()
+            .find(|lane| lane.name == name)
+            .ok_or_else(|| bad("No lane has that name.").with_reason("no_lane"))?;
+        let no_folder = || bad("That lane has no folder.").with_reason("no_lane");
+        let raw = Path::new(&lane.path);
+        if !raw.is_absolute() {
+            return Err(no_folder());
+        }
+        let dir = std::fs::canonicalize(raw).map_err(|_| no_folder())?;
+        if !dir.is_dir() {
+            return Err(no_folder());
+        }
+        let is_dir = |path: &Path| std::fs::canonicalize(path).is_ok_and(|c| c == dir);
+        if is_dir(&self.roots.main_dir) || self.roots.main_dir == dir {
+            return Err(no_folder());
+        }
+        let shared = read_lanes(&self.roots.lanes_file)
+            .iter()
+            .any(|other| other.name != lane.name && is_dir(Path::new(&other.path)));
+        if shared {
+            return Err(bad("Another lane uses that folder.").with_reason("lane_folder_shared"));
+        }
+        restart_service(&dir, self.launcher.as_ref(), self.supervisors.as_ref()).map_err(failed)?;
+        Ok(json!({"restarted": true, "lane": lane.name}))
     }
 
     fn stop_session(&self, args: &Value) -> Result<Value, ApiError> {
@@ -383,7 +436,7 @@ impl ActingOps {
                         .with_reason(SIGNED_OUT)
                         .with_field("wire", json!(SIGNED_OUT)));
                 }
-                Err(failed(e))
+                Err(auth_lost(&self.roots, dir.as_deref(), e))
             }
         }
     }

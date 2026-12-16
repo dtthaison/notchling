@@ -413,6 +413,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::LANES_CREATE,
     ops::LANES_REMOVE,
     ops::LANES_SWITCH,
+    ops::LANES_RESTART_SERVICE,
     ops::PROVIDERS_SWITCH,
     ops::PROVIDERS_ADD_BEGIN,
     ops::PROVIDERS_ADD_CANCEL,

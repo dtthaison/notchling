@@ -116,6 +116,7 @@ pub mod ops {
     pub const LANES_CREATE: &str = "lanes.create";
     pub const LANES_REMOVE: &str = "lanes.remove";
     pub const LANES_SWITCH: &str = "lanes.switch";
+    pub const LANES_RESTART_SERVICE: &str = "lanes.restart_service";
 
     pub const PROVIDERS_LIST: &str = "providers.list";
     pub const PROVIDERS_SWITCH: &str = "providers.switch";

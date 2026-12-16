@@ -28,6 +28,7 @@ the check still reaches nothing.
 | `lanes.create` | app | `{account}` | `{lane}` |
 | `lanes.remove` | app | `{name}` | `{removed: bool}` |
 | `lanes.switch` | app | `{name, account}` | `{lane}` |
+| `lanes.restart_service` | app | `{name}` | `{restarted: true, lane}` |
 
 Every op that reads the Keychain or the network (`accounts.list {sync}`, switch, remove, Move
 All, the lane ops) runs on its own thread ([`crate::accounts_late`]): one that takes more than
@@ -1747,6 +1748,7 @@ Actions and their `args` (an unknown key is `usage`; ids are `acct-` or `lane-` 
 | `lane_create` | `{account}` | `lanes.create` |
 | `lane_remove` | `{lane}` | `lanes.remove` |
 | `lane_switch` | `{lane, account}` | `lanes.switch` |
+| `lane_restart_service` | `{lane}` | `lanes.restart_service` |
 
 Claude Desktop ids never match: they are refused with `no_account`.
 
@@ -1780,7 +1782,7 @@ Slow endings. An `add` and a slow op leave the row `applying` until the daemon s
 
 The sign-in URL exists only in the reply to the app; it is never stored in a follow entry, a row, an event, the Inbox or a log. A new account joins the caller's organization: when it is listed with no organization and the caller's organization is not Personal, the daemon places it with `Organizations::set_organization` before the result is written. An account that was already listed in another organization is never moved; the result's `account` is then null.
 
-The `notchling` words (`accounts_cli.rs`): `notchling accounts switch <account>`, `add claude|codex|agy`, `remove <account>`, `refresh <account>` (Antigravity, an account not in use), `move-all <account>|main`, `move <session> <lane>|main`, `notchling lanes create <account>`, `lanes remove <lane>`, `lanes switch <lane> <account>`; each takes `--reason`, `--no-wait`, `--timeout`, `--expires-in`, `--key`, `--dry-run` and `--json`. `notchling lanes list` reads `lanes.summary` and `notchling accounts` stays the read of `accounts.summary`. The done line is `Done: <words> (the user said yes).`, then `New account: <id>`, `Moved: <n>, errors: <n>` or `Lane: <id>` when the result has one. A slow `accounts add` exits 6 when `--timeout` runs out, and the agent follows the request with `notchling consent <id>`. The twelve app ops (`accounts.switch`, `accounts.add.begin`, `accounts.remove`, `accounts.move_all`, `lanes.create`, `lanes.remove`, `lanes.switch`, `providers.switch`, `providers.add.begin`, `providers.refresh`, `providers.remove`, `session.move`) stay app tier and are listed as `app_ui` in `docs/agent-paths.md`.
+The `notchling` words (`accounts_cli.rs`): `notchling accounts switch <account>`, `add claude|codex|agy`, `remove <account>`, `refresh <account>` (Antigravity, an account not in use), `move-all <account>|main`, `move <session> <lane>|main`, `notchling lanes create <account>`, `lanes remove <lane>`, `lanes switch <lane> <account>`, `lanes restart-service <lane>`; each takes `--reason`, `--no-wait`, `--timeout`, `--expires-in`, `--key`, `--dry-run` and `--json`. `notchling lanes list` reads `lanes.summary` and `notchling accounts` stays the read of `accounts.summary`. The done line is `Done: <words> (the user said yes).`, then `New account: <id>`, `Moved: <n>, errors: <n>` or `Lane: <id>` when the result has one. A slow `accounts add` exits 6 when `--timeout` runs out, and the agent follows the request with `notchling consent <id>`. The thirteen app ops (`accounts.switch`, `accounts.add.begin`, `accounts.remove`, `accounts.move_all`, `lanes.create`, `lanes.remove`, `lanes.switch`, `lanes.restart_service`, `providers.switch`, `providers.add.begin`, `providers.refresh`, `providers.remove`, `session.move`) stay app tier and are listed as `app_ui` in `docs/agent-paths.md`.
 
 ## `tailscale_ops.rs`
 
@@ -2263,3 +2265,5 @@ Errors are `bad_request` with reason `no_project` or `bad_value` (`project`, `pr
 The train also tells the Inbox, through notices that close with Done: a batch landed (the pull requests and the short sha), a pull request was sent back (with the reason), and the project was held after three failures in a row. The held notice has a Resume button that clears the hold (only the app's answer counts). Each of these is also an event in the log.
 
 
+
+`lanes.restart_service` (app tier, needs Act on Sessions): stops the Claude Code background service of one lane, the one whose `CLAUDE_CONFIG_DIR` is that lane's folder, with `claude daemon stop --any`. If that cannot reach the service (it answers `EAUTH` because its `daemon/control.key` is gone), the daemon ends the supervisor named in the lane's `daemon.status.json`, only when `ps` shows the recorded start time. Claude Code makes a new key at the next start. It ends the lane's running sessions, so the app confirms first and an agent asks with `accounts.request` action `lane_restart_service`. `session.new` and `session.resume` on a lane answer `failed` with reason `daemon_auth`, the field `lane` (the lane's name) and the plain line "This lane's Claude Code background service lost its key. Restart it to start sessions here." when Claude Code answers `EAUTH`; on the main login the raw text stays.

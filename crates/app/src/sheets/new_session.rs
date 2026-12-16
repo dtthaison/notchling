@@ -89,6 +89,9 @@ pub enum Stage {
     Starting,
     Untrusted,
     Trusting,
+    ServiceLost(String),
+    ConfirmRestart(String),
+    Restarting,
     Failed(String),
     Confirm { message: String, button: String },
     Sent(String),
@@ -384,7 +387,12 @@ impl NewSession {
     fn reset(&mut self) {
         if matches!(
             self.stage,
-            Stage::Untrusted | Stage::Failed(_) | Stage::Confirm { .. } | Stage::Sent(_)
+            Stage::Untrusted
+                | Stage::ServiceLost(_)
+                | Stage::ConfirmRestart(_)
+                | Stage::Failed(_)
+                | Stage::Confirm { .. }
+                | Stage::Sent(_)
         ) {
             self.stage = Stage::Choosing;
         }
@@ -398,7 +406,10 @@ impl NewSession {
     }
 
     pub fn busy(&self) -> bool {
-        matches!(self.stage, Stage::Starting | Stage::Trusting)
+        matches!(
+            self.stage,
+            Stage::Starting | Stage::Trusting | Stage::Restarting
+        )
     }
 
     pub fn start_control(&self, acting: Acting) -> Control {
@@ -504,6 +515,42 @@ impl NewSession {
         };
     }
 
+    pub fn service_lost(&mut self, lane: String) {
+        self.stage = Stage::ServiceLost(lane);
+    }
+
+    pub fn restart_pending(&self) -> bool {
+        matches!(self.stage, Stage::ServiceLost(_) | Stage::ConfirmRestart(_))
+    }
+
+    pub fn restart_step(&mut self) -> Option<Request> {
+        match std::mem::replace(&mut self.stage, Stage::Choosing) {
+            Stage::ServiceLost(lane) => {
+                self.stage = Stage::ConfirmRestart(lane);
+                None
+            }
+            Stage::ConfirmRestart(lane) => {
+                let request = Request::restart_lane_service(&lane);
+                self.stage = Stage::Restarting;
+                Some(request)
+            }
+            other => {
+                self.stage = other;
+                None
+            }
+        }
+    }
+
+    pub fn restarted(&mut self, result: Result<(), String>) -> Option<Request> {
+        match result {
+            Ok(()) => self.start(),
+            Err(message) => {
+                self.stage = Stage::Failed(message);
+                None
+            }
+        }
+    }
+
     pub fn trust(&mut self) -> Option<Request> {
         if self.stage != Stage::Untrusted {
             return None;
@@ -544,6 +591,9 @@ impl NewSession {
             Stage::Failed(message) | Stage::Confirm { message, .. } | Stage::Sent(message) => {
                 message.clone()
             }
+            Stage::ServiceLost(_) => t::chat::lane_service_lost().to_owned(),
+            Stage::ConfirmRestart(_) => t::chat::lane_service_restart_note().to_owned(),
+            Stage::Restarting => t::chat::lane_service_restarting().to_owned(),
             Stage::Untrusted if self.agent_selected() => {
                 t::chat::sheet_agent_untrusted().to_owned()
             }
