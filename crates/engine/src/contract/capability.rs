@@ -104,6 +104,9 @@ pub enum Capability {
     SessionNewAgent,
     PhoneReply,
     TurnGate,
+    SessionHistory,
+    ConversationVisualize,
+    TurnSuggestedReply,
 }
 
 impl Capability {
@@ -114,7 +117,7 @@ impl Capability {
         Capability::AccountManage,
     ];
 
-    pub const ALL: [Capability; 57] = [
+    pub const ALL: [Capability; 60] = [
         Capability::SessionList,
         Capability::SessionStatus,
         Capability::SessionNew,
@@ -134,9 +137,11 @@ impl Capability {
         Capability::SessionContinue,
         Capability::SessionMcpAdd,
         Capability::FolderTrust,
+        Capability::SessionHistory,
         Capability::ConversationRead,
         Capability::ConversationFollow,
         Capability::ConversationContext,
+        Capability::ConversationVisualize,
         Capability::SubagentList,
         Capability::SubagentStatus,
         Capability::SubagentGlance,
@@ -154,6 +159,7 @@ impl Capability {
         Capability::PromptPermission,
         Capability::CommandSlash,
         Capability::TurnGate,
+        Capability::TurnSuggestedReply,
         Capability::AccountSwitch,
         Capability::AccountLanes,
         Capability::UsageLimits,
@@ -233,6 +239,9 @@ impl Capability {
             Capability::SessionNewAgent => "session.new.agent",
             Capability::PhoneReply => "phone.reply",
             Capability::TurnGate => "turn.gate",
+            Capability::SessionHistory => "session.history",
+            Capability::ConversationVisualize => "conversation.visualize",
+            Capability::TurnSuggestedReply => "turn.suggested_reply",
         }
     }
 
@@ -295,6 +304,9 @@ impl Capability {
             Capability::SessionNewAgent => "Start from an agent",
             Capability::PhoneReply => "Reply from the phone",
             Capability::TurnGate => "Gate on Stop",
+            Capability::SessionHistory => "Completed sessions",
+            Capability::ConversationVisualize => "Visualize",
+            Capability::TurnSuggestedReply => "Suggested reply",
         }
     }
 
@@ -318,10 +330,12 @@ impl Capability {
             | Capability::SessionFork
             | Capability::SessionContinue
             | Capability::SessionMcpAdd
-            | Capability::FolderTrust => Group::Sessions,
+            | Capability::FolderTrust
+            | Capability::SessionHistory => Group::Sessions,
             Capability::ConversationRead
             | Capability::ConversationFollow
-            | Capability::ConversationContext => Group::Conversation,
+            | Capability::ConversationContext
+            | Capability::ConversationVisualize => Group::Conversation,
             Capability::SubagentList
             | Capability::SubagentStatus
             | Capability::SubagentGlance
@@ -338,7 +352,8 @@ impl Capability {
             | Capability::PromptQuestion
             | Capability::PromptPermission
             | Capability::CommandSlash
-            | Capability::TurnGate => Group::Turns,
+            | Capability::TurnGate
+            | Capability::TurnSuggestedReply => Group::Turns,
             Capability::AccountSwitch
             | Capability::AccountLanes
             | Capability::UsageLimits

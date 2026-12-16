@@ -270,6 +270,124 @@ def _quarantine_parses(path: str, lines: List[str], repo: Path) -> Found:
     return [(0, problem) for problem in quarantine.problems("\n".join(lines) + "\n")]
 
 
+NEUTRAL_TEST_FILES = TEST_ONLY_FILES + ("**/*_tests*.rs", "**/fake*.rs", "**/*_testkit.rs", "**/*_fake.rs",
+                                        "**/benches/**", "**/examples/**")
+PER_FILE_RULES = ("GUARD-TOOL-BRANCH", "GUARD-FORGE")
+TOOL_KEYS = {"claude": "claude", "codex": "codex", "antigravity": "antigravity", "agy": "antigravity",
+             "notchling": "notchling"}
+TOOL_VARIANT = re.compile(r"\b[A-Z]\w*::(Claude|Codex|Antigravity|Agy|Notchling)\w*")
+TOOL_STRING = re.compile(r"\"((?i:claude|codex|antigravity|agy))(?:[-:_ /.][^\"]*)?\"")
+REF_BEFORE = re.compile(r"(?:[=!]=|(?<!\|)\|(?!\|)|\b(?:eq|eq_ignore_ascii_case|contains|starts_with|ends_with"
+                        r"|strip_prefix|strip_suffix)\()\s*&?\s*(?:Some\(\s*)*\Z")
+REF_AFTER = re.compile(r"\A\s*\)*\s*(?:[=!]=|\|(?!\|))")
+CLOSURE_BEFORE = re.compile(r"(?:\A|[(,=]|\bmove)\s*\|[^|]*\|\s*&?\s*\Z")
+LET_BEFORE = re.compile(r"\blet\b[^=;]*\Z")
+MATCHES_OPEN = re.compile(r"\bmatches!\s*\(")
+TOOL_HINT = re.compile(r"Claude|Codex|Antigravity|Agy|Notchling|\"(?i:claude|codex|antigravity|agy)")
+TOOL_BRANCH_TEXT = "branch on a tool name"
+
+
+def _test_mod_lines(path: str, lines: List[str]) -> set:
+    skip: set = set()
+    i = 0
+    while i < len(lines):
+        if lines[i].strip() == "#[cfg(test)]":
+            j = i + 1
+            while j < min(len(lines), i + 4) and (not lines[j].strip() or lines[j].strip().startswith("#[")):
+                j += 1
+            if j < len(lines) and TEST_MOD_OPEN.match(lines[j]):
+                indent = lines[j][: len(lines[j]) - len(lines[j].lstrip())]
+                k = j + 1
+                while k < len(lines):
+                    k += 1
+                    if lines[k - 1].rstrip() == indent + "}":
+                        break
+                skip.update(range(i, k))
+                i = k
+                continue
+        i += 1
+    return skip
+
+
+def _own_tools(path: str) -> set:
+    parts = path.split("/")
+    owned = {TOOL_KEYS[p] for p in parts[:-1] if p in TOOL_KEYS}
+    stem = parts[-1][:-3] if parts[-1].endswith(".rs") else parts[-1]
+    key = stem.split("_")[0]
+    if key in TOOL_KEYS and key != "notchling":
+        owned.add(TOOL_KEYS[key])
+    if path.startswith("crates/agent/"):
+        owned.add("notchling")
+    return owned
+
+
+def _branch_refs(code: str, kept: str) -> List[str]:
+    arrow = code.rfind("=>")
+    opened = MATCHES_OPEN.search(code)
+    refs = [(m.start(), m.end(), m.group(1)) for m in TOOL_VARIANT.finditer(code)]
+    refs += [(m.start(), m.end(), m.group(1)) for m in TOOL_STRING.finditer(kept)]
+    out = []
+    for s, e, name in sorted(refs):
+        before = code[:s]
+        if CLOSURE_BEFORE.search(before) and not (s < arrow or REF_AFTER.match(code[e:])):
+            continue
+        if (s < arrow or (opened is not None and opened.end() <= s) or REF_BEFORE.search(before)
+                or REF_AFTER.match(code[e:]) or LET_BEFORE.search(before)):
+            out.append(TOOL_KEYS[name.lower()])
+    return out
+
+
+def _tool_branch(path: str, lines: List[str], repo: Path) -> Found:
+    if not path.endswith(".rs"):
+        return []
+    own = _own_tools(path)
+    skip = _test_mod_lines(path, lines)
+    out = []
+    for i, l in enumerate(lines):
+        if i in skip or not TOOL_HINT.search(l):
+            continue
+        out += [(i + 1, TOOL_BRANCH_TEXT) for tool in _branch_refs(strip_code(path, l), strip_comments(path, l))
+                if tool not in own]
+    return out
+
+
+FORGE_CALL = re.compile(r"\"(?:[^\"\s]*/)?gh(?:\"|\s)|(?<![\w.-])(?:[\w-]+\.)*github(?:usercontent)?\.com\b"
+                        r"|\bGH_(?:TOKEN|HOST|ENTERPRISE_TOKEN|REPO)\b|\b[Oo]cto(?:crab|cat)\b")
+FORGE_TEXT = "direct GitHub call"
+FORGE_ADAPTER = ("**/forge/github/**", "**/forge/github.rs")
+
+
+def _forge_call(path: str, lines: List[str], repo: Path) -> Found:
+    if not path.endswith(".rs"):
+        return []
+    skip = _test_mod_lines(path, lines)
+    out = []
+    for i, l in enumerate(lines):
+        if i in skip or not ("gh" in l or "GH_" in l or "github" in l or "cto" in l):
+            continue
+        out += [(i + 1, FORGE_TEXT)] * len(FORGE_CALL.findall(strip_comments(path, l)))
+    return out
+
+
+COVERAGE_FILES = ("crates/engine/src/contract/*/support.rs", "crates/engine/src/contract/*/mod.rs")
+COVERAGE_DENY = re.compile(r"^\s*#!\[\s*deny\s*\([^)]*\bclippy::wildcard_enum_match_arm\b")
+COVERAGE_LOOSEN = re.compile(r"\b(?:allow|expect|warn)\s*\([^)]*\bclippy::(?:wildcard_enum_match_arm|restriction)\b")
+PROVIDER_IMPL = re.compile(r"\bimpl\s+Provider\s+for\b")
+NO_SUPPORT = "a provider folder with no support.rs"
+
+
+def _coverage_kept(path: str, lines: List[str], repo: Path) -> Found:
+    code = [strip_code(path, l) for l in lines]
+    if path.endswith("/mod.rs"):
+        if (Path(repo) / path).parent.joinpath("support.rs").is_file() or not any(PROVIDER_IMPL.search(c) for c in code):
+            return []
+        return [(0, NO_SUPPORT)]
+    out = [(i + 1, "loosens clippy::wildcard_enum_match_arm") for i, c in enumerate(code) if COVERAGE_LOOSEN.search(c)]
+    if not any(COVERAGE_DENY.search(c) for c in code):
+        out.insert(0, (0, "no #![deny(clippy::wildcard_enum_match_arm)]"))
+    return out
+
+
 RULES: List[Rule] = [
     Rule("LINT-NO-APPLESCRIPT", "No NSAppleScript or osascript (notifications show Script Editor's name)",
          ("crates/**/*.rs",), _code_matches(r"\bNSAppleScript\b", r"\bosascript\b"),
@@ -340,9 +458,38 @@ RULES: List[Rule] = [
          exclude=()),
 ]
 
+GUARD_RULES: List[Rule] = [
+    Rule("GUARD-TOOL-BRANCH", "A branch on a tool's name goes in that tool's adapter (its folder, a file named for it, "
+         "or crates/engine/src/contract/); a feature calls one engine capability. Counted per reference in each file; "
+         "the count only shrinks",
+         ("crates/**/*.rs",), _tool_branch,
+         ("crates/app/src/chat/x.rs", "fn f(t: Tool) -> u8 { match t { Tool::Codex => 1, _ => 0 } }\n"),
+         ("crates/app/src/chat/x.rs", "fn f(t: Tool) -> u8 { provider(t).limit() }\n"),
+         exclude=EXCLUDE + NEUTRAL_TEST_FILES + ("crates/engine/src/contract/**",)),
+    Rule("GUARD-FORGE", "GitHub is reached only through the GitHub forge adapter (forge/github/): no gh command, GH_ variable, "
+         "api.github.com or github.com URL elsewhere. Counted per reference in each file; the count only shrinks",
+         ("crates/**/*.rs",), _forge_call,
+         ("crates/notchlingd/src/x.rs", 'fn f() { let out = Command::new("gh").args(["pr", "list"]).output(); }\n'),
+         ("crates/notchlingd/src/x.rs", "fn f(forge: &dyn Forge) { let prs = forge.pull_requests(); }\n"),
+         exclude=EXCLUDE + NEUTRAL_TEST_FILES + FORGE_ADAPTER),
+    Rule("GUARD-FEATURE-COVERAGE", "Each provider folder in crates/engine/src/contract/ has a support.rs that keeps "
+         "#![deny(clippy::wildcard_enum_match_arm)] and never loosens it, so clippy refuses a catch-all arm and a new "
+         "capability needs a row for every tool",
+         COVERAGE_FILES, _coverage_kept,
+         ("crates/engine/src/contract/codex/support.rs",
+          "use crate::contract::{Capability, Support};\n\npub fn support(c: Capability) -> Support {\n"
+          "    match c {\n        _ => Support::gap(\"later\"),\n    }\n}\n"),
+         ("crates/engine/src/contract/codex/support.rs",
+          "#![deny(clippy::wildcard_enum_match_arm)]\n\nuse crate::contract::{Capability, Support};\n\n"
+          "pub fn support(c: Capability) -> Support {\n    match c {\n        Capability::SessionList => Support::native(\"x\"),\n"
+          "    }\n}\n")),
+]
+
+ALL_RULES: List[Rule] = RULES + GUARD_RULES
+
 
 def rule(rule_id: str) -> Rule:
-    return next(r for r in RULES if r.id == rule_id)
+    return next(r for r in ALL_RULES if r.id == rule_id)
 
 
 def _tracked(repo: Path) -> List[str]:
@@ -353,7 +500,7 @@ def _tracked(repo: Path) -> List[str]:
 def run(repo: Path, paths: Optional[List[str]] = None) -> List[Violation]:
     found: List[Violation] = []
     for path in paths if paths is not None else _tracked(repo):
-        rules = [r for r in RULES if r.applies(path)]
+        rules = [r for r in ALL_RULES if r.applies(path)]
         if not rules:
             continue
         try:
@@ -379,6 +526,30 @@ def new_violations(found: List[Violation], baseline: List[str]) -> List[Violatio
             left[fp] -= 1
         else:
             out.append(v)
+    return out
+
+
+def report_new(new: List[Violation], found: List[Violation]) -> None:
+    shown = set()
+    for v in new:
+        if v.rule not in PER_FILE_RULES:
+            print(f"{v.path}:{v.line}: {v.rule} {rule(v.rule).why}")
+            continue
+        if (v.rule, v.path) in shown:
+            continue
+        shown.add((v.rule, v.path))
+        lines = dict.fromkeys(str(f.line) for f in found if f.rule == v.rule and f.path == v.path)
+        print(f"{v.path}:{v.line}: {v.rule} {rule(v.rule).why} (in this file on lines {', '.join(lines)})")
+
+
+def stale_counts(found: List[Violation], baseline: List[str]) -> List[str]:
+    now = Counter(fingerprint(v) for v in found if v.rule in PER_FILE_RULES)
+    out = []
+    for fp, n in sorted(Counter(baseline).items()):
+        parts = fp.split("|")
+        if parts[0] in PER_FILE_RULES and len(parts) > 2 and now[fp] < n:
+            out.append(f"GUARD-BASELINE: {parts[1]} has {now[fp]} {parts[0]} now and {n} in the baseline; "
+                       "run python3 -m guard lint --update-baseline to shrink it")
     return out
 
 
@@ -420,8 +591,10 @@ def main(repo: Path, write_new: bool = False, update: bool = False, show_warning
         write_baseline(path, list(kept.elements()))
         print(f"baseline: {len(baseline)} → {sum(kept.values())}")
         return 0
-    for v in new:
-        print(f"{v.path}:{v.line}: {v.rule} {rule(v.rule).why}")
+    report_new(new, errors)
+    stale = stale_counts(errors, baseline)
+    for problem in stale:
+        print(problem)
     if show_warnings:
         for v in warnings:
             print(f"{v.path}: warning {v.rule} {rule(v.rule).why}")
@@ -429,4 +602,4 @@ def main(repo: Path, write_new: bool = False, update: bool = False, show_warning
     extra = protocol_additive.check(Path(repo))
     for problem in extra:
         print(problem)
-    return 1 if new or extra else 0
+    return 1 if new or extra or stale else 0

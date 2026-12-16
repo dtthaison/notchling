@@ -105,10 +105,9 @@ const WORK_ACTS: [&str; 12] = [
     ops::WORK_PRIORITY_SET,
     ops::WORK_STEER,
 ];
-const APP_OPS: [&str; 7] = [
+const APP_OPS: [&str; 2] = [ops::BOTS_INSTALL, ops::BOTS_FEEDBACK];
+const CHANGE_ACTS: [&str; 5] = [
     ops::BOTS_CHECKS_PROBE,
-    ops::BOTS_INSTALL,
-    ops::BOTS_FEEDBACK,
     ops::BOTS_TRIGGER_ADD,
     ops::BOTS_TRIGGER_UPDATE,
     ops::BOTS_TRIGGER_REMOVE,
@@ -233,6 +232,7 @@ impl OpGroup for BotsOps {
             return Some(OpSpec::AGENT_READ);
         }
         if WORK_ACTS.contains(&op)
+            || CHANGE_ACTS.contains(&op)
             || matches!(
                 op,
                 ops::BOTS_STOP

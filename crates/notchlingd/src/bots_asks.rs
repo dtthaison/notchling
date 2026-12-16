@@ -258,7 +258,12 @@ impl Cited for BotsOps {
             || op == ops::PROJECTS_SET
             || op == ops::BOTS_GRANT_REQUEST
             || op == ops::BOTS_MARK_SET
-            || op == ops::BOTS_REPLAY)
+            || op == ops::BOTS_REPLAY
+            || op == ops::BOTS_TRIGGER_ADD
+            || op == ops::BOTS_TRIGGER_UPDATE
+            || op == ops::BOTS_TRIGGER_REMOVE
+            || op == ops::BOTS_LEVEL_SET
+            || op == ops::BOTS_PUBLISH_PROBE)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 

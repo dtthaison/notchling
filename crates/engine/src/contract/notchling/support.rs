@@ -85,5 +85,14 @@ pub fn support(c: Capability) -> Support {
         Capability::TurnGate => Support::native(
             "Holds the turn: the agent loop asks _notchling/gate before it ends a turn",
         ),
+        Capability::SessionHistory => {
+            Support::gap("phase 6: #476, paged history of finished sessions reads Claude Code transcripts only")
+        }
+        Capability::ConversationVisualize => {
+            Support::gap("phase 6: #476, viz reads Claude Code transcripts only")
+        }
+        Capability::TurnSuggestedReply => {
+            Support::gap("phase 6: #476, suggested replies come from Claude Code job files only")
+        }
     }
 }

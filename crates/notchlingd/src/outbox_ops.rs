@@ -101,19 +101,19 @@ fn save_failed() -> ApiError {
     failed(SAVE_FAILED)
 }
 
-fn tool_of(id: &str) -> Tool {
-    match RowTool::of_row(id) {
+fn tool_of(id: &str) -> Option<Tool> {
+    crate::every_session::row_tool(id).map(|tool| match tool {
         RowTool::Claude => Tool::Claude,
         RowTool::Notchling => Tool::Notchling,
         RowTool::Codex => Tool::Codex,
         RowTool::Antigravity => Tool::Antigravity,
-    }
+    })
 }
 
 pub(crate) fn is_notchling_row(id: &str) -> bool {
     let bare = Qualified::parse(id).map(|q| q.id);
     let id = bare.as_deref().unwrap_or(id);
-    matches!(RowTool::of_row(id), RowTool::Notchling)
+    RowTool::of_row(id) == Some(RowTool::Notchling)
 }
 
 pub(crate) fn is_hosted_row(id: &str) -> bool {
@@ -550,7 +550,7 @@ impl OutboxOps {
             .into_iter()
             .find(|a| a.outbox_key() == key)
             .map(|a| a.name);
-        if cached.is_some() || tool_of(key) != Tool::Claude {
+        if cached.is_some() || tool_of(key) != Some(Tool::Claude) {
             return cached;
         }
         fresh::job_row(&self.roots, &Probes::from_proc(), key).map(|a| a.name)
@@ -561,7 +561,7 @@ impl OutboxOps {
     }
 
     fn key_of(&self, id: &str) -> String {
-        if tool_of(id) != Tool::Claude {
+        if tool_of(id) != Some(Tool::Claude) {
             return foreign_key(id).unwrap_or_else(|| id.to_string());
         }
         self.agent_by_id(id)
@@ -576,7 +576,7 @@ impl OutboxOps {
         if is_draft(id) {
             return Err(bad("Start the session with codex.send or agy.send."));
         }
-        let tool = tool_of(id);
+        let tool = tool_of(id).ok_or_else(crate::every_session::unknown_tool)?;
         let key = match tool {
             Tool::Claude => match self.agent_by_id(id).or_else(|| self.fresh_job(id)) {
                 Some(agent) if agent.can_reply() => agent.outbox_key(),

@@ -1,5 +1,6 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
 use crate::bots_verify_repro::remote::project_organization;
+use change_asks::{bare, changed_meanwhile, no_trigger, on_word, power, Widening};
 use notchling_engine::bots::issue_policy::Policy;
 use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_engine::bots::templates::{self, GRANT_TTL_MS};
@@ -9,8 +10,11 @@ use notchling_engine::bots::{
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::github::Repo;
 use notchling_engine::organizations::PERSONAL_ID;
-use notchling_local_api::{ApiError, Caller};
+use notchling_local_api::{ops, ApiError, Caller, Tier};
 use serde_json::{json, Value};
+
+#[path = "bots_change_asks.rs"]
+pub(crate) mod change_asks;
 
 const STOP_USAGE: &str = "bots.stop takes {\"project\": text} or {\"all\": true}";
 const INSTALL_USAGE: &str = "bots.install takes {\"template\": text, \"project\": text, \"only\": [text]?, \"schedule\": {\"expr\": text, \"tz\": text?}?}";
@@ -88,6 +92,29 @@ pub(crate) fn normalized_schedule(
     schedule_trigger(bot, project, recipe, schedule, now)?;
     let (expr, tz) = schedule_parts(schedule);
     Ok(json!({"expr": expr, "tz": tz}))
+}
+
+fn kind_words(kind: &TriggerKind) -> String {
+    match kind {
+        TriggerKind::Cron { expr, tz } => format!("cron {expr} {tz}"),
+        TriggerKind::OneOff { at } => format!("at {at}"),
+        TriggerKind::Event { name } => format!("event {name}"),
+        TriggerKind::Manual => "manual".to_string(),
+    }
+}
+
+pub(crate) fn trigger_words(trigger: &Trigger) -> String {
+    let mut words = kind_words(&trigger.kind);
+    if trigger.budget_share > 0 {
+        words.push_str(&format!(", share {}%", trigger.budget_share));
+    }
+    if let Some(hours) = trigger.active_hours {
+        words.push_str(&format!(
+            ", hours {:02}–{:02}",
+            hours.start_hour, hours.end_hour
+        ));
+    }
+    words
 }
 
 fn trigger_id(bot: &str, project: &str, recipe: &str, now: i64) -> String {
@@ -258,11 +285,13 @@ impl BotsOps {
     }
 
     pub(crate) fn trigger_add(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let _ = caller;
         self.gate()?;
         let bot = need(args, "bot", TRIGGER_USAGE)?;
         let project = project_of(args, TRIGGER_USAGE)?;
         let recipe = need(args, "recipe", TRIGGER_USAGE)?;
+        if caller.tier != Tier::App {
+            self.visible(caller, &project)?;
+        }
         self.known_bot(bot, &project)?;
         if !templates::bot_runs(bot) {
             return Err(bad("That bot is off.").with_reason("bot_off"));
@@ -315,11 +344,37 @@ impl BotsOps {
             on: true,
             since: now,
         };
+        let ids = self.trigger_ids(bot, &trigger.project)?;
+        if caller.tier != Tier::App {
+            notchling_engine::bots::validate_trigger(&trigger)
+                .map_err(|e| bad(&e.to_string()).with_reason("bad_trigger"))?;
+            let mut apply = bare(args);
+            apply["was"] = json!(ids);
+            return self.ask_change(
+                caller,
+                args,
+                Widening {
+                    op: ops::BOTS_TRIGGER_ADD,
+                    project: &trigger.project,
+                    bot,
+                    apply,
+                    text: format!("{bot}: {recipe}: none → {}", trigger_words(&trigger)),
+                    fact: None,
+                },
+            );
+        }
+        if args
+            .get("was")
+            .filter(|v| !v.is_null())
+            .is_some_and(|was| *was != json!(ids))
+        {
+            return Err(changed_meanwhile());
+        }
         self.store.add_trigger(&trigger).map_err(store_error)?;
         Ok(json!({"id": trigger.id, "max": MAX_TRIGGERS}))
     }
 
-    pub(crate) fn trigger_update(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+    pub(crate) fn trigger_update(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let id = need(
             args,
             "id",
@@ -332,40 +387,153 @@ impl BotsOps {
         if on {
             self.gate()?;
         }
-        if self.store.set_trigger_on(id, on).map_err(store_error)? {
-            Ok(json!({"id": id, "on": on}))
-        } else {
-            Err(bad("There is no such trigger.").with_reason("no_trigger"))
+        let owner = self.store.trigger_owner(id).map_err(store_error)?;
+        if caller.tier != Tier::App && owner.is_none() {
+            return Err(no_trigger());
         }
-    }
-
-    pub(crate) fn trigger_remove(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let id = need(args, "id", "bots.trigger.remove takes {\"id\": text}")?;
-        if self.store.remove_trigger(id).map_err(store_error)? {
-            if let Some(dispatcher) = self.dispatcher() {
-                dispatcher.forget_skip(id);
+        if let Some((bot, project)) = &owner {
+            let now_on = self.trigger_on(bot, project, id)?;
+            if caller.tier == Tier::App {
+                if args
+                    .get("was")
+                    .and_then(Value::as_bool)
+                    .is_some_and(|was| was != now_on)
+                {
+                    return Err(changed_meanwhile());
+                }
+            } else if !self.free_for(caller, project, !on || on == now_on)? {
+                return self.ask_change(
+                    caller,
+                    args,
+                    Widening {
+                        op: ops::BOTS_TRIGGER_UPDATE,
+                        project,
+                        bot,
+                        apply: json!({"id": id, "on": on, "was": now_on}),
+                        text: format!("{bot}: {id}: {} → {}", on_word(now_on), on_word(on)),
+                        fact: None,
+                    },
+                );
             }
-            Ok(json!({"removed": true}))
-        } else {
-            Err(bad("There is no such trigger.").with_reason("no_trigger"))
         }
+        self.free_change(caller, args, ops::BOTS_TRIGGER_UPDATE, || {
+            if self.store.set_trigger_on(id, on).map_err(store_error)? {
+                Ok(json!({"id": id, "on": on}))
+            } else {
+                Err(no_trigger())
+            }
+        })
     }
 
-    pub(crate) fn level_set(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+    pub(crate) fn trigger_remove(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let id = need(args, "id", "bots.trigger.remove takes {\"id\": text}")?;
+        if caller.tier != Tier::App {
+            let (bot, project) = self
+                .store
+                .trigger_owner(id)
+                .map_err(store_error)?
+                .ok_or_else(no_trigger)?;
+            if !self.free_for(caller, &project, true)? {
+                let on = self.trigger_on(&bot, &project, id)?;
+                return self.ask_change(
+                    caller,
+                    args,
+                    Widening {
+                        op: ops::BOTS_TRIGGER_REMOVE,
+                        project: &project,
+                        bot: &bot,
+                        apply: json!({"id": id}),
+                        text: format!("{bot}: {id}: {} → removed", on_word(on)),
+                        fact: None,
+                    },
+                );
+            }
+        }
+        self.free_change(caller, args, ops::BOTS_TRIGGER_REMOVE, || {
+            if self.store.remove_trigger(id).map_err(store_error)? {
+                if let Some(dispatcher) = self.dispatcher() {
+                    dispatcher.forget_skip(id);
+                }
+                Ok(json!({"removed": true}))
+            } else {
+                Err(bad("There is no such trigger.").with_reason("no_trigger"))
+            }
+        })
+    }
+
+    pub(crate) fn level_set(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let _hold = self.hold();
         self.gate()?;
         let project = project_of(args, LEVEL_USAGE)?;
         let level = text_of(args, "level")
             .and_then(Level::parse)
             .ok_or_else(|| bad(LEVEL_USAGE))?;
-        let count = self
+        let bot = text_of(args, "bot");
+        if caller.tier != Tier::App {
+            self.visible(caller, &project)?;
+        }
+        let current: Vec<(String, Level)> = self
             .store
-            .set_level(text_of(args, "bot"), &project, level)
-            .map_err(store_error)?;
-        if count == 0 {
+            .list_instances(Some(&project), None)
+            .map_err(store_error)?
+            .into_iter()
+            .filter(|i| match bot {
+                Some(b) => i.bot == b,
+                None => true,
+            })
+            .map(|i| (i.bot, i.level))
+            .collect();
+        let was: serde_json::Map<String, Value> = current
+            .iter()
+            .map(|(b, l)| (b.clone(), json!(l.as_str())))
+            .collect();
+        if caller.tier == Tier::App {
+            if args
+                .get("was")
+                .filter(|v| !v.is_null())
+                .is_some_and(|stored| *stored != Value::Object(was.clone()))
+            {
+                return Err(changed_meanwhile());
+            }
+        } else if !current.is_empty() {
+            let raises = current.iter().any(|(_, old)| power(level) < power(*old));
+            if !self.free_for(caller, &project, !raises)? {
+                let text = current
+                    .iter()
+                    .filter(|(_, old)| *old != level)
+                    .map(|(b, old)| format!("{b}: {} → {}", old.as_str(), level.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                let mut apply = json!({"project": project, "level": level.as_str(), "was": was});
+                if let Some(b) = bot {
+                    apply["bot"] = json!(b);
+                }
+                return self.ask_change(
+                    caller,
+                    args,
+                    Widening {
+                        op: ops::BOTS_LEVEL_SET,
+                        project: &project,
+                        bot: bot.unwrap_or(""),
+                        apply,
+                        text,
+                        fact: None,
+                    },
+                );
+            }
+        } else {
             return Err(bad("There is no such bot.").with_reason("no_bot"));
         }
-        Ok(json!({"updated": count, "level": level.as_str()}))
+        self.free_change(caller, args, ops::BOTS_LEVEL_SET, || {
+            let count = self
+                .store
+                .set_level(bot, &project, level)
+                .map_err(store_error)?;
+            if count == 0 {
+                return Err(bad("There is no such bot.").with_reason("no_bot"));
+            }
+            Ok(json!({"updated": count, "level": level.as_str()}))
+        })
     }
 
     pub(crate) fn projects_set(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
