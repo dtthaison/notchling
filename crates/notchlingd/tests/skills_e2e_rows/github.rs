@@ -21,15 +21,19 @@ pub(crate) fn github_rows() -> Vec<Example> {
         .sub("[--org <organization>]", ""),
         ex(
             GENERAL,
-            "github repos [--org <organization>] [--json] [--socket <path>]",
+            "github repos [--org <organization>] [--limit <n>] [--cursor <n>] [--json] [--socket <path>]",
         )
         .sub("[--org <organization>]", "")
+        .sub("[--limit <n>]", "")
+        .sub("[--cursor <n>]", "")
         .parse_only("it reads GitHub for the repositories the App can reach"),
         ex(
             GENERAL,
-            "github grants [--org <organization>] [--json] [--socket <path>]",
+            "github grants [--org <organization>] [--limit <n>] [--cursor <n>] [--json] [--socket <path>]",
         )
-        .sub("[--org <organization>]", ""),
+        .sub("[--org <organization>]", "")
+        .sub("[--limit <n>]", "")
+        .sub("[--cursor <n>]", ""),
         ex(
             GENERAL,
             "github enable <owner/repo> --bot reviewer|verifier [--off] [--wait] [--dry-run] [--json] [--socket <path>]",

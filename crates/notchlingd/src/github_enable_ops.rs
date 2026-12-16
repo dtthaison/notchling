@@ -2,7 +2,7 @@ use super::VerifyOps;
 use crate::bots_ops::{bad, refuse, store_error, text_of};
 use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
 use crate::setup_cards::{dry_run, fact, session_of, shown};
-use notchling_engine::bots::model::Level;
+use notchling_engine::bots::model::{Instance, Level};
 use notchling_engine::bots::templates;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
@@ -13,6 +13,13 @@ use serde_json::{json, Value};
 const USAGE: &str = "github.enable takes {\"repo\": \"owner/name\", \"bot\": \"reviewer\"|\"verifier\", \"off\": bool?, \"reason\": text?, \"dryRun\": bool?}";
 const APPLY_USAGE: &str =
     "github.enable.apply takes {\"project\": text, \"bot\": text, \"on\": bool, \"was\": text?}";
+fn stale() -> ApiError {
+    refuse(
+        "The bot or its repository changed since this card was opened. Ask again.",
+        "settings_changed",
+    )
+}
+
 const BOTS: [&str; 2] = ["reviewer", "verifier"];
 
 fn template_for(bot: &str) -> &'static str {
@@ -54,6 +61,42 @@ impl VerifyOps {
             })
     }
 
+    fn reach(&self, target: &EnableTarget) -> Result<(), ApiError> {
+        let app = self
+            .app
+            .get()
+            .ok_or_else(|| refuse("The GitHub App isn't set up.", "no_app"))?;
+        app.reaches(&target.organization, &target.repo).map(|_| ())
+    }
+
+    fn bound(
+        &self,
+        project: &str,
+        bot: &str,
+        args: &Value,
+    ) -> Result<(EnableTarget, Option<Instance>), ApiError> {
+        let target = self.enable_target(project)?;
+        let field = |key: &str| args.get(key).and_then(Value::as_str);
+        if !(field("repo") == Some(target.repo.full().as_str())
+            && field("root") == Some(target.root.as_str())
+            && field("organization") == Some(target.organization.as_str())
+            && field("appId") == target.app_id.as_deref())
+        {
+            return Err(stale());
+        }
+        let instance = self
+            .bots
+            .store
+            .list_instances(Some(project), None)
+            .map_err(store_error)?
+            .into_iter()
+            .find(|i| i.bot == bot);
+        if instance.as_ref().map(|i| i.level.as_str()) != field("was") {
+            return Err(stale());
+        }
+        Ok((target, instance))
+    }
+
     fn enable_target(&self, project: &str) -> Result<EnableTarget, ApiError> {
         let app = self
             .app
@@ -78,7 +121,7 @@ impl VerifyOps {
             ));
         }
         Ok(EnableTarget {
-            app_id: app.linked_app_id(&organization).unwrap_or_default(),
+            app_id: app.linked_app_id(&organization),
             repo,
             root: row.root,
             organization,
@@ -95,7 +138,23 @@ impl VerifyOps {
             .ok_or_else(|| bad(USAGE).with_reason("bad_bot"))?;
         let on = !args.get("off").and_then(Value::as_bool).unwrap_or(false);
         let project = self.project_of_repo(caller, &repo)?;
+        self.enable_card(caller, args, &project, &repo, bot, on)
+    }
+
+    fn enable_card(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        project: &str,
+        repo: &Repo,
+        bot: &str,
+        on: bool,
+    ) -> Result<Value, ApiError> {
+        let project = project.to_string();
         let target = self.enable_target(&project)?;
+        if !target.repo.full().eq_ignore_ascii_case(&repo.full()) {
+            return Err(stale());
+        }
         let store = &self.bots.store;
         let instance = store
             .list_instances(Some(&project), None)
@@ -110,16 +169,12 @@ impl VerifyOps {
         }
         let preview = dry_run(args);
         if on && !preview {
-            let app = self
-                .app
-                .get()
-                .ok_or_else(|| refuse("The GitHub App isn't set up.", "no_app"))?;
-            app.reaches(&target.organization, &repo)?;
+            self.reach(&target)?;
         }
         let was = level.map(|l| l.as_str());
         let mut apply_args = json!({"project": project, "bot": bot, "on": on, "was": was,
             "repo": target.repo.full(), "root": target.root,
-            "organization": target.organization, "appId": target.app_id});
+            "organization": target.organization, "appId": target.app_id.as_deref()});
         if on && instance.is_none() {
             apply_args["template"] = json!(template_for(bot));
         }
@@ -175,39 +230,14 @@ impl VerifyOps {
             .get("on")
             .and_then(Value::as_bool)
             .ok_or_else(|| bad(APPLY_USAGE))?;
-        let stale = || {
-            refuse(
-                "The bot or its repository changed since this card was opened. Ask again.",
-                "settings_changed",
-            )
-        };
-        let _hold = self.enable_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let target = self.enable_target(project)?;
-        let same = |key: &str, now: &str| text_of(args, key) == Some(now);
-        if !(same("repo", &target.repo.full())
-            && same("root", &target.root)
-            && same("organization", &target.organization)
-            && same("appId", &target.app_id))
-        {
-            return Err(stale());
-        }
-        let store = &self.bots.store;
-        let instance = store
-            .list_instances(Some(project), None)
-            .map_err(store_error)?
-            .into_iter()
-            .find(|i| i.bot == bot);
-        let now = instance.as_ref().map(|i| i.level.as_str());
-        if now != text_of(args, "was") {
-            return Err(stale());
-        }
+        let (first, _) = self.bound(project, bot, args)?;
         if on {
-            let app = self
-                .app
-                .get()
-                .ok_or_else(|| refuse("The GitHub App isn't set up.", "no_app"))?;
-            app.reaches(&target.organization, &target.repo)?;
+            self.reach(&first)?;
         }
+        let _hold = self.bots.hold();
+        self.bots.gate()?;
+        let (target, instance) = self.bound(project, bot, args)?;
+        let store = &self.bots.store;
         match (on, instance) {
             (true, None) => {
                 let template = text_of(args, "template").ok_or_else(|| bad(APPLY_USAGE))?;
@@ -216,7 +246,7 @@ impl VerifyOps {
                 if let Some(value) = args.get("cardId") {
                     install["cardId"] = value.clone();
                 }
-                self.bots.install(caller, &install)?;
+                self.bots.install_held(caller, &install)?;
             }
             (true, Some(found)) => {
                 let level = templates::find(&found.template.id)
@@ -242,7 +272,7 @@ struct EnableTarget {
     repo: Repo,
     root: String,
     organization: String,
-    app_id: String,
+    app_id: Option<String>,
 }
 
 #[cfg(test)]

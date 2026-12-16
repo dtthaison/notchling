@@ -89,7 +89,7 @@ pub struct GithubAppOps {
     last_refresh: AtomicI64,
     extra_seen: Mutex<HashSet<String>>,
     resume: std::sync::OnceLock<Resume>,
-    scope: std::sync::OnceLock<Scope>,
+    scope: std::sync::RwLock<Option<Scope>>,
     me: Weak<GithubAppOps>,
 }
 
@@ -228,13 +228,13 @@ impl GithubAppOps {
             last_refresh: AtomicI64::new(i64::MIN / 2),
             extra_seen: Mutex::default(),
             resume: std::sync::OnceLock::new(),
-            scope: std::sync::OnceLock::new(),
+            scope: std::sync::RwLock::new(None),
             me: me.clone(),
         })
     }
 
     pub fn bind_scope(&self, scope: Scope) {
-        let _ = self.scope.set(scope);
+        *self.scope.write().unwrap_or_else(|e| e.into_inner()) = Some(scope);
     }
 
     fn org_for(&self, caller: &Caller, args: &Value) -> Result<String, ApiError> {
@@ -242,15 +242,30 @@ impl GithubAppOps {
             .get("org")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty());
-        let own = self.scope.get().and_then(|scope| scope(caller));
-        match (own, asked) {
-            (Some(own), Some(asked)) if own != asked => {
+        if caller.tier == Tier::App {
+            return Ok(asked.unwrap_or(PERSONAL_ID).to_string());
+        }
+        let scope = self.scope.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let own = scope
+            .and_then(|scope| scope(caller))
+            .ok_or_else(|| bad("There is no such organization.").with_reason("no_organization"))?;
+        match asked {
+            Some(asked) if asked != own => {
                 Err(bad("There is no such organization.").with_reason("no_organization"))
             }
-            (Some(own), _) => Ok(own),
-            (None, Some(asked)) => Ok(asked.to_string()),
-            (None, None) => Ok(PERSONAL_ID.to_string()),
+            _ => Ok(own),
         }
+    }
+
+    fn scoped(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let org = self.org_for(caller, args)?;
+        let mut out = args.clone();
+        if let Some(map) = out.as_object_mut() {
+            map.insert("org".into(), json!(org));
+        } else {
+            out = json!({"org": org});
+        }
+        Ok(out)
     }
 
     pub fn linked_app_id(&self, org: &str) -> Option<String> {
@@ -802,11 +817,11 @@ impl OpGroup for GithubAppOps {
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
-            ops::GITHUB_APP_GET => self.get(args),
-            ops::GITHUB_PERMISSIONS => self.permissions(args),
+            ops::GITHUB_APP_GET => self.get(&self.scoped(caller, args)?),
+            ops::GITHUB_PERMISSIONS => self.permissions(&self.scoped(caller, args)?),
             ops::GITHUB_REPOS => self.repos(caller, args),
             ops::GITHUB_GRANTS => self.grants(caller, args),
-            ops::GITHUB_APP_CHECK => self.check(caller, args),
+            ops::GITHUB_APP_CHECK => self.check(caller, &self.scoped(caller, args)?),
             ops::GITHUB_APP_CREATE => self.create(args),
             ops::GITHUB_APP_CREATE_PASTE => self.paste(args),
             ops::GITHUB_APP_LINK => self.link(args),

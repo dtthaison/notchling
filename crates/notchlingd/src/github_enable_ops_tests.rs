@@ -4,6 +4,7 @@ use crate::consent_testkit::{agent_caller, app_caller};
 use crate::github_app_ops::tests as app_tests;
 use crate::op_group::OpGroup;
 use notchling_engine::consent::State;
+use notchling_engine::github::Repo;
 use notchling_local_api::OpSpec;
 use std::sync::Arc;
 
@@ -362,4 +363,129 @@ fn a_yes_for_a_repository_that_stopped_being_reachable_is_refused() {
         Some("not_reachable")
     );
     assert_eq!(level(&r, "verifier"), Some(Level::Off));
+}
+
+fn open_enable(r: &Rig, g: &VerifyOps, args: Value) -> Value {
+    enable(g, args).unwrap();
+    cards(r)[0].change["apply"]["args"].clone()
+}
+
+fn refused_as(result: Result<Value, ApiError>, expected: &str) {
+    assert_eq!(
+        result
+            .unwrap_err()
+            .data
+            .as_ref()
+            .and_then(|d| d["reason"].as_str()),
+        Some(expected)
+    );
+}
+
+#[test]
+fn a_remap_during_the_live_lookup_makes_the_yes_stale() {
+    let r = rig("enable-remap-during");
+    r.ops
+        .store
+        .set_level(Some("verifier"), PROJECT, Level::Off)
+        .unwrap();
+    let (g, app) = bound(&r, false);
+    let args = open_enable(&r, &g, json!({"repo": PROJECT, "bot": "verifier"}));
+    let store = r.ops.store.clone();
+    *app.gh.hook.lock().unwrap() = Some(Arc::new(move || {
+        let row = store.project_repo(PROJECT).unwrap().unwrap();
+        store
+            .set_project_repo(&notchling_engine::bots::review_state::ProjectRepo {
+                repo: "octo/elsewhere".into(),
+                ..row
+            })
+            .unwrap();
+    }));
+    refused_as(
+        g.call(&app_caller(), ops::GITHUB_ENABLE_APPLY, &args),
+        "settings_changed",
+    );
+    assert_eq!(level(&r, "verifier"), Some(Level::Off));
+}
+
+#[test]
+fn the_switch_turning_off_during_the_live_lookup_changes_nothing() {
+    let r = rig("enable-switch-during");
+    r.ops
+        .store
+        .set_level(Some("verifier"), PROJECT, Level::Off)
+        .unwrap();
+    let (g, app) = bound(&r, false);
+    let args = open_enable(&r, &g, json!({"repo": PROJECT, "bot": "verifier"}));
+    let switch = r.ops.switch.clone();
+    *app.gh.hook.lock().unwrap() = Some(Arc::new(move || {
+        switch.set(false);
+    }));
+    refused_as(
+        g.call(&app_caller(), ops::GITHUB_ENABLE_APPLY, &args),
+        "switch_off",
+    );
+    assert_eq!(level(&r, "verifier"), Some(Level::Off));
+}
+
+#[test]
+fn an_apply_waits_for_the_bots_writer_lock_and_then_sees_the_change() {
+    let r = rig("enable-writer-lock");
+    let (g, _app) = bound(&r, false);
+    let args = open_enable(
+        &r,
+        &g,
+        json!({"repo": PROJECT, "bot": "verifier", "off": true}),
+    );
+    let hold = r.ops.ops.hold();
+    let worker = {
+        let g = g.clone();
+        std::thread::spawn(move || g.call(&app_caller(), ops::GITHUB_ENABLE_APPLY, &args))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!worker.is_finished());
+    r.ops
+        .store
+        .set_level(Some("verifier"), PROJECT, Level::Watch)
+        .unwrap();
+    drop(hold);
+    refused_as(worker.join().unwrap(), "settings_changed");
+    assert_eq!(level(&r, "verifier"), Some(Level::Watch));
+}
+
+#[test]
+fn turning_a_bot_off_works_before_any_app_is_linked() {
+    let r = rig("enable-no-linked-app");
+    let app = app_tests::rig("enable-unlinked");
+    let g = group(&r);
+    g.bind_app(app.ops.clone());
+    let args = open_enable(
+        &r,
+        &g,
+        json!({"repo": PROJECT, "bot": "verifier", "off": true}),
+    );
+    assert!(args["appId"].is_null());
+    let done = g
+        .call(&app_caller(), ops::GITHUB_ENABLE_APPLY, &args)
+        .unwrap();
+    assert_eq!(done["applied"], true);
+    assert_eq!(level(&r, "verifier"), Some(Level::Off));
+}
+
+#[test]
+fn a_project_remapped_between_lookup_and_target_never_shows_the_wrong_repository() {
+    let r = rig("enable-remap-between");
+    let (g, _app) = bound(&r, false);
+    let other = Repo::parse("octo/elsewhere").unwrap();
+    refused_as(
+        g.enable_card(
+            &agent_caller(),
+            &json!({}),
+            PROJECT,
+            &other,
+            "verifier",
+            false,
+        ),
+        "settings_changed",
+    );
+    assert!(cards(&r).is_empty());
 }

@@ -29,6 +29,25 @@ fn listing_json(listing: &Listing) -> Value {
     })
 }
 
+const REPOS_PAGE: usize = 25;
+const GRANTS_PAGE: usize = 50;
+const MAX_PAGE: usize = 100;
+const BUDGET: usize = 512 * 1024;
+
+fn page_of(args: &Value, default: usize) -> (usize, usize) {
+    let number = |key: &str| {
+        let value = args.get(key)?;
+        value
+            .as_u64()
+            .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+            .map(|n| n as usize)
+    };
+    (
+        number("cursor").unwrap_or(0),
+        number("limit").unwrap_or(default).clamp(1, MAX_PAGE),
+    )
+}
+
 impl GithubAppOps {
     fn linked(&self, org: &str) -> Result<notchling_engine::organizations::GithubApp, ApiError> {
         self.app(org)?
@@ -43,8 +62,16 @@ impl GithubAppOps {
         let found = manifest::installations(self.transport.as_ref(), &jwt).map_err(|e| {
             failed("GitHub didn't list the App's installations.").with_reason(gh_reason(&e))
         })?;
+        let active: Vec<_> = found.iter().filter(|i| !i.suspended).collect();
+        let (cursor, limit) = page_of(args, REPOS_PAGE);
         let mut installations = Vec::new();
-        for item in found.iter().filter(|i| !i.suspended) {
+        let mut size = 0;
+        let mut next = None;
+        for (at, item) in active.iter().enumerate().skip(cursor) {
+            if installations.len() >= limit || (size > BUDGET && !installations.is_empty()) {
+                next = Some(at);
+                break;
+            }
             let listing = repos::list(self.transport.as_ref(), &jwt, item.id).map_err(|e| {
                 failed("GitHub didn't list the repositories the App reaches.")
                     .with_reason(gh_reason(&e))
@@ -53,9 +80,13 @@ impl GithubAppOps {
             row["installationId"] = json!(item.id);
             row["account"] = json!(item.account);
             row["allRepos"] = json!(item.all_repos);
+            size += row.to_string().len();
             installations.push(row);
         }
-        Ok(json!({"org": org, "installations": installations}))
+        Ok(
+            json!({"org": org, "installations": installations, "total": active.len(),
+            "next": next}),
+        )
     }
 
     pub fn reaches(&self, org: &str, repo: &Repo) -> Result<repos::Found, ApiError> {
@@ -88,10 +119,14 @@ impl GithubAppOps {
         } else {
             Vec::new()
         };
+        let (cursor, limit) = page_of(args, GRANTS_PAGE);
+        let end = rows.len().min(cursor.saturating_add(limit));
+        let next = (end < rows.len()).then_some(end);
+        let page = rows.get(cursor.min(end)..end).unwrap_or_default();
         let features: Vec<Value> = ALL
             .into_iter()
             .map(|feature| {
-                let per: Vec<Value> = rows
+                let per: Vec<Value> = page
                     .iter()
                     .map(|row| {
                         let gaps: Vec<Value> = installs::missing_for(row, &[feature])
@@ -128,6 +163,8 @@ impl GithubAppOps {
             "org": org,
             "app": app.is_some(),
             "permissionsUrl": grant,
+            "total": rows.len(),
+            "next": next,
             "features": features,
         }))
     }

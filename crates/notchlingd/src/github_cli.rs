@@ -4,9 +4,17 @@ use crate::jobs_cli::{consent_of, scan_with_flags, through_card, Scanned};
 use notchling_local_api::ops;
 use serde_json::json;
 
-pub const USAGE: &str = "Usage: notchling github app [--org <organization>]\n       notchling github app check [--org <organization>]\n       notchling github permissions [--org <organization>]\n       notchling github repos [--org <organization>]\n       notchling github grants [--org <organization>]\n       notchling github enable <owner/repo> --bot reviewer|verifier [--off] [--wait] [--dry-run] [--reason <text>]\n       notchling github poll [--project <project>]\n       notchling github app request create|link|forget [--org <organization>] [--features <list>] [--vault-key keep|remove] [--reason <text>]\n       Create Bot, Use Existing Bot and Forget Bot run in the app: Accounts \u{203a} GitHub; a request asks the user on an Inbox card; every command takes [--json]";
+pub const USAGE: &str = "Usage: notchling github app [--org <organization>]\n       notchling github app check [--org <organization>]\n       notchling github permissions [--org <organization>]\n       notchling github repos [--org <organization>] [--limit <n>] [--cursor <n>]\n       notchling github grants [--org <organization>] [--limit <n>] [--cursor <n>]\n       notchling github enable <owner/repo> --bot reviewer|verifier [--off] [--wait] [--dry-run] [--reason <text>]\n       notchling github poll [--project <project>]\n       notchling github app request create|link|forget [--org <organization>] [--features <list>] [--vault-key keep|remove] [--reason <text>]\n       Create Bot, Use Existing Bot and Forget Bot run in the app: Accounts \u{203a} GitHub; a request asks the user on an Inbox card; every command takes [--json]";
 
-pub const OWN: [&str; 5] = ["--org", "--features", "--project", "--vault-key", "--bot"];
+pub const OWN: [&str; 7] = [
+    "--org",
+    "--features",
+    "--project",
+    "--vault-key",
+    "--bot",
+    "--limit",
+    "--cursor",
+];
 
 const FLAGS: [&str; 1] = ["--off"];
 
@@ -24,8 +32,19 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
         ["app"] => Ok(Plan::Call(ops::GITHUB_APP_GET, args)),
         ["app", "check"] => Ok(Plan::Call(ops::GITHUB_APP_CHECK, args)),
         ["permissions"] => Ok(Plan::Call(ops::GITHUB_PERMISSIONS, args)),
-        ["repos"] => Ok(Plan::Call(ops::GITHUB_REPOS, args)),
-        ["grants"] => Ok(Plan::Call(ops::GITHUB_GRANTS, args)),
+        ["repos"] | ["grants"] => {
+            for key in ["limit", "cursor"] {
+                if let Some(text) = scanned.one(key) {
+                    args[key] = json!(text.parse::<u64>().map_err(|_| USAGE.to_string())?);
+                }
+            }
+            let op = if words[0] == "repos" {
+                ops::GITHUB_REPOS
+            } else {
+                ops::GITHUB_GRANTS
+            };
+            Ok(Plan::Call(op, args))
+        }
         ["enable", repo] => {
             let bot = scanned
                 .one("bot")

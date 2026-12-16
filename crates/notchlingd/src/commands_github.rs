@@ -39,8 +39,8 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "github repos",
-        "notchling github repos [--org <organization>] [--json] [--socket <path>]",
-        "the repositories each installation of the organization's GitHub App can reach, with whether each is private or archived and its default branch; at most 500 an installation, and the list says when it was cut",
+        "notchling github repos [--org <organization>] [--limit <n>] [--cursor <n>] [--json] [--socket <path>]",
+        "the repositories each installation of the organization's GitHub App can reach, with whether each is private or archived and its default branch; at most 500 an installation, and the list says when it was cut; installations come a page at a time, and the reply's `next` is the cursor of the next page",
         &[read("github.repos")],
         "none",
         true,
@@ -49,8 +49,8 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "github grants",
-        "notchling github grants [--org <organization>] [--json] [--socket <path>]",
-        "for each bot feature (Core, Verifier, Work Status, Reviewer, Merge Cards, Builder) the permissions it needs, whether the organization has it turned on, and which of them each installation of the GitHub App still lacks; reads what was last checked, nothing from GitHub",
+        "notchling github grants [--org <organization>] [--limit <n>] [--cursor <n>] [--json] [--socket <path>]",
+        "for each bot feature (Core, Verifier, Work Status, Reviewer, Merge Cards, Builder) the permissions it needs, whether the organization has it turned on, and which of them each installation of the GitHub App still lacks; reads what was last checked, nothing from GitHub; installations come a page at a time, and the reply's `next` is the cursor of the next page",
         &[read("github.grants")],
         "none",
         true,

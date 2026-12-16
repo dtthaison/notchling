@@ -235,8 +235,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling github app [--org <organization>] [--json] [--socket <path>]` | `github.app.get` (agent) | none | 0 1 2 3 4 |
 | `notchling github app check [--org <organization>] [--json] [--socket <path>]` | `github.app.check` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling github permissions [--org <organization>] [--json] [--socket <path>]` | `github.permissions` (agent) | none | 0 1 2 3 4 |
-| `notchling github repos [--org <organization>] [--json] [--socket <path>]` | `github.repos` (agent) | none | 0 1 2 3 4 |
-| `notchling github grants [--org <organization>] [--json] [--socket <path>]` | `github.grants` (agent) | none | 0 1 2 3 4 |
+| `notchling github repos [--org <organization>] [--limit <n>] [--cursor <n>] [--json] [--socket <path>]` | `github.repos` (agent) | none | 0 1 2 3 4 |
+| `notchling github grants [--org <organization>] [--limit <n>] [--cursor <n>] [--json] [--socket <path>]` | `github.grants` (agent) | none | 0 1 2 3 4 |
 | `notchling github enable <owner/repo> --bot reviewer|verifier [--off] [--wait] [--dry-run] [--json] [--socket <path>]` | `github.enable` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling github poll [--project <project>] [--json] [--socket <path>]` | `github.poll.now` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling github app request create|link|forget [--org <organization>] [--features <list>] [--vault-key keep|remove] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--json]` | `github.app.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
