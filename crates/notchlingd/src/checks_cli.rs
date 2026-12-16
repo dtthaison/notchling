@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks scan|scorecard|config [<path>] [--json] [--socket <path>]\n       notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]\n       notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]\n       notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       request-approval puts a card in front of the user showing the set, its steps and the files hashed; Approve approves exactly that hash, and an agent never approves a set itself\n       notchling checks gate [status|on|off|pause|resume] …";
+pub const USAGE: &str = "Usage: notchling checks scan|scorecard|config [<path>] [--json] [--socket <path>]\n       notchling checks offers [<path>] [--json] [--socket <path>]\n       notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]\n       notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]\n       notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       request-approval puts a card in front of the user showing the set, its steps and the files hashed; Approve approves exactly that hash, and an agent never approves a set itself\n       notchling checks gate [status|on|off|pause|resume] …";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -25,6 +25,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
         Some("config") => ops::CHECKS_CONFIG_GET,
         Some("run") => ops::CHECKS_RUN,
         Some("approve") => ops::CHECKS_CONFIG_APPROVE,
+        Some("offers") => ops::CHECKS_OFFERS_LIST,
         _ => return Err(USAGE.to_string()),
     };
     let mut parsed = Args {
@@ -42,7 +43,11 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
                 let value = rest.next().ok_or_else(|| USAGE.to_string())?;
                 parsed.socket = Some(PathBuf::from(value));
             }
-            "--set" if op != ops::CHECKS_SCAN && op != ops::CHECKS_SCORECARD => {
+            "--set"
+                if op != ops::CHECKS_SCAN
+                    && op != ops::CHECKS_SCORECARD
+                    && op != ops::CHECKS_OFFERS_LIST =>
+            {
                 let value = rest.next().ok_or_else(|| USAGE.to_string())?;
                 parsed.set = Some(value.clone());
             }
@@ -62,7 +67,10 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
             _ => return Err(USAGE.to_string()),
         }
     }
-    if parsed.op != ops::CHECKS_SCORECARD && parsed.path.is_none() {
+    if parsed.op != ops::CHECKS_SCORECARD
+        && parsed.op != ops::CHECKS_OFFERS_LIST
+        && parsed.path.is_none()
+    {
         parsed.path = Some(cwd.to_path_buf());
     }
     if parsed.op == ops::CHECKS_CONFIG_APPROVE && (parsed.set.is_none() || parsed.hash.is_none()) {
@@ -161,6 +169,36 @@ fn run_text(reply: &Value) -> String {
     out.trim_end().to_string()
 }
 
+pub fn offers_text(reply: &Value) -> String {
+    let offers = reply["offers"].as_array().cloned().unwrap_or_default();
+    if offers.is_empty() {
+        return "No projects waiting to set up checks.".to_string();
+    }
+    let mut out = String::new();
+    for offer in &offers {
+        let project = offer["project"].as_str().unwrap_or("?");
+        let missing = &offer["missing"];
+        let mut needs: Vec<String> = missing["sets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|s| format!("approve {s}"))
+            .collect();
+        if missing["gate"] == json!(true) {
+            needs.push("gate on".to_string());
+        }
+        if missing["hook"] == json!(true) {
+            needs.push("Stop hook".to_string());
+        }
+        out.push_str(&format!("{project}  {}\n", needs.join(", ")));
+        out.push_str(&format!(
+            "  set up: notchling checks setup {project} --reason <text>\n"
+        ));
+    }
+    out.trim_end().to_string()
+}
+
 fn mark(state: &str) -> &'static str {
     match state {
         "present" => "yes ",
@@ -226,6 +264,7 @@ pub fn text_for(op: &str, reply: &Value) -> String {
     match op {
         ops::CHECKS_CONFIG_GET => config_text(reply),
         ops::CHECKS_RUN => run_text(reply),
+        ops::CHECKS_OFFERS_LIST => offers_text(reply),
         ops::CHECKS_CONFIG_APPROVE => format!(
             "Approved {} on this Mac.",
             reply["approved"]["set"].as_str().unwrap_or("?")

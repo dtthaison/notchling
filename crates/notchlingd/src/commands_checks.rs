@@ -214,6 +214,16 @@ pub const ROWS: &[Row] = &[
         ACT_EXITS,
         "notchling",
     )),
+    row(
+        "checks offers",
+        "notchling checks offers [<path>] [--json] [--socket <path>]",
+        "the projects Notchling offered in the Inbox to set up checks for, after it saw an agent working there, with what each still lacks; set one up with checks setup",
+        &[read("checks.offers.list")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
     waits(row(
         "checks gate request-off",
         "notchling checks gate request-off [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",

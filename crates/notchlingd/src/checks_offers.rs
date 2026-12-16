@@ -1,0 +1,414 @@
+use super::ChecksAsks;
+use crate::checks_gate::project_of;
+use crate::checks_ops::ChecksOps;
+use crate::inbox_ops::{InboxOps, Responder};
+use crate::setup_cards::shown;
+use notchling_engine::checks::config::{self, CONFIG_PATH};
+use notchling_engine::checks::files::{probe_under, Probe};
+use notchling_engine::consent::{Consent, CHECKS_APPROVE};
+use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
+use notchling_engine::sessions::{Agent, AgentGroup};
+use notchling_events::kinds::choices::AgentTool;
+use notchling_local_api::{bind_identity, AgentIdentity, ApiError, Caller, ClientKind, Tier};
+use notchling_locale as t;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+pub const OFFERS_FILE: &str = "checks/offers.json";
+pub const OFFER_EVERY: Duration = Duration::from_secs(30);
+pub const MAX_OFFERS: usize = 256;
+pub const MAX_FOLDERS: usize = 64;
+pub const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
+pub const ITEM_PREFIX: &str = "checks-offer:";
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub hash: String,
+    pub item: String,
+    pub at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Book {
+    #[serde(default)]
+    pub offered: BTreeMap<String, Mark>,
+    #[serde(default)]
+    pub declined: BTreeMap<String, Mark>,
+    #[serde(default)]
+    pub raised: u64,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn keep(map: &mut BTreeMap<String, Mark>, project: &str, mark: Mark) {
+    if !map.contains_key(project) && map.len() >= MAX_OFFERS {
+        if let Some(oldest) = map.iter().min_by_key(|(_, m)| m.at).map(|(k, _)| k.clone()) {
+            map.remove(&oldest);
+        }
+    }
+    map.insert(project.to_string(), mark);
+}
+
+fn save(path: &Path, book: &Book) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let bytes = serde_json::to_vec(book).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+#[derive(Default)]
+pub struct Offers {
+    file: Option<PathBuf>,
+    book: Mutex<Book>,
+    bound: Mutex<HashSet<String>>,
+}
+
+impl Offers {
+    pub fn new(data_dir: Option<&Path>) -> Offers {
+        let file = data_dir.map(|d| d.join(OFFERS_FILE));
+        let book = file
+            .as_deref()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        Offers {
+            file,
+            book: Mutex::new(book),
+            bound: Mutex::default(),
+        }
+    }
+
+    pub fn book(&self) -> Book {
+        lock(&self.book).clone()
+    }
+
+    fn change(&self, edit: impl FnOnce(&mut Book)) {
+        let mut book = lock(&self.book);
+        edit(&mut book);
+        if let Some(path) = &self.file {
+            let _ = save(path, &book);
+        }
+    }
+}
+
+pub fn file_hash(root: &Path) -> Option<String> {
+    match probe_under(root, CONFIG_PATH, MAX_CONFIG_BYTES as usize) {
+        Probe::File(bytes) => Some(config::sha256_hex(&bytes)),
+        _ => None,
+    }
+}
+
+pub fn item_id(project: &str, hash: &str, raised: u64) -> String {
+    format!(
+        "{ITEM_PREFIX}{}:{}:{raised}",
+        &config::sha256_hex(project.as_bytes())[..16],
+        hash.get(..16).unwrap_or(hash)
+    )
+}
+
+pub fn working_folders(agents: &[Agent]) -> Vec<PathBuf> {
+    let mut seen = BTreeSet::new();
+    agents
+        .iter()
+        .filter(|a| a.group == AgentGroup::Working && a.node.is_none())
+        .map(|a| PathBuf::from(&a.cwd))
+        .filter(|p| p.is_absolute())
+        .filter(|p| seen.insert(p.clone()))
+        .take(MAX_FOLDERS)
+        .collect()
+}
+
+pub fn offer_item(project_name: &str, mark: &Mark) -> Item {
+    Item {
+        id: mark.item.clone(),
+        kind: Kind::Notice,
+        title: t::inbox::checks_offer_title(project_name),
+        detail: t::inbox::checks_offer_detail().to_string(),
+        created_ms: mark.at,
+        expires_ms: None,
+        actions: vec![
+            Action {
+                id: ActionId::Choice1,
+                label: t::inbox::checks_offer_set_up().to_string(),
+                primary: true,
+            },
+            Action {
+                id: ActionId::Choice2,
+                label: t::inbox::checks_offer_not_now().to_string(),
+                primary: false,
+            },
+        ],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+struct OfferAnswer {
+    asks: Weak<ChecksAsks>,
+    root: PathBuf,
+    hash: String,
+}
+
+impl Responder for OfferAnswer {
+    fn answered(&self, item: &Item, action: ActionId) -> bool {
+        let Some(asks) = self.asks.upgrade() else {
+            return false;
+        };
+        match action {
+            ActionId::Choice1 => {
+                asks.offer_not_now(&self.root, &self.hash, &item.id);
+                asks.offer_set_up(&self.root).is_ok()
+            }
+            ActionId::Choice2 => {
+                asks.offer_not_now(&self.root, &self.hash, &item.id);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+impl ChecksOps {
+    pub(crate) fn offer_tick(&self, rows: &dyn Fn() -> Vec<Agent>) {
+        if !self.gate.link.get().is_some_and(|link| (link.acting)()) {
+            return;
+        }
+        let Some(asks) = self.upgrades.asks.get().and_then(Weak::upgrade) else {
+            return;
+        };
+        asks.offer_tick(&working_folders(&rows()));
+    }
+}
+
+impl ChecksAsks {
+    fn open_offers(&self, inbox: &InboxOps) -> HashSet<String> {
+        inbox
+            .items()
+            .into_iter()
+            .filter(|i| i.state == State::Open && i.id.starts_with(ITEM_PREFIX))
+            .map(|i| i.id)
+            .collect()
+    }
+
+    fn open_setup(&self, project: &str) -> Option<Consent> {
+        let target = format!("{project}#setup");
+        let now = self.consent.now();
+        self.consent
+            .store()
+            .open_rows()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|r| {
+                r.kind == CHECKS_APPROVE
+                    && r.target == target
+                    && r.state.open()
+                    && r.expires_ms > now
+            })
+    }
+
+    fn set_up_already(&self, root: &Path) -> Option<bool> {
+        let (loaded, _) = self.checks.nightly.configuration(root);
+        self.missing(root, &loaded, None, None)
+            .ok()
+            .map(|m| m.is_empty())
+    }
+
+    pub(crate) fn offer_tick(&self, folders: &[PathBuf]) -> Vec<String> {
+        let Some(inbox) = self.checks.gate.inbox.get() else {
+            return Vec::new();
+        };
+        let roots: BTreeSet<PathBuf> = folders
+            .iter()
+            .filter_map(|f| project_of(f.as_path()))
+            .collect();
+        let states: HashMap<String, State> = inbox
+            .items()
+            .into_iter()
+            .filter(|i| i.id.starts_with(ITEM_PREFIX))
+            .map(|i| (i.id, i.state))
+            .collect();
+        roots
+            .into_iter()
+            .filter_map(|root| self.offer_one(inbox, &states, &root))
+            .collect()
+    }
+
+    fn offer_one(
+        &self,
+        inbox: &InboxOps,
+        states: &HashMap<String, State>,
+        root: &Path,
+    ) -> Option<String> {
+        let project = root.display().to_string();
+        let hash = file_hash(root)?;
+        let book = self.checks.offers.book();
+        if book.declined.get(&project).is_some_and(|m| m.hash == hash) {
+            return None;
+        }
+        let earlier = book.offered.get(&project);
+        let state = |m: &Mark| states.get(&m.item).copied();
+        if let Some(mark) = earlier.filter(|m| m.hash == hash) {
+            match state(mark) {
+                Some(State::Open) => {
+                    if self.set_up_already(root)? {
+                        inbox.withdraw(&mark.item);
+                        self.offer_not_now(root, &hash, &mark.item);
+                    } else if !lock(&self.checks.offers.bound).contains(&mark.item) {
+                        self.raise_offer(inbox, root, mark);
+                    }
+                    return None;
+                }
+                Some(State::Answered) => return None,
+                _ => {}
+            }
+        }
+        if self.set_up_already(root)? {
+            if let Some(mark) = earlier.filter(|m| m.hash == hash) {
+                self.offer_not_now(root, &hash, &mark.item);
+            }
+            return None;
+        }
+        if self.open_setup(&project).is_some() {
+            return None;
+        }
+        if let Some(old) = earlier.filter(|m| state(m) == Some(State::Open)) {
+            inbox.withdraw(&old.item);
+        }
+        let raised = book.raised.saturating_add(1);
+        let mark = Mark {
+            item: item_id(&project, &hash, raised),
+            hash,
+            at: (self.checks.clock)(),
+        };
+        let open = self.raise_offer(inbox, root, &mark);
+        self.checks.offers.change(|b| {
+            b.raised = b.raised.max(raised);
+            if open {
+                keep(&mut b.offered, &project, mark.clone());
+            }
+        });
+        open.then_some(mark.item)
+    }
+
+    fn raise_offer(&self, inbox: &InboxOps, root: &Path, mark: &Mark) -> bool {
+        let name = root
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| root.display().to_string());
+        let responder = Arc::new(OfferAnswer {
+            asks: self.me.clone(),
+            root: root.to_path_buf(),
+            hash: mark.hash.clone(),
+        });
+        inbox.raise(offer_item(&name, mark), Some(responder));
+        let open = inbox
+            .items()
+            .iter()
+            .any(|i| i.id == mark.item && i.state == State::Open);
+        if open {
+            lock(&self.checks.offers.bound).insert(mark.item.clone());
+        }
+        open
+    }
+
+    pub(crate) fn offer_not_now(&self, root: &Path, hash: &str, item: &str) {
+        let project = root.display().to_string();
+        let mark = Mark {
+            hash: hash.to_string(),
+            item: item.to_string(),
+            at: (self.checks.clock)(),
+        };
+        self.checks
+            .offers
+            .change(|b| keep(&mut b.declined, &project, mark));
+    }
+
+    pub(crate) fn offer_set_up(&self, root: &Path) -> Result<Value, ApiError> {
+        let project = root.display().to_string();
+        if let Some(row) = self.open_setup(&project) {
+            return Ok(shown(&self.consent, &row));
+        }
+        let target = format!("{project}#setup");
+        let session = format!(
+            "notchling-checks:{}",
+            &config::sha256_hex(target.as_bytes())[..16]
+        );
+        let (loaded, _) = self.checks.nightly.configuration(root);
+        let _own = bind_identity(Some(AgentIdentity {
+            tool: AgentTool::Notchling,
+            session: Some(session),
+            verified: true,
+            root: Some(project),
+            folder: None,
+            organization: None,
+            cmd_hash: None,
+            out_hash: None,
+        }));
+        let caller = Caller {
+            tier: Tier::App,
+            client: ClientKind::App,
+            peer: None,
+            pid: Some(std::process::id()),
+        };
+        match self.setup_for(&caller, &json!({}), root, &loaded) {
+            Err(e)
+                if e.data
+                    .as_ref()
+                    .is_some_and(|d| d["reason"] == "already_set_up") =>
+            {
+                Ok(json!({"setUp": true}))
+            }
+            other => other,
+        }
+    }
+
+    pub(super) fn offers_list(&self, args: &Value) -> Result<Value, ApiError> {
+        let only = crate::checks_ops::project_path(args)?.map(|p| p.display().to_string());
+        let open = self
+            .checks
+            .gate
+            .inbox
+            .get()
+            .map(|inbox| self.open_offers(inbox))
+            .unwrap_or_default();
+        let offers: Vec<Value> = self
+            .checks
+            .offers
+            .book()
+            .offered
+            .into_iter()
+            .filter(|(p, _)| only.as_deref().is_none_or(|o| o == p.as_str()))
+            .filter(|(_, m)| open.contains(&m.item))
+            .map(|(project, m)| {
+                let root = PathBuf::from(&project);
+                let (loaded, _) = self.checks.nightly.configuration(&root);
+                let missing = self.missing(&root, &loaded, None, None).ok().map(|need| {
+                    let sets: Vec<&str> = need.sets.iter().map(|(n, _)| n.as_str()).collect();
+                    json!({"sets": sets, "gate": need.gate.is_some(), "hook": need.hook})
+                });
+                json!({
+                    "project": project,
+                    "hash": m.hash,
+                    "item": m.item,
+                    "offeredMs": m.at,
+                    "missing": missing,
+                })
+            })
+            .collect();
+        Ok(json!({"offers": offers}))
+    }
+}
+
+#[cfg(test)]
+#[path = "checks_offers_tests.rs"]
+mod checks_offers_tests;
