@@ -91,5 +91,8 @@ pub fn support(c: Capability) -> Support {
             Support::gap("v2: session.start with tool codex; it answers not_yet")
         }
         Capability::PhoneReply => Support::native("The exec channel takes phone replies"),
+        Capability::TurnGate => Support::native(
+            "After the turn: Codex has no Stop hook, so a failure goes back as the next message",
+        ),
     }
 }
