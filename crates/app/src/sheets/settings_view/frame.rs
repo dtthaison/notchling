@@ -125,9 +125,7 @@ impl SettingsView {
             if let Some(saved) = saved {
                 cx.background_executor()
                     .spawn(async move {
-                        if let Err(e) = settings_frame::save(&path, &saved) {
-                            eprintln!("save the Settings sheet's size: {e}");
-                        }
+                        let _ = settings_frame::save(&path, &saved);
                     })
                     .await;
             }
