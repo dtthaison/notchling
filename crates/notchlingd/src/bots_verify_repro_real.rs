@@ -22,23 +22,39 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const PROMPT_FILE: &str = "repro-prompt.txt";
 
-fn git(dir: &Path, args: &[&str]) -> Vec<String> {
-    let mut argv = vec![
-        "/usr/bin/git".to_string(),
-        "-C".to_string(),
-        dir.to_string_lossy().into_owned(),
-    ];
+const SAFE_GIT: [&str; 14] = [
+    "/usr/bin/env",
+    "-i",
+    "PATH=/usr/bin:/bin",
+    "HOME=/var/empty",
+    "GIT_CONFIG_NOSYSTEM=1",
+    "GIT_CONFIG_GLOBAL=/dev/null",
+    "GIT_TERMINAL_PROMPT=0",
+    "GIT_OPTIONAL_LOCKS=0",
+    "/usr/bin/git",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+];
+
+fn safe_git() -> Vec<String> {
+    let mut argv: Vec<String> = SAFE_GIT.iter().map(|a| a.to_string()).collect();
+    argv.push("core.attributesFile=/dev/null".into());
+    argv
+}
+
+pub(super) fn git(dir: &Path, args: &[&str]) -> Vec<String> {
+    let mut argv = safe_git();
+    argv.push("-C".into());
+    argv.push(dir.to_string_lossy().into_owned());
     argv.extend(args.iter().map(|a| a.to_string()));
     argv
 }
 
-fn call(argv: Vec<String>) -> Call {
-    let mut call = Call::new(argv, GIT_TIMEOUT);
-    call.env = vec![
-        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
-        ("GIT_OPTIONAL_LOCKS".into(), "0".into()),
-    ];
-    call
+pub(super) fn call(argv: Vec<String>) -> Call {
+    Call::new(argv, GIT_TIMEOUT)
 }
 
 pub struct GitTrees {
@@ -109,13 +125,9 @@ impl GitTrees {
         }
         for repo in repos {
             let dir = repo.to_string_lossy().into_owned();
-            self.runner.run(&call(vec![
-                "git".into(),
-                "--git-dir".into(),
-                dir,
-                "worktree".into(),
-                "prune".into(),
-            ]));
+            let mut argv = safe_git();
+            argv.extend(["--git-dir".into(), dir, "worktree".into(), "prune".into()]);
+            self.runner.run(&call(argv));
         }
     }
 
@@ -313,9 +325,16 @@ impl ReproRun for GitRun {
     fn changed(&self, dir: &Path) -> Vec<(String, usize)> {
         self.runner
             .run(&call(git(dir, &["add", "--intent-to-add", "--all"])));
-        let diff = self
-            .runner
-            .run(&call(git(dir, &["diff", "--numstat", "HEAD"])));
+        let diff = self.runner.run(&call(git(
+            dir,
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--numstat",
+                "HEAD",
+            ],
+        )));
         if diff.code != 0 {
             return vec![("?".to_string(), usize::MAX / 4)];
         }
@@ -426,6 +445,29 @@ fn name_of(dir: &Path) -> Option<String> {
     manifest_of(dir).and_then(|text| super::remote::package_name(&text))
 }
 
+fn plain_dir_in(root: &Path, at: &Path) -> bool {
+    let Ok(rest) = at.strip_prefix(root) else {
+        return false;
+    };
+    let mut walked = root.to_path_buf();
+    for part in rest.components() {
+        if !matches!(part, std::path::Component::Normal(_)) {
+            return false;
+        }
+        walked.push(part);
+        if !walked
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+        {
+            return false;
+        }
+    }
+    match (root.canonicalize(), at.canonicalize()) {
+        (Ok(root), Ok(at)) => at.starts_with(root),
+        _ => false,
+    }
+}
+
 pub fn member_dirs(dir: &Path) -> Vec<PathBuf> {
     let Some(manifest) = manifest_of(dir) else {
         return Vec::new();
@@ -455,7 +497,7 @@ pub fn member_dirs(dir: &Path) -> Vec<PathBuf> {
             None => found.push(dir.join(entry)),
         }
     }
-    found.retain(|at| at.symlink_metadata().is_ok_and(|m| m.is_dir()) && name_of(at).is_some());
+    found.retain(|at| plain_dir_in(dir, at) && name_of(at).is_some());
     found.sort();
     found
 }
@@ -504,13 +546,17 @@ pub fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproErro
         return Err(ReproError::Failed);
     }
     let home = package_dir(dir, package.as_deref()).ok_or(ReproError::Failed)?;
+    if !plain_dir_in(dir, &home) {
+        return Err(ReproError::Failed);
+    }
     let tests = home.join("tests");
     match std::fs::create_dir(&tests) {
         Ok(()) => (),
-        Err(e)
-            if e.kind() == std::io::ErrorKind::AlreadyExists
-                && tests.symlink_metadata().is_ok_and(|m| m.is_dir()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(_) => return Err(ReproError::Failed),
+    }
+    if !plain_dir_in(dir, &tests) {
+        return Err(ReproError::Failed);
     }
     std::fs::File::create_new(tests.join(format!("{test}.rs")))
         .and_then(|mut f| f.write_all(source.as_bytes()))

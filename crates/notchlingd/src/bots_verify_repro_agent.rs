@@ -63,6 +63,7 @@ pub fn agent_args(
         "--no-mcp",
         "--no-instructions",
         "--no-shared-skills",
+        "--isolated",
         "--context",
         CONTEXT,
         "--max-turns",

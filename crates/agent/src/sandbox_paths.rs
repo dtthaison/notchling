@@ -58,6 +58,7 @@ pub(crate) struct Settings<'a> {
     pub mode: Mode,
     pub network: bool,
     pub disabled: bool,
+    pub probe: bool,
 }
 
 fn add_path(paths: &mut Vec<PathBuf>, path: PathBuf) {
@@ -210,7 +211,7 @@ impl Sandbox {
             profile: None,
             read_only_profile: None,
         };
-        if settings.disabled || !sandbox::available() {
+        if settings.disabled || !settings.probe || !sandbox::available() {
             return Ok(ready);
         }
         let mut protected = Vec::new();

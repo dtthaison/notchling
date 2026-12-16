@@ -571,3 +571,62 @@ fn the_skill_index_budget_follows_the_served_window() {
         assert_eq!(system.contains("more skills are not listed"), !all_listed);
     }
 }
+
+#[test]
+fn an_isolated_run_attaches_no_file_and_asks_the_endpoint_for_nothing_but_the_answer() {
+    let used = |input: u64| {
+        answer(&[
+            text_chunk("ok"),
+            finish_chunk("stop"),
+            usage_chunk(input, 3),
+        ])
+    };
+    let args = [
+        "-p",
+        "see @a.txt",
+        "--tools",
+        "off",
+        "--context",
+        "9000",
+        "--json",
+    ];
+    let rig = Rig::new();
+    rig.write("a.txt", "text from A");
+    rig.http.push(Ok(used(6000)));
+    rig.http.push(Ok(ScriptedAnswer::new(404, "Not Ollama")));
+    rig.prompt("local", &args);
+    let posts = rig.posts();
+    assert!(posts[0]["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .contains("text from A"));
+    assert_eq!(rig.http.requests().len(), 2);
+
+    let rig = Rig::new();
+    rig.write("a.txt", "text from A");
+    rig.http.push(Ok(used(6000)));
+    let mut isolated = args.to_vec();
+    isolated.push("--isolated");
+    let result = rig.prompt("local", &isolated);
+    assert_eq!(result["stop"], "done");
+    let posts = rig.posts();
+    assert_eq!(rig.http.requests().len(), 1);
+    let content = posts[0]["messages"][1]["content"].as_str().unwrap();
+    assert!(content.contains("@a.txt"));
+    assert!(!content.contains("text from A") && !content.contains("Couldn't"));
+}
+
+#[test]
+fn an_isolated_run_needs_tools_off_and_a_new_session() {
+    for extra in [
+        vec!["--tools", "full"],
+        vec!["--continue", "--tools", "off"],
+    ] {
+        let rig = Rig::new();
+        let mut args = vec!["-p", "x", "--isolated"];
+        args.extend(extra);
+        let (code, _, err) = rig.run("local", &args, None);
+        assert_ne!(code, 0);
+        assert!(err.contains("--isolated"), "{err}");
+    }
+}

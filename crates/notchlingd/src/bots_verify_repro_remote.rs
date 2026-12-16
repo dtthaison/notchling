@@ -15,9 +15,7 @@ use notchling_engine::organizations::PERSONAL_ID;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
-const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 const AUTHOR: &str = "Notchling Verifier";
 const AUTHOR_ADDRESS: &str = "verifier@notchling.invalid";
 
@@ -83,18 +81,7 @@ pub const REMOTE_OFF: (&str, &str) = (
 );
 
 fn git(dir: &Path, args: &[&str]) -> Call {
-    let mut argv = vec![
-        "/usr/bin/git".to_string(),
-        "-C".to_string(),
-        dir.to_string_lossy().into_owned(),
-    ];
-    argv.extend(args.iter().map(|a| a.to_string()));
-    let mut call = Call::new(argv, GIT_TIMEOUT);
-    call.env = vec![
-        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
-        ("GIT_OPTIONAL_LOCKS".into(), "0".into()),
-    ];
-    call
+    super::real::call(super::real::git(dir, args))
 }
 
 pub fn package_of(dir: &Path, file: &str) -> Option<String> {

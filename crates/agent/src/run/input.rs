@@ -13,6 +13,7 @@ pub(super) struct Input {
     pub(super) images: bool,
     pub(super) images_set: Option<bool>,
     pub(super) skills: bool,
+    pub(super) isolated: bool,
     pub(super) skill_roots: Vec<PathBuf>,
     home: Option<PathBuf>,
     private: Vec<PathBuf>,
@@ -26,6 +27,7 @@ impl Input {
             images: supports_images(model),
             images_set: None,
             skills: false,
+            isolated: false,
             skill_roots: Vec::new(),
             home: None,
             private: Vec::new(),
@@ -69,7 +71,15 @@ impl<'a> Session<'a> {
         attachment_dir(self.input.home.as_deref()?, &self.id)
     }
 
+    pub fn with_isolated(mut self, isolated: bool) -> Self {
+        self.input.isolated = isolated;
+        self
+    }
+
     pub(super) fn prompt_files(&self, prompt: &str) -> PromptFiles {
+        if self.input.isolated {
+            return PromptFiles::default();
+        }
         PromptFiles::read(
             prompt,
             &self.cwd,

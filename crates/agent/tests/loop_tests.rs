@@ -448,3 +448,45 @@ fn with_tools_off_a_tool_call_the_model_sends_anyway_is_never_run() {
     );
     assert!(bodies(&f).iter().all(|body| body.get("tools").is_none()));
 }
+
+fn cut_answer(text: &str) -> ScriptedAnswer {
+    ScriptedAnswer::split(200, &format!("data: {}\n\n", text_chunk(text)), 7)
+}
+
+fn length_answer(text: &str) -> ScriptedAnswer {
+    answer(&[text_chunk(text), finish_chunk("length"), usage_chunk(10, 3)])
+}
+
+#[test]
+fn an_isolated_run_takes_only_an_answer_that_ended_with_a_stop() {
+    for (answer, ends) in [
+        (cut_answer("{\"source\":\"x\"}"), false),
+        (length_answer("{\"source\":\"x\"}"), false),
+        (text_answer("{\"source\":\"x\"}"), true),
+    ] {
+        let f = fake();
+        f.push(Ok(answer));
+        let reg = echo();
+        let (s, _) = session(&f, &reg, config(ToolsMode::Off), None);
+        let mut s = s.with_isolated(true);
+        let (out, _) = go(&mut s, "write it");
+        assert_eq!(
+            out.stop == Stop::Done,
+            ends,
+            "{:?} {:?}",
+            out.stop,
+            out.error
+        );
+        assert_eq!(out.error.is_some(), !ends);
+    }
+}
+
+#[test]
+fn a_run_that_is_not_isolated_keeps_a_cut_answer() {
+    let f = fake();
+    f.push(Ok(length_answer("partial")));
+    let reg = echo();
+    let (mut s, _) = session(&f, &reg, config(ToolsMode::Off), None);
+    let (out, _) = go(&mut s, "write it");
+    assert_eq!((out.stop, out.text.as_str()), (Stop::Done, "partial"));
+}

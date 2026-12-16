@@ -652,7 +652,7 @@ pub(crate) fn general_rows() -> Vec<Example> {
             .sub("[--kind <event>]...", "")
             .sub("[--since <ms>]", "--since 0")
             .sub("[--limit <n>]", "--limit 5"),
-        ex(GENERAL, "agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --trust --json]").parse_only("it calls a model endpoint"),
+        ex(GENERAL, "agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --isolated --no-shared-skills --mcp --no-mcp --mcp-config <file> --trust --json]").parse_only("it calls a model endpoint"),
         ex(GENERAL, "agent acp [--home <folder>] [--endpoint <name>] [--base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]").parse_only("it serves one session on standard input and output for Notchling to drive"),
         ex(GENERAL, "agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust] [--json]").parse_only("it reads the agent's skills folders"),
         ex(GENERAL, "agent trust [<folder>] [--home <folder>] [--json]").parse_only("it puts a folder on the agent's trusted list"),

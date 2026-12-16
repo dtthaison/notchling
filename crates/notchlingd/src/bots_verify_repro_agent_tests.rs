@@ -144,6 +144,7 @@ fn the_agent_is_started_with_tools_off_plan_mode_no_network_and_a_private_home()
     }
     assert!(args.iter().any(|a| a == "--no-mcp"));
     assert!(args.iter().any(|a| a == "--no-instructions"));
+    assert!(args.iter().any(|a| a == "--isolated"));
 }
 
 #[test]
@@ -268,5 +269,40 @@ fn a_tool_call_the_model_sends_anyway_changes_nothing_and_the_answer_is_still_in
         assert!(body.get("tools").is_none());
         assert_eq!(body["model"], "model-a");
         assert!(request.url.contains("127.0.0.1"), "{}", request.url);
+    }
+}
+
+#[test]
+fn an_answer_cut_by_length_or_by_the_stream_is_never_installed() {
+    let cut_by_length = || {
+        ScriptedAnswer::new(
+            200,
+            &sse(&[
+                json!({"choices": [{"index": 0, "delta": {"content": json!({"source": SOURCE}).to_string()}}]}),
+                json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]}),
+            ]),
+        )
+    };
+    let cut_by_stream = || {
+        ScriptedAnswer::new(
+            200,
+            &format!(
+                "data: {}\n\n",
+                json!({"choices": [{"index": 0, "delta": {"content": json!({"source": SOURCE}).to_string()}}]})
+            ),
+        )
+    };
+    for answer in [cut_by_length(), cut_by_stream()] {
+        let data = ready_data();
+        let dir = crate_dir();
+        let stream = Arc::new(ScriptedStream::new());
+        stream.push(Ok(answer));
+        let run = Arc::new(InProcess::new(
+            data.path().to_path_buf(),
+            data.path().join("no.sock"),
+            stream.clone(),
+        ));
+        assert!(write_with(data.path(), run, dir.path()).is_err());
+        assert!(!dir.path().join("tests/issue_9.rs").exists());
     }
 }

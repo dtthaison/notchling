@@ -417,3 +417,80 @@ fn no_delegate_tool_enforces_tools_off_today() {
         assert!(!enforces_tools_off(tool), "{tool}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_above_a_member_never_takes_the_test_outside_the_tree() {
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(outside.path().join("inner/src")).unwrap();
+    std::fs::write(
+        outside.path().join("inner/Cargo.toml"),
+        "[package]\nname = \"outside-inner\"\n",
+    )
+    .unwrap();
+    std::fs::write(outside.path().join("inner/src/lib.rs"), "").unwrap();
+    for members in ["linked/inner", "linked/*"] {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            format!("[workspace]\nmembers = [\"{members}\"]\n"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.join("linked")).unwrap();
+        assert!(member_dirs(dir).is_empty(), "{members}");
+        let reply = r##"{"source":"#[test] fn repro_issue_9() {}","package":"outside-inner"}"##;
+        assert!(
+            install_test(dir, "repro_issue_9", reply).is_err(),
+            "{members}"
+        );
+        assert!(!outside.path().join("inner/tests").exists(), "{members}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_tests_folder_inside_a_member_is_refused() {
+    let outside = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.path().join("tests")).unwrap();
+    let reply = r##"{"source":"#[test] fn repro_issue_9() {}"}"##;
+    assert!(install_test(root.path(), "repro_issue_9", reply).is_err());
+    assert!(std::fs::read_dir(outside.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn every_git_call_ignores_hooks_filters_global_config_and_the_daemons_environment() {
+    let runner = known_head();
+    let work = std::env::temp_dir().join(format!("nl-repro-safe-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    let trees = GitTrees::new(runner.clone(), work.clone());
+    let dir = trees.make(&request()).unwrap();
+    let run = GitRun::new(runner.clone(), work.join("scratch"), Vec::new());
+    run.changed(&dir);
+    trees.remove(&request(), &dir);
+    let calls = runner.calls();
+    assert!(calls.len() >= 5);
+    for call in &calls {
+        let text = call.text();
+        for needed in [
+            "/usr/bin/env -i ",
+            "GIT_CONFIG_GLOBAL=/dev/null",
+            "GIT_CONFIG_NOSYSTEM=1",
+            "-c core.hooksPath=/dev/null",
+            "-c core.fsmonitor=false",
+            "-c core.attributesFile=/dev/null",
+        ] {
+            assert!(text.contains(needed), "{needed} missing in {text}");
+        }
+        assert!(call.env.is_empty(), "{text}");
+    }
+    let diff = calls.iter().find(|c| c.text().contains(" diff ")).unwrap();
+    assert!(diff.text().contains("--no-ext-diff --no-textconv"));
+    let _ = std::fs::remove_dir_all(&work);
+}

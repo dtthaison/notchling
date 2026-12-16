@@ -179,6 +179,7 @@ pub(super) fn prepare(
             mode,
             network,
             disabled: a.no_sandbox,
+            probe: true,
         },
     )?;
     if !sandbox::full_allowed(mode, sandbox.profile.is_some(), a.no_sandbox, false) {
