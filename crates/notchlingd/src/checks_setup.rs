@@ -315,7 +315,7 @@ impl ChecksAsks {
                 && was.as_ref().is_some_and(|g| !g.on)
                 && self.checks.gate_settings_of(&project).is_ok_and(|g| g.on)
             {
-                gate_before = was;
+                gate_before = was.zip(self.checks.gate_settings_of(&project).ok());
             }
             steps.push(row);
             done = ok;
@@ -329,10 +329,10 @@ impl ChecksAsks {
             steps.push(row);
             done = ok;
         }
-        if let (false, Some(before), Some(settings)) =
+        if let (false, Some((before, after)), Some(settings)) =
             (done, gate_before, self.checks.gate.settings.as_ref())
         {
-            let _ = settings.put(&project, before);
+            let _ = settings.restore_if(&project, &after, before);
         }
         Ok(json!({"project": project, "done": done, "steps": steps}))
     }
