@@ -117,6 +117,7 @@ pub fn card_vars(project: &str, set: &config::ResolvedSet, hash: &str) -> Result
         "steps": step_lines(&set.steps),
         "files": file_lines(&files_of(set)),
         "network": set.network,
+        "loopback": set.loopback,
         "writes": set.writes.join(", "),
         "env": set.env_pass.join(", "),
     });

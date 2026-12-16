@@ -346,7 +346,7 @@ fn a_set_whose_failing_steps_all_could_not_run_is_named_as_not_run() {
         vec![
             step("fmt", Verdict::Pass, ""),
             step("clippy", Verdict::Error, "couldn't run: gone"),
-            step("python", Verdict::Error, ""),
+            step("python", Verdict::Error, "couldn't run: no such file"),
         ],
     );
     assert_eq!(
@@ -363,4 +363,16 @@ fn a_set_whose_failing_steps_all_could_not_run_is_named_as_not_run() {
     );
     assert_eq!(could_not_run(&mixed), None);
     assert_eq!(could_not_run(&run(Verdict::Pass, vec![])), None);
+    let changed = run(
+        Verdict::Error,
+        vec![
+            step(
+                "fmt",
+                Verdict::Error,
+                "The set changed since it was approved",
+            ),
+            step("clippy", Verdict::Skipped, ""),
+        ],
+    );
+    assert_eq!(could_not_run(&changed), None);
 }

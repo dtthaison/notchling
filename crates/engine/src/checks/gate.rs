@@ -361,7 +361,7 @@ fn telling_line(output: &str) -> Option<&str> {
         .map(str::trim)
         .find(|l| {
             let lower = l.to_ascii_lowercase();
-            MARKS.iter().any(|m| lower.contains(m))
+            !lower.starts_with("test result: ok") && MARKS.iter().any(|m| lower.contains(m))
         })
         .or_else(|| last_line(output).filter(|l| !looks_passed(l)))
 }
@@ -371,9 +371,16 @@ fn looks_passed(line: &str) -> bool {
     lower == "ok" || lower.starts_with("ok ") || lower.starts_with("ok (") || lower == "passed"
 }
 
+fn was_not_started(step: &StepResult) -> bool {
+    let mark = t::inbox::checks_gate_spawn_failed("");
+    step.verdict == Verdict::Error
+        && step.exit.is_none()
+        && step.output.starts_with(mark.trim_end())
+}
+
 pub fn could_not_run(result: &RunResult) -> Option<String> {
     let steps: Vec<&StepResult> = failing(result).collect();
-    if steps.is_empty() || steps.iter().any(|s| s.verdict != Verdict::Error) {
+    if steps.is_empty() || !steps.iter().all(|s| was_not_started(s)) {
         return None;
     }
     let names: Vec<&str> = steps.iter().map(|s| s.id.as_str()).collect();

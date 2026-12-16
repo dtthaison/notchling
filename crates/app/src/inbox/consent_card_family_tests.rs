@@ -507,6 +507,23 @@ fn a_check_set_card_shows_the_steps_the_files_and_the_hash_it_is_bound_to() {
 }
 
 #[test]
+fn a_check_set_card_says_when_only_this_mac_is_reachable() {
+    let args = json!({
+        "set": "full",
+        "project": "/Users/me/app",
+        "steps": "tests: cargo test",
+        "files": ".notchling/checks.json",
+        "hash": "0123456789abcdef0123456789abcdef",
+        "network": false,
+        "loopback": true,
+        "writes": "",
+        "env": "PATH",
+    });
+    assert!(fact_line_of("consent-checks-approve", &args)
+        .contains("Network: this Mac only (localhost)."));
+}
+
+#[test]
 fn a_check_set_card_never_cuts_what_runs() {
     let long = "s: make x; ".repeat(400);
     let args = json!({

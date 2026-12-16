@@ -266,3 +266,34 @@ fn the_sandbox_with_loopback_lets_a_local_server_answer_and_nothing_else() {
     let local = run_set(&s, &plan(&dir, true), &env, &|| Ok(()));
     assert_eq!(local.steps[0].exit, Some(0), "{:?}", local.steps[0]);
 }
+
+#[test]
+fn only_a_bare_cargo_with_home_passed_gets_the_configured_folder() {
+    let dir = temp("bare");
+    let target = dir.join("cache/target");
+    std::fs::create_dir_all(&target).unwrap();
+    configure(&dir, &target.display().to_string());
+    let env = env_of(&dir, &[]);
+    let p = plan(&dir, true);
+    let with_home = set("full", &["PATH", "HOME"], &[]);
+    assert!(writable(&with_home, &["./cargo", "test"], &p, &env).is_empty());
+    assert!(writable(&with_home, &["tools/cargo", "test"], &p, &env).is_empty());
+    let no_home = set("full", &["PATH"], &[]);
+    assert!(writable(&no_home, &["cargo", "test"], &p, &env).is_empty());
+}
+
+#[test]
+fn a_configured_folder_inside_a_private_home_folder_is_refused() {
+    let dir = temp("private");
+    for inner in [".ssh/target", "Library/target", ".claude/target"] {
+        let target = dir.join("home").join(inner);
+        std::fs::create_dir_all(&target).unwrap();
+        configure(&dir, &target.display().to_string());
+        let s = set("full", &["PATH", "HOME"], &[]);
+        let env = env_of(&dir, &[]);
+        assert!(
+            writable(&s, &["cargo", "test"], &plan(&dir, true), &env).is_empty(),
+            "{inner}"
+        );
+    }
+}

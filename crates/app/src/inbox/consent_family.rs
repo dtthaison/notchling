@@ -281,8 +281,10 @@ fn listed(args: &Value, key: &str) -> Option<String> {
 }
 
 fn checks_line(args: &Value) -> Option<String> {
+    let loopback = args.get("loopback").and_then(Value::as_bool) == Some(true);
     let network = match args.get("network").and_then(Value::as_bool)? {
         true => t::consent::checks_network_on(),
+        false if loopback => t::consent::checks_network_loopback(),
         false => t::consent::checks_network_off(),
     };
     let what = t::consent::checks_approve(

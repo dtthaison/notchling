@@ -242,6 +242,25 @@ fn configured_target(cargo_home: &Path) -> Option<PathBuf> {
     Some(cargo_home.parent()?.join(dir))
 }
 
+const GUARDED_IN_HOME: [&str; 9] = [
+    ".ssh",
+    ".gnupg",
+    ".claude",
+    ".codex",
+    ".gemini",
+    ".config",
+    ".notchling",
+    "Library",
+    ".aws",
+];
+
+fn guarded_in_home(home: &Path, target: &Path) -> bool {
+    GUARDED_IN_HOME.iter().any(|inner| {
+        let guarded = home.join(inner);
+        guarded.starts_with(target) || target.starts_with(&guarded)
+    })
+}
+
 pub fn cargo_target(
     set: &ResolvedSet,
     argv: &[String],
@@ -250,7 +269,7 @@ pub fn cargo_target(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Option<PathBuf> {
     let program = argv.get(real_program(argv).ok()?)?;
-    if Path::new(program).file_name()? != "cargo" {
+    if program != "cargo" {
         return None;
     }
     let wanted = match passed(set, env, "CARGO_TARGET_DIR")
@@ -260,7 +279,8 @@ pub fn cargo_target(
         None => {
             let cargo_home = match passed(set, env, "CARGO_HOME") {
                 Some(dir) => PathBuf::from(dir),
-                None => home?.join(".cargo"),
+                None if set.env_pass.iter().any(|k| k == "HOME") => home?.join(".cargo"),
+                None => return None,
             };
             configured_target(&cargo_home)?
         }
@@ -269,7 +289,7 @@ pub fn cargo_target(
     if target != wanted || target.parent().is_none() {
         return None;
     }
-    if home.is_some_and(|h| h.starts_with(&target)) {
+    if home.is_some_and(|h| h.starts_with(&target) || guarded_in_home(h, &target)) {
         return None;
     }
     for inner in [".git", ".notchling"] {

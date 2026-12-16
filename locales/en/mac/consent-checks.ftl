@@ -9,6 +9,8 @@ consent-checks-scope = Network: { $network }. May write: { $writes }. Environmen
 consent-checks-network-on = allowed
 # Shown after "Network:" when the set runs with no network.
 consent-checks-network-off = blocked
+# Shown after "Network:" when the set may reach only servers on this Mac (localhost). A local proxy or tunnel can still forward further.
+consent-checks-network-loopback = this Mac only (localhost)
 # Shown after "May write:" or "Environment passed:" when the list is empty.
 consent-checks-none = none
 # Shown instead of the request when it is too long to show in full, so nothing that runs is hidden.
