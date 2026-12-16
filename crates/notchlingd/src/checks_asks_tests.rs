@@ -547,7 +547,8 @@ impl Rig {
 
     fn as_root(&self, root: &str) -> notchling_local_api::Bound {
         notchling_local_api::bind_identity(Some(notchling_local_api::AgentIdentity {
-            root: Some(root.to_string()),
+            root: Some("/usr/bin/claude:1734000000".to_string()),
+            folder: Some(root.to_string()),
             ..crate::consent_testkit::verified("s-test")
         }))
     }
@@ -978,4 +979,23 @@ fn setup_apply_without_a_consent_id_is_refused_and_changes_nothing() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert_eq!(r.consent.get_row(&id).unwrap().state.as_str(), "waiting");
     assert_eq!(r.consent.get_row(&card).unwrap().state.as_str(), "waiting");
+}
+
+#[test]
+fn a_session_in_a_subfolder_owns_its_project_and_a_parent_folder_does_not() {
+    let r = rig("gate-set-sub");
+    r.gate_on_at_two();
+    let sub = r.project.join("crates").join("x");
+    std::fs::create_dir_all(&sub).unwrap();
+    {
+        let _me = r.as_root(&sub.display().to_string());
+        let reply = r.set_gate(json!({"maxRetries": 3})).expect("free");
+        assert_eq!(reply["state"], "applied", "{reply}");
+    }
+    assert_eq!(r.gate().retries(), 3);
+    let parent = r.project.parent().unwrap().display().to_string();
+    let _up = r.as_root(&parent);
+    let reply = r.set_gate(json!({"maxRetries": 4})).expect("asks");
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    assert_eq!(r.gate().retries(), 3);
 }

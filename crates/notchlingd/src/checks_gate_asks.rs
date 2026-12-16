@@ -22,12 +22,20 @@ const NOT_OWN_PROJECT: &str = "An agent may pause Gate on Stop only in its own s
 const PAUSE_USAGE: &str = "checks.gate.request_pause takes {\"session\"?: your session id, \"paused\"?: true or false, \"path\"?: your session's project folder}";
 
 fn own_root(who: &AgentIdentity) -> Option<PathBuf> {
-    let root = who.root.as_deref().filter(|r| Path::new(r).is_absolute())?;
-    Some(std::fs::canonicalize(root).unwrap_or_else(|_| PathBuf::from(root)))
+    let folder = who
+        .folder
+        .as_deref()
+        .filter(|f| Path::new(f).is_absolute())?;
+    crate::checks_gate::project_of(Path::new(folder)).or_else(|| std::fs::canonicalize(folder).ok())
+}
+
+fn same_place(a: &Path, b: &Path) -> bool {
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    canon(a) == canon(b)
 }
 
 fn owns(who: &AgentIdentity, project: &Path) -> bool {
-    own_root(who).is_some_and(|root| root.starts_with(project))
+    own_root(who).is_some_and(|root| same_place(&root, project))
 }
 
 fn tool_name(tool: Option<TurnTool>) -> &'static str {
@@ -194,7 +202,7 @@ impl ChecksAsks {
         let project = match args.get("path").filter(|p| !p.is_null()) {
             Some(_) => {
                 let path = required_path(args, ops::CHECKS_GATE_REQUEST_PAUSE)?;
-                if !root.starts_with(&path) {
+                if !same_place(&root, &path) {
                     return Err(forbidden(NOT_OWN_PROJECT, "not_own_project"));
                 }
                 path.display().to_string()
