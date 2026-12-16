@@ -327,8 +327,13 @@ impl ChecksView {
                     .items_center()
                     .gap(px(8.0))
                     .child(dot(row.dot, a))
-                    .child(label(&row.fingerprint, TypeRole::Label, Ink::Text, a))
-                    .child(label(&row.line, TypeRole::Meta, Ink::TextFaint, a)),
+                    .child(label(&row.fingerprint, TypeRole::Label, Ink::Text, a).elide())
+                    .child(
+                        label(&row.line, TypeRole::Meta, Ink::TextFaint, a)
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .elide(),
+                    ),
             );
         }
         card(a).p(px(SPACE[2])).child(body)
@@ -437,8 +442,13 @@ impl ChecksView {
                 .items_center()
                 .gap(px(8.0))
                 .child(dot(row.dot, a))
-                .child(label(&row.job, TypeRole::Label, Ink::Text, a))
-                .child(label(&row.line, TypeRole::Meta, Ink::TextFaint, a));
+                .child(label(&row.job, TypeRole::Label, Ink::Text, a).flex_shrink_0())
+                .child(
+                    label(&row.line, TypeRole::Meta, Ink::TextFaint, a)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .elide(),
+                );
             if let Some(state) = row.state {
                 line = line.child(label(state, TypeRole::Meta, Ink::TextMuted, a));
             }
@@ -469,7 +479,7 @@ impl ChecksView {
                             this.start_upgrade(job.clone(), true, cx)
                         }));
                 }
-                line = line.child(div().flex_1()).child(open);
+                line = line.child(open.flex_shrink_0());
             }
             if row.startable {
                 let state = if self.model.upgrade_busy || self.actions.is_none() {
@@ -491,7 +501,7 @@ impl ChecksView {
                         this.start_upgrade(job.clone(), false, cx)
                     }));
                 }
-                line = line.child(div().flex_1()).child(start);
+                line = line.child(start.flex_shrink_0());
             }
             body = body.child(line);
         }

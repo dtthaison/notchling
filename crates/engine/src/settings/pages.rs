@@ -110,6 +110,7 @@ pub const UNSHOWN: &[&str] = &[
     "chatSelection",
     "chatWindowFrame",
     "chatPanels",
+    "settingsSheet",
     "chatPageWidth",
     "costProfileApp",
     "vaultReminderSent",

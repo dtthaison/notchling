@@ -44,6 +44,7 @@ log_choice! {
         ChatSelection = "chatSelection",
         ChatWindowFrame = "chatWindowFrame",
         ChatPanels = "chatPanels",
+        SettingsSheet = "settingsSheet",
         ChatPageWidth = "chatPageWidth",
         ChatHistory = "chatHistory",
         KeepFinishedSessions = "keepFinishedSessions",

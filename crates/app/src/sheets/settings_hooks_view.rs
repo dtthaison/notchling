@@ -57,7 +57,7 @@ fn row(line: &HookLine, first: bool, a: Appearance) -> Div {
                         .flex_1()
                         .min_w(px(0.0)),
                 )
-                .children(state(line, a)),
+                .children(state(line, a).map(|s| s.flex_shrink_0())),
         )
         .child(label(
             &sentence(line.what),

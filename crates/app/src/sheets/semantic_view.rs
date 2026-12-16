@@ -74,7 +74,8 @@ fn pause_line(
                 Ink::TextFaint,
                 a,
             )
-            .flex_1(),
+            .flex_1()
+            .min_w(px(0.0)),
         )
         .child(
             button(
@@ -84,6 +85,7 @@ fn pause_line(
                 PartState::Rest,
                 a,
             )
+            .flex_shrink_0()
             .on_click(cx.listener(move |this, _, _, cx| this.semantic_act(&r, option, cx))),
         )
 }
@@ -147,6 +149,7 @@ fn model_line(
                 a,
             )
             .debug_selector(|| format!("semantic-button-{k}"))
+            .flex_shrink_0()
             .on_click(cx.listener(move |this, _, _, cx| this.semantic_act(&r, &option, cx))),
         )
 }
