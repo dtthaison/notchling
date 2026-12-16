@@ -10,6 +10,7 @@ use notchling_engine::checks::gate::{
 };
 use notchling_engine::checks::runner::RunResult;
 use notchling_engine::checks::saved::SavedStore;
+use notchling_engine::checks::turn_gate::modes;
 use notchling_engine::checks::warm::WarmStore;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_local_api::{topics, ApiError, Caller, ClientKind, ErrorCode};
@@ -508,7 +509,8 @@ impl ChecksOps {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        let mut reply = json!({"projects": projects, "last": last, "cards": cards});
+        let mut reply =
+            json!({"projects": projects, "last": last, "cards": cards, "tools": modes(None)});
         if let Some(slot) = self.slot() {
             reply["slot"] = json!(slot);
         }
@@ -592,6 +594,7 @@ fn gate_row(project: &str, gate: &ProjectGate) -> Value {
         "onTimeout": gate.on_timeout,
         "feedback": gate.feedback,
         "warmStart": gate.warm,
+        "tools": modes(Some(gate)),
     })
 }
 

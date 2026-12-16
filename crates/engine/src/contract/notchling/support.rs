@@ -82,5 +82,8 @@ pub fn support(c: Capability) -> Support {
         }
         Capability::SessionNewAgent => Support::native("session.start with tool agent"),
         Capability::PhoneReply => Support::gap("phase 5: needs turn.send; no phone channel yet"),
+        Capability::TurnGate => Support::native(
+            "Holds the turn: the agent loop asks _notchling/gate before it ends a turn",
+        ),
     }
 }

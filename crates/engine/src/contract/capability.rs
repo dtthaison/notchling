@@ -103,6 +103,7 @@ pub enum Capability {
     SessionNewApp,
     SessionNewAgent,
     PhoneReply,
+    TurnGate,
 }
 
 impl Capability {
@@ -113,7 +114,7 @@ impl Capability {
         Capability::AccountManage,
     ];
 
-    pub const ALL: [Capability; 56] = [
+    pub const ALL: [Capability; 57] = [
         Capability::SessionList,
         Capability::SessionStatus,
         Capability::SessionNew,
@@ -152,6 +153,7 @@ impl Capability {
         Capability::PromptQuestion,
         Capability::PromptPermission,
         Capability::CommandSlash,
+        Capability::TurnGate,
         Capability::AccountSwitch,
         Capability::AccountLanes,
         Capability::UsageLimits,
@@ -230,6 +232,7 @@ impl Capability {
             Capability::SessionNewApp => "session.new.app",
             Capability::SessionNewAgent => "session.new.agent",
             Capability::PhoneReply => "phone.reply",
+            Capability::TurnGate => "turn.gate",
         }
     }
 
@@ -291,6 +294,7 @@ impl Capability {
             Capability::SessionNewApp => "New Session sheet",
             Capability::SessionNewAgent => "Start from an agent",
             Capability::PhoneReply => "Reply from the phone",
+            Capability::TurnGate => "Gate on Stop",
         }
     }
 
@@ -333,7 +337,8 @@ impl Capability {
             | Capability::TurnOptions
             | Capability::PromptQuestion
             | Capability::PromptPermission
-            | Capability::CommandSlash => Group::Turns,
+            | Capability::CommandSlash
+            | Capability::TurnGate => Group::Turns,
             Capability::AccountSwitch
             | Capability::AccountLanes
             | Capability::UsageLimits

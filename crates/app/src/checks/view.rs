@@ -268,6 +268,9 @@ impl ChecksView {
                 Ink::TextFaint,
                 a,
             ));
+        for line in self.model.gate_tools(project) {
+            words = words.child(label(&line, TypeRole::Meta, Ink::TextFaint, a));
+        }
         if let Some(note) = ChecksModel::gate_platform_note(cfg!(unix)) {
             words = words.child(label(note, TypeRole::Meta, Ink::Needs, a));
         }

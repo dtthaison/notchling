@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 pub(super) struct Far {
     pub(super) prompter: Arc<AcpPrompter>,
     pub(super) conn: Connection,
+    pub(super) gated: Arc<AtomicBool>,
 }
 
 enum Side<T> {
@@ -118,6 +119,19 @@ impl Prompter for Joint {
     fn ask(&self, question: &str, options: &[String]) -> Option<String> {
         self.race(&|prompter| prompter.ask(question, options))
             .flatten()
+    }
+
+    fn turn_gate(
+        &self,
+        end: &notchling_engine::checks::turn_gate::TurnEnd,
+    ) -> Option<notchling_engine::checks::turn_gate::TurnVerdict> {
+        let remote = {
+            let slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+            slot.as_ref()
+                .filter(|far| far.gated.load(Ordering::SeqCst))
+                .map(|far| far.prompter.clone())
+        };
+        remote.and_then(|remote| remote.turn_gate(end))
     }
 }
 

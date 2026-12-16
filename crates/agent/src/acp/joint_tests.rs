@@ -68,6 +68,7 @@ struct Rig {
     far: Connection,
     hushed: Arc<Mutex<Vec<bool>>>,
     noted: Arc<Mutex<Vec<String>>>,
+    gated: Arc<AtomicBool>,
 }
 
 fn rig(terminal: Terminal, reply: Option<Value>, connected: bool) -> Rig {
@@ -119,10 +120,12 @@ fn rig_with(
         wait,
     ));
     let slot: Slot = Arc::default();
+    let gated = Arc::new(AtomicBool::new(false));
     if connected {
         *slot.lock().unwrap() = Some(Far {
             prompter,
             conn: conn.clone(),
+            gated: gated.clone(),
         });
     }
     let (hushed, noted) = (
@@ -149,6 +152,7 @@ fn rig_with(
         far,
         hushed,
         noted,
+        gated,
     }
 }
 
@@ -305,6 +309,56 @@ fn whichever_side_wins_chat_is_never_left_believing_it_did_not() {
         }
         other => panic!("{other:?}"),
     }
+    rig.conn.close();
+    rig.far.close();
+}
+
+fn ended() -> notchling_engine::checks::turn_gate::TurnEnd {
+    notchling_engine::checks::turn_gate::TurnEnd {
+        provider: notchling_engine::checks::turn_gate::GateTool::Notchling,
+        session: "s1".into(),
+        project: "/tmp/p".into(),
+        changed_files: Vec::new(),
+        retry: false,
+    }
+}
+
+fn failing() -> Value {
+    json!({"verdict": "fail", "feedback": "tests fail", "attempt": 1, "max": 2})
+}
+
+#[test]
+fn an_attached_daemon_that_did_not_offer_a_gate_is_never_asked() {
+    let (asked, arrived) = std::sync::mpsc::channel();
+    let rig = rig_with(
+        typed(Answer::Yes),
+        Some(failing()),
+        true,
+        Duration::from_secs(30),
+        None,
+        Some(asked),
+    );
+    assert!(rig.joint.turn_gate(&ended()).is_none());
+    assert!(arrived.recv_timeout(Duration::from_millis(200)).is_err());
+    rig.conn.close();
+    rig.far.close();
+}
+
+#[test]
+fn an_attached_daemon_that_offered_a_gate_gives_the_verdict() {
+    let (asked, arrived) = std::sync::mpsc::channel();
+    let rig = rig_with(
+        typed(Answer::Yes),
+        Some(failing()),
+        true,
+        Duration::from_secs(30),
+        None,
+        Some(asked),
+    );
+    rig.gated.store(true, Ordering::SeqCst);
+    let verdict = rig.joint.turn_gate(&ended()).expect("a verdict");
+    assert_eq!(verdict.again(), Some("tests fail"));
+    assert_eq!(arrived.recv_timeout(LIMIT).unwrap(), "_notchling/gate");
     rig.conn.close();
     rig.far.close();
 }

@@ -79,8 +79,13 @@ impl Runner {
                 reserved: AtomicUsize::new(0),
                 epoch: AtomicU64::new(0),
                 out,
+                gate: std::sync::OnceLock::new(),
             }),
         }
+    }
+
+    pub fn link_turn_gate(&self, gate: Arc<dyn crate::checks::turn_gate::TurnGate>) {
+        let _ = self.inner.gate.set(gate);
     }
 
     pub fn with_dial(mut self, dial: Arc<dyn Dial>) -> Runner {
@@ -381,6 +386,9 @@ impl Runner {
 #[cfg(test)]
 #[path = "runner_dial_tests.rs"]
 mod dial_tests;
+#[cfg(test)]
+#[path = "runner_gate_tests.rs"]
+mod gate_tests;
 #[cfg(test)]
 #[path = "runner_lifecycle_tests.rs"]
 mod lifecycle_tests;

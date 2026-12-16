@@ -4,10 +4,10 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 
 | Tool | Native | Fallback | Not applicable | Gap | Unwired |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | 49 | 2 | 1 | 4 | 31 |
-| Codex | 36 | 1 | 8 | 11 | 20 |
-| Antigravity | 34 | 0 | 10 | 12 | 20 |
-| Notchling Agent | 32 | 0 | 20 | 4 | 5 |
+| Claude Code | 50 | 2 | 1 | 4 | 32 |
+| Codex | 37 | 1 | 8 | 11 | 21 |
+| Antigravity | 35 | 0 | 10 | 12 | 21 |
+| Notchling Agent | 33 | 0 | 20 | 4 | 6 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -80,6 +80,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `prompt.question` | N: AskUserQuestion hook · unwired | NA: codex exec can't ask a question | NA: ACP carries permission requests only | N: The _notchling/ask request, as an Ask card |
 | `prompt.permission` | N: PermissionRequest hook · unwired | NA: Codex turns run in a sandbox and never ask | N: ACP request_permission · unwired | N: ACP request_permission, as a permission card |
 | `command.slash` | N: slash.rs lists and runs them · unwired | GAP: phase 5: Codex's slash commands in Chat | GAP: phase 5: available_commands_update in Chat | GAP: v2: slash commands |
+| `turn.gate` | N: Holds the turn: the Stop hook runs notchling hook --gate · unwired | N: After the turn: Codex has no Stop hook, so a failure goes back as the next message · unwired | N: After the turn: agy has no Stop hook, so a failure goes back as the next message · unwired | N: Holds the turn: the agent loop asks _notchling/gate before it ends a turn · unwired |
 
 ## Accounts and usage
 

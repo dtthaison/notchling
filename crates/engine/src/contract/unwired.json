@@ -16,6 +16,7 @@
   "antigravity setup.skills",
   "antigravity signal.needs_you",
   "antigravity signal.turn_finished",
+  "antigravity turn.gate",
   "antigravity turn.options",
   "antigravity turn.send",
   "antigravity usage.cost",
@@ -45,6 +46,7 @@
   "claude signal.needs_you",
   "claude signal.subagent_finished",
   "claude signal.turn_finished",
+  "claude turn.gate",
   "claude turn.hold",
   "claude turn.options",
   "claude turn.send",
@@ -66,6 +68,7 @@
   "codex session.status",
   "codex setup.skills",
   "codex signal.turn_finished",
+  "codex turn.gate",
   "codex turn.hold",
   "codex turn.options",
   "codex turn.send",
@@ -75,6 +78,7 @@
   "notchling delegate.caller",
   "notchling session.new.agent",
   "notchling session.row_account",
-  "notchling setup.skills"
+  "notchling setup.skills",
+  "notchling turn.gate"
  ]
 }

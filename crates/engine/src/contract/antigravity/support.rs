@@ -100,5 +100,8 @@ pub fn support(c: Capability) -> Support {
             Support::gap("v2: session.start with tool agy; it answers not_yet")
         }
         Capability::PhoneReply => Support::native("The ACP channel takes phone replies"),
+        Capability::TurnGate => Support::native(
+            "After the turn: agy has no Stop hook, so a failure goes back as the next message",
+        ),
     }
 }
