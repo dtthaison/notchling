@@ -152,6 +152,7 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .sub("[<path>]", "")
         .sub("<text>", "gate")
         .parse_only("it asks the user to set up checks"),
+        ex(GENERAL, "checks offers [<path>] [--json] [--socket <path>]").sub("[<path>]", ""),
         ex(
             GENERAL,
             "checks gate request-off [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",

@@ -30,6 +30,9 @@ pub struct ChecksAsks {
 #[path = "checks_setup.rs"]
 pub(crate) mod setup;
 
+#[path = "checks_offers.rs"]
+pub(crate) mod offers;
+
 pub fn cites(op: &str, args: &Value) -> bool {
     match op {
         ops::CHECKS_SETUP_APPLY => true,
@@ -401,6 +404,7 @@ impl OpGroup for ChecksAsks {
             | ops::CHECKS_SETUP_REQUEST
             | ops::CHECKS_GATE_REQUEST_OFF => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_SETUP_APPLY => Some(OpSpec::APP),
+            ops::CHECKS_OFFERS_LIST => Some(OpSpec::AGENT_READ),
             _ => None,
         }
     }
@@ -410,6 +414,7 @@ impl OpGroup for ChecksAsks {
             ops::CHECKS_APPROVAL_REQUEST => self.request(caller, args),
             ops::CHECKS_SETUP_REQUEST => self.setup_request(caller, args),
             ops::CHECKS_GATE_REQUEST_OFF => self.off_request(caller, args),
+            ops::CHECKS_OFFERS_LIST => self.offers_list(args),
             ops::CHECKS_SETUP_APPLY => {
                 self.apply(caller, op, args, &|given| self.setup_apply(caller, given))
             }
