@@ -45,6 +45,8 @@ pub struct ChecksModel {
     pub gate_on: std::collections::BTreeSet<String>,
     pub gate_retries: std::collections::BTreeMap<String, u32>,
     pub gate_warm: std::collections::BTreeSet<String>,
+    pub gate_tools: std::collections::BTreeMap<String, Value>,
+    pub gate_modes: Option<Value>,
     pub warm_rate: std::collections::BTreeMap<String, u32>,
     pub slot: Option<bool>,
     pub gate_busy: bool,
@@ -531,6 +533,14 @@ impl ChecksModel {
         } else {
             self.gate_warm.remove(project);
         }
+        match row.get("tools").filter(|tools| tools.is_object()) {
+            Some(tools) => {
+                self.gate_tools.insert(project.to_owned(), tools.clone());
+            }
+            None => {
+                self.gate_tools.remove(project);
+            }
+        }
         match row
             .get("warm")
             .and_then(|w| w.get("hitRate"))
@@ -545,7 +555,12 @@ impl ChecksModel {
     pub fn set_gate(&mut self, reply: &Value) {
         self.gate_on.clear();
         self.gate_warm.clear();
+        self.gate_tools.clear();
         self.warm_rate.clear();
+        self.gate_modes = reply
+            .get("tools")
+            .filter(|tools| tools.is_object())
+            .cloned();
         for row in reply
             .get("projects")
             .and_then(Value::as_array)
@@ -583,6 +598,34 @@ impl ChecksModel {
             .and_then(|project| self.gate_retries.get(project).copied())
             .unwrap_or(notchling_engine::checks::gate::MAX_RETRIES);
         t::settings::checks_gate_intro(retries)
+    }
+
+    pub fn gate_tool_lines(tools: &Value) -> Vec<String> {
+        use notchling_engine::contract::Tool;
+        [
+            Tool::Claude,
+            Tool::Notchling,
+            Tool::Codex,
+            Tool::Antigravity,
+        ]
+        .into_iter()
+        .filter_map(|tool| {
+            let mode = tools.get(tool.name())?.as_str()?;
+            Some(match mode {
+                "blocking" => t::settings::checks_gate_tool_holds(tool.title()),
+                "after_turn" => t::settings::checks_gate_tool_after(tool.title()),
+                _ => t::settings::checks_gate_tool_off(tool.title()),
+            })
+        })
+        .collect()
+    }
+
+    pub fn gate_tools(&self, project: &str) -> Vec<String> {
+        self.gate_tools
+            .get(project)
+            .or(self.gate_modes.as_ref())
+            .map(Self::gate_tool_lines)
+            .unwrap_or_default()
     }
 
     pub fn gate_is_on(&self, project: &str) -> bool {

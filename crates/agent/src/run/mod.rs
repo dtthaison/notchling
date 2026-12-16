@@ -6,6 +6,7 @@ mod shell;
 mod tool_approval;
 
 pub use compact::ContextUsage;
+pub use gate::PrompterGate;
 pub use shell::ShellRun;
 mod input;
 mod mailbox;

@@ -1,13 +1,22 @@
 use super::{Event, Session};
+use crate::permission::Prompter;
 use crate::provider::{Message, Role};
 use crate::transcript::Line;
 use notchling_engine::checks::gate::RETRIES_RANGE;
 use notchling_engine::checks::turn_end::feedback_text;
-use notchling_engine::checks::turn_gate::{GateTool, TurnEnd, TurnGate};
+use notchling_engine::checks::turn_gate::{GateTool, TurnEnd, TurnGate, TurnVerdict};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub const GATE_SOURCE: &str = "checks";
+
+pub struct PrompterGate(pub Arc<dyn Prompter>);
+
+impl TurnGate for PrompterGate {
+    fn ended(&self, end: &TurnEnd) -> TurnVerdict {
+        self.0.turn_gate(end).unwrap_or(TurnVerdict::Pass)
+    }
+}
 
 impl<'a> Session<'a> {
     pub fn with_turn_gate(mut self, gate: Arc<dyn TurnGate>) -> Session<'a> {

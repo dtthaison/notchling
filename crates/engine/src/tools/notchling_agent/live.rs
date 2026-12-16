@@ -1,13 +1,16 @@
 use super::host::{Live, Wired};
 use super::sink::{Clock, Delivery, Event, Pick, Route, RunError, Timing, MAX_HOSTS};
 use super::state::{Accept, Held, Key, Phase, Reply, St, NAME};
+use crate::checks::turn_gate::{
+    GateTool, TurnEnd, TurnGate, TurnVerdict, META as TURN_GATE, METHOD as GATE,
+};
 use crate::tools::acp::{ConfigOption, Connection, Done, Handler, Permission, Spawned, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 pub(super) const REPLY_WAIT: Duration = Duration::from_secs(10);
@@ -42,6 +45,7 @@ pub(super) struct Inner {
     pub(super) reserved: AtomicUsize,
     pub(super) epoch: AtomicU64,
     pub(super) out: Sender<Event>,
+    pub(super) gate: OnceLock<Arc<dyn TurnGate>>,
 }
 
 struct Slot(Arc<Inner>);
@@ -406,7 +410,10 @@ impl Inner {
             live.lock().touch(now)?;
             return Ok(live);
         }
-        let params = json!({"sessionId": id, "cwd": folder, "mcpServers": []});
+        let mut params = json!({"sessionId": id, "cwd": folder, "mcpServers": []});
+        if self.gate.get().is_some() {
+            params["_meta"][TURN_GATE] = json!(true);
+        }
         let ready: Ready = Box::new(move |runner, live, ready| {
             if let Err(e) = ready {
                 runner.finish(live, Some(e));
@@ -437,7 +444,11 @@ impl Inner {
     ) -> Result<String, RunError> {
         let key = Key::Starting(self.seq.fetch_add(1, Ordering::SeqCst));
         let (tx, rx) = channel();
-        let params = json!({"cwd": folder, "mcpServers": [], "_meta": pick.to_meta()});
+        let mut meta = pick.to_meta();
+        if self.gate.get().is_some() {
+            meta[TURN_GATE] = json!(true);
+        }
+        let params = json!({"cwd": folder, "mcpServers": [], "_meta": meta});
         let ready: Ready = Box::new(move |runner, live, ready| {
             if let Err(e) = ready {
                 let _ = tx.send(Err(RunError::Start(e)));
@@ -643,6 +654,45 @@ fn asked(id: &Value, method: &str, params: &Value) -> Option<Asked> {
     }
 }
 
+fn verdict_of(
+    gate: Option<Arc<dyn TurnGate>>,
+    end: Option<TurnEnd>,
+    session: Option<String>,
+) -> Value {
+    let verdict = match (gate, end, session) {
+        (Some(gate), Some(end), Some(session)) => gate.ended(&TurnEnd {
+            provider: GateTool::Notchling,
+            session,
+            ..end
+        }),
+        _ => TurnVerdict::Pass,
+    };
+    serde_json::to_value(&verdict).unwrap_or_else(|_| json!({"verdict": "pass"}))
+}
+
+fn gated(live: Arc<Live>, runner: Arc<Inner>, id: Value, params: &Value) {
+    let session = match live.lock().key() {
+        Key::Session(session) => Some(session.clone()),
+        Key::Starting(_) => None,
+    };
+    let end = serde_json::from_value::<TurnEnd>(params.clone()).ok();
+    let gate = runner.gate.get().cloned();
+    let (here, there, rpc) = (live.clone(), runner.clone(), id.clone());
+    let spawned = std::thread::Builder::new()
+        .name("agent-turn-gate".to_string())
+        .spawn(move || {
+            let answer = verdict_of(gate, end, session);
+            if let Ok(wire) = there.wired(&here) {
+                wire.reply(vec![(rpc, answer)]);
+            }
+        });
+    if spawned.is_err() {
+        if let Ok(wire) = runner.wired(&live) {
+            wire.reply(vec![(id, json!({"verdict": "pass"}))]);
+        }
+    }
+}
+
 pub(super) struct Wire {
     live: Weak<Live>,
     runner: Weak<Inner>,
@@ -694,6 +744,10 @@ impl Handler for Wire {
         let Some((live, runner)) = self.both() else {
             return;
         };
+        if method == GATE {
+            gated(live, runner, id.clone(), params);
+            return;
+        }
         let now = (runner.now)();
         let asked = asked(id, method, params);
         let Ok(wire) = runner.wired(&live) else {

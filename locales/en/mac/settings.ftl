@@ -1623,6 +1623,13 @@ settings-checks-cut = Only the first 200,000 files were read.
 # Title of the per-project switch that runs the fast set when an agent ends a turn.
 settings-checks-gate-title = Gate on Stop
 
+# One line per AI tool under Gate on Stop. $tool is the tool's name, like Claude Code. The tool waits until the checks pass.
+settings-checks-gate-tool-holds = { $tool }: holds the turn
+# One line per AI tool under Gate on Stop. $tool is the tool's name, like Codex. The turn ends, and a failure is sent as the next message.
+settings-checks-gate-tool-after = { $tool }: feedback after the turn
+# One line per AI tool under Gate on Stop. $tool is the tool's name. Its feedback is turned off for this project.
+settings-checks-gate-tool-off = { $tool }: off
+
 # Under the Gate on Stop title. $retries is how many times the agent is sent back, from the project's setting.
 settings-checks-gate-intro = When an agent ends a turn, run this project's fast set. If it fails, the agent is sent back to fix it, at most { NUMBER($retries) } times.
 # Under the Gate on Stop title on Windows, where the hook cannot run.

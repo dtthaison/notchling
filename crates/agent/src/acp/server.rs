@@ -357,6 +357,7 @@ pub(super) struct Front {
     pub(super) state: Arc<State>,
     pub(super) signal: Arc<AtomicBool>,
     pub(super) detach: Option<Box<dyn Fn() + Send + Sync>>,
+    pub(super) gated: Option<Arc<AtomicBool>>,
 }
 
 impl Front {
@@ -587,7 +588,13 @@ impl Handler for Front {
         let attached = self.detach.is_some();
         match method {
             "initialize" if attached => self.out.respond(id, wire::initialize()),
-            "session/load" if attached => self.load(id, params),
+            "session/load" if attached => {
+                if let Some(gated) = &self.gated {
+                    let offered = notchling_engine::checks::turn_gate::offered(params);
+                    gated.store(offered, Ordering::SeqCst);
+                }
+                self.load(id, params)
+            }
             "session/new" if attached => {
                 self.refuse(id, "One session runs in this process: it is already open.")
             }
@@ -655,6 +662,7 @@ where
         state: state.clone(),
         signal,
         detach: None,
+        gated: None,
     }));
     let wait = prompt_wait(deps.env.as_ref());
     let gone: Gone = {
@@ -692,6 +700,7 @@ where
                         continue;
                     }
                 };
+                let gated = notchling_engine::checks::turn_gate::offered(&params);
                 state.begin_setup();
                 let prepared = session::prepare(deps, args, &home, location, &start, &asker);
                 state.end_setup();
@@ -699,7 +708,7 @@ where
                     Ok(_) if state.is_closed() => break,
                     Ok(prepared) => {
                         let hosted = catch_unwind(AssertUnwindSafe(|| {
-                            host(prepared, &out, &state, &rx, &id, &method)
+                            host(prepared, &out, &state, &rx, &id, &method, gated)
                         }));
                         if hosted.is_err() {
                             code = 1;
@@ -774,6 +783,7 @@ fn host(
     rx: &Receiver<Msg>,
     request: &Value,
     method: &str,
+    gated: bool,
 ) {
     let id = prepared.id.clone();
     let window = prepared.config.window;
@@ -798,6 +808,11 @@ fn host(
     .with_permissions(
         Permissions::new(prepared.mode, Some(prepared.prompter.clone())).with_rules(prepared.rules),
     );
+    if gated {
+        session = session.with_turn_gate(Arc::new(crate::run::PrompterGate(
+            prepared.prompter.clone(),
+        )));
+    }
     for note in &prepared.notes {
         out.notify(
             "_notchling/note",

@@ -6,6 +6,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub const METHOD: &str = "_notchling/gate";
+pub const META: &str = "turnGate";
+
+pub fn offered(params: &serde_json::Value) -> bool {
+    params
+        .get("_meta")
+        .and_then(|meta| meta.get(META))
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+}
 pub const MAX_CHANGED: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
