@@ -300,7 +300,7 @@ def _guard_locale_match() -> bool:
 
 Registry = Dict[str, Callable[[], bool]]
 REGISTRY: Registry = {}
-for _r in lint.RULES:
+for _r in lint.ALL_RULES:
     REGISTRY[_r.id] = _lint_probe(_r.id)
 for _id in capability.RULES:
     REGISTRY[_id] = _cap_probe(_id)

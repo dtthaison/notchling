@@ -270,6 +270,59 @@ def _quarantine_parses(path: str, lines: List[str], repo: Path) -> Found:
     return [(0, problem) for problem in quarantine.problems("\n".join(lines) + "\n")]
 
 
+TOOL_VARIANT = r"\b[A-Z]\w*::(?:ClaudeCode|Claude|Codex|Antigravity|Agy|NotchlingAgent|Notchling)\b"
+TOOL_NAME = r"\"(?:claude|codex|antigravity|agy)\""
+TOOL_VARIANT_BRANCH = re.compile(
+    rf"{TOOL_VARIANT}.*=>|{TOOL_VARIANT}\s*(?:\|(?!\|)|[=!]=)|(?<!\|)\|\s*{TOOL_VARIANT}"
+    rf"|[=!]=\s*&?\s*{TOOL_VARIANT}|\blet\s+(?:Some\(\s*)?{TOOL_VARIANT}|\bmatches!\s*\(.*{TOOL_VARIANT}")
+TOOL_STRING_BRANCH = re.compile(
+    rf"{TOOL_NAME}.*=>|{TOOL_NAME}\s*(?:\|(?!\|)|[=!]=)|(?<!\|)\|\s*{TOOL_NAME}|[=!]=\s*&?\s*{TOOL_NAME}"
+    r"|\b(?:eq|eq_ignore_ascii_case|starts_with|ends_with|strip_prefix|strip_suffix)\(\s*\"(?:claude|codex|antigravity|agy)\b")
+TOOL_HINT = re.compile(r"Claude|Codex|Antigravity|Agy|Notchling|\"(?:claude|codex|antigravity|agy)")
+TOOL_BRANCH_TEXT = "branch on a tool name"
+TOOL_OWN = ("crates/engine/src/contract/**", "crates/agent/**",
+            "**/claude/**", "**/codex/**", "**/antigravity/**", "**/agy/**",
+            "**/claude.rs", "**/codex.rs", "**/antigravity.rs", "**/agy.rs",
+            "**/claude_*.rs", "**/codex_*.rs", "**/antigravity_*.rs", "**/agy_*.rs")
+
+
+def _tool_branch(path: str, lines: List[str], repo: Path) -> Found:
+    if not path.endswith(".rs"):
+        return []
+    out = []
+    for i, l in enumerate(lines[:_test_module_start(lines)]):
+        if not TOOL_HINT.search(l):
+            continue
+        if TOOL_VARIANT_BRANCH.search(strip_code(path, l)) or TOOL_STRING_BRANCH.search(strip_comments(path, l)):
+            out.append((i + 1, TOOL_BRANCH_TEXT))
+    return out
+
+
+FORGE_CALL = re.compile(r"\"(?:[^\"\s]*/)?gh\"|\bgithub\.com\b|\bgithubusercontent\.com\b|\b[Oo]cto(?:crab|cat)\b")
+FORGE_TEXT = "direct GitHub call"
+FORGE_ADAPTER = ("**/forge/github/**", "**/forge/github.rs")
+
+
+def _forge_call(path: str, lines: List[str], repo: Path) -> Found:
+    if not path.endswith(".rs"):
+        return []
+    return [(i + 1, FORGE_TEXT) for i, l in enumerate(lines[:_test_module_start(lines)])
+            if ("gh" in l or "github" in l or "cto" in l) and FORGE_CALL.search(strip_comments(path, l))]
+
+
+COVERAGE_FILES = "crates/engine/src/contract/*/support.rs"
+COVERAGE_DENY = re.compile(r"^\s*#!\[\s*deny\s*\([^)]*\bclippy::wildcard_enum_match_arm\b")
+COVERAGE_LOOSEN = re.compile(r"\b(?:allow|expect|warn)\s*\([^)]*\bclippy::(?:wildcard_enum_match_arm|restriction)\b")
+
+
+def _coverage_kept(path: str, lines: List[str], repo: Path) -> Found:
+    code = [strip_code(path, l) for l in lines]
+    out = [(i + 1, "loosens clippy::wildcard_enum_match_arm") for i, c in enumerate(code) if COVERAGE_LOOSEN.search(c)]
+    if not any(COVERAGE_DENY.search(c) for c in code):
+        out.insert(0, (0, "no #![deny(clippy::wildcard_enum_match_arm)]"))
+    return out
+
+
 RULES: List[Rule] = [
     Rule("LINT-NO-APPLESCRIPT", "No NSAppleScript or osascript (notifications show Script Editor's name)",
          ("crates/**/*.rs",), _code_matches(r"\bNSAppleScript\b", r"\bosascript\b"),
@@ -340,9 +393,36 @@ RULES: List[Rule] = [
          exclude=()),
 ]
 
+GUARD_RULES: List[Rule] = [
+    Rule("GUARD-TOOL-BRANCH", "A branch on a tool's name goes in that tool's adapter (its folder, a file named for it, "
+         "or crates/engine/src/contract/); a feature calls one engine capability. Counted per file; the count only shrinks",
+         ("crates/**/*.rs",), _tool_branch,
+         ("crates/app/src/chat/x.rs", "fn f(t: Tool) -> u8 { match t { Tool::Codex => 1, _ => 0 } }\n"),
+         ("crates/app/src/chat/x.rs", "fn f(t: Tool) -> u8 { provider(t).limit() }\n"),
+         exclude=EXCLUDE + TEST_ONLY_FILES + TOOL_OWN),
+    Rule("GUARD-FORGE", "GitHub is reached only through the GitHub forge adapter (forge/github/): no gh process, "
+         "api.github.com or github.com URL elsewhere. Counted per file; the count only shrinks",
+         ("crates/**/*.rs",), _forge_call,
+         ("crates/notchlingd/src/x.rs", 'fn f() { let out = Command::new("gh").args(["pr", "list"]).output(); }\n'),
+         ("crates/notchlingd/src/x.rs", "fn f(forge: &dyn Forge) { let prs = forge.pull_requests(); }\n"),
+         exclude=EXCLUDE + TEST_ONLY_FILES + FORGE_ADAPTER),
+    Rule("GUARD-FEATURE-COVERAGE", "Each tool's contract support.rs keeps #![deny(clippy::wildcard_enum_match_arm)] and never "
+         "loosens it, so a new capability without a row for every tool does not build",
+         (COVERAGE_FILES,), _coverage_kept,
+         ("crates/engine/src/contract/codex/support.rs",
+          "use crate::contract::{Capability, Support};\n\npub fn support(c: Capability) -> Support {\n"
+          "    match c {\n        _ => Support::gap(\"later\"),\n    }\n}\n"),
+         ("crates/engine/src/contract/codex/support.rs",
+          "#![deny(clippy::wildcard_enum_match_arm)]\n\nuse crate::contract::{Capability, Support};\n\n"
+          "pub fn support(c: Capability) -> Support {\n    match c {\n        Capability::SessionList => Support::native(\"x\"),\n"
+          "    }\n}\n")),
+]
+
+ALL_RULES: List[Rule] = RULES + GUARD_RULES
+
 
 def rule(rule_id: str) -> Rule:
-    return next(r for r in RULES if r.id == rule_id)
+    return next(r for r in ALL_RULES if r.id == rule_id)
 
 
 def _tracked(repo: Path) -> List[str]:
@@ -353,7 +433,7 @@ def _tracked(repo: Path) -> List[str]:
 def run(repo: Path, paths: Optional[List[str]] = None) -> List[Violation]:
     found: List[Violation] = []
     for path in paths if paths is not None else _tracked(repo):
-        rules = [r for r in RULES if r.applies(path)]
+        rules = [r for r in ALL_RULES if r.applies(path)]
         if not rules:
             continue
         try:
