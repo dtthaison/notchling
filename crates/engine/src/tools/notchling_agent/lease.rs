@@ -68,8 +68,38 @@ pub fn claim(home: &Path, id: &str) -> Option<std::fs::File> {
     }
     dir.create(path.parent()?).ok()?;
     let file = options.open(&path).ok()?;
-    file.try_lock().ok()?;
-    Some(file)
+    try_lock(&file).then_some(file)
+}
+
+pub const LOCK_OFFSET: u64 = 1 << 62;
+
+#[cfg(not(windows))]
+pub fn try_lock(file: &std::fs::File) -> bool {
+    file.try_lock().is_ok()
+}
+
+#[cfg(windows)]
+pub fn try_lock(file: &std::fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY,
+    };
+    use windows_sys::Win32::System::IO::{OVERLAPPED, OVERLAPPED_0, OVERLAPPED_0_0};
+    let mut at = OVERLAPPED {
+        Internal: 0,
+        InternalHigh: 0,
+        Anonymous: OVERLAPPED_0 {
+            Anonymous: OVERLAPPED_0_0 {
+                Offset: LOCK_OFFSET as u32,
+                OffsetHigh: (LOCK_OFFSET >> 32) as u32,
+            },
+        },
+        hEvent: std::ptr::null_mut(),
+    };
+    let flags = LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY;
+    // SAFETY: the handle is open for the whole call and the OVERLAPPED lives through it; the lock is synchronous.
+    let ok = unsafe { LockFileEx(file.as_raw_handle(), flags, 0, 1, 0, &mut at) };
+    ok != 0
 }
 
 pub fn start_of(pid: u32) -> Option<u64> {

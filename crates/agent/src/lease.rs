@@ -69,7 +69,9 @@ impl Lease {
         let path = shared::lock_path(home, id);
         make_run_dir(path.parent()?).ok()?;
         let mut file = open_lock(&path).ok()?;
-        file.try_lock().ok()?;
+        if !shared::try_lock(&file) {
+            return None;
+        }
         write_holder(&mut file, me).ok()?;
         Some(Lease { file })
     }
@@ -81,7 +83,7 @@ impl Drop for Lease {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "lease_tests.rs"]
 mod tests;
 
