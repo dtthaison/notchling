@@ -25,6 +25,15 @@ fn an_agent_probes_dry_for_free_and_a_live_probe_asks_on_one_card() {
     let r = ops_rig("publishes-agent", true);
     let probe = probe_rig::rig(Ok(probe_rig::target()));
     let group = PublishOps::new(r.store.clone(), r.ops.clone(), probe.probe);
+    r.store
+        .set_project_repo(&ProjectRepo {
+            project: "p".to_string(),
+            repo: "owner/p".to_string(),
+            root: "/work/p".to_string(),
+            trusted: Vec::new(),
+        })
+        .unwrap();
+    r.c.who.lock().unwrap().folder = Some("/work/p".to_string());
     let dry = group
         .call(
             &agent_caller(),
@@ -69,6 +78,15 @@ fn the_live_probe_card_names_the_repository_and_what_it_posts() {
     let r = ops_rig("publishes-card-words", true);
     let probe = probe_rig::rig(Ok(probe_rig::target()));
     let group = PublishOps::new(r.store.clone(), r.ops.clone(), probe.probe);
+    r.store
+        .set_project_repo(&ProjectRepo {
+            project: "p".to_string(),
+            repo: "owner/p".to_string(),
+            root: "/work/p".to_string(),
+            trusted: Vec::new(),
+        })
+        .unwrap();
+    r.c.who.lock().unwrap().folder = Some("/work/p".to_string());
     let asked = group
         .call(
             &agent_caller(),
@@ -112,6 +130,25 @@ fn an_agents_probe_stays_inside_its_organization_and_project() {
     r.c.who.lock().unwrap().folder = Some("/work/p/src".to_string());
     let dry = call(json!({"issue": 9})).expect("own project");
     assert!(crate::jobs_cli::free_reply(&dry), "{dry}");
+    r.install("review-only", "q");
+    r.store
+        .set_project_repo(&ProjectRepo {
+            project: "q".to_string(),
+            repo: "owner/q".to_string(),
+            root: "/work/q".to_string(),
+            trusted: Vec::new(),
+        })
+        .unwrap();
+    assert_eq!(
+        crate::bots_ops::tests::reason(call(json!({"issue": 9, "project": "q"})).unwrap_err()),
+        "not_own_project"
+    );
+    assert_eq!(
+        call(json!({"project": "p", "dryRun": true}))
+            .unwrap_err()
+            .code,
+        notchling_local_api::ErrorCode::BadRequest
+    );
     r.c.who.lock().unwrap().organization = Some("org-a".to_string());
     assert_eq!(
         crate::bots_ops::tests::reason(call(json!({"issue": 9, "project": "p"})).unwrap_err()),

@@ -1,5 +1,5 @@
 use crate::bots_acts::change_asks::{bare, freed, Widening};
-use crate::bots_ops::{bad, store_error, text_of, BotsOps};
+use crate::bots_ops::{bad, refuse, store_error, text_of, BotsOps};
 use crate::bots_publish_probe::PublishProbe;
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact};
@@ -68,7 +68,12 @@ impl PublishOps {
         match args.get("project") {
             None | Some(Value::Null) => {}
             Some(Value::String(project)) => {
-                self.bots.visible(caller, project)?;
+                if !self.bots.own_project(caller, project)? {
+                    return Err(refuse(
+                        "An agent can probe only its own project.",
+                        "not_own_project",
+                    ));
+                }
                 return Ok(project.clone());
             }
             Some(_) => return Err(bad(PROBE_USAGE)),
@@ -86,6 +91,11 @@ impl PublishOps {
         let project = self.probe_project(caller, args)?;
         let mut scoped = bare(args);
         scoped["project"] = json!(project);
+        let issue = args
+            .get("issue")
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0 && i64::try_from(*n).is_ok())
+            .ok_or_else(|| bad(PROBE_USAGE))?;
         if args.get("live").and_then(Value::as_bool) != Some(true) {
             if dry_run(args) {
                 return Ok(json!({"dryRun": true, "op": ops::BOTS_PUBLISH_PROBE,
@@ -94,11 +104,6 @@ impl PublishOps {
             return Ok(freed(self.probe.call(&scoped)?, "done"));
         }
         self.bots.gate()?;
-        let issue = args
-            .get("issue")
-            .and_then(Value::as_u64)
-            .filter(|n| *n > 0 && i64::try_from(*n).is_ok())
-            .ok_or_else(|| bad(PROBE_USAGE))?;
         let repo = self
             .probe
             .target(&project)

@@ -757,6 +757,12 @@ pub fn done_line(reply: &Value) -> String {
     if let Some(line) = crate::bots_cli_build::done_line(reply) {
         return line;
     }
+    if reply.get("dryRun").and_then(Value::as_bool) == Some(true) {
+        return "Dry run: nothing changed.".to_string();
+    }
+    if crate::jobs_cli::free_reply(reply) {
+        return "Done.".to_string();
+    }
     let template = reply
         .pointer("/request/change/apply/args/template")
         .and_then(Value::as_str)

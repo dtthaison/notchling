@@ -555,3 +555,11 @@ fn eval_and_page_publish_map_to_their_ops() {
         assert!(USAGE.contains(&format!("notchling bot {word}")), "{word}");
     }
 }
+
+#[test]
+fn a_free_change_or_a_dry_run_never_says_the_user_said_yes() {
+    let free = super::done_line(&serde_json::json!({"free": true, "state": "applied"}));
+    assert_eq!(free, "Done.");
+    let dry = super::done_line(&serde_json::json!({"dryRun": true, "free": true}));
+    assert_eq!(dry, "Dry run: nothing changed.");
+}
