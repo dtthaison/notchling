@@ -97,21 +97,21 @@ pub fn build(wired: &Wired, layout: &Layout, pages: &Arc<PagesOps>) -> Arc<Embed
     embed
 }
 
-pub fn semantic(file: &Path) -> Semantic {
-    let store = Settings::open(file).ok();
+pub fn semantic(file: &Path) -> Result<Semantic, String> {
+    let store = Settings::open(file)
+        .map_err(|e| format!("Semantic Search's settings can't be read ({e})."))?;
     let value = |key: &str| {
         store
-            .as_ref()
-            .and_then(|s| s.get(key))
+            .get(key)
             .or_else(|| spec(key).and_then(|s| s.default_value()))
     };
-    Semantic {
+    Ok(Semantic {
         on: value(ON_KEY).and_then(|v| v.as_bool()).unwrap_or(false),
         paused: value(PAUSED_KEY).and_then(|v| v.as_bool()).unwrap_or(false),
         range: value(RANGE_KEY)
             .and_then(|v| v.as_str().map(str::to_string))
             .unwrap_or_else(|| "all".to_string()),
-    }
+    })
 }
 
 pub fn write_setting(
@@ -146,6 +146,7 @@ fn controls(wired: &Wired, layout: &Layout, embed: &Arc<EmbedOps>) -> Controls {
     let cancels = embed.clone();
     Controls {
         read: Arc::new(move || semantic(&file)),
+        now: Arc::new(crate::acting_ops::now_ms),
         write: Arc::new(move |key: &str, value: &Value, ask: Option<&str>| {
             write_setting(&writer, key, value, ask)
         }),

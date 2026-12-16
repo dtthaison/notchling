@@ -11,10 +11,11 @@ use notchling_engine::consent::ConsentStore;
 use notchling_engine::search::models::manifest::manifest;
 use notchling_events::{MemorySink, Salt};
 use notchling_local_api::{AgentIdentity, OpSpec};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 type Written = Arc<Mutex<Vec<(String, Value, Option<String>)>>>;
+type Script = Arc<Mutex<Vec<Option<Semantic>>>>;
 
 struct Rig {
     consent: Arc<ConsentOps>,
@@ -25,6 +26,9 @@ struct Rig {
     refreshes: Arc<AtomicUsize>,
     cancels: Arc<Mutex<Vec<String>>>,
     runs: Arc<AtomicUsize>,
+    broken: Arc<AtomicBool>,
+    script: Script,
+    clock: Arc<AtomicI64>,
 }
 
 impl Drop for Rig {
@@ -79,13 +83,32 @@ fn rig_as(tag: &str, who: AgentIdentity) -> (Rig, TempDir) {
     let written: Written = Arc::new(Mutex::new(Vec::new()));
     let refreshes = Arc::new(AtomicUsize::new(0));
     let cancels = Arc::new(Mutex::new(Vec::new()));
+    let broken = Arc::new(AtomicBool::new(false));
+    let script: Script = Arc::new(Mutex::new(Vec::new()));
+    let clock = Arc::new(AtomicI64::new(1_000_000_000));
     let read_now = now.clone();
     let write_now = now.clone();
     let log = written.clone();
     let poked = refreshes.clone();
     let cancelled = cancels.clone();
+    let failing = broken.clone();
+    let scripted = script.clone();
+    let ticks = clock.clone();
     let controls = Controls {
-        read: Arc::new(move || read_now.lock().unwrap().clone()),
+        read: Arc::new(move || {
+            if failing.load(Ordering::SeqCst) {
+                return Err("unreadable".to_string());
+            }
+            let mut next = scripted.lock().unwrap();
+            let mut now = read_now.lock().unwrap();
+            if !next.is_empty() {
+                if let Some(moved) = next.remove(0) {
+                    *now = moved;
+                }
+            }
+            Ok(now.clone())
+        }),
+        now: Arc::new(move || ticks.load(Ordering::SeqCst)),
         write: Arc::new(move |key: &str, value: &Value, ask: Option<&str>| {
             log.lock()
                 .unwrap()
@@ -122,6 +145,9 @@ fn rig_as(tag: &str, who: AgentIdentity) -> (Rig, TempDir) {
             refreshes,
             cancels,
             runs: Arc::new(AtomicUsize::new(0)),
+            broken,
+            script,
+            clock,
         },
         tmp,
     )
@@ -491,3 +517,6 @@ fn an_unverified_shell_is_refused_where_it_would_act() {
     assert_eq!(r.refreshes.load(Ordering::SeqCst), 0);
     assert!(r.cancels.lock().unwrap().is_empty());
 }
+
+#[path = "embed_asks_review_tests.rs"]
+mod review;

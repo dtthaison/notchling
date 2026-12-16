@@ -115,3 +115,26 @@ fn the_done_lines_say_what_changed() {
         "Done: the download of m1 is cancelled."
     );
 }
+
+#[test]
+fn a_cancel_that_found_nothing_says_so() {
+    let reply = json!({"free": true, "state": "applied", "model": "m1", "cancelled": false});
+    let line = done_of("cancel", &reply, true);
+    assert!(line.contains("nothing was downloading"), "{line}");
+    let reply = json!({"free": true, "state": "applied", "model": "m1", "cancelled": true});
+    assert_eq!(
+        done_of("cancel", &reply, true),
+        "Done: the download of m1 is cancelled."
+    );
+}
+
+#[test]
+fn a_refresh_too_soon_says_when_it_can_run_and_no_line_names_a_budget() {
+    let reply = json!({"free": true, "state": "waiting", "retryAfterMs": 90_000});
+    let line = done_of("refresh", &reply, true);
+    assert!(line.starts_with("Not yet"), "{line}");
+    assert!(line.contains("2 min"), "{line}");
+    let line = done_of("refresh", &json!({"free": true, "state": "applied"}), true);
+    assert!(line.contains("this Mac"), "{line}");
+    assert!(!line.contains("budget"), "{line}");
+}

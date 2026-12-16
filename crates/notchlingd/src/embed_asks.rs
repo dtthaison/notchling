@@ -18,12 +18,18 @@ const SETTINGS_TARGET: &str = "semantic-settings";
 const SETTINGS_USAGE: &str = "embed.request_settings takes {\"on\"?: true or false, \"paused\"?: true or false, \"range\"?: \"14d\", \"30d\" or \"all\"}";
 const REMOVE_USAGE: &str = "embed.request_remove takes {\"model\": a listed model id}";
 const CANCEL_USAGE: &str = "embed.request_cancel takes {\"model\": a listed model id}";
+const REFRESH_USAGE: &str = "embed.request_refresh takes {}";
 const NO_CHANGE: &str = "Semantic Search is set that way already, so there is nothing to change.";
 const ABSENT: &str = "That model is not on this Mac.";
 const NOT_RUNNING: &str = "That model is not downloading.";
 const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
 const UNWIRED: &str = "Semantic Search can't be changed here.";
 const MOVED: &str = "Semantic Search's settings changed since the card was shown";
+const CHANGED: &str =
+    "Semantic Search's settings changed meanwhile, so nothing was changed. Read them and ask again.";
+const UNKNOWN: &str = "That request has a field this op doesn't take.";
+const COMMON: [&str; 3] = ["consent", "dryRun", "reason"];
+pub const REFRESH_EVERY_MS: i64 = 10 * 60_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Semantic {
@@ -42,7 +48,8 @@ pub type Write = Arc<dyn Fn(&str, &Value, Option<&str>) -> Result<(), String> + 
 
 #[derive(Clone)]
 pub struct Controls {
-    pub read: Arc<dyn Fn() -> Semantic + Send + Sync>,
+    pub read: Arc<dyn Fn() -> Result<Semantic, String> + Send + Sync>,
+    pub now: Arc<dyn Fn() -> i64 + Send + Sync>,
     pub write: Write,
     pub refresh: Arc<dyn Fn() + Send + Sync>,
     pub cancel: Arc<dyn Fn(&str) -> bool + Send + Sync>,
@@ -130,11 +137,43 @@ fn fact_of(row: &Value) -> Value {
     }
 }
 
-fn write_all(write: &Write, rows: &[Value], ask: Option<&str>) -> Result<(), ApiError> {
+fn only(args: &Value, own: &[&str], usage: &str) -> Result<(), ApiError> {
+    let Some(map) = args.as_object() else {
+        return Err(ApiError::bad_request(usage));
+    };
+    match map
+        .keys()
+        .find(|k| !own.contains(&k.as_str()) && !COMMON.contains(&k.as_str()))
+    {
+        Some(field) => Err(bad(
+            &format!("{UNKNOWN} ({field}) {usage}"),
+            "unknown_field",
+        )),
+        None => Ok(()),
+    }
+}
+
+fn read_of(controls: &Controls) -> Result<Semantic, ApiError> {
+    (controls.read)().map_err(|e| ApiError::new(ErrorCode::Failed, e).with_reason("unreadable"))
+}
+
+pub fn target_of(rows: &[Value]) -> String {
+    let fields: Vec<&str> = rows.iter().filter_map(|r| r["field"].as_str()).collect();
+    format!("{SETTINGS_TARGET}:{}", fields.join(","))
+}
+
+fn write_all(controls: &Controls, rows: &[Value], ask: Option<&str>) -> Result<(), ApiError> {
+    let now = read_of(controls)?.to_json();
+    let moved = rows
+        .iter()
+        .any(|r| r["field"].as_str().map(|f| &now[f]) != Some(&r["from"]));
+    if moved {
+        return Err(bad(CHANGED, "stale"));
+    }
     for row in rows {
         let key = key_of(row["field"].as_str().unwrap_or_default())
             .ok_or_else(|| ApiError::internal("a Semantic Search change has no setting"))?;
-        write(key, &row["to"], ask).map_err(|e| ApiError::new(ErrorCode::Failed, e))?;
+        (controls.write)(key, &row["to"], ask).map_err(|e| ApiError::new(ErrorCode::Failed, e))?;
     }
     Ok(())
 }
@@ -208,11 +247,39 @@ impl ModelAsks {
         };
         if dry_run(args) {
             let would = self.consent.would(&opening)?;
-            return Ok(json!({"dryRun": true, "op": card.op,
-                "would": "ask", "change": opening.change, "request": would, "error": null}));
+            let change = opening.change.clone();
+            return Ok(match self.consent.precheck(caller, opening) {
+                Ok(()) => json!({"dryRun": true, "op": card.op,
+                    "would": "ask", "change": change, "request": would, "error": null}),
+                Err(e) => json!({"dryRun": true, "op": card.op,
+                    "would": "refused", "change": change, "request": would,
+                    "retryAfterMs": e.data.as_ref().and_then(|d| d.get("retryAfterMs")).cloned(),
+                    "error": serde_json::to_value(&e).unwrap_or(Value::Null)}),
+            });
         }
         let opened = self.consent.open(caller, opening)?;
         Ok(shown(&self.consent, opened.row()))
+    }
+
+    fn replay(&self, caller: &Caller, args: &Value, op: &str) -> Result<Option<Value>, ApiError> {
+        let (_, _, key) = options(args);
+        let Some(key) = key.filter(|k| !k.is_empty()) else {
+            return Ok(None);
+        };
+        if dry_run(args) {
+            return Ok(None);
+        }
+        Ok(self
+            .consent
+            .earlier(caller, MODEL, &key)?
+            .filter(|first| first.request["op"] == json!(op))
+            .map(|first| shown(&self.consent, &first)))
+    }
+
+    fn write_now(&self, rows: &[Value], ask: Option<&str>) -> Result<(), ApiError> {
+        let controls = self.controls()?;
+        let _gate = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        write_all(&controls, rows, ask)
     }
 
     pub(crate) fn settings_request(
@@ -222,15 +289,19 @@ impl ModelAsks {
     ) -> Result<Value, ApiError> {
         session_of(&self.consent.who(caller))?;
         let controls = self.controls()?;
+        only(args, &["on", "paused", "range"], SETTINGS_USAGE)?;
         let on = flag(args, "on")?;
         let paused = flag(args, "paused")?;
         let range = range_of(args)?;
         if on.is_none() && paused.is_none() && range.is_none() {
             return Err(ApiError::bad_request(SETTINGS_USAGE));
         }
-        let now = (controls.read)();
+        let now = read_of(&controls)?;
         let rows = changes(&now, on, paused, range.as_deref());
         if rows.is_empty() {
+            if let Some(earlier) = self.replay(caller, args, ops::EMBED_REQUEST_SETTINGS)? {
+                return Ok(earlier);
+            }
             return Err(bad(NO_CHANGE, "no_change"));
         }
         if rows.iter().all(|r| r["wider"] == json!(false)) {
@@ -240,7 +311,7 @@ impl ModelAsks {
                     json!({"changes": rows}),
                 ));
             }
-            write_all(&controls.write, &rows, None)?;
+            self.write_now(&rows, None)?;
             return Ok(json!({"free": true, "state": "applied", "changes": rows}));
         }
         let mut inner = Map::new();
@@ -257,7 +328,7 @@ impl ModelAsks {
             Card {
                 op: ops::EMBED_REQUEST_SETTINGS,
                 action: SETTINGS_ACTION,
-                target: SETTINGS_TARGET.to_string(),
+                target: target_of(&rows),
                 change: json!({
                     "action": SETTINGS_ACTION,
                     "changes": rows,
@@ -273,7 +344,7 @@ impl ModelAsks {
 
     pub(crate) fn settings_fit(&self, row: &Consent) -> Result<(), String> {
         let controls = self.controls().map_err(|e| e.message)?;
-        if (controls.read)().to_json() == row.change["before"] {
+        if read_of(&controls).map_err(|e| e.message)?.to_json() == row.change["before"] {
             Ok(())
         } else {
             Err(MOVED.to_string())
@@ -281,20 +352,23 @@ impl ModelAsks {
     }
 
     pub(crate) fn write_settings(&self, row: &Consent) -> Result<Value, ApiError> {
-        let controls = self.controls()?;
         let rows = row.change["changes"]
             .as_array()
             .cloned()
             .unwrap_or_default();
-        write_all(&controls.write, &rows, Some(&row.id))?;
+        self.write_now(&rows, Some(&row.id))?;
         Ok(json!({"changes": rows}))
     }
 
     pub(crate) fn remove_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         session_of(&self.consent.who(caller))?;
+        only(args, &["model"], REMOVE_USAGE)?;
         let entry = entry_of(args, ops::EMBED_REQUEST_REMOVE)
             .map_err(|_| ApiError::bad_request(REMOVE_USAGE))?;
         if !self.present(&entry.id) {
+            if let Some(earlier) = self.replay(caller, args, ops::EMBED_REQUEST_REMOVE)? {
+                return Ok(earlier);
+            }
             return Err(bad(ABSENT, "absent"));
         }
         let inner = json!({"model": entry.id});
@@ -337,12 +411,26 @@ impl ModelAsks {
     pub(crate) fn refresh_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         session_of(&self.consent.who(caller))?;
         let controls = self.controls()?;
+        only(args, &[], REFRESH_USAGE)?;
         if (self.status)()["state"].as_str() == Some("off") {
             return Err(off_error());
+        }
+        let now = (controls.now)();
+        let mut last = self.refreshed.lock().unwrap_or_else(|e| e.into_inner());
+        let left = last.map_or(0, |at| at + REFRESH_EVERY_MS - now);
+        if left > 0 {
+            if dry_run(args) {
+                return Ok(json!({"dryRun": true, "op": ops::EMBED_REQUEST_REFRESH,
+                    "would": "wait", "retryAfterMs": left, "nextAt": now + left, "error": null}));
+            }
+            return Ok(json!({"free": true, "state": "waiting",
+                "retryAfterMs": left, "nextAt": now + left}));
         }
         if dry_run(args) {
             return Ok(would_apply(ops::EMBED_REQUEST_REFRESH, json!({})));
         }
+        *last = Some(now);
+        drop(last);
         (controls.refresh)();
         Ok(json!({"free": true, "state": "applied"}))
     }
@@ -350,6 +438,7 @@ impl ModelAsks {
     pub(crate) fn cancel_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         session_of(&self.consent.who(caller))?;
         let controls = self.controls()?;
+        only(args, &["model"], CANCEL_USAGE)?;
         let entry = entry_of(args, ops::EMBED_REQUEST_CANCEL)
             .map_err(|_| ApiError::bad_request(CANCEL_USAGE))?;
         if !self.downloading(&entry.id) {

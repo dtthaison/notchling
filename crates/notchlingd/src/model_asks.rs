@@ -9,7 +9,7 @@ use notchling_engine::search::models::ModelEntry;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
 use notchling_locale as t;
 use serde_json::{json, Value};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 pub const USAGE: &str = "embed.request takes {\"model\": a listed model id}";
 const HERE: &str = "That model is already on this Mac.";
@@ -24,6 +24,8 @@ pub struct ModelAsks {
     pub(crate) consent: Arc<ConsentOps>,
     pub(crate) status: Status,
     pub(crate) controls: Option<Controls>,
+    pub(crate) refreshed: Mutex<Option<i64>>,
+    pub(crate) writing: Mutex<()>,
 }
 
 fn forbidden(text: &str, reason: &str) -> ApiError {
@@ -70,6 +72,8 @@ impl ModelAsks {
             consent: consent.clone(),
             status,
             controls,
+            refreshed: Mutex::new(None),
+            writing: Mutex::new(()),
         });
         consent.register(MODEL, Arc::new(Apply(asks.me.clone())));
         asks

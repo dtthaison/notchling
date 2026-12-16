@@ -64,7 +64,7 @@ pub const ROWS: &[Row] = &[
     row(
         "semantic refresh",
         "notchling semantic refresh [--reason <text>] [--dry-run] [--json]",
-        "rebuild the meaning index at once, with no card; it runs inside the user's CPU budget and shows no counts",
+        "rebuild this Mac's meaning index, with no card; at most once in 10 minutes, and it shows no counts",
         &[acts("embed.request_refresh")],
         "none",
         true,
