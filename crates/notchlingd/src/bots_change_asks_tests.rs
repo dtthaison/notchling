@@ -306,3 +306,120 @@ fn the_checks_probe_is_an_agent_op_behind_the_switch() {
         .unwrap_err();
     assert_eq!(reason(e), "switch_off");
 }
+
+fn assert_free(reply: &Value) {
+    assert!(crate::jobs_cli::free_reply(reply), "{reply}");
+    assert_eq!(reply["state"], "applied", "{reply}");
+}
+
+#[test]
+fn every_free_reply_says_free_so_the_command_line_ends_at_once() {
+    let r = own("change-free-replies");
+    assert_free(
+        &r.agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "watch"}),
+        )
+        .unwrap(),
+    );
+    let id = manual(&r, "p", "mine");
+    assert_free(
+        &r.agent(ops::BOTS_TRIGGER_UPDATE, json!({"id": id, "on": false}))
+            .unwrap(),
+    );
+    assert_free(
+        &r.agent(ops::BOTS_TRIGGER_REMOVE, json!({"id": id}))
+            .unwrap(),
+    );
+    let asked = r
+        .agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "active"}),
+        )
+        .unwrap();
+    assert!(!crate::jobs_cli::free_reply(&asked), "{asked}");
+    let app = r
+        .app(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "off"}),
+        )
+        .unwrap();
+    assert!(app.get("free").is_none(), "{app}");
+}
+
+#[test]
+fn the_trigger_card_shows_the_share_and_the_hours() {
+    let r = own("change-trigger-words");
+    let asked = r
+        .agent(
+            ops::BOTS_TRIGGER_ADD,
+            json!({"bot": "reviewer", "project": "p", "recipe": "more", "kind": "cron",
+                "expr": "0 * * * *", "share": 20, "hours": {"start": 9, "end": 17}}),
+        )
+        .unwrap();
+    let row = r.c.consent.get_row(&card_id(&asked)).unwrap();
+    let text = row.facts[0]["args"]["text"].as_str().unwrap_or_default().to_string();
+    assert!(text.contains("share 20%"), "{text}");
+    assert!(text.contains("hours 09–17"), "{text}");
+}
+
+#[test]
+fn a_dry_run_opens_no_card_and_changes_nothing() {
+    let r = own("change-dry");
+    r.app(
+        ops::BOTS_LEVEL_SET,
+        json!({"project": "p", "bot": "builder", "level": "watch"}),
+    )
+    .unwrap();
+    let asked = r
+        .agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "active", "dryRun": true}),
+        )
+        .unwrap();
+    assert_eq!(asked["dryRun"], true, "{asked}");
+    assert_eq!(asked["would"], "ask", "{asked}");
+    assert_eq!(waiting(&r, ops::BOTS_LEVEL_SET, "p", "builder"), 0);
+    let lowered = r
+        .agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "off", "dryRun": true}),
+        )
+        .unwrap();
+    assert_eq!(lowered["would"], "apply", "{lowered}");
+    assert!(crate::jobs_cli::free_reply(&lowered), "{lowered}");
+    assert_eq!(level_of(&r, "builder", "p"), "watch");
+}
+
+#[test]
+fn the_same_key_returns_the_card_and_takes_no_quota() {
+    let r = own("change-key");
+    r.app(
+        ops::BOTS_LEVEL_SET,
+        json!({"project": "p", "bot": "builder", "level": "off"}),
+    )
+    .unwrap();
+    let ask = || {
+        r.agent(
+            ops::BOTS_LEVEL_SET,
+            json!({"project": "p", "bot": "builder", "level": "active", "consent": {"key": "k"}}),
+        )
+        .unwrap()
+    };
+    let first = card_id(&ask());
+    for _ in 0..25 {
+        assert_eq!(card_id(&ask()), first);
+    }
+    assert_eq!(waiting(&r, ops::BOTS_LEVEL_SET, "p", "builder"), 1);
+}
+
+#[test]
+fn an_unverified_shell_cannot_run_the_checks_probe() {
+    let r = rig("change-checks-unverified", true);
+    *r.c.who.lock().unwrap() = crate::consent_testkit::shell("/tmp");
+    let e = r
+        .ops
+        .call(&agent_caller(), ops::BOTS_CHECKS_PROBE, &json!({"node": "m1"}))
+        .unwrap_err();
+    assert_eq!(reason(e), "unverified");
+}

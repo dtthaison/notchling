@@ -29,11 +29,13 @@ fn an_agent_probes_dry_for_free_and_a_live_probe_asks_on_one_card() {
         .call(
             &agent_caller(),
             ops::BOTS_PUBLISH_PROBE,
-            &json!({"issue": 9}),
+            &json!({"issue": 9, "project": "p"}),
         )
         .expect("dry run");
     assert_eq!(dry["live"], false, "{dry}");
     assert_eq!(dry["acted"], false, "{dry}");
+    assert_eq!(dry["state"], "done", "{dry}");
+    assert!(crate::jobs_cli::free_reply(&dry), "{dry}");
     let asked = group
         .call(
             &agent_caller(),
@@ -48,6 +50,7 @@ fn an_agent_probes_dry_for_free_and_a_live_probe_asks_on_one_card() {
     assert_eq!(row.change["apply"]["op"], ops::BOTS_PUBLISH_PROBE);
     assert_eq!(row.change["apply"]["args"]["live"], true);
     assert_eq!(row.change["project"], "p");
+    assert!(!crate::jobs_cli::free_reply(&asked));
     assert_eq!(
         group
             .call(
@@ -58,6 +61,66 @@ fn an_agent_probes_dry_for_free_and_a_live_probe_asks_on_one_card() {
             .unwrap_err()
             .code,
         notchling_local_api::ErrorCode::BadRequest
+    );
+}
+
+#[test]
+fn the_live_probe_card_names_the_repository_and_what_it_posts() {
+    let r = ops_rig("publishes-card-words", true);
+    let probe = probe_rig::rig(Ok(probe_rig::target()));
+    let group = PublishOps::new(r.store.clone(), r.ops.clone(), probe.probe);
+    let asked = group
+        .call(
+            &agent_caller(),
+            ops::BOTS_PUBLISH_PROBE,
+            &json!({"issue": 9, "live": true, "project": "p"}),
+        )
+        .unwrap();
+    let row = r
+        .c
+        .consent
+        .get_row(asked["request"]["id"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(row.facts[0]["line"], "consent-bots-publish-probe-live");
+    assert_eq!(row.facts[0]["args"]["repo"], probe_rig::target().repo);
+    assert_eq!(row.facts[0]["args"]["issue"], "9");
+    assert_eq!(row.facts[0]["args"]["project"], "p");
+}
+
+#[test]
+fn an_agents_probe_stays_inside_its_organization_and_project() {
+    let r = ops_rig("publishes-scope", true);
+    r.install("review-only", "p");
+    let probe = probe_rig::rig(Ok(probe_rig::target()));
+    let group = PublishOps::new(r.store.clone(), r.ops.clone(), probe.probe);
+    let call = |args: Value| group.call(&agent_caller(), ops::BOTS_PUBLISH_PROBE, &args);
+    assert_eq!(
+        crate::bots_ops::tests::reason(call(json!({"issue": 9})).unwrap_err()),
+        "no_project"
+    );
+    assert_eq!(
+        call(json!({"issue": 9, "project": 7})).unwrap_err().code,
+        notchling_local_api::ErrorCode::BadRequest
+    );
+    r.store
+        .set_project_repo(&ProjectRepo {
+            project: "p".to_string(),
+            repo: "owner/p".to_string(),
+            root: "/work/p".to_string(),
+            trusted: Vec::new(),
+        })
+        .unwrap();
+    r.c.who.lock().unwrap().folder = Some("/work/p/src".to_string());
+    let dry = call(json!({"issue": 9})).expect("own project");
+    assert!(crate::jobs_cli::free_reply(&dry), "{dry}");
+    r.c.who.lock().unwrap().organization = Some("org-a".to_string());
+    assert_eq!(
+        crate::bots_ops::tests::reason(call(json!({"issue": 9, "project": "p"})).unwrap_err()),
+        "no_project"
+    );
+    assert_eq!(
+        crate::bots_ops::tests::reason(call(json!({"issue": 9})).unwrap_err()),
+        "no_project"
     );
 }
 

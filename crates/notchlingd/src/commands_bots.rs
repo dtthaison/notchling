@@ -92,7 +92,7 @@ pub const ROWS: &[Row] = &[
     )),
     waits(row(
         "bot trigger",
-        "notchling bot trigger add <bot> --project <project> --recipe <name> [--cron <expr>] [--tz <zone>] [--at <ms>] [--event <name>] [--share <n>] | notchling bot trigger on|off|remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--json] [--socket <path>]",
+        "notchling bot trigger add <bot> --project <project> --recipe <name> [--cron <expr>] [--tz <zone>] [--at <ms>] [--event <name>] [--share <n>] | notchling bot trigger on|off|remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
         "add, turn on, turn off or remove when a bot runs; for a trigger you start by hand give the word manual instead of the flags; turning off or removing one in your own project is free, adding or turning on one asks the user on a card",
         &[with_switch(acts("bots.trigger.add"), "bots"), acts("bots.trigger.update"), acts("bots.trigger.remove")],
         "request",
@@ -102,7 +102,7 @@ pub const ROWS: &[Row] = &[
     )),
     waits(row(
         "bot level",
-        "notchling bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--json] [--socket <path>]",
+        "notchling bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
         "set how far the bots of a project may go; lowering in your own project is free, raising asks the user on a card",
         &[with_switch(acts("bots.level.set"), "bots")],
         "request",
@@ -155,7 +155,7 @@ pub const ROWS: &[Row] = &[
     )),
     waits(row(
         "bot probe publish",
-        "notchling bot probe publish --issue <n> [--project <p>] [--live] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--json] [--socket <path>]",
+        "notchling bot probe publish --issue <n> [--project <p>] [--live] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
         "Try every publishing action on a test issue. Without --live it lists them and acts on nothing; --live posts as the App and asks the user on a card.",
         &[with_switch(acts("bots.publish.probe"), "bots")],
         "request",

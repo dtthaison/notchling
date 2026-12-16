@@ -1,6 +1,7 @@
+use crate::bots_asks::KEY_REUSED;
 use crate::bots_ops::{bad, refuse, store_error, BotsOps};
 use crate::consent_ops::{options, retry_of, Opening};
-use crate::setup_cards::{fact, session_of, shown};
+use crate::setup_cards::{dry_run, fact, session_of, shown};
 use notchling_engine::bots::Level;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
@@ -25,6 +26,15 @@ pub(crate) struct Widening<'a> {
     pub bot: &'a str,
     pub apply: Value,
     pub text: String,
+    pub fact: Option<Value>,
+}
+
+pub(crate) fn freed(mut out: Value, state: &str) -> Value {
+    if let Some(map) = out.as_object_mut() {
+        map.insert("free".into(), json!(true));
+        map.insert("state".into(), json!(state));
+    }
+    out
 }
 
 pub(crate) fn bare(args: &Value) -> Value {
@@ -113,6 +123,42 @@ impl BotsOps {
         Ok(ids)
     }
 
+    pub(crate) fn own_projects(&self, caller: &Caller) -> Result<Vec<String>, ApiError> {
+        let mut names: Vec<String> = self
+            .store
+            .list_instances(None, None)
+            .map_err(store_error)?
+            .into_iter()
+            .map(|i| i.project)
+            .collect();
+        names.sort();
+        names.dedup();
+        let mut own = Vec::new();
+        for name in names {
+            if self.sees(caller, &name)? && self.own_project(caller, &name)? {
+                own.push(name);
+            }
+        }
+        Ok(own)
+    }
+
+    pub(crate) fn free_change(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        op: &str,
+        run: impl FnOnce() -> Result<Value, ApiError>,
+    ) -> Result<Value, ApiError> {
+        if caller.tier == Tier::App {
+            return run();
+        }
+        if dry_run(args) {
+            return Ok(json!({"dryRun": true, "op": op, "would": "apply", "free": true,
+                "state": "dry_run", "error": null}));
+        }
+        Ok(freed(run()?, "applied"))
+    }
+
     pub(crate) fn ask_change(
         &self,
         caller: &Caller,
@@ -122,23 +168,43 @@ impl BotsOps {
         let session = session_of(&self.consent.who(caller))?;
         let action = BotChangeAction::BotSettings;
         let digest = sha256_hex(w.apply.to_string().as_bytes());
+        let request = json!({"op": w.op, "action": action, "digest": digest});
         let (reason, expires_in_ms, key) = options(args);
+        if !dry_run(args) {
+            if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
+                match self.consent.earlier(caller, BOT_CHANGE, key)? {
+                    Some(first) if first.request == request => {
+                        return Ok(shown(&self.consent, &first))
+                    }
+                    Some(_) => return Err(bad(KEY_REUSED).with_reason("key_reused")),
+                    None => {}
+                }
+            }
+        }
+        let shown_fact = w.fact.unwrap_or_else(|| {
+            fact(
+                action.line(),
+                json!({"project": w.project, "text": w.text}),
+            )
+        });
         let opening = Opening {
             parts: None,
             kind: BOT_CHANGE,
             target: format!("{}:{}/{}", w.op, w.project, w.bot),
-            request: json!({"op": w.op, "action": action, "digest": digest}),
+            request,
             change: json!({"action": action, "project": w.project, "bot": w.bot,
                 "apply": {"op": w.op, "args": w.apply}}),
-            facts: json!([fact(
-                action.line(),
-                json!({"project": w.project, "text": w.text})
-            )]),
+            facts: json!([shown_fact]),
             reason,
             expires_in_ms,
             key,
             retry_of: retry_of(args),
         };
+        if dry_run(args) {
+            let would = self.consent.would(&opening)?;
+            return Ok(json!({"dryRun": true, "op": w.op, "would": "ask",
+                "change": opening.change, "request": would, "error": null}));
+        }
         if !self
             .store
             .take_quota(

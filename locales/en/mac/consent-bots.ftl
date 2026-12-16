@@ -141,6 +141,8 @@ consent-bots-enable = Turn on the { $bot } of { $project } for { $repo }.
 consent-bots-disable = Turn off the { $bot } of { $project } for { $repo }.
 # What a request does: an agent asks to change when or how far the bots of a project run: add, turn on, turn off or remove a trigger, change a bot's level, or post as the GitHub App in a live publish probe. More runs cost tokens and GitHub actions. $project is the project, $text lists each change as bot: old → new.
 consent-bots-bot-settings = Change the bots of { $project }: { $text }
+# What a request does: an agent asks to run the live publish probe. As the Notchling GitHub App it labels the issue and removes the label, writes and edits a comment on it, creates a child issue, pushes a branch, opens a draft pull request and marks it ready. $issue is the issue number, $project the project and $repo the repository as owner/name.
+consent-bots-publish-probe-live = Post as the GitHub App on issue #{ $issue } of { $project } in { $repo }: label it and remove the label, write and edit a comment, create a child issue, push a branch, open a draft pull request and mark it ready.
 # Inbox title of a request to forget a topic. $who is the agent asking.
 consent-bots-title-forget-about = { $who } asks your bot to forget a topic
 # Inbox title of a request to forget everything. $who is the agent asking.

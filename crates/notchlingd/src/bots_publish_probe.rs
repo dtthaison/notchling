@@ -120,6 +120,10 @@ impl PublishProbe {
         }
     }
 
+    pub fn target(&self, project: &str) -> Result<Target, &'static str> {
+        self.targets.pick(Some(project))
+    }
+
     pub fn call(&self, args: &Value) -> Result<Value, ApiError> {
         self.switch.check()?;
         let usage =

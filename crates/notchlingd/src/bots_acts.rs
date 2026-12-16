@@ -103,6 +103,20 @@ fn kind_words(kind: &TriggerKind) -> String {
     }
 }
 
+pub(crate) fn trigger_words(trigger: &Trigger) -> String {
+    let mut words = kind_words(&trigger.kind);
+    if trigger.budget_share > 0 {
+        words.push_str(&format!(", share {}%", trigger.budget_share));
+    }
+    if let Some(hours) = trigger.active_hours {
+        words.push_str(&format!(
+            ", hours {:02}–{:02}",
+            hours.start_hour, hours.end_hour
+        ));
+    }
+    words
+}
+
 fn trigger_id(bot: &str, project: &str, recipe: &str, now: i64) -> String {
     let digest = sha256_hex(format!("{bot}\0{project}\0{recipe}\0{now}").as_bytes());
     format!("t-{}", &digest[..10])
@@ -344,7 +358,8 @@ impl BotsOps {
                     project: &trigger.project,
                     bot,
                     apply,
-                    text: format!("{bot}: {recipe}: none → {}", kind_words(&trigger.kind)),
+                    text: format!("{bot}: {recipe}: none → {}", trigger_words(&trigger)),
+                    fact: None,
                 },
             );
         }
@@ -373,6 +388,9 @@ impl BotsOps {
             self.gate()?;
         }
         let owner = self.store.trigger_owner(id).map_err(store_error)?;
+        if caller.tier != Tier::App && owner.is_none() {
+            return Err(no_trigger());
+        }
         if let Some((bot, project)) = &owner {
             let now_on = self.trigger_on(bot, project, id)?;
             if caller.tier == Tier::App {
@@ -393,15 +411,18 @@ impl BotsOps {
                         bot,
                         apply: json!({"id": id, "on": on, "was": now_on}),
                         text: format!("{bot}: {id}: {} → {}", on_word(now_on), on_word(on)),
+                        fact: None,
                     },
                 );
             }
         }
-        if self.store.set_trigger_on(id, on).map_err(store_error)? {
-            Ok(json!({"id": id, "on": on}))
-        } else {
-            Err(no_trigger())
-        }
+        self.free_change(caller, args, ops::BOTS_TRIGGER_UPDATE, || {
+            if self.store.set_trigger_on(id, on).map_err(store_error)? {
+                Ok(json!({"id": id, "on": on}))
+            } else {
+                Err(no_trigger())
+            }
+        })
     }
 
     pub(crate) fn trigger_remove(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -423,18 +444,21 @@ impl BotsOps {
                         bot: &bot,
                         apply: json!({"id": id}),
                         text: format!("{bot}: {id}: {} → removed", on_word(on)),
+                        fact: None,
                     },
                 );
             }
         }
-        if self.store.remove_trigger(id).map_err(store_error)? {
-            if let Some(dispatcher) = self.dispatcher() {
-                dispatcher.forget_skip(id);
+        self.free_change(caller, args, ops::BOTS_TRIGGER_REMOVE, || {
+            if self.store.remove_trigger(id).map_err(store_error)? {
+                if let Some(dispatcher) = self.dispatcher() {
+                    dispatcher.forget_skip(id);
+                }
+                Ok(json!({"removed": true}))
+            } else {
+                Err(bad("There is no such trigger.").with_reason("no_trigger"))
             }
-            Ok(json!({"removed": true}))
-        } else {
-            Err(bad("There is no such trigger.").with_reason("no_trigger"))
-        }
+        })
     }
 
     pub(crate) fn level_set(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -493,18 +517,23 @@ impl BotsOps {
                         bot: bot.unwrap_or(""),
                         apply,
                         text,
+                        fact: None,
                     },
                 );
             }
-        }
-        let count = self
-            .store
-            .set_level(bot, &project, level)
-            .map_err(store_error)?;
-        if count == 0 {
+        } else {
             return Err(bad("There is no such bot.").with_reason("no_bot"));
         }
-        Ok(json!({"updated": count, "level": level.as_str()}))
+        self.free_change(caller, args, ops::BOTS_LEVEL_SET, || {
+            let count = self
+                .store
+                .set_level(bot, &project, level)
+                .map_err(store_error)?;
+            if count == 0 {
+                return Err(bad("There is no such bot.").with_reason("no_bot"));
+            }
+            Ok(json!({"updated": count, "level": level.as_str()}))
+        })
     }
 
     pub(crate) fn projects_set(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
