@@ -4,9 +4,26 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-16
+
 ### Fixed
 
 - `notchling agent` runs on Windows: its lease reads the process start time there too.
+- Switching a Claude Code account works again when MCP logins make its Keychain item just over 4000 bytes: the login goes to security single-quoted, so the quotes in it need no escaping, and the whole 4096-byte line is used.
+- On Windows a running `notchling agent` session shows as running: its lease no longer locks the holder line other processes read.
+- A session continued under a new id on another account or lane no longer sits beside its old row as a second plain Stopped row: the old row now says "Continued in" with the new session's name, whichever config folder it lives in. A session is never named after a `!` shell command line any more; it takes its custom name or first real prompt instead.
+- New Session on a lane whose Claude Code background service lost its key now says so in plain words and offers Restart Lane Service, which asks first. Agents restart it with `notchling lanes restart-service <lane>`.
+- The Reviewer's post retry finds a pull request by its number, so one beyond the first page of open pulls is posted, a closed or merged one is not posted to, and a post it cannot retry now ends as failed with a notice after five tries.
+- The suggested next prompt no longer makes the reply box taller: it stays on one line and is cut with an ellipsis, in Chat and on the phone. It also hides while a message is sending or waiting to go, so a sent suggestion does not come back. Ended sessions (done, failed, stopped) no longer offer one.
+- A Verifier check stopped before it starts no longer frees an extra check past the daily cap. `notchling github poll` waits out GitHub's rate limits and refusals and asks each repository at most once a minute. A card you send still posts while the Verifier is paused, and resuming clears its failed-post count.
+- The work status watch counts failed reads again from zero after any pass whose reads worked, so earlier failures no longer add up to a false "cannot read" notice.
+
+### Added
+
+- Switch now shows on a Claude Code account that a lane uses. Switching the main login to it swaps the two: the lane takes the account the main login leaves, or another free signed-in account, and no login is used in two places. If a step fails, the lane is put back and the main login stays signed in. `notchling accounts switch` does the same on one consent card that names the lane move, and `--json` reports it.
+- Chat's reply box shows the next prompt Claude Code suggests for an idle background session as grey text. Press Tab to put it in the box and edit it; Enter on an empty box does not send it, and it goes away when you type. `notchling sessions --json` lists it as `suggestedReply`, and the phone shows it with a Use button.
+- Settings has a new row, Check GitHub Every, for how often the Verifier looks at GitHub for new and changed issues (2 to 60 minutes, 5 by default), and `notchling settings set githubPollMinutes` changes it; a change applies at the next check without a restart. Resuming a project clears the Verifier's failed-post count only when the project was paused, and a forced poll reads the clock again for each repository.
+- The Verifier pauses itself after three failed posts in a row and says so in the Inbox. Check Again on the GitHub bot resumes a poll that GitHub refused, at once. `notchling github poll [--project <p>]` reads GitHub now instead of waiting for the next poll. A reproduction brief names a Cargo workspace's member packages, a stopped check frees its machine's place early, and a check stopped before it starts gives back its share of the daily verdicts.
 
 ## [2.7.0] - 2026-12-15
 
@@ -422,7 +439,8 @@ First public release.
 
 - The menu bar menu no longer lags or skips items when moving between them.
 
-[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.7.0...HEAD
+[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.8.0...HEAD
+[2.8.0]: https://github.com/dtthaison/notchling/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/dtthaison/notchling/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/dtthaison/notchling/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/dtthaison/notchling/compare/v2.4.0...v2.5.0
