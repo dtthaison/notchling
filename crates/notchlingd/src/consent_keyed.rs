@@ -65,7 +65,11 @@ impl ConsentOps {
     }
 
     pub fn precheck(&self, caller: &Caller, o: Opening) -> Result<(), ApiError> {
-        let new = self.build(caller, o)?;
+        let retry = o.retry_of.clone();
+        let mut new = self.build(caller, o)?;
+        if let Some(old) = retry {
+            new.change = self.retried(&old, &new)?;
+        }
         self.store.precheck(&new, self.now()).map_err(Self::refusal)
     }
 

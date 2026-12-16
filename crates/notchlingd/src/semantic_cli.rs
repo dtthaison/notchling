@@ -150,10 +150,6 @@ pub fn done_of(verb: &str, reply: &Value, free: bool) -> String {
             let model = reply["model"].as_str().unwrap_or("the model");
             format!("Done: the download of {model} is cancelled.")
         }
-        _ if reply["state"] == json!("waiting") => {
-            let minutes = (reply["retryAfterMs"].as_i64().unwrap_or(0) + 59_999) / 60_000;
-            format!("Not yet: this Mac's meaning index was refreshed in the last 10 minutes. It can refresh again in {minutes} min.")
-        }
         _ => "Done: this Mac's meaning index is refreshing.".to_string(),
     }
 }

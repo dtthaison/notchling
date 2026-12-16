@@ -1,9 +1,9 @@
-use crate::consent_ops::{options, retry_of, Opening};
+use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
 use crate::embed_fetch::{entry_of, off_error};
 use crate::model_asks::{bad, title_of, ModelAsks, MB};
 use crate::setup_cards::{dry_run, fact, session_of, shown};
 use notchling_engine::bridge::net::crypto::sha256_hex;
-use notchling_engine::consent::{Consent, MODEL};
+use notchling_engine::consent::{Consent, Refusal, State, COOLDOWN_MS, MODEL};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -30,6 +30,7 @@ const CHANGED: &str =
 const UNKNOWN: &str = "That request has a field this op doesn't take.";
 const COMMON: [&str; 3] = ["consent", "dryRun", "reason"];
 pub const REFRESH_EVERY_MS: i64 = 10 * 60_000;
+const REFRESHED: &str = "This Mac's meaning index was refreshed in the last 10 minutes.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Semantic {
@@ -186,6 +187,47 @@ fn would_apply(op: &str, rest: Value) -> Value {
     out
 }
 
+fn refused(op: &str, change: Value, request: Value, e: &ApiError) -> Value {
+    json!({"dryRun": true, "op": op, "would": "refused", "change": change, "request": request,
+        "retryAfterMs": e.data.as_ref().and_then(|d| d.get("retryAfterMs")).cloned(),
+        "error": serde_json::to_value(e).unwrap_or(Value::Null)})
+}
+
+fn request_of(op: &str, action: &str, inner: &Value) -> Value {
+    let digest = sha256_hex(inner.to_string().as_bytes());
+    json!({"op": op, "action": action, "digest": digest})
+}
+
+fn earlier_reply(args: &Value, op: &str, earlier: Value) -> Value {
+    if !dry_run(args) {
+        return earlier;
+    }
+    json!({"dryRun": true, "op": op, "would": "earlier",
+        "state": earlier["state"], "request": earlier["request"], "error": null})
+}
+
+pub fn asked_of(on: Option<bool>, paused: Option<bool>, range: Option<&str>) -> Value {
+    let mut asked = Map::new();
+    if let Some(on) = on {
+        asked.insert("on".to_string(), json!(on));
+    }
+    if let Some(paused) = paused {
+        asked.insert("paused".to_string(), json!(paused));
+    }
+    if let Some(range) = range {
+        asked.insert("range".to_string(), json!(range));
+    }
+    Value::Object(asked)
+}
+
+pub fn fields_of(target: &str) -> Vec<&str> {
+    target
+        .strip_prefix(SETTINGS_TARGET)
+        .and_then(|t| t.strip_prefix(':'))
+        .map(|t| t.split(',').filter(|f| !f.is_empty()).collect())
+        .unwrap_or_default()
+}
+
 pub struct Card {
     pub op: &'static str,
     pub action: &'static str,
@@ -193,6 +235,7 @@ pub struct Card {
     pub inner: Value,
     pub change: Value,
     pub facts: Value,
+    pub fields: Vec<String>,
 }
 
 impl ModelAsks {
@@ -220,18 +263,18 @@ impl ModelAsks {
 
     fn card(&self, caller: &Caller, args: &Value, card: Card) -> Result<Value, ApiError> {
         let (reason, expires_in_ms, key) = options(args);
-        let digest = sha256_hex(card.inner.to_string().as_bytes());
-        let request = json!({"op": card.op, "action": card.action, "digest": digest});
-        if !dry_run(args) {
-            if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
-                match self.consent.earlier(caller, MODEL, key)? {
-                    Some(first) if first.request == request => {
-                        return Ok(shown(&self.consent, &first))
-                    }
-                    Some(_) => return Err(bad(KEY_REUSED, "key_reused")),
-                    None => {}
-                }
+        let request = request_of(card.op, card.action, &card.inner);
+        if let Some(earlier) = self.keyed(caller, key.as_deref(), &request)? {
+            return Ok(earlier_reply(args, card.op, earlier));
+        }
+        if let Some(left) = self.cooling(caller, &card.fields)? {
+            let busy = ConsentOps::refusal(Refusal::Busy {
+                retry_after_ms: left.max(1_000),
+            });
+            if dry_run(args) {
+                return Ok(refused(card.op, card.change, Value::Null, &busy));
             }
+            return Err(busy);
         }
         let opening = Opening {
             parts: None,
@@ -251,29 +294,65 @@ impl ModelAsks {
             return Ok(match self.consent.precheck(caller, opening) {
                 Ok(()) => json!({"dryRun": true, "op": card.op,
                     "would": "ask", "change": change, "request": would, "error": null}),
-                Err(e) => json!({"dryRun": true, "op": card.op,
-                    "would": "refused", "change": change, "request": would,
-                    "retryAfterMs": e.data.as_ref().and_then(|d| d.get("retryAfterMs")).cloned(),
-                    "error": serde_json::to_value(&e).unwrap_or(Value::Null)}),
+                Err(e) => refused(card.op, change, would, &e),
             });
         }
         let opened = self.consent.open(caller, opening)?;
         Ok(shown(&self.consent, opened.row()))
     }
 
-    fn replay(&self, caller: &Caller, args: &Value, op: &str) -> Result<Option<Value>, ApiError> {
-        let (_, _, key) = options(args);
+    fn keyed(
+        &self,
+        caller: &Caller,
+        key: Option<&str>,
+        request: &Value,
+    ) -> Result<Option<Value>, ApiError> {
         let Some(key) = key.filter(|k| !k.is_empty()) else {
             return Ok(None);
         };
-        if dry_run(args) {
+        match self.consent.earlier(caller, MODEL, key)? {
+            Some(first) if &first.request == request => Ok(Some(shown(&self.consent, &first))),
+            Some(_) => Err(bad(KEY_REUSED, "key_reused")),
+            None => Ok(None),
+        }
+    }
+
+    fn replay(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        request: &Value,
+    ) -> Result<Option<Value>, ApiError> {
+        let (_, _, key) = options(args);
+        let op = request["op"].as_str().unwrap_or_default();
+        Ok(self
+            .keyed(caller, key.as_deref(), request)?
+            .map(|earlier| earlier_reply(args, op, earlier)))
+    }
+
+    fn cooling(&self, caller: &Caller, fields: &[String]) -> Result<Option<i64>, ApiError> {
+        if fields.is_empty() {
             return Ok(None);
         }
-        Ok(self
+        let session = session_of(&self.consent.who(caller))?;
+        let now = self.consent.now();
+        let rows = self
             .consent
-            .earlier(caller, MODEL, &key)?
-            .filter(|first| first.request["op"] == json!(op))
-            .map(|first| shown(&self.consent, &first)))
+            .store()
+            .of_session(&session)
+            .map_err(|e| ApiError::new(ErrorCode::Failed, e))?;
+        Ok(rows
+            .iter()
+            .filter(|r| r.kind == MODEL && r.state == State::Denied && r.note.is_none())
+            .filter(|r| {
+                fields_of(&r.target)
+                    .iter()
+                    .any(|f| fields.iter().any(|w| w == f))
+            })
+            .filter_map(|r| r.answered_ms.or(r.closed_ms))
+            .map(|at| at + COOLDOWN_MS - now)
+            .filter(|left| *left > 0)
+            .max())
     }
 
     fn write_now(&self, rows: &[Value], ask: Option<&str>) -> Result<(), ApiError> {
@@ -298,8 +377,10 @@ impl ModelAsks {
         }
         let now = read_of(&controls)?;
         let rows = changes(&now, on, paused, range.as_deref());
+        let asked = asked_of(on, paused, range.as_deref());
         if rows.is_empty() {
-            if let Some(earlier) = self.replay(caller, args, ops::EMBED_REQUEST_SETTINGS)? {
+            let request = request_of(ops::EMBED_REQUEST_SETTINGS, SETTINGS_ACTION, &asked);
+            if let Some(earlier) = self.replay(caller, args, &request)? {
                 return Ok(earlier);
             }
             return Err(bad(NO_CHANGE, "no_change"));
@@ -322,13 +403,23 @@ impl ModelAsks {
         }
         let inner = Value::Object(inner);
         let facts: Vec<Value> = rows.iter().map(fact_of).collect();
+        let wide: Vec<Value> = rows
+            .iter()
+            .filter(|r| r["wider"] == json!(true))
+            .cloned()
+            .collect();
+        let fields: Vec<String> = wide
+            .iter()
+            .filter_map(|r| r["field"].as_str().map(str::to_string))
+            .collect();
         self.card(
             caller,
             args,
             Card {
                 op: ops::EMBED_REQUEST_SETTINGS,
                 action: SETTINGS_ACTION,
-                target: target_of(&rows),
+                target: target_of(&wide),
+                fields,
                 change: json!({
                     "action": SETTINGS_ACTION,
                     "changes": rows,
@@ -337,7 +428,7 @@ impl ModelAsks {
                     "apply": {"op": ops::EMBED_SETTINGS, "args": inner},
                 }),
                 facts: Value::Array(facts),
-                inner,
+                inner: asked,
             },
         )
     }
@@ -365,13 +456,14 @@ impl ModelAsks {
         only(args, &["model"], REMOVE_USAGE)?;
         let entry = entry_of(args, ops::EMBED_REQUEST_REMOVE)
             .map_err(|_| ApiError::bad_request(REMOVE_USAGE))?;
+        let inner = json!({"model": entry.id});
         if !self.present(&entry.id) {
-            if let Some(earlier) = self.replay(caller, args, ops::EMBED_REQUEST_REMOVE)? {
+            let request = request_of(ops::EMBED_REQUEST_REMOVE, REMOVE_ACTION, &inner);
+            if let Some(earlier) = self.replay(caller, args, &request)? {
                 return Ok(earlier);
             }
             return Err(bad(ABSENT, "absent"));
         }
-        let inner = json!({"model": entry.id});
         self.card(
             caller,
             args,
@@ -379,6 +471,7 @@ impl ModelAsks {
                 op: ops::EMBED_REQUEST_REMOVE,
                 action: REMOVE_ACTION,
                 target: format!("{REMOVE_ACTION}:{}", entry.id),
+                fields: Vec::new(),
                 change: json!({
                     "action": REMOVE_ACTION,
                     "model": entry.id,
@@ -419,12 +512,21 @@ impl ModelAsks {
         let mut last = self.refreshed.lock().unwrap_or_else(|e| e.into_inner());
         let left = last.map_or(0, |at| at + REFRESH_EVERY_MS - now);
         if left > 0 {
+            let minutes = (left + 59_999) / 60_000;
+            let busy = ApiError::new(
+                ErrorCode::Failed,
+                format!("{REFRESHED} It can refresh again in {minutes} min."),
+            )
+            .with_data(json!({"reason": "busy", "retryAfterMs": left, "nextAt": now + left}));
             if dry_run(args) {
-                return Ok(json!({"dryRun": true, "op": ops::EMBED_REQUEST_REFRESH,
-                    "would": "wait", "retryAfterMs": left, "nextAt": now + left, "error": null}));
+                return Ok(refused(
+                    ops::EMBED_REQUEST_REFRESH,
+                    Value::Null,
+                    Value::Null,
+                    &busy,
+                ));
             }
-            return Ok(json!({"free": true, "state": "waiting",
-                "retryAfterMs": left, "nextAt": now + left}));
+            return Err(busy);
         }
         if dry_run(args) {
             return Ok(would_apply(ops::EMBED_REQUEST_REFRESH, json!({})));

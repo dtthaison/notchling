@@ -129,11 +129,8 @@ fn a_cancel_that_found_nothing_says_so() {
 }
 
 #[test]
-fn a_refresh_too_soon_says_when_it_can_run_and_no_line_names_a_budget() {
-    let reply = json!({"free": true, "state": "waiting", "retryAfterMs": 90_000});
-    let line = done_of("refresh", &reply, true);
-    assert!(line.starts_with("Not yet"), "{line}");
-    assert!(line.contains("2 min"), "{line}");
+fn a_refresh_too_soon_is_a_busy_error_and_no_line_names_a_budget() {
+    assert_eq!(crate::contract::exit_of_reason("busy"), Some(7));
     let line = done_of("refresh", &json!({"free": true, "state": "applied"}), true);
     assert!(line.contains("this Mac"), "{line}");
     assert!(!line.contains("budget"), "{line}");

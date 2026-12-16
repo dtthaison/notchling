@@ -39,14 +39,18 @@ fn a_refresh_runs_at_most_once_in_ten_minutes_and_says_when_it_can_run() {
     let first = r.call(ops::EMBED_REQUEST_REFRESH, json!({})).unwrap();
     assert_eq!(first["state"], "applied");
     r.clock.fetch_add(60_000, Ordering::SeqCst);
-    let again = r.call(ops::EMBED_REQUEST_REFRESH, json!({})).unwrap();
-    assert_eq!(again["free"], true);
-    assert_eq!(again["state"], "waiting");
-    assert_eq!(again["retryAfterMs"], json!(REFRESH_EVERY_MS - 60_000));
+    let err = r.call(ops::EMBED_REQUEST_REFRESH, json!({})).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Failed);
+    assert_eq!(reason(&err), "busy");
+    let data = err.data.clone().unwrap();
+    assert_eq!(data["retryAfterMs"], json!(REFRESH_EVERY_MS - 60_000));
+    assert!(err.message.contains("9 min"), "{}", err.message);
+    assert_eq!(crate::contract::exit_of_reason(&reason(&err)), Some(7));
     let dry = r
         .call(ops::EMBED_REQUEST_REFRESH, json!({"dryRun": true}))
         .unwrap();
-    assert_eq!(dry["would"], "wait");
+    assert_eq!(dry["would"], "refused");
+    assert_eq!(dry["retryAfterMs"], json!(REFRESH_EVERY_MS - 60_000));
     assert_eq!(r.refreshes.load(Ordering::SeqCst), 1);
     r.clock.fetch_add(REFRESH_EVERY_MS, Ordering::SeqCst);
     let later = r.call(ops::EMBED_REQUEST_REFRESH, json!({})).unwrap();
@@ -98,7 +102,7 @@ fn an_unknown_field_is_refused_and_nothing_happens() {
 }
 
 #[test]
-fn a_settings_card_targets_its_fields_so_one_no_cools_down_only_that_change() {
+fn a_no_cools_down_every_widening_field_it_named_and_only_those() {
     let (r, _tmp) = rig("targets");
     r.set_now(semantic(false, false, "30d"));
     let id = r.card(ops::EMBED_REQUEST_SETTINGS, json!({"range": "all"}));
@@ -107,11 +111,29 @@ fn a_settings_card_targets_its_fields_so_one_no_cools_down_only_that_change() {
         "semantic-settings:range"
     );
     assert!(r.consent.deny_by_app(&id));
-    let other = r.card(ops::EMBED_REQUEST_SETTINGS, json!({"on": true}));
+    let other = r.card(
+        ops::EMBED_REQUEST_SETTINGS,
+        json!({"on": true, "paused": true}),
+    );
     assert_eq!(
         r.consent.get_row(&other).unwrap().target,
         "semantic-settings:on"
     );
+    for args in [
+        json!({"range": "all"}),
+        json!({"on": true, "range": "all"}),
+        json!({"paused": true, "range": "all"}),
+    ] {
+        let err = r
+            .call(ops::EMBED_REQUEST_SETTINGS, args.clone())
+            .unwrap_err();
+        assert_eq!(reason(&err), "busy", "{args}");
+    }
+    assert_eq!(r.cards(), 1);
+    assert_eq!(r.writes(), 0);
+
+    let (r, _tmp2) = rig("targets-both");
+    r.set_now(semantic(false, false, "30d"));
     let both = r.card(
         ops::EMBED_REQUEST_SETTINGS,
         json!({"on": true, "range": "all"}),
@@ -120,10 +142,72 @@ fn a_settings_card_targets_its_fields_so_one_no_cools_down_only_that_change() {
         r.consent.get_row(&both).unwrap().target,
         "semantic-settings:on,range"
     );
+    assert!(r.consent.deny_by_app(&both));
+    for args in [json!({"range": "all"}), json!({"on": true})] {
+        let err = r
+            .call(ops::EMBED_REQUEST_SETTINGS, args.clone())
+            .unwrap_err();
+        assert_eq!(reason(&err), "busy", "{args}");
+    }
+    assert_eq!(r.cards(), 0);
+}
+
+#[test]
+fn a_key_kept_for_other_values_is_refused_as_reused() {
+    let (r, _tmp) = rig("replay-other");
+    let id = r.card(
+        ops::EMBED_REQUEST_SETTINGS,
+        json!({"range": "all", "consent": {"key": "k1"}}),
+    );
+    r.apply(&id).unwrap();
     let err = r
-        .call(ops::EMBED_REQUEST_SETTINGS, json!({"range": "all"}))
+        .call(
+            ops::EMBED_REQUEST_SETTINGS,
+            json!({"on": true, "range": "all", "consent": {"key": "k1"}}),
+        )
         .unwrap_err();
-    assert_eq!(reason(&err), "busy");
+    assert_eq!(reason(&err), "key_reused");
+    let same = r
+        .call(
+            ops::EMBED_REQUEST_SETTINGS,
+            json!({"range": "all", "consent": {"key": "k1"}}),
+        )
+        .unwrap();
+    assert_eq!(same["request"]["id"], json!(id));
+}
+
+#[test]
+fn a_dry_run_runs_the_key_and_retry_checks_of_the_real_call() {
+    let (r, _tmp) = rig("dry-key");
+    r.set_now(semantic(false, true, "30d"));
+    let id = r.card(
+        ops::EMBED_REQUEST_SETTINGS,
+        json!({"range": "all", "consent": {"key": "k1"}}),
+    );
+    let dry = r
+        .call(
+            ops::EMBED_REQUEST_SETTINGS,
+            json!({"range": "all", "consent": {"key": "k1"}, "dryRun": true}),
+        )
+        .unwrap();
+    assert_eq!(dry["would"], "earlier", "{dry}");
+    assert_eq!(dry["request"]["id"], json!(id));
+    let err = r
+        .call(
+            ops::EMBED_REQUEST_SETTINGS,
+            json!({"on": true, "consent": {"key": "k1"}, "dryRun": true}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&err), "key_reused");
+    let dry = r
+        .call(
+            ops::EMBED_REQUEST_SETTINGS,
+            json!({"on": true, "consent": {"retryOf": "no-such-card"}, "dryRun": true}),
+        )
+        .unwrap();
+    assert_eq!(dry["would"], "refused", "{dry}");
+    assert_eq!(r.cards(), 1);
+    assert_eq!(r.writes(), 0);
 }
 
 #[test]
