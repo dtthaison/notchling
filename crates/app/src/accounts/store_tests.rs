@@ -74,6 +74,12 @@ fn daemon(on: bool) -> impl Fn(&str, &Value) -> Result<Value, ClientError> + Sen
             ErrorCode::Forbidden,
             ACCOUNTS_OFF,
         ))),
+        "accounts.switch" if args["id"] == "a2" => Ok(json!({"on": true, "active": "a2",
+            "accounts": [{"id": "a2", "email": "ops@example.com"},
+                         {"id": "a1", "email": "me@example.com", "lane": "night"}],
+            "laneMoved": {"lane": "night", "from": "a2", "to": "a1"},
+            "lanes": [{"name": "night", "path": "/h/.claude-lanes/night",
+                       "accountID": "a1", "email": "me@example.com"}]})),
         "accounts.switch" | "accounts.remove" => Ok(json!({"on": true, "active": args["id"],
             "accounts": [{"id": args["id"], "email": "x@example.com"}]})),
         "accounts.add.begin" => Ok(json!({"login": "l1", "url": "https://claude.ai/login"})),
@@ -172,6 +178,9 @@ fn with_the_switch_on_the_actions_go_out_and_their_replies_land_in_the_snapshot(
     let on = Switches::all_on();
     store.switch_claude(&on, "a2").unwrap();
     assert_eq!(store.snapshot().claude.active.as_deref(), Some("a2"));
+    let swapped = store.snapshot();
+    assert_eq!(swapped.lanes[0].account_id.as_deref(), Some("a1"));
+    assert_eq!(swapped.claude.accounts[1].lane.as_deref(), Some("night"));
     let url = store.begin_add_claude(&on).unwrap();
     assert_eq!(url, "https://claude.ai/login");
     assert_eq!(store.snapshot().add.unwrap().state, "waiting");

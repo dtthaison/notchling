@@ -131,8 +131,7 @@ impl ClaudeAccounts {
         let account = find(&list, id)?;
         let oauth = self.login_for_lane(&mut state, &mut list, id)?;
         let profile = self.saved_profile(id)?;
-        self.return_login(&lanes[i])?;
-        self.lane_login_is_saved(&lanes[i])?;
+        self.return_login_verified(&lanes[i])?;
         self.env
             .lanes
             .set_login(&self.env.keys, &lanes[i], &oauth)
@@ -172,8 +171,7 @@ impl ClaudeAccounts {
         if !allowed(&lanes[i]) {
             return Ok(false);
         }
-        self.return_login(&lanes[i])?;
-        self.lane_login_is_saved(&lanes[i])?;
+        self.return_login_verified(&lanes[i])?;
         self.env.lanes.remove_login(&self.env.keys, &lanes[i])?;
         let _ = self.env.lanes.remove_folder(&lanes[i], self.now_secs());
         let gone = lanes.remove(i);
@@ -218,7 +216,7 @@ impl ClaudeAccounts {
         ))
     }
 
-    fn login_for_lane(
+    pub(super) fn login_for_lane(
         &self,
         state: &mut State,
         list: &mut [ClaudeAccount],
@@ -236,7 +234,7 @@ impl ClaudeAccounts {
             .ok_or_else(signed_out)
     }
 
-    fn saved_profile(&self, id: &str) -> Result<serde_json::Value, AccountError> {
+    pub(super) fn saved_profile(&self, id: &str) -> Result<serde_json::Value, AccountError> {
         self.saved_login(id)?
             .and_then(|s| s.get("oauthAccount").cloned())
             .ok_or_else(|| {
@@ -244,7 +242,13 @@ impl ClaudeAccounts {
             })
     }
 
-    fn lane_login_is_saved(&self, lane: &Lane) -> Result<(), AccountError> {
+    pub(super) fn return_login_verified(&self, lane: &Lane) -> Result<bool, AccountError> {
+        let (wrote, unreachable) = self.return_login_checked(lane)?;
+        self.lane_login_is_saved(lane, unreachable)?;
+        Ok(wrote)
+    }
+
+    fn lane_login_is_saved(&self, lane: &Lane, unreachable: bool) -> Result<(), AccountError> {
         let Some(oauth) = self.env.lanes.login(&self.env.keys, lane)? else {
             return Ok(());
         };
@@ -257,6 +261,12 @@ impl ClaudeAccounts {
         if saved.as_ref() == Some(&oauth) {
             return Ok(());
         }
+        if unreachable {
+            return Err(err(format!(
+                "Couldn't check the {} lane's login: no connection. Try again when online.",
+                lane.name
+            )));
+        }
         Err(err(format!(
             "The {} lane's login couldn't be saved (it may be signed in to another account), so the lane was left as it is.",
             lane.name
@@ -264,27 +274,33 @@ impl ClaudeAccounts {
     }
 
     pub(super) fn return_login(&self, lane: &Lane) -> Result<bool, AccountError> {
+        Ok(self.return_login_checked(lane)?.0)
+    }
+
+    fn return_login_checked(&self, lane: &Lane) -> Result<(bool, bool), AccountError> {
         let Some(oauth) = self.env.lanes.login(&self.env.keys, lane)? else {
-            return Ok(false);
+            return Ok((false, false));
         };
         let Some(mut saved) = self.saved_login(&lane.account_id)? else {
-            return Ok(false);
+            return Ok((false, false));
         };
         if is_expired(&oauth, self.now()) {
             if !outlives(&oauth, &saved.object("claudeAiOauth")) {
-                return Ok(false);
+                return Ok((false, false));
             }
-        } else if let Some(profile) = access_token(&oauth).and_then(|t| self.profile(&t)) {
-            if account_id_from_profile(&profile).as_deref() != Some(lane.account_id.as_str()) {
-                return Ok(false);
+        } else {
+            let profile = access_token(&oauth).and_then(|t| self.profile(&t));
+            let who = profile.as_ref().and_then(account_id_from_profile);
+            if who.as_deref() != Some(lane.account_id.as_str()) {
+                return Ok((false, profile.is_none()));
             }
         }
         if saved.object("claudeAiOauth").as_ref() == Some(&oauth) {
-            return Ok(false);
+            return Ok((false, false));
         }
         saved.0.insert("claudeAiOauth".into(), oauth.into_value());
         self.write_saved(&lane.account_id, &saved)?;
-        Ok(true)
+        Ok((true, false))
     }
 }
 
