@@ -119,6 +119,21 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
             .run(r#"consent consent-none --timeout 1 --json"#)
             .exit(1),
         ex(SESSIONS, r#"outbox [--json]"#),
+        ex(SESSIONS, r#"outbox discard <session> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
+            .run(r#"outbox discard {self} --reason ok --dry-run --json"#)
+            .setup(Setup::SwitchOn("acting")),
+        ex(SESSIONS, r#"outbox edit <id> <text> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
+            .setup(Setup::SwitchOn("acting"))
+            .parse_only("it needs a queued message; the fixture has none"),
+        ex(SESSIONS, r#"outbox hold <id> on|off --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
+            .setup(Setup::SwitchOn("acting"))
+            .parse_only("it needs a queued message; the fixture has none"),
+        ex(SESSIONS, r#"outbox remove <id> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
+            .setup(Setup::SwitchOn("acting"))
+            .parse_only("it needs a queued message; the fixture has none"),
+        ex(SESSIONS, r#"outbox resend <id> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
+            .setup(Setup::SwitchOn("acting"))
+            .parse_only("it needs a stuck queued message; the fixture has none"),
         ex(SESSIONS, r#"prompts [--json]"#),
         ex(SESSIONS, r#"receipts [--json]"#),
         ex(SESSIONS, r#"search <words> --kind sessions --since 7d --json"#)
