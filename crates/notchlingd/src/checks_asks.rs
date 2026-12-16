@@ -1,14 +1,14 @@
 use crate::checks_ops::ChecksOps;
 use crate::checks_sets::{files_of, find, required_path, set_name, state_of};
 use crate::cited::Cited;
-use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
+use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
 use notchling_engine::checks::{card, config};
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_events::kinds::choices::AgentTool;
 use notchling_local_api::{
-    bind_identity, ops, AgentIdentity, ApiError, Caller, ClientKind, OpSpec, Tier,
+    bind_identity, ops, AgentIdentity, ApiError, Caller, ClientKind, ErrorCode, OpSpec, Tier,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -19,6 +19,7 @@ const KEY_REUSED: &str = "That key was used for a different request. Use a new k
 const ALREADY: &str = "That set is approved on this Mac already, so there is nothing to ask.";
 const TOO_LONG: &str =
     "The set is too long to show in full on a card, and a card never hides a step or a file.";
+const NEEDS_CONSENT: &str = "That needs a request the user has allowed.";
 
 pub struct ChecksAsks {
     me: Weak<ChecksAsks>,
@@ -30,10 +31,39 @@ pub struct ChecksAsks {
 pub(crate) mod setup;
 
 pub fn cites(op: &str, args: &Value) -> bool {
-    matches!(
-        op,
-        ops::CHECKS_CONFIG_APPROVE | ops::CHECKS_SETUP_APPLY | ops::CHECKS_GATE_SET
-    ) && args.get("consentId").is_some_and(|id| !id.is_null())
+    match op {
+        ops::CHECKS_SETUP_APPLY => true,
+        ops::CHECKS_CONFIG_APPROVE | ops::CHECKS_GATE_SET => {
+            args.get("consentId").is_some_and(|id| !id.is_null())
+        }
+        _ => false,
+    }
+}
+
+fn setup_failed(result: &Value) -> ApiError {
+    let failed = result["steps"]
+        .as_array()
+        .and_then(|steps| steps.iter().find(|s| s["ok"] != json!(true)));
+    let step = failed.and_then(|s| s["step"].as_str()).unwrap_or("setup");
+    let detail = failed
+        .and_then(|s| s["error"].as_str())
+        .filter(|s| !s.is_empty());
+    let reason = failed
+        .and_then(|s| s["reason"].as_str())
+        .unwrap_or("step_failed");
+    let code = if reason == "switch_off" {
+        ErrorCode::Forbidden
+    } else {
+        ErrorCode::Failed
+    };
+    let message = match detail {
+        Some(why) => format!("{step} failed: {why}"),
+        None => format!("{step} failed"),
+    };
+    ApiError::new(code, message)
+        .with_reason(reason)
+        .with_field("step", json!(step))
+        .with_field("steps", result["steps"].clone())
 }
 
 fn bad(text: &str) -> ApiError {
@@ -283,7 +313,8 @@ impl ChecksAsks {
         let id = args
             .get("consentId")
             .and_then(Value::as_str)
-            .ok_or_else(|| bad(USAGE))?;
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| forbidden(NEEDS_CONSENT, "needs_consent"))?;
         let mut given = args.clone();
         if let Some(map) = given.as_object_mut() {
             map.remove("consentId");
@@ -293,6 +324,7 @@ impl ChecksAsks {
             .get_row(id)
             .map_err(|_| forbidden("That request is gone.", "needs_consent"))?;
         if stored.kind != CHECKS_APPROVE
+            || (op == ops::CHECKS_SETUP_APPLY && stored.change["action"] != "setup")
             || stored.change["apply"] != json!({"op": op, "args": given})
         {
             return Err(forbidden(
@@ -307,8 +339,19 @@ impl ChecksAsks {
             self.consent.withdraw_use(&row);
             return Err(forbidden(&format!("It no longer fits: {why}."), "stale"));
         }
-        match run(&given) {
+        let outcome = if op == ops::CHECKS_SETUP_APPLY {
+            self.setup_apply(caller, &given)
+        } else {
+            run(&given)
+        };
+        match outcome {
             Ok(result) => {
+                if row.change["action"] == "setup" && result["done"] != json!(true) {
+                    let e = setup_failed(&result);
+                    self.consent
+                        .finish_use_failing(&row, Err(Failure::of_api(&e)));
+                    return Err(e);
+                }
                 let note = match row.change["action"].as_str() {
                     Some("setup") => json!({
                         "action": "setup",
@@ -332,7 +375,8 @@ impl ChecksAsks {
                 Ok(result)
             }
             Err(e) => {
-                self.consent.finish_use(&row, Err(e.message.clone()));
+                self.consent
+                    .finish_use_failing(&row, Err(Failure::of_api(&e)));
                 Err(e)
             }
         }
@@ -366,7 +410,9 @@ impl OpGroup for ChecksAsks {
             ops::CHECKS_APPROVAL_REQUEST => self.request(caller, args),
             ops::CHECKS_SETUP_REQUEST => self.setup_request(caller, args),
             ops::CHECKS_GATE_REQUEST_OFF => self.off_request(caller, args),
-            ops::CHECKS_SETUP_APPLY => self.setup_apply(caller, args),
+            ops::CHECKS_SETUP_APPLY => {
+                self.apply(caller, op, args, &|given| self.setup_apply(caller, given))
+            }
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }
     }

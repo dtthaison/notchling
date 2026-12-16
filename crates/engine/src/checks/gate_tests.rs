@@ -277,3 +277,30 @@ fn feedback_is_opt_in_per_tool_and_kept_with_the_gate_off() {
     let text = serde_json::to_string(&ProjectGate::default()).unwrap();
     assert!(!text.contains("feedback"));
 }
+
+#[test]
+fn restore_if_puts_back_only_when_nothing_else_changed_the_gate() {
+    let dir = temp("restore-if");
+    let settings = GateSettings::new(&dir);
+    let on = ProjectGate {
+        on: true,
+        ..ProjectGate::default()
+    };
+    settings.put("/p", on.clone()).unwrap();
+    assert!(settings
+        .restore_if("/p", &on, ProjectGate::default())
+        .unwrap());
+    assert!(!settings.get("/p").on);
+
+    settings.put("/p", on.clone()).unwrap();
+    let changed = ProjectGate {
+        on: true,
+        max_retries: 5,
+        ..ProjectGate::default()
+    };
+    settings.put("/p", changed.clone()).unwrap();
+    assert!(!settings
+        .restore_if("/p", &on, ProjectGate::default())
+        .unwrap());
+    assert_eq!(settings.get("/p"), changed);
+}

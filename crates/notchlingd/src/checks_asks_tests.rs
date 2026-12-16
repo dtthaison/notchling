@@ -23,7 +23,7 @@ struct Rig {
     checks: Arc<ChecksOps>,
     asks: Arc<ChecksAsks>,
     project: PathBuf,
-    _tmp: TempDir,
+    tmp: TempDir,
 }
 
 impl Drop for Rig {
@@ -50,7 +50,7 @@ fn rig(tag: &str) -> Rig {
         checks,
         asks,
         project,
-        _tmp: tmp,
+        tmp,
     }
 }
 
@@ -505,4 +505,126 @@ fn turning_the_gate_off_needs_the_card() {
         )
         .expect_err("off already");
     assert_eq!(reason(&again), "already_off");
+}
+
+fn wire_install_off(r: &Rig) {
+    use crate::install_ops::{InstallOps, InstallSetup};
+    use crate::switches::{SwitchFlag, INSTALL, INSTALL_OFF};
+    let claude = r.tmp.path("claude");
+    std::fs::create_dir_all(&claude).unwrap();
+    let settings = claude.join("settings.json");
+    std::fs::write(&settings, "{}").unwrap();
+    r.checks.link_claude_settings(settings.clone());
+    let setup = InstallSetup {
+        settings,
+        tools: notchling_engine::install::ToolRoots {
+            claude,
+            codex: r.tmp.path("codex"),
+            antigravity: r.tmp.path("gemini"),
+        },
+        binary: Some(PathBuf::from("/opt/notchling/bin/notchling")),
+        os: notchling_platform::paths::Os::Mac,
+        skills: Vec::new(),
+        guard_data: Some(r.tmp.path("data")),
+    };
+    let switch = SwitchFlag::off(INSTALL, INSTALL_OFF);
+    let install = Arc::new(InstallOps::new(setup, switch));
+    r.checks.link_install_hook(Arc::new(move || {
+        install.run(
+            ops::INSTALL_APPLY,
+            &json!({"what": [notchling_engine::install::GATE_HOOKS]}),
+        )
+    }));
+}
+
+#[test]
+fn install_switch_off_fails_the_card_and_restores_the_gate() {
+    let r = rig("setup-switch-off");
+    wire_install_off(&r);
+    let id = r.setup_card();
+    let err = r.cite(&id, ops::CHECKS_SETUP_APPLY).expect_err("off");
+    assert_eq!(reason(&err), "switch_off");
+    assert!(err.message.contains("hook"), "{}", err.message);
+    let steps = err.data.as_ref().unwrap()["steps"].as_array().unwrap();
+    let hook = steps.iter().find(|s| s["step"] == "hook").expect("hook");
+    assert_eq!(hook["ok"], false);
+    assert_eq!(hook["reason"], "switch_off");
+    assert_eq!(hook["error"], crate::switches::INSTALL_OFF);
+    assert_eq!(r.consent.get_row(&id).unwrap().state.as_str(), "failed");
+    assert!(!r.gate_on());
+    assert_eq!(r.checks.gate_settings_of(&r.path()).unwrap().retries(), 3);
+    assert_eq!(r.checks.gate_slot(), Some(false));
+}
+
+#[test]
+fn a_hook_install_error_restores_the_gate_and_fails_the_card() {
+    let r = rig("setup-hook-error");
+    r.checks
+        .call(
+            &app_caller(),
+            ops::CHECKS_GATE_SET,
+            &json!({"path": r.path(), "on": false, "maxRetries": 4, "warmStart": true}),
+        )
+        .expect("prior gate");
+    let settings = r.tmp.path("settings.json");
+    std::fs::write(&settings, "{}").unwrap();
+    r.checks.link_claude_settings(settings);
+    r.checks.link_install_hook(Arc::new(|| {
+        Err(ApiError::new(
+            notchling_local_api::ErrorCode::Failed,
+            "settings.json is read-only",
+        ))
+    }));
+    let id = r.setup_card();
+    let err = r.cite(&id, ops::CHECKS_SETUP_APPLY).expect_err("hook");
+    assert!(err.message.contains("hook"), "{}", err.message);
+    assert_eq!(r.consent.get_row(&id).unwrap().state.as_str(), "failed");
+    let gate = r.checks.gate_settings_of(&r.path()).unwrap();
+    assert!(!gate.on);
+    assert_eq!(gate.retries(), 4);
+    assert!(gate.warm);
+}
+
+#[test]
+fn setup_apply_without_a_consent_id_is_refused_and_changes_nothing() {
+    use notchling_local_api::Handler;
+    let r = rig("setup-no-consent");
+    let calls = hooked(&r);
+    let id = r.setup_card();
+    let row = r.consent.get_row(&id).unwrap();
+    let inner = row.change["apply"]["args"].clone();
+    let mut with_null = inner.clone();
+    with_null["consentId"] = Value::Null;
+    let cited: &dyn Cited = &*r.asks;
+    assert!(cited.claims(ops::CHECKS_SETUP_APPLY, &inner));
+    assert!(cited.claims(ops::CHECKS_SETUP_APPLY, &with_null));
+    let sessions = Arc::new(std::sync::Mutex::new(json!([])));
+    let wired = crate::checks_asks::wire(
+        crate::daemon_wiring::Ops::new(sessions),
+        r.consent.clone(),
+        r.checks.clone(),
+    );
+    for bad in [&inner, &with_null] {
+        let err = wired
+            .call(&app_caller(), ops::CHECKS_SETUP_APPLY, bad)
+            .expect_err("wired");
+        assert_eq!(reason(&err), "needs_consent");
+        let direct = r
+            .asks
+            .call(&app_caller(), ops::CHECKS_SETUP_APPLY, bad)
+            .expect_err("direct");
+        assert_eq!(reason(&direct), "needs_consent");
+    }
+    let card = r.card();
+    let mut wrong = inner;
+    wrong["consentId"] = json!(card);
+    let err = wired
+        .call(&app_caller(), ops::CHECKS_SETUP_APPLY, &wrong)
+        .expect_err("wrong card");
+    assert_eq!(reason(&err), "needs_consent");
+    assert_eq!(r.state()["state"], "not_approved");
+    assert!(!r.gate_on());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(r.consent.get_row(&id).unwrap().state.as_str(), "waiting");
+    assert_eq!(r.consent.get_row(&card).unwrap().state.as_str(), "waiting");
 }

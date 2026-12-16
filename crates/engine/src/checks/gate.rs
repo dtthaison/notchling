@@ -106,6 +106,23 @@ impl GateSettings {
 
     pub fn put(&self, project: &str, gate: ProjectGate) -> Result<(), String> {
         let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.put_held(project, gate)
+    }
+
+    pub fn restore_if(
+        &self,
+        project: &str,
+        expected: &ProjectGate,
+        gate: ProjectGate,
+    ) -> Result<bool, String> {
+        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        if self.read().remove(project).unwrap_or_default() != *expected {
+            return Ok(false);
+        }
+        self.put_held(project, gate).map(|()| true)
+    }
+
+    fn put_held(&self, project: &str, gate: ProjectGate) -> Result<(), String> {
         let mut rows = self.read();
         if !gate.on && is_plain(&gate) {
             rows.remove(project);
