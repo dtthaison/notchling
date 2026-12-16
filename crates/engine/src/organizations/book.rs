@@ -55,6 +55,10 @@ impl Organizations {
         }
     }
 
+    pub fn home(&self) -> Option<&Path> {
+        self.home.as_deref()
+    }
+
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
     }

@@ -84,7 +84,7 @@ pub fn list(
 ) -> Result<Listing, Error> {
     let token = token_for(transport, jwt, installation)?;
     let mut out = Listing::default();
-    for page in 1..=PAGES {
+    for page in 1..=PAGES + 1 {
         let path = format!("/installation/repositories?per_page={PAGE}&page={page}");
         let response = transport.send("GET", &path, None, &token)?;
         status(&response)?;
@@ -93,15 +93,54 @@ pub fn list(
         let items = value["repositories"]
             .as_array()
             .ok_or(Error::Unreadable("GitHub App repositories"))?;
+        if page > PAGES {
+            out.truncated = !items.is_empty();
+            break;
+        }
         out.repos.extend(items.iter().filter_map(row));
         if items.len() < PAGE {
-            out.repos.sort_by(|a, b| a.repo.cmp(&b.repo));
-            return Ok(out);
+            break;
         }
     }
-    out.truncated = true;
     out.repos.sort_by(|a, b| a.repo.cmp(&b.repo));
     Ok(out)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub installation: u64,
+    pub account: String,
+    pub suspended: bool,
+    pub all_repos: bool,
+}
+
+pub fn installation_of(
+    transport: &dyn WriteTransport,
+    jwt: &str,
+    repo: &Repo,
+) -> Result<Option<Found>, Error> {
+    let path = format!("/repos/{}/{}/installation", repo.owner(), repo.name());
+    let response = transport.send("GET", &path, None, jwt)?;
+    if response.status == 404 {
+        return Ok(None);
+    }
+    status(&response)?;
+    let value: Value = serde_json::from_slice(&response.body)
+        .map_err(|_| Error::Unreadable("GitHub App installation"))?;
+    let installation = value["id"]
+        .as_u64()
+        .filter(|id| *id != 0)
+        .ok_or(Error::Unreadable("GitHub App installation"))?;
+    let account = value["account"]["login"]
+        .as_str()
+        .ok_or(Error::Unreadable("GitHub App installation"))?
+        .to_string();
+    Ok(Some(Found {
+        installation,
+        account,
+        suspended: !value["suspended_at"].is_null(),
+        all_repos: value["repository_selection"].as_str() == Some("all"),
+    }))
 }
 
 pub fn reaches(listing: &Listing, repo: &Repo) -> bool {

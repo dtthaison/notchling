@@ -25,6 +25,7 @@ pub struct VerifyOps {
     poster: OnceLock<Arc<Poster>>,
     watch: OnceLock<Arc<GithubWatch>>,
     app: OnceLock<Arc<crate::github_app_ops::GithubAppOps>>,
+    enable_lock: std::sync::Mutex<()>,
 }
 
 impl VerifyOps {
@@ -35,6 +36,7 @@ impl VerifyOps {
             poster: OnceLock::new(),
             watch: OnceLock::new(),
             app: OnceLock::new(),
+            enable_lock: std::sync::Mutex::new(()),
         })
     }
 

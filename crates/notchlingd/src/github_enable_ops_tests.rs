@@ -176,14 +176,21 @@ fn on_without_a_bound_app_is_refused() {
 #[test]
 fn a_dry_run_opens_nothing() {
     let r = rig("enable-dry");
-    let (g, _app) = bound(&r, false);
+    r.ops
+        .store
+        .set_level(Some("verifier"), PROJECT, Level::Off)
+        .unwrap();
+    let (g, app) = bound(&r, false);
+    let before = app.gh.calls.lock().unwrap().len();
     let got = enable(
         &g,
-        json!({"repo": PROJECT, "bot": "verifier", "off": true, "dryRun": true}),
+        json!({"repo": PROJECT, "bot": "verifier", "dryRun": true}),
     )
     .unwrap();
     assert_eq!(got["dryRun"], true);
+    assert_eq!(got["reachChecked"], false);
     assert!(cards(&r).is_empty());
+    assert_eq!(app.gh.calls.lock().unwrap().len(), before);
 }
 
 #[test]
@@ -222,4 +229,137 @@ fn a_bot_the_project_lacks_is_installed_alone_from_its_template() {
     .unwrap();
     assert!(level(&r, "verifier").is_some());
     assert_eq!(level(&r, "planner"), None);
+}
+
+fn remap(r: &Rig, repo: &str, root: &str) {
+    r.ops
+        .store
+        .set_project_repo(&notchling_engine::bots::review_state::ProjectRepo {
+            project: PROJECT.into(),
+            repo: repo.into(),
+            root: root.into(),
+            trusted: vec![],
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_card_whose_project_was_remapped_to_another_repository_is_refused() {
+    let r = rig("enable-remap-repo");
+    let (g, _app) = bound(&r, false);
+    enable(&g, json!({"repo": PROJECT, "bot": "verifier", "off": true})).unwrap();
+    let args = cards(&r)[0].change["apply"]["args"].clone();
+    assert_eq!(args["repo"], PROJECT);
+    assert!(args["root"].is_string() && args["organization"].is_string());
+    let root = r.ops.store.project_repo(PROJECT).unwrap().unwrap().root;
+    remap(&r, "octo/other", &root);
+    let e = g
+        .call(&app_caller(), ops::GITHUB_ENABLE_APPLY, &args)
+        .unwrap_err();
+    assert_eq!(
+        e.data.as_ref().and_then(|d| d["reason"].as_str()),
+        Some("settings_changed")
+    );
+    assert_eq!(level(&r, "verifier"), Some(Level::Active));
+}
+
+#[test]
+fn a_card_whose_project_folder_moved_is_refused() {
+    let r = rig("enable-remap-root");
+    let (g, _app) = bound(&r, false);
+    enable(&g, json!({"repo": PROJECT, "bot": "verifier", "off": true})).unwrap();
+    let args = cards(&r)[0].change["apply"]["args"].clone();
+    remap(&r, PROJECT, "/somewhere/else");
+    let e = g
+        .call(&app_caller(), ops::GITHUB_ENABLE_APPLY, &args)
+        .unwrap_err();
+    assert_eq!(
+        e.data.as_ref().and_then(|d| d["reason"].as_str()),
+        Some("settings_changed")
+    );
+    assert_eq!(level(&r, "verifier"), Some(Level::Active));
+}
+
+#[test]
+fn a_card_for_another_app_than_the_one_now_linked_is_refused() {
+    let r = rig("enable-app-changed");
+    let (g, _app) = bound(&r, false);
+    enable(&g, json!({"repo": PROJECT, "bot": "verifier", "off": true})).unwrap();
+    let mut args = cards(&r)[0].change["apply"]["args"].clone();
+    args["appId"] = json!("999");
+    let e = g
+        .call(&app_caller(), ops::GITHUB_ENABLE_APPLY, &args)
+        .unwrap_err();
+    assert_eq!(
+        e.data.as_ref().and_then(|d| d["reason"].as_str()),
+        Some("settings_changed")
+    );
+}
+
+#[test]
+fn bots_in_another_organization_than_the_folder_are_refused() {
+    let r = rig("enable-org-mismatch");
+    r.ops
+        .app(
+            ops::BOTS_INSTALL,
+            json!({"template": "review-only", "project": "other", "organization": "org-a"}),
+        )
+        .unwrap();
+    let root = r.ops.store.project_repo(PROJECT).unwrap().unwrap().root;
+    r.ops
+        .store
+        .set_project_repo(&notchling_engine::bots::review_state::ProjectRepo {
+            project: "other".into(),
+            repo: "octo/other".into(),
+            root,
+            trusted: vec![],
+        })
+        .unwrap();
+    let (g, _app) = bound(&r, false);
+    assert_eq!(
+        reason(enable(
+            &g,
+            json!({"repo": "octo/other", "bot": "reviewer", "off": true})
+        )),
+        "org_mismatch"
+    );
+    assert!(cards(&r).is_empty());
+}
+
+#[test]
+fn a_yes_after_the_bots_switch_went_off_changes_nothing() {
+    let r = rig("enable-switch-off");
+    let (g, _app) = bound(&r, false);
+    enable(&g, json!({"repo": PROJECT, "bot": "verifier", "off": true})).unwrap();
+    let args = cards(&r)[0].change["apply"]["args"].clone();
+    r.ops.switch.set(false);
+    let e = g
+        .call(&app_caller(), ops::GITHUB_ENABLE_APPLY, &args)
+        .unwrap_err();
+    assert_eq!(
+        e.data.as_ref().and_then(|d| d["reason"].as_str()),
+        Some("switch_off")
+    );
+    assert_eq!(level(&r, "verifier"), Some(Level::Active));
+}
+
+#[test]
+fn a_yes_for_a_repository_that_stopped_being_reachable_is_refused() {
+    let r = rig("enable-unreach-later");
+    r.ops
+        .store
+        .set_level(Some("verifier"), PROJECT, Level::Off)
+        .unwrap();
+    let (g, app) = bound(&r, false);
+    enable(&g, json!({"repo": PROJECT, "bot": "verifier"})).unwrap();
+    let args = cards(&r)[0].change["apply"]["args"].clone();
+    app_tests::suspend(&app);
+    let e = g
+        .call(&app_caller(), ops::GITHUB_ENABLE_APPLY, &args)
+        .unwrap_err();
+    assert_eq!(
+        e.data.as_ref().and_then(|d| d["reason"].as_str()),
+        Some("not_reachable")
+    );
+    assert_eq!(level(&r, "verifier"), Some(Level::Off));
 }

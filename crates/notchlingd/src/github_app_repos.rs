@@ -1,10 +1,9 @@
-use super::{
-    failed, feature_word, features_of, gh_reason, grant_url, missing_json, org_of, GithubAppOps,
-};
+use super::{failed, feature_word, features_of, gh_reason, grant_url, missing_json, GithubAppOps};
+use notchling_engine::github::installs::{self, Row};
 use notchling_engine::github::needs::{Access, Feature, ALL};
 use notchling_engine::github::repos::{self, Listing};
-use notchling_engine::github::{installs, manifest, Repo};
-use notchling_local_api::ApiError;
+use notchling_engine::github::{manifest, Repo};
+use notchling_local_api::{ApiError, Caller};
 use serde_json::{json, Map, Value};
 
 fn needs_json(feature: Feature) -> Value {
@@ -36,8 +35,9 @@ impl GithubAppOps {
             .ok_or_else(|| failed("This organization has no bot.").with_reason("no_app"))
     }
 
-    pub(super) fn repos(&self, args: &Value) -> Result<Value, ApiError> {
-        let org = org_of(args);
+    pub(super) fn repos(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let org = self.org_for(caller, args)?;
+        let org = org.as_str();
         let app = self.linked(org)?;
         let jwt = self.jwt_for(&app.app_id, org, &app.key_entry)?;
         let found = manifest::installations(self.transport.as_ref(), &jwt).map_err(|e| {
@@ -58,38 +58,28 @@ impl GithubAppOps {
         Ok(json!({"org": org, "installations": installations}))
     }
 
-    pub fn reaches(&self, org: &str, repo: &Repo) -> Result<(), ApiError> {
+    pub fn reaches(&self, org: &str, repo: &Repo) -> Result<repos::Found, ApiError> {
         let app = self.linked(org)?;
-        let rows: Vec<installs::Row> = installs::rows(&self.data_dir, org)
-            .into_iter()
-            .filter(|r| !r.suspended && r.account.eq_ignore_ascii_case(repo.owner()))
-            .collect();
+        let jwt = self.jwt_for(&app.app_id, org, &app.key_entry)?;
         let not_reached = || {
             failed("The organization's GitHub App can't reach that repository.")
                 .with_reason("not_reachable")
         };
-        if rows.is_empty() {
+        let found = repos::installation_of(self.transport.as_ref(), &jwt, repo)
+            .map_err(|e| {
+                failed("GitHub didn't say whether the App reaches the repository.")
+                    .with_reason(gh_reason(&e))
+            })?
+            .ok_or_else(not_reached)?;
+        if found.suspended || !found.account.eq_ignore_ascii_case(repo.owner()) {
             return Err(not_reached());
         }
-        if rows.iter().any(|r| r.all_repos) {
-            return Ok(());
-        }
-        let jwt = self.jwt_for(&app.app_id, org, &app.key_entry)?;
-        for row in &rows {
-            let listing =
-                repos::list(self.transport.as_ref(), &jwt, row.installation_id).map_err(|e| {
-                    failed("GitHub didn't list the repositories the App reaches.")
-                        .with_reason(gh_reason(&e))
-                })?;
-            if repos::reaches(&listing, repo) {
-                return Ok(());
-            }
-        }
-        Err(not_reached())
+        Ok(found)
     }
 
-    pub(super) fn grants(&self, args: &Value) -> Result<Value, ApiError> {
-        let org = org_of(args);
+    pub(super) fn grants(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let org = self.org_for(caller, args)?;
+        let org = org.as_str();
         let app = self.app(org)?;
         let enabled: Vec<Feature> = app.as_ref().map(features_of).unwrap_or_default();
         let grant = app.as_ref().and_then(grant_url);
@@ -117,12 +107,12 @@ impl GithubAppOps {
                         })
                     })
                     .collect();
-                let ok = !rows.is_empty()
-                    && rows.iter().all(|r| {
-                        r.suspended
-                            || installs::missing_for(r, &[feature])
-                                .iter()
-                                .all(|g| g.feature != feature)
+                let active: Vec<&Row> = rows.iter().filter(|r| !r.suspended).collect();
+                let ok = !active.is_empty()
+                    && active.iter().all(|r| {
+                        installs::missing_for(r, &[feature])
+                            .iter()
+                            .all(|g| g.feature != feature)
                     });
                 json!({
                     "feature": feature.id(),

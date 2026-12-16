@@ -89,8 +89,11 @@ pub struct GithubAppOps {
     last_refresh: AtomicI64,
     extra_seen: Mutex<HashSet<String>>,
     resume: std::sync::OnceLock<Resume>,
+    scope: std::sync::OnceLock<Scope>,
     me: Weak<GithubAppOps>,
 }
+
+pub type Scope = Arc<dyn Fn(&Caller) -> Option<String> + Send + Sync>;
 
 pub type Resume = Arc<dyn Fn(&str) -> usize + Send + Sync>;
 
@@ -225,8 +228,42 @@ impl GithubAppOps {
             last_refresh: AtomicI64::new(i64::MIN / 2),
             extra_seen: Mutex::default(),
             resume: std::sync::OnceLock::new(),
+            scope: std::sync::OnceLock::new(),
             me: me.clone(),
         })
+    }
+
+    pub fn bind_scope(&self, scope: Scope) {
+        let _ = self.scope.set(scope);
+    }
+
+    fn org_for(&self, caller: &Caller, args: &Value) -> Result<String, ApiError> {
+        let asked = args
+            .get("org")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        let own = self.scope.get().and_then(|scope| scope(caller));
+        match (own, asked) {
+            (Some(own), Some(asked)) if own != asked => {
+                Err(bad("There is no such organization.").with_reason("no_organization"))
+            }
+            (Some(own), _) => Ok(own),
+            (None, Some(asked)) => Ok(asked.to_string()),
+            (None, None) => Ok(PERSONAL_ID.to_string()),
+        }
+    }
+
+    pub fn linked_app_id(&self, org: &str) -> Option<String> {
+        self.app(org).ok().flatten().map(|app| app.app_id)
+    }
+
+    pub fn root_organization(&self, root: &std::path::Path) -> String {
+        let home = self
+            .orgs
+            .home()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        crate::github_app_wiring::organization_of(&self.orgs, &home, root)
     }
 
     pub fn bind_resume(&self, resume: Resume) {
@@ -767,8 +804,8 @@ impl OpGroup for GithubAppOps {
         match op {
             ops::GITHUB_APP_GET => self.get(args),
             ops::GITHUB_PERMISSIONS => self.permissions(args),
-            ops::GITHUB_REPOS => self.repos(args),
-            ops::GITHUB_GRANTS => self.grants(args),
+            ops::GITHUB_REPOS => self.repos(caller, args),
+            ops::GITHUB_GRANTS => self.grants(caller, args),
             ops::GITHUB_APP_CHECK => self.check(caller, args),
             ops::GITHUB_APP_CREATE => self.create(args),
             ops::GITHUB_APP_CREATE_PASTE => self.paste(args),

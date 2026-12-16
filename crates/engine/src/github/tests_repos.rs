@@ -5,6 +5,7 @@ struct Fake {
     pages: Vec<Value>,
     calls: Mutex<Vec<(String, String, String)>>,
     token_status: u16,
+    installation: (u16, Value),
 }
 
 impl Fake {
@@ -13,6 +14,7 @@ impl Fake {
             pages,
             calls: Mutex::default(),
             token_status: 201,
+            installation: (404, json!({})),
         }
     }
 }
@@ -37,6 +39,9 @@ impl WriteTransport for Fake {
         };
         if path.ends_with("/access_tokens") {
             return reply(self.token_status, json!({"token": "ghs_Fake0123"}));
+        }
+        if path.starts_with("/repos/") {
+            return reply(self.installation.0, self.installation.1.clone());
         }
         let page: usize = path.rsplit("page=").next().unwrap().parse().unwrap();
         match self.pages.get(page - 1) {
@@ -97,4 +102,54 @@ fn reaching_ignores_case() {
     let out = list(&fake, "jwt", 7).unwrap();
     assert!(reaches(&out, &Repo::parse("octo/thing").unwrap()));
     assert!(!reaches(&out, &Repo::parse("octo/other").unwrap()));
+}
+
+#[test]
+fn exactly_the_page_limit_of_repositories_is_not_truncated() {
+    let pages: Vec<Value> = (0..PAGES).map(|p| items(p * PAGE, PAGE)).collect();
+    let fake = Fake::new(pages);
+    let out = list(&fake, "jwt", 7).unwrap();
+    assert!(!out.truncated);
+    assert_eq!(out.repos.len(), PAGE * PAGES);
+}
+
+#[test]
+fn a_repository_lookup_names_its_installation_with_the_jwt() {
+    let mut fake = Fake::new(vec![]);
+    fake.installation = (
+        200,
+        json!({"id": 9, "account": {"login": "octo"}, "repository_selection": "selected",
+               "suspended_at": null}),
+    );
+    let found = installation_of(&fake, "jwt", &Repo::parse("octo/thing").unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.installation, 9);
+    assert_eq!(found.account, "octo");
+    assert!(!found.suspended && !found.all_repos);
+    let calls = fake.calls.lock().unwrap();
+    assert_eq!(calls[0].1, "/repos/octo/thing/installation");
+    assert_eq!(calls[0].2, "jwt");
+}
+
+#[test]
+fn a_repository_the_app_is_not_installed_on_is_none_and_a_suspended_one_says_so() {
+    let mut fake = Fake::new(vec![]);
+    let repo = Repo::parse("octo/thing").unwrap();
+    assert_eq!(installation_of(&fake, "jwt", &repo).unwrap(), None);
+    fake.installation = (
+        200,
+        json!({"id": 9, "account": {"login": "octo"}, "suspended_at": "2026-01-01T00:00:00Z"}),
+    );
+    assert!(
+        installation_of(&fake, "jwt", &repo)
+            .unwrap()
+            .unwrap()
+            .suspended
+    );
+    fake.installation = (500, json!({}));
+    assert_eq!(
+        installation_of(&fake, "jwt", &repo).unwrap_err(),
+        Error::Status(500)
+    );
 }

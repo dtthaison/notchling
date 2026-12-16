@@ -69,9 +69,10 @@ impl Cards for FakeCards {
 }
 
 pub(crate) struct FakeGitHub {
-    calls: Mutex<Vec<(String, String, String)>>,
+    pub(crate) calls: Mutex<Vec<(String, String, String)>>,
     permissions: Mutex<Value>,
     selection: Mutex<&'static str>,
+    suspended: Mutex<bool>,
 }
 
 impl WriteTransport for FakeGitHub {
@@ -103,6 +104,31 @@ impl WriteTransport for FakeGitHub {
                 json!({"id": 4242, "slug": "linked-notchling",
                        "owner": {"login": "acme", "type": "Organization"}}),
             )
+        } else if path.starts_with("/repos/") && bearer == JWT {
+            let tail = path
+                .trim_start_matches("/repos/")
+                .trim_end_matches("/installation");
+            let (owner, name) = tail.split_once('/').unwrap_or_default();
+            let all = *self.selection.lock().unwrap() == "all";
+            let known = if all {
+                name != "ghost"
+            } else {
+                ["alpha", "beta"].contains(&name)
+            };
+            if owner.eq_ignore_ascii_case("octo") && known {
+                (
+                    200,
+                    json!({"id": 7, "account": {"login": "octo", "type": "User"},
+                    "repository_selection": *self.selection.lock().unwrap(),
+                    "suspended_at": if *self.suspended.lock().unwrap() {
+                        json!("2026-12-01T00:00:00Z")
+                    } else {
+                        Value::Null
+                    }}),
+                )
+            } else {
+                (404, json!({"message": "Not Found"}))
+            }
         } else if path == "/app/installations/7/access_tokens" && bearer == JWT {
             (201, json!({"token": INSTALL_TOKEN}))
         } else if path.starts_with("/installation/repositories") && bearer == INSTALL_TOKEN {
@@ -119,9 +145,13 @@ impl WriteTransport for FakeGitHub {
             (
                 200,
                 json!([{"id": 7, "account": {"login": "octo", "type": "User"},
-                        "repository_selection": *self.selection.lock().unwrap(),
-                        "permissions": *self.permissions.lock().unwrap(),
-                        "suspended_at": null}]),
+                "repository_selection": *self.selection.lock().unwrap(),
+                "permissions": *self.permissions.lock().unwrap(),
+                "suspended_at": if *self.suspended.lock().unwrap() {
+                    json!("2026-12-01T00:00:00Z")
+                } else {
+                    Value::Null
+                }}]),
             )
         } else {
             (401, json!({"message": "Bad credentials"}))
@@ -150,6 +180,7 @@ pub(crate) fn rig(tag: &str) -> Rig {
     let gh = Arc::new(FakeGitHub {
         calls: Mutex::default(),
         selection: Mutex::new("all"),
+        suspended: Mutex::new(false),
         permissions: Mutex::new(
             json!({"metadata": "read", "issues": "read", "contents": "read",
                                        "pull_requests": "write"}),
@@ -420,6 +451,10 @@ fn forget_clears_the_bot_and_removes_the_key_only_when_asked() {
         .unwrap();
     assert_eq!(out["keyRemoved"], true);
     assert!(!r.vault.has("personal", "kept-key"));
+}
+
+pub(crate) fn suspend(r: &Rig) {
+    *r.gh.suspended.lock().unwrap() = true;
 }
 
 pub(crate) fn select(r: &Rig) {
@@ -853,7 +888,7 @@ fn reaches_accepts_an_all_repos_install_for_its_account_only() {
 }
 
 #[test]
-fn reaches_checks_the_live_list_for_a_selected_install() {
+fn reaches_asks_github_for_a_selected_install_too() {
     let r = rig("gh-reaches-selected");
     *r.gh.selection.lock().unwrap() = "selected";
     linked(&r);
@@ -866,4 +901,83 @@ fn reaches_checks_the_live_list_for_a_selected_install() {
         .reaches("personal", &Repo::parse("octo/gamma").unwrap())
         .unwrap_err();
     assert_eq!(reason(&e), Some("not_reachable"));
+}
+
+#[test]
+fn reaches_asks_github_about_the_repository_and_refuses_one_it_does_not_know() {
+    let r = rig("gh-reaches-ghost");
+    linked(&r);
+    let e = r
+        .ops
+        .reaches("personal", &Repo::parse("octo/ghost").unwrap())
+        .unwrap_err();
+    assert_eq!(reason(&e), Some("not_reachable"));
+    let calls = r.gh.calls.lock().unwrap().clone();
+    let last = calls.last().unwrap();
+    assert_eq!(last.1, "/repos/octo/ghost/installation");
+    assert_eq!(last.2, JWT);
+}
+
+#[test]
+fn reaches_refuses_a_suspended_installation() {
+    let r = rig("gh-reaches-suspended");
+    linked(&r);
+    suspend(&r);
+    let e = r
+        .ops
+        .reaches("personal", &Repo::parse("octo/alpha").unwrap())
+        .unwrap_err();
+    assert_eq!(reason(&e), Some("not_reachable"));
+}
+
+#[test]
+fn grants_are_not_ok_when_every_installation_is_suspended() {
+    let r = rig("gh-grants-suspended");
+    linked(&r);
+    *r.gh.permissions.lock().unwrap() = json!({"metadata": "read", "issues": "write",
+        "contents": "read", "pull_requests": "write", "checks": "write", "statuses": "write"});
+    r.call(ops::GITHUB_APP_CHECK, json!({})).unwrap();
+    let before = r
+        .ops
+        .call(&caller(Tier::Agent), ops::GITHUB_GRANTS, &json!({}))
+        .unwrap();
+    assert!(before["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["ok"] == true));
+    suspend(&r);
+    r.call(ops::GITHUB_APP_CHECK, json!({})).unwrap();
+    let after = r
+        .ops
+        .call(&caller(Tier::Agent), ops::GITHUB_GRANTS, &json!({}))
+        .unwrap();
+    assert!(after["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|f| f["ok"] == false));
+}
+
+#[test]
+fn repos_and_grants_stay_inside_the_callers_organization() {
+    let r = rig("gh-scope");
+    linked(&r);
+    r.ops.bind_scope(Arc::new(|c: &Caller| {
+        (c.tier == Tier::Agent).then(|| "work".to_string())
+    }));
+    let calls_before = r.gh.calls.lock().unwrap().len();
+    for op in [ops::GITHUB_REPOS, ops::GITHUB_GRANTS] {
+        let e = r
+            .ops
+            .call(&caller(Tier::Agent), op, &json!({"org": "personal"}))
+            .unwrap_err();
+        assert_eq!(reason(&e), Some("no_organization"), "{op}");
+    }
+    assert_eq!(r.gh.calls.lock().unwrap().len(), calls_before);
+    let own = r
+        .ops
+        .call(&caller(Tier::Agent), ops::GITHUB_REPOS, &json!({}))
+        .unwrap_err();
+    assert!(own.message.contains("work"));
 }

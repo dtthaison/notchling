@@ -594,6 +594,16 @@ pub fn wire(
     let delivery = DeliveryOps::new(gh.clone(), layout.data_dir.clone(), projects.clone());
     let ops = ops.with_group(delivery.clone());
     let github_app = crate::github_app_vault::wire(&store, wired, layout);
+    {
+        let consent = wired.consent.clone();
+        github_app.bind_scope(Arc::new(move |caller| {
+            if caller.tier == notchling_local_api::Tier::App {
+                None
+            } else {
+                consent.who(caller).organization
+            }
+        }));
+    }
     let github_asks = crate::github_app_asks::GithubAppAsks::new(
         wired.consent.clone(),
         github_app.clone(),
