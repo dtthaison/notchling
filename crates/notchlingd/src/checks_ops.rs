@@ -43,6 +43,7 @@ pub struct ChecksOps {
     pub(crate) mistakes: crate::checks_mistakes::Mistakes,
     pub(crate) evals: crate::checks_evals::Evals,
     pub(crate) upgrades: crate::checks_upgrades::Upgrades,
+    pub(crate) offers: crate::checks_asks::offers::Offers,
     pub(crate) me: std::sync::Weak<ChecksOps>,
 }
 
@@ -76,6 +77,7 @@ impl ChecksOps {
             mistakes: crate::checks_mistakes::Mistakes::new(data_dir),
             evals: crate::checks_evals::Evals::new(data_dir),
             upgrades: crate::checks_upgrades::Upgrades::new(data_dir),
+            offers: crate::checks_asks::offers::Offers::new(data_dir),
             me: me.clone(),
         })
     }

@@ -279,6 +279,22 @@ impl ChecksOps {
 pub mod usage;
 
 pub fn spawn_watch(checks: Weak<ChecksOps>, agents: Agents, claude: Agents) {
+    let offer_checks = checks.clone();
+    let offer_agents = agents.clone();
+    let offer_claude = claude.clone();
+    let _ = std::thread::Builder::new()
+        .name("checks-offers".to_string())
+        .spawn(move || loop {
+            std::thread::sleep(crate::checks_asks::offers::OFFER_EVERY);
+            let Some(alive) = offer_checks.upgrade() else {
+                return;
+            };
+            alive.offer_tick(&|| {
+                let mut rows = offer_claude();
+                rows.extend(offer_agents());
+                rows
+            });
+        });
     let warm_checks = checks.clone();
     let warm_agents = agents.clone();
     let _ = std::thread::Builder::new()
