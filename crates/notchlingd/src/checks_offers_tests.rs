@@ -276,11 +276,84 @@ fn the_list_shows_open_offers_and_what_each_lacks() {
 }
 
 #[test]
-fn the_item_id_names_the_project_and_the_hash() {
-    let a = item_id("/a", &"0".repeat(64));
-    let b = item_id("/a", &"1".repeat(64));
-    let c = item_id("/b", &"0".repeat(64));
+fn the_item_id_names_the_project_the_hash_and_the_raise() {
+    let a = item_id("/a", &"0".repeat(64), 1);
+    let b = item_id("/a", &"1".repeat(64), 1);
+    let c = item_id("/b", &"0".repeat(64), 1);
+    let d = item_id("/a", &"0".repeat(64), 2);
     assert!(a.starts_with(ITEM_PREFIX));
     assert_ne!(a, b);
     assert_ne!(a, c);
+    assert_ne!(a, d);
+}
+
+#[test]
+fn an_unanswered_offer_comes_back_after_a_restart() {
+    let r = rig("restart");
+    let first = r.tick();
+    assert_eq!(first.len(), 1);
+    r.inbox.flush();
+    r.inbox.load();
+    assert!(r.open_offers().is_empty());
+    let again = r.tick();
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_ne!(again, first);
+    assert_eq!(r.open_offers(), again);
+    assert!(r.tick().is_empty());
+    let kept = Offers::new(Some(&r.data)).book();
+    assert_eq!(
+        kept.offered.get(&r.path()).map(|m| m.item.clone()),
+        Some(again[0].clone())
+    );
+}
+
+#[test]
+fn a_withdrawn_offer_comes_back_while_setup_is_missing() {
+    let r = rig("withdrawn-back");
+    let first = r.tick();
+    r.inbox.withdraw(&first[0]);
+    let again = r.tick();
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_ne!(again, first);
+    assert_eq!(r.open_offers(), again);
+}
+
+#[test]
+fn a_file_changed_back_is_offered_again() {
+    let r = rig("a-b-a");
+    let config = r.project.join(".notchling/checks.json");
+    let first = r.tick();
+    std::fs::write(&config, CHANGED).ok();
+    let second = r.tick();
+    std::fs::write(&config, FILE).ok();
+    let third = r.tick();
+    assert_eq!(third.len(), 1, "{third:?}");
+    assert_ne!(third, first);
+    assert_ne!(third, second);
+    assert_eq!(r.open_offers(), third);
+}
+
+#[test]
+fn a_linked_checks_json_is_never_offered() {
+    let r = rig("linked-file");
+    let real = r.tmp.path("elsewhere.json");
+    std::fs::write(&real, FILE).ok();
+    let config = r.project.join(".notchling/checks.json");
+    std::fs::remove_file(&config).ok();
+    std::os::unix::fs::symlink(&real, &config).expect("link");
+    assert!(r.tick().is_empty());
+    assert!(r.open_offers().is_empty());
+    assert_eq!(r.list()["offers"], json!([]));
+}
+
+#[test]
+fn a_linked_notchling_folder_is_never_offered() {
+    let r = rig("linked-dir");
+    let real = r.tmp.path("elsewhere");
+    std::fs::create_dir_all(&real).ok();
+    std::fs::write(real.join("checks.json"), FILE).ok();
+    std::fs::remove_dir_all(r.project.join(".notchling")).ok();
+    std::os::unix::fs::symlink(&real, r.project.join(".notchling")).expect("link");
+    assert!(r.tick().is_empty());
+    assert!(r.open_offers().is_empty());
 }

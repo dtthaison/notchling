@@ -4,6 +4,7 @@ use crate::checks_ops::ChecksOps;
 use crate::inbox_ops::{InboxOps, Responder};
 use crate::setup_cards::shown;
 use notchling_engine::checks::config::{self, CONFIG_PATH};
+use notchling_engine::checks::files::{probe_under, Probe};
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
 use notchling_engine::sessions::{Agent, AgentGroup};
@@ -12,7 +13,7 @@ use notchling_local_api::{bind_identity, AgentIdentity, ApiError, Caller, Client
 use notchling_locale as t;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -23,7 +24,6 @@ pub const MAX_OFFERS: usize = 256;
 pub const MAX_FOLDERS: usize = 64;
 pub const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 pub const ITEM_PREFIX: &str = "checks-offer:";
-const ITEM_DAYS_MS: i64 = 7 * 86_400_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Mark {
@@ -38,6 +38,8 @@ pub struct Book {
     pub offered: BTreeMap<String, Mark>,
     #[serde(default)]
     pub declined: BTreeMap<String, Mark>,
+    #[serde(default)]
+    pub raised: u64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -99,17 +101,15 @@ impl Offers {
 }
 
 pub fn file_hash(root: &Path) -> Option<String> {
-    let path = root.join(CONFIG_PATH);
-    if std::fs::metadata(&path).ok()?.len() > MAX_CONFIG_BYTES {
-        return None;
+    match probe_under(root, CONFIG_PATH, MAX_CONFIG_BYTES as usize) {
+        Probe::File(bytes) => Some(config::sha256_hex(&bytes)),
+        _ => None,
     }
-    let bytes = std::fs::read(&path).ok()?;
-    Some(config::sha256_hex(&bytes))
 }
 
-pub fn item_id(project: &str, hash: &str) -> String {
+pub fn item_id(project: &str, hash: &str, raised: u64) -> String {
     format!(
-        "{ITEM_PREFIX}{}:{}",
+        "{ITEM_PREFIX}{}:{}:{raised}",
         &config::sha256_hex(project.as_bytes())[..16],
         hash.get(..16).unwrap_or(hash)
     )
@@ -134,7 +134,7 @@ pub fn offer_item(project_name: &str, mark: &Mark) -> Item {
         title: t::inbox::checks_offer_title(project_name),
         detail: t::inbox::checks_offer_detail().to_string(),
         created_ms: mark.at,
-        expires_ms: Some(mark.at + ITEM_DAYS_MS),
+        expires_ms: None,
         actions: vec![
             Action {
                 id: ActionId::Choice1,
@@ -227,14 +227,24 @@ impl ChecksAsks {
             .iter()
             .filter_map(|f| project_of(f.as_path()))
             .collect();
-        let open = self.open_offers(inbox);
+        let states: HashMap<String, State> = inbox
+            .items()
+            .into_iter()
+            .filter(|i| i.id.starts_with(ITEM_PREFIX))
+            .map(|i| (i.id, i.state))
+            .collect();
         roots
             .into_iter()
-            .filter_map(|root| self.offer_one(inbox, &open, &root))
+            .filter_map(|root| self.offer_one(inbox, &states, &root))
             .collect()
     }
 
-    fn offer_one(&self, inbox: &InboxOps, open: &HashSet<String>, root: &Path) -> Option<String> {
+    fn offer_one(
+        &self,
+        inbox: &InboxOps,
+        states: &HashMap<String, State>,
+        root: &Path,
+    ) -> Option<String> {
         let project = root.display().to_string();
         let hash = file_hash(root)?;
         let book = self.checks.offers.book();
@@ -242,38 +252,44 @@ impl ChecksAsks {
             return None;
         }
         let earlier = book.offered.get(&project);
+        let state = |m: &Mark| states.get(&m.item).copied();
         if let Some(mark) = earlier.filter(|m| m.hash == hash) {
-            if !open.contains(&mark.item) {
-                return None;
+            match state(mark) {
+                Some(State::Open) => {
+                    if self.set_up_already(root)? {
+                        inbox.withdraw(&mark.item);
+                    } else if !lock(&self.checks.offers.bound).contains(&mark.item) {
+                        self.raise_offer(inbox, root, mark);
+                    }
+                    return None;
+                }
+                Some(State::Answered) => return None,
+                _ => {}
             }
-            if self.set_up_already(root)? {
-                inbox.withdraw(&mark.item);
-                return None;
-            }
-            if !lock(&self.checks.offers.bound).contains(&mark.item) {
-                self.raise_offer(inbox, root, mark);
-            }
-            return None;
         }
         if self.set_up_already(root)? || self.open_setup(&project).is_some() {
             return None;
         }
-        if let Some(old) = earlier.filter(|m| open.contains(&m.item)) {
+        if let Some(old) = earlier.filter(|m| state(m) == Some(State::Open)) {
             inbox.withdraw(&old.item);
         }
+        let raised = book.raised.saturating_add(1);
         let mark = Mark {
-            item: item_id(&project, &hash),
+            item: item_id(&project, &hash, raised),
             hash,
             at: (self.checks.clock)(),
         };
-        self.checks
-            .offers
-            .change(|b| keep(&mut b.offered, &project, mark.clone()));
-        self.raise_offer(inbox, root, &mark);
-        Some(mark.item)
+        let open = self.raise_offer(inbox, root, &mark);
+        self.checks.offers.change(|b| {
+            b.raised = b.raised.max(raised);
+            if open {
+                keep(&mut b.offered, &project, mark.clone());
+            }
+        });
+        open.then_some(mark.item)
     }
 
-    fn raise_offer(&self, inbox: &InboxOps, root: &Path, mark: &Mark) {
+    fn raise_offer(&self, inbox: &InboxOps, root: &Path, mark: &Mark) -> bool {
         let name = root
             .file_name()
             .and_then(|n| n.to_str())
@@ -285,7 +301,14 @@ impl ChecksAsks {
             hash: mark.hash.clone(),
         });
         inbox.raise(offer_item(&name, mark), Some(responder));
-        lock(&self.checks.offers.bound).insert(mark.item.clone());
+        let open = inbox
+            .items()
+            .iter()
+            .any(|i| i.id == mark.item && i.state == State::Open);
+        if open {
+            lock(&self.checks.offers.bound).insert(mark.item.clone());
+        }
+        open
     }
 
     pub(crate) fn offer_not_now(&self, root: &Path, hash: &str, item: &str) {
