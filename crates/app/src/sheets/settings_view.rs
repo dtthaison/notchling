@@ -839,7 +839,7 @@ impl Render for SettingsView {
                     .pb(px(10.0))
             }))
             .children(self.costs_overlay())
-            .children(self.frame_overlays())
+            .children(self.frame_overlays(cx))
     }
 }
 

@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, px, AnyElement, ClickEvent, Context, CursorStyle, DragMoveEvent, EmptyView,
-    EventEmitter, SharedString, Window,
+    div, prelude::*, px, AnyElement, App, ClickEvent, Context, CursorStyle, DragMoveEvent,
+    EmptyView, EventEmitter, SharedString, Window,
 };
 use notchling_kit::ui::panel_edge;
 use notchling_kit::Appearance;
@@ -165,9 +165,9 @@ impl SettingsView {
             .into_any_element()
     }
 
-    pub(super) fn frame_overlays(&self) -> Vec<AnyElement> {
+    pub(super) fn frame_overlays(&self, cx: &App) -> Vec<AnyElement> {
         let mut parts = Vec::new();
-        if self.frame.dragging_divider {
+        if self.frame.dragging_divider && cx.has_active_drag() {
             parts.push(
                 div()
                     .absolute()
