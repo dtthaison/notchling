@@ -1,7 +1,10 @@
 use super::*;
 use notchling_agent::endpoints::Saved;
+#[cfg(unix)]
 use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
-use serde_json::{json, Value};
+use serde_json::json;
+#[cfg(unix)]
+use serde_json::Value;
 use std::sync::Mutex;
 
 const SOURCE: &str = "#[test]\nfn issue_9() {\n    assert_eq!(1, 2);\n}\n";
@@ -211,6 +214,7 @@ fn nothing_is_written_when_the_agent_fails_or_no_endpoint_is_saved() {
     assert!(!dir.path().join("tests").exists());
 }
 
+#[cfg(unix)]
 fn sse(chunks: &[Value]) -> String {
     let mut out = String::new();
     for chunk in chunks {
@@ -220,6 +224,7 @@ fn sse(chunks: &[Value]) -> String {
     out
 }
 
+#[cfg(unix)]
 fn text_answer(text: &str) -> ScriptedAnswer {
     ScriptedAnswer::new(
         200,
@@ -230,6 +235,7 @@ fn text_answer(text: &str) -> ScriptedAnswer {
     )
 }
 
+#[cfg(unix)]
 fn call_answer(name: &str, args: &str) -> ScriptedAnswer {
     let call = |function: Value| json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": function}]}}]});
     ScriptedAnswer::new(
@@ -241,6 +247,7 @@ fn call_answer(name: &str, args: &str) -> ScriptedAnswer {
     )
 }
 
+#[cfg(unix)]
 #[test]
 fn a_tool_call_the_model_sends_anyway_changes_nothing_and_the_answer_is_still_installed() {
     let data = ready_data();
@@ -272,6 +279,7 @@ fn a_tool_call_the_model_sends_anyway_changes_nothing_and_the_answer_is_still_in
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn an_answer_cut_by_length_or_by_the_stream_is_never_installed() {
     let cut_by_length = || {

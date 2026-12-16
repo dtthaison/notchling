@@ -465,6 +465,7 @@ fn repro_sandbox_denies_reads_by_default() {
     assert!(profile.contains("(allow file-read*"));
 }
 
+#[cfg(unix)]
 #[test]
 fn only_the_fetch_step_of_a_repro_may_read_the_users_dependency_caches() {
     let dir = temp("repro-caches");
