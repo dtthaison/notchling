@@ -1,5 +1,5 @@
 use crate::acting_ops::Room;
-use crate::commands::{command_of, INTERNAL, PLANNED, USER_ONLY};
+use crate::commands::{command_of, via_of, INTERNAL, PLANNED, USER_ONLY};
 use crate::daemon_wiring::Wired;
 use crate::op_group::OpGroup;
 use notchling_local_api::{ops, topics, ApiError, Caller, OpSpec, Tier, API_VERSION};
@@ -22,9 +22,10 @@ pub struct CapabilitiesOps {
 
 pub fn now_for(app: bool, op: &str, switched: &dyn Fn(&str) -> bool) -> Value {
     if let Some(i) = INTERNAL.iter().find(|i| i.op == op) {
-        return match (i.why, app) {
+        return match (i.why, i.via) {
             ("app_ui", _) if app => json!({"op": op, "now": "open"}),
-            ("app_ui", _) => json!({"op": op, "now": "app_only"}),
+            ("app_ui", Some(via)) => json!({"op": op, "now": "via", "via": via}),
+            ("app_ui", None) => json!({"op": op, "now": "app_only"}),
             _ => json!({"op": op, "now": "internal"}),
         };
     }
@@ -41,7 +42,10 @@ pub fn now_for(app: bool, op: &str, switched: &dyn Fn(&str) -> bool) -> Value {
         return json!({"op": op, "now": "internal"});
     };
     if used.tier == "app" {
-        return json!({"op": op, "now": "app_only"});
+        return match via_of(op) {
+            Some(via) => json!({"op": op, "now": "via", "via": via}),
+            None => json!({"op": op, "now": "app_only"}),
+        };
     }
     if let Some(switch) = used.switch.filter(|s| !switched(s)) {
         return json!({"op": op, "now": "needs_switch", "switch": switch});

@@ -101,6 +101,52 @@ fn a_user_only_or_internal_op_never_has_a_command() {
 }
 
 #[test]
+fn every_via_names_an_op_an_agent_can_call() {
+    let known: Vec<&str> = crate::op_kinds::known_ops().to_vec();
+    let vias: Vec<(&str, &str)> = INTERNAL
+        .iter()
+        .filter_map(|i| i.via.map(|via| (i.op, via)))
+        .chain(crate::commands_internal::APP_VIA.iter().copied())
+        .collect();
+    assert!(vias.len() >= 65, "{} ops name a via", vias.len());
+    for (op, via) in &vias {
+        assert!(known.contains(via), "{op} names {via}, which is not an op");
+        let Some((_, used)) = command_of(via) else {
+            panic!("{op} names {via}, which no command runs");
+        };
+        assert_eq!(
+            used.tier, "agent",
+            "{op} names {via}, which an agent can't call"
+        );
+        assert_eq!(via_of(op), Some(*via), "{op}");
+    }
+    for i in INTERNAL.iter().filter(|i| i.via.is_some()) {
+        assert_eq!(i.why, "app_ui", "{} is not the app's", i.op);
+    }
+    for (op, _) in crate::commands_internal::APP_VIA {
+        let Some((_, used)) = command_of(op) else {
+            panic!("{op} is no command's op");
+        };
+        assert_eq!(used.tier, "app", "{op} is not an app-tier op");
+    }
+    assert_eq!(via_of("git.status"), None);
+    for op in [
+        "agent.trust",
+        "folder.trust",
+        "cluster.follow",
+        "cluster.return",
+        "checks.mistakes.answer",
+        "bots.media.put",
+        "shell.stop",
+        "delivery.train.run",
+        "checks.upgrades.answer",
+    ] {
+        assert_eq!(via_of(op), None, "{op}");
+    }
+    assert_eq!(via_of("checks.gate.set"), None);
+}
+
+#[test]
 fn an_op_an_agent_may_not_call_says_why() {
     let (_, data) = why_not("session.permission").unwrap();
     assert_eq!(data["reason"], "never");
@@ -115,6 +161,8 @@ fn an_op_an_agent_may_not_call_says_why() {
     let (_, data) = why_not("agy.open").unwrap();
     assert_eq!(data["ask"]["command"], "notchling ask -- …");
     assert_eq!(why_not("git.status").unwrap().1["reason"], "app_only");
+    assert_eq!(why_not("session.reply").unwrap().1["via"], "session.say");
+    assert!(why_not("git.status").unwrap().1.get("via").is_none());
     assert_eq!(why_not("hook.request").unwrap().1["reason"], "internal_op");
     assert!(why_not("settings.set").is_none());
 }

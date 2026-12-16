@@ -151,12 +151,53 @@ fn every_op_is_listed_once_with_a_closed_now() {
         "needs_consent",
         "needs_switch",
         "app_only",
+        "via",
         "not_yet",
         "never",
         "internal",
     ];
     for o in listed {
         assert!(closed.contains(&o["now"].as_str().unwrap()), "{o}");
+    }
+}
+
+#[test]
+fn an_app_op_with_an_agent_path_names_it_and_one_without_stays_app_only() {
+    let agent = caller(Tier::Agent, Some(7));
+    let a = ask(&group(&[], Arc::new(FakeRoom::default())), &agent);
+    for (op, via) in [
+        ("session.reply", "session.say"),
+        ("accounts.switch", "accounts.request"),
+        ("settings.set_switch", "switch.request"),
+        ("cost.setup.apply", "cost.request"),
+        ("delivery.train.resume", "delivery.train.ask"),
+    ] {
+        let now = now_of(&a, op);
+        assert_eq!(now["now"], "via", "{op}");
+        assert_eq!(now["via"], via, "{op}");
+        assert_eq!(now.as_object().unwrap().len(), 3, "{op}");
+    }
+    for op in [
+        "checks.gate.set",
+        "checks.gate.pause",
+        "outbox.edit",
+        "embed.settings",
+        "bots.trigger.add",
+        "bots.trigger.remove",
+        "bridge.status",
+        "embed.fetch.cancel",
+        "git.status",
+    ] {
+        let now = now_of(&a, op);
+        assert_eq!(now["now"], "app_only", "{op}");
+        assert!(now.get("via").is_none(), "{op}");
+    }
+    let app = ask(
+        &group(&[], Arc::new(FakeRoom::default())),
+        &caller(Tier::App, Some(7)),
+    );
+    for op in ["session.reply", "cost.setup.apply"] {
+        assert_eq!(now_of(&app, op)["now"], "open", "{op}");
     }
 }
 

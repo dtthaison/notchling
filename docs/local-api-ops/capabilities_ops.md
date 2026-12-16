@@ -2,10 +2,10 @@
 
 `daemon.capabilities`: agent tier, read only, not switched, `Quiet` in `op_kinds.rs` (an agent calls it freely and it is not an acting call). `notchling capabilities [--json]` prints it. Args `{}`.
 
-Reply: `{api, daemon, caller: {tier, tool, verified, session?}, app: {attached, followsInbox}, switches: {acting, bridge, accounts, vault, install, cluster}, ops: [{op, now, switch?, phase?}]}`.
+Reply: `{api, daemon, caller: {tier, tool, verified, session?}, app: {attached, followsInbox}, switches: {acting, bridge, accounts, vault, install, cluster}, ops: [{op, now, switch?, phase?, via?}]}`.
 
 - `caller.tool` is `claude` for a verified session, `shell` for any other agent-tier caller and `app` for the app. `session` is only there when verified. `folder` and `organization` come with the identity work of the call record (step 1) and are left out until then; the reply never holds a secret, an email, an account name or Inbox text.
-- `ops` lists every op of `commands.rs` (the registry) once. `now` is `open`, `needs_consent`, `needs_switch` (with `switch`), `app_only`, `not_yet` (with `phase`), `never` or `internal`, for this caller at this moment; the app sees every op `open`. The consent counters (`consent`) are left out until the consent request exists (step 2).
+- `ops` lists every op of `commands.rs` (the registry) once. `now` is `open`, `needs_consent`, `needs_switch` (with `switch`), `app_only`, `via` (with `via`), `not_yet` (with `phase`), `never` or `internal`, for this caller at this moment; the app sees every op `open`. `via` is an app's op that an agent reaches through another op, the one `via` names (`session.reply` through `session.say`, `accounts.switch` through `accounts.request`): the registry keeps it on `INTERNAL` (`commands_internal.rs`) and, for a command's app-tier op, in `APP_VIA`; a test checks that each names an agent-tier op of a command. Look that op up in the same list for its own `now`. `notchling capabilities` prints them as `Through another op`. The consent counters (`consent`) are left out until the consent request exists (step 2).
 
 ### `data.reason`
 
