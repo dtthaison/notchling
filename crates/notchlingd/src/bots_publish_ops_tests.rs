@@ -76,11 +76,10 @@ fn the_live_probe_card_names_the_repository_and_what_it_posts() {
             &json!({"issue": 9, "live": true, "project": "p"}),
         )
         .unwrap();
-    let row = r
-        .c
-        .consent
-        .get_row(asked["request"]["id"].as_str().unwrap())
-        .unwrap();
+    let row =
+        r.c.consent
+            .get_row(asked["request"]["id"].as_str().unwrap())
+            .unwrap();
     assert_eq!(row.facts[0]["line"], "consent-bots-publish-probe-live");
     assert_eq!(row.facts[0]["args"]["repo"], probe_rig::target().repo);
     assert_eq!(row.facts[0]["args"]["issue"], "9");

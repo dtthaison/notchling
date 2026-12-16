@@ -153,8 +153,10 @@ impl BotsOps {
             return run();
         }
         if dry_run(args) {
-            return Ok(json!({"dryRun": true, "op": op, "would": "apply", "free": true,
-                "state": "dry_run", "error": null}));
+            return Ok(
+                json!({"dryRun": true, "op": op, "would": "apply", "free": true,
+                "state": "dry_run", "error": null}),
+            );
         }
         Ok(freed(run()?, "applied"))
     }
@@ -181,12 +183,9 @@ impl BotsOps {
                 }
             }
         }
-        let shown_fact = w.fact.unwrap_or_else(|| {
-            fact(
-                action.line(),
-                json!({"project": w.project, "text": w.text}),
-            )
-        });
+        let shown_fact = w
+            .fact
+            .unwrap_or_else(|| fact(action.line(), json!({"project": w.project, "text": w.text})));
         let opening = Opening {
             parts: None,
             kind: BOT_CHANGE,

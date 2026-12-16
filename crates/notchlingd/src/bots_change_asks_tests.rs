@@ -358,7 +358,10 @@ fn the_trigger_card_shows_the_share_and_the_hours() {
         )
         .unwrap();
     let row = r.c.consent.get_row(&card_id(&asked)).unwrap();
-    let text = row.facts[0]["args"]["text"].as_str().unwrap_or_default().to_string();
+    let text = row.facts[0]["args"]["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
     assert!(text.contains("share 20%"), "{text}");
     assert!(text.contains("hours 09–17"), "{text}");
 }
@@ -419,7 +422,11 @@ fn an_unverified_shell_cannot_run_the_checks_probe() {
     *r.c.who.lock().unwrap() = crate::consent_testkit::shell("/tmp");
     let e = r
         .ops
-        .call(&agent_caller(), ops::BOTS_CHECKS_PROBE, &json!({"node": "m1"}))
+        .call(
+            &agent_caller(),
+            ops::BOTS_CHECKS_PROBE,
+            &json!({"node": "m1"}),
+        )
         .unwrap_err();
     assert_eq!(reason(e), "unverified");
 }
