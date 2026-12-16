@@ -798,6 +798,7 @@ pub(super) fn switch(id: SharedString, on: bool, a: Appearance) -> Stateful<Div>
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.frame_settle(cx);
         let a = window_appearance(window);
         let values = self.values.clone();
         let read = move |key: &str| values.get(key).cloned();

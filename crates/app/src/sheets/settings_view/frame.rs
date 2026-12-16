@@ -152,9 +152,6 @@ impl SettingsView {
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !cx.has_active_drag() {
-            self.frame.dragging_divider = false;
-        }
         panel_edge("settings-sidebar-edge", x, self.frame.dragging_divider, a)
             .on_drag(Divider, |_, _, _, cx| cx.new(|_| EmptyView))
             .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
@@ -163,6 +160,12 @@ impl SettingsView {
                 }
             }))
             .into_any_element()
+    }
+
+    pub(super) fn frame_settle(&mut self, cx: &App) {
+        if !cx.has_active_drag() {
+            self.frame.dragging_divider = false;
+        }
     }
 
     pub(super) fn frame_overlays(&self, cx: &App) -> Vec<AnyElement> {
