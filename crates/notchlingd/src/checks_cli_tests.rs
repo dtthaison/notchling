@@ -120,3 +120,31 @@ fn request_approval_defaults_to_the_current_folder_and_needs_a_set() {
         ask_body(&words(&["request-approval", "--set", "fast", &shown]), &cwd).expect("absolute");
     assert_eq!(abs["path"], shown);
 }
+
+#[test]
+fn setup_sends_the_folder_retries_warm_and_reason() {
+    let cwd = std::env::temp_dir().join("w");
+    let (body, _) = setup_body(
+        &words(&[
+            "app",
+            "--retries",
+            "2",
+            "--warm",
+            "on",
+            "--reason",
+            "keep main green",
+        ]),
+        &cwd,
+        false,
+    )
+    .expect("parse");
+    assert_eq!(body["path"], json!(cwd.join("app").display().to_string()));
+    assert_eq!(body["retries"], 2);
+    assert_eq!(body["warm"], true);
+    assert_eq!(body["consent"]["reason"], "keep main green");
+    assert!(setup_body(&words(&["app"]), &cwd, false).is_err());
+    assert!(setup_body(&words(&["--warm", "maybe", "--reason", "x"]), &cwd, false).is_err());
+    assert!(setup_body(&words(&["--retries", "2", "--reason", "x"]), &cwd, true).is_err());
+    let (off, _) = setup_body(&words(&["--reason", "slow"]), &cwd, true).expect("off");
+    assert_eq!(off["path"], json!(cwd.display().to_string()));
+}

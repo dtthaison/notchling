@@ -9,29 +9,43 @@ pub mod words {
             crate::format(Text(51345, 0), &[Arg::Str(set), Arg::Str(project), Arg::Str(steps), Arg::Str(hash)])
         }
 
-        pub const CHECKS_NETWORK_OFF: Text = Text(51345, 1);
+        pub fn checks_gate_off(project: &str) -> String {
+            crate::format(Text(51345, 1), &[Arg::Str(project)])
+        }
+
+        pub const CHECKS_NETWORK_OFF: Text = Text(51345, 2);
 
         pub fn checks_network_off() -> &'static str {
             CHECKS_NETWORK_OFF.get()
         }
 
-        pub const CHECKS_NETWORK_ON: Text = Text(51345, 2);
+        pub const CHECKS_NETWORK_ON: Text = Text(51345, 3);
 
         pub fn checks_network_on() -> &'static str {
             CHECKS_NETWORK_ON.get()
         }
 
-        pub const CHECKS_NONE: Text = Text(51345, 3);
+        pub const CHECKS_NONE: Text = Text(51345, 4);
 
         pub fn checks_none() -> &'static str {
             CHECKS_NONE.get()
         }
 
         pub fn checks_scope(network: &str, writes: &str, env: &str, files: &str) -> String {
-            crate::format(Text(51345, 4), &[Arg::Str(network), Arg::Str(writes), Arg::Str(env), Arg::Str(files)])
+            crate::format(Text(51345, 5), &[Arg::Str(network), Arg::Str(writes), Arg::Str(env), Arg::Str(files)])
         }
 
-        pub const CHECKS_UNSHOWN: Text = Text(51345, 5);
+        pub fn checks_setup_gate(project: &str, set: &str, retries: &str) -> String {
+            crate::format(Text(51345, 6), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
+        }
+
+        pub const CHECKS_SETUP_HOOK: Text = Text(51345, 7);
+
+        pub fn checks_setup_hook() -> &'static str {
+            CHECKS_SETUP_HOOK.get()
+        }
+
+        pub const CHECKS_UNSHOWN: Text = Text(51345, 8);
 
         pub fn checks_unshown() -> &'static str {
             CHECKS_UNSHOWN.get()
@@ -43,19 +57,25 @@ pub(super) const MODULE: Module = Module {
     id: 51345,
     keys: &[
         "consent-checks-approve",
+        "consent-checks-gate-off",
         "consent-checks-network-off",
         "consent-checks-network-on",
         "consent-checks-none",
         "consent-checks-scope",
+        "consent-checks-setup-gate",
+        "consent-checks-setup-hook",
         "consent-checks-unshown",
     ],
     tables: &[
         Table::Full(&[
             Body::Parts(&[Part::Lit("Approve the "), Part::Str(0), Part::Lit(" check set of "), Part::Str(1), Part::Lit(" on this Mac. Steps: "), Part::Str(2), Part::Lit(". Approval holds only for SHA-256 "), Part::Str(3), Part::Lit("; any change to the files below needs a new one.")]),
+            Body::Parts(&[Part::Lit("Turn Gate on Stop off for "), Part::Str(0), Part::Lit(". Claude Code then stops without the checks passing.")]),
             Body::Plain("blocked"),
             Body::Plain("allowed"),
             Body::Plain("none"),
             Body::Parts(&[Part::Lit("Network: "), Part::Str(0), Part::Lit(". May write: "), Part::Str(1), Part::Lit(". Environment passed: "), Part::Str(2), Part::Lit(". Files hashed: "), Part::Str(3), Part::Lit(".")]),
+            Body::Parts(&[Part::Lit("Turn on Gate on Stop for "), Part::Str(0), Part::Lit(": the "), Part::Str(1), Part::Lit(" set runs each time Claude Code stops, with "), Part::Str(2), Part::Lit(" retries.")]),
+            Body::Plain("Install Claude Code's Stop hook, keeping your other hooks and a backup of settings.json."),
             Body::Plain("This request is too long to show in full here. Deny it, and approve the set in Settings > Checks, where every step is listed."),
         ]),
     ],

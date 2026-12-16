@@ -10,11 +10,32 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub const MAX_KEPT: usize = 64;
+pub const SCORECARDS_FILE: &str = "checks/scorecards.json";
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
+fn load_cards(path: Option<&Path>) -> BTreeMap<String, Scorecard> {
+    path.and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice::<BTreeMap<String, Scorecard>>(&b).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .take(MAX_KEPT)
+        .collect()
+}
+
+fn save_cards(path: &Path, cards: &BTreeMap<String, Scorecard>) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let bytes = serde_json::to_vec(cards).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
 pub struct ChecksOps {
     kept: Mutex<BTreeMap<String, Scorecard>>,
+    cards_file: Option<PathBuf>,
     pub(crate) clock: Clock,
     pub(crate) nightly: crate::checks_nightly::Nightly,
     pub(crate) sets: crate::checks_sets::Sets,
@@ -44,8 +65,10 @@ impl ChecksOps {
         socket: Option<&Path>,
         home: Option<&Path>,
     ) -> Arc<ChecksOps> {
+        let cards_file = data_dir.map(|d| d.join(SCORECARDS_FILE));
         Arc::new_cyclic(|me| ChecksOps {
-            kept: Mutex::new(BTreeMap::new()),
+            kept: Mutex::new(load_cards(cards_file.as_deref())),
+            cards_file,
             clock,
             nightly: crate::checks_nightly::Nightly::new(data_dir, home),
             sets: crate::checks_sets::Sets::new(data_dir, socket, home),
@@ -100,7 +123,36 @@ impl ChecksOps {
             }
         }
         kept.insert(label, card.clone());
+        if let Some(path) = &self.cards_file {
+            let _ = save_cards(path, &kept);
+        }
         card
+    }
+
+    fn known_projects(&self) -> Vec<PathBuf> {
+        let mut known: std::collections::BTreeSet<String> = self
+            .sets
+            .approvals_ref()
+            .map(|a| a.all().into_iter().map(|a| a.project).collect())
+            .unwrap_or_default();
+        if let Some(settings) = &self.gate.settings {
+            known.extend(settings.all().into_keys());
+        }
+        known
+            .into_iter()
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute() && p.is_dir())
+            .collect()
+    }
+
+    fn scan_unseen(&self) {
+        let seen = self.kept_projects();
+        for root in self.known_projects() {
+            let label = root.display().to_string();
+            if !seen.contains(&label) {
+                self.scan_path(&root);
+            }
+        }
     }
 
     fn scan_op(&self, args: &Value) -> Result<Value, ApiError> {
@@ -112,6 +164,7 @@ impl ChecksOps {
 
     fn scorecard_op(&self, args: &Value) -> Result<Value, ApiError> {
         let Some(root) = project_path(args)? else {
+            self.scan_unseen();
             let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
             let cards: Vec<&Scorecard> = kept.values().collect();
             return Ok(json!({"scorecards": cards}));

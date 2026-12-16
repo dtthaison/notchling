@@ -242,6 +242,7 @@ pub mod commands_claude_mcp;
 pub mod commands_cluster;
 pub mod commands_github;
 mod commands_inbox;
+pub mod commands_internal;
 pub mod commands_jobs;
 pub mod commands_limits;
 pub mod commands_machines;

@@ -298,7 +298,94 @@ fn ask(args: &[String]) -> i32 {
     )
 }
 
+pub const SETUP_USAGE: &str = "Usage: notchling checks setup [<path>] [--retries <1-5>] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       notchling checks gate request-off [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       one card asks the user to approve each set not yet approved, turn on Gate on Stop and install Claude Code's Stop hook; turning the gate off also needs a card";
+
+pub const SETUP_OWN: [&str; 2] = ["--retries", "--warm"];
+
+pub fn setup_body(
+    args: &[String],
+    cwd: &Path,
+    off: bool,
+) -> Result<(Value, crate::jobs_cli::Scanned), String> {
+    let own: &[&str] = if off { &[] } else { &SETUP_OWN };
+    let scanned = scan_with_flags(args, SETUP_USAGE, own, &[])?;
+    if scanned.flags.reason.as_deref().is_none_or(str::is_empty) {
+        return Err(SETUP_USAGE.to_string());
+    }
+    let path = match scanned.words.as_slice() {
+        [] => cwd.to_path_buf(),
+        [word] if Path::new(word).is_absolute() => PathBuf::from(word),
+        [word] => cwd.join(word),
+        _ => return Err(SETUP_USAGE.to_string()),
+    };
+    let mut body = json!({"path": path.display().to_string(), "consent": consent_of(&scanned)});
+    if let Some(n) = scanned.one("retries") {
+        let n: u64 = n.parse().map_err(|_| SETUP_USAGE.to_string())?;
+        body["retries"] = json!(n);
+    }
+    match scanned.one("warm") {
+        None => {}
+        Some("on") => body["warm"] = json!(true),
+        Some("off") => body["warm"] = json!(false),
+        Some(_) => return Err(SETUP_USAGE.to_string()),
+    }
+    if scanned.flags.dry_run {
+        body["dryRun"] = json!(true);
+    }
+    Ok((body, scanned))
+}
+
+pub fn setup(args: &[String], off: bool) -> i32 {
+    let json = contract::wants_json(args);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (body, scanned) = match setup_body(args, &cwd, off) {
+        Ok(parts) => parts,
+        Err(m) => return Failure::usage(m).report(json),
+    };
+    let op = if off {
+        ops::CHECKS_GATE_REQUEST_OFF
+    } else {
+        ops::CHECKS_SETUP_REQUEST
+    };
+    through_card(op, body, &scanned, SETUP_USAGE, move |reply, _| {
+        if off {
+            return "Done: Gate on Stop is off for this project (the user said yes).".to_string();
+        }
+        let steps = reply
+            .pointer("/result/steps")
+            .and_then(Value::as_array)
+            .map(|steps| {
+                steps
+                    .iter()
+                    .map(|s| {
+                        let what = s["step"].as_str().unwrap_or("?");
+                        let set = s["set"]
+                            .as_str()
+                            .map(|n| format!(" {n}"))
+                            .unwrap_or_default();
+                        let state = if s["ok"] == json!(true) {
+                            "done"
+                        } else {
+                            "failed"
+                        };
+                        format!("{what}{set}: {state}")
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
+            .unwrap_or_default();
+        format!("Done: the user said yes. {steps}")
+    })
+}
+
 pub fn run(args: &[String]) -> i32 {
+    if args.first().is_some_and(|a| a == "setup") {
+        return setup(&args[1..], false);
+    }
+    if args.first().is_some_and(|a| a == "gate") && args.get(1).is_some_and(|a| a == "request-off")
+    {
+        return setup(&args[2..], true);
+    }
     if args.first().is_some_and(|a| a == "nightly") {
         return crate::checks_nightly::cli::run(&args[1..]);
     }

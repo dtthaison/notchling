@@ -314,3 +314,195 @@ fn a_dry_run_shows_the_card_and_opens_none() {
         .unwrap();
     assert_eq!(row.kind, CHECKS_APPROVE);
 }
+
+fn hooked(r: &Rig) -> Arc<std::sync::atomic::AtomicUsize> {
+    let settings = r.project.parent().unwrap().join("settings.json");
+    std::fs::write(&settings, "{}").unwrap();
+    r.checks.link_claude_settings(settings);
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = calls.clone();
+    r.checks.link_install_hook(Arc::new(move || {
+        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(json!({"installed": true}))
+    }));
+    calls
+}
+
+impl Rig {
+    fn setup_card(&self) -> String {
+        let reply = self
+            .asks
+            .call(
+                &agent_caller(),
+                ops::CHECKS_SETUP_REQUEST,
+                &json!({"path": self.path(), "retries": 2, "reason": "keep main green"}),
+            )
+            .expect("setup");
+        assert_eq!(reply["state"], "waiting", "{reply}");
+        reply["request"]["id"].as_str().unwrap().to_string()
+    }
+
+    fn cite(&self, id: &str, op: &'static str) -> Result<Value, ApiError> {
+        let row = self.consent.get_row(id).unwrap();
+        assert_eq!(row.change["apply"]["op"], op);
+        let mut args = row.change["apply"]["args"].clone();
+        args["consentId"] = json!(id);
+        let asks = self.asks.clone();
+        let checks = self.checks.clone();
+        Cited::apply(
+            &*self.asks,
+            &app_caller(),
+            op,
+            &args,
+            &move |given| match op {
+                ops::CHECKS_SETUP_APPLY => asks.call(&app_caller(), op, given),
+                _ => checks.call(&app_caller(), op, given),
+            },
+        )
+    }
+
+    fn gate_on(&self) -> bool {
+        self.checks.gate_settings_of(&self.path()).unwrap().on
+    }
+}
+
+#[test]
+fn setup_and_request_off_are_agent_acts_and_only_a_card_claims_their_apply() {
+    let r = rig("setup-tiers");
+    for op in [ops::CHECKS_SETUP_REQUEST, ops::CHECKS_GATE_REQUEST_OFF] {
+        assert_eq!(r.asks.spec(op), Some(OpSpec::AGENT_ACTS));
+    }
+    assert_eq!(r.asks.spec(ops::CHECKS_SETUP_APPLY), Some(OpSpec::APP));
+    assert_eq!(r.checks.spec(ops::CHECKS_GATE_SET), Some(OpSpec::APP));
+    let cited: &dyn Cited = &*r.asks;
+    assert!(cited.claims(ops::CHECKS_SETUP_APPLY, &json!({"consentId": "c1"})));
+    assert!(cited.claims(ops::CHECKS_GATE_SET, &json!({"consentId": "c1"})));
+    assert!(!cited.claims(ops::CHECKS_GATE_SET, &json!({"on": false})));
+}
+
+#[test]
+fn the_setup_card_lists_every_missing_step() {
+    let r = rig("setup-all");
+    hooked(&r);
+    let id = r.setup_card();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["action"], "setup");
+    assert_eq!(row.change["sets"][0]["set"], "fast");
+    assert_eq!(row.change["gate"]["maxRetries"], 2);
+    assert_eq!(row.change["hook"], true);
+    let lines: Vec<&str> = row
+        .facts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["line"].as_str())
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "consent-checks-approve",
+            "consent-checks-setup-gate",
+            "consent-checks-setup-hook"
+        ]
+    );
+    assert!(!r.gate_on());
+    assert_eq!(r.state()["state"], "not_approved");
+}
+
+#[test]
+fn the_setup_card_lists_only_what_is_missing() {
+    let r = rig("setup-some");
+    let id = r.card();
+    r.apply(&id).expect("approve");
+    let id = r.setup_card();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["sets"], json!([]));
+    assert_eq!(row.change["hook"], false);
+    assert_eq!(row.facts.as_array().map(Vec::len), Some(1));
+    assert_eq!(row.facts[0]["line"], "consent-checks-setup-gate");
+    r.cite(&id, ops::CHECKS_SETUP_APPLY).expect("apply");
+    let again = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::CHECKS_SETUP_REQUEST,
+            &json!({"path": r.path(), "reason": "again"}),
+        )
+        .expect_err("nothing to ask");
+    assert_eq!(reason(&again), "already_set_up");
+}
+
+#[test]
+fn allow_does_every_step_in_order() {
+    let r = rig("setup-allow");
+    let calls = hooked(&r);
+    let id = r.setup_card();
+    let done = r.cite(&id, ops::CHECKS_SETUP_APPLY).expect("apply");
+    assert_eq!(done["done"], true, "{done}");
+    let steps: Vec<&str> = done["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| s["step"].as_str())
+        .collect();
+    assert_eq!(steps, ["approve", "gate", "hook"]);
+    assert_eq!(r.state()["state"], "approved");
+    assert!(r.gate_on());
+    assert_eq!(r.checks.gate_settings_of(&r.path()).unwrap().retries(), 2);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(r.cite(&id, ops::CHECKS_SETUP_APPLY).is_err());
+}
+
+#[test]
+fn deny_changes_nothing() {
+    let r = rig("setup-deny");
+    let calls = hooked(&r);
+    let id = r.setup_card();
+    assert!(r.consent.deny_by_app(&id));
+    assert!(r.cite(&id, ops::CHECKS_SETUP_APPLY).is_err());
+    assert_eq!(r.state()["state"], "not_approved");
+    assert!(!r.gate_on());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_set_changed_after_the_setup_card_changes_nothing() {
+    let r = rig("setup-stale");
+    let id = r.setup_card();
+    std::fs::write(r.project.join(".notchling/checks.json"), CHANGED).unwrap();
+    let err = r.cite(&id, ops::CHECKS_SETUP_APPLY).expect_err("stale");
+    assert_eq!(reason(&err), "stale");
+    assert!(!r.gate_on());
+}
+
+#[test]
+fn turning_the_gate_off_needs_the_card() {
+    let r = rig("gate-off");
+    let id = r.setup_card();
+    r.cite(&id, ops::CHECKS_SETUP_APPLY).expect("set up");
+    assert!(r.gate_on());
+    let reply = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::CHECKS_GATE_REQUEST_OFF,
+            &json!({"path": r.path(), "reason": "too slow today"}),
+        )
+        .expect("request off");
+    assert_eq!(reply["state"], "waiting");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.facts[0]["line"], "consent-checks-gate-off");
+    assert!(r.gate_on());
+    r.cite(&id, ops::CHECKS_GATE_SET).expect("off");
+    assert!(!r.gate_on());
+    let again = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::CHECKS_GATE_REQUEST_OFF,
+            &json!({"path": r.path(), "reason": "again"}),
+        )
+        .expect_err("off already");
+    assert_eq!(reason(&again), "already_off");
+}
