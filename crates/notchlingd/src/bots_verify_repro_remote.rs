@@ -29,6 +29,7 @@ pub struct ClusterRemote {
     machines: Machines,
     runner: Arc<dyn Runner>,
     logs: Logs,
+    gate: super::real::GitGate,
 }
 
 pub const OUTSIDE: (&str, &str) = (
@@ -185,6 +186,7 @@ impl ClusterRemote {
             machines,
             runner,
             logs: no_logs(),
+            gate: super::real::GitGate::default(),
         }
     }
 
@@ -202,6 +204,9 @@ impl ClusterRemote {
     }
 
     fn line(&self, dir: &Path, args: &[&str]) -> Option<String> {
+        if !self.gate.allows(self.runner.as_ref()) {
+            return None;
+        }
         let argv = super::real::guarded(self.runner.as_ref(), dir, args)?;
         let ran = self.runner.run(&super::real::call(argv));
         (ran.code == 0).then(|| ran.out.trim().to_string())

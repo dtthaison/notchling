@@ -11,6 +11,8 @@ pub mod ledger;
 pub mod model;
 pub mod nightly;
 pub mod packages;
+#[cfg(unix)]
+mod procs;
 pub mod repo;
 pub mod runner;
 pub mod saved;

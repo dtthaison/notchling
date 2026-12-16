@@ -573,26 +573,155 @@ fn a_repro_test_that_starts_its_own_session_does_not_outlive_the_kill() {
 
 #[cfg(unix)]
 #[test]
-fn a_repro_step_cannot_write_a_file_past_the_size_limit() {
-    let dir = temp("fsize");
-    let target = dir.join("tmp").join("big");
-    let script = format!(
-        "/bin/dd if=/dev/zero of={} bs=1048576 count=1100 2>/dev/null; exit 0",
-        target.display()
+fn a_repro_step_has_file_size_and_open_file_limits_and_other_steps_do_not() {
+    let dir = temp("limits");
+    let script = "echo size=$(ulimit -f) open=$(ulimit -n)";
+    let mut s = set(
+        &[("limits", &["/bin/sh", "-c", script], Some(30))],
+        30,
+        false,
     );
-    let mut s = set(&[("big", &["/bin/sh", "-c", &script], Some(60))], 60, false);
     s.name = "repro".into();
-    run_step_until(
+    let result = run_step_until(
         &s,
         0,
         &plan(&dir, false),
         &[],
-        Duration::from_secs(60),
+        Duration::from_secs(30),
         &path_only,
         &|| false,
     );
-    let size = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
-    assert!(size <= 1 << 30, "{size}");
+    assert!(
+        ["size=4194304 open=1024", "size=8388608 open=1024"].contains(&result.output.trim()),
+        "{}",
+        result.output
+    );
+    s.name = "fast".into();
+    let result = run_step_until(
+        &s,
+        0,
+        &plan(&dir, false),
+        &[],
+        Duration::from_secs(30),
+        &path_only,
+        &|| false,
+    );
+    assert!(
+        !result.output.contains("size=8388608 open=1024"),
+        "{}",
+        result.output
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_recorded_pid_whose_start_time_no_longer_matches_is_not_killed() {
+    use super::super::procs::{ident_of, Ident, Tracker};
+    let mut child = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let (real, _) = ident_of(pid).unwrap();
+    let stale = Ident {
+        start: (real.start.0.saturating_sub(100), real.start.1),
+        uid: real.uid,
+    };
+    let mut tracker = Tracker::default();
+    tracker.record(pid, stale);
+    tracker.kill();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "a stale record killed a live process"
+    );
+    let foreign = Ident {
+        start: real.start,
+        uid: real.uid.wrapping_add(1),
+    };
+    let mut tracker = Tracker::default();
+    tracker.record(pid, foreign);
+    tracker.kill();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "another owner's record killed a process"
+    );
+    let mut tracker = Tracker::default();
+    tracker.record(pid, real);
+    tracker.kill();
+    let status = child.wait().unwrap();
+    assert!(!status.success());
+}
+
+#[cfg(target_os = "macos")]
+fn wait_gone(pid: i32) -> bool {
+    for _ in 0..50 {
+        if !alive(pid) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn pid_in(path: &Path) -> i32 {
+    for _ in 0..50 {
+        if let Some(pid) = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| t.trim().parse().ok())
+        {
+            return pid;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("no pid in {}", path.display());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_double_forked_session_leader_in_the_step_folders_is_swept_and_one_elsewhere_is_not() {
+    let dir = temp("orphan");
+    let inside = dir.join("tmp").join("inside.pid");
+    let outside = dir.join("outside.pid");
+    let held = |at: &Path, to: &Path| {
+        format!(
+            "cd {} && (/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{}\"); print F $$; close F; sleep 60' &)",
+            at.display(),
+            to.display()
+        )
+    };
+    let script = format!(
+        "{}; {}; sleep 1; sleep 30",
+        held(&dir.join("tmp"), &inside),
+        held(Path::new("/"), &outside)
+    );
+    let mut s = set(&[("hold", &["/bin/sh", "-c", &script], Some(3))], 5, false);
+    s.name = "repro".into();
+    let result = run_step_until(
+        &s,
+        0,
+        &plan(&dir, false),
+        &[],
+        Duration::from_secs(3),
+        &path_only,
+        &|| false,
+    );
+    assert_eq!(result.verdict, Verdict::Timeout);
+    let inner = pid_in(&inside);
+    let other = pid_in(&outside);
+    let swept = wait_gone(inner);
+    let spared = alive(other);
+    unsafe {
+        libc::kill(inner, libc::SIGKILL);
+        libc::kill(other, libc::SIGKILL);
+    }
+    assert!(
+        swept,
+        "the double-forked process in the step's temp folder survived"
+    );
+    assert!(spared, "a process outside the step folders was killed");
 }
 
 #[cfg(unix)]

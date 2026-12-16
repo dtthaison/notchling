@@ -14,7 +14,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::sync::Once;
+use std::sync::{Once, OnceLock};
 use std::time::Duration;
 
 pub const ROLE: &str = "code";
@@ -118,6 +118,30 @@ pub(super) fn guarded(runner: &dyn Runner, dir: &Path, args: &[&str]) -> Option<
     Some(argv)
 }
 
+const GIT_FLOOR: (u32, u32) = (2, 31);
+
+pub fn git_version(out: &str) -> Option<(u32, u32)> {
+    let rest = out.trim().strip_prefix("git version ")?;
+    let mut parts = rest.split(|c: char| !c.is_ascii_digit());
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
+}
+
+pub(super) fn recent_git(runner: &dyn Runner) -> bool {
+    let ran = runner.run(&call(vec!["/usr/bin/git".into(), "--version".into()]));
+    ran.code == 0 && git_version(&ran.out).is_some_and(|version| version >= GIT_FLOOR)
+}
+
+#[derive(Default)]
+pub(super) struct GitGate(OnceLock<bool>);
+
+impl GitGate {
+    pub(super) fn allows(&self, runner: &dyn Runner) -> bool {
+        *self.0.get_or_init(|| recent_git(runner))
+    }
+}
+
 pub(super) fn call(argv: Vec<String>) -> Call {
     Call::new(argv, GIT_TIMEOUT)
 }
@@ -126,6 +150,7 @@ pub struct GitTrees {
     runner: Arc<dyn Runner>,
     work_root: PathBuf,
     swept: Once,
+    gate: GitGate,
 }
 
 pub fn fence_for(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
@@ -143,6 +168,7 @@ impl GitTrees {
             runner,
             work_root,
             swept: Once::new(),
+            gate: GitGate::default(),
         }
     }
 
@@ -263,6 +289,9 @@ impl ReproTrees for GitTrees {
 
     fn make(&self, request: &ReproRequest) -> Result<PathBuf, ReproError> {
         let root = Path::new(&request.root);
+        if !self.gate.allows(self.runner.as_ref()) {
+            return Err(ReproError::Unavailable);
+        }
         self.swept.call_once(|| self.sweep());
         self.runner.run(&call(git(root, &["worktree", "prune"])));
         let base = self.base(root).ok_or(ReproError::Unavailable)?;

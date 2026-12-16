@@ -16,6 +16,7 @@ impl Runner for Git {
     fn run(&self, call: &Call) -> CommandResult {
         self.calls.lock().unwrap().push(call.argv.clone());
         let out = match call.argv.last().map(String::as_str) {
+            Some("--version") => "git version 2.39.5 (Apple Git-154)\n",
             Some("HEAD") => SHA,
             Some("HEAD~2") => BASE,
             _ => "",
@@ -224,7 +225,9 @@ fn the_test_commit_goes_through_the_cluster_dispatch_as_a_repro_main_check() {
         .lock()
         .unwrap()
         .iter()
-        .filter(|call| !call.contains(&"config".to_string()))
+        .filter(|call| {
+            !call.contains(&"config".to_string()) && !call.contains(&"--version".to_string())
+        })
         .cloned()
         .collect();
     assert!(calls[0].ends_with(&["add".to_string(), "--".to_string(), TEST_FILE.to_string()]));

@@ -283,47 +283,9 @@ fn kill_group(pid: u32) {
 }
 
 #[cfg(unix)]
-const MAX_TRACKED: usize = 4096;
-
+const REPRO_FILE_LIMIT: u64 = 4 << 30;
 #[cfg(unix)]
-fn children_of(pid: u32) -> Vec<u32> {
-    Command::new("/usr/bin/pgrep")
-        .args(["-P", &pid.to_string()])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map(|out| {
-            String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .filter_map(|line| line.trim().parse().ok())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-#[cfg(unix)]
-fn track_descendants(root: u32, seen: &mut std::collections::BTreeSet<u32>) {
-    let mut queue = vec![root];
-    while let Some(pid) = queue.pop() {
-        for child in children_of(pid) {
-            if seen.len() < MAX_TRACKED && seen.insert(child) {
-                queue.push(child);
-            }
-        }
-    }
-}
-
-#[cfg(unix)]
-fn kill_tracked(seen: &std::collections::BTreeSet<u32>) {
-    for pid in seen {
-        unsafe {
-            libc::kill(*pid as i32, libc::SIGKILL);
-        }
-    }
-}
-
-#[cfg(unix)]
-const REPRO_FILE_LIMIT: u64 = 1 << 30;
+const REPRO_OPEN_FILES: u64 = 1024;
 #[cfg(unix)]
 const SCAN_EVERY: Duration = Duration::from_millis(200);
 
@@ -394,12 +356,21 @@ pub fn run_step_until(
                     for (resource, value) in [
                         (libc::RLIMIT_CPU, cpu),
                         (libc::RLIMIT_FSIZE, REPRO_FILE_LIMIT),
+                        (libc::RLIMIT_NOFILE, REPRO_OPEN_FILES),
                     ] {
-                        let both = libc::rlimit {
-                            rlim_cur: value as libc::rlim_t,
-                            rlim_max: value as libc::rlim_t,
+                        let mut now = libc::rlimit {
+                            rlim_cur: 0,
+                            rlim_max: 0,
                         };
-                        if libc::setrlimit(resource, &both) != 0 {
+                        if libc::getrlimit(resource, &mut now) != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        let cap = (value as libc::rlim_t).min(now.rlim_max);
+                        let lowered = libc::rlimit {
+                            rlim_cur: cap,
+                            rlim_max: cap,
+                        };
+                        if libc::setrlimit(resource, &lowered) != 0 {
                             return Err(std::io::Error::last_os_error());
                         }
                     }
@@ -408,13 +379,15 @@ pub fn run_step_until(
             }
         }
     }
+    #[cfg(unix)]
+    let since = super::procs::now();
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return done(Verdict::Error, None, format!("could not start: {e}"), false),
     };
     let pid = child.id();
     #[cfg(unix)]
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = super::procs::Tracker::default();
     #[cfg(unix)]
     let mut scanned = Instant::now();
     #[cfg(unix)]
@@ -425,8 +398,8 @@ pub fn run_step_until(
             Ok(None) if started.elapsed() >= limit || stop() => {
                 #[cfg(unix)]
                 if tracking {
-                    track_descendants(pid, &mut seen);
-                    kill_tracked(&seen);
+                    seen.scan(pid);
+                    seen.kill();
                 }
                 kill_group(pid);
                 let _ = child.kill();
@@ -436,7 +409,7 @@ pub fn run_step_until(
             Ok(None) => {
                 #[cfg(unix)]
                 if tracking && scanned.elapsed() >= SCAN_EVERY {
-                    track_descendants(pid, &mut seen);
+                    seen.scan(pid);
                     scanned = Instant::now();
                 }
                 std::thread::sleep(POLL)
@@ -448,10 +421,13 @@ pub fn run_step_until(
             }
         }
     };
-    #[cfg(unix)]
-    kill_tracked(&seen);
     if status.is_some() {
         kill_group(pid);
+    }
+    #[cfg(unix)]
+    if tracking {
+        seen.kill();
+        super::procs::sweep_orphans(since, &[plan.temp.as_path(), plan.project.as_path()]);
     }
     let (output, cut) = tail(&mut log);
     match status {

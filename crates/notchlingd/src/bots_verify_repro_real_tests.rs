@@ -96,6 +96,10 @@ fn two_projects_whose_names_clean_to_the_same_text_get_their_own_trees() {
 fn known_head() -> Arc<ScriptedRunner> {
     let runner = Arc::new(ScriptedRunner::new());
     runner.on(
+        |argv| argv.iter().any(|a| a == "--version"),
+        CommandResult::ok("git version 2.39.5 (Apple Git-154)\n"),
+    );
+    runner.on(
         |argv| argv.iter().any(|a| a == "symbolic-ref"),
         CommandResult::ok("origin/main\n"),
     );
@@ -201,6 +205,10 @@ fn only_cargo_projects_have_a_test_command_and_it_never_fetches() {
 #[test]
 fn the_tree_starts_from_the_remote_default_branch_after_a_prune_and_a_sweep() {
     let runner = Arc::new(ScriptedRunner::new());
+    runner.on(
+        |argv| argv.iter().any(|a| a == "--version"),
+        CommandResult::ok("git version 2.39.5 (Apple Git-154)\n"),
+    );
     runner.on(
         |argv| argv.iter().any(|a| a == "symbolic-ref"),
         CommandResult::ok("origin/trunk\n"),
@@ -477,7 +485,7 @@ fn every_git_call_ignores_hooks_filters_global_config_and_the_daemons_environmen
     trees.remove(&request(), &dir);
     let calls = runner.calls();
     assert!(calls.len() >= 5);
-    for call in &calls {
+    for call in calls.iter().filter(|c| !c.text().ends_with("--version")) {
         let text = call.text();
         for needed in [
             "/usr/bin/env -i ",
@@ -661,5 +669,45 @@ fn only_cargos_own_source_replacement_is_kept_from_the_vendor_output() {
         "no config at all",
     ] {
         assert_eq!(vendored_config(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn the_git_version_is_read_from_the_version_line() {
+    assert_eq!(
+        git_version("git version 2.39.5 (Apple Git-154)\n"),
+        Some((2, 39))
+    );
+    assert_eq!(git_version("git version 2.31.0"), Some((2, 31)));
+    assert_eq!(git_version("git version 10.2"), Some((10, 2)));
+    assert_eq!(git_version("git version 2"), None);
+    assert_eq!(git_version("git version x.y"), None);
+    assert_eq!(git_version(""), None);
+    assert_eq!(git_version("something else 2.40.0"), None);
+}
+
+#[test]
+fn a_git_older_than_2_31_or_one_that_does_not_answer_makes_no_tree() {
+    for reply in [
+        CommandResult::ok("git version 2.30.9\n"),
+        CommandResult::ok("git version 1.9.1\n"),
+        CommandResult::ok("garbage\n"),
+        CommandResult::new(1, "", "no"),
+    ] {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.on(|argv| argv.iter().any(|a| a == "--version"), reply);
+        runner.on(
+            |argv| argv.iter().any(|a| a == "symbolic-ref"),
+            CommandResult::ok("origin/main\n"),
+        );
+        runner.on(|_| true, CommandResult::ok(""));
+        let work = std::env::temp_dir().join(format!("nl-repro-oldgit-{}", std::process::id()));
+        let trees = GitTrees::new(runner.clone(), work.clone());
+        assert_eq!(trees.make(&request()), Err(ReproError::Unavailable));
+        assert!(!runner
+            .calls()
+            .iter()
+            .any(|c| c.text().contains("worktree add")));
+        let _ = std::fs::remove_dir_all(&work);
     }
 }
