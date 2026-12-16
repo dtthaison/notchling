@@ -10,7 +10,7 @@ use notchling_engine::bots::proof::{
 };
 use notchling_engine::bots::BotStore;
 use notchling_engine::bridge::net::crypto::sha256_hex;
-use notchling_engine::machines::runner::{Call, Runner};
+use notchling_engine::machines::runner::Runner;
 use notchling_engine::organizations::PERSONAL_ID;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -79,10 +79,6 @@ pub const REMOTE_OFF: (&str, &str) = (
     "remote_reproduction_off",
     "Reproduction runs only on this Mac for now.",
 );
-
-fn git(dir: &Path, args: &[&str]) -> Call {
-    super::real::call(super::real::git(dir, args))
-}
 
 pub fn package_of(dir: &Path, file: &str) -> Option<String> {
     let mut at = dir.join(file);
@@ -206,7 +202,8 @@ impl ClusterRemote {
     }
 
     fn line(&self, dir: &Path, args: &[&str]) -> Option<String> {
-        let ran = self.runner.run(&git(dir, args));
+        let argv = super::real::guarded(self.runner.as_ref(), dir, args)?;
+        let ran = self.runner.run(&super::real::call(argv));
         (ran.code == 0).then(|| ran.out.trim().to_string())
     }
 

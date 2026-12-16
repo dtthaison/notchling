@@ -1,4 +1,5 @@
 use super::*;
+use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::runner::{CommandResult, ScriptedRunner};
 
 fn request() -> ReproRequest {
@@ -493,4 +494,120 @@ fn every_git_call_ignores_hooks_filters_global_config_and_the_daemons_environmen
     let diff = calls.iter().find(|c| c.text().contains(" diff ")).unwrap();
     assert!(diff.text().contains("--no-ext-diff --no-textconv"));
     let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn filter_names_come_from_the_config_listing_whatever_the_variable() {
+    let listing = "filter.lfs.clean git-lfs clean -- %f\nfilter.lfs.required true\nFilter.a.b.smudge x\nfilter.plain.process y\ncore.bare false\nfilter..clean z\n";
+    assert_eq!(filter_names(listing), vec!["a.b", "lfs", "plain"]);
+}
+
+#[cfg(unix)]
+fn plain_git(dir: &Path, args: &[&str]) {
+    let ran = std::process::Command::new("/usr/bin/git")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", "/var/empty")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{args:?}: {ran:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_filter_driver_in_the_repos_own_config_never_runs_when_the_tree_is_made_or_diffed() {
+    if !Path::new("/usr/bin/git").exists() {
+        return;
+    }
+    let repo = tempfile::tempdir().unwrap();
+    let marks = tempfile::tempdir().unwrap();
+    let dir = repo.path();
+    plain_git(dir, &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join(".gitattributes"), "*.txt filter=evil\n").unwrap();
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    plain_git(dir, &["add", "-A"]);
+    plain_git(
+        dir,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t.invalid",
+            "commit",
+            "-q",
+            "-m",
+            "x",
+        ],
+    );
+    plain_git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    plain_git(
+        dir,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    for variable in ["smudge", "clean"] {
+        let marker = marks.path().join(variable);
+        let command = format!("touch {}; cat", marker.display());
+        plain_git(
+            dir,
+            &["config", &format!("filter.evil.{variable}"), &command],
+        );
+    }
+    plain_git(dir, &["config", "filter.evil.required", "true"]);
+
+    let control = marks.path().join("control");
+    plain_git(
+        dir,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            control.to_str().unwrap(),
+            "origin/main",
+        ],
+    );
+    assert!(
+        marks.path().join("smudge").exists(),
+        "the control must run the driver"
+    );
+    std::fs::remove_file(marks.path().join("smudge")).unwrap();
+
+    let work = tempfile::tempdir().unwrap();
+    let mut asked = request();
+    asked.root = dir.to_string_lossy().into_owned();
+    let trees = GitTrees::new(Arc::new(ProcessRunner), work.path().to_path_buf());
+    let tree = trees.make(&asked).unwrap();
+    std::fs::write(tree.join("a.txt"), "two\n").unwrap();
+    let run = GitRun::new(
+        Arc::new(ProcessRunner),
+        work.path().join("scratch"),
+        Vec::new(),
+    );
+    assert_eq!(run.changed(&tree), vec![("a.txt".to_string(), 2)]);
+    assert!(!marks.path().join("smudge").exists());
+    assert!(!marks.path().join("clean").exists());
+    trees.remove(&asked, &tree);
+}
+
+#[test]
+fn only_cargos_own_source_replacement_is_kept_from_the_vendor_output() {
+    let good = "warning: x\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"git+https://example.invalid/a\"]\ngit = \"https://example.invalid/a\"\nrev = \"abc\"\nreplace-with = \"vendored-sources\"\n\n[source.vendored-sources]\ndirectory = \"/t/vendor\"\n";
+    let kept = vendored_config(good).unwrap();
+    assert!(kept.starts_with("[source.crates-io]") && !kept.contains("warning"));
+    for bad in [
+        "[source.vendored-sources]\ndirectory = \"/t\"\n[build]\nrustc-wrapper = \"/x\"\n",
+        "[source.vendored-sources]\ndirectory = \"/t\"\nlinker = \"/x\"\n",
+        "[source.crates-io]\nreplace-with = \"other\"\n",
+        "no config at all",
+    ] {
+        assert_eq!(vendored_config(bad), None, "{bad}");
+    }
 }

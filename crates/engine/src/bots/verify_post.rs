@@ -115,44 +115,17 @@ fn slot(text: &str, max: usize) -> Option<String> {
     (!safe.is_empty()).then_some(safe)
 }
 
-fn place_of(line: &str, file: &str) -> Option<String> {
-    let rest = line.split_once(file)?.1;
-    let digits = |text: &str| text.chars().take_while(char::is_ascii_digit).count();
-    let row = digits(rest);
-    if row == 0 || row > 7 {
-        return None;
-    }
-    let mut end = row;
-    if let Some(after) = rest[row..].strip_prefix(':') {
-        let column = digits(after);
-        if (1..=7).contains(&column) {
-            end += 1 + column;
-        }
-    }
-    Some(format!("{file}{}", &rest[..end]))
-}
-
 fn runner_lines(detail: &str, test: &str) -> String {
     let Ok(data) = serde_json::from_str::<serde_json::Value>(detail) else {
         return String::new();
     };
-    let file = format!("tests/{test}.rs:");
-    let mut places: Vec<String> = Vec::new();
-    for place in data["failure"]
+    let failed = data["failure"]
         .as_str()
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| place_of(line.trim(), &file))
-    {
-        if !places.contains(&place) {
-            places.push(place);
-        }
+        .is_some_and(|text| !text.trim().is_empty());
+    if !failed || !test.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return String::new();
     }
-    places
-        .iter()
-        .take(5)
-        .map(|place| format!("\n- `{place}`"))
-        .collect()
+    format!("\n- `tests/{test}.rs`")
 }
 
 pub fn draft(row: &VerdictRow, login: &str, edit: Option<&str>) -> Option<Draft> {

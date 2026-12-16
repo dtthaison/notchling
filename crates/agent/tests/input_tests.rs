@@ -626,7 +626,40 @@ fn an_isolated_run_needs_tools_off_and_a_new_session() {
         let mut args = vec!["-p", "x", "--isolated"];
         args.extend(extra);
         let (code, _, err) = rig.run("local", &args, None);
-        assert_ne!(code, 0);
-        assert!(err.contains("--isolated"), "{err}");
+        assert_eq!(code, 2);
+        assert!(err.contains("--isolated is for one prompt"), "{err}");
     }
+}
+
+#[test]
+fn an_isolated_run_is_refused_for_a_terminal_session_a_probe_and_the_protocol_server() {
+    for args in [
+        vec!["--isolated", "--tools", "off"],
+        vec!["--isolated", "--tools", "off", "--probe"],
+    ] {
+        let rig = Rig::new();
+        let (code, _, err) = rig.run("local", &args, None);
+        assert_eq!(code, 2, "{args:?}");
+        assert!(err.contains("--isolated is for one prompt"), "{err}");
+        assert!(rig.http.requests().is_empty());
+    }
+    let rig = Rig::new();
+    let mut deps = Deps {
+        env: Box::new(MapEnv::default()),
+        http: rig.http.clone(),
+        cancel: cancel(),
+        default_home: rig.home.path().into(),
+        retry: Some(rig.retry.clone()),
+        interactive: false,
+        vault: None,
+        terminal: None,
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let args: Vec<String> = ["acp", "--isolated"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let code = cli::run(&args, &mut deps, &mut out, &mut err);
+    assert_eq!(code, 2, "{}", String::from_utf8_lossy(&err));
+    assert!(String::from_utf8_lossy(&err).contains("--isolated is for one prompt"));
 }

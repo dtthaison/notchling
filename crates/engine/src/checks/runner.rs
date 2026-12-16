@@ -155,7 +155,13 @@ pub fn write_targets(
     Ok(out)
 }
 
-fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>) -> String {
+pub const REPRO_FETCH: &str = "repro-fetch";
+
+fn is_repro(name: &str) -> bool {
+    name == "repro" || name == REPRO_FETCH
+}
+
+fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>, caches: bool) -> String {
     let mut profile = String::from(
         r#"(version 1)
 (deny default)
@@ -171,16 +177,11 @@ fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>) -> Str
 "#,
     );
     if let Some(home) = env("HOME") {
-        for (i, rel) in [
-            ".cargo/bin",
-            ".cargo/registry",
-            ".cargo/git",
-            ".rustup/toolchains",
-            ".rustup/settings.toml",
-        ]
-        .iter()
-        .enumerate()
-        {
+        let mut readable = vec![".cargo/bin", ".rustup/toolchains", ".rustup/settings.toml"];
+        if caches {
+            readable.extend([".cargo/registry", ".cargo/git"]);
+        }
+        for (i, rel) in readable.iter().enumerate() {
             let path = Path::new(&home).join(rel);
             if path.is_absolute() && path.canonicalize().is_ok_and(|real| real == path) {
                 cmd.arg("-D").arg(format!("R{i}={}", path.display()));
@@ -219,8 +220,8 @@ pub fn command(
         for (i, d) in plan.deny.iter().enumerate() {
             cmd.arg("-D").arg(format!("D{i}={}", real(d).display()));
         }
-        let policy = if set.name == "repro" {
-            repro_profile(&mut cmd, env)
+        let policy = if is_repro(&set.name) {
+            repro_profile(&mut cmd, env, set.name == REPRO_FETCH)
         } else {
             profile(writes.len(), plan.deny.len(), set.network)
         };
@@ -241,7 +242,7 @@ pub fn command(
             cmd.env(name, value);
         }
     }
-    if set.name == "repro" {
+    if is_repro(&set.name) {
         cmd.env("HOME", &temp)
             .env("CARGO_HOME", temp.join(".cargo"))
             .env("CARGO_TARGET_DIR", temp.join("target"));

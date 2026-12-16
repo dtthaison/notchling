@@ -310,8 +310,15 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     if a.command == Command::Prompt && a.max_turns == 0 {
         return Err("--max-turns needs at least 1".into());
     }
-    if a.isolated && (a.tools != ToolsMode::Off || a.resume.is_some() || a.continue_last) {
-        return Err("--isolated needs --tools off and a new session.".into());
+    if a.isolated
+        && (a.command != Command::Prompt
+            || a.prompt.is_none()
+            || a.probe
+            || a.tools != ToolsMode::Off
+            || a.resume.is_some()
+            || a.continue_last)
+    {
+        return Err("--isolated is for one prompt with --tools off and a new session.".into());
     }
     if a.resume.is_some() && a.continue_last {
         return Err("Use --resume or --continue, not both.".into());

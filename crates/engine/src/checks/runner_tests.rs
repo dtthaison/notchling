@@ -465,6 +465,47 @@ fn repro_sandbox_denies_reads_by_default() {
     assert!(profile.contains("(allow file-read*"));
 }
 
+#[test]
+fn only_the_fetch_step_of_a_repro_may_read_the_users_dependency_caches() {
+    let dir = temp("repro-caches");
+    let home = dir.canonicalize().unwrap().join("home");
+    for rel in [
+        ".cargo/bin",
+        ".cargo/registry",
+        ".cargo/git",
+        ".rustup/toolchains",
+    ] {
+        std::fs::create_dir_all(home.join(rel)).unwrap();
+    }
+    let home_text = home.to_string_lossy().into_owned();
+    let env = move |name: &str| (name == "HOME").then(|| home_text.clone());
+    let readable = |name: &str| {
+        let mut s = set(&[], 10, false);
+        s.name = name.into();
+        let cmd = command(&s, &["cargo".into()], &plan(&dir, true), &[], &env);
+        cmd.get_args()
+            .filter_map(|a| a.to_str())
+            .filter(|a| a.starts_with('R') && a.contains('='))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let run = readable("repro");
+    assert!(
+        run.contains(".cargo/bin") && run.contains(".rustup/toolchains"),
+        "{run}"
+    );
+    assert!(
+        !run.contains("registry") && !run.contains(".cargo/git"),
+        "{run}"
+    );
+    let fetch = readable(super::REPRO_FETCH);
+    assert!(
+        fetch.contains(".cargo/registry") && fetch.contains(".cargo/git"),
+        "{fetch}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn step_output_cannot_be_replaced_by_the_child() {

@@ -106,7 +106,7 @@ fn reproduction_only_quotes_selected_runner_evidence() {
     let mut v = row(Outcome::Reproduced);
     v.detail = serde_json::json!({"failure":"thread 'repro_issue_45' panicked at tests/repro_issue_45.rs:2\nassertion failed: result\nleft: private\nnote: private"}).to_string();
     let body = draft(&v, "checks[bot]", None).unwrap().body;
-    assert!(body.contains("tests/repro_issue_45.rs:2"));
+    assert!(body.contains("- `tests/repro_issue_45.rs`"));
     assert!(!body.contains("assertion failed: result"));
     assert!(!body.contains("private"));
     v.posting.base = None;
@@ -122,33 +122,27 @@ fn runner_evidence_after_the_first_five_lines_is_still_quoted() {
     );
     v.detail = serde_json::json!({ "failure": failure }).to_string();
     let body = draft(&v, "checks[bot]", None).unwrap().body;
-    assert!(body.contains("- `tests/repro_issue_45.rs:9:5`"));
+    assert!(body.contains("- `tests/repro_issue_45.rs`"));
     assert_eq!(body.matches("\n- `").count(), 1);
     assert!(!body.contains("Compiling") && !body.contains("private"));
 }
 
 #[test]
-fn text_a_generated_test_prints_is_never_posted_only_where_it_failed() {
+fn nothing_a_generated_test_prints_is_posted_not_even_a_line_number() {
     let mut v = row(Outcome::Reproduced);
     let failure = [
         "thread 'repro_issue_45' panicked at tests/repro_issue_45.rs:9:5:",
         "assertion `left == right` failed: TOKEN-FROM-A-PRIVATE-FILE",
-        "panicked at 'SECRET-IN-OLD-FORMAT', tests/repro_issue_45.rs:12:3",
+        "panicked at 'SECRET-IN-OLD-FORMAT', tests/repro_issue_45.rs:1234567:3",
         "see tests/repro_issue_45.rs:14 PRIVATE-AFTER-PLACE",
-        "tests/repro_issue_45.rs:x",
     ]
     .join("\n");
     v.detail = serde_json::json!({ "failure": failure }).to_string();
     let body = draft(&v, "checks[bot]", None).unwrap().body;
     assert!(!body.contains("PRIVATE") && !body.contains("SECRET") && !body.contains("TOKEN"));
-    for place in [
-        "tests/repro_issue_45.rs:9:5",
-        "tests/repro_issue_45.rs:12:3",
-        "tests/repro_issue_45.rs:14",
-    ] {
-        assert!(body.contains(&format!("- `{place}`")), "{place}");
-    }
-    assert!(!body.contains("repro_issue_45.rs:x"));
+    assert!(body.contains("- `tests/repro_issue_45.rs`"));
+    assert!(!body.contains("repro_issue_45.rs:"));
+    assert!(!body.contains("1234567") && !body.contains(":9:5"));
 }
 
 #[test]

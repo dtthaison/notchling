@@ -53,6 +53,40 @@ pub(super) fn git(dir: &Path, args: &[&str]) -> Vec<String> {
     argv
 }
 
+pub fn filter_names(listing: &str) -> Vec<String> {
+    let mut names: Vec<String> = listing
+        .lines()
+        .filter_map(|line| {
+            let key = line.split_whitespace().next()?;
+            let inner = key.get(..7).filter(|p| p.eq_ignore_ascii_case("filter."))?;
+            let rest = &key[inner.len()..];
+            let (name, _) = rest.rsplit_once('.')?;
+            (!name.is_empty()).then(|| name.to_string())
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+pub(super) fn guarded(runner: &dyn Runner, dir: &Path, args: &[&str]) -> Option<Vec<String>> {
+    let listed = runner.run(&call(git(dir, &["config", "--get-regexp", "^filter\\."])));
+    if listed.code != 0 && listed.code != 1 {
+        return None;
+    }
+    let mut argv = safe_git();
+    for name in filter_names(&listed.out) {
+        for setting in ["clean=", "smudge=", "process=", "required=false"] {
+            argv.push("-c".into());
+            argv.push(format!("filter.{name}.{setting}"));
+        }
+    }
+    argv.push("-C".into());
+    argv.push(dir.to_string_lossy().into_owned());
+    argv.extend(args.iter().map(|a| a.to_string()));
+    Some(argv)
+}
+
 pub(super) fn call(argv: Vec<String>) -> Call {
     Call::new(argv, GIT_TIMEOUT)
 }
@@ -203,11 +237,13 @@ impl ReproTrees for GitTrees {
         let base = self.base(root).ok_or(ReproError::Unavailable)?;
         let dir = self.claim(request).map_err(|_| ReproError::Unavailable)?;
         let path = dir.to_string_lossy().into_owned();
-        let made = self.runner.run(&call(git(
+        let made = guarded(
+            self.runner.as_ref(),
             root,
             &["worktree", "add", "--detach", &path, &base],
-        )));
-        if made.code != 0 {
+        )
+        .map(|argv| self.runner.run(&call(argv)));
+        if made.is_none_or(|made| made.code != 0) {
             self.remove(request, &dir);
             return Err(ReproError::Unavailable);
         }
@@ -321,11 +357,89 @@ impl GitRun {
     }
 }
 
+pub fn vendored_config(output: &str) -> Option<String> {
+    let at = output.find("[source.")?;
+    let text = &output[at..];
+    let clean = text.lines().all(|line| {
+        let line = line.trim();
+        line.is_empty()
+            || line.starts_with("[source")
+            || line.starts_with("replace-with")
+            || line.starts_with("directory")
+            || line.starts_with("git =")
+            || line.starts_with("branch =")
+            || line.starts_with("tag =")
+            || line.starts_with("rev =")
+    });
+    (clean && text.contains("[source.vendored-sources]")).then(|| text.to_string())
+}
+
+impl GitRun {
+    fn vendor(
+        &self,
+        plan: &RunPlan,
+        limit: Duration,
+        env: &dyn Fn(&str) -> Option<String>,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<String> {
+        let cargo = plan.temp.join(".cargo");
+        std::fs::create_dir_all(&cargo).ok()?;
+        let user = env("HOME")?;
+        for cache in ["registry", "git"] {
+            let source = Path::new(&user).join(".cargo").join(cache);
+            if source.is_dir() {
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(source, cargo.join(cache)).ok()?;
+            }
+        }
+        let copy = plan.temp.join("vendor");
+        let argv = [
+            "cargo",
+            "vendor",
+            "--offline",
+            "--locked",
+            "--quiet",
+            &copy.to_string_lossy(),
+        ];
+        let set = ResolvedSet {
+            name: notchling_engine::checks::runner::REPRO_FETCH.into(),
+            budget_seconds: limit.as_secs(),
+            steps: vec![Step {
+                id: "vendor".into(),
+                run: argv.iter().map(|a| a.to_string()).collect(),
+                layer: None,
+                timeout_seconds: Some(limit.as_secs()),
+                machines: None,
+            }],
+            env_pass: vec![],
+            network: false,
+            writes: vec![],
+            scripts: BTreeMap::new(),
+        };
+        let step = run_step_until(&set, 0, plan, &[], limit, env, stop);
+        for cache in ["registry", "git"] {
+            let _ = std::fs::remove_file(cargo.join(cache));
+        }
+        if step.verdict != Verdict::Pass || step.exit != Some(0) {
+            return None;
+        }
+        vendored_config(&step.output)
+    }
+}
+
 impl ReproRun for GitRun {
     fn changed(&self, dir: &Path) -> Vec<(String, usize)> {
-        self.runner
-            .run(&call(git(dir, &["add", "--intent-to-add", "--all"])));
-        let diff = self.runner.run(&call(git(
+        let unknown = || vec![("?".to_string(), usize::MAX / 4)];
+        let Some(add) = guarded(
+            self.runner.as_ref(),
+            dir,
+            &["add", "--intent-to-add", "--all"],
+        ) else {
+            return unknown();
+        };
+        self.runner.run(&call(add));
+        let Some(argv) = guarded(
+            self.runner.as_ref(),
             dir,
             &[
                 "diff",
@@ -334,7 +448,10 @@ impl ReproRun for GitRun {
                 "--numstat",
                 "HEAD",
             ],
-        )));
+        ) else {
+            return unknown();
+        };
+        let diff = self.runner.run(&call(argv));
         if diff.code != 0 {
             return vec![("?".to_string(), usize::MAX / 4)];
         }
@@ -353,19 +470,18 @@ impl ReproRun for GitRun {
         };
         let temp = scratch.path().to_path_buf();
         let home = temp.clone();
-        #[cfg(unix)]
-        if let Some(user) = std::env::var_os("HOME") {
-            let cargo = temp.join(".cargo");
-            if std::fs::create_dir_all(&cargo).is_err() {
-                return TestRun::Broken;
-            }
-            for cache in ["registry", "git"] {
-                let source = Path::new(&user).join(".cargo").join(cache);
-                if source.is_dir() && std::os::unix::fs::symlink(source, cargo.join(cache)).is_err()
-                {
-                    return TestRun::Broken;
-                }
-            }
+        let plan = self.plan(dir, temp.clone(), home);
+        let started = std::time::Instant::now();
+        let stop = || cancel.is_cancelled();
+        let env = |name: &str| std::env::var(name).ok();
+        let Some(vendored) = self.vendor(&plan, deadline / 2, &env, &stop) else {
+            return TestRun::Broken;
+        };
+        if std::fs::create_dir_all(temp.join(".cargo"))
+            .and_then(|()| std::fs::write(temp.join(".cargo").join("config.toml"), vendored))
+            .is_err()
+        {
+            return TestRun::Broken;
         }
         let set = ResolvedSet {
             name: "repro".into(),
@@ -382,15 +498,14 @@ impl ReproRun for GitRun {
             writes: vec![],
             scripts: BTreeMap::new(),
         };
-        let plan = self.plan(dir, temp, home);
         let step = run_step_until(
             &set,
             0,
             &plan,
             &[],
-            deadline,
-            &|name| std::env::var(name).ok(),
-            &|| cancel.is_cancelled(),
+            deadline.saturating_sub(started.elapsed()),
+            &env,
+            &stop,
         );
         classify(test, step.verdict, step.exit, &step.output)
     }
