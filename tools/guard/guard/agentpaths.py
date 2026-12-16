@@ -9,6 +9,7 @@ from typing import Dict, List, Optional, Set
 RULE = "GUARD-AGENT-PATH"
 GOLDEN = Path("crates/notchlingd/tests/golden/agent-paths.json")
 WIRE = Path("crates/local-api/src/wire.rs")
+WIRE_OPS = Path("crates/local-api/src/wire/ops")
 COMMANDS = Path("crates/notchlingd/src/commands.rs")
 COMMANDS_DIR = Path("crates/notchlingd/src")
 SPECS = Path("docs/superpowers/specs")
@@ -105,6 +106,14 @@ def _module_body(text: str, header: "re.Pattern[str]") -> Optional[str]:
 def wire_ops(text: str) -> List[str]:
     body = _module_body(_code(text), OPS_MOD)
     return CONST.findall(body) if body is not None else []
+
+
+def with_ops_files(repo: Path, wire_text: str) -> str:
+    folder = repo / WIRE_OPS
+    if not folder.is_dir():
+        return wire_text
+    parts = [f.read_text(encoding="utf-8") for f in sorted(folder.glob("*.rs")) if f.name != "mod.rs"]
+    return wire_text.replace("pub mod ops;", "pub mod ops {\n" + "\n".join(parts) + "\n}", 1)
 
 
 def command_names(text: str) -> List[str]:
@@ -277,7 +286,7 @@ def check(repo: Path) -> List[str]:
     elif not commands.is_file():
         problems.append(f"{RULE}: {COMMANDS} is missing")
     else:
-        wire_text = wire.read_text(encoding="utf-8")
+        wire_text = with_ops_files(repo, wire.read_text(encoding="utf-8"))
         rows_text = commands.read_text(encoding="utf-8")
         for more in sorted((repo / COMMANDS_DIR).glob("commands_*.rs")):
             if not more.name.endswith("_tests.rs"):

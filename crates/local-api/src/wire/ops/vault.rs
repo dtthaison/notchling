@@ -1,0 +1,11 @@
+pub const VAULT_ADMIN: &str = "vault.admin";
+pub const VAULT_APPROVAL_ANSWER: &str = "vault.approval.answer";
+pub const VAULT_FIND: &str = "vault.find";
+pub const VAULT_LIST: &str = "vault.list";
+pub const VAULT_PENDING: &str = "vault.pending";
+pub const VAULT_REMOVE: &str = "vault.remove";
+pub const VAULT_REQUEST: &str = "vault.request";
+pub const VAULT_REQUEST_CANCEL: &str = "vault.request.cancel";
+pub const VAULT_SAVE: &str = "vault.save";
+pub const VAULT_USE: &str = "vault.use";
+pub const VAULT_USES: &str = "vault.uses";

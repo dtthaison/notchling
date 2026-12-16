@@ -1,0 +1,9 @@
+pub const ACCOUNTS_ADD_BEGIN: &str = "accounts.add.begin";
+pub const ACCOUNTS_ADD_FINISH: &str = "accounts.add.finish";
+pub const ACCOUNTS_LIST: &str = "accounts.list";
+pub const ACCOUNTS_MOVE_ALL: &str = "accounts.move_all";
+pub const ACCOUNTS_REMOVE: &str = "accounts.remove";
+pub const ACCOUNTS_REQUEST: &str = "accounts.request";
+pub const ACCOUNTS_RESULT: &str = "accounts.result";
+pub const ACCOUNTS_SUMMARY: &str = "accounts.summary";
+pub const ACCOUNTS_SWITCH: &str = "accounts.switch";

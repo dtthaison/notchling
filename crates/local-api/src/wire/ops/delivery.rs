@@ -1,0 +1,15 @@
+pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";
+pub const DELIVERY_CONFIG_PREVIEW: &str = "delivery.config.preview";
+pub const DELIVERY_CONFIG_PROPOSE: &str = "delivery.config.propose";
+pub const DELIVERY_CONFIG_SET: &str = "delivery.config.set";
+pub const DELIVERY_GATE_STATUS: &str = "delivery.gate.status";
+pub const DELIVERY_METRICS: &str = "delivery.metrics";
+pub const DELIVERY_QUARANTINE_LIST: &str = "delivery.quarantine.list";
+pub const DELIVERY_QUARANTINE_PROPOSE: &str = "delivery.quarantine.propose";
+pub const DELIVERY_STATUS: &str = "delivery.status";
+pub const DELIVERY_TRAIN_ASK: &str = "delivery.train.ask";
+pub const DELIVERY_TRAIN_HOLD: &str = "delivery.train.hold";
+pub const DELIVERY_TRAIN_LOG: &str = "delivery.train.log";
+pub const DELIVERY_TRAIN_RESUME: &str = "delivery.train.resume";
+pub const DELIVERY_TRAIN_RUN: &str = "delivery.train.run";
+pub const DELIVERY_TRAIN_STATUS: &str = "delivery.train.status";

@@ -1,0 +1,14 @@
+pub const GITHUB_APP_CHECK: &str = "github.app.check";
+pub const GITHUB_APP_CREATE: &str = "github.app.create";
+pub const GITHUB_APP_CREATE_PASTE: &str = "github.app.create.paste";
+pub const GITHUB_APP_FLOW: &str = "github.app.flow";
+pub const GITHUB_APP_FORGET: &str = "github.app.forget";
+pub const GITHUB_APP_GET: &str = "github.app.get";
+pub const GITHUB_APP_LINK: &str = "github.app.link";
+pub const GITHUB_APP_REQUEST: &str = "github.app.request";
+pub const GITHUB_ENABLE: &str = "github.enable";
+pub const GITHUB_ENABLE_APPLY: &str = "github.enable.apply";
+pub const GITHUB_GRANTS: &str = "github.grants";
+pub const GITHUB_PERMISSIONS: &str = "github.permissions";
+pub const GITHUB_POLL_NOW: &str = "github.poll.now";
+pub const GITHUB_REPOS: &str = "github.repos";

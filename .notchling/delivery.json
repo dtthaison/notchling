@@ -12,7 +12,7 @@
     "t2": ["**"],
     "t0": [],
     "t0NewOnly": [],
-    "tests": ["crates/*/tests/**", "crates/**/*_tests.rs", "apps/flutter/test/**", "tools/*/tests/**"],
+    "tests": ["crates/*/tests/**", "crates/**/*_tests.rs", "crates/notchlingd/src/op_kinds/**", "apps/flutter/test/**", "tools/*/tests/**"],
     "generated": ["Cargo.lock", "crates/locale/src/generated/**", "**/fixtures/**"]
   },
   "capabilities": {

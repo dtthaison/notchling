@@ -1,0 +1,12 @@
+pub const BOTS_MEMORY_APPLY: &str = "bots.memory.apply";
+pub const BOTS_MEMORY_EPISODE_FORGET: &str = "bots.memory.episode.forget";
+pub const BOTS_MEMORY_EPISODE_GET: &str = "bots.memory.episode.get";
+pub const BOTS_MEMORY_EPISODES: &str = "bots.memory.episodes";
+pub const BOTS_MEMORY_FORGET: &str = "bots.memory.forget";
+pub const BOTS_MEMORY_GET: &str = "bots.memory.get";
+pub const BOTS_MEMORY_NOTES: &str = "bots.memory.notes";
+pub const BOTS_MEMORY_NOTES_SET: &str = "bots.memory.notes.set";
+pub const BOTS_MEMORY_PROPOSE: &str = "bots.memory.propose";
+pub const BOTS_MEMORY_REBUILD: &str = "bots.memory.rebuild";
+pub const BOTS_MEMORY_SEARCH: &str = "bots.memory.search";
+pub const BOTS_MEMORY_UNDO: &str = "bots.memory.undo";
