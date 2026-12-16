@@ -805,7 +805,10 @@ pub fn why_not(op: &str) -> Option<(String, Value)> {
     match INTERNAL.iter().find(|i| i.op == op) {
         Some(i) if i.why == "app_ui" => Some((
             "only the Notchling app may do this".to_string(),
-            json!({"reason": "app_only"}),
+            match i.via {
+                Some(via) => json!({"reason": "app_only", "via": via}),
+                None => json!({"reason": "app_only"}),
+            },
         )),
         Some(_) => Some((
             "Notchling's own processes use this.".to_string(),

@@ -108,7 +108,7 @@ fn every_via_names_an_op_an_agent_can_call() {
         .filter_map(|i| i.via.map(|via| (i.op, via)))
         .chain(crate::commands_internal::APP_VIA.iter().copied())
         .collect();
-    assert!(vias.len() >= 68, "{} ops name a via", vias.len());
+    assert!(vias.len() >= 65, "{} ops name a via", vias.len());
     for (op, via) in &vias {
         assert!(known.contains(via), "{op} names {via}, which is not an op");
         let Some((_, used)) = command_of(via) else {
@@ -130,6 +130,19 @@ fn every_via_names_an_op_an_agent_can_call() {
         assert_eq!(used.tier, "app", "{op} is not an app-tier op");
     }
     assert_eq!(via_of("git.status"), None);
+    for op in [
+        "agent.trust",
+        "folder.trust",
+        "cluster.follow",
+        "cluster.return",
+        "checks.mistakes.answer",
+        "bots.media.put",
+        "shell.stop",
+        "delivery.train.run",
+        "checks.upgrades.answer",
+    ] {
+        assert_eq!(via_of(op), None, "{op}");
+    }
     assert_eq!(via_of("checks.gate.set"), None);
 }
 
@@ -148,6 +161,8 @@ fn an_op_an_agent_may_not_call_says_why() {
     let (_, data) = why_not("agy.open").unwrap();
     assert_eq!(data["ask"]["command"], "notchling ask -- …");
     assert_eq!(why_not("git.status").unwrap().1["reason"], "app_only");
+    assert_eq!(why_not("session.reply").unwrap().1["via"], "session.say");
+    assert!(why_not("git.status").unwrap().1.get("via").is_none());
     assert_eq!(why_not("hook.request").unwrap().1["reason"], "internal_op");
     assert!(why_not("settings.set").is_none());
 }

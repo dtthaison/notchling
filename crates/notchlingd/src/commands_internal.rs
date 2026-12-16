@@ -121,7 +121,7 @@ pub const INTERNAL: &[Internal] = &[
     covered("providers.remove", "accounts.request"),
     covered("providers.refresh", "accounts.request"),
     covered("session.move", "accounts.request"),
-    covered("shell.stop", "shells.stop"),
+    internal("shell.stop", "app_ui"),
     covered("machines.apply", "machines.request"),
     covered("install.apply", "install.request"),
     covered("cost.profile.set", "cost.request"),
@@ -137,10 +137,8 @@ pub const APP_VIA: &[(&str, &str)] = &[
     ("bots.install", "bots.propose"),
     ("bots.page.publish", "bots.page.publish.request"),
     ("delivery.config.set", "delivery.config.propose"),
-    ("delivery.train.run", "delivery.train.ask"),
     ("delivery.train.resume", "delivery.train.ask"),
     ("checks.config.approve", "checks.approval.request"),
-    ("checks.upgrades.answer", "checks.upgrades.start"),
 ];
 
 pub fn via_of(op: &str) -> Option<&'static str> {
