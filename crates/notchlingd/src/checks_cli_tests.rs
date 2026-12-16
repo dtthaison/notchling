@@ -174,7 +174,10 @@ fn gate_set_and_pause_send_the_fields_the_gate_takes() {
     assert_eq!(body["path"], json!(cwd.display().to_string()));
     assert_eq!(body["maxRetries"], 4);
     assert_eq!(body["onTimeout"], "block");
-    assert_eq!(body["feedback"], json!({"codex": true, "antigravity": false}));
+    assert_eq!(
+        body["feedback"],
+        json!({"codex": true, "antigravity": false})
+    );
     assert_eq!(body["warmStart"], false);
     assert_eq!(body["consent"]["reason"], "strict");
     assert!(body.get("on").is_none());
@@ -192,5 +195,10 @@ fn gate_set_and_pause_send_the_fields_the_gate_takes() {
     assert!(gate_ask_body(&words(&["--session", "s1"]), &cwd, Some(true)).is_err());
     let (resume, _) = gate_ask_body(&words(&[]), &cwd, Some(false)).expect("resume");
     assert_eq!(resume["paused"], false);
-    assert!(gate_ask_body(&words(&["--retries", "2", "--reason", "x"]), &cwd, Some(true)).is_err());
+    assert!(gate_ask_body(
+        &words(&["--retries", "2", "--reason", "x"]),
+        &cwd,
+        Some(true)
+    )
+    .is_err());
 }

@@ -10,7 +10,8 @@ use notchling_local_api::{ops, ApiError, Caller};
 use serde_json::{json, Value};
 
 const SET_FIELDS: [&str; 4] = ["maxRetries", "onTimeout", "feedback", "warmStart"];
-const NOT_ON_OFF: &str = "To turn Gate on Stop on, use checks setup; to turn it off, checks gate request-off.";
+const NOT_ON_OFF: &str =
+    "To turn Gate on Stop on, use checks setup; to turn it off, checks gate request-off.";
 const NO_CHANGE: &str = "Gate on Stop is set that way already, so there is nothing to change.";
 const PAUSED_ALREADY: &str = "Gate on Stop is paused for that session already.";
 const PAUSE_USAGE: &str = "checks.gate.request_pause takes {\"session\"?: a session id, defaulting to yours, \"paused\"?: true or false, \"path\"?: the project folder, defaulting to your session's}";
@@ -51,8 +52,14 @@ fn fact_of(project: &str, change: &GateChange) -> Value {
             "consent-checks-gate-set-timeout-block",
             json!({"project": project}),
         ),
-        "warmStart" if to_on => fact("consent-checks-gate-set-warm-on", json!({"project": project})),
-        "warmStart" => fact("consent-checks-gate-set-warm-off", json!({"project": project})),
+        "warmStart" if to_on => fact(
+            "consent-checks-gate-set-warm-on",
+            json!({"project": project}),
+        ),
+        "warmStart" => fact(
+            "consent-checks-gate-set-warm-off",
+            json!({"project": project}),
+        ),
         _ if to_on => fact(
             "consent-checks-gate-set-feedback-on",
             json!({"project": project, "tool": tool_name(change.tool)}),
@@ -168,7 +175,8 @@ impl ChecksAsks {
                 .to_string(),
             None => who.root.clone().ok_or_else(|| bad(PAUSE_USAGE))?,
         };
-        let request = json!({"op": ops::CHECKS_GATE_REQUEST_PAUSE, "session": session, "project": project});
+        let request =
+            json!({"op": ops::CHECKS_GATE_REQUEST_PAUSE, "session": session, "project": project});
         self.open_card(
             caller,
             args,

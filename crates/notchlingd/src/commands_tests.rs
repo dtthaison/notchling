@@ -144,7 +144,10 @@ fn every_via_names_an_op_an_agent_can_call() {
         assert_eq!(via_of(op), None, "{op}");
     }
     assert_eq!(via_of("checks.gate.set"), Some("checks.gate.request_set"));
-    assert_eq!(via_of("checks.gate.pause"), Some("checks.gate.request_pause"));
+    assert_eq!(
+        via_of("checks.gate.pause"),
+        Some("checks.gate.request_pause")
+    );
 }
 
 #[test]

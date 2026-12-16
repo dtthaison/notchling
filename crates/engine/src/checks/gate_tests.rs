@@ -404,7 +404,10 @@ fn holding_the_agent_longer_is_stricter_and_letting_it_go_is_looser() {
     let down = changes(&stricter, &before);
     assert_eq!(down.len(), 4);
     assert!(down.iter().all(|c| c.looser), "{down:?}");
-    assert_eq!((down[1].from.as_str(), down[1].to.as_str()), ("block", "pass"));
+    assert_eq!(
+        (down[1].from.as_str(), down[1].to.as_str()),
+        ("block", "pass")
+    );
     let fewer = ProjectGate {
         max_retries: 1,
         warm: true,
@@ -412,7 +415,10 @@ fn holding_the_agent_longer_is_stricter_and_letting_it_go_is_looser() {
     };
     let mixed = changes(&before, &fewer);
     assert_eq!(
-        mixed.iter().map(|c| (c.field, c.looser)).collect::<Vec<_>>(),
+        mixed
+            .iter()
+            .map(|c| (c.field, c.looser))
+            .collect::<Vec<_>>(),
         [("maxRetries", true), ("warmStart", false)]
     );
 }

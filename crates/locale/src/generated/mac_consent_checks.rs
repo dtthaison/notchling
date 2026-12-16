@@ -13,45 +13,77 @@ pub mod words {
             crate::format(Text(51345, 1), &[Arg::Str(project)])
         }
 
-        pub const CHECKS_NETWORK_LOOPBACK: Text = Text(51345, 2);
+        pub fn checks_gate_pause(session: &str, project: &str) -> String {
+            crate::format(Text(51345, 2), &[Arg::Str(session), Arg::Str(project)])
+        }
+
+        pub fn checks_gate_set_feedback_off(project: &str, tool: &str) -> String {
+            crate::format(Text(51345, 3), &[Arg::Str(project), Arg::Str(tool)])
+        }
+
+        pub fn checks_gate_set_feedback_on(project: &str, tool: &str) -> String {
+            crate::format(Text(51345, 4), &[Arg::Str(project), Arg::Str(tool)])
+        }
+
+        pub fn checks_gate_set_retries(project: &str, to: &str, from: &str) -> String {
+            crate::format(Text(51345, 5), &[Arg::Str(project), Arg::Str(to), Arg::Str(from)])
+        }
+
+        pub fn checks_gate_set_timeout_block(project: &str) -> String {
+            crate::format(Text(51345, 6), &[Arg::Str(project)])
+        }
+
+        pub fn checks_gate_set_timeout_pass(project: &str) -> String {
+            crate::format(Text(51345, 7), &[Arg::Str(project)])
+        }
+
+        pub fn checks_gate_set_warm_off(project: &str) -> String {
+            crate::format(Text(51345, 8), &[Arg::Str(project)])
+        }
+
+        pub fn checks_gate_set_warm_on(project: &str) -> String {
+            crate::format(Text(51345, 9), &[Arg::Str(project)])
+        }
+
+        pub const CHECKS_NETWORK_LOOPBACK: Text = Text(51345, 10);
 
         pub fn checks_network_loopback() -> &'static str {
             CHECKS_NETWORK_LOOPBACK.get()
         }
 
-        pub const CHECKS_NETWORK_OFF: Text = Text(51345, 3);
+        pub const CHECKS_NETWORK_OFF: Text = Text(51345, 11);
 
         pub fn checks_network_off() -> &'static str {
             CHECKS_NETWORK_OFF.get()
         }
 
-        pub const CHECKS_NETWORK_ON: Text = Text(51345, 4);
+        pub const CHECKS_NETWORK_ON: Text = Text(51345, 12);
 
         pub fn checks_network_on() -> &'static str {
             CHECKS_NETWORK_ON.get()
         }
 
-        pub const CHECKS_NONE: Text = Text(51345, 5);
+        pub const CHECKS_NONE: Text = Text(51345, 13);
 
         pub fn checks_none() -> &'static str {
             CHECKS_NONE.get()
         }
 
         pub fn checks_scope(network: &str, writes: &str, env: &str, files: &str) -> String {
-            crate::format(Text(51345, 6), &[Arg::Str(network), Arg::Str(writes), Arg::Str(env), Arg::Str(files)])
+            crate::format(Text(51345, 14), &[Arg::Str(network), Arg::Str(writes), Arg::Str(env), Arg::Str(files)])
         }
 
         pub fn checks_setup_gate(project: &str, set: &str, retries: &str) -> String {
-            crate::format(Text(51345, 7), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
+            crate::format(Text(51345, 15), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
         }
 
-        pub const CHECKS_SETUP_HOOK: Text = Text(51345, 8);
+        pub const CHECKS_SETUP_HOOK: Text = Text(51345, 16);
 
         pub fn checks_setup_hook() -> &'static str {
             CHECKS_SETUP_HOOK.get()
         }
 
-        pub const CHECKS_UNSHOWN: Text = Text(51345, 9);
+        pub const CHECKS_UNSHOWN: Text = Text(51345, 17);
 
         pub fn checks_unshown() -> &'static str {
             CHECKS_UNSHOWN.get()
@@ -64,6 +96,14 @@ pub(super) const MODULE: Module = Module {
     keys: &[
         "consent-checks-approve",
         "consent-checks-gate-off",
+        "consent-checks-gate-pause",
+        "consent-checks-gate-set-feedback-off",
+        "consent-checks-gate-set-feedback-on",
+        "consent-checks-gate-set-retries",
+        "consent-checks-gate-set-timeout-block",
+        "consent-checks-gate-set-timeout-pass",
+        "consent-checks-gate-set-warm-off",
+        "consent-checks-gate-set-warm-on",
         "consent-checks-network-loopback",
         "consent-checks-network-off",
         "consent-checks-network-on",
@@ -77,6 +117,14 @@ pub(super) const MODULE: Module = Module {
         Table::Full(&[
             Body::Parts(&[Part::Lit("Approve the "), Part::Str(0), Part::Lit(" check set of "), Part::Str(1), Part::Lit(" on this Mac. Steps: "), Part::Str(2), Part::Lit(". Approval holds only for SHA-256 "), Part::Str(3), Part::Lit("; any change to the files below needs a new one.")]),
             Body::Parts(&[Part::Lit("Turn Gate on Stop off for "), Part::Str(0), Part::Lit(". Claude Code then stops without the checks passing.")]),
+            Body::Parts(&[Part::Lit("Pause Gate on Stop for session "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(" until it is resumed or Notchling restarts. Its turns then end without the checks passing.")]),
+            Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": a "), Part::Str(1), Part::Lit(" turn that ends with failing checks no longer gets the failure as a reply.")]),
+            Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": a "), Part::Str(1), Part::Lit(" turn that ends with failing checks gets the failure as a reply.")]),
+            Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": send the agent back up to "), Part::Str(1), Part::Lit(" times instead of "), Part::Str(2), Part::Lit(" before giving up.")]),
+            Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": when the checks run out of time, send the agent back instead of letting it stop.")]),
+            Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": when the checks run out of time, let the agent stop instead of sending it back.")]),
+            Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": turn warm start off, so the checks start only when the agent stops.")]),
+            Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": turn warm start on, so the checks start once the agent is quiet after an edit.")]),
             Body::Plain("this Mac only (localhost)"),
             Body::Plain("blocked"),
             Body::Plain("allowed"),
