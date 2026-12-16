@@ -251,10 +251,9 @@ fn card(words: &[&str]) -> (String, Value) {
 
 #[test]
 fn trigger_level_and_live_probe_go_through_a_card_with_a_reason() {
-    let Plan::Card(op, body) = plan_of(&[
-        "level", "active", "--project", "p", "--reason", "ship it",
-    ])
-    .unwrap() else {
+    let Plan::Card(op, body) =
+        plan_of(&["level", "active", "--project", "p", "--reason", "ship it"]).unwrap()
+    else {
         panic!("not a card")
     };
     assert_eq!(op, ops::BOTS_LEVEL_SET);

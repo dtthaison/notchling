@@ -262,7 +262,10 @@ fn adding_a_trigger_asks_and_adds_only_on_yes() {
         .unwrap();
     let card = card_id(&asked);
     assert_eq!(waiting(&r, ops::BOTS_TRIGGER_ADD, "p", "reviewer"), 1);
-    assert_eq!(r.store.list_triggers("reviewer", "p").unwrap().len(), before);
+    assert_eq!(
+        r.store.list_triggers("reviewer", "p").unwrap().len(),
+        before
+    );
     let done = run_apply(&r, &card, |_| {}).unwrap();
     assert!(done["id"].is_string(), "{done}");
     assert_eq!(
@@ -295,7 +298,11 @@ fn the_checks_probe_is_an_agent_op_behind_the_switch() {
     );
     let e = r
         .ops
-        .call(&agent_caller(), ops::BOTS_CHECKS_PROBE, &json!({"node": "m1"}))
+        .call(
+            &agent_caller(),
+            ops::BOTS_CHECKS_PROBE,
+            &json!({"node": "m1"}),
+        )
         .unwrap_err();
     assert_eq!(reason(e), "switch_off");
 }

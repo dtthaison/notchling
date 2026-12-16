@@ -13,7 +13,10 @@ fn the_ops_have_the_tiers_the_plan_names() {
     let probe = probe_rig::rig(Ok(probe_rig::target()));
     let group = PublishOps::new(r.store.clone(), r.ops.clone(), probe.probe);
     assert_eq!(group.spec(ops::BOTS_PUBLISHES), Some(OpSpec::AGENT_READ));
-    assert_eq!(group.spec(ops::BOTS_PUBLISH_PROBE), Some(OpSpec::AGENT_ACTS));
+    assert_eq!(
+        group.spec(ops::BOTS_PUBLISH_PROBE),
+        Some(OpSpec::AGENT_ACTS)
+    );
     assert_eq!(group.spec(ops::BOTS_CHECKS), None);
 }
 

@@ -1,5 +1,6 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
 use crate::bots_verify_repro::remote::project_organization;
+use change_asks::{bare, changed_meanwhile, no_trigger, on_word, power, Widening};
 use notchling_engine::bots::issue_policy::Policy;
 use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_engine::bots::templates::{self, GRANT_TTL_MS};
@@ -9,7 +10,6 @@ use notchling_engine::bots::{
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::github::Repo;
 use notchling_engine::organizations::PERSONAL_ID;
-use change_asks::{bare, changed_meanwhile, no_trigger, on_word, power, Widening};
 use notchling_local_api::{ops, ApiError, Caller, Tier};
 use serde_json::{json, Value};
 
@@ -344,10 +344,7 @@ impl BotsOps {
                     project: &trigger.project,
                     bot,
                     apply,
-                    text: format!(
-                        "{bot}: {recipe}: none → {}",
-                        kind_words(&trigger.kind)
-                    ),
+                    text: format!("{bot}: {recipe}: none → {}", kind_words(&trigger.kind)),
                 },
             );
         }

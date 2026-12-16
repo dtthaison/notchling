@@ -38,10 +38,7 @@ pub(crate) fn bare(args: &Value) -> Value {
 }
 
 pub(crate) fn power(level: Level) -> usize {
-    Level::ALL
-        .iter()
-        .position(|l| *l == level)
-        .unwrap_or(0)
+    Level::ALL.iter().position(|l| *l == level).unwrap_or(0)
 }
 
 pub(crate) fn on_word(on: bool) -> &'static str {

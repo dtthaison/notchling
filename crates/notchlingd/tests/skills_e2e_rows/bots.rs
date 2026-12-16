@@ -195,10 +195,12 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--purpose <text>]", "--purpose 'watch the pull requests'")
             .acting("--reason 'set up the reviewer'")
             .setup(Setup::SwitchOn("bots")),
-        ex(GENERAL, "bot trigger add <bot> --project <project> --recipe <name> [--cron <expr>] [--tz <zone>] [--at <ms>] [--event <name>] [--share <n>] [--json]")
+        ex(GENERAL, "bot trigger add <bot> --project <project> --recipe <name> [--cron <expr>] [--tz <zone>] [--at <ms>] [--event <name>] [--share <n>]")
             .parse_only(APPS),
-        ex(GENERAL, "bot trigger remove <id> [--json] [--socket <path>]").parse_only(APPS),
-        ex(GENERAL, "bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--json] [--socket <path>]")
+        ex(GENERAL, "bot trigger on|off|remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--json] [--socket <path>]")
+            .sub("on|off|remove", "remove")
+            .parse_only(APPS),
+        ex(GENERAL, "bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--json] [--socket <path>]")
             .parse_only(APPS),
         ex(GENERAL, "bot checks <item> [--json] [--socket <path>]")
             .sub("<item>", "item-1"),
@@ -226,7 +228,7 @@ pub(crate) fn bots_rows() -> Vec<Example> {
         ex(GENERAL, "bot probe checks --node <name> [--json] [--socket <path>]")
             .sub("<name>", "m1")
             .parse_only(APPS),
-        ex(GENERAL, "bot probe publish --issue <n> [--project <p>] [--live] [--json] [--socket <path>]")
+        ex(GENERAL, "bot probe publish --issue <n> [--project <p>] [--live] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--json] [--socket <path>]")
             .sub("<n>", "1")
             .sub("[--project <p>]", "")
             .sub("[--live]", "")

@@ -570,11 +570,9 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             args = with(args, scanned, "bot", "bot");
             Ok(asked(scanned, ops::BOTS_LEVEL_SET, args))
         }
-        ["trigger", "remove", id] => Ok(asked(
-            scanned,
-            ops::BOTS_TRIGGER_REMOVE,
-            json!({"id": id}),
-        )),
+        ["trigger", "remove", id] => {
+            Ok(asked(scanned, ops::BOTS_TRIGGER_REMOVE, json!({"id": id})))
+        }
         ["trigger", on @ ("on" | "off"), id] => Ok(asked(
             scanned,
             ops::BOTS_TRIGGER_UPDATE,

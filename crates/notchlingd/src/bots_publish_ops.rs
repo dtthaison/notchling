@@ -79,9 +79,8 @@ impl PublishOps {
             .and_then(Value::as_u64)
             .filter(|n| *n > 0 && i64::try_from(*n).is_ok())
             .ok_or_else(|| bad(PROBE_USAGE))?;
-        let project = project.ok_or_else(|| {
-            bad("Say which project with project.").with_reason("no_project")
-        })?;
+        let project = project
+            .ok_or_else(|| bad("Say which project with project.").with_reason("no_project"))?;
         self.bots.ask_change(
             caller,
             args,
