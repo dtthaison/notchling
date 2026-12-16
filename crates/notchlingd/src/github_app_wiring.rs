@@ -27,6 +27,10 @@ fn org_app(orgs: &Organizations, home: &Path, root: &Path) -> OrgApp {
     }
 }
 
+pub fn organization_of(orgs: &Organizations, home: &Path, root: &Path) -> String {
+    org_app(orgs, home, root).org
+}
+
 pub fn slug_of(login: &str) -> Option<String> {
     let slug = login.strip_suffix("[bot]").unwrap_or(login);
     valid_slug(slug).then(|| slug.to_string())

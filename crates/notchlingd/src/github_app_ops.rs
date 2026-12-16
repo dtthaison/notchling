@@ -89,8 +89,11 @@ pub struct GithubAppOps {
     last_refresh: AtomicI64,
     extra_seen: Mutex<HashSet<String>>,
     resume: std::sync::OnceLock<Resume>,
+    scope: std::sync::RwLock<Option<Scope>>,
     me: Weak<GithubAppOps>,
 }
+
+pub type Scope = Arc<dyn Fn(&Caller) -> Option<String> + Send + Sync>;
 
 pub type Resume = Arc<dyn Fn(&str) -> usize + Send + Sync>;
 
@@ -225,8 +228,65 @@ impl GithubAppOps {
             last_refresh: AtomicI64::new(i64::MIN / 2),
             extra_seen: Mutex::default(),
             resume: std::sync::OnceLock::new(),
+            scope: std::sync::RwLock::new(None),
             me: me.clone(),
         })
+    }
+
+    pub fn bind_scope(&self, scope: Scope) {
+        *self.scope.write().unwrap_or_else(|e| e.into_inner()) = Some(scope);
+    }
+
+    pub(crate) fn caller_organization(&self, caller: &Caller) -> Result<Option<String>, ApiError> {
+        if caller.tier == Tier::App {
+            return Ok(None);
+        }
+        self.org_for(caller, &json!({})).map(Some)
+    }
+
+    fn org_for(&self, caller: &Caller, args: &Value) -> Result<String, ApiError> {
+        let asked = args
+            .get("org")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        if caller.tier == Tier::App {
+            return Ok(asked.unwrap_or(PERSONAL_ID).to_string());
+        }
+        let scope = self.scope.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let own = scope.and_then(|scope| scope(caller)).ok_or_else(|| {
+            ApiError::new(ErrorCode::Forbidden, t::github::app_no_organization())
+                .with_reason("no_organization")
+        })?;
+        match asked {
+            Some(asked) if asked != own => {
+                Err(bad(t::github::app_other_organization()).with_reason("no_organization"))
+            }
+            _ => Ok(own),
+        }
+    }
+
+    fn scoped(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let org = self.org_for(caller, args)?;
+        let mut out = args.clone();
+        if let Some(map) = out.as_object_mut() {
+            map.insert("org".into(), json!(org));
+        } else {
+            out = json!({"org": org});
+        }
+        Ok(out)
+    }
+
+    pub fn linked_app_id(&self, org: &str) -> Option<String> {
+        self.app(org).ok().flatten().map(|app| app.app_id)
+    }
+
+    pub fn root_organization(&self, root: &std::path::Path) -> String {
+        let home = self
+            .orgs
+            .home()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        crate::github_app_wiring::organization_of(&self.orgs, &home, root)
     }
 
     pub fn bind_resume(&self, resume: Resume) {
@@ -363,6 +423,17 @@ impl GithubAppOps {
         }))
     }
 
+    fn jwt_for(&self, app_id: &str, org: &str, entry: &str) -> Result<Zeroizing<String>, ApiError> {
+        if !self.vault.has(org, entry) {
+            return Err(failed("The key isn't in this organization's Vault.").with_reason("no_key"));
+        }
+        let key = self.vault.read(org, entry).map_err(|_| {
+            failed("The key couldn't be read from the Vault.").with_reason("no_key")
+        })?;
+        (self.signer)(app_id, &key)
+            .map_err(|_| failed("The key couldn't sign for the App.").with_reason("bad_key"))
+    }
+
     fn lookup(
         &self,
         app_id: &str,
@@ -370,15 +441,7 @@ impl GithubAppOps {
         entry: &str,
         want_info: bool,
     ) -> Result<(Vec<manifest::Installation>, Option<AppInfo>), ApiError> {
-        if !self.vault.has(org, entry) {
-            return Err(failed("The key isn't in this organization's Vault.").with_reason("no_key"));
-        }
-        let key = self.vault.read(org, entry).map_err(|_| {
-            failed("The key couldn't be read from the Vault.").with_reason("no_key")
-        })?;
-        let jwt = (self.signer)(app_id, &key)
-            .map_err(|_| failed("The key couldn't sign for the App.").with_reason("bad_key"))?;
-        drop(key);
+        let jwt = self.jwt_for(app_id, org, entry)?;
         let info = if want_info {
             app_info(self.transport.as_ref(), &jwt).ok()
         } else {
@@ -747,7 +810,10 @@ impl GithubAppOps {
 impl OpGroup for GithubAppOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::GITHUB_APP_GET | ops::GITHUB_PERMISSIONS => Some(OpSpec::AGENT_READ),
+            ops::GITHUB_APP_GET
+            | ops::GITHUB_PERMISSIONS
+            | ops::GITHUB_REPOS
+            | ops::GITHUB_GRANTS => Some(OpSpec::AGENT_READ),
             ops::GITHUB_APP_CHECK => Some(OpSpec::AGENT_ACTS),
             ops::GITHUB_APP_CREATE
             | ops::GITHUB_APP_CREATE_PASTE
@@ -759,9 +825,11 @@ impl OpGroup for GithubAppOps {
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
-            ops::GITHUB_APP_GET => self.get(args),
-            ops::GITHUB_PERMISSIONS => self.permissions(args),
-            ops::GITHUB_APP_CHECK => self.check(caller, args),
+            ops::GITHUB_APP_GET => self.get(&self.scoped(caller, args)?),
+            ops::GITHUB_PERMISSIONS => self.permissions(&self.scoped(caller, args)?),
+            ops::GITHUB_REPOS => self.repos(caller, args),
+            ops::GITHUB_GRANTS => self.grants(caller, args),
+            ops::GITHUB_APP_CHECK => self.check(caller, &self.scoped(caller, args)?),
             ops::GITHUB_APP_CREATE => self.create(args),
             ops::GITHUB_APP_CREATE_PASTE => self.paste(args),
             ops::GITHUB_APP_LINK => self.link(args),
@@ -770,6 +838,9 @@ impl OpGroup for GithubAppOps {
         }
     }
 }
+
+#[path = "github_app_repos.rs"]
+mod repos_ops;
 
 #[cfg(test)]
 #[path = "github_app_ops_tests.rs"]

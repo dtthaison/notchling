@@ -88,6 +88,8 @@ pub enum BotChangeAction {
     ReviewSettings,
     WorkStatus,
     PagePublish,
+    Enable,
+    Disable,
 }
 
 impl BotChangeAction {
@@ -119,6 +121,8 @@ impl BotChangeAction {
             Self::ReviewSettings => "consent-bots-review-settings",
             Self::WorkStatus => "consent-bots-work-status",
             Self::PagePublish => "consent-bots-page-publish",
+            Self::Enable => "consent-bots-enable",
+            Self::Disable => "consent-bots-disable",
         }
     }
 }

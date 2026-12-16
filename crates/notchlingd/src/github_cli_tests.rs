@@ -1,5 +1,5 @@
 use super::*;
-use crate::jobs_cli::scan;
+use crate::jobs_cli::{scan, scan_with_flags};
 
 fn call(args: &[&str]) -> Result<(&'static str, serde_json::Value), String> {
     let raw: Vec<String> = args.iter().map(|s| s.to_string()).collect();
@@ -57,4 +57,44 @@ fn a_request_is_a_card_for_the_user() {
     assert_eq!(gone["args"]["keepKey"], false);
     assert!(call(&["app", "request", "link", "--vault-key", "remove"]).is_err());
     assert!(call(&["app", "request", "delete"]).is_err());
+}
+
+fn flagged(args: &[&str]) -> Result<(&'static str, serde_json::Value), String> {
+    let raw: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    match plan(&scan_with_flags(&raw, USAGE, &OWN, &FLAGS).unwrap())? {
+        Plan::Call(op, args) => Ok((op, args)),
+        Plan::Card(op, body) => Ok((op, body)),
+    }
+}
+
+#[test]
+fn repos_and_grants_are_reads_with_the_organization() {
+    assert_eq!(
+        call(&["repos", "--org", "work"]).unwrap(),
+        (ops::GITHUB_REPOS, json!({"org": "work"}))
+    );
+    assert_eq!(call(&["grants"]).unwrap(), (ops::GITHUB_GRANTS, json!({})));
+}
+
+#[test]
+fn enable_is_a_card_with_the_repo_the_bot_and_off() {
+    let (op, body) = flagged(&["enable", "octo/hello", "--bot", "reviewer"]).unwrap();
+    assert_eq!(op, ops::GITHUB_ENABLE);
+    assert_eq!(body["repo"], "octo/hello");
+    assert_eq!(body["bot"], "reviewer");
+    assert!(body.get("off").is_none());
+    let (_, off) = flagged(&[
+        "enable",
+        "octo/hello",
+        "--bot",
+        "verifier",
+        "--off",
+        "--dry-run",
+    ])
+    .unwrap();
+    assert_eq!(off["off"], true);
+    assert_eq!(off["dryRun"], true);
+    assert!(flagged(&["enable", "octo/hello"]).is_err());
+    assert!(flagged(&["enable", "octo/hello", "--bot", "builder"]).is_err());
+    assert!(flagged(&["enable", "--bot", "reviewer"]).is_err());
 }

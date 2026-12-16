@@ -132,6 +132,24 @@ fn installations_read_account_permissions_and_selection() {
 }
 
 #[test]
+fn installations_past_a_hundred_are_read_page_by_page_to_the_limit() {
+    let full: Vec<Value> = (1..=100)
+        .map(|i| json!({"id": i, "account": {"login": format!("acct{i}")}}))
+        .collect();
+    let t = Scripted {
+        calls: Mutex::default(),
+        status: 200,
+        body: json!(full),
+    };
+    let list = installations(&t, "fake.jwt").unwrap();
+    assert_eq!(list.len(), 100 * INSTALLATION_PAGES);
+    let calls = t.calls.lock().unwrap();
+    assert_eq!(calls.len(), INSTALLATION_PAGES);
+    assert_eq!(calls[0].1, "/app/installations?per_page=100");
+    assert_eq!(calls[1].1, "/app/installations?per_page=100&page=2");
+}
+
+#[test]
 fn urls_go_to_github_with_the_state() {
     let state = "a".repeat(64);
     assert_eq!(

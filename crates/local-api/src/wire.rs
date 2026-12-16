@@ -38,12 +38,10 @@ pub mod ops {
     pub const SESSION_RELOAD: &str = "session.reload";
     pub const SESSION_RELOAD_STATE: &str = "session.reload.state";
     pub const HOOK_REQUEST: &str = "hook.request";
-
     pub const CODEX_SEND: &str = "codex.send";
     pub const CODEX_STOP: &str = "codex.stop";
     pub const CODEX_DELETE: &str = "codex.delete";
     pub const CODEX_CHILDREN: &str = "codex.children";
-
     pub const AGY_SESSIONS: &str = "agy.sessions";
     pub const AGY_STATE: &str = "agy.state";
     pub const AGY_CONVERSATION: &str = "agy.conversation";
@@ -239,13 +237,11 @@ pub mod ops {
     pub const ASK_ANSWER: &str = "ask.answer";
     pub const ASK_DISMISS: &str = "ask.dismiss";
     pub const ASK_LIST: &str = "ask.list";
-
     pub const SHELLS_MINE: &str = "shells.mine";
     pub const SHELLS_STOP: &str = "shells.stop";
     pub const CHAT_OPEN_FILE: &str = "chat.open_file";
     pub const SETTINGS_OPEN: &str = "settings.open";
     pub const SHELLS_STUCK: &str = "shells.stuck";
-
     pub const CONSENT_GET: &str = "consent.get";
     pub const CONSENT_MINE: &str = "consent.mine";
     pub const CONSENT_CANCEL: &str = "consent.cancel";
@@ -304,6 +300,10 @@ pub mod ops {
     pub const GITHUB_APP_REQUEST: &str = "github.app.request";
     pub const GITHUB_APP_FLOW: &str = "github.app.flow";
     pub const GITHUB_POLL_NOW: &str = "github.poll.now";
+    pub const GITHUB_REPOS: &str = "github.repos";
+    pub const GITHUB_GRANTS: &str = "github.grants";
+    pub const GITHUB_ENABLE: &str = "github.enable";
+    pub const GITHUB_ENABLE_APPLY: &str = "github.enable.apply";
     pub const BOTS_PROPOSE: &str = "bots.propose";
     pub const BOTS_INSTALL: &str = "bots.install";
     pub const BOTS_TRIGGER_ADD: &str = "bots.trigger.add";
