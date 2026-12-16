@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui::{div, prelude::*, px, AnyView, App, Context, Div, Entity};
+use gpui::{div, prelude::*, px, AnyView, App, Context, Div, Entity, Window};
 use notchling_engine::delegate::options::Tool as DelegateTool;
 use notchling_engine::delegate::second_opinion::{codex_options, Subject};
 use notchling_engine::tools::agy;
@@ -28,7 +28,9 @@ use crate::sheets::new_session_agent::{self, AgentDefaults};
 use crate::sheets::run_on::RunOn;
 use crate::sheets::second_opinion_view::SecondOpinionView;
 use crate::sheets::settings_agent::{ENDPOINT_KEY, MODE_KEY};
-use crate::sheets::settings_view::{ManageEndpoints, OpenMcpAdd, SettingChanged, SettingsView};
+use crate::sheets::settings_view::{
+    FrameChanged, ManageEndpoints, OpenMcpAdd, SettingChanged, SettingsView,
+};
 use crate::sheets::view::{
     AccountsHandle, Acts, Dismiss, NewSessionView, OpenAccountsAgent, StartDraft, StartedAgent,
     StartedJob,
@@ -468,8 +470,13 @@ impl ChatView {
             .fixture
             .is_none()
             .then(|| self.root.claude_dir.clone());
-        let entity =
-            cx.new(|_| SettingsView::new(data_dir.as_deref(), acts).with_claude_dir(claude_dir));
+        let entity = cx.new(|_| {
+            SettingsView::new(data_dir.as_deref(), acts)
+                .with_claude_dir(claude_dir)
+                .in_sheet()
+        });
+        cx.subscribe(&entity, |_, _, _: &FrameChanged, cx| cx.notify())
+            .detach();
         cx.subscribe(&entity, |this, _, e: &SettingChanged, cx| {
             this.applied_setting(&e.key, &e.value, cx);
         })
@@ -494,8 +501,25 @@ impl ChatView {
     }
 }
 
-pub fn render(view: &ChatView, a: Appearance) -> Option<Div> {
+pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &App) -> Option<Div> {
     let sheet = view.sheet.as_ref()?;
+    let whole = window.viewport_size();
+    let framed = sheet
+        .view
+        .clone()
+        .downcast::<SettingsView>()
+        .ok()
+        .and_then(|v| {
+            v.read(cx)
+                .sheet_size((f32::from(whole.width), f32::from(whole.height)))
+        });
+    let (width, height) = match framed {
+        Some((width, height)) => (width, Some(height)),
+        None => (
+            sheet.fit.unwrap_or(680.0),
+            sheet.height.or(sheet.fit.is_none().then_some(560.0)),
+        ),
+    };
     Some(
         div()
             .absolute()
@@ -507,10 +531,9 @@ pub fn render(view: &ChatView, a: Appearance) -> Option<Div> {
             .bg(hsla(Ink::Shadow.color(a)))
             .child(
                 div()
-                    .w(px(sheet.fit.unwrap_or(680.0)))
+                    .w(px(width))
                     .max_w(gpui::relative(1.0))
-                    .when(sheet.fit.is_none(), |d| d.h(px(560.0)))
-                    .when_some(sheet.height, |d, height| d.h(px(height)))
+                    .when_some(height, |d, height| d.h(px(height)))
                     .rounded(px(14.0))
                     .border(px(1.0))
                     .border_color(hsla(Ink::Hairline.color(a)))

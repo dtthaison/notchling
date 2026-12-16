@@ -43,6 +43,7 @@ mod cluster;
 mod costs;
 mod delegation;
 mod delivery;
+mod frame;
 mod mcp;
 mod organizations;
 mod semantic;
@@ -55,6 +56,7 @@ use crate::search::panel::AppSearch;
 use crate::switches::restart::{Area, LiveTurnOn};
 use crate::switches::Switch;
 use crate::welcome::hooks::Hooks;
+pub use frame::FrameChanged;
 
 pub struct SettingsView {
     store: Option<Settings>,
@@ -93,6 +95,7 @@ pub struct SettingsView {
     scroll: ScrollHandle,
     reveal: Rc<Cell<bool>>,
     pages_open: bool,
+    frame: frame::Frame,
 }
 
 pub struct SettingChanged {
@@ -158,6 +161,7 @@ impl SettingsView {
             scroll: ScrollHandle::new(),
             reveal: Rc::new(Cell::new(false)),
             pages_open: false,
+            frame: frame::Frame::default(),
         }
     }
 
@@ -794,24 +798,27 @@ pub(super) fn switch(id: SharedString, on: bool, a: Appearance) -> Stateful<Div>
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.frame_settle(cx);
         let a = window_appearance(window);
         let values = self.values.clone();
         let read = move |key: &str| values.get(key).cloned();
         let (shown, all) = self.indexed(&read, cx);
         self.search_editor(cx);
-        let width = f32::from(window.viewport_size().width);
-        let sidebar = super::layout::columns(width, true, false)
-            .sidebar
-            .map(|width| SheetPart {
-                width,
-                body: self.sidebar_body(&all, &read, true, a, window, cx),
-            });
+        let width = self.frame_width(window);
+        let sidebar = self.frame_sidebar(width).map(|width| SheetPart {
+            width,
+            body: self.sidebar_body(&all, &read, true, a, window, cx),
+        });
+        let divider = sidebar.as_ref().map(|part| part.width);
         let main = match sidebar {
             Some(_) => self.page_body(shown, all, &read, a, cx),
             None => self.narrow_body(shown, all, &read, a, window, cx),
         };
-        let body = sheet_columns(sidebar, main, None, a);
-        div()
+        let divider = divider.map(|x| self.frame_divider(x, a, cx));
+        let body = sheet_columns(sidebar, main, None, a)
+            .relative()
+            .children(divider);
+        Self::follow_frame_drags(div(), cx)
             .relative()
             .size_full()
             .flex()
@@ -833,6 +840,7 @@ impl Render for SettingsView {
                     .pb(px(10.0))
             }))
             .children(self.costs_overlay())
+            .children(self.frame_overlays(cx))
     }
 }
 

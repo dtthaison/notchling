@@ -203,7 +203,11 @@ impl DeliveryView {
                 .items_center()
                 .gap(px(8.0))
                 .child(dot(ink, a))
-                .child(label(&text, TypeRole::Label, Ink::TextMuted, a).flex_1()),
+                .child(
+                    label(&text, TypeRole::Label, Ink::TextMuted, a)
+                        .flex_1()
+                        .min_w(px(0.0)),
+                ),
         );
         if self.model.adopting() {
             let open = !matches!(self.model.saved, Saved::Opened { .. } | Saved::Already);
@@ -213,18 +217,21 @@ impl DeliveryView {
                         .flex()
                         .items_center()
                         .gap(px(8.0))
-                        .child(gated(
-                            action(
-                                "delivery-adopt",
-                                t::settings::delivery_adopt(),
-                                ButtonKind::Primary,
+                        .child(
+                            gated(
+                                action(
+                                    "delivery-adopt",
+                                    t::settings::delivery_adopt(),
+                                    ButtonKind::Primary,
+                                    self.model.can_adopt() && open,
+                                    a,
+                                ),
                                 self.model.can_adopt() && open,
-                                a,
-                            ),
-                            self.model.can_adopt() && open,
-                            cx,
-                            |this, cx| this.propose(true, cx),
-                        ))
+                                cx,
+                                |this, cx| this.propose(true, cx),
+                            )
+                            .flex_shrink_0(),
+                        )
                         .child(
                             label(
                                 t::settings::delivery_adopt_note(),
@@ -232,7 +239,8 @@ impl DeliveryView {
                                 Ink::TextFaint,
                                 a,
                             )
-                            .flex_1(),
+                            .flex_1()
+                            .min_w(px(0.0)),
                         ),
                 )
                 .children(self.saved_block(a, cx));
@@ -272,7 +280,11 @@ impl DeliveryView {
                     .px(px(8.0))
                     .rounded(px(RADIUS_SM))
                     .fill(Ink::Raised, a)
-                    .child(label(path, TypeRole::Label, Ink::Text, a).flex_1())
+                    .child(
+                        label(path, TypeRole::Label, Ink::Text, a)
+                            .flex_1()
+                            .min_w(px(0.0)),
+                    )
                     .child(
                         icon_button(
                             SharedString::from(format!("delivery-remove-{at}-{i}")),
@@ -281,6 +293,7 @@ impl DeliveryView {
                             PartState::Rest,
                             a,
                         )
+                        .flex_shrink_0()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.remove_path(key, &target, cx);
                         })),
@@ -298,7 +311,11 @@ impl DeliveryView {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(self.field_box(&self.adds[at], false, a).flex_1())
+                    .child(
+                        self.field_box(&self.adds[at], false, a)
+                            .flex_1()
+                            .min_w(px(0.0)),
+                    )
                     .child(
                         action(
                             SharedString::from(format!("delivery-add-{at}")),
@@ -307,6 +324,7 @@ impl DeliveryView {
                             true,
                             a,
                         )
+                        .flex_shrink_0()
                         .on_click(cx.listener(move |this, _, _, cx| this.add_path(key, cx))),
                     ),
             )
@@ -346,10 +364,15 @@ impl DeliveryView {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(label(number_title(key), TypeRole::Label, Ink::Text, a).flex_1())
+            .child(
+                label(number_title(key), TypeRole::Label, Ink::Text, a)
+                    .flex_1()
+                    .min_w(px(0.0)),
+            )
             .child(
                 self.field_box(&self.numbers[at], self.model.is_bad(key), a)
-                    .w(px(90.0)),
+                    .w(px(90.0))
+                    .flex_shrink_0(),
             )
     }
 
@@ -396,9 +419,14 @@ impl DeliveryView {
                         .items_center()
                         .gap(px(8.0))
                         .child(dot(ink, a))
-                        .child(label(text, TypeRole::Label, Ink::TextMuted, a).flex_1())
+                        .child(
+                            label(text, TypeRole::Label, Ink::TextMuted, a)
+                                .flex_1()
+                                .min_w(px(0.0)),
+                        )
                         .child(
                             action("delivery-train", turn, ButtonKind::Secondary, true, a)
+                                .flex_shrink_0()
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_train(cx))),
                         ),
                 )
@@ -446,11 +474,13 @@ impl DeliveryView {
                     .gap(px(8.0))
                     .child(
                         label(t::settings::delivery_phase(), TypeRole::Label, Ink::Text, a)
-                            .w(px(70.0)),
+                            .w(px(70.0))
+                            .flex_shrink_0(),
                     )
                     .child(
                         segmented_full("delivery-phase", &options, &phase.to_string(), a, cx, pick)
-                            .flex_1(),
+                            .flex_1()
+                            .min_w(px(0.0)),
                     ),
             )
             .child(label(phase_note(phase), TypeRole::Meta, Ink::TextFaint, a))
@@ -478,7 +508,11 @@ impl DeliveryView {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(label(os_title(os), TypeRole::Label, Ink::Text, a).w(px(70.0)))
+                    .child(
+                        label(os_title(os), TypeRole::Label, Ink::Text, a)
+                            .w(px(70.0))
+                            .flex_shrink_0(),
+                    )
                     .child(
                         segmented_full(
                             &format!("delivery-runner-{os}"),
@@ -488,7 +522,8 @@ impl DeliveryView {
                             cx,
                             pick,
                         )
-                        .flex_1(),
+                        .flex_1()
+                        .min_w(px(0.0)),
                     ),
             );
             if !hosted {
@@ -540,7 +575,8 @@ impl DeliveryView {
                             Ink::Text,
                             a,
                         )
-                        .flex_1(),
+                        .flex_1()
+                        .min_w(px(0.0)),
                     )
                     .child(
                         action(
@@ -550,6 +586,7 @@ impl DeliveryView {
                             true,
                             a,
                         )
+                        .flex_shrink_0()
                         .on_click(cx.listener(|this, _, _, cx| this.open_pull(cx))),
                     ),
             ),
