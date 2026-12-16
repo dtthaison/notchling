@@ -1,14 +1,26 @@
-use crate::bots_cli::Plan;
+use crate::bots_cli::{build_card, Plan};
 use crate::contract::{self, Failure};
-use crate::jobs_cli::{consent_of, scan, through_card, Scanned};
+use crate::jobs_cli::{consent_of, scan_with_flags, through_card, Scanned};
 use notchling_local_api::ops;
 use serde_json::json;
 
-pub const USAGE: &str = "Usage: notchling github app [--org <organization>]\n       notchling github app check [--org <organization>]\n       notchling github permissions [--org <organization>]\n       notchling github poll [--project <project>]\n       notchling github app request create|link|forget [--org <organization>] [--features <list>] [--vault-key keep|remove] [--reason <text>]\n       Create Bot, Use Existing Bot and Forget Bot run in the app: Accounts \u{203a} GitHub; a request asks the user on an Inbox card; every command takes [--json]";
+pub const USAGE: &str = "Usage: notchling github app [--org <organization>]\n       notchling github app check [--org <organization>]\n       notchling github permissions [--org <organization>]\n       notchling github repos [--org <organization>] [--limit <n>] [--cursor <n>]\n       notchling github grants [--org <organization>] [--limit <n>] [--cursor <n>]\n       notchling github enable <owner/repo> --bot reviewer|verifier [--off] [--wait] [--dry-run] [--reason <text>]\n       notchling github poll [--project <project>]\n       notchling github app request create|link|forget [--org <organization>] [--features <list>] [--vault-key keep|remove] [--reason <text>]\n       Create Bot, Use Existing Bot and Forget Bot run in the app: Accounts \u{203a} GitHub; a request asks the user on an Inbox card; every command takes [--json]";
 
-pub const OWN: [&str; 4] = ["--org", "--features", "--project", "--vault-key"];
+pub const OWN: [&str; 7] = [
+    "--org",
+    "--features",
+    "--project",
+    "--vault-key",
+    "--bot",
+    "--limit",
+    "--cursor",
+];
+
+const FLAGS: [&str; 1] = ["--off"];
 
 const DONE: &str = "Done: the user finished the GitHub bot request.";
+const ENABLED: &str = "Done: the user said yes and the bot is changed.";
+const ALREADY: &str = "Nothing to change: the bot is already that way.";
 
 pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
     let words: Vec<&str> = scanned.words.iter().map(String::as_str).collect();
@@ -20,6 +32,30 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
         ["app"] => Ok(Plan::Call(ops::GITHUB_APP_GET, args)),
         ["app", "check"] => Ok(Plan::Call(ops::GITHUB_APP_CHECK, args)),
         ["permissions"] => Ok(Plan::Call(ops::GITHUB_PERMISSIONS, args)),
+        ["repos"] | ["grants"] => {
+            for key in ["limit", "cursor"] {
+                if let Some(text) = scanned.one(key) {
+                    args[key] = json!(text.parse::<u64>().map_err(|_| USAGE.to_string())?);
+                }
+            }
+            let op = if words[0] == "repos" {
+                ops::GITHUB_REPOS
+            } else {
+                ops::GITHUB_GRANTS
+            };
+            Ok(Plan::Call(op, args))
+        }
+        ["enable", repo] => {
+            let bot = scanned
+                .one("bot")
+                .filter(|b| matches!(*b, "reviewer" | "verifier"))
+                .ok_or_else(|| USAGE.to_string())?;
+            let mut body = json!({"repo": repo, "bot": bot});
+            if scanned.one("off").is_some() {
+                body["off"] = json!(true);
+            }
+            Ok(build_card(scanned, ops::GITHUB_ENABLE, body))
+        }
         ["poll"] => {
             let mut args = json!({});
             if let Some(project) = scanned.one("project") {
@@ -48,7 +84,7 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
 
 pub fn run(raw: &[String]) -> i32 {
     let json = contract::wants_json(raw);
-    let scanned = match scan(raw, USAGE, &OWN) {
+    let scanned = match scan_with_flags(raw, USAGE, &OWN, &FLAGS) {
         Ok(s) => s,
         Err(m) if raw.iter().any(|a| a == "--help" || a == "-h") => {
             return crate::machines_cli::print_help(&m);
@@ -57,9 +93,14 @@ pub fn run(raw: &[String]) -> i32 {
     };
     match plan(&scanned) {
         Ok(Plan::Call(op, args)) => crate::machines_cli::read(&scanned, op, args),
-        Ok(Plan::Card(op, body)) => {
-            through_card(op, body, &scanned, USAGE, |_, _| DONE.to_string())
-        }
+        Ok(Plan::Card(op, body)) => through_card(op, body, &scanned, USAGE, |_, free| {
+            match (op == ops::GITHUB_ENABLE, free) {
+                (true, true) => ALREADY,
+                (true, false) => ENABLED,
+                (false, _) => DONE,
+            }
+            .to_string()
+        }),
         Err(m) => Failure::usage(m).report(json),
     }
 }

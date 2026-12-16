@@ -235,6 +235,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling github app [--org <organization>] [--json] [--socket <path>]` | `github.app.get` (agent) | none | 0 1 2 3 4 |
 | `notchling github app check [--org <organization>] [--json] [--socket <path>]` | `github.app.check` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling github permissions [--org <organization>] [--json] [--socket <path>]` | `github.permissions` (agent) | none | 0 1 2 3 4 |
+| `notchling github repos [--org <organization>] [--limit <n>] [--cursor <n>] [--json] [--socket <path>]` | `github.repos` (agent) | none | 0 1 2 3 4 |
+| `notchling github grants [--org <organization>] [--limit <n>] [--cursor <n>] [--json] [--socket <path>]` | `github.grants` (agent) | none | 0 1 2 3 4 |
+| `notchling github enable <owner/repo> --bot reviewer|verifier [--off] [--wait] [--dry-run] [--json] [--socket <path>]` | `github.enable` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling github poll [--project <project>] [--json] [--socket <path>]` | `github.poll.now` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling github app request create|link|forget [--org <organization>] [--features <list>] [--vault-key keep|remove] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--json]` | `github.app.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]` | `delivery.metrics` (agent) | none | 0 1 2 3 4 |
@@ -351,6 +354,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `github.app.flow` | Open the GitHub App page after a card's yes | The GitHub App acts on GitHub as the user's own: the user makes, links and forgets it in the browser and the app. |
 | `bots.verify.settings.apply` | Apply a wider Verifier settings change after a card's yes | Posting more, reproducing elsewhere or trusting more reporters widens what the Verifier does: the user says yes on a card. |
 | `bots.review.settings.apply` | Apply a wider Reviewer settings change after a card's yes | Posting on GitHub, looking more often or reading another rules file widens what the Reviewer does: the user says yes on a card. |
+| `github.enable.apply` | Turn a bot on or off | Turning a bot on lets it read and write on a repository: the user says yes on a card. |
 | `bots.work_status.apply` | Turn Work Status on after a card's yes | Turning Work Status on lets the bot move issues on the project board: the user says yes on a card. |
 | `bots.verdict.edit` | Edit what a Verifier card will post | A Verifier comment speaks as the user's App on GitHub: the user words and sends it. |
 

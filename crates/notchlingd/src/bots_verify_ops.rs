@@ -24,6 +24,7 @@ pub struct VerifyOps {
     bots: Arc<BotsOps>,
     poster: OnceLock<Arc<Poster>>,
     watch: OnceLock<Arc<GithubWatch>>,
+    app: OnceLock<Arc<crate::github_app_ops::GithubAppOps>>,
 }
 
 impl VerifyOps {
@@ -33,6 +34,7 @@ impl VerifyOps {
             bots,
             poster: OnceLock::new(),
             watch: OnceLock::new(),
+            app: OnceLock::new(),
         })
     }
 
@@ -226,6 +228,8 @@ impl OpGroup for VerifyOps {
             ops::BOTS_VERIFY_SETTINGS_APPLY => Some(OpSpec::APP),
             ops::BOTS_WORK_STATUS_SET => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_WORK_STATUS_APPLY => Some(OpSpec::APP),
+            ops::GITHUB_ENABLE => Some(OpSpec::AGENT_ACTS),
+            ops::GITHUB_ENABLE_APPLY => Some(OpSpec::APP),
             ops::BOTS_POSTS | ops::BOTS_ISSUE_STATUS_GET => Some(OpSpec::AGENT_READ),
             ops::BOTS_VERDICT_SEND_REQUEST => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_VERDICT_EDIT => Some(OpSpec::APP),
@@ -243,6 +247,8 @@ impl OpGroup for VerifyOps {
             ops::BOTS_VERIFY_SETTINGS_APPLY => self.settings_apply(caller, args),
             ops::BOTS_WORK_STATUS_SET => self.work_status_set(caller, args),
             ops::BOTS_WORK_STATUS_APPLY => self.work_status_apply(caller, args),
+            ops::GITHUB_ENABLE => self.github_enable(caller, args),
+            ops::GITHUB_ENABLE_APPLY => self.github_enable_apply(caller, args),
             ops::BOTS_POSTS => self.posts(caller, args),
             ops::BOTS_ISSUE_STATUS_GET => self.issue_status(caller, args),
             ops::BOTS_VERDICT_SEND_REQUEST => self.send_request(caller, args),
@@ -260,6 +266,9 @@ pub(crate) mod posts;
 
 #[path = "bots_work_status_ops.rs"]
 mod work_status_ops;
+
+#[path = "github_enable_ops.rs"]
+mod enable_ops;
 
 #[cfg(test)]
 #[path = "bots_verify_ops_tests.rs"]

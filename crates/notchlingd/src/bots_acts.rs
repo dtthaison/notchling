@@ -151,7 +151,16 @@ impl BotsOps {
         Ok((count, cancelled))
     }
 
+    pub(crate) fn hold(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.writer.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub(crate) fn install(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let _hold = self.hold();
+        self.install_held(caller, args)
+    }
+
+    pub(crate) fn install_held(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         crate::consent_ops::ConsentOps::app_only(caller)?;
         self.gate()?;
         let name = need(args, "template", INSTALL_USAGE)?;
@@ -343,6 +352,7 @@ impl BotsOps {
     }
 
     pub(crate) fn level_set(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let _hold = self.hold();
         self.gate()?;
         let project = project_of(args, LEVEL_USAGE)?;
         let level = text_of(args, "level")
@@ -389,12 +399,12 @@ impl BotsOps {
         {
             return Err(bad(SET_USAGE));
         }
-        if priority.is_some()
+        let gated = priority.is_some()
             || level.is_some()
             || repo.is_some()
             || root.is_some()
-            || paused == Some(false)
-        {
+            || paused == Some(false);
+        if gated {
             self.gate()?;
         }
         if let Some(p) = priority {
@@ -406,6 +416,10 @@ impl BotsOps {
             Some(text) => Some(Level::parse(text).ok_or_else(|| bad(SET_USAGE))?),
             None => None,
         };
+        let _hold = self.hold();
+        if gated {
+            self.gate()?;
+        }
         let mapping = self.mapping_of(&project, repo, root)?;
         if let Some(mapping) = &mapping {
             self.store.set_project_repo(mapping).map_err(store_error)?;

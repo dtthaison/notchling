@@ -135,6 +135,10 @@ consent-bots-verify-settings = Change the Verifier of { $project }: { $text }
 consent-bots-review-settings = Change the Reviewer of { $project }: { $text }
 # What a request does: an agent asks to turn on Work Status in a project. The bot then moves an issue to In progress when a branch for it appears and to In review when a pull request that closes it opens, with no comment. $project is the project.
 consent-bots-work-status = Turn on Work Status for { $project }: move issues to In progress and In review on GitHub.
+# What a request does: an agent asks to turn on a bot for a GitHub repository. $bot is the bot's name (Reviewer or Verifier), $project is the project and $repo is the repository as owner/name.
+consent-bots-enable = Turn on the { $bot } of { $project } for { $repo }.
+# What a request does: an agent asks to turn off a bot for a GitHub repository. $bot is the bot's name (Reviewer or Verifier), $project is the project and $repo is the repository as owner/name.
+consent-bots-disable = Turn off the { $bot } of { $project } for { $repo }.
 # Inbox title of a request to forget a topic. $who is the agent asking.
 consent-bots-title-forget-about = { $who } asks your bot to forget a topic
 # Inbox title of a request to forget everything. $who is the agent asking.

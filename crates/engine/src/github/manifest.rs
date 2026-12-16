@@ -265,25 +265,32 @@ pub fn app_info(transport: &dyn WriteTransport, jwt: &str) -> Result<AppInfo, Er
     })
 }
 
+pub const INSTALLATION_PAGES: usize = 5;
+
 pub fn installations(
     transport: &dyn WriteTransport,
     jwt: &str,
 ) -> Result<Vec<Installation>, Error> {
-    let response = transport.send("GET", "/app/installations?per_page=100", None, jwt)?;
-    match response.status {
-        200 => {}
-        401 => return Err(Error::Status(401)),
-        404 => return Err(Error::NotFound),
-        other => return Err(Error::Status(other)),
-    }
-    let list: Value = serde_json::from_slice(&response.body)
-        .map_err(|_| Error::Unreadable("GitHub App installations"))?;
-    let items = list
-        .as_array()
-        .ok_or(Error::Unreadable("GitHub App installations"))?;
-    Ok(items
-        .iter()
-        .filter_map(|item| {
+    let mut out = Vec::new();
+    for page in 1..=INSTALLATION_PAGES {
+        let path = if page == 1 {
+            "/app/installations?per_page=100".to_string()
+        } else {
+            format!("/app/installations?per_page=100&page={page}")
+        };
+        let response = transport.send("GET", &path, None, jwt)?;
+        match response.status {
+            200 => {}
+            401 => return Err(Error::Status(401)),
+            404 => return Err(Error::NotFound),
+            other => return Err(Error::Status(other)),
+        }
+        let list: Value = serde_json::from_slice(&response.body)
+            .map_err(|_| Error::Unreadable("GitHub App installations"))?;
+        let items = list
+            .as_array()
+            .ok_or(Error::Unreadable("GitHub App installations"))?;
+        out.extend(items.iter().filter_map(|item| {
             let id = item["id"].as_u64().filter(|id| *id != 0)?;
             let account = item["account"]["login"]
                 .as_str()
@@ -296,8 +303,12 @@ pub fn installations(
                 permissions: item["permissions"].clone(),
                 suspended: !item["suspended_at"].is_null(),
             })
-        })
-        .collect())
+        }));
+        if items.len() < 100 {
+            break;
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
