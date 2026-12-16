@@ -161,6 +161,12 @@ impl Writer {
         Ok(before.as_ref() != Some(value))
     }
 
+    pub fn poke_search(&self) {
+        if let Some(poke) = self.search.get() {
+            poke();
+        }
+    }
+
     fn publish_change(&self, key: &str, value: &Value, by: &str, ask: Option<&str>) {
         let mut event = json!({"key": key, "value": value, "by": by});
         if let Some(ask) = ask {

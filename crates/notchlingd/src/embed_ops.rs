@@ -904,6 +904,10 @@ impl EmbedOps {
         Ok(json!({"cancelled": self.fetcher.cancel(&entry.id)}))
     }
 
+    pub fn cancel_fetch(&self, id: &str) -> bool {
+        self.fetcher.cancel(id)
+    }
+
     fn remove(&self, args: &Value) -> Result<Value, ApiError> {
         let model = args
             .get("model")

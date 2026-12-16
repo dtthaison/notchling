@@ -37,3 +37,74 @@ fn the_done_line_names_the_model() {
         "Done: m1 is downloading (the user said yes). It finishes in the background."
     );
 }
+
+fn verb(verb: &str, list: &[&str]) -> Result<(&'static str, Value), String> {
+    let raw: Vec<String> = list.iter().map(|s| s.to_string()).collect();
+    let own: &[&str] = if verb == "set" { &SET_OWN } else { &[] };
+    let scanned = scan(&raw, usage_of(verb), own)?;
+    request_of(verb, &scanned)
+}
+
+#[test]
+fn set_sends_only_the_fields_given_with_the_reason() {
+    let (op, body) = verb(
+        "set",
+        &["--search", "on", "--range", "all", "--reason", "find old work"],
+    )
+    .unwrap();
+    assert_eq!(op, ops::EMBED_REQUEST_SETTINGS);
+    assert_eq!(
+        body,
+        json!({"on": true, "range": "all", "consent": {"reason": "find old work"}})
+    );
+    let (_, body) = verb("set", &["--paused", "off", "--dry-run"]).unwrap();
+    assert_eq!(body["paused"], false);
+    assert_eq!(body["dryRun"], true);
+    assert!(verb("set", &[]).is_err());
+    assert!(verb("set", &["--search", "maybe"]).is_err());
+    assert!(verb("set", &["--range", "7d"]).is_err());
+    assert!(verb("set", &["on"]).is_err());
+}
+
+#[test]
+fn remove_cancel_and_refresh_send_their_ops() {
+    let (op, body) = verb("remove", &["m1", "--reason", "space", "--key", "k"]).unwrap();
+    assert_eq!(op, ops::EMBED_REQUEST_REMOVE);
+    assert_eq!(
+        body,
+        json!({"model": "m1", "consent": {"reason": "space", "key": "k"}})
+    );
+    let (op, body) = verb("cancel", &["m1"]).unwrap();
+    assert_eq!(op, ops::EMBED_REQUEST_CANCEL);
+    assert_eq!(body["model"], "m1");
+    let (op, _) = verb("refresh", &["--reason", "stale"]).unwrap();
+    assert_eq!(op, ops::EMBED_REQUEST_REFRESH);
+    assert!(verb("remove", &[]).is_err());
+    assert!(verb("cancel", &["a", "b"]).is_err());
+    assert!(verb("refresh", &["extra"]).is_err());
+}
+
+#[test]
+fn the_done_lines_say_what_changed() {
+    let free = json!({"free": true, "state": "applied",
+        "changes": [{"field": "range", "from": "all", "to": "14d", "wider": false}]});
+    assert_eq!(
+        done_of("set", &free, true),
+        "Done: range all → 14d (no card: it only narrows)."
+    );
+    let asked = json!({"result": {"changes": [
+        {"field": "on", "from": false, "to": true, "wider": true},
+        {"field": "paused", "from": true, "to": false, "wider": true}]}});
+    assert_eq!(
+        done_of("set", &asked, false),
+        "Done: Semantic Search off → on, indexing paused → running (the user said yes)."
+    );
+    assert_eq!(
+        done_of("remove", &json!({"result": {"model": "m1"}}), false),
+        "Done: m1 is removed from this Mac (the user said yes)."
+    );
+    assert_eq!(
+        done_of("cancel", &json!({"free": true, "model": "m1"}), true),
+        "Done: the download of m1 is cancelled."
+    );
+}

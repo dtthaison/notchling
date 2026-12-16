@@ -221,7 +221,7 @@ pub fn title_of(row: &Consent) -> String {
         UPDATE => format!("{who} asks to update a tool"),
         INSTALL => format!("{who} asks to set up Notchling"),
         COST_PROFILE => format!("{who} asks to change the Cost Profile"),
-        MODEL => format!("{who} asks to download a model"),
+        MODEL => model_title(row, who),
         BOT_CHANGE => bot_title(row, who),
         WORK_APPROVE => format!("{who} asks to start a work item"),
         WORK_REJECT => format!("{who} asks to close a work item"),
@@ -240,6 +240,14 @@ pub fn title_of(row: &Consent) -> String {
         _ => format!("{who} asks for your yes"),
     };
     cut(&text, TITLE_CHARS)
+}
+
+fn model_title(row: &Consent, who: &str) -> String {
+    match row.change.get("action").and_then(Value::as_str) {
+        Some("remove") => format!("{who} asks to remove a model"),
+        Some("settings") => format!("{who} asks to change Semantic Search"),
+        _ => format!("{who} asks to download a model"),
+    }
 }
 
 fn github_title(row: &Consent, who: &str) -> String {

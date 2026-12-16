@@ -171,21 +171,29 @@ fn an_app_op_with_an_agent_path_names_it_and_one_without_stays_app_only() {
         ("settings.set_switch", "switch.request"),
         ("cost.setup.apply", "cost.request"),
         ("delivery.train.resume", "delivery.train.ask"),
+        ("embed.refresh", "embed.request_refresh"),
+        ("embed.settings", "embed.request_settings"),
+        ("embed.remove", "embed.request_remove"),
+        ("embed.fetch.cancel", "embed.request_cancel"),
     ] {
         let now = now_of(&a, op);
         assert_eq!(now["now"], "via", "{op}");
         assert_eq!(now["via"], via, "{op}");
         assert_eq!(now.as_object().unwrap().len(), 3, "{op}");
     }
+    for op in ["embed.request_settings", "embed.request_remove"] {
+        assert_eq!(now_of(&a, op)["now"], "needs_consent", "{op}");
+    }
+    for op in ["embed.request_refresh", "embed.request_cancel"] {
+        assert_eq!(now_of(&a, op)["now"], "open", "{op}");
+    }
     for op in [
         "checks.gate.set",
         "checks.gate.pause",
         "outbox.edit",
-        "embed.settings",
         "bots.trigger.add",
         "bots.trigger.remove",
         "bridge.status",
-        "embed.fetch.cancel",
         "git.status",
     ] {
         let now = now_of(&a, op);

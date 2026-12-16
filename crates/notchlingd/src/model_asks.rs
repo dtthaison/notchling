@@ -1,5 +1,6 @@
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
+use crate::embed_asks::{Controls, REMOVE_ACTION, SETTINGS_ACTION};
 use crate::embed_fetch::{entry_of, off_error};
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, session_of, shown};
@@ -14,29 +15,33 @@ pub const USAGE: &str = "embed.request takes {\"model\": a listed model id}";
 const HERE: &str = "That model is already on this Mac.";
 const RUNNING: &str = "That model is already downloading.";
 const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
-const MB: u64 = 1_000_000;
+pub(crate) const MB: u64 = 1_000_000;
 
 pub type Status = Arc<dyn Fn() -> Value + Send + Sync>;
 
 pub struct ModelAsks {
     me: Weak<ModelAsks>,
-    consent: Arc<ConsentOps>,
-    status: Status,
+    pub(crate) consent: Arc<ConsentOps>,
+    pub(crate) status: Status,
+    pub(crate) controls: Option<Controls>,
 }
 
 fn forbidden(text: &str, reason: &str) -> ApiError {
     ApiError::new(ErrorCode::Forbidden, text).with_reason(reason)
 }
 
-fn bad(text: &str, reason: &str) -> ApiError {
+pub(crate) fn bad(text: &str, reason: &str) -> ApiError {
     ApiError::bad_request(text).with_reason(reason)
 }
 
 pub fn cites(op: &str, args: &Value) -> bool {
-    op == ops::EMBED_FETCH && args.get("consentId").is_some()
+    matches!(
+        op,
+        ops::EMBED_FETCH | ops::EMBED_REMOVE | ops::EMBED_SETTINGS
+    ) && args.get("consentId").is_some()
 }
 
-fn title_of(entry: &ModelEntry) -> String {
+pub(crate) fn title_of(entry: &ModelEntry) -> String {
     t::lookup(&entry.message)
         .map(|text| text.get().to_owned())
         .unwrap_or_else(|| entry.id.clone())
@@ -44,10 +49,27 @@ fn title_of(entry: &ModelEntry) -> String {
 
 impl ModelAsks {
     pub fn new(consent: Arc<ConsentOps>, status: Status) -> Arc<ModelAsks> {
+        ModelAsks::built(consent, status, None)
+    }
+
+    pub fn with_controls(
+        consent: Arc<ConsentOps>,
+        status: Status,
+        controls: Controls,
+    ) -> Arc<ModelAsks> {
+        ModelAsks::built(consent, status, Some(controls))
+    }
+
+    fn built(
+        consent: Arc<ConsentOps>,
+        status: Status,
+        controls: Option<Controls>,
+    ) -> Arc<ModelAsks> {
         let asks = Arc::new_cyclic(|me| ModelAsks {
             me: me.clone(),
             consent: consent.clone(),
             status,
+            controls,
         });
         consent.register(MODEL, Arc::new(Apply(asks.me.clone())));
         asks
@@ -132,6 +154,11 @@ impl ModelAsks {
     }
 
     fn still_fits(&self, row: &Consent) -> Result<(), String> {
+        match row.change["action"].as_str() {
+            Some(SETTINGS_ACTION) => return self.settings_fit(row),
+            Some(REMOVE_ACTION) => return self.remove_fits(row),
+            _ => {}
+        }
         let id = row.change["model"].as_str().unwrap_or_default();
         let entry = entry_of(&json!({"model": id}), ops::EMBED_FETCH)
             .map_err(|_| "that model is gone".to_string())?;
@@ -171,12 +198,24 @@ impl ModelAsks {
             self.consent.withdraw_use(&row);
             return Err(forbidden(&format!("It no longer fits: {why}."), "stale"));
         }
-        match run(&given) {
+        let action = row.change["action"]
+            .as_str()
+            .unwrap_or("download")
+            .to_string();
+        let outcome = if action == SETTINGS_ACTION {
+            self.write_settings(&row)
+        } else {
+            run(&given)
+        };
+        match outcome {
             Ok(result) => {
-                self.consent.finish_use(
-                    &row,
-                    Ok(json!({"action": "download", "model": row.change["model"], "done": true})),
-                );
+                let mut done = json!({"action": action, "done": true});
+                if action == SETTINGS_ACTION {
+                    done["changes"] = row.change["changes"].clone();
+                } else {
+                    done["model"] = row.change["model"].clone();
+                }
+                self.consent.finish_use(&row, Ok(done));
                 Ok(result)
             }
             Err(e) => {
@@ -200,12 +239,24 @@ impl Handler for Apply {
 
 impl OpGroup for ModelAsks {
     fn spec(&self, op: &str) -> Option<OpSpec> {
-        (op == ops::EMBED_REQUEST).then_some(OpSpec::AGENT_ACTS)
+        matches!(
+            op,
+            ops::EMBED_REQUEST
+                | ops::EMBED_REQUEST_CANCEL
+                | ops::EMBED_REQUEST_REFRESH
+                | ops::EMBED_REQUEST_REMOVE
+                | ops::EMBED_REQUEST_SETTINGS
+        )
+        .then_some(OpSpec::AGENT_ACTS)
     }
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::EMBED_REQUEST => self.request(caller, args),
+            ops::EMBED_REQUEST_CANCEL => self.cancel_request(caller, args),
+            ops::EMBED_REQUEST_REFRESH => self.refresh_request(caller, args),
+            ops::EMBED_REQUEST_REMOVE => self.remove_request(caller, args),
+            ops::EMBED_REQUEST_SETTINGS => self.settings_request(caller, args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
     }
