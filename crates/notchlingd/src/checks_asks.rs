@@ -26,8 +26,14 @@ pub struct ChecksAsks {
     checks: Arc<ChecksOps>,
 }
 
+#[path = "checks_setup.rs"]
+pub(crate) mod setup;
+
 pub fn cites(op: &str, args: &Value) -> bool {
-    op == ops::CHECKS_CONFIG_APPROVE && args.get("consentId").is_some_and(|id| !id.is_null())
+    matches!(
+        op,
+        ops::CHECKS_CONFIG_APPROVE | ops::CHECKS_SETUP_APPLY | ops::CHECKS_GATE_SET
+    ) && args.get("consentId").is_some_and(|id| !id.is_null())
 }
 
 fn bad(text: &str) -> ApiError {
@@ -247,6 +253,11 @@ impl ChecksAsks {
     }
 
     pub(crate) fn still_fits(&self, row: &Consent) -> Result<(), String> {
+        match row.change["action"].as_str() {
+            Some("setup") => return self.setup_fits(row),
+            Some("gate_off") => return Ok(()),
+            _ => {}
+        }
         if row.change["action"].as_str() != Some("approve") {
             return Err("that is not a check set request".to_string());
         }
@@ -298,10 +309,26 @@ impl ChecksAsks {
         }
         match run(&given) {
             Ok(result) => {
-                self.consent.finish_use(
-                    &row,
-                    Ok(json!({"action": "approve", "set": row.change["set"], "hash": row.change["hash"], "done": true})),
-                );
+                let note = match row.change["action"].as_str() {
+                    Some("setup") => json!({
+                        "action": "setup",
+                        "project": row.change["project"],
+                        "done": result["done"],
+                        "steps": result["steps"],
+                    }),
+                    Some("gate_off") => json!({
+                        "action": "gate_off",
+                        "project": row.change["project"],
+                        "done": true,
+                    }),
+                    _ => json!({
+                        "action": "approve",
+                        "set": row.change["set"],
+                        "hash": row.change["hash"],
+                        "done": true,
+                    }),
+                };
+                self.consent.finish_use(&row, Ok(note));
                 Ok(result)
             }
             Err(e) => {
@@ -326,7 +353,10 @@ impl Handler for Apply {
 impl OpGroup for ChecksAsks {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::CHECKS_APPROVAL_REQUEST => Some(OpSpec::AGENT_ACTS),
+            ops::CHECKS_APPROVAL_REQUEST
+            | ops::CHECKS_SETUP_REQUEST
+            | ops::CHECKS_GATE_REQUEST_OFF => Some(OpSpec::AGENT_ACTS),
+            ops::CHECKS_SETUP_APPLY => Some(OpSpec::APP),
             _ => None,
         }
     }
@@ -334,6 +364,9 @@ impl OpGroup for ChecksAsks {
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::CHECKS_APPROVAL_REQUEST => self.request(caller, args),
+            ops::CHECKS_SETUP_REQUEST => self.setup_request(caller, args),
+            ops::CHECKS_GATE_REQUEST_OFF => self.off_request(caller, args),
+            ops::CHECKS_SETUP_APPLY => self.setup_apply(caller, args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }
     }
