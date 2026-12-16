@@ -139,7 +139,7 @@ pub(super) fn shape(action: &str, args: &Value) -> Result<(), ApiError> {
             session_id(given[0])?;
             lane_or_main(given[1])
         }
-        "lane_remove" => {
+        "lane_remove" | "lane_restart_service" => {
             let lane = exact(args, &["lane"])?[0];
             if is_hex_id(lane, "lane-") {
                 Ok(())
@@ -427,6 +427,7 @@ impl AccountAsks {
             "move" => self.plan_move(&seen, &text("session"), &text("to"), base, mine),
             "lane_create" => self.plan_lane_create(&seen, &text("account"), base, mine),
             "lane_remove" => self.plan_lane_remove(&seen, &text("lane"), base, mine),
+            "lane_restart_service" => self.plan_lane_service(&seen, &text("lane"), base, mine),
             "lane_switch" => {
                 self.plan_lane_switch(&seen, &text("lane"), &text("account"), base, mine)
             }
@@ -683,7 +684,7 @@ impl AccountAsks {
                 out["before"] = json!(self.find(&seen, &before)?.raw);
             }
         }
-        if op == ops::LANES_REMOVE || op == ops::LANES_SWITCH {
+        if op == ops::LANES_REMOVE || op == ops::LANES_SWITCH || op == ops::LANES_RESTART_SERVICE {
             let id = out["name"].as_str()?.to_string();
             out["name"] = json!(self.lane_by(&seen, &id)?.name);
         }

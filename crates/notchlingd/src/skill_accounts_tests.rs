@@ -46,6 +46,7 @@ fn every_change_has_a_dry_run_first() {
         "lanes create",
         "lanes remove",
         "lanes switch",
+        "lanes restart-service",
     ] {
         assert!(
             text.lines()

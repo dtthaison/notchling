@@ -758,7 +758,6 @@ const fn internal(op: &'static str, why: &'static str) -> Internal {
 }
 
 pub const INTERNAL_WHYS: &[&str] = &["app_ui", "hook", "node", "protocol"];
-
 pub const INTERNAL: &[Internal] = &[
     internal("hello", "protocol"),
     internal("cluster.job.files", "node"),
@@ -856,6 +855,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("lanes.create", "app_ui"),
     internal("lanes.remove", "app_ui"),
     internal("lanes.switch", "app_ui"),
+    internal("lanes.restart_service", "app_ui"),
     internal("providers.switch", "app_ui"),
     internal("providers.add.begin", "app_ui"),
     internal("providers.remove", "app_ui"),

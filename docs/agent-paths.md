@@ -82,7 +82,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling cluster add <machine> | notchling cluster add --address <address> [--name <name>]; each takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `cluster.add` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling cluster add status [<machine>] [--json] [--socket <path>]` | `cluster.add.status` (agent) | none | 0 1 2 3 4 |
 | `notchling cluster create <name> | notchling cluster token | notchling cluster invite --node <id> --name <name> [--role master|worker] [--acting on|off] | notchling cluster member <node> [--role master|worker] [--delegation on|off] | notchling cluster failover on|off|30m|1h | notchling cluster main <session> [on|off] | notchling cluster allow <node> <secret>... | notchling cluster remove <node> | notchling cluster move-home <node> | notchling cluster move-now; each takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `cluster.admin.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling accounts switch <account> | notchling accounts add claude|codex|agy | notchling accounts remove <account> | notchling accounts refresh <account> | notchling accounts move-all <account>|main | notchling accounts move <session> <lane>|main | notchling lanes create <account> | notchling lanes remove <lane> | notchling lanes switch <lane> <account>; each takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `accounts.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling accounts switch <account> | notchling accounts add claude|codex|agy | notchling accounts remove <account> | notchling accounts refresh <account> | notchling accounts move-all <account>|main | notchling accounts move <session> <lane>|main | notchling lanes create <account> | notchling lanes remove <lane> | notchling lanes switch <lane> <account> | notchling lanes restart-service <lane>; each takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `accounts.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling lanes list [--json] [--socket <path>]` | `lanes.summary` (agent) | none | 0 1 2 3 4 |
 | `notchling limits [--tool <claude|codex|agy> [--pool <name>] [--raw]] [--json] [--socket <path>]` | `limits.summary` (agent) | none | 0 1 2 3 4 |
 | `notchling limits recheck --tool <codex|agy> [--json] [--socket <path>]` | `limits.recheck` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
@@ -454,6 +454,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `lanes.create` | app_ui |
 | `lanes.remove` | app_ui |
 | `lanes.switch` | app_ui |
+| `lanes.restart_service` | app_ui |
 | `providers.switch` | app_ui |
 | `providers.add.begin` | app_ui |
 | `providers.remove` | app_ui |
