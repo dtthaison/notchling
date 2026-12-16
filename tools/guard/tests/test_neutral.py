@@ -3,8 +3,9 @@ import json
 import os
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 
-from guard import rules
+from guard import lint, rules
 from guard.__main__ import main
 from guard.lint import FORGE_TEXT, GUARD_RULES, NO_SUPPORT, RULES, TOOL_BRANCH_TEXT, rule
 from tests.helpers import commit, make_repo
@@ -62,6 +63,17 @@ class GuardRuleTests(unittest.TestCase):
                          "crates/engine/benches/a.rs", "crates/engine/examples/a.rs", "crates/engine/tests/a.rs"):
                 self.assertFalse(r.applies(path), f"{rule_id} {path}")
             self.assertTrue(r.applies("crates/engine/src/accounts/mod.rs"), rule_id)
+
+    def test_a_multiline_string_in_a_test_module_does_not_end_the_skip(self):
+        src = "#[cfg(test)]\nmod tests {\n    fn t() {\n        let s = r#\"{\n  \\\"a\\\": 1\n}\"#;\n    }\n    fn u() { assert!(t == Tool::Codex); Command::new(\"gh\"); }\n}\n"
+        self.assertEqual(lint._tool_branch("crates/x/src/a.rs", src.splitlines(), Path(".")), [])
+        self.assertEqual(lint._forge_call("crates/x/src/a.rs", src.splitlines(), Path(".")), [])
+
+    def test_a_closure_returning_a_tool_is_not_a_branch(self):
+        for line in ["let v = xs.iter().map(|t| Tool::Codex);", "let v = xs.iter().map(|_| \"claude\");",
+                     "let v = xs.iter().filter(move |t| Tool::Codex.supports(t));"]:
+            self.assertEqual(lint._tool_branch("crates/x/src/a.rs", [line], Path(".")), [], line)
+        self.assertEqual(len(lint._tool_branch("crates/x/src/a.rs", ["let v = xs.iter().filter(|t| *t == Tool::Codex);"], Path("."))), 1)
 
     def test_inline_test_module_is_skipped_to_its_closing_brace(self):
         branch = "fn f() {}\n#[cfg(test)]\nmod tests {\n    fn t() { assert!(t == Tool::Codex); }\n}\nfn g(t: Tool) -> bool { t == Tool::Claude }\n"

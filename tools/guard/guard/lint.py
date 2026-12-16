@@ -280,6 +280,7 @@ TOOL_STRING = re.compile(r"\"((?i:claude|codex|antigravity|agy))(?:[-:_ /.][^\"]
 REF_BEFORE = re.compile(r"(?:[=!]=|(?<!\|)\|(?!\|)|\b(?:eq|eq_ignore_ascii_case|contains|starts_with|ends_with"
                         r"|strip_prefix|strip_suffix)\()\s*&?\s*(?:Some\(\s*)*\Z")
 REF_AFTER = re.compile(r"\A\s*\)*\s*(?:[=!]=|\|(?!\|))")
+CLOSURE_BEFORE = re.compile(r"(?:\A|[(,=]|\bmove)\s*\|[^|]*\|\s*&?\s*\Z")
 LET_BEFORE = re.compile(r"\blet\b[^=;]*\Z")
 MATCHES_OPEN = re.compile(r"\bmatches!\s*\(")
 TOOL_HINT = re.compile(r"Claude|Codex|Antigravity|Agy|Notchling|\"(?i:claude|codex|antigravity|agy)")
@@ -295,12 +296,11 @@ def _test_mod_lines(path: str, lines: List[str]) -> set:
             while j < min(len(lines), i + 4) and (not lines[j].strip() or lines[j].strip().startswith("#[")):
                 j += 1
             if j < len(lines) and TEST_MOD_OPEN.match(lines[j]):
-                depth, k = 0, j
+                indent = lines[j][: len(lines[j]) - len(lines[j].lstrip())]
+                k = j + 1
                 while k < len(lines):
-                    code = strip_code(path, lines[k])
-                    depth += code.count("{") - code.count("}")
                     k += 1
-                    if depth <= 0:
+                    if lines[k - 1].rstrip() == indent + "}":
                         break
                 skip.update(range(i, k))
                 i = k
@@ -329,6 +329,8 @@ def _branch_refs(code: str, kept: str) -> List[str]:
     out = []
     for s, e, name in sorted(refs):
         before = code[:s]
+        if CLOSURE_BEFORE.search(before) and not (s < arrow or REF_AFTER.match(code[e:])):
+            continue
         if (s < arrow or (opened is not None and opened.end() <= s) or REF_BEFORE.search(before)
                 or REF_AFTER.match(code[e:]) or LET_BEFORE.search(before)):
             out.append(TOOL_KEYS[name.lower()])
