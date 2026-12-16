@@ -326,8 +326,7 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
                             : null,
                         folder: view.cwd,
                         onSendText:
-                            view.canMessage == true &&
-                                (view.tool ?? 'claude') == 'claude'
+                            view.canMessage == true
                             ? (String text) => unawaited(
                                 ref.read(chatProvider(id).notifier).send(text),
                               )
