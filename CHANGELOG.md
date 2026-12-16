@@ -4,6 +4,10 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Fixed
+
+- `notchling agent` runs on Windows: its lease reads the process start time there too.
+
 ## [2.7.0] - 2026-12-15
 
 ### Added

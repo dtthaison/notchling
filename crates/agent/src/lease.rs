@@ -84,3 +84,7 @@ impl Drop for Lease {
 #[cfg(all(test, unix))]
 #[path = "lease_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "lease_issue_460_tests.rs"]
+mod issue_460_tests;
