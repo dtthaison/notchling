@@ -1,6 +1,6 @@
 use crate::commands_bots::verify::{REVIEW_SETTINGS, VERIFY_SETTINGS, WORK_STATUS};
 use crate::commands_github::{GITHUB_APP, GITHUB_ENABLE};
-pub use crate::commands_internal::{Internal, INTERNAL, INTERNAL_WHYS};
+pub use crate::commands_internal::{via_of, Internal, INTERNAL, INTERNAL_WHYS};
 use serde_json::{json, Value};
 
 pub struct OpUse {
@@ -822,7 +822,19 @@ pub fn usage_lines() -> Vec<String> {
 }
 
 fn op_value(o: &OpUse) -> Value {
-    json!({"op": o.op, "tier": o.tier, "acts": o.acts})
+    let mut value = json!({"op": o.op, "tier": o.tier, "acts": o.acts});
+    if let Some(via) = via_of(o.op) {
+        value["via"] = json!(via);
+    }
+    value
+}
+
+fn internal_value(i: &Internal) -> Value {
+    let mut value = json!({"op": i.op, "why": i.why});
+    if let Some(via) = i.via {
+        value["via"] = json!(via);
+    }
+    value
 }
 
 fn row_value(r: &Row) -> Value {
@@ -856,10 +868,7 @@ pub fn registry_value() -> Value {
             .iter()
             .map(|u| json!({"op": u.op, "feature": u.feature, "why": u.why}))
             .collect::<Vec<_>>(),
-        "internal": INTERNAL
-            .iter()
-            .map(|i| json!({"op": i.op, "why": i.why}))
-            .collect::<Vec<_>>(),
+        "internal": INTERNAL.iter().map(internal_value).collect::<Vec<_>>(),
     })
 }
 
