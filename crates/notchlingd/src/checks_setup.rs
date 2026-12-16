@@ -2,7 +2,8 @@ use super::{bad, card_vars, ChecksAsks, KEY_REUSED};
 use crate::checks_gate::GATE_SET;
 use crate::checks_sets::{find, required_path, state_of};
 use crate::consent_ops::{options, retry_of, Opening};
-use crate::setup_cards::{dry_run, fact, session_of, shown};
+use crate::setup_cards::{dry_run, fact, session_of, shown, switch_off};
+use crate::switches::INSTALL_OFF;
 use notchling_engine::checks::config;
 use notchling_engine::checks::gate::RETRIES_RANGE;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
@@ -53,6 +54,24 @@ fn warm_of(args: &Value) -> Result<Option<bool>, ApiError> {
     }
 }
 
+pub(crate) fn require_applied(reply: Value) -> Result<Value, ApiError> {
+    if reply.get("applied").and_then(Value::as_bool) == Some(true) {
+        return Ok(reply);
+    }
+    let message = reply
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or(INSTALL_OFF);
+    Err(switch_off(message))
+}
+
+fn check_hook_reply(reply: Value) -> Result<Value, ApiError> {
+    if reply.get("applied").is_some() {
+        return require_applied(reply);
+    }
+    Ok(reply)
+}
+
 fn step(name: &str, extra: Value, result: Result<Value, ApiError>) -> (Value, bool) {
     let mut row = json!({"step": name});
     if let (Some(row), Some(extra)) = (row.as_object_mut(), extra.as_object()) {
@@ -67,6 +86,14 @@ fn step(name: &str, extra: Value, result: Result<Value, ApiError>) -> (Value, bo
         Err(e) => {
             row["ok"] = json!(false);
             row["error"] = json!(e.message);
+            if let Some(reason) = e
+                .data
+                .as_ref()
+                .and_then(|d| d.get("reason"))
+                .and_then(Value::as_str)
+            {
+                row["reason"] = json!(reason);
+            }
             (row, false)
         }
     }
@@ -278,21 +305,34 @@ impl ChecksAsks {
                 break;
             }
         }
+        let mut gate_before = None;
         if let Some(gate) = args.get("gate").filter(|g| done && g.is_object()) {
+            let was = self.checks.gate_settings_of(&project).ok();
             let mut body = gate.clone();
             body["path"] = json!(project);
             let (row, ok) = step("gate", json!({}), self.checks.gate_set(&body));
+            if ok
+                && was.as_ref().is_some_and(|g| !g.on)
+                && self.checks.gate_settings_of(&project).is_ok_and(|g| g.on)
+            {
+                gate_before = was;
+            }
             steps.push(row);
             done = ok;
         }
         if done && args.get("hook").and_then(Value::as_bool) == Some(true) {
             let result = match self.checks.gate.install_hook.get() {
-                Some(install) => install(),
+                Some(install) => install().and_then(check_hook_reply),
                 None => Err(ApiError::internal("no installer for the Stop hook")),
             };
             let (row, ok) = step("hook", json!({}), result);
             steps.push(row);
             done = ok;
+        }
+        if let (false, Some(before), Some(settings)) =
+            (done, gate_before, self.checks.gate.settings.as_ref())
+        {
+            let _ = settings.put(&project, before);
         }
         Ok(json!({"project": project, "done": done, "steps": steps}))
     }
