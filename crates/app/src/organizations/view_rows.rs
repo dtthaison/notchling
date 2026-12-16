@@ -71,7 +71,7 @@ impl OrganizationsView {
                         a,
                     )),
             )
-            .children(self.model.editable().then_some(more));
+            .children(self.model.editable().then_some(more.flex_shrink_0()));
         let mut body = div().flex().flex_col().gap(px(8.0)).child(head);
         if let Some(notice) = self
             .model
@@ -153,7 +153,7 @@ impl OrganizationsView {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(self.field_box(&self.name, a).flex_1())
+            .child(self.field_box(&self.name, a).flex_1().min_w(px(0.0)))
             .child(
                 plain_button(
                     "org-rename-save",
@@ -162,9 +162,10 @@ impl OrganizationsView {
                     true,
                     a,
                 )
+                .flex_shrink_0()
                 .on_click(cx.listener(|this, _, _, cx| this.submit_name(cx))),
             )
-            .child(self.cancel_button(a, cx))
+            .child(self.cancel_button(a, cx).flex_shrink_0())
     }
 
     fn cancel_button(&self, a: Appearance, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -233,9 +234,11 @@ impl OrganizationsView {
                     .items_center()
                     .gap(px(8.0))
                     .child(
-                        label(&colour_name(&row.color), TypeRole::Meta, Ink::TextFaint, a).flex_1(),
+                        label(&colour_name(&row.color), TypeRole::Meta, Ink::TextFaint, a)
+                            .flex_1()
+                            .min_w(px(0.0)),
                     )
-                    .child(self.cancel_button(a, cx)),
+                    .child(self.cancel_button(a, cx).flex_shrink_0()),
             )
     }
 
@@ -307,7 +310,11 @@ impl OrganizationsView {
                         Ink::TextMuted,
                         a,
                     ))
-                    .child(label(&self.model.tilde(folder), TypeRole::Label, Ink::Text, a).flex_1())
+                    .child(
+                        label(&self.model.tilde(folder), TypeRole::Label, Ink::Text, a)
+                            .flex_1()
+                            .min_w(px(0.0)),
+                    )
                     .child(
                         icon_button(
                             SharedString::from(format!("org-folder-remove-{i}")),
@@ -316,6 +323,7 @@ impl OrganizationsView {
                             PartState::Rest,
                             a,
                         )
+                        .flex_shrink_0()
                         .on_click(cx.listener(move |this, _, _, cx| this.remove_folder(i, cx))),
                     ),
             );
@@ -344,7 +352,7 @@ impl OrganizationsView {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(self.field_box(&self.folder, a).flex_1())
+                    .child(self.field_box(&self.folder, a).flex_1().min_w(px(0.0)))
                     .child(
                         plain_button(
                             "org-folder-add",
@@ -353,6 +361,7 @@ impl OrganizationsView {
                             true,
                             a,
                         )
+                        .flex_shrink_0()
                         .on_click(cx.listener(|this, _, _, cx| this.add_typed_folder(cx))),
                     ),
             )

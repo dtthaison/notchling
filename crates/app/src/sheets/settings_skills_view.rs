@@ -261,7 +261,7 @@ fn choice_row(c: &ChoiceLine, a: Appearance) -> Div {
                         .flex_1()
                         .min_w(px(0.0)),
                 )
-                .child(source_tag(c.source, a)),
+                .child(source_tag(c.source, a).flex_shrink_0()),
         )
         .child(label(&c.tool_effort, TypeRole::Meta, Ink::TextMuted, a));
     if let Some(note) = &c.note {

@@ -282,6 +282,8 @@ pub const KEYS: &[KeySpec] = &[
         .never("Chat window frame", "Where the Chat window sat last: the display and its place and size on it", "the app's own record"),
     key("chatPanels", K::Json, D::None, false, "Chat's Sidebar and Details Panel: width as a ratio of the window (absent: default), and whether each is hidden (JSON)")
         .never("Chat panel sizes", "How wide the Sidebar and the Details Panel are, and whether each is hidden", "the app's own record"),
+    key("settingsSheet", K::Json, D::None, false, "The Settings sheet in Chat: width and height as a ratio of the Chat window, and its Sidebar width in points (absent: default) (JSON)")
+        .never("Settings sheet size", "How big the Settings sheet in Chat is and how wide its Sidebar is", "the app's own record"),
     key("chatPageWidth", K::Double, D::Double(520.0), false, "Width of the page/file panel beside a conversation")
         .free("Page panel width", "Width in points of the page or file panel beside a conversation", "a display preference"),
     choice("chatHistory", "4mb", &["2mb", "4mb", "8mb", "16mb"], false, "How much of a conversation Chat loads: the newest 2, 4, 8 or 16 MB of its file")
