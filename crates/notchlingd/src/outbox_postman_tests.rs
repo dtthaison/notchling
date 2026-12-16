@@ -578,7 +578,11 @@ fn slow_session_does_not_hold_another() {
     let slow = r.send("job-idle", "to the slow one");
     let quick = r.send("job-idle2", "to the other");
     assert!(until(|| r.row(&quick.id).is_none()), "the other one went");
-    assert_eq!(r.row(&slow.id).unwrap().state, State::Sending);
+    let sending = || {
+        r.row(&slow.id)
+            .is_some_and(|row| row.state == State::Sending)
+    };
+    assert!(until(sending), "the slow one is still sending");
     drop(held);
     assert!(until(|| r.row(&slow.id).is_none()));
     r.postmen.stop();
