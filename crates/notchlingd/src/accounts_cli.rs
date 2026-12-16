@@ -4,7 +4,7 @@ use notchling_local_api::{ops, CALL_TIMEOUT};
 use serde_json::{json, Value};
 use std::io::Write;
 
-pub const USAGE: &str = "Usage: notchling accounts switch <account>\n       notchling accounts add claude|codex|agy\n       notchling accounts remove <account>\n       notchling accounts refresh <account>\n       notchling accounts move-all <account>|main\n       notchling accounts move <session> <lane>|main\n       notchling lanes list [--json]\n       notchling lanes create <account>\n       notchling lanes remove <lane>\n       notchling lanes switch <lane> <account>\n       each change takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card";
+pub const USAGE: &str = "Usage: notchling accounts switch <account>\n       notchling accounts add claude|codex|agy\n       notchling accounts remove <account>\n       notchling accounts refresh <account>\n       notchling accounts move-all <account>|main\n       notchling accounts move <session> <lane>|main\n       notchling lanes list [--json]\n       notchling lanes create <account>\n       notchling lanes remove <lane>\n       notchling lanes switch <lane> <account>\n       notchling lanes restart-service <lane>\n       each change takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card";
 
 pub const WORDS: [&str; 6] = ["switch", "add", "remove", "refresh", "move-all", "move"];
 
@@ -49,6 +49,7 @@ pub fn lanes_request(scanned: &Scanned) -> Result<Value, String> {
         ["create", account] => ("lane_create", json!({"account": account})),
         ["remove", lane] => ("lane_remove", json!({"lane": lane})),
         ["switch", lane, account] => ("lane_switch", json!({"lane": lane, "account": account})),
+        ["restart-service", lane] => ("lane_restart_service", json!({"lane": lane})),
         _ => return Err(usage()),
     };
     Ok(finish(action, args, scanned))
@@ -65,6 +66,7 @@ fn words_of(action: &str) -> &'static str {
         "lane_create" => "lanes create",
         "lane_remove" => "lanes remove",
         "lane_switch" => "lanes switch",
+        "lane_restart_service" => "lanes restart-service",
         _ => "accounts",
     }
 }

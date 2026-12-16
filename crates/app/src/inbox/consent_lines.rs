@@ -119,6 +119,7 @@ pub(super) fn account_line(line: &str, args: &Value) -> Option<String> {
         ),
         "consent-lane-create" => t::consent::card_fact_lane_create(text(args, "account")?),
         "consent-lane-close" => t::consent::card_fact_lane_close(text(args, "account")?),
+        "consent-lane-service" => t::consent::card_fact_lane_service(text(args, "account")?),
         "consent-lane-name" => t::consent::card_fact_lane_name(text(args, "lane")?),
         "consent-lane-switch" => {
             t::consent::card_fact_lane_switch(text(args, "before")?, text(args, "account")?)

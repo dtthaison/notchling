@@ -24,6 +24,7 @@ the check still reaches nothing.
 | `lanes.create` | app | `{account}` | `{lane}` |
 | `lanes.remove` | app | `{name}` | `{removed: bool}` |
 | `lanes.switch` | app | `{name, account}` | `{lane}` |
+| `lanes.restart_service` | app | `{name}` | `{restarted: true, lane}` |
 
 Every op that reads the Keychain or the network (`accounts.list {sync}`, switch, remove, Move
 All, the lane ops) runs on its own thread ([`crate::accounts_late`]): one that takes more than
@@ -34,3 +35,5 @@ A refusal by the store (an account in a lane, no saved login, a Keychain error) 
 words for the user. After a change the list goes out on `accounts` as `accounts.changed`; a
 sign-in's end as `accounts.add.ended`. Move All stops and resumes lane sessions too, so with any
 to move it needs `acting` on as well.
+
+`lanes.restart_service` (app tier, needs Act on Sessions): stops the Claude Code background service of one lane, the one whose `CLAUDE_CONFIG_DIR` is that lane's folder, with `claude daemon stop --any`. If that cannot reach the service (it answers `EAUTH` because its `daemon/control.key` is gone), the daemon ends the supervisor named in the lane's `daemon.status.json`, only when `ps` shows the recorded start time. Claude Code makes a new key at the next start. It ends the lane's running sessions, so the app confirms first and an agent asks with `accounts.request` action `lane_restart_service`. `session.new` and `session.resume` on a lane answer `failed` with reason `daemon_auth`, the field `lane` (the lane's name) and the plain line "This lane's Claude Code background service lost its key. Restart it to start sessions here." when Claude Code answers `EAUTH`; on the main login the raw text stays.

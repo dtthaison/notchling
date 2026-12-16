@@ -11,7 +11,7 @@ use notchling_local_api::{ops, AgentIdentity, ApiError, Caller, ErrorCode, OpSpe
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 
-pub const ACTIONS: [&str; 9] = [
+pub const ACTIONS: [&str; 10] = [
     "switch",
     "add",
     "remove",
@@ -21,8 +21,9 @@ pub const ACTIONS: [&str; 9] = [
     "lane_create",
     "lane_remove",
     "lane_switch",
+    "lane_restart_service",
 ];
-pub const APP_OPS: [&str; 12] = [
+pub const APP_OPS: [&str; 13] = [
     ops::ACCOUNTS_SWITCH,
     ops::ACCOUNTS_ADD_BEGIN,
     ops::ACCOUNTS_REMOVE,
@@ -30,13 +31,14 @@ pub const APP_OPS: [&str; 12] = [
     ops::LANES_CREATE,
     ops::LANES_REMOVE,
     ops::LANES_SWITCH,
+    ops::LANES_RESTART_SERVICE,
     ops::PROVIDERS_SWITCH,
     ops::PROVIDERS_ADD_BEGIN,
     ops::PROVIDERS_REMOVE,
     ops::PROVIDERS_REFRESH,
     ops::SESSION_MOVE,
 ];
-pub const USAGE: &str = "accounts.request takes {\"action\": \"switch\"|\"add\"|\"remove\"|\"refresh\"|\"move_all\"|\"move\"|\"lane_create\"|\"lane_remove\"|\"lane_switch\", \"args\": {...}}";
+pub const USAGE: &str = "accounts.request takes {\"action\": \"switch\"|\"add\"|\"remove\"|\"refresh\"|\"move_all\"|\"move\"|\"lane_create\"|\"lane_remove\"|\"lane_switch\"|\"lane_restart_service\", \"args\": {...}}";
 pub const NO_SESSION: &str = "Run this from a session in the organization's folder.";
 pub const NEVER: &str = "Only you can do this, in Notchling.";
 pub const UNKNOWN_OWNER: &str = "Notchling can't tell which organization that account is in, so only the user can change it, in the app.";

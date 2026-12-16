@@ -6,6 +6,7 @@ pub const FAMILY: Family = Family {
         (ops::LANES_CREATE, Home::Kind("lane.changed")),
         (ops::LANES_LIST, Home::Quiet),
         (ops::LANES_REMOVE, Home::Kind("lane.changed")),
+        (ops::LANES_RESTART_SERVICE, Home::Called),
         (ops::LANES_SUMMARY, Home::Quiet),
         (ops::LANES_SWITCH, Home::Kind("lane.changed")),
     ],
@@ -18,6 +19,7 @@ pub const FAMILY: Family = Family {
     never_quiet: &[
         ops::LANES_CREATE,
         ops::LANES_REMOVE,
+        ops::LANES_RESTART_SERVICE,
         ops::LANES_SWITCH,
     ],
     reads: &[

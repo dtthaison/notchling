@@ -237,6 +237,11 @@ fn account_titles_name_the_tool_and_never_the_email() {
             "lane_switch",
             "asks to change the account of a lane",
         ),
+        (
+            "claude",
+            "lane_restart_service",
+            "asks to restart the service of a lane",
+        ),
         ("claude", "other", "asks for your yes"),
     ] {
         let row = row_of(
