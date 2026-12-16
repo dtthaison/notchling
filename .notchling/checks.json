@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sets": {
+    "fast": {
+      "budgetSeconds": 90,
+      "steps": [
+        { "id": "fmt", "run": ["cargo", "fmt", "--all", "--check"], "layer": "L2-static" },
+        { "id": "no-comments", "run": ["python3", "tools/strip_comments.py", "--check"], "layer": "L2-static" },
+        { "id": "guard-lint", "run": ["env", "PYTHONPATH=tools/guard", "python3", "-m", "guard", "lint"], "layer": "L2-static", "timeoutSeconds": 60 },
+        { "id": "locale", "run": ["python3", "tools/locale/gen.py", "--check"], "layer": "L2-static" },
+        { "id": "protocol", "run": ["python3", "tools/protocol/gen.py", "--check"], "layer": "L2-static" }
+      ]
+    },
+    "full": {
+      "extends": "fast",
+      "budgetSeconds": 5400,
+      "steps": [
+        { "id": "clippy", "run": ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--offline", "--", "-D", "warnings"], "layer": "L2-static", "timeoutSeconds": 2400 },
+        { "id": "tests", "run": ["cargo", "test", "--workspace", "--locked", "--offline"], "layer": "L3-tests", "timeoutSeconds": 3000 },
+        { "id": "python", "run": ["tools/test-python.sh"], "layer": "L3-tests", "timeoutSeconds": 600 }
+      ]
+    }
+  },
+  "gate": { "set": "fast", "maxRetries": 3, "onTimeout": "pass" },
+  "env": { "pass": ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"] },
+  "network": false
+}
