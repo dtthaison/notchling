@@ -33,10 +33,13 @@ pub(crate) mod setup;
 #[path = "checks_offers.rs"]
 pub(crate) mod offers;
 
+#[path = "checks_gate_asks.rs"]
+pub(crate) mod gate_asks;
+
 pub fn cites(op: &str, args: &Value) -> bool {
     match op {
         ops::CHECKS_SETUP_APPLY => true,
-        ops::CHECKS_CONFIG_APPROVE | ops::CHECKS_GATE_SET => {
+        ops::CHECKS_CONFIG_APPROVE | ops::CHECKS_GATE_SET | ops::CHECKS_GATE_PAUSE => {
             args.get("consentId").is_some_and(|id| !id.is_null())
         }
         _ => false,
@@ -290,7 +293,8 @@ impl ChecksAsks {
     pub(crate) fn still_fits(&self, row: &Consent) -> Result<(), String> {
         match row.change["action"].as_str() {
             Some("setup") => return self.setup_fits(row),
-            Some("gate_off") => return Ok(()),
+            Some("gate_off") | Some("gate_pause") => return Ok(()),
+            Some("gate_set") => return self.gate_set_fits(row),
             _ => {}
         }
         if row.change["action"].as_str() != Some("approve") {
@@ -369,6 +373,18 @@ impl ChecksAsks {
                         "project": row.change["project"],
                         "done": true,
                     }),
+                    Some("gate_set") => json!({
+                        "action": "gate_set",
+                        "project": row.change["project"],
+                        "changes": row.change["changes"],
+                        "done": true,
+                    }),
+                    Some("gate_pause") => json!({
+                        "action": "gate_pause",
+                        "project": row.change["project"],
+                        "session": row.change["session"],
+                        "done": true,
+                    }),
                     _ => json!({
                         "action": "approve",
                         "set": row.change["set"],
@@ -404,7 +420,9 @@ impl OpGroup for ChecksAsks {
         match op {
             ops::CHECKS_APPROVAL_REQUEST
             | ops::CHECKS_SETUP_REQUEST
-            | ops::CHECKS_GATE_REQUEST_OFF => Some(OpSpec::AGENT_ACTS),
+            | ops::CHECKS_GATE_REQUEST_OFF
+            | ops::CHECKS_GATE_REQUEST_SET
+            | ops::CHECKS_GATE_REQUEST_PAUSE => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_SETUP_APPLY => Some(OpSpec::APP),
             ops::CHECKS_OFFERS_LIST => Some(OpSpec::AGENT_READ),
             _ => None,
@@ -416,6 +434,8 @@ impl OpGroup for ChecksAsks {
             ops::CHECKS_APPROVAL_REQUEST => self.request(caller, args),
             ops::CHECKS_SETUP_REQUEST => self.setup_request(caller, args),
             ops::CHECKS_GATE_REQUEST_OFF => self.off_request(caller, args),
+            ops::CHECKS_GATE_REQUEST_SET => self.set_request(caller, args),
+            ops::CHECKS_GATE_REQUEST_PAUSE => self.pause_request(caller, args),
             ops::CHECKS_OFFERS_LIST => self.offers_list(args),
             ops::CHECKS_SETUP_APPLY => {
                 self.apply(caller, op, args, &|given| self.setup_apply(caller, given))

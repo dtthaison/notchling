@@ -162,6 +162,26 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .parse_only("it asks the user to turn the gate off"),
         ex(
             GENERAL,
+            "checks gate set [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        )
+        .sub("[<path>]", "")
+        .sub("[--retries <1-5>]", "--retries 4")
+        .sub("[--on-timeout pass|block]", "--on-timeout block")
+        .sub("[--feedback codex|antigravity=on|off]", "--feedback codex=on")
+        .sub("[--warm on|off]", "--warm on")
+        .sub("<text>", "strict")
+        .parse_only("it changes the gate or asks the user to"),
+        ex(
+            GENERAL,
+            "checks gate request-pause|request-resume [<path>] [--session <id>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        )
+        .sub("request-pause|request-resume", "request-pause")
+        .sub("[<path>]", "")
+        .sub("[--session <id>]", "--session s1")
+        .sub("[--reason <text>]", "--reason flaky")
+        .parse_only("it asks the user to pause the gate"),
+        ex(
+            GENERAL,
             "file edit-request <path> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
         )
         .sub("<path>", "/tmp/notchling-fixture/notes.txt")

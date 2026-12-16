@@ -507,6 +507,65 @@ fn turning_the_gate_off_needs_the_card() {
     assert_eq!(reason(&again), "already_off");
 }
 
+impl Rig {
+    fn gate_on_at_two(&self) {
+        let id = self.setup_card();
+        self.cite(&id, ops::CHECKS_SETUP_APPLY).expect("set up");
+        assert_eq!(self.gate().retries(), 2);
+    }
+
+    fn gate(&self) -> notchling_engine::checks::gate::ProjectGate {
+        self.checks.gate_settings_of(&self.path()).unwrap()
+    }
+
+    fn open_cards(&self, mark: &str) -> usize {
+        self.consent
+            .store()
+            .open_rows()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| r.kind == CHECKS_APPROVE && r.target.contains(mark) && r.state.open())
+            .count()
+    }
+
+    fn set_gate(&self, mut args: Value) -> Result<Value, ApiError> {
+        args["path"] = json!(self.path());
+        args["reason"] = json!("tune the gate");
+        self.asks
+            .call(&agent_caller(), ops::CHECKS_GATE_REQUEST_SET, &args)
+    }
+
+    fn pause_gate(&self, mut args: Value) -> Result<Value, ApiError> {
+        args["reason"] = json!("flaky test");
+        self.asks
+            .call(&agent_caller(), ops::CHECKS_GATE_REQUEST_PAUSE, &args)
+    }
+
+    fn me(&self) -> notchling_local_api::Bound {
+        self.as_root(&self.path())
+    }
+
+    fn as_root(&self, root: &str) -> notchling_local_api::Bound {
+        notchling_local_api::bind_identity(Some(notchling_local_api::AgentIdentity {
+            root: Some("/usr/bin/claude:1734000000".to_string()),
+            folder: Some(root.to_string()),
+            ..crate::consent_testkit::verified("s-test")
+        }))
+    }
+
+    fn chain_of(&self, session: &str) -> Option<Value> {
+        let status = self
+            .checks
+            .call(
+                &agent_caller(),
+                ops::CHECKS_GATE_STATUS,
+                &json!({"session": session}),
+            )
+            .expect("status");
+        status.get("chain").cloned()
+    }
+}
+
 fn wire_install_off(r: &Rig) {
     use crate::install_ops::{InstallOps, InstallSetup};
     use crate::switches::{SwitchFlag, INSTALL, INSTALL_OFF};
@@ -628,3 +687,6 @@ fn setup_apply_without_a_consent_id_is_refused_and_changes_nothing() {
     assert_eq!(r.consent.get_row(&id).unwrap().state.as_str(), "waiting");
     assert_eq!(r.consent.get_row(&card).unwrap().state.as_str(), "waiting");
 }
+
+#[path = "checks_gate_asks_tests.rs"]
+mod checks_gate_asks_tests;
