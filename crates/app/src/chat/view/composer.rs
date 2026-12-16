@@ -19,8 +19,8 @@ use super::render_map::WindowRegion;
 use super::ChatView;
 use crate::chat::claude_picker::Kind;
 use crate::chat::composer::{
-    action, add_allowed, add_menu_for, is_add_files, is_suggestion_key, with_slash, Action, Add,
-    AddItem,
+    action, add_allowed, add_menu_for, is_add_files, is_suggestion_key, suggestion_line,
+    with_slash, Action, Add, AddItem,
 };
 use crate::chat::pickers;
 use crate::chat::prompts::error_text;
@@ -46,7 +46,7 @@ fn inset(base: f32, edge: f32) -> f32 {
 
 fn placeholder(view: &ChatView, enabled: bool) -> String {
     if let Some(text) = view.shown_suggestion(enabled) {
-        return text.to_owned();
+        return suggestion_line(text);
     }
     match view.selected_session() {
         Some(s) if is_draft(&s.agent.id) => t::chat::first_message_placeholder(),
@@ -56,33 +56,6 @@ fn placeholder(view: &ChatView, enabled: bool) -> String {
         None => t::chat::reply_placeholder(),
     }
     .to_owned()
-}
-
-impl ChatView {
-    pub(super) fn shown_suggestion(&self, enabled: bool) -> Option<&str> {
-        let session = self.selected_session()?;
-        let text = session.agent.suggested_reply.as_deref()?;
-        let id = self.selected.as_deref()?;
-        let shown = enabled
-            && !is_draft(id)
-            && !self.editing_here()
-            && !self.selected_working()
-            && self.tools.draft(id).is_empty()
-            && super::tool::adapter(session).hand_off(self).is_none();
-        crate::chat::composer::suggestion(text, shown)
-    }
-
-    fn take_suggestion(&mut self, cx: &mut Context<Self>) -> bool {
-        let enabled = self.composer_control(cx).enabled;
-        let Some(text) = self.shown_suggestion(enabled).map(str::to_owned) else {
-            return false;
-        };
-        let Some(id) = self.selected.clone() else {
-            return false;
-        };
-        self.put_draft(&id, text, cx);
-        true
-    }
 }
 
 fn permission(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {
@@ -791,10 +764,12 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
         Ink::Hairline.color(a)
     };
     let hint = placeholder(view, control.enabled);
+    let fit = view.shown_suggestion(control.enabled).is_some();
     let typed = view.composer.preview.typed;
     view.tools.editor.update(cx, |editor, cx| {
         editor.set_enabled(control.enabled, cx);
         editor.set_placeholder(&hint, cx);
+        editor.set_placeholder_fit(fit, cx);
         if typed && editor.text() != SAMPLE {
             editor.set_text(SAMPLE, cx);
         }
@@ -950,6 +925,10 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
 #[cfg(test)]
 #[path = "composer_room_tests.rs"]
 mod room_tests;
+
+#[cfg(test)]
+#[path = "composer_suggestion_tests.rs"]
+mod suggestion_tests;
 
 #[cfg(test)]
 mod tests {

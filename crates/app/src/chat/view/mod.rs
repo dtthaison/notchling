@@ -13,6 +13,7 @@ mod chrome;
 mod cluster;
 mod completed;
 mod composer;
+mod composer_suggestion;
 mod continue_on;
 mod conversation;
 mod conversation_list;
