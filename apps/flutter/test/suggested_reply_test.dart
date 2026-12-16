@@ -15,14 +15,14 @@ void main() {
   });
 
   group('Composer suggestion', () {
-    Future<TextEditingController> pump(WidgetTester tester, {String? suggestion, String text = ''}) async {
+    Future<TextEditingController> pump(WidgetTester tester, {String? suggestion, String text = '', VoidCallback? onSend}) async {
       final TextEditingController controller = TextEditingController(text: text);
       addTearDown(controller.dispose);
       await tester.pumpWidget(host(Composer(
         controller: controller,
         send: const SendIdle(),
         viewOnly: false,
-        onSend: () {},
+        onSend: onSend ?? () {},
         onRetry: () {},
         onDismissError: () {},
         suggestion: suggestion,
@@ -31,12 +31,24 @@ void main() {
     }
 
     testWidgets('shows the suggestion as the hint and Use puts it in the box without sending', (WidgetTester tester) async {
-      final TextEditingController controller = await pump(tester, suggestion: 'send me the steps');
+      int sent = 0;
+      final TextEditingController controller = await pump(tester, suggestion: 'send me the steps', onSend: () => sent++);
       expect(find.text('send me the steps'), findsOneWidget);
       expect(find.text('Message this session'), findsNothing);
       await tester.tap(find.text('Use'));
       await tester.pump();
       expect(controller.text, 'send me the steps');
+      expect(sent, 0);
+    });
+
+    testWidgets('a suggestion, even a long one, never makes the box taller', (WidgetTester tester) async {
+      await pump(tester);
+      final Size plain = tester.getSize(find.byType(TextField));
+      await pump(tester, suggestion: 'send me the steps');
+      expect(tester.getSize(find.byType(TextField)), plain);
+      await pump(tester, suggestion: 'send me the steps to create the app and then run every check ' * 6);
+      expect(tester.getSize(find.byType(TextField)), plain);
+      expect(find.text('Use'), findsOneWidget);
     });
 
     testWidgets('typing hides it and no suggestion keeps the usual hint', (WidgetTester tester) async {
