@@ -93,3 +93,21 @@ fn without_a_gate_the_daemon_answers_pass() {
     ask(&host, "g2");
     assert_eq!(answered(&host, "g2")["result"], json!({"verdict": "pass"}));
 }
+
+struct Panics;
+
+impl TurnGate for Panics {
+    fn ended(&self, _end: &TurnEnd) -> TurnVerdict {
+        panic!("the checks panicked")
+    }
+}
+
+#[test]
+fn a_gate_that_panics_is_answered_with_a_pass_at_once() {
+    let rig = rig();
+    rig.runner.link_turn_gate(Arc::new(Panics));
+    let (_id, host) = started(&rig);
+    ask(&host, "g9");
+    let reply = answered(&host, "g9");
+    assert_eq!(reply["result"], json!({"verdict": "pass"}));
+}

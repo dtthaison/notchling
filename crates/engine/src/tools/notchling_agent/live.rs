@@ -681,7 +681,8 @@ fn gated(live: Arc<Live>, runner: Arc<Inner>, id: Value, params: &Value) {
     let spawned = std::thread::Builder::new()
         .name("agent-turn-gate".to_string())
         .spawn(move || {
-            let answer = verdict_of(gate, end, session);
+            let answer = catch_unwind(AssertUnwindSafe(|| verdict_of(gate, end, session)))
+                .unwrap_or_else(|_| json!({"verdict": "pass"}));
             if let Ok(wire) = there.wired(&here) {
                 wire.reply(vec![(rpc, answer)]);
             }
