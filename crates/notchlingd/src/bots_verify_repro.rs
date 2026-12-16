@@ -338,6 +338,9 @@ impl Reproducer for MacReproducer {
 #[path = "bots_verify_repro_real.rs"]
 pub mod real;
 
+#[path = "bots_verify_repro_agent.rs"]
+pub mod agent;
+
 #[path = "bots_verify_repro_caps.rs"]
 pub mod caps;
 

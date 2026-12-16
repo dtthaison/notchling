@@ -255,8 +255,13 @@ fn build_verifier(
             Arc::new(ProcessRunner),
             work.join("trees"),
         )),
-        Arc::new(crate::bots_verify_repro::real::DelegateWriter::new(
-            folders.clone(),
+        Arc::new(crate::bots_verify_repro::agent::AgentWriter::new(
+            layout.data_dir.clone(),
+            Arc::new(crate::bots_verify_repro::agent::InProcess::new(
+                layout.data_dir.clone(),
+                layout.socket.clone(),
+                Arc::new(notchling_engine::providers::http_stream::TlsStream),
+            )),
         )),
         Arc::new(crate::bots_verify_repro::real::GitRun::new(
             Arc::new(ProcessRunner),

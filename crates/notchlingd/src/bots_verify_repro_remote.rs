@@ -10,14 +10,12 @@ use notchling_engine::bots::proof::{
 };
 use notchling_engine::bots::BotStore;
 use notchling_engine::bridge::net::crypto::sha256_hex;
-use notchling_engine::machines::runner::{Call, Runner};
+use notchling_engine::machines::runner::Runner;
 use notchling_engine::organizations::PERSONAL_ID;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
-const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 const AUTHOR: &str = "Notchling Verifier";
 const AUTHOR_ADDRESS: &str = "verifier@notchling.invalid";
 
@@ -31,6 +29,7 @@ pub struct ClusterRemote {
     machines: Machines,
     runner: Arc<dyn Runner>,
     logs: Logs,
+    gate: super::real::GitGate,
 }
 
 pub const OUTSIDE: (&str, &str) = (
@@ -81,21 +80,6 @@ pub const REMOTE_OFF: (&str, &str) = (
     "remote_reproduction_off",
     "Reproduction runs only on this Mac for now.",
 );
-
-fn git(dir: &Path, args: &[&str]) -> Call {
-    let mut argv = vec![
-        "/usr/bin/git".to_string(),
-        "-C".to_string(),
-        dir.to_string_lossy().into_owned(),
-    ];
-    argv.extend(args.iter().map(|a| a.to_string()));
-    let mut call = Call::new(argv, GIT_TIMEOUT);
-    call.env = vec![
-        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
-        ("GIT_OPTIONAL_LOCKS".into(), "0".into()),
-    ];
-    call
-}
 
 pub fn package_of(dir: &Path, file: &str) -> Option<String> {
     let mut at = dir.join(file);
@@ -202,6 +186,7 @@ impl ClusterRemote {
             machines,
             runner,
             logs: no_logs(),
+            gate: super::real::GitGate::default(),
         }
     }
 
@@ -219,7 +204,11 @@ impl ClusterRemote {
     }
 
     fn line(&self, dir: &Path, args: &[&str]) -> Option<String> {
-        let ran = self.runner.run(&git(dir, args));
+        if !self.gate.allows(self.runner.as_ref()) {
+            return None;
+        }
+        let argv = super::real::guarded(self.runner.as_ref(), dir, args)?;
+        let ran = self.runner.run(&super::real::call(argv));
         (ran.code == 0).then(|| ran.out.trim().to_string())
     }
 

@@ -315,7 +315,7 @@ impl Session<'_> {
         cancel: &Arc<AtomicBool>,
         on: &mut dyn FnMut(Event),
     ) {
-        if self.history.warned || cancel.load(Ordering::SeqCst) {
+        if self.history.warned || self.input.isolated || cancel.load(Ordering::SeqCst) {
             return;
         }
         if self.history.ollama.is_none() && used > self.config.window.min(OLLAMA_DEFAULT) {

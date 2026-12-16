@@ -14,7 +14,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::sync::Once;
+use std::sync::{Mutex, Once};
 use std::time::Duration;
 
 pub const ROLE: &str = "code";
@@ -22,29 +22,139 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const PROMPT_FILE: &str = "repro-prompt.txt";
 
-fn git(dir: &Path, args: &[&str]) -> Vec<String> {
-    let mut argv = vec![
-        "/usr/bin/git".to_string(),
-        "-C".to_string(),
-        dir.to_string_lossy().into_owned(),
-    ];
+const SAFE_GIT: [&str; 14] = [
+    "/usr/bin/env",
+    "-i",
+    "PATH=/usr/bin:/bin",
+    "HOME=/var/empty",
+    "GIT_CONFIG_NOSYSTEM=1",
+    "GIT_CONFIG_GLOBAL=/dev/null",
+    "GIT_TERMINAL_PROMPT=0",
+    "GIT_OPTIONAL_LOCKS=0",
+    "/usr/bin/git",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+];
+
+const ENV_PART: usize = 8;
+
+fn safe_git_with(overrides: &[(String, String)]) -> Vec<String> {
+    let mut argv: Vec<String> = SAFE_GIT[..ENV_PART].iter().map(|a| a.to_string()).collect();
+    if !overrides.is_empty() {
+        argv.push(format!("GIT_CONFIG_COUNT={}", overrides.len()));
+        for (index, (key, value)) in overrides.iter().enumerate() {
+            argv.push(format!("GIT_CONFIG_KEY_{index}={key}"));
+            argv.push(format!("GIT_CONFIG_VALUE_{index}={value}"));
+        }
+    }
+    argv.extend(SAFE_GIT[ENV_PART..].iter().map(|a| a.to_string()));
+    argv.push("core.attributesFile=/dev/null".into());
+    argv
+}
+
+fn safe_git() -> Vec<String> {
+    safe_git_with(&[])
+}
+
+pub(super) fn git(dir: &Path, args: &[&str]) -> Vec<String> {
+    let mut argv = safe_git();
+    argv.push("-C".into());
+    argv.push(dir.to_string_lossy().into_owned());
     argv.extend(args.iter().map(|a| a.to_string()));
     argv
 }
 
-fn call(argv: Vec<String>) -> Call {
-    let mut call = Call::new(argv, GIT_TIMEOUT);
-    call.env = vec![
-        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
-        ("GIT_OPTIONAL_LOCKS".into(), "0".into()),
-    ];
-    call
+pub fn filter_names(listing: &str) -> Option<Vec<String>> {
+    let mut names = Vec::new();
+    for key in listing.split('\0').filter(|key| !key.is_empty()) {
+        let Some(rest) = key
+            .get(..7)
+            .filter(|p| p.eq_ignore_ascii_case("filter."))
+            .map(|p| &key[p.len()..])
+        else {
+            continue;
+        };
+        let Some((name, _)) = rest.rsplit_once('.') else {
+            continue;
+        };
+        if name.contains('\n') {
+            return None;
+        }
+        if !name.is_empty() {
+            names.push(name.to_string());
+        }
+    }
+    names.sort();
+    names.dedup();
+    Some(names)
+}
+
+pub(super) fn guarded(runner: &dyn Runner, dir: &Path, args: &[&str]) -> Option<Vec<String>> {
+    let listed = runner.run(&call(git(
+        dir,
+        &["config", "--name-only", "-z", "--get-regexp", "^filter\\."],
+    )));
+    if listed.code != 0 && listed.code != 1 {
+        return None;
+    }
+    let mut overrides = Vec::new();
+    for name in filter_names(&listed.out)? {
+        for (variable, value) in [
+            ("clean", ""),
+            ("smudge", ""),
+            ("process", ""),
+            ("required", "false"),
+        ] {
+            overrides.push((format!("filter.{name}.{variable}"), value.to_string()));
+        }
+    }
+    let mut argv = safe_git_with(&overrides);
+    argv.push("-C".into());
+    argv.push(dir.to_string_lossy().into_owned());
+    argv.extend(args.iter().map(|a| a.to_string()));
+    Some(argv)
+}
+
+const GIT_FLOOR: (u32, u32) = (2, 31);
+
+pub fn git_version(out: &str) -> Option<(u32, u32)> {
+    let rest = out.trim().strip_prefix("git version ")?;
+    let mut parts = rest.split(|c: char| !c.is_ascii_digit());
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
+}
+
+pub(super) fn recent_git(runner: &dyn Runner) -> bool {
+    let ran = runner.run(&call(vec!["/usr/bin/git".into(), "--version".into()]));
+    ran.code == 0 && git_version(&ran.out).is_some_and(|version| version >= GIT_FLOOR)
+}
+
+#[derive(Default)]
+pub(super) struct GitGate(Mutex<bool>);
+
+impl GitGate {
+    pub(super) fn allows(&self, runner: &dyn Runner) -> bool {
+        let mut known = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !*known {
+            *known = recent_git(runner);
+        }
+        *known
+    }
+}
+
+pub(super) fn call(argv: Vec<String>) -> Call {
+    Call::new(argv, GIT_TIMEOUT)
 }
 
 pub struct GitTrees {
     runner: Arc<dyn Runner>,
     work_root: PathBuf,
     swept: Once,
+    gate: GitGate,
 }
 
 pub fn fence_for(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
@@ -62,6 +172,7 @@ impl GitTrees {
             runner,
             work_root,
             swept: Once::new(),
+            gate: GitGate::default(),
         }
     }
 
@@ -109,13 +220,9 @@ impl GitTrees {
         }
         for repo in repos {
             let dir = repo.to_string_lossy().into_owned();
-            self.runner.run(&call(vec![
-                "git".into(),
-                "--git-dir".into(),
-                dir,
-                "worktree".into(),
-                "prune".into(),
-            ]));
+            let mut argv = safe_git();
+            argv.extend(["--git-dir".into(), dir, "worktree".into(), "prune".into()]);
+            self.runner.run(&call(argv));
         }
     }
 
@@ -186,16 +293,21 @@ impl ReproTrees for GitTrees {
 
     fn make(&self, request: &ReproRequest) -> Result<PathBuf, ReproError> {
         let root = Path::new(&request.root);
+        if !self.gate.allows(self.runner.as_ref()) {
+            return Err(ReproError::Unavailable);
+        }
         self.swept.call_once(|| self.sweep());
         self.runner.run(&call(git(root, &["worktree", "prune"])));
         let base = self.base(root).ok_or(ReproError::Unavailable)?;
         let dir = self.claim(request).map_err(|_| ReproError::Unavailable)?;
         let path = dir.to_string_lossy().into_owned();
-        let made = self.runner.run(&call(git(
+        let made = guarded(
+            self.runner.as_ref(),
             root,
             &["worktree", "add", "--detach", &path, &base],
-        )));
-        if made.code != 0 {
+        )
+        .map(|argv| self.runner.run(&call(argv)));
+        if made.is_none_or(|made| made.code != 0) {
             self.remove(request, &dir);
             return Err(ReproError::Unavailable);
         }
@@ -309,13 +421,101 @@ impl GitRun {
     }
 }
 
+pub fn vendored_config(output: &str) -> Option<String> {
+    let at = output.find("[source.")?;
+    let text = &output[at..];
+    let clean = text.lines().all(|line| {
+        let line = line.trim();
+        line.is_empty()
+            || line.starts_with("[source")
+            || line.starts_with("replace-with")
+            || line.starts_with("directory")
+            || line.starts_with("git =")
+            || line.starts_with("branch =")
+            || line.starts_with("tag =")
+            || line.starts_with("rev =")
+    });
+    (clean && text.contains("[source.vendored-sources]")).then(|| text.to_string())
+}
+
+impl GitRun {
+    fn vendor(
+        &self,
+        plan: &RunPlan,
+        limit: Duration,
+        env: &dyn Fn(&str) -> Option<String>,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<String> {
+        let cargo = plan.temp.join(".cargo");
+        std::fs::create_dir_all(&cargo).ok()?;
+        let user = env("HOME")?;
+        for cache in ["registry", "git"] {
+            let source = Path::new(&user).join(".cargo").join(cache);
+            if source.is_dir() {
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(source, cargo.join(cache)).ok()?;
+            }
+        }
+        let copy = plan.temp.join("vendor");
+        let argv = [
+            "cargo",
+            "vendor",
+            "--offline",
+            "--locked",
+            "--quiet",
+            &copy.to_string_lossy(),
+        ];
+        let set = ResolvedSet {
+            name: notchling_engine::checks::runner::REPRO_FETCH.into(),
+            budget_seconds: limit.as_secs(),
+            steps: vec![Step {
+                id: "vendor".into(),
+                run: argv.iter().map(|a| a.to_string()).collect(),
+                layer: None,
+                timeout_seconds: Some(limit.as_secs()),
+                machines: None,
+            }],
+            env_pass: vec![],
+            network: false,
+            writes: vec![],
+            scripts: BTreeMap::new(),
+        };
+        let step = run_step_until(&set, 0, plan, &[], limit, env, stop);
+        for cache in ["registry", "git"] {
+            let _ = std::fs::remove_file(cargo.join(cache));
+        }
+        if step.verdict != Verdict::Pass || step.exit != Some(0) {
+            return None;
+        }
+        vendored_config(&step.output)
+    }
+}
+
 impl ReproRun for GitRun {
     fn changed(&self, dir: &Path) -> Vec<(String, usize)> {
-        self.runner
-            .run(&call(git(dir, &["add", "--intent-to-add", "--all"])));
-        let diff = self
-            .runner
-            .run(&call(git(dir, &["diff", "--numstat", "HEAD"])));
+        let unknown = || vec![("?".to_string(), usize::MAX / 4)];
+        let Some(add) = guarded(
+            self.runner.as_ref(),
+            dir,
+            &["add", "--intent-to-add", "--all"],
+        ) else {
+            return unknown();
+        };
+        self.runner.run(&call(add));
+        let Some(argv) = guarded(
+            self.runner.as_ref(),
+            dir,
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--numstat",
+                "HEAD",
+            ],
+        ) else {
+            return unknown();
+        };
+        let diff = self.runner.run(&call(argv));
         if diff.code != 0 {
             return vec![("?".to_string(), usize::MAX / 4)];
         }
@@ -334,19 +534,18 @@ impl ReproRun for GitRun {
         };
         let temp = scratch.path().to_path_buf();
         let home = temp.clone();
-        #[cfg(unix)]
-        if let Some(user) = std::env::var_os("HOME") {
-            let cargo = temp.join(".cargo");
-            if std::fs::create_dir_all(&cargo).is_err() {
-                return TestRun::Broken;
-            }
-            for cache in ["registry", "git"] {
-                let source = Path::new(&user).join(".cargo").join(cache);
-                if source.is_dir() && std::os::unix::fs::symlink(source, cargo.join(cache)).is_err()
-                {
-                    return TestRun::Broken;
-                }
-            }
+        let plan = self.plan(dir, temp.clone(), home);
+        let started = std::time::Instant::now();
+        let stop = || cancel.is_cancelled();
+        let env = |name: &str| std::env::var(name).ok();
+        let Some(vendored) = self.vendor(&plan, deadline / 2, &env, &stop) else {
+            return TestRun::Broken;
+        };
+        if std::fs::create_dir_all(temp.join(".cargo"))
+            .and_then(|()| std::fs::write(temp.join(".cargo").join("config.toml"), vendored))
+            .is_err()
+        {
+            return TestRun::Broken;
         }
         let set = ResolvedSet {
             name: "repro".into(),
@@ -363,15 +562,14 @@ impl ReproRun for GitRun {
             writes: vec![],
             scripts: BTreeMap::new(),
         };
-        let plan = self.plan(dir, temp, home);
         let step = run_step_until(
             &set,
             0,
             &plan,
             &[],
-            deadline,
-            &|name| std::env::var(name).ok(),
-            &|| cancel.is_cancelled(),
+            deadline.saturating_sub(started.elapsed()),
+            &env,
+            &stop,
         );
         classify(test, step.verdict, step.exit, &step.output)
     }
@@ -426,6 +624,29 @@ fn name_of(dir: &Path) -> Option<String> {
     manifest_of(dir).and_then(|text| super::remote::package_name(&text))
 }
 
+fn plain_dir_in(root: &Path, at: &Path) -> bool {
+    let Ok(rest) = at.strip_prefix(root) else {
+        return false;
+    };
+    let mut walked = root.to_path_buf();
+    for part in rest.components() {
+        if !matches!(part, std::path::Component::Normal(_)) {
+            return false;
+        }
+        walked.push(part);
+        if !walked
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+        {
+            return false;
+        }
+    }
+    match (root.canonicalize(), at.canonicalize()) {
+        (Ok(root), Ok(at)) => at.starts_with(root),
+        _ => false,
+    }
+}
+
 pub fn member_dirs(dir: &Path) -> Vec<PathBuf> {
     let Some(manifest) = manifest_of(dir) else {
         return Vec::new();
@@ -455,7 +676,7 @@ pub fn member_dirs(dir: &Path) -> Vec<PathBuf> {
             None => found.push(dir.join(entry)),
         }
     }
-    found.retain(|at| at.symlink_metadata().is_ok_and(|m| m.is_dir()) && name_of(at).is_some());
+    found.retain(|at| plain_dir_in(dir, at) && name_of(at).is_some());
     found.sort();
     found
 }
@@ -492,7 +713,7 @@ fn installed_in(dir: &Path, test: &str) -> Option<String> {
         .and_then(|at| name_of(&at))
 }
 
-fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
+pub fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
     let TestFile { source, package } =
         serde_json::from_str(reply).map_err(|_| ReproError::Failed)?;
     if source.len() > 64 * 1024
@@ -504,13 +725,17 @@ fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
         return Err(ReproError::Failed);
     }
     let home = package_dir(dir, package.as_deref()).ok_or(ReproError::Failed)?;
+    if !plain_dir_in(dir, &home) {
+        return Err(ReproError::Failed);
+    }
     let tests = home.join("tests");
     match std::fs::create_dir(&tests) {
         Ok(()) => (),
-        Err(e)
-            if e.kind() == std::io::ErrorKind::AlreadyExists
-                && tests.symlink_metadata().is_ok_and(|m| m.is_dir()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(_) => return Err(ReproError::Failed),
+    }
+    if !plain_dir_in(dir, &tests) {
+        return Err(ReproError::Failed);
     }
     std::fs::File::create_new(tests.join(format!("{test}.rs")))
         .and_then(|mut f| f.write_all(source.as_bytes()))
@@ -599,7 +824,7 @@ impl ReproWriter for DelegateWriter {
     }
 }
 
-const ENFORCING: &[&str] = &[];
+const ENFORCING: &[&str] = &[super::agent::TOOL];
 
 pub fn enforces_tools_off(tool: &str) -> bool {
     ENFORCING.contains(&tool)

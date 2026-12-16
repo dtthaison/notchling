@@ -241,6 +241,7 @@ pub(crate) fn run_prompt(
             mode: a.mode,
             network: a.network,
             disabled: a.no_sandbox,
+            probe: !a.isolated,
         },
     ) {
         Ok(sandbox) => sandbox,
@@ -251,14 +252,14 @@ pub(crate) fn run_prompt(
     };
     if !sandbox::full_allowed(
         a.mode,
-        sandbox.profile.is_some(),
+        sandbox.profile.is_some() || a.isolated,
         a.no_sandbox,
         deps.interactive,
     ) {
         let _ = writeln!(err, "{FULL_REQUIRES_SANDBOX}");
         return BAD_REQUEST;
     }
-    if sandbox.profile.is_none() {
+    if sandbox.profile.is_none() && !a.isolated {
         let _ = writeln!(err, "{NO_SANDBOX}");
     }
     if a.mode == Mode::Full {
@@ -495,7 +496,8 @@ pub(crate) fn run_prompt(
     .with_full_without_sandbox(a.no_sandbox && deps.interactive)
     .with_id(&id)
     .with_input(a.effort, profile, a.images, home, &deps.default_home)
-    .with_skills(&skill_set.active);
+    .with_skills(&skill_set.active)
+    .with_isolated(a.isolated);
     if let Some((_, records)) = &resumed {
         session.resume(records);
     }

@@ -29,7 +29,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <name> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>] [--trust]\n  notchling agent [<folder>] (--endpoint <name> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>] [--trust]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust]\n  notchling agent trust [<folder>] [--json] [--home <folder>]\n  notchling agent probe (--endpoint <name> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent endpoint add|update|remove|list|test ...   (see: notchling agent endpoint)\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent acp [--home <folder>] [--endpoint <name> | --base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]   (the Agent Client Protocol on stdin and stdout, for Notchling)\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <name> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--isolated] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>] [--trust]\n  notchling agent [<folder>] (--endpoint <name> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>] [--trust]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust]\n  notchling agent trust [<folder>] [--json] [--home <folder>]\n  notchling agent probe (--endpoint <name> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent endpoint add|update|remove|list|test ...   (see: notchling agent endpoint)\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent acp [--home <folder>] [--endpoint <name> | --base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]   (the Agent Client Protocol on stdin and stdout, for Notchling)\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -73,6 +73,7 @@ pub struct Args {
     pub continue_last: bool,
     pub no_instructions: bool,
     pub no_shared_skills: bool,
+    pub isolated: bool,
     pub rules: rules::Lists,
     pub mcp: Option<bool>,
     pub mcp_config: Option<PathBuf>,
@@ -124,6 +125,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         continue_last: false,
         no_instructions: false,
         no_shared_skills: false,
+        isolated: false,
         rules: rules::Lists::default(),
         mcp: None,
         mcp_config: None,
@@ -277,6 +279,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--continue" | "-c" => a.continue_last = true,
             "--no-instructions" => a.no_instructions = true,
             "--no-shared-skills" => a.no_shared_skills = true,
+            "--isolated" => a.isolated = true,
             "--home" => a.home = Some(PathBuf::from(value("--home")?)),
             "--price-input" => a.price.0 = Some(price("--price-input", value("--price-input")?)?),
             "--price-output" => {
@@ -306,6 +309,16 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     }
     if a.command == Command::Prompt && a.max_turns == 0 {
         return Err("--max-turns needs at least 1".into());
+    }
+    if a.isolated
+        && (a.command != Command::Prompt
+            || a.prompt.is_none()
+            || a.probe
+            || a.tools != ToolsMode::Off
+            || a.resume.is_some()
+            || a.continue_last)
+    {
+        return Err("--isolated is for one prompt with --tools off and a new session.".into());
     }
     if a.resume.is_some() && a.continue_last {
         return Err("Use --resume or --continue, not both.".into());

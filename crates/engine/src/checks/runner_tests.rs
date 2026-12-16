@@ -467,6 +467,374 @@ fn repro_sandbox_denies_reads_by_default() {
 
 #[cfg(unix)]
 #[test]
+fn only_the_fetch_step_of_a_repro_may_read_the_users_dependency_caches() {
+    let dir = temp("repro-caches");
+    let home = dir.canonicalize().unwrap().join("home");
+    for rel in [
+        ".cargo/bin",
+        ".cargo/registry",
+        ".cargo/git",
+        ".rustup/toolchains",
+    ] {
+        std::fs::create_dir_all(home.join(rel)).unwrap();
+    }
+    let home_text = home.to_string_lossy().into_owned();
+    let env = move |name: &str| (name == "HOME").then(|| home_text.clone());
+    let readable = |name: &str| {
+        let mut s = set(&[], 10, false);
+        s.name = name.into();
+        let cmd = command(&s, &["cargo".into()], &plan(&dir, true), &[], &env);
+        cmd.get_args()
+            .filter_map(|a| a.to_str())
+            .filter(|a| a.starts_with('R') && a.contains('='))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let run = readable("repro");
+    assert!(
+        run.contains(".cargo/bin") && run.contains(".rustup/toolchains"),
+        "{run}"
+    );
+    assert!(
+        !run.contains("registry") && !run.contains(".cargo/git"),
+        "{run}"
+    );
+    let fetch = readable(super::REPRO_FETCH);
+    assert!(
+        fetch.contains(".cargo/registry") && fetch.contains(".cargo/git"),
+        "{fetch}"
+    );
+}
+
+#[test]
+fn the_repro_sandbox_reads_only_named_sysctls() {
+    let dir = temp("sysctl");
+    let mut s = set(&[], 10, false);
+    s.name = "repro".into();
+    let cmd = command(&s, &["cargo".into()], &plan(&dir, true), &[], &path_only);
+    let profile = cmd
+        .get_args()
+        .filter_map(|a| a.to_str())
+        .find(|a| a.contains("(version 1)"))
+        .unwrap();
+    assert!(!profile.contains("(allow sysctl-read)"), "{profile}");
+    assert!(profile.contains("(allow sysctl-read"));
+    assert!(profile.contains("\"hw.ncpu\"") && profile.contains("\"hw.pagesize\""));
+    assert!(profile.contains("(sysctl-name-prefix \"hw.optional.\")"));
+    assert!(!profile.contains("kern.proc") && !profile.contains("kern.procargs"));
+}
+
+#[cfg(unix)]
+fn alive(pid: i32) -> bool {
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repro_test_that_starts_its_own_session_does_not_outlive_the_kill() {
+    let dir = temp("setsid");
+    let pidfile = dir.join("tmp").join("child.pid");
+    let script = format!(
+        "(exec /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{}\"); print F $$; close F; sleep 60') & sleep 30",
+        pidfile.display()
+    );
+    let mut s = set(&[("hold", &["/bin/sh", "-c", &script], Some(2))], 5, false);
+    s.name = "repro".into();
+    let result = run_step_until(
+        &s,
+        0,
+        &plan(&dir, false),
+        &[],
+        Duration::from_secs(2),
+        &path_only,
+        &|| false,
+    );
+    assert_eq!(result.verdict, Verdict::Timeout);
+    let pid: i32 = std::fs::read_to_string(&pidfile)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let mut gone = false;
+    for _ in 0..50 {
+        if !alive(pid) {
+            gone = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if !gone {
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+    }
+    assert!(gone, "the session leader outlived the kill");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repro_step_has_file_size_and_open_file_limits_and_other_steps_do_not() {
+    let dir = temp("limits");
+    let script = "echo size=$(ulimit -f) open=$(ulimit -n)";
+    let mut s = set(
+        &[("limits", &["/bin/sh", "-c", script], Some(30))],
+        30,
+        false,
+    );
+    s.name = "repro".into();
+    let result = run_step_until(
+        &s,
+        0,
+        &plan(&dir, false),
+        &[],
+        Duration::from_secs(30),
+        &path_only,
+        &|| false,
+    );
+    assert!(
+        ["size=4194304 open=1024", "size=8388608 open=1024"].contains(&result.output.trim()),
+        "{}",
+        result.output
+    );
+    s.name = "fast".into();
+    let result = run_step_until(
+        &s,
+        0,
+        &plan(&dir, false),
+        &[],
+        Duration::from_secs(30),
+        &path_only,
+        &|| false,
+    );
+    assert!(
+        !result.output.contains("size=8388608 open=1024"),
+        "{}",
+        result.output
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_recorded_pid_whose_start_time_no_longer_matches_is_not_killed() {
+    use super::super::procs::{ident_of, Ident, Tracker};
+    let mut child = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let (real, _) = ident_of(pid).unwrap();
+    let stale = Ident {
+        start: (real.start.0.saturating_sub(100), real.start.1),
+        uid: real.uid,
+    };
+    let mut tracker = Tracker::default();
+    tracker.record(pid, stale);
+    tracker.kill();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "a stale record killed a live process"
+    );
+    let foreign = Ident {
+        start: real.start,
+        uid: real.uid.wrapping_add(1),
+    };
+    let mut tracker = Tracker::default();
+    tracker.record(pid, foreign);
+    tracker.kill();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "another owner's record killed a process"
+    );
+    let mut tracker = Tracker::default();
+    tracker.record(pid, real);
+    tracker.kill();
+    let status = child.wait().unwrap();
+    assert!(!status.success());
+}
+
+#[cfg(target_os = "macos")]
+fn wait_gone(pid: i32) -> bool {
+    for _ in 0..50 {
+        if !alive(pid) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn pid_in(path: &Path) -> i32 {
+    for _ in 0..50 {
+        if let Some(pid) = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| t.trim().parse().ok())
+        {
+            return pid;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("no pid in {}", path.display());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_double_forked_session_leader_in_the_step_folders_is_swept_and_one_elsewhere_is_not() {
+    let dir = temp("orphan");
+    let inside = dir.join("tmp").join("inside.pid");
+    let outside = dir.join("outside.pid");
+    let held = |at: &Path, to: &Path| {
+        format!(
+            "cd {} && (/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{}\"); print F $$; close F; sleep 60' &)",
+            at.display(),
+            to.display()
+        )
+    };
+    let script = format!(
+        "{}; {}; sleep 1; sleep 30",
+        held(&dir.join("tmp"), &inside),
+        held(Path::new("/"), &outside)
+    );
+    let mut s = set(&[("hold", &["/bin/sh", "-c", &script], Some(3))], 5, false);
+    s.name = "repro".into();
+    let result = run_step_until(
+        &s,
+        0,
+        &plan(&dir, false),
+        &[],
+        Duration::from_secs(3),
+        &path_only,
+        &|| false,
+    );
+    assert_eq!(result.verdict, Verdict::Timeout);
+    let inner = pid_in(&inside);
+    let other = pid_in(&outside);
+    let swept = wait_gone(inner);
+    let spared = alive(other);
+    unsafe {
+        libc::kill(inner, libc::SIGKILL);
+        libc::kill(other, libc::SIGKILL);
+    }
+    assert!(
+        swept,
+        "the double-forked process in the step's temp folder survived"
+    );
+    assert!(spared, "a process outside the step folders was killed");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_orphan_is_ours_only_by_owner_parent_and_start_and_by_either_folder_or_sandbox() {
+    use super::super::procs::{is_orphan, marks_ours, Ident};
+    let since = (1_000_000, 0);
+    let ident = |uid, secs| Ident {
+        start: (secs, 0),
+        uid,
+    };
+    assert!(is_orphan(ident(501, 1_000_005), 1, since, 501));
+    assert!(!is_orphan(ident(501, 1_000_005), 2, since, 501));
+    assert!(!is_orphan(ident(502, 1_000_005), 1, since, 501));
+    assert!(!is_orphan(ident(501, 999_000), 1, since, 501));
+    assert!(marks_ours(true, false));
+    assert!(marks_ours(false, true));
+    assert!(marks_ours(true, true));
+    assert!(!marks_ours(false, false));
+}
+
+#[cfg(target_os = "macos")]
+fn quiet(command: &mut std::process::Command) {
+    use std::process::Stdio;
+    let status = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn only_an_orphan_under_our_sandbox_is_swept_wherever_it_runs() {
+    let dir = temp("sandbox-orphan");
+    let home = dir.join("tmp").canonicalize().unwrap();
+    let ours = dir.join("ours.pid");
+    let app = dir.join("app.pid");
+    let free = dir.join("free.pid");
+    let since = super::super::procs::now();
+    let script = |to: &Path| format!("cd /usr/bin; (/bin/sleep 60 & echo $! > {})", to.display());
+    let under = |profile: &str, to: &Path| {
+        quiet(std::process::Command::new(SANDBOX_EXEC).args([
+            "-p",
+            profile,
+            "/bin/sh",
+            "-c",
+            &script(to),
+        ]));
+    };
+    under("(version 1)(allow default)(deny network*)", &ours);
+    under(
+        &format!(
+            "(version 1)(allow default)(deny network*)(deny file-read-data (subpath \"{}\"))",
+            home.display()
+        ),
+        &app,
+    );
+    quiet(std::process::Command::new("/bin/sh").args(["-c", &script(&free)]));
+    let (ours, app, free) = (pid_in(&ours), pid_in(&app), pid_in(&free));
+    super::super::procs::sweep_orphans(since, &[Path::new("/nl-nowhere")], &home);
+    let swept = wait_gone(ours);
+    std::thread::sleep(Duration::from_millis(300));
+    let (app_kept, free_kept) = (alive(app), alive(free));
+    unsafe {
+        for pid in [ours, app, free] {
+            libc::kill(pid, libc::SIGKILL);
+        }
+    }
+    assert!(
+        swept,
+        "the orphan under our sandbox outside the step folders survived"
+    );
+    assert!(
+        app_kept,
+        "a sandboxed app that cannot read the step's temp folder was killed"
+    );
+    assert!(
+        free_kept,
+        "an unsandboxed process outside the step folders was killed"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_children_of_a_swept_orphan_are_swept_too_wherever_they_run() {
+    let dir = temp("orphan-children");
+    let home = dir.join("tmp");
+    let pidfile = dir.join("child.pid");
+    let since = super::super::procs::now();
+    let perl = format!(
+        "POSIX::setsid(); if (!fork) {{ chdir('/usr/bin'); open(F, '>{}'); print F $$; close F; exec('/bin/sleep', '60'); }} sleep 60",
+        pidfile.display()
+    );
+    let script = format!(
+        "cd {} && (/usr/bin/perl -MPOSIX -e \"{perl}\" &)",
+        home.display()
+    );
+    quiet(std::process::Command::new("/bin/sh").args(["-c", &script]));
+    let child = pid_in(&pidfile);
+    super::super::procs::sweep_orphans(since, &[home.as_path()], &home);
+    let swept = wait_gone(child);
+    unsafe {
+        libc::kill(child, libc::SIGKILL);
+    }
+    assert!(swept, "the child of a swept orphan survived");
+}
+
+#[cfg(unix)]
+#[test]
 fn step_output_cannot_be_replaced_by_the_child() {
     let dir = temp("output-fd");
     let s = set(

@@ -103,6 +103,7 @@ fn file_tools_deny_the_resolved_custom_agent_home_with_bash_sandbox_disabled() {
                 mode,
                 network: false,
                 disabled: true,
+                probe: true,
             },
         )
         .unwrap();
@@ -284,6 +285,7 @@ fn read_opens_the_session_spill_under_a_denied_agent_home_but_nothing_else_there
             mode: Mode::Ask,
             network: false,
             disabled: true,
+            probe: true,
         },
     )
     .unwrap();
@@ -328,5 +330,32 @@ fn plan_gets_the_read_only_shell_profile_and_other_modes_the_open_one() {
         let mut ctx = ToolContext::new(PathBuf::from("/x"), Arc::new(AtomicBool::new(false)));
         ctx.set_sandbox(&sandbox, mode, PathBuf::from("/x/spill"));
         assert_eq!(ctx.shell_profile.as_deref(), Some(expected), "{mode:?}");
+    }
+}
+
+#[test]
+fn a_run_that_asks_for_no_probe_gets_no_shell_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().canonicalize().unwrap();
+    let make = |probe: bool| {
+        Sandbox::new(
+            &repo,
+            &repo.join(".agent"),
+            &MapEnv::default(),
+            None,
+            Settings {
+                added: &[],
+                mode: Mode::Plan,
+                network: false,
+                disabled: false,
+                probe,
+            },
+        )
+        .unwrap()
+    };
+    let quiet = make(false);
+    assert!(quiet.profile.is_none() && quiet.read_only_profile.is_none());
+    if crate::sandbox::available() {
+        assert!(make(true).profile.is_some());
     }
 }

@@ -119,20 +119,13 @@ fn runner_lines(detail: &str, test: &str) -> String {
     let Ok(data) = serde_json::from_str::<serde_json::Value>(detail) else {
         return String::new();
     };
-    let mut lines = String::new();
-    let file = format!("tests/{test}.rs:");
-    let kept = data["failure"]
+    let failed = data["failure"]
         .as_str()
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.contains(&file) || line.starts_with("assertion "))
-        .filter_map(|line| slot(line, 160))
-        .take(5);
-    for safe in kept {
-        lines.push_str(&format!("\n- `{safe}`"));
+        .is_some_and(|text| !text.trim().is_empty());
+    if !failed || !test.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return String::new();
     }
-    lines
+    format!("\n- `tests/{test}.rs`")
 }
 
 pub fn draft(row: &VerdictRow, login: &str, edit: Option<&str>) -> Option<Draft> {

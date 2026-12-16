@@ -1,4 +1,5 @@
 use super::*;
+use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::runner::{CommandResult, ScriptedRunner};
 
 fn request() -> ReproRequest {
@@ -94,6 +95,10 @@ fn two_projects_whose_names_clean_to_the_same_text_get_their_own_trees() {
 
 fn known_head() -> Arc<ScriptedRunner> {
     let runner = Arc::new(ScriptedRunner::new());
+    runner.on(
+        |argv| argv.iter().any(|a| a == "--version"),
+        CommandResult::ok("git version 2.39.5 (Apple Git-154)\n"),
+    );
     runner.on(
         |argv| argv.iter().any(|a| a == "symbolic-ref"),
         CommandResult::ok("origin/main\n"),
@@ -200,6 +205,10 @@ fn only_cargo_projects_have_a_test_command_and_it_never_fetches() {
 #[test]
 fn the_tree_starts_from_the_remote_default_branch_after_a_prune_and_a_sweep() {
     let runner = Arc::new(ScriptedRunner::new());
+    runner.on(
+        |argv| argv.iter().any(|a| a == "--version"),
+        CommandResult::ok("git version 2.39.5 (Apple Git-154)\n"),
+    );
     runner.on(
         |argv| argv.iter().any(|a| a == "symbolic-ref"),
         CommandResult::ok("origin/trunk\n"),
@@ -416,4 +425,312 @@ fn no_delegate_tool_enforces_tools_off_today() {
     for tool in [crate::bots_review_real::TOOL, "codex", "claude"] {
         assert!(!enforces_tools_off(tool), "{tool}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_above_a_member_never_takes_the_test_outside_the_tree() {
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(outside.path().join("inner/src")).unwrap();
+    std::fs::write(
+        outside.path().join("inner/Cargo.toml"),
+        "[package]\nname = \"outside-inner\"\n",
+    )
+    .unwrap();
+    std::fs::write(outside.path().join("inner/src/lib.rs"), "").unwrap();
+    for members in ["linked/inner", "linked/*"] {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            format!("[workspace]\nmembers = [\"{members}\"]\n"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.join("linked")).unwrap();
+        assert!(member_dirs(dir).is_empty(), "{members}");
+        let reply = r##"{"source":"#[test] fn repro_issue_9() {}","package":"outside-inner"}"##;
+        assert!(
+            install_test(dir, "repro_issue_9", reply).is_err(),
+            "{members}"
+        );
+        assert!(!outside.path().join("inner/tests").exists(), "{members}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_tests_folder_inside_a_member_is_refused() {
+    let outside = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.path().join("tests")).unwrap();
+    let reply = r##"{"source":"#[test] fn repro_issue_9() {}"}"##;
+    assert!(install_test(root.path(), "repro_issue_9", reply).is_err());
+    assert!(std::fs::read_dir(outside.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn every_git_call_ignores_hooks_filters_global_config_and_the_daemons_environment() {
+    let runner = known_head();
+    let work = std::env::temp_dir().join(format!("nl-repro-safe-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    let trees = GitTrees::new(runner.clone(), work.clone());
+    let dir = trees.make(&request()).unwrap();
+    let run = GitRun::new(runner.clone(), work.join("scratch"), Vec::new());
+    run.changed(&dir);
+    trees.remove(&request(), &dir);
+    let calls = runner.calls();
+    assert!(calls.len() >= 5);
+    for call in calls.iter().filter(|c| !c.text().ends_with("--version")) {
+        let text = call.text();
+        for needed in [
+            "/usr/bin/env -i ",
+            "GIT_CONFIG_GLOBAL=/dev/null",
+            "GIT_CONFIG_NOSYSTEM=1",
+            "-c core.hooksPath=/dev/null",
+            "-c core.fsmonitor=false",
+            "-c core.attributesFile=/dev/null",
+        ] {
+            assert!(text.contains(needed), "{needed} missing in {text}");
+        }
+        assert!(call.env.is_empty(), "{text}");
+    }
+    let diff = calls.iter().find(|c| c.text().contains(" diff ")).unwrap();
+    assert!(diff.text().contains("--no-ext-diff --no-textconv"));
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn filter_names_come_from_the_nul_listing_whatever_the_name_holds() {
+    let listing = "filter.lfs.clean\0filter.lfs.required\0Filter.a.b.smudge\0filter.plain.process\0filter.a=b.clean\0filter.has space.clean\0core.bare\0filter..clean\0";
+    assert_eq!(
+        filter_names(listing).unwrap(),
+        vec!["a.b", "a=b", "has space", "lfs", "plain"]
+    );
+    assert_eq!(filter_names(""), Some(Vec::new()));
+    assert_eq!(filter_names("filter.a\nb.clean\0"), None);
+}
+
+#[test]
+fn a_filter_name_with_an_equals_sign_is_overridden_through_the_environment() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(
+        |_| true,
+        CommandResult::ok("filter.a=b.clean\0filter.lfs.smudge\0"),
+    );
+    let argv = guarded(runner.as_ref(), Path::new("/tmp/w"), &["status"]).unwrap();
+    let git_at = argv.iter().position(|a| a == "/usr/bin/git").unwrap();
+    let env_part = &argv[..git_at];
+    assert!(
+        env_part.contains(&"GIT_CONFIG_COUNT=8".to_string()),
+        "{argv:?}"
+    );
+    assert!(env_part.contains(&"GIT_CONFIG_KEY_0=filter.a=b.clean".to_string()));
+    assert!(env_part.contains(&"GIT_CONFIG_VALUE_0=".to_string()));
+    assert!(env_part.contains(&"GIT_CONFIG_KEY_3=filter.a=b.required".to_string()));
+    assert!(env_part.contains(&"GIT_CONFIG_VALUE_3=false".to_string()));
+    assert!(
+        !argv[git_at..].iter().any(|a| a.starts_with("filter.")),
+        "{argv:?}"
+    );
+}
+
+#[cfg(unix)]
+fn plain_git(dir: &Path, args: &[&str]) {
+    let ran = std::process::Command::new("/usr/bin/git")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", "/var/empty")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{args:?}: {ran:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_filter_driver_in_the_repos_own_config_never_runs_when_the_tree_is_made_or_diffed() {
+    if !Path::new("/usr/bin/git").exists() {
+        return;
+    }
+    let repo = tempfile::tempdir().unwrap();
+    let marks = tempfile::tempdir().unwrap();
+    let dir = repo.path();
+    plain_git(dir, &["init", "-q", "-b", "main"]);
+    std::fs::write(
+        dir.join(".gitattributes"),
+        "*.txt filter=evil\n*.md filter=a=b\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("b.md"), "one\n").unwrap();
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    plain_git(dir, &["add", "-A"]);
+    plain_git(
+        dir,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t.invalid",
+            "commit",
+            "-q",
+            "-m",
+            "x",
+        ],
+    );
+    plain_git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    plain_git(
+        dir,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    for variable in ["smudge", "clean"] {
+        let marker = marks.path().join(variable);
+        let command = format!("touch {}; cat", marker.display());
+        plain_git(
+            dir,
+            &["config", &format!("filter.evil.{variable}"), &command],
+        );
+    }
+    plain_git(dir, &["config", "filter.evil.required", "true"]);
+    for variable in ["smudge", "clean"] {
+        let marker = marks.path().join(format!("eq-{variable}"));
+        let command = format!("touch {}; cat", marker.display());
+        plain_git(
+            dir,
+            &["config", &format!("filter.a=b.{variable}"), &command],
+        );
+    }
+
+    let control = marks.path().join("control");
+    plain_git(
+        dir,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            control.to_str().unwrap(),
+            "origin/main",
+        ],
+    );
+    assert!(
+        marks.path().join("smudge").exists(),
+        "the control must run the driver"
+    );
+    assert!(
+        marks.path().join("eq-smudge").exists(),
+        "the control must run the a=b driver"
+    );
+    std::fs::remove_file(marks.path().join("smudge")).unwrap();
+    std::fs::remove_file(marks.path().join("eq-smudge")).unwrap();
+
+    let work = tempfile::tempdir().unwrap();
+    let mut asked = request();
+    asked.root = dir.to_string_lossy().into_owned();
+    let trees = GitTrees::new(Arc::new(ProcessRunner), work.path().to_path_buf());
+    let tree = trees.make(&asked).unwrap();
+    std::fs::write(tree.join("a.txt"), "two\n").unwrap();
+    std::fs::write(tree.join("b.md"), "two\n").unwrap();
+    let run = GitRun::new(
+        Arc::new(ProcessRunner),
+        work.path().join("scratch"),
+        Vec::new(),
+    );
+    assert_eq!(
+        run.changed(&tree),
+        vec![("a.txt".to_string(), 2), ("b.md".to_string(), 2)]
+    );
+    for marker in ["smudge", "clean", "eq-smudge", "eq-clean"] {
+        assert!(!marks.path().join(marker).exists(), "{marker}");
+    }
+    trees.remove(&asked, &tree);
+}
+
+#[test]
+fn only_cargos_own_source_replacement_is_kept_from_the_vendor_output() {
+    let good = "warning: x\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"git+https://example.invalid/a\"]\ngit = \"https://example.invalid/a\"\nrev = \"abc\"\nreplace-with = \"vendored-sources\"\n\n[source.vendored-sources]\ndirectory = \"/t/vendor\"\n";
+    let kept = vendored_config(good).unwrap();
+    assert!(kept.starts_with("[source.crates-io]") && !kept.contains("warning"));
+    for bad in [
+        "[source.vendored-sources]\ndirectory = \"/t\"\n[build]\nrustc-wrapper = \"/x\"\n",
+        "[source.vendored-sources]\ndirectory = \"/t\"\nlinker = \"/x\"\n",
+        "[source.crates-io]\nreplace-with = \"other\"\n",
+        "no config at all",
+    ] {
+        assert_eq!(vendored_config(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn the_git_version_is_read_from_the_version_line() {
+    assert_eq!(
+        git_version("git version 2.39.5 (Apple Git-154)\n"),
+        Some((2, 39))
+    );
+    assert_eq!(git_version("git version 2.31.0"), Some((2, 31)));
+    assert_eq!(git_version("git version 10.2"), Some((10, 2)));
+    assert_eq!(git_version("git version 2"), None);
+    assert_eq!(git_version("git version x.y"), None);
+    assert_eq!(git_version(""), None);
+    assert_eq!(git_version("something else 2.40.0"), None);
+}
+
+#[test]
+fn a_git_older_than_2_31_or_one_that_does_not_answer_makes_no_tree() {
+    for reply in [
+        CommandResult::ok("git version 2.30.9\n"),
+        CommandResult::ok("git version 1.9.1\n"),
+        CommandResult::ok("garbage\n"),
+        CommandResult::new(1, "", "no"),
+    ] {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.on(|argv| argv.iter().any(|a| a == "--version"), reply);
+        runner.on(
+            |argv| argv.iter().any(|a| a == "symbolic-ref"),
+            CommandResult::ok("origin/main\n"),
+        );
+        runner.on(|_| true, CommandResult::ok(""));
+        let work = std::env::temp_dir().join(format!("nl-repro-oldgit-{}", std::process::id()));
+        let trees = GitTrees::new(runner.clone(), work.clone());
+        assert_eq!(trees.make(&request()), Err(ReproError::Unavailable));
+        assert!(!runner
+            .calls()
+            .iter()
+            .any(|c| c.text().contains("worktree add")));
+        let _ = std::fs::remove_dir_all(&work);
+    }
+}
+
+#[test]
+fn only_a_good_git_answer_is_kept_and_a_bad_one_is_asked_again() {
+    let runner = Arc::new(ScriptedRunner::new());
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = asked.clone();
+    runner.on_call(
+        |argv| argv.iter().any(|a| a == "--version"),
+        move |_| {
+            let nth = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            CommandResult::ok(if nth == 0 {
+                "git version 2.30.1\n"
+            } else {
+                "git version 2.39.5\n"
+            })
+        },
+    );
+    let gate = GitGate::default();
+    assert!(!gate.allows(runner.as_ref()));
+    assert!(gate.allows(runner.as_ref()));
+    assert!(gate.allows(runner.as_ref()));
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2);
 }

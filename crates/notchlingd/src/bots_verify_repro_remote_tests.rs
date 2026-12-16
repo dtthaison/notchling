@@ -1,7 +1,7 @@
 use super::*;
 use notchling_engine::bots::marks::Mark;
 use notchling_engine::bots::proof::{CheckStep, ResultV1};
-use notchling_engine::machines::runner::CommandResult;
+use notchling_engine::machines::runner::{Call, CommandResult};
 use std::sync::Mutex;
 
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -16,6 +16,7 @@ impl Runner for Git {
     fn run(&self, call: &Call) -> CommandResult {
         self.calls.lock().unwrap().push(call.argv.clone());
         let out = match call.argv.last().map(String::as_str) {
+            Some("--version") => "git version 2.39.5 (Apple Git-154)\n",
             Some("HEAD") => SHA,
             Some("HEAD~2") => BASE,
             _ => "",
@@ -218,7 +219,17 @@ fn the_test_commit_goes_through_the_cluster_dispatch_as_a_repro_main_check() {
         ("widget-core", "repro_issue_7")
     );
     assert_eq!(sent.manifest.validate_first(), Ok(()));
-    let calls = r.git.calls.lock().unwrap();
+    let calls: Vec<Vec<String>> = r
+        .git
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|call| {
+            !call.contains(&"config".to_string()) && !call.contains(&"--version".to_string())
+        })
+        .cloned()
+        .collect();
     assert!(calls[0].ends_with(&["add".to_string(), "--".to_string(), TEST_FILE.to_string()]));
     assert!(calls[1].contains(&"commit".to_string()));
 }

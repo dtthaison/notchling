@@ -155,13 +155,26 @@ pub fn write_targets(
     Ok(out)
 }
 
-fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>) -> String {
+pub const REPRO_FETCH: &str = "repro-fetch";
+
+fn is_repro(name: &str) -> bool {
+    name == "repro" || name == REPRO_FETCH
+}
+
+fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>, caches: bool) -> String {
     let mut profile = String::from(
         r#"(version 1)
 (deny default)
 (deny network*)
 (allow process-exec process-fork)
-(allow sysctl-read)
+(allow sysctl-read
+    (sysctl-name "hw.ncpu" "hw.activecpu" "hw.availcpu" "hw.logicalcpu" "hw.logicalcpu_max"
+        "hw.physicalcpu" "hw.physicalcpu_max" "hw.pagesize" "hw.pagesize32" "hw.memsize"
+        "hw.cachelinesize" "hw.l1dcachesize" "hw.l2cachesize" "hw.l3cachesize"
+        "hw.cputype" "hw.cpusubtype" "hw.cpu64bit_capable" "hw.machine" "hw.model" "hw.byteorder"
+        "hw.packages" "kern.osrelease" "kern.ostype" "kern.osversion" "kern.osproductversion"
+        "kern.version" "kern.argmax" "kern.maxfilesperproc" "sysctl.proc_translated")
+    (sysctl-name-prefix "hw.optional."))
 (allow file-read* (subpath (param "PROJECT")) (subpath (param "TEMP"))
     (subpath "/bin") (subpath "/usr/bin") (subpath "/usr/lib") (subpath "/usr/libexec")
     (subpath "/usr/share") (subpath "/System/Library") (subpath "/Library/Developer/CommandLineTools")
@@ -171,16 +184,11 @@ fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>) -> Str
 "#,
     );
     if let Some(home) = env("HOME") {
-        for (i, rel) in [
-            ".cargo/bin",
-            ".cargo/registry",
-            ".cargo/git",
-            ".rustup/toolchains",
-            ".rustup/settings.toml",
-        ]
-        .iter()
-        .enumerate()
-        {
+        let mut readable = vec![".cargo/bin", ".rustup/toolchains", ".rustup/settings.toml"];
+        if caches {
+            readable.extend([".cargo/registry", ".cargo/git"]);
+        }
+        for (i, rel) in readable.iter().enumerate() {
             let path = Path::new(&home).join(rel);
             if path.is_absolute() && path.canonicalize().is_ok_and(|real| real == path) {
                 cmd.arg("-D").arg(format!("R{i}={}", path.display()));
@@ -219,8 +227,8 @@ pub fn command(
         for (i, d) in plan.deny.iter().enumerate() {
             cmd.arg("-D").arg(format!("D{i}={}", real(d).display()));
         }
-        let policy = if set.name == "repro" {
-            repro_profile(&mut cmd, env)
+        let policy = if is_repro(&set.name) {
+            repro_profile(&mut cmd, env, set.name == REPRO_FETCH)
         } else {
             profile(writes.len(), plan.deny.len(), set.network)
         };
@@ -241,7 +249,7 @@ pub fn command(
             cmd.env(name, value);
         }
     }
-    if set.name == "repro" {
+    if is_repro(&set.name) {
         cmd.env("HOME", &temp)
             .env("CARGO_HOME", temp.join(".cargo"))
             .env("CARGO_TARGET_DIR", temp.join("target"));
@@ -273,6 +281,13 @@ fn kill_group(pid: u32) {
         libc::kill(-(pid as i32), libc::SIGKILL);
     }
 }
+
+#[cfg(unix)]
+const REPRO_FILE_LIMIT: u64 = 4 << 30;
+#[cfg(unix)]
+const REPRO_OPEN_FILES: u64 = 1024;
+#[cfg(unix)]
+const SCAN_EVERY: Duration = Duration::from_millis(200);
 
 #[cfg(not(unix))]
 fn kill_group(_pid: u32) {}
@@ -334,22 +349,71 @@ pub fn run_step_until(
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
+        if is_repro(&set.name) {
+            let cpu = limit.as_secs().saturating_add(5);
+            unsafe {
+                cmd.pre_exec(move || {
+                    for (resource, value) in [
+                        (libc::RLIMIT_CPU, cpu),
+                        (libc::RLIMIT_FSIZE, REPRO_FILE_LIMIT),
+                        (libc::RLIMIT_NOFILE, REPRO_OPEN_FILES),
+                    ] {
+                        let mut now = libc::rlimit {
+                            rlim_cur: 0,
+                            rlim_max: 0,
+                        };
+                        if libc::getrlimit(resource, &mut now) != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        let cap = (value as libc::rlim_t).min(now.rlim_max);
+                        let lowered = libc::rlimit {
+                            rlim_cur: cap,
+                            rlim_max: cap,
+                        };
+                        if libc::setrlimit(resource, &lowered) != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                    }
+                    Ok(())
+                });
+            }
+        }
     }
+    #[cfg(unix)]
+    let since = super::procs::now();
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return done(Verdict::Error, None, format!("could not start: {e}"), false),
     };
     let pid = child.id();
+    #[cfg(unix)]
+    let mut seen = super::procs::Tracker::default();
+    #[cfg(unix)]
+    let mut scanned = Instant::now();
+    #[cfg(unix)]
+    let tracking = is_repro(&set.name);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if started.elapsed() >= limit || stop() => {
+                #[cfg(unix)]
+                if tracking {
+                    seen.scan(pid);
+                    seen.kill();
+                }
                 kill_group(pid);
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
             }
-            Ok(None) => std::thread::sleep(POLL),
+            Ok(None) => {
+                #[cfg(unix)]
+                if tracking && scanned.elapsed() >= SCAN_EVERY {
+                    seen.scan(pid);
+                    scanned = Instant::now();
+                }
+                std::thread::sleep(POLL)
+            }
             Err(_) => {
                 kill_group(pid);
                 let _ = child.wait();
@@ -359,6 +423,15 @@ pub fn run_step_until(
     };
     if status.is_some() {
         kill_group(pid);
+    }
+    #[cfg(unix)]
+    if tracking {
+        seen.kill();
+        super::procs::sweep_orphans(
+            since,
+            &[plan.temp.as_path(), plan.project.as_path()],
+            plan.temp.as_path(),
+        );
     }
     let (output, cut) = tail(&mut log);
     match status {
