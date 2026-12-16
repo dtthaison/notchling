@@ -4,6 +4,7 @@ use notchling_engine::github::needs::{Access, Feature, ALL};
 use notchling_engine::github::repos::{self, Listing};
 use notchling_engine::github::{manifest, Repo};
 use notchling_local_api::{ApiError, Caller};
+use notchling_locale as t;
 use serde_json::{json, Map, Value};
 
 fn needs_json(feature: Feature) -> Value {
@@ -34,18 +35,23 @@ const GRANTS_PAGE: usize = 50;
 const MAX_PAGE: usize = 100;
 const BUDGET: usize = 512 * 1024;
 
-fn page_of(args: &Value, default: usize) -> (usize, usize) {
-    let number = |key: &str| {
-        let value = args.get(key)?;
-        value
-            .as_u64()
-            .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
-            .map(|n| n as usize)
+fn page_of(args: &Value, default: usize) -> Result<(u64, usize), ApiError> {
+    let number = |key: &str| -> Result<Option<u64>, ApiError> {
+        match args.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(value) => value
+                .as_u64()
+                .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+                .map(Some)
+                .ok_or_else(|| {
+                    ApiError::bad_request(t::github::app_bad_page()).with_reason("bad_page")
+                }),
+        }
     };
-    (
-        number("cursor").unwrap_or(0),
-        number("limit").unwrap_or(default).clamp(1, MAX_PAGE),
-    )
+    Ok((
+        number("cursor")?.unwrap_or(0),
+        (number("limit")?.unwrap_or(default as u64) as usize).clamp(1, MAX_PAGE),
+    ))
 }
 
 impl GithubAppOps {
@@ -55,6 +61,7 @@ impl GithubAppOps {
     }
 
     pub(super) fn repos(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (cursor, limit) = page_of(args, REPOS_PAGE)?;
         let org = self.org_for(caller, args)?;
         let org = org.as_str();
         let app = self.linked(org)?;
@@ -62,14 +69,17 @@ impl GithubAppOps {
         let found = manifest::installations(self.transport.as_ref(), &jwt).map_err(|e| {
             failed("GitHub didn't list the App's installations.").with_reason(gh_reason(&e))
         })?;
-        let active: Vec<_> = found.iter().filter(|i| !i.suspended).collect();
-        let (cursor, limit) = page_of(args, REPOS_PAGE);
+        let mut active: Vec<_> = found.iter().filter(|i| !i.suspended).collect();
+        active.sort_by_key(|i| i.id);
+        let after = active.partition_point(|i| i.id <= cursor);
         let mut installations = Vec::new();
         let mut size = 0;
         let mut next = None;
-        for (at, item) in active.iter().enumerate().skip(cursor) {
+        for item in active.iter().skip(after) {
             if installations.len() >= limit || (size > BUDGET && !installations.is_empty()) {
-                next = Some(at);
+                next = installations
+                    .last()
+                    .and_then(|row: &Value| row["installationId"].as_u64());
                 break;
             }
             let listing = repos::list(self.transport.as_ref(), &jwt, item.id).map_err(|e| {
@@ -109,6 +119,7 @@ impl GithubAppOps {
     }
 
     pub(super) fn grants(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (cursor, limit) = page_of(args, GRANTS_PAGE)?;
         let org = self.org_for(caller, args)?;
         let org = org.as_str();
         let app = self.app(org)?;
@@ -119,10 +130,12 @@ impl GithubAppOps {
         } else {
             Vec::new()
         };
-        let (cursor, limit) = page_of(args, GRANTS_PAGE);
-        let end = rows.len().min(cursor.saturating_add(limit));
-        let next = (end < rows.len()).then_some(end);
-        let page = rows.get(cursor.min(end)..end).unwrap_or_default();
+        let mut rows = rows;
+        rows.sort_by_key(|r| r.installation_id);
+        let start = rows.partition_point(|r| r.installation_id <= cursor);
+        let end = rows.len().min(start.saturating_add(limit));
+        let next = (end < rows.len()).then(|| rows[end - 1].installation_id);
+        let page = &rows[start..end];
         let features: Vec<Value> = ALL
             .into_iter()
             .map(|feature| {

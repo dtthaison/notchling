@@ -137,6 +137,9 @@ impl VerifyOps {
             .filter(|b| BOTS.contains(b))
             .ok_or_else(|| bad(USAGE).with_reason("bad_bot"))?;
         let on = !args.get("off").and_then(Value::as_bool).unwrap_or(false);
+        if let Some(app) = self.app.get() {
+            app.caller_organization(caller)?;
+        }
         let project = self.project_of_repo(caller, &repo)?;
         self.enable_card(caller, args, &project, &repo, bot, on)
     }

@@ -237,6 +237,13 @@ impl GithubAppOps {
         *self.scope.write().unwrap_or_else(|e| e.into_inner()) = Some(scope);
     }
 
+    pub(crate) fn caller_organization(&self, caller: &Caller) -> Result<Option<String>, ApiError> {
+        if caller.tier == Tier::App {
+            return Ok(None);
+        }
+        self.org_for(caller, &json!({})).map(Some)
+    }
+
     fn org_for(&self, caller: &Caller, args: &Value) -> Result<String, ApiError> {
         let asked = args
             .get("org")
@@ -246,12 +253,13 @@ impl GithubAppOps {
             return Ok(asked.unwrap_or(PERSONAL_ID).to_string());
         }
         let scope = self.scope.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let own = scope
-            .and_then(|scope| scope(caller))
-            .ok_or_else(|| bad("There is no such organization.").with_reason("no_organization"))?;
+        let own = scope.and_then(|scope| scope(caller)).ok_or_else(|| {
+            ApiError::new(ErrorCode::Forbidden, t::github::app_no_organization())
+                .with_reason("no_organization")
+        })?;
         match asked {
             Some(asked) if asked != own => {
-                Err(bad("There is no such organization.").with_reason("no_organization"))
+                Err(bad(t::github::app_other_organization()).with_reason("no_organization"))
             }
             _ => Ok(own),
         }

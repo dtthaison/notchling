@@ -1,4 +1,5 @@
 use super::*;
+use notchling_local_api::ErrorCode;
 
 #[test]
 fn reaches_asks_github_about_the_repository_and_refuses_one_it_does_not_know() {
@@ -70,6 +71,7 @@ fn repos_and_grants_stay_inside_the_callers_organization() {
             .call(&caller(Tier::Agent), op, &json!({"org": "personal"}))
             .unwrap_err();
         assert_eq!(reason(&e), Some("no_organization"), "{op}");
+        assert_eq!(e.message, t::github::app_other_organization());
     }
     assert_eq!(r.gh.calls.lock().unwrap().len(), calls_before);
     let own = r
@@ -99,6 +101,8 @@ fn a_caller_without_an_organization_is_refused_below_app_tier() {
         ] {
             let e = r.ops.call(&caller(Tier::Agent), op, &args).unwrap_err();
             assert_eq!(reason(&e), Some("no_organization"), "{op} {args}");
+            assert_eq!(e.message, t::github::app_no_organization());
+            assert_eq!(e.code, ErrorCode::Forbidden);
         }
     }
     assert_eq!(r.gh.calls.lock().unwrap().len(), calls_before);
@@ -198,4 +202,71 @@ fn a_five_hundred_installation_grants_reply_pages_and_every_page_fits() {
             <= 100
     );
     assert!(all.to_string().len() < 1 << 20);
+}
+
+#[test]
+fn a_page_size_or_cursor_that_is_not_a_number_is_refused_not_restarted() {
+    let r = rig("gh-bad-page");
+    linked(&r);
+    for op in [ops::GITHUB_REPOS, ops::GITHUB_GRANTS] {
+        for args in [
+            json!({"cursor": "abc"}),
+            json!({"limit": "ten"}),
+            json!({"limit": -1}),
+            json!({"cursor": 1.5}),
+            json!({"cursor": true}),
+        ] {
+            let e = r.ops.call(&caller(Tier::Agent), op, &args).unwrap_err();
+            assert_eq!(e.code, ErrorCode::BadRequest, "{op} {args}");
+            assert_eq!(reason(&e), Some("bad_page"));
+        }
+    }
+    assert!(r
+        .ops
+        .call(
+            &caller(Tier::Agent),
+            ops::GITHUB_GRANTS,
+            &json!({"cursor": "0", "limit": "5"})
+        )
+        .is_ok());
+}
+
+#[test]
+fn the_cursor_is_the_last_installation_seen_so_a_changed_list_does_not_skip_or_repeat() {
+    let r = rig("gh-cursor");
+    linked(&r);
+    let refresh = |found: &[_]| {
+        notchling_engine::github::installs::refresh(
+            &r.ops.data_dir,
+            PERSONAL_ID,
+            found,
+            &notchling_engine::github::needs::ALL,
+            1,
+        )
+        .unwrap();
+    };
+    let ids = |reply: &Value| -> Vec<u64> {
+        reply["features"][0]["installations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["installationId"].as_u64().unwrap())
+            .collect()
+    };
+    let grants = |args: Value| {
+        r.ops
+            .call(&caller(Tier::Agent), ops::GITHUB_GRANTS, &args)
+            .unwrap()
+    };
+    refresh(&many(5));
+    let first = grants(json!({"limit": 2}));
+    assert_eq!(ids(&first), [1000, 1001]);
+    assert_eq!(first["next"], 1001);
+    refresh(&many(5)[1..]);
+    let second = grants(json!({"limit": 2, "cursor": first["next"]}));
+    assert_eq!(ids(&second), [1002, 1003]);
+    assert_eq!(second["next"], 1003);
+    let last = grants(json!({"limit": 2, "cursor": second["next"]}));
+    assert_eq!(ids(&last), [1004]);
+    assert!(last["next"].is_null());
 }

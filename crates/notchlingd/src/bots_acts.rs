@@ -399,12 +399,12 @@ impl BotsOps {
         {
             return Err(bad(SET_USAGE));
         }
-        if priority.is_some()
+        let gated = priority.is_some()
             || level.is_some()
             || repo.is_some()
             || root.is_some()
-            || paused == Some(false)
-        {
+            || paused == Some(false);
+        if gated {
             self.gate()?;
         }
         if let Some(p) = priority {
@@ -417,6 +417,9 @@ impl BotsOps {
             None => None,
         };
         let _hold = self.hold();
+        if gated {
+            self.gate()?;
+        }
         let mapping = self.mapping_of(&project, repo, root)?;
         if let Some(mapping) = &mapping {
             self.store.set_project_repo(mapping).map_err(store_error)?;

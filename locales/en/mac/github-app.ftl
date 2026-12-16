@@ -119,3 +119,12 @@ github-app-linked-id = App ID { $id }
 github-app-working = Working…
 # Shown when an agent's request opened this page. $action is what it asked, create or link.
 github-app-asked = An agent asked for this. Finish here to tell it done.
+
+## Refusals of a GitHub command from outside a project
+
+# Said to an agent or a terminal whose organization Notchling cannot tell. The command needs a session in a project's folder, or the app.
+github-app-no-organization = Notchling does not know this session's organization. Run this from a session in the project's folder, or use the app.
+# Said when the organization named is not the caller's own.
+github-app-other-organization = There is no such organization.
+# Said when a page size or cursor is not a number.
+github-app-bad-page = limit and cursor are whole numbers.

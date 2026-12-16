@@ -5,7 +5,7 @@ use crate::github_app_ops::tests as app_tests;
 use crate::op_group::OpGroup;
 use notchling_engine::consent::State;
 use notchling_engine::github::Repo;
-use notchling_local_api::OpSpec;
+use notchling_local_api::{Caller, OpSpec};
 use std::sync::Arc;
 
 fn group(r: &Rig) -> Arc<VerifyOps> {
@@ -488,4 +488,43 @@ fn a_project_remapped_between_lookup_and_target_never_shows_the_wrong_repository
         "settings_changed",
     );
     assert!(cards(&r).is_empty());
+}
+
+#[test]
+fn a_caller_with_no_organization_gets_nothing_back_from_enable() {
+    let r = rig("enable-no-org");
+    let (g, app) = bound(&r, false);
+    app.ops.bind_scope(Arc::new(|_: &Caller| None));
+    for args in [
+        json!({"repo": PROJECT, "bot": "verifier"}),
+        json!({"repo": PROJECT, "bot": "verifier", "off": true}),
+        json!({"repo": PROJECT, "bot": "verifier", "dryRun": true}),
+        json!({"repo": PROJECT, "bot": "verifier", "off": true, "dryRun": true}),
+    ] {
+        refused_as(enable(&g, args), "no_organization");
+    }
+    assert!(cards(&r).is_empty());
+}
+
+#[test]
+fn a_settings_change_rechecks_the_switch_once_it_holds_the_writer_lock() {
+    let r = rig("projects-set-switch");
+    let ops = r.ops.ops.clone();
+    let hold = ops.hold();
+    let worker = {
+        let ops = ops.clone();
+        std::thread::spawn(move || {
+            ops.call(
+                &app_caller(),
+                ops::PROJECTS_SET,
+                &json!({"project": PROJECT, "level": "watch"}),
+            )
+        })
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!worker.is_finished());
+    r.ops.switch.set(false);
+    drop(hold);
+    refused_as(worker.join().unwrap(), "switch_off");
+    assert_eq!(level(&r, "verifier"), Some(Level::Active));
 }
