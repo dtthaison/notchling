@@ -69,7 +69,6 @@
         "state": "running",
         "statusUpdatedAt": 1793541465000,
         "subagents": [],
-        "suggestedReply": "send me the steps to create the app",
         "takeover": {
           "available": false,
           "busy": true,
@@ -85,30 +84,12 @@
         "id": "e8f0a7b4-3c2d-4a19-b6e5-7f1d0c9a2b38",
         "lastActivity": 1793541465000,
         "name": "Pick a database",
-        "pending": {
-          "created": 1793541465000,
-          "kind": "question",
-          "questions": [
-            {
-              "header": "Database",
-              "multiSelect": false,
-              "options": [
-                "SQLite",
-                "Postgres"
-              ],
-              "question": "Which database should the service use?"
-            }
-          ],
-          "requestId": "req-0002",
-          "sessionId": "e8f0a7b4-3c2d-4a19-b6e5-7f1d0c9a2b38",
-          "summary": "Which database should the service use?",
-          "toolName": "AskUserQuestion"
-        },
         "project": "app",
         "startedAt": 1793540865000,
         "state": "needsInput",
         "statusUpdatedAt": 1793541465000,
         "subagents": [],
+        "suggestedReply": "use SQLite",
         "tool": "claude"
       },
       {

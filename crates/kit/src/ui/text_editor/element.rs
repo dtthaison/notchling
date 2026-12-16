@@ -232,6 +232,31 @@ fn shape(
         .unwrap_or_default()
 }
 
+fn fitted(
+    window: &Window,
+    text: &SharedString,
+    font: &Font,
+    font_size: Pixels,
+    width: Option<Pixels>,
+) -> SharedString {
+    let flat = SharedString::from(text.replace('\n', " "));
+    let Some(width) = width else {
+        return flat;
+    };
+    let mut runs = vec![TextRun {
+        len: flat.len(),
+        font: font.clone(),
+        color: Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    }];
+    window
+        .text_system()
+        .line_wrapper(font.clone(), font_size)
+        .truncate_line(flat, width, "…", &mut runs)
+}
+
 fn rows(lines: &[WrappedLine], paragraphs: &[usize], line_height: Pixels) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut y = px(0.0);
@@ -275,6 +300,7 @@ fn paragraph_starts(text: &str) -> Vec<usize> {
 struct Shown {
     text: SharedString,
     placeholder: bool,
+    fit: bool,
     mask: Option<Vec<usize>>,
     mask_breaks: Vec<usize>,
     marked: Option<Range<usize>>,
@@ -308,6 +334,7 @@ impl TextElement {
                 SharedString::from(editor.edit.text().to_owned())
             },
             placeholder,
+            fit: placeholder && editor.placeholder_fit,
             marked: editor.edit.marked().filter(|_| mask.is_none()),
             mask_breaks: mask
                 .as_ref()
@@ -398,15 +425,12 @@ impl Element for TextElement {
                     AvailableSpace::Definite(w) => Some(w),
                     _ => None,
                 });
-                let lines = shape(
-                    window,
-                    &shown.text,
-                    &font,
-                    font_size,
-                    Hsla::default(),
-                    None,
-                    width,
-                );
+                let (text, wrap) = if shown.fit {
+                    (fitted(window, &shown.text, &font, font_size, width), None)
+                } else {
+                    (shown.text.clone(), width)
+                };
+                let lines = shape(window, &text, &font, font_size, Hsla::default(), None, wrap);
                 let count: usize = lines.iter().map(|l| l.wrap_boundaries().len() + 1).sum();
                 let count = count.clamp(1, max_lines);
                 let widest = lines
@@ -433,14 +457,29 @@ impl Element for TextElement {
         let line_height = style.line_height_in_pixels(rem);
         let font_size = style.font_size.to_pixels(rem);
         let color = Self::color(window, shown.placeholder);
+        let (text, wrap) = if shown.fit {
+            let font = style.font();
+            (
+                fitted(
+                    window,
+                    &shown.text,
+                    &font,
+                    font_size,
+                    Some(bounds.size.width),
+                ),
+                None,
+            )
+        } else {
+            (shown.text.clone(), Some(bounds.size.width))
+        };
         let lines = shape(
             window,
-            &shown.text,
+            &text,
             &style.font(),
             font_size,
             color,
             shown.marked,
-            Some(bounds.size.width),
+            wrap,
         );
         let editor = self.editor.read(cx);
         let paragraphs = if shown.placeholder {

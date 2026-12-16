@@ -14,7 +14,7 @@ the check still reaches nothing.
 | Op | Tier | Args | Reply |
 | --- | --- | --- | --- |
 | `accounts.list` | app | `{sync?: bool}` | `{on, active, accounts: [{id, email, plan, needsLogin, lane}]}`; `sync` reads the live login first (switch on) |
-| `accounts.switch` | app | `{id}` | as `accounts.list` |
+| `accounts.switch` | app | `{id, laneTo?, lane?, before?, plain?}` | as `accounts.list`; an account in a lane swaps with the main login (the lane takes `laneTo`, else the main login's account, else the first signed-in account that no lane holds) and the reply adds `laneMoved: {lane, from, to}` and `lanes`. A consented swap sends `laneTo` with `lane` (the lane's name) and `before` (the main login's account, or null), and is refused as stale under the lock if the lane or the main login changed. A consented plain switch sends `plain: true` and is refused if the account has entered a lane since |
 | `accounts.add.begin` | app | `{}` | `{login, url}`: open `url` in the browser |
 | `accounts.add.finish` | app | `{login, cancel?: bool}` | `{login, state: "waiting" \| "added" \| "failed" \| "cancelled", account?, error?}`, after up to 4 s |
 | `accounts.remove` | app | `{id}` | as `accounts.list` |

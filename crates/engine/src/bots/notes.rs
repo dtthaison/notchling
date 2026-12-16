@@ -282,16 +282,24 @@ impl BotStore {
     pub fn set_paused(&self, project: Option<&str>, paused: bool) -> Result<usize, StoreError> {
         let mut db = self.lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let resumed: Vec<String> = if paused {
+            Vec::new()
+        } else {
+            let mut ask = tx.prepare(
+                "SELECT DISTINCT project FROM bot_instances
+                 WHERE paused != 0 AND (?1 IS NULL OR project = ?1)",
+            )?;
+            let rows = ask.query_map(params![project], |r| r.get(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
         let changed = tx.execute(
             "UPDATE bot_instances SET paused = ?2 WHERE (?1 IS NULL OR project = ?1)",
             params![project, paused],
         )?;
-        if !paused {
-            let prefix = super::verify_settings::POST_FAILS_KEY;
+        for name in resumed {
             tx.execute(
-                "DELETE FROM meta WHERE substr(key, 1, length(?1)) = ?1
-                 AND (?2 IS NULL OR key = ?1 || ?2)",
-                params![prefix, project],
+                "DELETE FROM meta WHERE key = ?1",
+                params![format!("{}{name}", super::verify_settings::POST_FAILS_KEY)],
             )?;
         }
         tx.commit()?;

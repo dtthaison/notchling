@@ -39,7 +39,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
     from guard import gate
 
     return gate.main(Path(args.repo), args.base, args.head, Path(args.reviews) if args.reviews else None,
-                     args.post, args.target_url, args.rules_ref)
+                     args.post, args.target_url, args.rules_ref, args.default_ref)
 
 
 def cmd_tier(args: argparse.Namespace) -> int:
@@ -131,6 +131,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--post", action="store_true", help="post the maintainer-gate commit status (workflow only)")
     p.add_argument("--target-url")
     p.add_argument("--rules-ref", default=None, help="read .notchling/delivery.json from this ref for the shadow tier")
+    p.add_argument("--default-ref", default=None, help="the default branch's tip; an approval carries over a merge of it only when this is given")
     p.set_defaults(func=cmd_gate)
     p = sub.add_parser("tier", help="the shadow delivery tier of a change; reports only, never gates")
     p.add_argument("--repo", default=".")

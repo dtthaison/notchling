@@ -399,11 +399,17 @@ fn github_watch(
             Arc::new(crate::acting_ops::now_ms),
         ),
     ));
-    GithubWatch::new(
+    let settings = layout.data_dir.join("settings.json");
+    GithubWatch::polling(
         store.clone(),
         reads,
         verifier.clone(),
         Arc::new(InboxWatchNotices::new(wired.inbox.clone())),
+        Arc::new(move || {
+            notchling_engine::settings::Settings::open(&settings)
+                .ok()
+                .and_then(|s| s.get_i64("githubPollMinutes"))
+        }),
     )
 }
 
@@ -571,6 +577,8 @@ pub fn wire(
     layout: &Layout,
     upgrades: &Arc<crate::checks_ops::ChecksOps>,
 ) -> Ops {
+    crate::bots_reach::set_member_brain(None);
+    crate::bots_reach::set_member_gate(None);
     let ops = ops.with_group(Arc::new(crate::bots_build_stubs::Stubs::new(
         wired.switches.bots.clone(),
     )));
@@ -799,16 +807,17 @@ pub fn wire(
     }));
     personal.bind_broker(broker.clone());
     if let Some(checks) = reach_checks {
-        if let Ok(node) = wired.cluster.node.as_ref() {
+        let gate = wired.cluster.node.as_ref().ok().map(|node| {
             let node = Arc::downgrade(node);
-            crate::bots_reach::set_member_gate(Arc::new(crate::bots_reach::ClusterGate {
+            Arc::new(crate::bots_reach::ClusterGate {
                 cluster: Arc::new(move || crate::bots_reach::status_of(&node)),
                 registry: notchling_engine::machines::registry::RegistryFiles::single(
                     &layout.data_dir,
                 ),
                 switch: Arc::downgrade(&wired.switches.bots),
-            }));
-        }
+            }) as Arc<dyn crate::bots_reach::MemberGate>
+        });
+        crate::bots_reach::set_member_gate(gate);
         personal.bind_reach(Arc::new(crate::bots_reach::ClusterReach::new(
             checks,
             store.clone(),

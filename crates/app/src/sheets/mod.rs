@@ -74,6 +74,7 @@ pub mod settings_attention;
 pub mod settings_cluster;
 #[cfg(test)]
 mod settings_cluster_tests;
+pub mod settings_github;
 #[cfg(target_os = "macos")]
 pub mod settings_hooks_view;
 pub mod settings_pages;
