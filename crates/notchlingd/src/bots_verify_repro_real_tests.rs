@@ -497,9 +497,38 @@ fn every_git_call_ignores_hooks_filters_global_config_and_the_daemons_environmen
 }
 
 #[test]
-fn filter_names_come_from_the_config_listing_whatever_the_variable() {
-    let listing = "filter.lfs.clean git-lfs clean -- %f\nfilter.lfs.required true\nFilter.a.b.smudge x\nfilter.plain.process y\ncore.bare false\nfilter..clean z\n";
-    assert_eq!(filter_names(listing), vec!["a.b", "lfs", "plain"]);
+fn filter_names_come_from_the_nul_listing_whatever_the_name_holds() {
+    let listing = "filter.lfs.clean\0filter.lfs.required\0Filter.a.b.smudge\0filter.plain.process\0filter.a=b.clean\0filter.has space.clean\0core.bare\0filter..clean\0";
+    assert_eq!(
+        filter_names(listing).unwrap(),
+        vec!["a.b", "a=b", "has space", "lfs", "plain"]
+    );
+    assert_eq!(filter_names(""), Some(Vec::new()));
+    assert_eq!(filter_names("filter.a\nb.clean\0"), None);
+}
+
+#[test]
+fn a_filter_name_with_an_equals_sign_is_overridden_through_the_environment() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(
+        |_| true,
+        CommandResult::ok("filter.a=b.clean\0filter.lfs.smudge\0"),
+    );
+    let argv = guarded(runner.as_ref(), Path::new("/tmp/w"), &["status"]).unwrap();
+    let git_at = argv.iter().position(|a| a == "/usr/bin/git").unwrap();
+    let env_part = &argv[..git_at];
+    assert!(
+        env_part.contains(&"GIT_CONFIG_COUNT=8".to_string()),
+        "{argv:?}"
+    );
+    assert!(env_part.contains(&"GIT_CONFIG_KEY_0=filter.a=b.clean".to_string()));
+    assert!(env_part.contains(&"GIT_CONFIG_VALUE_0=".to_string()));
+    assert!(env_part.contains(&"GIT_CONFIG_KEY_3=filter.a=b.required".to_string()));
+    assert!(env_part.contains(&"GIT_CONFIG_VALUE_3=false".to_string()));
+    assert!(
+        !argv[git_at..].iter().any(|a| a.starts_with("filter.")),
+        "{argv:?}"
+    );
 }
 
 #[cfg(unix)]
@@ -528,7 +557,12 @@ fn a_filter_driver_in_the_repos_own_config_never_runs_when_the_tree_is_made_or_d
     let marks = tempfile::tempdir().unwrap();
     let dir = repo.path();
     plain_git(dir, &["init", "-q", "-b", "main"]);
-    std::fs::write(dir.join(".gitattributes"), "*.txt filter=evil\n").unwrap();
+    std::fs::write(
+        dir.join(".gitattributes"),
+        "*.txt filter=evil\n*.md filter=a=b\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("b.md"), "one\n").unwrap();
     std::fs::write(dir.join("a.txt"), "one\n").unwrap();
     plain_git(dir, &["add", "-A"]);
     plain_git(
@@ -562,6 +596,14 @@ fn a_filter_driver_in_the_repos_own_config_never_runs_when_the_tree_is_made_or_d
         );
     }
     plain_git(dir, &["config", "filter.evil.required", "true"]);
+    for variable in ["smudge", "clean"] {
+        let marker = marks.path().join(format!("eq-{variable}"));
+        let command = format!("touch {}; cat", marker.display());
+        plain_git(
+            dir,
+            &["config", &format!("filter.a=b.{variable}"), &command],
+        );
+    }
 
     let control = marks.path().join("control");
     plain_git(
@@ -578,7 +620,12 @@ fn a_filter_driver_in_the_repos_own_config_never_runs_when_the_tree_is_made_or_d
         marks.path().join("smudge").exists(),
         "the control must run the driver"
     );
+    assert!(
+        marks.path().join("eq-smudge").exists(),
+        "the control must run the a=b driver"
+    );
     std::fs::remove_file(marks.path().join("smudge")).unwrap();
+    std::fs::remove_file(marks.path().join("eq-smudge")).unwrap();
 
     let work = tempfile::tempdir().unwrap();
     let mut asked = request();
@@ -586,14 +633,19 @@ fn a_filter_driver_in_the_repos_own_config_never_runs_when_the_tree_is_made_or_d
     let trees = GitTrees::new(Arc::new(ProcessRunner), work.path().to_path_buf());
     let tree = trees.make(&asked).unwrap();
     std::fs::write(tree.join("a.txt"), "two\n").unwrap();
+    std::fs::write(tree.join("b.md"), "two\n").unwrap();
     let run = GitRun::new(
         Arc::new(ProcessRunner),
         work.path().join("scratch"),
         Vec::new(),
     );
-    assert_eq!(run.changed(&tree), vec![("a.txt".to_string(), 2)]);
-    assert!(!marks.path().join("smudge").exists());
-    assert!(!marks.path().join("clean").exists());
+    assert_eq!(
+        run.changed(&tree),
+        vec![("a.txt".to_string(), 2), ("b.md".to_string(), 2)]
+    );
+    for marker in ["smudge", "clean", "eq-smudge", "eq-clean"] {
+        assert!(!marks.path().join(marker).exists(), "{marker}");
+    }
     trees.remove(&asked, &tree);
 }
 

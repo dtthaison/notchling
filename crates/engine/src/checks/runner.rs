@@ -167,7 +167,14 @@ fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>, caches
 (deny default)
 (deny network*)
 (allow process-exec process-fork)
-(allow sysctl-read)
+(allow sysctl-read
+    (sysctl-name "hw.ncpu" "hw.activecpu" "hw.availcpu" "hw.logicalcpu" "hw.logicalcpu_max"
+        "hw.physicalcpu" "hw.physicalcpu_max" "hw.pagesize" "hw.pagesize32" "hw.memsize"
+        "hw.cachelinesize" "hw.l1dcachesize" "hw.l2cachesize" "hw.l3cachesize"
+        "hw.cputype" "hw.cpusubtype" "hw.cpu64bit_capable" "hw.machine" "hw.model" "hw.byteorder"
+        "hw.packages" "kern.osrelease" "kern.ostype" "kern.osversion" "kern.osproductversion"
+        "kern.version" "kern.argmax" "kern.maxfilesperproc" "sysctl.proc_translated")
+    (sysctl-name-prefix "hw.optional."))
 (allow file-read* (subpath (param "PROJECT")) (subpath (param "TEMP"))
     (subpath "/bin") (subpath "/usr/bin") (subpath "/usr/lib") (subpath "/usr/libexec")
     (subpath "/usr/share") (subpath "/System/Library") (subpath "/Library/Developer/CommandLineTools")
@@ -275,6 +282,51 @@ fn kill_group(pid: u32) {
     }
 }
 
+#[cfg(unix)]
+const MAX_TRACKED: usize = 4096;
+
+#[cfg(unix)]
+fn children_of(pid: u32) -> Vec<u32> {
+    Command::new("/usr/bin/pgrep")
+        .args(["-P", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter_map(|line| line.trim().parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(unix)]
+fn track_descendants(root: u32, seen: &mut std::collections::BTreeSet<u32>) {
+    let mut queue = vec![root];
+    while let Some(pid) = queue.pop() {
+        for child in children_of(pid) {
+            if seen.len() < MAX_TRACKED && seen.insert(child) {
+                queue.push(child);
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn kill_tracked(seen: &std::collections::BTreeSet<u32>) {
+    for pid in seen {
+        unsafe {
+            libc::kill(*pid as i32, libc::SIGKILL);
+        }
+    }
+}
+
+#[cfg(unix)]
+const REPRO_FILE_LIMIT: u64 = 1 << 30;
+#[cfg(unix)]
+const SCAN_EVERY: Duration = Duration::from_millis(200);
+
 #[cfg(not(unix))]
 fn kill_group(_pid: u32) {}
 
@@ -335,22 +387,60 @@ pub fn run_step_until(
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
+        if is_repro(&set.name) {
+            let cpu = limit.as_secs().saturating_add(5);
+            unsafe {
+                cmd.pre_exec(move || {
+                    for (resource, value) in [
+                        (libc::RLIMIT_CPU, cpu),
+                        (libc::RLIMIT_FSIZE, REPRO_FILE_LIMIT),
+                    ] {
+                        let both = libc::rlimit {
+                            rlim_cur: value as libc::rlim_t,
+                            rlim_max: value as libc::rlim_t,
+                        };
+                        if libc::setrlimit(resource, &both) != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                    }
+                    Ok(())
+                });
+            }
+        }
     }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return done(Verdict::Error, None, format!("could not start: {e}"), false),
     };
     let pid = child.id();
+    #[cfg(unix)]
+    let mut seen = std::collections::BTreeSet::new();
+    #[cfg(unix)]
+    let mut scanned = Instant::now();
+    #[cfg(unix)]
+    let tracking = is_repro(&set.name);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if started.elapsed() >= limit || stop() => {
+                #[cfg(unix)]
+                if tracking {
+                    track_descendants(pid, &mut seen);
+                    kill_tracked(&seen);
+                }
                 kill_group(pid);
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
             }
-            Ok(None) => std::thread::sleep(POLL),
+            Ok(None) => {
+                #[cfg(unix)]
+                if tracking && scanned.elapsed() >= SCAN_EVERY {
+                    track_descendants(pid, &mut seen);
+                    scanned = Instant::now();
+                }
+                std::thread::sleep(POLL)
+            }
             Err(_) => {
                 kill_group(pid);
                 let _ = child.wait();
@@ -358,6 +448,8 @@ pub fn run_step_until(
             }
         }
     };
+    #[cfg(unix)]
+    kill_tracked(&seen);
     if status.is_some() {
         kill_group(pid);
     }

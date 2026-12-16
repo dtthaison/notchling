@@ -506,6 +506,95 @@ fn only_the_fetch_step_of_a_repro_may_read_the_users_dependency_caches() {
     );
 }
 
+#[test]
+fn the_repro_sandbox_reads_only_named_sysctls() {
+    let dir = temp("sysctl");
+    let mut s = set(&[], 10, false);
+    s.name = "repro".into();
+    let cmd = command(&s, &["cargo".into()], &plan(&dir, true), &[], &path_only);
+    let profile = cmd
+        .get_args()
+        .filter_map(|a| a.to_str())
+        .find(|a| a.contains("(version 1)"))
+        .unwrap();
+    assert!(!profile.contains("(allow sysctl-read)"), "{profile}");
+    assert!(profile.contains("(allow sysctl-read"));
+    assert!(profile.contains("\"hw.ncpu\"") && profile.contains("\"hw.pagesize\""));
+    assert!(profile.contains("(sysctl-name-prefix \"hw.optional.\")"));
+    assert!(!profile.contains("kern.proc") && !profile.contains("kern.procargs"));
+}
+
+#[cfg(unix)]
+fn alive(pid: i32) -> bool {
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repro_test_that_starts_its_own_session_does_not_outlive_the_kill() {
+    let dir = temp("setsid");
+    let pidfile = dir.join("tmp").join("child.pid");
+    let script = format!(
+        "(exec /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{}\"); print F $$; close F; sleep 60') & sleep 30",
+        pidfile.display()
+    );
+    let mut s = set(&[("hold", &["/bin/sh", "-c", &script], Some(2))], 5, false);
+    s.name = "repro".into();
+    let result = run_step_until(
+        &s,
+        0,
+        &plan(&dir, false),
+        &[],
+        Duration::from_secs(2),
+        &path_only,
+        &|| false,
+    );
+    assert_eq!(result.verdict, Verdict::Timeout);
+    let pid: i32 = std::fs::read_to_string(&pidfile)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let mut gone = false;
+    for _ in 0..50 {
+        if !alive(pid) {
+            gone = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if !gone {
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+    }
+    assert!(gone, "the session leader outlived the kill");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repro_step_cannot_write_a_file_past_the_size_limit() {
+    let dir = temp("fsize");
+    let target = dir.join("tmp").join("big");
+    let script = format!(
+        "/bin/dd if=/dev/zero of={} bs=1048576 count=1100 2>/dev/null; exit 0",
+        target.display()
+    );
+    let mut s = set(&[("big", &["/bin/sh", "-c", &script], Some(60))], 60, false);
+    s.name = "repro".into();
+    run_step_until(
+        &s,
+        0,
+        &plan(&dir, false),
+        &[],
+        Duration::from_secs(60),
+        &path_only,
+        &|| false,
+    );
+    let size = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+    assert!(size <= 1 << 30, "{size}");
+}
+
 #[cfg(unix)]
 #[test]
 fn step_output_cannot_be_replaced_by_the_child() {

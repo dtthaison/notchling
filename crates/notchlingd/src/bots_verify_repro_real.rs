@@ -39,10 +39,24 @@ const SAFE_GIT: [&str; 14] = [
     "-c",
 ];
 
-fn safe_git() -> Vec<String> {
-    let mut argv: Vec<String> = SAFE_GIT.iter().map(|a| a.to_string()).collect();
+const ENV_PART: usize = 8;
+
+fn safe_git_with(overrides: &[(String, String)]) -> Vec<String> {
+    let mut argv: Vec<String> = SAFE_GIT[..ENV_PART].iter().map(|a| a.to_string()).collect();
+    if !overrides.is_empty() {
+        argv.push(format!("GIT_CONFIG_COUNT={}", overrides.len()));
+        for (index, (key, value)) in overrides.iter().enumerate() {
+            argv.push(format!("GIT_CONFIG_KEY_{index}={key}"));
+            argv.push(format!("GIT_CONFIG_VALUE_{index}={value}"));
+        }
+    }
+    argv.extend(SAFE_GIT[ENV_PART..].iter().map(|a| a.to_string()));
     argv.push("core.attributesFile=/dev/null".into());
     argv
+}
+
+fn safe_git() -> Vec<String> {
+    safe_git_with(&[])
 }
 
 pub(super) fn git(dir: &Path, args: &[&str]) -> Vec<String> {
@@ -53,34 +67,51 @@ pub(super) fn git(dir: &Path, args: &[&str]) -> Vec<String> {
     argv
 }
 
-pub fn filter_names(listing: &str) -> Vec<String> {
-    let mut names: Vec<String> = listing
-        .lines()
-        .filter_map(|line| {
-            let key = line.split_whitespace().next()?;
-            let inner = key.get(..7).filter(|p| p.eq_ignore_ascii_case("filter."))?;
-            let rest = &key[inner.len()..];
-            let (name, _) = rest.rsplit_once('.')?;
-            (!name.is_empty()).then(|| name.to_string())
-        })
-        .collect();
+pub fn filter_names(listing: &str) -> Option<Vec<String>> {
+    let mut names = Vec::new();
+    for key in listing.split('\0').filter(|key| !key.is_empty()) {
+        let Some(rest) = key
+            .get(..7)
+            .filter(|p| p.eq_ignore_ascii_case("filter."))
+            .map(|p| &key[p.len()..])
+        else {
+            continue;
+        };
+        let Some((name, _)) = rest.rsplit_once('.') else {
+            continue;
+        };
+        if name.contains('\n') {
+            return None;
+        }
+        if !name.is_empty() {
+            names.push(name.to_string());
+        }
+    }
     names.sort();
     names.dedup();
-    names
+    Some(names)
 }
 
 pub(super) fn guarded(runner: &dyn Runner, dir: &Path, args: &[&str]) -> Option<Vec<String>> {
-    let listed = runner.run(&call(git(dir, &["config", "--get-regexp", "^filter\\."])));
+    let listed = runner.run(&call(git(
+        dir,
+        &["config", "--name-only", "-z", "--get-regexp", "^filter\\."],
+    )));
     if listed.code != 0 && listed.code != 1 {
         return None;
     }
-    let mut argv = safe_git();
-    for name in filter_names(&listed.out) {
-        for setting in ["clean=", "smudge=", "process=", "required=false"] {
-            argv.push("-c".into());
-            argv.push(format!("filter.{name}.{setting}"));
+    let mut overrides = Vec::new();
+    for name in filter_names(&listed.out)? {
+        for (variable, value) in [
+            ("clean", ""),
+            ("smudge", ""),
+            ("process", ""),
+            ("required", "false"),
+        ] {
+            overrides.push((format!("filter.{name}.{variable}"), value.to_string()));
         }
     }
+    let mut argv = safe_git_with(&overrides);
     argv.push("-C".into());
     argv.push(dir.to_string_lossy().into_owned());
     argv.extend(args.iter().map(|a| a.to_string()));
