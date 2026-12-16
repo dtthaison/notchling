@@ -16,7 +16,8 @@ const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tc
 const TOP_KEYS: &[&str] = &[
     "version", "sets", "packages", "gate", "env", "network", "evals", "writes",
 ];
-const SET_KEYS: &[&str] = &["extends", "budgetSeconds", "steps"];
+const SET_KEYS: &[&str] = &["extends", "budgetSeconds", "steps", "network"];
+pub const LOOPBACK: &str = "loopback";
 const STEP_KEYS: &[&str] = &["id", "run", "layer", "timeoutSeconds", "machines"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -37,6 +38,7 @@ pub struct SetDef {
     pub extends: Option<String>,
     pub budget_seconds: Option<u64>,
     pub steps: Vec<Step>,
+    pub network: Option<(bool, bool)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -45,6 +47,7 @@ pub struct ChecksFile {
     pub env_pass: Vec<String>,
     pub vault: Vec<String>,
     pub network: bool,
+    pub loopback: bool,
     pub writes: Vec<String>,
     pub unknown: Vec<String>,
 }
@@ -57,8 +60,18 @@ pub struct ResolvedSet {
     pub steps: Vec<Step>,
     pub env_pass: Vec<String>,
     pub network: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub loopback: bool,
     pub writes: Vec<String>,
     pub scripts: BTreeMap<String, String>,
+}
+
+fn parse_network(value: &Value, at: &str) -> Result<(bool, bool), String> {
+    match value {
+        Value::Bool(on) => Ok((*on, false)),
+        Value::String(word) if word == LOOPBACK => Ok((false, true)),
+        _ => Err(format!("{at} must be true, false or \"{LOOPBACK}\"")),
+    }
 }
 
 fn strings(value: &Value, what: &str) -> Result<Vec<String>, String> {
@@ -298,10 +311,15 @@ fn parse_set(name: &str, value: &Value, unknown: &mut Vec<String>) -> Result<Set
     if steps.len() > MAX_STEPS {
         return Err(format!("{at} has more than {MAX_STEPS} steps"));
     }
+    let network = match map.get("network") {
+        None => None,
+        Some(v) => Some(parse_network(v, &format!("{at}.network"))?),
+    };
     Ok(SetDef {
         extends,
         budget_seconds,
         steps,
+        network,
     })
 }
 
@@ -370,11 +388,9 @@ pub fn parse(text: &str) -> Result<ChecksFile, String> {
             file.vault = strings(vault, "env.vault")?;
         }
     }
-    file.network = match map.get("network") {
-        None => false,
-        Some(v) => v
-            .as_bool()
-            .ok_or_else(|| "network must be true or false".to_string())?,
+    (file.network, file.loopback) = match map.get("network") {
+        None => (false, false),
+        Some(v) => parse_network(v, "network")?,
     };
     if let Some(writes) = map.get("writes") {
         file.writes = strings(writes, "writes")?;
@@ -533,6 +549,7 @@ pub fn resolve(
             return Err(format!("sets.{name} has two steps named {}", step.id));
         }
     }
+    let (network, loopback) = def.network.unwrap_or((file.network, file.loopback));
     let mut scripts = BTreeMap::new();
     for step in &steps {
         for path in script_args(&step.run) {
@@ -559,7 +576,8 @@ pub fn resolve(
         }),
         steps,
         env_pass: file.env_pass.clone(),
-        network: file.network,
+        network,
+        loopback,
         writes: file.writes.clone(),
         scripts,
     })
@@ -583,12 +601,20 @@ fn canonical_step(s: &Step) -> Value {
     step
 }
 
+pub fn network_value(set: &ResolvedSet) -> Value {
+    if set.loopback && !set.network {
+        json!(LOOPBACK)
+    } else {
+        json!(set.network)
+    }
+}
+
 pub fn canonical(set: &ResolvedSet) -> String {
     let value = json!({
         "budgetSeconds": set.budget_seconds,
         "env": set.env_pass,
         "name": set.name,
-        "network": set.network,
+        "network": network_value(set),
         "scripts": set.scripts,
         "steps": set.steps.iter().map(canonical_step).collect::<Vec<_>>(),
         "version": 1,

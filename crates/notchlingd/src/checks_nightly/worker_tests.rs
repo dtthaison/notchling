@@ -62,6 +62,7 @@ fn the_budget_ends_at_the_local_window_end_across_a_dst_change() {
         env_pass: vec![],
         steps: vec![],
         network: false,
+        loopback: false,
         writes: vec![],
         scripts: BTreeMap::new(),
     };

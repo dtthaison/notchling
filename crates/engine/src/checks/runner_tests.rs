@@ -28,6 +28,7 @@ fn set(steps: &[(&str, &[&str], Option<u64>)], budget: u64, network: bool) -> Re
             .collect(),
         env_pass: vec!["PATH".to_string()],
         network,
+        loopback: false,
         writes: Vec::new(),
         scripts: BTreeMap::new(),
     }
@@ -170,7 +171,11 @@ fn a_step_that_cannot_start_leaves_no_log_for_the_next_run() {
     let plan = plan(&dir, false);
     let s = set(&[("x", &["/no/such/program-nl"], None)], 5, false);
     let first = run_step(&s, 0, &plan, &[], Duration::from_secs(5), &path_only);
-    assert!(first.output.starts_with("could not start"));
+    assert!(
+        first.output.starts_with("couldn't run: "),
+        "{}",
+        first.output
+    );
     assert!(!plan.temp.join("step-0.log").exists());
     let s = set(&[("echo", &["/bin/echo", "again"], None)], 5, false);
     let second = run_step(&s, 0, &plan, &[], Duration::from_secs(5), &path_only);

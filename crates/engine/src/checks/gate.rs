@@ -353,13 +353,52 @@ fn last_line(output: &str) -> Option<&str> {
     output.lines().rev().map(str::trim).find(|l| !l.is_empty())
 }
 
+fn telling_line(output: &str) -> Option<&str> {
+    const MARKS: [&str; 4] = ["error", "fail", "panicked", "denied"];
+    output
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| {
+            let lower = l.to_ascii_lowercase();
+            MARKS.iter().any(|m| lower.contains(m))
+        })
+        .or_else(|| last_line(output).filter(|l| !looks_passed(l)))
+}
+
+fn looks_passed(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower == "ok" || lower.starts_with("ok ") || lower.starts_with("ok (") || lower == "passed"
+}
+
+pub fn could_not_run(result: &RunResult) -> Option<String> {
+    let steps: Vec<&StepResult> = failing(result).collect();
+    if steps.is_empty() || steps.iter().any(|s| s.verdict != Verdict::Error) {
+        return None;
+    }
+    let names: Vec<&str> = steps.iter().map(|s| s.id.as_str()).collect();
+    Some(t::inbox::checks_gate_not_run(&names.join(", ")))
+}
+
 pub fn summary(result: &RunResult) -> String {
     let mut parts: Vec<String> = Vec::new();
     for step in failing(result) {
         let mut part = t::inbox::checks_gate_step(&step.id, verdict_word(step.verdict));
-        if let Some(line) = last_line(&step.output) {
-            part.push_str(": ");
-            part.push_str(line);
+        match (step.verdict, step.exit) {
+            (Verdict::Fail, Some(code)) => {
+                part.push(' ');
+                part.push_str(&t::inbox::checks_gate_exit(&code.to_string()));
+                if let Some(line) = telling_line(&step.output) {
+                    part.push_str(": ");
+                    part.push_str(line);
+                }
+            }
+            _ => {
+                if let Some(line) = last_line(&step.output) {
+                    part.push_str(": ");
+                    part.push_str(line);
+                }
+            }
         }
         parts.push(part);
     }

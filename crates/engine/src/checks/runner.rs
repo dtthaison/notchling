@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::config::{secret_env_name, writes_ok, ResolvedSet};
+use super::config::{real_program, secret_env_name, writes_ok, ResolvedSet};
 
 pub const OUTPUT_TAIL: usize = 64 * 1024;
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -81,7 +81,33 @@ pub const MACH_NETWORK: &[&str] = &[
     "com.apple.networkd",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Net {
+    Off,
+    Loopback,
+    On,
+}
+
+impl Net {
+    pub fn of(set: &ResolvedSet) -> Net {
+        if set.network {
+            Net::On
+        } else if set.loopback {
+            Net::Loopback
+        } else {
+            Net::Off
+        }
+    }
+}
+
+pub const LOOPBACK: &str = "(allow network-outbound (remote ip \"localhost:*\"))\n(allow network-bind network-inbound (local ip \"localhost:*\"))\n";
+
 pub fn profile(writes: usize, deny: usize, network: bool) -> String {
+    net_profile(writes, deny, if network { Net::On } else { Net::Off })
+}
+
+pub fn net_profile(writes: usize, deny: usize, net: Net) -> String {
+    let network = net == Net::On;
     let mut out = String::from(
         "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n  (subpath (param \"PROJECT\"))\n  (subpath (param \"TEMP\"))\n  (literal \"/dev/null\")\n  (literal \"/dev/zero\")\n  (literal \"/dev/tty\")\n  (literal \"/dev/dtracehelper\")\n  (regex #\"^/dev/fd/\")",
     );
@@ -100,6 +126,9 @@ pub fn profile(writes: usize, deny: usize, network: bool) -> String {
     out.push_str("(deny network* (remote unix-socket))\n(deny network* (local unix-socket))\n");
     if !network {
         out.push_str("(deny network*)\n");
+    }
+    if net == Net::Loopback {
+        out.push_str(LOOPBACK);
     }
     out.push_str("(deny mach-lookup)\n(allow mach-lookup");
     let names = MACH_ALWAYS
@@ -199,6 +228,67 @@ fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>, caches
     profile
 }
 
+fn passed(set: &ResolvedSet, env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<String> {
+    if secret_env_name(name) || !set.env_pass.iter().any(|n| n == name) {
+        return None;
+    }
+    env(name).filter(|v| !v.is_empty())
+}
+
+fn configured_target(cargo_home: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(cargo_home.join("config.toml")).ok()?;
+    let table: toml::Table = text.parse().ok()?;
+    let dir = table.get("build")?.get("target-dir")?.as_str()?;
+    Some(cargo_home.parent()?.join(dir))
+}
+
+pub fn cargo_target(
+    set: &ResolvedSet,
+    argv: &[String],
+    project: &Path,
+    home: Option<&Path>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<PathBuf> {
+    let program = argv.get(real_program(argv).ok()?)?;
+    if Path::new(program).file_name()? != "cargo" {
+        return None;
+    }
+    let wanted = match passed(set, env, "CARGO_TARGET_DIR")
+        .or_else(|| passed(set, env, "CARGO_BUILD_TARGET_DIR"))
+    {
+        Some(dir) => project.join(dir),
+        None => {
+            let cargo_home = match passed(set, env, "CARGO_HOME") {
+                Some(dir) => PathBuf::from(dir),
+                None => home?.join(".cargo"),
+            };
+            configured_target(&cargo_home)?
+        }
+    };
+    let target = std::fs::canonicalize(&wanted).ok()?;
+    if target != wanted || target.parent().is_none() {
+        return None;
+    }
+    if home.is_some_and(|h| h.starts_with(&target)) {
+        return None;
+    }
+    for inner in [".git", ".notchling"] {
+        let guarded = project.join(inner);
+        if guarded.starts_with(&target) || target.starts_with(&guarded) {
+            return None;
+        }
+    }
+    Some(target)
+}
+
+fn home_of(plan: &RunPlan, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let home = env("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| plan.home.clone())?;
+    std::fs::canonicalize(home).ok()
+}
+
 pub fn command(
     set: &ResolvedSet,
     argv: &[String],
@@ -208,6 +298,12 @@ pub fn command(
 ) -> Command {
     let project = real(&plan.project);
     let temp = real(&plan.temp);
+    let cargo = if plan.sandbox && !is_repro(&set.name) {
+        cargo_target(set, argv, &project, home_of(plan, env).as_deref(), env)
+    } else {
+        None
+    };
+    let writes: Vec<PathBuf> = writes.iter().cloned().chain(cargo).collect();
     let mut cmd = if plan.sandbox {
         let mut cmd = Command::new(SANDBOX_EXEC);
         cmd.arg("-D")
@@ -230,7 +326,7 @@ pub fn command(
         let policy = if is_repro(&set.name) {
             repro_profile(&mut cmd, env, set.name == REPRO_FETCH)
         } else {
-            profile(writes.len(), plan.deny.len(), set.network)
+            net_profile(writes.len(), plan.deny.len(), Net::of(set))
         };
         cmd.arg("-p").arg(policy);
         cmd.args(argv);
@@ -383,7 +479,14 @@ pub fn run_step_until(
     let since = super::procs::now();
     let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => return done(Verdict::Error, None, format!("could not start: {e}"), false),
+        Err(e) => {
+            return done(
+                Verdict::Error,
+                None,
+                notchling_locale::inbox::checks_gate_spawn_failed(&e.to_string()),
+                false,
+            )
+        }
     };
     let pid = child.id();
     #[cfg(unix)]
@@ -545,3 +648,7 @@ pub fn overall(steps: &[StepResult]) -> Verdict {
 #[cfg(test)]
 #[path = "runner_tests.rs"]
 mod runner_tests;
+
+#[cfg(test)]
+#[path = "sandbox_tests.rs"]
+mod sandbox_tests;

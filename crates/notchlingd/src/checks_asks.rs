@@ -213,6 +213,7 @@ impl ChecksAsks {
                 "state": state,
                 "steps": set.steps,
                 "network": set.network,
+                "loopback": set.loopback,
                 "writes": set.writes,
                 "env": set.env_pass,
                 "files": files,

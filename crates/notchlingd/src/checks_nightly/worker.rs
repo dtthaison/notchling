@@ -212,6 +212,7 @@ fn checkout(pin: &Pin, plan: &RunPlan) -> Option<()> {
             })
             .collect(),
         network: true,
+        loopback: false,
         writes: vec![],
         scripts: BTreeMap::new(),
     };
