@@ -13,7 +13,7 @@ consent-model-search = Semantic Search: { $from } → { $to }
 # One change on the card: indexing by meaning pauses or resumes. $from and $to are consent-model-running or consent-model-paused.
 consent-model-indexing = Indexing by meaning: { $from } → { $to }
 
-# One change on the card: how far back sessions are indexed. $from and $to are consent-model-range-14d, consent-model-range-30d or consent-model-range-all.
+# One change on the card: how far back sessions are indexed. $from and $to are consent-model-range-two-weeks, consent-model-range-month or consent-model-range-all.
 consent-model-range = Sessions indexed: { $from } → { $to }
 
 # A value in consent-model-search: Semantic Search is on.
@@ -29,10 +29,10 @@ consent-model-running = running
 consent-model-paused = paused
 
 # A value in consent-model-range: the last 14 days.
-consent-model-range-14d = the last 14 days
+consent-model-range-two-weeks = the last 14 days
 
 # A value in consent-model-range: the last 30 days.
-consent-model-range-30d = the last 30 days
+consent-model-range-month = the last 30 days
 
 # A value in consent-model-range: every session on disk.
 consent-model-range-all = everything

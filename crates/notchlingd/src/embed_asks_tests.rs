@@ -220,11 +220,17 @@ fn turning_off_pausing_and_a_shorter_range_apply_at_once_with_no_card() {
     let reply = r
         .call(ops::EMBED_REQUEST_SETTINGS, json!({"paused": true}))
         .unwrap();
-    assert_eq!((reply["free"].clone(), reply["state"].clone()), (json!(true), json!("applied")));
+    assert_eq!(
+        (reply["free"].clone(), reply["state"].clone()),
+        (json!(true), json!("applied"))
+    );
     let reply = r
         .call(ops::EMBED_REQUEST_SETTINGS, json!({"on": false}))
         .unwrap();
-    assert_eq!((reply["free"].clone(), reply["state"].clone()), (json!(true), json!("applied")));
+    assert_eq!(
+        (reply["free"].clone(), reply["state"].clone()),
+        (json!(true), json!("applied"))
+    );
     assert_eq!(r.cards(), 0);
     assert_eq!(r.now(), semantic(false, true, "14d"));
     let written = r.written.lock().unwrap().clone();
@@ -262,17 +268,26 @@ fn widening_makes_one_card_naming_every_change_and_changes_nothing_until_yes() {
         .collect();
     assert_eq!(
         lines,
-        ["consent-model-search", "consent-model-indexing", "consent-model-range"]
+        [
+            "consent-model-search",
+            "consent-model-indexing",
+            "consent-model-range"
+        ]
     );
     assert_eq!(row.facts[0]["args"], json!({"from": "off", "to": "on"}));
-    assert_eq!(row.facts[1]["args"], json!({"from": "paused", "to": "running"}));
+    assert_eq!(
+        row.facts[1]["args"],
+        json!({"from": "paused", "to": "running"})
+    );
     assert_eq!(row.facts[2]["args"], json!({"from": "14d", "to": "all"}));
     r.apply(&id).unwrap();
     assert_eq!(r.now(), semantic(true, false, "all"));
     assert_eq!(r.runs.load(Ordering::SeqCst), 0);
     let written = r.written.lock().unwrap().clone();
     assert_eq!(written.len(), 3);
-    assert!(written.iter().all(|(_, _, ask)| ask.as_deref() == Some(id.as_str())));
+    assert!(written
+        .iter()
+        .all(|(_, _, ask)| ask.as_deref() == Some(id.as_str())));
     assert!(r.apply(&id).is_err());
     assert_eq!(r.writes(), 3);
 }
@@ -288,7 +303,10 @@ fn a_narrowing_asked_with_a_widening_goes_on_the_same_card() {
     assert_eq!(r.writes(), 0);
     let row = r.consent.get_row(&id).unwrap();
     assert_eq!(row.change["changes"].as_array().unwrap().len(), 2);
-    assert_eq!(row.change["apply"]["args"], json!({"paused": true, "range": "all"}));
+    assert_eq!(
+        row.change["apply"]["args"],
+        json!({"paused": true, "range": "all"})
+    );
 }
 
 #[test]
@@ -316,7 +334,10 @@ fn a_settings_card_is_stale_when_they_changed_meanwhile() {
 fn nothing_to_change_or_a_bad_value_is_refused() {
     let (r, _tmp) = rig("same");
     let err = r
-        .call(ops::EMBED_REQUEST_SETTINGS, json!({"on": true, "range": "30d"}))
+        .call(
+            ops::EMBED_REQUEST_SETTINGS,
+            json!({"on": true, "range": "30d"}),
+        )
         .unwrap_err();
     assert_eq!(reason(&err), "no_change");
     for args in [
@@ -325,7 +346,9 @@ fn nothing_to_change_or_a_bad_value_is_refused() {
         json!({"on": "yes"}),
         json!({"paused": 1}),
     ] {
-        let err = r.call(ops::EMBED_REQUEST_SETTINGS, args.clone()).unwrap_err();
+        let err = r
+            .call(ops::EMBED_REQUEST_SETTINGS, args.clone())
+            .unwrap_err();
         assert_eq!(err.code, ErrorCode::BadRequest, "{args}");
     }
     assert_eq!((r.cards(), r.writes()), (0, 0));
@@ -340,7 +363,10 @@ fn a_dry_run_opens_no_card_and_changes_nothing() {
             json!({"range": "all", "dryRun": true}),
         )
         .unwrap();
-    assert_eq!((wide["dryRun"].clone(), wide["would"].clone()), (json!(true), json!("ask")));
+    assert_eq!(
+        (wide["dryRun"].clone(), wide["would"].clone()),
+        (json!(true), json!("ask"))
+    );
     let narrow = r
         .call(
             ops::EMBED_REQUEST_SETTINGS,
@@ -434,7 +460,10 @@ fn refresh_and_cancel_are_free_and_end_at_once() {
     let reply = r
         .call(ops::EMBED_REQUEST_CANCEL, json!({"model": model()}))
         .unwrap();
-    assert_eq!((reply["free"].clone(), reply["state"].clone()), (json!(true), json!("applied")));
+    assert_eq!(
+        (reply["free"].clone(), reply["state"].clone()),
+        (json!(true), json!("applied"))
+    );
     assert_eq!(reply["cancelled"], true);
     assert_eq!(*r.cancels.lock().unwrap(), vec![model()]);
     r.status.lock().unwrap()["state"] = json!("off");

@@ -267,8 +267,8 @@ fn semantic_word(args: &Value, key: &str) -> Option<&'static str> {
         "off" => t::consent::model_off(),
         "running" => t::consent::model_running(),
         "paused" => t::consent::model_paused(),
-        "14d" => t::consent::model_range_14d(),
-        "30d" => t::consent::model_range_30d(),
+        "14d" => t::consent::model_range_two_weeks(),
+        "30d" => t::consent::model_range_month(),
         "all" => t::consent::model_range_all(),
         _ => return None,
     })
@@ -441,18 +441,15 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-model-remove" => {
             t::consent::model_remove(&arg(args, "model")?, &arg(args, "size")?)
         }
-        "consent-model-search" => t::consent::model_search(
-            semantic_word(args, "from")?,
-            semantic_word(args, "to")?,
-        ),
-        "consent-model-indexing" => t::consent::model_indexing(
-            semantic_word(args, "from")?,
-            semantic_word(args, "to")?,
-        ),
-        "consent-model-range" => t::consent::model_range(
-            semantic_word(args, "from")?,
-            semantic_word(args, "to")?,
-        ),
+        "consent-model-search" => {
+            t::consent::model_search(semantic_word(args, "from")?, semantic_word(args, "to")?)
+        }
+        "consent-model-indexing" => {
+            t::consent::model_indexing(semantic_word(args, "from")?, semantic_word(args, "to")?)
+        }
+        "consent-model-range" => {
+            t::consent::model_range(semantic_word(args, "from")?, semantic_word(args, "to")?)
+        }
         "consent-endpoint-add" => t::consent::endpoint_add(
             &clean(args, "name", 56)?,
             &capped(&arg(args, "url")?),

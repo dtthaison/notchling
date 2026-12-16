@@ -49,7 +49,14 @@ fn verb(verb: &str, list: &[&str]) -> Result<(&'static str, Value), String> {
 fn set_sends_only_the_fields_given_with_the_reason() {
     let (op, body) = verb(
         "set",
-        &["--search", "on", "--range", "all", "--reason", "find old work"],
+        &[
+            "--search",
+            "on",
+            "--range",
+            "all",
+            "--reason",
+            "find old work",
+        ],
     )
     .unwrap();
     assert_eq!(op, ops::EMBED_REQUEST_SETTINGS);

@@ -158,7 +158,9 @@ pub struct Card {
 
 impl ModelAsks {
     fn controls(&self) -> Result<Controls, ApiError> {
-        self.controls.clone().ok_or_else(|| ApiError::internal(UNWIRED))
+        self.controls
+            .clone()
+            .ok_or_else(|| ApiError::internal(UNWIRED))
     }
 
     fn present(&self, id: &str) -> bool {
