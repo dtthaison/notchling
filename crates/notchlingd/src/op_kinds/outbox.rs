@@ -23,5 +23,12 @@ pub const FAMILY: Family = Family {
     reads: &[
         ops::OUTBOX_MINE,
     ],
+    acts: &[
+        ops::OUTBOX_DISCARD,
+        ops::OUTBOX_EDIT,
+        ops::OUTBOX_HOLD,
+        ops::OUTBOX_REMOVE,
+        ops::OUTBOX_RESEND,
+    ],
     ..Family::NONE
 };

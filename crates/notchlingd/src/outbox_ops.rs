@@ -81,6 +81,7 @@ pub struct OutboxOps {
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
     notchling: OnceLock<Arc<dyn Hosted>>,
+    consent: OnceLock<Arc<crate::consent_ops::ConsentOps>>,
     claims: Mutex<Claims>,
     claim_freed: Condvar,
     saving: bool,
@@ -197,6 +198,7 @@ impl OutboxOps {
             agy_check: OnceLock::new(),
             agy_gate: OnceLock::new(),
             notchling: OnceLock::new(),
+            consent: OnceLock::new(),
             claims: Mutex::new(Claims::default()),
             claim_freed: Condvar::new(),
             saving: true,
@@ -903,20 +905,10 @@ impl OpGroup for OutboxOps {
         if op == ops::OUTBOX_MINE {
             return Some(OpSpec::AGENT_READ);
         }
-        if op == ops::SESSION_UNSAY {
+        if op == ops::SESSION_UNSAY || asks::ASKED.contains(&op) {
             return Some(OpSpec::AGENT_ACTS);
         }
-        matches!(
-            op,
-            ops::SESSION_SEND
-                | ops::OUTBOX_LIST
-                | ops::OUTBOX_EDIT
-                | ops::OUTBOX_REMOVE
-                | ops::OUTBOX_HOLD
-                | ops::OUTBOX_RESEND
-                | ops::OUTBOX_DISCARD
-        )
-        .then_some(OpSpec::APP)
+        matches!(op, ops::SESSION_SEND | ops::OUTBOX_LIST).then_some(OpSpec::APP)
     }
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
@@ -928,6 +920,10 @@ impl OpGroup for OutboxOps {
         }
         if !self.acting.is_on() {
             return Err(forbidden(ACTING_OFF));
+        }
+        let asked = asks::ASKED.iter().copied().find(|a| *a == op);
+        if let Some(asked) = asked.filter(|_| caller.tier != Tier::App) {
+            return self.agent_change(caller, asked, args);
         }
         match op {
             ops::SESSION_SEND => self.send_op(caller, args),
@@ -953,6 +949,11 @@ impl OpGroup for OutboxOps {
 #[cfg(test)]
 #[path = "outbox_blank_tests.rs"]
 mod blank_tests;
+#[path = "outbox_asks.rs"]
+mod asks;
+#[cfg(test)]
+#[path = "outbox_asks_tests.rs"]
+mod asks_tests;
 #[path = "outbox_ops_hosted.rs"]
 mod hosted;
 pub(crate) use hosted::{Claim, Claims, Owner};
