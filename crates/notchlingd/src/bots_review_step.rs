@@ -221,8 +221,9 @@ impl StepReview for StepReviewer {
         let output = self.save(&request, &pick, &found);
         self.record(&request, &found, &output)?;
         if let Some(data_dir) = &self.mistakes {
-            crate::checks_mistakes::note_review(
+            crate::checks_mistakes::note_review_at(
                 data_dir,
+                &crate::checks_mistakes::bot_place(&self.store, &request.item.project),
                 &request.item.project,
                 &request.head,
                 request.item.run.as_deref().unwrap_or_default(),

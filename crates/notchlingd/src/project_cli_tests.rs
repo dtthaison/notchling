@@ -87,6 +87,62 @@ fn a_paused_value_must_be_true_or_false() {
     assert_eq!(call(&["nothing"]).unwrap_err(), USAGE);
 }
 
+fn card(args: &[&str]) -> Result<(&'static str, serde_json::Value), String> {
+    let raw: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    match plan(&scan(&raw, USAGE, &OWN)?)? {
+        Plan::Card(op, body) => Ok((op, body)),
+        Plan::Call(op, _) => panic!("{op} is a call"),
+    }
+}
+
+#[test]
+fn the_rules_read_maps_to_its_op() {
+    assert_eq!(
+        call(&["rules", "site"]).unwrap(),
+        (ops::PROJECTS_RULES, json!({"project": "site"}))
+    );
+}
+
+#[test]
+fn a_rule_is_set_by_its_word_or_number_through_a_request() {
+    let (op, body) = card(&[
+        "rules",
+        "set",
+        "site",
+        "2",
+        "on",
+        "--reason",
+        "review it",
+        "--key",
+        "k1",
+        "--dry-run",
+    ])
+    .unwrap();
+    assert_eq!(op, ops::PROJECTS_RULES_REQUEST_SET);
+    assert_eq!(body["project"], "site");
+    assert_eq!(body["rule"], "person");
+    assert_eq!(body["on"], true);
+    assert_eq!(body["consent"]["reason"], "review it");
+    assert_eq!(body["consent"]["key"], "k1");
+    assert_eq!(body["dryRun"], true);
+    let (_, body) = card(&["rules", "set", "/work/site", "corrections", "off"]).unwrap();
+    assert_eq!(body["rule"], "corrections");
+    assert_eq!(body["on"], false);
+    assert!(body.get("dryRun").is_none());
+}
+
+#[test]
+fn unknown_rules_bad_values_and_the_hard_rule_are_refused() {
+    let e = card(&["rules", "set", "site", "speed", "on"]).unwrap_err();
+    assert!(e.contains("There is no rule speed"), "{e}");
+    let e = card(&["rules", "set", "site", "proven", "maybe"]).unwrap_err();
+    assert!(e.contains("on or off"), "{e}");
+    for hard in ["merge", "deploy", "0"] {
+        let e = card(&["rules", "set", "site", hard, "off"]).unwrap_err();
+        assert!(e.contains("no switch"), "{hard}: {e}");
+    }
+}
+
 #[test]
 fn the_command_parses_to_the_project_command() {
     assert_eq!(

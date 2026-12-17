@@ -10,11 +10,14 @@ use std::time::{Duration, Instant};
 
 const CHUNK_EVERY: Duration = Duration::from_millis(250);
 
+pub type OptionsSeen = Arc<dyn Fn(&str) + Send + Sync>;
+
 pub struct AgentSink {
     room: Arc<dyn Room>,
     last_chunk: Mutex<HashMap<String, Instant>>,
     desk: OnceLock<Weak<dyn AskDesk>>,
     folders: OnceLock<Folders>,
+    options_seen: OnceLock<OptionsSeen>,
 }
 
 impl AgentSink {
@@ -24,7 +27,12 @@ impl AgentSink {
             last_chunk: Mutex::new(HashMap::new()),
             desk: OnceLock::new(),
             folders: OnceLock::new(),
+            options_seen: OnceLock::new(),
         }
+    }
+
+    pub fn on_options(&self, seen: OptionsSeen) {
+        let _ = self.options_seen.set(seen);
     }
 
     pub fn attach(&self, desk: Arc<dyn AskDesk>, folders: Folders) {
@@ -132,6 +140,11 @@ impl Sink for AgentSink {
                 .remove(session);
         }
         self.card(session, &change);
+        if matches!(change, Change::Started | Change::Config) {
+            if let Some(seen) = self.options_seen.get() {
+                seen(session);
+            }
+        }
         self.room.publish(
             topics::TOOLS,
             topics::SESSION_CHANGED,

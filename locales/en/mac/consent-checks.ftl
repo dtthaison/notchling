@@ -47,3 +47,7 @@ consent-checks-features-replace = Replace .notchling/features.json in { $project
     [one] one feature
    *[other] { $count } features
 } to walk: { $features }. SHA-256 { $hash }.
+# The card that asks you to turn one of a project's five rules on. $rule is the rule's name, like Done Means Proven; $project is the project's name or folder.
+consent-checks-rule-on = Turn the rule { $rule } on for { $project }.
+# The card that asks you to turn one of a project's five rules off. $rule is the rule's name, like Done Means Proven; $project is the project's name or folder. Agents then work without that rule.
+consent-checks-rule-off = Turn the rule { $rule } off for { $project }. Agents then work without it.
