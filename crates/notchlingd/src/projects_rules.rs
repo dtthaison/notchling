@@ -164,6 +164,13 @@ pub fn doors_on(folder: &str) -> bool {
     loaded.state == config::State::Valid && !loaded.config.tiers.t2.is_empty()
 }
 
+fn refuse_broken(inputs: &Inputs, rule: Rule) -> Result<(), ApiError> {
+    if inputs.broken(rule) {
+        return Err(bad(rules::BROKEN).with_reason("broken"));
+    }
+    Ok(())
+}
+
 fn owns(who: &AgentIdentity, folder: &str) -> bool {
     who.folder
         .as_deref()
@@ -225,10 +232,12 @@ impl ChecksOps {
     pub(crate) fn rules_inputs(&self, place: &Place) -> Result<Inputs, ApiError> {
         let gate = self.rules_gate(place)?.unwrap_or_default();
         let key = place.folder.as_deref().and_then(rules::root_key);
-        let mistakes = match (key, self.rules_store()) {
-            (Some(key), Some(store)) => store.get(&key).map_err(ApiError::internal)?.mistakes,
-            _ => None,
+        let stored = match (key, self.rules_store()) {
+            (Some(key), Some(store)) => store.get(&key).map(|r| r.mistakes),
+            _ => Ok(None),
         };
+        let mistakes_broken = stored.is_err();
+        let mistakes = stored.unwrap_or(None);
         let level = |bot: &str| {
             let project = place.bots.as_deref()?;
             self.rules_bots.get()?.level(project, bot)
@@ -239,6 +248,7 @@ impl ChecksOps {
             verifier: level(VERIFIER),
             doors: place.folder.as_deref().is_some_and(doors_on),
             mistakes,
+            mistakes_broken,
         })
     }
 
@@ -261,6 +271,7 @@ impl ChecksOps {
         let rule = rule_of(args)?;
         let on = on_of(args, "on")?.ok_or_else(|| bad(SET_USAGE))?;
         let before = self.rules_inputs(&place)?;
+        refuse_broken(&before, rule)?;
         if let Some(was) = on_of(args, "was")? {
             if before.on(rule) != was {
                 return Err(bad(STALE).with_reason("stale"));
@@ -355,10 +366,10 @@ impl ChecksAsks {
                 Replay::New => {}
             }
         }
+        let wants_setup = request["rule"] == Rule::Proven.id() && request["on"] == true;
+        let setup = format!("{folder}#setup");
         match self.consent.earlier(caller, CHECKS_APPROVE, key)? {
-            Some(first)
-                if first.request == *request || first.target == format!("{folder}#setup") =>
-            {
+            Some(first) if first.request == *request || (wants_setup && first.target == setup) => {
                 Ok(Some(shown(&self.consent, &first)))
             }
             Some(_) => Err(bad(KEY_REUSED).with_reason("key_reused")),
@@ -396,7 +407,9 @@ impl ChecksAsks {
                 return Ok(first);
             }
         }
-        let before = self.checks.rules_inputs(&place)?.on(rule);
+        let inputs = self.checks.rules_inputs(&place)?;
+        refuse_broken(&inputs, rule)?;
+        let before = inputs.on(rule);
         if let Some(expected) = on_of(args, "expected")? {
             if expected != before {
                 return Err(bad(STALE).with_reason("stale"));

@@ -1,4 +1,5 @@
 use super::rules::{detail, feature_line, parse, title, tool_line, ToolLine};
+use notchling_locale as t;
 use serde_json::json;
 
 #[test]
@@ -43,7 +44,23 @@ fn the_reply_parses_into_rows_and_skips_unknown_rules() {
     assert!(rules.rows[0].settable);
     assert_eq!(rules.rows[0].tools[0].title, "Claude Code");
     assert!(!rules.rows[1].settable);
+    assert!(rules.rows.iter().all(|r| !r.broken));
     assert!(parse(&json!({})).is_none());
+}
+
+#[test]
+fn a_broken_row_has_no_switch_and_says_why() {
+    let reply = json!({
+        "rules": [
+            {"rule": "proven", "on": true, "feature": "gate_on_stop", "settable": true, "broken": false},
+            {"rule": "corrections", "on": false, "feature": "mistake_log", "settable": true, "broken": true}
+        ]
+    });
+    let rules = parse(&reply).expect("rules");
+    assert!(rules.rows[0].switchable());
+    assert!(rules.rows[1].broken);
+    assert!(!rules.rows[1].switchable());
+    assert!(!t::settings::checks_rules_broken().is_empty());
 }
 
 #[test]

@@ -13,7 +13,14 @@ pub struct RuleRow {
     pub on: bool,
     pub feature: String,
     pub settable: bool,
+    pub broken: bool,
     pub tools: Vec<ToolLine>,
+}
+
+impl RuleRow {
+    pub fn switchable(&self) -> bool {
+        self.settable && !self.broken
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -100,6 +107,7 @@ pub fn parse(reply: &Value) -> Option<Rules> {
                     .get("settable")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                broken: row.get("broken").and_then(Value::as_bool).unwrap_or(false),
                 tools,
             })
         })

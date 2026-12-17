@@ -40,6 +40,7 @@ fn every_rule_reads_its_feature() {
         verifier: Some("review_only".into()),
         doors: true,
         mistakes: None,
+        mistakes_broken: false,
     };
     assert!(Rule::ALL.iter().all(|r| on.on(*r)));
 }
@@ -184,7 +185,65 @@ fn a_damaged_file_refuses_writes_and_is_kept() {
         std::fs::read_to_string(dir.join(FILE)).expect("kept"),
         "{not json"
     );
-    assert!(store.logs("/p"));
+    assert!(!store.logs("/p"));
+    assert!(!store.logs("acme/site"));
+    assert!(!store.logs("site"));
+}
+
+#[test]
+fn a_damaged_file_marks_only_the_corrections_row() {
+    let inputs = Inputs {
+        gate_on: true,
+        mistakes_broken: true,
+        ..Inputs::default()
+    };
+    let registry = Registry::standard();
+    let all = rows(&inputs, &registry);
+    let broken: Vec<Rule> = all.iter().filter(|r| r.broken).map(|r| r.rule).collect();
+    assert_eq!(broken, vec![Rule::Corrections]);
+    assert!(!inputs.on(Rule::Corrections));
+    assert!(inputs.on(Rule::Proven));
+    let value = serde_json::to_value(&all).expect("json");
+    assert_eq!(value[4]["broken"], true);
+    assert_eq!(value[0]["broken"], false);
+}
+
+#[test]
+fn repo_slugs_match_in_any_case() {
+    let dir = temp("slug-case");
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).expect("git");
+    std::fs::write(
+        repo.join(".git/config"),
+        "[remote \"origin\"]\n\turl = git@github.com:Acme/Site.git\n",
+    )
+    .expect("config");
+    let store = RulesStore::at(&dir);
+    let key = root_key(&repo.display().to_string()).expect("key");
+    assert_eq!(store.put_if(&key, ProjectRules::default(), OFF), Ok(true));
+    assert!(!store.logs("acme/site"));
+    assert!(!store.logs("ACME/SITE"));
+    assert!(!store.logs("Acme/Site"));
+    assert!(store.logs("acme/other"));
+}
+
+#[test]
+fn the_store_is_keyed_by_the_canonical_data_folder() {
+    let dir = temp("canonical");
+    std::fs::create_dir_all(dir.join("sub")).expect("sub");
+    let roundabout = dir.join("sub").join("..");
+    assert!(Arc::ptr_eq(
+        &RulesStore::at(&dir),
+        &RulesStore::at(&roundabout)
+    ));
+    let canonical = std::fs::canonicalize(&dir).expect("canonical");
+    assert!(Arc::ptr_eq(
+        &RulesStore::at(&dir),
+        &RulesStore::at(&canonical)
+    ));
+    let store = RulesStore::at(&roundabout);
+    assert_eq!(store.put_if("/p", ProjectRules::default(), OFF), Ok(true));
+    assert!(canonical.join(FILE).is_file());
 }
 
 #[test]

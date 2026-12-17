@@ -81,7 +81,13 @@ impl ChecksView {
     }
 
     fn rule_row(&self, i: usize, row: &RuleRow, a: Appearance, cx: &mut Context<Self>) -> Div {
-        let dot = if row.on { Dot::Good } else { Dot::Muted };
+        let dot = if row.broken {
+            Dot::Missing
+        } else if row.on {
+            Dot::Good
+        } else {
+            Dot::Muted
+        };
         let mut words = div()
             .flex_1()
             .min_w(px(0.0))
@@ -110,6 +116,14 @@ impl ChecksView {
         if let Some(line) = model::feature_line(&row.feature) {
             words = words.child(label(&line, TypeRole::Meta, Ink::TextFaint, a));
         }
+        if row.broken {
+            words = words.child(label(
+                t::settings::checks_rules_broken(),
+                TypeRole::Meta,
+                Ink::Needs,
+                a,
+            ));
+        }
         for tool in &row.tools {
             words = words.child(label(
                 &model::tool_line(tool),
@@ -125,7 +139,7 @@ impl ChecksView {
             .gap(px(8.0))
             .pt(px(6.0))
             .child(words);
-        if row.settable {
+        if row.switchable() {
             let state = if self.rules.busy || self.actions.is_none() {
                 PartState::Disabled
             } else {

@@ -1665,6 +1665,8 @@ settings-checks-rules-tool-pr = { $tool }: on its pull requests
 settings-checks-rules-tool-gap = { $tool }: not yet
 # Shown instead of the rules when no project is chosen.
 settings-checks-rules-none = Choose a project to see its rules.
+# Shown under the Mistakes Become Rules rule when Notchling can't read its saved switch. Nothing goes to the mistake log until the file is fixed or removed.
+settings-checks-rules-broken = The saved switch can't be read, so nothing is logged. Fix or remove checks/rules.json in Notchling's data folder.
 
 # One line per AI tool under Gate on Stop. $tool is the tool's name, like Claude Code. The tool waits until the checks pass.
 settings-checks-gate-tool-holds = { $tool }: holds the turn

@@ -493,8 +493,61 @@ fn a_damaged_rules_file_refuses_changes_and_is_kept() {
         "{}",
         err.message
     );
+    assert_eq!(reason(&err), "broken");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{oops");
-    assert!(!crate::checks_mistakes::log_off(&r.data, &r.path()));
+    assert!(crate::checks_mistakes::log_off(&r.data, &r.path()));
+}
+
+#[test]
+fn a_damaged_rules_file_breaks_only_the_corrections_row() {
+    let r = rig("damaged-row");
+    r.approve();
+    let file = r.data.join(notchling_engine::checks::rules::FILE);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "{oops").unwrap();
+    let reply = r.read();
+    let rows = reply["rules"].as_array().unwrap();
+    assert_eq!(rows.len(), 5, "{reply}");
+    let broken: Vec<&str> = rows
+        .iter()
+        .filter(|row| row["broken"] == true)
+        .filter_map(|row| row["rule"].as_str())
+        .collect();
+    assert_eq!(broken, ["corrections"], "{reply}");
+    assert_eq!(rows[4]["on"], false);
+    let _me = r.me();
+    let err = r
+        .ask(json!({"rule": "corrections", "on": true}))
+        .expect_err("broken");
+    assert_eq!(reason(&err), "broken");
+    let free = r.ask(json!({"rule": "proven", "on": true})).expect("free");
+    assert_eq!(free["free"], true, "{free}");
+    assert!(r.on(Rule::Proven));
+    let card = r.ask(json!({"rule": "person", "on": true})).expect("card");
+    assert_eq!(card["state"], "waiting", "{card}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{oops");
+}
+
+#[test]
+fn a_setup_card_replays_only_for_the_same_request() {
+    let r = rig("setup-key");
+    let _me = r.me();
+    let proven = json!({"rule": "proven", "on": true, "consent": {"key": "k-setup"}});
+    let first = r.ask(proven.clone()).expect("setup");
+    assert_eq!(first["state"], "waiting", "{first}");
+    assert_eq!(r.setup_cards().len(), 1);
+    let again = r.ask(proven).expect("replay");
+    assert_eq!(again["request"]["id"], first["request"]["id"], "{again}");
+    let other = r
+        .ask(json!({"rule": "corrections", "on": false, "consent": {"key": "k-setup"}}))
+        .expect_err("reused");
+    assert_eq!(reason(&other), "key_reused");
+    let off = r
+        .ask(json!({"rule": "proven", "on": false, "consent": {"key": "k-setup"}}))
+        .expect_err("reused");
+    assert_eq!(reason(&off), "key_reused");
+    assert_eq!(r.setup_cards().len(), 1);
+    assert_eq!(r.open_cards(), 0);
 }
 
 #[test]

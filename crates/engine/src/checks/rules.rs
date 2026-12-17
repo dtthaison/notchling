@@ -123,6 +123,7 @@ pub struct Inputs {
     pub verifier: Option<String>,
     pub doors: bool,
     pub mistakes: Option<bool>,
+    pub mistakes_broken: bool,
 }
 
 pub fn bot_on(level: Option<&str>) -> bool {
@@ -140,8 +141,12 @@ impl Inputs {
             Rule::Person => bot_on(self.reviewer.as_deref()),
             Rule::Grader => bot_on(self.verifier.as_deref()),
             Rule::Doors => self.doors,
-            Rule::Corrections => mistakes_on(self.mistakes),
+            Rule::Corrections => !self.mistakes_broken && mistakes_on(self.mistakes),
         }
+    }
+
+    pub fn broken(&self, rule: Rule) -> bool {
+        rule == Rule::Corrections && self.mistakes_broken
     }
 }
 
@@ -162,6 +167,7 @@ pub struct RuleRow {
     pub feature: Feature,
     pub settable: bool,
     pub agent_turns_on: bool,
+    pub broken: bool,
     pub coverage: Vec<Coverage>,
 }
 
@@ -196,6 +202,7 @@ pub fn row(rule: Rule, inputs: &Inputs, registry: &Registry) -> RuleRow {
         feature: rule.feature(),
         settable: rule.settable(),
         agent_turns_on: rule.agent_turns_on(),
+        broken: inputs.broken(rule),
         coverage: coverage(rule, registry),
     }
 }
@@ -261,11 +268,12 @@ impl RulesStore {
     }
 
     pub fn at(data_dir: &Path) -> Arc<RulesStore> {
+        let dir = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
         let stores = STORES.get_or_init(|| Mutex::new(BTreeMap::new()));
         let mut stores = stores.lock().unwrap_or_else(|e| e.into_inner());
         stores
-            .entry(data_dir.to_path_buf())
-            .or_insert_with(|| Arc::new(RulesStore::new(data_dir)))
+            .entry(dir.clone())
+            .or_insert_with(|| Arc::new(RulesStore::new(&dir)))
             .clone()
     }
 
@@ -327,7 +335,7 @@ impl RulesStore {
 
     pub fn logs(&self, project: &str) -> bool {
         let Ok(rows) = self.all() else {
-            return true;
+            return false;
         };
         let mut off = rows
             .into_iter()
@@ -336,7 +344,8 @@ impl RulesStore {
         match root_key(project) {
             Some(root) => !off.any(|k| k == root),
             None if is_repo_key(project) => {
-                !off.any(|k| repo_of(Path::new(&k)).as_deref() == Some(project))
+                let slug = project.to_ascii_lowercase();
+                !off.any(|k| repo_of(Path::new(&k)).is_some_and(|r| r.to_ascii_lowercase() == slug))
             }
             None => true,
         }
