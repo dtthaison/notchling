@@ -5,6 +5,8 @@
 consent-checks-approve = Approve the { $set } check set of { $project } on this Mac. Steps: { $steps }. Approval holds only for SHA-256 { $hash }; any change to the files below needs a new one.
 # What the set may reach, shown after consent-checks-approve. $network is consent-checks-network-on or consent-checks-network-off; $writes lists the folders the steps may write, or consent-checks-none; $env lists the environment variables passed to the steps, or consent-checks-none; $files lists every file hashed, a script followed by its SHA-256.
 consent-checks-scope = Network: { $network }. May write: { $writes }. Environment passed: { $env }. Files hashed: { $files }.
+# Shown after consent-checks-scope when the set names CI checks for Delivery. $ci lists them by role, like "pr: guard, rust-test; train: rust-clippy"; pr is a pull request, train a train batch, repro a bug repro.
+consent-checks-ci = CI checks named for Delivery: { $ci }. Once approved, Delivery adds the pr and train ones to the checks it requires.
 # Shown after "Network:" when the set may use the network.
 consent-checks-network-on = allowed
 # Shown after "Network:" when the set runs with no network.
@@ -37,6 +39,48 @@ consent-checks-gate-set-warm-off = Gate on Stop for { $project }: turn warm star
 consent-checks-gate-set-warm-on = Gate on Stop for { $project }: turn warm start on, so the checks start once the agent is quiet after an edit.
 # The card that asks you to pause Gate on Stop for one session. $session is the session's id; $project is the project folder. The pause holds until the session is resumed or Notchling restarts.
 consent-checks-gate-pause = Pause Gate on Stop for session { $session } in { $project } until it is resumed or Notchling restarts. Its turns then end without the checks passing.
+# The card that asks you to let Notchling count your repeated corrections in a project's chats. $project is the project folder; $cap is the most messages a model sorts in a day.
+consent-checks-corrections-on = Count your repeated corrections in { $project }'s chats. Notchling reads what you typed to agents there, and the model of the read role sorts up to { $cap } of your messages a day. Pastes, code and anything that looks like a key are left out, and each message is cut to 300 characters. Only a short label of each mistake is kept; a mistake that keeps coming back offers to become a check.
+# Shown on the corrections card after consent-checks-corrections-on: who reads the messages. $reader is the tool and model the read role picks now, like Codex (gpt-6.3-astra). The messages leave this Mac for that provider.
+consent-checks-corrections-reader = Your messages are sent to { $reader } to be sorted.
+# Shown on the corrections card instead of consent-checks-corrections-reader when the read role has no pick yet.
+consent-checks-corrections-no-reader = No model is picked for the read role yet, so nothing is sent until one is.
+# Shown on the corrections card: whose chats are not read. $tools lists the tools, like Antigravity, Notchling Agent.
+consent-checks-corrections-not-read = Chats in { $tools } are not read.
+# The card that asks you to write a project's walkthrough map, .notchling/features.json, where there is none yet. $project is the project folder; $count is how many features it lists; $features lists their short ids, separated by commas; $hash is the SHA-256 of the exact file written.
+consent-checks-features-new = { $count ->
+    [one] Write .notchling/features.json for { $project } with one feature to walk: { $features }. SHA-256 { $hash }.
+   *[other] Write .notchling/features.json for { $project } with { $count } features to walk: { $features }. SHA-256 { $hash }.
+}
+# The card that asks you to replace a project's walkthrough map, .notchling/features.json. $project is the project folder; $count is how many features the new file lists; $features lists their short ids, separated by commas; $hash is the SHA-256 of the exact file written.
+consent-checks-features-replace = { $count ->
+    [one] Replace .notchling/features.json in { $project } with one feature to walk: { $features }. SHA-256 { $hash }.
+   *[other] Replace .notchling/features.json in { $project } with { $count } features to walk: { $features }. SHA-256 { $hash }.
+}
+# A line on the walkthrough map card. $count is how many steps the map's journeys spell out in all.
+consent-checks-features-steps = { $count ->
+    [one] Its journeys spell out one step.
+   *[other] Its journeys spell out { $count } steps.
+}
+# The error an agent gets when Notchling can't write the walkthrough map safely on this kind of computer. Notchling writes .notchling/features.json only where it can refuse links on the way.
+consent-checks-features-unsupported = Writing .notchling/features.json is not supported on this system yet.
+# A line on the walkthrough map card. $count is how many journeys the map lists; $journeys lists each one, built from consent-checks-features-journey and separated by semicolons.
+consent-checks-features-journeys = { $count ->
+    [one] The journey to walk: { $journeys }.
+   *[other] The { $count } journeys to walk: { $journeys }.
+}
+# One journey in that list. $feature is the feature's short id; $title is the journey's title; $count is how many steps it spells out (0 when it lists none).
+consent-checks-features-journey = { $count ->
+    [one] { $feature }: { $title } (one step)
+   *[other] { $feature }: { $title } ({ $count } steps)
+}
+# A line on the walkthrough map card when no journey spells out its steps yet.
+consent-checks-features-no-steps = Its journeys spell out no steps yet.
+# A line on the walkthrough map card. $count is how many test targets the map names; $targets lists each one's short id and web address, separated by commas. Walkthroughs only run against these test targets.
+consent-checks-features-targets = { $count ->
+    [one] It runs against one test target: { $targets }.
+   *[other] It runs against { $count } test targets: { $targets }.
+}
 # The card that asks you to turn one of a project's five rules on. $rule is the rule's name, like Done Means Proven; $project is the project's name or folder.
 consent-checks-rule-on = Turn the rule { $rule } on for { $project }.
 # The card that asks you to turn one of a project's five rules off. $rule is the rule's name, like Done Means Proven; $project is the project's name or folder. Agents then work without that rule.

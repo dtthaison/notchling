@@ -23,6 +23,7 @@ const ACTING_OFF: &str = "Act on Sessions is off, so no agent may start or drive
 const OTHER_ORG: &str = "That session is in another organization.";
 const NEVER_PROMPTS: &str = "Only you can skip permission prompts, in Notchling.";
 const NEVER_FULL: &str = "Only you can turn on Full.";
+const NEVER_AUTO: &str = "Only you can turn on Auto, in Notchling.";
 const SKIP_KEYS: [&str; 6] = [
     "permissionMode",
     "permission_mode",

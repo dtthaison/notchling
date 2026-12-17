@@ -10,10 +10,11 @@ pub const ENDPOINT_KEY: &str = "agentDefaultEndpoint";
 pub const MODE_KEY: &str = "agentDefaultMode";
 pub const IDLE_KEY: &str = "agentIdleMinutes";
 
-const MODES: [(&str, Text); 3] = [
+const MODES: [(&str, Text); 4] = [
     ("plan", t::settings::AGENT_DEFAULT_MODE_PLAN),
     ("ask", t::settings::AGENT_DEFAULT_MODE_ASK),
     ("edits", t::settings::AGENT_DEFAULT_MODE_EDITS),
+    ("auto", t::settings::AGENT_DEFAULT_MODE_AUTO),
 ];
 
 static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());

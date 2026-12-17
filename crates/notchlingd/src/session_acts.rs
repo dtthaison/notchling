@@ -333,6 +333,9 @@ impl SessionAsks {
             if option == "mode" && value.eq_ignore_ascii_case("full") {
                 return Err(forbidden(NEVER_FULL, "never"));
             }
+            if option == "mode" && value.eq_ignore_ascii_case("auto") {
+                return Err(forbidden(NEVER_AUTO, "never"));
+            }
             crate::agent_options::shaped_value(&option, &value)?;
         }
         self.gate(args)?;

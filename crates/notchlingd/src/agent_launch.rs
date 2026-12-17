@@ -84,8 +84,9 @@ pub fn check_pick(
         .or_else(|| defaults.endpoint.clone())
         .ok_or_else(|| bad(USAGE))?;
     let model = word(args, "model")?.ok_or_else(|| bad(USAGE))?;
-    let mode = word(args, "mode")?
-        .map(|m| m.to_lowercase())
+    let named_mode = word(args, "mode")?.map(|m| m.to_lowercase());
+    let mode_from_default = named_mode.is_none();
+    let mode = named_mode
         .or_else(|| defaults.mode.clone())
         .unwrap_or_else(|| DEFAULT_MODE.to_string());
     if mode == "full" {
@@ -93,6 +94,14 @@ pub fn check_pick(
             return Err(ApiError::new(
                 ErrorCode::Forbidden,
                 "Only you can start a session in Full mode, in Notchling.",
+            )
+            .with_reason("never"));
+        }
+    } else if mode == "auto" {
+        if !allow_full && !mode_from_default {
+            return Err(ApiError::new(
+                ErrorCode::Forbidden,
+                "Only you can start a session in Auto mode, in Notchling, or make Auto the Default Mode.",
             )
             .with_reason("never"));
         }

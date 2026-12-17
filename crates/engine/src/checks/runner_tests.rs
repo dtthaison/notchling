@@ -31,6 +31,7 @@ fn set(steps: &[(&str, &[&str], Option<u64>)], budget: u64, network: bool) -> Re
         loopback: false,
         writes: Vec::new(),
         scripts: BTreeMap::new(),
+        ci: BTreeMap::new(),
     }
 }
 

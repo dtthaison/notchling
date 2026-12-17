@@ -65,6 +65,7 @@ fn the_budget_ends_at_the_local_window_end_across_a_dst_change() {
         loopback: false,
         writes: vec![],
         scripts: BTreeMap::new(),
+        ci: BTreeMap::new(),
     };
     let spring = |t: i64| Some(if t < 2 * H { 3600 } else { 7200 });
     let end = budget(&task, &mut set, H / 2, spring).unwrap();

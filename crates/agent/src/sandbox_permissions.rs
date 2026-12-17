@@ -24,6 +24,7 @@ pub(crate) enum Gate {
 impl Access {
     pub fn gate(&self, mode: Mode, class: Class) -> Gate {
         use Gate::*;
+        let mode = mode.bounds();
         match self {
             Access::Blocked => DenyPath,
             Access::Shell { sandboxed: false } | Access::Edit { outside: true } => {

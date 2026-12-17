@@ -548,11 +548,19 @@ impl DeliveryOps {
                 (Some(last), Some(previous)) => trend(last, previous),
                 _ => Value::Null,
             };
+            let sources = match Repo::parse(&name) {
+                Ok(repo) => crate::delivery_checks::status_value(&crate::delivery_checks::resolve(
+                    &self.data_dir,
+                    &repo,
+                )),
+                Err(_) => Value::Null,
+            };
             rows.push(json!({
                 "project": name,
                 "last": last_value,
                 "previous": previous.map(summary),
                 "trend": trend_value,
+                "sources": sources,
             }));
         }
         let mut reply = json!({"projects": rows});

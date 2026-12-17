@@ -312,7 +312,12 @@ fn checks_line(args: &Value) -> Option<String> {
         &listed(args, "env")?,
         &whole(args, "files", card::FILES)?,
     );
-    Some([what, scope].join(" "))
+    let ci = arg(args, "ci").unwrap_or_default();
+    if ci.trim().is_empty() {
+        return Some([what, scope].join(" "));
+    }
+    let ci = t::consent::checks_ci(&whole(args, "ci", card::LIST)?);
+    Some([what, scope, ci].join(" "))
 }
 
 fn endpoint_key(args: &Value) -> Option<String> {
@@ -529,10 +534,52 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-checks-gate-set-warm-on" => {
             t::consent::checks_gate_set_warm_on(&whole(args, "project", card::PROJECT)?)
         }
+        "consent-checks-features-new" => t::consent::checks_features_new(
+            count(args)?,
+            &whole(args, "project", card::PROJECT)?,
+            &whole(args, "features", card::LIST)?,
+            &clean(args, "hash", card::HASH)?,
+        ),
+        "consent-checks-features-replace" => t::consent::checks_features_replace(
+            count(args)?,
+            &whole(args, "project", card::PROJECT)?,
+            &whole(args, "features", card::LIST)?,
+            &clean(args, "hash", card::HASH)?,
+        ),
+        "consent-checks-features-steps" => t::consent::checks_features_steps(count(args)?),
+        "consent-checks-features-no-steps" => t::consent::checks_features_no_steps().to_owned(),
+        "consent-checks-features-targets" => t::consent::checks_features_targets(
+            count(args)?,
+            &whole(args, "targets", card::TARGETS)?,
+        ),
+        "consent-checks-features-journeys" => {
+            let mut shown: Vec<String> = Vec::new();
+            for item in args.get("journeys")?.as_array()? {
+                shown.push(t::consent::checks_features_journey(
+                    count(item)?,
+                    &whole(item, "feature", 64)?,
+                    &whole(item, "title", 200)?,
+                ));
+            }
+            t::consent::checks_features_journeys(count(args)?, &shown.join("; "))
+        }
         "consent-checks-gate-pause" => t::consent::checks_gate_pause(
             &clean(args, "session", 128)?,
             &whole(args, "project", card::PROJECT)?,
         ),
+        "consent-checks-corrections-on" => t::consent::checks_corrections_on(
+            &whole(args, "project", card::PROJECT)?,
+            &clean(args, "cap", 4)?,
+        ),
+        "consent-checks-corrections-reader" => {
+            t::consent::checks_corrections_reader(&clean(args, "reader", 120)?)
+        }
+        "consent-checks-corrections-no-reader" => {
+            t::consent::checks_corrections_no_reader().to_owned()
+        }
+        "consent-checks-corrections-not-read" => {
+            t::consent::checks_corrections_not_read(&clean(args, "tools", 120)?)
+        }
         "consent-checks-rule-on" => t::consent::checks_rule_on(
             crate::checks::rules::title(&clean(args, "rule", 16)?)?,
             &whole(args, "project", card::PROJECT)?,

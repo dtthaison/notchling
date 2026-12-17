@@ -100,7 +100,7 @@ pub(crate) fn shell(profile: Option<&str>, command: &str) -> Command {
 }
 
 pub(crate) fn full_allowed(mode: Mode, working: bool, disabled: bool, terminal: bool) -> bool {
-    mode != Mode::Full || if disabled { terminal } else { working }
+    mode.bounds() != Mode::Full || if disabled { terminal } else { working }
 }
 
 pub(crate) fn denial(stderr: &str) -> bool {

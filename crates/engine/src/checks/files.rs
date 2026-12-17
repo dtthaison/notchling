@@ -122,6 +122,7 @@ impl Files for DiskFiles {
 }
 
 pub const MAX_SCRIPT: usize = 4 * 1024 * 1024;
+pub const LINK: &str = "is a link";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Probe {
@@ -133,9 +134,12 @@ pub enum Probe {
 
 enum OpenFail {
     Missing,
+    UnderFile,
     Link,
     Other,
 }
+
+const UNDER_FILE: &str = "sits under a file that is not a folder";
 
 fn bad_path(path: &str) -> bool {
     path.is_empty()
@@ -158,13 +162,23 @@ pub fn read_bytes_under(root: &Path, path: &str, max: usize) -> Option<Vec<u8>> 
 }
 
 pub fn probe_under(root: &Path, path: &str, cap: usize) -> Probe {
+    probe_with(root, path, cap, false)
+}
+
+pub fn probe_strict(root: &Path, path: &str, cap: usize) -> Probe {
+    probe_with(root, path, cap, true)
+}
+
+fn probe_with(root: &Path, path: &str, cap: usize, strict: bool) -> Probe {
     if bad_path(path) {
         return Probe::Missing;
     }
     let file = match open_entry(root, path) {
         Ok(f) => f,
         Err(OpenFail::Missing) => return Probe::Missing,
-        Err(OpenFail::Link) => return Probe::Refused("is a link".to_string()),
+        Err(OpenFail::UnderFile) if strict => return Probe::Refused(UNDER_FILE.to_string()),
+        Err(OpenFail::UnderFile) => return Probe::Missing,
+        Err(OpenFail::Link) => return Probe::Refused(LINK.to_string()),
         Err(OpenFail::Other) => return Probe::Refused("can't be read".to_string()),
     };
     let Ok(meta) = file.metadata() else {
@@ -186,14 +200,15 @@ pub fn probe_under(root: &Path, path: &str, cap: usize) -> Probe {
     Probe::File(buf)
 }
 
-fn classify(root: &Path, parts: &[&str]) -> OpenFail {
+fn classify(root: &Path, parts: &[&str], last: bool) -> OpenFail {
     let mut at = root.to_path_buf();
-    for part in parts {
+    for (i, part) in parts.iter().enumerate() {
         at.push(part);
         match std::fs::symlink_metadata(&at) {
             Ok(m) if m.file_type().is_symlink() => return OpenFail::Link,
             Ok(m) if m.is_dir() => {}
-            Ok(_) => return OpenFail::Missing,
+            Ok(_) if last && i + 1 == parts.len() => return OpenFail::Other,
+            Ok(_) => return OpenFail::UnderFile,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return OpenFail::Missing,
             Err(_) => return OpenFail::Other,
         }
@@ -228,7 +243,7 @@ fn open_entry(root: &Path, path: &str) -> Result<std::fs::File, OpenFail> {
         let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | kind;
         let next = unsafe { libc::openat(at.as_raw_fd(), name.as_ptr(), flags) };
         if next < 0 {
-            return Err(classify(root, &parts[..=i]));
+            return Err(classify(root, &parts[..=i], i + 1 == parts.len()));
         }
         at = unsafe { OwnedFd::from_raw_fd(next) };
     }
@@ -244,7 +259,7 @@ fn open_entry(root: &Path, path: &str) -> Result<std::fs::File, OpenFail> {
         match std::fs::symlink_metadata(&at) {
             Ok(m) if m.file_type().is_symlink() => return Err(OpenFail::Link),
             Ok(_) => {}
-            Err(_) => return Err(classify(root, &parts[..=i])),
+            Err(_) => return Err(classify(root, &parts[..=i], i + 1 == parts.len())),
         }
     }
     std::fs::File::open(&at).map_err(|_| OpenFail::Other)

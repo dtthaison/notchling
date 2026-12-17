@@ -95,11 +95,11 @@ fn agent_default_endpoint_is_a_text_key_with_no_default_and_asks_the_user() {
 }
 
 #[test]
-fn agent_default_mode_takes_plan_ask_or_edits_never_full_and_asks_the_user() {
+fn agent_default_mode_takes_plan_ask_edits_or_auto_never_full_and_asks_the_user() {
     let key = spec("agentDefaultMode").expect("the agentDefaultMode key");
     assert_eq!(key.default, Fallback::Str("ask"));
-    assert_eq!(key.allowed, ["plan", "ask", "edits"]);
-    for mode in ["plan", "ask", "edits"] {
+    assert_eq!(key.allowed, ["plan", "ask", "edits", "auto"]);
+    for mode in ["plan", "ask", "edits", "auto"] {
         assert!(key.accepts(&json!(mode)));
     }
     assert!(!key.accepts(&json!("full")));

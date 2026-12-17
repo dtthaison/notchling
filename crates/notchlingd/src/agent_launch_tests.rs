@@ -75,6 +75,31 @@ fn full_is_for_the_app_only() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn auto_is_the_users_choice_or_the_default_the_user_agreed_to() {
+    let args = json!({"endpoint": "gpu", "model": "qwen3", "mode": "auto"});
+    let refused = check_pick(&args, false, &Defaults::default(), lookup).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    assert_eq!(
+        check_pick(&args, true, &Defaults::default(), lookup)
+            .unwrap()
+            .mode,
+        "auto"
+    );
+    let saved = Defaults::of(None, Some("auto"));
+    let from_default = check_pick(
+        &json!({"endpoint": "gpu", "model": "qwen3"}),
+        false,
+        &saved,
+        lookup,
+    )
+    .unwrap();
+    assert_eq!(from_default.mode, "auto");
+    let line = argv("/app/notchling", "/w", &from_default);
+    assert_eq!(line[line.len() - 1], "auto");
+}
+
 #[test]
 fn the_command_line_names_the_endpoint_and_never_a_key_or_a_flag_that_loosens() {
     let p = pick(json!({"mode": "plan"})).unwrap();

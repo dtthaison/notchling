@@ -5,31 +5,155 @@ pub mod words {
     pub mod delivery {
         use crate::{Arg, Num, Text};
 
+        pub fn ci_broken(problem: &str) -> String {
+            crate::format(Text(907, 0), &[Arg::Str(problem)])
+        }
+
+        pub fn ci_error(error: &str) -> String {
+            crate::format(Text(907, 1), &[Arg::Str(error)])
+        }
+
+        pub const CI_NONE: Text = Text(907, 2);
+
+        pub fn ci_none() -> &'static str {
+            CI_NONE.get()
+        }
+
+        pub const CI_ROLE_PR: Text = Text(907, 3);
+
+        pub fn ci_role_pr() -> &'static str {
+            CI_ROLE_PR.get()
+        }
+
+        pub const CI_ROLE_REPRO: Text = Text(907, 4);
+
+        pub fn ci_role_repro() -> &'static str {
+            CI_ROLE_REPRO.get()
+        }
+
+        pub const CI_ROLE_TRAIN: Text = Text(907, 5);
+
+        pub fn ci_role_train() -> &'static str {
+            CI_ROLE_TRAIN.get()
+        }
+
+        pub fn ci_unused(why: &str) -> String {
+            crate::format(Text(907, 6), &[Arg::Str(why)])
+        }
+
+        pub const CI_USED: Text = Text(907, 7);
+
+        pub fn ci_used() -> &'static str {
+            CI_USED.get()
+        }
+
+        pub fn sources_from_checks(sets: &str, names: &str) -> String {
+            crate::format(Text(907, 8), &[Arg::Str(sets), Arg::Str(names)])
+        }
+
+        pub const SOURCES_FROM_DELIVERY: Text = Text(907, 9);
+
+        pub fn sources_from_delivery() -> &'static str {
+            SOURCES_FROM_DELIVERY.get()
+        }
+
+        pub const SOURCES_HEADING: Text = Text(907, 10);
+
+        pub fn sources_heading() -> &'static str {
+            SOURCES_HEADING.get()
+        }
+
+        pub const SOURCES_PR: Text = Text(907, 11);
+
+        pub fn sources_pr() -> &'static str {
+            SOURCES_PR.get()
+        }
+
+        pub const SOURCES_TRAIN: Text = Text(907, 12);
+
+        pub fn sources_train() -> &'static str {
+            SOURCES_TRAIN.get()
+        }
+
+        pub fn sources_why_changed(set: &str) -> String {
+            crate::format(Text(907, 13), &[Arg::Str(set)])
+        }
+
+        pub const SOURCES_WHY_CHECKS_BROKEN: Text = Text(907, 14);
+
+        pub fn sources_why_checks_broken() -> &'static str {
+            SOURCES_WHY_CHECKS_BROKEN.get()
+        }
+
+        pub const SOURCES_WHY_CI_BROKEN: Text = Text(907, 15);
+
+        pub fn sources_why_ci_broken() -> &'static str {
+            SOURCES_WHY_CI_BROKEN.get()
+        }
+
+        pub const SOURCES_WHY_NO_CHECKS_FILE: Text = Text(907, 16);
+
+        pub fn sources_why_no_checks_file() -> &'static str {
+            SOURCES_WHY_NO_CHECKS_FILE.get()
+        }
+
+        pub const SOURCES_WHY_NO_CI: Text = Text(907, 17);
+
+        pub fn sources_why_no_ci() -> &'static str {
+            SOURCES_WHY_NO_CI.get()
+        }
+
+        pub const SOURCES_WHY_NO_FOLDER: Text = Text(907, 18);
+
+        pub fn sources_why_no_folder() -> &'static str {
+            SOURCES_WHY_NO_FOLDER.get()
+        }
+
+        pub const SOURCES_WHY_NO_MAIN_CHECKOUT: Text = Text(907, 19);
+
+        pub fn sources_why_no_main_checkout() -> &'static str {
+            SOURCES_WHY_NO_MAIN_CHECKOUT.get()
+        }
+
+        pub fn sources_why_not_approved(set: &str) -> String {
+            crate::format(Text(907, 20), &[Arg::Str(set)])
+        }
+
+        pub const SOURCES_WHY_OTHER_PATH: Text = Text(907, 21);
+
+        pub fn sources_why_other_path() -> &'static str {
+            SOURCES_WHY_OTHER_PATH.get()
+        }
+
+        pub fn sources_why_set_broken(set: &str) -> String {
+            crate::format(Text(907, 22), &[Arg::Str(set)])
+        }
+
         pub fn train_ejected_detail(reason: &str) -> String {
-            crate::format(Text(907, 0), &[Arg::Str(reason)])
+            crate::format(Text(907, 23), &[Arg::Str(reason)])
         }
 
         pub fn train_ejected_title(pr: &str, project: &str) -> String {
-            crate::format(Text(907, 1), &[Arg::Str(pr), Arg::Str(project)])
+            crate::format(Text(907, 24), &[Arg::Str(pr), Arg::Str(project)])
         }
 
         pub fn train_held_detail(reason: &str) -> String {
-            crate::format(Text(907, 2), &[Arg::Str(reason)])
+            crate::format(Text(907, 25), &[Arg::Str(reason)])
         }
 
         pub fn train_held_title(project: &str) -> String {
-            crate::format(Text(907, 3), &[Arg::Str(project)])
+            crate::format(Text(907, 26), &[Arg::Str(project)])
         }
 
         pub fn train_landed_detail(sha: &str, list: &str) -> String {
-            crate::format(Text(907, 4), &[Arg::Str(sha), Arg::Str(list)])
+            crate::format(Text(907, 27), &[Arg::Str(sha), Arg::Str(list)])
         }
 
         pub fn train_landed_title(count: impl Into<Num>, project: &str) -> String {
-            crate::format(Text(907, 5), &[Arg::Num(count.into()), Arg::Str(project)])
+            crate::format(Text(907, 28), &[Arg::Num(count.into()), Arg::Str(project)])
         }
 
-        pub const TRAIN_RESUME: Text = Text(907, 6);
+        pub const TRAIN_RESUME: Text = Text(907, 29);
 
         pub fn train_resume() -> &'static str {
             TRAIN_RESUME.get()
@@ -40,6 +164,29 @@ pub mod words {
 pub(super) const MODULE: Module = Module {
     id: 907,
     keys: &[
+        "delivery-ci-broken",
+        "delivery-ci-error",
+        "delivery-ci-none",
+        "delivery-ci-role-pr",
+        "delivery-ci-role-repro",
+        "delivery-ci-role-train",
+        "delivery-ci-unused",
+        "delivery-ci-used",
+        "delivery-sources-from-checks",
+        "delivery-sources-from-delivery",
+        "delivery-sources-heading",
+        "delivery-sources-pr",
+        "delivery-sources-train",
+        "delivery-sources-why-changed",
+        "delivery-sources-why-checks-broken",
+        "delivery-sources-why-ci-broken",
+        "delivery-sources-why-no-checks-file",
+        "delivery-sources-why-no-ci",
+        "delivery-sources-why-no-folder",
+        "delivery-sources-why-no-main-checkout",
+        "delivery-sources-why-not-approved",
+        "delivery-sources-why-other-path",
+        "delivery-sources-why-set-broken",
         "delivery-train-ejected-detail",
         "delivery-train-ejected-title",
         "delivery-train-held-detail",
@@ -50,6 +197,29 @@ pub(super) const MODULE: Module = Module {
     ],
     tables: &[
         Table::Full(&[
+            Body::Parts(&[Part::Lit("the ci part is broken, so Delivery ignores it: "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit(".notchling/checks.json is broken: "), Part::Str(0)]),
+            Body::Plain("no CI checks named in .notchling/checks.json"),
+            Body::Plain("pull request"),
+            Body::Plain("bug repro"),
+            Body::Plain("train"),
+            Body::Parts(&[Part::Lit("Delivery doesn't use it: "), Part::Str(0)]),
+            Body::Plain("Delivery uses it"),
+            Body::Parts(&[Part::Lit(".notchling/delivery.json and Checks set "), Part::Str(0), Part::Lit(" (adds "), Part::Str(1), Part::Lit(")")]),
+            Body::Plain(".notchling/delivery.json"),
+            Body::Plain("Where its checks come from:"),
+            Body::Plain("Pull request checks"),
+            Body::Plain("Train checks"),
+            Body::Parts(&[Part::Lit("set "), Part::Str(0), Part::Lit(" changed since it was approved")]),
+            Body::Plain(".notchling/checks.json is broken"),
+            Body::Plain("the ci part of .notchling/checks.json is broken"),
+            Body::Plain("no .notchling/checks.json"),
+            Body::Plain(".notchling/checks.json names no CI checks for it"),
+            Body::Plain("no folder here with an approved Checks set"),
+            Body::Plain("no approved Checks set in the repository's main checkout"),
+            Body::Parts(&[Part::Lit("set "), Part::Str(0), Part::Lit(" is not approved")]),
+            Body::Plain("the main checkout was approved under another path"),
+            Body::Parts(&[Part::Lit("set "), Part::Str(0), Part::Lit(" can't be read")]),
             Body::Parts(&[Part::Str(0)]),
             Body::Parts(&[Part::Lit("The train sent #"), Part::Str(0), Part::Lit(" back in "), Part::Str(1)]),
             Body::Parts(&[Part::Str(0), Part::Lit(". It stays held until you resume it.")]),

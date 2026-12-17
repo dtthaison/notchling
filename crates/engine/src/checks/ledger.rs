@@ -28,6 +28,7 @@ pub enum Source {
     Guard,
     Eval,
     Nightly,
+    Correction,
 }
 
 impl Source {
@@ -39,6 +40,7 @@ impl Source {
             Source::Guard => "guard",
             Source::Eval => "eval",
             Source::Nightly => "nightly",
+            Source::Correction => "correction",
         }
     }
 
@@ -50,6 +52,7 @@ impl Source {
             "guard" => Some(Source::Guard),
             "eval" => Some(Source::Eval),
             "nightly" => Some(Source::Nightly),
+            "correction" => Some(Source::Correction),
             _ => None,
         }
     }

@@ -222,6 +222,7 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_SCAN | ops::CHECKS_SCORECARD | ops::CHECKS_CONFIG_GET => {
                 Some(OpSpec::AGENT_READ)
             }
+            ops::CHECKS_CI => Some(OpSpec::AGENT_READ),
             ops::CHECKS_NIGHTLY_STATUS => Some(OpSpec::AGENT_READ),
             ops::CHECKS_NIGHTLY_RUN_NOW | ops::CHECKS_NIGHTLY_WINDOW => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_RUN => Some(OpSpec::AGENT_ACTS),
@@ -246,6 +247,7 @@ impl OpGroup for ChecksOps {
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::CHECKS_CONFIG_GET => self.config_op(args),
+            ops::CHECKS_CI => self.ci_op(args),
             ops::CHECKS_CONFIG_APPROVE => self.approve_op(caller, args),
             ops::CHECKS_NIGHTLY_STATUS => self.nightly_status(args),
             ops::CHECKS_NIGHTLY_RUN_NOW => self.nightly_run(caller, args),
@@ -255,9 +257,9 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_GATE_STATUS => self.gate_status(args),
             ops::CHECKS_GATE_SET => self.gate_set(args),
             ops::CHECKS_GATE_PAUSE => self.gate_pause(args),
-            ops::CHECKS_MISTAKES_LIST => self.mistakes_list(args),
-            ops::CHECKS_MISTAKES_PROPOSE => self.mistakes_propose(args),
-            ops::CHECKS_MISTAKES_RECORD => self.mistakes_record(args),
+            ops::CHECKS_MISTAKES_LIST => self.mistakes_list_for(caller, args),
+            ops::CHECKS_MISTAKES_PROPOSE => self.mistake_for(caller, args, false),
+            ops::CHECKS_MISTAKES_RECORD => self.mistake_for(caller, args, true),
             ops::CHECKS_MISTAKES_ANSWER => self.mistakes_answer(args),
             ops::CHECKS_EVALS_LIST => self.evals_list(args),
             ops::CHECKS_EVALS_SHOW => self.evals_show(args),

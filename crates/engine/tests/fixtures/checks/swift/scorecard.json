@@ -264,6 +264,12 @@
           "core": false,
           "state": "missing",
           "evidence": []
+        },
+        {
+          "item": "walkthroughs",
+          "core": false,
+          "state": "missing",
+          "evidence": []
         }
       ]
     },

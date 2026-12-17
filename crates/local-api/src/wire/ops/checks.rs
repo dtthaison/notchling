@@ -1,9 +1,17 @@
 pub const CHECKS_APPROVAL_REQUEST: &str = "checks.approval.request";
+pub const CHECKS_CI: &str = "checks.ci";
 pub const CHECKS_CONFIG_APPROVE: &str = "checks.config.approve";
 pub const CHECKS_CONFIG_GET: &str = "checks.config.get";
+pub const CHECKS_CORRECTIONS: &str = "checks.corrections";
+pub const CHECKS_CORRECTIONS_REQUEST_SET: &str = "checks.corrections.request_set";
+pub const CHECKS_CORRECTIONS_SET: &str = "checks.corrections.set";
 pub const CHECKS_EVALS_LIST: &str = "checks.evals.list";
 pub const CHECKS_EVALS_RUN: &str = "checks.evals.run";
 pub const CHECKS_EVALS_SHOW: &str = "checks.evals.show";
+pub const CHECKS_FEATURES: &str = "checks.features";
+pub const CHECKS_FEATURES_DRAFT: &str = "checks.features.draft";
+pub const CHECKS_FEATURES_REQUEST_SET: &str = "checks.features.request_set";
+pub const CHECKS_FEATURES_SET: &str = "checks.features.set";
 pub const CHECKS_GATE_PAUSE: &str = "checks.gate.pause";
 pub const CHECKS_GATE_REQUEST: &str = "checks.gate.request";
 pub const CHECKS_GATE_REQUEST_OFF: &str = "checks.gate.request_off";

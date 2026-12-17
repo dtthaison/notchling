@@ -1,6 +1,7 @@
 pub mod config;
 pub mod date;
 pub mod edit;
+pub mod from_checks;
 pub mod metrics;
 pub mod model;
 pub mod pull;
@@ -17,6 +18,8 @@ mod config_tests;
 mod date_tests;
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod from_checks_tests;
 #[cfg(test)]
 mod metrics_tests;
 #[cfg(test)]

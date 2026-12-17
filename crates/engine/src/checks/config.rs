@@ -14,7 +14,7 @@ pub const MAX_ARGS: usize = 256;
 
 const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"];
 const TOP_KEYS: &[&str] = &[
-    "version", "sets", "packages", "gate", "env", "network", "evals", "writes",
+    "version", "sets", "packages", "gate", "env", "network", "evals", "writes", "ci",
 ];
 const SET_KEYS: &[&str] = &["extends", "budgetSeconds", "steps", "network"];
 pub const LOOPBACK: &str = "loopback";
@@ -50,6 +50,8 @@ pub struct ChecksFile {
     pub loopback: bool,
     pub writes: Vec<String>,
     pub unknown: Vec<String>,
+    pub ci: super::ci::Ci,
+    pub ci_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -64,6 +66,8 @@ pub struct ResolvedSet {
     pub loopback: bool,
     pub writes: Vec<String>,
     pub scripts: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub ci: BTreeMap<String, Vec<String>>,
 }
 
 fn parse_network(value: &Value, at: &str) -> Result<(bool, bool), String> {
@@ -403,6 +407,13 @@ pub fn parse(text: &str) -> Result<ChecksFile, String> {
             ));
         }
     }
+    if let Some(ci) = map.get("ci") {
+        let names: std::collections::BTreeSet<&str> = sets.keys().map(String::as_str).collect();
+        match super::ci::parse(ci, &names, &mut file.unknown) {
+            Ok(parsed) => file.ci = parsed,
+            Err(problem) => file.ci_error = Some(problem),
+        }
+    }
     for (name, def) in &file.sets {
         if let Some(parent) = &def.extends {
             let Some(base) = file.sets.get(parent) else {
@@ -580,6 +591,7 @@ pub fn resolve(
         loopback,
         writes: file.writes.clone(),
         scripts,
+        ci: file.ci.of_set(name),
     })
 }
 
@@ -610,7 +622,7 @@ pub fn network_value(set: &ResolvedSet) -> Value {
 }
 
 pub fn canonical(set: &ResolvedSet) -> String {
-    let value = json!({
+    let mut value = json!({
         "budgetSeconds": set.budget_seconds,
         "env": set.env_pass,
         "name": set.name,
@@ -620,6 +632,9 @@ pub fn canonical(set: &ResolvedSet) -> String {
         "version": 1,
         "writes": set.writes,
     });
+    if !set.ci.is_empty() {
+        value["ci"] = json!(set.ci);
+    }
     value.to_string()
 }
 

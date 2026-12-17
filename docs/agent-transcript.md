@@ -18,7 +18,7 @@ Every line has `v` (1), `t` (the kind) and `ts` (milliseconds since 1970). A rea
 | `dropped` | `id`, `reason` (`taken_back`, `stopped`) |
 | `turn_start` | `turn`, `model` |
 | `assistant` | `id`, `turn`, `blocks`, `interrupted?` (`thinking` blocks are for display only) |
-| `permission` | `call`, `tool`, `state` (`waiting`, `allow`, `deny`, `session`, `always`), `by`, `reason?` |
+| `permission` | `call`, `tool`, `state` (`waiting`, `allow`, `deny`, `session`, `always`, `ask`), `by`, `reason?`. In Auto mode every call that would ask gets one line `by` `reviewer`: `allow` or `deny` with the reviewer's reason, or `ask` with why the user decides (a hard ask, a quote of tool output, a failed or capped reviewer); an `ask` line is followed by the usual `waiting` line, or by `deny` in a `-p` run. |
 | `tool_result` | `call`, `content`, `error`, `ms`, `cut?`, `spill?`, `id?`, `read?` |
 | `usage` | `turn`, `model`, `input`, `cached`, `output`, `reasoning`, `cost?`, `window` |
 | `turn_end` | `turn`, `reason` (`done`, `interrupted`, `error`, `max_steps`, `loop`, `budget`, `ask`), `error?` |

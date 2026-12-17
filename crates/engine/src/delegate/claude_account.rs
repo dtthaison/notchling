@@ -7,6 +7,14 @@ use std::path::Path;
 
 pub const AUTO: &str = "auto";
 
+pub fn auto_args(tool: &str) -> Vec<String> {
+    if Tool::from_name(tool) == Some(Tool::Claude) {
+        vec!["--account".to_string(), AUTO.to_string()]
+    } else {
+        Vec::new()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {

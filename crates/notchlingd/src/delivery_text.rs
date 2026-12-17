@@ -266,6 +266,7 @@ pub fn status(reply: &Value, now: u64) -> String {
             }
             _ => lines.push("  nothing before it to compare with".to_string()),
         }
+        lines.extend(crate::delivery_text_sources::lines(row));
     }
     if let Some(hint) = reply.get("hint").and_then(Value::as_str) {
         lines.push(hint.to_string());

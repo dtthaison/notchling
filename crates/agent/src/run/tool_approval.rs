@@ -24,6 +24,8 @@ impl Session<'_> {
         };
         input["url"] = Value::String(target.url().as_str().into());
         let ctx = ToolContext::new(self.cwd.clone(), Arc::clone(cancel));
+        self.prepare_review();
+        let spent = self.permissions.reviewer_spent();
         let mut denial = None;
         let mut approve = |input: &Value| {
             let detail = self.masker.mask(&tool.detail(input));
@@ -68,6 +70,7 @@ impl Session<'_> {
         let approval = match approve(&input) {
             Ok(approval) => approval,
             Err(reason) => {
+                self.note_spent(spent);
                 return Ran {
                     content: reason.clone(),
                     picture: None,
@@ -84,6 +87,7 @@ impl Session<'_> {
         }
         let started = Instant::now();
         let result = tool.run_with_approval(&input, &ctx, approval, &mut approve);
+        self.note_spent(spent);
         Ran {
             content: result.content,
             picture: None,
