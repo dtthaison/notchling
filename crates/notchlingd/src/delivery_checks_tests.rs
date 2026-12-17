@@ -50,21 +50,36 @@ fn only_the_main_checkout_counts() {
         approval("/work/app", "fast"),
         approval("/work/lib", "fast"),
     ];
-    assert_eq!(folder_for(&approvals, "owner/app", &disk()).as_deref(), Ok("/work/app"));
-    assert_eq!(folder_for(&approvals, "OWNER/LIB", &disk()).as_deref(), Ok("/work/lib"));
-    assert_eq!(folder_for(&approvals, "owner/none", &disk()), Err(Why::NoFolder));
+    assert_eq!(
+        folder_for(&approvals, "owner/app", &disk()).as_deref(),
+        Ok("/work/app")
+    );
+    assert_eq!(
+        folder_for(&approvals, "OWNER/LIB", &disk()).as_deref(),
+        Ok("/work/lib")
+    );
+    assert_eq!(
+        folder_for(&approvals, "owner/none", &disk()),
+        Err(Why::NoFolder)
+    );
 }
 
 #[test]
 fn a_worktree_alone_does_not_count() {
     let approvals = vec![approval("/work/app/.claude/worktrees/x", "fast")];
-    assert_eq!(folder_for(&approvals, "owner/app", &disk()), Err(Why::NoMainCheckout));
+    assert_eq!(
+        folder_for(&approvals, "owner/app", &disk()),
+        Err(Why::NoMainCheckout)
+    );
 }
 
 #[test]
 fn a_symlinked_path_to_the_main_checkout_does_not_count() {
     let approvals = vec![approval("/link/app", "fast")];
-    assert_eq!(folder_for(&approvals, "owner/app", &disk()), Err(Why::NoMainCheckout));
+    assert_eq!(
+        folder_for(&approvals, "owner/app", &disk()),
+        Err(Why::NoMainCheckout)
+    );
 }
 
 #[test]
@@ -74,7 +89,10 @@ fn relative_and_climbing_folders_are_skipped() {
         approval("/work/../app", "fast"),
         approval("owner/app", "fast"),
     ];
-    assert_eq!(folder_for(&approvals, "owner/app", &disk()), Err(Why::NoFolder));
+    assert_eq!(
+        folder_for(&approvals, "owner/app", &disk()),
+        Err(Why::NoFolder)
+    );
 }
 
 #[test]

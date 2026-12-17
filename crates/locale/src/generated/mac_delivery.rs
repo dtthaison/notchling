@@ -5,117 +5,107 @@ pub mod words {
     pub mod delivery {
         use crate::{Arg, Num, Text};
 
-        pub const SOURCES_FLAKY: Text = Text(907, 0);
-
-        pub fn sources_flaky() -> &'static str {
-            SOURCES_FLAKY.get()
+        pub fn sources_from_checks(sets: &str, names: &str) -> String {
+            crate::format(Text(907, 0), &[Arg::Str(sets), Arg::Str(names)])
         }
 
-        pub fn sources_from_checks(sets: &str) -> String {
-            crate::format(Text(907, 1), &[Arg::Str(sets)])
-        }
-
-        pub const SOURCES_FROM_DELIVERY: Text = Text(907, 2);
+        pub const SOURCES_FROM_DELIVERY: Text = Text(907, 1);
 
         pub fn sources_from_delivery() -> &'static str {
             SOURCES_FROM_DELIVERY.get()
         }
 
-        pub fn sources_from_ledger(count: impl Into<Num>) -> String {
-            crate::format(Text(907, 3), &[Arg::Num(count.into())])
-        }
-
-        pub const SOURCES_HEADING: Text = Text(907, 4);
+        pub const SOURCES_HEADING: Text = Text(907, 2);
 
         pub fn sources_heading() -> &'static str {
             SOURCES_HEADING.get()
         }
 
-        pub const SOURCES_PR: Text = Text(907, 5);
+        pub const SOURCES_PR: Text = Text(907, 3);
 
         pub fn sources_pr() -> &'static str {
             SOURCES_PR.get()
         }
 
-        pub const SOURCES_REPRO: Text = Text(907, 6);
-
-        pub fn sources_repro() -> &'static str {
-            SOURCES_REPRO.get()
-        }
-
-        pub const SOURCES_TRAIN: Text = Text(907, 7);
+        pub const SOURCES_TRAIN: Text = Text(907, 4);
 
         pub fn sources_train() -> &'static str {
             SOURCES_TRAIN.get()
         }
 
         pub fn sources_why_changed(set: &str) -> String {
-            crate::format(Text(907, 8), &[Arg::Str(set)])
+            crate::format(Text(907, 5), &[Arg::Str(set)])
         }
 
-        pub const SOURCES_WHY_CHECKS_BROKEN: Text = Text(907, 9);
+        pub const SOURCES_WHY_CHECKS_BROKEN: Text = Text(907, 6);
 
         pub fn sources_why_checks_broken() -> &'static str {
             SOURCES_WHY_CHECKS_BROKEN.get()
         }
 
-        pub const SOURCES_WHY_NO_CHECKS_FILE: Text = Text(907, 10);
+        pub const SOURCES_WHY_CI_BROKEN: Text = Text(907, 7);
+
+        pub fn sources_why_ci_broken() -> &'static str {
+            SOURCES_WHY_CI_BROKEN.get()
+        }
+
+        pub const SOURCES_WHY_NO_CHECKS_FILE: Text = Text(907, 8);
 
         pub fn sources_why_no_checks_file() -> &'static str {
             SOURCES_WHY_NO_CHECKS_FILE.get()
         }
 
-        pub const SOURCES_WHY_NO_CI: Text = Text(907, 11);
+        pub const SOURCES_WHY_NO_CI: Text = Text(907, 9);
 
         pub fn sources_why_no_ci() -> &'static str {
             SOURCES_WHY_NO_CI.get()
         }
 
-        pub const SOURCES_WHY_NO_FLAKY: Text = Text(907, 12);
-
-        pub fn sources_why_no_flaky() -> &'static str {
-            SOURCES_WHY_NO_FLAKY.get()
-        }
-
-        pub const SOURCES_WHY_NO_FOLDER: Text = Text(907, 13);
+        pub const SOURCES_WHY_NO_FOLDER: Text = Text(907, 10);
 
         pub fn sources_why_no_folder() -> &'static str {
             SOURCES_WHY_NO_FOLDER.get()
         }
 
+        pub const SOURCES_WHY_NO_MAIN_CHECKOUT: Text = Text(907, 11);
+
+        pub fn sources_why_no_main_checkout() -> &'static str {
+            SOURCES_WHY_NO_MAIN_CHECKOUT.get()
+        }
+
         pub fn sources_why_not_approved(set: &str) -> String {
-            crate::format(Text(907, 14), &[Arg::Str(set)])
+            crate::format(Text(907, 12), &[Arg::Str(set)])
         }
 
         pub fn sources_why_set_broken(set: &str) -> String {
-            crate::format(Text(907, 15), &[Arg::Str(set)])
+            crate::format(Text(907, 13), &[Arg::Str(set)])
         }
 
         pub fn train_ejected_detail(reason: &str) -> String {
-            crate::format(Text(907, 16), &[Arg::Str(reason)])
+            crate::format(Text(907, 14), &[Arg::Str(reason)])
         }
 
         pub fn train_ejected_title(pr: &str, project: &str) -> String {
-            crate::format(Text(907, 17), &[Arg::Str(pr), Arg::Str(project)])
+            crate::format(Text(907, 15), &[Arg::Str(pr), Arg::Str(project)])
         }
 
         pub fn train_held_detail(reason: &str) -> String {
-            crate::format(Text(907, 18), &[Arg::Str(reason)])
+            crate::format(Text(907, 16), &[Arg::Str(reason)])
         }
 
         pub fn train_held_title(project: &str) -> String {
-            crate::format(Text(907, 19), &[Arg::Str(project)])
+            crate::format(Text(907, 17), &[Arg::Str(project)])
         }
 
         pub fn train_landed_detail(sha: &str, list: &str) -> String {
-            crate::format(Text(907, 20), &[Arg::Str(sha), Arg::Str(list)])
+            crate::format(Text(907, 18), &[Arg::Str(sha), Arg::Str(list)])
         }
 
         pub fn train_landed_title(count: impl Into<Num>, project: &str) -> String {
-            crate::format(Text(907, 21), &[Arg::Num(count.into()), Arg::Str(project)])
+            crate::format(Text(907, 19), &[Arg::Num(count.into()), Arg::Str(project)])
         }
 
-        pub const TRAIN_RESUME: Text = Text(907, 22);
+        pub const TRAIN_RESUME: Text = Text(907, 20);
 
         pub fn train_resume() -> &'static str {
             TRAIN_RESUME.get()
@@ -126,20 +116,18 @@ pub mod words {
 pub(super) const MODULE: Module = Module {
     id: 907,
     keys: &[
-        "delivery-sources-flaky",
         "delivery-sources-from-checks",
         "delivery-sources-from-delivery",
-        "delivery-sources-from-ledger",
         "delivery-sources-heading",
         "delivery-sources-pr",
-        "delivery-sources-repro",
         "delivery-sources-train",
         "delivery-sources-why-changed",
         "delivery-sources-why-checks-broken",
+        "delivery-sources-why-ci-broken",
         "delivery-sources-why-no-checks-file",
         "delivery-sources-why-no-ci",
-        "delivery-sources-why-no-flaky",
         "delivery-sources-why-no-folder",
+        "delivery-sources-why-no-main-checkout",
         "delivery-sources-why-not-approved",
         "delivery-sources-why-set-broken",
         "delivery-train-ejected-detail",
@@ -152,20 +140,18 @@ pub(super) const MODULE: Module = Module {
     ],
     tables: &[
         Table::Full(&[
-            Body::Plain("Flaky tests"),
-            Body::Parts(&[Part::Lit("Checks, set "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit(".notchling/delivery.json and Checks set "), Part::Str(0), Part::Lit(" (adds "), Part::Str(1), Part::Lit(")")]),
             Body::Plain(".notchling/delivery.json"),
-            Body::Plural(0, &[(Cat::One, &[Part::Lit("Checks mistake log, 1 test")]), (Cat::Other, &[Part::Lit("Checks mistake log, "), Part::Int(0), Part::Lit(" tests")])]),
             Body::Plain("Where its checks come from:"),
             Body::Plain("Pull request checks"),
-            Body::Plain("Bug repro check"),
             Body::Plain("Train checks"),
             Body::Parts(&[Part::Lit("set "), Part::Str(0), Part::Lit(" changed since it was approved")]),
             Body::Plain(".notchling/checks.json is broken"),
+            Body::Plain("the ci part of .notchling/checks.json is broken"),
             Body::Plain("no .notchling/checks.json"),
             Body::Plain(".notchling/checks.json names no CI checks for it"),
-            Body::Plain("no accepted flaky tests in the mistake log"),
             Body::Plain("no folder here with an approved Checks set"),
+            Body::Plain("no approved Checks set in the repository's main checkout"),
             Body::Parts(&[Part::Lit("set "), Part::Str(0), Part::Lit(" is not approved")]),
             Body::Parts(&[Part::Lit("set "), Part::Str(0), Part::Lit(" can't be read")]),
             Body::Parts(&[Part::Str(0)]),

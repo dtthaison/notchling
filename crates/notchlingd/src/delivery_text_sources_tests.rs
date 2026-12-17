@@ -34,8 +34,14 @@ fn says_why_checks_were_left_out() {
         }
     });
     let text = lines(&row).join("\n");
-    assert!(text.contains("no approved Checks set in the repository's main checkout"), "{text}");
-    assert!(text.contains("the ci part of .notchling/checks.json is broken"), "{text}");
+    assert!(
+        text.contains("no approved Checks set in the repository's main checkout"),
+        "{text}"
+    );
+    assert!(
+        text.contains("the ci part of .notchling/checks.json is broken"),
+        "{text}"
+    );
 }
 
 #[test]

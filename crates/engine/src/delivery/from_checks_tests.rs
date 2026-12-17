@@ -18,7 +18,9 @@ fn with(ci: &str) -> Loaded {
 }
 
 fn with_ci() -> Loaded {
-    with(r#"{"pr":{"fast":["guard","rust-affected"]},"train":{"full":["rust-test","rust-clippy"]}}"#)
+    with(
+        r#"{"pr":{"fast":["guard","rust-affected"]},"train":{"full":["rust-test","rust-clippy"]}}"#,
+    )
 }
 
 fn hash_of(loaded: &Loaded, set: &str) -> String {
@@ -77,7 +79,10 @@ fn checks_only_add_to_the_delivery_file() {
     config.checks.pr = names(&["guard", "rust-test"]);
     config.checks.train = names(&["phone-test"]);
     apply(&mut config, &mut resolved);
-    assert_eq!(config.checks.pr, names(&["guard", "rust-test", "rust-affected"]));
+    assert_eq!(
+        config.checks.pr,
+        names(&["guard", "rust-test", "rust-affected"])
+    );
     assert_eq!(
         config.checks.train,
         names(&["phone-test", "rust-test", "rust-clippy"])
@@ -214,7 +219,10 @@ fn approvals_match_windows_folder_spellings() {
 fn folder_keys_are_canonical() {
     assert_eq!(folder_key(r"C:\Work\App\"), "c:/work/app");
     assert_eq!(folder_key(r"\\?\C:\Work\App"), "c:/work/app");
-    assert_eq!(folder_key(r"\\?\UNC\server\share\app"), "//server/share/app");
+    assert_eq!(
+        folder_key(r"\\?\UNC\server\share\app"),
+        "//server/share/app"
+    );
     assert_eq!(folder_key("/work/app///"), "/work/app");
     assert_eq!(folder_key("/"), "/");
     assert_eq!(folder_key("C:/"), "c:/");

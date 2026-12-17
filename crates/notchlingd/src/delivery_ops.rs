@@ -549,9 +549,10 @@ impl DeliveryOps {
                 _ => Value::Null,
             };
             let sources = match Repo::parse(&name) {
-                Ok(repo) => crate::delivery_checks::status_value(
-                    &crate::delivery_checks::resolve(&self.data_dir, &repo),
-                ),
+                Ok(repo) => crate::delivery_checks::status_value(&crate::delivery_checks::resolve(
+                    &self.data_dir,
+                    &repo,
+                )),
                 Err(_) => Value::Null,
             };
             rows.push(json!({

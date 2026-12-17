@@ -9,10 +9,8 @@ use std::path::Path;
 pub(crate) fn absolute(folder: &str) -> bool {
     let key = folder_key(folder);
     let bytes = key.as_bytes();
-    let drive = bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && bytes[2] == b'/';
+    let drive =
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/';
     (key.starts_with('/') || drive) && !key.split('/').any(|part| part == "..")
 }
 
@@ -50,7 +48,11 @@ pub(crate) fn folder_for(
             return Ok(folder);
         }
     }
-    Err(if seen { Why::NoMainCheckout } else { Why::NoFolder })
+    Err(if seen {
+        Why::NoMainCheckout
+    } else {
+        Why::NoFolder
+    })
 }
 
 fn disk_main(path: &Path) -> Option<String> {
