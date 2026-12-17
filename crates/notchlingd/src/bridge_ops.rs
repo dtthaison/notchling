@@ -163,6 +163,9 @@ impl BridgeOps {
     }
 
     pub fn spec(&self, op: &str) -> Option<OpSpec> {
+        if crate::bridge_reads::is_read(op) {
+            return Some(OpSpec::AGENT_READ);
+        }
         BRIDGE_OPS.contains(&op).then_some(OpSpec::APP)
     }
 
