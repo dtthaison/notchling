@@ -210,7 +210,7 @@ fn an_app_op_with_an_agent_path_names_it_and_one_without_stays_app_only() {
     for op in ["checks.gate.request_set", "checks.gate.request_pause"] {
         assert_eq!(now_of(&a, op)["now"], "needs_consent", "{op}");
     }
-    for op in ["bots.media.put", "bridge.status", "git.status"] {
+    for op in ["bots.media.put", "inbox.seen", "git.status"] {
         let now = now_of(&a, op);
         assert_eq!(now["now"], "app_only", "{op}");
         assert!(now.get("via").is_none(), "{op}");
@@ -281,6 +281,19 @@ fn a_read_beside_a_request_is_open_and_a_phase_8_request_names_its_switch() {
     }
     assert_eq!(now_of(&on, "cost.profile.get")["now"], "open");
     assert_eq!(now_of(&on, "machines.list")["now"], "open");
+}
+
+#[test]
+fn the_bridge_reads_are_open_to_an_agent_with_the_bridge_off() {
+    let agent = caller(Tier::Agent, Some(7));
+    let off = ask(&group(&[], Arc::new(FakeRoom::default())), &agent);
+    for op in ["bridge.status", "bridge.devices", "bridge.tunnel.status"] {
+        assert_eq!(now_of(&off, op), json!({"op": op, "now": "open"}), "{op}");
+    }
+    for op in ["bridge.pair.begin", "bridge.revoke"] {
+        assert_eq!(now_of(&off, op)["now"], "never", "{op}");
+    }
+    assert_eq!(now_of(&off, "bridge.set")["now"], "via");
 }
 
 #[test]

@@ -11,6 +11,16 @@ pub const FAMILY: Family = Family {
         (ops::BRIDGE_STATUS, Home::Quiet),
         (ops::BRIDGE_TUNNEL_STATUS, Home::Quiet),
     ],
+    reads: &[
+        ops::BRIDGE_DEVICES,
+        ops::BRIDGE_STATUS,
+        ops::BRIDGE_TUNNEL_STATUS,
+    ],
+    reads_by_agents: &[
+        ops::BRIDGE_DEVICES,
+        ops::BRIDGE_STATUS,
+        ops::BRIDGE_TUNNEL_STATUS,
+    ],
     never_quiet: &[
         ops::BRIDGE_PAIR_ANSWER,
         ops::BRIDGE_PAIR_BEGIN,

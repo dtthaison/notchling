@@ -8,7 +8,8 @@ impl Ops {
         args: &Value,
     ) -> Result<Value, ApiError> {
         if let Some(bridge) = self.bridge.as_ref().filter(|b| b.spec(op).is_some()) {
-            return bridge.call(op, args);
+            let reply = bridge.call(op, args)?;
+            return Ok(crate::bridge_reads::shown(caller.tier, op, reply));
         }
         if let Some(codex) = self.codex.as_ref().filter(|c| c.spec(op).is_some()) {
             if op == ops::CODEX_SEND

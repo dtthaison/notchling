@@ -145,11 +145,16 @@ fn bridge_ops(dir: &Path, lan: u16, tunnel: u16) -> (BridgeOps, Arc<FakeRoom>) {
 }
 
 #[test]
-fn every_bridge_op_is_app_tier() {
+fn every_bridge_op_is_app_tier_but_the_three_reads() {
     let dir = scratch("tiers");
     let (ops, _) = bridge_ops(&dir.0, 0, 0);
     for op in BRIDGE_OPS {
-        assert_eq!(ops.spec(op), Some(OpSpec::APP), "{op}");
+        let want = if crate::bridge_reads::is_read(op) {
+            OpSpec::AGENT_READ
+        } else {
+            OpSpec::APP
+        };
+        assert_eq!(ops.spec(op), Some(want), "{op}");
     }
     assert_eq!(ops.spec(ops::SESSIONS_LIST), None);
 }
