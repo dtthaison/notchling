@@ -330,7 +330,6 @@
   "GUARD-TOOL-BRANCH|crates/app/src/search/rows.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/app/src/search/rows.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/app/src/search/rows.rs|branch on a tool name",
-  "GUARD-TOOL-BRANCH|crates/app/src/session_source.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/app/src/sheets/agents.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/app/src/sheets/agents.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/app/src/sheets/agents.rs|branch on a tool name",

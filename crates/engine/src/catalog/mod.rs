@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::cost::prices::display_name;
 
+pub mod acp_options;
 pub mod claude_code;
 pub mod claude_live;
 pub mod live_cache;
@@ -479,6 +480,8 @@ impl Catalog {
     }
 }
 
+#[cfg(test)]
+mod acp_options_tests;
 #[cfg(test)]
 mod claude_code_tests;
 #[cfg(test)]

@@ -547,7 +547,10 @@ impl ChatView {
             seen_generation: source.generation(),
             seen_catalog: source.catalog_generation(),
             daemon_note: source.view().note(),
-            catalog: HashMap::from([(CatalogTool::Claude, source.catalog(CatalogTool::Claude))]),
+            catalog: CatalogTool::PROVIDERS
+                .into_iter()
+                .map(|tool| (tool, source.catalog(tool)))
+                .collect(),
             source,
             watch,
             parts: {

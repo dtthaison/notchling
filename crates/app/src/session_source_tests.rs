@@ -95,6 +95,22 @@ fn the_catalog_is_read_when_asked_and_at_least_hourly() {
 }
 
 #[test]
+fn a_catalog_change_names_the_tool_to_read_again_for_every_tool() {
+    use notchling_engine::catalog::Tool;
+    for tool in Tool::PROVIDERS {
+        let data = serde_json::json!({"tool": tool.name()});
+        assert_eq!(changed_tool(topics::CATALOG_CHANGED, &data), Some(tool));
+        assert_eq!(changed_tool(topics::SESSION_CHANGED, &data), None);
+    }
+    let odd = serde_json::json!({"tool": "gemini"});
+    assert_eq!(changed_tool(topics::CATALOG_CHANGED, &odd), None);
+    assert_eq!(
+        changed_tool(topics::CATALOG_CHANGED, &serde_json::json!({})),
+        None
+    );
+}
+
+#[test]
 fn backoff_doubles_and_never_passes_ten_seconds() {
     let b = Backoff::default();
     let secs: Vec<u64> = (0..6).map(|n| b.delay(n).as_secs()).collect();
@@ -467,15 +483,20 @@ mod over_a_socket {
             matches!(op, "sessions.list" | "catalog.get").then_some(OpSpec::AGENT_READ)
         }
 
-        fn call(&self, _: &Caller, op: &str, _: &Value) -> Result<Value, ApiError> {
+        fn call(&self, _: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
             Ok(match op {
                 "catalog.get" => {
                     self.gets.fetch_add(1, Ordering::SeqCst);
-                    serde_json::json!({
-                    "tool": "claude",
-                    "models": self.models.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-                    "fetchedAt": 1.0,
-                    })
+                    let tool = args["tool"].as_str().unwrap_or("claude");
+                    let models = if tool == "claude" {
+                        self.models
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clone()
+                    } else {
+                        serde_json::json!([])
+                    };
+                    serde_json::json!({"tool": tool, "models": models, "fetchedAt": 1.0})
                 }
                 _ => self.list.clone(),
             })

@@ -774,13 +774,10 @@ fn follow(mut client: Client, shared: &Shared) {
     while !shared.stopped() {
         match client.next_event(Duration::from_millis(250)) {
             Ok(Some(event)) => {
-                let changed = event.event == topics::CATALOG_CHANGED
-                    && event.data.get("tool").and_then(Value::as_str)
-                        == Some(CatalogTool::Claude.name());
+                let changed = changed_tool(&event.event, &event.data);
                 shared.apply(event);
-                if changed {
-                    last_read = Instant::now();
-                    if read_catalog(&mut client, shared).is_err() {
+                if let Some(tool) = changed {
+                    if read_tool_catalog(&mut client, shared, tool).is_err() {
                         return;
                     }
                 }
@@ -798,14 +795,31 @@ fn follow(mut client: Client, shared: &Shared) {
     }
 }
 
+fn changed_tool(event: &str, data: &Value) -> Option<CatalogTool> {
+    if event != topics::CATALOG_CHANGED {
+        return None;
+    }
+    data.get("tool")
+        .and_then(Value::as_str)
+        .and_then(CatalogTool::parse)
+}
+
 fn read_catalog(client: &mut Client, shared: &Shared) -> Result<(), ClientError> {
-    match client.call(
-        ops::CATALOG_GET,
-        serde_json::json!({ "tool": CatalogTool::Claude.name() }),
-    ) {
+    for tool in CatalogTool::PROVIDERS {
+        read_tool_catalog(client, shared, tool)?;
+    }
+    Ok(())
+}
+
+fn read_tool_catalog(
+    client: &mut Client,
+    shared: &Shared,
+    tool: CatalogTool,
+) -> Result<(), ClientError> {
+    match client.call(ops::CATALOG_GET, serde_json::json!({ "tool": tool.name() })) {
         Ok(reply) => {
             if let Some(models) = parse_catalog(&reply) {
-                shared.set_catalog(CatalogTool::Claude, models);
+                shared.set_catalog(tool, models);
             }
             Ok(())
         }
