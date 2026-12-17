@@ -1,13 +1,17 @@
 use super::{bad, ChecksAsks};
-use crate::checks_corrections::reader_title;
+use crate::checks_corrections::{reader_title, NO_READER, OTHER_READER};
+use crate::checks_mistakes::ledger_key;
 use crate::checks_sets::required_path;
 use crate::consent_ops::{retry_of, Opening};
-use crate::setup_cards::{dry_run, fact, session_of};
+use crate::setup_cards::{dry_run, fact, forbidden, session_of};
 use notchling_engine::checks::corrections::DAILY_CAP;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_engine::contract::transcripts::unread;
-use notchling_local_api::{ops, ApiError, Caller};
+use notchling_local_api::{ops, ApiError, Caller, Tier};
 use serde_json::{json, Value};
+use std::path::Path;
+
+const NOT_OWN_PROJECT: &str = "An agent may read chat corrections only for the project it runs in.";
 
 const USAGE: &str = "checks.corrections.request_set takes {\"path\": an absolute project folder, \"on\": true or false, \"reason\"?, \"consent\"?, \"dryRun\"?}";
 const NO_CHANGE: &str = "Chat corrections are set that way already, so there is nothing to change.";
@@ -27,10 +31,15 @@ impl ChecksAsks {
             .ok_or_else(|| bad(USAGE))?;
         let project = root.display().to_string();
         let before = self.checks.corrections_state(&project)?;
-        if before.on == on {
+        let reader = self.checks.corrections_reader_key();
+        if before.on == on && (!on || before.reader == reader) {
             return Err(bad(NO_CHANGE).with_reason("no_change"));
         }
-        let inner = json!({"path": project, "on": on});
+        let inner = match (&reader, on) {
+            (Some(key), true) => json!({"path": project, "on": true, "reader": key}),
+            (None, true) => return Err(bad(NO_READER).with_reason("no_reader")),
+            (_, false) => json!({"path": project, "on": false}),
+        };
         if !on {
             if dry_run(args) {
                 return Ok(
@@ -92,7 +101,36 @@ impl ChecksAsks {
         let project = row.change["project"].as_str().unwrap_or_default();
         self.checks
             .corrections_state(project)
-            .map(|_| ())
-            .map_err(|e| e.message)
+            .map_err(|e| e.message)?;
+        let asked = row.change["apply"]["args"]["reader"].as_str();
+        if asked.is_some() && asked.map(str::to_string) != self.checks.corrections_reader_key() {
+            return Err(OTHER_READER.to_string());
+        }
+        Ok(())
+    }
+
+    pub(super) fn corrections_read(
+        &self,
+        caller: &Caller,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
+        if caller.tier == Tier::App {
+            return self.checks.corrections_status(args, true);
+        }
+        let who = self.consent.who(caller);
+        let own = who
+            .folder
+            .as_deref()
+            .filter(|f| Path::new(f).is_absolute())
+            .map(ledger_key)
+            .ok_or_else(|| forbidden(NOT_OWN_PROJECT, "not_own_project"))?;
+        let args = match args.get("path").filter(|p| !p.is_null()) {
+            Some(_) => args.clone(),
+            None => json!({"path": own}),
+        };
+        if args["path"].as_str().map(ledger_key).as_deref() != Some(own.as_str()) {
+            return Err(forbidden(NOT_OWN_PROJECT, "not_own_project"));
+        }
+        self.checks.corrections_status(&args, false)
     }
 }

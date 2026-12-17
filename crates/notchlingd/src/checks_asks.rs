@@ -459,9 +459,7 @@ impl OpGroup for ChecksAsks {
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
-            ops::CHECKS_CORRECTIONS => self
-                .checks
-                .corrections_status(args, caller.tier == Tier::App),
+            ops::CHECKS_CORRECTIONS => self.corrections_read(caller, args),
             ops::CHECKS_CORRECTIONS_REQUEST_SET => self.corrections_request(caller, args),
             ops::CHECKS_CORRECTIONS_SET => self.checks.corrections_set(args),
             ops::CHECKS_APPROVAL_REQUEST => self.request(caller, args),

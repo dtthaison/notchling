@@ -1293,7 +1293,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("When a message breaks one of these known rules, use its label exactly:"),
             Body::Plain("Messages:"),
             Body::Plain("A question, a new request, a change of mind or thanks is not a correction. The label is the rule in at most eight plain words, like: commands go in fenced code blocks."),
-            Body::Plain("Reply with only a JSON array with one object per message, with the keys id (the message's id), correction (true or false) and label (the rule, or null)."),
+            Body::Plain("Reply with only a JSON array holding exactly one object for every message below, none left out, even when it is not a correction. Each object has the keys id (the message's id), correction (true or false) and label (the rule, or null)."),
             Body::Plain("Answered"),
             Body::Plain("Cancelled"),
             Body::Plain("Continued"),

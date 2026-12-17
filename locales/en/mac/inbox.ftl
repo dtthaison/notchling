@@ -199,7 +199,7 @@ inbox-corrections-prompt-goal = You read messages a user typed to a coding agent
 # A line of that prompt: what does not count as a correction.
 inbox-corrections-prompt-not = A question, a new request, a change of mind or thanks is not a correction. The label is the rule in at most eight plain words, like: commands go in fenced code blocks.
 # A line of that prompt: the reply's form. id, correction and label are JSON keys and stay in English.
-inbox-corrections-prompt-reply = Reply with only a JSON array with one object per message, with the keys id (the message's id), correction (true or false) and label (the rule, or null).
+inbox-corrections-prompt-reply = Reply with only a JSON array holding exactly one object for every message below, none left out, even when it is not a correction. Each object has the keys id (the message's id), correction (true or false) and label (the rule, or null).
 # A line of that prompt, before the labels already known for the project.
 inbox-corrections-prompt-known = When a message breaks one of these known rules, use its label exactly:
 # A line of that prompt, before the messages.

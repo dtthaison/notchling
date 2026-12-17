@@ -24,6 +24,9 @@ pub const MAX_CODE: usize = 32;
 pub const CLASSIFY_FAILED: &str = "classify_failed";
 pub const LEDGER_FAILED: &str = "ledger_failed";
 pub const STORE_FAILED: &str = "store_failed";
+pub const READER_CHANGED: &str = "reader_changed";
+pub const MAX_TRIES: u8 = 2;
+pub const MAX_LABEL: usize = 80;
 
 pub fn code_of(error: &str) -> String {
     let fits = !error.is_empty()
@@ -46,14 +49,49 @@ const SECRET_STARTS: &[&str] = &[
     "xoxp-",
 ];
 
-const SECRET_MARKS: &[&str] = &[
-    "bearer",
-    "key=",
-    "token=",
-    "secret=",
-    "password=",
-    "-----begin",
-];
+const SECRET_MARKS: &[&str] = &["bearer", "-----begin"];
+
+const SECRET_NAMES: &[&str] = &["key", "token", "secret", "password", "passwd", "pwd"];
+
+pub const MIN_MIXED: usize = 20;
+pub const MIN_JWT_PART: usize = 10;
+
+fn bare(word: &str) -> &str {
+    word.trim_matches(|c: char| !c.is_alphanumeric())
+}
+
+fn names_secret(name: &str) -> bool {
+    let name = name
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    SECRET_NAMES.iter().any(|n| name.ends_with(n))
+}
+
+fn named_value(word: &str) -> bool {
+    word.char_indices()
+        .filter(|&(_, c)| matches!(c, '=' | ':'))
+        .any(|(at, _)| names_secret(&word[..at]) && !bare(&word[at + 1..]).is_empty())
+}
+
+fn jwt_like(word: &str) -> bool {
+    let parts: Vec<&str> = bare(word).split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        })
+        && parts[0].len() >= MIN_JWT_PART
+        && parts[1].len() >= MIN_JWT_PART
+}
+
+fn mixed_like(word: &str) -> bool {
+    let word = bare(word);
+    word.chars().count() >= MIN_MIXED
+        && word.contains([':', '.'])
+        && word.chars().any(|c| c.is_ascii_alphabetic())
+        && word.chars().any(|c| c.is_ascii_digit())
+}
 
 fn secret_word(word: &str) -> bool {
     let lower = word
@@ -61,7 +99,26 @@ fn secret_word(word: &str) -> bool {
         .to_lowercase();
     SECRET_STARTS.iter().any(|m| lower.starts_with(m))
         || SECRET_MARKS.iter().any(|m| lower.contains(m))
+        || named_value(word)
         || token_like(word)
+        || jwt_like(word)
+        || mixed_like(word)
+}
+
+fn ends_a_name(word: &str) -> bool {
+    word.len() > 1 && word.ends_with([':', '=']) && names_secret(&word[..word.len() - 1])
+}
+
+fn secret_at(words: &[&str], i: usize) -> bool {
+    let after_name = i >= 1 && ends_a_name(words[i - 1]);
+    let after_sign =
+        i >= 2 && matches!(words[i - 1], ":" | "=") && names_secret(bare(words[i - 2]));
+    secret_word(words[i]) || ((after_name || after_sign) && !bare(words[i]).is_empty())
+}
+
+fn secret_words(text: &str) -> Vec<bool> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    (0..words.len()).map(|i| secret_at(&words, i)).collect()
 }
 
 const OPENERS: &[&str] = &[
@@ -146,9 +203,12 @@ pub struct Verdict {
 }
 
 pub trait Classifier: Send + Sync {
+    fn reader(&self) -> Option<String>;
+
     fn classify(
         &self,
         project: &str,
+        reader: &str,
         batch: &[Candidate],
         known: &[String],
     ) -> Result<Vec<Verdict>, String>;
@@ -169,15 +229,17 @@ fn token_like(word: &str) -> bool {
 pub fn looks_like_paste(text: &str) -> bool {
     text.contains("```")
         || text.lines().any(|l| l.chars().count() > MAX_LINE)
-        || text.split_whitespace().any(secret_word)
+        || secret_words(text).contains(&true)
 }
 
 pub fn redact(text: &str) -> String {
     if !looks_like_paste(text) {
         return text.to_string();
     }
+    let secret = secret_words(text);
     text.split_whitespace()
-        .map(|w| if secret_word(w) { "…" } else { w })
+        .zip(secret)
+        .map(|(w, s)| if s { "…" } else { w })
         .collect::<Vec<_>>()
         .join(" ")
         .replace("```", "")
@@ -221,11 +283,22 @@ fn tail(text: &str, max: usize) -> String {
     format!("…{kept}")
 }
 
-pub fn candidate_id(item: &str, text: &str) -> String {
-    sha256_hex(format!("{item}\u{1f}{text}").as_bytes())[..16].to_string()
+pub fn candidate_id(root: &str, item: &str, text: &str) -> String {
+    sha256_hex(format!("{root}\u{1f}{item}\u{1f}{text}").as_bytes())[..16].to_string()
+}
+
+pub fn lineage_root(conversation: &Conversation) -> String {
+    conversation
+        .items
+        .iter()
+        .find(|i| i.date.is_some())
+        .or_else(|| conversation.items.first())
+        .map(|i| format!("{}@{}", i.id, i.date.map(|d| d.to_bits()).unwrap_or(0)))
+        .unwrap_or_default()
 }
 
 pub fn candidates(session: &str, conversation: &Conversation) -> Vec<Candidate> {
+    let root = lineage_root(conversation);
     let mut out = Vec::new();
     let mut after: Option<String> = None;
     for item in &conversation.items {
@@ -242,7 +315,7 @@ pub fn candidates(session: &str, conversation: &Conversation) -> Vec<Candidate> 
                     continue;
                 }
                 out.push(Candidate {
-                    id: candidate_id(&item.id, text),
+                    id: candidate_id(&root, &item.id, text),
                     session: session.to_string(),
                     at_ms: item.date.map(|d| (d * 1000.0) as i64).unwrap_or(0),
                     said: cut(text, MAX_SAID),
@@ -335,24 +408,56 @@ pub fn parse_reply(reply: &str, batch: &[Candidate]) -> Result<Vec<Verdict>, Str
     Ok(out)
 }
 
+const WORD_FORMS: &[(&str, &str)] = &[
+    ("ran", "run"),
+    ("wrote", "write"),
+    ("written", "write"),
+    ("string", "string"),
+    ("strings", "string"),
+];
+
+const ENDINGS: &[(&str, &str, usize)] = &[
+    ("ss", "ss", 1),
+    ("ssing", "ss", 1),
+    ("ssed", "ss", 1),
+    ("sses", "ss", 1),
+    ("nning", "n", 2),
+    ("pping", "p", 2),
+    ("tting", "t", 2),
+    ("gging", "g", 2),
+    ("mming", "m", 2),
+    ("nned", "n", 2),
+    ("pped", "p", 2),
+    ("tted", "t", 2),
+    ("gged", "g", 2),
+    ("mmed", "m", 2),
+    ("iting", "ite", 2),
+    ("ncing", "nce", 1),
+    ("sing", "se", 1),
+    ("ced", "ce", 2),
+    ("sed", "se", 1),
+    ("ies", "y", 2),
+    ("ches", "ch", 1),
+    ("shes", "sh", 1),
+    ("xes", "x", 1),
+    ("ing", "", 3),
+    ("ed", "", 3),
+    ("s", "", 3),
+];
+
 pub fn stem(word: &str) -> String {
-    let n = word.chars().count();
-    let strip = |end: &str| word[..word.len() - end.len()].to_string();
-    if n >= 6 && word.ends_with("ing") {
-        strip("ing")
-    } else if n >= 5 && word.ends_with("ed") {
-        strip("ed")
-    } else if n >= 5
-        && ["sses", "shes", "ches", "xes", "zes"]
-            .iter()
-            .any(|e| word.ends_with(e))
-    {
-        strip("es")
-    } else if n >= 4 && word.ends_with('s') && !word.ends_with("ss") {
-        strip("s")
-    } else {
-        word.to_string()
+    if let Some((_, form)) = WORD_FORMS.iter().find(|(w, _)| *w == word) {
+        return form.to_string();
     }
+    for (ending, form, left) in ENDINGS {
+        let Some(base) = word.strip_suffix(ending) else {
+            continue;
+        };
+        if base.chars().count() >= *left {
+            return format!("{base}{form}");
+        }
+    }
+    word.to_string()
 }
 
 pub fn label_words(label: &str) -> Vec<String> {
@@ -417,6 +522,12 @@ pub struct ProjectState {
     pub last_error: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seen: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tries: BTreeMap<String, u8>,
 }
 
 pub fn day_of(now_ms: i64) -> i64 {
@@ -443,7 +554,16 @@ impl ProjectState {
             "found": self.found,
             "lastScanMs": self.last_scan_ms,
             "lastError": self.last_error.as_deref().map(code_of),
+            "approvedReader": self.reader,
+            "labels": self.labels.values().collect::<Vec<_>>(),
         })
+    }
+
+    pub fn label(&self, fingerprint: &str) -> Option<String> {
+        self.labels
+            .get(fingerprint)
+            .cloned()
+            .or_else(|| label_of(fingerprint))
     }
 }
 
@@ -511,6 +631,13 @@ impl Store {
     pub fn set_on(&self, project: &str, on: bool) -> Result<ProjectState, String> {
         self.update(project, |s| s.on = on)
     }
+
+    pub fn approve(&self, project: &str, reader: &str) -> Result<ProjectState, String> {
+        self.update(project, |s| {
+            s.on = true;
+            s.reader = Some(reader.to_string());
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -548,17 +675,23 @@ impl Scan<'_> {
         found
     }
 
-    fn hit(&self, candidate: &Candidate) -> Hit {
-        let at_ms = if candidate.at_ms > 0 && candidate.at_ms <= self.now_ms {
-            candidate.at_ms
-        } else {
-            self.now_ms
+    fn record(&self, ledger_key: &str, candidate: &Candidate, label: &str, out: &mut Batch) {
+        let Some(print) = print_of(label) else {
+            return;
         };
-        Hit {
-            at_ms,
+        let hit = Hit {
+            at_ms: candidate.at_ms,
             session: candidate.session.clone(),
             source: Source::Correction,
             example: Example::default(),
+        };
+        match self.ledger.record(ledger_key, &print, hit, self.now_ms) {
+            Ok(raised) => {
+                out.found += 1;
+                out.raised.extend(raised);
+                out.labels.insert(print.key, cut(label, MAX_LABEL));
+            }
+            Err(_) => out.error = Some(LEDGER_FAILED.to_string()),
         }
     }
 
@@ -572,58 +705,61 @@ impl Scan<'_> {
         if room == 0 {
             return Scanned::default();
         }
+        let reader = match (state.reader.as_deref(), self.classifier.reader()) {
+            (Some(approved), Some(now)) if approved == now => now,
+            _ => return self.save(project, day, Batch::failed(READER_CHANGED)),
+        };
         let pending = self.pending(project, &state, room);
         let mut known: Vec<String> = self
             .ledger
             .rows(Some(ledger_key))
             .iter()
-            .filter_map(|r| label_of(&r.fingerprint))
+            .filter_map(|r| state.label(&r.fingerprint))
             .collect();
-        let mut out = Scanned::default();
-        let mut done: Vec<String> = Vec::new();
+        let mut out = Batch::default();
         for batch in pending.chunks(BATCH) {
             if !self.store.get(project).on {
-                return out;
+                break;
             }
+            let answer = self.classifier.classify(project, &reader, batch, &known);
             out.read += batch.len();
-            let verdicts = match self.classifier.classify(project, batch, &known) {
+            if !self.store.get(project).on {
+                break;
+            }
+            let verdicts = match answer {
                 Ok(verdicts) => verdicts,
                 Err(e) => {
                     out.error = Some(code_of(&e));
                     break;
                 }
             };
-            done.extend(
-                verdicts
-                    .iter()
-                    .filter(|v| batch.iter().any(|c| c.id == v.id))
-                    .map(|v| v.id.clone()),
-            );
+            for candidate in batch {
+                if verdicts.iter().any(|v| v.id == candidate.id) {
+                    out.done.push(candidate.id.clone());
+                } else {
+                    out.missed.push(candidate.id.clone());
+                }
+            }
             for verdict in verdicts.iter().filter(|v| v.correction) {
                 let Some(candidate) = batch.iter().find(|c| c.id == verdict.id) else {
                     continue;
                 };
-                let Some(print) = verdict.label.as_deref().and_then(print_of) else {
+                let Some(label) = verdict.label.as_deref() else {
                     continue;
                 };
-                match self
-                    .ledger
-                    .record(ledger_key, &print, self.hit(candidate), self.now_ms)
-                {
-                    Ok(raised) => {
-                        out.found += 1;
-                        out.raised.extend(raised);
-                    }
-                    Err(_) => out.error = Some(LEDGER_FAILED.to_string()),
-                }
-                if let Some(label) = label_of(&print.key).filter(|l| !known.contains(l)) {
-                    known.push(label);
+                self.record(ledger_key, candidate, label, &mut out);
+                if !known.iter().any(|k| k == label) {
+                    known.push(label.to_string());
                 }
             }
         }
         if out.read == 0 && out.error.is_none() {
-            return out;
+            return out.scanned();
         }
+        self.save(project, day, out)
+    }
+
+    fn save(&self, project: &str, day: i64, out: Batch) -> Scanned {
         let saved = self.store.update(project, |s| {
             if s.day != day {
                 s.day = day;
@@ -633,16 +769,70 @@ impl Scan<'_> {
             s.found += out.found;
             s.last_scan_ms = Some(self.now_ms);
             s.last_error = out.error.clone();
-            s.seen.extend(done);
-            if s.seen.len() > MAX_SEEN {
-                let extra = s.seen.len() - MAX_SEEN;
-                s.seen.drain(..extra);
+            for (key, label) in &out.labels {
+                s.labels.entry(key.clone()).or_insert_with(|| label.clone());
             }
+            for id in &out.done {
+                s.tries.remove(id);
+                s.seen.push(id.clone());
+            }
+            for id in &out.missed {
+                let tries = s.tries.entry(id.clone()).or_insert(0);
+                *tries = tries.saturating_add(1);
+                if *tries >= MAX_TRIES {
+                    s.tries.remove(id);
+                    s.seen.push(id.clone());
+                }
+            }
+            trim(s);
         });
+        let mut scanned = out.scanned();
         if saved.is_err() {
-            out.error.get_or_insert(STORE_FAILED.to_string());
+            scanned.error.get_or_insert(STORE_FAILED.to_string());
         }
-        out
+        scanned
+    }
+}
+
+fn trim(s: &mut ProjectState) {
+    if s.seen.len() > MAX_SEEN {
+        let extra = s.seen.len() - MAX_SEEN;
+        s.seen.drain(..extra);
+    }
+    while s.tries.len() > MAX_SEEN {
+        s.tries.pop_first();
+    }
+    while s.labels.len() > MAX_SEEN {
+        s.labels.pop_first();
+    }
+}
+
+#[derive(Debug, Default)]
+struct Batch {
+    read: usize,
+    found: usize,
+    raised: Vec<Row>,
+    error: Option<String>,
+    done: Vec<String>,
+    missed: Vec<String>,
+    labels: BTreeMap<String, String>,
+}
+
+impl Batch {
+    fn failed(code: &str) -> Batch {
+        Batch {
+            error: Some(code.to_string()),
+            ..Batch::default()
+        }
+    }
+
+    fn scanned(self) -> Scanned {
+        Scanned {
+            read: self.read,
+            found: self.found,
+            raised: self.raised,
+            error: self.error,
+        }
     }
 }
 

@@ -80,6 +80,11 @@ fn row_text(row: &Value) -> Vec<String> {
     if !unread.is_empty() {
         lines.push(t::settings::checks_corrections_not_read(&unread.join(", ")));
     }
+    if row["readerChanged"] == json!(true) {
+        lines.push(t::settings::checks_corrections_reader_changed(
+            row["approvedReader"].as_str().unwrap_or("?"),
+        ));
+    }
     if let Some(error) = row["lastError"].as_str() {
         lines.push(t::settings::checks_corrections_error(error));
     }

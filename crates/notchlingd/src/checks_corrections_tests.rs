@@ -3,7 +3,7 @@ use crate::acting_ops_tests::FakeRoom;
 use crate::checks_asks::ChecksAsks;
 use crate::cited::Cited;
 use crate::consent_ops::ConsentOps;
-use crate::consent_testkit::{agent_caller, app_caller, consent};
+use crate::consent_testkit::{agent_caller, app_caller, consent_as, verified};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
@@ -12,7 +12,7 @@ use notchling_engine::checks::ledger::{Example, Hit, Ledger};
 use notchling_engine::consent::CHECKS_APPROVE;
 use notchling_engine::sessions::{AgentGroup, AgentTarget};
 use notchling_events::MemorySink;
-use notchling_local_api::{ops, OpSpec};
+use notchling_local_api::{ops, AgentIdentity, OpSpec};
 use std::sync::Mutex;
 
 struct Rig {
@@ -31,6 +31,12 @@ impl Drop for Rig {
 }
 
 fn rig(tag: &str) -> Rig {
+    let r = bare_rig(tag);
+    r.set_reader();
+    r
+}
+
+fn bare_rig(tag: &str) -> Rig {
     let tmp = TempDir::new(&format!("checks-corrections-{tag}"));
     let project = tmp.path("project");
     std::fs::create_dir_all(&project).ok();
@@ -39,7 +45,17 @@ fn rig(tag: &str) -> Rig {
     std::fs::create_dir_all(&data).ok();
     let room = Arc::new(FakeRoom::default());
     let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
-    let consent = consent(room, inbox, Arc::new(MemorySink::new()));
+    let who = AgentIdentity {
+        folder: Some(project.display().to_string()),
+        ..verified("s-test")
+    };
+    let consent = consent_as(
+        room,
+        inbox,
+        Arc::new(MemorySink::new()),
+        Arc::new(crate::acting_ops::now_ms),
+        who,
+    );
     let checks = ChecksOps::with_data(Arc::new(|| 1_800_000_000_000), Some(&data), None);
     let asks = ChecksAsks::new(consent.clone(), checks.clone());
     Rig {
@@ -65,6 +81,18 @@ fn reason(error: &ApiError) -> String {
 impl Rig {
     fn path(&self) -> String {
         self.project.display().to_string()
+    }
+
+    fn set_reader(&self) {
+        let picker: Arc<dyn Picker> = Arc::new(ReadPool);
+        let _ = self
+            .checks
+            .mistakes
+            .launcher
+            .as_ref()
+            .unwrap()
+            .picker
+            .set(picker);
     }
 
     fn status(&self) -> Value {
@@ -133,7 +161,7 @@ fn corrections_are_off_until_the_user_says_yes_on_a_card() {
     assert_eq!(row.change["apply"]["op"], ops::CHECKS_CORRECTIONS_SET);
     assert_eq!(
         row.change["apply"]["args"],
-        json!({"path": r.path(), "on": true})
+        json!({"path": r.path(), "on": true, "reader": READ_KEY})
     );
     assert_eq!(row.facts[0]["line"], "consent-checks-corrections-on");
     assert_eq!(row.facts[0]["args"]["cap"], DAILY_CAP.to_string());
@@ -246,6 +274,8 @@ impl DelegateRunner for FakeRunner {
     }
 }
 
+const READ_KEY: &str = "agy gemini-flash";
+
 struct ReadPool;
 
 impl Picker for ReadPool {
@@ -283,7 +313,12 @@ fn the_classifier_runs_the_read_role_without_write_and_parses_the_reply() {
     });
     let classifier = DelegateClassifier::new(runner.clone(), Arc::new(ReadPool), &tmp.path("data"));
     let verdicts = classifier
-        .classify("/p", &two(), &["never commit to main".to_string()])
+        .classify(
+            "/p",
+            READ_KEY,
+            &two(),
+            &["never commit to main".to_string()],
+        )
         .expect("verdicts");
     assert_eq!(verdicts.len(), 2);
     assert!(verdicts[0].correction);
@@ -318,12 +353,16 @@ fn a_failed_delegate_is_an_error() {
         ..Default::default()
     });
     let classifier = DelegateClassifier::new(runner, Arc::new(ReadPool), &tmp.path("data"));
-    let err = classifier.classify("/p", &two(), &[]).expect_err("failed");
+    let err = classifier
+        .classify("/p", READ_KEY, &two(), &[])
+        .expect_err("failed");
     assert_eq!(err, DELEGATE_FAILED);
     let silent = Arc::new(FakeRunner::default());
     let classifier = DelegateClassifier::new(silent, Arc::new(ReadPool), &tmp.path("data"));
     assert_eq!(
-        classifier.classify("/p", &two(), &[]).expect_err("silent"),
+        classifier
+            .classify("/p", READ_KEY, &two(), &[])
+            .expect_err("silent"),
         NO_ANSWER
     );
     let garbled = json!({"tool": "agy", "ok": true, "reply": "I think message 1 is one"});
@@ -333,7 +372,9 @@ fn a_failed_delegate_is_an_error() {
     });
     let classifier = DelegateClassifier::new(runner, Arc::new(ReadPool), &tmp.path("data"));
     assert_eq!(
-        classifier.classify("/p", &two(), &[]).expect_err("garbled"),
+        classifier
+            .classify("/p", READ_KEY, &two(), &[])
+            .expect_err("garbled"),
         REPLY_UNREADABLE
     );
 }
@@ -351,7 +392,9 @@ fn the_prompt_file_is_private_and_old_ones_go_on_start() {
     });
     let classifier = DelegateClassifier::new(runner.clone(), Arc::new(ReadPool), &tmp.path("data"));
     assert!(!folder.join("left-over.md").exists());
-    classifier.classify("/p", &two(), &[]).expect("verdicts");
+    classifier
+        .classify("/p", READ_KEY, &two(), &[])
+        .expect("verdicts");
     assert_eq!(*runner.mode.lock().unwrap(), Some(0o600));
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
 }
@@ -429,56 +472,131 @@ fn an_antigravity_session_is_not_scanned_and_the_status_says_so() {
 }
 
 #[test]
-fn an_agent_reads_only_the_project_it_names() {
+fn an_agent_reads_only_the_project_it_runs_in() {
     let r = rig("scope");
     r.checks
         .corrections_set(&json!({"path": r.path(), "on": true}))
         .unwrap();
+    let elsewhere = r.data.display().to_string();
+    r.checks
+        .corrections_set(&json!({"path": elsewhere, "on": true}))
+        .unwrap();
     let err = r
         .asks
+        .call(
+            &agent_caller(),
+            ops::CHECKS_CORRECTIONS,
+            &json!({"path": elsewhere}),
+        )
+        .expect_err("another project");
+    assert_eq!(reason(&err), "not_own_project");
+    let own = r
+        .asks
         .call(&agent_caller(), ops::CHECKS_CORRECTIONS, &json!({}))
-        .expect_err("an agent names its project");
-    assert_eq!(err.code, notchling_local_api::ErrorCode::BadRequest);
+        .expect("its own project");
+    let rows = own["corrections"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["path"], json!(r.path()));
+    assert_eq!(r.status()["on"], true);
     let all = r
         .asks
         .call(&app_caller(), ops::CHECKS_CORRECTIONS, &json!({}))
         .expect("the app lists every project");
-    assert_eq!(all["corrections"].as_array().unwrap().len(), 1);
+    assert_eq!(all["corrections"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn an_agent_with_no_folder_reads_nothing() {
+    let tmp = TempDir::new("checks-corrections-no-folder");
+    let room = Arc::new(FakeRoom::default());
+    let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
+    let consent = consent_as(
+        room,
+        inbox,
+        Arc::new(MemorySink::new()),
+        Arc::new(crate::acting_ops::now_ms),
+        verified("s-test"),
+    );
+    let checks = ChecksOps::with_data(Arc::new(|| 1), Some(&tmp.path("data")), None);
+    let asks = ChecksAsks::new(consent.clone(), checks);
+    let err = asks
+        .call(
+            &agent_caller(),
+            ops::CHECKS_CORRECTIONS,
+            &json!({"path": "/p"}),
+        )
+        .expect_err("no folder");
+    assert_eq!(reason(&err), "not_own_project");
+    consent.close();
 }
 
 #[test]
 fn the_card_and_status_name_the_reader() {
-    let r = rig("reader");
+    let r = bare_rig("reader");
     assert_eq!(r.status()["reader"], Value::Null);
+    let err = r.request(true).expect_err("no reader");
+    assert_eq!(reason(&err), "no_reader");
+    let err = r
+        .checks
+        .corrections_set(&json!({"path": r.path(), "on": true}))
+        .expect_err("no reader");
+    assert_eq!(reason(&err), "no_reader");
+    r.set_reader();
     let reply = r.request(true).expect("ask");
     let id = reply["request"]["id"].as_str().unwrap().to_string();
     let row = r.consent.get_row(&id).unwrap();
-    assert_eq!(row.facts[1]["line"], "consent-checks-corrections-no-reader");
-    assert_eq!(row.facts[2]["line"], "consent-checks-corrections-not-read");
-    assert!(row.facts[2]["args"]["tools"]
-        .as_str()
-        .unwrap()
-        .contains("Antigravity"));
-    let picker: Arc<dyn Picker> = Arc::new(ReadPool);
-    let _ = r
-        .checks
-        .mistakes
-        .launcher
-        .as_ref()
-        .unwrap()
-        .picker
-        .set(picker);
     let title = reader_title(&(
         "agy".to_string(),
         "gemini-flash".to_string(),
         "low".to_string(),
     ));
     assert_eq!(title, "Antigravity CLI (gemini-flash)");
+    assert_eq!(row.facts[1]["line"], "consent-checks-corrections-reader");
+    assert_eq!(row.facts[1]["args"]["reader"], json!(title));
+    assert_eq!(row.facts[2]["line"], "consent-checks-corrections-not-read");
+    assert!(row.facts[2]["args"]["tools"]
+        .as_str()
+        .unwrap()
+        .contains("Antigravity"));
     assert_eq!(r.status()["reader"], json!(title));
     assert_eq!(
         r.checks.corrections_reader().map(|p| p.0),
         Some("agy".to_string())
     );
+}
+
+#[test]
+fn a_new_reader_needs_a_new_yes() {
+    let r = rig("reader-change");
+    let store = r.checks.corrections_store().unwrap();
+    store.approve(&r.path(), "codex gpt-old").unwrap();
+    let shown = r.status();
+    assert_eq!(shown["approvedReader"], "codex gpt-old");
+    assert_eq!(shown["readerChanged"], true);
+    let runner = Arc::new(FakeRunner::default());
+    let classifier = DelegateClassifier::new(runner.clone(), Arc::new(ReadPool), &r.data);
+    assert_eq!(
+        classifier
+            .classify("/p", "codex gpt-old", &two(), &[])
+            .expect_err("pinned"),
+        READER_CHANGED
+    );
+    let scanned = r.checks.scan_corrections(&[], &classifier);
+    assert_eq!(scanned[0].error.as_deref(), Some(READER_CHANGED));
+    assert!(runner.args.lock().unwrap().is_empty());
+    let err = r
+        .checks
+        .corrections_set(&json!({"path": r.path(), "on": true, "reader": "codex gpt-old"}))
+        .expect_err("not the reader now");
+    assert_eq!(reason(&err), READER_CHANGED);
+    let reply = r.request(true).expect("asks again");
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    r.apply(&id).expect("apply");
+    let shown = r.status();
+    assert_eq!(shown["approvedReader"], READ_KEY);
+    assert_eq!(shown["readerChanged"], false);
+    assert_eq!(reason(&r.request(true).expect_err("same")), "no_change");
 }
 
 #[test]

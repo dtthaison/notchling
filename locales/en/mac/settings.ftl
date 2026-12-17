@@ -2067,3 +2067,6 @@ settings-checks-corrections-no-reader = No model is picked for the read role yet
 
 # A line under a project in `notchling checks corrections`: whose chats are not read. $tools lists the tools, like Antigravity, Notchling Agent.
 settings-checks-corrections-not-read = Not read: chats in { $tools }
+
+# A line under a project in `notchling checks corrections` when the read role now picks another tool or model than the one the user said yes to. $approved is that tool and model, like agy gemini-flash.
+settings-checks-corrections-reader-changed = Paused: you said yes to { $approved }, and the read role picks another now. Turn it on again to say yes to the new one.

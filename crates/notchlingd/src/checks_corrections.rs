@@ -5,7 +5,7 @@ use crate::cluster_dispatch_delegate::DelegateRunner;
 use notchling_engine::checks::config::sha256_hex;
 use notchling_engine::checks::corrections::{
     parse_reply, prompt, Candidate, Chats, Classifier, ProjectState, Scan, Scanned, Store, Verdict,
-    ROLE,
+    READER_CHANGED, ROLE,
 };
 use notchling_engine::checks::ledger::Source;
 use notchling_engine::delegate::second_opinion::Answer;
@@ -24,6 +24,10 @@ const USAGE: &str =
     "checks.corrections.set takes {\"path\": an absolute project folder, \"on\": true or false}";
 const STATUS_USAGE: &str = "checks.corrections takes {\"path\": an absolute project folder}";
 const SOURCE_USAGE: &str = "source is one of gate, ci, review, guard, eval, nightly, correction";
+pub const NO_READER: &str =
+    "No tool is set for the read role, so nothing can read chat corrections yet.";
+pub const OTHER_READER: &str =
+    "The tool for the read role changed since this was asked, so ask again to name the new one.";
 
 pub type AgentsNow = Arc<dyn Fn() -> Vec<Agent> + Send + Sync>;
 pub type Enabled = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -83,9 +87,13 @@ impl DelegateClassifier {
         }
     }
 
-    pub fn reader(&self) -> Option<Pick> {
+    pub fn pick(&self) -> Option<Pick> {
         reader_of(self.picker.as_ref())
     }
+}
+
+pub fn reader_key(pick: &Pick) -> String {
+    format!("{} {}", pick.0, pick.1)
 }
 
 pub const NO_PICK: &str = "no_pick";
@@ -140,13 +148,21 @@ fn write_private(file: &Path, text: &str) -> std::io::Result<()> {
 }
 
 impl Classifier for DelegateClassifier {
+    fn reader(&self) -> Option<String> {
+        self.pick().as_ref().map(reader_key)
+    }
+
     fn classify(
         &self,
         project: &str,
+        reader: &str,
         batch: &[Candidate],
         known: &[String],
     ) -> Result<Vec<Verdict>, String> {
-        let pick = self.reader().ok_or_else(|| NO_PICK.to_string())?;
+        let pick = self.pick().ok_or_else(|| NO_PICK.to_string())?;
+        if reader_key(&pick) != reader {
+            return Err(READER_CHANGED.to_string());
+        }
         std::fs::create_dir_all(&self.folder).map_err(|_| PROMPT_NOT_WRITTEN.to_string())?;
         let file = self
             .folder
@@ -214,9 +230,16 @@ impl ChecksOps {
         reader_of(picker.as_ref())
     }
 
+    pub(crate) fn corrections_reader_key(&self) -> Option<String> {
+        self.corrections_reader().as_ref().map(reader_key)
+    }
+
     fn corrections_row(&self, project: &str, state: &ProjectState, now: i64) -> Value {
         let mut row = state.json(project, now);
         row["reader"] = json!(self.corrections_reader().as_ref().map(reader_title));
+        row["readerChanged"] = json!(
+            state.on && state.reader.is_some() && state.reader != self.corrections_reader_key()
+        );
         row["notScanned"] = json!(notchling_engine::contract::transcripts::unread());
         row
     }
@@ -243,10 +266,20 @@ impl ChecksOps {
         let root = project_path(args)?.ok_or_else(|| ApiError::bad_request(USAGE))?;
         let on = on_arg(args)?;
         let project = root.display().to_string();
-        let state = self
-            .corrections_store()?
-            .set_on(&project, on)
-            .map_err(ApiError::internal)?;
+        let store = self.corrections_store()?;
+        let state = if on {
+            let current = self
+                .corrections_reader_key()
+                .ok_or_else(|| ApiError::bad_request(NO_READER).with_reason("no_reader"))?;
+            let asked = args.get("reader").and_then(Value::as_str);
+            if asked.is_some_and(|a| a != current) {
+                return Err(ApiError::bad_request(OTHER_READER).with_reason(READER_CHANGED));
+            }
+            store.approve(&project, &current)
+        } else {
+            store.set_on(&project, false)
+        }
+        .map_err(ApiError::internal)?;
         Ok(json!({"project": state.json(&project, (self.clock)())}))
     }
 
@@ -273,8 +306,10 @@ impl ChecksOps {
                 now_ms: (self.clock)(),
             };
             let scanned = scan.project(&project, &ledger_key(&project));
-            for row in &scanned.raised {
-                self.raise_rule(row);
+            if store.get(&project).on {
+                for row in &scanned.raised {
+                    self.raise_rule(row);
+                }
             }
             out.push(scanned);
         }
