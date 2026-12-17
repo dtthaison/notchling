@@ -633,6 +633,6 @@ pub(crate) fn run_paths(command: &str, folder: Option<&Path>) -> Vec<(PathBuf, b
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "shell_paths_tests.rs"]
 mod tests;

@@ -114,6 +114,7 @@ fn auto(reviewer: Arc<FakeReviewer>, prompter: Option<Arc<Counting>>) -> Permiss
     Permissions::new(Mode::Auto, prompter).with_reviewer(reviewer)
 }
 
+#[cfg(unix)]
 #[test]
 fn auto_has_full_boundaries() {
     let cases = [

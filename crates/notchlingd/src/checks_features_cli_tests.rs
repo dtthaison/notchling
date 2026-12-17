@@ -14,7 +14,7 @@ fn a_read_takes_the_project_or_the_current_folder() {
     let (body, _) = read_body(&words(&[]), cwd).expect("parse");
     assert_eq!(body["path"], "/work/shop");
     let (body, scanned) = read_body(&words(&["web", "--json"]), cwd).expect("parse");
-    assert_eq!(body["path"], "/work/shop/web");
+    assert_eq!(body["path"], *cwd.join("web").to_string_lossy());
     assert!(scanned.json);
     assert!(read_body(&words(&["a", "b"]), cwd).is_err());
 }

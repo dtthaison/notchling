@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(
             p(&["sub", "--json"]).unwrap(),
             Parsed::Read {
-                body: json!({"path": "/work/sub"})
+                body: json!({"path": Path::new("/work").join("sub").to_string_lossy()})
             }
         );
         assert!(p(&["/a", "/b"]).is_err());
@@ -199,7 +199,7 @@ mod tests {
             parsed,
             Parsed::Set {
                 on: false,
-                body: json!({"path": "/work/rel", "on": false, "consent": {}})
+                body: json!({"path": Path::new("/work").join("rel").to_string_lossy(), "on": false, "consent": {}})
             }
         );
         assert!(p(&["off", "/p", "/q"]).is_err());

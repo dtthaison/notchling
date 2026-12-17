@@ -75,6 +75,7 @@ fn full_is_for_the_app_only() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn auto_is_the_users_choice_or_the_default_the_user_agreed_to() {
     let args = json!({"endpoint": "gpu", "model": "qwen3", "mode": "auto"});

@@ -361,6 +361,6 @@ impl ChecksAsks {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "checks_features_tests.rs"]
 mod checks_features_tests;

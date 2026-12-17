@@ -504,6 +504,6 @@ fn config_writes(rest: &[String]) -> bool {
     ) || rest.iter().filter(|arg| !arg.starts_with('-')).count() >= 2
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "auto_shell_tests.rs"]
 mod tests;

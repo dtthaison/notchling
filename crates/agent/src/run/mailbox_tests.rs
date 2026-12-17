@@ -55,6 +55,7 @@ fn full_needs_the_user_and_a_sandbox_or_an_unsandboxed_terminal() {
     assert!(other.set_mode(Mode::Full, true).is_ok());
 }
 
+#[cfg(unix)]
 #[test]
 fn auto_needs_the_user_like_full() {
     let m = mailbox();

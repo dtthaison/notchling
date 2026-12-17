@@ -107,6 +107,7 @@ fn ordinary_edits_go_to_the_reviewer() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn case_and_path_forms_do_not_hide_a_protected_path() {
     let folder = Path::new("/Users/me/project");

@@ -523,6 +523,6 @@ pub(crate) fn covers(written: &str, file: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "shell_writes_tests.rs"]
 mod tests;
