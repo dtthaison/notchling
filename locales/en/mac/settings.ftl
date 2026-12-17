@@ -1674,6 +1674,27 @@ settings-checks-mistakes-count = { NUMBER($count) } of { NUMBER($threshold) } in
 # A mistake's line: $count is the line above, $state one of the states below.
 settings-checks-mistakes-line = { $count } · { $state }
 
+# In `notchling checks corrections`: one project's line. $project is the project folder; $state is settings-checks-corrections-on or settings-checks-corrections-off; $read is how many of the user's messages a model sorted today, $cap the most it sorts in a day; $found how many corrections it counted so far.
+settings-checks-corrections-line = { $project }: { $state }, { NUMBER($read) } of { NUMBER($cap) } messages sorted today, { NUMBER($found) } corrections counted
+
+# The state in that line when the project's chats are read for corrections.
+settings-checks-corrections-on = on
+
+# The state in that line when they are not.
+settings-checks-corrections-off = off
+
+# In `notchling checks corrections`, under a project's line: the last error. $error is its text.
+settings-checks-corrections-error = Last error: { $error }
+
+# In `notchling checks corrections` when no project has the setting.
+settings-checks-corrections-none = No project counts your corrections in chat. Turn it on with: notchling checks corrections on <path> --reason <text>
+
+# In `notchling checks corrections on`, once the user said yes.
+settings-checks-corrections-done-on = Done: Notchling counts your repeated corrections in this project's chats (the user said yes).
+
+# In `notchling checks corrections off`.
+settings-checks-corrections-done-off = Done: Notchling no longer reads this project's chats for corrections.
+
 # notchling checks mistakes, after a reply: $card is the Inbox card's id.
 settings-checks-mistakes-card = Card: { $card }
 

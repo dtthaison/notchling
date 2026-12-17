@@ -133,6 +133,7 @@ pub const APP_VIA: &[(&str, &str)] = &[
     ("checks.config.approve", "checks.approval.request"),
     ("checks.gate.set", "checks.gate.request_set"),
     ("checks.gate.pause", "checks.gate.request_pause"),
+    ("checks.corrections.set", "checks.corrections.request_set"),
 ];
 
 pub fn via_of(op: &str) -> Option<&'static str> {

@@ -37,3 +37,5 @@ consent-checks-gate-set-warm-off = Gate on Stop for { $project }: turn warm star
 consent-checks-gate-set-warm-on = Gate on Stop for { $project }: turn warm start on, so the checks start once the agent is quiet after an edit.
 # The card that asks you to pause Gate on Stop for one session. $session is the session's id; $project is the project folder. The pause holds until the session is resumed or Notchling restarts.
 consent-checks-gate-pause = Pause Gate on Stop for session { $session } in { $project } until it is resumed or Notchling restarts. Its turns then end without the checks passing.
+# The card that asks you to let Notchling count your repeated corrections in a project's chats. $project is the project folder; $cap is the most messages a model sorts in a day.
+consent-checks-corrections-on = Count your repeated corrections in { $project }'s chats. Notchling reads what you typed to agents there, and the model of the read role sorts up to { $cap } of your messages a day. Only a short label of each mistake is kept; a mistake that keeps coming back offers to become a check.

@@ -533,6 +533,10 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &clean(args, "session", 128)?,
             &whole(args, "project", card::PROJECT)?,
         ),
+        "consent-checks-corrections-on" => t::consent::checks_corrections_on(
+            &whole(args, "project", card::PROJECT)?,
+            &clean(args, "cap", 4)?,
+        ),
         "consent-cost-apply" => t::consent::cost_apply(count(args)?),
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),

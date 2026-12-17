@@ -36,12 +36,16 @@ pub(crate) mod offers;
 #[path = "checks_gate_asks.rs"]
 pub(crate) mod gate_asks;
 
+#[path = "checks_corrections_asks.rs"]
+pub(crate) mod corrections_asks;
+
 pub fn cites(op: &str, args: &Value) -> bool {
     match op {
         ops::CHECKS_SETUP_APPLY => true,
-        ops::CHECKS_CONFIG_APPROVE | ops::CHECKS_GATE_SET | ops::CHECKS_GATE_PAUSE => {
-            args.get("consentId").is_some_and(|id| !id.is_null())
-        }
+        ops::CHECKS_CONFIG_APPROVE
+        | ops::CHECKS_GATE_SET
+        | ops::CHECKS_GATE_PAUSE
+        | ops::CHECKS_CORRECTIONS_SET => args.get("consentId").is_some_and(|id| !id.is_null()),
         _ => false,
     }
 }
@@ -295,6 +299,7 @@ impl ChecksAsks {
             Some("setup") => return self.setup_fits(row),
             Some("gate_off") | Some("gate_pause") => return Ok(()),
             Some("gate_set") => return self.gate_set_fits(row),
+            Some("corrections_set") => return self.corrections_fits(row),
             _ => {}
         }
         if row.change["action"].as_str() != Some("approve") {
@@ -385,6 +390,12 @@ impl ChecksAsks {
                         "session": row.change["session"],
                         "done": true,
                     }),
+                    Some("corrections_set") => json!({
+                        "action": "corrections_set",
+                        "project": row.change["project"],
+                        "on": row.change["on"],
+                        "done": true,
+                    }),
                     _ => json!({
                         "action": "approve",
                         "set": row.change["set"],
@@ -422,15 +433,19 @@ impl OpGroup for ChecksAsks {
             | ops::CHECKS_SETUP_REQUEST
             | ops::CHECKS_GATE_REQUEST_OFF
             | ops::CHECKS_GATE_REQUEST_SET
-            | ops::CHECKS_GATE_REQUEST_PAUSE => Some(OpSpec::AGENT_ACTS),
-            ops::CHECKS_SETUP_APPLY => Some(OpSpec::APP),
-            ops::CHECKS_OFFERS_LIST => Some(OpSpec::AGENT_READ),
+            | ops::CHECKS_GATE_REQUEST_PAUSE
+            | ops::CHECKS_CORRECTIONS_REQUEST_SET => Some(OpSpec::AGENT_ACTS),
+            ops::CHECKS_SETUP_APPLY | ops::CHECKS_CORRECTIONS_SET => Some(OpSpec::APP),
+            ops::CHECKS_OFFERS_LIST | ops::CHECKS_CORRECTIONS => Some(OpSpec::AGENT_READ),
             _ => None,
         }
     }
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
+            ops::CHECKS_CORRECTIONS => self.checks.corrections_status(args),
+            ops::CHECKS_CORRECTIONS_REQUEST_SET => self.corrections_request(caller, args),
+            ops::CHECKS_CORRECTIONS_SET => self.checks.corrections_set(args),
             ops::CHECKS_APPROVAL_REQUEST => self.request(caller, args),
             ops::CHECKS_SETUP_REQUEST => self.setup_request(caller, args),
             ops::CHECKS_GATE_REQUEST_OFF => self.off_request(caller, args),

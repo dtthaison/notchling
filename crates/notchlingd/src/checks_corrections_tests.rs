@@ -1,0 +1,351 @@
+use super::*;
+use crate::acting_ops_tests::FakeRoom;
+use crate::checks_asks::ChecksAsks;
+use crate::cited::Cited;
+use crate::consent_ops::ConsentOps;
+use crate::consent_testkit::{agent_caller, app_caller, consent};
+use crate::inbox_ops::InboxOps;
+use crate::limits_ops_tests::TempDir;
+use crate::op_group::OpGroup;
+use notchling_engine::checks::corrections::{print_of, Candidate, DAILY_CAP};
+use notchling_engine::checks::ledger::{Example, Hit, Ledger};
+use notchling_engine::consent::CHECKS_APPROVE;
+use notchling_events::MemorySink;
+use notchling_local_api::{ops, OpSpec};
+use std::sync::Mutex;
+
+struct Rig {
+    consent: Arc<ConsentOps>,
+    checks: Arc<ChecksOps>,
+    asks: Arc<ChecksAsks>,
+    project: PathBuf,
+    data: PathBuf,
+    _tmp: TempDir,
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        self.consent.close();
+    }
+}
+
+fn rig(tag: &str) -> Rig {
+    let tmp = TempDir::new(&format!("checks-corrections-{tag}"));
+    let project = tmp.path("project");
+    std::fs::create_dir_all(&project).ok();
+    let project = std::fs::canonicalize(&project).unwrap_or(project);
+    let data = tmp.path("data");
+    std::fs::create_dir_all(&data).ok();
+    let room = Arc::new(FakeRoom::default());
+    let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
+    let consent = consent(room, inbox, Arc::new(MemorySink::new()));
+    let checks = ChecksOps::with_data(Arc::new(|| 1_800_000_000_000), Some(&data), None);
+    let asks = ChecksAsks::new(consent.clone(), checks.clone());
+    Rig {
+        consent,
+        checks,
+        asks,
+        project,
+        data,
+        _tmp: tmp,
+    }
+}
+
+fn reason(error: &ApiError) -> String {
+    error
+        .data
+        .as_ref()
+        .and_then(|data| data.get("reason"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+impl Rig {
+    fn path(&self) -> String {
+        self.project.display().to_string()
+    }
+
+    fn status(&self) -> Value {
+        self.asks
+            .call(
+                &agent_caller(),
+                ops::CHECKS_CORRECTIONS,
+                &json!({"path": self.path()}),
+            )
+            .expect("status")["corrections"][0]
+            .clone()
+    }
+
+    fn request(&self, on: bool) -> Result<Value, ApiError> {
+        self.asks.call(
+            &agent_caller(),
+            ops::CHECKS_CORRECTIONS_REQUEST_SET,
+            &json!({"path": self.path(), "on": on, "reason": "the same fix keeps coming back"}),
+        )
+    }
+
+    fn apply(&self, id: &str) -> Result<Value, ApiError> {
+        let row = self.consent.get_row(id).unwrap();
+        let mut args = row.change["apply"]["args"].clone();
+        args["consentId"] = json!(id);
+        let asks = self.asks.clone();
+        Cited::apply(
+            &*self.asks,
+            &app_caller(),
+            ops::CHECKS_CORRECTIONS_SET,
+            &args,
+            &move |given| asks.call(&app_caller(), ops::CHECKS_CORRECTIONS_SET, given),
+        )
+    }
+}
+
+#[test]
+fn the_ops_have_their_tiers() {
+    let r = rig("tiers");
+    assert_eq!(r.asks.spec(ops::CHECKS_CORRECTIONS), Some(OpSpec::AGENT_READ));
+    assert_eq!(
+        r.asks.spec(ops::CHECKS_CORRECTIONS_REQUEST_SET),
+        Some(OpSpec::AGENT_ACTS)
+    );
+    assert_eq!(r.asks.spec(ops::CHECKS_CORRECTIONS_SET), Some(OpSpec::APP));
+    let cited: &dyn Cited = &*r.asks;
+    assert!(cited.claims(ops::CHECKS_CORRECTIONS_SET, &json!({"consentId": "c1"})));
+    assert!(!cited.claims(ops::CHECKS_CORRECTIONS_SET, &json!({"on": true})));
+}
+
+#[test]
+fn corrections_are_off_until_the_user_says_yes_on_a_card() {
+    let r = rig("card");
+    assert_eq!(r.status()["on"], false);
+    assert_eq!(r.status()["cap"], DAILY_CAP);
+    let reply = r.request(true).expect("ask");
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    assert_eq!(r.status()["on"], false);
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.kind, CHECKS_APPROVE);
+    assert_eq!(row.change["action"], "corrections_set");
+    assert_eq!(row.change["apply"]["op"], ops::CHECKS_CORRECTIONS_SET);
+    assert_eq!(
+        row.change["apply"]["args"],
+        json!({"path": r.path(), "on": true})
+    );
+    assert_eq!(row.facts[0]["line"], "consent-checks-corrections-on");
+    assert_eq!(row.facts[0]["args"]["cap"], DAILY_CAP.to_string());
+    let done = r.apply(&id).expect("apply");
+    assert_eq!(done["project"]["on"], true);
+    assert_eq!(r.status()["on"], true);
+    let again = r.request(true).expect_err("on already");
+    assert_eq!(reason(&again), "no_change");
+}
+
+#[test]
+fn a_dry_run_opens_no_card() {
+    let r = rig("dry");
+    let reply = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::CHECKS_CORRECTIONS_REQUEST_SET,
+            &json!({"path": r.path(), "on": true, "reason": "r", "dryRun": true}),
+        )
+        .expect("dry");
+    assert_eq!(reply["dryRun"], true);
+    assert_eq!(reply["would"], "ask");
+    assert_eq!(r.status()["on"], false);
+}
+
+#[test]
+fn off_applies_at_once() {
+    let r = rig("off");
+    assert_eq!(reason(&r.request(false).expect_err("off already")), "no_change");
+    r.checks
+        .corrections_set(&json!({"path": r.path(), "on": true}))
+        .unwrap();
+    let reply = r.request(false).expect("off");
+    assert_eq!(reply["free"], true);
+    assert_eq!(reply["state"], "applied");
+    assert_eq!(r.status()["on"], false);
+}
+
+#[test]
+fn the_request_needs_on_as_a_bool() {
+    let r = rig("usage");
+    let err = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::CHECKS_CORRECTIONS_REQUEST_SET,
+            &json!({"path": r.path(), "on": "yes"}),
+        )
+        .expect_err("usage");
+    assert!(err.message.contains("on"));
+}
+
+#[test]
+fn the_list_filters_on_a_source() {
+    let r = rig("source");
+    let ledger = Ledger::new(&r.data);
+    let print = print_of("commands go in fenced code blocks").unwrap();
+    let hit = |source| Hit {
+        at_ms: 1_800_000_000_000,
+        session: "s1".to_string(),
+        source,
+        example: Example::default(),
+    };
+    ledger
+        .record_quiet(&r.path(), &print, hit(Source::Correction))
+        .unwrap();
+    let review = notchling_engine::checks::ledger::guard_rule("LINT-X");
+    ledger
+        .record_quiet(&r.path(), &review, hit(Source::Guard))
+        .unwrap();
+    let all = r.checks.mistakes_list(&json!({})).unwrap();
+    assert_eq!(all["mistakes"].as_array().unwrap().len(), 2);
+    let only = r
+        .checks
+        .mistakes_list(&json!({"source": "correction"}))
+        .unwrap();
+    let rows = only["mistakes"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["fingerprint"], json!(print.key));
+    assert!(r
+        .checks
+        .mistakes_list(&json!({"source": "chat"}))
+        .is_err());
+}
+
+#[derive(Default)]
+struct FakeRunner {
+    args: Mutex<Vec<Vec<String>>>,
+    prompt: Mutex<Option<String>>,
+    out: String,
+    code: i32,
+}
+
+impl DelegateRunner for FakeRunner {
+    fn run(&self, args: &[String]) -> (i32, String, String) {
+        let file = args
+            .iter()
+            .position(|a| a == "--prompt-file")
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+            .unwrap_or_default();
+        *self.prompt.lock().unwrap() = std::fs::read_to_string(file).ok();
+        self.args.lock().unwrap().push(args.to_vec());
+        (self.code, self.out.clone(), "it broke\n".to_string())
+    }
+}
+
+struct ReadPool;
+
+impl Picker for ReadPool {
+    fn picks(&self, role: &str) -> Vec<crate::checks_mistakes_build::Pick> {
+        assert_eq!(role, "read");
+        vec![(
+            "agy".to_string(),
+            "gemini-flash".to_string(),
+            "low".to_string(),
+        )]
+    }
+}
+
+fn two() -> Vec<Candidate> {
+    ["No, fenced blocks.", "Why is it slow?"]
+        .iter()
+        .enumerate()
+        .map(|(i, said)| Candidate {
+            id: format!("c{i}"),
+            session: "s1".to_string(),
+            at_ms: 1,
+            said: said.to_string(),
+            after: "ok".to_string(),
+        })
+        .collect()
+}
+
+#[test]
+fn the_classifier_runs_the_read_role_without_write_and_parses_the_reply() {
+    let tmp = TempDir::new("checks-corrections-delegate");
+    let reply = json!({"tool": "agy", "ok": true, "reply": "[{\"id\": 1, \"correction\": true, \"label\": \"commands go in fenced code blocks\"}, {\"id\": 2, \"correction\": false, \"label\": null}]"});
+    let runner = Arc::new(FakeRunner {
+        out: format!("{reply}\n"),
+        ..Default::default()
+    });
+    let classifier = DelegateClassifier::new(runner.clone(), Arc::new(ReadPool), &tmp.path("data"));
+    let verdicts = classifier
+        .classify("/p", &two(), &["never commit to main".to_string()])
+        .expect("verdicts");
+    assert_eq!(verdicts.len(), 2);
+    assert!(verdicts[0].correction);
+    assert_eq!(
+        verdicts[0].label.as_deref(),
+        Some("commands go in fenced code blocks")
+    );
+    assert!(!verdicts[1].correction);
+    let args = runner.args.lock().unwrap()[0].clone();
+    assert_eq!(args[0], "agy");
+    assert!(args.contains(&"--json".to_string()));
+    assert!(!args.contains(&"--write".to_string()));
+    let folder = tmp.path("data").join(FOLDER).display().to_string();
+    let at = args.iter().position(|a| a == "--folder").unwrap();
+    assert_eq!(args[at + 1], folder);
+    let prompt = runner.prompt.lock().unwrap().clone().unwrap();
+    assert!(prompt.contains("No, fenced blocks."));
+    assert!(prompt.contains("- never commit to main"));
+    let left: Vec<_> = std::fs::read_dir(tmp.path("data").join(FOLDER))
+        .unwrap()
+        .collect();
+    assert!(left.is_empty(), "the prompt file is removed after the run");
+}
+
+#[test]
+fn a_failed_delegate_is_an_error() {
+    let tmp = TempDir::new("checks-corrections-delegate-fail");
+    let reply = json!({"tool": "agy", "ok": false, "error": "out of quota", "reply": ""});
+    let runner = Arc::new(FakeRunner {
+        out: format!("{reply}\n"),
+        code: 1,
+        ..Default::default()
+    });
+    let classifier = DelegateClassifier::new(runner, Arc::new(ReadPool), &tmp.path("data"));
+    let err = classifier.classify("/p", &two(), &[]).expect_err("failed");
+    assert_eq!(err, "out of quota");
+    let silent = Arc::new(FakeRunner::default());
+    let classifier = DelegateClassifier::new(silent, Arc::new(ReadPool), &tmp.path("data"));
+    assert_eq!(
+        classifier.classify("/p", &two(), &[]).expect_err("silent"),
+        "it broke"
+    );
+}
+
+#[test]
+fn a_scan_with_nothing_on_reads_no_session() {
+    let r = rig("scan-off");
+    let runner = Arc::new(FakeRunner::default());
+    let classifier = DelegateClassifier::new(runner.clone(), Arc::new(ReadPool), &r.data);
+    assert!(!r.checks.corrections_on_any());
+    assert!(r.checks.scan_corrections(&[], &classifier).is_empty());
+    assert!(runner.args.lock().unwrap().is_empty());
+    r.checks
+        .corrections_set(&json!({"path": r.path(), "on": true}))
+        .unwrap();
+    assert!(r.checks.corrections_on_any());
+    let scanned = r.checks.scan_corrections(&[], &classifier);
+    assert_eq!(scanned.len(), 1);
+    assert_eq!(scanned[0].read, 0);
+    assert!(runner.args.lock().unwrap().is_empty());
+}
+
+#[test]
+fn delegate_args_add_the_account_only_for_claude() {
+    let pick = ("claude".to_string(), "haiku".to_string(), String::new());
+    let args = delegate_args(&pick, Path::new("/d"), Path::new("/d/p.md"));
+    assert_eq!(&args[..5], ["claude", "--model", "haiku", "--account", "auto"]);
+    assert!(!args.contains(&"--effort".to_string()));
+    let pick = ("codex".to_string(), String::new(), "low".to_string());
+    let args = delegate_args(&pick, Path::new("/d"), Path::new("/d/p.md"));
+    assert_eq!(&args[..3], ["codex", "--effort", "low"]);
+    assert!(!args.contains(&"--account".to_string()));
+}

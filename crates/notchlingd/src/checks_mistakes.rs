@@ -477,11 +477,15 @@ impl ChecksOps {
             out["brief"] = json!(brief(&row, map_of(&project).as_deref(), now));
             return Ok(json!({"mistakes": [out]}));
         }
+        let source = crate::checks_corrections::source_filter(args)?;
         let mut rows = ledger.rows(None);
         let repos = self.repo_map(project.as_deref(), &rows);
         rows.sort_by_key(|r| std::cmp::Reverse(r.tally(now).count));
         let mut list: Vec<Value> = Vec::new();
         for row in &rows {
+            if source.is_some_and(|s| !row.hits.iter().any(|h| h.source == s)) {
+                continue;
+            }
             let local = if is_repo_key(&row.project) {
                 repos.get(&row.project).cloned()
             } else {

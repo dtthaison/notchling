@@ -2,6 +2,7 @@ pub mod approvals;
 pub mod card;
 pub mod catalogue;
 pub mod config;
+pub mod corrections;
 pub mod detect;
 pub mod evals;
 pub mod files;
