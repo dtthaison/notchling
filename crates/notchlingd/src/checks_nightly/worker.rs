@@ -215,6 +215,7 @@ fn checkout(pin: &Pin, plan: &RunPlan) -> Option<()> {
         loopback: false,
         writes: vec![],
         scripts: BTreeMap::new(),
+        ci: BTreeMap::new(),
     };
     for index in 0..git.steps.len() {
         let step =

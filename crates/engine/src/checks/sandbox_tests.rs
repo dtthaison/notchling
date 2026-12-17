@@ -32,6 +32,7 @@ fn set(name: &str, pass: &[&str], steps: &[(&str, &[&str])]) -> ResolvedSet {
         loopback: false,
         writes: Vec::new(),
         scripts: BTreeMap::new(),
+        ci: BTreeMap::new(),
     }
 }
 

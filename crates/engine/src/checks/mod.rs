@@ -1,6 +1,7 @@
 pub mod approvals;
 pub mod card;
 pub mod catalogue;
+pub mod ci;
 pub mod config;
 pub mod detect;
 pub mod evals;

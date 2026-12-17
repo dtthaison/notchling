@@ -50,6 +50,7 @@ pub(crate) struct QuarantineRead {
     pub path: String,
     pub text: Option<String>,
     pub limits: Quarantine,
+    pub checks: notchling_engine::delivery::from_checks::Resolved,
 }
 
 struct Targets {
@@ -373,12 +374,14 @@ impl DeliveryOps {
             .source
             .file_text(&repo, &branch, &limits.file)
             .map_err(|e| github_error(&e))?;
+        let checks = crate::delivery_checks::resolve(&self.data_dir, &repo);
         Ok(QuarantineRead {
             repo,
             branch,
             path: limits.file.clone(),
             text,
             limits,
+            checks,
         })
     }
 
@@ -548,11 +551,16 @@ impl DeliveryOps {
                 (Some(last), Some(previous)) => trend(last, previous),
                 _ => Value::Null,
             };
+            let sources = match Repo::parse(&name) {
+                Ok(repo) => json!(crate::delivery_checks::resolve(&self.data_dir, &repo).sources),
+                Err(_) => Value::Null,
+            };
             rows.push(json!({
                 "project": name,
                 "last": last_value,
                 "previous": previous.map(summary),
                 "trend": trend_value,
+                "sources": sources,
             }));
         }
         let mut reply = json!({"projects": rows});

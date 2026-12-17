@@ -304,6 +304,7 @@ mod delegate_quota_cli;
 mod delegate_quota_ops;
 #[cfg(test)]
 mod delegate_quota_ops_tests;
+mod delivery_checks;
 pub mod delivery_cli;
 pub mod delivery_gate;
 pub mod delivery_host;
@@ -311,6 +312,7 @@ pub mod delivery_ops;
 pub mod delivery_propose;
 pub mod delivery_quarantine;
 pub mod delivery_train;
+mod delivery_text_sources;
 pub mod embed_asks;
 pub mod embed_fetch;
 mod embed_jobs;

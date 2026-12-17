@@ -480,6 +480,7 @@ impl GitRun {
             loopback: false,
             writes: vec![],
             scripts: BTreeMap::new(),
+            ci: BTreeMap::new(),
         };
         let step = run_step_until(&set, 0, plan, &[], limit, env, stop);
         for cache in ["registry", "git"] {
@@ -563,6 +564,7 @@ impl ReproRun for GitRun {
             loopback: false,
             writes: vec![],
             scripts: BTreeMap::new(),
+            ci: BTreeMap::new(),
         };
         let step = run_step_until(
             &set,
