@@ -14,6 +14,7 @@ pub mod packages;
 #[cfg(unix)]
 mod procs;
 pub mod repo;
+pub mod reviewer;
 pub mod runner;
 pub mod saved;
 pub mod turn_end;
@@ -48,7 +49,16 @@ pub fn scan_dir(root: &Path) -> Scorecard {
     scan(&root.display().to_string(), &DiskFiles::new(root), &NoSpawn)
 }
 
-pub fn scan(project: &str, files: &dyn Files, _spawner: &dyn Spawner) -> Scorecard {
+pub fn scan(project: &str, files: &dyn Files, spawner: &dyn Spawner) -> Scorecard {
+    scan_with(project, files, spawner, &reviewer::Inputs::default())
+}
+
+pub fn scan_with(
+    project: &str,
+    files: &dyn Files,
+    _spawner: &dyn Spawner,
+    inputs: &reviewer::Inputs,
+) -> Scorecard {
     let listing = files.list();
     let mut paths: Vec<String> = listing
         .paths
@@ -78,14 +88,16 @@ pub fn scan(project: &str, files: &dyn Files, _spawner: &dyn Spawner) -> Scoreca
     for def in CATALOGUE {
         let card = if def.repo {
             let (state, evidence) = evaluate(def, &repo, files);
-            ItemCard {
+            let mut card = ItemCard {
                 item: def.id.to_string(),
                 core: def.core,
                 state,
                 evidence,
                 packages_with: None,
                 packages_of: None,
-            }
+            };
+            reviewer::apply(&mut card, inputs);
+            card
         } else {
             combine(def, &per_package)
         };
@@ -231,3 +243,7 @@ mod golden_tests;
 #[cfg(test)]
 #[path = "review_tests.rs"]
 mod review_tests;
+
+#[cfg(test)]
+#[path = "reviewer_tests.rs"]
+mod reviewer_tests;
