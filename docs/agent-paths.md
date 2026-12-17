@@ -36,6 +36,11 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling consents [--json]` | `consent.mine` (agent) | none | 0 1 2 3 4 |
 | `notchling watch [--topic <topic>]... [--until <state>] [--count <n>] [--timeout <seconds>] [--json]` | `events.subscribe` (agent) | none | 0 1 2 3 4 124 |
 | `notchling outbox [--json]` | `outbox.mine` (agent) | none | 0 1 2 3 4 |
+| `notchling outbox edit <id> <text> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `outbox.edit` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling outbox remove <id> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `outbox.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling outbox hold <id> on|off --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `outbox.hold` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling outbox resend <id> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `outbox.resend` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling outbox discard <session> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `outbox.discard` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling receipts [--json]` | none | none | 0 1 2 3 4 |
 | `notchling activity [--kind <event>]... [--since <ms>] [--limit <n>] [--json]` | `activity.mine` (agent) | none | 0 1 2 3 4 |
 | `notchling prompts [--json]` | `prompts.mine` (agent) | none | 0 1 2 3 4 |
@@ -442,11 +447,6 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `outbox.list` | app_ui |
 | `activity.list` | app_ui |
 | `prompts.list` | app_ui |
-| `outbox.edit` | app_ui |
-| `outbox.remove` | app_ui |
-| `outbox.hold` | app_ui |
-| `outbox.resend` | app_ui |
-| `outbox.discard` | app_ui |
 | `cluster.side_copy.hide` | app_ui |
 | `cluster.create` | app_ui |
 | `cluster.join.token` | app_ui |

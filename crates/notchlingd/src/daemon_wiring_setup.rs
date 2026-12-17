@@ -112,6 +112,7 @@ pub(crate) fn session_asks(
     sessions: &Arc<Mutex<Value>>,
     reads: Arc<crate::reads_ops::ReadsOps>,
 ) -> Arc<crate::session_asks::SessionAsks> {
+    wired.outbox.set_consent(&wired.consent);
     let directory = crate::session_live::LiveDirectory::new(
         sessions.clone(),
         wired.every.clone(),

@@ -58,6 +58,7 @@ pub const DELIVERY_TRAIN: &str = "delivery_train";
 pub const CHECKS_APPROVE: &str = "checks_approve";
 pub const FILE_EDIT: &str = "file_edit";
 pub const GITHUB_APP: &str = "github_app";
+pub const OUTBOX: &str = "outbox";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -513,6 +514,18 @@ pub const KINDS: &[KindSpec] = &[
         title: "Change the GitHub bot",
         answer_on: AnswerOn::Mac,
         applied_by: AppliedBy::App,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+        opener: Opener::Anyone,
+    },
+    KindSpec {
+        name: OUTBOX,
+        title: "Change a queued message",
+        answer_on: AnswerOn::Mac,
+        applied_by: AppliedBy::Daemon,
         result: Outcome::Stored,
         item: ItemKind::Consent,
         default_expiry_ms: DEFAULT_EXPIRY_MS,
