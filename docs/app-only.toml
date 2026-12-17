@@ -144,18 +144,6 @@ why = "previews in the Organizations page which folders a change would cover; re
 reason = "plumbing"
 why = "asks the Semantic Search index to look for new pages and sessions now rather than at its next minute; no decision"
 
-[ops."bridge.status"]
-reason = "plumbing"
-why = "the Phone page's read of the bridge; #499 gives agents these reads, remove this table when it merges"
-
-[ops."bridge.devices"]
-reason = "plumbing"
-why = "the Phone page's read of paired devices; #499 gives agents these reads, remove this table when it merges"
-
-[ops."bridge.tunnel.status"]
-reason = "plumbing"
-why = "the Phone page's read of the tunnel; #499 gives agents these reads, remove this table when it merges"
-
 [ops."git.status"]
 reason = "plumbing"
 why = "Chat's Details Panel reads a session's folder for Changes; an agent runs git in its own folder"
