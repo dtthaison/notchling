@@ -6,7 +6,7 @@ use notchling_engine::accounts::claude::ClaudeAccounts;
 use notchling_engine::accounts::http::{HttpClient, HttpRequest, HttpResponse};
 use notchling_engine::catalog::live_cache::{refresh_due, LiveCache};
 use notchling_engine::catalog::roles::Roles;
-use notchling_engine::catalog::{claude_code, claude_live};
+use notchling_engine::catalog::{acp_options, claude_code, claude_live};
 use notchling_engine::catalog::{model_key, override_file, Catalog, LiveModel, ModelInfo, Tool};
 use notchling_engine::delegate::role_models::{codex_hints_with, Live};
 use notchling_engine::delegate::role_view;
@@ -455,44 +455,41 @@ impl CatalogService {
     }
 
     pub fn record_agy_options(&self, options: &[ConfigOption]) {
-        let Some(model) = options.iter().find(|o| o.id == "model") else {
-            return;
-        };
-        if model.values.is_empty() {
-            return;
-        }
-        let level = options.iter().find(|o| o.id == "thought_level");
-        let efforts: Vec<String> = level
-            .map(|o| o.values.iter().map(|v| v.value.clone()).collect())
-            .unwrap_or_default();
-        let default_effort = level.map(|o| o.current.clone()).filter(|c| !c.is_empty());
+        self.record_options(Tool::Antigravity, options);
+    }
+
+    pub fn record_options(&self, tool: Tool, options: &[ConfigOption]) {
         let inner = &self.inner;
         let before = inner
             .cache
-            .get(Tool::Antigravity)
+            .get(tool)
             .map(|(_, old)| old)
             .unwrap_or_default();
-        let models: Vec<LiveModel> = model
-            .values
-            .iter()
-            .map(|v| {
-                let known = before.iter().find(|b| b.id == v.value).filter(|b| {
-                    !b.efforts.is_empty() && efforts.iter().all(|e| b.efforts.contains(e))
-                });
-                LiveModel {
-                    id: v.value.clone(),
-                    name: Some(v.name.clone()),
-                    efforts: known.map_or_else(|| efforts.clone(), |b| b.efforts.clone()),
-                    default_effort: default_effort.clone(),
-                    ..LiveModel::default()
-                }
-            })
-            .collect();
+        let Some(models) = acp_options::live_models(options, &before) else {
+            return;
+        };
         let changed = before != models;
-        inner.cache.put(Tool::Antigravity, (inner.now)(), &models);
+        inner.cache.put(tool, (inner.now)(), &models);
         if changed {
-            inner.announce(Tool::Antigravity);
+            inner.announce(tool);
         }
+    }
+
+    pub fn merge_options(&self, tool: Tool, options: &[ConfigOption]) {
+        let inner = &self.inner;
+        let before = inner
+            .cache
+            .get(tool)
+            .map(|(_, old)| old)
+            .unwrap_or_default();
+        let Some(models) = acp_options::merged(options, &before) else {
+            return;
+        };
+        if before == models {
+            return;
+        }
+        inner.cache.put(tool, (inner.now)(), &models);
+        inner.announce(tool);
     }
 }
 
@@ -545,7 +542,9 @@ impl OpGroup for CatalogService {
             .and_then(Value::as_str)
             .and_then(Tool::parse)
             .ok_or_else(|| {
-                ApiError::bad_request("tool is \"claude\", \"codex\" or \"antigravity\"")
+                ApiError::bad_request(
+                    "tool is \"claude\", \"codex\", \"antigravity\" or \"notchling\"",
+                )
             })?;
         if tool == Tool::Claude {
             self.refresh_claude();

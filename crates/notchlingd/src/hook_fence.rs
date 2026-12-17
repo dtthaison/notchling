@@ -11,8 +11,8 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 const MAX_INPUT: u64 = 16 * 1024 * 1024;
-const STDIN_WAIT: Duration = Duration::from_secs(5);
-const TOTAL_BUDGET: Duration = Duration::from_millis(WAIT_MAX_MS + 5_000);
+pub const STDIN_WAIT: Duration = Duration::from_secs(5);
+pub const TOTAL_BUDGET: Duration = Duration::from_millis(WAIT_MAX_MS + 5_000);
 const CLOCK_FAILED: u64 = u64::MAX - 1;
 
 #[derive(Debug, PartialEq, Eq)]

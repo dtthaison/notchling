@@ -502,10 +502,9 @@ impl ChatView {
         let catalog = self.source.catalog_generation();
         if catalog != self.seen_catalog {
             self.seen_catalog = catalog;
-            self.catalog.insert(
-                CatalogTool::Claude,
-                self.source.catalog(CatalogTool::Claude),
-            );
+            for tool in CatalogTool::PROVIDERS {
+                self.catalog.insert(tool, self.source.catalog(tool));
+            }
             cx.notify();
         }
         if crate::chat::activity::clock_due(self.activity_drawn.get(), now_ms())

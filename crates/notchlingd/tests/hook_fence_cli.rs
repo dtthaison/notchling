@@ -6,13 +6,17 @@ use common::SpawnRetrying;
 use notchling_engine::cluster::fence::{FenceFile, Gate, FENCE_VERSION, WAIT_MAX_MS};
 use notchling_engine::cluster::id::{fingerprint, NodeId};
 use notchling_engine::cluster::members::Term;
+use notchling_notchlingd::hook_fence::{STDIN_WAIT, TOTAL_BUDGET};
 use notchling_platform::clock::{boot_id, boot_ms};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
+
+const ATTEMPTS: usize = 3;
+const FAST: Duration = Duration::from_secs(4);
 
 struct Dir(PathBuf);
 
@@ -61,19 +65,35 @@ fn event(session: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-fn fence_hook(dir: &Path, stdin: &[u8]) -> (Output, Duration) {
-    let started = Instant::now();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_notchling"))
+fn start_hook(dir: &Path) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_notchling"))
         .args(["hook", "--fence"])
         .env("NOTCHLING_DATA_ROOT", dir.join("root"))
         .env("HOME", dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn_retrying();
+        .spawn_retrying()
+}
+
+fn fence_hook(dir: &Path, stdin: &[u8]) -> (Output, Duration) {
+    let mut child = start_hook(dir);
+    let started = Instant::now();
     child.stdin.take().unwrap().write_all(stdin).unwrap();
     let out = child.wait_with_output().unwrap();
     (out, started.elapsed())
+}
+
+fn within(bound: Duration, mut attempt: impl FnMut() -> Duration) {
+    let mut took = Vec::new();
+    for _ in 0..ATTEMPTS {
+        let t = attempt();
+        if t < bound {
+            return;
+        }
+        took.push(t);
+    }
+    panic!("no run of {ATTEMPTS} took under {bound:?}: {took:?}");
 }
 
 fn passed(out: &Output) -> bool {
@@ -103,15 +123,17 @@ fn hook_denies_on_expired_fence_without_socket() {
     let dir = scratch("expired");
     let boot = boot_id().expect("a boot id");
     write_fence(&dir.0, Gate::Lease, &boot, 0);
-    let (out, took) = fence_hook(&dir.0, &event("s1"));
-    println!("notchling hook --fence, expired lease: {took:?}");
-    assert!(reason(&out).contains("paused to keep it from running on two machines"));
-    assert!(out.stderr.is_empty(), "{out:?}");
-    assert!(
-        took >= Duration::from_millis(WAIT_MAX_MS - 500),
-        "it waited the whole {WAIT_MAX_MS} ms before denying: {took:?}"
-    );
-    assert!(took < Duration::from_secs(27), "{took:?}");
+    within(TOTAL_BUDGET + Duration::from_secs(2), || {
+        let (out, took) = fence_hook(&dir.0, &event("s1"));
+        println!("notchling hook --fence, expired lease: {took:?}");
+        assert!(reason(&out).contains("paused to keep it from running on two machines"));
+        assert!(out.stderr.is_empty(), "{out:?}");
+        assert!(
+            took >= Duration::from_millis(WAIT_MAX_MS - 500),
+            "it waited the whole {WAIT_MAX_MS} ms before denying: {took:?}"
+        );
+        took
+    });
     nothing_else_was_made(&dir.0);
 }
 
@@ -119,36 +141,46 @@ fn hook_denies_on_expired_fence_without_socket() {
 fn a_lease_that_arrives_while_the_hook_waits_passes() {
     let dir = scratch("arrives");
     let boot = boot_id().expect("a boot id");
-    write_fence(&dir.0, Gate::Lease, &boot, 0);
-    let root = dir.0.clone();
-    let renew = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(1_200));
-        let until = boot_ms().unwrap() + 3_600_000;
-        write_fence(&root, Gate::Lease, &boot_id().unwrap(), until);
+    within(Duration::from_secs(4), || {
+        write_fence(&dir.0, Gate::Lease, &boot, 0);
+        let mut child = start_hook(&dir.0);
+        let started = Instant::now();
+        let root = dir.0.clone();
+        let renew = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1_200));
+            let until = boot_ms().unwrap() + 3_600_000;
+            write_fence(&root, Gate::Lease, &boot_id().unwrap(), until);
+        });
+        child.stdin.take().unwrap().write_all(&event("s1")).unwrap();
+        let out = child.wait_with_output().unwrap();
+        let took = started.elapsed();
+        renew.join().unwrap();
+        assert!(passed(&out), "{out:?}");
+        assert!(took >= Duration::from_millis(1_000), "{took:?}");
+        took
     });
-    let (out, took) = fence_hook(&dir.0, &event("s1"));
-    renew.join().unwrap();
-    assert!(passed(&out), "{out:?}");
-    assert!(took >= Duration::from_millis(1_000), "{took:?}");
-    assert!(took < Duration::from_secs(8), "{took:?}");
 }
 
 #[test]
 fn a_moved_session_is_denied_at_once_naming_the_machine() {
     let dir = scratch("moved");
     write_fence(&dir.0, Gate::Moved { to: "m1".into() }, "whatever", 0);
-    let (out, took) = fence_hook(&dir.0, &event("s1"));
-    assert_eq!(reason(&out), "This session continues on m1. Open it there.");
-    assert!(took < Duration::from_secs(5), "{took:?}");
+    within(FAST, || {
+        let (out, took) = fence_hook(&dir.0, &event("s1"));
+        assert_eq!(reason(&out), "This session continues on m1. Open it there.");
+        took
+    });
     nothing_else_was_made(&dir.0);
 }
 
 #[test]
 fn no_file_a_valid_lease_free_and_other_sessions_pass_fast() {
     let dir = scratch("pass");
-    let (out, took) = fence_hook(&dir.0, &event("s1"));
-    assert!(passed(&out), "{out:?}");
-    assert!(took < Duration::from_secs(5), "{took:?}");
+    within(FAST, || {
+        let (out, took) = fence_hook(&dir.0, &event("s1"));
+        assert!(passed(&out), "{out:?}");
+        took
+    });
 
     let boot = boot_id().expect("a boot id");
     write_fence(&dir.0, Gate::Lease, &boot, boot_ms().unwrap() + 60_000);
@@ -170,9 +202,11 @@ fn odd_input_passes_with_exit_0_and_no_output() {
         br#"{"session_id": 3}"#,
         &[0xff, 0x00][..],
     ] {
-        let (out, took) = fence_hook(&dir.0, stdin);
-        assert!(passed(&out), "{stdin:?}: {out:?}");
-        assert!(took < Duration::from_secs(5), "{took:?}");
+        within(FAST, || {
+            let (out, took) = fence_hook(&dir.0, stdin);
+            assert!(passed(&out), "{stdin:?}: {out:?}");
+            took
+        });
     }
 }
 
@@ -196,20 +230,15 @@ fn the_fence_flag_takes_nothing_else() {
 fn a_stdin_that_never_closes_passes_inside_the_budget() {
     let dir = scratch("openstdin");
     write_fence(&dir.0, Gate::Moved { to: "m1".into() }, "x", 0);
-    let started = Instant::now();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_notchling"))
-        .args(["hook", "--fence"])
-        .env("NOTCHLING_DATA_ROOT", dir.0.join("root"))
-        .env("HOME", &dir.0)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn_retrying();
-    let held = child.stdin.take().unwrap();
-    let out = child.wait_with_output().unwrap();
-    drop(held);
-    assert!(passed(&out), "{out:?}");
-    let took = started.elapsed();
-    assert!(took >= Duration::from_secs(4), "{took:?}");
-    assert!(took < Duration::from_secs(12), "{took:?}");
+    within(STDIN_WAIT + Duration::from_secs(3), || {
+        let mut child = start_hook(&dir.0);
+        let started = Instant::now();
+        let held = child.stdin.take().unwrap();
+        let out = child.wait_with_output().unwrap();
+        let took = started.elapsed();
+        drop(held);
+        assert!(passed(&out), "{out:?}");
+        assert!(took >= STDIN_WAIT - Duration::from_secs(1), "{took:?}");
+        took
+    });
 }

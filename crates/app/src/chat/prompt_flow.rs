@@ -1,9 +1,10 @@
+use notchling_engine::transcript::snapshot::{PendingQuestion, QuestionItem};
 use notchling_kit::sentence;
 use notchling_locale as t;
 
-use super::markers::{CLOSED_CONNECTION, DIDNT_ANSWER, FILE_TOOLS, GONE};
+use super::markers::{CLOSED_CONNECTION, DIDNT_ANSWER, FILE_TOOLS, GONE, QUESTION_GONE};
 
-use crate::acting::Decision;
+use crate::acting::{Answer, Decision};
 
 pub const CONFIRM_MS: i64 = 6_000;
 
@@ -111,6 +112,78 @@ impl Confirmed {
 
 pub fn is_gone(message: &str) -> bool {
     message.contains(GONE)
+}
+
+pub fn is_question_gone(message: &str) -> bool {
+    message.contains(QUESTION_GONE)
+}
+
+pub fn picked_text(question: &PendingQuestion, answers: &[Answer]) -> Option<String> {
+    let said: Vec<(&str, String)> = question
+        .items
+        .iter()
+        .zip(answers)
+        .map(|(item, answer)| (item.question.trim(), answer_words(item, answer)))
+        .filter(|(_, words)| !words.is_empty())
+        .collect();
+    match said.as_slice() {
+        [] => None,
+        [(_, only)] if question.items.len() == 1 => Some(only.clone()),
+        _ => Some(
+            said.iter()
+                .map(|(asked, words)| t::chat::picked_for(asked, words))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+    }
+}
+
+fn answer_words(item: &QuestionItem, answer: &Answer) -> String {
+    let (picked, typed) = match answer {
+        Answer::Options(picked) => (picked.as_slice(), ""),
+        Answer::Text(text) => (&[][..], text.as_str()),
+        Answer::OptionsWithText { options, text } => (options.as_slice(), text.as_str()),
+    };
+    picked
+        .iter()
+        .filter_map(|n| n.checked_sub(1).and_then(|i| item.options.get(i)))
+        .map(|label| label.trim().to_owned())
+        .chain(Some(typed.trim().to_owned()).filter(|said| !said.is_empty()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn plain_message(text: &str) -> String {
+    match text.trim_start().chars().next() {
+        Some('/' | '!') => t::chat::answer_said(text.trim()),
+        _ => text.to_owned(),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsent {
+    pub row: String,
+    pub asked: String,
+    pub text: String,
+    pub sending: bool,
+    pub error: Option<String>,
+}
+
+impl Unsent {
+    pub fn new(row: &str, asked: &str, picked: &str) -> Unsent {
+        Unsent {
+            row: row.to_owned(),
+            asked: asked.to_owned(),
+            text: plain_message(picked),
+            sending: false,
+            error: None,
+        }
+    }
+
+    pub fn outdated(&self, row: &str, turn_running: bool, asking: Option<&str>) -> bool {
+        let new_question = asking.is_some_and(|asked| asked != self.asked);
+        !self.sending && self.row == row && (turn_running || new_question)
+    }
 }
 
 pub fn already_answered(tool: &str, summary: &str) -> String {
@@ -230,6 +303,108 @@ mod tests {
         assert!(late.contains("may still have"), "{late}");
         assert!(failure_text("the daemon closed the connection").contains("may still have"));
         assert_eq!(failure_text(""), "");
+    }
+
+    fn asked(items: &[(&str, &[&str])]) -> PendingQuestion {
+        PendingQuestion {
+            tool_use_id: "needs:row:answer".into(),
+            items: items
+                .iter()
+                .map(|(question, options)| QuestionItem {
+                    header: String::new(),
+                    question: (*question).into(),
+                    options: options.iter().map(|o| (*o).into()).collect(),
+                    details: vec![String::new(); options.len()],
+                    multi_select: false,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_closed_question_is_told_apart_from_other_refusals() {
+        assert!(is_question_gone(
+            "That question isn't open in the session any more."
+        ));
+        assert!(!is_question_gone(
+            "The terminal shows a different question than Chat does, so nothing more was typed. Finish it in the terminal."
+        ));
+        assert!(!is_gone(
+            "That question isn't open in the session any more."
+        ));
+    }
+
+    #[test]
+    fn a_pick_on_a_closed_question_becomes_the_message_to_send() {
+        let one = asked(&[("Which db?", &["Postgres", "SQLite"][..])]);
+        assert_eq!(
+            picked_text(&one, &[Answer::Options(vec![1])]).as_deref(),
+            Some("Postgres")
+        );
+        assert_eq!(
+            picked_text(&one, &[Answer::Text("  MySQL ".into())]).as_deref(),
+            Some("MySQL")
+        );
+        let both = Answer::OptionsWithText {
+            options: vec![2],
+            text: "in memory".into(),
+        };
+        assert_eq!(
+            picked_text(&one, &[both]).as_deref(),
+            Some("SQLite, in memory")
+        );
+        assert_eq!(picked_text(&one, &[Answer::Options(vec![9])]), None);
+        assert_eq!(picked_text(&one, &[]), None);
+        let two = asked(&[
+            ("Which db?", &["Postgres", "SQLite"][..]),
+            ("Which port?", &["5432", "Other"][..]),
+        ]);
+        let text = picked_text(&two, &[Answer::Options(vec![2]), Answer::Options(vec![1])])
+            .expect("both answers");
+        assert_eq!(text, "Which db?: SQLite\nWhich port?: 5432");
+    }
+
+    #[test]
+    fn a_pick_is_sent_as_plain_text_never_as_a_command() {
+        assert_eq!(plain_message("Postgres"), "Postgres");
+        for said in ["/clear", "  /model opus", "!rm -rf build"] {
+            let sent = plain_message(said);
+            let first = sent.trim_start().chars().next();
+            assert!(!matches!(first, Some('/' | '!')), "{sent}");
+            assert!(sent.contains(said.trim()), "{sent}");
+        }
+        let unsent = Unsent::new("row-1", "q1", "/clear");
+        assert!(
+            !unsent.text.trim_start().starts_with('/'),
+            "{}",
+            unsent.text
+        );
+        assert!(!unsent.sending);
+        assert_eq!(unsent.error, None);
+    }
+
+    #[test]
+    fn an_unsent_pick_is_dropped_once_the_row_moves_on() {
+        let unsent = Unsent::new("row-1", "q1", "Postgres");
+        assert!(!unsent.outdated("row-1", false, None));
+        assert!(
+            !unsent.outdated("row-1", false, Some("q1")),
+            "the closed question drawn again"
+        );
+        assert!(unsent.outdated("row-1", true, None), "a new turn");
+        assert!(
+            unsent.outdated("row-1", false, Some("q2")),
+            "a new question"
+        );
+        assert!(!unsent.outdated("row-2", true, Some("q2")), "another row");
+        let sending = Unsent {
+            sending: true,
+            ..unsent
+        };
+        assert!(
+            !sending.outdated("row-1", true, Some("q2")),
+            "kept while it goes out"
+        );
     }
 
     #[test]

@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
-from guard import agentpaths, capability, claudemd, featuremap, gate, lint, pins, protocol_additive, rulesets, schema, weakening
+from guard import agentpaths, apponly, capability, claudemd, featuremap, gate, lint, pins, protocol_additive, rulesets, schema, weakening
 from guard.changes import Change, diff
 from guard.zones import Zones
 
@@ -199,6 +199,21 @@ def _guard_agent_path() -> bool:
             and len(spec) == 1 and spec[0].startswith(agentpaths.RULE))
 
 
+def _guard_app_only_reason() -> bool:
+    row = {"command": "a", "usage": "notchling a", "consent": "none", "exits": [0],
+           "ops": [{"op": "a.ask", "tier": "agent", "acts": True}, {"op": "a.put", "tier": "app", "acts": True}]}
+    golden = json.dumps({"commands": [row], "planned": [], "userOnly": [],
+                         "internal": [{"op": "a.settings", "why": "app_ui"}]})
+    settings_via = '[ops."a.settings"]\nreason = "via"\nwhy = "w"\nvia = "a.ask"\n'
+    missing = apponly.check_reasons(golden, settings_via)
+    plumbing = apponly.check_reasons(golden, '[ops."a.put"]\nreason = "keep"\nwhy = "w"\n'
+                                             '[ops."a.settings"]\nreason = "plumbing"\nwhy = "w"\n')
+    good = apponly.check_reasons(golden, '[ops."a.put"]\nreason = "keep"\nwhy = "w"\n' + settings_via)
+    return (len(missing) == 1 and "a.put" in missing[0] and missing[0].startswith(apponly.RULE)
+            and len(plumbing) == 1 and "a.settings" in plumbing[0] and plumbing[0].startswith(apponly.RULE)
+            and not good)
+
+
 def _guard_claude_md() -> bool:
     with _tmp() as root:
         _repo(root, {"CLAUDE.md": "@AGENTS.md\n", "crates/app/CLAUDE.md": "a second source\n"})
@@ -322,6 +337,7 @@ REGISTRY.update({
     "GUARD-PROVIDER-GAPS": _guard_provider_gaps,
     "GUARD-PREVIEW": _guard_preview,
     "GUARD-AGENT-PATH": _guard_agent_path,
+    "GUARD-APP-ONLY-REASON": _guard_app_only_reason,
     "GUARD-CLAUDE-MD": _guard_claude_md,
     "GUARD-FEATURE-MAP": _guard_feature_map,
     "GUARD-RULES": _guard_rules,

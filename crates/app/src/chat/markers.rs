@@ -2,6 +2,7 @@ pub const EXITED: &str = "Exited";
 pub const CODEX_GROUP: &str = "Codex";
 
 pub const GONE: &str = "isn't showing that permission";
+pub const QUESTION_GONE: &str = "isn't open in the session any more";
 pub const DIALOG: &str = "The session is asking you something";
 pub const ANSWER_IN_TERMINAL: &str = "Answer it in the terminal";
 pub const APPROVE: &str = "approve ";
@@ -32,6 +33,7 @@ pub fn effort_command(level: &str) -> String {
 }
 
 pub const OUTBOX_BUBBLE: &str = "Outbox Bubble";
+pub const UNSENT_ANSWER: &str = "Unsent Answer";
 
 pub fn bubble_part(queued: bool, sending: bool) -> &'static str {
     match (queued, sending) {
