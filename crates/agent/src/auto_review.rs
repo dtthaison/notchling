@@ -169,6 +169,10 @@ impl Auto {
         self.seen.wrote(path);
     }
 
+    pub fn wrote_by(&mut self, command: &str) {
+        self.seen.wrote_by(command, self.folder.as_deref());
+    }
+
     pub fn saturated_news(&mut self) -> bool {
         self.seen.saturated_news()
     }

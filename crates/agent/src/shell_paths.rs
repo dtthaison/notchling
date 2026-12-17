@@ -26,6 +26,7 @@ const PRELOADS: &[&str] = &[
     "--experimental-loader",
     "--preload",
 ];
+const SHELL_VALUES: &[&str] = &["-o", "-O", "+o", "+O", "--rcfile", "--init-file"];
 const SECRET_NAMES: &str = r"(^|/)\.env($|\.)|\.(pem|p12|pfx|key|keystore|jks|gpg|asc)$|(^|/)id_[^/]*$|(^|/)\.(netrc|npmrc|pypirc|pgpass|git-credentials)$|(^|/)\.(ssh|aws|gnupg)/|(^|/)\.docker/config\.json$|keychain|(^|/)credentials(\.json)?$";
 const PUBLIC_ENDS: &[&str] = &[".pub", ".example", ".sample", ".template", ".dist"];
 
@@ -37,9 +38,51 @@ fn secret_name(form: &str) -> bool {
         .is_none_or(|re| re.is_match(form))
 }
 
+pub(crate) const EXTRACTS: &str = "unpacks an archive";
+pub(crate) const ECHOES_SECRET: &str = "prints a variable that may hold a secret";
+const GLOBS: [char; 4] = ['*', '?', '[', '{'];
+const SECRET_VARS: &[&str] = &["TOKEN", "KEY", "SECRET", "PASS", "AUTH", "COOKIE"];
+
 pub(crate) fn unresolved(word: &str) -> bool {
     word.match_indices('$')
         .any(|(at, _)| word[at + 1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
+}
+
+pub(crate) fn unclear(cmd: &Command, value: &str) -> bool {
+    unresolved(value)
+        || value.contains(GLOBS)
+            && cmd
+                .words
+                .iter()
+                .zip(&cmd.glob)
+                .any(|(word, glob)| *glob && word.ends_with(value))
+}
+
+fn secret_vars(word: &str) -> bool {
+    word.match_indices('$').any(|(at, _)| {
+        let name = word[at + 1..]
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .next()
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        SECRET_VARS.iter().any(|part| name.contains(part))
+    })
+}
+
+pub(crate) fn extracts(name: &str, args: &[String]) -> bool {
+    let first = args.iter().find(|a| !a.starts_with('-')).map(String::as_str);
+    match name {
+        "tar" | "bsdtar" | "gtar" => tar_extracts(args),
+        "unzip" => !args
+            .iter()
+            .any(|a| matches!(a.as_str(), "-l" | "-t" | "-v" | "-Z" | "-z" | "-tq" | "-lv")),
+        "7z" | "7za" | "7zz" | "7zr" => matches!(first, Some("x" | "e")),
+        "cpio" => args.iter().any(|a| {
+            a == "--extract" || a.starts_with('-') && !a.starts_with("--") && a.contains('i')
+        }),
+        "ditto" => args.iter().any(|a| a == "-x" || a == "-xk"),
+        _ => false,
+    }
 }
 
 pub(crate) fn secret_path(dir: Option<&Path>, given: &str) -> bool {
@@ -66,8 +109,9 @@ impl Walk {
         self.dir.clone()
     }
 
-    fn expand_word(&self, word: &str) -> String {
+    fn expand_word(&self, word: &str) -> (String, bool) {
         let mut out = String::with_capacity(word.len());
+        let mut globbed = false;
         let mut rest = word;
         while let Some(at) = rest.find('$') {
             out.push_str(&rest[..at]);
@@ -79,7 +123,10 @@ impl Walk {
                 })
                 .count();
             match self.vars.get(&after[..len]).filter(|_| len > 0) {
-                Some(value) => out.push_str(value),
+                Some(value) => {
+                    globbed |= value.contains(GLOBS);
+                    out.push_str(value);
+                }
                 None => {
                     out.push('$');
                     out.push_str(&after[..len]);
@@ -88,19 +135,29 @@ impl Walk {
             rest = &after[len..];
         }
         out.push_str(rest);
-        out
+        (out, globbed)
     }
 
     pub(crate) fn expand(&self, cmd: &Command) -> Command {
+        let words = cmd
+            .words
+            .iter()
+            .map(|w| self.expand_word(w))
+            .collect::<Vec<_>>();
         Command {
-            env: cmd.env.iter().map(|e| self.expand_word(e)).collect(),
-            words: cmd.words.iter().map(|w| self.expand_word(w)).collect(),
+            env: cmd.env.iter().map(|e| self.expand_word(e).0).collect(),
+            glob: words
+                .iter()
+                .enumerate()
+                .map(|(i, (_, globbed))| *globbed || cmd.glob.get(i).copied().unwrap_or(false))
+                .collect(),
+            words: words.into_iter().map(|(word, _)| word).collect(),
         }
     }
 
     fn set(&mut self, assignment: &str) {
         if let Some((name, value)) = assignment.split_once('=') {
-            if unresolved(value) || value.starts_with('~') {
+            if value.starts_with('~') {
                 self.vars.remove(name);
             } else {
                 self.vars.insert(name.to_string(), value.to_string());
@@ -131,7 +188,7 @@ impl Walk {
                     .iter()
                     .find(|a| !a.starts_with('-') || a.as_str() == "-");
                 match target {
-                    Some(t) if t != "-" && !unresolved(t) && !t.starts_with('~') => {
+                    Some(t) if t != "-" && !unclear(cmd, t) && !t.starts_with('~') => {
                         let path = Path::new(t);
                         let joined = match &self.dir {
                             Some(dir) if !path.is_absolute() => dir.join(path),
@@ -149,7 +206,7 @@ impl Walk {
     }
 }
 
-fn option_values(args: &[String], shorts: &[char], longs: &[&str]) -> Vec<String> {
+pub(crate) fn option_values(args: &[String], shorts: &[char], longs: &[&str]) -> Vec<String> {
     let mut out = Vec::new();
     for (i, arg) in args.iter().enumerate() {
         let next = || args.get(i + 1).cloned();
@@ -223,7 +280,7 @@ fn awk_inplace(args: &[String]) -> Vec<String> {
     files
 }
 
-fn write_targets(name: &str, args: &[String]) -> Vec<String> {
+pub(crate) fn write_targets(name: &str, args: &[String]) -> Vec<String> {
     match name {
         "curl" => option_values(args, &['o'], &["--output", "--output-dir"]),
         "wget" => option_values(
@@ -285,10 +342,16 @@ pub(crate) fn paths_ask(cmd: &Command, dir: Option<&Path>) -> Option<&'static st
     {
         return Some(PRINTS_ENV);
     }
+    if matches!(name, "echo" | "printf" | "print") && args.iter().any(|a| secret_vars(a)) {
+        return Some(ECHOES_SECRET);
+    }
+    if extracts(name, args) {
+        return Some(EXTRACTS);
+    }
     if READERS.contains(&name) {
         let skip = usize::from(PATTERN_FIRST.contains(&name));
         for value in args.iter().filter_map(|a| flag_value(a)).skip(skip) {
-            if unresolved(value) {
+            if unclear(cmd, value) {
                 return Some(NOT_PLAIN);
             }
             if secret_path(dir, value) {
@@ -298,13 +361,13 @@ pub(crate) fn paths_ask(cmd: &Command, dir: Option<&Path>) -> Option<&'static st
     }
     if SHELLS.contains(&name) || SCRIPTS.contains(&name) {
         if let Some(Runs::File(file)) = script_of(name, args) {
-            if unresolved(&file) {
+            if unclear(cmd, &file) {
                 return Some(NOT_PLAIN);
             }
         }
     }
     for target in write_targets(name, args) {
-        if unresolved(&target) {
+        if unclear(cmd, &target) {
             return Some(NOT_PLAIN);
         }
         if let Some(why) = path_ask(dir, &target) {
@@ -337,6 +400,7 @@ fn takes_value(name: &str, arg: &str) -> bool {
         "perl" => &["-I"],
         "php" => &["-c", "-d", "-z"],
         "env" => &["-u", "-C", "--unset", "--chdir"],
+        n if SHELLS.contains(&n) => SHELL_VALUES,
         _ => &[],
     };
     list.contains(&arg)
@@ -344,6 +408,7 @@ fn takes_value(name: &str, arg: &str) -> bool {
 
 fn script_of(name: &str, args: &[String]) -> Option<Runs> {
     let python = name.starts_with("python");
+    let shell = SHELLS.contains(&name);
     let mut i = 0;
     while let Some(arg) = args.get(i) {
         if arg == "--" {
@@ -359,7 +424,11 @@ fn script_of(name: &str, args: &[String]) -> Option<Runs> {
             i += 2;
             continue;
         }
-        if arg.starts_with('-') || matches!(arg.as_str(), "run" | "exec") || arg.contains('=') {
+        if arg.starts_with('-')
+            || shell && arg.starts_with('+')
+            || matches!(arg.as_str(), "run" | "exec")
+            || arg.contains('=')
+        {
             i += 1;
             continue;
         }
@@ -455,6 +524,11 @@ pub(crate) fn runs_files(command: &str, folder: Option<&Path>) -> Vec<String> {
             }
             if matches!(name, "node" | "tsx" | "ts-node" | "bun") {
                 for file in option_values(args, &['r'], PRELOADS) {
+                    out.extend(forms(dir, &file));
+                }
+            }
+            if SHELLS.contains(&name) {
+                for file in option_values(args, &[], &["--rcfile", "--init-file"]) {
                     out.extend(forms(dir, &file));
                 }
             }

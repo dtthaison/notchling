@@ -98,11 +98,24 @@ impl Provenance {
         self.written.extend(forms(None, &text));
     }
 
+    pub fn wrote_by(&mut self, command: &str, folder: Option<&Path>) {
+        self.written
+            .extend(crate::shell_writes::writes_of(command, folder));
+    }
+
+    fn is_written(&self, file: &str) -> bool {
+        self.written.contains(file)
+            || self.written.iter().any(|written| {
+                file.strip_prefix(written.trim_end_matches('/'))
+                    .is_some_and(|rest| rest.starts_with('/'))
+            })
+    }
+
     pub fn runs_written(&self, command: &str, folder: Option<&Path>) -> bool {
         !self.written.is_empty()
             && crate::auto_shell::runs_files(command, folder)
                 .iter()
-                .any(|file| self.written.contains(file))
+                .any(|file| self.is_written(file))
     }
 }
 

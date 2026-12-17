@@ -29,6 +29,7 @@ mod rules;
 pub mod run;
 pub mod secrets;
 mod shell_paths;
+mod shell_writes;
 mod shell_split;
 pub mod skills;
 pub mod store;

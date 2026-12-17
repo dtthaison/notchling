@@ -61,19 +61,19 @@ pub(crate) const GIT_SETTINGS: &str = "changes Git's config or hooks";
 
 const PATHS: &[(&str, &str)] = &[
     (
-        r"(^|/)\.git/(config|hooks(/|$))|(^|/)\.gitconfig$",
+        r"(^|/)\.git/?$|(^|/)\.git/(config|hooks)(/|$)|(^|/)\.gitconfig/?$",
         GIT_SETTINGS,
     ),
     (
-        r"(^|/)\.(profile|bash_profile|bash_login|bash_logout|bashrc|zshenv|zprofile|zshrc|zlogin|zlogout)$|(^|/)\.config/fish/",
+        r"(^|/)\.(profile|bash_profile|bash_login|bash_logout|bashrc|zshenv|zprofile|zshrc|zlogin|zlogout)/?$|(^|/)\.config/?$|(^|/)\.config/fish(/|$)",
         "changes a shell startup file",
     ),
     (
-        r"(^|/)\.(claude|codex|gemini|notchling)(/|\.json$)|(^|/)library/(launchagents|launchdaemons|keychains)(/|$)",
+        r"(^|/)\.(claude|codex|gemini|notchling)(/|$|\.json/?$)|(^|/)library/(launchagents|launchdaemons|keychains)(/|$)|^(~|/users/[^/]+|/home/[^/]+|/var/root|/root)(/library)?/?$",
         "changes an agent's or the system's own settings",
     ),
     (
-        r"^/(private/)?(etc|usr|bin|sbin|system|library)/",
+        r"^/(private/?)?$|^/(private/)?(etc|usr|bin|sbin|system|library)(/|$)",
         "changes system files",
     ),
 ];

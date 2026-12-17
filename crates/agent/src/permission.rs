@@ -283,6 +283,10 @@ impl Permissions {
         self.auto.wrote(path);
     }
 
+    pub(crate) fn wrote_by(&mut self, command: &str) {
+        self.auto.wrote_by(command);
+    }
+
     pub(crate) fn saturated_news(&mut self) -> bool {
         self.auto.saturated_news()
     }

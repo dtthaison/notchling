@@ -250,11 +250,10 @@ impl Session<'_> {
     }
 
     fn replay_write(&mut self, name: &str, input: &Value) {
-        let edits = self
-            .registry
-            .get(name)
-            .is_some_and(|tool| tool.class() == crate::tools::Class::Edit);
-        if !edits {
+        let Some(class) = self.registry.get(name).map(|tool| tool.class()) else {
+            return;
+        };
+        if !matches!(class, crate::tools::Class::Edit | crate::tools::Class::Shell) {
             return;
         }
         let parsed;
@@ -265,6 +264,13 @@ impl Session<'_> {
             }
             other => other,
         };
+        if class == crate::tools::Class::Shell {
+            if let Some(command) = crate::tools::text_of(input, "command") {
+                self.permissions.set_folder(self.cwd.clone());
+                self.permissions.wrote_by(command);
+            }
+            return;
+        }
         for key in ["file_path", "path", "notebook_path"] {
             if let Some(path) = crate::tools::text_of(input, key) {
                 let path = self.cwd.join(path);

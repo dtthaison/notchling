@@ -871,6 +871,11 @@ impl<'a> Session<'a> {
                 self.permissions.wrote(&file.path);
             }
         }
+        if tool.class() == crate::tools::Class::Shell {
+            if let Some(command) = crate::tools::text_of(&input, "command") {
+                self.permissions.wrote_by(command);
+            }
+        }
         Ran {
             content: result.content,
             picture: result.picture,

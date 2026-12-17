@@ -1,6 +1,6 @@
 use crate::auto_hard_ask::{path_ask, raw_command_ask, GIT_SETTINGS};
 pub(crate) use crate::shell_paths::runs_files;
-use crate::shell_paths::{paths_ask, unresolved, Walk};
+use crate::shell_paths::{paths_ask, unclear, Walk};
 use crate::shell_split::{split, Command};
 use std::path::Path;
 
@@ -121,11 +121,17 @@ const PACKAGERS: &[&str] = &[
 ];
 
 pub(crate) fn name_of(word: &str) -> String {
-    Path::new(word)
+    let name = Path::new(word)
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or(word)
-        .to_ascii_lowercase()
+        .to_ascii_lowercase();
+    let base = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    if base != name && (SCRIPTS.contains(&base) || SHELLS.contains(&base)) {
+        base.to_string()
+    } else {
+        name
+    }
 }
 
 fn short_flag(arg: &str) -> Option<&str> {
@@ -198,7 +204,7 @@ fn command_ask(cmd: &Command, folder: Option<&Path>) -> Option<&'static str> {
         return Some(GIT_OPTION);
     }
     if WRITERS.contains(&name.as_str()) {
-        if args.iter().any(|arg| unresolved(arg)) {
+        if args.iter().any(|arg| unclear(cmd, arg)) {
             return Some(NOT_PLAIN);
         }
         let target = args

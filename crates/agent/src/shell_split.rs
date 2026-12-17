@@ -13,6 +13,7 @@ pub(crate) struct Split<'a> {
 pub(crate) struct Command {
     pub env: Vec<String>,
     pub words: Vec<String>,
+    pub glob: Vec<bool>,
 }
 
 #[derive(Default)]
@@ -21,6 +22,7 @@ struct Word {
     dynamic: bool,
     started: bool,
     closed: bool,
+    glob: bool,
 }
 
 const RUNS_CODE: &[&str] = &["-exec", "-execdir", "-ok", "-okdir", "-delete"];
@@ -109,6 +111,7 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
                 result.plain = false;
             }
             word.dynamic |= c == '$' || quote.is_none() && matches!(c, '*' | '?' | '[' | '{' | '~');
+            word.glob |= quote.is_none() && matches!(c, '*' | '?' | '[' | '{');
             word.started = true;
             word.text.push(c);
         }
@@ -153,12 +156,14 @@ impl<'a> Split<'a> {
             self.commands.push(Command {
                 env,
                 words: Vec::new(),
+                glob: Vec::new(),
             });
             return;
         };
         self.commands.push(Command {
             env,
             words: words.iter().map(|word| word.text.clone()).collect(),
+            glob: words.iter().map(|word| word.glob).collect(),
         });
         let name = Path::new(&head.text)
             .file_name()
@@ -218,7 +223,8 @@ impl<'a> Split<'a> {
         {
             self.plain = false;
         }
-        if matches!(name, "sh" | "bash" | "dash" | "zsh" | "ksh") {
+        let shell = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        if matches!(shell, "sh" | "bash" | "dash" | "zsh" | "ksh") {
             self.shell_script(args, depth);
         }
     }
