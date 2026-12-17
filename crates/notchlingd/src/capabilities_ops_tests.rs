@@ -190,6 +190,7 @@ fn an_app_op_with_an_agent_path_names_it_and_one_without_stays_app_only() {
         ("delivery.train.resume", "delivery.train.ask"),
         ("checks.gate.set", "checks.gate.request_set"),
         ("checks.gate.pause", "checks.gate.request_pause"),
+        ("agy.sidecar.setup", "install.request"),
     ] {
         let now = now_of(&a, op);
         assert_eq!(now["now"], "via", "{op}");

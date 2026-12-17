@@ -401,7 +401,7 @@
     {"op":"cost.profile.set","via":"cost.request","why":"app_ui"},
     {"op":"versions.update_local","via":"versions.request","why":"app_ui"},
     {"op":"tailscale.switch","via":"machines.request","why":"app_ui"},
-    {"op":"agy.sidecar.setup","why":"app_ui"},
+    {"op":"agy.sidecar.setup","via":"install.request","why":"app_ui"},
     {"op":"organizations.folders.preview","why":"app_ui"}
   ],
   "planned": [
