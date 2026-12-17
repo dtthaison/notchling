@@ -1,3 +1,4 @@
+use super::compact::SUMMARY_HEAD;
 use super::{Event, Session};
 use crate::auto_review::{spent_text, SATURATED, SPENT_NOTE};
 use crate::permission::Mode;
@@ -27,9 +28,11 @@ fn tail(text: &str, max: usize) -> String {
 }
 
 pub(crate) fn review_context(messages: &[Message]) -> (String, String) {
-    let goal = messages
-        .iter()
-        .find(|m| matches!(m.role, Role::User))
+    let users = messages.iter().filter(|m| matches!(m.role, Role::User));
+    let goal = users
+        .clone()
+        .find(|m| !m.content.starts_with(SUMMARY_HEAD))
+        .or_else(|| users.clone().next())
         .map(|m| cut(m.content.trim(), GOAL_MAX))
         .unwrap_or_default();
     let start = messages.len().saturating_sub(RECENT_MESSAGES);

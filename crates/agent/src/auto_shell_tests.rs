@@ -22,10 +22,13 @@ fn commands_that_are_not_plain_ask() {
         "$GIT push",
         "git --message='x' commit",
         "make > out.txt",
-        "bash script.sh",
+        "bash",
+        "bash $SCRIPT",
     ] {
         assert!(asks(command), "{command}");
     }
+    assert_eq!(ask("bash script.sh", None), None);
+    assert_eq!(ask("sh -x tools/check.sh", None), None);
     assert_eq!(ask("g''it push", None), Some(NOT_PLAIN));
     assert_eq!(ask("ls | xargs rm", None), Some(NOT_PLAIN));
 }

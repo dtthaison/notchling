@@ -1,4 +1,6 @@
-use crate::auto_hard_ask::{forms, path_ask, raw_command_ask, GIT_SETTINGS};
+use crate::auto_hard_ask::{path_ask, raw_command_ask, GIT_SETTINGS};
+pub(crate) use crate::shell_paths::runs_files;
+use crate::shell_paths::{paths_ask, unresolved, Walk};
 use crate::shell_split::{split, Command};
 use std::path::Path;
 
@@ -20,8 +22,8 @@ const STOPS: &str = "stops the machine";
 const SYSTEM: &str = "changes how the system starts or runs";
 const WRAPS: &str = "runs another command";
 
-const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "fish", "csh", "tcsh"];
-const SCRIPTS: &[&str] = &[
+pub(crate) const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "fish", "csh", "tcsh"];
+pub(crate) const SCRIPTS: &[&str] = &[
     "python",
     "python2",
     "python3",
@@ -118,7 +120,7 @@ const PACKAGERS: &[&str] = &[
     "pipx",
 ];
 
-fn name_of(word: &str) -> String {
+pub(crate) fn name_of(word: &str) -> String {
     Path::new(word)
         .file_name()
         .and_then(|name| name.to_str())
@@ -161,13 +163,24 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
                 .is_some_and(|w| matches!(name_of(w).as_str(), "curl" | "wget"))
         })
     };
-    parsed.commands.iter().enumerate().find_map(|(i, cmd)| {
-        command_ask(cmd, folder).or_else(|| {
-            let name = cmd.words.first().map(|w| name_of(w)).unwrap_or_default();
-            let reads_input = SHELLS.contains(&name.as_str()) || SCRIPTS.contains(&name.as_str());
-            (reads_input && after_fetch(i)).then_some(STDIN)
-        })
-    })
+    let mut walk = Walk::new(folder);
+    for (i, raw) in parsed.commands.iter().enumerate() {
+        let cmd = walk.expand(raw);
+        let dir = walk.dir();
+        let dir = dir.as_deref();
+        let name = cmd.words.first().map(|w| name_of(w)).unwrap_or_default();
+        let reads_input = SHELLS.contains(&name.as_str()) || SCRIPTS.contains(&name.as_str());
+        let why = command_ask(&cmd, dir)
+            .or_else(|| paths_ask(&cmd, dir))
+            .or_else(|| (reads_input && after_fetch(i)).then_some(STDIN));
+        if why.is_some() {
+            return why;
+        }
+        if !walk.step(&cmd) {
+            return Some(NOT_PLAIN);
+        }
+    }
+    None
 }
 
 fn command_ask(cmd: &Command, folder: Option<&Path>) -> Option<&'static str> {
@@ -185,6 +198,9 @@ fn command_ask(cmd: &Command, folder: Option<&Path>) -> Option<&'static str> {
         return Some(GIT_OPTION);
     }
     if WRITERS.contains(&name.as_str()) {
+        if args.iter().any(|arg| unresolved(arg)) {
+            return Some(NOT_PLAIN);
+        }
         let target = args
             .iter()
             .filter(|arg| !arg.starts_with('-'))
@@ -455,37 +471,6 @@ fn config_writes(rest: &[String]) -> bool {
             "unset",
         ],
     ) || rest.iter().filter(|arg| !arg.starts_with('-')).count() >= 2
-}
-
-pub(crate) fn runs_files(command: &str, folder: Option<&Path>) -> Vec<String> {
-    let parsed = split(command);
-    let mut out = Vec::new();
-    for cmd in &parsed.commands {
-        let Some((head, args)) = cmd.words.split_first() else {
-            continue;
-        };
-        let name = name_of(head);
-        if head.contains('/') {
-            out.extend(forms(folder, head));
-        }
-        let interpreter = SHELLS.contains(&name.as_str())
-            || SCRIPTS.contains(&name.as_str())
-            || matches!(
-                name.as_str(),
-                "source" | "." | "exec" | "command" | "env" | "nohup"
-            );
-        if !interpreter {
-            continue;
-        }
-        let file = args
-            .iter()
-            .filter(|arg| !arg.starts_with('-') && !matches!(arg.as_str(), "run" | "exec"))
-            .find(|arg| !arg.contains('='));
-        if let Some(file) = file {
-            out.extend(forms(folder, file));
-        }
-    }
-    out
 }
 
 #[cfg(test)]

@@ -246,7 +246,6 @@ impl<'a> Session<'a> {
     pub fn with_permissions(mut self, mut permissions: Permissions) -> Session<'a> {
         permissions.keep_seen(&mut self.permissions);
         permissions.set_folder(self.cwd.clone());
-        permissions.observe(&self.config.system);
         self.permissions = permissions;
         self
     }

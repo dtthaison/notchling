@@ -20,6 +20,17 @@ fn the_reviewer_gets_the_goal_and_the_last_turns_capped() {
     assert!(recent.contains("step 19"));
     assert!(!recent.contains("step 3 "));
     assert!(recent.chars().count() <= RECENT_MAX + 1);
+    let resumed = vec![
+        Message::new(Role::System, "system words"),
+        super::super::compact::summary_message("The user wanted the parser fixed."),
+        Message::new(Role::Assistant, "done"),
+        Message::new(Role::User, "Now add a test for empty input."),
+    ];
+    let (goal, _) = review_context(&resumed);
+    assert_eq!(goal, "Now add a test for empty input.");
+    let only_summary = vec![super::super::compact::summary_message("Fix it.")];
+    let (goal, _) = review_context(&only_summary);
+    assert!(goal.ends_with("Fix it."), "{goal}");
     let long = vec![Message::new(Role::User, &"g".repeat(GOAL_MAX * 3))];
     let (goal, _) = review_context(&long);
     assert!(goal.chars().count() <= GOAL_MAX + 1);

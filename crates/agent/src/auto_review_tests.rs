@@ -619,3 +619,6 @@ fn verdicts_parse_strictly() {
     };
     assert!(reason.chars().count() <= REASON_MAX + 1);
 }
+
+#[path = "auto_review_more_tests.rs"]
+mod more;

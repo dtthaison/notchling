@@ -154,6 +154,11 @@ impl Session<'_> {
                 Line::Assistant { turn, blocks, .. } => {
                     self.turn = self.turn.max(*turn);
                     replay_turn = *turn;
+                    for block in blocks {
+                        if let Block::ToolUse { name, input, .. } = block {
+                            self.replay_write(name, input);
+                        }
+                    }
                     self.used_ids
                         .extend(blocks.iter().filter_map(|block| match block {
                             Block::ToolUse { id, .. } => Some(id.clone()),
@@ -240,6 +245,30 @@ impl Session<'_> {
         for receipt in read_receipts.into_values() {
             if let Some((path, hash)) = matching_read(&self.cwd, &roots, receipt) {
                 self.files.record_hash(&path, hash);
+            }
+        }
+    }
+
+    fn replay_write(&mut self, name: &str, input: &Value) {
+        let edits = self
+            .registry
+            .get(name)
+            .is_some_and(|tool| tool.class() == crate::tools::Class::Edit);
+        if !edits {
+            return;
+        }
+        let parsed;
+        let input = match input {
+            Value::String(raw) => {
+                parsed = serde_json::from_str::<Value>(raw).unwrap_or(Value::Null);
+                &parsed
+            }
+            other => other,
+        };
+        for key in ["file_path", "path", "notebook_path"] {
+            if let Some(path) = crate::tools::text_of(input, key) {
+                let path = self.cwd.join(path);
+                self.permissions.wrote(&path);
             }
         }
     }

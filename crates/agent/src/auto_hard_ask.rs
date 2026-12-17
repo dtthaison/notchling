@@ -139,6 +139,105 @@ pub(crate) fn raw_command_ask(command: &str) -> Option<&'static str> {
     first_match(commands(), command)
 }
 
+pub(crate) const SECRET_URL: &str = "sends a value that looks like a secret in a URL";
+pub(crate) const MCP_WRITES: &str = "is a tool that may change something, not only read";
+
+const SECRET_PREFIXES: &[&str] = &[
+    "sk-",
+    "sk_",
+    "ghp_",
+    "gho_",
+    "ghs_",
+    "ghu_",
+    "github_pat_",
+    "glpat-",
+    "xoxb-",
+    "xoxp-",
+    "akia",
+    "aiza",
+];
+
+const SECRET_KEYS: &[&str] = &[
+    "token",
+    "key",
+    "secret",
+    "pass",
+    "pwd",
+    "auth",
+    "sig",
+    "session",
+    "cred",
+];
+
+const READ_VERBS: &[&str] = &[
+    "get", "list", "read", "search", "fetch", "find", "query", "describe", "show", "view",
+    "lookup", "browse", "count", "inspect", "status",
+];
+
+fn token_like(word: &str) -> bool {
+    word.len() >= 32
+        && word.bytes().any(|b| b.is_ascii_digit())
+        && word.bytes().any(|b| b.is_ascii_alphabetic())
+        && !(matches!(word.len(), 40 | 64) && word.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+pub(crate) fn secret_in_url(url: &str) -> bool {
+    if url.contains('$') {
+        return true;
+    }
+    let lower = url.to_ascii_lowercase();
+    let rest = lower.split_once("://").map_or(lower.as_str(), |(_, rest)| rest);
+    if rest.split(['/', '?', '#']).next().unwrap_or("").contains('@') {
+        return true;
+    }
+    if let Some((_, query)) = rest.split_once(['?', '#']) {
+        let keyed = query.split(['&', ';', '?', '#']).any(|pair| {
+            pair.split_once('=').is_some_and(|(name, value)| {
+                !value.is_empty() && SECRET_KEYS.iter().any(|key| name.contains(key))
+            })
+        });
+        if keyed {
+            return true;
+        }
+    }
+    url.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .any(|word| {
+            let low = word.to_ascii_lowercase();
+            token_like(word)
+                || word.len() >= 20 && SECRET_PREFIXES.iter().any(|p| low.starts_with(p))
+        })
+}
+
+pub(crate) fn mcp_reads(tool: &str) -> bool {
+    let name = tool.rsplit("__").next().unwrap_or(tool);
+    let name = name.rsplit(['/', ':', '.']).next().unwrap_or(name);
+    let verb = name
+        .char_indices()
+        .take_while(|(i, c)| c.is_ascii_alphanumeric() && !(*i > 0 && c.is_ascii_uppercase()))
+        .map(|(_, c)| c.to_ascii_lowercase())
+        .collect::<String>();
+    READ_VERBS.contains(&verb.as_str())
+}
+
+fn urls_in(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::String(text) if text.contains("://") => out.push(text.clone()),
+        Value::Array(items) => items.iter().for_each(|item| urls_in(item, out)),
+        Value::Object(map) => map.values().for_each(|item| urls_in(item, out)),
+        _ => {}
+    }
+}
+
+fn secret_url_in(input: &Value) -> bool {
+    let mut urls = Vec::new();
+    urls_in(input, &mut urls);
+    urls.iter().any(|text| {
+        text.split_whitespace()
+            .filter(|word| word.contains("://"))
+            .any(secret_in_url)
+    })
+}
+
 pub(crate) fn hard_ask(
     class: Class,
     tool: &str,
@@ -166,7 +265,15 @@ pub(crate) fn hard_ask(
                 })
                 .then_some(SECRET_READ)
         }),
-        _ => None,
+        Class::WebFetch => secret_url_in(input).then_some(SECRET_URL),
+        Class::Mcp | Class::McpRead => {
+            if !mcp_reads(tool) {
+                Some(MCP_WRITES)
+            } else {
+                secret_url_in(input).then_some(SECRET_URL)
+            }
+        }
+        Class::Free => None,
     }?;
     Some(format!("{tool} {why}, so the user decides."))
 }
@@ -174,3 +281,7 @@ pub(crate) fn hard_ask(
 #[cfg(test)]
 #[path = "auto_hard_ask_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "auto_web_tests.rs"]
+mod web_tests;

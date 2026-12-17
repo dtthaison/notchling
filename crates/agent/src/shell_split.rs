@@ -6,6 +6,7 @@ pub(crate) struct Split<'a> {
     pub analysable: bool,
     pub plain: bool,
     pub commands: Vec<Command>,
+    opaque: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -41,6 +42,7 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
         analysable: true,
         plain: true,
         commands: Vec::new(),
+        opaque: false,
     };
     let mut chars = command.char_indices().peekable();
     let (mut start, mut quote, mut pending) = (0, None, false);
@@ -116,6 +118,7 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
     result.analysable &=
         quote.is_none() && !result.parts.is_empty() && (!pending || !words.is_empty());
     result.plain &= result.analysable;
+    result.analysable &= !result.opaque;
     result
 }
 
@@ -146,7 +149,11 @@ impl<'a> Split<'a> {
             .skip_while(|word| assignment(&word.text))
             .collect::<Vec<_>>();
         let Some((head, args)) = words.split_first() else {
-            self.analysable = false;
+            self.opaque = true;
+            self.commands.push(Command {
+                env,
+                words: Vec::new(),
+            });
             return;
         };
         self.commands.push(Command {
@@ -212,7 +219,6 @@ impl<'a> Split<'a> {
             self.plain = false;
         }
         if matches!(name, "sh" | "bash" | "dash" | "zsh" | "ksh") {
-            self.plain = false;
             self.shell_script(args, depth);
         }
     }
@@ -225,6 +231,15 @@ impl<'a> Split<'a> {
             .position(|arg| {
                 arg.text.starts_with('-') && !arg.text.starts_with("--") && arg.text.contains('c')
             });
+        let file = args
+            .clone()
+            .find(|arg| !arg.text.starts_with('-'))
+            .filter(|arg| !arg.dynamic);
+        if flag.is_none() && file.is_some() {
+            self.opaque = true;
+            return;
+        }
+        self.plain = false;
         let Some(script) = flag
             .and_then(|flag| args.as_slice().get(flag + 1))
             .filter(|s| !s.dynamic && depth < 8)

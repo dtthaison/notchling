@@ -11,6 +11,15 @@ pub const BY: &str = "reviewer";
 pub const DEFAULT_CAP: u32 = 100;
 pub const DEFAULT_TOKEN_CAP: u64 = 500_000;
 pub const INPUT_MAX: usize = 8000;
+pub const EDIT_INPUT_MAX: usize = 64 * 1024;
+
+pub(crate) fn input_max(class: Class) -> usize {
+    if class == Class::Edit {
+        EDIT_INPUT_MAX
+    } else {
+        INPUT_MAX
+    }
+}
 pub(crate) const QUOTES: &str =
     "The call quotes text a tool returned in this session, so the user decides.";
 pub(crate) const RUNS_WRITTEN: &str =
@@ -234,7 +243,9 @@ impl Auto {
             Some(capped(self.cap))
         } else if self.tokens >= self.token_cap {
             Some(over_budget(self.token_cap))
-        } else if shown.chars().count() > INPUT_MAX || detail.chars().count() > INPUT_MAX {
+        } else if shown.chars().count() > input_max(req.class)
+            || detail.chars().count() > input_max(req.class)
+        {
             Some(TOO_LONG.to_string())
         } else {
             None

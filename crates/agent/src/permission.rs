@@ -442,7 +442,7 @@ impl Permissions {
             Class::Shell => true,
             Class::Read | Class::Free => false,
             Class::Edit => !folder_edit,
-            _ => gate != Gate::Allow || forced,
+            _ => true,
         };
         let grant = prompt_grant(&req.grant, &gate);
         if let Some(reason) = self.auto.held(req, input, named, secret_read, check_quotes) {
@@ -458,11 +458,8 @@ impl Permissions {
             return Verdict::Run;
         }
         let reviewed =
-            gate != Gate::Allow || forced || matches!(req.class, Class::Edit | Class::Shell);
+            gate != Gate::Allow || forced || !matches!(req.class, Class::Read | Class::Free);
         if !reviewed {
-            if req.class == Class::WebFetch {
-                note("allow", "mode", None);
-            }
             return Verdict::Run;
         }
         let quoted = folder_edit && self.auto.quotes(input);
