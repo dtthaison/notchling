@@ -95,7 +95,9 @@ fn a_bad_ci_block_shows_as_ci_error_and_the_sets_still_load() {
             &json!({"path": path_of(&dir)}),
         )
         .unwrap();
-    assert!(config["ciError"].as_str().is_some_and(|e| e.contains("gone")));
+    assert!(config["ciError"]
+        .as_str()
+        .is_some_and(|e| e.contains("gone")));
     assert!(config.get("error").is_none());
     assert_eq!(config["sets"][0]["name"], "fast");
     assert_eq!(config["sets"][0]["state"], "not_approved");

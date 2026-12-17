@@ -8,6 +8,8 @@ use notchling_local_api::ApiError;
 use notchling_locale as t;
 use serde_json::{json, Value};
 
+type Named = Vec<(String, Vec<String>)>;
+
 pub(crate) struct Delivery<'a> {
     pub repo: &'a str,
     pub found: &'a Result<String, Why>,
@@ -94,7 +96,7 @@ pub(crate) fn reply(
         .iter()
         .map(|(set, name)| (set.clone(), vec![name.clone()]))
         .collect();
-    let roles: [(&str, Vec<(String, Vec<String>)>); 3] = [
+    let roles: [(&str, Named); 3] = [
         (ci::PR, file.ci.pr.clone().into_iter().collect()),
         (ci::TRAIN, file.ci.train.clone().into_iter().collect()),
         (ci::REPRO, repro),

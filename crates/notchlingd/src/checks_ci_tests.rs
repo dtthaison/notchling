@@ -35,7 +35,8 @@ fn approve(loaded: &Loaded, sets: &[&str]) -> Vec<Approval> {
         .collect()
 }
 
-const CI: &str = r#"{"pr":{"fast":["guard"]},"train":{"full":["rust-test"]},"repro":{"fast":"repro"}}"#;
+const CI: &str =
+    r#"{"pr":{"fast":["guard"]},"train":{"full":["rust-test"]},"repro":{"fast":"repro"}}"#;
 
 fn resolved_for(loaded: &Loaded, approvals: &[Approval]) -> Resolved {
     from_checks::resolve(&Inputs {
@@ -124,7 +125,9 @@ fn a_bad_ci_block_shows_its_problem_and_no_rows() {
     let loaded = loaded(r#"{"pr":{"gone":["guard"]}}"#);
     assert!(loaded.error.is_none());
     let reply = reply(FOLDER, &loaded, &[], None);
-    assert!(reply["ciError"].as_str().is_some_and(|p| p.contains("gone")));
+    assert!(reply["ciError"]
+        .as_str()
+        .is_some_and(|p| p.contains("gone")));
     assert_eq!(reply["roles"], json!([]));
     assert!(text(&reply).contains("the ci part is broken"));
 }
@@ -159,8 +162,16 @@ fn text_names_each_row() {
         resolved: &resolved,
     };
     let shown = text(&reply(FOLDER, &loaded, &approvals, Some(&delivery)));
-    assert!(shown.contains("pull request  fast  guard  approved  (Delivery uses it)"), "{shown}");
-    assert!(shown.contains("train  full  rust-test  not_approved  (Delivery doesn't use it: not_approved)"), "{shown}");
+    assert!(
+        shown.contains("pull request  fast  guard  approved  (Delivery uses it)"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(
+            "train  full  rust-test  not_approved  (Delivery doesn't use it: not_approved)"
+        ),
+        "{shown}"
+    );
     assert!(shown.contains("bug repro  fast  repro"), "{shown}");
 }
 
@@ -173,10 +184,16 @@ fn the_command_line_takes_a_path_flag_and_json() {
     assert_eq!(parsed.path.as_deref(), Some(cwd));
     let parsed =
         crate::checks_cli::parse(&args(&["ci", "--path", "/work/app", "--json"]), cwd).unwrap();
-    assert_eq!(parsed.path.as_deref(), Some(std::path::Path::new("/work/app")));
+    assert_eq!(
+        parsed.path.as_deref(),
+        Some(std::path::Path::new("/work/app"))
+    );
     assert!(parsed.json);
     let parsed = crate::checks_cli::parse(&args(&["ci", "--path", "app"]), cwd).unwrap();
-    assert_eq!(parsed.path.as_deref(), Some(std::path::Path::new("/work/here/app")));
+    assert_eq!(
+        parsed.path.as_deref(),
+        Some(std::path::Path::new("/work/here/app"))
+    );
     assert!(crate::checks_cli::parse(&args(&["ci", "--set", "fast"]), cwd).is_err());
     assert!(crate::checks_cli::parse(&args(&["ci", "--path"]), cwd).is_err());
     assert!(crate::checks_cli::parse(&args(&["config", "--path", "/x"]), cwd).is_err());
