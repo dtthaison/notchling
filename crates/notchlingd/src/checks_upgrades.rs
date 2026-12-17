@@ -8,11 +8,12 @@ use notchling_engine::checks::config::sha256_hex;
 use notchling_engine::checks::ledger::{BuildState, Builder};
 use notchling_engine::checks::model::Scorecard;
 use notchling_engine::checks::repo::repo_of;
+use notchling_engine::checks::reviewer::overlay;
 use notchling_engine::checks::upgrades::{
     branch_for, brief, fits, fitting, item_state, job, job_json, packages_for, startable, Job,
     JobState, Jobs, Outcome, Row, ASK_MS,
 };
-use notchling_engine::checks::{scan, scan_dir, NoSpawn};
+use notchling_engine::checks::{scan, scan_dir, scan_with, NoSpawn};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
 use notchling_local_api::ApiError;
 use notchling_locale as t;
@@ -215,18 +216,19 @@ impl ChecksOps {
             .ok_or_else(|| ApiError::internal(t::settings::checks_upgrades_no_data()))
     }
 
-    fn base_card(&self, root: &Path) -> Scorecard {
+    pub(crate) fn base_card(&self, root: &Path) -> Scorecard {
         let trees = self
             .mistakes
             .launcher
             .as_ref()
             .and_then(|l| l.worktrees.get().cloned());
         let project = root.display().to_string();
+        let inputs = self.scan_inputs(root);
         trees
             .zip(local_clone(root))
             .and_then(|(trees, clone)| trees.tree(&clone, BASE))
-            .map(|files| scan(&project, files.as_ref(), &NoSpawn))
-            .unwrap_or_else(|| scan_dir(root))
+            .map(|files| scan_with(&project, files.as_ref(), &NoSpawn, &inputs))
+            .unwrap_or_else(|| overlay(&scan_dir(root), &inputs))
     }
 
     pub(crate) fn upgrades_list(&self, args: &Value) -> Result<Value, ApiError> {
@@ -380,7 +382,7 @@ impl ChecksOps {
             .add(&clone, &branch, &folder, BASE)
             .map_err(refuse)?;
         let base = worktrees.head(&folder);
-        let card = scan_dir(&folder);
+        let card = overlay(&scan_dir(&folder), &self.scan_inputs(Path::new(root)));
         let before = item_state(job, &card);
         if !fits(job, &card) {
             let _ = worktrees.remove(&clone, &branch, &folder);

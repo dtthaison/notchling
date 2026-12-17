@@ -2,7 +2,7 @@ use crate::op_group::OpGroup;
 use notchling_engine::bridge::net::files::iso8601;
 use notchling_engine::checks::files::DiskFiles;
 use notchling_engine::checks::model::Scorecard;
-use notchling_engine::checks::{scan_with, NoSpawn};
+use notchling_engine::checks::{scan, NoSpawn};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -45,7 +45,7 @@ pub struct ChecksOps {
     pub(crate) upgrades: crate::checks_upgrades::Upgrades,
     pub(crate) offers: crate::checks_asks::offers::Offers,
     pub(crate) rules_bots: std::sync::OnceLock<Arc<dyn crate::checks_asks::rules::RulesBots>>,
-    pub(crate) reviewer: std::sync::OnceLock<crate::checks_reviewer::ReviewerLevel>,
+    pub(crate) reviewer: std::sync::OnceLock<crate::checks_reviewer::ReviewerLookup>,
     pub(crate) me: std::sync::Weak<ChecksOps>,
 }
 
@@ -116,12 +116,7 @@ impl ChecksOps {
 
     fn scan_path(&self, root: &Path) -> Scorecard {
         let label = root.display().to_string();
-        let mut card = scan_with(
-            &label,
-            &DiskFiles::new(root),
-            &NoSpawn,
-            &self.scan_inputs(root),
-        );
+        let mut card = scan(&label, &DiskFiles::new(root), &NoSpawn);
         card.scanned_at = Some(iso8601((self.clock)()));
         let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
         if !kept.contains_key(&label) && kept.len() >= MAX_KEPT {
@@ -137,7 +132,8 @@ impl ChecksOps {
         if let Some(path) = &self.cards_file {
             let _ = save_cards(path, &kept);
         }
-        card
+        drop(kept);
+        self.shown(&card)
     }
 
     fn known_projects(&self) -> Vec<PathBuf> {
@@ -176,8 +172,14 @@ impl ChecksOps {
     fn scorecard_op(&self, args: &Value) -> Result<Value, ApiError> {
         let Some(root) = project_path(args)? else {
             self.scan_unseen();
-            let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
-            let cards: Vec<&Scorecard> = kept.values().collect();
+            let plain: Vec<Scorecard> = self
+                .kept
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .values()
+                .cloned()
+                .collect();
+            let cards: Vec<Scorecard> = plain.iter().map(|card| self.shown(card)).collect();
             return Ok(json!({"scorecards": cards}));
         };
         let label = root.display().to_string();
@@ -188,7 +190,7 @@ impl ChecksOps {
             .get(&label)
             .cloned();
         let card = match found {
-            Some(card) => card,
+            Some(card) => self.shown(&card),
             None => self.scan_path(&root),
         };
         Ok(json!({"scorecards": [card]}))
