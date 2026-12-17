@@ -627,8 +627,10 @@ chat-not-answered = Not answered
 chat-question-closed = The question closed before your answer reached it
 # Button that sends the answer that could not be picked as a normal message to the session.
 chat-send-as-message = Send as Message
-# One line of an answer sent as a message, for a card with several questions. $question is the question, $answer what was picked.
-chat-picked-for = { $question } { $answer }
+# One line of an answer sent as a message, for a card with several questions. $question is the question, $answer what was picked; keep a separator between them.
+chat-picked-for = { $question }: { $answer }
+# An answer sent as a message whose text starts with / or !, so the session reads it as text and not as a command. $answer is the answer.
+chat-answer-said = Answer: { $answer }
 # $step is the question's number and $total how many questions there are.
 chat-step-of = { NUMBER($step) } of { NUMBER($total) }
 chat-pick-any = Pick any that apply

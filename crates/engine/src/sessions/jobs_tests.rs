@@ -174,9 +174,10 @@ fn a_question_closed_at_the_prompt_no_longer_needs_you() {
     let asked = |state: &str, extra: Value| {
         let mut j = job(state, extra);
         j["needs"] = json!("answer: Which db? (Postgres · SQLite)");
+        j["updatedAt"] = json!("1970-01-01T00:00:05.000Z");
         j
     };
-    let idle = json!({"status": "idle", "kind": "bg"});
+    let idle = json!({"status": "idle", "kind": "bg", "statusUpdatedAt": 10_000.0});
     for closed in [
         asked("blocked", json!({})),
         asked("working", json!({"tempo": "blocked"})),
@@ -210,6 +211,29 @@ fn a_question_closed_at_the_prompt_no_longer_needs_you() {
         AgentGroup::NeedsInput,
         "a question asked in text stays"
     );
+}
+
+#[test]
+fn an_idle_status_older_than_the_question_keeps_it_open() {
+    let mut asked = job("blocked", json!({"updatedAt": "1970-01-01T00:00:05.000Z"}));
+    asked["needs"] = json!("answer: Which db? (Postgres · SQLite)");
+    let older = json!({"status": "idle", "statusUpdatedAt": 4_000.0});
+    let a = agent_from_job(&asked, "ab12cd34", Some(&older), &none);
+    assert_eq!(
+        a.group,
+        AgentGroup::NeedsInput,
+        "the status lags the question"
+    );
+    let newer = json!({"status": "idle", "statusUpdatedAt": 6_000.0});
+    let b = agent_from_job(&asked, "ab12cd34", Some(&newer), &none);
+    assert_eq!((b.group, b.label.as_str()), (AgentGroup::Completed, "Idle"));
+    let untimed = json!({"status": "idle"});
+    let c = agent_from_job(&asked, "ab12cd34", Some(&untimed), &none);
+    assert_eq!(c.group, AgentGroup::NeedsInput, "no status time");
+    let mut undated = job("blocked", json!({}));
+    undated["needs"] = json!("answer: Which db? (Postgres · SQLite)");
+    let d = agent_from_job(&undated, "ab12cd34", Some(&newer), &none);
+    assert_eq!(d.group, AgentGroup::NeedsInput, "no question time");
 }
 
 #[test]

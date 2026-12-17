@@ -19,10 +19,11 @@ use super::ChatView;
 use crate::acting::{Answer, Control, Decision, Request};
 use crate::chat::data::Tool;
 use crate::chat::dialog_card::Reading;
+use crate::chat::markers::UNSENT_ANSWER;
 use crate::chat::permission_text;
 use crate::chat::prompt_flow::{
     confirmation, failure_text, file_name, is_gone, is_question_gone, picked_text, sending_text,
-    Confirmed, Sending, Told, CONFIRM_MS,
+    Confirmed, Sending, Told, Unsent, CONFIRM_MS,
 };
 use crate::chat::prompts::{
     answered_content_key, is_dialog, permission_content_key, permission_request, preview_prompt,
@@ -56,7 +57,7 @@ pub struct State {
     command_open: Option<String>,
     confirmed: Option<(String, Confirmed)>,
     picked: Option<String>,
-    unsent: Option<(String, String)>,
+    unsent: Option<Unsent>,
     answer: AnswerEditor,
     pub(super) preview: Option<Preview>,
 }
@@ -204,6 +205,20 @@ impl ChatView {
             let enabled = self.prompt_gate(cx).enabled;
             self.prompt.answer.show(&self.prompt.draft, enabled, cx);
         }
+        let running = self
+            .selected_session()
+            .is_some_and(|s| s.agent.turn_running());
+        let asking = shown.as_ref().map(|p| match p {
+            Prompt::Question(q) => answered_content_key(q),
+            other => other.key().to_string(),
+        });
+        let outdated = match (&self.prompt.unsent, self.selected.as_deref()) {
+            (Some(unsent), Some(row)) => unsent.outdated(row, running, asking.as_deref()),
+            _ => false,
+        };
+        if outdated {
+            self.prompt.unsent = None;
+        }
         self.prompt.shown = shown;
     }
 
@@ -251,23 +266,51 @@ impl ChatView {
     }
 
     fn send_unsent(&mut self, cx: &mut Context<Self>) {
-        let Some((row, text)) = self.prompt.unsent.clone() else {
+        let Some(unsent) = self.prompt.unsent.clone() else {
             return;
         };
-        if self.selected.as_deref() != Some(row.as_str())
-            || self.tools.sending
-            || !self.prompt_gate(cx).enabled
+        if unsent.sending
+            || self.selected.as_deref() != Some(unsent.row.as_str())
+            || !self.composer_control(cx).enabled
         {
             return;
         }
-        let Some(session) = self.selected_session().cloned() else {
-            return;
-        };
-        if self.tools.starting.contains_key(&session.agent.id) {
-            return;
-        }
-        self.prompt.unsent = None;
-        self.dispatch(session, text, false, cx);
+        let request = Request::send(&unsent.row, &unsent.text);
+        self.prompt.unsent = Some(Unsent {
+            sending: true,
+            error: None,
+            ..unsent.clone()
+        });
+        let actions = self.acts(cx).actions;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { actions.send(&request) })
+                .await;
+            this.update(cx, |view, cx| {
+                if view.prompt.unsent.as_ref().map(|u| (&u.row, &u.text))
+                    != Some((&unsent.row, &unsent.text))
+                {
+                    return;
+                }
+                match result {
+                    Ok(_) => {
+                        view.prompt.unsent = None;
+                        view.reload_now(cx);
+                    }
+                    Err(message) => {
+                        view.prompt.unsent = Some(Unsent {
+                            sending: false,
+                            error: Some(failure_text(&message)),
+                            ..unsent
+                        });
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
         cx.notify();
     }
 
@@ -340,7 +383,9 @@ impl ChatView {
                         (None, Some(row)) if picked.is_some() && is_question_gone(&message) => {
                             view.source.mark_answered(&key);
                             settled(view, cx);
-                            view.prompt.unsent = picked.clone().map(|text| (row.clone(), text));
+                            let asked = content.as_deref().unwrap_or_default();
+                            view.prompt.unsent =
+                                picked.as_deref().map(|text| Unsent::new(row, asked, text));
                             view.reload_now(cx);
                         }
                         _ => view.prompt.error = Some(failure_text(&message)),
@@ -494,11 +539,20 @@ pub(super) fn card(
 }
 
 fn unsent(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {
-    let (row, text) = view.prompt.unsent.as_ref()?;
-    if view.selected.as_ref() != Some(row) {
+    let held = view.prompt.unsent.as_ref()?;
+    if view.selected.as_ref() != Some(&held.row) {
         return None;
     }
-    let gate = view.prompt_gate(cx);
+    let text = held.text.as_str();
+    let composer = view.composer_control(cx);
+    let gate = Control {
+        enabled: composer.enabled && !held.sending,
+        tooltip: composer.tooltip,
+    };
+    let error = held
+        .error
+        .as_deref()
+        .map(|message| label(message, TypeRole::Meta, Ink::Needs, a));
     let send = button(
         "prompt-unsent-send",
         t::chat::send_as_message(),
@@ -553,7 +607,8 @@ fn unsent(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<
                                 Ink::Needs,
                                 a,
                             ))
-                            .child(label(text, TypeRole::Meta, Ink::Text, a)),
+                            .child(label(text, TypeRole::Meta, Ink::Text, a))
+                            .children(error),
                     ),
             )
             .child(
@@ -565,7 +620,7 @@ fn unsent(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<
                     .child(send),
             )
             .debug_selector(|| "chat-question-unsent".to_owned())
-            .part_at("Answer Error", Corner::TopTrailing, a, cx),
+            .part_at(UNSENT_ANSWER, Corner::TopTrailing, a, cx),
     )
 }
 

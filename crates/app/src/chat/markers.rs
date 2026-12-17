@@ -33,6 +33,7 @@ pub fn effort_command(level: &str) -> String {
 }
 
 pub const OUTBOX_BUBBLE: &str = "Outbox Bubble";
+pub const UNSENT_ANSWER: &str = "Unsent Answer";
 
 pub fn bubble_part(queued: bool, sending: bool) -> &'static str {
     match (queued, sending) {

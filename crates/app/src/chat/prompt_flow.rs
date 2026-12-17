@@ -153,6 +153,39 @@ fn answer_words(item: &QuestionItem, answer: &Answer) -> String {
         .join(", ")
 }
 
+pub fn plain_message(text: &str) -> String {
+    match text.trim_start().chars().next() {
+        Some('/' | '!') => t::chat::answer_said(text.trim()),
+        _ => text.to_owned(),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsent {
+    pub row: String,
+    pub asked: String,
+    pub text: String,
+    pub sending: bool,
+    pub error: Option<String>,
+}
+
+impl Unsent {
+    pub fn new(row: &str, asked: &str, picked: &str) -> Unsent {
+        Unsent {
+            row: row.to_owned(),
+            asked: asked.to_owned(),
+            text: plain_message(picked),
+            sending: false,
+            error: None,
+        }
+    }
+
+    pub fn outdated(&self, row: &str, turn_running: bool, asking: Option<&str>) -> bool {
+        let new_question = asking.is_some_and(|asked| asked != self.asked);
+        !self.sending && self.row == row && (turn_running || new_question)
+    }
+}
+
 pub fn already_answered(tool: &str, summary: &str) -> String {
     let subject = subject(tool, summary);
     if subject.is_empty() {
@@ -328,14 +361,50 @@ mod tests {
         ]);
         let text = picked_text(&two, &[Answer::Options(vec![2]), Answer::Options(vec![1])])
             .expect("both answers");
-        assert_eq!(text.lines().count(), 2, "{text}");
+        assert_eq!(text, "Which db?: SQLite\nWhich port?: 5432");
+    }
+
+    #[test]
+    fn a_pick_is_sent_as_plain_text_never_as_a_command() {
+        assert_eq!(plain_message("Postgres"), "Postgres");
+        for said in ["/clear", "  /model opus", "!rm -rf build"] {
+            let sent = plain_message(said);
+            let first = sent.trim_start().chars().next();
+            assert!(!matches!(first, Some('/' | '!')), "{sent}");
+            assert!(sent.contains(said.trim()), "{sent}");
+        }
+        let unsent = Unsent::new("row-1", "q1", "/clear");
         assert!(
-            text.lines()
-                .next()
-                .is_some_and(|l| l.contains("Which db?") && l.contains("SQLite")),
-            "{text}"
+            !unsent.text.trim_start().starts_with('/'),
+            "{}",
+            unsent.text
         );
-        assert!(text.contains("5432"), "{text}");
+        assert!(!unsent.sending);
+        assert_eq!(unsent.error, None);
+    }
+
+    #[test]
+    fn an_unsent_pick_is_dropped_once_the_row_moves_on() {
+        let unsent = Unsent::new("row-1", "q1", "Postgres");
+        assert!(!unsent.outdated("row-1", false, None));
+        assert!(
+            !unsent.outdated("row-1", false, Some("q1")),
+            "the closed question drawn again"
+        );
+        assert!(unsent.outdated("row-1", true, None), "a new turn");
+        assert!(
+            unsent.outdated("row-1", false, Some("q2")),
+            "a new question"
+        );
+        assert!(!unsent.outdated("row-2", true, Some("q2")), "another row");
+        let sending = Unsent {
+            sending: true,
+            ..unsent
+        };
+        assert!(
+            !sending.outdated("row-1", true, Some("q2")),
+            "kept while it goes out"
+        );
     }
 
     #[test]

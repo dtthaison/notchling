@@ -520,13 +520,7 @@ impl ChatView {
         );
     }
 
-    pub(super) fn dispatch(
-        &mut self,
-        session: Session,
-        text: String,
-        from_box: bool,
-        cx: &mut Context<Self>,
-    ) {
+    fn dispatch(&mut self, session: Session, text: String, from_box: bool, cx: &mut Context<Self>) {
         let id = session.agent.id.clone();
         if text.is_empty() {
             return;
