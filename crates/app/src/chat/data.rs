@@ -51,6 +51,15 @@ impl Tool {
         }
     }
 
+    pub fn contract(self) -> ContractTool {
+        match self {
+            Tool::Claude => ContractTool::Claude,
+            Tool::Codex => ContractTool::Codex,
+            Tool::Antigravity => ContractTool::Antigravity,
+            Tool::Notchling => ContractTool::Notchling,
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Tool::Claude => t::chat::tool_claude_code(),
@@ -393,12 +402,7 @@ impl DataRoot {
     ) -> Vec<Subagent> {
         let top = SessionRef {
             id: session.agent.id.clone(),
-            tool: match session.tool {
-                Tool::Claude => ContractTool::Claude,
-                Tool::Codex => ContractTool::Codex,
-                Tool::Antigravity => ContractTool::Antigravity,
-                Tool::Notchling => ContractTool::Notchling,
-            },
+            tool: session.tool.contract(),
             transcript: session.transcript.clone(),
             name: session.agent.name.clone(),
             finished: Arc::new(conversation.finished_agents.clone()),
