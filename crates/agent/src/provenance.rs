@@ -105,10 +105,10 @@ impl Provenance {
 
     fn is_written(&self, file: &str) -> bool {
         self.written.contains(file)
-            || self.written.iter().any(|written| {
-                file.strip_prefix(written.trim_end_matches('/'))
-                    .is_some_and(|rest| rest.starts_with('/'))
-            })
+            || self
+                .written
+                .iter()
+                .any(|written| crate::shell_writes::covers(written, file))
     }
 
     pub fn runs_written(&self, command: &str, folder: Option<&Path>) -> bool {

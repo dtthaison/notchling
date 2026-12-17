@@ -223,7 +223,7 @@ impl<'a> Split<'a> {
         {
             self.plain = false;
         }
-        let shell = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        let shell = crate::auto_shell::version_base(name);
         if matches!(shell, "sh" | "bash" | "dash" | "zsh" | "ksh") {
             self.shell_script(args, depth);
         }

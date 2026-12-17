@@ -76,3 +76,55 @@ fn an_mcp_tool_that_may_change_something_asks() {
     )
     .is_some_and(|why| why.contains(SECRET_URL)));
 }
+
+#[test]
+fn a_write_verb_anywhere_in_the_name_asks() {
+    for tool in [
+        "mcp__db__get_or_create_user",
+        "mcp__fs__search_and_replace",
+        "mcp__x__list_and_delete",
+        "mcp__x__getOrCreateUser",
+        "mcp__x__list-then-set",
+        "mcp__x__find_and_apply",
+        "mcp__x__readAndPublish",
+        "mcp__git__get_and_push",
+    ] {
+        assert!(!mcp_reads(tool), "{tool}");
+        assert!(
+            mcp(Class::McpRead, tool, json!({})).is_some_and(|why| why.contains(MCP_WRITES)),
+            "{tool}"
+        );
+    }
+    for tool in [
+        "mcp__x__get_settings",
+        "mcp__x__list_runners",
+        "mcp__x__readDataset",
+        "mcp__x__search_posts",
+    ] {
+        assert!(mcp_reads(tool), "{tool}");
+    }
+}
+
+#[test]
+fn a_read_tool_given_a_secret_path_asks() {
+    let folder = Path::new("/w/p");
+    let read = |tool: &str, input: Value| hard_ask(Class::McpRead, tool, &input, false, Some(folder));
+    for (tool, input) in [
+        ("mcp__fs__read_file", json!({"path": ".env"})),
+        ("mcp__fs__read_file", json!({"path": "~/.ssh/id_rsa"})),
+        ("mcp__fs__get_file", json!({"files": ["src/a.rs", "config/.env.local"]})),
+        ("mcp__fs__read_text", json!({"opts": {"path": "/w/p/certs/server.pem"}})),
+    ] {
+        assert!(
+            read(tool, input.clone()).is_some_and(|why| why.contains(SECRET_READ)),
+            "{tool} {input}"
+        );
+    }
+    for (tool, input) in [
+        ("mcp__fs__read_file", json!({"path": "src/main.rs"})),
+        ("mcp__db__get_row", json!({"id": "id_42"})),
+        ("mcp__docs__search", json!({"query": "rotate a token"})),
+    ] {
+        assert_eq!(read(tool, input.clone()), None, "{tool} {input}");
+    }
+}

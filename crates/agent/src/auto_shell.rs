@@ -1,7 +1,8 @@
 use crate::auto_hard_ask::{path_ask, raw_command_ask, GIT_SETTINGS};
 pub(crate) use crate::shell_paths::runs_files;
-use crate::shell_paths::{paths_ask, unclear, Walk};
+use crate::shell_paths::{paths_ask, runs_of, unclear, Walk};
 use crate::shell_split::{split, Command};
+use crate::shell_writes::{covers, writes_in};
 use std::path::Path;
 
 pub(crate) const NOT_PLAIN: &str = "isn't plain enough to check";
@@ -21,6 +22,7 @@ const DISK: &str = "writes to a disk";
 const STOPS: &str = "stops the machine";
 const SYSTEM: &str = "changes how the system starts or runs";
 const WRAPS: &str = "runs another command";
+pub(crate) const RUNS_NEW: &str = "runs a file it wrote or fetched itself";
 
 pub(crate) const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "fish", "csh", "tcsh"];
 pub(crate) const SCRIPTS: &[&str] = &[
@@ -126,12 +128,22 @@ pub(crate) fn name_of(word: &str) -> String {
         .and_then(|name| name.to_str())
         .unwrap_or(word)
         .to_ascii_lowercase();
-    let base = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    let base = version_base(&name);
     if base != name && (SCRIPTS.contains(&base) || SHELLS.contains(&base)) {
         base.to_string()
     } else {
         name
     }
+}
+
+pub(crate) fn version_base(name: &str) -> &str {
+    let mut chars = name.chars().rev();
+    let letter = matches!(
+        (chars.next(), chars.next()),
+        (Some(last), Some(before)) if last.is_ascii_alphabetic() && before.is_ascii_digit()
+    );
+    let name = if letter { &name[..name.len() - 1] } else { name };
+    name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-' || c == '_')
 }
 
 fn short_flag(arg: &str) -> Option<&str> {
@@ -170,18 +182,27 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
         })
     };
     let mut walk = Walk::new(folder);
+    let mut written: Vec<String> = Vec::new();
     for (i, raw) in parsed.commands.iter().enumerate() {
         let cmd = walk.expand(raw);
         let dir = walk.dir();
         let dir = dir.as_deref();
         let name = cmd.words.first().map(|w| name_of(w)).unwrap_or_default();
         let reads_input = SHELLS.contains(&name.as_str()) || SCRIPTS.contains(&name.as_str());
+        let runs_new = || {
+            runs_of(&cmd, dir)
+                .iter()
+                .any(|file| written.iter().any(|w| covers(w, file)))
+        };
         let why = command_ask(&cmd, dir)
             .or_else(|| paths_ask(&cmd, dir))
-            .or_else(|| (reads_input && after_fetch(i)).then_some(STDIN));
+            .or_else(|| (reads_input && after_fetch(i)).then_some(STDIN))
+            .or_else(|| runs_new().then_some(RUNS_NEW));
         if why.is_some() {
             return why;
         }
+        let part = parsed.parts.get(i).map(|part| &part[..]).unwrap_or("");
+        written.extend(writes_in(part, &cmd, dir, folder));
         if !walk.step(&cmd) {
             return Some(NOT_PLAIN);
         }

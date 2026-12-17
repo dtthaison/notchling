@@ -39,9 +39,19 @@ fn secret_name(form: &str) -> bool {
 }
 
 pub(crate) const EXTRACTS: &str = "unpacks an archive";
-pub(crate) const ECHOES_SECRET: &str = "prints a variable that may hold a secret";
+pub(crate) const ECHOES_SECRET: &str = "uses a variable that may hold a secret";
 const GLOBS: [char; 4] = ['*', '?', '[', '{'];
-const SECRET_VARS: &[&str] = &["TOKEN", "KEY", "SECRET", "PASS", "AUTH", "COOKIE"];
+const SECRET_VARS: &[&str] = &[
+    "TOKEN",
+    "KEY",
+    "SECRET",
+    "PASS",
+    "COOKIE",
+    "CREDENTIAL",
+    "JWT",
+    "PRIVATE",
+    "SESSION",
+];
 
 pub(crate) fn unresolved(word: &str) -> bool {
     word.match_indices('$')
@@ -65,7 +75,12 @@ fn secret_vars(word: &str) -> bool {
             .next()
             .unwrap_or("")
             .to_ascii_uppercase();
-        SECRET_VARS.iter().any(|part| name.contains(part))
+        name.contains("DATABASE_URL")
+            || name.split('_').any(|token| {
+                token == "PAT"
+                    || token.starts_with("AUTH") && !token.starts_with("AUTHOR")
+                    || SECRET_VARS.iter().any(|part| token.contains(part))
+            })
     })
 }
 
@@ -345,7 +360,7 @@ pub(crate) fn paths_ask(cmd: &Command, dir: Option<&Path>) -> Option<&'static st
     {
         return Some(PRINTS_ENV);
     }
-    if matches!(name, "echo" | "printf" | "print") && args.iter().any(|a| secret_vars(a)) {
+    if args.iter().any(|a| secret_vars(a)) {
         return Some(ECHOES_SECRET);
     }
     if extracts(name, args) {
@@ -508,7 +523,17 @@ pub(crate) fn runs_files(command: &str, folder: Option<&Path>) -> Vec<String> {
     for raw in &parsed.commands {
         let cmd = walk.expand(raw);
         let dir = walk.dir();
-        let dir = dir.as_deref();
+        out.extend(runs_of(&cmd, dir.as_deref()));
+        if !walk.step(&cmd) {
+            break;
+        }
+    }
+    out
+}
+
+pub(crate) fn runs_of(cmd: &Command, dir: Option<&Path>) -> Vec<String> {
+    let mut out = Vec::new();
+    {
         if let Some((head, args)) = cmd.words.split_first() {
             let name = name_of(head);
             let name = name.as_str();
@@ -538,9 +563,6 @@ pub(crate) fn runs_files(command: &str, folder: Option<&Path>) -> Vec<String> {
             for file in build_files(name, args) {
                 out.extend(forms(dir, &file));
             }
-        }
-        if !walk.step(&cmd) {
-            break;
         }
     }
     out

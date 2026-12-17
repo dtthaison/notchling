@@ -61,7 +61,7 @@ pub(crate) const GIT_SETTINGS: &str = "changes Git's config or hooks";
 
 const PATHS: &[(&str, &str)] = &[
     (
-        r"(^|/)\.git/?$|(^|/)\.git/(config|hooks)(/|$)|(^|/)\.gitconfig/?$",
+        r"(^|/)\.git/?$|(^|/)\.git/(config|hooks)(/|$)|(^|/)\.gitconfig(\.[^/]*)?/?$|(^|/)\.config/git(/|$)",
         GIT_SETTINGS,
     ),
     (
@@ -166,6 +166,12 @@ const READ_VERBS: &[&str] = &[
     "lookup", "browse", "count", "inspect", "status",
 ];
 
+const WRITE_VERBS: &[&str] = &[
+    "create", "update", "delete", "remove", "replace", "set", "write", "send", "post", "put",
+    "patch", "add", "move", "rename", "upload", "run", "exec", "insert", "drop", "merge", "push",
+    "publish", "apply",
+];
+
 fn token_like(word: &str) -> bool {
     word.len() >= 32
         && word.bytes().any(|b| b.is_ascii_digit())
@@ -207,15 +213,57 @@ pub(crate) fn secret_in_url(url: &str) -> bool {
         })
 }
 
-pub(crate) fn mcp_reads(tool: &str) -> bool {
+fn name_tokens(tool: &str) -> Vec<String> {
     let name = tool.rsplit("__").next().unwrap_or(tool);
     let name = name.rsplit(['/', ':', '.']).next().unwrap_or(name);
-    let verb = name
-        .char_indices()
-        .take_while(|(i, c)| c.is_ascii_alphanumeric() && !(*i > 0 && c.is_ascii_uppercase()))
-        .map(|(_, c)| c.to_ascii_lowercase())
-        .collect::<String>();
-    READ_VERBS.contains(&verb.as_str())
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut last_lower = false;
+    for c in name.chars() {
+        if !c.is_ascii_alphanumeric() {
+            tokens.push(std::mem::take(&mut current));
+            last_lower = false;
+            continue;
+        }
+        if c.is_ascii_uppercase() && last_lower {
+            tokens.push(std::mem::take(&mut current));
+        }
+        last_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
+        current.push(c.to_ascii_lowercase());
+    }
+    tokens.push(current);
+    tokens.retain(|token| !token.is_empty());
+    tokens
+}
+
+pub(crate) fn mcp_reads(tool: &str) -> bool {
+    let tokens = name_tokens(tool);
+    !tokens.iter().any(|token| WRITE_VERBS.contains(&token.as_str()))
+        && tokens
+            .first()
+            .is_some_and(|verb| READ_VERBS.contains(&verb.as_str()))
+}
+
+fn strings_in(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::String(text) => out.push(text.clone()),
+        Value::Array(items) => items.iter().for_each(|item| strings_in(item, out)),
+        Value::Object(map) => map.values().for_each(|item| strings_in(item, out)),
+        _ => {}
+    }
+}
+
+fn secret_path_in(input: &Value, folder: Option<&Path>) -> bool {
+    let mut found = Vec::new();
+    strings_in(input, &mut found);
+    found.iter().any(|text| {
+        text.split_whitespace()
+            .filter(|word| {
+                !word.contains("://")
+                    && (word.contains('/') || word.starts_with('.') || word.starts_with('~'))
+            })
+            .any(|word| crate::shell_paths::secret_path(folder, word))
+    })
 }
 
 fn urls_in(value: &Value, out: &mut Vec<String>) {
@@ -268,8 +316,10 @@ pub(crate) fn hard_ask(
         Class::Mcp | Class::McpRead => {
             if !mcp_reads(tool) {
                 Some(MCP_WRITES)
+            } else if secret_url_in(input) {
+                Some(SECRET_URL)
             } else {
-                secret_url_in(input).then_some(SECRET_URL)
+                secret_path_in(input, folder).then_some(SECRET_READ)
             }
         }
         Class::Free => None,
