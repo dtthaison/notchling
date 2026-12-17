@@ -85,10 +85,12 @@ impl ToolDef {
             .or_else(|| value.get("title").and_then(Value::as_str))
             .unwrap_or("")
             .to_string();
-        let read_only = value
-            .pointer("/annotations/readOnlyHint")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let hint = |name: &str| {
+            value
+                .pointer(&format!("/annotations/{name}"))
+                .and_then(Value::as_bool)
+        };
+        let read_only = hint("readOnlyHint") == Some(true) && hint("destructiveHint") != Some(true);
         Some(ToolDef {
             name,
             description,

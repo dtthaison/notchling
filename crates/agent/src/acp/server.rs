@@ -788,7 +788,7 @@ fn host(
     let id = prepared.id.clone();
     let window = prepared.config.window;
     let mut session = Session::new(
-        &prepared.provider,
+        &*prepared.provider,
         &prepared.registry,
         prepared.config.clone(),
         prepared.cwd.clone(),
@@ -806,7 +806,9 @@ fn host(
     )
     .with_skills(&prepared.skills)
     .with_permissions(
-        Permissions::new(prepared.mode, Some(prepared.prompter.clone())).with_rules(prepared.rules),
+        Permissions::new(prepared.mode, Some(prepared.prompter.clone()))
+            .with_rules(prepared.rules)
+            .with_reviewer(prepared.reviewer.clone()),
     );
     if gated {
         session = session.with_turn_gate(Arc::new(crate::run::PrompterGate(

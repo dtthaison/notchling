@@ -74,16 +74,17 @@ fn a_default_that_is_no_longer_saved_still_shows_as_the_choice() {
 }
 
 #[test]
-fn the_mode_has_plan_ask_and_edits_never_full_and_starts_on_ask() {
+fn the_mode_has_plan_ask_edits_and_auto_never_full_and_starts_on_ask() {
     let section = section(&|_| None, &[]);
     let mode = row(&section, MODE_KEY);
     let Field::Choice { options, selected } = &mode.field else {
         panic!("a choice");
     };
     let values: Vec<&str> = options.iter().map(|(v, _)| *v).collect();
-    assert_eq!(values, ["plan", "ask", "edits"]);
+    assert_eq!(values, ["plan", "ask", "edits", "auto"]);
     assert_eq!(selected, "ask");
     assert_eq!(change(mode, "edits"), Some((MODE_KEY, json!("edits"))));
+    assert_eq!(change(mode, "auto"), Some((MODE_KEY, json!("auto"))));
     assert_eq!(change(mode, "full"), None);
 }
 

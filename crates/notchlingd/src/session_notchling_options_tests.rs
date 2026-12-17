@@ -66,6 +66,26 @@ fn full_is_refused_before_any_card_with_the_words_for_the_user() {
 }
 
 #[test]
+fn an_agent_never_turns_on_auto() {
+    let r = rig("notchling-tune-auto");
+    let id = "notchling:5a1b0013";
+    hosted(&r, id, TargetState::Running);
+    for value in ["auto", "Auto"] {
+        let e = r
+            .call(
+                ops::SESSION_TUNE,
+                json!({"id": id, "option": "mode", "value": value}),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        assert_eq!(reason(&e), "never");
+        assert_eq!(e.message, "Only you can turn on Auto, in Notchling.");
+    }
+    assert_eq!(r.cards(), 0);
+    assert!(r.ops_run().is_empty());
+}
+
+#[test]
 fn only_model_mode_and_effort_are_options_of_a_notchling_agent_session() {
     let r = rig("notchling-tune-other");
     let id = "notchling:5a1b0012";

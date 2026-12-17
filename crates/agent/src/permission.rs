@@ -1,3 +1,4 @@
+use crate::auto_review::{Auto, Reviewer, BY};
 use crate::display::plain;
 use crate::rules::{self, Decision, Rules};
 use crate::sandbox_paths::DENIED_PATH;
@@ -15,6 +16,7 @@ pub enum Mode {
     Ask,
     Edits,
     Full,
+    Auto,
 }
 
 impl Mode {
@@ -24,7 +26,8 @@ impl Mode {
             "plan" => Ok(Mode::Plan),
             "edits" => Ok(Mode::Edits),
             "full" => Ok(Mode::Full),
-            _ => Err("--mode takes plan, ask, edits or full".to_string()),
+            "auto" => auto_supported(cfg!(windows)).map(|()| Mode::Auto),
+            _ => Err("--mode takes plan, ask, edits, full or auto".to_string()),
         }
     }
 
@@ -34,8 +37,36 @@ impl Mode {
             Mode::Ask => "ask",
             Mode::Edits => "edits",
             Mode::Full => "full",
+            Mode::Auto => "auto",
         }
     }
+
+    pub fn bounds(self) -> Mode {
+        if self == Mode::Auto {
+            Mode::Full
+        } else {
+            self
+        }
+    }
+}
+
+pub const AUTO_NOT_ON_WINDOWS: &str =
+    "Auto mode isn't available on Windows yet. Use ask, edits or full.";
+
+pub fn auto_supported(windows: bool) -> Result<(), String> {
+    if windows {
+        Err(AUTO_NOT_ON_WINDOWS.to_string())
+    } else {
+        Ok(())
+    }
+}
+
+struct Found {
+    gate: Gate,
+    forced: bool,
+    named: bool,
+    rule_allows: bool,
+    always: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,6 +252,7 @@ pub struct Permissions {
     prompter: Option<Arc<dyn Prompter>>,
     granted: HashSet<String>,
     rules: Option<Rules>,
+    auto: Auto,
 }
 
 impl Permissions {
@@ -230,7 +262,49 @@ impl Permissions {
             prompter,
             granted: HashSet::new(),
             rules: None,
+            auto: Auto::default(),
         }
+    }
+
+    pub fn with_reviewer(mut self, reviewer: Arc<dyn Reviewer>) -> Permissions {
+        self.auto.set_reviewer(reviewer);
+        self
+    }
+
+    pub fn observe(&mut self, tool_output: &str) {
+        self.auto.observe(tool_output);
+    }
+
+    pub(crate) fn keep_seen(&mut self, before: &mut Permissions) {
+        self.auto.keep(&mut before.auto);
+    }
+
+    pub(crate) fn wrote(&mut self, path: &std::path::Path) {
+        self.auto.wrote(path);
+    }
+
+    pub(crate) fn wrote_by(&mut self, command: &str) {
+        self.auto.wrote_by(command);
+    }
+
+    pub(crate) fn saturated_news(&mut self) -> bool {
+        self.auto.saturated_news()
+    }
+
+    pub(crate) fn set_folder(&mut self, folder: std::path::PathBuf) {
+        self.auto.set_folder(folder);
+    }
+
+    pub(crate) fn set_review_context(&mut self, goal: String, recent: String) {
+        self.auto.set_context(goal, recent);
+    }
+
+    pub(crate) fn reviewer_spent(&self) -> (u32, u64) {
+        self.auto.spent()
+    }
+
+    pub(crate) fn restore_reviewer_spent(&mut self, calls: u32, tokens: u64) {
+        self.auto.restore_spent(calls, tokens);
     }
 
     pub fn headless(mode: Mode) -> Permissions {
@@ -286,8 +360,11 @@ impl Permissions {
             return Verdict::Refused(DENIED_PATH.into());
         }
         let sandboxed = matches!(access, Access::Shell { sandboxed: true });
+        let auto = self.mode == Mode::Auto && req.class != Class::Question;
         let mut always = None;
         let mut forced = false;
+        let mut named = false;
+        let mut rule_allows = false;
         if let Some(rules) = &self.rules {
             let check = rules.check(req.tool, input, sandboxed, masker);
             match check.decision {
@@ -297,14 +374,29 @@ impl Permissions {
                     }
                 }
                 Decision::Allow if matches!(gate, Gate::Allow | Gate::Ask) => {
-                    if let Some(verdict) = check.verdict(note) {
+                    if auto {
+                        rule_allows = true;
+                    } else if let Some(verdict) = check.verdict(note) {
                         return verdict;
                     }
                 }
-                Decision::Ask if gate != Gate::DenyPlan => forced = true,
+                Decision::Ask if gate != Gate::DenyPlan => {
+                    forced = true;
+                    named = rules.named_ask(req.tool, input);
+                }
                 Decision::Default if gate == Gate::Ask => always = check.always,
                 _ => {}
             }
+        }
+        if auto {
+            let found = Found {
+                gate,
+                forced,
+                named,
+                rule_allows,
+                always,
+            };
+            return self.decide_auto(req, access, input, masker, note, found);
         }
         match gate {
             Gate::Allow if !forced => {
@@ -316,9 +408,69 @@ impl Permissions {
             Gate::DenyPlan => plan_refusal(req, note),
             _ => {
                 let grant = prompt_grant(&req.grant, &gate);
+                if !forced && self.granted.contains(&grant) {
+                    note("allow", "rule", Some("allowed for this session"));
+                    return Verdict::Run;
+                }
                 self.gated(req, &grant, input, note, forced, always)
             }
         }
+    }
+
+    fn decide_auto(
+        &mut self,
+        req: &Request,
+        access: &Access,
+        input: &Value,
+        masker: &Masker,
+        note: &mut dyn FnMut(&str, &str, Option<&str>),
+        found: Found,
+    ) -> Verdict {
+        let Found {
+            gate,
+            forced,
+            named,
+            rule_allows,
+            always,
+        } = found;
+        let secret_read = matches!(
+            access,
+            Access::Read {
+                sensitive: true,
+                ..
+            }
+        );
+        let folder_edit =
+            req.class == Class::Edit && matches!(access, Access::Edit { outside: false });
+        let check_quotes = match req.class {
+            Class::Shell => true,
+            Class::Read | Class::Free => false,
+            Class::Edit => !folder_edit,
+            _ => true,
+        };
+        let grant = prompt_grant(&req.grant, &gate);
+        if let Some(reason) = self.auto.held(req, input, named, secret_read, check_quotes) {
+            note("ask", BY, Some(&reason));
+            return self.gated(req, &grant, input, note, true, None);
+        }
+        if rule_allows {
+            note("allow", "rule", None);
+            return Verdict::Run;
+        }
+        if !forced && self.granted.contains(&grant) {
+            note("allow", "rule", Some("allowed for this session"));
+            return Verdict::Run;
+        }
+        let reviewed =
+            gate != Gate::Allow || forced || !matches!(req.class, Class::Read | Class::Free);
+        if !reviewed {
+            return Verdict::Run;
+        }
+        let quoted = folder_edit && self.auto.quotes(input);
+        if let Some(verdict) = self.auto.review(req, input, quoted, masker, note) {
+            return verdict;
+        }
+        self.gated(req, &grant, input, note, forced, always)
     }
 
     pub(crate) fn decide_typed(

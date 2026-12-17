@@ -56,6 +56,17 @@ fn full_needs_the_user_and_a_sandbox_or_an_unsandboxed_terminal() {
 }
 
 #[test]
+fn auto_needs_the_user_like_full() {
+    let m = mailbox();
+    m.set_sandbox(true, false);
+    let refused = m.set_mode(Mode::Auto, false).unwrap_err();
+    assert_eq!(refused, "Only the user can choose Auto mode.");
+    assert!(m.set_mode(Mode::Auto, true).is_ok());
+    let unsandboxed = mailbox();
+    assert!(unsandboxed.set_mode(Mode::Auto, true).is_err());
+}
+
+#[test]
 fn later_changes_win_and_are_taken_once() {
     let m = mailbox();
     m.begin_turn();

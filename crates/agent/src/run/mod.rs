@@ -1,3 +1,4 @@
+mod auto;
 mod compact;
 mod compact_resume;
 mod gate;
@@ -242,7 +243,9 @@ impl<'a> Session<'a> {
         self.turn
     }
 
-    pub fn with_permissions(mut self, permissions: Permissions) -> Session<'a> {
+    pub fn with_permissions(mut self, mut permissions: Permissions) -> Session<'a> {
+        permissions.keep_seen(&mut self.permissions);
+        permissions.set_folder(self.cwd.clone());
         self.permissions = permissions;
         self
     }
@@ -708,6 +711,10 @@ impl<'a> Session<'a> {
                     .push(self.masker.mask(&format!("{}: {reason}", call.name)));
             }
             let masked = self.masker.mask(&ran.content);
+            if ran.denial.is_none() && !ran.bad {
+                self.permissions.observe(&masked);
+                self.tell_saturated(on);
+            }
             self.spills += 1;
             let spill_name = format!("{}-{}", self.spills, call.id);
             let (content, cut, spill) = match cap(&masked, &spill_name, &self.spill_dir()) {
@@ -820,6 +827,8 @@ impl<'a> Session<'a> {
             detail: &detail,
             grant: ctx.grant(&*tool, &name, &input),
         };
+        self.prepare_review();
+        let spent = self.permissions.reviewer_spent();
         let call_id = call.id.clone();
         let masker = self.masker.clone();
         let (writer, failed) = (&self.writer, &mut self.transcript_failed);
@@ -840,6 +849,7 @@ impl<'a> Session<'a> {
         let verdict = self
             .permissions
             .decide_access(&request, &access, &input, &masker, &mut note);
+        self.note_spent(spent);
         if let Verdict::Refused(reason) = verdict {
             return Ran {
                 content: reason.clone(),
@@ -856,6 +866,16 @@ impl<'a> Session<'a> {
         }
         let started = Instant::now();
         let result = tool.run(&input, &ctx);
+        if tool.class() == crate::tools::Class::Edit && !result.is_error {
+            if let Some(file) = &ctx.file_access {
+                self.permissions.wrote(&file.path);
+            }
+        }
+        if tool.class() == crate::tools::Class::Shell {
+            if let Some(command) = crate::tools::text_of(&input, "command") {
+                self.permissions.wrote_by(command);
+            }
+        }
         Ran {
             content: result.content,
             picture: result.picture,

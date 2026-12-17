@@ -181,11 +181,10 @@ struct Compacted {
     usage: Option<Usage>,
 }
 
+pub(super) const SUMMARY_HEAD: &str = "Summary of the earlier conversation:\n";
+
 pub(super) fn summary_message(summary: &str) -> Message {
-    Message::new(
-        Role::User,
-        &format!("Summary of the earlier conversation:\n{summary}"),
-    )
+    Message::new(Role::User, &format!("{SUMMARY_HEAD}{summary}"))
 }
 
 impl Session<'_> {

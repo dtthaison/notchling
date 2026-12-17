@@ -50,6 +50,7 @@ pub const MODE_PLAN: &str = "plan";
 pub const MODE_ASK: &str = "ask";
 pub const MODE_EDITS: &str = "edits";
 pub const MODE_FULL: &str = "full";
+pub const MODE_AUTO: &str = "auto";
 pub const EFFORT_DEFAULT: &str = "default";
 pub const EFFORTS: [&str; 4] = ["low", "medium", "high", "off"];
 
@@ -58,6 +59,7 @@ fn mode_name(mode: &str) -> &'static str {
         MODE_PLAN => t::chat::notchling_mode_plan(),
         MODE_EDITS => t::chat::notchling_mode_edits(),
         MODE_FULL => t::chat::notchling_mode_full(),
+        MODE_AUTO => t::chat::notchling_mode_auto(),
         _ => t::chat::notchling_mode_ask(),
     }
 }
@@ -186,7 +188,7 @@ fn option(id: &str, name: &str, current: &str, values: &[(&str, &str)]) -> Confi
 
 pub fn closed_options(kept: &Kept) -> Vec<ConfigOption> {
     let mode = kept.mode.as_deref().unwrap_or(MODE_ASK);
-    let mut modes = vec![MODE_PLAN, MODE_ASK, MODE_EDITS];
+    let mut modes = vec![MODE_PLAN, MODE_ASK, MODE_EDITS, MODE_AUTO];
     if mode == MODE_FULL {
         modes.push(MODE_FULL);
     }
@@ -260,7 +262,8 @@ mod tests {
             ..Kept::default()
         });
         assert_eq!(options[0].current, "plan");
-        assert_eq!(options[0].values.len(), 3);
+        assert_eq!(options[0].values.len(), 4);
+        assert!(options[0].values.iter().any(|v| v.value == "auto"));
         assert_eq!(options[1].current, "high");
         let full = closed_options(&Kept {
             mode: Some("full".into()),

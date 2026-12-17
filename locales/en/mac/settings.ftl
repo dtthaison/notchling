@@ -1354,6 +1354,9 @@ settings-agent-default-mode-ask = Ask
 # Choice for the default mode: the agent edits files without asking and still asks before commands.
 settings-agent-default-mode-edits = Edits
 
+# Choice for the default mode: a reviewer model decides the calls that would otherwise ask the user.
+settings-agent-default-mode-auto = Auto
+
 # Row in the General section: how often Notchling asks GitHub about new and changed issues of followed projects. A stepper shows minutes.
 settings-github-poll-minutes = Check GitHub Every
 

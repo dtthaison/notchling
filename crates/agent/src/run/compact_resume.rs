@@ -154,11 +154,24 @@ impl Session<'_> {
                 Line::Assistant { turn, blocks, .. } => {
                     self.turn = self.turn.max(*turn);
                     replay_turn = *turn;
+                    for block in blocks {
+                        if let Block::ToolUse { name, input, .. } = block {
+                            self.replay_write(name, input);
+                        }
+                    }
                     self.used_ids
                         .extend(blocks.iter().filter_map(|block| match block {
                             Block::ToolUse { id, .. } => Some(id.clone()),
                             _ => None,
                         }));
+                }
+                Line::ToolResult { content, .. } => {
+                    self.permissions.observe(&joined(content));
+                }
+                Line::Note { kind, text } if kind == crate::auto_review::SPENT_NOTE => {
+                    if let Some((calls, tokens)) = crate::auto_review::parse_spent(text) {
+                        self.permissions.restore_reviewer_spent(calls, tokens);
+                    }
                 }
                 _ => {}
             }
@@ -232,6 +245,39 @@ impl Session<'_> {
         for receipt in read_receipts.into_values() {
             if let Some((path, hash)) = matching_read(&self.cwd, &roots, receipt) {
                 self.files.record_hash(&path, hash);
+            }
+        }
+    }
+
+    fn replay_write(&mut self, name: &str, input: &Value) {
+        let Some(class) = self.registry.get(name).map(|tool| tool.class()) else {
+            return;
+        };
+        if !matches!(
+            class,
+            crate::tools::Class::Edit | crate::tools::Class::Shell
+        ) {
+            return;
+        }
+        let parsed;
+        let input = match input {
+            Value::String(raw) => {
+                parsed = serde_json::from_str::<Value>(raw).unwrap_or(Value::Null);
+                &parsed
+            }
+            other => other,
+        };
+        if class == crate::tools::Class::Shell {
+            if let Some(command) = crate::tools::text_of(input, "command") {
+                self.permissions.set_folder(self.cwd.clone());
+                self.permissions.wrote_by(command);
+            }
+            return;
+        }
+        for key in ["file_path", "path", "notebook_path"] {
+            if let Some(path) = crate::tools::text_of(input, key) {
+                let path = self.cwd.join(path);
+                self.permissions.wrote(&path);
             }
         }
     }

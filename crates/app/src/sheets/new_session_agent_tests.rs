@@ -162,6 +162,24 @@ fn network_is_left_out_unless_it_is_on() {
 }
 
 #[test]
+fn auto_is_offered_can_be_the_default_and_starts_at_once() {
+    assert!(AgentMode::ALL.contains(&AgentMode::Auto));
+    assert_eq!(AgentMode::parse("Auto"), Some(AgentMode::Auto));
+    let sheet = sheet(&AgentDefaults {
+        endpoint: Some("work".to_owned()),
+        mode: Some("auto".to_owned()),
+        picked: None,
+    });
+    assert_eq!(sheet.agent.mode, AgentMode::Auto);
+    let mut sheet = trusted_sheet(&picked("work"));
+    sheet.set_mode(AgentMode::Auto);
+    assert!(sheet.full_warning().is_none());
+    let request = sheet.start().expect("a request");
+    assert_eq!(request.args["mode"], "auto");
+    assert_eq!(sheet.stage, Stage::Starting);
+}
+
+#[test]
 fn full_needs_a_second_press() {
     let mut sheet = trusted_sheet(&picked("work"));
     sheet.set_mode(AgentMode::Full);

@@ -128,6 +128,7 @@ log_choice! {
         Plan = "plan",
         Ask = "ask",
         Edits = "edits",
+        Auto = "auto",
     }
 }
 

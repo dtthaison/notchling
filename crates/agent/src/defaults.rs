@@ -5,7 +5,7 @@ use std::path::Path;
 pub const ENDPOINT_KEY: &str = "agentDefaultEndpoint";
 pub const MODE_KEY: &str = "agentDefaultMode";
 pub const IDLE_KEY: &str = "agentIdleMinutes";
-pub const MODES: [&str; 3] = ["plan", "ask", "edits"];
+pub const MODES: [&str; 4] = ["plan", "ask", "edits", "auto"];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Defaults {

@@ -30,8 +30,8 @@ fn shaped(config: &str, value: &str) -> Result<(), ApiError> {
     if value.is_empty() || value.len() > 120 || value.chars().any(|c| c.is_control()) {
         return Err(bad(USAGE).with_reason("bad_value"));
     }
-    if config == "mode" && !AGENT_MODES.contains(&value) {
-        return Err(bad("Modes are plan, ask and edits.")
+    if config == "mode" && !AGENT_MODES.contains(&value) && value != "auto" {
+        return Err(bad("Modes are plan, ask, edits and auto.")
             .with_reason("bad_value")
             .with_field("field", json!("value")));
     }
