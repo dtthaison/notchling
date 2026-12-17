@@ -514,10 +514,7 @@ fn a_row_with_no_kept_label_is_left_out_of_the_prompt() {
     let chats = FakeChats::new(vec![("s1", fenced_chat(1, T0 - 600_000))]);
     let classifier = FakeClassifier::default();
     scan(&dir, &chats, &classifier, T0);
-    assert_eq!(
-        classifier.known.lock().unwrap()[0],
-        Vec::<String>::new()
-    );
+    assert_eq!(classifier.known.lock().unwrap()[0], Vec::<String>::new());
     let names = Store::new(&dir).get("/p").names;
     assert_eq!(names[&print.key].label, FENCED);
 }
@@ -709,10 +706,9 @@ fn trimming_drops_the_oldest_and_keeps_labels_of_ledger_rows() {
     let mut state = ProjectState::default();
     for i in 0..MAX_SEEN + 2 {
         let at_ms = if i < 2 { T0 + 1_000 } else { T0 };
-        state.attempts.insert(
-            format!("a{i}"),
-            Attempt { tries: 1, at_ms },
-        );
+        state
+            .attempts
+            .insert(format!("a{i}"), Attempt { tries: 1, at_ms });
         state.names.insert(
             format!("correction:n{i}"),
             Named {
@@ -731,7 +727,9 @@ fn trimming_drops_the_oldest_and_keeps_labels_of_ledger_rows() {
     assert!(state.names.contains_key(&old_live));
     assert!(state.names.contains_key("correction:n0"));
     assert!(!state.names.contains_key(&format!("correction:n{MAX_SEEN}")));
-    assert!(!state.names.contains_key(&format!("correction:n{}", MAX_SEEN - 1)));
+    assert!(!state
+        .names
+        .contains_key(&format!("correction:n{}", MAX_SEEN - 1)));
 }
 
 #[test]
@@ -812,10 +810,7 @@ fn a_sliding_tail_keeps_the_ids_of_messages_with_their_own_ids() {
     assert_eq!(item_root(&whole, &whole.items[1].id), "");
     assert_ne!(item_root(&whole, "codex-1"), "");
     let numbered = ordinal_chat(T0 - 600_000);
-    assert_eq!(
-        item_root(&numbered, "codex-1"),
-        lineage_root(&numbered)
-    );
+    assert_eq!(item_root(&numbered, "codex-1"), lineage_root(&numbered));
 }
 
 #[test]
@@ -863,7 +858,8 @@ fn quoted_names_phrases_and_caps_keys_are_masked() {
     }
     assert!(!looks_like_paste("No, USE THE FENCED BLOCKS FOR COMMANDS."));
     assert!(!looks_like_paste("No, the build is broken."));
-    let reply = "Set {\"password\": \"hunter2\"}, my token is abc123 and AKIAIOSFODNN7EXAMPLE works.";
+    let reply =
+        "Set {\"password\": \"hunter2\"}, my token is abc123 and AKIAIOSFODNN7EXAMPLE works.";
     let redacted = redact(reply);
     for gone in ["hunter2", "abc123", "AKIA"] {
         assert!(!redacted.contains(gone), "{redacted}");

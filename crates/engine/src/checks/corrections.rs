@@ -861,8 +861,7 @@ impl Scan<'_> {
                     s.attempts.remove(id);
                     s.seen.push(id.clone());
                 } else {
-                    s.attempts
-                        .insert(id.clone(), Attempt { tries, at_ms: now });
+                    s.attempts.insert(id.clone(), Attempt { tries, at_ms: now });
                 }
             }
             trim(s, &live);

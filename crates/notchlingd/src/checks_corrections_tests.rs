@@ -264,7 +264,9 @@ fn an_agent_lists_corrections_only_for_its_own_project() {
     assert_eq!(corrections.len(), 1);
     assert_eq!(corrections[0]["project"], json!(r.path()));
     assert_eq!(corrections[0]["label"], "Commands go in fenced code blocks");
-    assert!(rows.iter().any(|row| row["fingerprint"] == json!(review.key)));
+    assert!(rows
+        .iter()
+        .any(|row| row["fingerprint"] == json!(review.key)));
     let all = r
         .checks
         .call(&app_caller(), ops::CHECKS_MISTAKES_LIST, &json!({}))

@@ -241,7 +241,11 @@ impl ChecksOps {
         self.corrections_reader().as_ref().map(reader_key)
     }
 
-    pub(crate) fn mistakes_list_for(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+    pub(crate) fn mistakes_list_for(
+        &self,
+        caller: &Caller,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
         let mut out = self.mistakes_list(args)?;
         let own = match caller.tier {
             Tier::App => None,
