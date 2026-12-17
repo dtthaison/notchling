@@ -1,5 +1,5 @@
 use super::*;
-use notchling_engine::delivery::from_checks::{Place, Why};
+use notchling_engine::delivery::from_checks::Place;
 
 fn approval(project: &str, set: &str) -> Approval {
     Approval {
@@ -24,31 +24,47 @@ fn slugs(path: &Path) -> Option<String> {
 
 fn mains(path: &Path) -> Option<String> {
     let text = path.display().to_string();
+    let text = text.replace("/link/", "/work/");
     match text.split_once("/.claude/worktrees/") {
         Some((main, _)) => Some(main.to_string()),
         None => Some(text),
     }
 }
 
+fn reals(path: &Path) -> Option<String> {
+    Some(path.display().to_string().replace("/link/", "/work/"))
+}
+
+fn disk() -> Disk<'static> {
+    Disk {
+        slug_of: &slugs,
+        main_of: &mains,
+        real_of: &reals,
+    }
+}
+
 #[test]
-fn picks_the_main_checkout_of_the_repo() {
+fn only_the_main_checkout_counts() {
     let approvals = vec![
         approval("/work/app/.claude/worktrees/x", "fast"),
         approval("/work/app", "fast"),
         approval("/work/lib", "fast"),
     ];
-    let folder = folder_for(&approvals, "owner/app", &slugs, &mains);
-    assert_eq!(folder.as_deref(), Some("/work/app"));
-    let folder = folder_for(&approvals, "owner/lib", &slugs, &mains);
-    assert_eq!(folder.as_deref(), Some("/work/lib"));
-    assert_eq!(folder_for(&approvals, "owner/none", &slugs, &mains), None);
+    assert_eq!(folder_for(&approvals, "owner/app", &disk()).as_deref(), Ok("/work/app"));
+    assert_eq!(folder_for(&approvals, "OWNER/LIB", &disk()).as_deref(), Ok("/work/lib"));
+    assert_eq!(folder_for(&approvals, "owner/none", &disk()), Err(Why::NoFolder));
 }
 
 #[test]
-fn a_worktree_alone_still_counts() {
+fn a_worktree_alone_does_not_count() {
     let approvals = vec![approval("/work/app/.claude/worktrees/x", "fast")];
-    let folder = folder_for(&approvals, "owner/app", &slugs, &mains);
-    assert_eq!(folder.as_deref(), Some("/work/app/.claude/worktrees/x"));
+    assert_eq!(folder_for(&approvals, "owner/app", &disk()), Err(Why::NoMainCheckout));
+}
+
+#[test]
+fn a_symlinked_path_to_the_main_checkout_does_not_count() {
+    let approvals = vec![approval("/link/app", "fast")];
+    assert_eq!(folder_for(&approvals, "owner/app", &disk()), Err(Why::NoMainCheckout));
 }
 
 #[test]
@@ -58,7 +74,7 @@ fn relative_and_climbing_folders_are_skipped() {
         approval("/work/../app", "fast"),
         approval("owner/app", "fast"),
     ];
-    assert_eq!(folder_for(&approvals, "owner/app", &slugs, &mains), None);
+    assert_eq!(folder_for(&approvals, "owner/app", &disk()), Err(Why::NoFolder));
 }
 
 #[test]
@@ -73,18 +89,16 @@ fn windows_folders_count_as_absolute() {
 }
 
 #[test]
-fn an_empty_data_folder_falls_back_everywhere() {
+fn an_empty_data_folder_leaves_the_delivery_file() {
     let dir = std::env::temp_dir().join(format!("nl-delivery-checks-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let repo = Repo::parse("owner/app").unwrap();
-    let resolved = resolve(&dir, &repo);
-    assert_eq!(resolved.sources.checks_pr.from, Place::Delivery);
-    assert_eq!(resolved.sources.checks_pr.why, Some(Why::NoFolder));
-    assert_eq!(resolved.sources.flaky.why, Some(Why::NoFlaky));
     let mut config = Config::defaults();
     config.checks.pr = vec!["guard".to_string()];
-    let config = applied(&dir, &repo, config);
+    let (config, resolved) = applied(&dir, &repo, config);
     assert_eq!(config.checks.pr, vec!["guard"]);
+    assert_eq!(resolved.sources.checks_pr.from, Place::Delivery);
+    assert_eq!(resolved.sources.checks_pr.why, Some(Why::NoFolder));
     let _ = std::fs::remove_dir_all(&dir);
 }

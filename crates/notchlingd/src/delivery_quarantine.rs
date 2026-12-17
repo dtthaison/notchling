@@ -72,8 +72,6 @@ impl DeliveryQuarantine {
             "max": read.limits.max,
             "days": read.limits.days,
             "entries": rows,
-            "source": read.checks.sources.flaky,
-            "flaky": read.checks.flaky.unwrap_or_default(),
         }))
     }
 

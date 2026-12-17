@@ -1,71 +1,104 @@
 use notchling_engine::checks::approvals::{Approval, Approvals};
 use notchling_engine::checks::config as checks_config;
-use notchling_engine::checks::ledger::Ledger;
 use notchling_engine::checks::repo::{main_root, repo_of};
 use notchling_engine::delivery::config::Config;
-use notchling_engine::delivery::from_checks::{self, folder_key, Inputs, Resolved};
+use notchling_engine::delivery::from_checks::{self, folder_key, Inputs, Resolved, Why};
 use notchling_engine::github::Repo;
 use std::path::Path;
 
 pub(crate) fn absolute(folder: &str) -> bool {
     let key = folder_key(folder);
     let bytes = key.as_bytes();
-    let drive =
-        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/';
+    let drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && bytes[2] == b'/';
     (key.starts_with('/') || drive) && !key.split('/').any(|part| part == "..")
+}
+
+pub(crate) struct Disk<'a> {
+    pub slug_of: &'a dyn Fn(&Path) -> Option<String>,
+    pub main_of: &'a dyn Fn(&Path) -> Option<String>,
+    pub real_of: &'a dyn Fn(&Path) -> Option<String>,
 }
 
 pub(crate) fn folder_for(
     approvals: &[Approval],
     repo: &str,
-    slug_of: &dyn Fn(&Path) -> Option<String>,
-    main_of: &dyn Fn(&Path) -> Option<String>,
-) -> Option<String> {
+    disk: &Disk<'_>,
+) -> Result<String, Why> {
     let mut folders: Vec<String> = approvals.iter().map(|a| a.project.clone()).collect();
     folders.sort();
     folders.dedup();
-    let mut found: Option<String> = None;
+    let mut seen = false;
     for folder in folders {
-        let path = Path::new(&folder);
         if !absolute(&folder) {
             continue;
         }
-        let Some(slug) = slug_of(path) else {
+        let path = Path::new(&folder);
+        let Some(slug) = (disk.slug_of)(path) else {
             continue;
         };
         if !slug.eq_ignore_ascii_case(repo) {
             continue;
         }
-        if main_of(path).is_some_and(|main| folder_key(&main) == folder_key(&folder)) {
-            return Some(folder);
+        seen = true;
+        let (Some(real), Some(main)) = ((disk.real_of)(path), (disk.main_of)(path)) else {
+            continue;
+        };
+        if folder_key(&real) == folder_key(&main) && folder_key(&real) == folder_key(&folder) {
+            return Ok(folder);
         }
-        found.get_or_insert(folder);
     }
-    found
+    Err(if seen { Why::NoMainCheckout } else { Why::NoFolder })
 }
 
 fn disk_main(path: &Path) -> Option<String> {
-    main_root(path).map(|p| p.display().to_string())
+    let main = main_root(path)?;
+    let main = std::fs::canonicalize(&main).unwrap_or(main);
+    Some(main.display().to_string())
+}
+
+fn disk_real(path: &Path) -> Option<String> {
+    std::fs::canonicalize(path)
+        .ok()
+        .map(|p| p.display().to_string())
 }
 
 pub(crate) fn resolve(data_dir: &Path, repo: &Repo) -> Resolved {
     let approvals = Approvals::new(data_dir).all();
-    let full = repo.full();
-    let folder = folder_for(&approvals, &full, &repo_of, &disk_main);
-    let rows = Ledger::new(data_dir).rows(None);
-    let loaded = folder.as_ref().map(|f| checks_config::load(Path::new(f)));
+    let disk = Disk {
+        slug_of: &repo_of,
+        main_of: &disk_main,
+        real_of: &disk_real,
+    };
+    let found = folder_for(&approvals, &repo.full(), &disk);
+    let loaded = found
+        .as_ref()
+        .ok()
+        .map(|f| checks_config::load(Path::new(f)));
     from_checks::resolve(&Inputs {
-        repo: &full,
-        folder: folder.as_deref(),
+        folder: found.as_deref().ok(),
+        missing: found.as_ref().err().copied(),
         checks: loaded.as_ref(),
         approvals: &approvals,
-        ledger: &rows,
     })
 }
 
-pub(crate) fn applied(data_dir: &Path, repo: &Repo, mut config: Config) -> Config {
-    from_checks::apply(&mut config, &resolve(data_dir, repo));
-    config
+pub(crate) fn status_value(resolved: &Resolved) -> serde_json::Value {
+    let mut value = serde_json::to_value(&resolved.sources).unwrap_or(serde_json::Value::Null);
+    for (key, names) in [("checksPr", &resolved.pr), ("checksTrain", &resolved.train)] {
+        if let (Some(names), Some(row)) = (names, value.get_mut(key)) {
+            row["names"] = serde_json::json!(names);
+        }
+    }
+    value
+}
+
+pub(crate) fn applied(data_dir: &Path, repo: &Repo, mut config: Config) -> (Config, Resolved) {
+    let mut resolved = resolve(data_dir, repo);
+    from_checks::apply(&mut config, &mut resolved);
+    (config, resolved)
 }
 
 #[cfg(test)]

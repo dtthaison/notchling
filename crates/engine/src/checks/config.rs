@@ -51,6 +51,7 @@ pub struct ChecksFile {
     pub writes: Vec<String>,
     pub unknown: Vec<String>,
     pub ci: super::ci::Ci,
+    pub ci_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -408,7 +409,10 @@ pub fn parse(text: &str) -> Result<ChecksFile, String> {
     }
     if let Some(ci) = map.get("ci") {
         let names: std::collections::BTreeSet<&str> = sets.keys().map(String::as_str).collect();
-        file.ci = super::ci::parse(ci, &names, &mut file.unknown)?;
+        match super::ci::parse(ci, &names, &mut file.unknown) {
+            Ok(parsed) => file.ci = parsed,
+            Err(problem) => file.ci_error = Some(problem),
+        }
     }
     for (name, def) in &file.sets {
         if let Some(parent) = &def.extends {

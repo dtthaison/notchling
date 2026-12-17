@@ -22,27 +22,22 @@ delivery-train-held-detail = { $reason }. It stays held until you resume it.
 # Label of the button on the held notice that lets the train go on.
 delivery-train-resume = Resume
 
-# Heading above the lines in notchling delivery status that say where each value Delivery uses came from, like "  Train checks: Checks, set full".
+# Heading above the lines in notchling delivery status that say where the required checks come from, like "  Train checks: .notchling/delivery.json".
 delivery-sources-heading = Where its checks come from:
 # The required checks on a pull request before it can land.
 delivery-sources-pr = Pull request checks
 # The required checks on a train batch.
 delivery-sources-train = Train checks
-# The check that proves a bug fix starts with a failing test.
-delivery-sources-repro = Bug repro check
-# Tests known to fail now and then.
-delivery-sources-flaky = Flaky tests
-# The value came from approved Checks sets. $sets is their names, like "fast, full".
-delivery-sources-from-checks = Checks, set { $sets }
-# The flaky tests came from the Checks mistake log. $count is how many tests.
-delivery-sources-from-ledger = { $count ->
-    [one] Checks mistake log, 1 test
-   *[other] Checks mistake log, { $count } tests
-}
-# The value came from the project's own delivery file.
+# The delivery file's checks plus those of approved Checks sets. $sets is the set names, like "fast, full"; $names is the CI checks the sets add, like "guard, rust-test".
+delivery-sources-from-checks = .notchling/delivery.json and Checks set { $sets } (adds { $names })
+# Only the project's own delivery file.
 delivery-sources-from-delivery = .notchling/delivery.json
-# Why the delivery file is used: Notchling knows no folder on this Mac for the repository with an approved Checks set.
+# Why Checks adds nothing: Notchling knows no folder on this Mac for the repository with an approved Checks set.
 delivery-sources-why-no-folder = no folder here with an approved Checks set
+# Why Checks adds nothing: approved sets exist only in other copies of the repository, like a worktree, not its main checkout.
+delivery-sources-why-no-main-checkout = no approved Checks set in the repository's main checkout
+# Why Checks adds nothing: the ci part of the Checks file has a mistake; the rest of the file still works.
+delivery-sources-why-ci-broken = the ci part of .notchling/checks.json is broken
 # Why the delivery file is used: the folder has no Checks file.
 delivery-sources-why-no-checks-file = no .notchling/checks.json
 # Why the delivery file is used: the Checks file can't be read.
@@ -55,5 +50,3 @@ delivery-sources-why-not-approved = set { $set } is not approved
 delivery-sources-why-changed = set { $set } changed since it was approved
 # Why the delivery file is used. $set is a Checks set name.
 delivery-sources-why-set-broken = set { $set } can't be read
-# Why the quarantine file is used: the mistake log has no accepted flaky tests.
-delivery-sources-why-no-flaky = no accepted flaky tests in the mistake log

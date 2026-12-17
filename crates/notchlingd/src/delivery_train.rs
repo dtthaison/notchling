@@ -171,7 +171,7 @@ impl Train {
 
     pub fn config(&self, repo: &Repo) -> Result<Config, String> {
         self.config_text(repo)
-            .map(|(config, _)| crate::delivery_checks::applied(&self.data_dir, repo, config))
+            .map(|(config, _)| crate::delivery_checks::applied(&self.data_dir, repo, config).0)
     }
 
     pub fn config_text(&self, repo: &Repo) -> Result<(Config, Option<String>), String> {
