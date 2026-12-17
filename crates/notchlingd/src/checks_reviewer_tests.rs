@@ -363,7 +363,11 @@ fn a_folder_reached_through_a_link_is_resolved_before_its_repository_is_found() 
     std::fs::create_dir_all(main.join("pkg")).unwrap();
     let alias = tmp.path("alias");
     std::os::unix::fs::symlink(main.join("pkg"), &alias).unwrap();
-    let store = store_with(&[instance(BOT, &text(&main.canonicalize().unwrap()), Level::Active)]);
+    let store = store_with(&[instance(
+        BOT,
+        &text(&main.canonicalize().unwrap()),
+        Level::Active,
+    )]);
     assert_eq!(on(&store, &alias), Reviewer::On(Level::Active));
     let slug_only = store_with(&[instance(BOT, "owner/demo", Level::ReviewOnly)]);
     assert_eq!(on(&slug_only, &alias), Reviewer::On(Level::ReviewOnly));
