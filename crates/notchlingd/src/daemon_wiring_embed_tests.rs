@@ -1,5 +1,5 @@
 use crate::acting_ops::Room;
-use crate::daemon_wiring_embed::{read, statics};
+use crate::daemon_wiring_embed::{read, semantic, statics};
 use crate::embed_ops::{EmbedOps, EmbedParts, PluggedIn};
 use crate::embed_paths;
 use crate::limits_ops_tests::TempDir;
@@ -53,6 +53,18 @@ fn read_maps_the_semantic_keys() {
     assert_eq!(got.models, vec!["granite@1", "static@1"]);
     assert_eq!(got.range, IndexRange::Days30);
     assert_eq!(got.categories, search.on.to_vec());
+}
+
+#[test]
+fn semantic_refuses_settings_it_cannot_read() {
+    let dir = TempDir::new("wiring-embed-semantic");
+    let file = dir.root().join("settings.json");
+    let fresh = semantic(&file).expect("a fresh folder reads as the defaults");
+    assert!(!fresh.paused);
+    let broken = TempDir::new("wiring-embed-broken");
+    let bad = broken.root().join("settings.json");
+    std::fs::write(&bad, b"not json").unwrap();
+    assert!(semantic(&bad).is_err());
 }
 
 #[test]

@@ -1,13 +1,17 @@
 use crate::daemon_wiring::{Ops, Wired};
+use crate::embed_asks::{Controls, Semantic, ON_KEY, PAUSED_KEY, RANGE_KEY};
 use crate::embed_fetch::ModelNet;
 use crate::embed_ops::{EmbedOps, EmbedParts, EmbedSettings, PluggedIn, PowerSource, SystemPower};
 use crate::embed_paths;
 use crate::layout::Layout;
 use crate::pages_ops::{PagesOps, SearchSettings};
+use crate::settings_ops::{Said, Writer};
 use notchling_engine::search::embed::helper::ProcessSpawn;
 use notchling_engine::search::embed::{Embedder, ModelId, StaticEmbedder};
-use notchling_engine::settings::Settings;
-use std::path::PathBuf;
+use notchling_engine::settings::{spec, Settings};
+use notchling_events::kinds::settings::{AgentSetResult, SettingClass};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 pub fn read(file: &std::path::Path, search: &SearchSettings) -> EmbedSettings {
@@ -93,13 +97,72 @@ pub fn build(wired: &Wired, layout: &Layout, pages: &Arc<PagesOps>) -> Arc<Embed
     embed
 }
 
-pub fn wire(ops: Ops, wired: &Wired, _layout: &Layout) -> Ops {
+pub fn semantic(file: &Path) -> Result<Semantic, String> {
+    let store = Settings::open(file)
+        .map_err(|e| format!("Semantic Search's settings can't be read ({e})."))?;
+    let value = |key: &str| {
+        store
+            .get(key)
+            .or_else(|| spec(key).and_then(|s| s.default_value()))
+    };
+    Ok(Semantic {
+        on: value(ON_KEY).and_then(|v| v.as_bool()).unwrap_or(false),
+        paused: value(PAUSED_KEY).and_then(|v| v.as_bool()).unwrap_or(false),
+        range: value(RANGE_KEY)
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_else(|| "all".to_string()),
+    })
+}
+
+pub fn write_setting(
+    writer: &Writer,
+    key: &str,
+    value: &Value,
+    ask: Option<&str>,
+) -> Result<(), String> {
+    let spec = spec(key).ok_or_else(|| format!("{key} is not a setting"))?;
+    let said = Said {
+        key: spec.name,
+        class: Some(SettingClass::Ask),
+        value,
+        result: if ask.is_some() {
+            AgentSetResult::Allowed
+        } else {
+            AgentSetResult::Set
+        },
+        by: None,
+        device: None,
+    };
+    if !writer.record(&said, ask.is_some()) {
+        return Err("the audit log can't be written".to_string());
+    }
+    writer.write(spec, value, "agent", ask).map(|_| ())
+}
+
+fn controls(wired: &Wired, layout: &Layout, embed: &Arc<EmbedOps>) -> Controls {
+    let file = layout.data_dir.join("settings.json");
+    let writer = wired.settings.writer();
+    let poker = wired.settings.writer();
+    let cancels = embed.clone();
+    Controls {
+        read: Arc::new(move || semantic(&file)),
+        now: Arc::new(crate::acting_ops::now_ms),
+        write: Arc::new(move |key: &str, value: &Value, ask: Option<&str>| {
+            write_setting(&writer, key, value, ask)
+        }),
+        refresh: Arc::new(move || poker.poke_search()),
+        cancel: Arc::new(move |id: &str| cancels.fetcher.cancel(id)),
+    }
+}
+
+pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     match wired.embed.get() {
         Some(embed) => {
             let read = embed.clone();
-            let asks = crate::model_asks::ModelAsks::new(
+            let asks = crate::model_asks::ModelAsks::with_controls(
                 wired.consent.clone(),
                 Arc::new(move || read.status()),
+                controls(wired, layout, embed),
             );
             ops.with_group(embed.clone())
                 .with_group(asks.clone())

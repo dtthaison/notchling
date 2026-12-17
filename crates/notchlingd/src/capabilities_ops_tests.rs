@@ -188,6 +188,10 @@ fn an_app_op_with_an_agent_path_names_it_and_one_without_stays_app_only() {
         ("settings.set_switch", "switch.request"),
         ("cost.setup.apply", "cost.request"),
         ("delivery.train.resume", "delivery.train.ask"),
+        ("embed.refresh", "embed.request_refresh"),
+        ("embed.settings", "embed.request_settings"),
+        ("embed.remove", "embed.request_remove"),
+        ("embed.fetch.cancel", "embed.request_cancel"),
         ("checks.gate.set", "checks.gate.request_set"),
         ("checks.gate.pause", "checks.gate.request_pause"),
         ("agy.sidecar.setup", "install.request"),
@@ -197,16 +201,16 @@ fn an_app_op_with_an_agent_path_names_it_and_one_without_stays_app_only() {
         assert_eq!(now["via"], via, "{op}");
         assert_eq!(now.as_object().unwrap().len(), 3, "{op}");
     }
+    for op in ["embed.request_settings", "embed.request_remove"] {
+        assert_eq!(now_of(&a, op)["now"], "needs_consent", "{op}");
+    }
+    for op in ["embed.request_refresh", "embed.request_cancel"] {
+        assert_eq!(now_of(&a, op)["now"], "open", "{op}");
+    }
     for op in ["checks.gate.request_set", "checks.gate.request_pause"] {
         assert_eq!(now_of(&a, op)["now"], "needs_consent", "{op}");
     }
-    for op in [
-        "embed.settings",
-        "bots.media.put",
-        "inbox.seen",
-        "embed.fetch.cancel",
-        "git.status",
-    ] {
+    for op in ["bots.media.put", "inbox.seen", "git.status"] {
         let now = now_of(&a, op);
         assert_eq!(now["now"], "app_only", "{op}");
         assert!(now.get("via").is_none(), "{op}");

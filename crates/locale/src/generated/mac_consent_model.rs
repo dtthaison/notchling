@@ -8,6 +8,64 @@ pub mod words {
         pub fn model_download(model: &str, download: &str, kept: &str) -> String {
             crate::format(Text(43802, 0), &[Arg::Str(model), Arg::Str(download), Arg::Str(kept)])
         }
+
+        pub fn model_indexing(from: &str, to: &str) -> String {
+            crate::format(Text(43802, 1), &[Arg::Str(from), Arg::Str(to)])
+        }
+
+        pub const MODEL_OFF: Text = Text(43802, 2);
+
+        pub fn model_off() -> &'static str {
+            MODEL_OFF.get()
+        }
+
+        pub const MODEL_ON: Text = Text(43802, 3);
+
+        pub fn model_on() -> &'static str {
+            MODEL_ON.get()
+        }
+
+        pub const MODEL_PAUSED: Text = Text(43802, 4);
+
+        pub fn model_paused() -> &'static str {
+            MODEL_PAUSED.get()
+        }
+
+        pub fn model_range(from: &str, to: &str) -> String {
+            crate::format(Text(43802, 5), &[Arg::Str(from), Arg::Str(to)])
+        }
+
+        pub const MODEL_RANGE_ALL: Text = Text(43802, 6);
+
+        pub fn model_range_all() -> &'static str {
+            MODEL_RANGE_ALL.get()
+        }
+
+        pub const MODEL_RANGE_MONTH: Text = Text(43802, 7);
+
+        pub fn model_range_month() -> &'static str {
+            MODEL_RANGE_MONTH.get()
+        }
+
+        pub const MODEL_RANGE_TWO_WEEKS: Text = Text(43802, 8);
+
+        pub fn model_range_two_weeks() -> &'static str {
+            MODEL_RANGE_TWO_WEEKS.get()
+        }
+
+        pub fn model_remove(model: &str, size: &str) -> String {
+            crate::format(Text(43802, 9), &[Arg::Str(model), Arg::Str(size)])
+        }
+
+        pub const MODEL_RUNNING: Text = Text(43802, 10);
+
+        pub fn model_running() -> &'static str {
+            MODEL_RUNNING.get()
+        }
+
+        pub fn model_search(from: &str, to: &str) -> String {
+            crate::format(Text(43802, 11), &[Arg::Str(from), Arg::Str(to)])
+        }
     }
 }
 
@@ -15,10 +73,32 @@ pub(super) const MODULE: Module = Module {
     id: 43802,
     keys: &[
         "consent-model-download",
+        "consent-model-indexing",
+        "consent-model-off",
+        "consent-model-on",
+        "consent-model-paused",
+        "consent-model-range",
+        "consent-model-range-all",
+        "consent-model-range-month",
+        "consent-model-range-two-weeks",
+        "consent-model-remove",
+        "consent-model-running",
+        "consent-model-search",
     ],
     tables: &[
         Table::Full(&[
             Body::Parts(&[Part::Lit("Download "), Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(" MB to fetch, "), Part::Str(2), Part::Lit(" MB kept on this Mac")]),
+            Body::Parts(&[Part::Lit("Indexing by meaning: "), Part::Str(0), Part::Lit(" → "), Part::Str(1)]),
+            Body::Plain("off"),
+            Body::Plain("on"),
+            Body::Plain("paused"),
+            Body::Parts(&[Part::Lit("Sessions indexed: "), Part::Str(0), Part::Lit(" → "), Part::Str(1)]),
+            Body::Plain("everything"),
+            Body::Plain("the last 30 days"),
+            Body::Plain("the last 14 days"),
+            Body::Parts(&[Part::Lit("Remove "), Part::Str(0), Part::Lit(" from this Mac: "), Part::Str(1), Part::Lit(" MB of files and its search data")]),
+            Body::Plain("running"),
+            Body::Parts(&[Part::Lit("Semantic Search: "), Part::Str(0), Part::Lit(" → "), Part::Str(1)]),
         ]),
     ],
 };

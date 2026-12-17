@@ -310,6 +310,7 @@ pub mod delivery_ops;
 pub mod delivery_propose;
 pub mod delivery_quarantine;
 pub mod delivery_train;
+pub mod embed_asks;
 pub mod embed_fetch;
 mod embed_jobs;
 pub mod embed_ops;
@@ -912,9 +913,9 @@ pub fn run(command: Command) -> i32 {
             versions_cli::update(&args[1..])
         }
         Command::Read { name, args }
-            if name == "semantic" && args.first().map(String::as_str) == Some("download") =>
+            if name == "semantic" && args.first().is_some_and(|w| semantic_cli::handles(w)) =>
         {
-            semantic_cli::download(&args[1..])
+            semantic_cli::dispatch(&args)
         }
         Command::Read { name, args } => reads_cli::run(&name, &args),
         Command::Machines { args } => machines_cli::run(&args),
