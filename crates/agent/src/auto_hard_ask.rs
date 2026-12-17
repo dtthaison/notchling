@@ -169,9 +169,9 @@ const READ_VERBS: &[&str] = &[
 const WRITE_VERBS: &[&str] = &[
     "create", "update", "delete", "remove", "replace", "set", "write", "send", "post", "put",
     "patch", "add", "move", "rename", "upload", "run", "exec", "insert", "drop", "merge", "push",
-    "publish", "apply", "execute", "save", "submit", "approve", "commit", "edit", "modify", "reply",
-    "comment", "assign", "deploy", "trigger", "start", "stop", "cancel", "close", "import", "sync",
-    "copy", "clear", "reset", "invoke", "restart", "grant", "revoke", "invite",
+    "publish", "apply", "execute", "save", "submit", "approve", "commit", "edit", "modify",
+    "reply", "comment", "assign", "deploy", "trigger", "start", "stop", "cancel", "close",
+    "import", "sync", "copy", "clear", "reset", "invoke", "restart", "grant", "revoke", "invite",
 ];
 
 const SECRET_BARE: &[&str] = &[

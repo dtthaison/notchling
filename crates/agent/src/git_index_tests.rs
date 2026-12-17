@@ -40,7 +40,10 @@ impl Tracked for Fake {
     }
 
     fn exists(&self, file: &Path) -> bool {
-        self.clean.iter().chain(&self.present).any(|c| Path::new(c) == file)
+        self.clean
+            .iter()
+            .chain(&self.present)
+            .any(|c| Path::new(c) == file)
     }
 }
 
@@ -92,14 +95,20 @@ fn running_a_file_needs_it_committed_and_unchanged() {
 #[test]
 fn hashes_match_git() {
     assert_eq!(hex(&sha1(b"")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
-    assert_eq!(hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    assert_eq!(
+        hex(&sha1(b"abc")),
+        "a9993e364706816aba3e25717850c26c9cd0d89d"
+    );
     assert_eq!(
         hex(&sha1(
             b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
         )),
         "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
     );
-    assert_eq!(hex(&blob_id(b"")), "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
+    assert_eq!(
+        hex(&blob_id(b"")),
+        "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    );
     assert_eq!(
         hex(&blob_id(b"hello\n")),
         "ce013625030ba8dba906f756967f9e9ca394464a"
@@ -148,11 +157,7 @@ fn a_worktree_index_is_found_through_the_git_file() {
     fs::create_dir_all(&common).unwrap();
     let root = dir.path().join("w");
     fs::create_dir_all(&root).unwrap();
-    fs::write(
-        root.join(".git"),
-        format!("gitdir: {}\n", common.display()),
-    )
-    .unwrap();
+    fs::write(root.join(".git"), format!("gitdir: {}\n", common.display())).unwrap();
     fs::write(root.join("x.py"), b"print(1)\n").unwrap();
     fs::write(
         common.join("index"),
@@ -169,8 +174,14 @@ fn an_unreadable_index_is_not_clean() {
         entry_of(&index(&[("a", 0o100644, id, 0)], None), b"a"),
         Some(Some((0o100644, id)))
     );
-    assert_eq!(entry_of(&index(&[("a", 0o100644, id, 0)], None), b"b"), Some(None));
-    assert_eq!(entry_of(&index(&[("a", 0o100644, id, 0)], Some(b"link")), b"a"), None);
+    assert_eq!(
+        entry_of(&index(&[("a", 0o100644, id, 0)], None), b"b"),
+        Some(None)
+    );
+    assert_eq!(
+        entry_of(&index(&[("a", 0o100644, id, 0)], Some(b"link")), b"a"),
+        None
+    );
     assert_eq!(
         entry_of(&index(&[("a", 0o100644, id, 0)], Some(b"TREE")), b"a"),
         Some(Some((0o100644, id)))

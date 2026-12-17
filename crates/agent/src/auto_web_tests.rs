@@ -150,8 +150,14 @@ fn a_read_tool_given_a_secret_path_asks() {
             "mcp__fs__read_text",
             json!({"opts": {"path": "/w/p/certs/server.pem"}}),
         ),
-        ("mcp__fs__read_resource", json!({"uri": "file:///Users/me/.ssh/id_rsa"})),
-        ("mcp__fs__read_resource", json!({"uri": "FILE:///home/me/.aws/credentials"})),
+        (
+            "mcp__fs__read_resource",
+            json!({"uri": "file:///Users/me/.ssh/id_rsa"}),
+        ),
+        (
+            "mcp__fs__read_resource",
+            json!({"uri": "FILE:///home/me/.aws/credentials"}),
+        ),
         ("mcp__fs__read_file", json!({"name": "id_ed25519"})),
         ("mcp__fs__read_file", json!({"name": "credentials"})),
         ("mcp__fs__read_file", json!({"name": ".netrc"})),
@@ -166,8 +172,14 @@ fn a_read_tool_given_a_secret_path_asks() {
     for (tool, input) in [
         ("mcp__fs__read_file", json!({"path": "src/main.rs"})),
         ("mcp__db__get_row", json!({"id": "id_42"})),
-        ("mcp__fs__read_resource", json!({"uri": "file:///w/p/src/main.rs"})),
-        ("mcp__web__fetch", json!({"url": "https://x.example/docs/credentials-guide"})),
+        (
+            "mcp__fs__read_resource",
+            json!({"uri": "file:///w/p/src/main.rs"}),
+        ),
+        (
+            "mcp__web__fetch",
+            json!({"url": "https://x.example/docs/credentials-guide"}),
+        ),
         ("mcp__docs__search", json!({"query": "rotate a token"})),
     ] {
         assert_eq!(read(tool, input.clone()), None, "{tool} {input}");

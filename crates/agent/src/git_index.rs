@@ -173,7 +173,9 @@ pub(crate) fn entry_of(index: &[u8], want: &[u8]) -> Option<Option<(u32, [u8; 20
         if name == b"link" {
             return None;
         }
-        at = at.checked_add(8)?.checked_add(be32(index, at + 4)? as usize)?;
+        at = at
+            .checked_add(8)?
+            .checked_add(be32(index, at + 4)? as usize)?;
     }
     Some(found)
 }
@@ -211,12 +213,9 @@ pub(crate) fn runs_unclean(command: &str, folder: Option<&Path>, tracked: &dyn T
     if found.is_empty() {
         return false;
     }
-    if folder.is_none() {
-        return true;
-    }
-    found
-        .iter()
-        .any(|(path, sure)| (*sure || tracked.exists(path)) && !tracked.clean(path))
+    found.iter().any(|(path, sure)| {
+        (*sure || tracked.exists(path)) && (folder.is_none() || !tracked.clean(path))
+    })
 }
 
 #[cfg(test)]
