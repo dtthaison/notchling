@@ -40,101 +40,9 @@ pub fn code_of(error: &str) -> String {
     }
 }
 
-const SECRET_STARTS: &[&str] = &[
-    "sk-",
-    "ghp_",
-    "gho_",
-    "ghs_",
-    "github_pat_",
-    "xoxb-",
-    "xoxp-",
-];
-
-const SECRET_MARKS: &[&str] = &["bearer", "-----begin"];
-
-const SECRET_NAMES: &[&str] = &["key", "token", "secret", "password", "passwd", "pwd"];
-
-pub const MIN_MIXED: usize = 20;
-pub const MIN_JWT_PART: usize = 10;
-
-fn bare(word: &str) -> &str {
-    word.trim_matches(|c: char| !c.is_alphanumeric())
-}
-
-const SECRET_VERBS: &[&str] = &["is", "was", "are", "were"];
-
-fn names_secret(name: &str) -> bool {
-    let name = bare(name).to_lowercase();
-    SECRET_NAMES.iter().any(|n| name.ends_with(n))
-}
-
-fn caps_key(word: &str) -> bool {
-    let word = bare(word);
-    word.chars().count() >= MIN_MIXED
-        && word
-            .chars()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
-        && word.chars().any(|c| c.is_ascii_uppercase())
-}
-
-fn named_value(word: &str) -> bool {
-    word.char_indices()
-        .filter(|&(_, c)| matches!(c, '=' | ':'))
-        .any(|(at, _)| names_secret(&word[..at]) && !bare(&word[at + 1..]).is_empty())
-}
-
-fn jwt_like(word: &str) -> bool {
-    let parts: Vec<&str> = bare(word).split('.').collect();
-    parts.len() == 3
-        && parts.iter().all(|p| {
-            !p.is_empty()
-                && p.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-        })
-        && parts[0].len() >= MIN_JWT_PART
-        && parts[1].len() >= MIN_JWT_PART
-}
-
-fn mixed_like(word: &str) -> bool {
-    let word = bare(word);
-    word.chars().count() >= MIN_MIXED
-        && word.contains([':', '.'])
-        && word.chars().any(|c| c.is_ascii_alphabetic())
-        && word.chars().any(|c| c.is_ascii_digit())
-}
-
-fn secret_word(word: &str) -> bool {
-    let lower = word
-        .trim_start_matches(|c: char| !c.is_alphanumeric())
-        .to_lowercase();
-    SECRET_STARTS.iter().any(|m| lower.starts_with(m))
-        || SECRET_MARKS.iter().any(|m| lower.contains(m))
-        || named_value(word)
-        || token_like(word)
-        || jwt_like(word)
-        || mixed_like(word)
-        || caps_key(word)
-}
-
-fn ends_a_name(word: &str) -> bool {
-    word.len() > 1 && word.ends_with([':', '=']) && names_secret(&word[..word.len() - 1])
-}
-
-fn secret_at(words: &[&str], i: usize) -> bool {
-    let after_name = i >= 1 && ends_a_name(words[i - 1]);
-    let after_sign =
-        i >= 2 && matches!(words[i - 1], ":" | "=") && names_secret(bare(words[i - 2]));
-    let after_verb = i >= 2
-        && SECRET_VERBS.contains(&bare(words[i - 1]).to_lowercase().as_str())
-        && names_secret(words[i - 2]);
-    secret_word(words[i])
-        || ((after_name || after_sign || after_verb) && !bare(words[i]).is_empty())
-}
-
-fn secret_words(text: &str) -> Vec<bool> {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    (0..words.len()).map(|i| secret_at(&words, i)).collect()
-}
+#[path = "corrections_secrets.rs"]
+mod secrets;
+pub use secrets::{looks_like_paste, masked_url, redact, MIN_JWT_PART, MIN_MIXED, NAME_REACH};
 
 const OPENERS: &[&str] = &[
     "no",
@@ -233,33 +141,6 @@ pub trait Chats {
     fn sessions(&self, project: &str) -> Vec<(String, Conversation)>;
 }
 
-fn token_like(word: &str) -> bool {
-    let word = word.trim_matches(|c: char| !c.is_alphanumeric());
-    word.chars().count() >= MAX_TOKEN
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | '_' | '-'))
-}
-
-pub fn looks_like_paste(text: &str) -> bool {
-    text.contains("```")
-        || text.lines().any(|l| l.chars().count() > MAX_LINE)
-        || secret_words(text).contains(&true)
-}
-
-pub fn redact(text: &str) -> String {
-    if !looks_like_paste(text) {
-        return text.to_string();
-    }
-    let secret = secret_words(text);
-    text.split_whitespace()
-        .zip(secret)
-        .map(|(w, s)| if s { "…" } else { w })
-        .collect::<Vec<_>>()
-        .join(" ")
-        .replace("```", "")
-}
-
 pub fn looks_like_correction(text: &str) -> bool {
     let lower = text.trim().replace('\u{2019}', "'").to_lowercase();
     if lower.is_empty()
@@ -298,26 +179,8 @@ fn tail(text: &str, max: usize) -> String {
     format!("…{kept}")
 }
 
-pub fn candidate_id(root: &str, item: &str, text: &str) -> String {
-    sha256_hex(format!("{root}\u{1f}{item}\u{1f}{text}").as_bytes())[..16].to_string()
-}
-
-pub fn lineage_root(conversation: &Conversation) -> String {
-    conversation
-        .items
-        .iter()
-        .find(|i| i.date.is_some())
-        .or_else(|| conversation.items.first())
-        .map(|i| format!("{}@{}", i.id, i.date.map(|d| d.to_bits()).unwrap_or(0)))
-        .unwrap_or_default()
-}
-
-pub fn item_root(conversation: &Conversation, item: &str) -> String {
-    if crate::contract::transcripts::numbered_item(item) {
-        lineage_root(conversation)
-    } else {
-        String::new()
-    }
+pub fn candidate_id(source: &str, text: &str) -> String {
+    sha256_hex(format!("{source}\u{1f}{text}").as_bytes())[..16].to_string()
 }
 
 pub fn candidates(session: &str, conversation: &Conversation) -> Vec<Candidate> {
@@ -333,11 +196,11 @@ pub fn candidates(session: &str, conversation: &Conversation) -> Vec<Candidate> 
                 let Some(reply) = after.take() else {
                     continue;
                 };
-                if !looks_like_correction(text) {
+                if item.id.is_empty() || !looks_like_correction(text) {
                     continue;
                 }
                 out.push(Candidate {
-                    id: candidate_id(&item_root(conversation, &item.id), &item.id, text),
+                    id: candidate_id(&item.id, text),
                     session: session.to_string(),
                     at_ms: item.date.map(|d| (d * 1000.0) as i64).unwrap_or(0),
                     said: cut(text, MAX_SAID),
@@ -453,7 +316,12 @@ const ENDINGS: &[(&str, &str, usize)] = &[
     ("tted", "t", 2),
     ("gged", "g", 2),
     ("mmed", "m", 2),
-    ("iting", "ite", 2),
+    ("riting", "rite", 1),
+    ("iting", "it", 2),
+    ("eeding", "eed", 1),
+    ("eeds", "eed", 1),
+    ("eed", "eed", 1),
+    ("eeting", "eet", 1),
     ("ated", "ate", 2),
     ("ating", "ate", 2),
     ("eted", "ete", 2),
@@ -462,6 +330,8 @@ const ENDINGS: &[(&str, &str, usize)] = &[
     ("uting", "ute", 2),
     ("ized", "ize", 1),
     ("izing", "ize", 1),
+    ("eaking", "eak", 1),
+    ("eaked", "eak", 1),
     ("aking", "ake", 1),
     ("aked", "ake", 1),
     ("nged", "nge", 1),
@@ -785,6 +655,10 @@ impl Scan<'_> {
                 break;
             }
             let answer = self.classifier.classify(project, &reader, batch, &known);
+            if answer.as_ref().err().map(String::as_str) == Some(READER_CHANGED) {
+                out.error = Some(READER_CHANGED.to_string());
+                break;
+            }
             out.read += batch.len();
             if !self.store.get(project).on {
                 break;

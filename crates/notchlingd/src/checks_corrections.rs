@@ -1,4 +1,5 @@
-use crate::checks_mistakes::ledger_key;
+use crate::checks_mistakes::{ledger_key, print_of};
+use crate::setup_cards::forbidden;
 use crate::checks_mistakes_build::{Pick, Picker, TOOLS};
 use crate::checks_ops::{project_path, ChecksOps};
 use crate::cluster_dispatch_delegate::DelegateRunner;
@@ -29,6 +30,8 @@ pub const NO_READER: &str =
     "No tool is set for the read role, so nothing can read chat corrections yet.";
 pub const OTHER_READER: &str =
     "The tool for the read role changed since this was asked, so ask again to name the new one.";
+const NOT_OWN_MISTAKE: &str =
+    "An agent may propose or record chat corrections only for the project it runs in.";
 
 pub type AgentsNow = Arc<dyn Fn() -> Vec<Agent> + Send + Sync>;
 pub type Enabled = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -188,7 +191,7 @@ pub struct LiveChats<'a> {
 
 fn conversation_of(agent: &Agent) -> Option<Conversation> {
     let path = agent.transcript_path.as_deref()?;
-    notchling_engine::contract::transcripts::conversation(&agent.id, path)
+    notchling_engine::contract::transcripts::sourced(&agent.id, path)
 }
 
 impl Chats for LiveChats<'_> {
@@ -241,13 +244,8 @@ impl ChecksOps {
         self.corrections_reader().as_ref().map(reader_key)
     }
 
-    pub(crate) fn mistakes_list_for(
-        &self,
-        caller: &Caller,
-        args: &Value,
-    ) -> Result<Value, ApiError> {
-        let mut out = self.mistakes_list(args)?;
-        let own = match caller.tier {
+    fn own_scope(&self, caller: &Caller) -> Option<Option<String>> {
+        match caller.tier {
             Tier::App => None,
             _ => Some(
                 self.upgrades
@@ -256,7 +254,40 @@ impl ChecksOps {
                     .and_then(Weak::upgrade)
                     .and_then(|asks| asks.own_project(caller)),
             ),
-        };
+        }
+    }
+
+    pub(crate) fn mistake_for(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        record: bool,
+    ) -> Result<Value, ApiError> {
+        if let Some(own) = self.own_scope(caller) {
+            let key = if record {
+                print_of(args)?.0.key
+            } else {
+                args["fingerprint"].as_str().unwrap_or_default().to_string()
+            };
+            let project = project_path(args)?.map(|p| ledger_key(&p.display().to_string()));
+            if key.starts_with(PREFIX) && (own.is_none() || own != project) {
+                return Err(forbidden(NOT_OWN_MISTAKE, "not_own_project"));
+            }
+        }
+        if record {
+            self.mistakes_record(args)
+        } else {
+            self.mistakes_propose(args)
+        }
+    }
+
+    pub(crate) fn mistakes_list_for(
+        &self,
+        caller: &Caller,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
+        let mut out = self.mistakes_list(args)?;
+        let own = self.own_scope(caller);
         let names = self.correction_names();
         if let Some(rows) = out["mistakes"].as_array_mut() {
             rows.retain(|row| match &own {

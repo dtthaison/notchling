@@ -5,6 +5,7 @@ mod queue;
 #[cfg(test)]
 mod queue_invisible_tests;
 mod repl;
+mod sources;
 #[cfg(test)]
 mod stopped_tests;
 mod tools;
@@ -15,6 +16,7 @@ pub use glance::{
 };
 pub(crate) use join::earlier_message_paths;
 pub use parser::Parser;
+pub use sources::stable_user_ids;
 pub(crate) use parser::MAX_LINE;
 pub(crate) use tools::{clip, written_lines};
 pub use tools::{diff_lines, make_call, pretty, result_text};

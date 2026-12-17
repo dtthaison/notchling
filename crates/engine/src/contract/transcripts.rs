@@ -1,5 +1,5 @@
 use super::Tool;
-use crate::transcript::model::Conversation;
+use crate::transcript::model::{Conversation, ItemKind};
 
 pub fn readable(tool: Tool) -> bool {
     match tool {
@@ -16,10 +16,27 @@ pub fn unread() -> Vec<&'static str> {
         .collect()
 }
 
-pub fn numbered_item(item_id: &str) -> bool {
-    item_id
-        .strip_prefix("codex-")
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+fn rollout_ids(path: &str, conversation: &mut Conversation) {
+    let session = std::path::Path::new(path)
+        .file_stem()
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    for item in &mut conversation.items {
+        if matches!(item.kind, ItemKind::User { .. }) {
+            item.id = format!("{session}/{}", item.id);
+        }
+    }
+}
+
+pub fn sourced(row_id: &str, path: &str) -> Option<Conversation> {
+    let mut conversation = conversation(row_id, path)?;
+    match Tool::of_row(row_id) {
+        Some(Tool::Codex) => rollout_ids(path, &mut conversation),
+        Some(Tool::Antigravity) | Some(Tool::Notchling) => return None,
+        Some(Tool::Claude) | None => {
+            crate::transcript::conversation::stable_user_ids(path, &mut conversation)
+        }
+    }
+    Some(conversation)
 }
 
 pub fn conversation(row_id: &str, path: &str) -> Option<Conversation> {

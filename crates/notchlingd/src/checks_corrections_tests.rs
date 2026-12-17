@@ -284,6 +284,54 @@ fn an_agent_lists_corrections_only_for_its_own_project() {
 }
 
 #[test]
+fn an_agent_proposes_and_records_corrections_only_for_its_own_project() {
+    let r = rig("act-scope");
+    let elsewhere = r.data.display().to_string();
+    let print = print_of("commands go in fenced code blocks").unwrap();
+    Ledger::new(&r.data)
+        .record_quiet(
+            &elsewhere,
+            &print,
+            Hit {
+                at_ms: 1_800_000_000_000,
+                session: "s1".to_string(),
+                source: Source::Correction,
+                example: Example::default(),
+            },
+        )
+        .unwrap();
+    let propose = json!({"path": elsewhere, "fingerprint": print.key});
+    let err = r
+        .checks
+        .call(&agent_caller(), ops::CHECKS_MISTAKES_PROPOSE, &propose)
+        .expect_err("another project's correction");
+    assert_eq!(reason(&err), "not_own_project");
+    let record = |path: &str| json!({"path": path, "tool": "correction", "code": "fenced"});
+    let err = r
+        .checks
+        .call(&agent_caller(), ops::CHECKS_MISTAKES_RECORD, &record(&elsewhere))
+        .expect_err("another project's correction");
+    assert_eq!(reason(&err), "not_own_project");
+    let mine = r
+        .checks
+        .call(&agent_caller(), ops::CHECKS_MISTAKES_RECORD, &record(&r.path()))
+        .expect("own project");
+    assert_eq!(mine["mistake"]["fingerprint"], "correction:fenced");
+    let lint = json!({"path": elsewhere, "tool": "clippy", "code": "needless_return"});
+    r.checks
+        .call(&agent_caller(), ops::CHECKS_MISTAKES_RECORD, &lint)
+        .expect("other mistakes are not scoped");
+    r.checks
+        .call(&app_caller(), ops::CHECKS_MISTAKES_PROPOSE, &propose)
+        .map(|_| ())
+        .or_else(|e| match reason(&e).as_str() {
+            "not_own_project" => Err(e),
+            _ => Ok(()),
+        })
+        .expect("the app is not scoped");
+}
+
+#[test]
 fn the_list_filters_on_a_source() {
     let r = rig("source");
     let ledger = Ledger::new(&r.data);
@@ -512,6 +560,18 @@ fn a_codex_session_is_read_from_its_transcript() {
     );
     assert_eq!(picked[0].after, "Run cargo test to check.");
     assert!(picked[0].at_ms > 0);
+    let user = found[0]
+        .1
+        .items
+        .iter()
+        .find(|i| {
+            matches!(
+                i.kind,
+                notchling_engine::transcript::model::ItemKind::User { .. }
+            )
+        })
+        .expect("a user message");
+    assert!(user.id.starts_with("rollout/"), "{}", user.id);
     let elsewhere = vec![agent("codex:0002", "/somewhere/else", &file)];
     assert!(LiveChats { agents: &elsewhere }
         .sessions(&project)

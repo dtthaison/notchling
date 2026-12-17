@@ -5,6 +5,9 @@ use serde_json::json;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[path = "corrections_sources_tests.rs"]
+mod sources_tests;
+
 const T0: i64 = 1_800_000_000_000;
 const FENCED: &str = "commands go in fenced code blocks";
 
@@ -98,6 +101,7 @@ struct FakeClassifier {
     off_at: Option<(PathBuf, usize)>,
     other_reader: bool,
     unreadable: bool,
+    error: Option<&'static str>,
 }
 
 impl Classifier for FakeClassifier {
@@ -131,6 +135,9 @@ impl Classifier for FakeClassifier {
         }
         if self.unreadable {
             return Err(REPLY_UNREADABLE.to_string());
+        }
+        if let Some(error) = self.error {
+            return Err(error.to_string());
         }
         if let Some((dir, at)) = &self.off_at {
             if call == *at {
@@ -760,57 +767,32 @@ fn the_reader_is_pinned_at_consent() {
     assert_eq!(same.calls.load(Ordering::SeqCst), 1);
 }
 
-fn ordinal_chat(start_ms: i64) -> Conversation {
-    let mut chat = fenced_chat(1, start_ms);
-    for (i, item) in chat.items.iter_mut().enumerate() {
-        item.id = format!("codex-{i}");
-    }
-    chat
-}
-
 #[test]
-fn ordinals_from_different_rollouts_stay_apart() {
-    let a = ordinal_chat(T0 - 600_000);
-    let b = ordinal_chat(T0 - 300_000);
-    let ids_a: Vec<String> = candidates("s1", &a).into_iter().map(|c| c.id).collect();
-    let ids_b: Vec<String> = candidates("s2", &b).into_iter().map(|c| c.id).collect();
-    assert_eq!(ids_a.len(), 1);
-    assert_ne!(ids_a, ids_b);
-    assert_ne!(lineage_root(&a), lineage_root(&b));
-    let mut continued = a.clone();
-    let more = ordinal_chat(T0 - 100_000).items.into_iter().enumerate();
-    continued.items.extend(more.map(|(i, mut item)| {
-        item.id = format!("codex-{}", i + 2);
-        item
-    }));
-    assert_eq!(lineage_root(&continued), lineage_root(&a));
-    let ids_c: Vec<String> = candidates("s3", &continued)
-        .into_iter()
-        .map(|c| c.id)
-        .collect();
-    assert_eq!(ids_c[0], ids_a[0]);
-    let dir = temp("rollouts");
+fn a_reader_change_mid_scan_counts_nothing_read() {
+    let dir = temp("reader-mid-scan");
     turn_on(&dir);
-    let chats = FakeChats::new(vec![("s1", a.clone()), ("s2", b), ("s3", a)]);
-    assert_eq!(scan(&dir, &chats, &FakeClassifier::default(), T0).read, 2);
+    let chats = FakeChats::new(vec![("s1", fenced_chat(2, T0 - 600_000))]);
+    let changed = FakeClassifier {
+        error: Some(READER_CHANGED),
+        ..Default::default()
+    };
+    let out = scan(&dir, &chats, &changed, T0);
+    assert_eq!(changed.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(out.read, 0);
+    assert_eq!(out.error.as_deref(), Some(READER_CHANGED));
+    let state = Store::new(&dir).get("/p");
+    assert_eq!(state.read_today, 0);
+    assert!(state.attempts.is_empty());
+    assert!(state.seen.is_empty());
 }
 
 #[test]
-fn a_sliding_tail_keeps_the_ids_of_messages_with_their_own_ids() {
-    let whole = fenced_chat(3, T0 - 600_000);
-    let mut tail = whole.clone();
-    tail.items.drain(..2);
-    assert_ne!(lineage_root(&whole), lineage_root(&tail));
-    let ids = |c: &Conversation| -> Vec<String> {
-        candidates("s1", c).into_iter().map(|c| c.id).collect()
-    };
-    let all = ids(&whole);
-    assert_eq!(all.len(), 3);
-    assert_eq!(ids(&tail), all[1..].to_vec());
-    assert_eq!(item_root(&whole, &whole.items[1].id), "");
-    assert_ne!(item_root(&whole, "codex-1"), "");
-    let numbered = ordinal_chat(T0 - 600_000);
-    assert_eq!(item_root(&numbered, "codex-1"), lineage_root(&numbered));
+fn a_message_with_no_stable_id_is_not_a_candidate() {
+    let mut conversation = fenced_chat(2, T0 - 600_000);
+    conversation.items[1].id.clear();
+    let found = candidates("s1", &conversation);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, candidate_id(&conversation.items[3].id, &found[0].said));
 }
 
 #[test]
