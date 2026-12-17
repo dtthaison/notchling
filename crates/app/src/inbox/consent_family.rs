@@ -541,6 +541,11 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &whole(args, "features", card::LIST)?,
             &clean(args, "hash", card::HASH)?,
         ),
+        "consent-checks-features-steps" => t::consent::checks_features_steps(count(args)?),
+        "consent-checks-features-no-steps" => t::consent::checks_features_no_steps().to_owned(),
+        "consent-checks-features-targets" => {
+            t::consent::checks_features_targets(count(args)?, &whole(args, "targets", card::LIST)?)
+        }
         "consent-checks-gate-pause" => t::consent::checks_gate_pause(
             &clean(args, "session", 128)?,
             &whole(args, "project", card::PROJECT)?,

@@ -3,9 +3,12 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 use super::config::sha256_hex;
-use super::files::{probe_under, Probe};
+use super::files::{probe_under, Probe, LINK};
+use super::write_under::{write_under, WriteFail};
 
 pub const FEATURES_PATH: &str = ".notchling/features.json";
+const FEATURES_DIR: &str = ".notchling";
+const FEATURES_NAME: &str = "features.json";
 pub const VERSION: u64 = 1;
 pub const MAX_BYTES: usize = 64 * 1024;
 const PROBE_CAP: usize = 1024 * 1024;
@@ -196,6 +199,54 @@ fn slug(value: &Value, at: &str) -> Result<String, String> {
         .ok_or_else(|| format!("{at} must be a short lowercase name"))
 }
 
+const TEST_LABELS: &[&str] = &["staging", "dev", "test", "qa", "sandbox", "preview"];
+
+pub fn host_of(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    let host = if host_port.starts_with('[') {
+        let end = host_port.find(']')?;
+        let after = &host_port[end + 1..];
+        if !(after.is_empty() || after.starts_with(':')) {
+            return None;
+        }
+        &host_port[..=end]
+    } else {
+        host_port.split(':').next().unwrap_or_default()
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
+}
+
+pub fn is_test_host(host: &str) -> bool {
+    if matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
+        return true;
+    }
+    if host.ends_with(".localhost") || host.ends_with(".test") {
+        return true;
+    }
+    let first = host.split('.').next().unwrap_or_default();
+    TEST_LABELS.contains(&first)
+}
+
+fn test_url(url: &str, at: &str) -> Result<(), String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(format!("{at} must start with http:// or https://"));
+    }
+    let Some(host) = host_of(url) else {
+        return Err(format!("{at} has no host"));
+    };
+    if is_test_host(&host) {
+        return Ok(());
+    }
+    Err(format!(
+        "{at} points at {host}, which is not a test host. Use localhost, 127.0.0.1, [::1], a .localhost or .test name, or a host that starts with staging, dev, test, qa, sandbox or preview"
+    ))
+}
+
 fn parse_target(value: &Value, at: &str) -> Result<Target, String> {
     let map = object(value, at)?;
     strict(map, TARGET_KEYS, at)?;
@@ -208,9 +259,7 @@ fn parse_target(value: &Value, at: &str) -> Result<Target, String> {
     }
     let url = optional_text(map, "url", at)?;
     if let Some(url) = &url {
-        if !(url.starts_with("http://") || url.starts_with("https://")) {
-            return Err(format!("{at}.url must start with http:// or https://"));
-        }
+        test_url(url, &format!("{at}.url"))?;
     }
     Ok(Target {
         id,
@@ -331,6 +380,9 @@ pub fn parse_value(value: &Value) -> Result<FeaturesFile, String> {
     let Some(items) = raw.as_array() else {
         return Err("features must be a list".to_string());
     };
+    if items.is_empty() {
+        return Err("features needs at least one feature to walk".to_string());
+    }
     if items.len() > MAX_FEATURES {
         return Err(format!("features has more than {MAX_FEATURES} entries"));
     }
@@ -362,6 +414,7 @@ pub fn parse(bytes: &[u8]) -> Result<FeaturesFile, String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loaded {
     pub found: bool,
+    pub link: bool,
     pub sha256: Option<String>,
     pub file: Option<FeaturesFile>,
     pub error: Option<String>,
@@ -371,43 +424,45 @@ impl Loaded {
     pub fn valid(&self) -> bool {
         self.file.is_some()
     }
+
+    pub fn blocked(&self) -> bool {
+        self.found && self.sha256.is_none()
+    }
+}
+
+fn unreadable(link: bool, error: String) -> Loaded {
+    Loaded {
+        found: true,
+        link,
+        sha256: None,
+        file: None,
+        error: Some(error),
+    }
 }
 
 pub fn load_from(probe: Probe) -> Loaded {
     match probe {
         Probe::Missing => Loaded {
             found: false,
+            link: false,
             sha256: None,
             file: None,
             error: None,
         },
-        Probe::Folder => Loaded {
-            found: true,
-            sha256: None,
-            file: None,
-            error: Some(format!("{FEATURES_PATH} is a folder")),
-        },
-        Probe::Refused(why) => Loaded {
-            found: true,
-            sha256: None,
-            file: None,
-            error: Some(format!("{FEATURES_PATH} {why}")),
-        },
+        Probe::Folder => unreadable(false, format!("{FEATURES_PATH} is a folder")),
+        Probe::Refused(why) => unreadable(why == LINK, format!("{FEATURES_PATH} {why}")),
         Probe::File(bytes) => {
             let sha256 = Some(sha256_hex(&bytes));
-            match parse(&bytes) {
-                Ok(file) => Loaded {
-                    found: true,
-                    sha256,
-                    file: Some(file),
-                    error: None,
-                },
-                Err(e) => Loaded {
-                    found: true,
-                    sha256,
-                    file: None,
-                    error: Some(e),
-                },
+            let (file, error) = match parse(&bytes) {
+                Ok(file) => (Some(file), None),
+                Err(e) => (None, Some(e)),
+            };
+            Loaded {
+                found: true,
+                link: false,
+                sha256,
+                file,
+                error,
             }
         }
     }
@@ -415,4 +470,8 @@ pub fn load_from(probe: Probe) -> Loaded {
 
 pub fn load(root: &Path) -> Loaded {
     load_from(probe_under(root, FEATURES_PATH, PROBE_CAP))
+}
+
+pub fn save(root: &Path, bytes: &[u8]) -> Result<(), WriteFail> {
+    write_under(root, &[FEATURES_DIR], FEATURES_NAME, bytes)
 }

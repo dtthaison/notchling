@@ -122,6 +122,7 @@ impl Files for DiskFiles {
 }
 
 pub const MAX_SCRIPT: usize = 4 * 1024 * 1024;
+pub const LINK: &str = "is a link";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Probe {
@@ -164,7 +165,7 @@ pub fn probe_under(root: &Path, path: &str, cap: usize) -> Probe {
     let file = match open_entry(root, path) {
         Ok(f) => f,
         Err(OpenFail::Missing) => return Probe::Missing,
-        Err(OpenFail::Link) => return Probe::Refused("is a link".to_string()),
+        Err(OpenFail::Link) => return Probe::Refused(LINK.to_string()),
         Err(OpenFail::Other) => return Probe::Refused("can't be read".to_string()),
     };
     let Ok(meta) = file.metadata() else {

@@ -101,11 +101,11 @@ fn the_draft_of_a_fixture_repo_is_a_valid_file() {
 }
 
 #[test]
-fn an_empty_project_drafts_an_empty_valid_file() {
+fn an_empty_project_drafts_an_empty_file_that_is_not_valid() {
     let found = draft(&MemFiles::new(&[("src/main.rs", "fn main() {}")]));
     assert!(found.file.features.is_empty());
     assert!(found.sources.is_empty());
-    assert!(parse(&found.file.to_bytes()).is_ok());
+    assert!(parse(&found.file.to_bytes()).is_err());
 }
 
 #[test]

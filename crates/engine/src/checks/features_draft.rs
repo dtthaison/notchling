@@ -128,14 +128,14 @@ fn named(
         return None;
     }
     let mut entries: Vec<String> = Vec::new();
-    for e in entry_points {
+    for e in entry_points.iter().map(|e| cut(e)) {
         if !e.is_empty() && !entries.contains(&e) && entries.len() < MAX_ENTRY_POINTS {
             entries.push(e);
         }
     }
     let mut kinds: Vec<String> = Vec::new();
     for s in surfaces {
-        if !kinds.contains(&s) && kinds.len() < MAX_SURFACES {
+        if is_id(&s) && !kinds.contains(&s) && kinds.len() < MAX_SURFACES {
             kinds.push(s);
         }
     }
@@ -310,6 +310,7 @@ pub fn from_routes(paths: &[String]) -> Vec<Feature> {
         .iter()
         .filter(|p| !is_fixture(p))
         .filter_map(|p| route_of(p))
+        .filter(|r| r.chars().count() <= MAX_TEXT && !r.chars().any(char::is_control))
         .collect();
     routes.sort();
     routes.dedup();
@@ -326,12 +327,26 @@ pub fn from_routes(paths: &[String]) -> Vec<Feature> {
         .collect()
 }
 
+pub fn free_id(id: &str, taken: &[Feature]) -> Option<String> {
+    let used = |name: &str| taken.iter().any(|g| g.id == name);
+    if !used(id) {
+        return Some(id.to_string());
+    }
+    (2..=MAX_FEATURES + 1).find_map(|n| {
+        let tail = format!("-{n}");
+        let keep = MAX_ID.saturating_sub(tail.len());
+        let base: String = id.chars().take(keep).collect();
+        let name = format!("{}{tail}", base.trim_end_matches(['-', '.']));
+        (is_id(&name) && !used(&name)).then_some(name)
+    })
+}
+
 pub fn draft_texts(maps: &[(&str, &str)], readme: Option<(&str, &str)>, paths: &[String]) -> Draft {
     let mut file = FeaturesFile::default();
     let mut sources: Vec<String> = Vec::new();
     let mut add = |found: Vec<Feature>, source: &str, file: &mut FeaturesFile| {
         let mut used = false;
-        for f in found {
+        for mut f in found {
             if file.features.len() >= MAX_FEATURES {
                 break;
             }
@@ -339,10 +354,14 @@ pub fn draft_texts(maps: &[(&str, &str)], readme: Option<(&str, &str)>, paths: &
             if file
                 .features
                 .iter()
-                .any(|g| g.id == f.id || g.title.to_ascii_lowercase() == title)
+                .any(|g| g.title.to_ascii_lowercase() == title)
             {
                 continue;
             }
+            let Some(id) = free_id(&f.id, &file.features) else {
+                continue;
+            };
+            f.id = id;
             file.features.push(f);
             used = true;
         }

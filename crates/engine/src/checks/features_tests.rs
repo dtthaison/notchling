@@ -1,4 +1,6 @@
-use super::features::{load_from, parse, FeaturesFile, FEATURES_PATH, MAX_BYTES, MAX_FEATURES};
+use super::features::{
+    host_of, is_test_host, load_from, parse, FeaturesFile, FEATURES_PATH, MAX_BYTES, MAX_FEATURES,
+};
 use super::files::{MemFiles, Probe};
 use super::model::ItemState;
 use super::{scan, NoSpawn};
@@ -49,9 +51,59 @@ fn a_full_file_parses_and_writes_back_the_same() {
 }
 
 #[test]
-fn an_empty_feature_list_is_valid() {
-    let file = parse(br#"{"version": 1, "features": []}"#).expect("parses");
-    assert_eq!(file, FeaturesFile::default());
+fn an_empty_feature_list_is_refused() {
+    let message = match parse(br#"{"version": 1, "features": []}"#) {
+        Ok(_) => panic!("accepted an empty list"),
+        Err(e) => e,
+    };
+    assert!(message.contains("at least one feature"), "{message}");
+    assert!(parse(&FeaturesFile::default().to_bytes()).is_err());
+}
+
+#[test]
+fn target_hosts_must_be_test_hosts() {
+    for url in [
+        "http://localhost:3000",
+        "http://127.0.0.1:8080/x",
+        "http://[::1]:5173",
+        "https://shop.localhost",
+        "https://shop.test/path",
+        "https://staging.example.com",
+        "https://dev.example.com",
+        "https://test.example.com",
+        "https://qa.example.com",
+        "https://sandbox.example.com",
+        "https://preview.example.com:8443",
+        "https://user:pw@staging.example.com/",
+        "http://LOCALHOST",
+    ] {
+        let mut ok = good();
+        ok["targets"][0]["url"] = json!(url);
+        assert!(parse(ok.to_string().as_bytes()).is_ok(), "{url}");
+    }
+    for url in [
+        "https://example.com",
+        "https://www.example.com",
+        "https://shop-staging.example.com",
+        "https://example.com.staging.evil.io",
+        "https://localhost.example.com",
+        "https://staging.example.com@evil.example.com",
+        "https://10.0.0.5",
+        "https://[2001:db8::1]",
+        "https://",
+    ] {
+        let mut bad = good();
+        bad["targets"][0]["url"] = json!(url);
+        let message = refused(bad);
+        assert!(
+            message.contains("not a test host") || message.contains("no host"),
+            "{url}: {message}"
+        );
+    }
+    assert_eq!(host_of("https://a.test:1/x?y#z").as_deref(), Some("a.test"));
+    assert_eq!(host_of("http://[::1]:80").as_deref(), Some("[::1]"));
+    assert!(is_test_host("app.localhost"));
+    assert!(!is_test_host("example.com"));
 }
 
 #[test]

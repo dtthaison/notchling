@@ -7,10 +7,13 @@ use notchling_engine::checks::config::sha256_hex;
 use notchling_engine::checks::features::{self, FeaturesFile, Loaded, FEATURES_PATH};
 use notchling_engine::checks::features_draft::draft;
 use notchling_engine::checks::files::DiskFiles;
+use notchling_engine::checks::write_under::WriteFail;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_local_api::{ops, ApiError, Caller};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 const NO_CHANGE: &str = "features.json already holds exactly that, so there is nothing to change.";
 const STALE: &str =
@@ -18,6 +21,8 @@ const STALE: &str =
 const NOT_A_FILE: &str = "That content is not a valid features.json";
 const LINKED: &str =
     "The .notchling folder or features.json is a link, so Notchling won't write it.";
+const UNREADABLE: &str = "features.json is there but Notchling can't read it as a file, so it won't replace it. Move it aside or fix it, then ask again.";
+const EMPTY: &str = "There are no features to write. The draft found none; send content with at least one feature and one journey.";
 
 pub fn shape(loaded: &Loaded) -> Value {
     json!({
@@ -44,16 +49,12 @@ fn expected(args: &Value) -> Result<Option<Option<String>>, ApiError> {
     }
 }
 
-fn id_list(file: &FeaturesFile) -> String {
+fn capped(items: impl Iterator<Item = String>) -> String {
     let mut out = String::new();
-    for (i, f) in file.features.iter().enumerate() {
-        let next = if i == 0 {
-            f.id.clone()
-        } else {
-            format!(", {}", f.id)
-        };
+    for (i, item) in items.enumerate() {
+        let next = if i == 0 { item } else { format!(", {item}") };
         if !card::fits(&format!("{out}{next}"), card::LIST - 8) {
-            out.push_str(", …");
+            out.push_str(if i == 0 { "…" } else { ", …" });
             break;
         }
         out.push_str(&next);
@@ -61,29 +62,88 @@ fn id_list(file: &FeaturesFile) -> String {
     out
 }
 
-fn link_in(root: &Path) -> bool {
-    let dir = root.join(".notchling");
-    let file = root.join(FEATURES_PATH);
-    [dir, file]
-        .iter()
-        .any(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
+fn id_list(file: &FeaturesFile) -> String {
+    capped(file.features.iter().map(|f| f.id.clone()))
 }
 
-pub fn write(root: &Path, bytes: &[u8]) -> Result<(), String> {
-    if link_in(root) {
-        return Err(LINKED.to_string());
+fn target_list(file: &FeaturesFile) -> String {
+    capped(file.targets.iter().map(|t| match &t.url {
+        Some(url) => format!("{} {url}", t.id),
+        None => t.id.clone(),
+    }))
+}
+
+fn step_count(file: &FeaturesFile) -> usize {
+    file.features
+        .iter()
+        .flat_map(|f| &f.journeys)
+        .map(|j| j.steps.len())
+        .sum()
+}
+
+fn card_facts(line: &str, project: &str, file: &FeaturesFile, sha: &str) -> Value {
+    let mut facts = vec![fact(
+        line,
+        json!({
+            "project": project,
+            "count": file.features.len(),
+            "journeys": file.journey_count(),
+            "features": id_list(file),
+            "hash": sha,
+        }),
+    )];
+    let steps = step_count(file);
+    facts.push(if steps == 0 {
+        fact("consent-checks-features-no-steps", json!({}))
+    } else {
+        fact("consent-checks-features-steps", json!({"count": steps}))
+    });
+    if !file.targets.is_empty() {
+        facts.push(fact(
+            "consent-checks-features-targets",
+            json!({"count": file.targets.len(), "targets": target_list(file)}),
+        ));
     }
-    let path = root.join(FEATURES_PATH);
-    let dir = path
-        .parent()
-        .ok_or_else(|| "no folder for features.json".to_string())?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let tmp = dir.join(format!(".features.json.{}.tmp", std::process::id()));
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
+    json!(facts)
+}
+
+fn refuse_blocked(current: &Loaded) -> Result<(), ApiError> {
+    if current.link {
+        return Err(forbidden(LINKED, "link"));
+    }
+    if current.blocked() {
+        let why = current.error.clone().unwrap_or_default();
+        return Err(forbidden(&format!("{UNREADABLE} ({why})"), "unreadable"));
+    }
+    Ok(())
+}
+
+fn project_lock(root: &Path) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+    let mut locks = LOCKS
+        .get_or_init(|| Mutex::new(BTreeMap::new()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    locks.entry(root.to_path_buf()).or_default().clone()
+}
+
+fn write(root: &Path, bytes: &[u8]) -> Result<(), ApiError> {
+    features::save(root, bytes).map_err(|fail| match fail {
+        WriteFail::Link => forbidden(LINKED, "link"),
+        WriteFail::NotAFile => forbidden(UNREADABLE, "unreadable"),
+        WriteFail::Io(why) => ApiError::internal(why).with_reason("write_failed"),
     })
+}
+
+pub fn replace(root: &Path, bytes: &[u8], before: &Value) -> Result<(), ApiError> {
+    let lock = project_lock(root);
+    let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let now = features::load(root);
+    refuse_blocked(&now)?;
+    if json!(now.sha256) != *before {
+        return Err(forbidden(STALE, "stale"));
+    }
+    write(root, bytes)
 }
 
 impl ChecksAsks {
@@ -112,11 +172,21 @@ impl ChecksAsks {
     }
 
     fn proposed(&self, root: &Path, args: &Value) -> Result<FeaturesFile, ApiError> {
-        match args.get("content").filter(|v| !v.is_null()) {
-            Some(value) => features::parse_value(value)
-                .map_err(|e| bad(&format!("{NOT_A_FILE}: {e}")).with_reason("invalid")),
-            None => Ok(draft(&DiskFiles::new(root)).file),
+        let value = match args.get("content").filter(|v| !v.is_null()) {
+            Some(value) => value.clone(),
+            None => {
+                let file = draft(&DiskFiles::new(root)).file;
+                if file.features.is_empty() {
+                    return Err(bad(EMPTY).with_reason("empty"));
+                }
+                serde_json::to_value(&file).map_err(|e| ApiError::internal(e.to_string()))?
+            }
+        };
+        if value["features"].as_array().is_some_and(Vec::is_empty) {
+            return Err(bad(EMPTY).with_reason("empty"));
         }
+        features::parse_value(&value)
+            .map_err(|e| bad(&format!("{NOT_A_FILE}: {e}")).with_reason("invalid"))
     }
 
     pub(super) fn features_request(
@@ -140,6 +210,7 @@ impl ChecksAsks {
         }
         let sha = sha256_hex(&bytes);
         let current = features::load(&root);
+        refuse_blocked(&current)?;
         if let Some(wanted) = expect {
             if wanted != current.sha256 {
                 return Err(forbidden(STALE, "stale"));
@@ -147,9 +218,6 @@ impl ChecksAsks {
         }
         if current.sha256.as_deref() == Some(sha.as_str()) {
             return Err(bad(NO_CHANGE).with_reason("no_change"));
-        }
-        if link_in(&root) {
-            return Err(forbidden(LINKED, "link"));
         }
         if !card::fits(&project, card::PROJECT) {
             return Err(
@@ -168,13 +236,6 @@ impl ChecksAsks {
             "project": project,
             "sha256": sha,
             "before": current.sha256,
-        });
-        let vars = json!({
-            "project": project,
-            "count": file.features.len(),
-            "journeys": file.journey_count(),
-            "features": id_list(&file),
-            "hash": sha,
         });
         let line = if current.found {
             "consent-checks-features-replace"
@@ -200,7 +261,7 @@ impl ChecksAsks {
                     "journeys": file.journey_count(),
                     "apply": {"op": ops::CHECKS_FEATURES_SET, "args": inner},
                 }),
-                facts: json!([fact(line, vars)]),
+                facts: card_facts(line, &project, &file, &sha),
                 reason: None,
                 expires_in_ms: None,
                 key: None,
@@ -228,11 +289,7 @@ impl ChecksAsks {
         if args["sha256"].as_str() != Some(sha.as_str()) {
             return Err(bad("The content does not match the sha256 shown.").with_reason("invalid"));
         }
-        let now = features::load(&root);
-        if json!(now.sha256) != args["before"] {
-            return Err(forbidden(STALE, "stale"));
-        }
-        write(&root, &bytes).map_err(|e| ApiError::internal(e).with_reason("write_failed"))?;
+        replace(&root, &bytes, &args["before"])?;
         Ok(json!({
             "project": root.display().to_string(),
             "file": FEATURES_PATH,
