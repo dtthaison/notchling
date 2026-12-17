@@ -730,7 +730,7 @@ fn context_meter(
         session,
         &view.conversation,
         &view.root.home,
-        view.claude_catalog(),
+        view.session_catalog(),
     );
     let context = h.context?;
     let chip = super::header::chip(&format!("Context {context}"), a).id("context-meter");

@@ -630,6 +630,7 @@ impl Wired {
             vault.clone(),
         );
         acting.attach_agents(hosts.clone());
+        hosts.attach_catalog(catalog.clone());
         hosted.set(hosts.clone());
         ask.attach_agents(&hosts);
         hosts.attach_asks(ask.clone());

@@ -800,6 +800,12 @@ impl ChatView {
             .map_or(&[], Vec::as_slice)
     }
 
+    pub(super) fn session_catalog(&self) -> &[ModelInfo] {
+        self.selected_session()
+            .and_then(|s| self.catalog.get(&s.tool.contract()))
+            .map_or(&[], Vec::as_slice)
+    }
+
     pub(super) fn claude_model(&self, cx: &App) -> Option<&str> {
         let hint = self
             .selected

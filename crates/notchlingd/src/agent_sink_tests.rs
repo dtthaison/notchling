@@ -75,3 +75,27 @@ fn every_change_has_its_own_word() {
     .collect();
     assert_eq!(words.len(), 9);
 }
+
+#[test]
+fn only_a_config_change_reports_the_options_seen() {
+    let (room, sink) = rig();
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let into = seen.clone();
+    sink.on_options(Arc::new(move |session: &str| {
+        into.lock().unwrap().push(session.to_string());
+    }));
+    sink.changed("s1", Change::Started);
+    sink.changed("s1", Change::Config);
+    sink.changed("s2", Change::Working);
+    sink.changed("s2", Change::Config);
+    assert_eq!(*seen.lock().unwrap(), ["s1", "s2"]);
+    assert_eq!(room.named(topics::SESSION_CHANGED).len(), 4);
+}
+
+#[test]
+fn a_config_change_without_a_catalog_is_still_published() {
+    let (room, sink) = rig();
+    sink.changed("s1", Change::Config);
+    let events = room.named(topics::SESSION_CHANGED);
+    assert_eq!(events[0]["change"], "config");
+}

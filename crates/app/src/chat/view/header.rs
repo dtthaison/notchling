@@ -230,7 +230,7 @@ pub fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Div
         session,
         &view.conversation,
         &view.root.home,
-        view.claude_catalog(),
+        view.session_catalog(),
     );
     bar.child(
         label(&h.title, TypeRole::Heading, Ink::Text, a)
