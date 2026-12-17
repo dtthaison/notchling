@@ -5,6 +5,12 @@ use super::features_draft::{
 use super::files::{DiskFiles, MemFiles};
 use std::path::Path;
 
+type DraftCase<'a> = (
+    Vec<(&'a str, &'a str)>,
+    Option<(&'a str, &'a str)>,
+    &'a Vec<String>,
+);
+
 fn ids(features: &[super::features::Feature]) -> Vec<&str> {
     features.iter().map(|f| f.id.as_str()).collect()
 }
@@ -159,7 +165,7 @@ fn every_draft_round_trips_through_the_parser() {
     .map(|p| p.to_string())
     .collect();
     let none: Vec<String> = Vec::new();
-    let cases: [(Vec<(&str, &str)>, Option<(&str, &str)>, &Vec<String>); 4] = [
+    let cases: [DraftCase; 4] = [
         (
             vec![("docs/feature-map.md", map)],
             Some(("README.md", readme.as_str())),
