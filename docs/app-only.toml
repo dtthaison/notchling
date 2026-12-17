@@ -2,6 +2,7 @@
 # reason: keep (the user's on purpose: a card would break a safety guarantee),
 #         via (an agent reaches it another way; via names an agent op or `notchling <command>`),
 #         plumbing (app wiring with no user decision; never a Settings control).
+# settings = true marks an op a Settings page calls; an op with a settings part in its name counts too.
 # Ops already covered in the registry (covered rows of commands_internal.rs, APP_VIA) need no table.
 # Checked by GUARD-APP-ONLY-REASON (docs/rules.md).
 
@@ -64,14 +65,15 @@ why = "applies the checks setup the user allowed; an agent asks for it on one ca
 via = "checks.setup.request"
 
 [ops."checks.upgrades.answer"]
-reason = "via"
-why = "the user's Start or Not Now on an upgrade job; an agent raises the Start upgrade? card"
-via = "checks.upgrades.start"
+reason = "keep"
+why = "the user's Start, Not Now or Open on an upgrade job's card, like checks.mistakes.answer; an agent raises the Start upgrade? card with checks.upgrades.start"
+settings = true
 
 [ops."delivery.train.run"]
 reason = "via"
 why = "turning the merge train on is the user's switch; an agent asks on a card and can always hold it"
 via = "delivery.train.ask"
+settings = true
 
 [ops."session.dialog"]
 reason = "via"
@@ -109,12 +111,12 @@ why = "the app stops any background shell; an agent stops its own session's"
 via = "shells.stop"
 
 [ops."consent.opened"]
-reason = "plumbing"
-why = "marks that the user opened a card, so the asker knows it was seen; no decision"
+reason = "keep"
+why = "records that the user opened a card, which only the user did; an agent reporting it would tell the asker the user saw what they never saw"
 
 [ops."inbox.seen"]
-reason = "plumbing"
-why = "a seen marker for Inbox items; no decision"
+reason = "keep"
+why = "records that the user saw Inbox items, which only the user did; an agent marking them seen would hide them from the user"
 
 [ops."providers.add.cancel"]
 reason = "plumbing"
@@ -125,33 +127,34 @@ reason = "plumbing"
 why = "hides a side copy's row in the app; no decision"
 
 [ops."organizations.folders.preview"]
-reason = "plumbing"
-why = "previews in the Organizations page which folders a change would cover; reads only"
+reason = "keep"
+why = "Settings > Organizations previews the user's own change to an organization's folders, which only the user makes; it reads only"
+settings = true
 
 [ops."git.status"]
 reason = "plumbing"
-why = "Chat's Details Panel reads a session's folder for Changes; an agent runs git in its own folder"
+why = "Chat's Details Panel reads the status of any session's folder, not only the caller's; an agent runs git in its own folder"
 
 [ops."git.diff"]
 reason = "plumbing"
-why = "Chat's Details Panel reads a file's diff for Changes; an agent runs git in its own folder"
+why = "Chat's Details Panel reads a file's diff in any session's folder, not only the caller's; an agent runs git in its own folder"
 
 [ops."git.branch_diff_stat"]
 reason = "plumbing"
-why = "Chat's Details Panel reads a branch's diff stat; an agent runs git in its own folder"
+why = "Chat's Details Panel reads a branch's diff stat in any session's folder, not only the caller's; an agent runs git in its own folder"
 
 [ops."git.branch_diff_file"]
 reason = "plumbing"
-why = "Chat's Details Panel reads one file of a branch's diff; an agent runs git in its own folder"
+why = "Chat's Details Panel reads one file of a branch's diff in any session's folder, not only the caller's; an agent runs git in its own folder"
 
 [ops."git.branches"]
 reason = "plumbing"
-why = "Chat's Details Panel reads the branches; an agent runs git in its own folder"
+why = "Chat's Details Panel reads the branches of any session's folder, not only the caller's; an agent runs git in its own folder"
 
 [ops."git.worktrees"]
 reason = "plumbing"
-why = "Chat's Details Panel reads the worktrees; an agent runs git in its own folder"
+why = "Chat's Details Panel reads the worktrees of any session's folder, not only the caller's; an agent runs git in its own folder"
 
 [ops."git.branch_list"]
 reason = "plumbing"
-why = "Chat's Details Panel reads the branch list; an agent runs git in its own folder"
+why = "Chat's Details Panel reads the branch list of any session's folder, not only the caller's; an agent runs git in its own folder"

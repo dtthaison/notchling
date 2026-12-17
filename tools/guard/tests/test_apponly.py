@@ -1,9 +1,13 @@
+import contextlib
+import io
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
-from guard import agentpaths, apponly
+from guard import agentpaths, apponly, lint
+from tests.helpers import make_repo, write
 
 RULE = apponly.RULE + ":"
 
@@ -13,7 +17,9 @@ def golden(app=(), app_via=(), internal=(), covered=(), agent=("a.ask", "a.read"
     ops += [{"op": op, "tier": "app", "acts": True} for op in app]
     ops += [{"op": op, "tier": "app", "acts": True, "via": "a.ask"} for op in app_via]
     rows = [{"command": "a", "usage": "notchling a", "consent": "none", "exits": [0], "ops": ops},
-            {"command": "b c", "usage": "notchling b c", "consent": "none", "exits": [0], "ops": []}]
+            {"command": "b c", "usage": "notchling b c", "consent": "none", "exits": [0], "ops": []},
+            {"command": "d", "usage": "notchling d", "consent": "none", "exits": [0],
+             "ops": [{"op": "d.done", "tier": "app", "acts": True, "via": "a.ask"}]}]
     lists = [{"op": op, "why": "app_ui"} for op in internal]
     lists += [{"op": op, "why": "app_ui", "via": "a.ask"} for op in covered]
     lists += [{"op": "h.hook", "why": "hook"}]
@@ -55,9 +61,37 @@ class ReasonTests(unittest.TestCase):
         text = "# header\n" + self.good().replace('reason = "keep"', 'reason = "keep"   # keep | via | plumbing')
         self.assertEqual(self.check(text), [])
 
-    def test_a_via_may_name_a_command(self):
-        text = table("a.put", "via", via="notchling b c") + table("i.ui", "plumbing") + table("i.settings", "keep")
+    def test_a_via_may_name_a_command_with_an_agent_op(self):
+        text = table("a.put", "via", via="notchling a") + table("i.ui", "plumbing") + table("i.settings", "keep")
         self.assertEqual(self.check(text), [])
+
+    def test_a_via_naming_a_command_without_an_agent_op_fails(self):
+        for via in ("notchling b c", "notchling d"):
+            with self.subTest(via=via):
+                text = table("a.put", "via", via=via) + table("i.ui", "plumbing") + table("i.settings", "keep")
+                problems = self.check(text)
+                self.assertEqual(len(problems), 1)
+                self.assertTrue(problems[0].startswith(RULE))
+                self.assertIn(repr(via), problems[0])
+
+    def test_settings_true_marks_a_settings_control(self):
+        flagged = table("i.ui", "plumbing") + "settings = true\n"
+        problems = self.check(self.good().replace(table("i.ui", "plumbing"), flagged))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("i.ui", problems[0])
+        self.assertIn("Settings control", problems[0])
+
+    def test_settings_true_on_keep_or_via_passes(self):
+        text = (table("a.put", "keep") + "settings = true\n" + table("i.ui", "plumbing") + "settings = false\n"
+                + table("i.settings", "via", via="a.ask") + "settings = true   # a page calls it\n")
+        self.assertEqual(self.check(text), [])
+
+    def test_a_settings_flag_or_text_of_the_wrong_kind_fails(self):
+        for extra in ('settings = "yes"\n', "why = true\n", "settings = True\n"):
+            with self.subTest(extra=extra):
+                problems = self.check(self.good() + extra)
+                self.assertTrue(problems)
+                self.assertTrue(all(p.startswith(RULE) for p in problems))
 
     def test_an_op_without_a_table_fails(self):
         problems = self.check(table("a.put", "keep") + table("i.settings", "keep"))
@@ -155,6 +189,20 @@ class ReasonTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertTrue(problems[0].startswith(RULE))
 
+    def test_names_that_are_not_text_give_a_rule_message(self):
+        def bad(command="a", op="a.ask", internal="i.ui"):
+            row = {"command": command, "usage": "notchling a", "consent": "none", "exits": [0],
+                   "ops": [{"op": op, "tier": "agent", "acts": True}, {"op": "a.put", "tier": "app", "acts": True}]}
+            return json.dumps({"commands": [row], "planned": [], "userOnly": [],
+                               "internal": [{"op": internal, "why": "app_ui"}]})
+        for text in (bad(command=["a"]), bad(op=["a.ask"]), bad(op={"x": 1}), bad(internal=["i.ui"]),
+                     bad(op=None)):
+            with self.subTest(golden=text):
+                problems = apponly.check_reasons(text, self.good())
+                self.assertEqual(len(problems), 1)
+                self.assertTrue(problems[0].startswith(RULE))
+                self.assertIn("not text", problems[0])
+
 
 class RepoTests(unittest.TestCase):
     def test_a_repo_without_the_golden_has_nothing_to_check(self):
@@ -170,6 +218,32 @@ class RepoTests(unittest.TestCase):
             (root / apponly.REASONS_FILE).parent.mkdir(parents=True)
             (root / apponly.REASONS_FILE).write_text(table("a.put", "keep"), encoding="utf-8")
             self.assertEqual(apponly.check(root), [])
+
+    def test_the_toml_without_the_golden_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / apponly.REASONS_FILE).parent.mkdir(parents=True)
+            (root / apponly.REASONS_FILE).write_text(table("a.put", "keep"), encoding="utf-8")
+            problems = apponly.check(root)
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].startswith(RULE))
+        self.assertIn(str(agentpaths.GOLDEN), problems[0])
+
+    def test_lint_fails_on_an_app_only_op_without_a_table(self):
+        repo = make_repo({str(agentpaths.GOLDEN): golden(app=["a.put"]), str(apponly.REASONS_FILE): "# none yet\n"})
+        self.addCleanup(shutil.rmtree, repo, ignore_errors=True)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = lint.main(repo)
+        self.assertEqual(code, 1)
+        self.assertIn(RULE, out.getvalue())
+        self.assertIn("a.put", out.getvalue())
+        write(repo, {str(apponly.REASONS_FILE): table("a.put", "keep")})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = lint.main(repo)
+        self.assertNotIn(RULE, out.getvalue())
+        self.assertEqual(code, 0, out.getvalue())
 
     def test_this_repository_passes(self):
         repo = Path(__file__).resolve().parents[3]
