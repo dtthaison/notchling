@@ -1620,6 +1620,9 @@ settings-checks-review-bot = Notchling Reviewer
 # After Notchling Reviewer under the Review check item, when the project's Reviewer bot is set but the bots switch is off, so it reviews nothing. $level is how active the bot is set to be, such as Review only.
 settings-checks-review-bot-bots-off = { $level }, but bots are off
 
+# After Notchling Reviewer under the Review check item, when the project's Reviewer bot is set to only watch, so it posts no reviews and the item isn't met. $level is the name of that setting, Watch.
+settings-checks-review-bot-watch = { $level }, doesn't review pull requests
+
 # After Notchling Reviewer under the Review check item, when Notchling hasn't read its bots yet and can't tell whether the Reviewer is on.
 settings-checks-review-bot-unknown = Not known yet
 

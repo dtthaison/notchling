@@ -47,7 +47,7 @@ fn codeowners(files: &[String]) -> bool {
 
 #[test]
 fn the_reviewer_bot_on_meets_the_review_item_and_names_itself() {
-    for level in [Level::Active, Level::ReviewOnly, Level::Watch] {
+    for level in [Level::Active, Level::ReviewOnly] {
         let review = item(&card(&[CRATE], Some(level)), REVIEW_ITEM);
         assert_eq!(review.state, ItemState::Present, "{level:?}");
         assert_eq!(review.evidence.len(), 1, "{level:?}");
@@ -173,11 +173,68 @@ fn turning_the_reviewer_on_and_off_recomputes_the_layer_and_the_summary() {
     assert_eq!(on.summary.partial, plain.summary.partial + 1);
     let off_again = overlay(&plain, &Inputs::with(Reviewer::None));
     assert_eq!(off_again, plain);
-    let twice = overlay(&on, &Inputs::with(Reviewer::On(Level::Watch)));
+    let twice = overlay(&on, &Inputs::with(Reviewer::On(Level::Active)));
     let review = item(&twice, REVIEW_ITEM);
     assert_eq!(review.evidence.len(), 1);
     assert_eq!(
         review.evidence[0].text.as_deref(),
-        Some(level_word(Level::Watch))
+        Some(level_word(Level::Active))
     );
+}
+
+fn watch_note() -> String {
+    t::settings::checks_review_bot_watch(level_word(Level::Watch))
+}
+
+#[test]
+fn a_reviewer_that_only_watches_does_not_meet_the_review_item() {
+    for reviewer in [
+        Reviewer::On(Level::Watch),
+        Reviewer::BotsOff(Level::Watch),
+    ] {
+        let review = item(&card_with(&[CRATE], reviewer), REVIEW_ITEM);
+        assert_eq!(review.state, ItemState::Missing, "{reviewer:?}");
+        assert_eq!(review.evidence.len(), 1, "{reviewer:?}");
+        assert_eq!(review.evidence[0].file, t::settings::checks_review_bot());
+        assert_eq!(review.evidence[0].text, Some(watch_note()));
+        assert_eq!(watch_note(), "Watch, doesn't review pull requests");
+    }
+    let owners = ("CODEOWNERS", "* @team\n");
+    let with_owners = card_with(&[CRATE, owners], Reviewer::On(Level::Watch));
+    let review = item(&with_owners, REVIEW_ITEM);
+    assert_eq!(review.state, ItemState::Present);
+    assert!(!files_of(&review).contains(&t::settings::checks_review_bot().to_string()));
+    let plain = card(&[CRATE], None);
+    let watching = overlay(&plain, &Inputs::with(Reviewer::On(Level::Watch)));
+    assert_eq!(judgment(&watching), judgment(&plain));
+    assert_eq!(watching.summary, plain.summary);
+}
+
+#[test]
+fn a_card_saved_with_the_reviewer_baked_in_goes_back_to_missing() {
+    let baked = card(&[CRATE], Some(Level::ReviewOnly));
+    assert_eq!(item(&baked, REVIEW_ITEM).state, ItemState::Present);
+    for reviewer in [
+        Reviewer::None,
+        Reviewer::On(Level::Off),
+        Reviewer::BotsOff(Level::Active),
+        Reviewer::On(Level::Watch),
+        Reviewer::Unknown,
+    ] {
+        let shown = overlay(&baked, &Inputs::with(reviewer));
+        let review = item(&shown, REVIEW_ITEM);
+        assert_eq!(review.state, ItemState::Missing, "{reviewer:?}");
+        assert_eq!(judgment(&shown), model::LayerState::None, "{reviewer:?}");
+        assert!(files_of(&review)
+            .iter()
+            .all(|f| f == t::settings::checks_review_bot()));
+        let plain = card_with(&[CRATE], reviewer);
+        assert_eq!(item(&plain, REVIEW_ITEM), review, "{reviewer:?}");
+    }
+    let owners = ("CODEOWNERS", "* @team\n");
+    let baked_with_owners = card(&[CRATE, owners], Some(Level::Active));
+    let shown = overlay(&baked_with_owners, &Inputs::with(Reviewer::None));
+    let review = item(&shown, REVIEW_ITEM);
+    assert_eq!(review.state, ItemState::Present);
+    assert!(codeowners(&files_of(&review)));
 }

@@ -51,9 +51,16 @@ pub fn apply(card: &mut ItemCard, inputs: &Inputs) {
         return;
     }
     let name = t::settings::checks_review_bot();
+    let before = card.evidence.len();
     card.evidence.retain(|e| e.file != name);
+    if card.evidence.len() < before && card.evidence.is_empty() {
+        card.state = ItemState::Missing;
+    }
     let note = match inputs.reviewer {
         Reviewer::None | Reviewer::On(Level::Off) | Reviewer::BotsOff(Level::Off) => return,
+        Reviewer::On(Level::Watch) | Reviewer::BotsOff(Level::Watch) => {
+            t::settings::checks_review_bot_watch(level_word(Level::Watch))
+        }
         Reviewer::On(level) => {
             card.state = ItemState::Present;
             card.evidence.insert(0, reviewer_evidence(level));

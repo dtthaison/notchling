@@ -4,7 +4,7 @@ use notchling_engine::bots::BotStore;
 use notchling_engine::checks::model::Scorecard;
 use notchling_engine::checks::repo::{is_repo_key, main_root, repo_of};
 use notchling_engine::checks::reviewer::{overlay, Inputs, Reviewer};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub type ReviewerLookup = Arc<dyn Fn(&Path) -> Reviewer + Send + Sync>;
@@ -28,11 +28,22 @@ pub struct Place {
     slug: Option<String>,
 }
 
+fn real(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn inside(child: &str, parent: &str) -> bool {
+    child
+        .strip_prefix(parent)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
 impl Place {
     pub fn of(folder: &Path) -> Place {
-        let main = main_root(folder);
+        let folder = real(folder);
+        let main = main_root(&folder);
         Place {
-            own: canon(folder),
+            own: canon(&folder),
             main: main.as_deref().map(canon),
             slug: main.as_deref().and_then(repo_of),
         }
@@ -43,7 +54,18 @@ impl Place {
         if !path.is_absolute() {
             return false;
         }
-        canon(path) == self.own || (self.main.is_some() && main_of(path) == self.main)
+        let path = real(path);
+        let theirs = canon(&path);
+        if theirs == self.own {
+            return true;
+        }
+        let Some(main) = &self.main else {
+            return false;
+        };
+        if main_of(&path).as_ref() != Some(main) {
+            return false;
+        }
+        path.join(".git").exists() || inside(&self.own, &theirs)
     }
 
     fn same_repo(&self, slug: &str) -> bool {

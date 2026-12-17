@@ -271,18 +271,25 @@ fn a_kept_scorecard_follows_the_reviewer_without_a_rescan() {
     let checks = ChecksOps::with_data(Arc::new(|| 0), Some(&data), None);
     let now = switchable(&checks);
     assert_eq!(scan_review(&checks)["state"], json!("missing"));
-    set(&now, Reviewer::On(Level::Watch));
+    set(&now, Reviewer::On(Level::ReviewOnly));
     let path = json!({"path": rust_fixture()});
     let one = read_review(&checks, path.clone());
     assert_eq!(one["state"], json!("present"));
-    assert_eq!(one["evidence"][0]["text"], json!("Watch"));
+    assert_eq!(one["evidence"][0]["text"], json!("Review only"));
     assert_eq!(read_review(&checks, json!({}))["state"], json!("present"));
-    set(&now, Reviewer::BotsOff(Level::Watch));
+    set(&now, Reviewer::On(Level::Watch));
+    let watching = read_review(&checks, path.clone());
+    assert_eq!(watching["state"], json!("missing"));
+    assert_eq!(
+        watching["evidence"][0]["text"],
+        json!("Watch, doesn't review pull requests")
+    );
+    set(&now, Reviewer::BotsOff(Level::ReviewOnly));
     let paused = read_review(&checks, path.clone());
     assert_eq!(paused["state"], json!("missing"));
     assert_eq!(
         paused["evidence"][0]["text"],
-        json!("Watch, but bots are off")
+        json!("Review only, but bots are off")
     );
     set(&now, Reviewer::None);
     let gone = read_review(&checks, path);
@@ -308,4 +315,79 @@ fn the_upgrade_base_card_counts_the_reviewer() {
     assert_eq!(base_review(&checks, &root), json!("missing"));
     set(&now, Reviewer::On(Level::ReviewOnly));
     assert_eq!(base_review(&checks, &root), json!("present"));
+}
+
+#[test]
+fn a_card_saved_by_the_earlier_code_with_the_reviewer_in_it_reads_missing_once_it_is_off() {
+    use notchling_engine::checks::files::DiskFiles;
+    use notchling_engine::checks::{scan_with, NoSpawn};
+    let tmp = TempDir::new("checks-reviewer-baked");
+    let data = tmp.path("data");
+    let label = rust_fixture();
+    let baked = scan_with(
+        &label,
+        &DiskFiles::new(Path::new(&label)),
+        &NoSpawn,
+        &Inputs::with(Reviewer::On(Level::Active)),
+    );
+    assert_eq!(
+        review_in(&serde_json::to_value(&baked).unwrap())["state"],
+        json!("present")
+    );
+    let file = data.join(crate::checks_ops::SCORECARDS_FILE);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let saved: std::collections::BTreeMap<String, Scorecard> =
+        [(label.clone(), baked)].into_iter().collect();
+    std::fs::write(&file, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let checks = ChecksOps::with_data(Arc::new(|| 0), Some(&data), None);
+    let now = switchable(&checks);
+    let path = json!({"path": label});
+    let off = read_review(&checks, path.clone());
+    assert_eq!(off["state"], json!("missing"));
+    assert_eq!(off["evidence"], json!([]));
+    set(&now, Reviewer::BotsOff(Level::Active));
+    let paused = read_review(&checks, path);
+    assert_eq!(paused["state"], json!("missing"));
+    assert_eq!(
+        paused["evidence"][0]["text"],
+        json!("Active, but bots are off")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_reached_through_a_link_is_resolved_before_its_repository_is_found() {
+    let tmp = TempDir::new("reviewer-link");
+    let main = tmp.path("main");
+    repo_at(&main, "git@github.com:owner/demo.git");
+    std::fs::create_dir_all(main.join("pkg")).unwrap();
+    let alias = tmp.path("alias");
+    std::os::unix::fs::symlink(main.join("pkg"), &alias).unwrap();
+    let store = store_with(&[instance(BOT, &text(&main.canonicalize().unwrap()), Level::Active)]);
+    assert_eq!(on(&store, &alias), Reviewer::On(Level::Active));
+    let slug_only = store_with(&[instance(BOT, "owner/demo", Level::ReviewOnly)]);
+    assert_eq!(on(&slug_only, &alias), Reviewer::On(Level::ReviewOnly));
+}
+
+#[test]
+fn folders_that_only_share_an_ancestor_repository_do_not_share_a_reviewer() {
+    let tmp = TempDir::new("reviewer-home");
+    let home = tmp.path("home");
+    repo_at(&home, "https://github.com/me/dotfiles.git");
+    for dir in ["a/src", "b"] {
+        std::fs::create_dir_all(home.join(dir)).unwrap();
+    }
+    let home = home.canonicalize().unwrap();
+    let a = home.join("a");
+    let b = home.join("b");
+    let store = store_with(&[instance(BOT, &text(&a), Level::Active)]);
+    assert_eq!(on(&store, &b), Reviewer::None);
+    assert_eq!(on(&store, &home), Reviewer::None);
+    assert_eq!(on(&store, &a), Reviewer::On(Level::Active));
+    assert_eq!(on(&store, &a.join("src")), Reviewer::On(Level::Active));
+    let named = store_with(&[instance(BOT, "a", Level::ReviewOnly)]);
+    known(&named, "a", "", &text(&a));
+    assert_eq!(on(&named, &b), Reviewer::None);
+    let top = store_with(&[instance(BOT, &text(&home), Level::Active)]);
+    assert_eq!(on(&top, &b), Reviewer::On(Level::Active));
 }
