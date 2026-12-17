@@ -530,14 +530,14 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             t::consent::checks_gate_set_warm_on(&whole(args, "project", card::PROJECT)?)
         }
         "consent-checks-features-new" => t::consent::checks_features_new(
-            &whole(args, "project", card::PROJECT)?,
             count(args)?,
+            &whole(args, "project", card::PROJECT)?,
             &whole(args, "features", card::LIST)?,
             &clean(args, "hash", card::HASH)?,
         ),
         "consent-checks-features-replace" => t::consent::checks_features_replace(
-            &whole(args, "project", card::PROJECT)?,
             count(args)?,
+            &whole(args, "project", card::PROJECT)?,
             &whole(args, "features", card::LIST)?,
             &clean(args, "hash", card::HASH)?,
         ),

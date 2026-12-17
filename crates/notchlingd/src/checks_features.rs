@@ -16,7 +16,8 @@ const NO_CHANGE: &str = "features.json already holds exactly that, so there is n
 const STALE: &str =
     "features.json changed since you read it. Read it again with checks.features and send the new sha256.";
 const NOT_A_FILE: &str = "That content is not a valid features.json";
-const LINKED: &str = "The .notchling folder or features.json is a link, so Notchling won't write it.";
+const LINKED: &str =
+    "The .notchling folder or features.json is a link, so Notchling won't write it.";
 
 pub fn shape(loaded: &Loaded) -> Value {
     json!({
@@ -63,9 +64,9 @@ fn id_list(file: &FeaturesFile) -> String {
 fn link_in(root: &Path) -> bool {
     let dir = root.join(".notchling");
     let file = root.join(FEATURES_PATH);
-    [dir, file].iter().any(|p| {
-        std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
-    })
+    [dir, file]
+        .iter()
+        .any(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
 }
 
 pub fn write(root: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -118,7 +119,11 @@ impl ChecksAsks {
         }
     }
 
-    pub(super) fn features_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+    pub(super) fn features_request(
+        &self,
+        caller: &Caller,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
         session_of(&who)?;
         let root = required_path(args, ops::CHECKS_FEATURES_REQUEST_SET)?;
@@ -127,8 +132,11 @@ impl ChecksAsks {
         let file = self.proposed(&root, args)?;
         let bytes = file.to_bytes();
         if bytes.len() > features::MAX_BYTES {
-            return Err(bad(&format!("{NOT_A_FILE}: it is over {} KiB", features::MAX_BYTES / 1024))
-                .with_reason("too_long"));
+            return Err(bad(&format!(
+                "{NOT_A_FILE}: it is over {} KiB",
+                features::MAX_BYTES / 1024
+            ))
+            .with_reason("too_long"));
         }
         let sha = sha256_hex(&bytes);
         let current = features::load(&root);
@@ -144,7 +152,9 @@ impl ChecksAsks {
             return Err(forbidden(LINKED, "link"));
         }
         if !card::fits(&project, card::PROJECT) {
-            return Err(bad("The project path is too long to show on a card.").with_reason("too_long"));
+            return Err(
+                bad("The project path is too long to show on a card.").with_reason("too_long")
+            );
         }
         let content = serde_json::to_value(&file).map_err(|e| ApiError::internal(e.to_string()))?;
         let inner = json!({

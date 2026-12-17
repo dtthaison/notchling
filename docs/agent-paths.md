@@ -295,6 +295,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling checks gate request-off [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.gate.request_off` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks gate set [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.gate.request_set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks gate request-pause|request-resume [<path>] [--session <id>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.gate.request_pause` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling checks features [<path>] [--json] [--socket <path>]` | `checks.features` (agent) | none | 0 1 2 3 4 |
+| `notchling checks features draft [<path>] [--json] [--socket <path>]` | `checks.features.draft` (agent) | none | 0 1 2 3 4 |
+| `notchling checks features propose [<path>] [--file <features.json>] [--expect <sha256>|none] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `checks.features.request_set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling file edit-request <path> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `file.edit_request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling project rules <project> [--json] [--socket <path>]` | `projects.rules` (agent) | none | 0 1 2 3 4 |
 | `notchling project rules set <project> <proven|person|grader|doors|corrections|1-5> on|off [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `projects.rules.request_set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
@@ -391,6 +394,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `hook.request` | hook |
 | `checks.gate.request` | hook |
 | `checks.setup.apply` | app_ui |
+| `checks.features.set` | app_ui |
 | `projects.rules.set` | app_ui |
 | `session.question` | hook |
 | `agy.sidecar.take` | hook |

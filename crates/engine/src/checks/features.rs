@@ -257,13 +257,18 @@ fn parse_feature(value: &Value, at: &str, targets: &[Target]) -> Result<Feature,
         return Err(format!("{at}.journeys needs at least one journey to walk"));
     }
     if items.len() > MAX_JOURNEYS {
-        return Err(format!("{at}.journeys has more than {MAX_JOURNEYS} journeys"));
+        return Err(format!(
+            "{at}.journeys has more than {MAX_JOURNEYS} journeys"
+        ));
     }
     let mut journeys: Vec<Journey> = Vec::new();
     for (i, item) in items.iter().enumerate() {
         let journey = parse_journey(item, &format!("{at}.journeys[{i}]"))?;
         if journeys.iter().any(|j| j.id == journey.id) {
-            return Err(format!("{at}.journeys[{i}].id {} is used twice", journey.id));
+            return Err(format!(
+                "{at}.journeys[{i}].id {} is used twice",
+                journey.id
+            ));
         }
         journeys.push(journey);
     }
@@ -297,7 +302,11 @@ pub fn parse_value(value: &Value) -> Result<FeaturesFile, String> {
     strict(map, TOP_KEYS, "")?;
     match map.get("version").and_then(Value::as_u64) {
         Some(VERSION) => {}
-        Some(other) => return Err(format!("version {other} is not known; this Notchling reads version {VERSION}")),
+        Some(other) => {
+            return Err(format!(
+                "version {other} is not known; this Notchling reads version {VERSION}"
+            ))
+        }
         None => return Err(format!("version is missing; use {VERSION}")),
     }
     let mut targets: Vec<Target> = Vec::new();

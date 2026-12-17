@@ -14,7 +14,8 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-const README: &str = "# Shop\n\n## Features\n\n- **Search**: find things.\n- Gift cards: send one.\n";
+const README: &str =
+    "# Shop\n\n## Features\n\n- **Search**: find things.\n- Gift cards: send one.\n";
 
 struct Rig {
     consent: Arc<ConsentOps>,
@@ -79,7 +80,11 @@ impl Rig {
 
     fn read(&self) -> Value {
         self.asks
-            .call(&agent_caller(), ops::CHECKS_FEATURES, &json!({"path": self.path()}))
+            .call(
+                &agent_caller(),
+                ops::CHECKS_FEATURES,
+                &json!({"path": self.path()}),
+            )
             .expect("read")
     }
 
@@ -95,7 +100,10 @@ impl Rig {
     fn card(&self, extra: Value) -> String {
         let reply = self.propose(extra).expect("propose");
         assert_eq!(reply["state"], "waiting", "{reply}");
-        reply["request"]["id"].as_str().unwrap_or_default().to_string()
+        reply["request"]["id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
     }
 
     fn allow(&self, id: &str) -> Result<Value, ApiError> {
@@ -116,7 +124,10 @@ impl Rig {
 fn reads_are_agent_reads_and_the_write_is_app_only_behind_a_card() {
     let r = rig("tiers");
     assert_eq!(r.asks.spec(ops::CHECKS_FEATURES), Some(OpSpec::AGENT_READ));
-    assert_eq!(r.asks.spec(ops::CHECKS_FEATURES_DRAFT), Some(OpSpec::AGENT_READ));
+    assert_eq!(
+        r.asks.spec(ops::CHECKS_FEATURES_DRAFT),
+        Some(OpSpec::AGENT_READ)
+    );
     assert_eq!(
         r.asks.spec(ops::CHECKS_FEATURES_REQUEST_SET),
         Some(OpSpec::AGENT_ACTS)
@@ -153,7 +164,11 @@ fn the_draft_comes_from_the_project_and_writes_nothing() {
     let r = rig("draft");
     let reply = r
         .asks
-        .call(&agent_caller(), ops::CHECKS_FEATURES_DRAFT, &json!({"path": r.path()}))
+        .call(
+            &agent_caller(),
+            ops::CHECKS_FEATURES_DRAFT,
+            &json!({"path": r.path()}),
+        )
         .expect("draft");
     assert_eq!(reply["features"], 2);
     assert_eq!(reply["draft"]["features"][0]["id"], "search");

@@ -34,7 +34,11 @@ fn read_file(path: &Path) -> Result<Value, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     if bytes.len() > MAX_BYTES {
-        return Err(format!("{} is over {} KiB", path.display(), MAX_BYTES / 1024));
+        return Err(format!(
+            "{} is over {} KiB",
+            path.display(),
+            MAX_BYTES / 1024
+        ));
     }
     serde_json::from_slice(&bytes).map_err(|e| format!("{} is not JSON: {e}", path.display()))
 }

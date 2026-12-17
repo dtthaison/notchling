@@ -45,7 +45,12 @@ fn cut(text: &str) -> String {
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let trimmed = clean.split_whitespace().collect::<Vec<_>>().join(" ");
-    trimmed.chars().take(MAX_TEXT).collect::<String>().trim().to_string()
+    trimmed
+        .chars()
+        .take(MAX_TEXT)
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 pub fn plain(cell: &str) -> String {
@@ -67,7 +72,10 @@ pub fn plain(cell: &str) -> String {
         }
     }
     out.push_str(rest);
-    cut(&out.replace("**", "").replace(['`', '*'], "").replace("__", ""))
+    cut(&out
+        .replace("**", "")
+        .replace(['`', '*'], "")
+        .replace("__", ""))
 }
 
 fn ticked(cell: &str) -> Vec<String> {

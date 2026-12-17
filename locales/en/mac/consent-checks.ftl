@@ -38,15 +38,15 @@ consent-checks-gate-set-warm-on = Gate on Stop for { $project }: turn warm start
 # The card that asks you to pause Gate on Stop for one session. $session is the session's id; $project is the project folder. The pause holds until the session is resumed or Notchling restarts.
 consent-checks-gate-pause = Pause Gate on Stop for session { $session } in { $project } until it is resumed or Notchling restarts. Its turns then end without the checks passing.
 # The card that asks you to write a project's walkthrough map, .notchling/features.json, where there is none yet. $project is the project folder; $count is how many features it lists; $features lists their short ids, separated by commas; $hash is the SHA-256 of the exact file written.
-consent-checks-features-new = Write .notchling/features.json for { $project } with { $count ->
-    [one] one feature
-   *[other] { $count } features
-} to walk: { $features }. SHA-256 { $hash }.
+consent-checks-features-new = { $count ->
+    [one] Write .notchling/features.json for { $project } with one feature to walk: { $features }. SHA-256 { $hash }.
+   *[other] Write .notchling/features.json for { $project } with { $count } features to walk: { $features }. SHA-256 { $hash }.
+}
 # The card that asks you to replace a project's walkthrough map, .notchling/features.json. $project is the project folder; $count is how many features the new file lists; $features lists their short ids, separated by commas; $hash is the SHA-256 of the exact file written.
-consent-checks-features-replace = Replace .notchling/features.json in { $project } with { $count ->
-    [one] one feature
-   *[other] { $count } features
-} to walk: { $features }. SHA-256 { $hash }.
+consent-checks-features-replace = { $count ->
+    [one] Replace .notchling/features.json in { $project } with one feature to walk: { $features }. SHA-256 { $hash }.
+   *[other] Replace .notchling/features.json in { $project } with { $count } features to walk: { $features }. SHA-256 { $hash }.
+}
 # The card that asks you to turn one of a project's five rules on. $rule is the rule's name, like Done Means Proven; $project is the project's name or folder.
 consent-checks-rule-on = Turn the rule { $rule } on for { $project }.
 # The card that asks you to turn one of a project's five rules off. $rule is the rule's name, like Done Means Proven; $project is the project's name or folder. Agents then work without that rule.

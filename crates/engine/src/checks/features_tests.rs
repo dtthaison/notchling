@@ -187,10 +187,16 @@ fn the_walkthroughs_item_is_met_only_by_a_valid_file() {
     let text = good().to_string();
     let valid = MemFiles::new(&[("Cargo.toml", "[package]"), (FEATURES_PATH, text.as_str())]);
     assert_eq!(walkthroughs(&valid), ItemState::Present);
-    let broken = MemFiles::new(&[("Cargo.toml", "[package]"), (FEATURES_PATH, "{\"version\": 9}")]);
+    let broken = MemFiles::new(&[
+        ("Cargo.toml", "[package]"),
+        (FEATURES_PATH, "{\"version\": 9}"),
+    ]);
     assert_eq!(walkthroughs(&broken), ItemState::Partial);
     let none = MemFiles::new(&[("Cargo.toml", "[package]")]);
     assert_eq!(walkthroughs(&none), ItemState::Missing);
-    let nested = MemFiles::new(&[("Cargo.toml", "[package]"), ("sub/.notchling/features.json", text.as_str())]);
+    let nested = MemFiles::new(&[
+        ("Cargo.toml", "[package]"),
+        ("sub/.notchling/features.json", text.as_str()),
+    ]);
     assert_eq!(walkthroughs(&nested), ItemState::Missing);
 }

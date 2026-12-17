@@ -11,7 +11,10 @@ fn ids(features: &[super::features::Feature]) -> Vec<&str> {
 
 #[test]
 fn slugs_and_plain_text() {
-    assert_eq!(slugify("Sessions and jobs").as_deref(), Some("sessions-and-jobs"));
+    assert_eq!(
+        slugify("Sessions and jobs").as_deref(),
+        Some("sessions-and-jobs")
+    );
     assert_eq!(slugify("  Mac app!  ").as_deref(), Some("mac-app"));
     assert_eq!(slugify("/"), None);
     assert_eq!(slugify("ÄÖ"), None);
@@ -24,13 +27,25 @@ fn slugs_and_plain_text() {
 #[test]
 fn routes_from_web_frameworks() {
     assert_eq!(route_of("web/app/page.tsx").as_deref(), Some("/"));
-    assert_eq!(route_of("app/(shop)/cart/page.tsx").as_deref(), Some("/cart"));
-    assert_eq!(route_of("app/@modal/login/page.js").as_deref(), Some("/login"));
+    assert_eq!(
+        route_of("app/(shop)/cart/page.tsx").as_deref(),
+        Some("/cart")
+    );
+    assert_eq!(
+        route_of("app/@modal/login/page.js").as_deref(),
+        Some("/login")
+    );
     assert_eq!(route_of("pages/index.tsx").as_deref(), Some("/"));
-    assert_eq!(route_of("pages/blog/[slug].tsx").as_deref(), Some("/blog/[slug]"));
+    assert_eq!(
+        route_of("pages/blog/[slug].tsx").as_deref(),
+        Some("/blog/[slug]")
+    );
     assert_eq!(route_of("pages/_app.tsx"), None);
     assert_eq!(route_of("pages/api/hello.ts"), None);
-    assert_eq!(route_of("src/routes/about/+page.svelte").as_deref(), Some("/about"));
+    assert_eq!(
+        route_of("src/routes/about/+page.svelte").as_deref(),
+        Some("/about")
+    );
     assert_eq!(route_of("src/main.rs"), None);
     assert_eq!(route_of("docs/pages/notes.md"), None);
 }
@@ -54,7 +69,8 @@ fn a_readme_features_section_gives_features() {
 
 #[test]
 fn the_draft_of_a_fixture_repo_is_a_valid_file() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/checks/walkthroughs/repo");
+    let root =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/checks/walkthroughs/repo");
     let found = draft(&DiskFiles::new(&root));
     assert_eq!(
         ids(&found.file.features),
@@ -70,7 +86,10 @@ fn the_draft_of_a_fixture_repo_is_a_valid_file() {
             "route-settings",
         ]
     );
-    assert_eq!(found.sources, ["docs/feature-map.md", "README.md", "routes"]);
+    assert_eq!(
+        found.sources,
+        ["docs/feature-map.md", "README.md", "routes"]
+    );
     let sessions = &found.file.features[0];
     assert_eq!(sessions.surfaces, ["mac-app", "cli"]);
     assert_eq!(sessions.entry_points, ["shop sessions list", "shop jobs"]);

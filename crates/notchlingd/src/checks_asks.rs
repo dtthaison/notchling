@@ -451,7 +451,9 @@ impl OpGroup for ChecksAsks {
             | ops::CHECKS_GATE_REQUEST_PAUSE
             | ops::CHECKS_FEATURES_REQUEST_SET
             | ops::PROJECTS_RULES_REQUEST_SET => Some(OpSpec::AGENT_ACTS),
-            ops::CHECKS_SETUP_APPLY | ops::CHECKS_FEATURES_SET | ops::PROJECTS_RULES_SET => Some(OpSpec::APP),
+            ops::CHECKS_SETUP_APPLY | ops::CHECKS_FEATURES_SET | ops::PROJECTS_RULES_SET => {
+                Some(OpSpec::APP)
+            }
             ops::CHECKS_OFFERS_LIST
             | ops::CHECKS_FEATURES
             | ops::CHECKS_FEATURES_DRAFT

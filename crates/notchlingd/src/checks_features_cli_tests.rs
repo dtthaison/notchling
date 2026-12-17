@@ -23,7 +23,15 @@ fn a_read_takes_the_project_or_the_current_folder() {
 fn propose_carries_the_reason_key_expectation_and_dry_run() {
     let cwd = Path::new("/work/shop");
     let (body, _) = propose_body(
-        &words(&["--reason", "walk it", "--key", "k1", "--expect", "none", "--dry-run"]),
+        &words(&[
+            "--reason",
+            "walk it",
+            "--key",
+            "k1",
+            "--expect",
+            "none",
+            "--dry-run",
+        ]),
         cwd,
     )
     .expect("parse");
@@ -53,7 +61,11 @@ fn propose_reads_the_file_given() {
     .expect("parse");
     assert_eq!(body["content"], json!({"version": 1, "features": []}));
     std::fs::write(&file, "not json").ok();
-    assert!(propose_body(&words(&["--file", &file.display().to_string()]), Path::new("/work")).is_err());
+    assert!(propose_body(
+        &words(&["--file", &file.display().to_string()]),
+        Path::new("/work")
+    )
+    .is_err());
 }
 
 #[test]

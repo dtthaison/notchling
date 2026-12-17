@@ -153,6 +153,21 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .sub("<text>", "gate")
         .parse_only("it asks the user to set up checks"),
         ex(GENERAL, "checks offers [<path>] [--json] [--socket <path>]").sub("[<path>]", ""),
+        ex(GENERAL, "checks features [<path>] [--json] [--socket <path>]").sub("[<path>]", ""),
+        ex(
+            GENERAL,
+            "checks features draft [<path>] [--json] [--socket <path>]",
+        )
+        .sub("[<path>]", ""),
+        ex(
+            GENERAL,
+            "checks features propose [<path>] [--file <features.json>] [--expect <sha256>|none] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        )
+        .sub("[<path>]", "")
+        .sub("[--file <features.json>]", "")
+        .sub("[--expect <sha256>|none]", "--expect none")
+        .sub("[--reason <text>]", "--reason walkthroughs")
+        .parse_only("it asks the user to write the walkthrough map"),
         ex(
             GENERAL,
             "checks gate request-off [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
