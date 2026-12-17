@@ -612,3 +612,97 @@ fn a_refused_login_is_not_asked_again_by_a_manual_read_either() {
     r.try_claude();
     assert_eq!(r.model_requests().len(), 2, "a day later it asks again");
 }
+
+#[test]
+fn notchling_agent_options_seen_are_its_own_catalog() {
+    let r = rig("agent-options", false, &live_login(None));
+    assert_eq!(ids(&r.get("notchling").unwrap()), Vec::<String>::new());
+    let options = ConfigOption::parse(Some(&json!([
+        {"id": "model", "name": "Model", "type": "select", "currentValue": "local-a",
+         "options": [{"value": "local-a", "name": "Local A"}, {"value": "local-b", "name": "Local B"}]},
+        {"id": "effort", "name": "Effort", "type": "select", "currentValue": "high",
+         "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]},
+    ])));
+    r.service.merge_options(Tool::Notchling, &options);
+    let reply = r.get("notchling").unwrap();
+    assert_eq!(reply["tool"], "notchling");
+    assert_eq!(ids(&reply), ["local-a", "local-b"]);
+    assert_eq!(reply["models"][1]["name"], "Local B");
+    assert_eq!(reply["models"][0]["efforts"], json!(["low", "high"]));
+    assert_eq!(reply["models"][0]["defaultEffort"], "high");
+    assert_eq!(reply["models"][1]["defaultEffort"], Value::Null);
+    assert_eq!(
+        r.room.named("catalog.changed"),
+        [json!({"tool": "notchling"})]
+    );
+    assert!(r.service.is_allowed(Tool::Notchling, "local-b"));
+    assert!(!r.service.is_allowed(Tool::Notchling, "claude-opus-4-1"));
+    assert_eq!(ids(&r.get("antigravity").unwrap()), Vec::<String>::new());
+    assert_eq!(
+        ids(&r.get("notchling-agent").unwrap()),
+        ["local-a", "local-b"]
+    );
+}
+
+fn agent_options(
+    current: &str,
+    models: &[&str],
+    effort: &str,
+    efforts: &[&str],
+) -> Vec<ConfigOption> {
+    let values = |list: &[&str]| -> Vec<Value> {
+        list.iter()
+            .map(|v| json!({"value": v, "name": v.to_uppercase()}))
+            .collect()
+    };
+    ConfigOption::parse(Some(&json!([
+        {"id": "model", "name": "Model", "type": "select", "currentValue": current,
+         "options": values(models)},
+        {"id": "effort", "name": "Effort", "type": "select", "currentValue": effort,
+         "options": values(efforts)},
+    ])))
+}
+
+#[test]
+fn agent_sessions_on_different_endpoints_add_up_and_never_overwrite_each_other() {
+    let r = rig("agent-merge", false, &live_login(None));
+    let first = agent_options("a1", &["a1", "a2"], "high", &["low", "high"]);
+    let second = agent_options("b1", &["b1"], "medium", &["low", "medium", "high", "xhigh"]);
+    r.service.merge_options(Tool::Notchling, &first);
+    r.service.merge_options(Tool::Notchling, &second);
+    let reply = r.get("notchling").unwrap();
+    assert_eq!(ids(&reply), ["a1", "a2", "b1"]);
+    assert_eq!(reply["models"][0]["efforts"], json!(["low", "high"]));
+    assert_eq!(reply["models"][0]["defaultEffort"], "high");
+    assert_eq!(reply["models"][1]["defaultEffort"], Value::Null);
+    assert_eq!(
+        reply["models"][2]["efforts"],
+        json!(["low", "medium", "high", "xhigh"])
+    );
+    assert_eq!(reply["models"][2]["defaultEffort"], "medium");
+    assert_eq!(r.room.named("catalog.changed").len(), 2);
+
+    r.at(NOW + 50.0);
+    let narrower = agent_options("a1", &["a1"], "low", &["low"]);
+    r.service.merge_options(Tool::Notchling, &narrower);
+    r.service.merge_options(Tool::Notchling, &second);
+    let again = r.get("notchling").unwrap();
+    assert_eq!(
+        again, reply,
+        "a narrower or repeated session changes nothing"
+    );
+    assert_eq!(again["fetchedAt"], NOW);
+    assert_eq!(r.room.named("catalog.changed").len(), 2);
+
+    let wider = agent_options("a2", &["a2"], "low", &["low", "medium"]);
+    r.service.merge_options(Tool::Notchling, &wider);
+    let widened = r.get("notchling").unwrap();
+    assert_eq!(ids(&widened), ["a1", "a2", "b1"]);
+    assert_eq!(
+        widened["models"][1]["efforts"],
+        json!(["low", "medium", "high"])
+    );
+    assert_eq!(widened["models"][1]["defaultEffort"], "low");
+    assert_eq!(widened["fetchedAt"], NOW + 50.0);
+    assert_eq!(r.room.named("catalog.changed").len(), 3);
+}

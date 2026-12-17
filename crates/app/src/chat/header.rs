@@ -169,6 +169,26 @@ mod tests {
     }
 
     #[test]
+    fn a_codex_session_reads_its_window_from_codex_s_own_catalog() {
+        use notchling_engine::catalog::{Catalog, LiveModel, Tool as CatalogTool};
+        let live = LiveModel {
+            id: "gpt-test".into(),
+            name: Some("GPT Test".into()),
+            context_window: Some(400_000),
+            ..LiveModel::default()
+        };
+        let codex = Catalog::built_in().models(CatalogTool::Codex, &[live]);
+        let mut s = session();
+        s.tool = Tool::Codex;
+        let home = Path::new("/Users/me");
+        let h = header(&s, &on("gpt-test"), home, &codex);
+        assert_eq!(h.context.as_deref(), Some("148.8k / 400k · 37%"));
+        let claude = Catalog::built_in().models(CatalogTool::Claude, &[]);
+        let wrong = header(&s, &on("gpt-test"), home, &claude);
+        assert_eq!(wrong.context.as_deref(), Some("148.8k"));
+    }
+
+    #[test]
     fn empty_conversation_has_no_context() {
         let h = header(&session(), &Conversation::default(), Path::new("/x"), &[]);
         assert_eq!(h.context, None);

@@ -525,6 +525,18 @@ impl AgentHosts {
         self.runner.hosts()
     }
 
+    pub fn attach_catalog(self: &Arc<Self>, catalog: Arc<crate::catalog_ops::CatalogService>) {
+        let hosts = Arc::downgrade(self);
+        self.sink.on_options(Arc::new(move |session: &str| {
+            if let Some(hosts) = hosts.upgrade() {
+                catalog.merge_options(
+                    notchling_engine::catalog::Tool::Notchling,
+                    &hosts.runner.config(bare(session)),
+                );
+            }
+        }));
+    }
+
     pub fn acting_off(&self) {
         let _gate = self.gate.write().unwrap_or_else(PoisonError::into_inner);
         self.runner.close_all();
