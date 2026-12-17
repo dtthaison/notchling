@@ -232,10 +232,7 @@ impl OutboxOps {
                 check_text(text)?;
                 refuse_menu(row.tool, text)?;
                 change["old"] = json!(row.text);
-                fact(
-                    "consent-outbox-edit",
-                    json!({"old": row.text, "new": text}),
-                )
+                fact("consent-outbox-edit", json!({"old": row.text, "new": text}))
             }
             ops::OUTBOX_REMOVE => fact("consent-outbox-remove", json!({})),
             ops::OUTBOX_HOLD => {
@@ -285,7 +282,10 @@ impl OutboxOps {
             });
         }
         let name = self.name_of(&key);
-        let first = rows.first().map(|r| first_line(&r.text)).unwrap_or_default();
+        let first = rows
+            .first()
+            .map(|r| first_line(&r.text))
+            .unwrap_or_default();
         let line = fact(
             "consent-outbox-discard",
             json!({"count": rows.len().to_string(), "name": name, "text": first}),
@@ -436,7 +436,7 @@ impl OutboxOps {
     }
 
     fn remove_shown(&self, row: &Row, shown: &str) -> Result<Value, ApiError> {
-        if row.tool == Tool::Notchling {
+        if crate::outbox_ops::is_notchling_row(&row.session) {
             return self.remove_row(row, None, false);
         }
         match self
