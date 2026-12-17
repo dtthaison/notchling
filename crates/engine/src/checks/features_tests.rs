@@ -1,7 +1,10 @@
 use super::features::{
-    host_of, is_test_host, load_from, parse, FeaturesFile, FEATURES_PATH, MAX_BYTES, MAX_FEATURES,
+    host_of, is_test_host, load, load_from, parse, FeaturesFile, FEATURES_PATH, MAX_BYTES,
+    MAX_FEATURES,
 };
-use super::files::{MemFiles, Probe};
+#[cfg(not(unix))]
+use super::features::save;
+use super::files::{probe_under, MemFiles, Probe};
 use super::model::ItemState;
 use super::{scan, NoSpawn};
 use serde_json::{json, Value};
@@ -76,6 +79,9 @@ fn target_hosts_must_be_test_hosts() {
         "https://preview.example.com:8443",
         "https://user:pw@staging.example.com/",
         "http://LOCALHOST",
+        "http://printer.local",
+        "https://stage.example.com",
+        "https://dev.shop.example.co.uk",
     ] {
         let mut ok = good();
         ok["targets"][0]["url"] = json!(url);
@@ -91,6 +97,12 @@ fn target_hosts_must_be_test_hosts() {
         "https://10.0.0.5",
         "https://[2001:db8::1]",
         "https://",
+        "https://dev.com",
+        "https://staging.io",
+        "https://dev",
+        "https://development.example.com",
+        "https://dev..com",
+        "https://local",
     ] {
         let mut bad = good();
         bad["targets"][0]["url"] = json!(url);
@@ -104,6 +116,72 @@ fn target_hosts_must_be_test_hosts() {
     assert_eq!(host_of("http://[::1]:80").as_deref(), Some("[::1]"));
     assert!(is_test_host("app.localhost"));
     assert!(!is_test_host("example.com"));
+    assert!(is_test_host("dev.example.com"));
+    assert!(!is_test_host("dev.com"));
+    let mut two = good();
+    two["targets"][0]["url"] = json!("https://dev.com");
+    assert!(refused(two).contains("at least three labels"));
+}
+
+fn scratch(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "notchling-features-{tag}-{}-{}",
+        std::process::id(),
+        super::write_under::temp_name("x")
+    ));
+    std::fs::create_dir_all(&dir).ok();
+    dir
+}
+
+#[test]
+fn a_file_where_the_folder_should_be_is_found_and_unreadable() {
+    let root = scratch("under-file");
+    std::fs::write(root.join(".notchling"), "mine").ok();
+    let loaded = load(&root);
+    assert!(loaded.found && loaded.blocked() && !loaded.link);
+    assert!(loaded
+        .error
+        .as_deref()
+        .is_some_and(|e| e.contains("not a folder")));
+    assert_eq!(
+        probe_under(&root, FEATURES_PATH, 1024),
+        Probe::Missing
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join(".notchling")).ok().as_deref(),
+        Some("mine")
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[cfg(not(unix))]
+#[test]
+fn writing_is_refused_where_links_cannot_be_refused_on_the_way() {
+    let root = scratch("unsupported");
+    assert_eq!(
+        save(&root, b"{}"),
+        Err(super::write_under::WriteFail::Unsupported)
+    );
+    assert!(!root.join(".notchling").exists());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_url_with_a_backslash_is_refused() {
+    for url in [
+        "https://evil.example.com\\@staging.example.com",
+        "https://staging.example.com\\evil",
+        "http://localhost\\..\\x",
+        "https://evil.example.com\\.test",
+    ] {
+        let mut bad = good();
+        bad["targets"][0]["url"] = json!(url);
+        assert!(refused(bad).contains("backslash"), "{url}");
+    }
+    assert_eq!(
+        host_of("https://evil.example.com\\@staging.example.com").as_deref(),
+        Some("evil.example.com")
+    );
 }
 
 #[test]

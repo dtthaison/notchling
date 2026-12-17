@@ -8,6 +8,7 @@ pub enum WriteFail {
     Link,
     NotAFile,
     Io(String),
+    Unsupported,
 }
 
 impl WriteFail {
@@ -16,6 +17,7 @@ impl WriteFail {
             WriteFail::Link => "link",
             WriteFail::NotAFile => "not_a_file",
             WriteFail::Io(_) => "write_failed",
+            WriteFail::Unsupported => "unsupported",
         }
     }
 }
@@ -36,6 +38,7 @@ pub fn temp_name(name: &str) -> String {
     format!(".{name}.{first:016x}{:016x}.tmp", hasher.finish())
 }
 
+#[cfg(unix)]
 fn ok_part(part: &str) -> bool {
     !part.is_empty() && part != "." && part != ".." && !part.contains(['/', '\0'])
 }
@@ -188,48 +191,6 @@ pub fn write_under(root: &Path, dirs: &[&str], name: &str, bytes: &[u8]) -> Resu
 }
 
 #[cfg(not(unix))]
-pub fn write_under(root: &Path, dirs: &[&str], name: &str, bytes: &[u8]) -> Result<(), WriteFail> {
-    use std::io::Write;
-    if !dirs.iter().all(|d| ok_part(d)) || !ok_part(name) {
-        return Err(WriteFail::Io(
-            "the path is not a plain relative path".to_string(),
-        ));
-    }
-    let io = |e: std::io::Error| WriteFail::Io(e.to_string());
-    let mut dir = root.to_path_buf();
-    for part in dirs {
-        dir.push(part);
-        match std::fs::symlink_metadata(&dir) {
-            Ok(m) if m.file_type().is_symlink() => return Err(WriteFail::Link),
-            Ok(m) if !m.is_dir() => return Err(WriteFail::NotAFile),
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::create_dir(&dir).map_err(io)?
-            }
-            Err(e) => return Err(io(e)),
-        }
-    }
-    let path = dir.join(name);
-    let check = || match std::fs::symlink_metadata(&path) {
-        Ok(m) if m.file_type().is_symlink() => Err(WriteFail::Link),
-        Ok(m) if !m.is_file() => Err(WriteFail::NotAFile),
-        _ => Ok(()),
-    };
-    check()?;
-    let tmp = dir.join(temp_name(name));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)
-        .map_err(io)?;
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
-    drop(file);
-    let result = written
-        .map_err(io)
-        .and_then(|()| check())
-        .and_then(|()| std::fs::rename(&tmp, &path).map_err(io));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
+pub fn write_under(_: &Path, _: &[&str], _: &str, _: &[u8]) -> Result<(), WriteFail> {
+    Err(WriteFail::Unsupported)
 }

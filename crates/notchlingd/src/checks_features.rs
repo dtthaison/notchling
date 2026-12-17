@@ -67,10 +67,14 @@ fn id_list(file: &FeaturesFile) -> String {
 }
 
 fn target_list(file: &FeaturesFile) -> String {
-    capped(file.targets.iter().map(|t| match &t.url {
-        Some(url) => format!("{} {url}", t.id),
-        None => t.id.clone(),
-    }))
+    file.targets
+        .iter()
+        .map(|t| match &t.url {
+            Some(url) => format!("{} {url}", t.id),
+            None => t.id.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn step_count(file: &FeaturesFile) -> usize {
@@ -132,6 +136,9 @@ fn write(root: &Path, bytes: &[u8]) -> Result<(), ApiError> {
         WriteFail::Link => forbidden(LINKED, "link"),
         WriteFail::NotAFile => forbidden(UNREADABLE, "unreadable"),
         WriteFail::Io(why) => ApiError::internal(why).with_reason("write_failed"),
+        WriteFail::Unsupported => {
+            bad(notchling_locale::consent::checks_features_unsupported()).with_reason("unsupported")
+        }
     })
 }
 

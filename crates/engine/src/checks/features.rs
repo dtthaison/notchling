@@ -3,7 +3,7 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 use super::config::sha256_hex;
-use super::files::{probe_under, Probe, LINK};
+use super::files::{probe_strict, Probe, LINK};
 use super::write_under::{write_under, WriteFail};
 
 pub const FEATURES_PATH: &str = ".notchling/features.json";
@@ -199,13 +199,14 @@ fn slug(value: &Value, at: &str) -> Result<String, String> {
         .ok_or_else(|| format!("{at} must be a short lowercase name"))
 }
 
-const TEST_LABELS: &[&str] = &["staging", "dev", "test", "qa", "sandbox", "preview"];
+const TEST_LABELS: &[&str] = &["dev", "test", "qa", "staging", "stage", "preview", "sandbox"];
+const TEST_SUFFIXES: &[&str] = &[".localhost", ".test", ".local"];
 
 pub fn host_of(url: &str) -> Option<String> {
     let rest = url
         .strip_prefix("http://")
         .or_else(|| url.strip_prefix("https://"))?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
     let host_port = authority.rsplit('@').next().unwrap_or_default();
     let host = if host_port.starts_with('[') {
         let end = host_port.find(']')?;
@@ -225,16 +226,22 @@ pub fn is_test_host(host: &str) -> bool {
     if matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
         return true;
     }
-    if host.ends_with(".localhost") || host.ends_with(".test") {
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.iter().any(|l| l.is_empty()) {
+        return false;
+    }
+    if TEST_SUFFIXES.iter().any(|s| host.ends_with(s)) {
         return true;
     }
-    let first = host.split('.').next().unwrap_or_default();
-    TEST_LABELS.contains(&first)
+    labels.len() >= 3 && TEST_LABELS.contains(&labels[0])
 }
 
 fn test_url(url: &str, at: &str) -> Result<(), String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err(format!("{at} must start with http:// or https://"));
+    }
+    if url.contains('\\') {
+        return Err(format!("{at} must not contain a backslash"));
     }
     let Some(host) = host_of(url) else {
         return Err(format!("{at} has no host"));
@@ -243,7 +250,7 @@ fn test_url(url: &str, at: &str) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "{at} points at {host}, which is not a test host. Use localhost, 127.0.0.1, [::1], a .localhost or .test name, or a host that starts with staging, dev, test, qa, sandbox or preview"
+        "{at} points at {host}, which is not a test host. Use localhost, 127.0.0.1, [::1], a .localhost, .test or .local name, or a name of at least three labels whose first label is dev, test, qa, staging, stage, preview or sandbox (dev.example.com, not dev.com)"
     ))
 }
 
@@ -469,7 +476,7 @@ pub fn load_from(probe: Probe) -> Loaded {
 }
 
 pub fn load(root: &Path) -> Loaded {
-    load_from(probe_under(root, FEATURES_PATH, PROBE_CAP))
+    load_from(probe_strict(root, FEATURES_PATH, PROBE_CAP))
 }
 
 pub fn save(root: &Path, bytes: &[u8]) -> Result<(), WriteFail> {

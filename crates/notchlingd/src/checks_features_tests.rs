@@ -7,6 +7,7 @@ use crate::consent_testkit::{agent_caller, app_caller, consent};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
+use notchling_engine::checks::{card, features};
 use notchling_engine::consent::CHECKS_APPROVE;
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, ApiError, OpSpec};
@@ -327,6 +328,58 @@ fn a_target_must_be_a_test_host_and_the_card_names_it() {
         row.facts[2]["args"]["targets"],
         "web https://staging.example.com"
     );
+}
+
+#[test]
+fn every_target_is_on_the_card_in_full() {
+    let r = rig("targets");
+    let mut many = content(&["a"]);
+    let targets: Vec<Value> = (0..features::MAX_TARGETS)
+        .map(|i| {
+            json!({
+                "id": format!("target-{i}-{}", "t".repeat(50)),
+                "kind": "test",
+                "url": format!("https://staging.example.com/{i}/{}", "p".repeat(160)),
+            })
+        })
+        .collect();
+    many["targets"] = json!(targets);
+    let id = r.card(json!({"content": many}));
+    let row = r.consent.get_row(&id).expect("row");
+    assert_eq!(row.facts[2]["line"], "consent-checks-features-targets");
+    assert_eq!(row.facts[2]["args"]["count"], features::MAX_TARGETS);
+    let shown = row.facts[2]["args"]["targets"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(!shown.contains('…'), "{shown}");
+    assert!(shown.chars().count() <= card::TARGETS);
+    for i in 0..features::MAX_TARGETS {
+        assert!(
+            shown.contains(&format!("https://staging.example.com/{i}/")),
+            "{i}"
+        );
+    }
+}
+
+#[test]
+fn a_file_named_like_the_folder_is_refused_at_request() {
+    let r = rig("folder-file");
+    let blocker = r.project.join(".notchling");
+    std::fs::write(&blocker, "mine").ok();
+    let err = r
+        .propose(json!({"content": content(&["a"])}))
+        .expect_err("not a folder");
+    assert_eq!(reason(&err), "unreadable");
+    assert!(err.message.contains("not a folder"), "{}", err.message);
+    assert_eq!(
+        std::fs::read_to_string(&blocker).ok().as_deref(),
+        Some("mine")
+    );
+    assert!(r.consent.store().open_rows().unwrap_or_default().is_empty());
+    let read = r.read();
+    assert_eq!(read["found"], true);
+    assert_eq!(read["valid"], false);
 }
 
 #[test]
