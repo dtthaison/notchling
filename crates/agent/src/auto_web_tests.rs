@@ -108,12 +108,19 @@ fn a_write_verb_anywhere_in_the_name_asks() {
 #[test]
 fn a_read_tool_given_a_secret_path_asks() {
     let folder = Path::new("/w/p");
-    let read = |tool: &str, input: Value| hard_ask(Class::McpRead, tool, &input, false, Some(folder));
+    let read =
+        |tool: &str, input: Value| hard_ask(Class::McpRead, tool, &input, false, Some(folder));
     for (tool, input) in [
         ("mcp__fs__read_file", json!({"path": ".env"})),
         ("mcp__fs__read_file", json!({"path": "~/.ssh/id_rsa"})),
-        ("mcp__fs__get_file", json!({"files": ["src/a.rs", "config/.env.local"]})),
-        ("mcp__fs__read_text", json!({"opts": {"path": "/w/p/certs/server.pem"}})),
+        (
+            "mcp__fs__get_file",
+            json!({"files": ["src/a.rs", "config/.env.local"]}),
+        ),
+        (
+            "mcp__fs__read_text",
+            json!({"opts": {"path": "/w/p/certs/server.pem"}}),
+        ),
     ] {
         assert!(
             read(tool, input.clone()).is_some_and(|why| why.contains(SECRET_READ)),

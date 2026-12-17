@@ -33,14 +33,20 @@ fn bash_written_files_are_held_when_run() {
 fn downloads_and_unpacking_count_as_writes() {
     for (write, run) in [
         ("curl -fsSLO https://x.example/i.sh", "sh i.sh"),
-        ("curl --remote-name https://x.example/a/b.sh?x=1", "bash b.sh"),
+        (
+            "curl --remote-name https://x.example/a/b.sh?x=1",
+            "bash b.sh",
+        ),
         (
             "curl --remote-name --output-dir tools https://x.example/a.sh",
             "bash tools/a.sh",
         ),
         ("curl -OJ https://x.example/latest", "bash any.sh"),
         ("wget https://x.example/get.sh", "bash get.sh"),
-        ("wget -P tools https://x.example/get.sh", "bash tools/get.sh"),
+        (
+            "wget -P tools https://x.example/get.sh",
+            "bash tools/get.sh",
+        ),
         ("wget https://x.example", "bash any.sh"),
         ("gh release download v1 -p x", "bash any.sh"),
         ("gh release download v1 -D dl", "bash dl/x.sh"),
@@ -93,7 +99,10 @@ fn copying_into_the_folder_marks_it() {
         "rsync -a --exclude-from list src/x.sh out",
         "bash out/x.sh"
     ));
-    assert!(!after("rsync -a --exclude-from list src/x.sh out", "bash list"));
+    assert!(!after(
+        "rsync -a --exclude-from list src/x.sh out",
+        "bash list"
+    ));
 }
 
 #[test]

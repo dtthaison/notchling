@@ -238,7 +238,9 @@ fn name_tokens(tool: &str) -> Vec<String> {
 
 pub(crate) fn mcp_reads(tool: &str) -> bool {
     let tokens = name_tokens(tool);
-    !tokens.iter().any(|token| WRITE_VERBS.contains(&token.as_str()))
+    !tokens
+        .iter()
+        .any(|token| WRITE_VERBS.contains(&token.as_str()))
         && tokens
             .first()
             .is_some_and(|verb| READ_VERBS.contains(&verb.as_str()))

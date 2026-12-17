@@ -245,8 +245,7 @@ fn in_dir(base: &str, name: &str) -> String {
 }
 
 fn curl(args: &[String], out: &mut Targets) {
-    out.files
-        .extend(option_values(args, &['o'], &["--output"]));
+    out.files.extend(option_values(args, &['o'], &["--output"]));
     let base = option_values(args, &[], &["--output-dir"])
         .pop()
         .unwrap_or_else(|| HERE.to_string());
@@ -376,9 +375,12 @@ fn unpacked(name: &str, args: &[String], out: &mut Targets) {
     for file in args.iter().filter(|a| !a.starts_with('-')) {
         let lower = file.to_ascii_lowercase();
         match PACKED.iter().find(|(end, _)| lower.ends_with(end)) {
-            Some((end, to)) if file.len() > end.len() && file.is_char_boundary(file.len() - end.len()) => out
-                .files
-                .push(format!("{}{to}", &file[..file.len() - end.len()])),
+            Some((end, to))
+                if file.len() > end.len() && file.is_char_boundary(file.len() - end.len()) =>
+            {
+                out.files
+                    .push(format!("{}{to}", &file[..file.len() - end.len()]))
+            }
             _ => out.dirs.push(HERE.to_string()),
         }
     }
@@ -408,13 +410,13 @@ fn targets_of(name: &str, args: &[String]) -> Targets {
         out.files
             .extend(args.iter().filter(|a| !a.starts_with('-')).cloned());
     }
-    if name == "sed" && args.iter().any(|a| a.starts_with("-i") || a == "--in-place") {
-        out.files.extend(
-            args.iter()
-                .filter(|a| !a.starts_with('-'))
-                .skip(1)
-                .cloned(),
-        );
+    if name == "sed"
+        && args
+            .iter()
+            .any(|a| a.starts_with("-i") || a == "--in-place")
+    {
+        out.files
+            .extend(args.iter().filter(|a| !a.starts_with('-')).skip(1).cloned());
     }
     match name {
         n if COPIES.contains(&n) => copies(n, args, &mut out),

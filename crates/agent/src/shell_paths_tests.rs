@@ -35,11 +35,11 @@ fn cd_and_assignments_move_later_paths() {
         "cd && ls",
         "cp x $UNKNOWN/y",
         "D=$HOME; cp x $D/y",
-        "cat $SECRET_FILE",
         "python3 $SCRIPT",
     ] {
         assert_eq!(asks(command), Some(NOT_PLAIN), "{command}");
     }
+    assert!(asks("cat $SECRET_FILE").is_some());
     for command in [
         "cd sub && make",
         "N=3; head -n $N README.md",

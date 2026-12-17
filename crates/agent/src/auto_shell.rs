@@ -142,7 +142,11 @@ pub(crate) fn version_base(name: &str) -> &str {
         (chars.next(), chars.next()),
         (Some(last), Some(before)) if last.is_ascii_alphabetic() && before.is_ascii_digit()
     );
-    let name = if letter { &name[..name.len() - 1] } else { name };
+    let name = if letter {
+        &name[..name.len() - 1]
+    } else {
+        name
+    };
     name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-' || c == '_')
 }
 
