@@ -97,6 +97,7 @@ struct FakeClassifier {
     only_first: bool,
     off_at: Option<(PathBuf, usize)>,
     other_reader: bool,
+    unreadable: bool,
 }
 
 impl Classifier for FakeClassifier {
@@ -127,6 +128,9 @@ impl Classifier for FakeClassifier {
             .push(known.to_vec());
         if self.fail {
             return Err("the read role has no pick".to_string());
+        }
+        if self.unreadable {
+            return Err(REPLY_UNREADABLE.to_string());
         }
         if let Some((dir, at)) = &self.off_at {
             if call == *at {
@@ -472,8 +476,10 @@ fn the_model_label_is_kept_for_display_and_prompts() {
     scan(&dir, &chats, &classifier, T0);
     let key = print_of(FENCED).unwrap().key;
     let state = Store::new(&dir).get("/p");
-    assert_eq!(state.labels.get(&key).map(String::as_str), Some(FENCED));
+    assert_eq!(state.names[&key].label, FENCED);
+    assert_eq!(state.names[&key].at_ms, T0);
     assert_eq!(state.label(&key).as_deref(), Some(FENCED));
+    assert_eq!(state.shown(&key), FENCED);
     assert_eq!(state.json("/p", T0)["labels"], json!([FENCED]));
     assert_eq!(
         classifier.known.lock().unwrap().last().cloned().unwrap(),
@@ -485,10 +491,35 @@ fn the_model_label_is_kept_for_display_and_prompts() {
         classifier.known.lock().unwrap().last().cloned().unwrap(),
         vec![FENCED.to_string()]
     );
+    assert_eq!(ProjectState::default().label(&key), None);
     assert_eq!(
-        ProjectState::default().label(&key).as_deref(),
-        label_of(&key).as_deref()
+        ProjectState::default().shown(&key),
+        t::inbox::corrections_unnamed()
     );
+}
+
+#[test]
+fn a_row_with_no_kept_label_is_left_out_of_the_prompt() {
+    let dir = temp("no-label");
+    turn_on(&dir);
+    let ledger = Ledger::new(&dir);
+    let print = print_of(FENCED).unwrap();
+    let hit = Hit {
+        at_ms: T0 - 900_000,
+        session: "s0".to_string(),
+        source: Source::Correction,
+        example: Example::default(),
+    };
+    ledger.record_quiet("/p", &print, hit).unwrap();
+    let chats = FakeChats::new(vec![("s1", fenced_chat(1, T0 - 600_000))]);
+    let classifier = FakeClassifier::default();
+    scan(&dir, &chats, &classifier, T0);
+    assert_eq!(
+        classifier.known.lock().unwrap()[0],
+        Vec::<String>::new()
+    );
+    let names = Store::new(&dir).get("/p").names;
+    assert_eq!(names[&print.key].label, FENCED);
 }
 
 #[test]
@@ -620,13 +651,18 @@ fn messages_left_out_of_a_reply_are_tried_twice_then_set_aside() {
     assert_eq!(out.found, 1);
     let state = Store::new(&dir).get("/p");
     assert_eq!(state.seen.len(), 1);
-    assert_eq!(state.tries.values().copied().collect::<Vec<_>>(), [1, 1]);
+    let tries: Vec<(u8, i64)> = state
+        .attempts
+        .values()
+        .map(|a| (a.tries, a.at_ms))
+        .collect();
+    assert_eq!(tries, [(1, T0), (1, T0)]);
     let again = scan(&dir, &chats, &partial, T0 + 60_000);
     assert_eq!(again.read, 2);
     assert_eq!(again.found, 1);
     let state = Store::new(&dir).get("/p");
     assert_eq!(state.seen.len(), 3);
-    assert!(state.tries.is_empty());
+    assert!(state.attempts.is_empty());
     let last = scan(&dir, &chats, &FakeClassifier::default(), T0 + 120_000);
     assert_eq!(last.read, 0);
 }
@@ -643,8 +679,59 @@ fn a_failed_call_is_not_counted_as_a_try() {
     scan(&dir, &chats, &failing, T0);
     scan(&dir, &chats, &failing, T0 + 1);
     let state = Store::new(&dir).get("/p");
-    assert!(state.tries.is_empty());
+    assert!(state.attempts.is_empty());
     assert!(state.seen.is_empty());
+}
+
+#[test]
+fn an_unreadable_reply_counts_a_try() {
+    let dir = temp("unreadable");
+    turn_on(&dir);
+    let chats = FakeChats::new(vec![("s1", fenced_chat(2, T0 - 600_000))]);
+    let garbled = FakeClassifier {
+        unreadable: true,
+        ..Default::default()
+    };
+    let out = scan(&dir, &chats, &garbled, T0);
+    assert_eq!(out.error.as_deref(), Some(REPLY_UNREADABLE));
+    let state = Store::new(&dir).get("/p");
+    assert_eq!(state.attempts.len(), 2);
+    assert!(state.seen.is_empty());
+    scan(&dir, &chats, &garbled, T0 + 1);
+    let state = Store::new(&dir).get("/p");
+    assert!(state.attempts.is_empty());
+    assert_eq!(state.seen.len(), 2);
+    assert_eq!(scan(&dir, &chats, &garbled, T0 + 2).read, 0);
+}
+
+#[test]
+fn trimming_drops_the_oldest_and_keeps_labels_of_ledger_rows() {
+    let mut state = ProjectState::default();
+    for i in 0..MAX_SEEN + 2 {
+        let at_ms = if i < 2 { T0 + 1_000 } else { T0 };
+        state.attempts.insert(
+            format!("a{i}"),
+            Attempt { tries: 1, at_ms },
+        );
+        state.names.insert(
+            format!("correction:n{i}"),
+            Named {
+                label: format!("rule {i}"),
+                at_ms: T0 - i as i64,
+            },
+        );
+    }
+    let old_live = format!("correction:n{}", MAX_SEEN + 1);
+    let live: BTreeSet<String> = [old_live.clone()].into_iter().collect();
+    trim(&mut state, &live);
+    assert_eq!(state.attempts.len(), MAX_SEEN);
+    assert!(state.attempts.contains_key("a0"));
+    assert!(state.attempts.contains_key("a1"));
+    assert_eq!(state.names.len(), MAX_SEEN);
+    assert!(state.names.contains_key(&old_live));
+    assert!(state.names.contains_key("correction:n0"));
+    assert!(!state.names.contains_key(&format!("correction:n{MAX_SEEN}")));
+    assert!(!state.names.contains_key(&format!("correction:n{}", MAX_SEEN - 1)));
 }
 
 #[test]
@@ -711,6 +798,27 @@ fn ordinals_from_different_rollouts_stay_apart() {
 }
 
 #[test]
+fn a_sliding_tail_keeps_the_ids_of_messages_with_their_own_ids() {
+    let whole = fenced_chat(3, T0 - 600_000);
+    let mut tail = whole.clone();
+    tail.items.drain(..2);
+    assert_ne!(lineage_root(&whole), lineage_root(&tail));
+    let ids = |c: &Conversation| -> Vec<String> {
+        candidates("s1", c).into_iter().map(|c| c.id).collect()
+    };
+    let all = ids(&whole);
+    assert_eq!(all.len(), 3);
+    assert_eq!(ids(&tail), all[1..].to_vec());
+    assert_eq!(item_root(&whole, &whole.items[1].id), "");
+    assert_ne!(item_root(&whole, "codex-1"), "");
+    let numbered = ordinal_chat(T0 - 600_000);
+    assert_eq!(
+        item_root(&numbered, "codex-1"),
+        lineage_root(&numbered)
+    );
+}
+
+#[test]
 fn tokens_with_dots_colons_and_names_are_pastes() {
     for paste in [
         "No, use eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc_-123",
@@ -738,6 +846,53 @@ fn tokens_with_dots_colons_and_names_are_pastes() {
     assert!(!redacted.contains("hunter2"), "{redacted}");
     assert!(!redacted.contains("abc"), "{redacted}");
     assert!(redacted.contains("in the file."), "{redacted}");
+}
+
+#[test]
+fn quoted_names_phrases_and_caps_keys_are_masked() {
+    for paste in [
+        "No, it was {\"password\":\"hunter2\"} there",
+        "No, send {\"api_key\": \"abc\"} instead",
+        "No, the \"token\" : \"xyz\" one",
+        "No, my password is hunter2",
+        "No, the token was xyz",
+        "No, use AKIAIOSFODNN7EXAMPLE here",
+    ] {
+        assert!(looks_like_paste(paste), "{paste}");
+        assert!(!looks_like_correction(paste), "{paste}");
+    }
+    assert!(!looks_like_paste("No, USE THE FENCED BLOCKS FOR COMMANDS."));
+    assert!(!looks_like_paste("No, the build is broken."));
+    let reply = "Set {\"password\": \"hunter2\"}, my token is abc123 and AKIAIOSFODNN7EXAMPLE works.";
+    let redacted = redact(reply);
+    for gone in ["hunter2", "abc123", "AKIA"] {
+        assert!(!redacted.contains(gone), "{redacted}");
+    }
+    assert!(redacted.contains("works."), "{redacted}");
+}
+
+#[test]
+fn endings_after_a_dropped_e_or_y_map_to_one_form() {
+    for (form, words) in [
+        ("create", &["create", "created", "creating", "creates"][..]),
+        ("update", &["update", "updated", "updating"][..]),
+        ("delete", &["delete", "deleted", "deleting"][..]),
+        ("remove", &["remove", "removed", "removing"][..]),
+        ("make", &["make", "making", "makes"][..]),
+        ("change", &["change", "changed", "changing", "changes"][..]),
+        ("try", &["try", "tried", "tries", "trying"][..]),
+        ("apply", &["apply", "applied", "applies"][..]),
+    ] {
+        for word in words {
+            assert_eq!(stem(word), form, "{word}");
+        }
+    }
+    assert_eq!(stem("testing"), "test");
+    assert_eq!(stem("using"), "use");
+    assert_eq!(
+        print_of("Never delete the tests you created").map(|p| p.key),
+        print_of("never deleting tests you create").map(|p| p.key)
+    );
 }
 
 #[test]

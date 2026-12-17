@@ -125,13 +125,17 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
 fn row_text(row: &Value) -> String {
     let num = |key: &str| row[key].as_u64().unwrap_or(0);
     let count = t::settings::checks_mistakes_count(num("count"), num("threshold"), num("sessions"));
-    format!(
+    let line = format!(
         "{}  {}  {}  {}",
         row["fingerprint"].as_str().unwrap_or("?"),
         row["state"].as_str().unwrap_or("?"),
         count,
         row["project"].as_str().unwrap_or(""),
-    )
+    );
+    match row["label"].as_str() {
+        Some(label) => format!("{line}  {label}"),
+        None => line,
+    }
 }
 
 pub fn text_for(reply: &Value) -> String {

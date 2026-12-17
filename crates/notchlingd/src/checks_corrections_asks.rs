@@ -109,6 +109,15 @@ impl ChecksAsks {
         Ok(())
     }
 
+    pub(crate) fn own_project(&self, caller: &Caller) -> Option<String> {
+        self.consent
+            .who(caller)
+            .folder
+            .as_deref()
+            .filter(|f| Path::new(f).is_absolute())
+            .map(ledger_key)
+    }
+
     pub(super) fn corrections_read(
         &self,
         caller: &Caller,
@@ -117,12 +126,8 @@ impl ChecksAsks {
         if caller.tier == Tier::App {
             return self.checks.corrections_status(args, true);
         }
-        let who = self.consent.who(caller);
-        let own = who
-            .folder
-            .as_deref()
-            .filter(|f| Path::new(f).is_absolute())
-            .map(ledger_key)
+        let own = self
+            .own_project(caller)
             .ok_or_else(|| forbidden(NOT_OWN_PROJECT, "not_own_project"))?;
         let args = match args.get("path").filter(|p| !p.is_null()) {
             Some(_) => args.clone(),

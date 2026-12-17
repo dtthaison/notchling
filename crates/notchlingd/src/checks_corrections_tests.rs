@@ -7,7 +7,7 @@ use crate::consent_testkit::{agent_caller, app_caller, consent_as, verified};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
-use notchling_engine::checks::corrections::{candidates, print_of, Candidate, DAILY_CAP};
+use notchling_engine::checks::corrections::{candidates, print_of, Candidate, Named, DAILY_CAP};
 use notchling_engine::checks::ledger::{Example, Hit, Ledger};
 use notchling_engine::consent::CHECKS_APPROVE;
 use notchling_engine::sessions::{AgentGroup, AgentTarget};
@@ -216,6 +216,69 @@ fn the_request_needs_on_as_a_bool() {
         )
         .expect_err("usage");
     assert!(err.message.contains("on"));
+}
+
+#[test]
+fn an_agent_lists_corrections_only_for_its_own_project() {
+    let r = rig("list-scope");
+    let ledger = Ledger::new(&r.data);
+    let print = print_of("commands go in fenced code blocks").unwrap();
+    let hit = |source| Hit {
+        at_ms: 1_800_000_000_000,
+        session: "s1".to_string(),
+        source,
+        example: Example::default(),
+    };
+    let elsewhere = r.data.display().to_string();
+    for project in [r.path(), elsewhere.clone()] {
+        ledger
+            .record_quiet(&project, &print, hit(Source::Correction))
+            .unwrap();
+    }
+    let review = notchling_engine::checks::ledger::guard_rule("LINT-X");
+    ledger
+        .record_quiet(&elsewhere, &review, hit(Source::Guard))
+        .unwrap();
+    r.checks
+        .corrections_store()
+        .unwrap()
+        .update(&r.path(), |s| {
+            s.names.insert(
+                print.key.clone(),
+                Named {
+                    label: "Commands go in fenced code blocks".to_string(),
+                    at_ms: 1,
+                },
+            );
+        })
+        .unwrap();
+    let mine = r
+        .checks
+        .call(&agent_caller(), ops::CHECKS_MISTAKES_LIST, &json!({}))
+        .expect("list");
+    let rows = mine["mistakes"].as_array().unwrap();
+    let corrections: Vec<&Value> = rows
+        .iter()
+        .filter(|row| row["fingerprint"] == json!(print.key))
+        .collect();
+    assert_eq!(corrections.len(), 1);
+    assert_eq!(corrections[0]["project"], json!(r.path()));
+    assert_eq!(corrections[0]["label"], "Commands go in fenced code blocks");
+    assert!(rows.iter().any(|row| row["fingerprint"] == json!(review.key)));
+    let all = r
+        .checks
+        .call(&app_caller(), ops::CHECKS_MISTAKES_LIST, &json!({}))
+        .expect("list");
+    let other: Vec<&Value> = all["mistakes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["fingerprint"] == json!(print.key))
+        .collect();
+    assert_eq!(other.len(), 2);
+    assert!(other
+        .iter()
+        .any(|row| row["project"] == json!(elsewhere) && row["label"] == json!(unnamed())));
 }
 
 #[test]

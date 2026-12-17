@@ -204,6 +204,8 @@ inbox-corrections-prompt-reply = Reply with only a JSON array holding exactly on
 inbox-corrections-prompt-known = When a message breaks one of these known rules, use its label exactly:
 # A line of that prompt, before the messages.
 inbox-corrections-prompt-messages = Messages:
+# Shown for a repeated chat correction whose rule text was not kept, in `notchling checks mistakes` and checks.corrections.
+inbox-corrections-unnamed = Unnamed correction
 # Title of an Inbox card: an agent asked to run an eval, which spends tokens. $eval is the eval's id, like no-comments.
 inbox-evals-title = Run eval { $eval }?
 # Detail of that card. $trials is how many runs each arm gets, $subject the rule or skill file tested, $tokens the expected token spend, $model the model that runs it.

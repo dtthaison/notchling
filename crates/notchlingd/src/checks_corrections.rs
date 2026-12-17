@@ -4,15 +4,16 @@ use crate::checks_ops::{project_path, ChecksOps};
 use crate::cluster_dispatch_delegate::DelegateRunner;
 use notchling_engine::checks::config::sha256_hex;
 use notchling_engine::checks::corrections::{
-    parse_reply, prompt, Candidate, Chats, Classifier, ProjectState, Scan, Scanned, Store, Verdict,
-    READER_CHANGED, ROLE,
+    parse_reply, prompt, unnamed, Candidate, Chats, Classifier, ProjectState, Scan, Scanned, Store,
+    Verdict, PREFIX, READER_CHANGED, ROLE,
 };
 use notchling_engine::checks::ledger::Source;
 use notchling_engine::delegate::second_opinion::Answer;
 use notchling_engine::sessions::Agent;
 use notchling_engine::transcript::model::Conversation;
-use notchling_local_api::ApiError;
+use notchling_local_api::{ApiError, Caller, Tier};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
@@ -100,7 +101,7 @@ pub const NO_PICK: &str = "no_pick";
 pub const PROMPT_NOT_WRITTEN: &str = "prompt_not_written";
 pub const NO_ANSWER: &str = "no_answer";
 pub const DELEGATE_FAILED: &str = "delegate_failed";
-pub const REPLY_UNREADABLE: &str = "reply_unreadable";
+pub const REPLY_UNREADABLE: &str = notchling_engine::checks::corrections::REPLY_UNREADABLE;
 
 pub fn reader_of(picker: &dyn Picker) -> Option<Pick> {
     picker
@@ -201,6 +202,12 @@ impl Chats for LiveChats<'_> {
     }
 }
 
+fn is_correction(row: &Value) -> bool {
+    row["fingerprint"]
+        .as_str()
+        .is_some_and(|f| f.starts_with(PREFIX))
+}
+
 fn on_arg(args: &Value) -> Result<bool, ApiError> {
     args.get("on")
         .and_then(Value::as_bool)
@@ -232,6 +239,53 @@ impl ChecksOps {
 
     pub(crate) fn corrections_reader_key(&self) -> Option<String> {
         self.corrections_reader().as_ref().map(reader_key)
+    }
+
+    pub(crate) fn mistakes_list_for(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let mut out = self.mistakes_list(args)?;
+        let own = match caller.tier {
+            Tier::App => None,
+            _ => Some(
+                self.upgrades
+                    .asks
+                    .get()
+                    .and_then(Weak::upgrade)
+                    .and_then(|asks| asks.own_project(caller)),
+            ),
+        };
+        let names = self.correction_names();
+        if let Some(rows) = out["mistakes"].as_array_mut() {
+            rows.retain(|row| match &own {
+                _ if !is_correction(row) => true,
+                None => true,
+                Some(own) => own.is_some() && *own == row["project"].as_str().map(ledger_key),
+            });
+            for row in rows.iter_mut().filter(|row| is_correction(row)) {
+                let key = (
+                    row["project"].as_str().map(ledger_key).unwrap_or_default(),
+                    row["fingerprint"].as_str().unwrap_or_default().to_string(),
+                );
+                row["label"] = json!(names.get(&key).cloned().unwrap_or_else(unnamed));
+            }
+        }
+        Ok(out)
+    }
+
+    fn correction_names(&self) -> BTreeMap<(String, String), String> {
+        let Ok(store) = self.corrections_store() else {
+            return BTreeMap::new();
+        };
+        store
+            .all()
+            .into_iter()
+            .flat_map(|(project, state)| {
+                let key = ledger_key(&project);
+                state
+                    .names
+                    .into_iter()
+                    .map(move |(fp, named)| ((key.clone(), fp), named.label))
+            })
+            .collect()
     }
 
     fn corrections_row(&self, project: &str, state: &ProjectState, now: i64) -> Value {

@@ -16,6 +16,12 @@ pub fn unread() -> Vec<&'static str> {
         .collect()
 }
 
+pub fn numbered_item(item_id: &str) -> bool {
+    item_id
+        .strip_prefix("codex-")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 pub fn conversation(row_id: &str, path: &str) -> Option<Conversation> {
     match Tool::of_row(row_id) {
         Some(Tool::Codex) => Some(crate::transcript::codex::read(path)),

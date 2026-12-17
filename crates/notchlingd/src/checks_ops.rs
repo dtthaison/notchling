@@ -253,7 +253,7 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_GATE_STATUS => self.gate_status(args),
             ops::CHECKS_GATE_SET => self.gate_set(args),
             ops::CHECKS_GATE_PAUSE => self.gate_pause(args),
-            ops::CHECKS_MISTAKES_LIST => self.mistakes_list(args),
+            ops::CHECKS_MISTAKES_LIST => self.mistakes_list_for(caller, args),
             ops::CHECKS_MISTAKES_PROPOSE => self.mistakes_propose(args),
             ops::CHECKS_MISTAKES_RECORD => self.mistakes_record(args),
             ops::CHECKS_MISTAKES_ANSWER => self.mistakes_answer(args),

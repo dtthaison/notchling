@@ -25,6 +25,7 @@ pub const CLASSIFY_FAILED: &str = "classify_failed";
 pub const LEDGER_FAILED: &str = "ledger_failed";
 pub const STORE_FAILED: &str = "store_failed";
 pub const READER_CHANGED: &str = "reader_changed";
+pub const REPLY_UNREADABLE: &str = "reply_unreadable";
 pub const MAX_TRIES: u8 = 2;
 pub const MAX_LABEL: usize = 80;
 
@@ -60,11 +61,20 @@ fn bare(word: &str) -> &str {
     word.trim_matches(|c: char| !c.is_alphanumeric())
 }
 
+const SECRET_VERBS: &[&str] = &["is", "was", "are", "were"];
+
 fn names_secret(name: &str) -> bool {
-    let name = name
-        .trim_start_matches(|c: char| !c.is_alphanumeric())
-        .to_lowercase();
+    let name = bare(name).to_lowercase();
     SECRET_NAMES.iter().any(|n| name.ends_with(n))
+}
+
+fn caps_key(word: &str) -> bool {
+    let word = bare(word);
+    word.chars().count() >= MIN_MIXED
+        && word
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        && word.chars().any(|c| c.is_ascii_uppercase())
 }
 
 fn named_value(word: &str) -> bool {
@@ -103,6 +113,7 @@ fn secret_word(word: &str) -> bool {
         || token_like(word)
         || jwt_like(word)
         || mixed_like(word)
+        || caps_key(word)
 }
 
 fn ends_a_name(word: &str) -> bool {
@@ -113,7 +124,11 @@ fn secret_at(words: &[&str], i: usize) -> bool {
     let after_name = i >= 1 && ends_a_name(words[i - 1]);
     let after_sign =
         i >= 2 && matches!(words[i - 1], ":" | "=") && names_secret(bare(words[i - 2]));
-    secret_word(words[i]) || ((after_name || after_sign) && !bare(words[i]).is_empty())
+    let after_verb = i >= 2
+        && SECRET_VERBS.contains(&bare(words[i - 1]).to_lowercase().as_str())
+        && names_secret(words[i - 2]);
+    secret_word(words[i])
+        || ((after_name || after_sign || after_verb) && !bare(words[i]).is_empty())
 }
 
 fn secret_words(text: &str) -> Vec<bool> {
@@ -297,8 +312,15 @@ pub fn lineage_root(conversation: &Conversation) -> String {
         .unwrap_or_default()
 }
 
+pub fn item_root(conversation: &Conversation, item: &str) -> String {
+    if crate::contract::transcripts::numbered_item(item) {
+        lineage_root(conversation)
+    } else {
+        String::new()
+    }
+}
+
 pub fn candidates(session: &str, conversation: &Conversation) -> Vec<Candidate> {
-    let root = lineage_root(conversation);
     let mut out = Vec::new();
     let mut after: Option<String> = None;
     for item in &conversation.items {
@@ -315,7 +337,7 @@ pub fn candidates(session: &str, conversation: &Conversation) -> Vec<Candidate> 
                     continue;
                 }
                 out.push(Candidate {
-                    id: candidate_id(&root, &item.id, text),
+                    id: candidate_id(&item_root(conversation, &item.id), &item.id, text),
                     session: session.to_string(),
                     at_ms: item.date.map(|d| (d * 1000.0) as i64).unwrap_or(0),
                     said: cut(text, MAX_SAID),
@@ -432,6 +454,22 @@ const ENDINGS: &[(&str, &str, usize)] = &[
     ("gged", "g", 2),
     ("mmed", "m", 2),
     ("iting", "ite", 2),
+    ("ated", "ate", 2),
+    ("ating", "ate", 2),
+    ("eted", "ete", 2),
+    ("eting", "ete", 2),
+    ("uted", "ute", 2),
+    ("uting", "ute", 2),
+    ("ized", "ize", 1),
+    ("izing", "ize", 1),
+    ("aking", "ake", 1),
+    ("aked", "ake", 1),
+    ("nged", "nge", 1),
+    ("nging", "nge", 1),
+    ("ving", "ve", 1),
+    ("ved", "ve", 2),
+    ("ied", "y", 2),
+    ("ying", "y", 2),
     ("ncing", "nce", 1),
     ("sing", "se", 1),
     ("ced", "ce", 2),
@@ -525,9 +563,29 @@ pub struct ProjectState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reader: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub labels: BTreeMap<String, String>,
+    pub names: BTreeMap<String, Named>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub tries: BTreeMap<String, u8>,
+    pub attempts: BTreeMap<String, Attempt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Named {
+    pub label: String,
+    #[serde(default)]
+    pub at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Attempt {
+    pub tries: u8,
+    #[serde(default)]
+    pub at_ms: i64,
+}
+
+pub fn unnamed() -> String {
+    t::inbox::corrections_unnamed().to_string()
 }
 
 pub fn day_of(now_ms: i64) -> i64 {
@@ -555,15 +613,20 @@ impl ProjectState {
             "lastScanMs": self.last_scan_ms,
             "lastError": self.last_error.as_deref().map(code_of),
             "approvedReader": self.reader,
-            "labels": self.labels.values().collect::<Vec<_>>(),
+            "labels": self.names.values().map(|n| n.label.as_str()).collect::<Vec<_>>(),
         })
     }
 
     pub fn label(&self, fingerprint: &str) -> Option<String> {
-        self.labels
-            .get(fingerprint)
-            .cloned()
-            .or_else(|| label_of(fingerprint))
+        self.names.get(fingerprint).map(|n| n.label.clone())
+    }
+
+    pub fn shown(&self, fingerprint: &str) -> String {
+        self.label(fingerprint).unwrap_or_else(unnamed)
+    }
+
+    pub fn tries(&self, id: &str) -> u8 {
+        self.attempts.get(id).map_or(0, |a| a.tries)
     }
 }
 
@@ -707,7 +770,7 @@ impl Scan<'_> {
         }
         let reader = match (state.reader.as_deref(), self.classifier.reader()) {
             (Some(approved), Some(now)) if approved == now => now,
-            _ => return self.save(project, day, Batch::failed(READER_CHANGED)),
+            _ => return self.save(project, ledger_key, day, Batch::failed(READER_CHANGED)),
         };
         let pending = self.pending(project, &state, room);
         let mut known: Vec<String> = self
@@ -729,6 +792,9 @@ impl Scan<'_> {
             let verdicts = match answer {
                 Ok(verdicts) => verdicts,
                 Err(e) => {
+                    if e == REPLY_UNREADABLE {
+                        out.missed.extend(batch.iter().map(|c| c.id.clone()));
+                    }
                     out.error = Some(code_of(&e));
                     break;
                 }
@@ -756,10 +822,17 @@ impl Scan<'_> {
         if out.read == 0 && out.error.is_none() {
             return out.scanned();
         }
-        self.save(project, day, out)
+        self.save(project, ledger_key, day, out)
     }
 
-    fn save(&self, project: &str, day: i64, out: Batch) -> Scanned {
+    fn save(&self, project: &str, ledger_key: &str, day: i64, out: Batch) -> Scanned {
+        let live: BTreeSet<String> = self
+            .ledger
+            .rows(Some(ledger_key))
+            .into_iter()
+            .map(|r| r.fingerprint)
+            .collect();
+        let now = self.now_ms;
         let saved = self.store.update(project, |s| {
             if s.day != day {
                 s.day = day;
@@ -770,21 +843,29 @@ impl Scan<'_> {
             s.last_scan_ms = Some(self.now_ms);
             s.last_error = out.error.clone();
             for (key, label) in &out.labels {
-                s.labels.entry(key.clone()).or_insert_with(|| label.clone());
+                s.names
+                    .entry(key.clone())
+                    .and_modify(|n| n.at_ms = now)
+                    .or_insert_with(|| Named {
+                        label: label.clone(),
+                        at_ms: now,
+                    });
             }
             for id in &out.done {
-                s.tries.remove(id);
+                s.attempts.remove(id);
                 s.seen.push(id.clone());
             }
             for id in &out.missed {
-                let tries = s.tries.entry(id.clone()).or_insert(0);
-                *tries = tries.saturating_add(1);
-                if *tries >= MAX_TRIES {
-                    s.tries.remove(id);
+                let tries = s.tries(id).saturating_add(1);
+                if tries >= MAX_TRIES {
+                    s.attempts.remove(id);
                     s.seen.push(id.clone());
+                } else {
+                    s.attempts
+                        .insert(id.clone(), Attempt { tries, at_ms: now });
                 }
             }
-            trim(s);
+            trim(s, &live);
         });
         let mut scanned = out.scanned();
         if saved.is_err() {
@@ -794,16 +875,34 @@ impl Scan<'_> {
     }
 }
 
-fn trim(s: &mut ProjectState) {
+pub fn trim(s: &mut ProjectState, live: &BTreeSet<String>) {
     if s.seen.len() > MAX_SEEN {
         let extra = s.seen.len() - MAX_SEEN;
         s.seen.drain(..extra);
     }
-    while s.tries.len() > MAX_SEEN {
-        s.tries.pop_first();
+    if s.attempts.len() > MAX_SEEN {
+        let mut oldest: Vec<(i64, String)> = s
+            .attempts
+            .iter()
+            .map(|(id, a)| (a.at_ms, id.clone()))
+            .collect();
+        oldest.sort();
+        let extra = s.attempts.len() - MAX_SEEN;
+        for (_, id) in oldest.into_iter().take(extra) {
+            s.attempts.remove(&id);
+        }
     }
-    while s.labels.len() > MAX_SEEN {
-        s.labels.pop_first();
+    if s.names.len() > MAX_SEEN {
+        let mut oldest: Vec<(bool, i64, String)> = s
+            .names
+            .iter()
+            .map(|(key, n)| (live.contains(key), n.at_ms, key.clone()))
+            .collect();
+        oldest.sort();
+        let extra = s.names.len() - MAX_SEEN;
+        for (_, _, key) in oldest.into_iter().take(extra) {
+            s.names.remove(&key);
+        }
     }
 }
 
