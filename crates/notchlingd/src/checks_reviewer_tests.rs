@@ -10,7 +10,16 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 const BOT: &str = crate::bots_review::BOT;
-const FOLDER: &str = "/work/demo";
+const FOLDER: &str = if cfg!(windows) {
+    "C:/work/demo"
+} else {
+    "/work/demo"
+};
+
+fn work(name: &str) -> String {
+    let root = if cfg!(windows) { "C:/work" } else { "/work" };
+    format!("{root}/{name}")
+}
 
 fn instance(bot: &str, project: &str, level: Level) -> Instance {
     Instance {
@@ -109,7 +118,7 @@ fn a_reviewer_that_is_off_another_bot_or_another_folder_is_not_found() {
     let store = store_with(&[
         instance(BOT, FOLDER, Level::Off),
         instance("builder", FOLDER, Level::Active),
-        instance(BOT, "/work/other", Level::Active),
+        instance(BOT, &work("other"), Level::Active),
     ]);
     assert_eq!(on(&store, Path::new(FOLDER)), Reviewer::None);
 }
@@ -122,7 +131,7 @@ fn a_named_project_is_found_through_its_repository_root() {
         on(&store, Path::new(FOLDER)),
         Reviewer::On(Level::ReviewOnly)
     );
-    assert_eq!(on(&store, Path::new("/work/else")), Reviewer::None);
+    assert_eq!(on(&store, Path::new(&work("else"))), Reviewer::None);
 }
 
 #[test]

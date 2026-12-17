@@ -13,7 +13,7 @@ pub type BotsOn = Arc<dyn Fn() -> bool + Send + Sync>;
 fn canon(path: &Path) -> String {
     let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let mut text = real.display().to_string();
-    let keep = text.trim_end_matches('/').len().max(1);
+    let keep = text.trim_end_matches(['/', '\\']).len().max(1);
     text.truncate(keep);
     text
 }
@@ -35,7 +35,7 @@ fn real(path: &Path) -> PathBuf {
 fn inside(child: &str, parent: &str) -> bool {
     child
         .strip_prefix(parent)
-        .is_some_and(|rest| rest.starts_with('/'))
+        .is_some_and(|rest| rest.starts_with(['/', '\\']))
 }
 
 impl Place {
