@@ -28,12 +28,14 @@ pub struct Mistakes {
     pub(crate) ledger: Option<Arc<Ledger>>,
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) launcher: Option<Arc<Launcher>>,
+    pub(crate) rules: Option<Arc<notchling_engine::checks::rules::RulesStore>>,
 }
 
 impl Mistakes {
     pub fn new(data_dir: Option<&Path>) -> Mistakes {
         let ledger = data_dir.map(|d| Arc::new(Ledger::new(d)));
         Mistakes {
+            rules: data_dir.map(notchling_engine::checks::rules::RulesStore::at),
             launcher: Some(Arc::new(Launcher::new(data_dir, ledger.clone()))),
             ledger,
             data_dir: data_dir.map(Path::to_path_buf),
@@ -104,10 +106,20 @@ impl Answer {
 }
 
 pub fn log_off(data_dir: &Path, project: &str) -> bool {
-    notchling_engine::checks::rules::RulesStore::new(data_dir)
-        .get(project)
-        .mistakes
-        == Some(false)
+    !notchling_engine::checks::rules::RulesStore::at(data_dir).logs(project)
+}
+
+pub fn bot_place(store: &notchling_engine::bots::BotStore, project: &str) -> String {
+    let Some(linked) = store.project_repo(project).ok().flatten() else {
+        return project.to_string();
+    };
+    if Path::new(&linked.root).is_absolute() {
+        return linked.root;
+    }
+    if is_repo_key(&linked.repo) {
+        return linked.repo;
+    }
+    project.to_string()
 }
 
 pub fn note_ejected(data_dir: &Path, project: &str, at: u64, pr: u64, reason: &str) {
@@ -205,7 +217,19 @@ pub fn note_review(
     at_ms: i64,
     found: &notchling_engine::bots::review::Findings,
 ) {
-    if project.trim().is_empty() || found.findings.is_empty() || log_off(data_dir, project) {
+    note_review_at(data_dir, project, project, session, run, at_ms, found);
+}
+
+pub fn note_review_at(
+    data_dir: &Path,
+    place: &str,
+    project: &str,
+    session: &str,
+    run: &str,
+    at_ms: i64,
+    found: &notchling_engine::bots::review::Findings,
+) {
+    if project.trim().is_empty() || found.findings.is_empty() || log_off(data_dir, place) {
         return;
     }
     let ledger = Ledger::new(data_dir);

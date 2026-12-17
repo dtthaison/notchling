@@ -20,6 +20,9 @@ struct FakeBots {
 
 impl RulesBots for FakeBots {
     fn find(&self, project: &str, folder: Option<&str>) -> Option<(String, Option<String>)> {
+        if folder.is_none() && project == "lonely" {
+            return Some(("lonely".to_string(), None));
+        }
         let found = match folder {
             Some(folder) => same_folder(folder, &self.root),
             None => project == "site",
@@ -59,10 +62,13 @@ impl Drop for Rig {
     }
 }
 
+const CHECKS_FILE: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","hi"]}]}},"env":{"pass":["PATH"]}}"#;
+
 fn rig(tag: &str) -> Rig {
     let tmp = TempDir::new(&format!("projects-rules-{tag}"));
     let project = tmp.path("project");
     std::fs::create_dir_all(project.join(".notchling")).ok();
+    std::fs::write(project.join(".notchling/checks.json"), CHECKS_FILE).ok();
     let project = std::fs::canonicalize(&project).unwrap_or(project);
     let data = tmp.path("data");
     std::fs::create_dir_all(&data).ok();
@@ -159,6 +165,36 @@ impl Rig {
         )
     }
 
+    fn approve(&self) {
+        let config = self
+            .checks
+            .call(
+                &app_caller(),
+                ops::CHECKS_CONFIG_GET,
+                &json!({"path": self.path()}),
+            )
+            .expect("config");
+        let hash = config["sets"][0]["hash"].clone();
+        self.checks
+            .call(
+                &app_caller(),
+                ops::CHECKS_CONFIG_APPROVE,
+                &json!({"path": self.path(), "set": "fast", "hash": hash}),
+            )
+            .expect("approve");
+    }
+
+    fn setup_cards(&self) -> Vec<notchling_engine::consent::Consent> {
+        let target = format!("{}#setup", self.path());
+        self.consent
+            .store()
+            .open_rows()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| r.kind == CHECKS_APPROVE && r.target == target && r.state.open())
+            .collect()
+    }
+
     fn open_cards(&self) -> usize {
         self.consent
             .store()
@@ -191,7 +227,12 @@ fn the_read_lists_five_rules_and_the_hard_rule_has_no_switch() {
     let rows = reply["rules"].as_array().unwrap();
     let ids: Vec<&str> = rows.iter().filter_map(|row| row["rule"].as_str()).collect();
     assert_eq!(ids, ["proven", "person", "grader", "doors", "corrections"]);
-    assert!(rows.iter().all(|row| row["on"] == false), "{reply}");
+    let on: Vec<&str> = rows
+        .iter()
+        .filter(|row| row["on"] == true)
+        .filter_map(|row| row["rule"].as_str())
+        .collect();
+    assert_eq!(on, ["corrections"], "{reply}");
     assert!(rows
         .iter()
         .all(|row| row["coverage"].as_array().map(Vec::len) == Some(4)));
@@ -222,6 +263,7 @@ fn the_read_lists_five_rules_and_the_hard_rule_has_no_switch() {
 #[test]
 fn turning_proven_on_in_its_own_project_applies_with_no_card() {
     let r = rig("free");
+    r.approve();
     let _me = r.me();
     let reply = r.ask(json!({"rule": "proven", "on": true})).expect("free");
     assert_eq!(reply["free"], true, "{reply}");
@@ -269,8 +311,10 @@ fn turning_a_bot_rule_on_asks_even_in_its_own_project() {
 #[test]
 fn another_projects_rule_asks_on_a_card() {
     let r = rig("other");
+    r.approve();
     let reply = r.ask(json!({"rule": "proven", "on": true})).expect("asks");
     assert_eq!(reply["state"], "waiting", "{reply}");
+    assert_eq!(r.open_cards(), 1);
     assert!(!r.on(Rule::Proven));
 }
 
@@ -301,6 +345,7 @@ fn a_rule_changed_since_it_was_read_or_shown_is_stale() {
 #[test]
 fn a_dry_run_shows_what_would_happen_and_opens_no_card() {
     let r = rig("dry");
+    r.approve();
     let _me = r.me();
     let free = r
         .ask(json!({"rule": "proven", "on": true, "dryRun": true}))
@@ -360,4 +405,152 @@ fn the_mistake_log_has_its_own_switch() {
     assert!(!r.on(Rule::Corrections));
     assert!(r.on(Rule::Proven));
     assert!(crate::checks_mistakes::log_off(&r.data, &r.path()));
+    r.user_sets("corrections", true);
+    assert!(r.on(Rule::Corrections));
+    assert!(!crate::checks_mistakes::log_off(&r.data, &r.path()));
+}
+
+#[test]
+fn the_mistake_log_logs_as_today_until_turned_off_even_with_the_gate_off() {
+    let r = rig("mistakes-gate-off");
+    assert!(!r.on(Rule::Proven));
+    assert!(r.on(Rule::Corrections));
+    assert!(!crate::checks_mistakes::log_off(&r.data, &r.path()));
+    let _me = r.me();
+    let reply = r
+        .ask(json!({"rule": "corrections", "on": false}))
+        .expect("asks");
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    r.cite(&id).expect("yes");
+    assert!(!r.on(Rule::Corrections));
+    assert!(crate::checks_mistakes::log_off(&r.data, &r.path()));
+}
+
+#[test]
+fn every_mistake_source_finds_the_off_switch_by_its_project_root() {
+    let r = rig("sources");
+    std::fs::create_dir_all(r.project.join(".git")).unwrap();
+    std::fs::write(
+        r.project.join(".git/config"),
+        "[remote \"origin\"]\n\turl = https://github.com/acme/site.git\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(r.project.join("src/deep")).unwrap();
+    let raw = r._tmp.path("project").display().to_string();
+    let deep = r.project.join("src/deep").display().to_string();
+    let trailing = format!("{}/", r.path());
+    for source in [&r.path(), &raw, &deep, &trailing, "acme/site"] {
+        assert!(
+            !crate::checks_mistakes::log_off(&r.data, source),
+            "{source}"
+        );
+    }
+    r.user_sets("corrections", false);
+    for source in [&r.path(), &raw, &deep, &trailing, "acme/site"] {
+        assert!(crate::checks_mistakes::log_off(&r.data, source), "{source}");
+    }
+    assert!(!crate::checks_mistakes::log_off(&r.data, "acme/other"));
+    assert!(!crate::checks_mistakes::log_off(&r.data, "site"));
+}
+
+#[test]
+fn turning_proven_on_before_setup_routes_to_the_setup_card() {
+    let r = rig("needs-setup");
+    let _me = r.me();
+    let reply = r.ask(json!({"rule": "proven", "on": true})).expect("setup");
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    assert!(reply.get("free").is_none(), "{reply}");
+    let cards = r.setup_cards();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0].change["action"], "setup");
+    assert_eq!(r.open_cards(), 0);
+    assert!(!r.on(Rule::Proven));
+    let dry = r
+        .ask(json!({"rule": "proven", "on": true, "dryRun": true}))
+        .expect("dry");
+    assert_eq!(dry["would"], "ask", "{dry}");
+    assert_eq!(dry["change"]["action"], "setup");
+}
+
+#[test]
+fn a_damaged_rules_file_refuses_changes_and_is_kept() {
+    let r = rig("damaged");
+    let file = r.data.join(notchling_engine::checks::rules::FILE);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "{oops").unwrap();
+    let err = r
+        .asks
+        .call(
+            &app_caller(),
+            ops::PROJECTS_RULES_SET,
+            &json!({"project": r.path(), "rule": "corrections", "on": false}),
+        )
+        .expect_err("damaged");
+    assert!(
+        err.message
+            .starts_with(notchling_engine::checks::rules::BROKEN),
+        "{}",
+        err.message
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{oops");
+    assert!(!crate::checks_mistakes::log_off(&r.data, &r.path()));
+}
+
+#[test]
+fn a_key_replays_before_the_no_change_check() {
+    let r = rig("keys");
+    r.approve();
+    let _me = r.me();
+    let free = json!({"rule": "proven", "on": true, "consent": {"key": "k-free"}});
+    let first = r.ask(free.clone()).expect("free");
+    assert_eq!(first["free"], true, "{first}");
+    let again = r.ask(free).expect("replay");
+    assert_eq!(again, first);
+    let reused = r
+        .ask(json!({"rule": "proven", "on": false, "consent": {"key": "k-free"}}))
+        .expect_err("reused");
+    assert_eq!(reason(&reused), "key_reused");
+    let card = json!({"rule": "corrections", "on": false, "consent": {"key": "k-card"}});
+    let asked = r.ask(card.clone()).expect("card");
+    let id = asked["request"]["id"].as_str().unwrap().to_string();
+    r.cite(&id).expect("yes");
+    assert!(!r.on(Rule::Corrections));
+    let replayed = r.ask(card).expect("replay after apply");
+    assert_eq!(replayed["request"]["id"], json!(id), "{replayed}");
+    let plain = r
+        .ask(json!({"rule": "corrections", "on": false}))
+        .expect_err("no change");
+    assert_eq!(reason(&plain), "no_change");
+}
+
+#[test]
+fn the_card_carries_the_folder_and_an_unlinked_project_is_refused() {
+    let r = rig("folder");
+    let _me = r.me();
+    let reply = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::PROJECTS_RULES_REQUEST_SET,
+            &json!({"project": "site", "rule": "person", "on": true}),
+        )
+        .expect("asks");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["folder"], json!(r.path()));
+    assert_eq!(row.change["apply"]["args"]["project"], json!(r.path()));
+    assert_eq!(row.target, format!("{}#rule-person", r.path()));
+    r.cite(&id).expect("yes");
+    assert!(r.on(Rule::Person));
+    let err = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::PROJECTS_RULES_REQUEST_SET,
+            &json!({"project": "lonely", "rule": "grader", "on": true}),
+        )
+        .expect_err("no folder");
+    assert_eq!(reason(&err), "not_linked");
+    assert_eq!(r.open_cards(), 0);
 }

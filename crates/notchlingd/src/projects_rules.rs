@@ -1,11 +1,11 @@
-use super::{bad, ChecksAsks};
+use super::{bad, ChecksAsks, KEY_REUSED};
 use crate::checks_ops::{project_path, ChecksOps};
-use crate::consent_ops::{retry_of, Opening};
-use crate::setup_cards::{dry_run, fact, forbidden, session_of};
+use crate::consent_ops::{options, retry_of, Opening};
+use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
 use notchling_engine::bots::{BotStore, Level};
 use notchling_engine::checks::gate::ProjectGate;
 use notchling_engine::checks::rules::{
-    self, Inputs, ProjectRules, Rule, RulesStore, BOT_OFF_LEVEL, BOT_ON_LEVEL, HARD_RULE,
+    self, Inputs, ProjectRules, Replay, Rule, RulesStore, BOT_OFF_LEVEL, BOT_ON_LEVEL, HARD_RULE,
 };
 use notchling_engine::checks::turn_gate::modes;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
@@ -31,6 +31,8 @@ const NO_BOTS: &str = "That rule needs the project's bots, and this project has 
 const DOORS: &str = "One-way doors live in the repository's .notchling/delivery.json. Change them with notchling delivery config propose.";
 const NO_CHANGE: &str = "That rule is set that way already, so there is nothing to change.";
 const STALE: &str = "That rule changed while this was asked. Read it again and retry.";
+const SETUP_GONE: &str =
+    "Checks for this project aren't approved any more, so set them up again first.";
 const NO_BOT: &str =
     "That bot isn't set up for this project. Add it with notchling bot install first.";
 
@@ -177,8 +179,8 @@ impl ChecksOps {
         let _ = self.rules_bots.set(bots);
     }
 
-    fn rules_store(&self) -> Option<RulesStore> {
-        self.mistakes.data_dir.as_deref().map(RulesStore::new)
+    fn rules_store(&self) -> Option<Arc<RulesStore>> {
+        self.mistakes.rules.clone()
     }
 
     pub(crate) fn rules_place(&self, args: &Value) -> Result<Place, ApiError> {
@@ -222,8 +224,9 @@ impl ChecksOps {
 
     pub(crate) fn rules_inputs(&self, place: &Place) -> Result<Inputs, ApiError> {
         let gate = self.rules_gate(place)?.unwrap_or_default();
-        let mistakes = match (&place.folder, self.rules_store()) {
-            (Some(folder), Some(store)) => store.get(folder).mistakes,
+        let key = place.folder.as_deref().and_then(rules::root_key);
+        let mistakes = match (key, self.rules_store()) {
+            (Some(key), Some(store)) => store.get(&key).map_err(ApiError::internal)?.mistakes,
             _ => None,
         };
         let level = |bot: &str| {
@@ -287,13 +290,17 @@ impl ChecksOps {
             }
             Rule::Corrections => {
                 let folder = folder()?;
+                let key = rules::root_key(&folder)
+                    .ok_or_else(|| bad(NO_FOLDER).with_reason("not_linked"))?;
                 let store = self
                     .rules_store()
                     .ok_or_else(|| ApiError::internal("checks has no data folder"))?;
-                let before = store.get(&folder);
-                let next = ProjectRules { mistakes: Some(on) };
+                let before = store.get(&key).map_err(ApiError::internal)?;
+                let next = ProjectRules {
+                    mistakes: (!on).then_some(false),
+                };
                 if store
-                    .put_if(&folder, before, next)
+                    .put_if(&key, before, next)
                     .map_err(ApiError::internal)?
                 {
                     Ok(())
@@ -330,6 +337,41 @@ impl ChecksOps {
 }
 
 impl ChecksAsks {
+    fn rules_replayed(
+        &self,
+        caller: &Caller,
+        who: &str,
+        key: Option<&str>,
+        request: &Value,
+        folder: &str,
+    ) -> Result<Option<Value>, ApiError> {
+        let Some(key) = key.filter(|k| !k.is_empty()) else {
+            return Ok(None);
+        };
+        if let Some(store) = self.checks.rules_store() {
+            match store.replayed(who, key, request) {
+                Replay::Same(reply) => return Ok(Some(reply)),
+                Replay::Reused => return Err(bad(KEY_REUSED).with_reason("key_reused")),
+                Replay::New => {}
+            }
+        }
+        match self.consent.earlier(caller, CHECKS_APPROVE, key)? {
+            Some(first)
+                if first.request == *request || first.target == format!("{folder}#setup") =>
+            {
+                Ok(Some(shown(&self.consent, &first)))
+            }
+            Some(_) => Err(bad(KEY_REUSED).with_reason("key_reused")),
+            None => Ok(None),
+        }
+    }
+
+    fn setup_ready(&self, root: &Path) -> Result<bool, ApiError> {
+        let (loaded, _) = self.checks.nightly.configuration(root);
+        let missing = self.missing(root, &loaded, None, None)?;
+        Ok(missing.sets.is_empty() && !missing.hook)
+    }
+
     pub(super) fn rules_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
         session_of(&who)?;
@@ -338,6 +380,21 @@ impl ChecksAsks {
         let place = self.checks.rules_place(args)?;
         if !rule.settable() {
             return Err(bad(DOORS).with_reason("not_settable"));
+        }
+        let folder = place
+            .folder
+            .clone()
+            .ok_or_else(|| bad(NO_FOLDER).with_reason("not_linked"))?;
+        let request = json!({"op": ops::PROJECTS_RULES_REQUEST_SET, "project": folder,
+            "rule": rule.id(), "on": on});
+        let (_, _, key) = options(args);
+        let by = who.session.clone().unwrap_or_default();
+        if !dry_run(args) {
+            if let Some(first) =
+                self.rules_replayed(caller, &by, key.as_deref(), &request, &folder)?
+            {
+                return Ok(first);
+            }
         }
         let before = self.checks.rules_inputs(&place)?.on(rule);
         if let Some(expected) = on_of(args, "expected")? {
@@ -348,8 +405,13 @@ impl ChecksAsks {
         if before == on {
             return Err(bad(NO_CHANGE).with_reason("no_change"));
         }
-        let project = args["project"].clone();
-        let inner = json!({"project": project, "rule": rule.id(), "on": on, "was": before});
+        let root = Path::new(&folder);
+        let ready = rule != Rule::Proven || !on || self.setup_ready(root)?;
+        if !ready {
+            let (loaded, _) = self.checks.nightly.configuration(root);
+            return self.setup_for(caller, args, root, &loaded);
+        }
+        let inner = json!({"project": folder, "rule": rule.id(), "on": on, "was": before});
         let row = json!({
             "rule": rule.id(),
             "number": rule.number(),
@@ -357,8 +419,7 @@ impl ChecksAsks {
             "from": on_word(before),
             "to": on_word(on),
         });
-        let own = place.folder.as_deref().is_some_and(|f| owns(&who, f));
-        if rule.free(on) && own {
+        if rule.free(on) && owns(&who, &folder) {
             if dry_run(args) {
                 return Ok(
                     json!({"dryRun": true, "op": ops::PROJECTS_RULES_REQUEST_SET,
@@ -366,11 +427,16 @@ impl ChecksAsks {
                 );
             }
             let reply = self.checks.rules_set(&inner)?;
-            return Ok(json!({"free": true, "state": "applied", "change": row,
-                "rule": reply["rule"]}));
+            let reply = json!({"free": true, "state": "applied", "change": row,
+                "folder": folder, "rule": reply["rule"]});
+            if let (Some(store), Some(key)) = (
+                self.checks.rules_store(),
+                key.as_deref().filter(|k| !k.is_empty()),
+            ) {
+                store.remember(&by, key, &request, &reply);
+            }
+            return Ok(reply);
         }
-        let request = json!({"op": ops::PROJECTS_RULES_REQUEST_SET, "project": place.label,
-            "rule": rule.id(), "on": on});
         let line = if on {
             "consent-checks-rule-on"
         } else {
@@ -383,13 +449,15 @@ impl ChecksAsks {
             Opening {
                 parts: None,
                 kind: CHECKS_APPROVE,
-                target: format!("{}#rule-{}", place.label, rule.id()),
+                target: format!("{folder}#rule-{}", rule.id()),
                 request,
                 change: json!({
                     "action": "rule_set",
                     "project": place.label,
-                    "place": project,
+                    "folder": folder,
+                    "place": folder,
                     "rule": rule.id(),
+                    "on": on,
                     "before": before,
                     "changes": [row],
                     "apply": {"op": ops::PROJECTS_RULES_SET, "args": inner},
@@ -420,11 +488,17 @@ impl ChecksAsks {
             .rules_inputs(&place)
             .map_err(|e| e.message)?
             .on(rule);
-        if json!(now) == row.change["before"] {
-            Ok(())
-        } else {
-            Err("the rule changed since the card was shown".to_string())
+        if json!(now) != row.change["before"] {
+            return Err("the rule changed since the card was shown".to_string());
         }
+        let turns_on = row.change["on"].as_bool() == Some(true);
+        if rule == Rule::Proven && turns_on {
+            let folder = place.folder.as_deref().ok_or(NO_FOLDER)?;
+            if !self.setup_ready(Path::new(folder)).map_err(|e| e.message)? {
+                return Err(SETUP_GONE.to_string());
+            }
+        }
+        Ok(())
     }
 }
 
