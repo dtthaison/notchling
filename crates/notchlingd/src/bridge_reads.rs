@@ -17,6 +17,7 @@ const TUNNEL_KEYS: [&str; 5] = [
 ];
 const KINDS: [&str; 2] = ["ios", "android"];
 const TAG_LEN: usize = 8;
+const WORD_LEN: usize = 24;
 
 pub fn is_read(op: &str) -> bool {
     READS.contains(&op)
@@ -41,11 +42,24 @@ pub fn for_agent(op: &str, reply: &Value) -> Value {
 fn keep(reply: &Value, keys: &[&str]) -> Value {
     let mut out = Map::new();
     for key in keys {
-        if let Some(value) = reply.get(*key) {
+        if let Some(value) = reply.get(*key).filter(|v| plain(v)) {
             out.insert((*key).to_string(), value.clone());
         }
     }
     Value::Object(out)
+}
+
+fn plain(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Bool(_) | Value::Number(_) => true,
+        Value::String(text) => {
+            text.len() <= WORD_LEN
+                && text
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        }
+        _ => false,
+    }
 }
 
 fn devices(reply: &Value) -> Value {

@@ -104,3 +104,18 @@ fn an_op_that_is_not_a_read_passes_through() {
     );
     assert!(!is_read(ops::BRIDGE_SET));
 }
+
+#[test]
+fn a_listed_key_keeps_only_a_plain_value() {
+    let reply = serde_json::json!({
+        "state": "listening on 10.0.0.7:8443",
+        "port": {"host": "10.0.0.7"},
+        "tunnelPort": 9443,
+        "connections": [1],
+    });
+    let shown = super::for_agent(notchling_local_api::ops::BRIDGE_STATUS, &reply);
+    assert_eq!(shown, serde_json::json!({"tunnelPort": 9443}));
+    let reply = serde_json::json!({"state": "on", "last_connection": "2026-12-17T10:00:00Z"});
+    let shown = super::for_agent(notchling_local_api::ops::BRIDGE_TUNNEL_STATUS, &reply);
+    assert_eq!(shown, serde_json::json!({}));
+}
