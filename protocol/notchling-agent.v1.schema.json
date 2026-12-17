@@ -171,7 +171,8 @@
             "ask",
             "edits",
             "plan",
-            "full"
+            "full",
+            "auto"
           ]
         },
         "network": {
@@ -427,7 +428,8 @@
             "allow",
             "deny",
             "session",
-            "always"
+            "always",
+            "ask"
           ]
         },
         "by": {

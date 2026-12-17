@@ -561,7 +561,7 @@ fn the_mode_flag_checks_full_safety_and_plan_stops_writes() {
     assert!(err.contains("Full mode needs a working sandbox"), "{err}");
     let (code, _, err, _) = cli_run(&f, &["--mode", "wild"]);
     assert_eq!(code, cli::BAD_REQUEST);
-    assert!(err.contains("plan, ask, edits or full"));
+    assert!(err.contains("plan, ask, edits, full or auto"), "{err}");
     let f = fake();
     call(
         &f,

@@ -160,6 +160,9 @@ impl Session<'_> {
                             _ => None,
                         }));
                 }
+                Line::ToolResult { content, .. } => {
+                    self.permissions.observe(&joined(content));
+                }
                 _ => {}
             }
             if index < start {

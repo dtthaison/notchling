@@ -237,8 +237,8 @@ impl Mailbox {
 
     pub fn set_mode(&self, mode: Mode, may_choose_full: bool) -> Result<(), String> {
         let mut state = self.lock();
-        if mode == Mode::Full {
-            if !may_choose_full {
+        if mode.bounds() == Mode::Full {
+            if mode == Mode::Full && !may_choose_full {
                 return Err("Only the user can choose Full mode.".to_string());
             }
             if !state.sandbox_working && !state.full_without_sandbox {

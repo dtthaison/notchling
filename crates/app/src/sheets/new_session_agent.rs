@@ -14,14 +14,16 @@ pub enum AgentMode {
     #[default]
     Ask,
     Edits,
+    Auto,
     Full,
 }
 
 impl AgentMode {
-    pub const ALL: [AgentMode; 4] = [
+    pub const ALL: [AgentMode; 5] = [
         AgentMode::Plan,
         AgentMode::Ask,
         AgentMode::Edits,
+        AgentMode::Auto,
         AgentMode::Full,
     ];
 
@@ -30,6 +32,7 @@ impl AgentMode {
             AgentMode::Plan => "plan",
             AgentMode::Ask => "ask",
             AgentMode::Edits => "edits",
+            AgentMode::Auto => "auto",
             AgentMode::Full => "full",
         }
     }
@@ -45,6 +48,7 @@ impl AgentMode {
             AgentMode::Plan => t::settings::agent_default_mode_plan(),
             AgentMode::Ask => t::settings::agent_default_mode_ask(),
             AgentMode::Edits => t::settings::agent_default_mode_edits(),
+            AgentMode::Auto => t::chat::sheet_agent_mode_auto(),
             AgentMode::Full => t::chat::sheet_agent_mode_full(),
         }
     }
@@ -54,6 +58,7 @@ impl AgentMode {
             AgentMode::Plan => t::chat::sheet_agent_mode_plan_detail(),
             AgentMode::Ask => t::chat::sheet_agent_mode_ask_detail(),
             AgentMode::Edits => t::chat::sheet_agent_mode_edits_detail(),
+            AgentMode::Auto => t::chat::sheet_agent_mode_auto_detail(),
             AgentMode::Full => t::chat::sheet_agent_mode_full_detail(),
         }
     }

@@ -48,6 +48,15 @@ fn full_is_not_a_default() {
 }
 
 #[test]
+fn auto_can_be_the_default() {
+    assert_eq!(Defaults::of(None, Some("Auto")).mode.as_deref(), Some("auto"));
+    let dir = data();
+    set(dir.path(), MODE_KEY, json!("auto"));
+    assert_eq!(Defaults::read(dir.path()).mode.as_deref(), Some("auto"));
+    assert!(spec(MODE_KEY).unwrap().allowed.contains(&"auto"));
+}
+
+#[test]
 fn saved_looks_in_the_endpoint_list() {
     let dir = data();
     assert!(!saved(dir.path(), "gpu"));

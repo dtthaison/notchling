@@ -222,6 +222,7 @@ chat-notchling-mode-plan = Plan
 chat-notchling-mode-ask = Ask
 chat-notchling-mode-edits = Edits
 chat-notchling-mode-full = Full
+chat-notchling-mode-auto = Auto
 # The effort levels, from the least thinking to none at all.
 chat-notchling-effort-low = low
 chat-notchling-effort-medium = medium
@@ -1081,6 +1082,9 @@ chat-sheet-agent-mode-plan-detail = Reads and plans, changes nothing
 chat-sheet-agent-mode-ask-detail = Asks before it edits or runs a command
 chat-sheet-agent-mode-edits-detail = Edits files freely, asks before commands
 chat-sheet-agent-mode-full-detail = Never asks
+# The Auto mode in the New Session sheet: a reviewer model answers what would ask, and risky calls still ask the user.
+chat-sheet-agent-mode-auto = Auto
+chat-sheet-agent-mode-auto-detail = A reviewer model decides, risky calls ask you
 # Shown under the mode list while Full is picked.
 chat-sheet-agent-full-warning = Full mode edits files and runs commands without asking.
 # The message and the button of the second press that starts a session in Full mode.

@@ -24,6 +24,7 @@ pub(crate) enum Gate {
 impl Access {
     pub fn gate(&self, mode: Mode, class: Class) -> Gate {
         use Gate::*;
+        let mode = mode.bounds();
         match self {
             Access::Blocked => DenyPath,
             Access::Shell { sandboxed: false } | Access::Edit { outside: true } => {
@@ -203,7 +204,7 @@ impl ToolContext {
         if self.file_policy.denied(path) && !self.in_skill(path) {
             return false;
         }
-        let allow_sensitive = self.mode == Mode::Full
+        let allow_sensitive = self.mode.bounds() == Mode::Full
             || self
                 .file_access
                 .as_ref()

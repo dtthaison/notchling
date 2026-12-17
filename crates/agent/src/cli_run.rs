@@ -265,10 +265,27 @@ pub(crate) fn run_prompt(
     if a.mode == Mode::Full {
         let _ = writeln!(err, "Full mode.");
     }
+    if a.mode == Mode::Auto {
+        let _ = writeln!(err, "Auto mode: a reviewer model decides calls that would ask.");
+    }
     let provider = match open(a, deps, location) {
-        Ok(p) => p,
+        Ok(p) => Arc::new(p),
         Err(m) => {
             let _ = writeln!(err, "{m}");
+            return BAD_REQUEST;
+        }
+    };
+    let reviewer = match crate::auto_reviewer::for_run(
+        a,
+        home,
+        deps,
+        location,
+        provider.clone(),
+        &model,
+    ) {
+        Ok(reviewer) => reviewer,
+        Err(m) => {
+            let _ = writeln!(err, "The reviewer's endpoint: {m}");
             return BAD_REQUEST;
         }
     };
@@ -334,7 +351,7 @@ pub(crate) fn run_prompt(
     let mut names: Option<Vec<String>> = None;
     let mut printer = Printer::new(a.format, out, err);
     if a.probe {
-        match probe(&provider, &model, &deps.cancel) {
+        match probe(&*provider, &model, &deps.cancel) {
             Ok(report) => {
                 context = context.or(report.context);
                 if report.tools_mode() == ToolsMode::Off && tools == ToolsMode::Auto {
@@ -353,10 +370,10 @@ pub(crate) fn run_prompt(
     } else if context.is_none()
         && (a.prompt.is_none() || (a.profile.is_none() && tools != ToolsMode::Off))
     {
-        let listed = crate::provider::Provider::models(&provider, &deps.cancel).ok();
+        let listed = crate::provider::Provider::models(&*provider, &deps.cancel).ok();
         context = listed
             .as_deref()
-            .and_then(|list| window_in(list, &provider, &model, &deps.cancel))
+            .and_then(|list| window_in(list, &*provider, &model, &deps.cancel))
             .map(|w| w.0);
         names = listed.map(|list| list.into_iter().map(|m| m.id).collect());
     }
@@ -485,7 +502,7 @@ pub(crate) fn run_prompt(
         context: format!("Folder: {}\nDate: {}", cwd.display(), date_of(started)),
     };
     let mut session = Session::new(
-        &provider,
+        &*provider,
         &registry,
         config,
         cwd.clone(),
@@ -540,7 +557,11 @@ pub(crate) fn run_prompt(
         };
         let mut session = session
             .with_turn_gate(Arc::new(crate::run::PrompterGate(prompter.clone())))
-            .with_permissions(Permissions::new(a.mode, Some(prompter)).with_rules(rules));
+            .with_permissions(
+                Permissions::new(a.mode, Some(prompter))
+                    .with_rules(rules)
+                    .with_reviewer(reviewer),
+            );
         #[cfg(unix)]
         let remote: Option<&dyn repl::Remote> = attach.as_ref().map(|a| a as &dyn repl::Remote);
         #[cfg(not(unix))]
@@ -567,7 +588,11 @@ pub(crate) fn run_prompt(
         ));
         return code;
     };
-    let mut session = session.with_permissions(Permissions::headless(a.mode).with_rules(rules));
+    let mut session = session.with_permissions(
+        Permissions::headless(a.mode)
+            .with_rules(rules)
+            .with_reviewer(reviewer),
+    );
     printer.init(&id, &model);
     let outcome = session.run(&prompt, &deps.cancel, &mut |e| printer.event(&e));
     if let Some(host) = &mcp_host {

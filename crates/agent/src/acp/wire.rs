@@ -123,10 +123,15 @@ pub(super) fn options(model: &str, mode: Mode, effort: Option<Effort>, models: &
         names.insert(0, model.to_string());
     }
     let models: Vec<(String, String)> = names.into_iter().map(|m| (m.clone(), m)).collect();
-    let mut modes: Vec<(String, String)> = [("plan", "Plan"), ("ask", "Ask"), ("edits", "Edits")]
-        .into_iter()
-        .map(|(v, n)| (v.to_string(), n.to_string()))
-        .collect();
+    let mut modes: Vec<(String, String)> = [
+        ("plan", "Plan"),
+        ("ask", "Ask"),
+        ("edits", "Edits"),
+        ("auto", "Auto"),
+    ]
+    .into_iter()
+    .map(|(v, n)| (v.to_string(), n.to_string()))
+    .collect();
     if mode == Mode::Full {
         modes.push(("full".into(), "Full".into()));
     }

@@ -1,4 +1,7 @@
 pub mod acp;
+mod auto_hard_ask;
+pub mod auto_review;
+pub mod auto_reviewer;
 pub mod catalog;
 pub mod cli;
 mod cli_run;
@@ -18,6 +21,7 @@ pub mod permission;
 pub mod pictures;
 mod prompt_deadline;
 mod prompt_files;
+mod provenance;
 pub mod provider;
 pub mod repl;
 mod rules;

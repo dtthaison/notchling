@@ -34,7 +34,7 @@ pub(crate) fn parse_retune(text: &str) -> Option<Result<Retune, String>> {
         ("/mode", None) => Ok(Retune::ShowMode),
         ("/mode", Some(name)) => Mode::parse(&name)
             .map(Retune::Mode)
-            .map_err(|_| "Modes are plan, ask, edits and full.".to_string()),
+            .map_err(|_| "Modes are plan, ask, edits, full and auto.".to_string()),
         ("/effort", None) => Ok(Retune::ShowEffort),
         ("/effort", Some(level)) => Effort::parse(&level)
             .map(Retune::Effort)

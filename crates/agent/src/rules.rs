@@ -298,6 +298,14 @@ impl Rules {
         Decision::Default
     }
 
+    pub(crate) fn named_ask(&self, tool: &str, input: &Value) -> bool {
+        let target = self.target(tool, input);
+        self.group
+            .ask
+            .iter()
+            .any(|r| r.matches(tool, &target, &self.folder, false))
+    }
+
     fn target<'a>(&self, tool: &str, input: &'a Value) -> Target<'a> {
         match tool {
             "Bash" => {

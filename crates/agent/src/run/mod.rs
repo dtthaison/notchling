@@ -242,7 +242,8 @@ impl<'a> Session<'a> {
         self.turn
     }
 
-    pub fn with_permissions(mut self, permissions: Permissions) -> Session<'a> {
+    pub fn with_permissions(mut self, mut permissions: Permissions) -> Session<'a> {
+        permissions.keep_seen(&mut self.permissions);
         self.permissions = permissions;
         self
     }
@@ -708,6 +709,9 @@ impl<'a> Session<'a> {
                     .push(self.masker.mask(&format!("{}: {reason}", call.name)));
             }
             let masked = self.masker.mask(&ran.content);
+            if ran.denial.is_none() && !ran.bad {
+                self.permissions.observe(&masked);
+            }
             self.spills += 1;
             let spill_name = format!("{}-{}", self.spills, call.id);
             let (content, cut, spill) = match cap(&masked, &spill_name, &self.spill_dir()) {

@@ -32,7 +32,8 @@ pub(super) struct Start {
 pub(super) struct Prepared {
     pub id: String,
     pub cwd: PathBuf,
-    pub provider: OpenAi,
+    pub provider: Arc<OpenAi>,
+    pub reviewer: Arc<dyn crate::auto_review::Reviewer>,
     pub registry: Registry,
     pub config: Config,
     pub writer: Option<Writer>,
@@ -185,7 +186,10 @@ pub(super) fn prepare(
     if !sandbox::full_allowed(mode, sandbox.profile.is_some(), a.no_sandbox, false) {
         return Err(FULL_REQUIRES_SANDBOX.to_string());
     }
-    let provider = cli::open(&a, deps, location)?;
+    let provider = Arc::new(cli::open(&a, deps, location)?);
+    let reviewer =
+        crate::auto_reviewer::for_run(&a, home, deps, location, provider.clone(), &model)
+            .map_err(|m| format!("The reviewer's endpoint: {m}"))?;
     let masker = Masker::of(&provider.endpoint().secrets());
     let prompter = asker(&id, &masker);
     let trusted = a.trust || crate::trust::is_trusted(home, &cwd);
@@ -210,7 +214,7 @@ pub(super) fn prepare(
                 .find(|m| m.id == model)
                 .and_then(|m| m.context)
         })
-        .or_else(|| served_window(&provider, &model, &deps.cancel).map(|w| w.0))
+        .or_else(|| served_window(&*provider, &model, &deps.cancel).map(|w| w.0))
         .filter(|n| *n > 0);
     if deps.cancel.load(Ordering::SeqCst) {
         return Err("The client went away.".to_string());
@@ -317,6 +321,7 @@ pub(super) fn prepare(
         id,
         cwd,
         provider,
+        reviewer,
         registry,
         config,
         writer: Some(writer),
