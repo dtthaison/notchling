@@ -37,3 +37,7 @@ consent-checks-gate-set-warm-off = Gate on Stop for { $project }: turn warm star
 consent-checks-gate-set-warm-on = Gate on Stop for { $project }: turn warm start on, so the checks start once the agent is quiet after an edit.
 # The card that asks you to pause Gate on Stop for one session. $session is the session's id; $project is the project folder. The pause holds until the session is resumed or Notchling restarts.
 consent-checks-gate-pause = Pause Gate on Stop for session { $session } in { $project } until it is resumed or Notchling restarts. Its turns then end without the checks passing.
+# The card that asks you to turn one of a project's five rules on. $rule is the rule's name, like Done Means Proven; $project is the project's name or folder.
+consent-checks-rule-on = Turn the rule { $rule } on for { $project }.
+# The card that asks you to turn one of a project's five rules off. $rule is the rule's name, like Done Means Proven; $project is the project's name or folder. Agents then work without that rule.
+consent-checks-rule-off = Turn the rule { $rule } off for { $project }. Agents then work without it.

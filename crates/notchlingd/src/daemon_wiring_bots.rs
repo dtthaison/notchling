@@ -594,6 +594,9 @@ pub fn wire(
         return ops;
     }
     let store = Arc::new(store);
+    upgrades.link_rules_bots(Arc::new(crate::checks_asks::rules::StoreBots {
+        store: store.clone(),
+    }));
     upgrades.link_reviewer(crate::checks_reviewer::from_store(store.clone()));
     let gh = Arc::new(GhCli::gh());
     let projects = bot_project_repos(&store);

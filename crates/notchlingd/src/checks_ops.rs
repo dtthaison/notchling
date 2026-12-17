@@ -44,6 +44,7 @@ pub struct ChecksOps {
     pub(crate) evals: crate::checks_evals::Evals,
     pub(crate) upgrades: crate::checks_upgrades::Upgrades,
     pub(crate) offers: crate::checks_asks::offers::Offers,
+    pub(crate) rules_bots: std::sync::OnceLock<Arc<dyn crate::checks_asks::rules::RulesBots>>,
     pub(crate) reviewer: std::sync::OnceLock<crate::checks_reviewer::ReviewerLevel>,
     pub(crate) me: std::sync::Weak<ChecksOps>,
 }
@@ -79,6 +80,7 @@ impl ChecksOps {
             evals: crate::checks_evals::Evals::new(data_dir),
             upgrades: crate::checks_upgrades::Upgrades::new(data_dir),
             offers: crate::checks_asks::offers::Offers::new(data_dir),
+            rules_bots: std::sync::OnceLock::new(),
             reviewer: std::sync::OnceLock::new(),
             me: me.clone(),
         })

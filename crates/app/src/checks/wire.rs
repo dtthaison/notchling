@@ -24,6 +24,20 @@ pub fn gate_set(project: &str, on: bool) -> Request {
     }
 }
 
+pub fn rules(project: &str) -> Request {
+    Request {
+        op: ops::PROJECTS_RULES,
+        args: json!({ "project": project }),
+    }
+}
+
+pub fn rule_set(project: &str, rule: &str, on: bool, was: bool) -> Request {
+    Request {
+        op: ops::PROJECTS_RULES_SET,
+        args: json!({ "project": project, "rule": rule, "on": on, "was": was }),
+    }
+}
+
 pub fn warm_set(project: &str, on: bool) -> Request {
     Request {
         op: ops::CHECKS_GATE_SET,
