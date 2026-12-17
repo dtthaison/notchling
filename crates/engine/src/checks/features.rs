@@ -199,7 +199,9 @@ fn slug(value: &Value, at: &str) -> Result<String, String> {
         .ok_or_else(|| format!("{at} must be a short lowercase name"))
 }
 
-const TEST_LABELS: &[&str] = &["dev", "test", "qa", "staging", "stage", "preview", "sandbox"];
+const TEST_LABELS: &[&str] = &[
+    "dev", "test", "qa", "staging", "stage", "preview", "sandbox",
+];
 const TEST_SUFFIXES: &[&str] = &[".localhost", ".test", ".local"];
 
 pub fn host_of(url: &str) -> Option<String> {

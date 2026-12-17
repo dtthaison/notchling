@@ -31,89 +31,95 @@ pub mod words {
             crate::format(Text(51345, 5), &[Arg::Num(count.into()), Arg::Str(targets)])
         }
 
+        pub const CHECKS_FEATURES_UNSUPPORTED: Text = Text(51345, 6);
+
+        pub fn checks_features_unsupported() -> &'static str {
+            CHECKS_FEATURES_UNSUPPORTED.get()
+        }
+
         pub fn checks_gate_off(project: &str) -> String {
-            crate::format(Text(51345, 6), &[Arg::Str(project)])
+            crate::format(Text(51345, 7), &[Arg::Str(project)])
         }
 
         pub fn checks_gate_pause(session: &str, project: &str) -> String {
-            crate::format(Text(51345, 7), &[Arg::Str(session), Arg::Str(project)])
+            crate::format(Text(51345, 8), &[Arg::Str(session), Arg::Str(project)])
         }
 
         pub fn checks_gate_set_feedback_off(project: &str, tool: &str) -> String {
-            crate::format(Text(51345, 8), &[Arg::Str(project), Arg::Str(tool)])
-        }
-
-        pub fn checks_gate_set_feedback_on(project: &str, tool: &str) -> String {
             crate::format(Text(51345, 9), &[Arg::Str(project), Arg::Str(tool)])
         }
 
+        pub fn checks_gate_set_feedback_on(project: &str, tool: &str) -> String {
+            crate::format(Text(51345, 10), &[Arg::Str(project), Arg::Str(tool)])
+        }
+
         pub fn checks_gate_set_retries(project: &str, to: &str, from: &str) -> String {
-            crate::format(Text(51345, 10), &[Arg::Str(project), Arg::Str(to), Arg::Str(from)])
+            crate::format(Text(51345, 11), &[Arg::Str(project), Arg::Str(to), Arg::Str(from)])
         }
 
         pub fn checks_gate_set_timeout_block(project: &str) -> String {
-            crate::format(Text(51345, 11), &[Arg::Str(project)])
-        }
-
-        pub fn checks_gate_set_timeout_pass(project: &str) -> String {
             crate::format(Text(51345, 12), &[Arg::Str(project)])
         }
 
-        pub fn checks_gate_set_warm_off(project: &str) -> String {
+        pub fn checks_gate_set_timeout_pass(project: &str) -> String {
             crate::format(Text(51345, 13), &[Arg::Str(project)])
         }
 
-        pub fn checks_gate_set_warm_on(project: &str) -> String {
+        pub fn checks_gate_set_warm_off(project: &str) -> String {
             crate::format(Text(51345, 14), &[Arg::Str(project)])
         }
 
-        pub const CHECKS_NETWORK_LOOPBACK: Text = Text(51345, 15);
+        pub fn checks_gate_set_warm_on(project: &str) -> String {
+            crate::format(Text(51345, 15), &[Arg::Str(project)])
+        }
+
+        pub const CHECKS_NETWORK_LOOPBACK: Text = Text(51345, 16);
 
         pub fn checks_network_loopback() -> &'static str {
             CHECKS_NETWORK_LOOPBACK.get()
         }
 
-        pub const CHECKS_NETWORK_OFF: Text = Text(51345, 16);
+        pub const CHECKS_NETWORK_OFF: Text = Text(51345, 17);
 
         pub fn checks_network_off() -> &'static str {
             CHECKS_NETWORK_OFF.get()
         }
 
-        pub const CHECKS_NETWORK_ON: Text = Text(51345, 17);
+        pub const CHECKS_NETWORK_ON: Text = Text(51345, 18);
 
         pub fn checks_network_on() -> &'static str {
             CHECKS_NETWORK_ON.get()
         }
 
-        pub const CHECKS_NONE: Text = Text(51345, 18);
+        pub const CHECKS_NONE: Text = Text(51345, 19);
 
         pub fn checks_none() -> &'static str {
             CHECKS_NONE.get()
         }
 
         pub fn checks_rule_off(rule: &str, project: &str) -> String {
-            crate::format(Text(51345, 19), &[Arg::Str(rule), Arg::Str(project)])
-        }
-
-        pub fn checks_rule_on(rule: &str, project: &str) -> String {
             crate::format(Text(51345, 20), &[Arg::Str(rule), Arg::Str(project)])
         }
 
+        pub fn checks_rule_on(rule: &str, project: &str) -> String {
+            crate::format(Text(51345, 21), &[Arg::Str(rule), Arg::Str(project)])
+        }
+
         pub fn checks_scope(network: &str, writes: &str, env: &str, files: &str) -> String {
-            crate::format(Text(51345, 21), &[Arg::Str(network), Arg::Str(writes), Arg::Str(env), Arg::Str(files)])
+            crate::format(Text(51345, 22), &[Arg::Str(network), Arg::Str(writes), Arg::Str(env), Arg::Str(files)])
         }
 
         pub fn checks_setup_gate(project: &str, set: &str, retries: &str) -> String {
-            crate::format(Text(51345, 22), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
+            crate::format(Text(51345, 23), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
         }
 
-        pub const CHECKS_SETUP_HOOK: Text = Text(51345, 23);
+        pub const CHECKS_SETUP_HOOK: Text = Text(51345, 24);
 
         pub fn checks_setup_hook() -> &'static str {
             CHECKS_SETUP_HOOK.get()
         }
 
-        pub const CHECKS_UNSHOWN: Text = Text(51345, 24);
+        pub const CHECKS_UNSHOWN: Text = Text(51345, 25);
 
         pub fn checks_unshown() -> &'static str {
             CHECKS_UNSHOWN.get()
@@ -130,6 +136,7 @@ pub(super) const MODULE: Module = Module {
         "consent-checks-features-replace",
         "consent-checks-features-steps",
         "consent-checks-features-targets",
+        "consent-checks-features-unsupported",
         "consent-checks-gate-off",
         "consent-checks-gate-pause",
         "consent-checks-gate-set-feedback-off",
@@ -158,6 +165,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plural(0, &[(Cat::One, &[Part::Lit("Replace .notchling/features.json in "), Part::Str(1), Part::Lit(" with one feature to walk: "), Part::Str(2), Part::Lit(". SHA-256 "), Part::Str(3), Part::Lit(".")]), (Cat::Other, &[Part::Lit("Replace .notchling/features.json in "), Part::Str(1), Part::Lit(" with "), Part::Int(0), Part::Lit(" features to walk: "), Part::Str(2), Part::Lit(". SHA-256 "), Part::Str(3), Part::Lit(".")])]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("Its journeys spell out one step.")]), (Cat::Other, &[Part::Lit("Its journeys spell out "), Part::Int(0), Part::Lit(" steps.")])]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("It runs against one test target: "), Part::Str(1), Part::Lit(".")]), (Cat::Other, &[Part::Lit("It runs against "), Part::Int(0), Part::Lit(" test targets: "), Part::Str(1), Part::Lit(".")])]),
+            Body::Plain("Writing .notchling/features.json is not supported on this system yet."),
             Body::Parts(&[Part::Lit("Turn Gate on Stop off for "), Part::Str(0), Part::Lit(". Claude Code then stops without the checks passing.")]),
             Body::Parts(&[Part::Lit("Pause Gate on Stop for session "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(" until it is resumed or Notchling restarts. Its turns then end without the checks passing.")]),
             Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": a "), Part::Str(1), Part::Lit(" turn that ends with failing checks no longer gets the failure as a reply.")]),

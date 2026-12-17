@@ -1,9 +1,9 @@
+#[cfg(not(unix))]
+use super::features::save;
 use super::features::{
     host_of, is_test_host, load, load_from, parse, FeaturesFile, FEATURES_PATH, MAX_BYTES,
     MAX_FEATURES,
 };
-#[cfg(not(unix))]
-use super::features::save;
 use super::files::{probe_under, MemFiles, Probe};
 use super::model::ItemState;
 use super::{scan, NoSpawn};
@@ -143,12 +143,11 @@ fn a_file_where_the_folder_should_be_is_found_and_unreadable() {
         .error
         .as_deref()
         .is_some_and(|e| e.contains("not a folder")));
+    assert_eq!(probe_under(&root, FEATURES_PATH, 1024), Probe::Missing);
     assert_eq!(
-        probe_under(&root, FEATURES_PATH, 1024),
-        Probe::Missing
-    );
-    assert_eq!(
-        std::fs::read_to_string(root.join(".notchling")).ok().as_deref(),
+        std::fs::read_to_string(root.join(".notchling"))
+            .ok()
+            .as_deref(),
         Some("mine")
     );
     std::fs::remove_dir_all(&root).ok();
