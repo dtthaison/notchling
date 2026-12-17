@@ -154,6 +154,17 @@ pub fn done_of(verb: &str, reply: &Value, free: bool) -> String {
     }
 }
 
+pub fn handles(word: &str) -> bool {
+    word == "download" || VERBS.contains(&word)
+}
+
+pub fn dispatch(args: &[String]) -> i32 {
+    match args[0].as_str() {
+        "download" => download(&args[1..]),
+        verb => run(verb, &args[1..]),
+    }
+}
+
 pub fn run(verb: &str, args: &[String]) -> i32 {
     let json = contract::wants_json(args);
     let usage = usage_of(verb);
