@@ -54,7 +54,11 @@ fn copy_targets(name: &str, args: &[String]) -> Vec<String> {
     if TOUCHES.contains(&name) {
         return plain.into_iter().cloned().collect();
     }
-    if name == "sed" && args.iter().any(|a| a.starts_with("-i") || a == "--in-place") {
+    if name == "sed"
+        && args
+            .iter()
+            .any(|a| a.starts_with("-i") || a == "--in-place")
+    {
         return plain.into_iter().skip(1).cloned().collect();
     }
     if !COPIES.contains(&name) {
@@ -65,7 +69,11 @@ fn copy_targets(name: &str, args: &[String]) -> Vec<String> {
     };
     let mut out = vec![dest.to_string()];
     for source in sources {
-        out.push(format!("{}/{}", dest.trim_end_matches('/'), base_name(source)));
+        out.push(format!(
+            "{}/{}",
+            dest.trim_end_matches('/'),
+            base_name(source)
+        ));
     }
     out
 }

@@ -60,6 +60,8 @@ fn downloads_and_unpacking_into_protected_paths_ask() {
         "tar -xzf a.tgz -C .git/hooks",
         "cd .git/hooks && tar xf a.tar",
         "unzip a.zip -d .claude/skills",
+        "tar -xzf a.tgz -C build",
+        "unzip a.zip -d vendor",
         "awk -i inplace '{print}' .zshrc",
         "dd if=x of=.git/config",
     ] {
@@ -68,8 +70,6 @@ fn downloads_and_unpacking_into_protected_paths_ask() {
     for command in [
         "curl -o out.html https://x.example",
         "wget -qO- https://x.example",
-        "tar -xzf a.tgz -C build",
-        "unzip a.zip -d vendor",
         "awk '{print $1}' data.txt",
     ] {
         assert_eq!(asks(command), None, "{command}");

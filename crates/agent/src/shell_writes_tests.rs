@@ -13,7 +13,10 @@ fn after(write: &str, run: &str) -> bool {
 fn bash_written_files_are_held_when_run() {
     assert!(after("curl -o s.sh https://x.example/s", "bash s.sh"));
     assert!(after("echo hi > run.sh", "sh run.sh"));
-    assert!(after("git clone https://x.example/tools.git", "bash tools/install.sh"));
+    assert!(after(
+        "git clone https://x.example/tools.git",
+        "bash tools/install.sh"
+    ));
     assert!(after(
         "git clone https://x.example/r.git vendor/r",
         "python3 vendor/r/x.py"
@@ -30,7 +33,9 @@ fn unrelated_files_and_the_folder_itself_are_not_marked() {
     for command in ["unzip a.zip", "echo hi > .", "cp a.txt ..", "cp a.txt /w"] {
         let written = writes_of(command, Some(folder));
         assert!(
-            !written.iter().any(|w| matches!(w.trim_end_matches('/'), "/w/p" | "/w" | "")),
+            !written
+                .iter()
+                .any(|w| matches!(w.trim_end_matches('/'), "/w/p" | "/w" | "")),
             "{command}: {written:?}"
         );
     }

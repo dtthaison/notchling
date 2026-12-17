@@ -253,7 +253,10 @@ impl Session<'_> {
         let Some(class) = self.registry.get(name).map(|tool| tool.class()) else {
             return;
         };
-        if !matches!(class, crate::tools::Class::Edit | crate::tools::Class::Shell) {
+        if !matches!(
+            class,
+            crate::tools::Class::Edit | crate::tools::Class::Shell
+        ) {
             return;
         }
         let parsed;

@@ -70,7 +70,10 @@ fn secret_vars(word: &str) -> bool {
 }
 
 pub(crate) fn extracts(name: &str, args: &[String]) -> bool {
-    let first = args.iter().find(|a| !a.starts_with('-')).map(String::as_str);
+    let first = args
+        .iter()
+        .find(|a| !a.starts_with('-'))
+        .map(String::as_str);
     match name {
         "tar" | "bsdtar" | "gtar" => tar_extracts(args),
         "unzip" => !args
