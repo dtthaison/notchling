@@ -792,7 +792,10 @@ fn a_message_with_no_stable_id_is_not_a_candidate() {
     conversation.items[1].id.clear();
     let found = candidates("s1", &conversation);
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].id, candidate_id(&conversation.items[3].id, &found[0].said));
+    assert_eq!(
+        found[0].id,
+        candidate_id(&conversation.items[3].id, &found[0].said)
+    );
 }
 
 #[test]

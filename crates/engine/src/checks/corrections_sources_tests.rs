@@ -124,13 +124,19 @@ fn words_after_auth_schemes_names_and_urls_are_masked() {
     assert!(!redacted.contains("pa55"), "{redacted}");
     assert!(!redacted.contains("me:"), "{redacted}");
     assert!(!redacted.contains("ab1"), "{redacted}");
-    assert!(redacted.contains("https://…@example.com/repo.git"), "{redacted}");
+    assert!(
+        redacted.contains("https://…@example.com/repo.git"),
+        "{redacted}"
+    );
     assert!(redacted.contains("now."), "{redacted}");
-    assert_eq!(masked_url("ssh://git@host/x").as_deref(), Some("ssh://…@host/x"));
+    assert_eq!(
+        masked_url("ssh://git@host/x").as_deref(),
+        Some("ssh://…@host/x")
+    );
     assert_eq!(masked_url("https://example.com/a@b"), None);
     let far = "No, the token we set up on the box is zq7";
     assert!(!looks_like_paste(far), "{far}");
-    assert!(NAME_REACH >= 4);
+    const { assert!(NAME_REACH >= 4) };
 }
 
 #[test]
@@ -140,7 +146,10 @@ fn ing_and_ed_forms_after_long_vowels_and_doubled_e_map_to_one_form() {
         ("wait", &["wait", "waiting", "waited", "waits"][..]),
         ("break", &["break", "breaking", "breaks"][..]),
         ("speak", &["speak", "speaking", "speaks"][..]),
-        ("proceed", &["proceed", "proceeding", "proceeds", "proceeded"][..]),
+        (
+            "proceed",
+            &["proceed", "proceeding", "proceeds", "proceeded"][..],
+        ),
         ("need", &["need", "needing", "needs", "needed"][..]),
         ("meet", &["meet", "meeting", "meets"][..]),
         ("write", &["write", "writing", "writes"][..]),

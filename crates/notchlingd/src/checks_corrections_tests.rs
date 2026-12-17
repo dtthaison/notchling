@@ -309,12 +309,20 @@ fn an_agent_proposes_and_records_corrections_only_for_its_own_project() {
     let record = |path: &str| json!({"path": path, "tool": "correction", "code": "fenced"});
     let err = r
         .checks
-        .call(&agent_caller(), ops::CHECKS_MISTAKES_RECORD, &record(&elsewhere))
+        .call(
+            &agent_caller(),
+            ops::CHECKS_MISTAKES_RECORD,
+            &record(&elsewhere),
+        )
         .expect_err("another project's correction");
     assert_eq!(reason(&err), "not_own_project");
     let mine = r
         .checks
-        .call(&agent_caller(), ops::CHECKS_MISTAKES_RECORD, &record(&r.path()))
+        .call(
+            &agent_caller(),
+            ops::CHECKS_MISTAKES_RECORD,
+            &record(&r.path()),
+        )
         .expect("own project");
     assert_eq!(mine["mistake"]["fingerprint"], "correction:fenced");
     let lint = json!({"path": elsewhere, "tool": "clippy", "code": "needless_return"});
