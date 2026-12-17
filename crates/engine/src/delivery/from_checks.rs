@@ -187,9 +187,7 @@ fn origin_of(inputs: &Inputs<'_>, role: &Role) -> Origin {
         match SetState::of(approval_of(inputs.approvals, folder, name), hash) {
             SetState::Approved => {}
             SetState::Changed => return Origin::delivery(Why::Changed, Some(name.clone())),
-            SetState::NotApproved => {
-                return Origin::delivery(Why::NotApproved, Some(name.clone()))
-            }
+            SetState::NotApproved => return Origin::delivery(Why::NotApproved, Some(name.clone())),
         }
     }
     Origin::checks(sets)

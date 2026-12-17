@@ -145,7 +145,8 @@ fn changing_ci_names_changes_the_hash() {
 
 #[test]
 fn a_set_without_ci_keeps_its_old_hash() {
-    let plain = checks(r#"{"version":1,"sets":{"fast":{"steps":[{"id":"t","run":["cargo","test"]}]}}}"#);
+    let plain =
+        checks(r#"{"version":1,"sets":{"fast":{"steps":[{"id":"t","run":["cargo","test"]}]}}}"#);
     let mapped = checks(
         r#"{"version":1,"sets":{"fast":{"steps":[{"id":"t","run":["cargo","test"]}]},
             "full":{"steps":[{"id":"c","run":["cargo","clippy"]}]}},
@@ -211,7 +212,10 @@ fn approvals_match_windows_folder_spellings() {
 fn folder_keys_are_canonical() {
     assert_eq!(folder_key(r"C:\Work\App\"), "c:/work/app");
     assert_eq!(folder_key(r"\\?\C:\Work\App"), "c:/work/app");
-    assert_eq!(folder_key(r"\\?\UNC\server\share\app"), "//server/share/app");
+    assert_eq!(
+        folder_key(r"\\?\UNC\server\share\app"),
+        "//server/share/app"
+    );
     assert_eq!(folder_key("/work/app///"), "/work/app");
     assert_eq!(folder_key("/"), "/");
     assert_eq!(folder_key("C:/"), "c:/");
@@ -224,12 +228,42 @@ fn folder_keys_are_canonical() {
 fn flaky_comes_from_accepted_ci_test_rows() {
     let loaded = with_ci();
     let ledger = vec![
-        row(REPO, "cargo-test:slow_one", Kind::Test, State::Accepted, Source::Ci),
-        row(FOLDER, "go-test:TestRace", Kind::Test, State::Accepted, Source::Ci),
-        row(REPO, "cargo-test:seen_only", Kind::Test, State::Seen, Source::Ci),
-        row(REPO, "cargo-test:gate_only", Kind::Test, State::Accepted, Source::Gate),
+        row(
+            REPO,
+            "cargo-test:slow_one",
+            Kind::Test,
+            State::Accepted,
+            Source::Ci,
+        ),
+        row(
+            FOLDER,
+            "go-test:TestRace",
+            Kind::Test,
+            State::Accepted,
+            Source::Ci,
+        ),
+        row(
+            REPO,
+            "cargo-test:seen_only",
+            Kind::Test,
+            State::Seen,
+            Source::Ci,
+        ),
+        row(
+            REPO,
+            "cargo-test:gate_only",
+            Kind::Test,
+            State::Accepted,
+            Source::Gate,
+        ),
         row(REPO, "clippy:x", Kind::Lint, State::Accepted, Source::Ci),
-        row("other/repo", "cargo-test:theirs", Kind::Test, State::Accepted, Source::Ci),
+        row(
+            "other/repo",
+            "cargo-test:theirs",
+            Kind::Test,
+            State::Accepted,
+            Source::Ci,
+        ),
     ];
     let resolved = resolve(&inputs(&loaded, &[], &ledger));
     let flaky = resolved.flaky.unwrap();

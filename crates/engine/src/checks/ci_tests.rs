@@ -35,7 +35,12 @@ fn refuses_unknown_sets_and_bad_names() {
     assert!(parse(&json!({"pr": {"fast": ["a;b"]}}), &sets(), &mut unknown).is_err());
     assert!(parse(&json!({"pr": {"fast": "guard"}}), &sets(), &mut unknown).is_err());
     assert!(parse(&json!({"pr": ["guard"]}), &sets(), &mut unknown).is_err());
-    assert!(parse(&json!({"repro": {"fast": "a", "full": "b"}}), &sets(), &mut unknown).is_err());
+    assert!(parse(
+        &json!({"repro": {"fast": "a", "full": "b"}}),
+        &sets(),
+        &mut unknown
+    )
+    .is_err());
     assert!(parse(&json!({"repro": {"fast": ""}}), &sets(), &mut unknown).is_err());
     assert!(parse(&json!(["pr"]), &sets(), &mut unknown).is_err());
 }

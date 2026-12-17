@@ -2,7 +2,10 @@ use notchling_locale as t;
 use serde_json::Value;
 
 fn why(origin: &Value) -> Option<String> {
-    let set = origin.get("set").and_then(Value::as_str).unwrap_or_default();
+    let set = origin
+        .get("set")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let text = match origin.get("why").and_then(Value::as_str)? {
         "no_folder" => t::delivery::sources_why_no_folder().to_string(),
         "no_checks_file" => t::delivery::sources_why_no_checks_file().to_string(),
@@ -28,7 +31,10 @@ fn place(origin: &Value) -> String {
             t::delivery::sources_from_checks(&sets.join(", "))
         }
         Some("ledger") => t::delivery::sources_from_ledger(
-            origin.get("count").and_then(Value::as_u64).unwrap_or_default(),
+            origin
+                .get("count")
+                .and_then(Value::as_u64)
+                .unwrap_or_default(),
         ),
         _ => t::delivery::sources_from_delivery().to_string(),
     }
