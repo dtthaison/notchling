@@ -59,6 +59,11 @@ reason = "via"
 why = "finishes a login the user started in Accounts; an agent asks to add an account on a card"
 via = "accounts.request"
 
+[ops."checks.features.set"]
+reason = "via"
+why = "writes the features.json the user allowed on a card; an agent asks for it with checks.features.request_set"
+via = "checks.features.request_set"
+
 [ops."checks.setup.apply"]
 reason = "via"
 why = "applies the checks setup the user allowed; an agent asks for it on one card"

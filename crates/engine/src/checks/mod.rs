@@ -4,6 +4,8 @@ pub mod catalogue;
 pub mod config;
 pub mod detect;
 pub mod evals;
+pub mod features;
+pub mod features_draft;
 pub mod files;
 pub mod gate;
 pub mod last_runs;
@@ -231,3 +233,11 @@ mod golden_tests;
 #[cfg(test)]
 #[path = "review_tests.rs"]
 mod review_tests;
+
+#[cfg(test)]
+#[path = "features_tests.rs"]
+mod features_tests;
+
+#[cfg(test)]
+#[path = "features_draft_tests.rs"]
+mod features_draft_tests;

@@ -10,6 +10,7 @@ pub enum Src {
     Header(&'static str, &'static [&'static str]),
     Code(&'static str, &'static str, &'static [&'static str]),
     Language,
+    Features,
     Later,
 }
 
@@ -129,6 +130,13 @@ const fn language(stack: Option<Stack>) -> Rule {
         skip_tests: false,
     }
 }
+
+const FEATURES: Rule = Rule {
+    stack: None,
+    src: Src::Features,
+    full: true,
+    skip_tests: false,
+};
 
 const LATER: Rule = Rule {
     stack: None,
@@ -417,6 +425,12 @@ pub const CATALOGUE: &[ItemDef] = &[
         ],
     ),
     repo(
+        "walkthroughs",
+        Layer::Tests,
+        false,
+        &[FEATURES, path(ANY, "/.notchling/features.json").half()],
+    ),
+    repo(
         "formal",
         Layer::Formal,
         false,
@@ -584,6 +598,7 @@ pub fn item_title(id: &str) -> Option<&'static str> {
         "mutation" => t::settings::checks_item_mutation(),
         "race" => t::settings::checks_item_race(),
         "contract" => t::settings::checks_item_contract(),
+        "walkthroughs" => t::settings::checks_item_walkthroughs(),
         "formal" => t::settings::checks_item_formal(),
         "assertions" => t::settings::checks_item_assertions(),
         "tracing" => t::settings::checks_item_tracing(),

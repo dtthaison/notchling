@@ -1,0 +1,196 @@
+use super::features::{load_from, parse, FeaturesFile, FEATURES_PATH, MAX_BYTES, MAX_FEATURES};
+use super::files::{MemFiles, Probe};
+use super::model::ItemState;
+use super::{scan, NoSpawn};
+use serde_json::{json, Value};
+
+fn good() -> Value {
+    json!({
+        "version": 1,
+        "targets": [{"id": "dev", "kind": "test", "url": "http://localhost:3000"}],
+        "features": [
+            {
+                "id": "replies",
+                "title": "Replying to sessions",
+                "surfaces": ["mac-app", "cli"],
+                "entryPoints": ["notchling session send"],
+                "journeys": [
+                    {"id": "reply", "title": "Reply to a waiting session", "steps": ["Open Chat", "Send"]}
+                ],
+                "driver": "xcuitest",
+                "target": "dev"
+            },
+            {
+                "id": "inbox",
+                "title": "Inbox",
+                "journeys": [{"id": "main", "title": "Open the Inbox"}]
+            }
+        ]
+    })
+}
+
+fn refused(value: Value) -> String {
+    match parse(value.to_string().as_bytes()) {
+        Ok(_) => panic!("accepted {value}"),
+        Err(e) => e,
+    }
+}
+
+#[test]
+fn a_full_file_parses_and_writes_back_the_same() {
+    let file = parse(good().to_string().as_bytes()).expect("parses");
+    assert_eq!(file.features.len(), 2);
+    assert_eq!(file.journey_count(), 2);
+    assert_eq!(file.features[0].driver.as_deref(), Some("xcuitest"));
+    assert_eq!(file.features[0].target.as_deref(), Some("dev"));
+    assert!(file.features[1].surfaces.is_empty());
+    let again = parse(&file.to_bytes()).expect("round trip");
+    assert_eq!(again, file);
+}
+
+#[test]
+fn an_empty_feature_list_is_valid() {
+    let file = parse(br#"{"version": 1, "features": []}"#).expect("parses");
+    assert_eq!(file, FeaturesFile::default());
+}
+
+#[test]
+fn unknown_keys_are_refused_at_every_level() {
+    let mut top = good();
+    top["extra"] = json!(1);
+    assert!(refused(top).contains("extra"));
+    let mut feature = good();
+    feature["features"][0]["notes"] = json!("x");
+    assert!(refused(feature).contains("features[0].notes"));
+    let mut journey = good();
+    journey["features"][0]["journeys"][0]["when"] = json!("x");
+    assert!(refused(journey).contains("features[0].journeys[0].when"));
+    let mut target = good();
+    target["targets"][0]["password"] = json!("x");
+    assert!(refused(target).contains("targets[0].password"));
+}
+
+#[test]
+fn the_version_must_be_one() {
+    let mut v = good();
+    v["version"] = json!(2);
+    assert!(refused(v).contains("version 2"));
+    let mut missing = good();
+    if let Some(map) = missing.as_object_mut() {
+        map.remove("version");
+    }
+    assert!(refused(missing).contains("version is missing"));
+}
+
+#[test]
+fn a_feature_needs_an_id_a_title_and_a_journey() {
+    let mut bad_id = good();
+    bad_id["features"][0]["id"] = json!("Has Spaces");
+    assert!(refused(bad_id).contains("features[0].id"));
+    let mut no_title = good();
+    no_title["features"][0]["title"] = json!("  ");
+    assert!(refused(no_title).contains("features[0].title"));
+    let mut no_journeys = good();
+    no_journeys["features"][0]["journeys"] = json!([]);
+    assert!(refused(no_journeys).contains("at least one journey"));
+    let mut twice = good();
+    twice["features"][1]["id"] = json!("replies");
+    assert!(refused(twice).contains("used twice"));
+    let mut journey_twice = good();
+    journey_twice["features"][0]["journeys"] = json!([
+        {"id": "a", "title": "A"}, {"id": "a", "title": "B"}
+    ]);
+    assert!(refused(journey_twice).contains("used twice"));
+}
+
+#[test]
+fn only_test_targets_are_accepted() {
+    let mut prod = good();
+    prod["targets"][0]["kind"] = json!("production");
+    assert!(refused(prod).contains("test targets"));
+    let mut url = good();
+    url["targets"][0]["url"] = json!("ftp://example.com");
+    assert!(refused(url).contains("http"));
+    let mut unknown = good();
+    unknown["features"][0]["target"] = json!("staging");
+    assert!(refused(unknown).contains("not one of the targets"));
+}
+
+#[test]
+fn sizes_are_bounded() {
+    let mut long = good();
+    long["features"][0]["title"] = json!("x".repeat(201));
+    assert!(refused(long).contains("200"));
+    let mut control = good();
+    control["features"][0]["title"] = json!("a\u{7}b");
+    assert!(refused(control).contains("control"));
+    let many: Vec<Value> = (0..=MAX_FEATURES)
+        .map(|i| json!({"id": format!("f{i}"), "title": "F", "journeys": [{"id": "m", "title": "M"}]}))
+        .collect();
+    let file = json!({"version": 1, "features": many});
+    let text = file.to_string();
+    let message = match parse(text.as_bytes()) {
+        Ok(_) => panic!("accepted too many"),
+        Err(e) => e,
+    };
+    assert!(
+        message.contains("more than") || message.contains("KiB"),
+        "{message}"
+    );
+    let big = vec![b' '; MAX_BYTES + 1];
+    assert!(parse(&big).is_err_and(|e| e.contains("KiB")));
+    let mut surfaces = good();
+    surfaces["features"][0]["surfaces"] = json!(["a", "a"]);
+    assert!(refused(surfaces).contains("twice"));
+}
+
+#[test]
+fn not_json_and_not_utf8_are_refused() {
+    assert!(parse(b"{").is_err_and(|e| e.contains("not JSON")));
+    assert!(parse(&[0xff, 0xfe]).is_err_and(|e| e.contains("UTF-8")));
+    assert!(parse(b"[]").is_err_and(|e| e.contains("object")));
+}
+
+#[test]
+fn loading_reports_found_hash_and_error() {
+    let none = load_from(Probe::Missing);
+    assert!(!none.found && !none.valid() && none.error.is_none());
+    let ok = load_from(Probe::File(good().to_string().into_bytes()));
+    assert!(ok.found && ok.valid());
+    assert_eq!(ok.sha256.as_deref().map(str::len), Some(64));
+    let bad = load_from(Probe::File(b"{}".to_vec()));
+    assert!(bad.found && !bad.valid());
+    assert!(bad.sha256.is_some());
+    assert!(bad.error.is_some_and(|e| e.contains("version")));
+    let link = load_from(Probe::Refused("is a link".to_string()));
+    assert!(link.error.is_some_and(|e| e.contains(FEATURES_PATH)));
+}
+
+fn walkthroughs(files: &MemFiles) -> ItemState {
+    let card = scan("p", files, &NoSpawn);
+    let layer = card
+        .layers
+        .iter()
+        .find(|l| l.items.iter().any(|i| i.item == "walkthroughs"))
+        .expect("walkthroughs item");
+    assert_eq!(layer.id.id(), "L3-tests");
+    layer
+        .items
+        .iter()
+        .find(|i| i.item == "walkthroughs")
+        .map(|i| i.state)
+        .expect("item")
+}
+
+#[test]
+fn the_walkthroughs_item_is_met_only_by_a_valid_file() {
+    let text = good().to_string();
+    let valid = MemFiles::new(&[("Cargo.toml", "[package]"), (FEATURES_PATH, text.as_str())]);
+    assert_eq!(walkthroughs(&valid), ItemState::Present);
+    let broken = MemFiles::new(&[("Cargo.toml", "[package]"), (FEATURES_PATH, "{\"version\": 9}")]);
+    assert_eq!(walkthroughs(&broken), ItemState::Partial);
+    let none = MemFiles::new(&[("Cargo.toml", "[package]")]);
+    assert_eq!(walkthroughs(&none), ItemState::Missing);
+    let nested = MemFiles::new(&[("Cargo.toml", "[package]"), ("sub/.notchling/features.json", text.as_str())]);
+    assert_eq!(walkthroughs(&nested), ItemState::Missing);
+}
