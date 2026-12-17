@@ -1,18 +1,27 @@
-use super::model::{Evidence, ItemCard, ItemState};
-use super::MAX_EVIDENCE;
+use super::model::{Evidence, ItemCard, ItemState, LayerState, Scorecard, Summary};
+use super::{layer_state, MAX_EVIDENCE};
 use crate::bots::model::Level;
 use notchling_locale as t;
 
 pub const REVIEW_ITEM: &str = "review";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Reviewer {
+    #[default]
+    None,
+    Unknown,
+    BotsOff(Level),
+    On(Level),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Inputs {
-    pub reviewer_bot: Option<Level>,
+    pub reviewer: Reviewer,
 }
 
 impl Inputs {
-    pub fn reviewer_on(&self) -> Option<Level> {
-        self.reviewer_bot.filter(|level| *level != Level::Off)
+    pub fn with(reviewer: Reviewer) -> Inputs {
+        Inputs { reviewer }
     }
 }
 
@@ -25,22 +34,55 @@ pub fn level_word(level: Level) -> &'static str {
     }
 }
 
-pub fn reviewer_evidence(level: Level) -> Evidence {
+fn line(text: String) -> Evidence {
     Evidence {
         file: t::settings::checks_review_bot().to_string(),
         line: None,
-        text: Some(level_word(level).to_string()),
+        text: Some(text),
     }
+}
+
+pub fn reviewer_evidence(level: Level) -> Evidence {
+    line(level_word(level).to_string())
 }
 
 pub fn apply(card: &mut ItemCard, inputs: &Inputs) {
     if card.item != REVIEW_ITEM {
         return;
     }
-    let Some(level) = inputs.reviewer_on() else {
-        return;
+    let name = t::settings::checks_review_bot();
+    card.evidence.retain(|e| e.file != name);
+    let note = match inputs.reviewer {
+        Reviewer::None | Reviewer::On(Level::Off) | Reviewer::BotsOff(Level::Off) => return,
+        Reviewer::On(level) => {
+            card.state = ItemState::Present;
+            card.evidence.insert(0, reviewer_evidence(level));
+            card.evidence.truncate(MAX_EVIDENCE);
+            return;
+        }
+        Reviewer::BotsOff(level) => t::settings::checks_review_bot_bots_off(level_word(level)),
+        Reviewer::Unknown => t::settings::checks_review_bot_unknown().to_string(),
     };
-    card.state = ItemState::Present;
-    card.evidence.insert(0, reviewer_evidence(level));
-    card.evidence.truncate(MAX_EVIDENCE);
+    if card.state != ItemState::Present {
+        card.evidence.insert(0, line(note));
+        card.evidence.truncate(MAX_EVIDENCE);
+    }
+}
+
+pub fn overlay(card: &Scorecard, inputs: &Inputs) -> Scorecard {
+    let mut card = card.clone();
+    for layer in &mut card.layers {
+        for item in &mut layer.items {
+            apply(item, inputs);
+        }
+        layer.state = layer_state(&layer.items);
+    }
+    let states: Vec<LayerState> = card.layers.iter().map(|l| l.state).collect();
+    let count = |state: LayerState| states.iter().filter(|s| **s == state).count() as u32;
+    card.summary = Summary {
+        good: count(LayerState::Good),
+        partial: count(LayerState::Partial),
+        of: states.len() as u32,
+    };
+    card
 }

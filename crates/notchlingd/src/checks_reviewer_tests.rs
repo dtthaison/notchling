@@ -1,4 +1,5 @@
 use super::*;
+use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
 use notchling_engine::bots::model::{Follow, Instance, TemplateRef};
 use notchling_engine::bots::review_state::ProjectRepo;
@@ -6,6 +7,10 @@ use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, Caller, ClientKind, Tier};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+const BOT: &str = crate::bots_review::BOT;
+const FOLDER: &str = "/work/demo";
 
 fn instance(bot: &str, project: &str, level: Level) -> Instance {
     Instance {
@@ -32,42 +37,142 @@ fn store_with(rows: &[Instance]) -> BotStore {
     store
 }
 
-const FOLDER: &str = "/work/demo";
+fn known(store: &BotStore, project: &str, repo: &str, root: &str) {
+    store
+        .set_project_repo(&ProjectRepo {
+            project: project.to_string(),
+            repo: repo.to_string(),
+            root: root.to_string(),
+            trusted: Vec::new(),
+        })
+        .unwrap_or_else(|e| panic!("{e:?}"));
+}
+
+fn on(store: &BotStore, folder: &Path) -> Reviewer {
+    reviewer_for(store, folder, true)
+}
+
+struct Repos {
+    _tmp: TempDir,
+    main: PathBuf,
+    tree: PathBuf,
+    clone: PathBuf,
+    other: PathBuf,
+}
+
+fn repo_at(dir: &Path, origin: &str) {
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::write(
+        dir.join(".git/config"),
+        format!("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = {origin}\n"),
+    )
+    .unwrap();
+}
+
+fn repos(tag: &str) -> Repos {
+    let tmp = TempDir::new(tag);
+    let main = tmp.path("main");
+    repo_at(&main, "git@github.com:owner/demo.git");
+    let gitdir = main.join(".git/worktrees/w1");
+    std::fs::create_dir_all(&gitdir).unwrap();
+    std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+    let tree = tmp.path("trees/w1");
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+    let clone = tmp.path("clone");
+    repo_at(&clone, "https://github.com/Owner/Demo");
+    let other = tmp.path("other");
+    repo_at(&other, "https://github.com/owner/else.git");
+    Repos {
+        main: main.canonicalize().unwrap(),
+        tree: tree.canonicalize().unwrap(),
+        clone: clone.canonicalize().unwrap(),
+        other: other.canonicalize().unwrap(),
+        _tmp: tmp,
+    }
+}
+
+fn text(path: &Path) -> String {
+    path.display().to_string()
+}
 
 #[test]
 fn a_reviewer_on_at_any_level_above_off_is_found_for_its_folder() {
     for level in [Level::Active, Level::ReviewOnly, Level::Watch] {
-        let store = store_with(&[instance(crate::bots_review::BOT, FOLDER, level)]);
-        assert_eq!(reviewer_level(&store, Path::new(FOLDER)), Some(level));
+        let store = store_with(&[instance(BOT, FOLDER, level)]);
+        assert_eq!(on(&store, Path::new(FOLDER)), Reviewer::On(level));
     }
 }
 
 #[test]
 fn a_reviewer_that_is_off_another_bot_or_another_folder_is_not_found() {
     let store = store_with(&[
-        instance(crate::bots_review::BOT, FOLDER, Level::Off),
+        instance(BOT, FOLDER, Level::Off),
         instance("builder", FOLDER, Level::Active),
-        instance(crate::bots_review::BOT, "/work/other", Level::Active),
+        instance(BOT, "/work/other", Level::Active),
     ]);
-    assert_eq!(reviewer_level(&store, Path::new(FOLDER)), None);
+    assert_eq!(on(&store, Path::new(FOLDER)), Reviewer::None);
 }
 
 #[test]
 fn a_named_project_is_found_through_its_repository_root() {
-    let store = store_with(&[instance(crate::bots_review::BOT, "demo", Level::ReviewOnly)]);
-    store
-        .set_project_repo(&ProjectRepo {
-            project: "demo".to_string(),
-            repo: "owner/demo".to_string(),
-            root: format!("{FOLDER}/"),
-            trusted: Vec::new(),
-        })
-        .unwrap_or_else(|e| panic!("{e:?}"));
+    let store = store_with(&[instance(BOT, "demo", Level::ReviewOnly)]);
+    known(&store, "demo", "", &format!("{FOLDER}/"));
     assert_eq!(
-        reviewer_level(&store, Path::new(FOLDER)),
-        Some(Level::ReviewOnly)
+        on(&store, Path::new(FOLDER)),
+        Reviewer::On(Level::ReviewOnly)
     );
-    assert_eq!(reviewer_level(&store, Path::new("/work/else")), None);
+    assert_eq!(on(&store, Path::new("/work/else")), Reviewer::None);
+}
+
+#[test]
+fn with_the_bots_switch_off_the_reviewer_does_not_run() {
+    let store = store_with(&[instance(BOT, FOLDER, Level::Active)]);
+    assert_eq!(
+        reviewer_for(&store, Path::new(FOLDER), false),
+        Reviewer::BotsOff(Level::Active)
+    );
+    let lookup = from_store(Arc::new(store), Arc::new(|| false));
+    assert_eq!(lookup(Path::new(FOLDER)), Reviewer::BotsOff(Level::Active));
+}
+
+#[test]
+fn the_most_active_matching_reviewer_wins() {
+    let store = store_with(&[
+        instance(BOT, FOLDER, Level::Watch),
+        instance(BOT, "demo", Level::Active),
+    ]);
+    known(&store, "demo", "", FOLDER);
+    assert_eq!(on(&store, Path::new(FOLDER)), Reviewer::On(Level::Active));
+}
+
+#[test]
+fn a_worktree_and_its_main_checkout_share_the_reviewer() {
+    let r = repos("reviewer-worktree");
+    let store = store_with(&[instance(BOT, &text(&r.main), Level::ReviewOnly)]);
+    assert_eq!(on(&store, &r.tree), Reviewer::On(Level::ReviewOnly));
+    assert_eq!(on(&store, &r.main), Reviewer::On(Level::ReviewOnly));
+    let store = store_with(&[instance(BOT, &text(&r.tree), Level::Watch)]);
+    assert_eq!(on(&store, &r.main), Reviewer::On(Level::Watch));
+    assert_eq!(on(&store, &r.other), Reviewer::None);
+}
+
+#[test]
+fn a_project_known_by_its_repository_matches_any_checkout_with_that_origin() {
+    let r = repos("reviewer-slug");
+    let store = store_with(&[instance(BOT, "OWNER/demo", Level::Active)]);
+    for folder in [&r.main, &r.tree, &r.clone] {
+        assert_eq!(
+            on(&store, folder),
+            Reviewer::On(Level::Active),
+            "{folder:?}"
+        );
+    }
+    assert_eq!(on(&store, &r.other), Reviewer::None);
+    let store = store_with(&[instance(BOT, "demo", Level::ReviewOnly)]);
+    known(&store, "demo", "owner/DEMO", "");
+    assert_eq!(on(&store, &r.clone), Reviewer::On(Level::ReviewOnly));
+    assert_eq!(on(&store, &r.other), Reviewer::None);
 }
 
 fn agent() -> Caller {
@@ -87,8 +192,8 @@ fn rust_fixture() -> String {
         .unwrap_or_default()
 }
 
-fn review_item(reply: &Value) -> Value {
-    reply["scorecard"]["layers"]
+fn review_in(card: &Value) -> Value {
+    card["layers"]
         .as_array()
         .into_iter()
         .flatten()
@@ -101,23 +206,106 @@ fn scan_review(checks: &ChecksOps) -> Value {
     let reply = checks
         .call(&agent(), ops::CHECKS_SCAN, &json!({"path": rust_fixture()}))
         .unwrap_or_default();
-    review_item(&reply)
+    review_in(&reply["scorecard"])
+}
+
+fn read_review(checks: &ChecksOps, args: Value) -> Value {
+    let reply = checks
+        .call(&agent(), ops::CHECKS_SCORECARD, &args)
+        .unwrap_or_default();
+    review_in(&reply["scorecards"][0])
+}
+
+fn switchable(checks: &ChecksOps) -> Arc<Mutex<Reviewer>> {
+    let now = Arc::new(Mutex::new(Reviewer::None));
+    let read = now.clone();
+    checks.link_reviewer(Arc::new(move |_: &Path| {
+        *read.lock().unwrap_or_else(|e| e.into_inner())
+    }));
+    now
+}
+
+fn set(now: &Mutex<Reviewer>, reviewer: Reviewer) {
+    *now.lock().unwrap_or_else(|e| e.into_inner()) = reviewer;
 }
 
 #[test]
 fn checks_scan_counts_the_linked_reviewer_bot() {
-    let plain = ChecksOps::new(Arc::new(|| 0));
-    let without = scan_review(&plain);
-    assert_eq!(without["state"], json!("missing"));
     let linked = ChecksOps::new(Arc::new(|| 0));
     let asked = rust_fixture();
     linked.link_reviewer(Arc::new(move |folder: &Path| {
-        (folder.display().to_string() == asked).then_some(Level::ReviewOnly)
+        if text(folder) == asked {
+            Reviewer::On(Level::ReviewOnly)
+        } else {
+            Reviewer::None
+        }
     }));
     let with = scan_review(&linked);
     assert_eq!(with["state"], json!("present"));
     assert_eq!(with["evidence"][0]["file"], json!("Notchling Reviewer"));
+    assert_eq!(with["evidence"][0]["text"], json!("Review only"));
     let off = ChecksOps::new(Arc::new(|| 0));
-    off.link_reviewer(Arc::new(|_: &Path| Some(Level::Off)));
-    assert_eq!(scan_review(&off)["state"], json!("missing"));
+    off.link_reviewer(Arc::new(|_: &Path| Reviewer::None));
+    let none = scan_review(&off);
+    assert_eq!(none["state"], json!("missing"));
+    assert_eq!(none["evidence"], json!([]));
+}
+
+#[test]
+fn before_the_bots_are_linked_the_review_item_says_it_is_not_known() {
+    let plain = ChecksOps::new(Arc::new(|| 0));
+    let review = scan_review(&plain);
+    assert_eq!(review["state"], json!("missing"));
+    assert_eq!(review["evidence"][0]["file"], json!("Notchling Reviewer"));
+    assert_eq!(review["evidence"][0]["text"], json!("Not known yet"));
+    plain.link_reviewer(Arc::new(|_: &Path| Reviewer::On(Level::Active)));
+    let path = json!({"path": rust_fixture()});
+    assert_eq!(read_review(&plain, path)["state"], json!("present"));
+}
+
+#[test]
+fn a_kept_scorecard_follows_the_reviewer_without_a_rescan() {
+    let tmp = TempDir::new("checks-reviewer-kept");
+    let data = tmp.path("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let checks = ChecksOps::with_data(Arc::new(|| 0), Some(&data), None);
+    let now = switchable(&checks);
+    assert_eq!(scan_review(&checks)["state"], json!("missing"));
+    set(&now, Reviewer::On(Level::Watch));
+    let path = json!({"path": rust_fixture()});
+    let one = read_review(&checks, path.clone());
+    assert_eq!(one["state"], json!("present"));
+    assert_eq!(one["evidence"][0]["text"], json!("Watch"));
+    assert_eq!(read_review(&checks, json!({}))["state"], json!("present"));
+    set(&now, Reviewer::BotsOff(Level::Watch));
+    let paused = read_review(&checks, path.clone());
+    assert_eq!(paused["state"], json!("missing"));
+    assert_eq!(
+        paused["evidence"][0]["text"],
+        json!("Watch, but bots are off")
+    );
+    set(&now, Reviewer::None);
+    let gone = read_review(&checks, path);
+    assert_eq!(gone["state"], json!("missing"));
+    assert_eq!(gone["evidence"], json!([]));
+    let saved: Value = serde_json::from_slice(
+        &std::fs::read(data.join(crate::checks_ops::SCORECARDS_FILE)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(review_in(&saved[rust_fixture()])["evidence"], json!([]));
+}
+
+fn base_review(checks: &ChecksOps, root: &Path) -> Value {
+    let card = serde_json::to_value(checks.base_card(root)).unwrap_or_default();
+    review_in(&card)["state"].clone()
+}
+
+#[test]
+fn the_upgrade_base_card_counts_the_reviewer() {
+    let checks = ChecksOps::new(Arc::new(|| 0));
+    let now = switchable(&checks);
+    let root = PathBuf::from(rust_fixture());
+    assert_eq!(base_review(&checks, &root), json!("missing"));
+    set(&now, Reviewer::On(Level::ReviewOnly));
+    assert_eq!(base_review(&checks, &root), json!("present"));
 }

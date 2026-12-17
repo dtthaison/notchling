@@ -1617,6 +1617,12 @@ settings-checks-could-add = Could add
 # Line under the Review check item when Notchling's own Reviewer bot is on for the project; how active the bot is follows it, such as Review only. Notchling Reviewer is the bot's name.
 settings-checks-review-bot = Notchling Reviewer
 
+# After Notchling Reviewer under the Review check item, when the project's Reviewer bot is set but the bots switch is off, so it reviews nothing. $level is how active the bot is set to be, such as Review only.
+settings-checks-review-bot-bots-off = { $level }, but bots are off
+
+# After Notchling Reviewer under the Review check item, when Notchling hasn't read its bots yet and can't tell whether the Reviewer is on.
+settings-checks-review-bot-unknown = Not known yet
+
 # Note on an item that doesn't apply to this project.
 settings-checks-not-applicable = Doesn't apply
 
