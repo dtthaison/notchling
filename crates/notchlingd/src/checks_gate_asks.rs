@@ -39,11 +39,8 @@ fn owns(who: &AgentIdentity, project: &Path) -> bool {
 }
 
 fn tool_name(tool: Option<TurnTool>) -> &'static str {
-    match tool {
-        Some(TurnTool::Codex) => "Codex",
-        Some(TurnTool::Antigravity) => "Antigravity",
-        None => "",
-    }
+    tool.and_then(|t| notchling_engine::contract::Tool::parse(t.as_str()))
+        .map_or("", notchling_engine::contract::Tool::title)
 }
 
 fn row_of(change: &GateChange) -> Value {
