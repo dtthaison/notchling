@@ -386,13 +386,21 @@ impl DelegateRunner for FakeRunner {
             .and_then(|i| args.get(i + 1))
             .cloned()
             .unwrap_or_default();
-        *self.mode.lock().unwrap() = std::fs::metadata(&file)
-            .ok()
-            .map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777);
+        *self.mode.lock().unwrap() = std::fs::metadata(&file).ok().and_then(|m| file_mode(&m));
         *self.prompt.lock().unwrap() = std::fs::read_to_string(file).ok();
         self.args.lock().unwrap().push(args.to_vec());
         (self.code, self.out.clone(), "it broke\n".to_string())
     }
+}
+
+#[cfg(unix)]
+fn file_mode(meta: &std::fs::Metadata) -> Option<u32> {
+    Some(std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777)
+}
+
+#[cfg(not(unix))]
+fn file_mode(_meta: &std::fs::Metadata) -> Option<u32> {
+    None
 }
 
 const READ_KEY: &str = "agy gemini-flash";
@@ -516,7 +524,9 @@ fn the_prompt_file_is_private_and_old_ones_go_on_start() {
     classifier
         .classify("/p", READ_KEY, &two(), &[])
         .expect("verdicts");
-    assert_eq!(*runner.mode.lock().unwrap(), Some(0o600));
+    if cfg!(unix) {
+        assert_eq!(*runner.mode.lock().unwrap(), Some(0o600));
+    }
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
 }
 
