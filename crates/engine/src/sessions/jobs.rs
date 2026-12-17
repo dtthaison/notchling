@@ -67,10 +67,11 @@ pub fn agent_from_job(
     let unprompted = str_field(job, "needs") == Some(FIRST_PROMPT)
         && matches!(state, "working" | "running" | "")
         && status != Some("waiting");
+    let closed = question_closed(job, status);
 
     let (group, label) = if matches!(status, Some("busy" | "shell")) {
         (AgentGroup::Working, "Working".to_string())
-    } else if unprompted {
+    } else if unprompted || closed {
         (AgentGroup::Completed, "Idle".to_string())
     } else if state == "blocked" || tempo == Some("blocked") || status == Some("waiting") {
         (AgentGroup::NeedsInput, "Needs input".to_string())
@@ -194,6 +195,12 @@ fn suggested_reply(
         .map(str::trim)
         .filter(|text| !text.is_empty() && (idle || text_ask))
         .map(String::from)
+}
+
+const DIALOG_NEED: &str = "answer:";
+
+fn question_closed(job: &Value, status: Option<&str>) -> bool {
+    status == Some("idle") && str_field(job, "needs").is_some_and(|n| n.starts_with(DIALOG_NEED))
 }
 
 fn turn_is_over(job: &Value, status: Option<&str>) -> bool {

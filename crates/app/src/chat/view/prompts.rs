@@ -16,13 +16,13 @@ use notchling_kit::{sentence, Appearance, Icon, Ink, TypeRole};
 
 use super::dialog_card;
 use super::ChatView;
-use crate::acting::{Control, Decision, Request};
+use crate::acting::{Answer, Control, Decision, Request};
 use crate::chat::data::Tool;
 use crate::chat::dialog_card::Reading;
 use crate::chat::permission_text;
 use crate::chat::prompt_flow::{
-    confirmation, failure_text, file_name, is_gone, sending_text, Confirmed, Sending, Told,
-    CONFIRM_MS,
+    confirmation, failure_text, file_name, is_gone, is_question_gone, picked_text, sending_text,
+    Confirmed, Sending, Told, CONFIRM_MS,
 };
 use crate::chat::prompts::{
     answered_content_key, is_dialog, permission_content_key, permission_request, preview_prompt,
@@ -55,6 +55,8 @@ pub struct State {
     error: Option<String>,
     command_open: Option<String>,
     confirmed: Option<(String, Confirmed)>,
+    picked: Option<String>,
+    unsent: Option<(String, String)>,
     answer: AnswerEditor,
     pub(super) preview: Option<Preview>,
 }
@@ -74,6 +76,8 @@ impl State {
             error: None,
             command_open: None,
             confirmed: None,
+            picked: None,
+            unsent: None,
             answer: AnswerEditor::new(t::chat::type_something_else(), cx, ChatView::answer_typed),
             preview,
         }
@@ -213,8 +217,7 @@ impl ChatView {
         self.prompt.draft.set_typed(&text);
         if matches!(event, TextEditorEvent::Submit) && self.prompt_gate(cx).enabled {
             if let Some(answers) = self.prompt.draft.submit_text(&question) {
-                let request = Request::answer_for(&row, &question, &answers);
-                self.answer_prompt(question_key(&question), request, Sending::Answer, None, cx);
+                self.answer_question(&row, &question, &answers, cx);
             }
         }
         cx.notify();
@@ -235,6 +238,39 @@ impl ChatView {
         self.acting(cx).control()
     }
 
+    fn answer_question(
+        &mut self,
+        row: &str,
+        question: &PendingQuestion,
+        answers: &[Answer],
+        cx: &mut Context<Self>,
+    ) {
+        let request = Request::answer_for(row, question, answers);
+        self.prompt.picked = picked_text(question, answers);
+        self.answer_prompt(question_key(question), request, Sending::Answer, None, cx);
+    }
+
+    fn send_unsent(&mut self, cx: &mut Context<Self>) {
+        let Some((row, text)) = self.prompt.unsent.clone() else {
+            return;
+        };
+        if self.selected.as_deref() != Some(row.as_str())
+            || self.tools.sending
+            || !self.prompt_gate(cx).enabled
+        {
+            return;
+        }
+        let Some(session) = self.selected_session().cloned() else {
+            return;
+        };
+        if self.tools.starting.contains_key(&session.agent.id) {
+            return;
+        }
+        self.prompt.unsent = None;
+        self.dispatch(session, text, false, cx);
+        cx.notify();
+    }
+
     pub(super) fn answer_prompt(
         &mut self,
         key: String,
@@ -243,6 +279,7 @@ impl ChatView {
         told: Option<Told>,
         cx: &mut Context<Self>,
     ) {
+        let picked = self.prompt.picked.take();
         if self.prompt.sending.is_some() || !self.prompt_gate(cx).enabled {
             return;
         }
@@ -298,6 +335,12 @@ impl ChatView {
                             settled(view, cx);
                             view.reread_dialog_after(&key);
                             view.keep_note(row, told.already_answered.clone(), cx);
+                            view.reload_now(cx);
+                        }
+                        (None, Some(row)) if picked.is_some() && is_question_gone(&message) => {
+                            view.source.mark_answered(&key);
+                            settled(view, cx);
+                            view.prompt.unsent = picked.clone().map(|text| (row.clone(), text));
                             view.reload_now(cx);
                         }
                         _ => view.prompt.error = Some(failure_text(&message)),
@@ -426,8 +469,12 @@ pub(super) fn card(
     cx: &mut Context<ChatView>,
 ) -> Option<Div> {
     let done = confirmed(view, a, cx);
+    let unsent = unsent(view, a, cx);
     let Some(prompt) = view.prompt.shown.clone() else {
-        return done;
+        return match unsent {
+            None => done,
+            Some(unsent) => Some(div().flex().flex_col().children(done).child(unsent)),
+        };
     };
     let row = view.selected.clone()?;
     let gate = view.prompt_gate(cx);
@@ -441,7 +488,84 @@ pub(super) fn card(
             .flex()
             .flex_col()
             .children(done)
+            .children(unsent)
             .child(frame(&prompt, content, a, cx)),
+    )
+}
+
+fn unsent(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {
+    let (row, text) = view.prompt.unsent.as_ref()?;
+    if view.selected.as_ref() != Some(row) {
+        return None;
+    }
+    let gate = view.prompt_gate(cx);
+    let send = button(
+        "prompt-unsent-send",
+        t::chat::send_as_message(),
+        ButtonKind::Primary,
+        gate::state(gate),
+        a,
+    );
+    let send = gate::tip(send, gate, a).when(gate.enabled, |b| {
+        b.on_click(cx.listener(|this, _, _, cx| this.send_unsent(cx)))
+    });
+    let dismiss = button(
+        "prompt-unsent-dismiss",
+        t::chat::dialog_dismiss(),
+        ButtonKind::Secondary,
+        PartState::Rest,
+        a,
+    )
+    .on_click(cx.listener(|this, _, _, cx| {
+        this.prompt.unsent = None;
+        cx.notify();
+    }));
+    Some(
+        div()
+            .mx(px(SIDE_PADDING))
+            .mb(px(8.0))
+            .p(px(8.0))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .rounded(px(RADIUS_MD))
+            .fill(Ink::Raised, a)
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(8.0))
+                    .child(icon(
+                        Icon::Warning,
+                        TypeRole::Label.spec().size,
+                        Ink::Needs,
+                        a,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .gap(px(2.0))
+                            .child(label(
+                                t::chat::question_closed(),
+                                TypeRole::Label,
+                                Ink::Needs,
+                                a,
+                            ))
+                            .child(label(text, TypeRole::Meta, Ink::Text, a)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.0))
+                    .child(dismiss)
+                    .child(send),
+            )
+            .debug_selector(|| "chat-question-unsent".to_owned())
+            .part_at("Answer Error", Corner::TopTrailing, a, cx),
     )
 }
 
@@ -482,14 +606,7 @@ fn question(
                 .when(gate.enabled, |el| {
                     el.on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(answers) = this.prompt.draft.choose(&question, i + 1) {
-                            let request = Request::answer_for(&session, &question, &answers);
-                            this.answer_prompt(
-                                question_key(&question),
-                                request,
-                                Sending::Answer,
-                                None,
-                                cx,
-                            );
+                            this.answer_question(&session, &question, &answers, cx);
                         }
                         cx.notify();
                     }))
@@ -617,8 +734,7 @@ fn submit_row(
     let submit = gate::tip(submit, ready, a).when(ready.enabled, |b| {
         b.on_click(cx.listener(move |this, _, _, cx| {
             if let Some(answers) = this.prompt.draft.answers(&question) {
-                let request = Request::answer_for(&session, &question, &answers);
-                this.answer_prompt(question_key(&question), request, Sending::Answer, None, cx);
+                this.answer_question(&session, &question, &answers, cx);
             }
         }))
     });

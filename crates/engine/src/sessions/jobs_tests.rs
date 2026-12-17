@@ -139,7 +139,7 @@ fn a_new_job_waiting_for_its_first_prompt_is_idle() {
     );
     let other = job(
         "working",
-        json!({"tempo": "blocked", "needs": "answer: Which db? (a · b)"}),
+        json!({"tempo": "blocked", "needs": "Which db should the service use?"}),
     );
     assert_eq!(
         agent_from_job(&other, "ab", Some(&idle), &none).group,
@@ -166,6 +166,49 @@ fn needs_input_shows_needs_over_detail() {
     assert_eq!(
         agent_from_job(&w, "ab", None, &none).detail.as_deref(),
         Some("editing")
+    );
+}
+
+#[test]
+fn a_question_closed_at_the_prompt_no_longer_needs_you() {
+    let asked = |state: &str, extra: Value| {
+        let mut j = job(state, extra);
+        j["needs"] = json!("answer: Which db? (Postgres · SQLite)");
+        j
+    };
+    let idle = json!({"status": "idle", "kind": "bg"});
+    for closed in [
+        asked("blocked", json!({})),
+        asked("working", json!({"tempo": "blocked"})),
+    ] {
+        let a = agent_from_job(&closed, "ab12cd34", Some(&idle), &none);
+        assert_eq!((a.group, a.label.as_str()), (AgentGroup::Completed, "Idle"));
+        assert!(a.at_prompt);
+        assert!(a.takes_held_text());
+        assert_ne!(
+            a.detail.as_deref(),
+            Some("answer: Which db? (Postgres · SQLite)")
+        );
+    }
+    let waiting = json!({"status": "waiting"});
+    let open = agent_from_job(&asked("blocked", json!({})), "ab", Some(&waiting), &none);
+    assert_eq!(open.group, AgentGroup::NeedsInput);
+    assert!(!open.at_prompt);
+    assert_eq!(
+        open.detail.as_deref(),
+        Some("answer: Which db? (Postgres · SQLite)")
+    );
+    let unknown = agent_from_job(&asked("blocked", json!({})), "ab", None, &none);
+    assert_eq!(
+        unknown.group,
+        AgentGroup::NeedsInput,
+        "no live status to go by"
+    );
+    let text = agent_from_job(&text_ask(json!({})), "ab", Some(&idle), &none);
+    assert_eq!(
+        text.group,
+        AgentGroup::NeedsInput,
+        "a question asked in text stays"
     );
 }
 

@@ -1,9 +1,10 @@
+use notchling_engine::transcript::snapshot::{PendingQuestion, QuestionItem};
 use notchling_kit::sentence;
 use notchling_locale as t;
 
-use super::markers::{CLOSED_CONNECTION, DIDNT_ANSWER, FILE_TOOLS, GONE};
+use super::markers::{CLOSED_CONNECTION, DIDNT_ANSWER, FILE_TOOLS, GONE, QUESTION_GONE};
 
-use crate::acting::Decision;
+use crate::acting::{Answer, Decision};
 
 pub const CONFIRM_MS: i64 = 6_000;
 
@@ -111,6 +112,45 @@ impl Confirmed {
 
 pub fn is_gone(message: &str) -> bool {
     message.contains(GONE)
+}
+
+pub fn is_question_gone(message: &str) -> bool {
+    message.contains(QUESTION_GONE)
+}
+
+pub fn picked_text(question: &PendingQuestion, answers: &[Answer]) -> Option<String> {
+    let said: Vec<(&str, String)> = question
+        .items
+        .iter()
+        .zip(answers)
+        .map(|(item, answer)| (item.question.trim(), answer_words(item, answer)))
+        .filter(|(_, words)| !words.is_empty())
+        .collect();
+    match said.as_slice() {
+        [] => None,
+        [(_, only)] if question.items.len() == 1 => Some(only.clone()),
+        _ => Some(
+            said.iter()
+                .map(|(asked, words)| t::chat::picked_for(asked, words))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+    }
+}
+
+fn answer_words(item: &QuestionItem, answer: &Answer) -> String {
+    let (picked, typed) = match answer {
+        Answer::Options(picked) => (picked.as_slice(), ""),
+        Answer::Text(text) => (&[][..], text.as_str()),
+        Answer::OptionsWithText { options, text } => (options.as_slice(), text.as_str()),
+    };
+    picked
+        .iter()
+        .filter_map(|n| n.checked_sub(1).and_then(|i| item.options.get(i)))
+        .map(|label| label.trim().to_owned())
+        .chain(Some(typed.trim().to_owned()).filter(|said| !said.is_empty()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub fn already_answered(tool: &str, summary: &str) -> String {
@@ -230,6 +270,72 @@ mod tests {
         assert!(late.contains("may still have"), "{late}");
         assert!(failure_text("the daemon closed the connection").contains("may still have"));
         assert_eq!(failure_text(""), "");
+    }
+
+    fn asked(items: &[(&str, &[&str])]) -> PendingQuestion {
+        PendingQuestion {
+            tool_use_id: "needs:row:answer".into(),
+            items: items
+                .iter()
+                .map(|(question, options)| QuestionItem {
+                    header: String::new(),
+                    question: (*question).into(),
+                    options: options.iter().map(|o| (*o).into()).collect(),
+                    details: vec![String::new(); options.len()],
+                    multi_select: false,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_closed_question_is_told_apart_from_other_refusals() {
+        assert!(is_question_gone(
+            "That question isn't open in the session any more."
+        ));
+        assert!(!is_question_gone(
+            "The terminal shows a different question than Chat does, so nothing more was typed. Finish it in the terminal."
+        ));
+        assert!(!is_gone(
+            "That question isn't open in the session any more."
+        ));
+    }
+
+    #[test]
+    fn a_pick_on_a_closed_question_becomes_the_message_to_send() {
+        let one = asked(&[("Which db?", &["Postgres", "SQLite"][..])]);
+        assert_eq!(
+            picked_text(&one, &[Answer::Options(vec![1])]).as_deref(),
+            Some("Postgres")
+        );
+        assert_eq!(
+            picked_text(&one, &[Answer::Text("  MySQL ".into())]).as_deref(),
+            Some("MySQL")
+        );
+        let both = Answer::OptionsWithText {
+            options: vec![2],
+            text: "in memory".into(),
+        };
+        assert_eq!(
+            picked_text(&one, &[both]).as_deref(),
+            Some("SQLite, in memory")
+        );
+        assert_eq!(picked_text(&one, &[Answer::Options(vec![9])]), None);
+        assert_eq!(picked_text(&one, &[]), None);
+        let two = asked(&[
+            ("Which db?", &["Postgres", "SQLite"][..]),
+            ("Which port?", &["5432", "Other"][..]),
+        ]);
+        let text = picked_text(&two, &[Answer::Options(vec![2]), Answer::Options(vec![1])])
+            .expect("both answers");
+        assert_eq!(text.lines().count(), 2, "{text}");
+        assert!(
+            text.lines()
+                .next()
+                .is_some_and(|l| l.contains("Which db?") && l.contains("SQLite")),
+            "{text}"
+        );
+        assert!(text.contains("5432"), "{text}");
     }
 
     #[test]
