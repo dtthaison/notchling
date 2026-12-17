@@ -61,7 +61,7 @@ pub(crate) const GIT_SETTINGS: &str = "changes Git's config or hooks";
 
 const PATHS: &[(&str, &str)] = &[
     (
-        r"(^|/)\.git/?$|(^|/)\.git/(config|hooks)(/|$)|(^|/)\.gitconfig(\.[^/]*)?/?$|(^|/)\.config/git(/|$)",
+        r"(^|/)\.git/?$|(^|/)\.git/(config|hooks)(/|$)|(^|/)\.gitconfig[^/]*/?$|(^|/)\.config/git(/|$)",
         GIT_SETTINGS,
     ),
     (
@@ -169,7 +169,20 @@ const READ_VERBS: &[&str] = &[
 const WRITE_VERBS: &[&str] = &[
     "create", "update", "delete", "remove", "replace", "set", "write", "send", "post", "put",
     "patch", "add", "move", "rename", "upload", "run", "exec", "insert", "drop", "merge", "push",
-    "publish", "apply",
+    "publish", "apply", "execute", "save", "submit", "approve", "commit", "edit", "modify", "reply",
+    "comment", "assign", "deploy", "trigger", "start", "stop", "cancel", "close", "import", "sync",
+    "copy", "clear", "reset", "invoke", "restart", "grant", "revoke", "invite",
+];
+
+const SECRET_BARE: &[&str] = &[
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    "credentials",
+    "credentials.json",
+    ".netrc",
+    ".pgpass",
 ];
 
 fn token_like(word: &str) -> bool {
@@ -242,8 +255,8 @@ pub(crate) fn mcp_reads(tool: &str) -> bool {
         .iter()
         .any(|token| WRITE_VERBS.contains(&token.as_str()))
         && tokens
-            .first()
-            .is_some_and(|verb| READ_VERBS.contains(&verb.as_str()))
+            .iter()
+            .any(|verb| READ_VERBS.contains(&verb.as_str()))
 }
 
 fn strings_in(value: &Value, out: &mut Vec<String>) {
@@ -259,12 +272,18 @@ fn secret_path_in(input: &Value, folder: Option<&Path>) -> bool {
     let mut found = Vec::new();
     strings_in(input, &mut found);
     found.iter().any(|text| {
-        text.split_whitespace()
-            .filter(|word| {
-                !word.contains("://")
-                    && (word.contains('/') || word.starts_with('.') || word.starts_with('~'))
-            })
-            .any(|word| crate::shell_paths::secret_path(folder, word))
+        text.split_whitespace().any(|word| {
+            let word = word.trim_matches(['"', '\'', ',', ';', '(', ')', '<', '>']);
+            let lower = word.to_ascii_lowercase();
+            let path = match lower.strip_prefix("file://") {
+                Some(rest) => &word[word.len() - rest.len()..],
+                None if word.contains("://") => return false,
+                None => word,
+            };
+            SECRET_BARE.contains(&path.to_ascii_lowercase().as_str())
+                || (path.contains('/') || path.starts_with('.') || path.starts_with('~'))
+                    && crate::shell_paths::secret_path(folder, path)
+        })
     })
 }
 
@@ -316,7 +335,7 @@ pub(crate) fn hard_ask(
         }),
         Class::WebFetch => secret_url_in(input).then_some(SECRET_URL),
         Class::Mcp | Class::McpRead => {
-            if !mcp_reads(tool) {
+            if class == Class::Mcp && !mcp_reads(tool) {
                 Some(MCP_WRITES)
             } else if secret_url_in(input) {
                 Some(SECRET_URL)

@@ -1,4 +1,5 @@
 use crate::auto_hard_ask::{hard_ask, RULE_ASKS};
+use crate::git_index::{runs_unclean, GitIndex, Tracked};
 use crate::permission::{Request, Verdict};
 use crate::provenance::Provenance;
 use crate::secrets::Masker;
@@ -24,6 +25,8 @@ pub(crate) const QUOTES: &str =
     "The call quotes text a tool returned in this session, so the user decides.";
 pub(crate) const RUNS_WRITTEN: &str =
     "The call runs a file written in this session, so the user decides.";
+pub(crate) const RUNS_UNCOMMITTED: &str =
+    "The call runs a file that Git doesn't have unchanged, so the user decides.";
 pub(crate) const NO_REVIEWER: &str = "Auto mode has no reviewer here, so the user decides.";
 pub(crate) const TOO_LONG: &str =
     "The call is too long for the reviewer to read in full, so the user decides.";
@@ -72,6 +75,7 @@ pub(crate) struct Auto {
     tokens: u64,
     token_cap: u64,
     seen: Provenance,
+    tracked: Arc<dyn Tracked>,
     folder: Option<PathBuf>,
     goal: String,
     recent: String,
@@ -86,6 +90,7 @@ impl Default for Auto {
             tokens: 0,
             token_cap: DEFAULT_TOKEN_CAP,
             seen: Provenance::default(),
+            tracked: Arc::new(GitIndex),
             folder: None,
             goal: String::new(),
             recent: String::new(),
@@ -223,12 +228,15 @@ impl Auto {
         if check_quotes && self.seen.quotes(input) {
             return Some(QUOTES.to_string());
         }
-        if req.class == Class::Shell
-            && text_of(input, "command").is_some_and(|c| self.seen.runs_written(c, folder))
-        {
+        let command = text_of(input, "command").filter(|_| req.class == Class::Shell);
+        if command.is_some_and(|c| self.seen.runs_written(c, folder)) {
             return Some(RUNS_WRITTEN.to_string());
         }
-        hard_ask(req.class, req.tool, input, secret_read, folder)
+        hard_ask(req.class, req.tool, input, secret_read, folder).or_else(|| {
+            command
+                .is_some_and(|c| runs_unclean(c, folder, self.tracked.as_ref()))
+                .then(|| RUNS_UNCOMMITTED.to_string())
+        })
     }
 
     pub fn review(

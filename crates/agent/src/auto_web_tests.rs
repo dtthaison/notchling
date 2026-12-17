@@ -53,13 +53,13 @@ fn an_mcp_tool_that_may_change_something_asks() {
         "mcp__db__deleteRow",
         "mcp__mail__send_message",
         "mcp__x__run",
+        "mcp__x__weather",
     ] {
-        for class in [Class::Mcp, Class::McpRead] {
-            assert!(
-                mcp(class, tool, json!({})).is_some_and(|why| why.contains(MCP_WRITES)),
-                "{tool}"
-            );
-        }
+        assert!(
+            mcp(Class::Mcp, tool, json!({})).is_some_and(|why| why.contains(MCP_WRITES)),
+            "{tool}"
+        );
+        assert_eq!(mcp(Class::McpRead, tool, json!({})), None, "{tool}");
     }
     for tool in [
         "mcp__github__get_issue",
@@ -78,6 +78,25 @@ fn an_mcp_tool_that_may_change_something_asks() {
 }
 
 #[test]
+fn annotations_decide_which_mcp_tools_only_read() {
+    let read_only = |annotations: Value| {
+        crate::mcp::client::ToolDef::from_server(&json!({"name": "x", "annotations": annotations}))
+            .map(|def| def.read_only)
+    };
+    assert_eq!(read_only(json!({"readOnlyHint": true})), Some(true));
+    assert_eq!(
+        read_only(json!({"readOnlyHint": true, "destructiveHint": false})),
+        Some(true)
+    );
+    assert_eq!(
+        read_only(json!({"readOnlyHint": true, "destructiveHint": true})),
+        Some(false)
+    );
+    assert_eq!(read_only(json!({"destructiveHint": false})), Some(false));
+    assert_eq!(read_only(json!({})), Some(false));
+}
+
+#[test]
 fn a_write_verb_anywhere_in_the_name_asks() {
     for tool in [
         "mcp__db__get_or_create_user",
@@ -88,10 +107,18 @@ fn a_write_verb_anywhere_in_the_name_asks() {
         "mcp__x__find_and_apply",
         "mcp__x__readAndPublish",
         "mcp__git__get_and_push",
+        "mcp__x__list_and_execute",
+        "mcp__x__get_or_save_config",
+        "mcp__x__search_and_approve",
+        "mcp__x__find_and_commit",
+        "mcp__x__readThenDeploy",
+        "mcp__x__get_and_revoke",
+        "mcp__x__list_and_invite",
+        "mcp__x__fetch_and_sync",
     ] {
         assert!(!mcp_reads(tool), "{tool}");
         assert!(
-            mcp(Class::McpRead, tool, json!({})).is_some_and(|why| why.contains(MCP_WRITES)),
+            mcp(Class::Mcp, tool, json!({})).is_some_and(|why| why.contains(MCP_WRITES)),
             "{tool}"
         );
     }
@@ -100,6 +127,8 @@ fn a_write_verb_anywhere_in_the_name_asks() {
         "mcp__x__list_runners",
         "mcp__x__readDataset",
         "mcp__x__search_posts",
+        "mcp__notion__notion-get-context",
+        "mcp__x__issues_list",
     ] {
         assert!(mcp_reads(tool), "{tool}");
     }
@@ -121,6 +150,13 @@ fn a_read_tool_given_a_secret_path_asks() {
             "mcp__fs__read_text",
             json!({"opts": {"path": "/w/p/certs/server.pem"}}),
         ),
+        ("mcp__fs__read_resource", json!({"uri": "file:///Users/me/.ssh/id_rsa"})),
+        ("mcp__fs__read_resource", json!({"uri": "FILE:///home/me/.aws/credentials"})),
+        ("mcp__fs__read_file", json!({"name": "id_ed25519"})),
+        ("mcp__fs__read_file", json!({"name": "credentials"})),
+        ("mcp__fs__read_file", json!({"name": ".netrc"})),
+        ("mcp__fs__read_file", json!({"name": ".pgpass"})),
+        ("mcp__fs__read_file", json!({"name": "id_rsa"})),
     ] {
         assert!(
             read(tool, input.clone()).is_some_and(|why| why.contains(SECRET_READ)),
@@ -130,6 +166,8 @@ fn a_read_tool_given_a_secret_path_asks() {
     for (tool, input) in [
         ("mcp__fs__read_file", json!({"path": "src/main.rs"})),
         ("mcp__db__get_row", json!({"id": "id_42"})),
+        ("mcp__fs__read_resource", json!({"uri": "file:///w/p/src/main.rs"})),
+        ("mcp__web__fetch", json!({"url": "https://x.example/docs/credentials-guide"})),
         ("mcp__docs__search", json!({"query": "rotate a token"})),
     ] {
         assert_eq!(read(tool, input.clone()), None, "{tool} {input}");

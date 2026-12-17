@@ -46,12 +46,36 @@ const SECRET_VARS: &[&str] = &[
     "KEY",
     "SECRET",
     "PASS",
+    "PW",
+    "AUTH",
     "COOKIE",
     "CREDENTIAL",
+    "PAT",
     "JWT",
     "PRIVATE",
     "SESSION",
+    "BEARER",
+    "HMAC",
+    "SIGN",
+    "DSN",
+    "OTP",
 ];
+const SECRET_ENDS: &[&str] = &["_URL", "_URI", "_DSN", "CONNECTION_STRING"];
+
+pub(crate) fn secret_var(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    if matches!(name.as_str(), "PWD" | "OLDPWD") {
+        return false;
+    }
+    let without_author = name
+        .split('_')
+        .filter(|token| *token != "AUTHOR")
+        .collect::<Vec<_>>()
+        .join("_")
+        .replace("PATH", "_");
+    SECRET_VARS.iter().any(|part| without_author.contains(part))
+        || SECRET_ENDS.iter().any(|end| name.ends_with(end))
+}
 
 pub(crate) fn unresolved(word: &str) -> bool {
     word.match_indices('$')
@@ -75,12 +99,7 @@ fn secret_vars(word: &str) -> bool {
             .next()
             .unwrap_or("")
             .to_ascii_uppercase();
-        name.contains("DATABASE_URL")
-            || name.split('_').any(|token| {
-                token == "PAT"
-                    || token.starts_with("AUTH") && !token.starts_with("AUTHOR")
-                    || SECRET_VARS.iter().any(|part| token.contains(part))
-            })
+        secret_var(&name)
     })
 }
 
@@ -532,37 +551,83 @@ pub(crate) fn runs_files(command: &str, folder: Option<&Path>) -> Vec<String> {
 }
 
 pub(crate) fn runs_of(cmd: &Command, dir: Option<&Path>) -> Vec<String> {
+    run_words(cmd)
+        .iter()
+        .flat_map(|(file, _)| forms(dir, file))
+        .collect()
+}
+
+fn run_words(cmd: &Command) -> Vec<(String, bool)> {
     let mut out = Vec::new();
-    {
-        if let Some((head, args)) = cmd.words.split_first() {
-            let name = name_of(head);
-            let name = name.as_str();
-            if head.contains('/') {
-                out.extend(forms(dir, head));
+    let Some((head, args)) = cmd.words.split_first() else {
+        return out;
+    };
+    let name = name_of(head);
+    let name = name.as_str();
+    let shell = SHELLS.contains(&name);
+    if head.contains('/') {
+        out.push((head.clone(), true));
+    }
+    if shell || SCRIPTS.contains(&name) || RUNNERS.contains(&name) {
+        match script_of(name, args) {
+            Some(Runs::File(file)) => {
+                let sure = shell || file.contains('/') || file.contains('.');
+                out.push((file, sure));
             }
-            if SHELLS.contains(&name) || SCRIPTS.contains(&name) || RUNNERS.contains(&name) {
-                let files = match script_of(name, args) {
-                    Some(Runs::File(file)) => vec![file],
-                    Some(Runs::Module(module)) => module_files(&module),
-                    None => Vec::new(),
-                };
-                for file in files {
-                    out.extend(forms(dir, &file));
-                }
+            Some(Runs::Module(module)) => {
+                out.extend(module_files(&module).into_iter().map(|f| (f, false)));
             }
-            if matches!(name, "node" | "tsx" | "ts-node" | "bun") {
-                for file in option_values(args, &['r'], PRELOADS) {
-                    out.extend(forms(dir, &file));
-                }
+            None => {}
+        }
+    }
+    if matches!(name, "node" | "tsx" | "ts-node" | "bun") {
+        out.extend(
+            option_values(args, &['r'], PRELOADS)
+                .into_iter()
+                .map(|f| (f, true)),
+        );
+    }
+    if shell {
+        out.extend(
+            option_values(args, &[], &["--rcfile", "--init-file"])
+                .into_iter()
+                .map(|f| (f, true)),
+        );
+    }
+    out.extend(build_files(name, args).into_iter().map(|f| (f, false)));
+    out
+}
+
+const SYSTEM_BINS: &[&str] = &[
+    "/bin/",
+    "/sbin/",
+    "/usr/",
+    "/opt/homebrew/",
+    "/system/",
+    "/nix/",
+];
+
+pub(crate) fn run_paths(command: &str, folder: Option<&Path>) -> Vec<(PathBuf, bool)> {
+    let parsed = split(command);
+    let mut walk = Walk::new(folder);
+    let mut out = Vec::new();
+    for raw in &parsed.commands {
+        let cmd = walk.expand(raw);
+        let dir = walk.dir();
+        for (file, sure) in run_words(&cmd) {
+            let lower = file.to_ascii_lowercase();
+            if SYSTEM_BINS.iter().any(|bin| lower.starts_with(bin)) {
+                continue;
             }
-            if SHELLS.contains(&name) {
-                for file in option_values(args, &[], &["--rcfile", "--init-file"]) {
-                    out.extend(forms(dir, &file));
-                }
-            }
-            for file in build_files(name, args) {
-                out.extend(forms(dir, &file));
-            }
+            let path = Path::new(&file);
+            let joined = match &dir {
+                Some(dir) if !path.is_absolute() => dir.join(path),
+                _ => path.to_path_buf(),
+            };
+            out.push((paths::lexical(&joined), sure));
+        }
+        if !walk.step(&cmd) {
+            break;
         }
     }
     out
