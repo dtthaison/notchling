@@ -1614,6 +1614,9 @@ settings-checks-packages = { $with } of { $of } packages
 # Note on an optional item that wasn't found.
 settings-checks-could-add = Could add
 
+# Line under the Review check item when Notchling's own Reviewer bot is on for the project; how active the bot is follows it, such as Review only. Notchling Reviewer is the bot's name.
+settings-checks-review-bot = Notchling Reviewer
+
 # Note on an item that doesn't apply to this project.
 settings-checks-not-applicable = Doesn't apply
 

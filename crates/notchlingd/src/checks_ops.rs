@@ -2,7 +2,7 @@ use crate::op_group::OpGroup;
 use notchling_engine::bridge::net::files::iso8601;
 use notchling_engine::checks::files::DiskFiles;
 use notchling_engine::checks::model::Scorecard;
-use notchling_engine::checks::{scan, NoSpawn};
+use notchling_engine::checks::{scan_with, NoSpawn};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -45,6 +45,7 @@ pub struct ChecksOps {
     pub(crate) upgrades: crate::checks_upgrades::Upgrades,
     pub(crate) offers: crate::checks_asks::offers::Offers,
     pub(crate) rules_bots: std::sync::OnceLock<Arc<dyn crate::checks_asks::rules::RulesBots>>,
+    pub(crate) reviewer: std::sync::OnceLock<crate::checks_reviewer::ReviewerLevel>,
     pub(crate) me: std::sync::Weak<ChecksOps>,
 }
 
@@ -80,6 +81,7 @@ impl ChecksOps {
             upgrades: crate::checks_upgrades::Upgrades::new(data_dir),
             offers: crate::checks_asks::offers::Offers::new(data_dir),
             rules_bots: std::sync::OnceLock::new(),
+            reviewer: std::sync::OnceLock::new(),
             me: me.clone(),
         })
     }
@@ -114,7 +116,12 @@ impl ChecksOps {
 
     fn scan_path(&self, root: &Path) -> Scorecard {
         let label = root.display().to_string();
-        let mut card = scan(&label, &DiskFiles::new(root), &NoSpawn);
+        let mut card = scan_with(
+            &label,
+            &DiskFiles::new(root),
+            &NoSpawn,
+            &self.scan_inputs(root),
+        );
         card.scanned_at = Some(iso8601((self.clock)()));
         let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
         if !kept.contains_key(&label) && kept.len() >= MAX_KEPT {
