@@ -189,6 +189,17 @@ impl ConsentStore {
         Ok(seen.into_iter().find(|r| new.owns_key_of(r)))
     }
 
+    pub fn precheck(&self, new: &New, now: i64) -> Result<(), Refusal> {
+        let db = self.lock();
+        let recent = select(
+            &db,
+            "WHERE state IN ('waiting', 'opened') OR created_ms > ?1 OR answered_ms > ?1 ORDER BY n",
+            &[&(now - super::model::HOUR_MS.max(super::model::COOLDOWN_MS))],
+        )
+        .map_err(Refusal::Db)?;
+        rules::check(new, now, &recent)
+    }
+
     pub fn insert(&self, new: &New, now: i64) -> Result<Opened, Refusal> {
         self.insert_with(new, now, &new_id)
     }

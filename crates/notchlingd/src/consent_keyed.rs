@@ -64,6 +64,15 @@ impl ConsentOps {
             .map_err(Self::refusal)
     }
 
+    pub fn precheck(&self, caller: &Caller, o: Opening) -> Result<(), ApiError> {
+        let retry = o.retry_of.clone();
+        let mut new = self.build(caller, o)?;
+        if let Some(old) = retry {
+            new.change = self.retried(&old, &new)?;
+        }
+        self.store.precheck(&new, self.now()).map_err(Self::refusal)
+    }
+
     pub fn withdraw_others(&self, kind: &str, target: &str, keep_key: &str) {
         let open = self.store.open_rows().unwrap_or_default();
         for row in open.into_iter().filter(|r| {

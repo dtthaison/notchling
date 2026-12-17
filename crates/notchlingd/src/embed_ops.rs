@@ -162,7 +162,7 @@ struct Wake {
 
 pub struct EmbedOps {
     parts: EmbedParts,
-    fetcher: Arc<Fetcher>,
+    pub(crate) fetcher: Arc<Fetcher>,
     loaded: Mutex<Option<Arc<Loaded>>>,
     epoch: AtomicU64,
     settings_docs: Mutex<Vec<(String, String)>>,
