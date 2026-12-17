@@ -38,12 +38,15 @@ pub(crate) mod gate_asks;
 
 #[path = "checks_corrections_asks.rs"]
 pub(crate) mod corrections_asks;
+#[path = "checks_features.rs"]
+pub(crate) mod features;
+
 #[path = "projects_rules.rs"]
 pub(crate) mod rules;
 
 pub fn cites(op: &str, args: &Value) -> bool {
     match op {
-        ops::CHECKS_SETUP_APPLY => true,
+        ops::CHECKS_SETUP_APPLY | ops::CHECKS_FEATURES_SET => true,
         ops::CHECKS_CONFIG_APPROVE
         | ops::CHECKS_GATE_SET
         | ops::CHECKS_GATE_PAUSE
@@ -313,6 +316,7 @@ impl ChecksAsks {
             Some("gate_off") | Some("gate_pause") => return Ok(()),
             Some("gate_set") => return self.gate_set_fits(row),
             Some("corrections_set") => return self.corrections_fits(row),
+            Some("features_set") => return self.features_fits(row),
             Some("rule_set") => return self.rule_set_fits(row),
             _ => {}
         }
@@ -353,6 +357,7 @@ impl ChecksAsks {
             .map_err(|_| forbidden("That request is gone.", "needs_consent"))?;
         if stored.kind != CHECKS_APPROVE
             || (op == ops::CHECKS_SETUP_APPLY && stored.change["action"] != "setup")
+            || (op == ops::CHECKS_FEATURES_SET && stored.change["action"] != "features_set")
             || stored.change["apply"] != json!({"op": op, "args": given})
         {
             return Err(forbidden(
@@ -369,6 +374,8 @@ impl ChecksAsks {
         }
         let outcome = if op == ops::CHECKS_SETUP_APPLY {
             self.setup_apply(caller, &given)
+        } else if op == ops::CHECKS_FEATURES_SET {
+            self.features_set(&given)
         } else {
             run(&given)
         };
@@ -386,6 +393,13 @@ impl ChecksAsks {
                         "project": row.change["project"],
                         "done": result["done"],
                         "steps": result["steps"],
+                    }),
+                    Some("features_set") => json!({
+                        "action": "features_set",
+                        "project": row.change["project"],
+                        "sha256": result["sha256"],
+                        "features": result["features"],
+                        "done": true,
                     }),
                     Some("gate_off") => json!({
                         "action": "gate_off",
@@ -456,13 +470,17 @@ impl OpGroup for ChecksAsks {
             | ops::CHECKS_GATE_REQUEST_SET
             | ops::CHECKS_GATE_REQUEST_PAUSE
             | ops::CHECKS_CORRECTIONS_REQUEST_SET
+            | ops::CHECKS_FEATURES_REQUEST_SET
             | ops::PROJECTS_RULES_REQUEST_SET => Some(OpSpec::AGENT_ACTS),
-            ops::CHECKS_SETUP_APPLY | ops::CHECKS_CORRECTIONS_SET | ops::PROJECTS_RULES_SET => {
-                Some(OpSpec::APP)
-            }
-            ops::CHECKS_OFFERS_LIST | ops::CHECKS_CORRECTIONS | ops::PROJECTS_RULES => {
-                Some(OpSpec::AGENT_READ)
-            }
+            ops::CHECKS_SETUP_APPLY
+            | ops::CHECKS_CORRECTIONS_SET
+            | ops::CHECKS_FEATURES_SET
+            | ops::PROJECTS_RULES_SET => Some(OpSpec::APP),
+            ops::CHECKS_OFFERS_LIST
+            | ops::CHECKS_CORRECTIONS
+            | ops::CHECKS_FEATURES
+            | ops::CHECKS_FEATURES_DRAFT
+            | ops::PROJECTS_RULES => Some(OpSpec::AGENT_READ),
             _ => None,
         }
     }
@@ -478,11 +496,17 @@ impl OpGroup for ChecksAsks {
             ops::CHECKS_GATE_REQUEST_SET => self.set_request(caller, args),
             ops::CHECKS_GATE_REQUEST_PAUSE => self.pause_request(caller, args),
             ops::CHECKS_OFFERS_LIST => self.offers_list(args),
+            ops::CHECKS_FEATURES => self.features_get(args),
+            ops::CHECKS_FEATURES_DRAFT => self.features_draft(args),
+            ops::CHECKS_FEATURES_REQUEST_SET => self.features_request(caller, args),
             ops::PROJECTS_RULES => self.checks.rules_read(args),
             ops::PROJECTS_RULES_REQUEST_SET => self.rules_request(caller, args),
             ops::PROJECTS_RULES_SET => self.checks.rules_set(args),
             ops::CHECKS_SETUP_APPLY => {
                 self.apply(caller, op, args, &|given| self.setup_apply(caller, given))
+            }
+            ops::CHECKS_FEATURES_SET => {
+                self.apply(caller, op, args, &|given| self.features_set(given))
             }
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }

@@ -47,6 +47,40 @@ consent-checks-corrections-reader = Your messages are sent to { $reader } to be 
 consent-checks-corrections-no-reader = No model is picked for the read role yet, so nothing is sent until one is.
 # Shown on the corrections card: whose chats are not read. $tools lists the tools, like Antigravity, Notchling Agent.
 consent-checks-corrections-not-read = Chats in { $tools } are not read.
+# The card that asks you to write a project's walkthrough map, .notchling/features.json, where there is none yet. $project is the project folder; $count is how many features it lists; $features lists their short ids, separated by commas; $hash is the SHA-256 of the exact file written.
+consent-checks-features-new = { $count ->
+    [one] Write .notchling/features.json for { $project } with one feature to walk: { $features }. SHA-256 { $hash }.
+   *[other] Write .notchling/features.json for { $project } with { $count } features to walk: { $features }. SHA-256 { $hash }.
+}
+# The card that asks you to replace a project's walkthrough map, .notchling/features.json. $project is the project folder; $count is how many features the new file lists; $features lists their short ids, separated by commas; $hash is the SHA-256 of the exact file written.
+consent-checks-features-replace = { $count ->
+    [one] Replace .notchling/features.json in { $project } with one feature to walk: { $features }. SHA-256 { $hash }.
+   *[other] Replace .notchling/features.json in { $project } with { $count } features to walk: { $features }. SHA-256 { $hash }.
+}
+# A line on the walkthrough map card. $count is how many steps the map's journeys spell out in all.
+consent-checks-features-steps = { $count ->
+    [one] Its journeys spell out one step.
+   *[other] Its journeys spell out { $count } steps.
+}
+# The error an agent gets when Notchling can't write the walkthrough map safely on this kind of computer. Notchling writes .notchling/features.json only where it can refuse links on the way.
+consent-checks-features-unsupported = Writing .notchling/features.json is not supported on this system yet.
+# A line on the walkthrough map card. $count is how many journeys the map lists; $journeys lists each one, built from consent-checks-features-journey and separated by semicolons.
+consent-checks-features-journeys = { $count ->
+    [one] The journey to walk: { $journeys }.
+   *[other] The { $count } journeys to walk: { $journeys }.
+}
+# One journey in that list. $feature is the feature's short id; $title is the journey's title; $count is how many steps it spells out (0 when it lists none).
+consent-checks-features-journey = { $count ->
+    [one] { $feature }: { $title } (one step)
+   *[other] { $feature }: { $title } ({ $count } steps)
+}
+# A line on the walkthrough map card when no journey spells out its steps yet.
+consent-checks-features-no-steps = Its journeys spell out no steps yet.
+# A line on the walkthrough map card. $count is how many test targets the map names; $targets lists each one's short id and web address, separated by commas. Walkthroughs only run against these test targets.
+consent-checks-features-targets = { $count ->
+    [one] It runs against one test target: { $targets }.
+   *[other] It runs against { $count } test targets: { $targets }.
+}
 # The card that asks you to turn one of a project's five rules on. $rule is the rule's name, like Done Means Proven; $project is the project's name or folder.
 consent-checks-rule-on = Turn the rule { $rule } on for { $project }.
 # The card that asks you to turn one of a project's five rules off. $rule is the rule's name, like Done Means Proven; $project is the project's name or folder. Agents then work without that rule.

@@ -6,6 +6,8 @@ pub mod config;
 pub mod corrections;
 pub mod detect;
 pub mod evals;
+pub mod features;
+pub mod features_draft;
 pub mod files;
 pub mod gate;
 pub mod last_runs;
@@ -24,6 +26,7 @@ pub mod turn_end;
 pub mod turn_gate;
 pub mod upgrades;
 pub mod warm;
+pub mod write_under;
 
 use std::path::Path;
 
@@ -246,6 +249,14 @@ mod golden_tests;
 #[cfg(test)]
 #[path = "review_tests.rs"]
 mod review_tests;
+
+#[cfg(test)]
+#[path = "features_tests.rs"]
+mod features_tests;
+
+#[cfg(test)]
+#[path = "features_draft_tests.rs"]
+mod features_draft_tests;
 
 #[cfg(test)]
 #[path = "reviewer_tests.rs"]

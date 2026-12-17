@@ -534,6 +534,35 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-checks-gate-set-warm-on" => {
             t::consent::checks_gate_set_warm_on(&whole(args, "project", card::PROJECT)?)
         }
+        "consent-checks-features-new" => t::consent::checks_features_new(
+            count(args)?,
+            &whole(args, "project", card::PROJECT)?,
+            &whole(args, "features", card::LIST)?,
+            &clean(args, "hash", card::HASH)?,
+        ),
+        "consent-checks-features-replace" => t::consent::checks_features_replace(
+            count(args)?,
+            &whole(args, "project", card::PROJECT)?,
+            &whole(args, "features", card::LIST)?,
+            &clean(args, "hash", card::HASH)?,
+        ),
+        "consent-checks-features-steps" => t::consent::checks_features_steps(count(args)?),
+        "consent-checks-features-no-steps" => t::consent::checks_features_no_steps().to_owned(),
+        "consent-checks-features-targets" => t::consent::checks_features_targets(
+            count(args)?,
+            &whole(args, "targets", card::TARGETS)?,
+        ),
+        "consent-checks-features-journeys" => {
+            let mut shown: Vec<String> = Vec::new();
+            for item in args.get("journeys")?.as_array()? {
+                shown.push(t::consent::checks_features_journey(
+                    count(item)?,
+                    &whole(item, "feature", 64)?,
+                    &whole(item, "title", 200)?,
+                ));
+            }
+            t::consent::checks_features_journeys(count(args)?, &shown.join("; "))
+        }
         "consent-checks-gate-pause" => t::consent::checks_gate_pause(
             &clean(args, "session", 128)?,
             &whole(args, "project", card::PROJECT)?,

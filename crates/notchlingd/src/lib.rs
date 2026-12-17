@@ -147,6 +147,7 @@ pub mod checks_corrections;
 pub mod checks_corrections_cli;
 pub mod checks_evals;
 pub mod checks_evals_cli;
+pub mod checks_features_cli;
 pub mod checks_gate;
 pub mod checks_gate_cli;
 pub mod checks_gate_run;

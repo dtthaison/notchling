@@ -4,6 +4,7 @@ use super::model::{Evidence, ItemState, Stack, EVIDENCE_TEXT_MAX};
 use super::packages::{base, Package};
 
 pub const MAX_READS_PER_RULE: usize = 4000;
+const FEATURES_PATTERN: &str = "/.notchling/features.json";
 
 pub struct Scope<'a> {
     pub entries: Vec<(&'a str, String)>,
@@ -216,6 +217,20 @@ fn hit(rule: &Rule, scope: &Scope, files: &dyn Files) -> Option<Evidence> {
                 needles.iter().any(|n| code.contains(n))
             },
         ),
+        Src::Features => scope
+            .entries
+            .iter()
+            .filter(wanted)
+            .find(|(_, rel)| matches(FEATURES_PATTERN, rel))
+            .and_then(|(path, _)| {
+                let text = files.read(path, MAX_READ)?;
+                super::features::parse(text.as_bytes()).ok()?;
+                Some(Evidence {
+                    file: path.to_string(),
+                    line: None,
+                    text: None,
+                })
+            }),
         Src::Language => scope.marker.map(|m| Evidence {
             file: m.to_string(),
             line: None,

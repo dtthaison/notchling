@@ -2019,6 +2019,8 @@ settings-checks-item-mutation = Mutation Tests
 
 # Name of a check item: pinned API or message shapes, like Pact files or JSON Schema.
 settings-checks-item-contract = Contract Tests
+# Name of a check item: a valid .notchling/features.json lists the project's features and the user journeys an agent walks through in the running app.
+settings-checks-item-walkthroughs = Walkthroughs
 
 # Name of a check item: Go tests run with the race detector in CI.
 settings-checks-item-race = Race Detector
