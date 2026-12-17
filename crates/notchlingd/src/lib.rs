@@ -391,6 +391,7 @@ pub mod op_group;
 pub mod op_kinds;
 pub mod organizations_ops;
 pub mod outbox_anchor;
+pub mod outbox_cli;
 pub mod outbox_courier;
 pub mod outbox_hosted;
 pub mod outbox_inbox;

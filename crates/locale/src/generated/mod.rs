@@ -30,6 +30,7 @@ mod mac_consent_install;
 mod mac_consent_machine;
 mod mac_consent_model;
 mod mac_consent_network;
+mod mac_consent_outbox;
 mod mac_consent_output;
 mod mac_consent_update;
 mod mac_consent_work;
@@ -86,6 +87,7 @@ pub mod words {
         pub use super::super::mac_consent_machine::words::consent::*;
         pub use super::super::mac_consent_model::words::consent::*;
         pub use super::super::mac_consent_network::words::consent::*;
+        pub use super::super::mac_consent_outbox::words::consent::*;
         pub use super::super::mac_consent_output::words::consent::*;
         pub use super::super::mac_consent_update::words::consent::*;
         pub use super::super::mac_consent_work::words::consent::*;
@@ -143,6 +145,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_consent_machine::MODULE,
         mac_consent_model::MODULE,
         mac_consent_network::MODULE,
+        mac_consent_outbox::MODULE,
         mac_consent_output::MODULE,
         mac_consent_update::MODULE,
         mac_consent_work::MODULE,

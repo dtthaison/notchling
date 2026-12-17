@@ -86,11 +86,6 @@ pub const INTERNAL: &[Internal] = &[
     internal("outbox.list", "app_ui"),
     internal("activity.list", "app_ui"),
     internal("prompts.list", "app_ui"),
-    internal("outbox.edit", "app_ui"),
-    internal("outbox.remove", "app_ui"),
-    internal("outbox.hold", "app_ui"),
-    internal("outbox.resend", "app_ui"),
-    internal("outbox.discard", "app_ui"),
     internal("cluster.side_copy.hide", "app_ui"),
     covered("cluster.create", "cluster.admin.request"),
     covered("cluster.join.token", "cluster.admin.request"),
@@ -124,7 +119,7 @@ pub const INTERNAL: &[Internal] = &[
     covered("cost.profile.set", "cost.request"),
     covered("versions.update_local", "versions.request"),
     covered("tailscale.switch", "machines.request"),
-    internal("agy.sidecar.setup", "app_ui"),
+    covered("agy.sidecar.setup", "install.request"),
     internal("organizations.folders.preview", "app_ui"),
 ];
 
