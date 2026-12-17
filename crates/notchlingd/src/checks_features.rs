@@ -94,9 +94,9 @@ fn journey_items(file: &FeaturesFile) -> Vec<Value> {
     file.features
         .iter()
         .flat_map(|f| {
-            f.journeys.iter().map(|j| {
-                json!({"feature": f.id, "title": j.title, "count": j.steps.len()})
-            })
+            f.journeys
+                .iter()
+                .map(|j| json!({"feature": f.id, "title": j.title, "count": j.steps.len()}))
         })
         .collect()
 }
@@ -104,7 +104,11 @@ fn journey_items(file: &FeaturesFile) -> Vec<Value> {
 fn journeys_size(file: &FeaturesFile) -> usize {
     file.features
         .iter()
-        .flat_map(|f| f.journeys.iter().map(|j| f.id.chars().count() + j.title.chars().count() + 24))
+        .flat_map(|f| {
+            f.journeys
+                .iter()
+                .map(|j| f.id.chars().count() + j.title.chars().count() + 24)
+        })
         .sum()
 }
 

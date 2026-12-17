@@ -173,11 +173,20 @@ fn writing_is_refused_where_links_cannot_be_refused_on_the_way() {
 #[test]
 fn hidden_characters_are_refused_in_every_text_field() {
     let hidden = [
-        '\u{200B}', '\u{200D}', '\u{202E}', '\u{2066}', '\u{FEFF}', '\u{00A0}', '\u{3000}',
-        '\u{00AD}', '\u{E0041}',
+        '\u{200B}',
+        '\u{200D}',
+        '\u{202E}',
+        '\u{2066}',
+        '\u{FEFF}',
+        '\u{00A0}',
+        '\u{3000}',
+        '\u{00AD}',
+        '\u{E0041}',
     ];
     let fields: [(&str, fn(&mut Value, String)); 6] = [
-        ("features[0].title", |v, s| v["features"][0]["title"] = json!(s)),
+        ("features[0].title", |v, s| {
+            v["features"][0]["title"] = json!(s)
+        }),
         ("features[0].journeys[0].title", |v, s| {
             v["features"][0]["journeys"][0]["title"] = json!(s)
         }),

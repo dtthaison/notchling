@@ -366,7 +366,9 @@ fn a_map_the_card_cannot_show_in_full_opens_no_card() {
     let features: Vec<Value> = (0..10)
         .map(|f| {
             let journeys: Vec<Value> = (0..15)
-                .map(|j| json!({"id": format!("j{j}"), "title": format!("{j} {}", "w".repeat(150))}))
+                .map(
+                    |j| json!({"id": format!("j{j}"), "title": format!("{j} {}", "w".repeat(150))}),
+                )
                 .collect();
             json!({"id": format!("f{f}"), "title": "F", "journeys": journeys})
         })

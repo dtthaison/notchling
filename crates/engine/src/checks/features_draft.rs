@@ -2,8 +2,8 @@ use serde::Serialize;
 
 use super::detect::matches;
 use super::features::{
-    hidden, is_id, Feature, FeaturesFile, Journey, MAX_ENTRY_POINTS, MAX_FEATURES, MAX_ID, MAX_SURFACES,
-    MAX_TEXT,
+    hidden, is_id, Feature, FeaturesFile, Journey, MAX_ENTRY_POINTS, MAX_FEATURES, MAX_ID,
+    MAX_SURFACES, MAX_TEXT,
 };
 use super::files::{Files, MAX_READ};
 use super::packages::{base, is_fixture};

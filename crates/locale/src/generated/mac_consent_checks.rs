@@ -9,117 +9,125 @@ pub mod words {
             crate::format(Text(51345, 0), &[Arg::Str(set), Arg::Str(project), Arg::Str(steps), Arg::Str(hash)])
         }
 
-        pub fn checks_features_new(count: impl Into<Num>, project: &str, features: &str, hash: &str) -> String {
-            crate::format(Text(51345, 1), &[Arg::Num(count.into()), Arg::Str(project), Arg::Str(features), Arg::Str(hash)])
+        pub fn checks_features_journey(count: impl Into<Num>, feature: &str, title: &str) -> String {
+            crate::format(Text(51345, 1), &[Arg::Num(count.into()), Arg::Str(feature), Arg::Str(title)])
         }
 
-        pub const CHECKS_FEATURES_NO_STEPS: Text = Text(51345, 2);
+        pub fn checks_features_journeys(count: impl Into<Num>, journeys: &str) -> String {
+            crate::format(Text(51345, 2), &[Arg::Num(count.into()), Arg::Str(journeys)])
+        }
+
+        pub fn checks_features_new(count: impl Into<Num>, project: &str, features: &str, hash: &str) -> String {
+            crate::format(Text(51345, 3), &[Arg::Num(count.into()), Arg::Str(project), Arg::Str(features), Arg::Str(hash)])
+        }
+
+        pub const CHECKS_FEATURES_NO_STEPS: Text = Text(51345, 4);
 
         pub fn checks_features_no_steps() -> &'static str {
             CHECKS_FEATURES_NO_STEPS.get()
         }
 
         pub fn checks_features_replace(count: impl Into<Num>, project: &str, features: &str, hash: &str) -> String {
-            crate::format(Text(51345, 3), &[Arg::Num(count.into()), Arg::Str(project), Arg::Str(features), Arg::Str(hash)])
+            crate::format(Text(51345, 5), &[Arg::Num(count.into()), Arg::Str(project), Arg::Str(features), Arg::Str(hash)])
         }
 
         pub fn checks_features_steps(count: impl Into<Num>) -> String {
-            crate::format(Text(51345, 4), &[Arg::Num(count.into())])
+            crate::format(Text(51345, 6), &[Arg::Num(count.into())])
         }
 
         pub fn checks_features_targets(count: impl Into<Num>, targets: &str) -> String {
-            crate::format(Text(51345, 5), &[Arg::Num(count.into()), Arg::Str(targets)])
+            crate::format(Text(51345, 7), &[Arg::Num(count.into()), Arg::Str(targets)])
         }
 
-        pub const CHECKS_FEATURES_UNSUPPORTED: Text = Text(51345, 6);
+        pub const CHECKS_FEATURES_UNSUPPORTED: Text = Text(51345, 8);
 
         pub fn checks_features_unsupported() -> &'static str {
             CHECKS_FEATURES_UNSUPPORTED.get()
         }
 
         pub fn checks_gate_off(project: &str) -> String {
-            crate::format(Text(51345, 7), &[Arg::Str(project)])
+            crate::format(Text(51345, 9), &[Arg::Str(project)])
         }
 
         pub fn checks_gate_pause(session: &str, project: &str) -> String {
-            crate::format(Text(51345, 8), &[Arg::Str(session), Arg::Str(project)])
+            crate::format(Text(51345, 10), &[Arg::Str(session), Arg::Str(project)])
         }
 
         pub fn checks_gate_set_feedback_off(project: &str, tool: &str) -> String {
-            crate::format(Text(51345, 9), &[Arg::Str(project), Arg::Str(tool)])
+            crate::format(Text(51345, 11), &[Arg::Str(project), Arg::Str(tool)])
         }
 
         pub fn checks_gate_set_feedback_on(project: &str, tool: &str) -> String {
-            crate::format(Text(51345, 10), &[Arg::Str(project), Arg::Str(tool)])
+            crate::format(Text(51345, 12), &[Arg::Str(project), Arg::Str(tool)])
         }
 
         pub fn checks_gate_set_retries(project: &str, to: &str, from: &str) -> String {
-            crate::format(Text(51345, 11), &[Arg::Str(project), Arg::Str(to), Arg::Str(from)])
+            crate::format(Text(51345, 13), &[Arg::Str(project), Arg::Str(to), Arg::Str(from)])
         }
 
         pub fn checks_gate_set_timeout_block(project: &str) -> String {
-            crate::format(Text(51345, 12), &[Arg::Str(project)])
-        }
-
-        pub fn checks_gate_set_timeout_pass(project: &str) -> String {
-            crate::format(Text(51345, 13), &[Arg::Str(project)])
-        }
-
-        pub fn checks_gate_set_warm_off(project: &str) -> String {
             crate::format(Text(51345, 14), &[Arg::Str(project)])
         }
 
-        pub fn checks_gate_set_warm_on(project: &str) -> String {
+        pub fn checks_gate_set_timeout_pass(project: &str) -> String {
             crate::format(Text(51345, 15), &[Arg::Str(project)])
         }
 
-        pub const CHECKS_NETWORK_LOOPBACK: Text = Text(51345, 16);
+        pub fn checks_gate_set_warm_off(project: &str) -> String {
+            crate::format(Text(51345, 16), &[Arg::Str(project)])
+        }
+
+        pub fn checks_gate_set_warm_on(project: &str) -> String {
+            crate::format(Text(51345, 17), &[Arg::Str(project)])
+        }
+
+        pub const CHECKS_NETWORK_LOOPBACK: Text = Text(51345, 18);
 
         pub fn checks_network_loopback() -> &'static str {
             CHECKS_NETWORK_LOOPBACK.get()
         }
 
-        pub const CHECKS_NETWORK_OFF: Text = Text(51345, 17);
+        pub const CHECKS_NETWORK_OFF: Text = Text(51345, 19);
 
         pub fn checks_network_off() -> &'static str {
             CHECKS_NETWORK_OFF.get()
         }
 
-        pub const CHECKS_NETWORK_ON: Text = Text(51345, 18);
+        pub const CHECKS_NETWORK_ON: Text = Text(51345, 20);
 
         pub fn checks_network_on() -> &'static str {
             CHECKS_NETWORK_ON.get()
         }
 
-        pub const CHECKS_NONE: Text = Text(51345, 19);
+        pub const CHECKS_NONE: Text = Text(51345, 21);
 
         pub fn checks_none() -> &'static str {
             CHECKS_NONE.get()
         }
 
         pub fn checks_rule_off(rule: &str, project: &str) -> String {
-            crate::format(Text(51345, 20), &[Arg::Str(rule), Arg::Str(project)])
+            crate::format(Text(51345, 22), &[Arg::Str(rule), Arg::Str(project)])
         }
 
         pub fn checks_rule_on(rule: &str, project: &str) -> String {
-            crate::format(Text(51345, 21), &[Arg::Str(rule), Arg::Str(project)])
+            crate::format(Text(51345, 23), &[Arg::Str(rule), Arg::Str(project)])
         }
 
         pub fn checks_scope(network: &str, writes: &str, env: &str, files: &str) -> String {
-            crate::format(Text(51345, 22), &[Arg::Str(network), Arg::Str(writes), Arg::Str(env), Arg::Str(files)])
+            crate::format(Text(51345, 24), &[Arg::Str(network), Arg::Str(writes), Arg::Str(env), Arg::Str(files)])
         }
 
         pub fn checks_setup_gate(project: &str, set: &str, retries: &str) -> String {
-            crate::format(Text(51345, 23), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
+            crate::format(Text(51345, 25), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
         }
 
-        pub const CHECKS_SETUP_HOOK: Text = Text(51345, 24);
+        pub const CHECKS_SETUP_HOOK: Text = Text(51345, 26);
 
         pub fn checks_setup_hook() -> &'static str {
             CHECKS_SETUP_HOOK.get()
         }
 
-        pub const CHECKS_UNSHOWN: Text = Text(51345, 25);
+        pub const CHECKS_UNSHOWN: Text = Text(51345, 27);
 
         pub fn checks_unshown() -> &'static str {
             CHECKS_UNSHOWN.get()
@@ -131,6 +139,8 @@ pub(super) const MODULE: Module = Module {
     id: 51345,
     keys: &[
         "consent-checks-approve",
+        "consent-checks-features-journey",
+        "consent-checks-features-journeys",
         "consent-checks-features-new",
         "consent-checks-features-no-steps",
         "consent-checks-features-replace",
@@ -160,6 +170,8 @@ pub(super) const MODULE: Module = Module {
     tables: &[
         Table::Full(&[
             Body::Parts(&[Part::Lit("Approve the "), Part::Str(0), Part::Lit(" check set of "), Part::Str(1), Part::Lit(" on this Mac. Steps: "), Part::Str(2), Part::Lit(". Approval holds only for SHA-256 "), Part::Str(3), Part::Lit("; any change to the files below needs a new one.")]),
+            Body::Plural(0, &[(Cat::One, &[Part::Str(1), Part::Lit(": "), Part::Str(2), Part::Lit(" (one step)")]), (Cat::Other, &[Part::Str(1), Part::Lit(": "), Part::Str(2), Part::Lit(" ("), Part::Int(0), Part::Lit(" steps)")])]),
+            Body::Plural(0, &[(Cat::One, &[Part::Lit("The journey to walk: "), Part::Str(1), Part::Lit(".")]), (Cat::Other, &[Part::Lit("The "), Part::Int(0), Part::Lit(" journeys to walk: "), Part::Str(1), Part::Lit(".")])]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("Write .notchling/features.json for "), Part::Str(1), Part::Lit(" with one feature to walk: "), Part::Str(2), Part::Lit(". SHA-256 "), Part::Str(3), Part::Lit(".")]), (Cat::Other, &[Part::Lit("Write .notchling/features.json for "), Part::Str(1), Part::Lit(" with "), Part::Int(0), Part::Lit(" features to walk: "), Part::Str(2), Part::Lit(". SHA-256 "), Part::Str(3), Part::Lit(".")])]),
             Body::Plain("Its journeys spell out no steps yet."),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("Replace .notchling/features.json in "), Part::Str(1), Part::Lit(" with one feature to walk: "), Part::Str(2), Part::Lit(". SHA-256 "), Part::Str(3), Part::Lit(".")]), (Cat::Other, &[Part::Lit("Replace .notchling/features.json in "), Part::Str(1), Part::Lit(" with "), Part::Int(0), Part::Lit(" features to walk: "), Part::Str(2), Part::Lit(". SHA-256 "), Part::Str(3), Part::Lit(".")])]),
