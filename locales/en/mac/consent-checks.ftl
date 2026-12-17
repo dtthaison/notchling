@@ -54,6 +54,16 @@ consent-checks-features-steps = { $count ->
 }
 # The error an agent gets when Notchling can't write the walkthrough map safely on this kind of computer. Notchling writes .notchling/features.json only where it can refuse links on the way.
 consent-checks-features-unsupported = Writing .notchling/features.json is not supported on this system yet.
+# A line on the walkthrough map card. $count is how many journeys the map lists; $journeys lists each one, built from consent-checks-features-journey and separated by semicolons.
+consent-checks-features-journeys = { $count ->
+    [one] The journey to walk: { $journeys }.
+   *[other] The { $count } journeys to walk: { $journeys }.
+}
+# One journey in that list. $feature is the feature's short id; $title is the journey's title; $count is how many steps it spells out (0 when it lists none).
+consent-checks-features-journey = { $count ->
+    [one] { $feature }: { $title } (one step)
+   *[other] { $feature }: { $title } ({ $count } steps)
+}
 # A line on the walkthrough map card when no journey spells out its steps yet.
 consent-checks-features-no-steps = Its journeys spell out no steps yet.
 # A line on the walkthrough map card. $count is how many test targets the map names; $targets lists each one's short id and web address, separated by commas. Walkthroughs only run against these test targets.

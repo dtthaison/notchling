@@ -79,7 +79,6 @@ fn target_hosts_must_be_test_hosts() {
         "https://preview.example.com:8443",
         "https://user:pw@staging.example.com/",
         "http://LOCALHOST",
-        "http://printer.local",
         "https://stage.example.com",
         "https://dev.shop.example.co.uk",
     ] {
@@ -103,6 +102,12 @@ fn target_hosts_must_be_test_hosts() {
         "https://development.example.com",
         "https://dev..com",
         "https://local",
+        "http://printer.local",
+        "https://dev.example.c",
+        "https://staging.exa_mple.com",
+        "https://staging.ex\u{e4}mple.com",
+        "https://staging.example.com%2e",
+        "https://shop.local",
     ] {
         let mut bad = good();
         bad["targets"][0]["url"] = json!(url);
@@ -163,6 +168,48 @@ fn writing_is_refused_where_links_cannot_be_refused_on_the_way() {
     );
     assert!(!root.join(".notchling").exists());
     std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn hidden_characters_are_refused_in_every_text_field() {
+    let hidden = [
+        '\u{200B}', '\u{200D}', '\u{202E}', '\u{2066}', '\u{FEFF}', '\u{00A0}', '\u{3000}',
+        '\u{00AD}', '\u{E0041}',
+    ];
+    let fields: [(&str, fn(&mut Value, String)); 6] = [
+        ("features[0].title", |v, s| v["features"][0]["title"] = json!(s)),
+        ("features[0].journeys[0].title", |v, s| {
+            v["features"][0]["journeys"][0]["title"] = json!(s)
+        }),
+        ("features[0].journeys[0].steps[0]", |v, s| {
+            v["features"][0]["journeys"][0]["steps"][0] = json!(s)
+        }),
+        ("features[0].entryPoints[0]", |v, s| {
+            v["features"][0]["entryPoints"][0] = json!(s)
+        }),
+        ("targets[0].note", |v, s| v["targets"][0]["note"] = json!(s)),
+        ("targets[0].url", |v, s| v["targets"][0]["url"] = json!(s)),
+    ];
+    for c in hidden {
+        for (at, set) in &fields {
+            let mut bad = good();
+            let text = if at.ends_with("url") {
+                format!("http://localhost:3000/a{c}b")
+            } else {
+                format!("Open{c}the shop")
+            };
+            set(&mut bad, text);
+            let message = refused(bad);
+            assert!(
+                message.contains(at) && message.contains("invisible"),
+                "{at} {:04X}: {message}",
+                c as u32
+            );
+        }
+    }
+    let mut plain = good();
+    plain["features"][0]["title"] = json!("Café and Ünïcode – fine");
+    assert!(parse(plain.to_string().as_bytes()).is_ok());
 }
 
 #[test]

@@ -330,6 +330,88 @@ fn a_target_must_be_a_test_host_and_the_card_names_it() {
     );
 }
 
+fn fact_named<'a>(row_facts: &'a Value, line: &str) -> &'a Value {
+    row_facts
+        .as_array()
+        .and_then(|all| all.iter().find(|f| f["line"] == line))
+        .unwrap_or(&Value::Null)
+}
+
+#[test]
+fn the_card_shows_each_journey_title_and_its_step_count() {
+    let r = rig("journeys");
+    let mut map = content(&["shop", "cart"]);
+    map["features"][0]["journeys"] = json!([
+        {"id": "buy", "title": "Buy a gift card", "steps": ["Open", "Pick", "Pay"]},
+        {"id": "browse", "title": "Browse the shop"}
+    ]);
+    let id = r.card(json!({"content": map}));
+    let row = r.consent.get_row(&id).expect("row");
+    let journeys = fact_named(&row.facts, "consent-checks-features-journeys");
+    assert_eq!(journeys["args"]["count"], 3);
+    assert_eq!(
+        journeys["args"]["journeys"],
+        json!([
+            {"feature": "shop", "title": "Buy a gift card", "count": 3},
+            {"feature": "shop", "title": "Browse the shop", "count": 0},
+            {"feature": "cart", "title": "cart", "count": 0}
+        ])
+    );
+    assert!(!journeys.to_string().contains("Pick"));
+}
+
+#[test]
+fn a_map_the_card_cannot_show_in_full_opens_no_card() {
+    let r = rig("too-big");
+    let features: Vec<Value> = (0..10)
+        .map(|f| {
+            let journeys: Vec<Value> = (0..15)
+                .map(|j| json!({"id": format!("j{j}"), "title": format!("{j} {}", "w".repeat(150))}))
+                .collect();
+            json!({"id": format!("f{f}"), "title": "F", "journeys": journeys})
+        })
+        .collect();
+    let err = r
+        .propose(json!({"content": {"version": 1, "features": features}}))
+        .expect_err("too big for a card");
+    assert_eq!(reason(&err), "too_long");
+    assert!(err.message.contains("can't show"), "{}", err.message);
+    assert!(r.consent.store().open_rows().unwrap_or_default().is_empty());
+    assert!(!r.file().exists());
+}
+
+#[cfg(not(unix))]
+#[test]
+fn a_system_that_cannot_write_safely_is_refused_before_any_card() {
+    let r = rig("unsupported");
+    let err = r
+        .propose(json!({"content": content(&["a"])}))
+        .expect_err("unsupported");
+    assert_eq!(reason(&err), "unsupported");
+    assert!(r.consent.store().open_rows().unwrap_or_default().is_empty());
+}
+
+#[test]
+fn one_lock_serves_every_spelling_of_a_project_path() {
+    let r = rig("lock-key");
+    let sub = r.project.join("sub");
+    std::fs::create_dir_all(&sub).ok();
+    let plain = super::project_lock(&r.project);
+    let dotted = super::project_lock(&sub.join(".."));
+    assert!(Arc::ptr_eq(&plain, &dotted));
+    linked_lock_is_shared(&r, &plain);
+}
+
+#[cfg(unix)]
+fn linked_lock_is_shared(r: &Rig, plain: &Arc<std::sync::Mutex<()>>) {
+    let alias = r._tmp.path("alias");
+    std::os::unix::fs::symlink(&r.project, &alias).expect("alias");
+    assert!(Arc::ptr_eq(plain, &super::project_lock(&alias)));
+}
+
+#[cfg(not(unix))]
+fn linked_lock_is_shared(_: &Rig, _: &Arc<std::sync::Mutex<()>>) {}
+
 #[test]
 fn every_target_is_on_the_card_in_full() {
     let r = rig("targets");

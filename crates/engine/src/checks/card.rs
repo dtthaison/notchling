@@ -5,6 +5,7 @@ pub const FILES: usize = 2400;
 pub const LIST: usize = 400;
 pub const HASH: usize = 64;
 pub const TARGETS: usize = 2400;
+pub const JOURNEYS: usize = 24_000;
 
 pub fn fits(text: &str, max: usize) -> bool {
     text.chars().count() <= max

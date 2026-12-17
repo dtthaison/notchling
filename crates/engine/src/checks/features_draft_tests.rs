@@ -185,6 +185,16 @@ fn every_draft_round_trips_through_the_parser() {
 }
 
 #[test]
+fn hidden_characters_never_reach_the_draft() {
+    let readme = "# App\n\n## Features\n\n- Zero\u{200B}width\n- Nbsp\u{00A0}space\n- \u{202E}Flipped\n";
+    let paths = vec!["app/a\u{200B}b/page.tsx".to_string()];
+    let found = draft_texts(&[], Some(("README.md", readme)), &paths);
+    let titles: Vec<&str> = found.file.features.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles, ["Zero width", "Nbsp space", "Flipped"]);
+    assert!(parse(&found.file.to_bytes()).is_ok());
+}
+
+#[test]
 fn the_draft_is_bounded() {
     let mut map = String::from("| Area |\n| --- |\n");
     for i in 0..500 {

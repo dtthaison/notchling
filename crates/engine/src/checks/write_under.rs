@@ -22,6 +22,8 @@ impl WriteFail {
     }
 }
 
+pub const SUPPORTED: bool = cfg!(unix);
+
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub fn temp_name(name: &str) -> String {

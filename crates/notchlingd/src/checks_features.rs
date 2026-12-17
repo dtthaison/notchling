@@ -7,7 +7,7 @@ use notchling_engine::checks::config::sha256_hex;
 use notchling_engine::checks::features::{self, FeaturesFile, Loaded, FEATURES_PATH};
 use notchling_engine::checks::features_draft::draft;
 use notchling_engine::checks::files::DiskFiles;
-use notchling_engine::checks::write_under::WriteFail;
+use notchling_engine::checks::write_under::{self, WriteFail};
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_local_api::{ops, ApiError, Caller};
 use serde_json::{json, Value};
@@ -22,6 +22,7 @@ const NOT_A_FILE: &str = "That content is not a valid features.json";
 const LINKED: &str =
     "The .notchling folder or features.json is a link, so Notchling won't write it.";
 const UNREADABLE: &str = "features.json is there but Notchling can't read it as a file, so it won't replace it. Move it aside or fix it, then ask again.";
+const TOO_BIG: &str = "The card can't show all of this map: the project path, the targets or the journey titles are too long or too many. Shorten them or list fewer journeys, then ask again.";
 const EMPTY: &str = "There are no features to write. The draft found none; send content with at least one feature and one journey.";
 
 pub fn shape(loaded: &Loaded) -> Value {
@@ -85,7 +86,48 @@ fn step_count(file: &FeaturesFile) -> usize {
         .sum()
 }
 
-fn card_facts(line: &str, project: &str, file: &FeaturesFile, sha: &str) -> Value {
+fn shows(text: &str, max: usize) -> bool {
+    card::fits(text, max) && !text.chars().any(|c| c.is_control() || features::hidden(c))
+}
+
+fn journey_items(file: &FeaturesFile) -> Vec<Value> {
+    file.features
+        .iter()
+        .flat_map(|f| {
+            f.journeys.iter().map(|j| {
+                json!({"feature": f.id, "title": j.title, "count": j.steps.len()})
+            })
+        })
+        .collect()
+}
+
+fn journeys_size(file: &FeaturesFile) -> usize {
+    file.features
+        .iter()
+        .flat_map(|f| f.journeys.iter().map(|j| f.id.chars().count() + j.title.chars().count() + 24))
+        .sum()
+}
+
+fn unsupported() -> ApiError {
+    bad(notchling_locale::consent::checks_features_unsupported()).with_reason("unsupported")
+}
+
+fn card_facts(
+    line: &str,
+    project: &str,
+    file: &FeaturesFile,
+    sha: &str,
+) -> Result<Value, ApiError> {
+    let targets = target_list(file);
+    let journeys_fit = journeys_size(file) <= card::JOURNEYS
+        && file
+            .features
+            .iter()
+            .flat_map(|f| &f.journeys)
+            .all(|j| shows(&j.title, features::MAX_TEXT));
+    if !shows(project, card::PROJECT) || !shows(&targets, card::TARGETS) || !journeys_fit {
+        return Err(bad(TOO_BIG).with_reason("too_long"));
+    }
     let mut facts = vec![fact(
         line,
         json!({
@@ -105,10 +147,14 @@ fn card_facts(line: &str, project: &str, file: &FeaturesFile, sha: &str) -> Valu
     if !file.targets.is_empty() {
         facts.push(fact(
             "consent-checks-features-targets",
-            json!({"count": file.targets.len(), "targets": target_list(file)}),
+            json!({"count": file.targets.len(), "targets": targets}),
         ));
     }
-    json!(facts)
+    facts.push(fact(
+        "consent-checks-features-journeys",
+        json!({"count": file.journey_count(), "journeys": journey_items(file)}),
+    ));
+    Ok(json!(facts))
 }
 
 fn refuse_blocked(current: &Loaded) -> Result<(), ApiError> {
@@ -128,7 +174,8 @@ fn project_lock(root: &Path) -> Arc<Mutex<()>> {
         .get_or_init(|| Mutex::new(BTreeMap::new()))
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    locks.entry(root.to_path_buf()).or_default().clone()
+    let key = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    locks.entry(key).or_default().clone()
 }
 
 fn write(root: &Path, bytes: &[u8]) -> Result<(), ApiError> {
@@ -136,9 +183,7 @@ fn write(root: &Path, bytes: &[u8]) -> Result<(), ApiError> {
         WriteFail::Link => forbidden(LINKED, "link"),
         WriteFail::NotAFile => forbidden(UNREADABLE, "unreadable"),
         WriteFail::Io(why) => ApiError::internal(why).with_reason("write_failed"),
-        WriteFail::Unsupported => {
-            bad(notchling_locale::consent::checks_features_unsupported()).with_reason("unsupported")
-        }
+        WriteFail::Unsupported => unsupported(),
     })
 }
 
@@ -204,6 +249,9 @@ impl ChecksAsks {
         let who = self.consent.who(caller);
         session_of(&who)?;
         let root = required_path(args, ops::CHECKS_FEATURES_REQUEST_SET)?;
+        if !write_under::SUPPORTED {
+            return Err(unsupported());
+        }
         let project = root.display().to_string();
         let expect = expected(args)?;
         let file = self.proposed(&root, args)?;
@@ -249,6 +297,7 @@ impl ChecksAsks {
         } else {
             "consent-checks-features-new"
         };
+        let facts = card_facts(line, &project, &file, &sha)?;
         self.open_card(
             caller,
             args,
@@ -268,7 +317,7 @@ impl ChecksAsks {
                     "journeys": file.journey_count(),
                     "apply": {"op": ops::CHECKS_FEATURES_SET, "args": inner},
                 }),
-                facts: card_facts(line, &project, &file, &sha),
+                facts,
                 reason: None,
                 expires_in_ms: None,
                 key: None,

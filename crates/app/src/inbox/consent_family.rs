@@ -547,6 +547,17 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             count(args)?,
             &whole(args, "targets", card::TARGETS)?,
         ),
+        "consent-checks-features-journeys" => {
+            let mut shown: Vec<String> = Vec::new();
+            for item in args.get("journeys")?.as_array()? {
+                shown.push(t::consent::checks_features_journey(
+                    count(item)?,
+                    &whole(item, "feature", 64)?,
+                    &whole(item, "title", 200)?,
+                ));
+            }
+            t::consent::checks_features_journeys(count(args)?, &shown.join("; "))
+        }
         "consent-checks-gate-pause" => t::consent::checks_gate_pause(
             &clean(args, "session", 128)?,
             &whole(args, "project", card::PROJECT)?,

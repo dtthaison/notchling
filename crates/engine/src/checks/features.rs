@@ -147,7 +147,38 @@ fn text(value: &Value, at: &str) -> Result<String, String> {
     if trimmed.chars().any(char::is_control) {
         return Err(format!("{at} has a control character"));
     }
+    if s.chars().any(hidden) {
+        return Err(format!(
+            "{at} has an invisible, direction-changing or non-ASCII space character"
+        ));
+    }
     Ok(trimmed.to_string())
+}
+
+pub fn hidden(c: char) -> bool {
+    (c.is_whitespace() && !c.is_ascii())
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'
+                | '\u{1160}'
+                | '\u{17B4}'
+                | '\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF0}'..='\u{FFFB}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{E0000}'..='\u{E0FFF}'
+        )
 }
 
 fn required_text(map: &Map<String, Value>, key: &str, at: &str) -> Result<String, String> {
@@ -202,7 +233,7 @@ fn slug(value: &Value, at: &str) -> Result<String, String> {
 const TEST_LABELS: &[&str] = &[
     "dev", "test", "qa", "staging", "stage", "preview", "sandbox",
 ];
-const TEST_SUFFIXES: &[&str] = &[".localhost", ".test", ".local"];
+const TEST_SUFFIXES: &[&str] = &[".localhost", ".test"];
 
 pub fn host_of(url: &str) -> Option<String> {
     let rest = url
@@ -228,8 +259,17 @@ pub fn is_test_host(host: &str) -> bool {
     if matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
         return true;
     }
+    if !host
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+    {
+        return false;
+    }
     let labels: Vec<&str> = host.split('.').collect();
     if labels.iter().any(|l| l.is_empty()) {
+        return false;
+    }
+    if labels.last().is_some_and(|l| l.len() < 2) {
         return false;
     }
     if TEST_SUFFIXES.iter().any(|s| host.ends_with(s)) {
@@ -252,7 +292,7 @@ fn test_url(url: &str, at: &str) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "{at} points at {host}, which is not a test host. Use localhost, 127.0.0.1, [::1], a .localhost, .test or .local name, or a name of at least three labels whose first label is dev, test, qa, staging, stage, preview or sandbox (dev.example.com, not dev.com)"
+        "{at} points at {host}, which is not a test host. Use localhost, 127.0.0.1, [::1], a .localhost or .test name, or a name of at least three labels whose first label is dev, test, qa, staging, stage, preview or sandbox (dev.example.com, not dev.com). Host names use only a-z, 0-9, dots and dashes"
     ))
 }
 

@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use super::detect::matches;
 use super::features::{
-    is_id, Feature, FeaturesFile, Journey, MAX_ENTRY_POINTS, MAX_FEATURES, MAX_ID, MAX_SURFACES,
+    hidden, is_id, Feature, FeaturesFile, Journey, MAX_ENTRY_POINTS, MAX_FEATURES, MAX_ID, MAX_SURFACES,
     MAX_TEXT,
 };
 use super::files::{Files, MAX_READ};
@@ -42,7 +42,7 @@ pub fn slugify(text: &str) -> Option<String> {
 fn cut(text: &str) -> String {
     let clean: String = text
         .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| if c.is_control() || hidden(c) { ' ' } else { c })
         .collect();
     let trimmed = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     trimmed
@@ -310,7 +310,9 @@ pub fn from_routes(paths: &[String]) -> Vec<Feature> {
         .iter()
         .filter(|p| !is_fixture(p))
         .filter_map(|p| route_of(p))
-        .filter(|r| r.chars().count() <= MAX_TEXT && !r.chars().any(char::is_control))
+        .filter(|r| {
+            r.chars().count() <= MAX_TEXT && !r.chars().any(|c| c.is_control() || hidden(c))
+        })
         .collect();
     routes.sort();
     routes.dedup();
