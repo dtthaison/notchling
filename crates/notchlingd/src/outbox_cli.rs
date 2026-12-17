@@ -123,11 +123,10 @@ fn dry(change: &Change, scanned: &Scanned) -> i32 {
         Err(failure) => return failure.report(json),
     };
     if json {
-        println!("{}", contract::pretty(&reply));
+        crate::machines_cli::print_help(&contract::pretty(&reply))
     } else {
-        println!("{}", dry_line(&reply));
+        crate::machines_cli::print_help(&dry_line(&reply))
     }
-    contract::OK
 }
 
 pub fn run(raw: &[String]) -> i32 {
@@ -135,8 +134,7 @@ pub fn run(raw: &[String]) -> i32 {
     let scanned = match scan(raw, USAGE, &[]) {
         Ok(s) => s,
         Err(m) if m == USAGE && raw.iter().any(|a| a == "--help" || a == "-h") => {
-            println!("{m}");
-            return contract::OK;
+            return crate::machines_cli::print_help(&m);
         }
         Err(m) => return Failure::usage(m).report(json),
     };

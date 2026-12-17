@@ -136,7 +136,7 @@ struct Card {
 
 impl OutboxOps {
     pub fn set_consent(self: &Arc<Self>, consent: &Arc<ConsentOps>) {
-        if self.consent.set(consent.clone()).is_ok() {
+        if self.consent.set(Arc::downgrade(consent)).is_ok() {
             consent.register(OUTBOX, Arc::new(Apply(Arc::downgrade(self))));
         }
     }
@@ -150,7 +150,7 @@ impl OutboxOps {
         let consent = self
             .consent
             .get()
-            .cloned()
+            .and_then(std::sync::Weak::upgrade)
             .ok_or_else(|| ApiError::internal(NO_CARDS))?;
         let me = session_of(&consent.who(caller))?;
         let inner = bare(args);

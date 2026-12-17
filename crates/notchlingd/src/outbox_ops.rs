@@ -81,7 +81,7 @@ pub struct OutboxOps {
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
     notchling: OnceLock<Arc<dyn Hosted>>,
-    consent: OnceLock<Arc<crate::consent_ops::ConsentOps>>,
+    consent: OnceLock<std::sync::Weak<crate::consent_ops::ConsentOps>>,
     claims: Mutex<Claims>,
     claim_freed: Condvar,
     saving: bool,

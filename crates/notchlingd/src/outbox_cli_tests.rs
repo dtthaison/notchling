@@ -42,7 +42,8 @@ fn each_verb_builds_the_body_of_its_op() {
 
 #[test]
 fn the_consent_flags_and_a_dry_run_go_in_the_body() {
-    let c = change("remove o1 --reason r --key k1 --expires-in 60 --retry-of c9 --dry-run").unwrap();
+    let c =
+        change("remove o1 --reason r --key k1 --expires-in 60 --retry-of c9 --dry-run").unwrap();
     assert_eq!(c.body["consent"]["key"], "k1");
     assert_eq!(c.body["consent"]["expiresInMs"], json!(60_000));
     assert_eq!(c.body["consent"]["retryOf"], "c9");
