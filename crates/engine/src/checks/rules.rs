@@ -215,7 +215,9 @@ pub fn rows(inputs: &Inputs, registry: &Registry) -> Vec<RuleRow> {
 }
 
 pub fn root_key(folder: &str) -> Option<String> {
-    let path = Path::new(folder.trim());
+    let folder = folder.trim();
+    let trimmed = folder.trim_end_matches(['/', '\\']);
+    let path = Path::new(if trimmed.is_empty() { folder } else { trimmed });
     if !path.is_absolute() {
         return None;
     }
