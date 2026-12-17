@@ -127,7 +127,7 @@ pub const INTERNAL: &[Internal] = &[
     covered("cost.profile.set", "cost.request"),
     covered("versions.update_local", "versions.request"),
     covered("tailscale.switch", "machines.request"),
-    internal("agy.sidecar.setup", "app_ui"),
+    covered("agy.sidecar.setup", "install.request"),
     internal("organizations.folders.preview", "app_ui"),
 ];
 
