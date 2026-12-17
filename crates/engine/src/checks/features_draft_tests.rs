@@ -1,4 +1,4 @@
-use super::features::parse;
+use super::features::{parse, MAX_TEXT};
 use super::features_draft::{
     draft, draft_texts, from_feature_map, from_readme, plain, route_of, slugify,
 };
@@ -106,6 +106,76 @@ fn an_empty_project_drafts_an_empty_file_that_is_not_valid() {
     assert!(found.file.features.is_empty());
     assert!(found.sources.is_empty());
     assert!(parse(&found.file.to_bytes()).is_err());
+}
+
+#[test]
+fn an_over_long_route_is_left_out_of_the_draft() {
+    let paths: Vec<String> = vec![
+        format!("app/{}/page.tsx", "a".repeat(250)),
+        "app/page.tsx".to_string(),
+        "app/ok/page.tsx".to_string(),
+    ];
+    let found = draft_texts(&[], None, &paths);
+    assert_eq!(ids(&found.file.features), ["route", "route-ok"]);
+    assert!(found
+        .file
+        .features
+        .iter()
+        .flat_map(|f| &f.entry_points)
+        .all(|e| e.chars().count() <= MAX_TEXT));
+    assert!(parse(&found.file.to_bytes()).is_ok());
+}
+
+#[test]
+fn clashing_ids_get_a_number() {
+    let readme = "# App\n\n## Features\n\n- Search\n- Search!\n- SEARCH?\n";
+    let found = draft_texts(&[], Some(("README.md", readme)), &[]);
+    assert_eq!(
+        ids(&found.file.features),
+        ["search", "search-2", "search-3"]
+    );
+    let long = "a".repeat(70);
+    let readme = format!("# App\n\n## Features\n\n- {long}\n- {long}!\n");
+    let found = draft_texts(&[], Some(("README.md", readme.as_str())), &[]);
+    assert_eq!(found.file.features[1].id, format!("{}-2", "a".repeat(62)));
+    assert!(parse(&found.file.to_bytes()).is_ok());
+}
+
+#[test]
+fn every_draft_round_trips_through_the_parser() {
+    let long = "Long ".repeat(80);
+    let readme = format!(
+        "# App\n\n## Features\n\n- Search\n- Search!\n- SEARCH?\n- {long}\n- Tab\there\u{7}bell\n- Ünïcode café\n- ---\n- 123\n- .dot\n- [Link](x.md) `code` **bold**\n\n### Sub heading\n\n```\n- fenced\n```\n"
+    );
+    let map = "| Area | Surfaces | Entry |\n| --- | --- | --- |\n| Chat | Mac app, ÄÖ, ***, phone | `a`, `b` |\n| Chat! | x | y |\n| Search | web | |\n";
+    let paths: Vec<String> = [
+        "app/page.tsx",
+        "app/[id]/page.tsx",
+        "pages/über.tsx",
+        "src/routes/+page.svelte",
+        "pages/a\u{1}b.tsx",
+    ]
+    .iter()
+    .map(|p| p.to_string())
+    .collect();
+    let none: Vec<String> = Vec::new();
+    let cases: [(Vec<(&str, &str)>, Option<(&str, &str)>, &Vec<String>); 4] = [
+        (
+            vec![("docs/feature-map.md", map)],
+            Some(("README.md", readme.as_str())),
+            &paths,
+        ),
+        (Vec::new(), Some(("README.md", readme.as_str())), &none),
+        (vec![("FEATURES.md", map)], None, &none),
+        (Vec::new(), None, &paths),
+    ];
+    for (maps, readme, paths) in cases {
+        let found = draft_texts(&maps, readme, paths);
+        assert!(!found.file.features.is_empty());
+        let reparsed =
+            parse(&found.file.to_bytes()).unwrap_or_else(|e| panic!("{e}: {:?}", found.file));
+        assert_eq!(reparsed, found.file);
+    }
 }
 
 #[test]

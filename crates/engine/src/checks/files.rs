@@ -189,11 +189,12 @@ pub fn probe_under(root: &Path, path: &str, cap: usize) -> Probe {
 
 fn classify(root: &Path, parts: &[&str]) -> OpenFail {
     let mut at = root.to_path_buf();
-    for part in parts {
+    for (i, part) in parts.iter().enumerate() {
         at.push(part);
         match std::fs::symlink_metadata(&at) {
             Ok(m) if m.file_type().is_symlink() => return OpenFail::Link,
             Ok(m) if m.is_dir() => {}
+            Ok(_) if i + 1 == parts.len() => return OpenFail::Other,
             Ok(_) => return OpenFail::Missing,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return OpenFail::Missing,
             Err(_) => return OpenFail::Other,

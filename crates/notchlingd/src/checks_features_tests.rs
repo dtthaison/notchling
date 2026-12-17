@@ -289,3 +289,213 @@ fn a_card_cannot_write_other_content_than_it_shows() {
     assert_eq!(reason(&err), "needs_consent");
     assert!(!r.file().exists());
 }
+
+#[test]
+fn an_empty_draft_or_list_is_refused() {
+    let r = rig("empty");
+    std::fs::write(r.project.join("README.md"), "# Shop\n").ok();
+    let drafted = r.propose(json!({})).expect_err("empty draft");
+    assert_eq!(reason(&drafted), "empty");
+    let sent = r
+        .propose(json!({"content": {"version": 1, "features": []}}))
+        .expect_err("empty list");
+    assert_eq!(reason(&sent), "empty");
+    assert!(!r.file().exists());
+    assert!(r.consent.store().open_rows().unwrap_or_default().is_empty());
+}
+
+#[test]
+fn a_target_must_be_a_test_host_and_the_card_names_it() {
+    let r = rig("host");
+    let mut prod = content(&["a"]);
+    prod["targets"] = json!([{"id": "web", "kind": "test", "url": "https://shop.example.com"}]);
+    prod["features"][0]["journeys"][0]["steps"] = json!(["Open the shop", "Pay"]);
+    let err = r
+        .propose(json!({"content": prod.clone()}))
+        .expect_err("not a test host");
+    assert_eq!(reason(&err), "invalid");
+    assert!(err.message.contains("not a test host"), "{}", err.message);
+    let mut staging = prod;
+    staging["targets"][0]["url"] = json!("https://staging.example.com");
+    let id = r.card(json!({"content": staging}));
+    let row = r.consent.get_row(&id).expect("row");
+    assert_eq!(row.facts[1]["line"], "consent-checks-features-steps");
+    assert_eq!(row.facts[1]["args"]["count"], 2);
+    assert_eq!(row.facts[2]["line"], "consent-checks-features-targets");
+    assert_eq!(row.facts[2]["args"]["count"], 1);
+    assert_eq!(
+        row.facts[2]["args"]["targets"],
+        "web https://staging.example.com"
+    );
+}
+
+#[test]
+fn an_existing_map_that_cannot_be_read_is_refused_and_kept() {
+    let r = rig("unreadable");
+    std::fs::create_dir_all(r.project.join(".notchling")).ok();
+    let big = 1024 * 1024 + 1;
+    std::fs::write(r.file(), vec![b' '; big]).ok();
+    let over = r
+        .propose(json!({"content": content(&["a"])}))
+        .expect_err("oversized");
+    assert_eq!(reason(&over), "unreadable");
+    assert_eq!(
+        std::fs::metadata(r.file()).map(|m| m.len()).ok(),
+        Some(big as u64)
+    );
+    std::fs::remove_file(r.file()).ok();
+    std::fs::create_dir_all(r.file()).ok();
+    let folder = r
+        .propose(json!({"content": content(&["a"])}))
+        .expect_err("folder");
+    assert_eq!(reason(&folder), "unreadable");
+    assert!(r.file().is_dir());
+    std::fs::remove_dir(r.file()).ok();
+    unreadable_file_is_refused(&r);
+}
+
+#[cfg(unix)]
+fn unreadable_file_is_refused(r: &Rig) {
+    use std::os::unix::fs::PermissionsExt;
+    let mine = content(&["mine"]).to_string();
+    std::fs::write(r.file(), &mine).ok();
+    std::fs::set_permissions(r.file(), std::fs::Permissions::from_mode(0o000)).ok();
+    let still_readable = std::fs::read(r.file()).is_ok();
+    let result = r.propose(json!({"content": content(&["a"])}));
+    std::fs::set_permissions(r.file(), std::fs::Permissions::from_mode(0o644)).ok();
+    if !still_readable {
+        let err = result.expect_err("unreadable");
+        assert_eq!(reason(&err), "unreadable");
+    }
+    assert_eq!(std::fs::read_to_string(r.file()).ok(), Some(mine));
+}
+
+#[cfg(not(unix))]
+fn unreadable_file_is_refused(_: &Rig) {}
+
+#[cfg(unix)]
+fn outside(r: &Rig) -> PathBuf {
+    let dir = r._tmp.path("outside");
+    std::fs::create_dir_all(&dir).ok();
+    std::fs::write(dir.join("features.json"), "keep").ok();
+    std::fs::canonicalize(&dir).unwrap_or(dir)
+}
+
+#[cfg(unix)]
+fn untouched(dir: &std::path::Path) {
+    assert_eq!(
+        std::fs::read_to_string(dir.join("features.json"))
+            .ok()
+            .as_deref(),
+        Some("keep")
+    );
+    let names = std::fs::read_dir(dir)
+        .map(Iterator::count)
+        .unwrap_or_default();
+    assert_eq!(names, 1);
+}
+
+#[cfg(unix)]
+fn plant(r: &Rig, dir: &std::path::Path, link_folder: bool) {
+    use std::os::unix::fs::symlink;
+    let folder = r.project.join(".notchling");
+    if link_folder {
+        symlink(dir, &folder).expect("link folder");
+    } else {
+        std::fs::create_dir_all(&folder).ok();
+        symlink(dir.join("features.json"), r.file()).expect("link file");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_or_map_is_refused_at_request() {
+    for (tag, link_folder) in [("req-file", false), ("req-folder", true)] {
+        let r = rig(tag);
+        let dir = outside(&r);
+        plant(&r, &dir, link_folder);
+        let err = r
+            .propose(json!({"content": content(&["a"])}))
+            .expect_err("link");
+        assert_eq!(reason(&err), "link", "{tag}");
+        untouched(&dir);
+        assert!(r.consent.store().open_rows().unwrap_or_default().is_empty());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_planted_after_the_card_is_refused_at_apply() {
+    for (tag, link_folder) in [("apply-file", false), ("apply-folder", true)] {
+        let r = rig(tag);
+        let dir = outside(&r);
+        let id = r.card(json!({"content": content(&["a"])}));
+        plant(&r, &dir, link_folder);
+        let err = r.allow(&id).expect_err("link");
+        assert!(
+            matches!(reason(&err).as_str(), "link" | "stale"),
+            "{tag}: {}",
+            reason(&err)
+        );
+        untouched(&dir);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_planted_temp_file_link_is_never_written_through() {
+    use notchling_engine::checks::write_under::temp_name;
+    let r = rig("temp");
+    let dir = outside(&r);
+    let folder = r.project.join(".notchling");
+    std::fs::create_dir_all(&folder).ok();
+    for name in [
+        format!(".features.json.{}.tmp", std::process::id()),
+        ".features.json.tmp".to_string(),
+    ] {
+        std::os::unix::fs::symlink(dir.join("features.json"), folder.join(name)).expect("plant");
+    }
+    let id = r.card(json!({"content": content(&["a"])}));
+    r.allow(&id).expect("allow");
+    untouched(&dir);
+    let written = std::fs::symlink_metadata(r.file()).expect("written");
+    assert!(written.is_file());
+    assert_eq!(r.read()["valid"], true);
+    let one = temp_name("features.json");
+    let two = temp_name("features.json");
+    assert_ne!(one, two);
+    assert!(one.starts_with(".features.json.") && one.ends_with(".tmp"));
+}
+
+#[test]
+fn two_applies_at_once_write_once_and_the_other_is_stale() {
+    use notchling_engine::checks::features::parse_value;
+    let r = rig("race");
+    let a = parse_value(&content(&["a"])).expect("a").to_bytes();
+    let b = parse_value(&content(&["b"])).expect("b").to_bytes();
+    for round in 0..20 {
+        std::fs::remove_file(r.file()).ok();
+        let gate = std::sync::Barrier::new(2);
+        let (one, two) = std::thread::scope(|s| {
+            let first = s.spawn(|| {
+                gate.wait();
+                super::replace(&r.project, &a, &Value::Null).map_err(|e| reason(&e))
+            });
+            let second = s.spawn(|| {
+                gate.wait();
+                super::replace(&r.project, &b, &Value::Null).map_err(|e| reason(&e))
+            });
+            (first.join().expect("first"), second.join().expect("second"))
+        });
+        assert_eq!(
+            usize::from(one.is_ok()) + usize::from(two.is_ok()),
+            1,
+            "round {round}"
+        );
+        let (winner, lost) = if one.is_ok() { ("a", two) } else { ("b", one) };
+        assert_eq!(lost, Err("stale".to_string()), "round {round}");
+        let read = r.read();
+        assert_eq!(read["valid"], true);
+        assert_eq!(read["content"]["features"][0]["id"], winner);
+    }
+}
