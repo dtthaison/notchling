@@ -10,6 +10,9 @@ use rusqlite::{params, Connection, TransactionBehavior};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
+#[path = "store_shown.rs"]
+mod shown;
+
 const COLUMNS: &str = "n, id, session, tool, kind, text, options, via, state, why, clear_box, \
     queued_ms, updated_ms, attempt_ms, seen_before, queued_before, tries, next_ms, noticed_ms, \
     anchor_file, anchor_slack_ms, aside_at_ms, aside_ms, hold_ms, joined, awaited, done_from, unsent, \

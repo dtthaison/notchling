@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::consent_family::{self, fact_line as family_line, Family, FamilyApply, Part};
 use super::consent_lines::{account_line, cluster_line};
+use super::consent_outbox::outbox_line;
 use super::consent_work::{self, Labels};
 use crate::chat::format::duration;
 
@@ -282,6 +283,7 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-job-stop" => job_line(args, t::consent::card_fact_job_stop),
         _ => cluster_line(line, args)
             .or_else(|| account_line(line, args))
+            .or_else(|| outbox_line(line, args))
             .or_else(|| family_line(line, args)),
     }
 }

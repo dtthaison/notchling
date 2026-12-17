@@ -1,4 +1,4 @@
-use crate::commands::{acts, read, row, Row, READ_EXITS};
+use crate::commands::{acts, read, row, waits, with_switch, Row, ACT_EXITS, READ_EXITS};
 
 pub(crate) const ROWS: &[Row] = &[
     row(
@@ -41,6 +41,56 @@ pub(crate) const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling-sessions",
     ),
+    waits(row(
+        "outbox edit",
+        "notchling outbox edit <id> <text> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "change a queued message: free for this session's own, on a card for another session's",
+        &[with_switch(acts("outbox.edit"), "acting")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling-sessions",
+    )),
+    waits(row(
+        "outbox remove",
+        "notchling outbox remove <id> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "take a queued message out: free for this session's own, on a card for another session's",
+        &[with_switch(acts("outbox.remove"), "acting")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling-sessions",
+    )),
+    waits(row(
+        "outbox hold",
+        "notchling outbox hold <id> on|off --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "hold or release a queued message: free for this session's own, on a card for another session's",
+        &[with_switch(acts("outbox.hold"), "acting")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling-sessions",
+    )),
+    waits(row(
+        "outbox resend",
+        "notchling outbox resend <id> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "send a stuck message again: free for this session's own, on a card for another session's",
+        &[with_switch(acts("outbox.resend"), "acting")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling-sessions",
+    )),
+    waits(row(
+        "outbox discard",
+        "notchling outbox discard <session> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "drop every message queued for a session: free for this session, on a card for another",
+        &[with_switch(acts("outbox.discard"), "acting")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling-sessions",
+    )),
     row(
         "receipts",
         "notchling receipts [--json]",

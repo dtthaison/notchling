@@ -2,8 +2,8 @@ use super::alerts::alert_actions;
 use super::kinds::{
     spec, ACCOUNT, AGENT_MCP, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP, CLUSTER, COST_PROFILE,
     DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP, INSTALL, JOB, JOB_STOP, MACHINE,
-    MODEL, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
-    WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
+    MODEL, OUTBOX, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH,
+    UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use super::model::{AnswerOn, Consent};
 use crate::inbox::{Action, ActionId, Item, Kind, Place, Source, State};
@@ -238,9 +238,25 @@ pub fn title_of(row: &Consent) -> String {
         CHECKS_APPROVE => format!("{who} asks you to approve a check set"),
         FILE_EDIT => format!("{who} asks you to edit {}", file_name(&row.target)),
         GITHUB_APP => github_title(row, who),
+        OUTBOX => outbox_title(row, who),
         _ => format!("{who} asks for your yes"),
     };
     cut(&text, TITLE_CHARS)
+}
+
+fn outbox_title(row: &Consent, who: &str) -> String {
+    use notchling_locale::consent as words;
+    let name = session_name(row);
+    match row.change.get("action").and_then(Value::as_str) {
+        Some("edit") => words::outbox_title_edit(who, &name),
+        Some("remove") => words::outbox_title_remove(who, &name),
+        Some("hold") if row.change.get("on") == Some(&Value::Bool(false)) => {
+            words::outbox_title_release(who, &name)
+        }
+        Some("hold") => words::outbox_title_hold(who, &name),
+        Some("resend") => words::outbox_title_resend(who, &name),
+        _ => words::outbox_title_discard(who, &name),
+    }
 }
 
 fn github_title(row: &Consent, who: &str) -> String {
@@ -277,7 +293,7 @@ pub fn detail_of(row: &Consent) -> String {
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE
         | WORK_APPROVE | WORK_REJECT | WORK_RETRY | WORK_PRIORITY | WORK_STEER | PLAN
         | OUTPUT_CHANGE | ENDPOINT | AGENT_MCP | DELIVERY_TRAIN | CLAUDE_MCP | CHECKS_APPROVE
-        | GITHUB_APP => "Open the card on your Mac to read what it would do.".to_string(),
+        | GITHUB_APP | OUTBOX => "Open the card on your Mac to read what it would do.".to_string(),
         _ => String::new(),
     };
     cut(&text, DETAIL_CHARS)

@@ -162,6 +162,9 @@ fn say(text: &str) {
 }
 
 pub fn run(read: Read, args: &[String]) -> i32 {
+    if read == Read::Outbox && crate::outbox_cli::wants(args) {
+        return crate::outbox_cli::run(args);
+    }
     let json = contract::wants_json(args);
     let parsed = match parse(read, args) {
         Ok(p) => p,

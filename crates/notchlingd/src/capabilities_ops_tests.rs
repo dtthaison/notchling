@@ -201,7 +201,6 @@ fn an_app_op_with_an_agent_path_names_it_and_one_without_stays_app_only() {
         assert_eq!(now_of(&a, op)["now"], "needs_consent", "{op}");
     }
     for op in [
-        "outbox.edit",
         "embed.settings",
         "bots.media.put",
         "bridge.status",
@@ -278,4 +277,21 @@ fn a_read_beside_a_request_is_open_and_a_phase_8_request_names_its_switch() {
     }
     assert_eq!(now_of(&on, "cost.profile.get")["now"], "open");
     assert_eq!(now_of(&on, "machines.list")["now"], "open");
+}
+
+#[test]
+fn queued_message_changes_ask_instead_of_being_app_only() {
+    let agent = caller(Tier::Agent, Some(7));
+    let on = ask(&group(&["acting"], Arc::new(FakeRoom::default())), &agent);
+    for op in [
+        "outbox.edit",
+        "outbox.remove",
+        "outbox.hold",
+        "outbox.resend",
+        "outbox.discard",
+    ] {
+        let now = now_of(&on, op);
+        assert_eq!(now["now"], "needs_consent", "{op}");
+        assert!(now.get("via").is_none(), "{op}");
+    }
 }

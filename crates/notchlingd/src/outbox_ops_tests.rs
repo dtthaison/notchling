@@ -504,17 +504,23 @@ fn list_works_while_acting_off() {
 #[test]
 fn specs_are_app_tier() {
     let r = rig();
+    for op in [ops::SESSION_SEND, ops::OUTBOX_LIST] {
+        assert_eq!(
+            r.ops.spec(op),
+            Some(notchling_local_api::OpSpec::APP),
+            "{op}"
+        );
+    }
     for op in [
-        ops::SESSION_SEND,
-        ops::OUTBOX_LIST,
         ops::OUTBOX_EDIT,
         ops::OUTBOX_REMOVE,
+        ops::OUTBOX_HOLD,
         ops::OUTBOX_RESEND,
         ops::OUTBOX_DISCARD,
     ] {
         assert_eq!(
             r.ops.spec(op),
-            Some(notchling_local_api::OpSpec::APP),
+            Some(notchling_local_api::OpSpec::AGENT_ACTS),
             "{op}"
         );
     }

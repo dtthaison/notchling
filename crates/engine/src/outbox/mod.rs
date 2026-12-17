@@ -82,6 +82,9 @@ mod store_done_tests;
 #[path = "store_join_tests.rs"]
 mod store_join_tests;
 #[cfg(test)]
+#[path = "store_shown_tests.rs"]
+mod store_shown_tests;
+#[cfg(test)]
 #[path = "store_take_tests.rs"]
 mod store_take_tests;
 #[cfg(test)]
