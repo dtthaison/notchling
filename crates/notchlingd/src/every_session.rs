@@ -201,12 +201,7 @@ pub fn row_tool(row_id: &str) -> Option<RowTool> {
 }
 
 pub fn tool_of(row_id: &str) -> Option<&'static str> {
-    row_tool(row_id).map(|tool| match tool {
-        RowTool::Claude => CLAUDE,
-        RowTool::Codex => CODEX,
-        RowTool::Antigravity => ANTIGRAVITY,
-        RowTool::Notchling => NOTCHLING,
-    })
+    row_tool(row_id).map(RowTool::name)
 }
 
 pub fn unknown_tool() -> ApiError {
