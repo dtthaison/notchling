@@ -450,9 +450,13 @@ impl OutboxOps {
 
     fn remove_shown(&self, row: &Row, shown: &str) -> Result<Value, ApiError> {
         if crate::outbox_ops::is_notchling_row(&row.session)
-            && self
-                .take_back_shown(&row.id, shown)
-                .map_err(|e| if e.message == CHANGED { moved() } else { e })?
+            && self.take_back_shown(&row.id, shown).map_err(|e| {
+                if e.message == CHANGED {
+                    moved()
+                } else {
+                    e
+                }
+            })?
         {
             return Ok(json!({"removed": true}));
         }

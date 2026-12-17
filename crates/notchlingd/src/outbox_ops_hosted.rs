@@ -162,7 +162,8 @@ impl OutboxOps {
         let Some(row) = self.store.get(id).map_err(|_| save_failed())? else {
             return Ok(Tried::Missing);
         };
-        let digest = |row: &Row| notchling_engine::bridge::net::crypto::sha256_hex(row.text.as_bytes());
+        let digest =
+            |row: &Row| notchling_engine::bridge::net::crypto::sha256_hex(row.text.as_bytes());
         if shown.is_some_and(|shown| shown != digest(&row)) {
             return Err(failed(CHANGED));
         }

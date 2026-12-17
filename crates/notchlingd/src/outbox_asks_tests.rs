@@ -420,7 +420,9 @@ fn without_cards_another_sessions_message_answers_not_yours() {
     let r = rig_wired("unwired-other", false);
     let _who = bind_identity(Some(verified(OWN)));
     let other = r.plant(OTHER, SECRET);
-    let theirs = r.agent(ops::OUTBOX_REMOVE, json!({"id": other})).unwrap_err();
+    let theirs = r
+        .agent(ops::OUTBOX_REMOVE, json!({"id": other}))
+        .unwrap_err();
     let missing = r
         .agent(ops::OUTBOX_REMOVE, json!({"id": "o-none"}))
         .unwrap_err();
