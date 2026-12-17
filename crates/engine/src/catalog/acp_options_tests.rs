@@ -1,4 +1,4 @@
-use super::acp_options::live_models;
+use super::acp_options::{live_models, merged};
 use super::{Catalog, LiveModel, Tier, Tool};
 use crate::tools::acp::{ConfigOption, ConfigValue};
 
@@ -63,6 +63,39 @@ fn a_wider_effort_list_seen_before_is_kept() {
     let models = live_models(&options, &before).expect("a model list");
     assert_eq!(models[0].efforts, ["low", "medium", "high"]);
     assert_eq!(models[1].efforts, ["low"]);
+}
+
+#[test]
+fn merging_adds_models_widens_efforts_and_defaults_only_the_current_model() {
+    let first = [
+        option("model", "a1", &["a1", "a2"]),
+        option("effort", "high", &["low", "high"]),
+    ];
+    let one = merged(&first, &[]).expect("a model list");
+    assert_eq!(one[0].default_effort.as_deref(), Some("high"));
+    assert_eq!(one[1].default_effort, None);
+    let second = [
+        option("model", "b1", &["b1"]),
+        option("effort", "medium", &["low", "medium"]),
+    ];
+    let two = merged(&second, &one).expect("a model list");
+    let ids: Vec<&str> = two.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["a1", "a2", "b1"]);
+    assert_eq!(two[..2], one[..]);
+    assert_eq!(two[2].efforts, ["low", "medium"]);
+    let narrower = [
+        option("model", "a1", &["a1"]),
+        option("effort", "low", &["low"]),
+    ];
+    assert_eq!(merged(&narrower, &two), Some(two.clone()));
+    let wider = [
+        option("model", "a1", &["a1"]),
+        option("effort", "low", &["low", "medium"]),
+    ];
+    let three = merged(&wider, &two).expect("a model list");
+    assert_eq!(three[0].efforts, ["low", "medium", "high"]);
+    assert_eq!(three[0].default_effort.as_deref(), Some("high"));
+    assert!(merged(&[option("effort", "low", &["low"])], &two).is_none());
 }
 
 #[test]

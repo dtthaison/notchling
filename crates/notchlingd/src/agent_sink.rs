@@ -140,7 +140,7 @@ impl Sink for AgentSink {
                 .remove(session);
         }
         self.card(session, &change);
-        if change == Change::Config {
+        if matches!(change, Change::Started | Change::Config) {
             if let Some(seen) = self.options_seen.get() {
                 seen(session);
             }

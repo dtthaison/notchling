@@ -34,3 +34,44 @@ pub fn live_models(options: &[ConfigOption], before: &[LiveModel]) -> Option<Vec
         .collect();
     Some(models)
 }
+
+fn widened(known: &[String], seen: &[String]) -> Vec<String> {
+    if seen.iter().all(|e| known.contains(e)) {
+        return known.to_vec();
+    }
+    let mut out = seen.to_vec();
+    out.extend(known.iter().filter(|e| !seen.contains(e)).cloned());
+    out
+}
+
+pub fn merged(options: &[ConfigOption], before: &[LiveModel]) -> Option<Vec<LiveModel>> {
+    let model = options.iter().find(|o| o.id == MODEL_ID)?;
+    if model.values.is_empty() {
+        return None;
+    }
+    let level = options.iter().find(|o| EFFORT_IDS.contains(&o.id.as_str()));
+    let efforts: Vec<String> = level
+        .map(|o| o.values.iter().map(|v| v.value.clone()).collect())
+        .unwrap_or_default();
+    let current_effort = level.map(|o| o.current.clone()).filter(|c| !c.is_empty());
+    let mut out = before.to_vec();
+    for v in &model.values {
+        let at = match out.iter().position(|m| m.id == v.value) {
+            Some(at) => at,
+            None => {
+                out.push(LiveModel {
+                    id: v.value.clone(),
+                    ..LiveModel::default()
+                });
+                out.len() - 1
+            }
+        };
+        let slot = &mut out[at];
+        slot.name = Some(v.name.clone());
+        slot.efforts = widened(&slot.efforts, &efforts);
+        if slot.default_effort.is_none() && v.value == model.current {
+            slot.default_effort = current_effort.clone();
+        }
+    }
+    Some(out)
+}

@@ -529,7 +529,7 @@ impl AgentHosts {
         let hosts = Arc::downgrade(self);
         self.sink.on_options(Arc::new(move |session: &str| {
             if let Some(hosts) = hosts.upgrade() {
-                catalog.record_options(
+                catalog.merge_options(
                     notchling_engine::catalog::Tool::Notchling,
                     &hosts.runner.config(bare(session)),
                 );

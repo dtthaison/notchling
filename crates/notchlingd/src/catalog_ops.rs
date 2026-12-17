@@ -474,6 +474,23 @@ impl CatalogService {
             inner.announce(tool);
         }
     }
+
+    pub fn merge_options(&self, tool: Tool, options: &[ConfigOption]) {
+        let inner = &self.inner;
+        let before = inner
+            .cache
+            .get(tool)
+            .map(|(_, old)| old)
+            .unwrap_or_default();
+        let Some(models) = acp_options::merged(options, &before) else {
+            return;
+        };
+        if before == models {
+            return;
+        }
+        inner.cache.put(tool, (inner.now)(), &models);
+        inner.announce(tool);
+    }
 }
 
 impl CatalogService {

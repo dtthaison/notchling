@@ -549,3 +549,31 @@ fn a_wait_that_gives_up_says_acting_is_off_once_it_is() {
     assert_eq!(off.code, ErrorCode::Forbidden, "{}", off.message);
     assert_eq!(off.message, ACTING_OFF);
 }
+
+#[test]
+fn a_started_session_fills_the_agent_catalog_without_an_option_change() {
+    use notchling_engine::accounts::fake::PanicHttp;
+    use notchling_engine::catalog::live_cache::LiveCache;
+    use notchling_engine::catalog::{Catalog, Tool};
+    let r = rig(true, false);
+    let catalog = Arc::new(crate::catalog_ops::CatalogService::new(
+        Catalog::built_in(),
+        LiveCache::new(r.dir.0.join("live-models.json")),
+        r.dir.0.join("codex"),
+        None,
+        Arc::new(PanicHttp),
+    ));
+    r.hosts.attach_catalog(catalog.clone());
+    assert!(catalog.live_models(Tool::Notchling).is_empty());
+    r.hosts.start("/work/demo", &pick()).unwrap();
+    until("the catalog", || {
+        !catalog.live_models(Tool::Notchling).is_empty()
+    });
+    let ids: Vec<String> = catalog
+        .live_models(Tool::Notchling)
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(ids, ["a", "b"]);
+    assert!(catalog.is_allowed(Tool::Notchling, "b"));
+}

@@ -77,7 +77,7 @@ fn every_change_has_its_own_word() {
 }
 
 #[test]
-fn only_a_config_change_reports_the_options_seen() {
+fn a_start_or_a_config_change_reports_the_options_seen() {
     let (room, sink) = rig();
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let into = seen.clone();
@@ -85,11 +85,13 @@ fn only_a_config_change_reports_the_options_seen() {
         into.lock().unwrap().push(session.to_string());
     }));
     sink.changed("s1", Change::Started);
-    sink.changed("s1", Change::Config);
+    sink.changed("s1", Change::Working);
+    sink.changed("s1", Change::Chunk);
     sink.changed("s2", Change::Working);
     sink.changed("s2", Change::Config);
+    sink.changed("s2", Change::Closed);
     assert_eq!(*seen.lock().unwrap(), ["s1", "s2"]);
-    assert_eq!(room.named(topics::SESSION_CHANGED).len(), 4);
+    assert_eq!(room.named(topics::SESSION_CHANGED).len(), 6);
 }
 
 #[test]
