@@ -1,0 +1,160 @@
+# Why each op that `notchling capabilities` reports as app_only to an agent stays that way.
+# reason: keep (the user's on purpose: a card would break a safety guarantee),
+#         via (an agent reaches it another way; via names an agent op or `notchling <command>`),
+#         plumbing (app wiring with no user decision; never a Settings control).
+# settings = true marks an op a Settings page calls; an op with a settings part in its name counts too.
+# Ops already covered in the registry (covered rows of commands_internal.rs, APP_VIA) need no table.
+# Checked by GUARD-APP-ONLY-REASON (docs/rules.md).
+
+[ops."bots.media.put"]
+reason = "keep"
+why = "a file given as the owner is the owner's trusted input; from an agent it would be outside data wearing the owner's trust"
+
+[ops."checks.mistakes.answer"]
+reason = "keep"
+why = "the answer to the Make it a check? card is the user's; an agent raises the card with checks.mistakes.propose"
+
+[ops."agent.trust"]
+reason = "keep"
+why = "trusting a folder lets Notchling's agent load its instructions, skills and MCP servers; an agent trusting its own folder defeats the trust"
+
+[ops."folder.trust"]
+reason = "keep"
+why = "trusting a folder is what lets an agent's files run with the user's rights; only the user grants it"
+
+[ops."cluster.follow"]
+reason = "keep"
+why = "moving this Mac's sessions to follow another cluster member hands them to another machine; the user's own act"
+
+[ops."cluster.return"]
+reason = "keep"
+why = "bringing sessions back from another cluster member is paired with cluster.follow and stays the user's"
+
+[ops."file.edit_done"]
+reason = "keep"
+why = "the user's own Save or Cancel in Chat's editor; an agent asks with file.edit_request and hears only the outcome, so it must never report it itself"
+
+[ops."ask.list"]
+reason = "via"
+why = "the app's list of every open question; an agent reads the ones it may answer"
+via = "ask.mine"
+
+[ops."consent.list"]
+reason = "via"
+why = "the app's list of every request for the user's yes; an agent reads its own"
+via = "consent.mine"
+
+[ops."vault.pending"]
+reason = "via"
+why = "the Vault's pending secret requests for the app; an agent follows its own requests"
+via = "consent.mine"
+
+[ops."accounts.result"]
+reason = "via"
+why = "the app reads how an accounts change ended; an agent reads the end of its own request"
+via = "consent.get"
+
+[ops."accounts.add.finish"]
+reason = "via"
+why = "finishes a login the user started in Accounts; an agent asks to add an account on a card"
+via = "accounts.request"
+
+[ops."checks.setup.apply"]
+reason = "via"
+why = "applies the checks setup the user allowed; an agent asks for it on one card"
+via = "checks.setup.request"
+
+[ops."checks.upgrades.answer"]
+reason = "keep"
+why = "the user's Start, Not Now or Open on an upgrade job's card, like checks.mistakes.answer; an agent raises the Start upgrade? card with checks.upgrades.start"
+settings = true
+
+[ops."delivery.train.run"]
+reason = "via"
+why = "turning the merge train on is the user's switch; an agent asks on a card and can always hold it"
+via = "delivery.train.ask"
+settings = true
+
+[ops."session.dialog"]
+reason = "via"
+why = "the app reads the dialog a session shows; an agent picks or dismisses it on a card that shows the dialog"
+via = "session.pick"
+
+[ops."agent.state"]
+reason = "via"
+why = "the app's view of a Notchling Agent session; an agent reads sessions"
+via = "sessions.list"
+
+[ops."outbox.list"]
+reason = "via"
+why = "the app's list of every queued message; an agent reads its own in full and others as counts"
+via = "outbox.mine"
+
+[ops."activity.list"]
+reason = "via"
+why = "the app's activity of every session; an agent reads its own events"
+via = "activity.mine"
+
+[ops."prompts.list"]
+reason = "via"
+why = "the app's pending prompts of every session; an agent reads its own"
+via = "prompts.mine"
+
+[ops."lanes.list"]
+reason = "via"
+why = "the app's lane list with full emails; an agent reads lanes with masked emails"
+via = "lanes.summary"
+
+[ops."shell.stop"]
+reason = "via"
+why = "the app stops any background shell; an agent stops its own session's"
+via = "shells.stop"
+
+[ops."consent.opened"]
+reason = "keep"
+why = "records that the user opened a card, which only the user did; an agent reporting it would tell the asker the user saw what they never saw"
+
+[ops."inbox.seen"]
+reason = "keep"
+why = "records that the user saw Inbox items, which only the user did; an agent marking them seen would hide them from the user"
+
+[ops."providers.add.cancel"]
+reason = "plumbing"
+why = "closes the app's own add-login sheet; no decision"
+
+[ops."cluster.side_copy.hide"]
+reason = "plumbing"
+why = "hides a side copy's row in the app; no decision"
+
+[ops."organizations.folders.preview"]
+reason = "keep"
+why = "Settings > Organizations previews the user's own change to an organization's folders, which only the user makes; it reads only"
+settings = true
+
+[ops."git.status"]
+reason = "plumbing"
+why = "Chat's Details Panel reads the status of any session's folder, not only the caller's; an agent runs git in its own folder"
+
+[ops."git.diff"]
+reason = "plumbing"
+why = "Chat's Details Panel reads a file's diff in any session's folder, not only the caller's; an agent runs git in its own folder"
+
+[ops."git.branch_diff_stat"]
+reason = "plumbing"
+why = "Chat's Details Panel reads a branch's diff stat in any session's folder, not only the caller's; an agent runs git in its own folder"
+
+[ops."git.branch_diff_file"]
+reason = "plumbing"
+why = "Chat's Details Panel reads one file of a branch's diff in any session's folder, not only the caller's; an agent runs git in its own folder"
+
+[ops."git.branches"]
+reason = "plumbing"
+why = "Chat's Details Panel reads the branches of any session's folder, not only the caller's; an agent runs git in its own folder"
+
+[ops."git.worktrees"]
+reason = "plumbing"
+why = "Chat's Details Panel reads the worktrees of any session's folder, not only the caller's; an agent runs git in its own folder"
+
+[ops."git.branch_list"]
+reason = "plumbing"
+why = "Chat's Details Panel reads the branch list of any session's folder, not only the caller's; an agent runs git in its own folder"
