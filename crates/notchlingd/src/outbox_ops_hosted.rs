@@ -140,12 +140,32 @@ impl OutboxOps {
     }
 
     fn retract(&self, id: &str, reach: Reach) -> Result<Tried, ApiError> {
+        self.retract_if(id, reach, None)
+    }
+
+    pub(super) fn take_back_shown(&self, id: &str, shown: &str) -> Result<bool, ApiError> {
+        for _ in 0..ROUNDS {
+            match self.retract_if(id, Reach::Row, Some(shown))? {
+                Tried::Removed => return Ok(true),
+                Tried::Parked => return Ok(false),
+                Tried::Missing => return Err(failed(CHANGED)),
+                Tried::Stale => {}
+            }
+        }
+        Err(failed(CHANGED))
+    }
+
+    fn retract_if(&self, id: &str, reach: Reach, shown: Option<&str>) -> Result<Tried, ApiError> {
         let Some(_claim) = self.claim_to_take_back(id)? else {
             return Ok(Tried::Missing);
         };
         let Some(row) = self.store.get(id).map_err(|_| save_failed())? else {
             return Ok(Tried::Missing);
         };
+        let digest = |row: &Row| notchling_engine::bridge::net::crypto::sha256_hex(row.text.as_bytes());
+        if shown.is_some_and(|shown| shown != digest(&row)) {
+            return Err(failed(CHANGED));
+        }
         let queued = matches!(row.state, State::Queued | State::Waiting | State::InQueue);
         match row.state {
             State::Sending => return Err(failed(BEING_SENT)),

@@ -14,7 +14,7 @@ const MOVED: &str = "The message changed or was sent since the card was shown. A
 const NO_CARDS: &str = "Queued messages can't be asked about here.";
 const NOT_YOURS: &str = "That message isn't yours or isn't there.";
 const EXTRA: &str = "An agent can only pass id, text or on here.";
-const ASK_KEYS: [&str; 2] = ["consent", "dryRun"];
+const ASK_KEYS: [&str; 3] = ["consent", "dryRun", "reason"];
 const HIDDEN_CHANGE: [&str; 5] = ["name", "session", "row", "rows", "old"];
 const HIDDEN_ARGS: [&str; 4] = ["name", "text", "old", "count"];
 
@@ -189,6 +189,14 @@ impl OutboxOps {
         }
     }
 
+    pub(super) fn user_edit(&self, args: &Value) -> Result<Value, ApiError> {
+        if let Ok(row) = self.row(args) {
+            check_text(text_arg(args, "text")?)?;
+            self.store.forget_by(&row.id).map_err(|_| save_failed())?;
+        }
+        self.edit(args)
+    }
+
     fn cards(&self) -> Result<Arc<ConsentOps>, ApiError> {
         self.consent
             .get()
@@ -212,9 +220,15 @@ impl OutboxOps {
         if op == ops::OUTBOX_DISCARD {
             return self.discard_change(caller, args, &inner, &me);
         }
+        if op == ops::OUTBOX_EDIT {
+            check_text(text_arg(&inner, "text")?)?;
+        }
         let row = self.row(&inner).map_err(|_| not_yours())?;
         if queued_by(&row, &me) {
             return Self::free(op, args, || self.run_app(op, &inner));
+        }
+        if consent.is_none() {
+            return Err(not_yours());
         }
         let name = self.name_of(&row.session);
         let message = fact(
@@ -229,8 +243,7 @@ impl OutboxOps {
         let line = match op {
             ops::OUTBOX_EDIT => {
                 let text = text_arg(&inner, "text")?;
-                check_text(text)?;
-                refuse_menu(row.tool, text)?;
+                refuse_menu(row.tool, text).map_err(|_| not_yours())?;
                 change["old"] = json!(row.text);
                 fact("consent-outbox-edit", json!({"old": row.text, "new": text}))
             }
@@ -340,7 +353,7 @@ impl OutboxOps {
     }
 
     fn card(&self, caller: &Caller, args: &Value, card: Card) -> Result<Value, ApiError> {
-        let consent = self.cards()?;
+        let consent = self.cards().map_err(|_| not_yours())?;
         let (reason, expires_in_ms, key) = options(args);
         let digest = sha256_hex(card.change["apply"].to_string().as_bytes());
         let request = json!({"op": card.op, "action": card.change["action"], "digest": digest});
@@ -430,14 +443,18 @@ impl OutboxOps {
             }
             ops::OUTBOX_REMOVE => self.remove_shown(&row, shown),
             ops::OUTBOX_HOLD => self.hold_shown(&row, shown, flag(&change["apply"]["args"], "on")),
-            ops::OUTBOX_RESEND => self.resend_shown(&row),
+            ops::OUTBOX_RESEND => self.resend_shown(&row, shown),
             other => Err(ApiError::internal(format!("{other} has no card"))),
         }
     }
 
     fn remove_shown(&self, row: &Row, shown: &str) -> Result<Value, ApiError> {
-        if crate::outbox_ops::is_notchling_row(&row.session) {
-            return self.remove_row(row, None, false);
+        if crate::outbox_ops::is_notchling_row(&row.session)
+            && self
+                .take_back_shown(&row.id, shown)
+                .map_err(|e| if e.message == CHANGED { moved() } else { e })?
+        {
+            return Ok(json!({"removed": true}));
         }
         match self
             .store
@@ -473,14 +490,14 @@ impl OutboxOps {
         Ok(json!({"held": on}))
     }
 
-    fn resend_shown(&self, row: &Row) -> Result<Value, ApiError> {
+    fn resend_shown(&self, row: &Row, shown: &str) -> Result<Value, ApiError> {
         if !resendable(row) {
             return Err(moved());
         }
         let clear_box = row.state == State::Waiting && row.clear_box;
         match self
             .store
-            .requeue(&row.id, &[row.state], clear_box, now_ms())
+            .requeue_shown(&row.id, shown, row.state, clear_box, now_ms())
             .map_err(|_| save_failed())?
         {
             Change::Done => {}

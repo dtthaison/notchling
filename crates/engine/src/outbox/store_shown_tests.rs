@@ -47,6 +47,42 @@ fn hold_shown_leaves_a_changed_message_unheld() {
 }
 
 #[test]
+fn requeue_shown_leaves_a_message_whose_text_changed() {
+    let store = OutboxStore::in_memory_for_tests();
+    let row = store.insert(&new("idle0001", "shown"), 1_000).unwrap();
+    store.run_sql_for_tests(&format!(
+        "UPDATE outbox SET state = 'unsure', text = 'changed' WHERE id = '{}'",
+        row.id
+    ));
+    let change = store
+        .requeue_shown(&row.id, &digest("shown"), State::Unsure, false, 2_000)
+        .unwrap();
+    assert_eq!(change, Change::Stale);
+    assert_eq!(store.get(&row.id).unwrap().unwrap().state, State::Unsure);
+    let change = store
+        .requeue_shown(&row.id, &digest("changed"), State::Unsure, false, 2_000)
+        .unwrap();
+    assert_eq!(change, Change::Done);
+    assert_eq!(store.get(&row.id).unwrap().unwrap().state, State::Queued);
+}
+
+#[test]
+fn forget_by_drops_only_the_sender() {
+    let store = OutboxStore::in_memory_for_tests();
+    let mut spoken = new("idle0001", "hi");
+    spoken.options = Some(serde_json::json!({"by": "s1", "delivery": "queue"}));
+    let row = store.insert(&spoken, 1_000).unwrap();
+    store.forget_by(&row.id).unwrap();
+    let options = store.get(&row.id).unwrap().unwrap().options;
+    assert_eq!(options, Some(serde_json::json!({"delivery": "queue"})));
+    let mut only = new("idle0001", "two");
+    only.options = Some(serde_json::json!({"by": "s1"}));
+    let row = store.insert(&only, 2_000).unwrap();
+    store.forget_by(&row.id).unwrap();
+    assert_eq!(store.get(&row.id).unwrap().unwrap().options, None);
+}
+
+#[test]
 fn discard_shown_drops_nothing_when_the_queue_moved() {
     let store = OutboxStore::in_memory_for_tests();
     let first = store.insert(&new("idle0001", "one"), 1_000).unwrap();

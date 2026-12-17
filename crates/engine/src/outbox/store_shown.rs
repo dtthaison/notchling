@@ -63,6 +63,70 @@ impl OutboxStore {
         })
     }
 
+    pub fn requeue_shown(
+        &self,
+        id: &str,
+        digest: &str,
+        from: State,
+        clear_box: bool,
+        now_ms: i64,
+    ) -> Result<Change, String> {
+        let mut db = self.lock();
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_err)?;
+        let Some(row) = fetch(&tx, id)? else {
+            return Ok(Change::Missing);
+        };
+        if digest_of(&row) != digest || row.state != from {
+            return Ok(Change::Stale);
+        }
+        let changed = tx
+            .execute(
+                "UPDATE outbox SET state = 'queued', clear_box = ?2, why = NULL, attempt_ms = NULL,
+                     seen_before = NULL, queued_before = NULL, anchor_file = NULL,
+                     anchor_slack_ms = NULL, next_ms = NULL, updated_ms = ?3,
+                     aside_at_ms = NULL, aside_ms = NULL, hold_ms = NULL,
+                     done_from = NULL, woke = 0, unsent = 0
+                 WHERE id = ?1 AND state = ?4",
+                params![id, i64::from(clear_box), now_ms, from.as_str()],
+            )
+            .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(if changed > 0 {
+            Change::Done
+        } else {
+            Change::Stale
+        })
+    }
+
+    pub fn forget_by(&self, id: &str) -> Result<(), String> {
+        let mut db = self.lock();
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_err)?;
+        let Some(row) = fetch(&tx, id)? else {
+            return Ok(());
+        };
+        let Some(mut options) = row.options.filter(|o| o.get("by").is_some()) else {
+            return Ok(());
+        };
+        if let Some(map) = options.as_object_mut() {
+            map.remove("by");
+        }
+        let kept = options
+            .as_object()
+            .filter(|map| !map.is_empty())
+            .map(|_| options.to_string());
+        tx.execute(
+            "UPDATE outbox SET options = ?2 WHERE id = ?1",
+            params![id, kept],
+        )
+        .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
     pub fn discard_shown(
         &self,
         session: &str,

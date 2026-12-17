@@ -6,6 +6,7 @@ use crate::consent_testkit::{agent_caller, shell, verified};
 use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
 use crate::limits_ops_tests::TempDir;
+use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{Consent, ConsentStore};
 use notchling_engine::outbox::OutboxStore;
 use notchling_engine::sessions::Roots;
@@ -389,4 +390,94 @@ fn an_own_change_works_without_cards_wired() {
         .unwrap();
     assert_eq!(out["free"], json!(true), "{out}");
     assert_eq!(r.text(&id).as_deref(), Some("better"));
+}
+
+#[test]
+fn an_edit_refusal_is_the_same_whether_or_not_another_sessions_message_exists() {
+    let r = rig("edit-leak");
+    let _who = bind_identity(Some(verified(OWN)));
+    let other = r.plant(OTHER, SECRET);
+    for args in [
+        json!({"text": " "}),
+        json!({}),
+        json!({"text": "x".repeat(MAX_TEXT + 1)}),
+        json!({"text": "/chrome"}),
+    ] {
+        let mut missing = args.clone();
+        missing["id"] = json!("o-none");
+        let mut theirs = args.clone();
+        theirs["id"] = json!(other);
+        let a = r.agent(ops::OUTBOX_EDIT, missing).unwrap_err();
+        let b = r.agent(ops::OUTBOX_EDIT, theirs).unwrap_err();
+        assert_eq!(a.message, b.message, "{}", args["text"]);
+    }
+    assert_eq!(r.cards(), 0);
+    assert_eq!(r.text(&other).as_deref(), Some(SECRET));
+}
+
+#[test]
+fn without_cards_another_sessions_message_answers_not_yours() {
+    let r = rig_wired("unwired-other", false);
+    let _who = bind_identity(Some(verified(OWN)));
+    let other = r.plant(OTHER, SECRET);
+    let theirs = r.agent(ops::OUTBOX_REMOVE, json!({"id": other})).unwrap_err();
+    let missing = r
+        .agent(ops::OUTBOX_REMOVE, json!({"id": "o-none"}))
+        .unwrap_err();
+    assert_eq!(theirs.message, missing.message);
+    assert_eq!(r.text(&other).as_deref(), Some(SECRET));
+}
+
+#[test]
+fn a_top_level_reason_is_accepted() {
+    let r = rig("reason");
+    let _who = bind_identity(Some(verified(OWN)));
+    let other = r.plant(OTHER, SECRET);
+    let out = r
+        .agent(
+            ops::OUTBOX_REMOVE,
+            json!({"id": other, "reason": "tidy the queue"}),
+        )
+        .unwrap();
+    r.card_of(&out);
+    assert_eq!(r.cards(), 1);
+}
+
+#[test]
+fn taking_back_refuses_a_message_whose_text_changed_since_the_card() {
+    let r = rig("take-back");
+    let id = r.plant(OTHER, SECRET);
+    r.ops
+        .call(
+            &app(),
+            ops::OUTBOX_EDIT,
+            &json!({"id": id, "text": "user text"}),
+        )
+        .unwrap();
+    let shown = sha256_hex(SECRET.as_bytes());
+    let err = r.ops.take_back_shown(&id, &shown).unwrap_err();
+    assert_eq!(err.message, CHANGED);
+    assert_eq!(r.text(&id).as_deref(), Some("user text"));
+    let now = sha256_hex("user text".as_bytes());
+    assert!(r.ops.take_back_shown(&id, &now).unwrap());
+    assert!(r.text(&id).is_none());
+}
+
+#[test]
+fn a_message_the_user_rewrote_needs_a_card_even_if_i_queued_it() {
+    let r = rig("rewrote");
+    let _who = bind_identity(Some(verified(OWN)));
+    let id = r.plant_by(OWN, "my words", OWN);
+    r.ops
+        .call(
+            &app(),
+            ops::OUTBOX_EDIT,
+            &json!({"id": id, "text": "the user's words"}),
+        )
+        .unwrap();
+    let out = r
+        .agent(ops::OUTBOX_EDIT, json!({"id": id, "text": "mine again"}))
+        .unwrap();
+    r.card_of(&out);
+    assert_eq!(r.text(&id).as_deref(), Some("the user's words"));
 }

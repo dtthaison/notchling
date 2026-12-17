@@ -928,7 +928,7 @@ impl OpGroup for OutboxOps {
         match op {
             ops::SESSION_SEND => self.send_op(caller, args),
             ops::SESSION_UNSAY => self.unsay(args),
-            ops::OUTBOX_EDIT => self.edit(args),
+            ops::OUTBOX_EDIT => self.user_edit(args),
             ops::OUTBOX_REMOVE => self.remove(args),
             ops::OUTBOX_HOLD => self.hold(args),
             ops::OUTBOX_RESEND => self.resend(args),
