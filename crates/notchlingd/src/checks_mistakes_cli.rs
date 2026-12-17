@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks mistakes [list] [<path>] [--fingerprint <fp>] [--json] [--socket <path>]\n       notchling checks mistakes propose <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] [--tool <t> --code <c>] [--test <name>] [--job <job> [--step <step>]] [--guard-rule <id>] [--category <c> [--rule <id>]] [--line <text>] [--file <f>] [--file-line <n>] [--run <id>] [--json] [--socket <path>]\n       notchling checks mistakes write <fp> [<path>] [--tool codex|agy|claude] [--json] [--socket <path>]\n       notchling checks mistakes not-now|never <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes ruled <fp> --rule <id> [<path>] [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling checks mistakes [list] [<path>] [--fingerprint <fp>] [--source <source>] [--json] [--socket <path>]\n       notchling checks mistakes propose <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes record [<path>] --source gate|ci|review|guard [--session <id>] [--tool <t> --code <c>] [--test <name>] [--job <job> [--step <step>]] [--guard-rule <id>] [--category <c> [--rule <id>]] [--line <text>] [--file <f>] [--file-line <n>] [--run <id>] [--json] [--socket <path>]\n       notchling checks mistakes write <fp> [<path>] [--tool codex|agy|claude] [--json] [--socket <path>]\n       notchling checks mistakes not-now|never <fp> [<path>] [--json] [--socket <path>]\n       notchling checks mistakes ruled <fp> --rule <id> [<path>] [--json] [--socket <path>]";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -65,6 +65,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
             "--json" => json_out = true,
             "--socket" => socket = Some(PathBuf::from(value()?)),
             "--fingerprint" if verb == "list" => body["fingerprint"] = json!(value()?),
+            "--source" if verb == "list" => body["source"] = json!(value()?),
             "--file-line" if verb == "record" => {
                 let n: u64 = value()?.parse().map_err(|_| usage())?;
                 body["fileLine"] = json!(n);
@@ -124,13 +125,17 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
 fn row_text(row: &Value) -> String {
     let num = |key: &str| row[key].as_u64().unwrap_or(0);
     let count = t::settings::checks_mistakes_count(num("count"), num("threshold"), num("sessions"));
-    format!(
+    let line = format!(
         "{}  {}  {}  {}",
         row["fingerprint"].as_str().unwrap_or("?"),
         row["state"].as_str().unwrap_or("?"),
         count,
         row["project"].as_str().unwrap_or(""),
-    )
+    );
+    match row["label"].as_str() {
+        Some(label) => format!("{line}  {label}"),
+        None => line,
+    }
 }
 
 pub fn text_for(reply: &Value) -> String {
@@ -199,6 +204,9 @@ mod tests {
         let a = p(&["--fingerprint", "clippy:x", "--json"]).unwrap();
         assert_eq!(a.body, json!({"fingerprint": "clippy:x", "path": "/work"}));
         assert!(a.json);
+        let a = p(&["list", "--source", "correction"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_MISTAKES_LIST);
+        assert_eq!(a.body, json!({"source": "correction"}));
     }
 
     #[test]

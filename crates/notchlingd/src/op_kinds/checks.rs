@@ -7,6 +7,12 @@ pub const FAMILY: Family = Family {
         (ops::CHECKS_CI, Home::Quiet),
         (ops::CHECKS_CONFIG_APPROVE, Home::Called),
         (ops::CHECKS_CONFIG_GET, Home::Quiet),
+        (ops::CHECKS_CORRECTIONS, Home::Quiet),
+        (
+            ops::CHECKS_CORRECTIONS_REQUEST_SET,
+            Home::Kind("agent.consent"),
+        ),
+        (ops::CHECKS_CORRECTIONS_SET, Home::Called),
         (ops::CHECKS_EVALS_LIST, Home::Quiet),
         (ops::CHECKS_EVALS_RUN, Home::Called),
         (ops::CHECKS_EVALS_SHOW, Home::Quiet),
@@ -38,6 +44,7 @@ pub const FAMILY: Family = Family {
     reads_by_agents: &[
         ops::CHECKS_CI,
         ops::CHECKS_CONFIG_GET,
+        ops::CHECKS_CORRECTIONS,
         ops::CHECKS_EVALS_LIST,
         ops::CHECKS_EVALS_SHOW,
         ops::CHECKS_GATE_STATUS,
@@ -51,6 +58,7 @@ pub const FAMILY: Family = Family {
     own_quiet: &[
         ops::CHECKS_CI,
         ops::CHECKS_CONFIG_GET,
+        ops::CHECKS_CORRECTIONS,
         ops::CHECKS_EVALS_LIST,
         ops::CHECKS_EVALS_SHOW,
         ops::CHECKS_GATE_STATUS,
@@ -64,6 +72,8 @@ pub const FAMILY: Family = Family {
     never_quiet: &[
         ops::CHECKS_APPROVAL_REQUEST,
         ops::CHECKS_CONFIG_APPROVE,
+        ops::CHECKS_CORRECTIONS_REQUEST_SET,
+        ops::CHECKS_CORRECTIONS_SET,
         ops::CHECKS_EVALS_RUN,
         ops::CHECKS_GATE_PAUSE,
         ops::CHECKS_GATE_REQUEST,
@@ -86,6 +96,7 @@ pub const FAMILY: Family = Family {
     reads: &[
         ops::CHECKS_CI,
         ops::CHECKS_CONFIG_GET,
+        ops::CHECKS_CORRECTIONS,
         ops::CHECKS_EVALS_LIST,
         ops::CHECKS_EVALS_SHOW,
         ops::CHECKS_GATE_STATUS,
@@ -98,6 +109,7 @@ pub const FAMILY: Family = Family {
     ],
     acts: &[
         ops::CHECKS_APPROVAL_REQUEST,
+        ops::CHECKS_CORRECTIONS_REQUEST_SET,
         ops::CHECKS_EVALS_RUN,
         ops::CHECKS_GATE_REQUEST_OFF,
         ops::CHECKS_GATE_REQUEST_PAUSE,

@@ -538,6 +538,19 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &clean(args, "session", 128)?,
             &whole(args, "project", card::PROJECT)?,
         ),
+        "consent-checks-corrections-on" => t::consent::checks_corrections_on(
+            &whole(args, "project", card::PROJECT)?,
+            &clean(args, "cap", 4)?,
+        ),
+        "consent-checks-corrections-reader" => {
+            t::consent::checks_corrections_reader(&clean(args, "reader", 120)?)
+        }
+        "consent-checks-corrections-no-reader" => {
+            t::consent::checks_corrections_no_reader().to_owned()
+        }
+        "consent-checks-corrections-not-read" => {
+            t::consent::checks_corrections_not_read(&clean(args, "tools", 120)?)
+        }
         "consent-checks-rule-on" => t::consent::checks_rule_on(
             crate::checks::rules::title(&clean(args, "rule", 16)?)?,
             &whole(args, "project", card::PROJECT)?,

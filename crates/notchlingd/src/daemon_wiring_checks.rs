@@ -56,6 +56,30 @@ impl Wired {
                 ),
             )),
         );
+        let every = Arc::downgrade(&self.every);
+        let acting = Arc::downgrade(&self.acting);
+        crate::checks_corrections::spawn_scan(
+            Arc::downgrade(&checks),
+            Arc::new(crate::checks_corrections::DelegateClassifier::new(
+                Arc::new(crate::cluster_dispatch_delegate::RealDelegate::new(layout)),
+                Arc::new(crate::checks_mistakes_build::PoolPicker::new(
+                    crate::delegate_cli::folders(
+                        layout,
+                        &notchling_platform::paths::home().unwrap_or_else(|| layout.home()),
+                        std::env::var("PATH").unwrap_or_default(),
+                        std::env::var_os("CODEX_HOME").as_deref(),
+                    ),
+                )),
+                &layout.data_dir,
+            )),
+            Arc::new(move || {
+                every
+                    .upgrade()
+                    .map(|e| e.agents(now_ms()))
+                    .unwrap_or_default()
+            }),
+            Arc::new(move || acting.upgrade().is_some_and(|a| a.is_on())),
+        );
         let weak = Arc::downgrade(&checks);
         let _ = std::thread::Builder::new()
             .name("checks-mistakes-sweep".to_string())
