@@ -483,3 +483,23 @@ fn a_message_the_user_rewrote_needs_a_card_even_if_i_queued_it() {
     r.card_of(&out);
     assert_eq!(r.text(&id).as_deref(), Some("the user's words"));
 }
+
+#[test]
+fn a_user_edit_that_fails_leaves_the_message_mine() {
+    let r = rig("rewrite-fails");
+    let _who = bind_identity(Some(verified(OWN)));
+    let id = r.plant_by(OWN, "my words", OWN);
+    assert!(r
+        .ops
+        .call(
+            &app(),
+            ops::OUTBOX_EDIT,
+            &json!({"id": id, "text": "the user's words", "from": "older words"}),
+        )
+        .is_err());
+    let out = r
+        .agent(ops::OUTBOX_EDIT, json!({"id": id, "text": "mine again"}))
+        .unwrap();
+    assert_eq!(out["free"], json!(true), "{out}");
+    assert_eq!(r.text(&id).as_deref(), Some("mine again"));
+}

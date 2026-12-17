@@ -190,11 +190,12 @@ impl OutboxOps {
     }
 
     pub(super) fn user_edit(&self, args: &Value) -> Result<Value, ApiError> {
-        if let Ok(row) = self.row(args) {
-            check_text(text_arg(args, "text")?)?;
+        let row = self.row(args).ok();
+        let out = self.edit(args)?;
+        if let Some(row) = row {
             self.store.forget_by(&row.id).map_err(|_| save_failed())?;
         }
-        self.edit(args)
+        Ok(out)
     }
 
     fn cards(&self) -> Result<Arc<ConsentOps>, ApiError> {
