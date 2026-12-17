@@ -18,12 +18,15 @@ use crate::sheets::agents::Page;
 use crate::sheets::settings_view::SettingsView;
 use crate::sheets::view::Acts;
 
+#[path = "rules_view.rs"]
+mod rules_view;
 const UPGRADES_EVERY_SECS: u64 = 10;
 
 pub struct ChecksView {
     model: ChecksModel,
     sets: SetsModel,
     actions: Option<Arc<Actions>>,
+    rules: rules_view::RulesPane,
 }
 
 fn approval_dot(approval: Approval) -> Dot {
@@ -97,6 +100,7 @@ impl ChecksView {
             model: ChecksModel::default(),
             sets: SetsModel::default(),
             actions: Some(actions),
+            rules: Default::default(),
         };
         view.refresh(cx);
         view
@@ -107,6 +111,7 @@ impl ChecksView {
             model,
             sets: SetsModel::default(),
             actions: None,
+            rules: Default::default(),
         }
     }
 
@@ -530,6 +535,7 @@ impl ChecksView {
                 if view.model.wants_upgrades(&project) {
                     view.load_upgrades(project.clone(), cx);
                 }
+                view.load_rules(project.clone(), cx);
                 view.sets.begin_load(&project);
                 cx.notify();
             })
@@ -950,6 +956,7 @@ impl Render for ChecksView {
                 .child(head)
                 .child(rescan),
         );
+        page = page.child(self.rules_card(a, cx));
         page = page.child(self.gate_card(&card.project, a, cx));
         page = page.child(self.mistakes_card(&card.project, a));
         page = page.child(self.evals_card(&card.project, a, cx));

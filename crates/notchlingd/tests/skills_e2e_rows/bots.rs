@@ -379,5 +379,10 @@ pub(crate) fn bots_rows() -> Vec<Example> {
         ex(GENERAL, "project show <project> [--json] [--socket <path>]").parse_only(STATE),
         ex(GENERAL, "project set <project> [--priority high|normal|low] [--level <level>] [--paused true|false] [--repo owner/name] [--root <path>] [--json] [--socket <path>]")
             .parse_only(APPS),
+        ex(GENERAL, "project rules <project> [--json] [--socket <path>]").parse_only(STATE),
+        ex(GENERAL, "project rules set <project> <proven|person|grader|doors|corrections|1-5> on|off [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]")
+            .sub("<proven|person|grader|doors|corrections|1-5>", "proven")
+            .sub("on|off", "on")
+            .parse_only(APPS),
     ]
 }

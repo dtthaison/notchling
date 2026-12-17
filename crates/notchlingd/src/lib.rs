@@ -154,6 +154,7 @@ pub mod checks_mistakes_build;
 pub mod checks_mistakes_cli;
 mod checks_nightly;
 pub mod checks_ops;
+pub mod checks_reviewer;
 pub mod checks_sets;
 pub mod checks_turn_end;
 pub mod checks_upgrades;

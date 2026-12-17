@@ -1614,6 +1614,9 @@ settings-checks-packages = { $with } of { $of } packages
 # Note on an optional item that wasn't found.
 settings-checks-could-add = Could add
 
+# Line under the Review check item when Notchling's own Reviewer bot is on for the project; how active the bot is follows it, such as Review only. Notchling Reviewer is the bot's name.
+settings-checks-review-bot = Notchling Reviewer
+
 # Note on an item that doesn't apply to this project.
 settings-checks-not-applicable = Doesn't apply
 
@@ -1622,6 +1625,51 @@ settings-checks-cut = Only the first 200,000 files were read.
 
 # Title of the per-project switch that runs the fast set when an agent ends a turn.
 settings-checks-gate-title = Gate on Stop
+
+# Title of the Rules page: the five rules a project's agents work under, each with a switch.
+settings-checks-rules-title = Rules
+# Under the Rules title.
+settings-checks-rules-intro = The rules this project's agents work under. Each switch turns on the feature behind the rule.
+# Name of rule 1: an agent's work is done only when checks prove it.
+settings-checks-rules-proven-title = Done Means Proven
+# Under rule 1's name.
+settings-checks-rules-proven-detail = An agent's turn ends only when the project's checks pass.
+# Name of rule 2: a second reviewer reads every pull request.
+settings-checks-rules-person-title = A Second Pair of Eyes
+# Under rule 2's name.
+settings-checks-rules-person-detail = The Reviewer bot reads every pull request before it lands.
+# Name of rule 3: someone other than the author grades the work.
+settings-checks-rules-grader-title = An Independent Grader
+# Under rule 3's name.
+settings-checks-rules-grader-detail = The Verifier bot checks the change does what its issue asked.
+# Name of rule 4: changes that are hard to undo wait for a person.
+settings-checks-rules-doors-title = One-Way Doors Wait
+# Under rule 4's name. The file is a path in the repository; keep it as is.
+settings-checks-rules-doors-detail = Changes that are hard to undo wait for you. Set in the repository's .notchling/delivery.json.
+# Name of rule 5: mistakes turn into rules so they don't repeat.
+settings-checks-rules-corrections-title = Mistakes Become Rules
+# Under rule 5's name.
+settings-checks-rules-corrections-detail = Each failure goes to the mistake log, which offers a rule once it repeats.
+# The rule with no switch, shown under the five rules.
+settings-checks-rules-hard = Agents never merge, deploy or touch production. This rule has no switch.
+# Which feature a rule's switch turns on or off. $feature is the feature's name, like Gate on Stop.
+settings-checks-rules-switches = Switches { $feature }
+# Feature names for settings-checks-rules-switches.
+settings-checks-rules-feature-reviewer = the Reviewer bot
+# Feature names for settings-checks-rules-switches.
+settings-checks-rules-feature-verifier = the Verifier bot
+# Feature names for settings-checks-rules-switches.
+settings-checks-rules-feature-delivery = delivery tiers
+# Feature names for settings-checks-rules-switches.
+settings-checks-rules-feature-mistakes = the mistake log
+# One line per AI tool under a rule. $tool is the tool's name, like Codex. The rule works on pull requests, whoever wrote them.
+settings-checks-rules-tool-pr = { $tool }: on its pull requests
+# One line per AI tool under a rule. $tool is the tool's name. The tool has no way to follow this rule yet.
+settings-checks-rules-tool-gap = { $tool }: not yet
+# Shown instead of the rules when no project is chosen.
+settings-checks-rules-none = Choose a project to see its rules.
+# Shown under the Mistakes Become Rules rule when Notchling can't read its saved switch. Nothing goes to the mistake log until the file is fixed or removed.
+settings-checks-rules-broken = The saved switch can't be read, so nothing is logged. Fix or remove checks/rules.json in Notchling's data folder.
 
 # One line per AI tool under Gate on Stop. $tool is the tool's name, like Claude Code. The tool waits until the checks pass.
 settings-checks-gate-tool-holds = { $tool }: holds the turn
