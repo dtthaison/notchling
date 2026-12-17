@@ -2,7 +2,13 @@ use super::*;
 use serde_json::json;
 
 fn bash(command: &str) -> Option<String> {
-    hard_ask(Class::Shell, "Bash", &json!({"command": command}), false, None)
+    hard_ask(
+        Class::Shell,
+        "Bash",
+        &json!({"command": command}),
+        false,
+        None,
+    )
 }
 
 fn edit(path: &str) -> Option<String> {

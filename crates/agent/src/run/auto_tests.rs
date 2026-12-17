@@ -7,7 +7,10 @@ fn the_reviewer_gets_the_goal_and_the_last_turns_capped() {
         Message::new(Role::User, "Fix the failing parser test."),
     ];
     for n in 0..20 {
-        messages.push(Message::new(Role::Assistant, &format!("step {n} {}", "x".repeat(900))));
+        messages.push(Message::new(
+            Role::Assistant,
+            &format!("step {n} {}", "x".repeat(900)),
+        ));
     }
     messages.push(Message::new(Role::Tool, "ok"));
     let (goal, recent) = review_context(&messages);

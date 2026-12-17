@@ -429,8 +429,15 @@ impl Permissions {
             rule_allows,
             always,
         } = found;
-        let secret_read = matches!(access, Access::Read { sensitive: true, .. });
-        let folder_edit = req.class == Class::Edit && matches!(access, Access::Edit { outside: false });
+        let secret_read = matches!(
+            access,
+            Access::Read {
+                sensitive: true,
+                ..
+            }
+        );
+        let folder_edit =
+            req.class == Class::Edit && matches!(access, Access::Edit { outside: false });
         let check_quotes = match req.class {
             Class::Shell => true,
             Class::Read | Class::Free => false,
@@ -438,10 +445,7 @@ impl Permissions {
             _ => gate != Gate::Allow || forced,
         };
         let grant = prompt_grant(&req.grant, &gate);
-        if let Some(reason) = self
-            .auto
-            .held(req, input, named, secret_read, check_quotes)
-        {
+        if let Some(reason) = self.auto.held(req, input, named, secret_read, check_quotes) {
             note("ask", BY, Some(&reason));
             return self.gated(req, &grant, input, note, true, None);
         }
@@ -453,7 +457,8 @@ impl Permissions {
             note("allow", "rule", Some("allowed for this session"));
             return Verdict::Run;
         }
-        let reviewed = gate != Gate::Allow || forced || matches!(req.class, Class::Edit | Class::Shell);
+        let reviewed =
+            gate != Gate::Allow || forced || matches!(req.class, Class::Edit | Class::Shell);
         if !reviewed {
             if req.class == Class::WebFetch {
                 note("allow", "mode", None);

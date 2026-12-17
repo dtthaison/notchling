@@ -22,28 +22,100 @@ const WRAPS: &str = "runs another command";
 
 const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "fish", "csh", "tcsh"];
 const SCRIPTS: &[&str] = &[
-    "python", "python2", "python3", "node", "deno", "bun", "ruby", "perl", "php", "lua", "tsx",
-    "ts-node", "rscript", "pwsh", "osascript",
+    "python",
+    "python2",
+    "python3",
+    "node",
+    "deno",
+    "bun",
+    "ruby",
+    "perl",
+    "php",
+    "lua",
+    "tsx",
+    "ts-node",
+    "rscript",
+    "pwsh",
+    "osascript",
 ];
 const WRAPPERS: &[&str] = &[
-    "timeout", "gtimeout", "caffeinate", "arch", "stdbuf", "watch", "script", "unbuffer", "flock",
-    "ionice", "chroot", "parallel", "su", "pkexec", "runuser", "setsid", "taskpolicy",
+    "timeout",
+    "gtimeout",
+    "caffeinate",
+    "arch",
+    "stdbuf",
+    "watch",
+    "script",
+    "unbuffer",
+    "flock",
+    "ionice",
+    "chroot",
+    "parallel",
+    "su",
+    "pkexec",
+    "runuser",
+    "setsid",
+    "taskpolicy",
 ];
 const REMOTES: &[&str] = &[
-    "nc", "ncat", "netcat", "socat", "telnet", "ftp", "tftp", "ssh", "scp", "sftp", "rsync", "mosh",
-    "rclone", "s3cmd", "aws", "gcloud", "gsutil", "az", "lftp", "smbclient", "mail", "sendmail",
+    "nc",
+    "ncat",
+    "netcat",
+    "socat",
+    "telnet",
+    "ftp",
+    "tftp",
+    "ssh",
+    "scp",
+    "sftp",
+    "rsync",
+    "mosh",
+    "rclone",
+    "s3cmd",
+    "aws",
+    "gcloud",
+    "gsutil",
+    "az",
+    "lftp",
+    "smbclient",
+    "mail",
+    "sendmail",
 ];
 const WRITERS: &[&str] = &[
     "cp", "mv", "ln", "tee", "install", "touch", "truncate", "ditto", "unlink", "rm", "sed",
     "rsync", "chmod", "chown",
 ];
 const SYSTEM_TOOLS: &[&str] = &[
-    "launchctl", "crontab", "systemctl", "pmset", "nvram", "csrutil", "spctl", "tccutil",
-    "kextload", "networksetup", "scutil", "sysctl", "dscl", "profiles",
+    "launchctl",
+    "crontab",
+    "systemctl",
+    "pmset",
+    "nvram",
+    "csrutil",
+    "spctl",
+    "tccutil",
+    "kextload",
+    "networksetup",
+    "scutil",
+    "sysctl",
+    "dscl",
+    "profiles",
 ];
 const PACKAGERS: &[&str] = &[
-    "apt", "apt-get", "yum", "dnf", "pacman", "zypper", "apk", "port", "snap", "flatpak", "mas",
-    "softwareupdate", "installer", "pipx",
+    "apt",
+    "apt-get",
+    "yum",
+    "dnf",
+    "pacman",
+    "zypper",
+    "apk",
+    "port",
+    "snap",
+    "flatpak",
+    "mas",
+    "softwareupdate",
+    "installer",
+    "pipx",
 ];
 
 fn name_of(word: &str) -> String {
@@ -55,7 +127,8 @@ fn name_of(word: &str) -> String {
 }
 
 fn short_flag(arg: &str) -> Option<&str> {
-    arg.strip_prefix('-').filter(|rest| !rest.starts_with('-') && !rest.is_empty())
+    arg.strip_prefix('-')
+        .filter(|rest| !rest.starts_with('-') && !rest.is_empty())
 }
 
 fn has_short(args: &[String], letters: &[char]) -> bool {
@@ -82,9 +155,11 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
         return Some(NOT_PLAIN);
     }
     let after_fetch = |i: usize| {
-        parsed.commands[..i]
-            .iter()
-            .any(|c| c.words.first().is_some_and(|w| matches!(name_of(w).as_str(), "curl" | "wget")))
+        parsed.commands[..i].iter().any(|c| {
+            c.words
+                .first()
+                .is_some_and(|w| matches!(name_of(w).as_str(), "curl" | "wget"))
+        })
     };
     parsed.commands.iter().enumerate().find_map(|(i, cmd)| {
         command_ask(cmd, folder).or_else(|| {
@@ -101,7 +176,12 @@ fn command_ask(cmd: &Command, folder: Option<&Path>) -> Option<&'static str> {
     if name.contains('$') {
         return Some(NOT_PLAIN);
     }
-    if name == "git" && cmd.env.iter().any(|e| e.to_ascii_uppercase().starts_with("GIT_")) {
+    if name == "git"
+        && cmd
+            .env
+            .iter()
+            .any(|e| e.to_ascii_uppercase().starts_with("GIT_"))
+    {
         return Some(GIT_OPTION);
     }
     if WRITERS.contains(&name.as_str()) {
@@ -133,8 +213,20 @@ fn command_ask(cmd: &Command, folder: Option<&Path>) -> Option<&'static str> {
             .is_some_and(|sub| {
                 !matches!(
                     sub.as_str(),
-                    "list" | "info" | "search" | "doctor" | "config" | "--version" | "outdated" | "deps"
-                        | "desc" | "home" | "leaves" | "uses" | "commands" | "help"
+                    "list"
+                        | "info"
+                        | "search"
+                        | "doctor"
+                        | "config"
+                        | "--version"
+                        | "outdated"
+                        | "deps"
+                        | "desc"
+                        | "home"
+                        | "leaves"
+                        | "uses"
+                        | "commands"
+                        | "help"
                 )
             })
             .then_some(INSTALLS),
@@ -142,13 +234,12 @@ fn command_ask(cmd: &Command, folder: Option<&Path>) -> Option<&'static str> {
             || has_prefix(args, &["--location=global", "--prefix"]))
         .then_some(INSTALLS),
         "pip" | "pip3" | "uv" => pip_ask(args),
-        "cargo" | "go" | "gem" | "rustup" => (args.first().map(String::as_str) == Some("install"))
-            .then_some(INSTALLS),
+        "cargo" | "go" | "gem" | "rustup" => {
+            (args.first().map(String::as_str) == Some("install")).then_some(INSTALLS)
+        }
         _ if name.starts_with("mkfs") || name.starts_with("newfs") => Some(DISK),
         _ if name.starts_with("python") && has(args, &["-m"]) => module_ask(args),
-        _ if SHELLS.contains(&name) => {
-            args.iter().all(|arg| arg.starts_with('-')).then_some(STDIN)
-        }
+        _ if SHELLS.contains(&name) => args.iter().all(|arg| arg.starts_with('-')).then_some(STDIN),
         _ if SCRIPTS.contains(&name) => inline_ask(name, args),
         _ if WRAPPERS.contains(&name) => Some(WRAPS),
         _ if REMOTES.contains(&name) => Some(REMOTE),
@@ -194,8 +285,10 @@ fn pip_ask(args: &[String]) -> Option<&'static str> {
     let installing = args
         .iter()
         .any(|arg| matches!(arg.as_str(), "install" | "uninstall"));
-    let system = has(args, &["--user", "--break-system-packages", "--system", "tool"])
-        || has_prefix(args, &["--prefix", "--root", "--target"]);
+    let system = has(
+        args,
+        &["--user", "--break-system-packages", "--system", "tool"],
+    ) || has_prefix(args, &["--prefix", "--root", "--target"]);
     (installing && system).then_some(INSTALLS)
 }
 
@@ -204,11 +297,17 @@ fn chmod_ask(args: &[String]) -> Option<&'static str> {
         return Some(PERMS);
     }
     let mode = args.iter().find(|arg| !arg.starts_with('-'))?;
-    let symbolic = mode.contains('s') || mode.contains('t') || mode.contains("o+w") || mode.contains("a+w")
+    let symbolic = mode.contains('s')
+        || mode.contains('t')
+        || mode.contains("o+w")
+        || mode.contains("a+w")
         || mode.starts_with("+w");
     let numeric = mode.bytes().all(|b| b.is_ascii_digit())
         && (mode.len() > 3 && !mode.starts_with('0')
-            || mode.bytes().last().is_some_and(|b| matches!(b, b'2' | b'3' | b'6' | b'7')));
+            || mode
+                .bytes()
+                .last()
+                .is_some_and(|b| matches!(b, b'2' | b'3' | b'6' | b'7')));
     (symbolic || numeric).then_some(PERMS)
 }
 
@@ -231,9 +330,12 @@ fn curl_ask(args: &[String]) -> Option<&'static str> {
         let value = if arg == "-X" || arg == "--request" {
             args.get(i + 1).map(String::as_str)
         } else {
-            arg.strip_prefix("--request=").or_else(|| arg.strip_prefix("-X"))
+            arg.strip_prefix("--request=")
+                .or_else(|| arg.strip_prefix("-X"))
         };
-        value.is_some_and(|m| !m.is_empty() && !m.eq_ignore_ascii_case("GET") && !m.eq_ignore_ascii_case("HEAD"))
+        value.is_some_and(|m| {
+            !m.is_empty() && !m.eq_ignore_ascii_case("GET") && !m.eq_ignore_ascii_case("HEAD")
+        })
     });
     (long || short || method).then_some(SENDS)
 }
@@ -246,17 +348,30 @@ fn git_ask(args: &[String]) -> Option<&'static str> {
         }
         match arg.as_str() {
             "-C" | "--git-dir" | "--work-tree" | "--namespace" | "--super-prefix" => i += 2,
-            "-p" | "-P" | "--paginate" | "--no-pager" | "--bare" | "--no-replace-objects"
-            | "--literal-pathspecs" | "--glob-pathspecs" | "--noglob-pathspecs"
-            | "--icase-pathspecs" | "--no-optional-locks" | "--no-lazy-fetch" | "--no-advice" => {
-                i += 1
-            }
+            "-p"
+            | "-P"
+            | "--paginate"
+            | "--no-pager"
+            | "--bare"
+            | "--no-replace-objects"
+            | "--literal-pathspecs"
+            | "--glob-pathspecs"
+            | "--noglob-pathspecs"
+            | "--icase-pathspecs"
+            | "--no-optional-locks"
+            | "--no-lazy-fetch"
+            | "--no-advice" => i += 1,
             "--version" | "--help" | "-v" | "-h" | "--html-path" | "--man-path" | "--info-path" => {
                 return None
             }
-            a if ["--git-dir=", "--work-tree=", "--namespace=", "--super-prefix="]
-                .iter()
-                .any(|p| a.starts_with(p)) =>
+            a if [
+                "--git-dir=",
+                "--work-tree=",
+                "--namespace=",
+                "--super-prefix=",
+            ]
+            .iter()
+            .any(|p| a.starts_with(p)) =>
             {
                 i += 1
             }
@@ -276,11 +391,22 @@ fn git_ask(args: &[String]) -> Option<&'static str> {
         "svn" | "p4" => has(rest, &["dcommit", "submit", "set-tree"]).then_some(PUSHES),
         "reset" => has(rest, &["--hard", "--merge", "--keep"]).then_some(THROWS),
         "clean" => (has_short(rest, &['f']) || has(rest, &["--force"])).then_some(THROWS),
-        "branch" => (has(rest, &["-D", "-M", "-C", "--force"]) || has_short(rest, &['f']))
-            .then_some(THROWS),
+        "branch" => {
+            (has(rest, &["-D", "-M", "-C", "--force"]) || has_short(rest, &['f'])).then_some(THROWS)
+        }
         "filter-branch" | "filter-repo" | "replace" => Some(THROWS),
-        "checkout" | "switch" => (has(rest, &[".", "--", "-f", "--force", "--discard-changes", "--ours", "--theirs"])
-            || has_prefix(rest, &[":/"]))
+        "checkout" | "switch" => (has(
+            rest,
+            &[
+                ".",
+                "--",
+                "-f",
+                "--force",
+                "--discard-changes",
+                "--ours",
+                "--theirs",
+            ],
+        ) || has_prefix(rest, &[":/"]))
         .then_some(THROWS),
         "restore" => {
             let staged_only = has(rest, &["--staged", "-S"]) && !has(rest, &["--worktree", "-W"]);
@@ -292,20 +418,43 @@ fn git_ask(args: &[String]) -> Option<&'static str> {
         "prune" => Some(THROWS),
         "gc" => has_prefix(rest, &["--prune"]).then_some(THROWS),
         "config" => config_writes(rest).then_some(GIT_SETTINGS),
-        "remote" => has(rest, &["add", "set-url", "rename", "remove", "rm"]).then_some(GIT_SETTINGS),
-        "worktree" => (has(rest, &["remove"]) && (has(rest, &["--force"]) || has_short(rest, &['f'])))
-            .then_some(THROWS),
+        "remote" => {
+            has(rest, &["add", "set-url", "rename", "remove", "rm"]).then_some(GIT_SETTINGS)
+        }
+        "worktree" => (has(rest, &["remove"])
+            && (has(rest, &["--force"]) || has_short(rest, &['f'])))
+        .then_some(THROWS),
         _ => None,
     }
 }
 
 fn config_writes(rest: &[String]) -> bool {
-    let reads = ["--get", "--get-all", "--get-regexp", "--list", "-l", "get", "list"];
+    let reads = [
+        "--get",
+        "--get-all",
+        "--get-regexp",
+        "--list",
+        "-l",
+        "get",
+        "list",
+    ];
     if has(rest, &reads) {
         return false;
     }
-    has_prefix(rest, &["--unset", "--add", "--replace-all", "--rename-section", "--remove-section", "--edit", "-e", "set", "unset"])
-        || rest.iter().filter(|arg| !arg.starts_with('-')).count() >= 2
+    has_prefix(
+        rest,
+        &[
+            "--unset",
+            "--add",
+            "--replace-all",
+            "--rename-section",
+            "--remove-section",
+            "--edit",
+            "-e",
+            "set",
+            "unset",
+        ],
+    ) || rest.iter().filter(|arg| !arg.starts_with('-')).count() >= 2
 }
 
 pub(crate) fn runs_files(command: &str, folder: Option<&Path>) -> Vec<String> {
@@ -321,7 +470,10 @@ pub(crate) fn runs_files(command: &str, folder: Option<&Path>) -> Vec<String> {
         }
         let interpreter = SHELLS.contains(&name.as_str())
             || SCRIPTS.contains(&name.as_str())
-            || matches!(name.as_str(), "source" | "." | "exec" | "command" | "env" | "nohup");
+            || matches!(
+                name.as_str(),
+                "source" | "." | "exec" | "command" | "env" | "nohup"
+            );
         if !interpreter {
             continue;
         }

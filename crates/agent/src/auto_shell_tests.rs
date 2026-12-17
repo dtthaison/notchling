@@ -118,7 +118,13 @@ fn installing_and_changing_permissions_ask() {
     ] {
         assert!(asks(command), "{command}");
     }
-    for command in ["brew list", "npm install", "chmod 755 x", "chmod +x run.sh", "cargo build"] {
+    for command in [
+        "brew list",
+        "npm install",
+        "chmod 755 x",
+        "chmod +x run.sh",
+        "cargo build",
+    ] {
         assert!(!asks(command), "{command}");
     }
 }
@@ -140,9 +146,14 @@ fn bash_writes_to_protected_paths_ask() {
 #[test]
 fn the_files_a_command_runs_are_found() {
     let folder = Path::new("/w");
-    let files = runs_files("bash x.sh && ./bin/run && python3 -u tool.py a", Some(folder));
+    let files = runs_files(
+        "bash x.sh && ./bin/run && python3 -u tool.py a",
+        Some(folder),
+    );
     for want in ["/w/x.sh", "/w/bin/run", "/w/tool.py"] {
         assert!(files.iter().any(|f| f == want), "{want} in {files:?}");
     }
-    assert!(runs_files("cat x.sh", Some(folder)).iter().all(|f| f != "/w/x.sh"));
+    assert!(runs_files("cat x.sh", Some(folder))
+        .iter()
+        .all(|f| f != "/w/x.sh"));
 }

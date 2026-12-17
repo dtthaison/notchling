@@ -22,10 +22,7 @@ fn tail(text: &str, max: usize) -> String {
     if count <= max {
         return text.to_string();
     }
-    let at = text
-        .char_indices()
-        .nth(count - max)
-        .map_or(0, |(i, _)| i);
+    let at = text.char_indices().nth(count - max).map_or(0, |(i, _)| i);
     format!("…{}", &text[at..])
 }
 

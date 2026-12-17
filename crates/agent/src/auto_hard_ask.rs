@@ -155,19 +155,17 @@ pub(crate) fn hard_ask(
             .iter()
             .filter_map(|key| text_of(input, key))
             .find_map(|path| path_ask(folder, path)),
-        Class::Read => secret_read
-            .then_some(SECRET_READ)
-            .or_else(|| {
-                ["file_path", "path"]
-                    .iter()
-                    .filter_map(|key| text_of(input, key))
-                    .any(|path| {
-                        forms(folder, path)
-                            .iter()
-                            .any(|form| sensitive(Path::new(form)))
-                    })
-                    .then_some(SECRET_READ)
-            }),
+        Class::Read => secret_read.then_some(SECRET_READ).or_else(|| {
+            ["file_path", "path"]
+                .iter()
+                .filter_map(|key| text_of(input, key))
+                .any(|path| {
+                    forms(folder, path)
+                        .iter()
+                        .any(|form| sensitive(Path::new(form)))
+                })
+                .then_some(SECRET_READ)
+        }),
         _ => None,
     }?;
     Some(format!("{tool} {why}, so the user decides."))

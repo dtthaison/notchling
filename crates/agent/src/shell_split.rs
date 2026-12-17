@@ -204,7 +204,11 @@ impl<'a> Split<'a> {
         {
             self.analysable = false;
         }
-        if name == "find" && args.iter().any(|arg| RUNS_CODE.contains(&arg.text.as_str())) {
+        if name == "find"
+            && args
+                .iter()
+                .any(|arg| RUNS_CODE.contains(&arg.text.as_str()))
+        {
             self.plain = false;
         }
         if matches!(name, "sh" | "bash" | "dash" | "zsh" | "ksh") {
