@@ -9,6 +9,8 @@ use super::model::ItemState;
 use super::{scan, NoSpawn};
 use serde_json::{json, Value};
 
+type SetField = fn(&mut Value, String);
+
 fn good() -> Value {
     json!({
         "version": 1,
@@ -183,7 +185,7 @@ fn hidden_characters_are_refused_in_every_text_field() {
         '\u{00AD}',
         '\u{E0041}',
     ];
-    let fields: [(&str, fn(&mut Value, String)); 6] = [
+    let fields: [(&str, SetField); 6] = [
         ("features[0].title", |v, s| {
             v["features"][0]["title"] = json!(s)
         }),
