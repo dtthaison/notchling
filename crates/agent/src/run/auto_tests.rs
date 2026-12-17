@@ -1,0 +1,23 @@
+use super::*;
+
+#[test]
+fn the_reviewer_gets_the_goal_and_the_last_turns_capped() {
+    let mut messages = vec![
+        Message::new(Role::System, "system words"),
+        Message::new(Role::User, "Fix the failing parser test."),
+    ];
+    for n in 0..20 {
+        messages.push(Message::new(Role::Assistant, &format!("step {n} {}", "x".repeat(900))));
+    }
+    messages.push(Message::new(Role::Tool, "ok"));
+    let (goal, recent) = review_context(&messages);
+    assert_eq!(goal, "Fix the failing parser test.");
+    assert!(!recent.contains("system words"));
+    assert!(recent.contains("tool result: ok"), "{recent}");
+    assert!(recent.contains("step 19"));
+    assert!(!recent.contains("step 3 "));
+    assert!(recent.chars().count() <= RECENT_MAX + 1);
+    let long = vec![Message::new(Role::User, &"g".repeat(GOAL_MAX * 3))];
+    let (goal, _) = review_context(&long);
+    assert!(goal.chars().count() <= GOAL_MAX + 1);
+}

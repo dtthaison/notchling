@@ -163,6 +163,11 @@ impl Session<'_> {
                 Line::ToolResult { content, .. } => {
                     self.permissions.observe(&joined(content));
                 }
+                Line::Note { kind, text } if kind == crate::auto_review::SPENT_NOTE => {
+                    if let Some((calls, tokens)) = crate::auto_review::parse_spent(text) {
+                        self.permissions.restore_reviewer_spent(calls, tokens);
+                    }
+                }
                 _ => {}
             }
             if index < start {

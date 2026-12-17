@@ -237,9 +237,13 @@ impl Mailbox {
 
     pub fn set_mode(&self, mode: Mode, may_choose_full: bool) -> Result<(), String> {
         let mut state = self.lock();
+        if mode == Mode::Auto {
+            crate::permission::auto_supported(cfg!(windows))?;
+        }
         if mode.bounds() == Mode::Full {
-            if mode == Mode::Full && !may_choose_full {
-                return Err("Only the user can choose Full mode.".to_string());
+            if !may_choose_full {
+                let name = if mode == Mode::Full { "Full" } else { "Auto" };
+                return Err(format!("Only the user can choose {name} mode."));
             }
             if !state.sandbox_working && !state.full_without_sandbox {
                 return Err(crate::sandbox::FULL_REQUIRES_SANDBOX.to_string());

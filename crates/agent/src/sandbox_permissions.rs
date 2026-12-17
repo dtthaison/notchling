@@ -204,7 +204,7 @@ impl ToolContext {
         if self.file_policy.denied(path) && !self.in_skill(path) {
             return false;
         }
-        let allow_sensitive = self.mode.bounds() == Mode::Full
+        let allow_sensitive = self.mode == Mode::Full
             || self
                 .file_access
                 .as_ref()

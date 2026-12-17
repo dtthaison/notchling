@@ -1,30 +1,35 @@
+use crate::auto_hard_ask::forms;
 use serde_json::Value;
 use std::collections::HashSet;
+use std::path::Path;
 
-pub(crate) const WINDOW: usize = 32;
+pub(crate) const WINDOW: usize = 12;
 const MAX_MARKS: usize = 1_000_000;
 
 #[derive(Default)]
 pub(crate) struct Provenance {
     marks: HashSet<u64>,
     full: bool,
+    told: bool,
+    written: HashSet<String>,
 }
 
-fn squeeze(text: &str) -> Vec<u8> {
+fn squeeze(text: &str) -> (Vec<u8>, Vec<usize>) {
     let mut out = Vec::with_capacity(text.len());
-    let mut space = false;
+    let mut starts = Vec::new();
+    let mut gap = true;
     for b in text.bytes() {
-        if b.is_ascii_whitespace() {
-            space = true;
+        if b.is_ascii_whitespace() || matches!(b, b'\'' | b'"' | b'`') {
+            gap = true;
             continue;
         }
-        if space && !out.is_empty() {
-            out.push(b' ');
+        if gap {
+            starts.push(out.len());
         }
-        space = false;
-        out.push(b);
+        gap = false;
+        out.push(b.to_ascii_lowercase());
     }
-    out
+    (out, starts)
 }
 
 fn hash(bytes: &[u8]) -> u64 {
@@ -50,13 +55,10 @@ impl Provenance {
         if self.full {
             return;
         }
-        let bytes = squeeze(text);
-        if bytes.len() < WINDOW {
-            return;
-        }
-        for start in 0..=bytes.len() - WINDOW {
-            if start > 0 && bytes[start - 1] != b' ' {
-                continue;
+        let (bytes, starts) = squeeze(text);
+        for start in starts {
+            if start + WINDOW > bytes.len() {
+                break;
             }
             if self.marks.len() >= MAX_MARKS {
                 self.full = true;
@@ -76,15 +78,31 @@ impl Provenance {
         }
         let mut found = Vec::new();
         strings(input, &mut found);
-        found.into_iter().any(|text| self.quotes_text(text))
-    }
-
-    fn quotes_text(&self, text: &str) -> bool {
-        let bytes = squeeze(text);
+        let (bytes, _) = squeeze(&found.concat());
         bytes.len() >= WINDOW
             && bytes
                 .windows(WINDOW)
                 .any(|window| self.marks.contains(&hash(window)))
+    }
+
+    pub fn saturated_news(&mut self) -> bool {
+        if self.full && !self.told {
+            self.told = true;
+            return true;
+        }
+        false
+    }
+
+    pub fn wrote(&mut self, path: &Path) {
+        let text = path.to_string_lossy();
+        self.written.extend(forms(None, &text));
+    }
+
+    pub fn runs_written(&self, command: &str, folder: Option<&Path>) -> bool {
+        !self.written.is_empty()
+            && crate::auto_shell::runs_files(command, folder)
+                .iter()
+                .any(|file| self.written.contains(file))
     }
 }
 

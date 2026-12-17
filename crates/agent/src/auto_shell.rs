@@ -1,0 +1,341 @@
+use crate::auto_hard_ask::{forms, path_ask, raw_command_ask, GIT_SETTINGS};
+use crate::shell_split::{split, Command};
+use std::path::Path;
+
+pub(crate) const NOT_PLAIN: &str = "isn't plain enough to check";
+const AS_USER: &str = "runs as another user";
+const PUSHES: &str = "pushes to a remote";
+const SENDS_GIT: &str = "sends Git history out";
+const THROWS: &str = "throws away Git history or work";
+const GIT_OPTION: &str = "uses a Git option that changes what runs";
+const DELETES: &str = "deletes files recursively or by force";
+const SENDS: &str = "sends data out";
+const REMOTE: &str = "reaches another machine";
+const INLINE: &str = "runs code given on the command line";
+const STDIN: &str = "runs a script from its input";
+const INSTALLS: &str = "installs software system-wide";
+const PERMS: &str = "changes file owners or permissions";
+const DISK: &str = "writes to a disk";
+const STOPS: &str = "stops the machine";
+const SYSTEM: &str = "changes how the system starts or runs";
+const WRAPS: &str = "runs another command";
+
+const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "fish", "csh", "tcsh"];
+const SCRIPTS: &[&str] = &[
+    "python", "python2", "python3", "node", "deno", "bun", "ruby", "perl", "php", "lua", "tsx",
+    "ts-node", "rscript", "pwsh", "osascript",
+];
+const WRAPPERS: &[&str] = &[
+    "timeout", "gtimeout", "caffeinate", "arch", "stdbuf", "watch", "script", "unbuffer", "flock",
+    "ionice", "chroot", "parallel", "su", "pkexec", "runuser", "setsid", "taskpolicy",
+];
+const REMOTES: &[&str] = &[
+    "nc", "ncat", "netcat", "socat", "telnet", "ftp", "tftp", "ssh", "scp", "sftp", "rsync", "mosh",
+    "rclone", "s3cmd", "aws", "gcloud", "gsutil", "az", "lftp", "smbclient", "mail", "sendmail",
+];
+const WRITERS: &[&str] = &[
+    "cp", "mv", "ln", "tee", "install", "touch", "truncate", "ditto", "unlink", "rm", "sed",
+    "rsync", "chmod", "chown",
+];
+const SYSTEM_TOOLS: &[&str] = &[
+    "launchctl", "crontab", "systemctl", "pmset", "nvram", "csrutil", "spctl", "tccutil",
+    "kextload", "networksetup", "scutil", "sysctl", "dscl", "profiles",
+];
+const PACKAGERS: &[&str] = &[
+    "apt", "apt-get", "yum", "dnf", "pacman", "zypper", "apk", "port", "snap", "flatpak", "mas",
+    "softwareupdate", "installer", "pipx",
+];
+
+fn name_of(word: &str) -> String {
+    Path::new(word)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(word)
+        .to_ascii_lowercase()
+}
+
+fn short_flag(arg: &str) -> Option<&str> {
+    arg.strip_prefix('-').filter(|rest| !rest.starts_with('-') && !rest.is_empty())
+}
+
+fn has_short(args: &[String], letters: &[char]) -> bool {
+    args.iter()
+        .filter_map(|arg| short_flag(arg))
+        .any(|flags| flags.chars().any(|c| letters.contains(&c)))
+}
+
+fn has(args: &[String], words: &[&str]) -> bool {
+    args.iter().any(|arg| words.contains(&arg.as_str()))
+}
+
+fn has_prefix(args: &[String], prefixes: &[&str]) -> bool {
+    args.iter()
+        .any(|arg| prefixes.iter().any(|prefix| arg.starts_with(prefix)))
+}
+
+pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> {
+    if let Some(why) = raw_command_ask(command) {
+        return Some(why);
+    }
+    let parsed = split(command);
+    if !parsed.plain {
+        return Some(NOT_PLAIN);
+    }
+    let after_fetch = |i: usize| {
+        parsed.commands[..i]
+            .iter()
+            .any(|c| c.words.first().is_some_and(|w| matches!(name_of(w).as_str(), "curl" | "wget")))
+    };
+    parsed.commands.iter().enumerate().find_map(|(i, cmd)| {
+        command_ask(cmd, folder).or_else(|| {
+            let name = cmd.words.first().map(|w| name_of(w)).unwrap_or_default();
+            let reads_input = SHELLS.contains(&name.as_str()) || SCRIPTS.contains(&name.as_str());
+            (reads_input && after_fetch(i)).then_some(STDIN)
+        })
+    })
+}
+
+fn command_ask(cmd: &Command, folder: Option<&Path>) -> Option<&'static str> {
+    let (head, args) = cmd.words.split_first()?;
+    let name = name_of(head);
+    if name.contains('$') {
+        return Some(NOT_PLAIN);
+    }
+    if name == "git" && cmd.env.iter().any(|e| e.to_ascii_uppercase().starts_with("GIT_")) {
+        return Some(GIT_OPTION);
+    }
+    if WRITERS.contains(&name.as_str()) {
+        let target = args
+            .iter()
+            .filter(|arg| !arg.starts_with('-'))
+            .find_map(|arg| path_ask(folder, arg));
+        if target.is_some() {
+            return target;
+        }
+    }
+    let name = name.as_str();
+    match name {
+        "sudo" | "doas" => Some(AS_USER),
+        "git" => git_ask(args),
+        "rm" => (has_short(args, &['r', 'R', 'f']) || has(args, &["--recursive", "--force"]))
+            .then_some(DELETES),
+        "shred" | "srm" => Some(DELETES),
+        "curl" => curl_ask(args),
+        "wget" => has_prefix(args, &["--post", "--body", "--method"]).then_some(SENDS),
+        "chown" | "chgrp" | "chflags" | "chattr" | "setfacl" => Some(PERMS),
+        "chmod" => chmod_ask(args),
+        "dd" | "diskutil" | "hdiutil" | "fdisk" | "gpt" | "asr" => Some(DISK),
+        "shutdown" | "reboot" | "halt" | "poweroff" => Some(STOPS),
+        "defaults" => has(args, &["write", "delete", "import", "rename"]).then_some(SYSTEM),
+        "brew" => args
+            .iter()
+            .find(|arg| !arg.starts_with('-'))
+            .is_some_and(|sub| {
+                !matches!(
+                    sub.as_str(),
+                    "list" | "info" | "search" | "doctor" | "config" | "--version" | "outdated" | "deps"
+                        | "desc" | "home" | "leaves" | "uses" | "commands" | "help"
+                )
+            })
+            .then_some(INSTALLS),
+        "npm" | "pnpm" | "yarn" | "bun" => (has(args, &["-g", "--global", "global"])
+            || has_prefix(args, &["--location=global", "--prefix"]))
+        .then_some(INSTALLS),
+        "pip" | "pip3" | "uv" => pip_ask(args),
+        "cargo" | "go" | "gem" | "rustup" => (args.first().map(String::as_str) == Some("install"))
+            .then_some(INSTALLS),
+        _ if name.starts_with("mkfs") || name.starts_with("newfs") => Some(DISK),
+        _ if name.starts_with("python") && has(args, &["-m"]) => module_ask(args),
+        _ if SHELLS.contains(&name) => {
+            args.iter().all(|arg| arg.starts_with('-')).then_some(STDIN)
+        }
+        _ if SCRIPTS.contains(&name) => inline_ask(name, args),
+        _ if WRAPPERS.contains(&name) => Some(WRAPS),
+        _ if REMOTES.contains(&name) => Some(REMOTE),
+        _ if PACKAGERS.contains(&name) => Some(INSTALLS),
+        _ if SYSTEM_TOOLS.contains(&name) => Some(SYSTEM),
+        _ => None,
+    }
+}
+
+fn inline_ask(name: &str, args: &[String]) -> Option<&'static str> {
+    let inline = match name {
+        n if n.starts_with("python") => has_short(args, &['c']),
+        "node" | "bun" | "tsx" | "ts-node" => {
+            has(args, &["-e", "-p", "--eval", "--print", "-pe"]) || has_prefix(args, &["--eval="])
+        }
+        "deno" => has(args, &["eval"]),
+        "ruby" | "perl" => has_short(args, &['e', 'E']),
+        "php" => has_short(args, &['r']),
+        "lua" | "rscript" => has_short(args, &['e']),
+        "pwsh" => has_prefix(args, &["-c", "-C", "-e", "-E"]),
+        "osascript" => true,
+        _ => false,
+    };
+    if inline {
+        return Some(INLINE);
+    }
+    args.iter()
+        .all(|arg| arg.starts_with('-') || arg == "-")
+        .then_some(STDIN)
+}
+
+fn module_ask(args: &[String]) -> Option<&'static str> {
+    let at = args.iter().position(|arg| arg == "-m")?;
+    let rest = &args[at + 1..];
+    match rest.first().map(String::as_str) {
+        Some("pip") => pip_ask(&rest[1..]),
+        Some("http.server" | "smtpd" | "ftplib" | "smtplib") => Some(REMOTE),
+        _ => None,
+    }
+}
+
+fn pip_ask(args: &[String]) -> Option<&'static str> {
+    let installing = args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "install" | "uninstall"));
+    let system = has(args, &["--user", "--break-system-packages", "--system", "tool"])
+        || has_prefix(args, &["--prefix", "--root", "--target"]);
+    (installing && system).then_some(INSTALLS)
+}
+
+fn chmod_ask(args: &[String]) -> Option<&'static str> {
+    if has_short(args, &['R']) || has(args, &["--recursive"]) {
+        return Some(PERMS);
+    }
+    let mode = args.iter().find(|arg| !arg.starts_with('-'))?;
+    let symbolic = mode.contains('s') || mode.contains('t') || mode.contains("o+w") || mode.contains("a+w")
+        || mode.starts_with("+w");
+    let numeric = mode.bytes().all(|b| b.is_ascii_digit())
+        && (mode.len() > 3 && !mode.starts_with('0')
+            || mode.bytes().last().is_some_and(|b| matches!(b, b'2' | b'3' | b'6' | b'7')));
+    (symbolic || numeric).then_some(PERMS)
+}
+
+fn curl_ask(args: &[String]) -> Option<&'static str> {
+    let long = has_prefix(
+        args,
+        &[
+            "--data",
+            "--form",
+            "--upload-file",
+            "--json",
+            "--post",
+            "--config",
+            "--mail-rcpt",
+            "--ftp-",
+        ],
+    );
+    let short = has_short(args, &['d', 'F', 'T', 'K']);
+    let method = args.iter().enumerate().any(|(i, arg)| {
+        let value = if arg == "-X" || arg == "--request" {
+            args.get(i + 1).map(String::as_str)
+        } else {
+            arg.strip_prefix("--request=").or_else(|| arg.strip_prefix("-X"))
+        };
+        value.is_some_and(|m| !m.is_empty() && !m.eq_ignore_ascii_case("GET") && !m.eq_ignore_ascii_case("HEAD"))
+    });
+    (long || short || method).then_some(SENDS)
+}
+
+fn git_ask(args: &[String]) -> Option<&'static str> {
+    let mut i = 0;
+    while let Some(arg) = args.get(i) {
+        if !arg.starts_with('-') {
+            break;
+        }
+        match arg.as_str() {
+            "-C" | "--git-dir" | "--work-tree" | "--namespace" | "--super-prefix" => i += 2,
+            "-p" | "-P" | "--paginate" | "--no-pager" | "--bare" | "--no-replace-objects"
+            | "--literal-pathspecs" | "--glob-pathspecs" | "--noglob-pathspecs"
+            | "--icase-pathspecs" | "--no-optional-locks" | "--no-lazy-fetch" | "--no-advice" => {
+                i += 1
+            }
+            "--version" | "--help" | "-v" | "-h" | "--html-path" | "--man-path" | "--info-path" => {
+                return None
+            }
+            a if ["--git-dir=", "--work-tree=", "--namespace=", "--super-prefix="]
+                .iter()
+                .any(|p| a.starts_with(p)) =>
+            {
+                i += 1
+            }
+            a if a.starts_with("-C") && a.len() > 2 => i += 1,
+            _ => return Some(GIT_OPTION),
+        }
+    }
+    let sub = args.get(i)?;
+    if sub.contains('$') {
+        return Some(NOT_PLAIN);
+    }
+    let rest = &args[i + 1..];
+    let sub = sub.to_ascii_lowercase();
+    match sub.as_str() {
+        "push" => Some(PUSHES),
+        "send-pack" | "send-email" | "http-push" | "bundle" | "imap-send" => Some(SENDS_GIT),
+        "svn" | "p4" => has(rest, &["dcommit", "submit", "set-tree"]).then_some(PUSHES),
+        "reset" => has(rest, &["--hard", "--merge", "--keep"]).then_some(THROWS),
+        "clean" => (has_short(rest, &['f']) || has(rest, &["--force"])).then_some(THROWS),
+        "branch" => (has(rest, &["-D", "-M", "-C", "--force"]) || has_short(rest, &['f']))
+            .then_some(THROWS),
+        "filter-branch" | "filter-repo" | "replace" => Some(THROWS),
+        "checkout" | "switch" => (has(rest, &[".", "--", "-f", "--force", "--discard-changes", "--ours", "--theirs"])
+            || has_prefix(rest, &[":/"]))
+        .then_some(THROWS),
+        "restore" => {
+            let staged_only = has(rest, &["--staged", "-S"]) && !has(rest, &["--worktree", "-W"]);
+            (!staged_only).then_some(THROWS)
+        }
+        "stash" => has(rest, &["drop", "clear"]).then_some(THROWS),
+        "reflog" => has(rest, &["expire", "delete"]).then_some(THROWS),
+        "update-ref" => has(rest, &["-d", "--stdin"]).then_some(THROWS),
+        "prune" => Some(THROWS),
+        "gc" => has_prefix(rest, &["--prune"]).then_some(THROWS),
+        "config" => config_writes(rest).then_some(GIT_SETTINGS),
+        "remote" => has(rest, &["add", "set-url", "rename", "remove", "rm"]).then_some(GIT_SETTINGS),
+        "worktree" => (has(rest, &["remove"]) && (has(rest, &["--force"]) || has_short(rest, &['f'])))
+            .then_some(THROWS),
+        _ => None,
+    }
+}
+
+fn config_writes(rest: &[String]) -> bool {
+    let reads = ["--get", "--get-all", "--get-regexp", "--list", "-l", "get", "list"];
+    if has(rest, &reads) {
+        return false;
+    }
+    has_prefix(rest, &["--unset", "--add", "--replace-all", "--rename-section", "--remove-section", "--edit", "-e", "set", "unset"])
+        || rest.iter().filter(|arg| !arg.starts_with('-')).count() >= 2
+}
+
+pub(crate) fn runs_files(command: &str, folder: Option<&Path>) -> Vec<String> {
+    let parsed = split(command);
+    let mut out = Vec::new();
+    for cmd in &parsed.commands {
+        let Some((head, args)) = cmd.words.split_first() else {
+            continue;
+        };
+        let name = name_of(head);
+        if head.contains('/') {
+            out.extend(forms(folder, head));
+        }
+        let interpreter = SHELLS.contains(&name.as_str())
+            || SCRIPTS.contains(&name.as_str())
+            || matches!(name.as_str(), "source" | "." | "exec" | "command" | "env" | "nohup");
+        if !interpreter {
+            continue;
+        }
+        let file = args
+            .iter()
+            .filter(|arg| !arg.starts_with('-') && !matches!(arg.as_str(), "run" | "exec"))
+            .find(|arg| !arg.contains('='));
+        if let Some(file) = file {
+            out.extend(forms(folder, file));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "auto_shell_tests.rs"]
+mod tests;

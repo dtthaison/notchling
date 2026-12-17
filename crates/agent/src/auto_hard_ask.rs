@@ -1,11 +1,13 @@
 use crate::sandbox_paths::sensitive;
-use crate::tools::{text_of, Class};
+use crate::tools::{paths, text_of, Class};
 use regex::Regex;
 use serde_json::Value;
 use std::path::Path;
 use std::sync::OnceLock;
 
 pub(crate) const RULE_ASKS: &str = "A rule asks for this call, so the user decides.";
+pub(crate) const SECRET_FILE: &str = "changes a file that may hold secrets";
+pub(crate) const SECRET_READ: &str = "reads a file that may hold secrets";
 
 const COMMANDS: &[(&str, &str)] = &[
     (r"\bsudo\b|\bdoas\b", "runs as another user"),
@@ -55,28 +57,34 @@ const COMMANDS: &[(&str, &str)] = &[
     (r"\b(shutdown|reboot|halt)\b", "stops the machine"),
 ];
 
+pub(crate) const GIT_SETTINGS: &str = "changes Git's config or hooks";
+
 const PATHS: &[(&str, &str)] = &[
     (
-        r"(^|/)\.git/(config|hooks/)",
-        "changes Git's config or hooks",
+        r"(^|/)\.git/(config|hooks(/|$))|(^|/)\.gitconfig$",
+        GIT_SETTINGS,
     ),
     (
-        r"(^|/)\.(profile|bash_profile|bash_login|bashrc|zshenv|zprofile|zshrc|zlogin|zlogout)$|(^|/)\.config/fish/",
+        r"(^|/)\.(profile|bash_profile|bash_login|bash_logout|bashrc|zshenv|zprofile|zshrc|zlogin|zlogout)$|(^|/)\.config/fish/",
         "changes a shell startup file",
     ),
     (
-        r"(^|/)\.(claude|codex|gemini|notchling)(/|\.json$)|(^|/)Library/(LaunchAgents|LaunchDaemons|Keychains)(/|$)",
+        r"(^|/)\.(claude|codex|gemini|notchling)(/|\.json$)|(^|/)library/(launchagents|launchdaemons|keychains)(/|$)",
         "changes an agent's or the system's own settings",
     ),
     (
-        r"^/(private/)?(etc|usr|bin|sbin|System|Library)/",
+        r"^/(private/)?(etc|usr|bin|sbin|system|library)/",
         "changes system files",
     ),
 ];
 
 fn compiled(list: &'static [(&'static str, &'static str)]) -> Vec<(Regex, &'static str)> {
     list.iter()
-        .filter_map(|(pattern, why)| Regex::new(pattern).ok().map(|re| (re, *why)))
+        .filter_map(|(pattern, why)| {
+            Regex::new(&format!("(?i){pattern}"))
+                .ok()
+                .map(|re| (re, *why))
+        })
         .collect()
 }
 
@@ -85,7 +93,7 @@ fn commands() -> &'static [(Regex, &'static str)] {
     LIST.get_or_init(|| compiled(COMMANDS))
 }
 
-fn paths() -> &'static [(Regex, &'static str)] {
+fn paths_list() -> &'static [(Regex, &'static str)] {
     static LIST: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
     LIST.get_or_init(|| compiled(PATHS))
 }
@@ -96,19 +104,69 @@ fn first_match(list: &[(Regex, &'static str)], text: &str) -> Option<&'static st
         .map(|(_, why)| *why)
 }
 
-pub(crate) fn hard_ask(class: Class, tool: &str, input: &Value) -> Option<String> {
+pub(crate) fn forms(folder: Option<&Path>, given: &str) -> Vec<String> {
+    let given = given.replace('\\', "/");
+    let path = Path::new(&given);
+    let joined = match folder {
+        Some(folder) if !path.is_absolute() => folder.join(path),
+        _ => path.to_path_buf(),
+    };
+    let lexical = paths::lexical(&joined);
+    let mut out = vec![
+        given.to_lowercase(),
+        lexical.to_string_lossy().to_lowercase(),
+    ];
+    if let Some(real) = Some(&lexical)
+        .filter(|path| path.is_absolute())
+        .and_then(|path| paths::real(path).ok())
+    {
+        out.push(real.to_string_lossy().to_lowercase());
+    }
+    out
+}
+
+pub(crate) fn path_ask(folder: Option<&Path>, given: &str) -> Option<&'static str> {
+    forms(folder, given).iter().find_map(|form| {
+        if sensitive(Path::new(form)) {
+            Some(SECRET_FILE)
+        } else {
+            first_match(paths_list(), form)
+        }
+    })
+}
+
+pub(crate) fn raw_command_ask(command: &str) -> Option<&'static str> {
+    first_match(commands(), command)
+}
+
+pub(crate) fn hard_ask(
+    class: Class,
+    tool: &str,
+    input: &Value,
+    secret_read: bool,
+    folder: Option<&Path>,
+) -> Option<String> {
     let why = match class {
         Class::Question => Some("is a question for the user"),
-        Class::Shell => text_of(input, "command").and_then(|c| first_match(commands(), c)),
+        Class::Shell => text_of(input, "command")
+            .map(|command| crate::auto_shell::ask(command, folder))
+            .unwrap_or(Some(crate::auto_shell::NOT_PLAIN)),
         Class::Edit => ["file_path", "path", "notebook_path"]
             .iter()
             .filter_map(|key| text_of(input, key))
-            .find_map(|path| {
-                if sensitive(Path::new(path)) {
-                    Some("changes a file that may hold secrets")
-                } else {
-                    first_match(paths(), path)
-                }
+            .find_map(|path| path_ask(folder, path)),
+        Class::Read => secret_read
+            .then_some(SECRET_READ)
+            .or_else(|| {
+                ["file_path", "path"]
+                    .iter()
+                    .filter_map(|key| text_of(input, key))
+                    .any(|path| {
+                        forms(folder, path)
+                            .iter()
+                            .any(|form| sensitive(Path::new(form)))
+                    })
+                    .then_some(SECRET_READ)
             }),
         _ => None,
     }?;

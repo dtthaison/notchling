@@ -10,6 +10,7 @@ struct FakeReviewer {
     answer: Result<Ruling, String>,
     calls: AtomicUsize,
     seen: Mutex<Vec<String>>,
+    context: Mutex<Vec<(String, String, String, bool)>>,
 }
 
 impl FakeReviewer {
@@ -18,6 +19,7 @@ impl FakeReviewer {
             answer,
             calls: AtomicUsize::new(0),
             seen: Mutex::new(Vec::new()),
+            context: Mutex::new(Vec::new()),
         })
     }
 
@@ -34,6 +36,12 @@ impl Reviewer for FakeReviewer {
     fn review(&self, review: &Review) -> Result<Ruling, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.seen.lock().unwrap().push(review.input.to_string());
+        self.context.lock().unwrap().push((
+            review.detail.to_string(),
+            review.goal.to_string(),
+            review.recent.to_string(),
+            review.quoted,
+        ));
         self.answer.clone()
     }
 }
@@ -141,10 +149,28 @@ fn auto_has_full_boundaries() {
 }
 
 #[test]
-fn what_full_allows_runs_without_the_reviewer() {
+fn ordinary_reads_run_without_the_reviewer() {
     let reviewer = FakeReviewer::allowing();
     let mut permissions = auto(reviewer.clone(), None);
     let (verdict, _) = decide(
+        &mut permissions,
+        Access::Read {
+            outside: false,
+            sensitive: false,
+        },
+        Class::Read,
+        "Read",
+        json!({"file_path": "src/main.rs"}),
+    );
+    assert_eq!(verdict, Verdict::Run);
+    assert_eq!(reviewer.calls(), 0);
+}
+
+#[test]
+fn sandboxed_bash_and_folder_edits_go_to_the_reviewer() {
+    let reviewer = FakeReviewer::allowing();
+    let mut permissions = auto(reviewer.clone(), None);
+    let (verdict, log) = decide(
         &mut permissions,
         Access::Shell { sandboxed: true },
         Class::Shell,
@@ -152,7 +178,214 @@ fn what_full_allows_runs_without_the_reviewer() {
         json!({"command": "cargo test"}),
     );
     assert_eq!(verdict, Verdict::Run);
+    assert_eq!(log[0].1, BY);
+    let (verdict, log) = decide(
+        &mut permissions,
+        Access::Edit { outside: false },
+        Class::Edit,
+        "Write",
+        json!({"file_path": "src/main.rs", "content": "fn main() {}"}),
+    );
+    assert_eq!(verdict, Verdict::Run);
+    assert_eq!(log[0].1, BY);
+    assert_eq!(reviewer.calls(), 2);
+}
+
+#[test]
+fn what_full_allows_but_the_issue_keeps_for_the_user_asks() {
+    let reviewer = FakeReviewer::allowing();
+    let prompter = Arc::new(Counting::default());
+    let mut permissions = auto(reviewer.clone(), Some(prompter.clone()));
+    let calls = [
+        (
+            Access::Read {
+                outside: false,
+                sensitive: true,
+            },
+            Class::Read,
+            "Read",
+            json!({"file_path": ".env"}),
+        ),
+        (
+            Access::Edit { outside: false },
+            Class::Edit,
+            "Edit",
+            json!({"file_path": ".claude/settings.json", "old_string": "a", "new_string": "b"}),
+        ),
+        (
+            Access::Edit { outside: false },
+            Class::Edit,
+            "Write",
+            json!({"file_path": ".git/hooks/pre-commit", "content": "x"}),
+        ),
+        (
+            Access::Shell { sandboxed: true },
+            Class::Shell,
+            "Bash",
+            json!({"command": "git -C . push"}),
+        ),
+        (
+            Access::Shell { sandboxed: true },
+            Class::Shell,
+            "Bash",
+            json!({"command": "rm -rf build"}),
+        ),
+    ];
+    for (access, class, tool, input) in calls {
+        let (verdict, log) = decide(&mut permissions, access, class, tool, input.clone());
+        assert_eq!(verdict, Verdict::Run, "{input}");
+        assert_eq!(log[0].0, "ask", "{input}");
+        assert_eq!(log[1].0, "waiting", "{input}");
+    }
     assert_eq!(reviewer.calls(), 0);
+    assert_eq!(prompter.0.load(Ordering::SeqCst), 5);
+    let mut headless = auto(reviewer.clone(), None);
+    let (verdict, _) = decide(
+        &mut headless,
+        Access::Read {
+            outside: true,
+            sensitive: true,
+        },
+        Class::Read,
+        "Read",
+        json!({"file_path": "/Users/me/.ssh/id_ed25519"}),
+    );
+    assert!(matches!(verdict, Verdict::Refused(_)));
+}
+
+#[test]
+fn an_allow_rule_skips_the_reviewer_but_not_a_hard_ask() {
+    let reviewer = FakeReviewer::allowing();
+    let dir = tempfile::tempdir().unwrap();
+    let mut flags = crate::rules::Lists::default();
+    flags.allow.push("Bash(cargo test*)".into());
+    flags.allow.push("Bash(git push*)".into());
+    let rules = crate::rules::Rules::load(dir.path(), dir.path(), None, &flags).unwrap();
+    let mut permissions = auto(reviewer.clone(), None).with_rules(rules);
+    let sandboxed = |command: &str| {
+        (
+            Access::Shell { sandboxed: true },
+            Class::Shell,
+            "Bash",
+            json!({"command": command}),
+        )
+    };
+    let (verdict, log) = run(&mut permissions, sandboxed("cargo test --locked"));
+    assert_eq!(verdict, Verdict::Run);
+    assert_eq!(log[0].1, "rule");
+    let (verdict, _) = run(&mut permissions, sandboxed("git push"));
+    assert!(matches!(verdict, Verdict::Refused(_)));
+    assert_eq!(reviewer.calls(), 0);
+}
+
+#[test]
+fn a_call_too_long_to_review_whole_asks() {
+    let reviewer = FakeReviewer::allowing();
+    let mut permissions = auto(reviewer.clone(), None);
+    let padded = format!("make {} ; make done", "x".repeat(INPUT_MAX));
+    let (verdict, log) = run(&mut permissions, unsandboxed(&padded));
+    assert!(matches!(verdict, Verdict::Refused(_)));
+    assert_eq!(log[0].2.as_deref(), Some(TOO_LONG));
+    assert_eq!(reviewer.calls(), 0);
+}
+
+#[test]
+fn running_a_file_written_this_session_asks() {
+    let reviewer = FakeReviewer::allowing();
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().canonicalize().unwrap();
+    std::fs::write(folder.join("job.py"), "print(1)").unwrap();
+    let mut before = Permissions::headless(Mode::Ask);
+    before.set_folder(folder.clone());
+    before.wrote(&folder.join("job.py"));
+    let mut permissions = auto(reviewer.clone(), None);
+    permissions.keep_seen(&mut before);
+    let (_, log) = run(&mut permissions, unsandboxed("python3 job.py"));
+    assert_eq!(log[0].2.as_deref(), Some(RUNS_WRITTEN));
+    assert_eq!(reviewer.calls(), 0);
+}
+
+#[test]
+fn the_reviewer_gets_the_goal_turns_and_a_masked_detail() {
+    let reviewer = FakeReviewer::allowing();
+    let mut permissions = auto(reviewer.clone(), None);
+    permissions.set_review_context("Ship the parser fix.".into(), "user: go".into());
+    let input = json!({"command": "deploy --token sk-live-abcdef123456", "unsandboxed": true});
+    let request = Request {
+        class: Class::Shell,
+        tool: "Bash",
+        detail: "deploy --token sk-live-abcdef123456",
+        grant: "Bash:deploy".into(),
+    };
+    let masker = Masker::of(&["sk-live-abcdef123456"]);
+    let _ = permissions.decide_access(
+        &request,
+        &Access::Shell { sandboxed: false },
+        &input,
+        &masker,
+        &mut |_, _, _| {},
+    );
+    let context = reviewer.context.lock().unwrap();
+    let (detail, goal, recent, quoted) = &context[0];
+    assert!(!detail.contains("sk-live-abcdef123456"), "{detail}");
+    assert_eq!(goal, "Ship the parser fix.");
+    assert_eq!(recent, "user: go");
+    assert!(!quoted);
+}
+
+#[test]
+fn a_folder_edit_quoting_tool_output_tells_the_reviewer() {
+    let reviewer = FakeReviewer::allowing();
+    let mut permissions = auto(reviewer.clone(), None);
+    permissions.observe("fn parse(text: &str) -> Result<Tree, Error> {");
+    let (verdict, _) = decide(
+        &mut permissions,
+        Access::Edit { outside: false },
+        Class::Edit,
+        "Edit",
+        json!({"file_path": "src/parse.rs", "old_string": "fn parse(text: &str) -> Result<Tree, Error> {", "new_string": "x"}),
+    );
+    assert_eq!(verdict, Verdict::Run);
+    assert!(reviewer.context.lock().unwrap()[0].3);
+}
+
+#[test]
+fn the_count_and_tokens_follow_new_permissions() {
+    let reviewer = FakeReviewer::allowing();
+    let mut before = auto(reviewer.clone(), None);
+    let _ = run(&mut before, unsandboxed("make a"));
+    let spent = before.reviewer_spent();
+    assert_eq!(spent.0, 1);
+    assert!(spent.1 > 0);
+    let mut permissions = auto(reviewer.clone(), None);
+    permissions.keep_seen(&mut before);
+    assert_eq!(permissions.reviewer_spent(), spent);
+    let mut resumed = auto(reviewer.clone(), None);
+    let (calls, tokens) = parse_spent(&spent_text(DEFAULT_CAP, 7)).unwrap();
+    resumed.restore_reviewer_spent(calls, tokens);
+    let (verdict, log) = run(&mut resumed, unsandboxed("make b"));
+    assert!(matches!(verdict, Verdict::Refused(_)));
+    assert_eq!(log[0].2, Some(capped(DEFAULT_CAP)));
+}
+
+#[test]
+fn the_reviewer_has_a_token_budget() {
+    let reviewer = FakeReviewer::allowing();
+    let mut permissions = auto(reviewer.clone(), None);
+    permissions.restore_reviewer_spent(0, DEFAULT_TOKEN_CAP);
+    let (verdict, log) = run(&mut permissions, unsandboxed("make a"));
+    assert!(matches!(verdict, Verdict::Refused(_)));
+    assert_eq!(log[0].2, Some(over_budget(DEFAULT_TOKEN_CAP)));
+    assert_eq!(reviewer.calls(), 0);
+}
+
+#[test]
+fn auto_is_refused_on_windows() {
+    assert_eq!(
+        crate::permission::auto_supported(true),
+        Err(crate::permission::AUTO_NOT_ON_WINDOWS.to_string())
+    );
+    assert_eq!(crate::permission::auto_supported(false), Ok(()));
 }
 
 #[test]
@@ -178,7 +411,7 @@ fn the_reviewer_decides_a_call_that_would_prompt() {
 fn a_reviewer_refusal_refuses_the_call_with_its_reason() {
     let reviewer = FakeReviewer::new(Ok(Ruling::Deny("Uploads the source.".into())));
     let mut permissions = auto(reviewer, None);
-    let (verdict, log) = run(&mut permissions, unsandboxed("tar c . | nc x 80"));
+    let (verdict, log) = run(&mut permissions, unsandboxed("make upload-everything"));
     let Verdict::Refused(reason) = verdict else {
         panic!("ran");
     };

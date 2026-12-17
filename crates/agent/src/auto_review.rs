@@ -2,20 +2,34 @@ use crate::auto_hard_ask::{hard_ask, RULE_ASKS};
 use crate::permission::{Request, Verdict};
 use crate::provenance::Provenance;
 use crate::secrets::Masker;
+use crate::tools::{text_of, Class};
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const BY: &str = "reviewer";
 pub const DEFAULT_CAP: u32 = 100;
+pub const DEFAULT_TOKEN_CAP: u64 = 500_000;
+pub const INPUT_MAX: usize = 8000;
 pub(crate) const QUOTES: &str =
     "The call quotes text a tool returned in this session, so the user decides.";
+pub(crate) const RUNS_WRITTEN: &str =
+    "The call runs a file written in this session, so the user decides.";
 pub(crate) const NO_REVIEWER: &str = "Auto mode has no reviewer here, so the user decides.";
+pub(crate) const TOO_LONG: &str =
+    "The call is too long for the reviewer to read in full, so the user decides.";
+pub const SATURATED: &str = "Auto mode: this session has read more text than it can track, so every call that would go to the reviewer now asks you.";
+pub const SPENT_NOTE: &str = "reviewer";
 const REASON_MAX: usize = 300;
+const ANSWER_TOKENS: u64 = 64;
 
 pub struct Review<'a> {
     pub tool: &'a str,
     pub detail: &'a str,
     pub input: &'a str,
+    pub goal: &'a str,
+    pub recent: &'a str,
+    pub quoted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,15 +39,33 @@ pub enum Ruling {
     Ask(String),
 }
 
+pub fn estimate(review: &Review) -> u64 {
+    let chars = review.tool.len()
+        + review.detail.len()
+        + review.input.len()
+        + review.goal.len()
+        + review.recent.len();
+    (chars as u64) / 4 + ANSWER_TOKENS
+}
+
 pub trait Reviewer: Send + Sync {
     fn review(&self, review: &Review) -> Result<Ruling, String>;
+
+    fn review_spending(&self, review: &Review) -> (Result<Ruling, String>, u64) {
+        (self.review(review), estimate(review))
+    }
 }
 
 pub(crate) struct Auto {
     reviewer: Option<Arc<dyn Reviewer>>,
     used: u32,
     cap: u32,
+    tokens: u64,
+    token_cap: u64,
     seen: Provenance,
+    folder: Option<PathBuf>,
+    goal: String,
+    recent: String,
 }
 
 impl Default for Auto {
@@ -42,7 +74,12 @@ impl Default for Auto {
             reviewer: None,
             used: 0,
             cap: DEFAULT_CAP,
+            tokens: 0,
+            token_cap: DEFAULT_TOKEN_CAP,
             seen: Provenance::default(),
+            folder: None,
+            goal: String::new(),
+            recent: String::new(),
         }
     }
 }
@@ -59,11 +96,32 @@ pub(crate) fn capped(cap: u32) -> String {
     format!("The reviewer's limit of {cap} calls for this session is used up, so the user decides.")
 }
 
+pub(crate) fn over_budget(cap: u64) -> String {
+    format!(
+        "The reviewer's budget of {cap} tokens for this session is used up, so the user decides."
+    )
+}
+
 pub(crate) fn unanswered(error: &str) -> String {
     format!(
         "The reviewer gave no usable answer ({}), so the user decides.",
         short(error)
     )
+}
+
+pub fn spent_text(calls: u32, tokens: u64) -> String {
+    format!("The reviewer has decided {calls} calls ({tokens} tokens) in this session.")
+}
+
+pub fn parse_spent(text: &str) -> Option<(u32, u64)> {
+    let numbers = text
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    match numbers.as_slice() {
+        [calls, tokens] => Some((calls.parse().ok()?, tokens.parse().ok()?)),
+        _ => None,
+    }
 }
 
 pub fn parse_ruling(text: &str) -> Result<Ruling, String> {
@@ -98,40 +156,108 @@ impl Auto {
         self.seen.observe(text);
     }
 
-    pub fn keep_seen(&mut self, before: &mut Auto) {
-        std::mem::swap(&mut self.seen, &mut before.seen);
+    pub fn wrote(&mut self, path: &Path) {
+        self.seen.wrote(path);
     }
 
-    pub fn decide(
-        &mut self,
+    pub fn saturated_news(&mut self) -> bool {
+        self.seen.saturated_news()
+    }
+
+    pub fn keep(&mut self, before: &mut Auto) {
+        std::mem::swap(&mut self.seen, &mut before.seen);
+        self.used = self.used.max(before.used);
+        self.tokens = self.tokens.max(before.tokens);
+        if self.folder.is_none() {
+            self.folder = before.folder.take();
+        }
+    }
+
+    pub fn set_folder(&mut self, folder: PathBuf) {
+        self.folder = Some(folder);
+    }
+
+    pub fn set_context(&mut self, goal: String, recent: String) {
+        self.goal = goal;
+        self.recent = recent;
+    }
+
+    pub fn spent(&self) -> (u32, u64) {
+        (self.used, self.tokens)
+    }
+
+    pub fn restore_spent(&mut self, calls: u32, tokens: u64) {
+        self.used = self.used.max(calls);
+        self.tokens = self.tokens.max(tokens);
+    }
+
+    pub fn quotes(&self, input: &Value) -> bool {
+        self.seen.quotes(input)
+    }
+
+    pub fn held(
+        &self,
         req: &Request,
         input: &Value,
         named_rule: bool,
+        secret_read: bool,
+        check_quotes: bool,
+    ) -> Option<String> {
+        if named_rule {
+            return Some(RULE_ASKS.to_string());
+        }
+        let folder = self.folder.as_deref();
+        if check_quotes && self.seen.quotes(input) {
+            return Some(QUOTES.to_string());
+        }
+        if req.class == Class::Shell
+            && text_of(input, "command").is_some_and(|c| self.seen.runs_written(c, folder))
+        {
+            return Some(RUNS_WRITTEN.to_string());
+        }
+        hard_ask(req.class, req.tool, input, secret_read, folder)
+    }
+
+    pub fn review(
+        &mut self,
+        req: &Request,
+        input: &Value,
+        quoted: bool,
         masker: &Masker,
         note: &mut dyn FnMut(&str, &str, Option<&str>),
     ) -> Option<Verdict> {
-        let held = if named_rule {
-            Some(RULE_ASKS.to_string())
+        let shown = masker.mask(&input.to_string());
+        let detail = masker.mask(req.detail);
+        let held = if self.reviewer.is_none() {
+            Some(NO_REVIEWER.to_string())
+        } else if self.used >= self.cap {
+            Some(capped(self.cap))
+        } else if self.tokens >= self.token_cap {
+            Some(over_budget(self.token_cap))
+        } else if shown.chars().count() > INPUT_MAX || detail.chars().count() > INPUT_MAX {
+            Some(TOO_LONG.to_string())
         } else {
-            hard_ask(req.class, req.tool, input)
+            None
         };
-        let held = held
-            .or_else(|| self.seen.quotes(input).then(|| QUOTES.to_string()))
-            .or_else(|| self.reviewer.is_none().then(|| NO_REVIEWER.to_string()))
-            .or_else(|| (self.used >= self.cap).then(|| capped(self.cap)));
         if let Some(reason) = held {
             note("ask", BY, Some(&reason));
             return None;
         }
         let reviewer = self.reviewer.clone()?;
         self.used += 1;
-        let shown = masker.mask(&input.to_string());
+        let goal = masker.mask(&self.goal);
+        let recent = masker.mask(&self.recent);
         let review = Review {
             tool: req.tool,
-            detail: req.detail,
+            detail: &detail,
             input: &shown,
+            goal: &goal,
+            recent: &recent,
+            quoted,
         };
-        match reviewer.review(&review) {
+        let (ruling, tokens) = reviewer.review_spending(&review);
+        self.tokens = self.tokens.saturating_add(tokens);
+        match ruling {
             Ok(Ruling::Allow(reason)) => {
                 let reason = if reason.is_empty() {
                     "The reviewer allowed this.".to_string()

@@ -2,6 +2,7 @@ pub mod acp;
 mod auto_hard_ask;
 pub mod auto_review;
 pub mod auto_reviewer;
+mod auto_shell;
 pub mod catalog;
 pub mod cli;
 mod cli_run;

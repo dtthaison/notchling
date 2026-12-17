@@ -4,6 +4,14 @@ pub(crate) struct Split<'a> {
     pub parts: Vec<&'a str>,
     pub veto: Vec<String>,
     pub analysable: bool,
+    pub plain: bool,
+    pub commands: Vec<Command>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Command {
+    pub env: Vec<String>,
+    pub words: Vec<String>,
 }
 
 #[derive(Default)]
@@ -11,7 +19,10 @@ struct Word {
     text: String,
     dynamic: bool,
     started: bool,
+    closed: bool,
 }
+
+const RUNS_CODE: &[&str] = &["-exec", "-execdir", "-ok", "-okdir", "-delete"];
 
 fn finish_word(words: &mut Vec<Word>, word: &mut Word) {
     if word.started {
@@ -28,6 +39,8 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
         parts: Vec::new(),
         veto: Vec::new(),
         analysable: true,
+        plain: true,
+        commands: Vec::new(),
     };
     let mut chars = command.char_indices().peekable();
     let (mut start, mut quote, mut pending) = (0, None, false);
@@ -37,9 +50,11 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
         let next = chars.peek().map(|&(_, c)| c);
         if Some(c) == quote {
             quote = None;
+            word.closed = true;
         } else if quote == Some('\'') {
             word.text.push(c);
         } else if c == '\\' {
+            result.plain &= next == Some('\n');
             match next {
                 Some('\n') => {
                     chars.next();
@@ -53,6 +68,9 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
                 None => result.analysable = false,
             }
         } else if quote.is_none() && matches!(c, '\'' | '"') {
+            if word.started {
+                result.plain = false;
+            }
             quote = Some(c);
             word.started = true;
         } else if quote.is_none()
@@ -85,6 +103,9 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
             {
                 result.analysable = false;
             }
+            if word.closed && quote.is_none() {
+                result.plain = false;
+            }
             word.dynamic |= c == '$' || quote.is_none() && matches!(c, '*' | '?' | '[' | '{' | '~');
             word.started = true;
             word.text.push(c);
@@ -94,7 +115,18 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
     result.part(&command[start..], &words, depth);
     result.analysable &=
         quote.is_none() && !result.parts.is_empty() && (!pending || !words.is_empty());
+    result.plain &= result.analysable;
     result
+}
+
+fn assignment(text: &str) -> bool {
+    text.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .enumerate()
+                .all(|(i, c)| c.is_ascii_alphabetic() || c == b'_' || i > 0 && c.is_ascii_digit())
+    })
 }
 
 impl<'a> Split<'a> {
@@ -104,21 +136,23 @@ impl<'a> Split<'a> {
             return;
         }
         self.parts.push(source);
+        let env = words
+            .iter()
+            .take_while(|word| assignment(&word.text))
+            .map(|word| word.text.clone())
+            .collect::<Vec<_>>();
         let words = words
             .iter()
-            .skip_while(|word| {
-                word.text.split_once('=').is_some_and(|(name, _)| {
-                    !name.is_empty()
-                        && name.bytes().enumerate().all(|(i, c)| {
-                            c.is_ascii_alphabetic() || c == b'_' || i > 0 && c.is_ascii_digit()
-                        })
-                })
-            })
+            .skip_while(|word| assignment(&word.text))
             .collect::<Vec<_>>();
         let Some((head, args)) = words.split_first() else {
             self.analysable = false;
             return;
         };
+        self.commands.push(Command {
+            env,
+            words: words.iter().map(|word| word.text.clone()).collect(),
+        });
         let name = Path::new(&head.text)
             .file_name()
             .and_then(|name| name.to_str())
@@ -170,7 +204,11 @@ impl<'a> Split<'a> {
         {
             self.analysable = false;
         }
+        if name == "find" && args.iter().any(|arg| RUNS_CODE.contains(&arg.text.as_str())) {
+            self.plain = false;
+        }
         if matches!(name, "sh" | "bash" | "dash" | "zsh" | "ksh") {
+            self.plain = false;
             self.shell_script(args, depth);
         }
     }
