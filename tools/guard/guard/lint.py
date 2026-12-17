@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from guard import locale_lint, protocol_additive, quarantine
+from guard import apponly, locale_lint, protocol_additive, quarantine
 from guard.source import strip_code, strip_comments
 from guard.tomldeps import lines_naming_outside_macos
 from guard.zones import glob_regex
@@ -599,7 +599,7 @@ def main(repo: Path, write_new: bool = False, update: bool = False, show_warning
         for v in warnings:
             print(f"{v.path}: warning {v.rule} {rule(v.rule).why}")
     print(f"lint: {len(new)} new, {len(errors) - len(new)} in the baseline, {len(warnings)} warnings")
-    extra = protocol_additive.check(Path(repo))
+    extra = protocol_additive.check(Path(repo)) + apponly.check(Path(repo))
     for problem in extra:
         print(problem)
     return 1 if new or extra or stale else 0
