@@ -210,11 +210,7 @@ fn an_app_op_with_an_agent_path_names_it_and_one_without_stays_app_only() {
     for op in ["checks.gate.request_set", "checks.gate.request_pause"] {
         assert_eq!(now_of(&a, op)["now"], "needs_consent", "{op}");
     }
-    for op in [
-        "bots.media.put",
-        "bridge.status",
-        "git.status",
-    ] {
+    for op in ["bots.media.put", "bridge.status", "git.status"] {
         let now = now_of(&a, op);
         assert_eq!(now["now"], "app_only", "{op}");
         assert!(now.get("via").is_none(), "{op}");
