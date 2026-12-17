@@ -755,6 +755,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_inbox::ROWS.iter())
         .chain(crate::commands_sessions::ROWS.iter())
         .chain(BASE_REST.iter())
+        .chain(crate::commands_bridge::ROWS.iter())
         .chain(crate::commands_jobs::ROWS.iter())
         .chain(crate::commands_cluster::ROWS.iter())
         .chain(crate::commands_accounts::ROWS.iter())

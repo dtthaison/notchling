@@ -61,6 +61,7 @@ Checked against the tree on 2026-11-25. When you add, move or delete a file, upd
 
 | Area | Folders and files | Tests | Zone | Parts |
 | --- | --- | --- | --- | --- |
+| Phone bridge reads for agents | Rust: `crates/notchlingd/src/bridge_reads.rs` (the masked copy an agent gets of `bridge.status`, `bridge.devices` and `bridge.tunnel.status`), `commands_bridge.rs` (the `notchling bridge status`, `devices` and `tunnel` rows), `reads_cli.rs` (the command) | Rust: `bridge_reads_tests.rs`, `bridge_reads_ops_tests.rs`, `capabilities_ops_tests.rs`, `notchlingd/tests/bridge_reads_e2e.rs` | protected | E5 |
 | Phone bridge and pairing | Rust (E5a): `crates/engine/src/bridge/` (router, hub, wire, `live.rs` backend, `foreign.rs`) | Rust: `bridge/fixtures_tests.rs` (every fixture through the router and hub), `router_tests.rs`, `wire_tests.rs`, `hub_tests.rs`, `foreign_tests.rs`, `live_tests.rs` | protected | E5, U6 |
 
 ## Phone app (`apps/flutter/`)

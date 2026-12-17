@@ -1,6 +1,7 @@
 use super::{OTHER, PAGE, WORDS};
 
 mod bots;
+mod bridge;
 mod checks;
 mod delivery;
 mod github;
@@ -666,6 +667,7 @@ pub(crate) fn table() -> Vec<Example> {
     rows.extend(delivery::delivery_rows());
     rows.extend(checks::checks_rows());
     rows.extend(github::github_rows());
+    rows.extend(bridge::bridge_rows());
     rows
 }
 

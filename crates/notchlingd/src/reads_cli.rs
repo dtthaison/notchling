@@ -7,10 +7,18 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::PathBuf;
 
-pub const NAMES: [&str; 11] = [
+pub const NAMES: [&str; 12] = [
     "inbox", "accounts", "limits", "orgs", "search", "facets", "switches", "awake", "versions",
-    "roles", "semantic",
+    "roles", "semantic", "bridge",
 ];
+
+const BRIDGE_READS: [(&str, &str); 3] = [
+    ("status", ops::BRIDGE_STATUS),
+    ("devices", ops::BRIDGE_DEVICES),
+    ("tunnel", ops::BRIDGE_TUNNEL_STATUS),
+];
+
+const BRIDGE_USAGE: &str = "bridge takes status, devices or tunnel";
 
 struct Parsed {
     socket: Option<PathBuf>,
@@ -74,7 +82,10 @@ fn parse(name: &str, args: &[String]) -> Result<Parsed, String> {
             _ => out.words.push(arg.clone()),
         }
     }
-    if !matches!(name, "search" | "facets" | "awake" | "sessions message") && !out.words.is_empty()
+    if !matches!(
+        name,
+        "search" | "facets" | "awake" | "bridge" | "sessions message"
+    ) && !out.words.is_empty()
     {
         return Err(format!("{name} takes no words"));
     }
@@ -271,12 +282,25 @@ fn check(name: &str, p: &Parsed) -> Result<Value, Failure> {
             }
             Ok(query)
         }
+        "bridge" => bridge_op(p)
+            .map(|_| json!({}))
+            .ok_or_else(|| Failure::usage(BRIDGE_USAGE)),
         "awake" => match p.words.as_slice() {
             [] => Ok(json!({})),
             [word] if word == "on" || word == "off" => Ok(json!({"mode": word})),
             _ => Err(Failure::usage("awake takes on or off")),
         },
         _ => Ok(json!({})),
+    }
+}
+
+fn bridge_op(p: &Parsed) -> Option<&'static str> {
+    match p.words.as_slice() {
+        [word] => BRIDGE_READS
+            .iter()
+            .find(|(name, _)| name == word)
+            .map(|(_, op)| *op),
+        _ => None,
     }
 }
 
@@ -333,6 +357,10 @@ pub fn run(name: &str, args: &[String]) -> i32 {
         "semantic" => ask(ops::EMBED_STATUS, json!({})),
         "switches" => switches(&mut ask),
         "awake" => ask(ops::AWAKE_STATE, json!({})),
+        "bridge" => match bridge_op(&p) {
+            Some(op) => ask(op, json!({})),
+            None => Err(Failure::usage(BRIDGE_USAGE)),
+        },
         "versions" => versions(&p, &mut ask),
         _ => return Failure::usage(format!("unknown command: {name}")).report(json),
     };
