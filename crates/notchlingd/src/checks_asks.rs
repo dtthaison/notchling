@@ -36,12 +36,16 @@ pub(crate) mod offers;
 #[path = "checks_gate_asks.rs"]
 pub(crate) mod gate_asks;
 
+#[path = "projects_rules.rs"]
+pub(crate) mod rules;
+
 pub fn cites(op: &str, args: &Value) -> bool {
     match op {
         ops::CHECKS_SETUP_APPLY => true,
-        ops::CHECKS_CONFIG_APPROVE | ops::CHECKS_GATE_SET | ops::CHECKS_GATE_PAUSE => {
-            args.get("consentId").is_some_and(|id| !id.is_null())
-        }
+        ops::CHECKS_CONFIG_APPROVE
+        | ops::CHECKS_GATE_SET
+        | ops::CHECKS_GATE_PAUSE
+        | ops::PROJECTS_RULES_SET => args.get("consentId").is_some_and(|id| !id.is_null()),
         _ => false,
     }
 }
@@ -295,6 +299,7 @@ impl ChecksAsks {
             Some("setup") => return self.setup_fits(row),
             Some("gate_off") | Some("gate_pause") => return Ok(()),
             Some("gate_set") => return self.gate_set_fits(row),
+            Some("rule_set") => return self.rule_set_fits(row),
             _ => {}
         }
         if row.change["action"].as_str() != Some("approve") {
@@ -385,6 +390,13 @@ impl ChecksAsks {
                         "session": row.change["session"],
                         "done": true,
                     }),
+                    Some("rule_set") => json!({
+                        "action": "rule_set",
+                        "project": row.change["project"],
+                        "rule": row.change["rule"],
+                        "changes": row.change["changes"],
+                        "done": true,
+                    }),
                     _ => json!({
                         "action": "approve",
                         "set": row.change["set"],
@@ -422,9 +434,10 @@ impl OpGroup for ChecksAsks {
             | ops::CHECKS_SETUP_REQUEST
             | ops::CHECKS_GATE_REQUEST_OFF
             | ops::CHECKS_GATE_REQUEST_SET
-            | ops::CHECKS_GATE_REQUEST_PAUSE => Some(OpSpec::AGENT_ACTS),
-            ops::CHECKS_SETUP_APPLY => Some(OpSpec::APP),
-            ops::CHECKS_OFFERS_LIST => Some(OpSpec::AGENT_READ),
+            | ops::CHECKS_GATE_REQUEST_PAUSE
+            | ops::PROJECTS_RULES_REQUEST_SET => Some(OpSpec::AGENT_ACTS),
+            ops::CHECKS_SETUP_APPLY | ops::PROJECTS_RULES_SET => Some(OpSpec::APP),
+            ops::CHECKS_OFFERS_LIST | ops::PROJECTS_RULES => Some(OpSpec::AGENT_READ),
             _ => None,
         }
     }
@@ -437,6 +450,9 @@ impl OpGroup for ChecksAsks {
             ops::CHECKS_GATE_REQUEST_SET => self.set_request(caller, args),
             ops::CHECKS_GATE_REQUEST_PAUSE => self.pause_request(caller, args),
             ops::CHECKS_OFFERS_LIST => self.offers_list(args),
+            ops::PROJECTS_RULES => self.checks.rules_read(args),
+            ops::PROJECTS_RULES_REQUEST_SET => self.rules_request(caller, args),
+            ops::PROJECTS_RULES_SET => self.checks.rules_set(args),
             ops::CHECKS_SETUP_APPLY => {
                 self.apply(caller, op, args, &|given| self.setup_apply(caller, given))
             }

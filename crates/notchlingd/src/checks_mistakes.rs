@@ -103,7 +103,17 @@ impl Answer {
     }
 }
 
+pub fn log_off(data_dir: &Path, project: &str) -> bool {
+    notchling_engine::checks::rules::RulesStore::new(data_dir)
+        .get(project)
+        .mistakes
+        == Some(false)
+}
+
 pub fn note_ejected(data_dir: &Path, project: &str, at: u64, pr: u64, reason: &str) {
+    if log_off(data_dir, project) {
+        return;
+    }
     let event = notchling_engine::delivery::train::history::Event {
         at,
         project: project.to_string(),
@@ -145,7 +155,11 @@ pub fn note_guard(
         let Some(root) = cwd_of(&row.session).and_then(|c| root_of_cwd(Path::new(&c))) else {
             continue;
         };
-        let _ = ledger.record_quiet(&root.display().to_string(), &print, hit);
+        let root = root.display().to_string();
+        if log_off(data_dir, &root) {
+            continue;
+        }
+        let _ = ledger.record_quiet(&root, &print, hit);
     }
 }
 
@@ -191,7 +205,7 @@ pub fn note_review(
     at_ms: i64,
     found: &notchling_engine::bots::review::Findings,
 ) {
-    if project.trim().is_empty() || found.findings.is_empty() {
+    if project.trim().is_empty() || found.findings.is_empty() || log_off(data_dir, project) {
         return;
     }
     let ledger = Ledger::new(data_dir);
@@ -446,6 +460,11 @@ impl ChecksOps {
         let Some(ledger) = self.mistakes.ledger.clone() else {
             return;
         };
+        if let Some(dir) = self.mistakes.data_dir.as_deref() {
+            if log_off(dir, project) {
+                return;
+            }
+        }
         let now = (self.clock)();
         let project = ledger_key(project);
         for (print, example) in prints_of_run(result) {

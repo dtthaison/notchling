@@ -14,6 +14,7 @@ pub mod packages;
 #[cfg(unix)]
 mod procs;
 pub mod repo;
+pub mod rules;
 pub mod runner;
 pub mod saved;
 pub mod turn_end;
