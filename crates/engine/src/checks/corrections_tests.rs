@@ -22,7 +22,7 @@ fn chat(turns: &[(&str, &str, i64)]) -> Conversation {
         .iter()
         .enumerate()
         .map(|(i, (who, text, at_ms))| ChatItem {
-            id: format!("i{i}"),
+            id: format!("i{at_ms}-{i}"),
             kind: match *who {
                 "u" => ItemKind::user(text),
                 "t" => ItemKind::Tools(Vec::new()),
@@ -86,6 +86,8 @@ struct FakeClassifier {
     largest: AtomicUsize,
     known: Mutex<Vec<Vec<String>>>,
     fail: bool,
+    only_first: bool,
+    off_after: Option<PathBuf>,
 }
 
 impl Classifier for FakeClassifier {
@@ -104,8 +106,13 @@ impl Classifier for FakeClassifier {
         if self.fail {
             return Err("the read role has no pick".to_string());
         }
+        if let Some(dir) = &self.off_after {
+            Store::new(dir).set_on("/p", false).unwrap();
+        }
+        let answered = if self.only_first { 1 } else { batch.len() };
         Ok(batch
             .iter()
+            .take(answered)
             .map(|c| {
                 let label = if c.said.contains("fenced") {
                     Some(FENCED.to_string())
@@ -203,10 +210,75 @@ fn the_cheap_filter_needs_a_word_boundary() {
 
 #[test]
 fn a_long_message_is_cut_before_the_model_sees_it() {
-    let long = format!("No, {}", "a".repeat(MAX_SAID * 2));
+    let line = "word ".repeat(35);
+    let long = format!("No, {}\n{}", line.trim(), line.trim());
+    assert!(long.chars().count() > MAX_SAID && long.chars().count() <= MAX_LONG);
     let conversation = chat(&[("a", "ok", T0), ("u", &long, T0 + 1)]);
     let found = candidates("s", &conversation);
     assert_eq!(found[0].said.chars().count(), MAX_SAID + 1);
+    let longer = format!("No, {}", "word ".repeat(100));
+    let conversation = chat(&[("a", "ok", T0), ("u", &longer, T0 + 1)]);
+    assert!(candidates("s", &conversation).is_empty());
+}
+
+#[test]
+fn pastes_are_left_out() {
+    let long_line = format!("No, it said {}", "error ".repeat(40));
+    for paste in [
+        "No, run this:\n```\ncargo test\n```",
+        long_line.as_str(),
+        "No, use sk-abc123 instead",
+        "No, the token is ghp_abcdef",
+        "No, send Bearer abc",
+        "No, set api_key=abc",
+        "No, the hash is 0123456789abcdef0123456789abcdef01234567",
+        "No, it is dGhpcyBpcyBhIHNlY3JldCB0aGF0IGlzIGxvbmc=",
+    ] {
+        assert!(looks_like_paste(paste), "{paste}");
+        assert!(!looks_like_correction(paste), "{paste}");
+    }
+    assert!(!looks_like_paste(
+        "No, I told you: commands go in fenced blocks."
+    ));
+    assert!(!looks_like_paste("No, the task-list is wrong."));
+}
+
+#[test]
+fn the_agent_text_keeps_its_last_words_without_secrets() {
+    let reply = format!("{} the end with sk-live-123 here", "start ".repeat(100));
+    let conversation = chat(&[("a", &reply, T0), ("u", "No, not like that.", T0 + 1)]);
+    let found = candidates("s", &conversation);
+    assert_eq!(found[0].after.chars().count(), MAX_AFTER + 1);
+    assert!(
+        found[0].after.ends_with("the end with … here"),
+        "{}",
+        found[0].after
+    );
+    assert!(!found[0].after.contains("sk-"));
+}
+
+#[test]
+fn a_continued_session_counts_its_messages_once() {
+    let dir = temp("continued");
+    Store::new(&dir).set_on("/p", true).unwrap();
+    let chat = fenced_chat(2, T0 - 600_000);
+    let chats = FakeChats::new(vec![("s1", chat.clone()), ("s2", chat)]);
+    let out = scan(&dir, &chats, &FakeClassifier::default(), T0);
+    assert_eq!(out.read, 2);
+    assert_eq!(out.found, 2);
+}
+
+#[test]
+fn errors_are_kept_as_short_codes() {
+    assert_eq!(code_of("no_pick"), "no_pick");
+    assert_eq!(code_of("out of quota for sk-123"), CLASSIFY_FAILED);
+    assert_eq!(code_of(""), CLASSIFY_FAILED);
+    assert_eq!(code_of(&"a".repeat(MAX_CODE + 1)), CLASSIFY_FAILED);
+    let state = ProjectState {
+        last_error: Some("the reply said: secret text".to_string()),
+        ..Default::default()
+    };
+    assert_eq!(state.json("/p", T0)["lastError"], CLASSIFY_FAILED);
 }
 
 fn batch_of(n: usize) -> Vec<Candidate> {
@@ -267,20 +339,36 @@ fn labels_group_on_their_words() {
     let a = print_of("Commands go in fenced code blocks").unwrap();
     let b = print_of("commands go in the fenced  code-blocks.").unwrap();
     assert_eq!(a, b);
-    assert_eq!(a.key, "correction:commands-go-fenced-code-blocks");
+    assert_eq!(a.key, "correction:block-code-command-fenc-go");
     assert!(!a.coded);
     assert_eq!(
         label_of(&a.key).as_deref(),
-        Some("commands go fenced code blocks")
+        Some("block code command fenc go")
     );
     assert_eq!(print_of(&label_of(&a.key).unwrap()), Some(a));
     assert!(print_of(" the a ").is_none());
     let long = print_of("one two three four five six seven eight nine ten").unwrap();
     assert_eq!(
         long.key,
-        "correction:one-two-three-four-five-six-seven-eight"
+        "correction:eight-five-four-one-seven-six-three-two"
     );
     assert!(print_of(&"x".repeat(400)).unwrap().key.len() <= MAX_KEY);
+}
+
+#[test]
+fn labels_normalize_word_forms_and_order() {
+    let a = print_of("Stop adding comments").unwrap();
+    for same in [
+        "stop added comment",
+        "Comments: stop adding comments",
+        "comment adding stops",
+    ] {
+        assert_eq!(print_of(same).map(|p| p.key), Some(a.key.clone()), "{same}");
+    }
+    assert_eq!(stem("boxes"), "box");
+    assert_eq!(stem("class"), "class");
+    assert_eq!(stem("testing"), "test");
+    assert_eq!(stem("is"), "is");
 }
 
 #[test]
@@ -315,7 +403,7 @@ fn corrections_group_across_sessions_up_to_the_threshold() {
 
     let two = FakeChats::new(vec![
         ("s1", fenced_chat(UNCODED_THRESHOLD, start)),
-        ("s2", fenced_chat(1, start)),
+        ("s2", fenced_chat(1, start + 30_000)),
     ]);
     let out = scan(&dir, &two, &classifier, T0 + 1);
     assert_eq!(out.read, 1, "seen messages are not read again");
@@ -333,7 +421,7 @@ fn below_the_threshold_nothing_is_raised() {
     let start = T0 - 3_600_000;
     let chats = FakeChats::new(vec![
         ("s1", fenced_chat(UNCODED_THRESHOLD - 2, start)),
-        ("s2", fenced_chat(1, start)),
+        ("s2", fenced_chat(1, start + 30_000)),
     ]);
     let out = scan(&dir, &chats, &FakeClassifier::default(), T0);
     assert_eq!(out.found, UNCODED_THRESHOLD - 1);
@@ -378,10 +466,7 @@ fn a_failed_batch_counts_toward_the_cap_and_is_tried_again() {
     assert!(out.error.is_some());
     let state = Store::new(&dir).get("/p");
     assert!(state.seen.is_empty());
-    assert_eq!(
-        state.last_error.as_deref(),
-        Some("the read role has no pick")
-    );
+    assert_eq!(state.last_error.as_deref(), Some(CLASSIFY_FAILED));
     let out = scan(&dir, &chats, &FakeClassifier::default(), T0 + DAY_MS);
     assert_eq!(out.found, 3);
     assert_eq!(Store::new(&dir).get("/p").last_error, None);
@@ -395,6 +480,73 @@ fn old_messages_are_left_out() {
         "s1",
         fenced_chat(2, T0 - (WINDOW_DAYS + 1) * DAY_MS),
     )]);
+    let classifier = FakeClassifier::default();
+    let out = scan(&dir, &chats, &classifier, T0);
+    assert_eq!(out.read, 0);
+    assert_eq!(classifier.calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn turning_off_during_a_scan_stops_before_the_next_batch() {
+    let dir = temp("flip");
+    Store::new(&dir).set_on("/p", true).unwrap();
+    let chats = FakeChats::new(vec![("s1", fenced_chat(25, T0 - 3 * 3_600_000))]);
+    let flipping = FakeClassifier {
+        off_after: Some(dir.clone()),
+        ..Default::default()
+    };
+    let out = scan(&dir, &chats, &flipping, T0);
+    assert_eq!(flipping.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(out.read, BATCH);
+    let state = Store::new(&dir).get("/p");
+    assert!(!state.on);
+    assert!(state.seen.is_empty());
+    assert_eq!(state.read_on(day_of(T0)), 0);
+    assert_eq!(state.last_scan_ms, None);
+}
+
+#[test]
+fn messages_left_out_of_a_reply_are_read_again() {
+    let dir = temp("dropped");
+    Store::new(&dir).set_on("/p", true).unwrap();
+    let chats = FakeChats::new(vec![("s1", fenced_chat(3, T0 - 600_000))]);
+    let partial = FakeClassifier {
+        only_first: true,
+        ..Default::default()
+    };
+    let out = scan(&dir, &chats, &partial, T0);
+    assert_eq!(out.read, 3);
+    assert_eq!(out.found, 1);
+    assert_eq!(Store::new(&dir).get("/p").seen.len(), 1);
+    let again = scan(&dir, &chats, &FakeClassifier::default(), T0 + 60_000);
+    assert_eq!(again.read, 2);
+    assert_eq!(again.found, 2);
+}
+
+#[test]
+fn the_reply_array_is_found_among_brackets_in_prose() {
+    let batch = batch_of(2);
+    let reply = "Sorted [as asked], see [1] below:\n[{\"id\": 2, \"correction\": true, \"label\": \"x [y]\"}]\nThat is all [done].";
+    let verdicts = parse_reply(reply, &batch).unwrap();
+    assert_eq!(verdicts.len(), 1);
+    assert_eq!(verdicts[0].id, "c1");
+    assert_eq!(verdicts[0].label.as_deref(), Some("x [y]"));
+    assert_eq!(
+        parse_reply("Nothing [here]: []", &batch).unwrap(),
+        Vec::new()
+    );
+}
+
+#[test]
+fn undated_messages_are_skipped() {
+    let dir = temp("undated");
+    Store::new(&dir).set_on("/p", true).unwrap();
+    let mut undated = fenced_chat(2, T0 - 600_000);
+    for item in &mut undated.items {
+        item.date = None;
+    }
+    assert!(candidates("s1", &undated).iter().all(|c| c.at_ms == 0));
+    let chats = FakeChats::new(vec![("s1", undated)]);
     let classifier = FakeClassifier::default();
     let out = scan(&dir, &chats, &classifier, T0);
     assert_eq!(out.read, 0);

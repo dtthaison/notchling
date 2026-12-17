@@ -2058,3 +2058,12 @@ settings-checks-item-review = Review
 
 # Name of a check item: rules measured with evals.
 settings-checks-item-rules-evaluated = Evaluated Rules
+
+# A line under a project in `notchling checks corrections`: who sorts the messages. $reader is the tool and model the read role picks now, like Codex (gpt-6.3-astra).
+settings-checks-corrections-reader = Sorted by { $reader }
+
+# A line under a project in `notchling checks corrections` when the read role has no pick yet.
+settings-checks-corrections-no-reader = No model is picked for the read role yet
+
+# A line under a project in `notchling checks corrections`: whose chats are not read. $tools lists the tools, like Antigravity, Notchling Agent.
+settings-checks-corrections-not-read = Not read: chats in { $tools }

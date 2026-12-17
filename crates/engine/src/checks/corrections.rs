@@ -13,11 +13,56 @@ pub const PREFIX: &str = "correction:";
 pub const ROLE: &str = "read";
 pub const BATCH: usize = 10;
 pub const DAILY_CAP: usize = 40;
-pub const MAX_SAID: usize = 600;
+pub const MAX_SAID: usize = 300;
 pub const MAX_AFTER: usize = 300;
-pub const MAX_LONG: usize = 2_000;
+pub const MAX_LONG: usize = 400;
+pub const MAX_LINE: usize = 200;
+pub const MAX_TOKEN: usize = 32;
 pub const MAX_SEEN: usize = 2_000;
 pub const MAX_WORDS: usize = 8;
+pub const MAX_CODE: usize = 32;
+pub const CLASSIFY_FAILED: &str = "classify_failed";
+pub const LEDGER_FAILED: &str = "ledger_failed";
+pub const STORE_FAILED: &str = "store_failed";
+
+pub fn code_of(error: &str) -> String {
+    let fits = !error.is_empty()
+        && error.len() <= MAX_CODE
+        && error.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+    if fits {
+        error.to_string()
+    } else {
+        CLASSIFY_FAILED.to_string()
+    }
+}
+
+const SECRET_STARTS: &[&str] = &[
+    "sk-",
+    "ghp_",
+    "gho_",
+    "ghs_",
+    "github_pat_",
+    "xoxb-",
+    "xoxp-",
+];
+
+const SECRET_MARKS: &[&str] = &[
+    "bearer",
+    "key=",
+    "token=",
+    "secret=",
+    "password=",
+    "-----begin",
+];
+
+fn secret_word(word: &str) -> bool {
+    let lower = word
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    SECRET_STARTS.iter().any(|m| lower.starts_with(m))
+        || SECRET_MARKS.iter().any(|m| lower.contains(m))
+        || token_like(word)
+}
 
 const OPENERS: &[&str] = &[
     "no",
@@ -113,12 +158,38 @@ pub trait Chats {
     fn sessions(&self, project: &str) -> Vec<(String, Conversation)>;
 }
 
+fn token_like(word: &str) -> bool {
+    let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+    word.chars().count() >= MAX_TOKEN
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | '_' | '-'))
+}
+
+pub fn looks_like_paste(text: &str) -> bool {
+    text.contains("```")
+        || text.lines().any(|l| l.chars().count() > MAX_LINE)
+        || text.split_whitespace().any(secret_word)
+}
+
+pub fn redact(text: &str) -> String {
+    if !looks_like_paste(text) {
+        return text.to_string();
+    }
+    text.split_whitespace()
+        .map(|w| if secret_word(w) { "…" } else { w })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace("```", "")
+}
+
 pub fn looks_like_correction(text: &str) -> bool {
     let lower = text.trim().replace('\u{2019}', "'").to_lowercase();
     if lower.is_empty()
         || lower.chars().count() > MAX_LONG
         || lower.starts_with('/')
         || lower.starts_with('<')
+        || looks_like_paste(text)
     {
         return false;
     }
@@ -140,8 +211,18 @@ fn cut(text: &str, max: usize) -> String {
     out
 }
 
-pub fn candidate_id(session: &str, item: &str, text: &str) -> String {
-    sha256_hex(format!("{session}\u{1f}{item}\u{1f}{text}").as_bytes())[..16].to_string()
+fn tail(text: &str, max: usize) -> String {
+    let text = text.trim();
+    let count = text.chars().count();
+    if count <= max {
+        return text.to_string();
+    }
+    let kept: String = text.chars().skip(count - max).collect();
+    format!("…{kept}")
+}
+
+pub fn candidate_id(item: &str, text: &str) -> String {
+    sha256_hex(format!("{item}\u{1f}{text}").as_bytes())[..16].to_string()
 }
 
 pub fn candidates(session: &str, conversation: &Conversation) -> Vec<Candidate> {
@@ -161,11 +242,11 @@ pub fn candidates(session: &str, conversation: &Conversation) -> Vec<Candidate> 
                     continue;
                 }
                 out.push(Candidate {
-                    id: candidate_id(session, &item.id, text),
+                    id: candidate_id(&item.id, text),
                     session: session.to_string(),
                     at_ms: item.date.map(|d| (d * 1000.0) as i64).unwrap_or(0),
                     said: cut(text, MAX_SAID),
-                    after: cut(&reply, MAX_AFTER),
+                    after: tail(&redact(&reply), MAX_AFTER),
                 });
             }
             _ => {}
@@ -207,16 +288,27 @@ fn index_of(id: &Value) -> Option<usize> {
     usize::try_from(n).ok()?.checked_sub(1)
 }
 
+fn verdict_rows(reply: &str) -> Option<Vec<Value>> {
+    let mut empty = None;
+    for (at, _) in reply.match_indices('[') {
+        let Some(Ok(rows)) = serde_json::Deserializer::from_str(&reply[at..])
+            .into_iter::<Vec<Value>>()
+            .next()
+        else {
+            continue;
+        };
+        if rows.is_empty() {
+            empty.get_or_insert(rows);
+        } else if rows.iter().all(|r| r.get("id").is_some()) {
+            return Some(rows);
+        }
+    }
+    empty
+}
+
 pub fn parse_reply(reply: &str, batch: &[Candidate]) -> Result<Vec<Verdict>, String> {
-    let start = reply
-        .find('[')
-        .ok_or_else(|| "the classifier's reply has no JSON array".to_string())?;
-    let end = reply
-        .rfind(']')
-        .filter(|e| *e > start)
-        .ok_or_else(|| "the classifier's reply has no JSON array".to_string())?;
-    let rows: Vec<Value> = serde_json::from_str(&reply[start..=end])
-        .map_err(|e| format!("the classifier's reply does not parse: {e}"))?;
+    let rows = verdict_rows(reply)
+        .ok_or_else(|| "the classifier's reply has no JSON array of verdicts".to_string())?;
     let mut seen: BTreeSet<usize> = BTreeSet::new();
     let mut out = Vec::new();
     for row in rows {
@@ -243,14 +335,43 @@ pub fn parse_reply(reply: &str, batch: &[Candidate]) -> Result<Vec<Verdict>, Str
     Ok(out)
 }
 
+pub fn stem(word: &str) -> String {
+    let n = word.chars().count();
+    let strip = |end: &str| word[..word.len() - end.len()].to_string();
+    if n >= 6 && word.ends_with("ing") {
+        strip("ing")
+    } else if n >= 5 && word.ends_with("ed") {
+        strip("ed")
+    } else if n >= 5
+        && ["sses", "shes", "ches", "xes", "zes"]
+            .iter()
+            .any(|e| word.ends_with(e))
+    {
+        strip("es")
+    } else if n >= 4 && word.ends_with('s') && !word.ends_with("ss") {
+        strip("s")
+    } else {
+        word.to_string()
+    }
+}
+
 pub fn label_words(label: &str) -> Vec<String> {
-    label
+    let mut words: Vec<String> = Vec::new();
+    for word in label
         .to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty() && !STOP_WORDS.contains(w))
-        .take(MAX_WORDS)
-        .map(str::to_string)
-        .collect()
+        .map(stem)
+    {
+        if words.len() >= MAX_WORDS {
+            break;
+        }
+        if !words.contains(&word) {
+            words.push(word);
+        }
+    }
+    words.sort();
+    words
 }
 
 pub fn print_of(label: &str) -> Option<Print> {
@@ -321,7 +442,7 @@ impl ProjectState {
             "role": ROLE,
             "found": self.found,
             "lastScanMs": self.last_scan_ms,
-            "lastError": self.last_error,
+            "lastError": self.last_error.as_deref().map(code_of),
         })
     }
 }
@@ -418,7 +539,7 @@ impl Scan<'_> {
             .sessions(project)
             .iter()
             .flat_map(|(session, chat)| candidates(session, chat))
-            .filter(|c| c.at_ms == 0 || (c.at_ms > since && c.at_ms <= self.now_ms))
+            .filter(|c| c.at_ms > 0 && c.at_ms > since && c.at_ms <= self.now_ms)
             .filter(|c| !seen.contains(c.id.as_str()))
             .filter(|c| ids.insert(c.id.clone()))
             .collect();
@@ -461,15 +582,23 @@ impl Scan<'_> {
         let mut out = Scanned::default();
         let mut done: Vec<String> = Vec::new();
         for batch in pending.chunks(BATCH) {
+            if !self.store.get(project).on {
+                return out;
+            }
             out.read += batch.len();
             let verdicts = match self.classifier.classify(project, batch, &known) {
                 Ok(verdicts) => verdicts,
                 Err(e) => {
-                    out.error = Some(e);
+                    out.error = Some(code_of(&e));
                     break;
                 }
             };
-            done.extend(batch.iter().map(|c| c.id.clone()));
+            done.extend(
+                verdicts
+                    .iter()
+                    .filter(|v| batch.iter().any(|c| c.id == v.id))
+                    .map(|v| v.id.clone()),
+            );
             for verdict in verdicts.iter().filter(|v| v.correction) {
                 let Some(candidate) = batch.iter().find(|c| c.id == verdict.id) else {
                     continue;
@@ -485,7 +614,7 @@ impl Scan<'_> {
                         out.found += 1;
                         out.raised.extend(raised);
                     }
-                    Err(e) => out.error = Some(e),
+                    Err(_) => out.error = Some(LEDGER_FAILED.to_string()),
                 }
                 if let Some(label) = label_of(&print.key).filter(|l| !known.contains(l)) {
                     known.push(label);
@@ -510,8 +639,8 @@ impl Scan<'_> {
                 s.seen.drain(..extra);
             }
         });
-        if let Err(e) = saved {
-            out.error.get_or_insert(e);
+        if saved.is_err() {
+            out.error.get_or_insert(STORE_FAILED.to_string());
         }
         out
     }

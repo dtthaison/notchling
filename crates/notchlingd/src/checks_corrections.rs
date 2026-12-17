@@ -1,5 +1,5 @@
-use crate::checks_mistakes::{ledger_key, root_of_cwd};
-use crate::checks_mistakes_build::{Picker, TOOLS};
+use crate::checks_mistakes::ledger_key;
+use crate::checks_mistakes_build::{Pick, Picker, TOOLS};
 use crate::checks_ops::{project_path, ChecksOps};
 use crate::cluster_dispatch_delegate::DelegateRunner;
 use notchling_engine::checks::config::sha256_hex;
@@ -22,6 +22,7 @@ pub const FOLDER: &str = "checks/corrections";
 pub const READ_SECS: u64 = 600;
 const USAGE: &str =
     "checks.corrections.set takes {\"path\": an absolute project folder, \"on\": true or false}";
+const STATUS_USAGE: &str = "checks.corrections takes {\"path\": an absolute project folder}";
 const SOURCE_USAGE: &str = "source is one of gate, ci, review, guard, eval, nightly, correction";
 
 pub type AgentsNow = Arc<dyn Fn() -> Vec<Agent> + Send + Sync>;
@@ -73,12 +74,69 @@ impl DelegateClassifier {
         picker: Arc<dyn Picker>,
         data_dir: &Path,
     ) -> DelegateClassifier {
+        let folder = data_dir.join(FOLDER);
+        clear_prompts(&folder);
         DelegateClassifier {
             runner,
             picker,
-            folder: data_dir.join(FOLDER),
+            folder,
         }
     }
+
+    pub fn reader(&self) -> Option<Pick> {
+        reader_of(self.picker.as_ref())
+    }
+}
+
+pub const NO_PICK: &str = "no_pick";
+pub const PROMPT_NOT_WRITTEN: &str = "prompt_not_written";
+pub const NO_ANSWER: &str = "no_answer";
+pub const DELEGATE_FAILED: &str = "delegate_failed";
+pub const REPLY_UNREADABLE: &str = "reply_unreadable";
+
+pub fn reader_of(picker: &dyn Picker) -> Option<Pick> {
+    picker
+        .picks(ROLE)
+        .into_iter()
+        .find(|(tool, _, _)| TOOLS.contains(&tool.as_str()))
+}
+
+pub fn reader_title(pick: &Pick) -> String {
+    let tool = notchling_engine::delegate::options::Tool::from_name(&pick.0)
+        .map(|t| t.title().to_string())
+        .unwrap_or_else(|| pick.0.clone());
+    if pick.1.is_empty() {
+        tool
+    } else {
+        format!("{tool} ({})", pick.1)
+    }
+}
+
+pub fn clear_prompts(folder: &Path) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "md") {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+fn write_private(file: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut out = options.open(file)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(
+        file,
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o600),
+    )?;
+    out.write_all(text.as_bytes())
 }
 
 impl Classifier for DelegateClassifier {
@@ -88,32 +146,22 @@ impl Classifier for DelegateClassifier {
         batch: &[Candidate],
         known: &[String],
     ) -> Result<Vec<Verdict>, String> {
-        let pick = self
-            .picker
-            .picks(ROLE)
-            .into_iter()
-            .find(|(tool, _, _)| TOOLS.contains(&tool.as_str()))
-            .ok_or_else(|| format!("the Delegation pool has no pick for {ROLE}"))?;
-        std::fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
+        let pick = self.reader().ok_or_else(|| NO_PICK.to_string())?;
+        std::fs::create_dir_all(&self.folder).map_err(|_| PROMPT_NOT_WRITTEN.to_string())?;
         let file = self
             .folder
             .join(format!("{}.md", &sha256_hex(project.as_bytes())[..16]));
-        std::fs::write(&file, prompt(batch, known)).map_err(|e| e.to_string())?;
-        let (code, out, err) = self.runner.run(&delegate_args(&pick, &self.folder, &file));
-        let _ = std::fs::remove_file(&file);
-        let answer = Answer::parse(&out).ok_or_else(|| {
-            err.lines()
-                .map(str::trim)
-                .find(|l| !l.is_empty())
-                .unwrap_or("the delegate gave no answer")
-                .to_string()
-        })?;
-        if code != 0 || !answer.ok {
-            return Err(answer
-                .error
-                .unwrap_or_else(|| format!("the delegate ended with {code}")));
+        if write_private(&file, &prompt(batch, known)).is_err() {
+            let _ = std::fs::remove_file(&file);
+            return Err(PROMPT_NOT_WRITTEN.to_string());
         }
-        parse_reply(&answer.reply, batch)
+        let (code, out, _) = self.runner.run(&delegate_args(&pick, &self.folder, &file));
+        let _ = std::fs::remove_file(&file);
+        let answer = Answer::parse(&out).ok_or_else(|| NO_ANSWER.to_string())?;
+        if code != 0 || !answer.ok {
+            return Err(DELEGATE_FAILED.to_string());
+        }
+        parse_reply(&answer.reply, batch).map_err(|_| REPLY_UNREADABLE.to_string())
     }
 }
 
@@ -131,11 +179,7 @@ impl Chats for LiveChats<'_> {
         let root = ledger_key(project);
         self.agents
             .iter()
-            .filter(|a| {
-                !a.cwd.is_empty()
-                    && root_of_cwd(Path::new(&a.cwd))
-                        .is_some_and(|r| r.display().to_string() == root)
-            })
+            .filter(|a| !a.cwd.is_empty() && ledger_key(&a.cwd) == root)
             .filter_map(|a| Some((a.id.clone(), conversation_of(a)?)))
             .collect()
     }
@@ -165,19 +209,32 @@ impl ChecksOps {
             .is_ok_and(|store| store.all().values().any(|s| s.on))
     }
 
-    pub(crate) fn corrections_status(&self, args: &Value) -> Result<Value, ApiError> {
+    pub(crate) fn corrections_reader(&self) -> Option<Pick> {
+        let picker = self.mistakes.launcher.as_ref()?.picker.get()?;
+        reader_of(picker.as_ref())
+    }
+
+    fn corrections_row(&self, project: &str, state: &ProjectState, now: i64) -> Value {
+        let mut row = state.json(project, now);
+        row["reader"] = json!(self.corrections_reader().as_ref().map(reader_title));
+        row["notScanned"] = json!(notchling_engine::contract::transcripts::unread());
+        row
+    }
+
+    pub(crate) fn corrections_status(&self, args: &Value, all: bool) -> Result<Value, ApiError> {
         let store = self.corrections_store()?;
         let now = (self.clock)();
         let rows: Vec<Value> = match project_path(args)? {
             Some(root) => {
                 let project = root.display().to_string();
-                vec![store.get(&project).json(&project, now)]
+                vec![self.corrections_row(&project, &store.get(&project), now)]
             }
-            None => store
+            None if all => store
                 .all()
                 .iter()
-                .map(|(project, state)| state.json(project, now))
+                .map(|(project, state)| self.corrections_row(project, state, now))
                 .collect(),
+            None => return Err(ApiError::bad_request(STATUS_USAGE)),
         };
         Ok(json!({"corrections": rows}))
     }

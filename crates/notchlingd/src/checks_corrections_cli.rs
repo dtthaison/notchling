@@ -41,13 +41,11 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<(Parsed, Scanned), String> {
             }
             Parsed::Set { on, body }
         }
-        other => {
-            let mut body = json!({});
-            if let Some(path) = other {
-                body["path"] = json!(absolute(path, cwd));
-            }
-            Parsed::Read { body }
-        }
+        other => Parsed::Read {
+            body: json!({"path": other
+                .map(|p| absolute(p, cwd))
+                .unwrap_or_else(|| cwd.display().to_string())}),
+        },
     };
     if words.next().is_some() {
         return Err(USAGE.to_string());
@@ -69,6 +67,19 @@ fn row_text(row: &Value) -> Vec<String> {
         num("cap"),
         num("found"),
     )];
+    lines.push(match row["reader"].as_str() {
+        Some(reader) => t::settings::checks_corrections_reader(reader),
+        None => t::settings::checks_corrections_no_reader().to_string(),
+    });
+    let unread: Vec<&str> = row["notScanned"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    if !unread.is_empty() {
+        lines.push(t::settings::checks_corrections_not_read(&unread.join(", ")));
+    }
     if let Some(error) = row["lastError"].as_str() {
         lines.push(t::settings::checks_corrections_error(error));
     }
@@ -141,8 +152,13 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_command_reads_every_project() {
-        assert_eq!(p(&[]).unwrap(), Parsed::Read { body: json!({}) });
+    fn a_bare_command_reads_the_folder_it_runs_in() {
+        assert_eq!(
+            p(&[]).unwrap(),
+            Parsed::Read {
+                body: json!({"path": "/work"})
+            }
+        );
         assert_eq!(
             p(&["sub", "--json"]).unwrap(),
             Parsed::Read {
@@ -191,7 +207,7 @@ mod tests {
             text_for(&json!({"corrections": []})),
             t::settings::checks_corrections_none()
         );
-        let row = json!({"path": "/p", "on": true, "readToday": 10, "cap": 40, "found": 2, "lastError": "no pick"});
+        let row = json!({"path": "/p", "on": true, "readToday": 10, "cap": 40, "found": 2, "lastError": "no pick", "reader": "Codex (m)", "notScanned": ["Antigravity"]});
         let text = text_for(&json!({"corrections": [row]}));
         assert!(text.contains(&t::settings::checks_corrections_line(
             "/p",
@@ -201,6 +217,10 @@ mod tests {
             2u64
         )));
         assert!(text.contains(&t::settings::checks_corrections_error("no pick")));
+        assert!(text.contains(&t::settings::checks_corrections_reader("Codex (m)")));
+        assert!(text.contains(&t::settings::checks_corrections_not_read("Antigravity")));
+        let bare = json!({"corrections": [{"path": "/p", "on": false}]});
+        assert!(text_for(&bare).contains(t::settings::checks_corrections_no_reader()));
         assert_ne!(done_text(true), done_text(false));
     }
 }

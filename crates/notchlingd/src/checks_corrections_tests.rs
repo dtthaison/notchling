@@ -7,9 +7,10 @@ use crate::consent_testkit::{agent_caller, app_caller, consent};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
-use notchling_engine::checks::corrections::{print_of, Candidate, DAILY_CAP};
+use notchling_engine::checks::corrections::{candidates, print_of, Candidate, DAILY_CAP};
 use notchling_engine::checks::ledger::{Example, Hit, Ledger};
 use notchling_engine::consent::CHECKS_APPROVE;
+use notchling_engine::sessions::{AgentGroup, AgentTarget};
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, OpSpec};
 use std::sync::Mutex;
@@ -223,6 +224,7 @@ fn the_list_filters_on_a_source() {
 struct FakeRunner {
     args: Mutex<Vec<Vec<String>>>,
     prompt: Mutex<Option<String>>,
+    mode: Mutex<Option<u32>>,
     out: String,
     code: i32,
 }
@@ -235,6 +237,9 @@ impl DelegateRunner for FakeRunner {
             .and_then(|i| args.get(i + 1))
             .cloned()
             .unwrap_or_default();
+        *self.mode.lock().unwrap() = std::fs::metadata(&file)
+            .ok()
+            .map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777);
         *self.prompt.lock().unwrap() = std::fs::read_to_string(file).ok();
         self.args.lock().unwrap().push(args.to_vec());
         (self.code, self.out.clone(), "it broke\n".to_string())
@@ -314,12 +319,165 @@ fn a_failed_delegate_is_an_error() {
     });
     let classifier = DelegateClassifier::new(runner, Arc::new(ReadPool), &tmp.path("data"));
     let err = classifier.classify("/p", &two(), &[]).expect_err("failed");
-    assert_eq!(err, "out of quota");
+    assert_eq!(err, DELEGATE_FAILED);
     let silent = Arc::new(FakeRunner::default());
     let classifier = DelegateClassifier::new(silent, Arc::new(ReadPool), &tmp.path("data"));
     assert_eq!(
         classifier.classify("/p", &two(), &[]).expect_err("silent"),
-        "it broke"
+        NO_ANSWER
+    );
+    let garbled = json!({"tool": "agy", "ok": true, "reply": "I think message 1 is one"});
+    let runner = Arc::new(FakeRunner {
+        out: format!("{garbled}\n"),
+        ..Default::default()
+    });
+    let classifier = DelegateClassifier::new(runner, Arc::new(ReadPool), &tmp.path("data"));
+    assert_eq!(
+        classifier.classify("/p", &two(), &[]).expect_err("garbled"),
+        REPLY_UNREADABLE
+    );
+}
+
+#[test]
+fn the_prompt_file_is_private_and_old_ones_go_on_start() {
+    let tmp = TempDir::new("checks-corrections-private");
+    let folder = tmp.path("data").join(FOLDER);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("left-over.md"), "old prompt").unwrap();
+    let reply = json!({"tool": "agy", "ok": true, "reply": "[]"});
+    let runner = Arc::new(FakeRunner {
+        out: format!("{reply}\n"),
+        ..Default::default()
+    });
+    let classifier = DelegateClassifier::new(runner.clone(), Arc::new(ReadPool), &tmp.path("data"));
+    assert!(!folder.join("left-over.md").exists());
+    classifier.classify("/p", &two(), &[]).expect("verdicts");
+    assert_eq!(*runner.mode.lock().unwrap(), Some(0o600));
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+}
+
+fn agent(id: &str, cwd: &str, transcript: &Path) -> Agent {
+    Agent {
+        id: id.to_string(),
+        name: id.to_string(),
+        project: "repo".to_string(),
+        cwd: cwd.to_string(),
+        group: AgentGroup::Completed,
+        label: "x".to_string(),
+        detail: None,
+        since_ms: 1,
+        target: AgentTarget::Job("ab12cd34".to_string()),
+        suggested_reply: None,
+        transcript_path: Some(transcript.display().to_string()),
+        host: "Background".to_string(),
+        headless: false,
+        config_dir: None,
+        command: None,
+        resume_session_id: None,
+        at_prompt: false,
+        node: None,
+        worktree_path: None,
+        blocker: None,
+    }
+}
+
+const CODEX_ROLLOUT: &str = r#"{"timestamp":"2026-11-13T09:02:00.500Z","ordinal":5,"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Run cargo test to check."}]}}
+{"timestamp":"2026-11-13T09:02:01.200Z","ordinal":12,"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"No, I told you: commands go in fenced blocks."}]}}
+"#;
+
+#[test]
+fn a_codex_session_is_read_from_its_transcript() {
+    let tmp = TempDir::new("checks-corrections-codex");
+    let project = tmp.path("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = project.display().to_string();
+    let file = tmp.path("rollout.jsonl");
+    std::fs::write(&file, CODEX_ROLLOUT).unwrap();
+    let agents = vec![agent("codex:0001", &project, &file)];
+    let found = LiveChats { agents: &agents }.sessions(&project);
+    assert_eq!(found.len(), 1);
+    let picked = candidates(&found[0].0, &found[0].1);
+    assert_eq!(picked.len(), 1);
+    assert_eq!(
+        picked[0].said,
+        "No, I told you: commands go in fenced blocks."
+    );
+    assert_eq!(picked[0].after, "Run cargo test to check.");
+    assert!(picked[0].at_ms > 0);
+    let elsewhere = vec![agent("codex:0002", "/somewhere/else", &file)];
+    assert!(LiveChats { agents: &elsewhere }
+        .sessions(&project)
+        .is_empty());
+}
+
+#[test]
+fn an_antigravity_session_is_not_scanned_and_the_status_says_so() {
+    let r = rig("agy");
+    let file = r.data.join("agy.jsonl");
+    std::fs::write(&file, CODEX_ROLLOUT).unwrap();
+    let agents = vec![agent("antigravity:0001", &r.path(), &file)];
+    assert!(LiveChats { agents: &agents }.sessions(&r.path()).is_empty());
+    let unread = r.status()["notScanned"].clone();
+    assert!(
+        unread
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t == "Antigravity"),
+        "{unread}"
+    );
+}
+
+#[test]
+fn an_agent_reads_only_the_project_it_names() {
+    let r = rig("scope");
+    r.checks
+        .corrections_set(&json!({"path": r.path(), "on": true}))
+        .unwrap();
+    let err = r
+        .asks
+        .call(&agent_caller(), ops::CHECKS_CORRECTIONS, &json!({}))
+        .expect_err("an agent names its project");
+    assert_eq!(err.code, notchling_local_api::ErrorCode::BadRequest);
+    let all = r
+        .asks
+        .call(&app_caller(), ops::CHECKS_CORRECTIONS, &json!({}))
+        .expect("the app lists every project");
+    assert_eq!(all["corrections"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn the_card_and_status_name_the_reader() {
+    let r = rig("reader");
+    assert_eq!(r.status()["reader"], Value::Null);
+    let reply = r.request(true).expect("ask");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.facts[1]["line"], "consent-checks-corrections-no-reader");
+    assert_eq!(row.facts[2]["line"], "consent-checks-corrections-not-read");
+    assert!(row.facts[2]["args"]["tools"]
+        .as_str()
+        .unwrap()
+        .contains("Antigravity"));
+    let picker: Arc<dyn Picker> = Arc::new(ReadPool);
+    let _ = r
+        .checks
+        .mistakes
+        .launcher
+        .as_ref()
+        .unwrap()
+        .picker
+        .set(picker);
+    let title = reader_title(&(
+        "agy".to_string(),
+        "gemini-flash".to_string(),
+        "low".to_string(),
+    ));
+    assert_eq!(title, "Antigravity CLI (gemini-flash)");
+    assert_eq!(r.status()["reader"], json!(title));
+    assert_eq!(
+        r.checks.corrections_reader().map(|p| p.0),
+        Some("agy".to_string())
     );
 }
 

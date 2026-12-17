@@ -1,9 +1,11 @@
 use super::{bad, ChecksAsks};
+use crate::checks_corrections::reader_title;
 use crate::checks_sets::required_path;
 use crate::consent_ops::{retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, session_of};
 use notchling_engine::checks::corrections::DAILY_CAP;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
+use notchling_engine::contract::transcripts::unread;
 use notchling_local_api::{ops, ApiError, Caller};
 use serde_json::{json, Value};
 
@@ -57,16 +59,33 @@ impl ChecksAsks {
                     "on": true,
                     "apply": {"op": ops::CHECKS_CORRECTIONS_SET, "args": inner},
                 }),
-                facts: json!([fact(
-                    "consent-checks-corrections-on",
-                    json!({"project": project, "cap": DAILY_CAP.to_string()})
-                )]),
+                facts: json!([
+                    fact(
+                        "consent-checks-corrections-on",
+                        json!({"project": project, "cap": DAILY_CAP.to_string()})
+                    ),
+                    self.reader_fact(),
+                    fact(
+                        "consent-checks-corrections-not-read",
+                        json!({"tools": unread().join(", ")})
+                    ),
+                ]),
                 reason: None,
                 expires_in_ms: None,
                 key: None,
                 retry_of: retry_of(args),
             },
         )
+    }
+
+    fn reader_fact(&self) -> Value {
+        match self.checks.corrections_reader() {
+            Some(pick) => json!(fact(
+                "consent-checks-corrections-reader",
+                json!({"reader": reader_title(&pick)}),
+            )),
+            None => json!(fact("consent-checks-corrections-no-reader", json!({}))),
+        }
     }
 
     pub(super) fn corrections_fits(&self, row: &Consent) -> Result<(), String> {
