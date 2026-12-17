@@ -28,6 +28,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("hook.request", "hook"),
     internal("checks.gate.request", "hook"),
     internal("checks.setup.apply", "app_ui"),
+    covered("projects.rules.set", "projects.rules.request_set"),
     internal("session.question", "hook"),
     internal("agy.sidecar.take", "hook"),
     internal("agy.sidecar.report", "hook"),

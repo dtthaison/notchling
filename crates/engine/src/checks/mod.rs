@@ -15,6 +15,7 @@ pub mod packages;
 mod procs;
 pub mod repo;
 pub mod reviewer;
+pub mod rules;
 pub mod runner;
 pub mod saved;
 pub mod turn_end;

@@ -594,6 +594,9 @@ pub fn wire(
         return ops;
     }
     let store = Arc::new(store);
+    upgrades.link_rules_bots(Arc::new(crate::checks_asks::rules::StoreBots {
+        store: store.clone(),
+    }));
     let bots_switch = wired.switches.bots.clone();
     upgrades.link_reviewer(crate::checks_reviewer::from_store(
         store.clone(),

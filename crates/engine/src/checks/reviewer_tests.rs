@@ -188,10 +188,7 @@ fn watch_note() -> String {
 
 #[test]
 fn a_reviewer_that_only_watches_does_not_meet_the_review_item() {
-    for reviewer in [
-        Reviewer::On(Level::Watch),
-        Reviewer::BotsOff(Level::Watch),
-    ] {
+    for reviewer in [Reviewer::On(Level::Watch), Reviewer::BotsOff(Level::Watch)] {
         let review = item(&card_with(&[CRATE], reviewer), REVIEW_ITEM);
         assert_eq!(review.state, ItemState::Missing, "{reviewer:?}");
         assert_eq!(review.evidence.len(), 1, "{reviewer:?}");
