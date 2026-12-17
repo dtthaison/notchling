@@ -11,6 +11,7 @@ pub mod display;
 pub mod endpoint;
 pub mod endpoint_open;
 pub mod endpoints;
+mod forge;
 pub mod git_index;
 mod instruction_imports;
 pub mod instructions;

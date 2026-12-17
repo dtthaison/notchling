@@ -1,5 +1,6 @@
 use crate::auto_hard_ask::forms;
 use crate::auto_shell::name_of;
+use crate::forge::github;
 use crate::shell_paths::{extracts, option_values, unresolved, write_targets, Walk};
 use crate::shell_split::{split, Command};
 use regex::Regex;
@@ -303,23 +304,11 @@ fn wget(args: &[String], out: &mut Targets) {
 }
 
 fn gh(args: &[String], out: &mut Targets) {
-    let plain = args
-        .iter()
-        .filter(|a| !a.starts_with('-'))
-        .collect::<Vec<_>>();
-    if plain.len() < 2 || plain[0] != "release" || plain[1] != "download" {
-        return;
+    match github::release_download(args) {
+        Some(github::Download::Files(files)) => out.files.extend(files),
+        Some(github::Download::Dir(dir)) => out.dirs.push(dir.unwrap_or_else(|| HERE.to_string())),
+        None => {}
     }
-    let named = option_values(args, &['O'], &["--output"]);
-    if !named.is_empty() {
-        out.files.extend(named);
-        return;
-    }
-    out.dirs.push(
-        option_values(args, &['D'], &["--dir"])
-            .pop()
-            .unwrap_or_else(|| HERE.to_string()),
-    );
 }
 
 fn git(args: &[String], out: &mut Targets) {
@@ -422,7 +411,7 @@ fn targets_of(name: &str, args: &[String]) -> Targets {
         n if COPIES.contains(&n) => copies(n, args, &mut out),
         "curl" => curl(args, &mut out),
         "wget" => wget(args, &mut out),
-        "gh" => {
+        n if n == github::CLI => {
             gh(args, &mut out);
             out.files.extend(clone_dir(name, args));
         }
@@ -440,7 +429,7 @@ fn clone_dir(name: &str, args: &[String]) -> Vec<String> {
     let Some(at) = args.iter().position(|a| a == "clone") else {
         return Vec::new();
     };
-    if name == "gh" && args.iter().take(at).all(|a| a != "repo") {
+    if name == github::CLI && !github::clones_repo(args, at) {
         return Vec::new();
     }
     let mut rest = Vec::new();
