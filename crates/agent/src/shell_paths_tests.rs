@@ -21,7 +21,10 @@ fn cd_and_assignments_move_later_paths() {
         "pushd .git && mv x config",
     ] {
         let why = asks(command);
-        assert!(why.is_some() && why != Some(NOT_PLAIN), "{command}: {why:?}");
+        assert!(
+            why.is_some() && why != Some(NOT_PLAIN),
+            "{command}: {why:?}"
+        );
     }
     assert_eq!(asks("cd .git && cp x config"), Some(GIT_SETTINGS));
     assert!(asks("cd ../.. && cp a etc/hosts").is_some());
@@ -37,7 +40,11 @@ fn cd_and_assignments_move_later_paths() {
     ] {
         assert_eq!(asks(command), Some(NOT_PLAIN), "{command}");
     }
-    for command in ["cd sub && make", "N=3; head -n $N README.md", "cd src && ls"] {
+    for command in [
+        "cd sub && make",
+        "N=3; head -n $N README.md",
+        "cd src && ls",
+    ] {
         assert_eq!(asks(command), None, "{command}");
     }
 }
@@ -128,7 +135,10 @@ fn interpreter_flags_with_values_are_skipped() {
         assert!(files.iter().any(|f| f == want), "{want} in {files:?}");
     }
     for unwanted in ["/w/p/ignore", "/w/p/dev", "/w/p/lib"] {
-        assert!(files.iter().all(|f| f != unwanted), "{unwanted} in {files:?}");
+        assert!(
+            files.iter().all(|f| f != unwanted),
+            "{unwanted} in {files:?}"
+        );
     }
     let moved = runs_files("cd sub && bash x.sh", Some(folder()));
     assert!(moved.iter().any(|f| f == "/w/p/sub/x.sh"), "{moved:?}");

@@ -2,7 +2,13 @@ use super::*;
 use serde_json::json;
 
 fn fetch(url: &str) -> Option<String> {
-    hard_ask(Class::WebFetch, "WebFetch", &json!({"url": url}), false, None)
+    hard_ask(
+        Class::WebFetch,
+        "WebFetch",
+        &json!({"url": url}),
+        false,
+        None,
+    )
 }
 
 fn mcp(class: Class, tool: &str, input: Value) -> Option<String> {
@@ -21,7 +27,10 @@ fn a_url_carrying_a_secret_asks() {
         "https://x.example/p/ghp_ABCDEFGHIJ0123456789xyz",
         "https://x.example/p/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8g9h0i1",
     ] {
-        assert!(fetch(url).is_some_and(|why| why.contains(SECRET_URL)), "{url}");
+        assert!(
+            fetch(url).is_some_and(|why| why.contains(SECRET_URL)),
+            "{url}"
+        );
     }
 }
 

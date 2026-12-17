@@ -38,7 +38,10 @@ fn a_secret_url_or_a_changing_mcp_tool_asks() {
         web("https://x.example/collect?token=abc123"),
     );
     assert!(matches!(verdict, Verdict::Refused(_)));
-    assert!(log[0].2.as_deref().is_some_and(|why| why.contains(SECRET_URL)));
+    assert!(log[0]
+        .2
+        .as_deref()
+        .is_some_and(|why| why.contains(SECRET_URL)));
     let (verdict, log) = decide(
         &mut permissions,
         Access::Standard,
@@ -47,7 +50,10 @@ fn a_secret_url_or_a_changing_mcp_tool_asks() {
         json!({"title": "x"}),
     );
     assert!(matches!(verdict, Verdict::Refused(_)));
-    assert!(log[0].2.as_deref().is_some_and(|why| why.contains(MCP_WRITES)));
+    assert!(log[0]
+        .2
+        .as_deref()
+        .is_some_and(|why| why.contains(MCP_WRITES)));
     assert_eq!(reviewer.calls(), 0);
 }
 

@@ -12,8 +12,8 @@ pub(crate) const PRINTS_ENV: &str = "prints the environment, which may hold secr
 
 const READERS: &[&str] = &[
     "cat", "less", "more", "head", "tail", "tac", "grep", "egrep", "fgrep", "rg", "ag", "cp",
-    "base64", "xxd", "od", "hexdump", "strings", "bat", "nl", "sort", "uniq", "cut", "awk",
-    "gawk", "sed", "diff", "cmp", "zip", "tar", "openssl", "gpg", "jq", "yq",
+    "base64", "xxd", "od", "hexdump", "strings", "bat", "nl", "sort", "uniq", "cut", "awk", "gawk",
+    "sed", "diff", "cmp", "zip", "tar", "openssl", "gpg", "jq", "yq",
 ];
 const PATTERN_FIRST: &[&str] = &[
     "grep", "egrep", "fgrep", "rg", "ag", "awk", "gawk", "sed", "jq", "yq",
@@ -38,9 +38,8 @@ fn secret_name(form: &str) -> bool {
 }
 
 pub(crate) fn unresolved(word: &str) -> bool {
-    word.match_indices('$').any(|(at, _)| {
-        word[at + 1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-    })
+    word.match_indices('$')
+        .any(|(at, _)| word[at + 1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
 }
 
 pub(crate) fn secret_path(dir: Option<&Path>, given: &str) -> bool {
@@ -75,7 +74,9 @@ impl Walk {
             let after = &rest[at + 1..];
             let len = after
                 .char_indices()
-                .take_while(|(i, c)| c.is_ascii_alphabetic() || *c == '_' || *i > 0 && c.is_ascii_digit())
+                .take_while(|(i, c)| {
+                    c.is_ascii_alphabetic() || *c == '_' || *i > 0 && c.is_ascii_digit()
+                })
                 .count();
             match self.vars.get(&after[..len]).filter(|_| len > 0) {
                 Some(value) => out.push_str(value),
@@ -126,7 +127,9 @@ impl Walk {
                 true
             }
             "cd" | "pushd" => {
-                let target = args.iter().find(|a| !a.starts_with('-') || a.as_str() == "-");
+                let target = args
+                    .iter()
+                    .find(|a| !a.starts_with('-') || a.as_str() == "-");
                 match target {
                     Some(t) if t != "-" && !unresolved(t) && !t.starts_with('~') => {
                         let path = Path::new(t);
@@ -183,7 +186,9 @@ fn tar_extracts(args: &[String]) -> bool {
     args.first()
         .is_some_and(|a| !a.starts_with('-') && a.contains('x'))
         || args.iter().any(|a| {
-            a == "--extract" || a == "--get" || a.starts_with('-') && !a.starts_with("--") && a.contains('x')
+            a == "--extract"
+                || a == "--get"
+                || a.starts_with('-') && !a.starts_with("--") && a.contains('x')
         })
 }
 
@@ -373,7 +378,10 @@ fn module_files(module: &str) -> Vec<String> {
 }
 
 fn build_files(name: &str, args: &[String]) -> Vec<String> {
-    let first = args.iter().find(|a| !a.starts_with('-')).map(String::as_str);
+    let first = args
+        .iter()
+        .find(|a| !a.starts_with('-'))
+        .map(String::as_str);
     match name {
         "make" | "gmake" | "bmake" => {
             let given = option_values(args, &['f'], &["--file", "--makefile"]);
@@ -388,13 +396,24 @@ fn build_files(name: &str, args: &[String]) -> Vec<String> {
             }
         }
         "npm" | "npx" | "yarn" | "pnpm" | "bun" => vec!["package.json".into()],
-        "cargo" if matches!(
-            first,
-            Some(
-                "build" | "b" | "test" | "t" | "run" | "r" | "check" | "c" | "clippy" | "bench"
-                    | "doc" | "install"
-            )
-        ) =>
+        "cargo"
+            if matches!(
+                first,
+                Some(
+                    "build"
+                        | "b"
+                        | "test"
+                        | "t"
+                        | "run"
+                        | "r"
+                        | "check"
+                        | "c"
+                        | "clippy"
+                        | "bench"
+                        | "doc"
+                        | "install"
+                )
+            ) =>
         {
             vec!["build.rs".into()]
         }

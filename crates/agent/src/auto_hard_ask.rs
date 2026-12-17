@@ -158,15 +158,7 @@ const SECRET_PREFIXES: &[&str] = &[
 ];
 
 const SECRET_KEYS: &[&str] = &[
-    "token",
-    "key",
-    "secret",
-    "pass",
-    "pwd",
-    "auth",
-    "sig",
-    "session",
-    "cred",
+    "token", "key", "secret", "pass", "pwd", "auth", "sig", "session", "cred",
 ];
 
 const READ_VERBS: &[&str] = &[
@@ -186,8 +178,15 @@ pub(crate) fn secret_in_url(url: &str) -> bool {
         return true;
     }
     let lower = url.to_ascii_lowercase();
-    let rest = lower.split_once("://").map_or(lower.as_str(), |(_, rest)| rest);
-    if rest.split(['/', '?', '#']).next().unwrap_or("").contains('@') {
+    let rest = lower
+        .split_once("://")
+        .map_or(lower.as_str(), |(_, rest)| rest);
+    if rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .contains('@')
+    {
         return true;
     }
     if let Some((_, query)) = rest.split_once(['?', '#']) {
