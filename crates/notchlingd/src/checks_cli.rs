@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks scan|scorecard|config [<path>] [--json] [--socket <path>]\n       notchling checks offers [<path>] [--json] [--socket <path>]\n       notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]\n       notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]\n       notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       request-approval puts a card in front of the user showing the set, its steps and the files hashed; Approve approves exactly that hash, and an agent never approves a set itself\n       notchling checks gate [status|on|off|pause|resume|set|request-off|request-pause|request-resume] …";
+pub const USAGE: &str = "Usage: notchling checks scan|scorecard|config [<path>] [--json] [--socket <path>]\n       notchling checks ci [--path <folder>] [--json] [--socket <path>]\n       notchling checks offers [<path>] [--json] [--socket <path>]\n       notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]\n       notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]\n       notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       request-approval puts a card in front of the user showing the set, its steps and the files hashed; Approve approves exactly that hash, and an agent never approves a set itself\n       notchling checks gate [status|on|off|pause|resume|set|request-off|request-pause|request-resume] …";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -26,6 +26,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
         Some("run") => ops::CHECKS_RUN,
         Some("approve") => ops::CHECKS_CONFIG_APPROVE,
         Some("offers") => ops::CHECKS_OFFERS_LIST,
+        Some("ci") => ops::CHECKS_CI,
         _ => return Err(USAGE.to_string()),
     };
     let mut parsed = Args {
@@ -46,10 +47,20 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
             "--set"
                 if op != ops::CHECKS_SCAN
                     && op != ops::CHECKS_SCORECARD
-                    && op != ops::CHECKS_OFFERS_LIST =>
+                    && op != ops::CHECKS_OFFERS_LIST
+                    && op != ops::CHECKS_CI =>
             {
                 let value = rest.next().ok_or_else(|| USAGE.to_string())?;
                 parsed.set = Some(value.clone());
+            }
+            "--path" if op == ops::CHECKS_CI && parsed.path.is_none() => {
+                let value = rest.next().ok_or_else(|| USAGE.to_string())?;
+                let path = Path::new(value);
+                parsed.path = Some(if path.is_absolute() {
+                    path.to_path_buf()
+                } else {
+                    cwd.join(path)
+                });
             }
             "--hash" if op == ops::CHECKS_CONFIG_APPROVE => {
                 let value = rest.next().ok_or_else(|| USAGE.to_string())?;
@@ -263,6 +274,7 @@ fn card_text(card: &Value, out: &mut String) {
 pub fn text_for(op: &str, reply: &Value) -> String {
     match op {
         ops::CHECKS_CONFIG_GET => config_text(reply),
+        ops::CHECKS_CI => crate::checks_ci::text(reply),
         ops::CHECKS_RUN => run_text(reply),
         ops::CHECKS_OFFERS_LIST => offers_text(reply),
         ops::CHECKS_CONFIG_APPROVE => format!(

@@ -16,6 +16,7 @@ pub enum Place {
 pub enum Why {
     NoFolder,
     NoMainCheckout,
+    OtherPath,
     NoChecksFile,
     ChecksBroken,
     CiBroken,

@@ -78,7 +78,24 @@ fn a_symlinked_path_to_the_main_checkout_does_not_count() {
     let approvals = vec![approval("/link/app", "fast")];
     assert_eq!(
         folder_for(&approvals, "owner/app", &disk()),
-        Err(Why::NoMainCheckout)
+        Err(Why::OtherPath)
+    );
+    let approvals = vec![
+        approval("/link/app", "fast"),
+        approval("/work/app/.claude/worktrees/x", "fast"),
+    ];
+    assert_eq!(
+        folder_for(&approvals, "owner/app", &disk()),
+        Err(Why::OtherPath)
+    );
+}
+
+#[test]
+fn a_trailing_separator_on_the_main_checkout_counts() {
+    let approvals = vec![approval("/work/app/", "fast")];
+    assert_eq!(
+        folder_for(&approvals, "owner/app", &disk()).as_deref(),
+        Ok("/work/app/")
     );
 }
 

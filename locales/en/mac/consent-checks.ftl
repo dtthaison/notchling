@@ -5,6 +5,8 @@
 consent-checks-approve = Approve the { $set } check set of { $project } on this Mac. Steps: { $steps }. Approval holds only for SHA-256 { $hash }; any change to the files below needs a new one.
 # What the set may reach, shown after consent-checks-approve. $network is consent-checks-network-on or consent-checks-network-off; $writes lists the folders the steps may write, or consent-checks-none; $env lists the environment variables passed to the steps, or consent-checks-none; $files lists every file hashed, a script followed by its SHA-256.
 consent-checks-scope = Network: { $network }. May write: { $writes }. Environment passed: { $env }. Files hashed: { $files }.
+# Shown after consent-checks-scope when the set names CI checks for Delivery. $ci lists them by role, like "pr: guard, rust-test; train: rust-clippy"; pr is a pull request, train a train batch, repro a bug repro.
+consent-checks-ci = CI checks named for Delivery: { $ci }. Once approved, Delivery adds the pr and train ones to the checks it requires.
 # Shown after "Network:" when the set may use the network.
 consent-checks-network-on = allowed
 # Shown after "Network:" when the set runs with no network.

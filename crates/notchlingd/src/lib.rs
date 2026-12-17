@@ -141,6 +141,7 @@ pub mod chat_cli;
 pub mod chat_ops;
 pub mod checks_agent_gate;
 pub mod checks_asks;
+mod checks_ci;
 pub mod checks_cli;
 pub mod checks_evals;
 pub mod checks_evals_cli;

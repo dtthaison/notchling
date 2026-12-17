@@ -48,6 +48,85 @@ fn tiers_are_agent_read_agent_acts_and_app_only_approve() {
     );
     assert_eq!(checks.spec(ops::CHECKS_RUN), Some(OpSpec::AGENT_ACTS));
     assert_eq!(checks.spec(ops::CHECKS_CONFIG_APPROVE), Some(OpSpec::APP));
+    assert_eq!(checks.spec(ops::CHECKS_CI), Some(OpSpec::AGENT_READ));
+}
+
+const WITH_CI: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","hi"]}]}},"env":{"pass":["PATH"]},"ci":{"pr":{"fast":["guard"]}}}"#;
+
+const BAD_CI: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","hi"]}]}},"env":{"pass":["PATH"]},"ci":{"pr":{"gone":["guard"]}}}"#;
+
+#[test]
+fn config_get_shows_each_sets_ci_names() {
+    let (dir, checks) = rig("ci-get");
+    std::fs::write(dir.join("project/.notchling/checks.json"), WITH_CI).unwrap();
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert_eq!(config["sets"][0]["ci"], json!({"pr": ["guard"]}));
+    assert!(config.get("ciError").is_none());
+}
+
+#[test]
+fn config_get_without_ci_has_no_ci_key() {
+    let (dir, checks) = rig("ci-none");
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert!(config["sets"][0].get("ci").is_none());
+    assert!(config.get("ciError").is_none());
+}
+
+#[test]
+fn a_bad_ci_block_shows_as_ci_error_and_the_sets_still_load() {
+    let (dir, checks) = rig("ci-bad");
+    std::fs::write(dir.join("project/.notchling/checks.json"), BAD_CI).unwrap();
+    let config = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CONFIG_GET,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    assert!(config["ciError"].as_str().is_some_and(|e| e.contains("gone")));
+    assert!(config.get("error").is_none());
+    assert_eq!(config["sets"][0]["name"], "fast");
+    assert_eq!(config["sets"][0]["state"], "not_approved");
+}
+
+#[test]
+fn checks_ci_reads_the_ci_block_for_an_agent() {
+    let (dir, checks) = rig("ci-op");
+    std::fs::write(dir.join("project/.notchling/checks.json"), WITH_CI).unwrap();
+    let reply = checks
+        .call(
+            &caller(Tier::Agent),
+            ops::CHECKS_CI,
+            &json!({"path": path_of(&dir)}),
+        )
+        .unwrap();
+    let row = &reply["roles"][0];
+    assert_eq!(row["role"], "pr");
+    assert_eq!(row["set"], "fast");
+    assert_eq!(row["names"], json!(["guard"]));
+    assert_eq!(row["state"], "not_approved");
+    assert_eq!(row["delivery"], false);
+}
+
+#[test]
+fn checks_ci_needs_a_path() {
+    let (_, checks) = rig("ci-path");
+    let err = checks
+        .call(&caller(Tier::Agent), ops::CHECKS_CI, &json!({}))
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
 }
 
 #[test]

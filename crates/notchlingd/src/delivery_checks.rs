@@ -29,6 +29,7 @@ pub(crate) fn folder_for(
     folders.sort();
     folders.dedup();
     let mut seen = false;
+    let mut elsewhere = false;
     for folder in folders {
         if !absolute(&folder) {
             continue;
@@ -44,11 +45,17 @@ pub(crate) fn folder_for(
         let (Some(real), Some(main)) = ((disk.real_of)(path), (disk.main_of)(path)) else {
             continue;
         };
-        if folder_key(&real) == folder_key(&main) && folder_key(&real) == folder_key(&folder) {
+        if folder_key(&real) != folder_key(&main) {
+            continue;
+        }
+        if folder_key(&real) == folder_key(&folder) {
             return Ok(folder);
         }
+        elsewhere = true;
     }
-    Err(if seen {
+    Err(if elsewhere {
+        Why::OtherPath
+    } else if seen {
         Why::NoMainCheckout
     } else {
         Why::NoFolder
@@ -69,22 +76,27 @@ fn disk_real(path: &Path) -> Option<String> {
 
 pub(crate) fn resolve(data_dir: &Path, repo: &Repo) -> Resolved {
     let approvals = Approvals::new(data_dir).all();
+    resolve_with(&approvals, &repo.full()).1
+}
+
+pub(crate) fn resolve_with(approvals: &[Approval], repo: &str) -> (Result<String, Why>, Resolved) {
     let disk = Disk {
         slug_of: &repo_of,
         main_of: &disk_main,
         real_of: &disk_real,
     };
-    let found = folder_for(&approvals, &repo.full(), &disk);
+    let found = folder_for(approvals, repo, &disk);
     let loaded = found
         .as_ref()
         .ok()
         .map(|f| checks_config::load(Path::new(f)));
-    from_checks::resolve(&Inputs {
+    let resolved = from_checks::resolve(&Inputs {
         folder: found.as_deref().ok(),
         missing: found.as_ref().err().copied(),
         checks: loaded.as_ref(),
-        approvals: &approvals,
-    })
+        approvals,
+    });
+    (found, resolved)
 }
 
 pub(crate) fn status_value(resolved: &Resolved) -> serde_json::Value {

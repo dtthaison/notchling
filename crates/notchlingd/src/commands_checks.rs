@@ -35,6 +35,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "checks ci",
+        "notchling checks ci [--path <folder>] [--json] [--socket <path>]",
+        "the CI check names .notchling/checks.json gives Delivery for pull requests, train batches and bug repros, each with its set, whether this Mac approved that set, and whether Delivery uses it",
+        &[read("checks.ci")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
         "checks run",
         "notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]",
         "run a check set (fast when none is named) now, sandboxed with the network off unless the set allows it; only a set this Mac approved with its current hash runs",

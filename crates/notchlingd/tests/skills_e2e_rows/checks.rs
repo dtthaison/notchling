@@ -19,6 +19,12 @@ pub(crate) fn checks_rows() -> Vec<Example> {
             .parse_only("it reads the current folder"),
         ex(
             GENERAL,
+            "checks ci [--path <folder>] [--json] [--socket <path>]",
+        )
+        .sub("[--path <folder>]", "")
+        .parse_only("it reads the current folder"),
+        ex(
+            GENERAL,
             "checks run [<path>] [--set <name>] [--json] [--socket <path>]",
         )
         .sub("[<path>]", "")

@@ -312,7 +312,12 @@ fn checks_line(args: &Value) -> Option<String> {
         &listed(args, "env")?,
         &whole(args, "files", card::FILES)?,
     );
-    Some([what, scope].join(" "))
+    let ci = arg(args, "ci").unwrap_or_default();
+    if ci.trim().is_empty() {
+        return Some([what, scope].join(" "));
+    }
+    let ci = t::consent::checks_ci(&whole(args, "ci", card::LIST)?);
+    Some([what, scope, ci].join(" "))
 }
 
 fn endpoint_key(args: &Value) -> Option<String> {

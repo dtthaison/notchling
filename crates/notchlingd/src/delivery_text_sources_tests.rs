@@ -45,6 +45,22 @@ fn says_why_checks_were_left_out() {
 }
 
 #[test]
+fn says_when_approved_under_another_path() {
+    let row = json!({
+        "sources": {
+            "checksPr": {"from": "delivery", "why": "other_path"},
+            "checksTrain": {"from": "delivery", "why": "other_path"}
+        }
+    });
+    let text = lines(&row).join("\n");
+    assert!(
+        text.contains("the main checkout was approved under another path"),
+        "{text}"
+    );
+    assert!(!text.contains("no approved Checks set"), "{text}");
+}
+
+#[test]
 fn an_older_daemon_shows_nothing_extra() {
     assert!(lines(&json!({"project": "owner/app"})).is_empty());
     assert!(lines(&json!({"project": "owner/app", "sources": null})).is_empty());

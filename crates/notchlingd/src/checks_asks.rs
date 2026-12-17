@@ -116,8 +116,16 @@ pub fn file_lines(files: &Value) -> String {
         .unwrap_or_default()
 }
 
+pub fn ci_lines(ci: &std::collections::BTreeMap<String, Vec<String>>) -> String {
+    ci.iter()
+        .map(|(role, names)| format!("{role}: {}", names.join(", ")))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 pub fn card_vars(project: &str, set: &config::ResolvedSet, hash: &str) -> Result<Value, ApiError> {
     let vars = json!({
+        "ci": ci_lines(&set.ci),
         "project": project,
         "set": set.name,
         "hash": hash,
@@ -136,6 +144,7 @@ pub fn card_vars(project: &str, set: &config::ResolvedSet, hash: &str) -> Result
         ("files", card::FILES),
         ("writes", card::LIST),
         ("env", card::LIST),
+        ("ci", card::LIST),
     ];
     for (key, max) in limits {
         let text = vars[key].as_str().unwrap_or_default();
@@ -225,6 +234,7 @@ impl ChecksAsks {
                 "writes": set.writes,
                 "env": set.env_pass,
                 "files": files,
+                "ci": set.ci,
                 "apply": {"op": ops::CHECKS_CONFIG_APPROVE, "args": inner},
             }),
             facts: json!([fact("consent-checks-approve", vars)]),

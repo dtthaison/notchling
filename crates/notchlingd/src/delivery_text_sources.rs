@@ -22,6 +22,7 @@ fn why(origin: &Value) -> Option<String> {
     let text = match origin.get("why").and_then(Value::as_str)? {
         "no_folder" => t::delivery::sources_why_no_folder().to_string(),
         "no_main_checkout" => t::delivery::sources_why_no_main_checkout().to_string(),
+        "other_path" => t::delivery::sources_why_other_path().to_string(),
         "no_checks_file" => t::delivery::sources_why_no_checks_file().to_string(),
         "checks_broken" => t::delivery::sources_why_checks_broken().to_string(),
         "ci_broken" => t::delivery::sources_why_ci_broken().to_string(),

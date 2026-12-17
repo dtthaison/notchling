@@ -214,6 +214,9 @@ impl ChecksOps {
                         "steps": set.steps,
                         "files": files_of(set),
                     });
+                    if !set.ci.is_empty() {
+                        row["ci"] = json!(set.ci);
+                    }
                     if set.name == "nightly" {
                         if let Some(scope) = &scope {
                             row["organization"] = json!(scope.org);
@@ -245,6 +248,9 @@ impl ChecksOps {
         }
         if let Some(file) = loaded.file {
             reply["unknown"] = json!(file.unknown);
+            if let Some(problem) = file.ci_error {
+                reply["ciError"] = json!(problem);
+            }
         }
         Ok(reply)
     }

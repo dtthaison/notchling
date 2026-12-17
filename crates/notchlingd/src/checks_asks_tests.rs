@@ -259,6 +259,36 @@ fn the_card_fact_names_network_writes_env_and_each_file_with_its_hash() {
 }
 
 #[test]
+fn the_card_names_the_ci_checks_the_set_gives_delivery() {
+    let r = rig("ci");
+    write_set(
+        &r,
+        json!({"budgetSeconds": 20, "steps": [{"id": "ok", "run": ["/bin/echo", "ok"]}]}),
+        json!({"ci": {"pr": {"fast": ["guard", "rust-affected"]}, "train": {"fast": ["rust-test"]}}}),
+    );
+    let id = r.card();
+    let row = r.consent.get_row(&id).unwrap();
+    let args = &row.facts[0]["args"];
+    assert_eq!(args["ci"], "pr: guard, rust-affected; train: rust-test");
+    assert_eq!(row.change["ci"]["pr"], json!(["guard", "rust-affected"]));
+    assert_eq!(row.change["ci"]["train"], json!(["rust-test"]));
+}
+
+#[test]
+fn a_set_without_ci_shows_no_ci_on_its_card() {
+    let r = rig("noci");
+    write_set(
+        &r,
+        json!({"budgetSeconds": 20, "steps": [{"id": "ok", "run": ["/bin/echo", "ok"]}]}),
+        json!({}),
+    );
+    let id = r.card();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.facts[0]["args"]["ci"], "");
+    assert_eq!(row.change["ci"], json!({}));
+}
+
+#[test]
 fn a_set_too_long_for_a_card_is_refused_not_cut() {
     let r = rig("long");
     let many: Vec<Value> = (0..60)

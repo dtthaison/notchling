@@ -4,6 +4,7 @@ use notchling_local_api::ops;
 pub const FAMILY: Family = Family {
     homes: &[
         (ops::CHECKS_APPROVAL_REQUEST, Home::Kind("agent.consent")),
+        (ops::CHECKS_CI, Home::Quiet),
         (ops::CHECKS_CONFIG_APPROVE, Home::Called),
         (ops::CHECKS_CONFIG_GET, Home::Quiet),
         (ops::CHECKS_EVALS_LIST, Home::Quiet),
@@ -35,6 +36,7 @@ pub const FAMILY: Family = Family {
         (ops::CHECKS_UPGRADES_START, Home::Called),
     ],
     reads_by_agents: &[
+        ops::CHECKS_CI,
         ops::CHECKS_CONFIG_GET,
         ops::CHECKS_EVALS_LIST,
         ops::CHECKS_EVALS_SHOW,
@@ -47,6 +49,7 @@ pub const FAMILY: Family = Family {
         ops::CHECKS_UPGRADES_LIST,
     ],
     own_quiet: &[
+        ops::CHECKS_CI,
         ops::CHECKS_CONFIG_GET,
         ops::CHECKS_EVALS_LIST,
         ops::CHECKS_EVALS_SHOW,
@@ -81,6 +84,7 @@ pub const FAMILY: Family = Family {
         ops::CHECKS_UPGRADES_START,
     ],
     reads: &[
+        ops::CHECKS_CI,
         ops::CHECKS_CONFIG_GET,
         ops::CHECKS_EVALS_LIST,
         ops::CHECKS_EVALS_SHOW,

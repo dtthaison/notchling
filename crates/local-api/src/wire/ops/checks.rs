@@ -1,4 +1,5 @@
 pub const CHECKS_APPROVAL_REQUEST: &str = "checks.approval.request";
+pub const CHECKS_CI: &str = "checks.ci";
 pub const CHECKS_CONFIG_APPROVE: &str = "checks.config.approve";
 pub const CHECKS_CONFIG_GET: &str = "checks.config.get";
 pub const CHECKS_EVALS_LIST: &str = "checks.evals.list";
