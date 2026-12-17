@@ -33,18 +33,6 @@ why = "bringing sessions back from another cluster member is paired with cluster
 reason = "keep"
 why = "the user's own Save or Cancel in Chat's editor; an agent asks with file.edit_request and hears only the outcome, so it must never report it itself"
 
-[ops."embed.settings"]
-reason = "keep"
-why = "Semantic Search's on, pause, models and range are the user's Settings choices until #497 gives agents a path; remove this table when it merges"
-
-[ops."embed.remove"]
-reason = "keep"
-why = "removing a downloaded Semantic Search model is the user's until #497 gives agents a path; remove this table when it merges"
-
-[ops."embed.fetch.cancel"]
-reason = "keep"
-why = "cancelling a model download is the user's until #497 gives agents a path; remove this table when it merges"
-
 [ops."ask.list"]
 reason = "via"
 why = "the app's list of every open question; an agent reads the ones it may answer"
@@ -139,10 +127,6 @@ why = "hides a side copy's row in the app; no decision"
 [ops."organizations.folders.preview"]
 reason = "plumbing"
 why = "previews in the Organizations page which folders a change would cover; reads only"
-
-[ops."embed.refresh"]
-reason = "plumbing"
-why = "asks the Semantic Search index to look for new pages and sessions now rather than at its next minute; no decision"
 
 [ops."git.status"]
 reason = "plumbing"
