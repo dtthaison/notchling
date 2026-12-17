@@ -6,7 +6,11 @@ fn bash(command: &str) -> Option<String> {
 }
 
 fn edit(path: &str) -> Option<String> {
-    hard_ask(Class::Edit, "Write", &json!({"file_path": path, "content": "x"}))
+    hard_ask(
+        Class::Edit,
+        "Write",
+        &json!({"file_path": path, "content": "x"}),
+    )
 }
 
 #[test]

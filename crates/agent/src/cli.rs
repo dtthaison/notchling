@@ -263,9 +263,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 a.mode = Mode::parse(&value("--mode")?)?;
                 a.mode_set = true;
             }
-            "--reviewer-endpoint" => {
-                a.reviewer.endpoint = Some(value("--reviewer-endpoint")?)
-            }
+            "--reviewer-endpoint" => a.reviewer.endpoint = Some(value("--reviewer-endpoint")?),
             "--reviewer-model" => a.reviewer.model = Some(value("--reviewer-model")?),
             "--network" => a.network = true,
             "--add-dir" => a.add_dirs.push(PathBuf::from(value("--add-dir")?)),

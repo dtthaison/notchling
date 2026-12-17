@@ -86,7 +86,9 @@ fn a_fenced_verdict_is_read() {
     let fake = Fake::new(Script::Text(
         "```json\n{\"decision\":\"deny\",\"reason\":\"Deletes the home folder.\"}\n```",
     ));
-    let ruling = ChatReviewer::new(fake, "m").review(&review_of("{}")).unwrap();
+    let ruling = ChatReviewer::new(fake, "m")
+        .review(&review_of("{}"))
+        .unwrap();
     assert_eq!(ruling, Ruling::Deny("Deletes the home folder.".into()));
 }
 
@@ -101,7 +103,9 @@ fn an_unparsable_answer_is_an_error() {
     ] {
         let fake = Fake::new(Script::Text(text));
         assert!(
-            ChatReviewer::new(fake, "m").review(&review_of("{}")).is_err(),
+            ChatReviewer::new(fake, "m")
+                .review(&review_of("{}"))
+                .is_err(),
             "{text}"
         );
     }

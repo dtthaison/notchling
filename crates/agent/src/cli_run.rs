@@ -266,7 +266,10 @@ pub(crate) fn run_prompt(
         let _ = writeln!(err, "Full mode.");
     }
     if a.mode == Mode::Auto {
-        let _ = writeln!(err, "Auto mode: a reviewer model decides calls that would ask.");
+        let _ = writeln!(
+            err,
+            "Auto mode: a reviewer model decides calls that would ask."
+        );
     }
     let provider = match open(a, deps, location) {
         Ok(p) => Arc::new(p),
@@ -275,20 +278,14 @@ pub(crate) fn run_prompt(
             return BAD_REQUEST;
         }
     };
-    let reviewer = match crate::auto_reviewer::for_run(
-        a,
-        home,
-        deps,
-        location,
-        provider.clone(),
-        &model,
-    ) {
-        Ok(reviewer) => reviewer,
-        Err(m) => {
-            let _ = writeln!(err, "The reviewer's endpoint: {m}");
-            return BAD_REQUEST;
-        }
-    };
+    let reviewer =
+        match crate::auto_reviewer::for_run(a, home, deps, location, provider.clone(), &model) {
+            Ok(reviewer) => reviewer,
+            Err(m) => {
+                let _ = writeln!(err, "The reviewer's endpoint: {m}");
+                return BAD_REQUEST;
+            }
+        };
     let deadline = Deadline::start(a.prompt.as_ref().map(|_| a.timeout), &deps.cancel);
     let masker = Masker::of(&provider.endpoint().secrets());
     let mut terminal = None;

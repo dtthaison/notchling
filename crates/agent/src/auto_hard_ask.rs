@@ -11,7 +11,7 @@ const COMMANDS: &[(&str, &str)] = &[
     (r"\bsudo\b|\bdoas\b", "runs as another user"),
     (r"\bgit\s+push\b", "pushes to a remote"),
     (
-        r"\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f|branch\s+-D|filter-branch|filter-repo)\b|\bgit\s+push\b.*(--force|-f\b)",
+        r"\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f[a-zA-Z]*|branch\s+-D|filter-branch|filter-repo)\b|\bgit\s+push\b.*(--force|-f\b)",
         "throws away Git history or work",
     ),
     (
