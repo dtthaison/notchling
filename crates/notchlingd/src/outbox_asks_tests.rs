@@ -32,6 +32,10 @@ impl Drop for Rig {
 }
 
 fn rig(tag: &str) -> Rig {
+    rig_wired(tag, true)
+}
+
+fn rig_wired(tag: &str, wired: bool) -> Rig {
     let tmp = TempDir::new(&format!("outbox-asks-{tag}"));
     let mut all = sessions();
     all.as_array_mut().unwrap().push(row(
@@ -63,7 +67,9 @@ fn rig(tag: &str) -> Rig {
         Arc::new(crate::acting_ops::now_ms),
     );
     consent.start();
-    ops.set_consent(&consent);
+    if wired {
+        ops.set_consent(&consent);
+    }
     Rig {
         _tmp: tmp,
         ops,
@@ -77,6 +83,21 @@ impl Rig {
             .call(&app(), ops::SESSION_SEND, &json!({"id": id, "text": text}))
             .unwrap();
         self.rows(id).last().unwrap().id.clone()
+    }
+
+    fn plant_by(&self, id: &str, text: &str, by: &str) -> String {
+        self.ops
+            .call(
+                &app(),
+                ops::SESSION_SEND,
+                &json!({"id": id, "text": text, "by": by}),
+            )
+            .unwrap();
+        self.rows(id).last().unwrap().id.clone()
+    }
+
+    fn open(&self) -> Vec<Consent> {
+        self.consent.store().open_rows().unwrap()
     }
 
     fn rows(&self, session: &str) -> Vec<Row> {
@@ -113,7 +134,7 @@ impl Rig {
 fn own_session_changes_apply_free_with_no_card() {
     let r = rig("own");
     let _who = bind_identity(Some(verified(OWN)));
-    let id = r.plant(OWN, "first draft");
+    let id = r.plant_by(OWN, "first draft", OWN);
     let out = r
         .agent(ops::OUTBOX_EDIT, json!({"id": id, "text": "second draft"}))
         .unwrap();
@@ -189,7 +210,7 @@ fn a_message_changed_since_the_card_refuses() {
 fn a_dry_run_opens_no_card() {
     let r = rig("dry");
     let _who = bind_identity(Some(verified(OWN)));
-    let own = r.plant(OWN, "mine");
+    let own = r.plant_by(OWN, "mine", OWN);
     let other = r.plant(OTHER, SECRET);
     let free = r
         .agent(ops::OUTBOX_REMOVE, json!({"id": own, "dryRun": true}))
@@ -235,4 +256,137 @@ fn discarding_another_sessions_queue_asks_and_removes_only_what_was_shown() {
     let done = r.answer(&card, true);
     assert_eq!(done.state.as_str(), "applied");
     assert!(r.rows(OTHER).is_empty());
+}
+
+#[test]
+fn an_agent_cannot_pass_extra_flags_free_or_on_a_card() {
+    let r = rig("extra");
+    let _who = bind_identity(Some(verified(OWN)));
+    let own = r.plant_by(OWN, "mine", OWN);
+    let other = r.plant(OTHER, SECRET);
+    for (op, args) in [
+        (ops::OUTBOX_REMOVE, json!({"id": own, "sent": true})),
+        (ops::OUTBOX_RESEND, json!({"id": own, "resume": true})),
+        (ops::OUTBOX_RESEND, json!({"id": other, "clear_box": true})),
+        (ops::OUTBOX_REMOVE, json!({"id": other, "sent": true})),
+        (
+            ops::OUTBOX_EDIT,
+            json!({"id": other, "text": "x", "from": SECRET}),
+        ),
+    ] {
+        let err = r.agent(op, args.clone()).unwrap_err();
+        assert!(
+            format!("{err:?}").contains("extra_option"),
+            "{op} {args} {err:?}"
+        );
+    }
+    assert_eq!(r.cards(), 0);
+    assert_eq!(r.text(&own).as_deref(), Some("mine"));
+    let out = r.agent(ops::OUTBOX_REMOVE, json!({"id": other})).unwrap();
+    r.card_of(&out);
+    assert_eq!(r.open()[0].change["apply"]["args"], json!({"id": other}));
+}
+
+#[test]
+fn a_message_the_user_queued_for_my_session_needs_a_card() {
+    let r = rig("user-row");
+    let _who = bind_identity(Some(verified(OWN)));
+    let id = r.plant(OWN, "the user's words");
+    let out = r
+        .agent(ops::OUTBOX_EDIT, json!({"id": id, "text": "agent words"}))
+        .unwrap();
+    r.card_of(&out);
+    assert!(out.get("free").is_none(), "{out}");
+    assert_eq!(r.text(&id).as_deref(), Some("the user's words"));
+    let gone = r
+        .agent(ops::OUTBOX_DISCARD, json!({"session": OWN}))
+        .unwrap();
+    r.card_of(&gone);
+    assert_eq!(r.cards(), 2);
+    assert_eq!(r.rows(OWN).len(), 1);
+    let sent = r.plant_by(OTHER, "sent by me", OWN);
+    let free = r.agent(ops::OUTBOX_REMOVE, json!({"id": sent})).unwrap();
+    assert_eq!(free["free"], json!(true), "{free}");
+    assert!(r.text(&sent).is_none());
+}
+
+#[test]
+fn an_edit_card_shows_the_whole_old_and_new_text() {
+    let r = rig("full-text");
+    let _who = bind_identity(Some(verified(OWN)));
+    let old = format!("first line\n{}", "old words ".repeat(20));
+    let new = format!("{}\nlast new line", "new words ".repeat(20));
+    let id = r.plant(OTHER, &old);
+    let out = r
+        .agent(ops::OUTBOX_EDIT, json!({"id": id, "text": new}))
+        .unwrap();
+    r.card_of(&out);
+    let facts = r.open()[0].facts.clone();
+    let edit = facts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["line"] == "consent-outbox-edit")
+        .unwrap()
+        .clone();
+    assert_eq!(edit["args"]["old"], json!(old));
+    assert_eq!(edit["args"]["new"], json!(new));
+    assert!(!out.to_string().contains("old words"), "{out}");
+}
+
+#[test]
+fn refusals_never_tell_whether_another_sessions_message_exists() {
+    let r = rig("not-there");
+    let _who = bind_identity(Some(verified(OWN)));
+    let queued = r.plant(OTHER, SECRET);
+    let missing = r
+        .agent(ops::OUTBOX_REMOVE, json!({"id": "o-none"}))
+        .unwrap_err();
+    let not_again = r
+        .agent(ops::OUTBOX_RESEND, json!({"id": queued}))
+        .unwrap_err();
+    let empty = r
+        .agent(ops::OUTBOX_DISCARD, json!({"session": "job-a"}))
+        .unwrap_err();
+    let nowhere = r
+        .agent(ops::OUTBOX_DISCARD, json!({"session": "no-such-session"}))
+        .unwrap_err();
+    for err in [&not_again, &empty, &nowhere] {
+        assert_eq!(err.message, missing.message);
+    }
+    assert_eq!(r.cards(), 0);
+}
+
+#[test]
+fn a_discard_card_never_tells_the_agent_how_many_messages_wait() {
+    let r = rig("count");
+    let _who = bind_identity(Some(verified(OWN)));
+    for text in [SECRET, "two", "three"] {
+        r.plant(OTHER, text);
+    }
+    let dry = r
+        .agent(
+            ops::OUTBOX_DISCARD,
+            json!({"session": OTHER, "dryRun": true}),
+        )
+        .unwrap();
+    assert!(!dry.to_string().contains("count"), "{dry}");
+    let out = r
+        .agent(ops::OUTBOX_DISCARD, json!({"session": OTHER}))
+        .unwrap();
+    r.card_of(&out);
+    assert!(!out.to_string().contains("count"), "{out}");
+    assert_eq!(r.open()[0].facts[0]["args"]["count"], "3");
+}
+
+#[test]
+fn an_own_change_works_without_cards_wired() {
+    let r = rig_wired("unwired", false);
+    let _who = bind_identity(Some(verified(OWN)));
+    let id = r.plant_by(OWN, "draft", OWN);
+    let out = r
+        .agent(ops::OUTBOX_EDIT, json!({"id": id, "text": "better"}))
+        .unwrap();
+    assert_eq!(out["free"], json!(true), "{out}");
+    assert_eq!(r.text(&id).as_deref(), Some("better"));
 }

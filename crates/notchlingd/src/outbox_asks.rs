@@ -5,17 +5,18 @@ use crate::setup_cards::{dry_run, fact, session_of, shown};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{Consent, OUTBOX};
 use notchling_events::kinds::choices::Answerer;
+use notchling_local_api::AgentIdentity;
 use std::sync::Weak;
 
 const SHOWN_CHARS: usize = 80;
 const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
 const MOVED: &str = "The message changed or was sent since the card was shown. Ask again.";
 const NO_CARDS: &str = "Queued messages can't be asked about here.";
-const NOTHING: &str = "Nothing is queued for that session.";
-const NOTHING_AGAIN: &str = "There's nothing to send again.";
+const NOT_YOURS: &str = "That message isn't yours or isn't there.";
+const EXTRA: &str = "An agent can only pass id, text or on here.";
 const ASK_KEYS: [&str; 2] = ["consent", "dryRun"];
-const HIDDEN_CHANGE: [&str; 4] = ["name", "session", "row", "rows"];
-const HIDDEN_ARGS: [&str; 3] = ["name", "text", "old"];
+const HIDDEN_CHANGE: [&str; 5] = ["name", "session", "row", "rows", "old"];
+const HIDDEN_ARGS: [&str; 4] = ["name", "text", "old", "count"];
 
 pub(crate) const ASKED: [&str; 5] = [
     ops::OUTBOX_EDIT,
@@ -35,6 +36,15 @@ fn action_of(op: &str) -> &'static str {
     }
 }
 
+fn allowed(op: &str) -> &'static [&'static str] {
+    match op {
+        ops::OUTBOX_EDIT => &["id", "text"],
+        ops::OUTBOX_HOLD => &["id", "on"],
+        ops::OUTBOX_DISCARD => &["session"],
+        _ => &["id"],
+    }
+}
+
 pub(crate) fn first_line(text: &str) -> String {
     let line = text
         .lines()
@@ -49,14 +59,25 @@ pub(crate) fn first_line(text: &str) -> String {
     out
 }
 
-fn bare(args: &Value) -> Value {
-    let mut out = args.clone();
-    if let Some(map) = out.as_object_mut() {
-        for key in ASK_KEYS {
-            map.remove(key);
+pub(crate) fn clean(op: &str, args: &Value) -> Result<Value, ApiError> {
+    let Some(map) = args.as_object() else {
+        return Err(bad(EXTRA).with_reason("extra_option"));
+    };
+    let keep = allowed(op);
+    let mut out = serde_json::Map::new();
+    for (key, value) in map {
+        if ASK_KEYS.contains(&key.as_str()) {
+            continue;
         }
+        if !keep.contains(&key.as_str()) {
+            return Err(bad(EXTRA).with_reason("extra_option"));
+        }
+        out.insert(key.clone(), value.clone());
     }
-    out
+    if op == ops::OUTBOX_HOLD {
+        out.insert("on".into(), json!(flag(args, "on")));
+    }
+    Ok(Value::Object(out))
 }
 
 fn freed(mut out: Value, state: &str) -> Value {
@@ -67,8 +88,12 @@ fn freed(mut out: Value, state: &str) -> Value {
     out
 }
 
+fn digest(row: &Row) -> String {
+    sha256_hex(row.text.as_bytes())
+}
+
 fn mark(row: &Row, with_state: bool) -> Value {
-    let mut out = json!({"id": row.id, "text": sha256_hex(row.text.as_bytes())});
+    let mut out = json!({"id": row.id, "text": digest(row)});
     if with_state {
         out["state"] = json!(row.state.as_str());
     }
@@ -77,6 +102,10 @@ fn mark(row: &Row, with_state: bool) -> Value {
 
 fn moved() -> ApiError {
     failed(MOVED).with_reason("stale")
+}
+
+fn not_yours() -> ApiError {
+    bad(NOT_YOURS).with_reason("not_yours")
 }
 
 pub(crate) fn hide(view: &mut Value) {
@@ -98,8 +127,27 @@ pub(crate) fn hide(view: &mut Value) {
 }
 
 fn resendable(row: &Row) -> bool {
-    matches!(row.state, State::Unsure | State::Box | State::Stopped)
-        || (row.state == State::Waiting && row.why == Some(Why::Retry))
+    row.state == State::Unsure || (row.state == State::Waiting && row.why == Some(Why::Retry))
+}
+
+fn queued_by(row: &Row, me: &str) -> bool {
+    row.options
+        .as_ref()
+        .and_then(|o| o.get("by"))
+        .and_then(Value::as_str)
+        == Some(me)
+}
+
+fn shown_pairs(change: &Value) -> Vec<(String, String)> {
+    change["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            let field = |k: &str| r[k].as_str().unwrap_or_default().to_string();
+            (field("id"), field("text"))
+        })
+        .collect()
 }
 
 struct Apply(Weak<OutboxOps>);
@@ -141,24 +189,31 @@ impl OutboxOps {
         }
     }
 
+    fn cards(&self) -> Result<Arc<ConsentOps>, ApiError> {
+        self.consent
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| ApiError::internal(NO_CARDS))
+    }
+
     pub(super) fn agent_change(
         &self,
         caller: &Caller,
         op: &'static str,
         args: &Value,
     ) -> Result<Value, ApiError> {
-        let consent = self
-            .consent
-            .get()
-            .and_then(std::sync::Weak::upgrade)
-            .ok_or_else(|| ApiError::internal(NO_CARDS))?;
-        let me = session_of(&consent.who(caller))?;
-        let inner = bare(args);
+        let consent = self.cards().ok();
+        let who = match &consent {
+            Some(consent) => consent.who(caller),
+            None => bound_identity().unwrap_or_else(AgentIdentity::shell),
+        };
+        let me = session_of(&who)?;
+        let inner = clean(op, args)?;
         if op == ops::OUTBOX_DISCARD {
-            return self.discard_change(&consent, caller, args, &inner, &me);
+            return self.discard_change(caller, args, &inner, &me);
         }
-        let row = self.row(&inner)?;
-        if self.owns(&row, &me) {
+        let row = self.row(&inner).map_err(|_| not_yours())?;
+        if queued_by(&row, &me) {
             return Self::free(op, args, || self.run_app(op, &inner));
         }
         let name = self.name_of(&row.session);
@@ -176,17 +231,13 @@ impl OutboxOps {
                 let text = text_arg(&inner, "text")?;
                 check_text(text)?;
                 refuse_menu(row.tool, text)?;
+                change["old"] = json!(row.text);
                 fact(
                     "consent-outbox-edit",
-                    json!({"old": first_line(&row.text), "new": first_line(text)}),
+                    json!({"old": row.text, "new": text}),
                 )
             }
-            ops::OUTBOX_REMOVE => {
-                if flag(&inner, "sent") && row.state != State::Unsure {
-                    return Err(bad(NOT_UNSURE));
-                }
-                fact("consent-outbox-remove", json!({}))
-            }
+            ops::OUTBOX_REMOVE => fact("consent-outbox-remove", json!({})),
             ops::OUTBOX_HOLD => {
                 let on = flag(&inner, "on");
                 change["on"] = json!(on);
@@ -197,7 +248,7 @@ impl OutboxOps {
             }
             _ => {
                 if !resendable(&row) {
-                    return Err(bad(NOTHING_AGAIN));
+                    return Err(not_yours());
                 }
                 fact("consent-outbox-resend", json!({}))
             }
@@ -208,32 +259,37 @@ impl OutboxOps {
             change,
             facts: json!([message, line]),
         };
-        self.card(&consent, caller, args, card)
+        self.card(caller, args, card)
     }
 
     fn discard_change(
         &self,
-        consent: &ConsentOps,
         caller: &Caller,
         args: &Value,
         inner: &Value,
         me: &str,
     ) -> Result<Value, ApiError> {
-        let asked = text_arg(inner, "session")?;
+        let asked = text_arg(inner, "session").map_err(|_| not_yours())?;
         let key = self.key_of(asked);
-        if key == self.key_of(me) {
-            return Self::free(ops::OUTBOX_DISCARD, args, || self.discard(inner));
-        }
         let rows = self.discardable(&key)?;
-        let Some(first) = rows.first() else {
-            return Err(bad(NOTHING));
-        };
+        let own = key == self.key_of(me);
+        if !own && rows.is_empty() {
+            return Err(not_yours());
+        }
+        let marks: Vec<Value> = rows.iter().map(|r| mark(r, false)).collect();
+        if rows.iter().all(|r| queued_by(r, me)) {
+            let shown: Vec<(String, String)> =
+                rows.iter().map(|r| (r.id.clone(), digest(r))).collect();
+            return Self::free(ops::OUTBOX_DISCARD, args, || {
+                self.discard_marked(&key, &shown)
+            });
+        }
         let name = self.name_of(&key);
+        let first = rows.first().map(|r| first_line(&r.text)).unwrap_or_default();
         let line = fact(
             "consent-outbox-discard",
-            json!({"count": rows.len().to_string(), "name": name, "text": first_line(&first.text)}),
+            json!({"count": rows.len().to_string(), "name": name, "text": first}),
         );
-        let marks: Vec<Value> = rows.iter().map(|r| mark(r, false)).collect();
         let card = Card {
             op: ops::OUTBOX_DISCARD,
             target: format!("{}:{asked}", ops::OUTBOX_DISCARD),
@@ -243,16 +299,7 @@ impl OutboxOps {
             }),
             facts: json!([line]),
         };
-        self.card(consent, caller, args, card)
-    }
-
-    fn owns(&self, row: &Row, me: &str) -> bool {
-        let by = row
-            .options
-            .as_ref()
-            .and_then(|o| o.get("by"))
-            .and_then(Value::as_str);
-        row.session == self.key_of(me) || by == Some(me)
+        self.card(caller, args, card)
     }
 
     fn name_of(&self, key: &str) -> String {
@@ -288,25 +335,19 @@ impl OutboxOps {
             ops::OUTBOX_EDIT => self.edit(args),
             ops::OUTBOX_REMOVE => self.remove(args),
             ops::OUTBOX_HOLD => self.hold(args),
-            ops::OUTBOX_RESEND => self.resend(args),
-            _ => self.discard(args),
+            _ => self.resend(args),
         }
     }
 
-    fn card(
-        &self,
-        consent: &ConsentOps,
-        caller: &Caller,
-        args: &Value,
-        card: Card,
-    ) -> Result<Value, ApiError> {
+    fn card(&self, caller: &Caller, args: &Value, card: Card) -> Result<Value, ApiError> {
+        let consent = self.cards()?;
         let (reason, expires_in_ms, key) = options(args);
         let digest = sha256_hex(card.change["apply"].to_string().as_bytes());
         let request = json!({"op": card.op, "action": card.change["action"], "digest": digest});
         if !dry_run(args) {
             if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
                 match consent.earlier(caller, OUTBOX, key)? {
-                    Some(first) if first.request == request => return Ok(shown(consent, &first)),
+                    Some(first) if first.request == request => return Ok(shown(&consent, &first)),
                     Some(_) => return Err(bad(KEY_REUSED).with_reason("key_reused")),
                     None => {}
                 }
@@ -333,7 +374,7 @@ impl OutboxOps {
             return Ok(out);
         }
         let opened = consent.open(caller, opening)?;
-        Ok(shown(consent, opened.row()))
+        Ok(shown(&consent, opened.row()))
     }
 
     fn still(&self, change: &Value) -> Result<(), ApiError> {
@@ -349,6 +390,10 @@ impl OutboxOps {
                 false => Err(moved()),
             };
         }
+        self.shown_row(change).map(|_| ())
+    }
+
+    fn shown_row(&self, change: &Value) -> Result<Row, ApiError> {
         let id = change["row"]["id"].as_str().unwrap_or_default();
         let resend = change["action"] == json!("resend");
         match self.store.get(id).map_err(|_| save_failed())? {
@@ -356,7 +401,7 @@ impl OutboxOps {
                 if mark(&now, resend) == change["row"]
                     && !matches!(now.state, State::Sending | State::InQueue) =>
             {
-                Ok(())
+                Ok(now)
             }
             _ => Err(moved()),
         }
@@ -366,31 +411,96 @@ impl OutboxOps {
         if !self.acting.is_on() {
             return Err(forbidden(ACTING_OFF));
         }
-        self.still(change)?;
-        let args = &change["apply"]["args"];
-        match change["apply"]["op"].as_str().unwrap_or_default() {
+        let op = change["apply"]["op"].as_str().unwrap_or_default();
+        if op == ops::OUTBOX_DISCARD {
+            let key = change["session"].as_str().unwrap_or_default();
+            return self.discard_marked(key, &shown_pairs(change));
+        }
+        let row = self.shown_row(change)?;
+        let shown = change["row"]["text"].as_str().unwrap_or_default();
+        match op {
             ops::OUTBOX_EDIT => {
-                let now = self.row(args)?;
-                let mut args = args.clone();
-                args["from"] = json!(now.text);
+                let args = json!({
+                    "id": row.id,
+                    "text": change["apply"]["args"]["text"],
+                    "from": change["old"],
+                });
                 self.edit(&args)
+                    .map_err(|e| if e.message == CHANGED { moved() } else { e })
             }
-            ops::OUTBOX_REMOVE => self.remove(args),
-            ops::OUTBOX_HOLD => self.hold(args),
-            ops::OUTBOX_RESEND => self.resend(args),
-            ops::OUTBOX_DISCARD => self.discard_shown(change),
+            ops::OUTBOX_REMOVE => self.remove_shown(&row, shown),
+            ops::OUTBOX_HOLD => self.hold_shown(&row, shown, flag(&change["apply"]["args"], "on")),
+            ops::OUTBOX_RESEND => self.resend_shown(&row),
             other => Err(ApiError::internal(format!("{other} has no card"))),
         }
     }
 
-    fn discard_shown(&self, change: &Value) -> Result<Value, ApiError> {
-        let ids: Vec<String> = change["rows"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|r| r["id"].as_str().map(str::to_string))
-            .collect();
-        let rows = self.store.discard_rows(&ids).map_err(|_| save_failed())?;
+    fn remove_shown(&self, row: &Row, shown: &str) -> Result<Value, ApiError> {
+        if row.tool == Tool::Notchling {
+            return self.remove_row(row, None, false);
+        }
+        match self
+            .store
+            .remove_shown(&row.id, shown)
+            .map_err(|_| save_failed())?
+        {
+            (Change::Done, _) => {}
+            (Change::Busy, _) => return Err(self.busy_refusal(&row.id)),
+            _ => return Err(moved()),
+        }
+        self.publish_removed(&row.id, &row.session, "removed");
+        self.emit_then(row, OutboxThen::Removed);
+        self.wake_session(&row.session);
+        Ok(json!({"removed": true}))
+    }
+
+    fn hold_shown(&self, row: &Row, shown: &str, on: bool) -> Result<Value, ApiError> {
+        let now = self.now();
+        let until = on.then_some(now + HOLD_LEASE_MS);
+        match self
+            .store
+            .hold_shown(&row.id, shown, until, now)
+            .map_err(|_| save_failed())?
+        {
+            Change::Done => {}
+            Change::Busy => return Err(self.busy_refusal(&row.id)),
+            _ => return Err(moved()),
+        }
+        if let Ok(Some(held)) = self.store.get(&row.id) {
+            self.publish_changed(&held);
+        }
+        self.wake_session(&row.session);
+        Ok(json!({"held": on}))
+    }
+
+    fn resend_shown(&self, row: &Row) -> Result<Value, ApiError> {
+        if !resendable(row) {
+            return Err(moved());
+        }
+        let clear_box = row.state == State::Waiting && row.clear_box;
+        match self
+            .store
+            .requeue(&row.id, &[row.state], clear_box, now_ms())
+            .map_err(|_| save_failed())?
+        {
+            Change::Done => {}
+            _ => return Err(moved()),
+        }
+        if let Ok(Some(queued)) = self.store.get(&row.id) {
+            self.publish_changed(&queued);
+        }
+        self.wake_session(&row.session);
+        Ok(json!({"state": "queued"}))
+    }
+
+    fn discard_marked(&self, key: &str, shown: &[(String, String)]) -> Result<Value, ApiError> {
+        let Some(rows) = self
+            .store
+            .discard_shown(key, shown)
+            .map_err(|_| save_failed())?
+        else {
+            return Err(moved());
+        };
         for row in &rows {
             self.publish_removed(&row.id, &row.session, "discarded");
             self.emit_then(row, OutboxThen::Discarded);
