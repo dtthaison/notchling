@@ -57,7 +57,7 @@ impl Wired {
             )),
         );
         let every = Arc::downgrade(&self.every);
-        let acting = self.acting.clone();
+        let acting = Arc::downgrade(&self.acting);
         crate::checks_corrections::spawn_scan(
             Arc::downgrade(&checks),
             Arc::new(crate::checks_corrections::DelegateClassifier::new(
@@ -78,7 +78,7 @@ impl Wired {
                     .map(|e| e.agents(now_ms()))
                     .unwrap_or_default()
             }),
-            Arc::new(move || acting.is_on()),
+            Arc::new(move || acting.upgrade().is_some_and(|a| a.is_on())),
         );
         let weak = Arc::downgrade(&checks);
         let _ = std::thread::Builder::new()

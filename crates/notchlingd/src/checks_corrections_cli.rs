@@ -80,7 +80,10 @@ pub fn text_for(reply: &Value) -> String {
     if rows.is_empty() {
         return t::settings::checks_corrections_none().to_string();
     }
-    rows.iter().flat_map(row_text).collect::<Vec<_>>().join("\n")
+    rows.iter()
+        .flat_map(row_text)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub fn done_text(on: bool) -> &'static str {
@@ -153,7 +156,16 @@ mod tests {
     fn on_needs_a_path_and_a_reason() {
         assert!(p(&["on"]).is_err());
         assert!(p(&["on", "/p"]).is_err());
-        let parsed = p(&["on", "/p", "--reason", "repeats", "--key", "k1", "--dry-run"]).unwrap();
+        let parsed = p(&[
+            "on",
+            "/p",
+            "--reason",
+            "repeats",
+            "--key",
+            "k1",
+            "--dry-run",
+        ])
+        .unwrap();
         assert_eq!(
             parsed,
             Parsed::Set {

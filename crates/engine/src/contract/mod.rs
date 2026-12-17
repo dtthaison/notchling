@@ -23,6 +23,7 @@ mod session_action;
 pub mod subagents;
 mod support;
 mod tool;
+pub mod transcripts;
 
 pub use capability::{Capability, Group};
 pub use provider::Provider;

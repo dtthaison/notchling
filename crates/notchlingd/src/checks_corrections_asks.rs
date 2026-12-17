@@ -31,8 +31,10 @@ impl ChecksAsks {
         let inner = json!({"path": project, "on": on});
         if !on {
             if dry_run(args) {
-                return Ok(json!({"dryRun": true, "op": ops::CHECKS_CORRECTIONS_REQUEST_SET,
-                    "would": "apply", "on": false, "error": null}));
+                return Ok(
+                    json!({"dryRun": true, "op": ops::CHECKS_CORRECTIONS_REQUEST_SET,
+                    "would": "apply", "on": false, "error": null}),
+                );
             }
             let reply = self.checks.corrections_set(&inner)?;
             return Ok(json!({"free": true, "state": "applied", "on": false,

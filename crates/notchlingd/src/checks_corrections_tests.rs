@@ -103,7 +103,10 @@ impl Rig {
 #[test]
 fn the_ops_have_their_tiers() {
     let r = rig("tiers");
-    assert_eq!(r.asks.spec(ops::CHECKS_CORRECTIONS), Some(OpSpec::AGENT_READ));
+    assert_eq!(
+        r.asks.spec(ops::CHECKS_CORRECTIONS),
+        Some(OpSpec::AGENT_READ)
+    );
     assert_eq!(
         r.asks.spec(ops::CHECKS_CORRECTIONS_REQUEST_SET),
         Some(OpSpec::AGENT_ACTS)
@@ -159,7 +162,10 @@ fn a_dry_run_opens_no_card() {
 #[test]
 fn off_applies_at_once() {
     let r = rig("off");
-    assert_eq!(reason(&r.request(false).expect_err("off already")), "no_change");
+    assert_eq!(
+        reason(&r.request(false).expect_err("off already")),
+        "no_change"
+    );
     r.checks
         .corrections_set(&json!({"path": r.path(), "on": true}))
         .unwrap();
@@ -210,10 +216,7 @@ fn the_list_filters_on_a_source() {
     let rows = only["mistakes"].as_array().unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["fingerprint"], json!(print.key));
-    assert!(r
-        .checks
-        .mistakes_list(&json!({"source": "chat"}))
-        .is_err());
+    assert!(r.checks.mistakes_list(&json!({"source": "chat"})).is_err());
 }
 
 #[derive(Default)]
@@ -342,7 +345,10 @@ fn a_scan_with_nothing_on_reads_no_session() {
 fn delegate_args_add_the_account_only_for_claude() {
     let pick = ("claude".to_string(), "haiku".to_string(), String::new());
     let args = delegate_args(&pick, Path::new("/d"), Path::new("/d/p.md"));
-    assert_eq!(&args[..5], ["claude", "--model", "haiku", "--account", "auto"]);
+    assert_eq!(
+        &args[..5],
+        ["claude", "--model", "haiku", "--account", "auto"]
+    );
     assert!(!args.contains(&"--effort".to_string()));
     let pick = ("codex".to_string(), String::new(), "low".to_string());
     let args = delegate_args(&pick, Path::new("/d"), Path::new("/d/p.md"));

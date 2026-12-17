@@ -4,11 +4,10 @@ use crate::checks_ops::{project_path, ChecksOps};
 use crate::cluster_dispatch_delegate::DelegateRunner;
 use notchling_engine::checks::config::sha256_hex;
 use notchling_engine::checks::corrections::{
-    parse_reply, prompt, Candidate, Chats, Classifier, ProjectState, Scan, Scanned, Store,
-    Verdict, ROLE,
+    parse_reply, prompt, Candidate, Chats, Classifier, ProjectState, Scan, Scanned, Store, Verdict,
+    ROLE,
 };
 use notchling_engine::checks::ledger::Source;
-use notchling_engine::checks::turn_end::TurnTool;
 use notchling_engine::delegate::second_opinion::Answer;
 use notchling_engine::sessions::Agent;
 use notchling_engine::transcript::model::Conversation;
@@ -18,11 +17,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 pub const SCAN_EVERY: std::time::Duration = std::time::Duration::from_secs(3_600);
+pub const TICK: std::time::Duration = std::time::Duration::from_secs(1);
 pub const FOLDER: &str = "checks/corrections";
 pub const READ_SECS: u64 = 600;
-const USAGE: &str = "checks.corrections.set takes {\"path\": an absolute project folder, \"on\": true or false}";
-const SOURCE_USAGE: &str =
-    "source is one of gate, ci, review, guard, eval, nightly, correction";
+const USAGE: &str =
+    "checks.corrections.set takes {\"path\": an absolute project folder, \"on\": true or false}";
+const SOURCE_USAGE: &str = "source is one of gate, ci, review, guard, eval, nightly, correction";
 
 pub type AgentsNow = Arc<dyn Fn() -> Vec<Agent> + Send + Sync>;
 pub type Enabled = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -46,9 +46,7 @@ pub fn delegate_args(pick: &(String, String, String), folder: &Path, file: &Path
     if !effort.is_empty() {
         args.extend(["--effort".to_string(), effort.clone()]);
     }
-    if tool == "claude" {
-        args.extend(["--account".to_string(), "auto".to_string()]);
-    }
+    args.extend(notchling_engine::delegate::claude_account::auto_args(tool));
     args.extend([
         "--json".to_string(),
         "--folder".to_string(),
@@ -125,11 +123,7 @@ pub struct LiveChats<'a> {
 
 fn conversation_of(agent: &Agent) -> Option<Conversation> {
     let path = agent.transcript_path.as_deref()?;
-    match TurnTool::of(&agent.id) {
-        None => Some(notchling_engine::transcript::conversation::read(path)),
-        Some(TurnTool::Codex) => Some(notchling_engine::transcript::codex::read(path)),
-        Some(TurnTool::Antigravity) => None,
-    }
+    notchling_engine::contract::transcripts::conversation(&agent.id, path)
 }
 
 impl Chats for LiveChats<'_> {
@@ -239,13 +233,24 @@ pub fn spawn_scan(
 ) {
     let _ = std::thread::Builder::new()
         .name("checks-corrections".to_string())
-        .spawn(move || loop {
-            std::thread::sleep(SCAN_EVERY);
-            let Some(checks) = checks.upgrade() else {
-                return;
-            };
-            if enabled() && checks.corrections_on_any() {
-                checks.scan_corrections(&agents(), classifier.as_ref());
+        .spawn(move || {
+            let mut waited = std::time::Duration::ZERO;
+            loop {
+                std::thread::sleep(TICK);
+                if checks.strong_count() == 0 {
+                    return;
+                }
+                waited += TICK;
+                if waited < SCAN_EVERY {
+                    continue;
+                }
+                waited = std::time::Duration::ZERO;
+                let Some(checks) = checks.upgrade() else {
+                    return;
+                };
+                if enabled() && checks.corrections_on_any() {
+                    checks.scan_corrections(&agents(), classifier.as_ref());
+                }
             }
         });
 }

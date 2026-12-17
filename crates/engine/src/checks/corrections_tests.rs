@@ -8,9 +8,10 @@ const T0: i64 = 1_800_000_000_000;
 const FENCED: &str = "commands go in fenced code blocks";
 
 fn temp(name: &str) -> PathBuf {
-    let dir = crate::test_tmp::sweep_at_exit(
-        std::env::temp_dir().join(format!("nl-checks-corrections-{name}-{}", std::process::id())),
-    );
+    let dir = crate::test_tmp::sweep_at_exit(std::env::temp_dir().join(format!(
+        "nl-checks-corrections-{name}-{}",
+        std::process::id()
+    )));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).ok();
     dir
@@ -43,7 +44,11 @@ fn fenced_chat(n: usize, start_ms: i64) -> Conversation {
     for i in 0..n {
         let at = start_ms + i as i64 * 60_000;
         turns.push(("a", "Run `cargo test` to check.", at));
-        turns.push(("u", "No, I told you: commands go in fenced blocks.", at + 1_000));
+        turns.push((
+            "u",
+            "No, I told you: commands go in fenced blocks.",
+            at + 1_000,
+        ));
     }
     Conversation {
         items: chat(&turns).items,
@@ -190,7 +195,10 @@ fn the_cheap_filter_needs_a_word_boundary() {
     ] {
         assert!(!looks_like_correction(no), "{no}");
     }
-    assert!(!looks_like_correction(&format!("no {}", "x".repeat(MAX_LONG))));
+    assert!(!looks_like_correction(&format!(
+        "no {}",
+        "x".repeat(MAX_LONG)
+    )));
 }
 
 #[test]
@@ -261,11 +269,17 @@ fn labels_group_on_their_words() {
     assert_eq!(a, b);
     assert_eq!(a.key, "correction:commands-go-fenced-code-blocks");
     assert!(!a.coded);
-    assert_eq!(label_of(&a.key).as_deref(), Some("commands go fenced code blocks"));
+    assert_eq!(
+        label_of(&a.key).as_deref(),
+        Some("commands go fenced code blocks")
+    );
     assert_eq!(print_of(&label_of(&a.key).unwrap()), Some(a));
     assert!(print_of(" the a ").is_none());
     let long = print_of("one two three four five six seven eight nine ten").unwrap();
-    assert_eq!(long.key, "correction:one-two-three-four-five-six-seven-eight");
+    assert_eq!(
+        long.key,
+        "correction:one-two-three-four-five-six-seven-eight"
+    );
     assert!(print_of(&"x".repeat(400)).unwrap().key.len() <= MAX_KEY);
 }
 
@@ -324,10 +338,7 @@ fn below_the_threshold_nothing_is_raised() {
     let out = scan(&dir, &chats, &FakeClassifier::default(), T0);
     assert_eq!(out.found, UNCODED_THRESHOLD - 1);
     assert!(out.raised.is_empty());
-    assert_eq!(
-        Ledger::new(&dir).rows(Some("/p"))[0].state,
-        State::Seen
-    );
+    assert_eq!(Ledger::new(&dir).rows(Some("/p"))[0].state, State::Seen);
 }
 
 #[test]
@@ -367,7 +378,10 @@ fn a_failed_batch_counts_toward_the_cap_and_is_tried_again() {
     assert!(out.error.is_some());
     let state = Store::new(&dir).get("/p");
     assert!(state.seen.is_empty());
-    assert_eq!(state.last_error.as_deref(), Some("the read role has no pick"));
+    assert_eq!(
+        state.last_error.as_deref(),
+        Some("the read role has no pick")
+    );
     let out = scan(&dir, &chats, &FakeClassifier::default(), T0 + DAY_MS);
     assert_eq!(out.found, 3);
     assert_eq!(Store::new(&dir).get("/p").last_error, None);
@@ -377,7 +391,10 @@ fn a_failed_batch_counts_toward_the_cap_and_is_tried_again() {
 fn old_messages_are_left_out() {
     let dir = temp("old");
     Store::new(&dir).set_on("/p", true).unwrap();
-    let chats = FakeChats::new(vec![("s1", fenced_chat(2, T0 - (WINDOW_DAYS + 1) * DAY_MS))]);
+    let chats = FakeChats::new(vec![(
+        "s1",
+        fenced_chat(2, T0 - (WINDOW_DAYS + 1) * DAY_MS),
+    )]);
     let classifier = FakeClassifier::default();
     let out = scan(&dir, &chats, &classifier, T0);
     assert_eq!(out.read, 0);

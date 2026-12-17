@@ -28,6 +28,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("hook.request", "hook"),
     internal("checks.gate.request", "hook"),
     internal("checks.setup.apply", "app_ui"),
+    covered("checks.corrections.set", "checks.corrections.request_set"),
     internal("session.question", "hook"),
     internal("agy.sidecar.take", "hook"),
     internal("agy.sidecar.report", "hook"),
@@ -133,7 +134,6 @@ pub const APP_VIA: &[(&str, &str)] = &[
     ("checks.config.approve", "checks.approval.request"),
     ("checks.gate.set", "checks.gate.request_set"),
     ("checks.gate.pause", "checks.gate.request_pause"),
-    ("checks.corrections.set", "checks.corrections.request_set"),
 ];
 
 pub fn via_of(op: &str) -> Option<&'static str> {
