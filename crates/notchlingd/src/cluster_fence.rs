@@ -1,10 +1,11 @@
+use notchling_engine::cluster::adapters::{adapter, Fence as ToolFence};
 use notchling_engine::cluster::fence::{
     parse, FenceFile, Gate, FENCE_FILE, FENCE_VERSION, MAX_FENCE_BYTES,
 };
 use notchling_engine::cluster::main_sessions::MainSession;
 use notchling_engine::cluster::members::Term;
 use notchling_engine::cluster::persist;
-use notchling_engine::cluster::{NodeId, Tool};
+use notchling_engine::cluster::NodeId;
 use notchling_engine::control::session::conversation_of;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -213,7 +214,7 @@ pub fn fence_keys(main: &BTreeMap<String, MainSession>, ids: &[String]) -> Vec<S
         keys.push(id.clone());
         let conversation = main
             .get(id)
-            .filter(|session| session.tool == Tool::Claude)
+            .filter(|session| adapter(session.tool).fence == ToolFence::Hook)
             .and_then(|session| session.transcript.as_deref())
             .and_then(conversation_of);
         keys.extend(conversation);

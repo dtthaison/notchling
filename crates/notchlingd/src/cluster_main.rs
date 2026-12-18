@@ -73,7 +73,7 @@ impl Originators {
         };
         agents
             .iter()
-            .filter(|a| a.node.is_none() && tool_of_row(&a.id) == Tool::Claude)
+            .filter(|a| a.node.is_none() && tool_of_row(&a.id) == Some(Tool::Claude))
             .filter_map(|a| match &a.target {
                 AgentTarget::Job(job) => Some((a.id.clone(), flags_for_job(roots, job, &a.name))),
                 _ => None,

@@ -3,6 +3,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::adapters::adapter;
 use crate::versions;
 
 const ID_LEN: usize = 16;
@@ -104,24 +105,29 @@ pub enum Tool {
     Codex,
     Agy,
     Shell,
+    Agent,
 }
 
 impl Tool {
+    pub const ALL: [Tool; 5] = [Tool::Claude, Tool::Codex, Tool::Agy, Tool::Shell, Tool::Agent];
+
     pub fn title(self) -> &'static str {
-        match self {
-            Tool::Claude => "Claude Code",
-            Tool::Codex => "Codex",
-            Tool::Agy => "Antigravity",
-            Tool::Shell => "Shell",
-        }
+        adapter(self).title
+    }
+
+    pub fn name(self) -> &'static str {
+        adapter(self).name
+    }
+
+    pub fn parse(name: &str) -> Option<Tool> {
+        super::adapters::parse(name)
+    }
+
+    pub fn of_row(id: &str) -> Option<Tool> {
+        super::adapters::of_row(id)
     }
 }
 
 pub fn tool_of(t: Tool) -> Option<versions::Tool> {
-    match t {
-        Tool::Claude => Some(versions::Tool::Claude),
-        Tool::Codex => Some(versions::Tool::Codex),
-        Tool::Agy => Some(versions::Tool::Agy),
-        Tool::Shell => None,
-    }
+    adapter(t).version
 }

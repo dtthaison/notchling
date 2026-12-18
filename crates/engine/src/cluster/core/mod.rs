@@ -28,10 +28,7 @@ use crate::sessions::Agent;
 pub use forward::call_wait;
 
 pub fn start_wait(tool: Tool) -> u64 {
-    match tool {
-        Tool::Claude => START_CALL_MS,
-        Tool::Codex | Tool::Agy | Tool::Shell => CALL_MS,
-    }
+    super::adapters::adapter(tool).start_ms
 }
 pub use snap::SnapAsk;
 pub use takeover::{eligible, Takeover, NOT_SENT, REFUSED};
@@ -673,12 +670,7 @@ impl NodeCore {
     }
 
     fn tool_op(tool: Tool) -> &'static str {
-        match tool {
-            Tool::Claude => "session.new",
-            Tool::Codex => "codex.send",
-            Tool::Agy => "agy.send",
-            Tool::Shell => "shell.run",
-        }
+        super::adapters::adapter(tool).op
     }
 }
 

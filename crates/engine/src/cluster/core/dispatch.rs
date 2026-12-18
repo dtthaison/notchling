@@ -3,11 +3,11 @@ use serde_json::{json, Value};
 use super::{
     start_wait, Effect, NodeCore, Target, Then, DELEGATE_CALL_MS, GRANT_ATTACH, GRANT_REVOKE_JOB,
 };
+use crate::cluster::adapters::{adapter, NO_ENDPOINT};
 use crate::cluster::grants::attachable;
 use crate::cluster::id::{NodeId, Tool};
 use crate::cluster::jobs::{job_id, Job, JobSpec, JobState};
 use crate::cluster::members::MemberState;
-use crate::cluster::shell_job::CODEX_SECRETS;
 use crate::cluster::state::Command;
 use crate::cluster::text;
 use crate::cluster::versions::{compat, Compat, Purpose, Versions};
@@ -473,9 +473,8 @@ impl NodeCore {
                 .and_then(Value::as_str)
                 .map(|w| text::clean(w, DETAIL_MAX))
         });
-        let codex = found_tool == Some(Tool::Codex);
-        let first = if codex { "id" } else { "session" };
-        let second = if codex { "session" } else { "id" };
+        let first = found_tool.map_or("session", |t| adapter(t).session_key);
+        let second = if first == "id" { "session" } else { "id" };
         let session = reply
             .get(first)
             .or_else(|| reply.get(second))
@@ -565,10 +564,20 @@ fn check_spec(spec: &JobSpec) -> Result<(), WireError> {
             "a delegate job runs on Antigravity only",
         ));
     }
-    if spec.tool == Tool::Codex && !spec.secrets.is_empty() {
-        return Err(refusal("refused", CODEX_SECRETS));
+    let tool = adapter(spec.tool);
+    if let (Some(why), false) = (tool.no_secrets, spec.secrets.is_empty()) {
+        return Err(refusal("refused", why));
+    }
+    if spec.tool == Tool::Agent && !spec.is_delegate() && !names_endpoint(&spec.args) {
+        return Err(refusal("bad_args", NO_ENDPOINT));
     }
     Ok(())
+}
+
+fn names_endpoint(args: &Value) -> bool {
+    args.get("endpoint")
+        .and_then(Value::as_str)
+        .is_some_and(|e| !e.trim().is_empty())
 }
 
 fn start_args(spec: &JobSpec, job: &str) -> Value {
@@ -579,11 +588,7 @@ fn start_args(spec: &JobSpec, job: &str) -> Value {
         Value::Object(map) => map.clone(),
         _ => serde_json::Map::new(),
     };
-    let key = match spec.tool {
-        Tool::Codex | Tool::Agy => "draft_folder",
-        Tool::Claude => "folder",
-        Tool::Shell => "cwd",
-    };
+    let key = adapter(spec.tool).folder;
     args.insert(key.to_string(), json!(spec.cwd));
     args.insert("job".to_string(), json!(job));
     Value::Object(args)
