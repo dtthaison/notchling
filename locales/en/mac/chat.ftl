@@ -729,6 +729,8 @@ chat-status-running = Running
 chat-status-failed = Failed
 chat-status-stopped = Stopped
 chat-status-not-running = Not running
+# Status of a delegated job in the Details Panel that finished with a reply, but the project's checks failed after it, so the caller still has to run and fix them.
+chat-status-done-needs-checks = Done · needs checks
 # A running background shell command, with how long it has run. $n is whole minutes, $hours and $days are whole hours and days.
 chat-shell-running-minutes = Running { NUMBER($n) } min
 chat-shell-running-hours = Running { NUMBER($hours) } h { NUMBER($minutes) } min
@@ -1057,6 +1059,8 @@ chat-sheet-switches = Switches { $tool }
 # $host is the tool's name.
 chat-sheet-draft-name = New { $host } Session
 chat-sheet-draft-label = New
+# The Sidebar row of a New Session draft whose first message hasn't been sent yet.
+chat-sheet-draft-not-started = Not started
 chat-sheet-untrusted = { -brand-claude-code } hasn't trusted this folder yet.
 chat-sheet-starting = Starting…
 chat-sheet-trusting = Trusting the folder…

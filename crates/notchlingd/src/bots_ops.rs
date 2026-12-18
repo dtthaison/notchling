@@ -239,6 +239,7 @@ impl OpGroup for BotsOps {
                     | ops::BOTS_PROPOSE
                     | ops::PROJECTS_SET
                     | ops::BOTS_GRANT_REQUEST
+                    | ops::BOTS_RENEW_REQUEST
                     | ops::BOTS_MARK_SET
             )
         {
@@ -278,6 +279,7 @@ impl OpGroup for BotsOps {
                 self.shortcut_set(caller, args)
             }
             ops::BOTS_GRANT_REQUEST => self.grant_request(caller, args),
+            ops::BOTS_RENEW_REQUEST => self.renew_request(caller, args),
             ops::PROJECTS_SET => {
                 ConsentOps::app_only(caller)?;
                 self.projects_set(caller, args)

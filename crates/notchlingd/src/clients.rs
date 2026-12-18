@@ -4,6 +4,9 @@ use notchling_local_api::{Client, ClientError, ClientKind, DaemonStatus};
 use serde_json::Value;
 use std::path::Path;
 
+#[path = "app_footprint.rs"]
+mod app_footprint;
+
 pub const NOT_RUNNING: i32 = crate::contract::NOT_RUNNING;
 
 pub fn status_line(s: &DaemonStatus) -> String {
@@ -58,9 +61,14 @@ fn fail(e: ClientError, op: &str, json: bool) -> i32 {
     failure.report(json)
 }
 
-pub fn status(socket: &Path, json: bool) -> i32 {
+fn status_json(s: &DaemonStatus, app_dir: &Path) -> serde_json::Result<String> {
+    let value = app_footprint::with_app(serde_json::to_value(s)?, app_dir);
+    serde_json::to_string_pretty(&value)
+}
+
+pub fn status(socket: &Path, app_dir: &Path, json: bool) -> i32 {
     match connect(socket).and_then(|mut c| c.status()) {
-        Ok(s) if json => match serde_json::to_string_pretty(&s) {
+        Ok(s) if json => match status_json(&s, app_dir) {
             Ok(text) => {
                 println!("{text}");
                 0

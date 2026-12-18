@@ -324,6 +324,12 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .parse_only("it needs a page, which only a bot run or the owner makes, and the owner's card"),
         ex(GENERAL, "bot replays [<id>] [--json] [--socket <path>]")
             .sub("[<id>]", ""),
+        ex(GENERAL, "bot renew <bot> --project <p> [--wait] [--dry-run] [--json] [--socket <path>]")
+            .sub("<bot>", "reviewer")
+            .sub("<p>", "p")
+            .sub("[--wait]", "")
+            .sub("[--dry-run]", "--dry-run")
+            .parse_only("it needs a bot installed on a project; the fixture has none"),
         ex(GENERAL, "bot shortcut --project <p> on|off [--wait] [--dry-run] [--json] [--socket <path>]")
             .sub("<p>", "p")
             .sub("on|off", "on")

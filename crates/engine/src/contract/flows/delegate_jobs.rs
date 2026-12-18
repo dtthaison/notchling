@@ -222,6 +222,7 @@ pub fn subagent(
         .unwrap_or_default();
     let status = match record.state(now, alive) {
         State::Running => Status::Running,
+        State::Ended(End::Ok) if record.needs_checks => Status::NeedsChecks,
         State::Ended(End::Ok) => Status::Completed,
         State::Ended(End::Failed) => Status::Failed,
         State::Ended(End::Stopped) => Status::Stopped,

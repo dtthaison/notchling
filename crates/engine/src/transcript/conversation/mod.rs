@@ -44,11 +44,16 @@ impl LineParser for SubagentParser {
     }
 }
 
+pub const SESSION_TAILS: u64 = 32;
+
+pub const SUBAGENT_TAILS: u64 = 16;
+
 fn session_cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<Parser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
         Cursors::chat(60, |p: &Parser| Arc::new(p.conversation()))
             .skipping_lines_over(MAX_LINE, LONG_LINE_SCAN)
+            .holding_tails(SESSION_TAILS)
     })
 }
 
@@ -57,6 +62,7 @@ fn subagent_cursors() -> &'static Cursors<SubagentParser, Arc<Conversation>> {
     CURSORS.get_or_init(|| {
         Cursors::chat(30, |p: &SubagentParser| Arc::new(p.0.conversation()))
             .skipping_lines_over(MAX_LINE, LONG_LINE_SCAN)
+            .holding_tails(SUBAGENT_TAILS)
     })
 }
 

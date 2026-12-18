@@ -191,7 +191,7 @@ pub const BASE: &[Row] = &[
     row(
         "delegate",
         "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --reason <text> --json --no-checks] -- <prompt>",
-        "hand a job to another tool and retry once after a quota switch (read-only unless --write); a --write job of a project with an approved full set ends on it, a failure exits 1 with code checks_failed, a set that does not apply ends with code checks_skipped (exit 0), --no-checks skips it; a worktree uses its main project's approval; claude runs on a Claude account turned on in Settings, Delegation; agy --account runs a read-only job on a saved Antigravity login",
+        "hand a job to another tool and retry once after a quota switch (read-only unless --write); a --write job of a project with an approved full set ends on it, a failure after a reply exits 0 with code checks_failed and needsChecks (done, the checks are left to the caller), with no reply exits 1, a set that does not apply ends with code checks_skipped (exit 0), --no-checks skips it; a worktree uses its main project's approval; claude runs on a Claude account turned on in Settings, Delegation; agy --account runs a read-only job on a saved Antigravity login",
         &[
             acts("delegate.begin"),
             acts("delegate.end"),
@@ -769,6 +769,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_bots::secrets::ROWS.iter())
         .chain(crate::commands_bots::verify::ROWS.iter())
         .chain(crate::commands_bots::reach::ROWS.iter())
+        .chain(crate::commands_bots::grants::ROWS.iter())
         .chain(crate::commands_github::ROWS.iter())
         .chain(crate::delivery_cli::commands::ROWS.iter())
         .chain(crate::commands_checks::ROWS.iter())

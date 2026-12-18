@@ -12,7 +12,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use super::library::Library;
-use super::model::{layout::WIDTH, SearchModel};
+use super::model::{layout, layout::WIDTH, SearchModel};
 use super::view::SearchPanelView;
 use super::wire::Results;
 use crate::mac::capture::ns_window;
@@ -64,17 +64,21 @@ pub fn show(cx: &mut App) {
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Opaque,
+        window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
+    let mut opened_ns = None;
     let opened = cx.open_window(options, |window, cx| {
         let ns = ns_window(window);
         if let Some(w) = &ns {
             configure(w);
-            place(w, top, height);
         }
+        opened_ns = ns.clone();
         cx.new(|cx| SearchPanelView::live(library, ns, top, window, cx))
     });
+    if let Some(w) = &opened_ns {
+        place(w, top, height);
+    }
     match opened {
         Ok(handle) => {
             let windows = cx.default_global::<SearchWindows>();
@@ -137,8 +141,14 @@ fn top_point(mtm: MainThreadMarker) -> (f64, f64) {
         })
         .or_else(|| NSScreen::mainScreen(mtm).map(|s| s.frame()))
         .unwrap_or_else(|| NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1440.0, 900.0)));
-    (
+    let left = layout::fit_left(
+        frame.origin.x,
+        frame.size.width,
         frame.origin.x + frame.size.width / 2.0,
+        f64::from(WIDTH),
+    );
+    (
+        left + f64::from(WIDTH) / 2.0,
         frame.origin.y + frame.size.height - frame.size.height * 0.22,
     )
 }

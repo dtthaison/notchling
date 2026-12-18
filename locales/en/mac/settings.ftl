@@ -1688,6 +1688,10 @@ settings-checks-rules-tool-gap = { $tool }: not yet
 settings-checks-rules-none = Choose a project to see its rules.
 # Shown under the Mistakes Become Rules rule when Notchling can't read its saved switch. Nothing goes to the mistake log until the file is fixed or removed.
 settings-checks-rules-broken = The saved switch can't be read, so nothing is logged. Fix or remove checks/rules.json in Notchling's data folder.
+# Shown under a rule whose bot is on but its permission (grant) ran out, so the bot is skipped every time. Renew asks you on a card.
+settings-checks-rules-grant-expired = On but not running: its grant expired.
+# Button under a rule whose bot's grant expired. It asks on a card to give the bot its permissions again.
+settings-checks-rules-renew = Renew
 
 # One line per AI tool under Gate on Stop. $tool is the tool's name, like Claude Code. The tool waits until the checks pass.
 settings-checks-gate-tool-holds = { $tool }: holds the turn

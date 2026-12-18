@@ -588,10 +588,18 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             crate::checks::rules::title(&clean(args, "rule", 16)?)?,
             &whole(args, "project", card::PROJECT)?,
         ),
+        "consent-checks-rule-adds-bot" => t::consent::checks_rule_adds_bot(
+            &clean(args, "bot", 64)?,
+            &whole(args, "project", card::PROJECT)?,
+        ),
         "consent-cost-apply" => t::consent::cost_apply(count(args)?),
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),
         "consent-bots-install" => t::consent::bots_install(count(args)?, &arg(args, "template")?),
+        "consent-bots-renew" => t::consent::bots_renew(
+            &clean(args, "bot", 64)?,
+            &whole(args, "project", card::PROJECT)?,
+        ),
         "consent-bots-repository" => t::consent::bots_repository(&capped(&arg(args, "repo")?)),
         "consent-bots-say" => t::consent::bots_say(&clean(args, "bot", 64)?, &arg(args, "text")?),
         "consent-bots-remember" => {

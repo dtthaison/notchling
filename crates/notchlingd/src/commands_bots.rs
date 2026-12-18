@@ -9,6 +9,9 @@ pub mod verify;
 #[path = "commands_bots_reach.rs"]
 pub mod reach;
 
+#[path = "commands_bots_grants.rs"]
+pub mod grants;
+
 pub const ROWS: &[Row] = &[
     row(
         "bot list",

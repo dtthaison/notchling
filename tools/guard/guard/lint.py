@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from guard import apponly, locale_lint, protocol_additive, quarantine
+from guard import apponly, locale_lint, mistakes, protocol_additive, quarantine
 from guard.source import strip_code, strip_comments
 from guard.tomldeps import lines_naming_outside_macos
 from guard.zones import glob_regex
@@ -388,6 +388,17 @@ def _coverage_kept(path: str, lines: List[str], repo: Path) -> Found:
     return out
 
 
+CONFIG_WRITER = "crates/platform/src/files.rs"
+
+
+def _user_config_write(path: str, lines: List[str], repo: Path) -> Found:
+    return mistakes.config_writes(path, lines, _test_mod_lines(path, lines))
+
+
+def _tautological_test(path: str, lines: List[str], repo: Path) -> Found:
+    return mistakes.tautologies(path, lines)
+
+
 RULES: List[Rule] = [
     Rule("LINT-NO-APPLESCRIPT", "No NSAppleScript or osascript (notifications show Script Editor's name)",
          ("crates/**/*.rs",), _code_matches(r"\bNSAppleScript\b", r"\bosascript\b"),
@@ -456,6 +467,21 @@ RULES: List[Rule] = [
          ("crates/app/src/a.rs", "// note\nfn f() {}\n"),
          ("crates/app/src/a.rs", "fn f() { let s = \"// not one\"; }\n"),
          exclude=()),
+    Rule("LINT-USER-CONFIG-WRITE", "A config file another tool owns (~/.claude/settings.json, ~/.claude.json, ~/.codex, "
+         "~/.gemini) is written with notchling_platform::files::write_private, never fs::write, File::create or "
+         "a plain write and fs::rename: those replace a symlink with a file and lose its 0600 mode",
+         ("crates/**/*.rs",), _user_config_write,
+         ("crates/engine/src/x.rs", 'fn f(home: &Path, text: &str) { std::fs::write(home.join(".claude.json"), text).ok(); }\n'),
+         ("crates/engine/src/x.rs", 'fn f(home: &Path, text: &str) { '
+          'notchling_platform::files::write_private(&home.join(".claude.json"), text.as_bytes()).ok(); }\n'),
+         exclude=TEST_FILES + (CONFIG_WRITER,)),
+    Rule("LINT-TAUTOLOGICAL-TEST", "A test can fail: no assert_eq or assert_ne of two identical sides, no assert!(true) "
+         "or assert!(x || !x), no test that calls nothing, and no assert_eq of a constant against the literal it was "
+         "just bound to",
+         ("crates/**/*.rs",), _tautological_test,
+         ("crates/engine/src/x_tests.rs", "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, x);\n}\n"),
+         ("crates/engine/src/x_tests.rs", "#[test]\nfn t() {\n    let x = parse(\"1\");\n    assert_eq!(x, 1);\n}\n"),
+         exclude=EXCLUDE + ("crates/**/fixtures/**",)),
 ]
 
 GUARD_RULES: List[Rule] = [

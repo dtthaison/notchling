@@ -1,6 +1,9 @@
 mod bound;
 pub mod client;
 mod conn;
+pub mod footprint;
+#[cfg(test)]
+mod footprint_tests;
 pub mod framing;
 mod hub;
 pub mod lock;

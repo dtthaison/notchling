@@ -244,6 +244,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot page publish <bot> <page> [--to <folder>] [--org <organization>] [--json] [--socket <path>]` | `bots.page.publish.request` (agent, acts), `bots.page.publish` (app, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot machine <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.where` (agent) | none | 0 1 2 3 4 |
 | `notchling bot pin|unpin <bot> [<machine>] [--org <organization>] [--json] [--socket <path>]` | `bots.pin` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot renew <bot> --project <p> [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.renew.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling github app [--org <organization>] [--json] [--socket <path>]` | `github.app.get` (agent) | none | 0 1 2 3 4 |
 | `notchling github app check [--org <organization>] [--json] [--socket <path>]` | `github.app.check` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling github permissions [--org <organization>] [--json] [--socket <path>]` | `github.permissions` (agent) | none | 0 1 2 3 4 |
