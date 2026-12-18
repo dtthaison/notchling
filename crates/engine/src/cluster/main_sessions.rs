@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::adapters::adapter;
 use super::id::Tool;
 use crate::sessions::{Agent, AgentTarget};
 
@@ -28,22 +29,15 @@ pub struct MainSession {
     pub since_ms: i64,
 }
 
-pub fn tool_of_row(id: &str) -> Tool {
-    if id.starts_with("codex:") {
-        Tool::Codex
-    } else if id.starts_with("agy:") || id.starts_with("antigravity:") {
-        Tool::Agy
-    } else if id.starts_with("shell:") {
-        Tool::Shell
-    } else {
-        Tool::Claude
-    }
+pub fn tool_of_row(id: &str) -> Option<Tool> {
+    Tool::of_row(id)
 }
 
 pub fn may_be_main(agent: &Agent) -> Result<(), String> {
-    let tool = tool_of_row(&agent.id);
-    let movable_tool =
-        matches!(tool, Tool::Claude | Tool::Codex) && !agent.id.starts_with("notchling:");
+    let Some(tool) = tool_of_row(&agent.id) else {
+        return Err(NOT_MAIN.to_string());
+    };
+    let movable_tool = adapter(tool).may_be_main();
     let here = agent.node.is_none() && agent.command.is_none();
     if !(movable_tool && here && !agent.cwd.trim().is_empty()) {
         return Err(NOT_MAIN.to_string());
@@ -84,10 +78,10 @@ pub fn aliases(agents: &[Agent]) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn member(agent: &Agent, now_ms: i64) -> MainSession {
+fn member(agent: &Agent, tool: Tool, now_ms: i64) -> MainSession {
     MainSession {
         id: agent.id.clone(),
-        tool: tool_of_row(&agent.id),
+        tool,
         cwd: agent.cwd.clone(),
         config_dir: agent.config_dir.clone(),
         transcript: agent.transcript_path.clone(),
@@ -118,10 +112,13 @@ pub fn reconcile(
     let mut next = BTreeMap::new();
     let mut gone = BTreeMap::new();
     let wanted = |a: &&Agent| {
-        is_main(a, kept) && (tool_of_row(&a.id) != Tool::Codex || codex_exec.contains(&a.id))
+        is_main(a, kept) && (tool_of_row(&a.id) != Some(Tool::Codex) || codex_exec.contains(&a.id))
     };
     for agent in agents.iter().filter(wanted) {
-        let mut entry = member(agent, now_ms);
+        let Some(tool) = tool_of_row(&agent.id) else {
+            continue;
+        };
+        let mut entry = member(agent, tool, now_ms);
         if let Some(old) = main.get(&agent.id) {
             entry.since_ms = old.since_ms;
         }

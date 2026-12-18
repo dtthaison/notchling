@@ -115,6 +115,9 @@ impl Runner for ProcessRunner {
         }
         let mut command = Command::new(exe);
         command.args(&call.argv[1..]);
+        for k in &call.env_remove {
+            command.env_remove(k);
+        }
         for (k, v) in &call.env {
             command.env(k, v);
         }

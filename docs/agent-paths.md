@@ -81,7 +81,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bridge status [--json] [--socket <path>]` | `bridge.status` (agent) | none | 0 1 2 3 4 |
 | `notchling bridge devices [--json] [--socket <path>]` | `bridge.devices` (agent) | none | 0 1 2 3 4 |
 | `notchling bridge tunnel [--json] [--socket <path>]` | `bridge.tunnel.status` (agent) | none | 0 1 2 3 4 |
-| `notchling dispatch <machine> --tool <claude|codex|agy|shell> [--folder <path>] [--code <send|folder>] [--model <name>] [--effort <level>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `cluster.dispatch` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling dispatch <machine> --tool <claude|codex|agy|agent|shell> [--folder <path>] [--code <send|folder>] [--model <name>] [--effort <level>] [--endpoint <name>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `cluster.dispatch` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling jobs [--json] [--socket <path>]` | `jobs.mine` (agent) | none | 0 1 2 3 4 |
 | `notchling job <id> [--wait] [--timeout <seconds>] [--json] [--socket <path>]` | `jobs.get` (agent) | none | 0 1 2 3 4 124 |
 | `notchling job tail <id> [--from <offset>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `jobs.tail` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |

@@ -57,6 +57,7 @@ pub struct Call {
     pub argv: Vec<String>,
     pub cwd: Option<PathBuf>,
     pub env: Vec<(String, String)>,
+    pub env_remove: Vec<String>,
     pub stdin: Option<Vec<u8>>,
     pub timeout: Duration,
     pub on_output: Option<Arc<OutputSink>>,
@@ -69,6 +70,7 @@ impl fmt::Debug for Call {
             .field("argv", &self.argv)
             .field("cwd", &self.cwd)
             .field("env", &self.env.iter().map(|(k, _)| k).collect::<Vec<_>>())
+            .field("env_remove", &self.env_remove)
             .field("stdin_bytes", &self.stdin.as_ref().map(Vec::len))
             .field("timeout", &self.timeout)
             .finish()
@@ -81,6 +83,7 @@ impl Call {
             argv,
             cwd: None,
             env: Vec::new(),
+            env_remove: Vec::new(),
             stdin: None,
             timeout,
             on_output: None,
@@ -99,6 +102,12 @@ impl Call {
 
     pub fn env(mut self, key: &str, value: &str) -> Call {
         self.env.push((key.into(), value.into()));
+        self
+    }
+
+    pub fn without_env(mut self, key: &str) -> Call {
+        self.env.retain(|(k, _)| k != key);
+        self.env_remove.push(key.into());
         self
     }
 
@@ -141,6 +150,7 @@ pub fn argv(parts: &[&str]) -> Vec<String> {
 pub struct Recorded {
     pub argv: Vec<String>,
     pub env: Vec<(String, String)>,
+    pub env_remove: Vec<String>,
     pub stdin: Option<Vec<u8>>,
     pub cwd: Option<PathBuf>,
 }
@@ -243,6 +253,7 @@ impl Runner for ScriptedRunner {
         lock(&self.seen).push(Recorded {
             argv: call.argv.clone(),
             env: call.env.clone(),
+            env_remove: call.env_remove.clone(),
             stdin: call.stdin.clone(),
             cwd: call.cwd.clone(),
         });

@@ -167,6 +167,9 @@ settings-delegate-agy = Delegate to { -brand-antigravity }
 # Row in the Delegation section: on lets agents hand jobs to Claude Code.
 settings-delegate-claude = Delegate to { -brand-claude }
 
+# Row in the Delegation section: on lets agents hand jobs to Notchling Agent through a saved Agent endpoint.
+settings-delegate-agent = Delegate to Notchling Agent
+
 # Row in the Delegation section: one switch for each saved Claude account; an account that is on may be used for delegated jobs.
 settings-delegate-claude-accounts = Use for delegated work
 
@@ -1464,6 +1467,9 @@ settings-about-delegate-codex = Lets agents hand jobs to { -brand-codex }.
 
 # Under the Delegation switch for Antigravity.
 settings-about-delegate-agy = Lets agents hand jobs to { -brand-antigravity }.
+
+# Under the Delegation switch for Notchling Agent.
+settings-about-delegate-agent = Lets agents hand jobs to Notchling Agent on your saved endpoints.
 
 # Under the Delegation switch for Claude Code.
 settings-about-delegate-claude = Lets agents hand jobs to { -brand-claude-code } on your other accounts.

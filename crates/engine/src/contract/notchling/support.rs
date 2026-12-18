@@ -61,7 +61,9 @@ pub fn support(c: Capability) -> Support {
         Capability::UsageLimits => Support::not_applicable("No plan to limit; a 429 is an error"),
         Capability::UsageCost => Support::native("Usage lines priced from the catalog"),
         Capability::CatalogModels => Support::native("Each endpoint's model list over the catalog"),
-        Capability::DelegateTarget => Support::gap("v2: notchling delegate to its agent"),
+        Capability::DelegateTarget => {
+            Support::native("notchling delegate agent runs notchling agent -p (delegate/agent_target.rs)")
+        }
         Capability::DelegateCaller => Support::native("NOTCHLING_AGENT_SESSION"),
         Capability::SetupRules => Support::not_applicable("Its rules are built in"),
         Capability::SetupSkills => Support::native("It reads the skill folders itself"),
@@ -94,5 +96,8 @@ pub fn support(c: Capability) -> Support {
         Capability::TurnSuggestedReply => {
             Support::gap("phase 6: #476, suggested replies come from Claude Code job files only")
         }
+        Capability::ClusterLogin => Support::not_applicable(
+            "Not sent; the endpoint and its key stay in the worker's vault",
+        ),
     }
 }

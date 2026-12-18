@@ -125,6 +125,8 @@ pub const RULES: &[Rule] = &[
     home_node("check.nightly"),
     home_node("shell.run"),
     home_app("shell.run"),
+    home_node("agent.run"),
+    home_app("agent.run"),
     home_node_id("shell.stop"),
     home_app_id("shell.stop"),
     home_node_id("session.stop"),

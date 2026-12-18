@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::adapters::{adapter, AGENT_RUN};
 use super::id::{tool_of, Tool};
 use super::ready::HostFacts;
 use crate::versions::{self, Version};
@@ -12,6 +13,7 @@ pub const LINUX_CLAUDE_PROVEN: bool = false;
 pub const RESUME_PROOF_RECORDED: bool = false;
 pub const FEATURE_DISPATCH: &str = "dispatch";
 pub const FEATURE_INBOX_CONSENT: &str = "inbox-consent";
+pub const FEATURE_AGENT_RUN: &str = AGENT_RUN;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Versions {
@@ -93,6 +95,14 @@ fn dispatch(
     }
     if node.schema != reference.schema {
         return Compat::Refuse(schema_text(node_name, node, reference));
+    }
+    if let Some(feature) = adapter(tool).node_feature {
+        if !node.features.iter().any(|f| f == feature) {
+            return Compat::Refuse(format!(
+                "{node_name} doesn't run {} jobs yet; update Notchling there",
+                tool.title()
+            ));
+        }
     }
     let mut warnings = Vec::new();
     if let Some(vt) = tool_of(tool) {

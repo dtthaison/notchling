@@ -269,7 +269,7 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
 
 pub(crate) fn jobs_rows() -> Vec<Example> {
     vec![
-        ex(JOBS, r#"dispatch <machine> --tool <claude|codex|agy|shell> [--folder <path>] [--code <send|folder>] [--model <name>] [--effort <level>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
+        ex(JOBS, r#"dispatch <machine> --tool <claude|codex|agy|agent|shell> [--folder <path>] [--code <send|folder>] [--model <name>] [--effort <level>] [--endpoint <name>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
             .fill()
             .run(r#"dispatch m1 --tool claude --folder /tmp --text hello --reason ok --dry-run --json"#)
             .setup(Setup::SwitchOn("acting"))

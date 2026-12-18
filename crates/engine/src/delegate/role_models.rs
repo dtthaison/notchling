@@ -335,6 +335,36 @@ pub struct Found {
     pub account: Option<String>,
     pub notes: Vec<String>,
     pub error: Option<String>,
+    pub endpoint: Option<String>,
+}
+
+fn agent_first(role: &str, deps: &Deps, found: &mut Found) -> Result<bool, String> {
+    let Some(pick) = super::agent_roles::for_role(deps.catalog_file.as_deref(), role) else {
+        return Ok(false);
+    };
+    let file = super::agent_target::endpoints_file(deps);
+    if !super::agent_target::endpoint_known(file.as_deref(), &pick.endpoint) {
+        return Err(notchling_locale::delegate::agent_endpoint_gone(
+            &pick.endpoint,
+        ));
+    }
+    found.picks.insert(
+        0,
+        (
+            super::agent_target::AgentCli::NAME.to_string(),
+            pick.model,
+            pick.effort,
+        ),
+    );
+    found.seats.insert(0, None);
+    found.endpoint = Some(pick.endpoint);
+    Ok(true)
+}
+
+fn endpoint_of<'a>(found: &'a Found, tool: &str) -> Option<&'a str> {
+    (tool == super::agent_target::AgentCli::NAME)
+        .then_some(found.endpoint.as_deref())
+        .flatten()
 }
 
 struct Cand {
@@ -630,6 +660,10 @@ fn profile_steps(role: &str, deps: &Deps) -> Vec<(Tool, String, String)> {
 }
 
 pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
+    find_with(role, roles, deps, false)
+}
+
+fn find_with(role: &str, roles: &Roles, deps: &Deps, with_agent: bool) -> Found {
     let role = role.to_lowercase();
     let mut found = Found {
         picks: Vec::new(),
@@ -637,6 +671,7 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
         account: None,
         notes: Vec::new(),
         error: None,
+        endpoint: None,
     };
     let mut marked = false;
     let mut seats = 0;
@@ -699,6 +734,14 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
             }
         }
     }
+    let agent = if with_agent {
+        agent_first(&role, deps, &mut found)
+    } else {
+        Ok(false)
+    };
+    if agent == Ok(true) {
+        marked = true;
+    }
     if seats >= 2 && short && found.picks.len() == 1 {
         found.notes.push(format!(
             "no second model for {role}: no other model for it has room"
@@ -716,6 +759,9 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
     found
         .notes
         .extend(lives.off.iter().map(|tool| switches::note(*tool)));
+    if let Err(gone) = agent {
+        found.notes.push(gone);
+    }
     found
 }
 
@@ -744,7 +790,7 @@ fn pick_line(tool: &str, model: &str, effort: &str, account: Option<&str>) -> St
 }
 
 pub fn models_for(role: &str, json: bool, roles: &Roles, deps: &Deps, out: &mut dyn Write) -> i32 {
-    let found = find(role, roles, deps);
+    let found = find_with(role, roles, deps, true);
     let code = i32::from(found.error.is_some());
     if json {
         let mut v = json!({
@@ -753,6 +799,9 @@ pub fn models_for(role: &str, json: bool, roles: &Roles, deps: &Deps, out: &mut 
                 let mut one = json!({"tool": tool, "model": model});
                 if !effort.is_empty() {
                     one["effort"] = effort.clone().into();
+                }
+                if let Some(endpoint) = endpoint_of(&found, tool) {
+                    one["endpoint"] = endpoint.into();
                 }
                 if let Some(account) = account_of(&found, at, tool) {
                     one["account"] = account.into();
@@ -786,9 +835,17 @@ pub fn models_for(role: &str, json: bool, roles: &Roles, deps: &Deps, out: &mut 
         .picks
         .iter()
         .enumerate()
-        .map(|(at, (tool, model, effort))| {
-            pick_line(tool, model, effort, account_of(&found, at, tool))
-        })
+        .map(
+            |(at, (tool, model, effort))| match endpoint_of(&found, tool) {
+                Some(endpoint) => pick_line(
+                    &format!("{tool} --endpoint {endpoint}"),
+                    model,
+                    effort,
+                    None,
+                ),
+                None => pick_line(tool, model, effort, account_of(&found, at, tool)),
+            },
+        )
         .collect();
     lines.extend(
         found

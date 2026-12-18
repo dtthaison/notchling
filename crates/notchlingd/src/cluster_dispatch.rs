@@ -4,26 +4,41 @@ use crate::cluster_node::{ClusterNode, LocalCalls, DELEGATE_WAIT, LOCAL_WAIT};
 use crate::cluster_workspace_send::{code_mode, Code, CodeSender};
 use crate::op_group::OpGroup;
 use crate::shell_jobs::{Reporter, ShellJobs};
+use notchling_engine::cluster::adapters::{adapter, AGENT_RUN};
+use notchling_engine::cluster::agent_job::{agent_command, endpoint_missing, AgentJob};
 use notchling_engine::cluster::core::{start_wait, ATTACH_CALL_MS};
-use notchling_engine::cluster::shell_job::{CODEX_SECRETS, MAX_COMMAND};
+use notchling_engine::cluster::shell_job::MAX_COMMAND;
 use notchling_engine::cluster::wire::{Origin, OriginTier};
 use notchling_engine::cluster::{JobSpec, JobState, LocalCmd, NodeId, Qualified, Tool};
 use notchling_engine::vault::valid_name;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
+use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 pub const NODE_SHELL_RUN: &str = "shell.run";
 pub const NODE_DELEGATE_RUN: &str = "delegate.run";
 use crate::checks_nightly::worker::WORKER as NIGHTLY_WORKER;
-pub const NODE_OPS: [&str; 3] = [NODE_SHELL_RUN, NODE_DELEGATE_RUN, NIGHTLY_WORKER];
+pub const NODE_OPS: [&str; 4] = [
+    NODE_SHELL_RUN,
+    NODE_DELEGATE_RUN,
+    NIGHTLY_WORKER,
+    NODE_AGENT_RUN,
+];
 pub const JOBS_TOPIC: &str = "jobs";
 pub const JOB_STATE: &str = "job.state";
 
 const KEY_MAX: usize = 128;
 const CWD_MAX: usize = 4096;
 const TEXT_MAX: usize = 64 * 1024;
+const ENDPOINT_MAX: usize = 128;
+const MODEL_MAX: usize = 256;
+pub const EXE_RESERVE: usize = 4096;
+pub const AGENT_TOO_LONG: &str = "The Notchling Agent job is too long to run; shorten the text";
+pub const TOOL_USAGE: &str = "tool is claude, codex, agy, agent or shell";
+pub const NODE_AGENT_RUN: &str = AGENT_RUN;
+pub const NO_AGENT: &str = "This machine doesn't run Notchling Agent jobs";
 
 fn opt_text<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, ApiError> {
     match args.get(key) {
@@ -54,13 +69,9 @@ fn nonblank<'a>(value: Option<&'a str>, what: &str, max: usize) -> Result<&'a st
 }
 
 fn plain_spec(node: NodeId, args: &Value) -> Result<JobSpec, ApiError> {
-    let tool = match opt_text(args, "tool")? {
-        Some("claude") => Tool::Claude,
-        Some("agy") => Tool::Agy,
-        Some("shell") => Tool::Shell,
-        Some("codex") => Tool::Codex,
-        _ => return Err(bad("tool is claude, codex, agy or shell")),
-    };
+    let tool = opt_text(args, "tool")?
+        .and_then(Tool::parse)
+        .ok_or_else(|| bad(TOOL_USAGE))?;
     let cwd = opt_text(args, "cwd")?
         .filter(|c| c.starts_with('/') && c.len() <= CWD_MAX && !c.contains('\0'))
         .ok_or_else(|| bad("cwd is an absolute path"))?;
@@ -99,6 +110,22 @@ fn plain_spec(node: NodeId, args: &Value) -> Result<JobSpec, ApiError> {
                 }
             }
             Value::Object(fields)
+        }
+        Tool::Agent => {
+            nothing_else(args, &["command", "effort"], "a Notchling Agent job")?;
+            let endpoint = nonblank(opt_text(args, "endpoint")?, "endpoint", ENDPOINT_MAX)?.trim();
+            let text = nonblank(text, "text", TEXT_MAX)?;
+            let model = nonblank(model, "model", MODEL_MAX)?.trim();
+            let job = AgentJob {
+                folder: cwd,
+                text,
+                endpoint,
+                model: Some(model),
+            };
+            if agent_command("", &job).len() + EXE_RESERVE > MAX_COMMAND {
+                return Err(bad(AGENT_TOO_LONG));
+            }
+            json!({"text": text, "endpoint": endpoint, "model": model})
         }
     };
     Ok(JobSpec {
@@ -154,7 +181,7 @@ pub fn is_delegate(args: &Value) -> bool {
 }
 
 pub fn build(args: &Value, tier: OriginTier) -> Result<(String, JobSpec), ApiError> {
-    let usage = "cluster.dispatch takes {\"node\": id, \"key\": text, \"tool\": claude|codex|agy|shell, \"cwd\": path, ...} or {\"node\", \"key\", \"delegate\": [args]}";
+    let usage = "cluster.dispatch takes {\"node\": id, \"key\": text, \"tool\": claude|codex|agy|agent|shell, \"cwd\": path, ...} or {\"node\", \"key\", \"delegate\": [args]}";
     let key = opt_text(args, "key")?
         .filter(|k| !k.trim().is_empty() && k.len() <= KEY_MAX)
         .ok_or_else(|| bad(usage))?;
@@ -170,8 +197,8 @@ pub fn build(args: &Value, tier: OriginTier) -> Result<(String, JobSpec), ApiErr
     if !secrets.is_empty() && spec.is_delegate() {
         return Err(bad("a delegate job takes no secrets"));
     }
-    if !secrets.is_empty() && spec.tool == Tool::Codex {
-        return Err(bad(CODEX_SECRETS));
+    if let (Some(why), false) = (adapter(spec.tool).no_secrets, secrets.is_empty()) {
+        return Err(bad(why));
     }
     spec.secrets = secrets;
     if tier != OriginTier::App && !spec.is_delegate() {
@@ -395,11 +422,31 @@ impl OpGroup for DispatchOps {
 
 pub type Takes = Arc<dyn Fn() -> bool + Send + Sync>;
 
+#[derive(Clone)]
+pub struct AgentRunner {
+    pub exe: String,
+    pub has_endpoint: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+}
+
+pub fn agent_runner(data_dir: &Path) -> Option<AgentRunner> {
+    let exe = std::env::current_exe().ok()?.to_string_lossy().into_owned();
+    let file = data_dir.join(notchling_agent::endpoints::FILE);
+    Some(AgentRunner {
+        exe,
+        has_endpoint: Arc::new(move |name: &str| {
+            notchling_agent::endpoints::Registry::load(&file)
+                .ok()
+                .is_some_and(|registry| registry.get(name).is_some())
+        }),
+    })
+}
+
 pub struct DispatchCalls {
     inner: Arc<dyn LocalCalls>,
     shells: Arc<ShellJobs>,
     runner: Arc<dyn DelegateRunner>,
     takes: Takes,
+    agent: Option<AgentRunner>,
 }
 
 impl DispatchCalls {
@@ -414,7 +461,33 @@ impl DispatchCalls {
             shells,
             runner,
             takes,
+            agent: None,
         }
+    }
+
+    pub fn with_agent(mut self, agent: Option<AgentRunner>) -> DispatchCalls {
+        self.agent = agent;
+        self
+    }
+
+    fn agent_run(&self, args: &Value) -> Result<Value, ApiError> {
+        let runner = self
+            .agent
+            .as_ref()
+            .ok_or_else(|| ApiError::new(ErrorCode::Failed, NO_AGENT))?;
+        let job = AgentJob::of(args).map_err(bad)?;
+        if !(runner.has_endpoint)(job.endpoint) {
+            return Err(ApiError::new(
+                ErrorCode::Failed,
+                endpoint_missing(job.endpoint),
+            ));
+        }
+        let run = json!({
+            "job": args.get("job").cloned().unwrap_or(Value::Null),
+            "cwd": job.folder,
+            "command": agent_command(&runner.exe, &job),
+        });
+        self.shells.run(&run)
     }
 
     fn delegate(&self, args: &Value) -> Result<Value, ApiError> {
@@ -450,6 +523,7 @@ impl LocalCalls for DispatchCalls {
             NODE_SHELL_RUN => self.shells.run(args),
             ops::SHELL_STOP => self.shells.stop(args),
             NODE_DELEGATE_RUN => self.delegate(args),
+            NODE_AGENT_RUN => self.agent_run(args),
             _ => self.inner.call(op, args, origin),
         }
     }
@@ -462,6 +536,10 @@ mod tests;
 #[cfg(test)]
 #[path = "cluster_dispatch_masked_tests.rs"]
 mod masked_tests;
+
+#[cfg(test)]
+#[path = "cluster_dispatch_agent_tests.rs"]
+mod agent_tests;
 
 #[cfg(test)]
 #[path = "cluster_dispatch_claude_text_tests.rs"]

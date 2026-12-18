@@ -1,6 +1,6 @@
 use super::deps::Deps;
 use super::options::Tool;
-use crate::settings::keys::{DELEGATE_AGY, DELEGATE_CLAUDE, DELEGATE_CODEX};
+use crate::settings::keys::{DELEGATE_AGENT, DELEGATE_AGY, DELEGATE_CLAUDE, DELEGATE_CODEX};
 use crate::settings::Settings;
 use std::path::Path;
 
@@ -23,9 +23,21 @@ pub fn name_of(tool: Tool) -> &'static str {
 }
 
 pub fn is_off(file: Option<&Path>, tool: Tool) -> bool {
+    key_is_off(file, key_of(tool))
+}
+
+fn key_is_off(file: Option<&Path>, key: &str) -> bool {
     file.and_then(|file| Settings::open(file).ok())
-        .and_then(|store| store.get_bool(key_of(tool)))
+        .and_then(|store| store.get_bool(key))
         == Some(false)
+}
+
+pub fn agent_is_off(file: Option<&Path>) -> bool {
+    key_is_off(file, DELEGATE_AGENT)
+}
+
+pub fn agent_refusal() -> String {
+    notchling_locale::delegate::tool_off(notchling_locale::delegate::agent_title())
 }
 
 pub fn off_tools(deps: &Deps) -> Vec<Tool> {

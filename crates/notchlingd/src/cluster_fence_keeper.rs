@@ -2,6 +2,7 @@ use crate::cluster_fence::{fence_keys, fence_path, sync_gates, turn, Wanted};
 use crate::cluster_move::{raise_notice, Acts};
 use crate::hook_fence::{look_all, real_now};
 use crate::inbox_ops::InboxOps;
+use notchling_engine::cluster::adapters::{adapter, Fence as ToolFence};
 use notchling_engine::cluster::failover::PrimaryLease;
 use notchling_engine::cluster::fence::{Fence, Gate};
 use notchling_engine::cluster::fence_gates::{
@@ -11,7 +12,7 @@ use notchling_engine::cluster::main_sessions::tool_of_row;
 use notchling_engine::cluster::persist;
 use notchling_engine::cluster::state::ClusterState;
 use notchling_engine::cluster::text::{plain, NAME_MAX};
-use notchling_engine::cluster::{NodeId, Tool};
+use notchling_engine::cluster::NodeId;
 use notchling_engine::inbox::Kind;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -86,6 +87,10 @@ fn name_in(state: &ClusterState, node: &NodeId) -> String {
         .map(|m| plain(&m.name, NAME_MAX))
         .filter(|name| !name.is_empty());
     name.unwrap_or_else(|| "that machine".to_string())
+}
+
+pub fn fence_of(session: &str) -> ToolFence {
+    tool_of_row(session).map_or(ToolFence::Hook, |tool| adapter(tool).fence)
 }
 
 fn compute(
@@ -214,14 +219,15 @@ impl Keeper {
     }
 
     fn is_live(&self, session: &str) -> bool {
-        match tool_of_row(session) {
-            Tool::Codex => self.codex.get().is_some_and(|codex| {
+        match fence_of(session) {
+            ToolFence::Interrupt => self.codex.get().is_some_and(|codex| {
                 codex
                     .running()
                     .iter()
                     .any(|thread| session == format!("codex:{thread}"))
             }),
-            _ => self.p.feed.live(session),
+            ToolFence::Hook => self.p.feed.live(session),
+            ToolFence::NotMain => false,
         }
     }
 
@@ -237,16 +243,16 @@ impl Keeper {
             if lock(&self.memory).stops.get(&key).copied().unwrap_or(0) >= STOP_TRIES {
                 continue;
             }
-            if !self.is_live(&claim.session) {
+            let fence = fence_of(&claim.session);
+            if fence == ToolFence::NotMain || !self.is_live(&claim.session) {
                 continue;
             }
             *lock(&self.memory).stops.entry(key.clone()).or_default() += 1;
-            let stopped = match tool_of_row(&claim.session) {
-                Tool::Codex => {
-                    self.p.acts.stop_codex(&claim.session);
-                    Ok(())
-                }
-                _ => self.p.acts.stop_claude(&claim.session),
+            let stopped = if fence == ToolFence::Interrupt {
+                self.p.acts.stop_codex(&claim.session);
+                Ok(())
+            } else {
+                self.p.acts.stop_claude(&claim.session)
             };
             match stopped {
                 Ok(()) => {
@@ -306,3 +312,7 @@ impl KeeperThread {
         lock(&self.stop).take();
     }
 }
+
+#[cfg(test)]
+#[path = "cluster_fence_keeper_tools_tests.rs"]
+mod tools_tests;

@@ -1,5 +1,4 @@
 use super::registry::MachineRepo;
-use super::shell;
 use super::step::SubRow;
 use crate::code_host::Github;
 use serde_json::Value;
@@ -108,7 +107,7 @@ pub fn normalised_key(text: &str) -> Option<String> {
 }
 
 pub fn gh() -> String {
-    shell::tool_path("gh")
+    crate::forge::github::cli_path()
 }
 
 pub(super) fn gh_argv(words: Vec<String>) -> Vec<String> {

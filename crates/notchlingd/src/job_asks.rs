@@ -21,7 +21,7 @@ const RETURN_USAGE: &str = "jobs.return takes {\"id\": text}";
 const STOP_USAGE: &str = "jobs.stop takes {\"id\": text}";
 const BEGIN_USAGE: &str = "delegate.begin takes {\"tool\": text, \"folder\": \"/absolute/path\"}";
 const END_USAGE: &str = "delegate.end takes {\"id\": text, \"exit\": number}";
-const DISPATCH_USAGE: &str = "cluster.dispatch takes {\"machine\": name, \"key\": text, \"tool\": claude|codex|agy|shell, \"cwd\": path, \"model\": text, \"effort\": text, \"text\": text, \"command\": text, \"secrets\": [names]}";
+const DISPATCH_USAGE: &str = "cluster.dispatch takes {\"machine\": name, \"key\": text, \"tool\": claude|codex|agy|agent|shell, \"cwd\": path, \"model\": text, \"effort\": text, \"endpoint\": text, \"text\": text, \"command\": text, \"secrets\": [names]}";
 const CLUSTER_OFF: &str = "Cluster is off, so no agent may send a job to another machine.";
 const OTHER_ORG: &str = "That machine or secret is in another organization.";
 const NO_SESSION: &str = "Only an agent inside a Notchling session may do that.";
@@ -408,6 +408,9 @@ impl JobAsks {
             "model": pick("model"), "effort": pick("effort"), "secrets": spec.secrets,
             "key": key, "message": message,
         });
+        if let Some(endpoint) = pick("endpoint") {
+            change["endpoint"] = json!(endpoint);
+        }
         if code_mode(args)? == Code::Send {
             let found = self.project_source(&spec.cwd)?;
             change["code"] = json!("send");
@@ -605,7 +608,7 @@ impl JobAsks {
         let mut args = json!({
             "node": change["node"], "key": change["key"], "tool": tool, "cwd": change["folder"],
         });
-        for name in ["model", "effort"] {
+        for name in ["model", "effort", "endpoint"] {
             if let Some(word) = change[name].as_str() {
                 args[name] = json!(word);
             }

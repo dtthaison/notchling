@@ -1,14 +1,20 @@
+pub mod agent_command;
+pub mod agent_roles;
+pub mod agent_target;
 pub mod agy_ask;
 pub mod agy_confine;
 mod agy_evidence;
 pub mod agy_pick;
 pub mod agy_run;
+pub mod agy_target;
 pub mod agy_trust;
 pub mod claude_account;
 pub mod claude_jobs;
 pub mod claude_log;
 pub mod claude_run;
+pub mod claude_target;
 pub mod codex_run;
+pub mod codex_target;
 pub mod command;
 mod continue_run;
 pub mod deps;
@@ -38,5 +44,6 @@ pub mod second_opinion_host;
 pub mod second_opinion_store;
 pub mod skill;
 pub mod switches;
+pub mod target;
 #[cfg(test)]
 pub(crate) mod test_support;

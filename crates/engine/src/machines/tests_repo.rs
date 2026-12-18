@@ -399,7 +399,7 @@ fn the_write_flag_can_never_appear() {
     for source in [
         include_str!("steps_repo.rs"),
         include_str!("steps_replace.rs"),
-        include_str!("steps_push.rs"),
+        include_str!("../forge/github/push_probe.rs"),
         include_str!("repo_common.rs"),
     ] {
         assert!(!source.contains("allow-write"));

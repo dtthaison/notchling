@@ -61,6 +61,7 @@ pub const PAGES: &[(&str, &[&str])] = &[
             "delegateCodex",
             "delegateAgy",
             "delegateClaude",
+            "delegateAgent",
             "delegateClaudeAccounts",
             "delegateCodexAccounts",
             "delegateAgyAccounts",
