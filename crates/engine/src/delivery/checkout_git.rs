@@ -50,9 +50,10 @@ impl Git for RealGit {
             let _ = child.wait();
             return None;
         };
-        let reader = std::thread::spawn(move || {
+        let (sent, read) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
             let mut text = String::new();
-            stdout.read_to_string(&mut text).ok().map(|_| text)
+            let _ = sent.send(stdout.read_to_string(&mut text).ok().map(|_| text));
         });
         let start = Instant::now();
         let status = loop {
@@ -68,7 +69,8 @@ impl Git for RealGit {
                 }
             }
         };
-        let text = reader.join().ok().flatten();
+        let left = self.deadline.saturating_sub(start.elapsed()) + Duration::from_millis(500);
+        let text = read.recv_timeout(left).ok().flatten();
         if status?.success() {
             text
         } else {
