@@ -17,6 +17,7 @@ pub use kinds::{
     SESSION_STOP, SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY,
     WORK_STEER,
 };
+pub use kinds::APP_UPDATE;
 pub use model::{
     bucket_of, clean_note, clean_reason, new_id, AnswerOn, AppliedBy, Consent, New, Refusal, State,
     COOLDOWN_MS, DAEMON_BUCKET, DAEMON_PER_HOUR, DAEMON_WAITING, DEFAULT_EXPIRY_MS, HOUR_MS,

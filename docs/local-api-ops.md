@@ -45,6 +45,7 @@ One file per section in [local-api-ops/](local-api-ops/), so two changes to diff
 - [`tailscale_ops.rs`](local-api-ops/tailscale_ops.md)
 - [`vault_ops.rs`](local-api-ops/vault_ops.md)
 - [`versions_ops.rs`](local-api-ops/versions_ops.md)
+- [`update_ops.rs`](local-api-ops/update_ops.md)
 - [`codex_children.rs`](local-api-ops/codex_children.md)
 - [Phase 8: machines, Set Up, Cost Profile, updates](local-api-ops/phase-8-machines-set-up-cost-profile-updates.md)
 - [`chat_ops.rs`](local-api-ops/chat_ops.md)

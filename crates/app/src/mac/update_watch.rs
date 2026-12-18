@@ -3,7 +3,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{App, Global};
+use notchling_engine::app_update::{self, DittoUnzip};
 use notchling_engine::control::RealLauncher;
+use notchling_engine::machines::process::ProcessRunner;
+use notchling_engine::machines::release_download::CurlDownloads;
+use notchling_engine::machines::runner::Runner;
 use notchling_engine::settings::Settings;
 
 use super::shell;
@@ -47,12 +51,38 @@ fn setting_on(file: &Path) -> bool {
         .unwrap_or(true)
 }
 
+fn download_on(file: &Path) -> bool {
+    Settings::open(file)
+        .ok()
+        .and_then(|s| s.get_bool(updates::DOWNLOAD_KEY))
+        .unwrap_or(true)
+}
+
+fn fetch_if_wanted(file: &Path, data_dir: &Path, outcome: Option<&Outcome>) {
+    let Some(Outcome::Available(release)) = outcome else {
+        return;
+    };
+    if !download_on(file) {
+        return;
+    }
+    let dir = app_update::updates_dir(data_dir);
+    let version = release.version.to_string();
+    if app_update::ready(&dir, &version).is_some() {
+        return;
+    }
+    let runner: Arc<dyn Runner> = Arc::new(ProcessRunner);
+    let downloads = CurlDownloads::new(runner.clone());
+    let unzip = DittoUnzip::new(runner);
+    let _ = app_update::download(&downloads, &unzip, &dir, &version);
+}
+
 pub fn fetcher_for(root: &DataRoot) -> Arc<dyn FeedFetcher> {
     Arc::new(CurlFetcher::new(RealLauncher::new(&root.home)))
 }
 
 pub fn watch(cx: &mut App, root: &DataRoot) {
     let file = root.data_dir.join("settings.json");
+    let data_dir = root.data_dir.clone();
     let fetcher = fetcher_for(root);
     let switch = std::env::var(KILL_SWITCH).ok();
     let started = Instant::now();
@@ -60,6 +90,7 @@ pub fn watch(cx: &mut App, root: &DataRoot) {
         let mut last: Option<Attempt> = None;
         loop {
             let (file, fetcher, switch) = (file.clone(), fetcher.clone(), switch.clone());
+            let data_dir = data_dir.clone();
             let now = started.elapsed().as_secs();
             let (outcome, next) = cx
                 .background_executor()
@@ -73,6 +104,7 @@ pub fn watch(cx: &mut App, root: &DataRoot) {
                     };
                     let mut next = last;
                     let outcome = updates::tick(&mut next, now, &inputs, fetcher.as_ref());
+                    fetch_if_wanted(&file, &data_dir, outcome.as_ref());
                     (outcome, next)
                 })
                 .await;

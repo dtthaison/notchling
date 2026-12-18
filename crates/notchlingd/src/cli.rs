@@ -130,6 +130,9 @@ pub enum Command {
     CheckUpdates {
         args: Vec<String>,
     },
+    Update {
+        args: Vec<String>,
+    },
     Session {
         args: Vec<String>,
     },
@@ -412,6 +415,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         }
         "check-updates" => {
             return Ok(Command::CheckUpdates {
+                args: args.collect(),
+            })
+        }
+        "update" => {
+            return Ok(Command::Update {
                 args: args.collect(),
             })
         }

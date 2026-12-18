@@ -50,6 +50,7 @@ log_choice! {
         KeepFinishedSessions = "keepFinishedSessions",
         Appearance = "appearance",
         CheckForUpdates = "checkForUpdates",
+        DownloadUpdatesAutomatically = "downloadUpdatesAutomatically",
         SkillsAutoUpdate = "skillsAutoUpdate",
         DelegateCodex = "delegateCodex",
         DelegateAgy = "delegateAgy",
