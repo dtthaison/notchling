@@ -4,6 +4,7 @@ use crate::cluster_mirror::{is_real_file, mirror_path};
 use crate::cluster_node::{ClusterNode, LocalCalls};
 use crate::cluster_switches::LateHandler;
 use notchling_engine::bridge::net::crypto::base64;
+use notchling_engine::cluster::adapters::{self, adapter};
 use notchling_engine::cluster::wire::{Origin, OriginTier};
 use notchling_engine::cluster::{qualify, LocalCmd, NodeId};
 use notchling_engine::sessions::Agent;
@@ -279,15 +280,14 @@ fn valid(rows: Value) -> Option<Vec<Value>> {
     Some(
         rows.into_iter()
             .filter_map(|row| {
-                let tool = row.get("tool").and_then(Value::as_str).map(str::to_string);
+                let named = row.get("tool").and_then(Value::as_str).map(str::to_string);
                 let agent: Agent = serde_json::from_value(row).ok()?;
                 if agent.id.is_empty() {
                     return None;
                 }
+                let tool = adapters::row_tool(named.as_deref(), &agent.id)?;
                 let mut clean = serde_json::to_value(agent).ok()?;
-                if let Some(tool) = tool {
-                    clean["tool"] = Value::String(tool);
-                }
+                clean["tool"] = json!(adapter(tool).row_name());
                 Some(clean)
             })
             .take(MAX_ROWS)
@@ -594,3 +594,7 @@ pub(crate) fn agent_row(id: &str) -> Value {
 #[cfg(test)]
 #[path = "cluster_sessions_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cluster_sessions_tools_tests.rs"]
+mod tools_tests;

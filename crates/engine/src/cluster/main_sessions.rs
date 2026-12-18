@@ -112,8 +112,7 @@ pub fn reconcile(
     let mut next = BTreeMap::new();
     let mut gone = BTreeMap::new();
     let wanted = |a: &&Agent| {
-        is_main(a, kept)
-            && (tool_of_row(&a.id) != Some(Tool::Codex) || codex_exec.contains(&a.id))
+        is_main(a, kept) && (tool_of_row(&a.id) != Some(Tool::Codex) || codex_exec.contains(&a.id))
     };
     for agent in agents.iter().filter(wanted) {
         let Some(tool) = tool_of_row(&agent.id) else {

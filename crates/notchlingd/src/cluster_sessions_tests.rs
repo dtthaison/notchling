@@ -122,7 +122,7 @@ fn a_remote_row_is_kept_as_an_agent_with_its_tool_and_nothing_else() {
     assert_eq!(list.len(), 2, "{list:?}");
     assert_eq!(list[0]["tool"], "codex");
     assert!(list[0].get("secret").is_none());
-    assert!(list[1].get("tool").is_none());
+    assert_eq!(list[1]["tool"], "claude", "a bare id is a Claude Code row");
     let claude = sessions.merge(&json!([]));
     assert_eq!(claude.as_array().unwrap().len(), 1, "only Claude rows");
     assert_eq!(sessions.merge_all(&json!([])).as_array().unwrap().len(), 2);

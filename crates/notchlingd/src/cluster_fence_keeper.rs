@@ -313,3 +313,7 @@ impl KeeperThread {
         lock(&self.stop).take();
     }
 }
+
+#[cfg(test)]
+#[path = "cluster_fence_keeper_tools_tests.rs"]
+mod tools_tests;

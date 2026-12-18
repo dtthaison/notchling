@@ -109,7 +109,13 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 5] = [Tool::Claude, Tool::Codex, Tool::Agy, Tool::Shell, Tool::Agent];
+    pub const ALL: [Tool; 5] = [
+        Tool::Claude,
+        Tool::Codex,
+        Tool::Agy,
+        Tool::Shell,
+        Tool::Agent,
+    ];
 
     pub fn title(self) -> &'static str {
         adapter(self).title

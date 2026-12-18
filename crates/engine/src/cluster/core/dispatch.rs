@@ -593,3 +593,7 @@ fn start_args(spec: &JobSpec, job: &str) -> Value {
     args.insert("job".to_string(), json!(job));
     Value::Object(args)
 }
+
+#[cfg(test)]
+#[path = "dispatch_tools_tests.rs"]
+mod tools_tests;

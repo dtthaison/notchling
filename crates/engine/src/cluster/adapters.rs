@@ -155,10 +155,7 @@ pub fn of_row(id: &str) -> Option<Tool> {
     }
     let bare = !id.is_empty() && !id.contains(':') && !id.contains('/');
     let row = RowTool::of_row(id).or(bare.then_some(BARE_ROW))?;
-    ADAPTERS
-        .iter()
-        .find(|a| a.row == Some(row))
-        .map(|a| a.tool)
+    ADAPTERS.iter().find(|a| a.row == Some(row)).map(|a| a.tool)
 }
 
 pub fn row_tool(row_tool: Option<&str>, id: &str) -> Option<Tool> {

@@ -4,9 +4,9 @@ use crate::cluster_node::{ClusterNode, LocalCalls, DELEGATE_WAIT, LOCAL_WAIT};
 use crate::cluster_workspace_send::{code_mode, Code, CodeSender};
 use crate::op_group::OpGroup;
 use crate::shell_jobs::{Reporter, ShellJobs};
-use notchling_engine::cluster::core::{start_wait, ATTACH_CALL_MS};
 use notchling_engine::cluster::adapters::{adapter, AGENT_RUN};
 use notchling_engine::cluster::agent_job::{agent_command, endpoint_missing, AgentJob};
+use notchling_engine::cluster::core::{start_wait, ATTACH_CALL_MS};
 use notchling_engine::cluster::shell_job::MAX_COMMAND;
 use notchling_engine::cluster::wire::{Origin, OriginTier};
 use notchling_engine::cluster::{JobSpec, JobState, LocalCmd, NodeId, Qualified, Tool};
@@ -20,7 +20,12 @@ use std::time::Duration;
 pub const NODE_SHELL_RUN: &str = "shell.run";
 pub const NODE_DELEGATE_RUN: &str = "delegate.run";
 use crate::checks_nightly::worker::WORKER as NIGHTLY_WORKER;
-pub const NODE_OPS: [&str; 3] = [NODE_SHELL_RUN, NODE_DELEGATE_RUN, NIGHTLY_WORKER];
+pub const NODE_OPS: [&str; 4] = [
+    NODE_SHELL_RUN,
+    NODE_DELEGATE_RUN,
+    NIGHTLY_WORKER,
+    NODE_AGENT_RUN,
+];
 pub const JOBS_TOPIC: &str = "jobs";
 pub const JOB_STATE: &str = "job.state";
 
@@ -420,7 +425,7 @@ pub fn agent_runner(data_dir: &Path) -> Option<AgentRunner> {
     let file = data_dir.join(notchling_agent::endpoints::FILE);
     Some(AgentRunner {
         exe,
-        has_endpoint: Arc::new(move |name| {
+        has_endpoint: Arc::new(move |name: &str| {
             notchling_agent::endpoints::Registry::load(&file)
                 .ok()
                 .is_some_and(|registry| registry.get(name).is_some())
@@ -523,6 +528,10 @@ mod tests;
 #[cfg(test)]
 #[path = "cluster_dispatch_masked_tests.rs"]
 mod masked_tests;
+
+#[cfg(test)]
+#[path = "cluster_dispatch_agent_tests.rs"]
+mod agent_tests;
 
 #[cfg(test)]
 #[path = "cluster_dispatch_claude_text_tests.rs"]

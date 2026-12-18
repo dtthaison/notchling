@@ -1,5 +1,6 @@
 pub mod ack_book;
 pub mod adapters;
+pub mod agent_job;
 pub mod blob;
 pub mod build_id;
 pub mod claims;

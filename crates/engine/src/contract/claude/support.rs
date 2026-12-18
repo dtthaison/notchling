@@ -102,5 +102,8 @@ pub fn support(c: Capability) -> Support {
         Capability::TurnSuggestedReply => {
             Support::native("suggestedReply in the background job's state")
         }
+        Capability::ClusterLogin => {
+            Support::native("Vault entry claude-worker, sent as CLAUDE_CODE_OAUTH_TOKEN")
+        }
     }
 }

@@ -107,6 +107,7 @@ pub enum Capability {
     SessionHistory,
     ConversationVisualize,
     TurnSuggestedReply,
+    ClusterLogin,
 }
 
 impl Capability {
@@ -117,7 +118,7 @@ impl Capability {
         Capability::AccountManage,
     ];
 
-    pub const ALL: [Capability; 60] = [
+    pub const ALL: [Capability; 61] = [
         Capability::SessionList,
         Capability::SessionStatus,
         Capability::SessionNew,
@@ -165,6 +166,7 @@ impl Capability {
         Capability::UsageLimits,
         Capability::UsageCost,
         Capability::CatalogModels,
+        Capability::ClusterLogin,
         Capability::DelegateTarget,
         Capability::DelegateCaller,
         Capability::SetupRules,
@@ -242,6 +244,7 @@ impl Capability {
             Capability::SessionHistory => "session.history",
             Capability::ConversationVisualize => "conversation.visualize",
             Capability::TurnSuggestedReply => "turn.suggested_reply",
+            Capability::ClusterLogin => "cluster.login",
         }
     }
 
@@ -307,6 +310,7 @@ impl Capability {
             Capability::SessionHistory => "Completed sessions",
             Capability::ConversationVisualize => "Visualize",
             Capability::TurnSuggestedReply => "Suggested reply",
+            Capability::ClusterLogin => "Login on a cluster worker",
         }
     }
 
@@ -358,7 +362,8 @@ impl Capability {
             | Capability::AccountLanes
             | Capability::UsageLimits
             | Capability::UsageCost
-            | Capability::CatalogModels => Group::AccountsAndUsage,
+            | Capability::CatalogModels
+            | Capability::ClusterLogin => Group::AccountsAndUsage,
             Capability::DelegateTarget | Capability::DelegateCaller => Group::Delegation,
             Capability::SetupRules | Capability::SetupSkills | Capability::SetupHooks => {
                 Group::Setup

@@ -173,6 +173,7 @@ fn every_rule_names_a_known_op() {
         "login.deliver",
         "login.revoke",
         "node.inbox",
+        "agent.run",
     ];
     let mut wire = String::new();
     for entry in std::fs::read_dir(concat!(

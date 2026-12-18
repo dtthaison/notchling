@@ -62,7 +62,7 @@ pub fn quote(arg: &str) -> String {
 pub fn agent_command(exe: &str, job: &AgentJob) -> String {
     agent_argv(exe, job)
         .iter()
-        .map(|a| quote(a))
+        .map(|a| quote(a.as_str()))
         .collect::<Vec<_>>()
         .join(" ")
 }
