@@ -1,29 +1,37 @@
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
+use crate::bots_verify::head::HeadVerdict;
+use crate::bots_verify::post::Poster;
 use crate::bots_verify::{Target, Verifier};
+use notchling_engine::bots::publish_verdict::MISSING;
 use notchling_engine::bots::review_state::Poll;
 use notchling_engine::bots::templates::VERIFY_HEADS_RECIPE;
 use notchling_engine::bots::verdict_state::VerdictRow;
-use notchling_engine::bots::verify_heads::repro_check;
+use notchling_engine::bots::verify_heads::{no_bug_check, repro_check};
+use notchling_engine::bots::BotStore;
 use notchling_engine::delivery::config::BugRepro;
 use notchling_engine::forge::{CheckRun, Forge, ForgeError, RepoId};
 use notchling_engine::github::{Etag, GitHub, Page, PollState, Pull, Repo};
-use notchling_engine::machines::runner::Runner;
+use notchling_engine::machines::morning::GhIssue;
+use serde_json::{json, Value};
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 
 pub const POLL_KEY: &str = "verifier.heads";
+pub const WAIT_KEY: &str = "verifier.heads.wait";
 pub const TOOL: &str = "agy";
 pub const MAX_PER_RUN: usize = 5;
 pub const MAX_LINKED: usize = 3;
-const FORGE_SECS: u64 = 60;
+pub const FIRST_WAIT_MS: i64 = 3_600_000;
+pub const MAX_WAIT_MS: i64 = 24 * 3_600_000;
+const UNSUPPORTED: &str = "the Verifier's forge only posts check runs";
 
 pub trait HeadVerifier: Send + Sync {
-    fn verify(&self, target: &Target, number: u64) -> Option<VerdictRow>;
+    fn verify(&self, target: &Target, number: u64) -> HeadVerdict;
 }
 
 impl HeadVerifier for Verifier {
-    fn verify(&self, target: &Target, number: u64) -> Option<VerdictRow> {
-        self.verify_one(target, number).ok()
+    fn verify(&self, target: &Target, number: u64) -> HeadVerdict {
+        self.verify_head(target, number)
     }
 }
 
@@ -37,30 +45,88 @@ pub fn bug_repro_of_folder() -> BugReproOf {
     })
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wait {
+    pub until: i64,
+    pub fails: u32,
+    pub why: String,
+}
+
+impl Wait {
+    pub fn read(store: &BotStore, project: &str) -> Wait {
+        let Ok(poll) = store.poll(WAIT_KEY, project) else {
+            return Wait::default();
+        };
+        let value: Value = serde_json::from_str(&poll.state).unwrap_or(Value::Null);
+        Wait {
+            until: value["until"].as_i64().unwrap_or(0),
+            fails: value["fails"]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .unwrap_or(0),
+            why: value["why"].as_str().unwrap_or_default().to_string(),
+        }
+    }
+
+    fn write(&self, store: &BotStore, project: &str) {
+        let poll = Poll {
+            etag: None,
+            state: json!({"until": self.until, "fails": self.fails, "why": self.why}).to_string(),
+        };
+        let _ = store.set_poll(WAIT_KEY, project, &poll);
+    }
+
+    pub fn after_failure(&self, why: &str, now: i64) -> Wait {
+        let fails = self.fails.saturating_add(1);
+        let wait = FIRST_WAIT_MS
+            .saturating_mul(1i64 << fails.saturating_sub(1).min(5))
+            .min(MAX_WAIT_MS);
+        Wait {
+            until: now.saturating_add(wait),
+            fails,
+            why: why.to_string(),
+        }
+    }
+
+    pub fn note(&self) -> String {
+        format!(
+            "The repro check could not be posted ({}), so the Verifier waits until {} before trying again.",
+            self.why, self.until
+        )
+    }
+}
+
+pub fn waiting(store: &BotStore, project: &str, now: i64) -> Option<String> {
+    let wait = Wait::read(store, project);
+    (wait.fails > 0 && wait.until > now).then_some(wait.why)
+}
+
 pub struct VerifyHeads {
     github: Arc<dyn GitHub>,
-    forge: Arc<dyn Forge>,
     bug_repro: BugReproOf,
     verifier: OnceLock<Arc<dyn HeadVerifier>>,
+    forge: OnceLock<Arc<dyn Forge>>,
 }
 
 enum Step {
     Done,
     Again,
+    Refused(String),
 }
 
 impl VerifyHeads {
-    pub fn new(github: Arc<dyn GitHub>, forge: Arc<dyn Forge>, bug_repro: BugReproOf) -> Self {
+    pub fn new(github: Arc<dyn GitHub>, bug_repro: BugReproOf) -> Self {
         VerifyHeads {
             github,
-            forge,
             bug_repro,
             verifier: OnceLock::new(),
+            forge: OnceLock::new(),
         }
     }
 
-    pub fn bind_verifier(&self, verifier: Arc<dyn HeadVerifier>) {
+    pub fn bind(&self, verifier: Arc<dyn HeadVerifier>, forge: Arc<dyn Forge>) {
         let _ = self.verifier.set(verifier);
+        let _ = self.forge.set(forge);
     }
 
     fn step(
@@ -68,14 +134,16 @@ impl VerifyHeads {
         ctx: &RunCtx,
         target: &Target,
         bug: &BugRepro,
-        verifier: &dyn HeadVerifier,
+        parts: (&dyn HeadVerifier, &dyn Forge),
         pull: &Pull,
     ) -> Step {
+        let (verifier, forge) = parts;
         let Ok(linked) = self.github.pull_closing(&target.repo, pull.number) else {
             return Step::Again;
         };
         let label = bug.issue_label.trim();
         let check = bug.check.trim();
+        let any_linked = !linked.is_empty();
         let mut bugs: Vec<VerdictRow> = Vec::new();
         for number in linked.into_iter().take(MAX_LINKED) {
             let Ok(page) = self.github.issue(&target.repo, number, None) else {
@@ -84,26 +152,30 @@ impl VerifyHeads {
             let Some(issue) = page.fresh() else {
                 return Step::Again;
             };
-            let Some(row) = verifier.verify(target, number) else {
-                return Step::Again;
+            let row = match verifier.verify(target, number) {
+                HeadVerdict::Row(row) => row,
+                HeadVerdict::Gone => continue,
+                HeadVerdict::Busy | HeadVerdict::Failed => return Step::Again,
             };
-            if !label.is_empty() && !check.is_empty() && issue.has_label(label) {
+            if !label.is_empty() && issue.has_label(label) {
                 bugs.push(row);
             }
         }
-        if bugs.is_empty() {
+        if check.is_empty() {
             return Step::Done;
         }
-        let run = repro_check(check, &pull.head_sha, &bugs, &ctx.run.id);
-        match self.post(&target.repo, &run) {
+        let run = if bugs.is_empty() {
+            no_bug_check(check, &pull.head_sha, any_linked, &ctx.run.id)
+        } else {
+            repro_check(check, &pull.head_sha, &bugs, &ctx.run.id)
+        };
+        let Ok(id) = RepoId::from_slug(&target.repo.full()) else {
+            return Step::Refused("bad_repo".to_string());
+        };
+        match forge.post_check_run(&id, &run) {
             Ok(()) => Step::Done,
-            Err(_) => Step::Again,
+            Err(error) => Step::Refused(error.message),
         }
-    }
-
-    fn post(&self, repo: &Repo, run: &CheckRun) -> Result<(), ForgeError> {
-        let id = RepoId::from_slug(&repo.full())?;
-        self.forge.post_check_run(&id, run)
     }
 }
 
@@ -117,10 +189,18 @@ impl Recipe for VerifyHeads {
     }
 
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
-        let Some(verifier) = self.verifier.get().cloned() else {
+        let (Some(verifier), Some(forge)) =
+            (self.verifier.get().cloned(), self.forge.get().cloned())
+        else {
             return RecipeOutcome::Blocked;
         };
         let project = ctx.instance.project.clone();
+        let now = ctx.clock.now_ms();
+        let wait = Wait::read(&ctx.store, &project);
+        if wait.fails > 0 && wait.until > now {
+            let _ = ctx.store.set_run_note(&ctx.run.id, &wait.note());
+            return RecipeOutcome::Blocked;
+        }
         let Ok(Some(mapped)) = ctx.store.project_repo(&project) else {
             return RecipeOutcome::Blocked;
         };
@@ -152,6 +232,7 @@ impl Recipe for VerifyHeads {
         let fresh = state.new_heads(&repo, &open);
         let mut complete = fresh.len() <= MAX_PER_RUN;
         let mut again = false;
+        let mut refused = None;
         let persist = |state: &PollState, etag: Option<String>| {
             let poll = Poll {
                 etag,
@@ -159,12 +240,13 @@ impl Recipe for VerifyHeads {
             };
             let _ = ctx.store.set_poll(POLL_KEY, &project, &poll);
         };
+        let parts = (verifier.as_ref(), forge.as_ref());
         for pull in fresh.iter().take(MAX_PER_RUN) {
             if cancel.is_cancelled() {
                 persist(&state, saved.etag.clone());
                 return RecipeOutcome::Failed;
             }
-            match self.step(&ctx, &target, &bug, verifier.as_ref(), pull) {
+            match self.step(&ctx, &target, &bug, parts, pull) {
                 Step::Done => {
                     state.mark(&repo, pull.number, &pull.head_sha);
                     persist(&state, saved.etag.clone());
@@ -172,6 +254,11 @@ impl Recipe for VerifyHeads {
                 Step::Again => {
                     complete = false;
                     again = true;
+                }
+                Step::Refused(why) => {
+                    complete = false;
+                    refused = Some(why);
+                    break;
                 }
             }
         }
@@ -181,6 +268,15 @@ impl Recipe for VerifyHeads {
             saved.etag.clone()
         };
         persist(&state, etag);
+        if let Some(why) = refused {
+            let next = wait.after_failure(&why, now);
+            next.write(&ctx.store, &project);
+            let _ = ctx.store.set_run_note(&ctx.run.id, &next.note());
+            return RecipeOutcome::Blocked;
+        }
+        if wait.fails > 0 {
+            Wait::default().write(&ctx.store, &project);
+        }
         if again {
             RecipeOutcome::Failed
         } else {
@@ -189,49 +285,56 @@ impl Recipe for VerifyHeads {
     }
 }
 
-pub struct RunnerForge {
-    runner: Arc<dyn Runner>,
+pub struct PosterForge {
+    poster: Weak<Poster>,
 }
 
-impl RunnerForge {
-    pub fn new(runner: Arc<dyn Runner>) -> RunnerForge {
-        RunnerForge { runner }
-    }
-
-    fn cli(&self) -> notchling_engine::forge::github::CliForge<'_> {
-        notchling_engine::forge::default_over_runner(self.runner.as_ref(), FORGE_SECS)
+impl PosterForge {
+    pub fn new(poster: &Arc<Poster>) -> PosterForge {
+        PosterForge {
+            poster: Arc::downgrade(poster),
+        }
     }
 }
 
-impl Forge for RunnerForge {
-    fn issues_with_label(
-        &self,
-        repo: &RepoId,
-        label: &str,
-    ) -> Result<Vec<notchling_engine::machines::morning::GhIssue>, ForgeError> {
-        self.cli().issues_with_label(repo, label)
+impl Forge for PosterForge {
+    fn issues_with_label(&self, _repo: &RepoId, _label: &str) -> Result<Vec<GhIssue>, ForgeError> {
+        Err(ForgeError::invalid(UNSUPPORTED))
     }
 
-    fn comment_issue(&self, repo: &RepoId, number: i64, body: &str) -> Result<(), ForgeError> {
-        self.cli().comment_issue(repo, number, body)
+    fn comment_issue(&self, _repo: &RepoId, _number: i64, _body: &str) -> Result<(), ForgeError> {
+        Err(ForgeError::invalid(UNSUPPORTED))
     }
 
     fn relabel_issue(
         &self,
-        repo: &RepoId,
-        number: i64,
-        add: &[&str],
-        remove: &[&str],
+        _repo: &RepoId,
+        _number: i64,
+        _add: &[&str],
+        _remove: &[&str],
     ) -> Result<(), ForgeError> {
-        self.cli().relabel_issue(repo, number, add, remove)
+        Err(ForgeError::invalid(UNSUPPORTED))
     }
 
-    fn close_issue(&self, repo: &RepoId, number: i64, comment: &str) -> Result<(), ForgeError> {
-        self.cli().close_issue(repo, number, comment)
+    fn close_issue(&self, _repo: &RepoId, _number: i64, _comment: &str) -> Result<(), ForgeError> {
+        Err(ForgeError::invalid(UNSUPPORTED))
     }
 
     fn post_check_run(&self, repo: &RepoId, run: &CheckRun) -> Result<(), ForgeError> {
-        self.cli().post_check_run(repo, run)
+        let poster = self
+            .poster
+            .upgrade()
+            .ok_or_else(|| ForgeError::unavailable("Notchling is stopping"))?;
+        let repo =
+            Repo::parse(&repo.slug()).map_err(|e| ForgeError::invalid(e.to_string()))?;
+        poster.post_check_run(&repo, run).map_err(|failure| {
+            let reason = failure.reason().to_string();
+            if failure == MISSING || reason.starts_with("no_") {
+                ForgeError::denied(reason)
+            } else {
+                ForgeError::unavailable(reason)
+            }
+        })
     }
 }
 

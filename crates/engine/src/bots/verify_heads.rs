@@ -33,6 +33,23 @@ fn details_url(row: &VerdictRow) -> String {
         .unwrap_or_else(|| issue_link(&row.repo, row.number))
 }
 
+pub fn no_bug_check(check: &str, head_sha: &str, linked: bool, run: &str) -> CheckRun {
+    let key = if linked {
+        "repro-no-bug"
+    } else {
+        "repro-none"
+    };
+    let title = word(key).to_string();
+    CheckRun {
+        name: check.to_string(),
+        head_sha: head_sha.to_string(),
+        conclusion: Conclusion::Success,
+        summary: format!("{title}\n{}", word("repro-run").replace("{ $run }", run)),
+        title,
+        details_url: String::new(),
+    }
+}
+
 pub fn repro_check(check: &str, head_sha: &str, rows: &[VerdictRow], run: &str) -> CheckRun {
     let passed = reproduced(rows);
     let mut lines: Vec<String> = rows

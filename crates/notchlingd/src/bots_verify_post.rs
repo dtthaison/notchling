@@ -12,7 +12,8 @@ use notchling_engine::bots::verify_settings::VerifySettings;
 use notchling_engine::bots::verify_trust::{Confidence, Trust};
 use notchling_engine::bots::BotStore;
 use notchling_engine::github::issues::PlanningStatus;
-use notchling_engine::github::write::AppClient;
+use notchling_engine::forge::CheckRun;
+use notchling_engine::github::write::{repo_path, AppClient};
 use notchling_engine::github::{GitHub, Repo};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
 use notchling_locale as t;
@@ -351,6 +352,56 @@ impl Poster {
                 }
             }
         }
+    }
+
+    fn project_of(&self, repo: &Repo) -> Option<String> {
+        let full = repo.full();
+        self.store
+            .list_instances(None, None)
+            .ok()?
+            .into_iter()
+            .filter(|i| i.bot == BOT)
+            .map(|i| i.project)
+            .find(|project| {
+                self.store
+                    .project_repo(project)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|row| row.repo.eq_ignore_ascii_case(&full))
+            })
+    }
+
+    pub fn post_check_run(&self, repo: &Repo, run: &CheckRun) -> Result<(), Failure> {
+        let project = self
+            .project_of(repo)
+            .ok_or(Failure::Refused("no_project"))?;
+        let organization = project_organization(&self.store, &project);
+        let repo_text = repo.full();
+        let item = format!("{}@{}", repo_text.to_ascii_lowercase(), run.head_sha);
+        let gate = || (self.ports.gate)();
+        let token = self.ports.app.token_for::<Failure>(
+            &organization,
+            repo,
+            Duration::ZERO,
+            || self.ports.keys.jwt(&project, &item, &repo_text, "write"),
+            gate,
+        )?;
+        let mut body = json!({
+            "name": run.name,
+            "head_sha": run.head_sha,
+            "status": "completed",
+            "conclusion": run.conclusion.as_str(),
+            "output": {"title": run.title, "summary": run.summary},
+        });
+        if run.details_url.starts_with("https://") {
+            body["details_url"] = json!(run.details_url);
+        }
+        let path = repo_path(repo, "/check-runs");
+        self.ports
+            .app
+            .request(&token, "POST", &path, Some(&body))
+            .map_err(github_failure)?;
+        Ok(())
     }
 
     fn write(

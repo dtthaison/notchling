@@ -6,8 +6,17 @@ use std::sync::Arc;
 
 pub const VERIFIER: &str = "verifier";
 pub const NO_TRIGGER: &str = "no_trigger";
+pub const CANNOT_POST: &str = "cannot_post";
 
-pub type BotTriggers = Arc<dyn Fn(&str, &str) -> Option<bool> + Send + Sync>;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BotState {
+    Missing,
+    Off,
+    Waiting(String),
+    Running,
+}
+
+pub type BotTriggers = Arc<dyn Fn(&str, &str) -> BotState + Send + Sync>;
 
 pub fn posts_checks(bot: &str, triggers: &[Trigger]) -> bool {
     triggers
@@ -25,17 +34,26 @@ pub fn untriggered(
         return None;
     }
     let triggers = triggers?;
-    if triggers(&repo.full(), VERIFIER) != Some(false) {
-        return None;
+    match triggers(&repo.full(), VERIFIER) {
+        BotState::Missing | BotState::Running => None,
+        BotState::Off => Some(json!([{
+            "check": check,
+            "bot": VERIFIER,
+            "why": NO_TRIGGER,
+            "line": format!(
+                "The required check {check} is posted by the bot {VERIFIER}, which has no trigger, so pull requests wait for it. Turn rule 3 on again or add a verify_heads trigger with notchling bot trigger add."
+            ),
+        }])),
+        BotState::Waiting(reason) => Some(json!([{
+            "check": check,
+            "bot": VERIFIER,
+            "why": CANNOT_POST,
+            "reason": reason,
+            "line": format!(
+                "The bot {VERIFIER} could not post the required check {check} ({reason}), so it is waiting before trying again. Check that the project's GitHub App is installed and may write checks."
+            ),
+        }])),
     }
-    Some(json!([{
-        "check": check,
-        "bot": VERIFIER,
-        "why": NO_TRIGGER,
-        "line": format!(
-            "The required check {check} is posted by the bot {VERIFIER}, which has no trigger, so bug pull requests wait for it. Turn rule 3 on again or add a trigger with notchling bot trigger add."
-        ),
-    }]))
 }
 
 #[cfg(test)]

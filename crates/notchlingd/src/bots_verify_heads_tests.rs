@@ -1,6 +1,7 @@
-use super::{HeadVerifier, VerifyHeads, POLL_KEY};
+use super::{waiting, HeadVerifier, VerifyHeads, Wait, FIRST_WAIT_MS, POLL_KEY};
 use crate::bots_ports::FakeClock;
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
+use crate::bots_verify::head::HeadVerdict;
 use crate::bots_verify::Target;
 use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_engine::bots::verdict_state::VerdictRow;
@@ -65,9 +66,9 @@ impl FakeVerifier {
 }
 
 impl HeadVerifier for FakeVerifier {
-    fn verify(&self, target: &Target, number: u64) -> Option<VerdictRow> {
+    fn verify(&self, target: &Target, number: u64) -> HeadVerdict {
         self.calls.lock().unwrap().push(number);
-        Some(VerdictRow {
+        HeadVerdict::Row(VerdictRow {
             project: target.project.clone(),
             repo: target.repo.full(),
             number,
@@ -127,9 +128,9 @@ impl Rig {
     fn recipe(&self, verifier: Option<Arc<FakeVerifier>>) -> VerifyHeads {
         let github: Arc<dyn GitHub> = self.github.clone();
         let forge: Arc<dyn Forge> = self.forge.clone();
-        let recipe = VerifyHeads::new(github, forge, Arc::new(|_: &Path| BugRepro::default()));
+        let recipe = VerifyHeads::new(github, Arc::new(|_: &Path| BugRepro::default()));
         if let Some(verifier) = verifier {
-            recipe.bind_verifier(verifier);
+            recipe.bind(verifier, forge);
         }
         recipe
     }
@@ -202,7 +203,8 @@ fn one_head_is_verified_once_per_sha() {
     assert_eq!(run.conclusion, Conclusion::Success);
     assert!(run.summary.contains("r1"));
     assert_eq!(run.details_url, "https://github.com/octo/hello/issues/42");
-    assert!(rig.store.poll(POLL_KEY, "p1").unwrap().state.contains(SHA_A));
+    let state = rig.store.poll(POLL_KEY, "p1").unwrap().state;
+    assert!(state.contains(SHA_A));
 }
 
 #[test]
@@ -216,39 +218,51 @@ fn a_bug_that_is_not_reproduced_fails_the_repro_check() {
 }
 
 #[test]
-fn a_pull_whose_issue_is_not_a_bug_is_verified_without_a_repro_check() {
+fn a_pull_whose_issue_is_not_a_bug_is_verified_and_passes_the_repro_check() {
     let rig = Rig::new(&[43], 43, &["enhancement"]);
     let verifier = FakeVerifier::new("fits");
     let recipe = rig.recipe(Some(verifier.clone()));
     assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
     assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Pass);
     assert_eq!(verifier.calls(), vec![43]);
-    assert!(rig.forge.check_runs().is_empty());
+    let runs = rig.forge.check_runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].1.conclusion, Conclusion::Success);
+    assert_eq!(runs[0].1.title, "No linked bug issue");
 }
 
 #[test]
-fn a_pull_with_no_linked_issue_gets_no_check() {
+fn a_pull_with_no_linked_issue_still_gets_a_passing_repro_check() {
     let rig = Rig::new(&[], 42, &["bug"]);
     let verifier = FakeVerifier::new("reproduced");
     let recipe = rig.recipe(Some(verifier.clone()));
     assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
     assert!(verifier.calls().is_empty());
-    assert!(rig.forge.check_runs().is_empty());
+    let runs = rig.forge.check_runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].1.name, "repro");
+    assert_eq!(runs[0].1.head_sha, SHA_A);
+    assert_eq!(runs[0].1.conclusion, Conclusion::Success);
+    assert!(runs[0].1.summary.contains("No linked issue"));
 }
 
 #[test]
-fn a_refused_check_is_tried_again_on_the_next_run() {
+fn a_refused_check_backs_off_and_says_why() {
     let rig = Rig::new(&[42], 42, &["bug"]);
-    rig.forge.fail(
-        "post_check_run",
-        SHA_A,
-        ForgeError::denied("refused".to_string()),
-    );
+    rig.forge.fail("post_check_run", SHA_A, ForgeError::denied("no_app"));
     let verifier = FakeVerifier::new("reproduced");
     let recipe = rig.recipe(Some(verifier.clone()));
-    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Failed);
-    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Failed);
-    assert_eq!(verifier.calls(), vec![42, 42]);
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Blocked);
+    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Blocked);
+    assert_eq!(verifier.calls(), vec![42]);
+    let wait = Wait::read(&rig.store, "p1");
+    assert_eq!(wait.fails, 1);
+    assert_eq!(wait.until, 1_000 + FIRST_WAIT_MS);
+    assert_eq!(waiting(&rig.store, "p1", 1_000).as_deref(), Some("no_app"));
+    assert_eq!(waiting(&rig.store, "p1", wait.until), None);
+    let later = wait.after_failure("no_app", wait.until);
+    assert_eq!(later.fails, 2);
+    assert_eq!(later.until, wait.until + 2 * FIRST_WAIT_MS);
 }
 
 #[test]

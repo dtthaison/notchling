@@ -884,3 +884,6 @@ pub mod stranger;
 
 #[path = "bots_verify_post.rs"]
 pub mod post;
+
+#[path = "bots_verify_head.rs"]
+pub mod head;

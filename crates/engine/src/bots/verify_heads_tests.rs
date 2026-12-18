@@ -1,5 +1,5 @@
 use super::verdict_state::VerdictRow;
-use super::verify_heads::{issue_link, repro_check, reproduced};
+use super::verify_heads::{issue_link, no_bug_check, repro_check, reproduced};
 use super::verify_post::Posting;
 use crate::forge::Conclusion;
 
@@ -52,6 +52,20 @@ fn one_bug_not_reproduced_fails_the_check_and_links_the_issue() {
     assert_eq!(check.title, "Bug not reproduced");
     assert!(check.summary.contains("Issue #8: not reproduced"));
     assert_eq!(check.details_url, issue_link("octo/hello", 7));
+}
+
+#[test]
+fn a_pull_with_no_bug_to_reproduce_passes_with_a_plain_reason() {
+    let none = no_bug_check("repro", "abc", false, "r-4");
+    assert_eq!(none.conclusion, Conclusion::Success);
+    assert_eq!(none.title, "No linked issue");
+    assert_eq!(
+        none.summary,
+        "No linked issue\nChecked by the Verifier in run r-4."
+    );
+    let other = no_bug_check("repro", "abc", true, "r-4");
+    assert_eq!(other.title, "No linked bug issue");
+    assert_eq!(other.head_sha, "abc");
 }
 
 #[test]

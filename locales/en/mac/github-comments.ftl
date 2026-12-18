@@ -56,5 +56,9 @@ github-comments-repro-pass = Bug reproduced
 github-comments-repro-fail = Bug not reproduced
 # One linked issue in the check summary. $number is the issue number, $outcome what the Verifier found.
 github-comments-repro-item = Issue #{ $number }: { $outcome }
+# Title of the check when the pull request closes no issue, so there is no bug to reproduce.
+github-comments-repro-none = No linked issue
+# Title of the check when the issues the pull request closes are not bugs.
+github-comments-repro-no-bug = No linked bug issue
 # Last line of the check summary. $run is the Notchling run id that checked it.
 github-comments-repro-run = Checked by the Verifier in run { $run }.
