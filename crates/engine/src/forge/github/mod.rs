@@ -196,10 +196,10 @@ impl<'a> CliForge<'a> {
         call.env = self.env.clone();
         let call = call.without_env(HOST_ENV);
         let result = self.runner.get().run(&call);
-        if result.code == 0 {
-            Ok(result)
-        } else {
-            Err(from_command(&result))
+        match result.code {
+            0 => Ok(result),
+            NOT_FOUND => Err(ForgeError::unavailable(format!("{CLI} not found"))),
+            _ => Err(from_command(&result)),
         }
     }
 }
