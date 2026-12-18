@@ -127,29 +127,33 @@ pub mod words {
             CHECKS_NONE.get()
         }
 
-        pub fn checks_rule_off(rule: &str, project: &str) -> String {
-            crate::format(Text(51345, 27), &[Arg::Str(rule), Arg::Str(project)])
+        pub fn checks_rule_adds_bot(bot: &str, project: &str) -> String {
+            crate::format(Text(51345, 27), &[Arg::Str(bot), Arg::Str(project)])
         }
 
-        pub fn checks_rule_on(rule: &str, project: &str) -> String {
+        pub fn checks_rule_off(rule: &str, project: &str) -> String {
             crate::format(Text(51345, 28), &[Arg::Str(rule), Arg::Str(project)])
         }
 
+        pub fn checks_rule_on(rule: &str, project: &str) -> String {
+            crate::format(Text(51345, 29), &[Arg::Str(rule), Arg::Str(project)])
+        }
+
         pub fn checks_scope(network: &str, writes: &str, env: &str, files: &str) -> String {
-            crate::format(Text(51345, 29), &[Arg::Str(network), Arg::Str(writes), Arg::Str(env), Arg::Str(files)])
+            crate::format(Text(51345, 30), &[Arg::Str(network), Arg::Str(writes), Arg::Str(env), Arg::Str(files)])
         }
 
         pub fn checks_setup_gate(project: &str, set: &str, retries: &str) -> String {
-            crate::format(Text(51345, 30), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
+            crate::format(Text(51345, 31), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
         }
 
-        pub const CHECKS_SETUP_HOOK: Text = Text(51345, 31);
+        pub const CHECKS_SETUP_HOOK: Text = Text(51345, 32);
 
         pub fn checks_setup_hook() -> &'static str {
             CHECKS_SETUP_HOOK.get()
         }
 
-        pub const CHECKS_UNSHOWN: Text = Text(51345, 32);
+        pub const CHECKS_UNSHOWN: Text = Text(51345, 33);
 
         pub fn checks_unshown() -> &'static str {
             CHECKS_UNSHOWN.get()
@@ -187,6 +191,7 @@ pub(super) const MODULE: Module = Module {
         "consent-checks-network-off",
         "consent-checks-network-on",
         "consent-checks-none",
+        "consent-checks-rule-adds-bot",
         "consent-checks-rule-off",
         "consent-checks-rule-on",
         "consent-checks-scope",
@@ -223,6 +228,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("blocked"),
             Body::Plain("allowed"),
             Body::Plain("none"),
+            Body::Parts(&[Part::Lit("The bot "), Part::Str(0), Part::Lit(" will be added to "), Part::Str(1), Part::Lit(" for this rule.")]),
             Body::Parts(&[Part::Lit("Turn the rule "), Part::Str(0), Part::Lit(" off for "), Part::Str(1), Part::Lit(". Agents then work without it.")]),
             Body::Parts(&[Part::Lit("Turn the rule "), Part::Str(0), Part::Lit(" on for "), Part::Str(1), Part::Lit(".")]),
             Body::Parts(&[Part::Lit("Network: "), Part::Str(0), Part::Lit(". May write: "), Part::Str(1), Part::Lit(". Environment passed: "), Part::Str(2), Part::Lit(". Files hashed: "), Part::Str(3), Part::Lit(".")]),

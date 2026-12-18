@@ -16,7 +16,10 @@ fn the_review_order_keeps_agy_first_then_every_other_usable_tool() {
         review_order(&role),
         vec![pick("agy", "gemini-a"), pick("codex", "gpt-a")]
     );
-    assert_eq!(review_order(&[pick("codex", "gpt-a")]), vec![pick("codex", "gpt-a")]);
+    assert_eq!(
+        review_order(&[pick("codex", "gpt-a")]),
+        vec![pick("codex", "gpt-a")]
+    );
     assert!(review_order(&[]).is_empty());
 }
 

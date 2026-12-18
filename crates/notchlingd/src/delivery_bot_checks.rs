@@ -7,11 +7,7 @@ pub const NO_TRIGGER: &str = "no_trigger";
 
 pub type BotTriggers = Arc<dyn Fn(&str, &str) -> Option<bool> + Send + Sync>;
 
-pub fn untriggered(
-    triggers: Option<&BotTriggers>,
-    repo: &Repo,
-    config: &Config,
-) -> Option<Value> {
+pub fn untriggered(triggers: Option<&BotTriggers>, repo: &Repo, config: &Config) -> Option<Value> {
     let check = config.bug_repro.check.trim();
     if check.is_empty() {
         return None;

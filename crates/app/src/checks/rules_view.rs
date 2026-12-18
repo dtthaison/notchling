@@ -176,9 +176,10 @@ impl ChecksView {
             );
             if state == PartState::Rest {
                 let id = row.id.clone();
-                renew = renew.on_click(cx.listener(move |this, _, _, cx| {
-                    this.renew_rule(id.clone(), bot.clone(), cx)
-                }));
+                renew =
+                    renew.on_click(cx.listener(move |this, _, _, cx| {
+                        this.renew_rule(id.clone(), bot.clone(), cx)
+                    }));
             }
             line = line.child(renew.flex_shrink_0());
         }

@@ -1,6 +1,4 @@
-use super::rules::{
-    detail, feature_line, parse, refusal_for, title, tool_line, Refusal, ToolLine,
-};
+use super::rules::{detail, feature_line, parse, refusal_for, title, tool_line, Refusal, ToolLine};
 use notchling_locale as t;
 use serde_json::json;
 

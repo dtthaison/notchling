@@ -58,7 +58,9 @@ pub(crate) fn done_line(request: &Value) -> Option<String> {
             Some("Done: the Builder may work on the project (the user said yes).".into())
         }
         ops::PROJECTS_SET => Some("Done: the plan shortcut is changed (the user said yes).".into()),
-        ops::BOTS_RENEW_REQUEST => Some("Done: the bot's grant is renewed (the user said yes).".into()),
+        ops::BOTS_RENEW_REQUEST => {
+            Some("Done: the bot's grant is renewed (the user said yes).".into())
+        }
         _ => None,
     }
 }

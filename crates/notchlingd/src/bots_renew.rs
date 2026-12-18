@@ -11,8 +11,7 @@ use notchling_local_api::{ops, ApiError, Caller, Tier};
 use serde_json::{json, Value};
 
 const RENEW_USAGE: &str = "bots.renew.request takes {\"bot\": text, \"project\": text, \"ask\": bool?, \"consent\": {...}?, \"dryRun\": bool?}";
-const BUILDER_RENEWS: &str =
-    "The Builder renews with notchling bot grant, which keeps its powers.";
+const BUILDER_RENEWS: &str = "The Builder renews with notchling bot grant, which keeps its powers.";
 
 impl BotsOps {
     pub(crate) fn renew_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
