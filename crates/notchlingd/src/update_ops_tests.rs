@@ -328,7 +328,10 @@ fn an_old_copy_moves_back_when_the_installed_app_is_missing() {
     let aside = swap::aside_path(&installed, FROM);
     fake_app(&aside, FROM);
     recover(&installed, &root.join("updates"));
-    assert_eq!(app_update::download::app_version(&installed).as_deref(), Some(FROM));
+    assert_eq!(
+        app_update::download::app_version(&installed).as_deref(),
+        Some(FROM)
+    );
     assert!(!aside.exists());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -342,7 +345,10 @@ fn an_old_copy_beside_a_healthy_app_is_deleted() {
     fake_app(&aside, FROM);
     recover(&installed, &root.join("updates"));
     assert!(!aside.exists());
-    assert_eq!(app_update::download::app_version(&installed).as_deref(), Some(TO));
+    assert_eq!(
+        app_update::download::app_version(&installed).as_deref(),
+        Some(TO)
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

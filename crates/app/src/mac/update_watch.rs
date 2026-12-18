@@ -82,7 +82,7 @@ pub fn look(button: &Button, failure: Option<&str>) -> Look {
             tip: t::update::downloading_tip(version),
         },
         Button::Update { version } => Look::Pill {
-            label: t::update::button(),
+            label: t::update::button().to_string(),
             tip: match failure {
                 Some(why) => t::update::failed(why),
                 None => t::update::button_tip(version),
@@ -184,10 +184,7 @@ fn wanted(file: &Path, outcome: Option<&Outcome>) -> bool {
     matches!(outcome, Some(Outcome::Available(_))) && download_on(file)
 }
 
-fn daemon_state(
-    actions: Option<Arc<Actions>>,
-    download: bool,
-) -> Option<(Button, Option<String>)> {
+fn daemon_state(actions: Option<Arc<Actions>>, download: bool) -> Option<(Button, Option<String>)> {
     let actions = actions?;
     if download {
         let request = Request {

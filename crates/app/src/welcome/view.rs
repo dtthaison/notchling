@@ -506,9 +506,7 @@ impl Render for AboutView {
                     .children(
                         downloading.map(|text| label(&text, TypeRole::Meta, Ink::TextMuted, a)),
                     )
-                    .children(
-                        failed.map(|text| label(&text, TypeRole::Meta, Ink::Needs, a)),
-                    )
+                    .children(failed.map(|text| label(&text, TypeRole::Meta, Ink::Needs, a)))
                     .child(label(
                         "Nothing installs until you click Install Update.",
                         TypeRole::Meta,

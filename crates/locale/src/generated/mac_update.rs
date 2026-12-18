@@ -19,21 +19,25 @@ pub mod words {
             crate::format(Text(58465, 2), &[Arg::Str(version)])
         }
 
-        pub const INSTALL: Text = Text(58465, 3);
+        pub fn failed(why: &str) -> String {
+            crate::format(Text(58465, 3), &[Arg::Str(why)])
+        }
+
+        pub const INSTALL: Text = Text(58465, 4);
 
         pub fn install() -> &'static str {
             INSTALL.get()
         }
 
         pub fn menu_available(version: &str) -> String {
-            crate::format(Text(58465, 4), &[Arg::Str(version)])
-        }
-
-        pub fn menu_ready(version: &str) -> String {
             crate::format(Text(58465, 5), &[Arg::Str(version)])
         }
 
-        pub const OPEN_RELEASE: Text = Text(58465, 6);
+        pub fn menu_ready(version: &str) -> String {
+            crate::format(Text(58465, 6), &[Arg::Str(version)])
+        }
+
+        pub const OPEN_RELEASE: Text = Text(58465, 7);
 
         pub fn open_release() -> &'static str {
             OPEN_RELEASE.get()
@@ -47,6 +51,7 @@ pub(super) const MODULE: Module = Module {
         "update-button",
         "update-button-tip",
         "update-downloading-tip",
+        "update-failed",
         "update-install",
         "update-menu-available",
         "update-menu-ready",
@@ -54,12 +59,13 @@ pub(super) const MODULE: Module = Module {
     ],
     tables: &[
         Table::Full(&[
-            Body::Plain("Update"),
+            Body::Plain("Restart to Update →"),
             Body::Parts(&[Part::Lit("Install Notchling "), Part::Str(0), Part::Lit(" and restart")]),
             Body::Parts(&[Part::Lit("Downloading Notchling "), Part::Str(0), Part::Lit("…")]),
+            Body::Parts(&[Part::Lit("The last update didn't install: "), Part::Str(0), Part::Lit(". Click to try again.")]),
             Body::Plain("Install Update"),
             Body::Parts(&[Part::Lit("Update Available: "), Part::Str(0), Part::Lit("…")]),
-            Body::Parts(&[Part::Lit("Install Update: "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("Restart to Update "), Part::Str(0), Part::Lit(" →")]),
             Body::Plain("Open Release Page"),
         ]),
     ],

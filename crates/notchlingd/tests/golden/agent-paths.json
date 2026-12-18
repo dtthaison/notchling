@@ -321,6 +321,7 @@
     {"op":"workspace.remove","why":"node"},
     {"op":"ask.list","why":"app_ui"},
     {"op":"ask.withdraw","why":"protocol"},
+    {"op":"update.redeem","why":"protocol"},
     {"op":"consent.list","why":"app_ui"},
     {"op":"consent.opened","why":"app_ui"},
     {"op":"file.edit_done","why":"app_ui"},

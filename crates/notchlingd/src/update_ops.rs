@@ -158,7 +158,10 @@ impl UpdateOps {
         let bundle = std::env::current_exe().ok().and_then(|exe| bundle_of(&exe));
         let installed = installable(bundle, cfg!(debug_assertions));
         if !cfg!(debug_assertions) {
-            recover(Path::new(swap::INSTALLED), &app_update::updates_dir(data_dir));
+            recover(
+                Path::new(swap::INSTALLED),
+                &app_update::updates_dir(data_dir),
+            );
         }
         Arc::new(UpdateOps::new(
             app_update::updates_dir(data_dir),
