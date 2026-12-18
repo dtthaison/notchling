@@ -185,6 +185,7 @@ fn the_spawned_environment_drops_every_other_login_and_session_variable() {
         "CLAUDECODE",
         "CLAUDE_CODE_ENTRYPOINT",
         "CLAUDE_CODE_SESSION_ID",
+        "CODEX_THREAD_ID",
     ] {
         assert!(
             spec.env.contains(&(name.to_string(), None)),

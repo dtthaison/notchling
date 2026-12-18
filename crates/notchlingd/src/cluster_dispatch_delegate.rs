@@ -490,11 +490,8 @@ pub fn run_machine(args: &[String]) -> Option<i32> {
         };
     client.set_timeout(DELEGATE_WAIT + Duration::from_secs(60));
     let mut call = |op: &str, args: Value| client.call(op, args);
-    let recording = std::env::var(record::PARENT_VARIABLE)
-        .ok()
-        .map(|id| id.trim().to_owned())
-        .filter(|id| !id.is_empty())
-        .map(|parent| Recording {
+    let recording =
+        crate::caller_session::delegate_parent(&layout.roots()).map(|parent| Recording {
             dir: layout.data_dir.join(record::FOLDER),
             parent,
             parent_cwd: cwd.to_string_lossy().into_owned(),

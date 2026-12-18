@@ -1,5 +1,6 @@
 pub mod antigravity;
 pub mod baseline;
+pub mod caller;
 mod capability;
 pub mod channel;
 pub mod channel_draft;
@@ -33,6 +34,9 @@ pub use session_action::SessionAction;
 pub use support::{Flow, Kind, Support, Unsupported};
 pub use tool::Tool;
 
+#[cfg(test)]
+#[path = "caller_tests.rs"]
+mod caller_tests;
 #[cfg(test)]
 #[path = "registry_subagents_tests.rs"]
 mod registry_subagents_tests;

@@ -31,7 +31,6 @@
   "claude conversation.follow",
   "claude conversation.read",
   "claude conversation.visualize",
-  "claude delegate.caller",
   "claude delegate.target",
   "claude folder.trust",
   "claude prompt.permission",
