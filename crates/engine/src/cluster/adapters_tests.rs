@@ -121,16 +121,22 @@ fn the_fence_is_per_tool() {
     }
 }
 
+#[cfg(unix)]
+const W: &str = "/w";
+#[cfg(not(unix))]
+const W: &str = r"C:\w";
+
 #[test]
 fn an_agent_job_runs_notchling_agent_print_with_its_endpoint() {
-    let args = json!({"folder": "/w/app", "text": "fix it", "endpoint": "local", "model": "m1"});
+    let app = format!("{W}/app");
+    let args = json!({"folder": app, "text": "fix it", "endpoint": "local", "model": "m1"});
     let job = AgentJob::of(&args).unwrap();
     assert_eq!(
         agent_argv("/opt/notchling", &job),
         [
             "/opt/notchling",
             "agent",
-            "/w/app",
+            app.as_str(),
             "-p",
             "fix it",
             "--endpoint",
@@ -139,19 +145,19 @@ fn an_agent_job_runs_notchling_agent_print_with_its_endpoint() {
             "m1"
         ]
     );
-    let no_model = json!({"folder": "/w", "text": "it's", "endpoint": "e"});
+    let no_model = json!({"folder": W, "text": "it's", "endpoint": "e"});
     let job = AgentJob::of(&no_model).unwrap();
     assert_eq!(
         agent_command("/x", &job),
-        "'/x' 'agent' '/w' '-p' 'it'\\''s' '--endpoint' 'e'"
+        format!("'/x' 'agent' '{W}' '-p' 'it'\\''s' '--endpoint' 'e'")
     );
 }
 
 #[test]
 fn an_agent_job_without_an_endpoint_is_refused() {
-    let args = json!({"folder": "/w", "text": "hi"});
+    let args = json!({"folder": W, "text": "hi"});
     assert_eq!(AgentJob::of(&args).unwrap_err(), "endpoint is needed");
-    let blank = json!({"folder": "/w", "text": "hi", "endpoint": "  "});
+    let blank = json!({"folder": W, "text": "hi", "endpoint": "  "});
     assert!(AgentJob::of(&blank).is_err());
     let relative = json!({"folder": "w", "text": "hi", "endpoint": "e"});
     assert!(AgentJob::of(&relative).is_err());
