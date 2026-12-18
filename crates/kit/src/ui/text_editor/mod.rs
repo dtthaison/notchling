@@ -153,6 +153,11 @@ pub struct TextEditor {
     caret_on: bool,
     hold_caret: bool,
     focused: bool,
+    window_active: bool,
+}
+
+pub(crate) fn blinks(focused: bool, window_active: bool, preview: bool) -> bool {
+    focused && window_active && !preview
 }
 
 #[cfg(test)]
@@ -196,6 +201,7 @@ impl TextEditor {
             caret_on: true,
             hold_caret: false,
             focused: false,
+            window_active: true,
         }
     }
 
@@ -381,7 +387,7 @@ impl TextEditor {
     }
 
     fn blink(&mut self, cx: &mut Context<Self>) {
-        if !self.focused || self.preview {
+        if !blinks(self.focused, self.window_active, self.preview) {
             if !self.caret_on {
                 self.caret_on = true;
                 cx.notify();
@@ -626,6 +632,7 @@ impl Render for TextEditor {
         if !self.enabled && self.focus.is_focused(window) {
             window.blur();
         }
+        self.window_active = window.is_window_active();
         let focused = self.is_focused(window);
         if focused != self.focused {
             self.focused = focused;

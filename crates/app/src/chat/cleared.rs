@@ -21,6 +21,14 @@ fn earlier_model(path: &str, name: &str) -> Option<(String, Option<String>)> {
 
 type Carried = HashMap<String, (Arc<Conversation>, Option<String>, Arc<Conversation>)>;
 
+pub const CARRIED_KEEP: usize = 16;
+
+fn make_room<V>(cache: &mut HashMap<String, V>, path: &str) {
+    if !cache.contains_key(path) && cache.len() >= CARRIED_KEEP {
+        cache.clear();
+    }
+}
+
 fn carried_cache() -> &'static Mutex<Carried> {
     static CACHE: OnceLock<Mutex<Carried>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -45,9 +53,7 @@ pub fn with_model(path: &str, name: &str, read: Arc<Conversation>) -> Arc<Conver
         copy.facts.effort = effort;
     }
     let result = Arc::new(copy);
-    if cache.len() > 200 {
-        cache.clear();
-    }
+    make_room(&mut *cache, path);
     cache.insert(path.to_string(), (read, Some(model), result.clone()));
     result
 }
@@ -96,6 +102,25 @@ mod tests {
         let shown = with_model(&path, "worker", read.clone());
         assert_eq!(shown.facts.model.as_deref(), Some("claude-opus-5-5"));
         assert!(Arc::ptr_eq(&shown, &with_model(&path, "worker", read)));
+    }
+
+    #[test]
+    fn the_carried_copies_never_pass_their_budget() {
+        let mut cache: HashMap<String, u8> = HashMap::new();
+        for n in 0..(CARRIED_KEEP * 3) {
+            let path = format!("p/{n}.jsonl");
+            make_room(&mut cache, &path);
+            cache.insert(path, 0);
+            assert!(cache.len() <= CARRIED_KEEP);
+        }
+        let kept = cache.keys().next().cloned().expect("one kept");
+        let before = cache.len();
+        make_room(&mut cache, &kept);
+        assert_eq!(
+            cache.len(),
+            before,
+            "a path already kept is replaced in place"
+        );
     }
 
     #[test]

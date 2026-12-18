@@ -222,6 +222,11 @@ pub struct Cursors<P: LineParser, O: Clone> {
     read: AtomicU64,
     output_bytes: usize,
     weigh: Option<Weigh<O>>,
+    held_tails: Option<u64>,
+}
+
+pub fn tail_weight(size: u64, budget: u64) -> u64 {
+    size.min(budget)
 }
 
 type Weigh<O> = Box<dyn Fn(&O) -> usize + Send + Sync>;
@@ -259,7 +264,13 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
             read: AtomicU64::new(0),
             output_bytes: usize::MAX,
             weigh: None,
+            held_tails: None,
         }
+    }
+
+    pub fn holding_tails(mut self, tails: u64) -> Self {
+        self.held_tails = Some(tails.max(1));
+        self
     }
 
     pub fn parsed_bytes(&self) -> u64 {
@@ -496,6 +507,23 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
                 state.cursors.remove(&victim);
             }
         }
+        if let Some(tails) = self.held_tails {
+            let cap = tails.saturating_mul(self.budget());
+            let weight = |c: &Cursor<P, O>| tail_weight(c.size, c.budget);
+            let mut held: u64 = state.cursors.values().map(weight).sum();
+            while held > cap {
+                let oldest = state
+                    .cursors
+                    .iter()
+                    .filter(|(k, _)| k.as_str() != keep)
+                    .min_by_key(|(_, c)| c.used)
+                    .map(|(k, _)| k.clone());
+                let Some(removed) = oldest.and_then(|k| state.cursors.remove(&k)) else {
+                    break;
+                };
+                held = held.saturating_sub(weight(&removed));
+            }
+        }
         if let Some(weigh) = self.weigh.as_ref() {
             let mut bytes: usize = state.cursors.values().map(|c| weigh(&c.output)).sum();
             while bytes > self.output_bytes {
@@ -704,6 +732,28 @@ mod tests {
         fs::remove_file(&paths[9]).expect("remove");
         assert_eq!(cursors.read(&paths[9]), None);
         assert_eq!(cursors.held().0, 4, "a gone file's entry is dropped");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parsed_tails_past_their_byte_budget_are_dropped_oldest_first() {
+        let dir = std::env::temp_dir().join(format!("tail-tails-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("dir");
+        let cursors = Cursors::new(100, 50, |c: &Lines| c.0.len()).holding_tails(3);
+        let paths: Vec<String> = (0..8)
+            .map(|n| {
+                let path = dir.join(format!("{n}.jsonl"));
+                fs::write(&path, format!("{}\n", "y".repeat(99))).expect("write");
+                path.to_string_lossy().into_owned()
+            })
+            .collect();
+        for p in &paths {
+            assert_eq!(cursors.read(p), Some(1));
+            assert!(cursors.held().0 <= 3, "at most three full tails are held");
+        }
+        assert_eq!(cursors.held().0, 3);
+        assert_eq!(tail_weight(40, 100), 40);
+        assert_eq!(tail_weight(4_000, 100), 100);
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -113,6 +113,7 @@ pub fn run(data_root: Option<PathBuf>, open_chat_now: bool) -> i32 {
     app.run(move |cx: &mut App| {
         crate::appearance::apply(preference);
         crate::mac::app_icons::install();
+        super::images::install(cx);
         dock::register(cx);
         let show_in_dock = root
             .as_ref()
@@ -208,6 +209,9 @@ pub fn run(data_root: Option<PathBuf>, open_chat_now: bool) -> i32 {
         cx.set_global(AppOpinions(opinions));
         if pairing.is_live() {
             super::pair_prompt::watch(cx, pairing, bridge.clone());
+        }
+        if let Some(r) = root.as_ref().filter(|_| data_root_is_real) {
+            super::footprint::watch(cx, r.app_dir());
         }
         if bridge.is_live() {
             let polled = actions.clone();
