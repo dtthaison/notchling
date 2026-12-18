@@ -1,11 +1,12 @@
 use notchling_engine::checks::approvals::{Approval, Approvals};
 use notchling_engine::checks::config as checks_config;
 use notchling_engine::checks::repo::{main_root, repo_of};
-use notchling_engine::delivery::check_names::{self, Unknown};
+use notchling_engine::delivery::check_names::{self, Cache, Scan, Unverifiable, Verdict};
 use notchling_engine::delivery::config::{self as delivery_config, Config};
 use notchling_engine::delivery::from_checks::{self, folder_key, Inputs, Resolved, Why};
 use notchling_engine::github::Repo;
 use std::path::Path;
+use std::sync::OnceLock;
 
 pub(crate) fn absolute(folder: &str) -> bool {
     let key = folder_key(folder);
@@ -126,16 +127,47 @@ pub(crate) fn local_config(folder: &Path) -> Option<Config> {
     delivery_config::parse_lenient(&text).ok()
 }
 
-pub(crate) fn unknown_checks(
-    folder: &Path,
+fn workflow_cache() -> &'static Cache {
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    CACHE.get_or_init(Cache::new)
+}
+
+pub(crate) fn verdict(
+    folder: Option<&str>,
     config: &Config,
     resolved: &Resolved,
-) -> Option<Vec<Unknown>> {
-    let jobs = check_names::reported_in(folder)?;
+    default_branch: &str,
+) -> Verdict {
+    let Some(folder) = folder else {
+        return Verdict::Unverifiable(Unverifiable::NoCheckout);
+    };
+    let root = Path::new(folder);
+    if let Err(why) = check_names::checkout_state(root, default_branch) {
+        return Verdict::Unverifiable(why);
+    }
+    let workflows = match workflow_cache().scan(root) {
+        Scan::Read(workflows) => workflows,
+        Scan::Unreadable => return Verdict::Unverifiable(Unverifiable::WorkflowsUnreadable),
+        Scan::Unparsable(file) => {
+            return Verdict::Unverifiable(Unverifiable::WorkflowUnparsable { file })
+        }
+    };
     let mut config = config.clone();
     let mut resolved = resolved.clone();
     from_checks::apply(&mut config, &mut resolved);
-    Some(check_names::unknown(&config, &jobs))
+    Verdict::Checked(check_names::unknown(
+        &config,
+        &workflows,
+        &resolved.sources.checks_pr.added,
+        &resolved.sources.checks_train.added,
+    ))
+}
+
+pub(crate) fn verdict_value(verdict: &Verdict) -> (&'static str, serde_json::Value) {
+    match verdict {
+        Verdict::Checked(list) => ("unknownChecks", serde_json::json!(list)),
+        Verdict::Unverifiable(why) => ("checksUnverifiable", serde_json::json!(why)),
+    }
 }
 
 pub(crate) fn applied(data_dir: &Path, repo: &Repo, mut config: Config) -> (Config, Resolved) {

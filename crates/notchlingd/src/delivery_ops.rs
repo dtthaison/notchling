@@ -1,4 +1,5 @@
 use crate::op_group::OpGroup;
+use notchling_engine::delivery::check_names::{Origin, Unverifiable, Verdict};
 use notchling_engine::delivery::config::{self, parse_lenient, Config, Quarantine, State, FILE};
 use notchling_engine::delivery::date::iso_week;
 use notchling_engine::delivery::edit::{self, EditError};
@@ -551,11 +552,23 @@ impl DeliveryOps {
             let (sources, unknown) = match Repo::parse(&name) {
                 Ok(repo) => {
                     let (folder, resolved) = crate::delivery_checks::local(&self.data_dir, &repo);
-                    let unknown = folder.as_deref().map(Path::new).and_then(|folder| {
-                        let config = crate::delivery_checks::local_config(folder)?;
-                        crate::delivery_checks::unknown_checks(folder, &config, &resolved)
-                    });
-                    (crate::delivery_checks::status_value(&resolved), unknown)
+                    let config = folder
+                        .as_deref()
+                        .map(|folder| crate::delivery_checks::local_config(Path::new(folder)));
+                    let verdict = match config {
+                        Some(None) => Verdict::Unverifiable(Unverifiable::ConfigUnreadable),
+                        Some(Some(config)) => crate::delivery_checks::verdict(
+                            folder.as_deref(),
+                            &config,
+                            &resolved,
+                            &config.branch,
+                        ),
+                        None => Verdict::Unverifiable(Unverifiable::NoCheckout),
+                    };
+                    (
+                        crate::delivery_checks::status_value(&resolved),
+                        Some(crate::delivery_checks::verdict_value(&verdict)),
+                    )
                 }
                 Err(_) => (Value::Null, None),
             };
@@ -566,8 +579,8 @@ impl DeliveryOps {
                 "trend": trend_value,
                 "sources": sources,
             });
-            if let Some(unknown) = unknown {
-                row["unknownChecks"] = json!(unknown);
+            if let Some((key, value)) = unknown {
+                row[key] = value;
             }
             rows.push(row);
         }
@@ -658,31 +671,42 @@ impl DeliveryOps {
         let Ok(next) = parse_lenient(&plan.edit.content) else {
             return Ok(());
         };
-        let was = plan
-            .text
-            .as_deref()
-            .and_then(|text| parse_lenient(text).ok())
-            .map_or(0, |config| config.phase);
-        if next.phase <= was {
+        if next.phase == 0 {
             return Ok(());
         }
         let (folder, resolved) = crate::delivery_checks::local(&self.data_dir, &plan.repo);
-        let Some(folder) = folder else {
-            return Ok(());
-        };
-        let unknown = crate::delivery_checks::unknown_checks(Path::new(&folder), &next, &resolved)
-            .unwrap_or_default();
-        let mut names: Vec<&str> = Vec::new();
-        for item in &unknown {
-            if !names.contains(&item.name.as_str()) {
-                names.push(&item.name);
+        let verdict =
+            crate::delivery_checks::verdict(folder.as_deref(), &next, &resolved, &plan.branch);
+        let unknown = match verdict {
+            Verdict::Checked(unknown) => unknown,
+            Verdict::Unverifiable(why) => {
+                let why = serde_json::to_value(&why).unwrap_or(Value::Null);
+                let text = crate::delivery_text_sources::unverifiable_text(&why);
+                let message = notchling_locale::delivery::unverifiable_refused(&text);
+                return Err(ApiError::bad_request(message).with_reason("unverifiable"));
             }
+        };
+        let mut message = Vec::new();
+        for origin in [Origin::Delivery, Origin::Checks] {
+            let mut names: Vec<&str> = Vec::new();
+            for item in unknown.iter().filter(|item| item.from == origin) {
+                if !names.contains(&item.name.as_str()) {
+                    names.push(&item.name);
+                }
+            }
+            if names.is_empty() {
+                continue;
+            }
+            let names = names.join(", ");
+            message.push(match origin {
+                Origin::Delivery => notchling_locale::delivery::unknown_checks_refused(&names),
+                Origin::Checks => notchling_locale::delivery::unknown_checks_refused_checks(&names),
+            });
         }
-        if names.is_empty() {
+        if message.is_empty() {
             return Ok(());
         }
-        let message = notchling_locale::delivery::unknown_checks_refused(&names.join(", "));
-        Err(ApiError::bad_request(message).with_reason("unknown_checks"))
+        Err(ApiError::bad_request(message.join(" ")).with_reason("unknown_checks"))
     }
 
     pub fn config_set(&self, args: &Value) -> Result<Value, ApiError> {

@@ -2,6 +2,7 @@ use super::check_names::*;
 use super::config::{self, Config};
 use crate::sessions::testutil::TempDir;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 const CI: &str = r#"name: ci
 on:
@@ -18,23 +19,28 @@ jobs:
         run: |
           name: also not a job
   tests:
-    name: "unit tests"   # what GitHub shows
     strategy:
       matrix:
         os: [linux, mac]
     steps:
       - run: cargo test
+  shown:
+    name: "unit: tests # all"   # what GitHub shows
   build:
     name: build (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  call:
+    uses: ./.github/workflows/inner.yml
 "#;
 
-const OTHER: &str = "jobs:\n  'lint':\n    steps: []\nenv:\n  name: not-a-job\n";
+const TRAIN_ONLY: &str = "on: [merge_group]\njobs:\n  'lint':\n    steps: []\n";
+const PUSH_ONLY: &str = "on: push\njobs:\n  deploy:\n    runs-on: x\n";
 
-fn job(id: &str, name: Option<&str>) -> Job {
+fn job(id: &str, name: Option<&str>, matrix: bool, uses: bool) -> Job {
     Job {
         id: id.to_string(),
         name: name.map(str::to_string),
+        matrix,
+        uses,
     }
 }
 
@@ -46,82 +52,191 @@ fn config_with(pr: &[&str], train: &[&str], repro: &str) -> Config {
     config
 }
 
-#[test]
-fn reads_each_jobs_id_and_shown_name() {
-    assert_eq!(
-        jobs_in(CI),
-        vec![
-            job("guard", None),
-            job("tests", Some("unit tests")),
-            job("build", Some("build (${{ matrix.os }})")),
-        ]
-    );
-    assert_eq!(jobs_in(OTHER), vec![job("lint", None)]);
-    assert!(jobs_in("name: x\non: push\n").is_empty());
+fn names(list: &[Unknown]) -> Vec<(&str, &str, Origin)> {
+    list.iter()
+        .map(|u| (u.name.as_str(), u.field, u.from))
+        .collect()
 }
 
 #[test]
-fn a_job_reports_its_name_its_matrix_rows_and_called_workflows() {
-    let tests = job("tests", Some("unit tests"));
-    assert!(reports(&tests, "unit tests"));
-    assert!(reports(&tests, "unit tests (linux)"));
-    assert!(reports(&tests, "unit tests / inner"));
-    assert!(!reports(&tests, "tests"));
-    assert!(!reports(&tests, "unit"));
-    assert!(!reports(&tests, "unit tests-x"));
-    let build = job("build", Some("build (${{ matrix.os }})"));
-    assert!(reports(&build, "build (linux)"));
-    assert!(!reports(&build, "builder"));
-    let bare = job("x", Some("${{ matrix.os }}"));
+fn reads_jobs_names_matrices_calls_and_triggers() {
+    let workflow = parse("ci.yml", CI).expect("parsed");
+    assert_eq!(workflow.events, vec!["pull_request", "push"]);
+    assert_eq!(
+        workflow.jobs,
+        vec![
+            job("guard", None, false, false),
+            job("tests", None, true, false),
+            job("shown", Some("unit: tests # all"), false, false),
+            job("build", Some("build (${{ matrix.os }})"), false, false),
+            job("call", None, false, true),
+        ]
+    );
+    let lint = parse("t.yml", TRAIN_ONLY).expect("parsed");
+    assert_eq!(lint.events, vec!["merge_group"]);
+    assert_eq!(lint.jobs, vec![job("lint", None, false, false)]);
+    assert_eq!(
+        parse("p.yml", PUSH_ONLY).expect("parsed").events,
+        vec!["push"]
+    );
+}
+
+#[test]
+fn crlf_lines_read_the_same() {
+    let crlf = CI.replace('\n', "\r\n");
+    assert_eq!(parse("ci.yml", &crlf), parse("ci.yml", CI));
+}
+
+#[test]
+fn what_it_cannot_read_is_refused_not_guessed() {
+    let cases = [
+        "on: pull_request\njobs: {guard: {runs-on: x}}\n",
+        "on: pull_request\njobs:\n  guard: {runs-on: x}\n",
+        "on: pull_request\njobs:\n  guard:\n    name: |\n      guard\n",
+        "on: pull_request\njobs:\n  guard:\n    name: \"say \\\"hi\\\"\"\n",
+        "on: pull_request\njobs:\n  guard:\n    name: 'it''s'\n",
+        "on: {pull_request: {}}\njobs:\n  guard:\n    runs-on: x\n",
+    ];
+    for text in cases {
+        assert_eq!(parse("odd.yml", text), Err("odd.yml".to_string()), "{text}");
+    }
+}
+
+#[test]
+fn a_job_reports_what_github_shows() {
+    let plain = job("guard", None, false, false);
+    assert!(reports(&plain, "guard"));
+    assert!(!reports(&plain, "guard (linux)"));
+    let matrix = job("tests", None, true, false);
+    assert!(reports(&matrix, "tests (linux)"));
+    assert!(!reports(&matrix, "tests"));
+    let named_matrix = job("tests", Some("unit tests"), true, false);
+    assert!(reports(&named_matrix, "unit tests (linux, 1)"));
+    assert!(!reports(&named_matrix, "unit tests"));
+    let call = job("call", None, false, true);
+    assert!(reports(&call, "call / inner"));
+    assert!(!reports(&call, "call"));
+    let expression = job("build", Some("build (${{ matrix.os }})"), false, false);
+    assert!(reports(&expression, "build (linux)"));
+    assert!(!reports(&expression, "builder"));
+    let bare = job("x", Some("${{ matrix.os }}"), false, false);
     assert!(!reports(&bare, "linux"));
 }
 
 #[test]
-fn lists_every_required_name_no_workflow_reports() {
+fn lists_names_no_workflow_reports_on_the_right_trigger_with_their_origin() {
     let dir = TempDir::new("check-names");
     dir.write(".github/workflows/ci.yml", CI);
-    dir.write(".github/workflows/other.yaml", OTHER);
-    dir.write(".github/workflows/notes.txt", "jobs:\n  hidden:\n");
-    let jobs = reported_in(dir.root()).expect("workflows read");
+    dir.write(".github/workflows/train.yaml", TRAIN_ONLY);
+    dir.write(".github/workflows/push.yml", PUSH_ONLY);
+    dir.write(
+        ".github/workflows/notes.txt",
+        "on: pull_request\njobs:\n  hidden:\n",
+    );
+    let Scan::Read(workflows) = scan(dir.root()) else {
+        panic!("workflows read");
+    };
     let config = config_with(
-        &["guard", "rust-affected"],
-        &["unit tests (mac)", "lint", "delivery-gate", "hidden"],
+        &["guard", "rust-affected", "lint", "deploy", "fast-check"],
+        &["tests (mac)", "lint", "delivery-gate", "hidden"],
         "repro",
     );
     assert_eq!(
-        unknown(&config, &jobs),
+        names(&unknown(
+            &config,
+            &workflows,
+            &["fast-check".to_string()],
+            &[]
+        )),
         vec![
-            Unknown {
-                name: "rust-affected".into(),
-                field: PR
-            },
-            Unknown {
-                name: "hidden".into(),
-                field: TRAIN
-            },
-            Unknown {
-                name: "repro".into(),
-                field: REPRO
-            },
+            ("rust-affected", PR, Origin::Delivery),
+            ("lint", PR, Origin::Delivery),
+            ("deploy", PR, Origin::Delivery),
+            ("fast-check", PR, Origin::Checks),
+            ("hidden", TRAIN, Origin::Delivery),
+            ("repro", REPRO, Origin::Delivery),
         ]
+    );
+}
+
+#[test]
+fn a_workflow_it_cannot_read_makes_the_scan_unparsable() {
+    let dir = TempDir::new("check-names-odd");
+    dir.write(".github/workflows/ci.yml", CI);
+    dir.write(".github/workflows/odd.yml", "on: push\njobs: {a: {}}\n");
+    assert_eq!(
+        scan(dir.root()),
+        Scan::Unparsable(".github/workflows/odd.yml".to_string())
     );
 }
 
 #[test]
 fn no_workflows_folder_means_no_name_is_reported() {
     let dir = TempDir::new("check-names-empty");
-    let jobs = reported_in(dir.root()).expect("an empty list");
-    assert!(jobs.is_empty());
-    let config = config_with(&["guard"], &[], "delivery-gate");
-    assert_eq!(unknown(&config, &jobs).len(), 1);
+    assert_eq!(scan(dir.root()), Scan::Read(Vec::new()));
 }
 
 #[test]
-fn this_repository_requires_only_checks_its_workflows_report() {
+fn the_cache_rereads_only_when_a_file_changes() {
+    let dir = TempDir::new("check-names-cache");
+    let path = dir.write(".github/workflows/ci.yml", PUSH_ONLY);
+    let cache = Cache::new();
+    let first = cache.scan(dir.root());
+    let stamp = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let same_size = PUSH_ONLY.replace("deploy", "deplox");
+    std::fs::write(&path, &same_size).unwrap();
+    let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_modified(stamp).unwrap();
+    drop(file);
+    assert_eq!(cache.scan(dir.root()), first);
+    std::fs::write(&path, format!("{same_size}\n")).unwrap();
+    assert_ne!(cache.scan(dir.root()), first);
+}
+
+#[test]
+fn a_checkout_off_the_default_branch_or_with_local_changes_is_unverifiable() {
+    let dir = TempDir::new("check-names-state");
+    dir.write(".git/HEAD", "ref: refs/heads/feature\n");
+    assert_eq!(
+        checkout_state(dir.root(), "main"),
+        Err(Unverifiable::NotDefaultBranch {
+            branch: "feature".into(),
+            default: "main".into()
+        })
+    );
+    dir.write(".git/HEAD", "ref: refs/heads/main\n");
+    assert_eq!(checkout_state(dir.root(), "main"), Ok(()));
+    let index = dir.write(".git/index", "x");
+    let path = dir.write(".github/workflows/ci.yml", CI);
+    let old = SystemTime::now() - Duration::from_secs(3600);
+    let index_file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&index)
+        .unwrap();
+    index_file.set_modified(old).unwrap();
+    drop(index_file);
+    let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_modified(SystemTime::now()).unwrap();
+    drop(file);
+    assert_eq!(
+        checkout_state(dir.root(), "main"),
+        Err(Unverifiable::LocalChanges {
+            file: ".github/workflows/ci.yml".into()
+        })
+    );
+}
+
+#[test]
+fn this_repository_lacks_only_the_repro_check() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     let text = std::fs::read_to_string(root.join(".notchling").join("delivery.json"))
         .expect("the repository's delivery.json");
     let config = config::parse(&text).expect("a valid delivery.json");
-    let jobs = reported_in(&root).expect("the repository's workflows");
-    assert_eq!(unknown(&config, &jobs), Vec::new());
+    let Scan::Read(workflows) = scan(&root) else {
+        panic!("the repository's workflows read");
+    };
+    assert_eq!(
+        names(&unknown(&config, &workflows, &[], &[])),
+        vec![("repro", REPRO, Origin::Delivery)]
+    );
 }

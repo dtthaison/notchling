@@ -30,7 +30,27 @@ fn write(path: &Path, text: &str) {
     std::fs::write(path, text).expect("write");
 }
 
+struct Setup {
+    approve: bool,
+    head: &'static str,
+    remote: String,
+}
+
+impl Setup {
+    fn plain() -> Self {
+        Setup {
+            approve: true,
+            head: "ref: refs/heads/main\n",
+            remote: CONFIG.to_string(),
+        }
+    }
+}
+
 fn checkout(tag: &str) -> (DeliveryOps, Tmp) {
+    checkout_with(tag, Setup::plain())
+}
+
+fn checkout_with(tag: &str, setup: Setup) -> (DeliveryOps, Tmp) {
     let base = std::env::temp_dir().join(format!("nl-delivery-names-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).expect("base");
@@ -41,6 +61,7 @@ fn checkout(tag: &str) -> (DeliveryOps, Tmp) {
         &work.join(".git").join("config"),
         "[remote \"origin\"]\n\turl = https://github.com/octo/hello.git\n",
     );
+    write(&work.join(".git").join("HEAD"), setup.head);
     write(
         &work.join(".github").join("workflows").join("rust.yml"),
         WORKFLOW,
@@ -50,20 +71,24 @@ fn checkout(tag: &str) -> (DeliveryOps, Tmp) {
         PHONE,
     );
     write(&work.join(".notchling").join("delivery.json"), CONFIG);
-    Approvals::new(&data)
-        .put(Approval {
-            project: work.display().to_string(),
-            set: "fast".to_string(),
-            hash: "h".to_string(),
-            by: "maintainer".to_string(),
-            at: "2026-12-18".to_string(),
-        })
-        .expect("approval");
+    if setup.approve {
+        Approvals::new(&data)
+            .put(Approval {
+                project: work.display().to_string(),
+                set: "fast".to_string(),
+                hash: "h".to_string(),
+                by: "maintainer".to_string(),
+                at: "2026-12-18".to_string(),
+            })
+            .expect("approval");
+    } else {
+        std::fs::create_dir_all(&data).expect("data");
+    }
     let gh = Arc::new(FakeGitHub::fake());
     gh.transport().ok("repos/octo/hello", REPO, None);
     gh.transport().ok(
         "repos/octo/hello/contents/.notchling/delivery.json",
-        CONFIG,
+        &setup.remote,
         None,
     );
     let source: Arc<dyn Source> = gh;
@@ -90,20 +115,98 @@ fn status_lists_required_checks_no_workflow_reports() {
     assert_eq!(
         reply["projects"][0]["unknownChecks"],
         json!([
-            {"name": "rust-affected", "field": "checks.pr"},
-            {"name": "phone-affected", "field": "checks.pr"},
-            {"name": "repro", "field": "bugRepro.check"},
+            {"name": "rust-affected", "field": "checks.pr", "from": "delivery"},
+            {"name": "phone-affected", "field": "checks.pr", "from": "delivery"},
+            {"name": "repro", "field": "bugRepro.check", "from": "delivery"},
         ])
     );
 }
 
 #[test]
-fn status_without_a_local_checkout_leaves_the_warning_out() {
-    let (ops, _tmp) = checkout("elsewhere");
+fn status_without_a_known_main_checkout_says_names_cannot_be_checked() {
+    let setup = Setup {
+        approve: false,
+        ..Setup::plain()
+    };
+    let (ops, _tmp) = checkout_with("elsewhere", setup);
     let reply = ops
-        .status(&json!({"project": "octo/other"}))
+        .status(&json!({"project": "octo/hello"}))
         .expect("status");
-    assert!(reply["projects"][0].get("unknownChecks").is_none());
+    let row = &reply["projects"][0];
+    assert!(row.get("unknownChecks").is_none(), "{row}");
+    assert_eq!(row["checksUnverifiable"], json!({"why": "no_checkout"}));
+}
+
+#[test]
+fn a_phase_above_0_is_refused_without_a_known_main_checkout() {
+    let setup = Setup {
+        approve: false,
+        ..Setup::plain()
+    };
+    let (ops, _tmp) = checkout_with("no-checkout", setup);
+    let error = ops
+        .config_set(&json!({
+            "project": "octo/hello",
+            "changes": [
+                {"key": "phase", "value": "1"},
+                {"key": "checks.pr", "value": ["guard"]},
+                {"key": "bugRepro.check", "value": "guard"},
+            ],
+        }))
+        .expect_err("refused");
+    assert_eq!(reason(&error), "unverifiable");
+    assert!(
+        error.message.contains("main checkout as a Checks folder"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn a_phase_above_0_is_refused_while_the_checkout_is_off_the_default_branch() {
+    let setup = Setup {
+        head: "ref: refs/heads/topic\n",
+        ..Setup::plain()
+    };
+    let (ops, _tmp) = checkout_with("topic", setup);
+    let error = ops
+        .config_set(&json!({
+            "project": "octo/hello",
+            "changes": [
+                {"key": "phase", "value": "1"},
+                {"key": "checks.pr", "value": ["guard"]},
+                {"key": "bugRepro.check", "value": "guard"},
+            ],
+        }))
+        .expect_err("refused");
+    assert_eq!(reason(&error), "unverifiable");
+    assert!(
+        error.message.contains("Switch it to the default branch"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn any_edit_at_phase_1_is_refused_while_a_required_check_is_unknown() {
+    let setup = Setup {
+        remote: CONFIG.replacen('{', "{\n  \"phase\": 1,", 1),
+        ..Setup::plain()
+    };
+    let (ops, _tmp) = checkout_with("phase-1", setup);
+    let error = ops
+        .config_set(&json!({
+            "project": "octo/hello",
+            "changes": [{"key": "size.t0Lines", "value": "200"}],
+        }))
+        .expect_err("refused");
+    assert_eq!(reason(&error), "unknown_checks");
+    assert!(error.message.contains("rust-affected"), "{}", error.message);
+    assert!(
+        error.message.contains(".notchling/delivery.json"),
+        "{}",
+        error.message
+    );
 }
 
 #[test]

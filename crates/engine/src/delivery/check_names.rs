@@ -1,18 +1,24 @@
 use super::config::Config;
 use super::train::gates::CHECK as GATE_CHECK;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 pub const MAX_FILES: usize = 200;
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
 pub const PR: &str = "checks.pr";
 pub const TRAIN: &str = "checks.train";
 pub const REPRO: &str = "bugRepro.check";
+pub const DELIVERY_FILE: &str = ".notchling/delivery.json";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
     pub id: String,
     pub name: Option<String>,
+    pub matrix: bool,
+    pub uses: bool,
 }
 
 impl Job {
@@ -21,116 +27,230 @@ impl Job {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Workflow {
+    pub file: String,
+    pub events: Vec<String>,
+    pub jobs: Vec<Job>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    Delivery,
+    Checks,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Unknown {
     pub name: String,
     pub field: &'static str,
+    pub from: Origin,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub enum Unverifiable {
+    NoCheckout,
+    ConfigUnreadable,
+    WorkflowsUnreadable,
+    WorkflowUnparsable { file: String },
+    NotDefaultBranch { branch: String, default: String },
+    LocalChanges { file: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Checked(Vec<Unknown>),
+    Unverifiable(Unverifiable),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Scan {
+    Read(Vec<Workflow>),
+    Unreadable,
+    Unparsable(String),
+}
+
+type Line<'a> = (usize, &'a str);
 
 fn indent(line: &str) -> usize {
     line.len() - line.trim_start_matches(' ').len()
 }
 
-fn content(line: &str) -> Option<&str> {
-    let body = line.trim();
-    (!body.is_empty() && !body.starts_with('#')).then_some(body)
-}
-
-fn key_of(body: &str) -> Option<(&str, &str)> {
+fn key_of(body: &str) -> Option<(String, &str)> {
     if body.starts_with('-') {
         return None;
     }
+    for quote in ['"', '\''] {
+        if let Some(rest) = body.strip_prefix(quote) {
+            let end = rest.find(quote)?;
+            let after = rest[end + 1..].strip_prefix(':')?;
+            return Some((rest[..end].to_string(), after));
+        }
+    }
     match body.split_once(": ") {
-        Some((key, rest)) => Some((key.trim(), rest)),
+        Some((key, rest)) => Some((key.trim().to_string(), rest)),
         None => body
             .split_once(" #")
             .map_or(body, |(head, _)| head)
             .trim_end()
             .strip_suffix(':')
-            .map(|key| (key.trim(), "")),
+            .map(|key| (key.trim().to_string(), "")),
     }
 }
 
-fn value(text: &str) -> &str {
+fn scalar(text: &str) -> Result<String, ()> {
     let text = text.trim();
-    if text.starts_with('#') {
-        return "";
+    if text.is_empty() || text.starts_with('#') {
+        return Ok(String::new());
     }
-    for quote in ['"', '\''] {
-        if let Some(rest) = text.strip_prefix(quote) {
-            return match rest.find(quote) {
-                Some(end) => &text[..end + 2],
-                None => text,
-            };
+    if text.starts_with(['|', '>', '{', '[', '&', '*', '!']) {
+        return Err(());
+    }
+    let ends_clean = |after: &str| {
+        let after = after.trim();
+        after.is_empty() || after.starts_with('#')
+    };
+    if let Some(rest) = text.strip_prefix('"') {
+        let end = rest.find('"').ok_or(())?;
+        let inner = &rest[..end];
+        if inner.contains('\\') || !ends_clean(&rest[end + 1..]) {
+            return Err(());
         }
+        return Ok(inner.to_string());
     }
-    text.split_once(" #")
+    if let Some(rest) = text.strip_prefix('\'') {
+        let end = rest.find('\'').ok_or(())?;
+        let after = &rest[end + 1..];
+        if after.starts_with('\'') || !ends_clean(after) {
+            return Err(());
+        }
+        return Ok(rest[..end].to_string());
+    }
+    Ok(text
+        .split_once(" #")
         .map_or(text, |(head, _)| head)
         .trim_end()
+        .to_string())
 }
 
-fn unquote(text: &str) -> &str {
-    let text = text.trim();
-    for quote in ['"', '\''] {
-        if let Some(inner) = text
-            .strip_prefix(quote)
-            .and_then(|rest| rest.strip_suffix(quote))
-        {
-            return inner;
+fn parse_on(rest: &str, block: &[Line<'_>]) -> Option<Vec<String>> {
+    let text = rest.trim();
+    if let Some(inner) = text.strip_prefix('[') {
+        let inner = inner.split_once(']')?.0;
+        return inner
+            .split(',')
+            .map(|item| scalar(item).ok().filter(|s| !s.is_empty()))
+            .collect();
+    }
+    let single = scalar(text).ok()?;
+    if !single.is_empty() {
+        return Some(vec![single]);
+    }
+    let first = block.first()?.0;
+    let mut events = Vec::new();
+    for (at, body) in block {
+        if *at != first {
+            continue;
+        }
+        if let Some(item) = body.strip_prefix("- ") {
+            events.push(scalar(item).ok()?);
+        } else {
+            events.push(key_of(body)?.0);
         }
     }
-    text
+    Some(events)
 }
 
-pub fn jobs_in(text: &str) -> Vec<Job> {
-    let mut jobs = Vec::new();
-    let mut in_jobs = false;
-    let mut job_indent: Option<usize> = None;
-    let mut field_indent: Option<usize> = None;
-    let mut current: Option<Job> = None;
-    for line in text.lines() {
-        let Some(body) = content(line) else {
-            continue;
-        };
-        let at = indent(line);
-        if at == 0 {
-            jobs.extend(current.take());
-            in_jobs = key_of(body)
-                .is_some_and(|(key, rest)| unquote(key) == "jobs" && value(rest).is_empty());
-            job_indent = None;
-            continue;
+fn parse_jobs(rest: &str, block: &[Line<'_>]) -> Option<Vec<Job>> {
+    if !scalar(rest).ok()?.is_empty() {
+        return None;
+    }
+    let mut jobs: Vec<Job> = Vec::new();
+    let Some(job_at) = block.first().map(|line| line.0) else {
+        return Some(jobs);
+    };
+    let mut field_at: Option<usize> = None;
+    let mut in_strategy = false;
+    for (at, body) in block {
+        if *at < job_at {
+            return None;
         }
-        if !in_jobs {
-            continue;
-        }
-        let jobs_at = *job_indent.get_or_insert(at);
-        if at < jobs_at {
-            continue;
-        }
-        if at == jobs_at {
-            jobs.extend(current.take());
-            field_indent = None;
-            current = key_of(body).map(|(key, _)| Job {
-                id: unquote(key).to_string(),
+        if *at == job_at {
+            let (id, value) = key_of(body)?;
+            if !scalar(value).ok()?.is_empty() {
+                return None;
+            }
+            jobs.push(Job {
+                id,
                 name: None,
+                matrix: false,
+                uses: false,
             });
+            field_at = None;
+            in_strategy = false;
             continue;
         }
-        let Some(job) = current.as_mut() else {
+        let job = jobs.last_mut()?;
+        let fields = *field_at.get_or_insert(*at);
+        let Some((key, value)) = key_of(body) else {
             continue;
         };
-        if at != *field_indent.get_or_insert(at) {
-            continue;
+        if *at == fields {
+            in_strategy = key == "strategy";
+            match key.as_str() {
+                "name" => {
+                    let name = scalar(value).ok().filter(|name| !name.is_empty())?;
+                    job.name = Some(name);
+                }
+                "uses" => job.uses = true,
+                _ => {}
+            }
+        } else if in_strategy && key == "matrix" {
+            job.matrix = true;
         }
-        if let Some((key, rest)) = key_of(body) {
-            let name = unquote(value(rest));
-            if unquote(key) == "name" && !name.is_empty() {
-                job.name = Some(name.to_string());
+    }
+    Some(jobs)
+}
+
+pub fn parse(file: &str, text: &str) -> Result<Workflow, String> {
+    let lines: Vec<Line<'_>> = text
+        .lines()
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .filter_map(|line| {
+            let body = line.trim();
+            (!body.is_empty() && !body.starts_with('#')).then(|| (indent(line), body))
+        })
+        .collect();
+    let mut events = Vec::new();
+    let mut jobs = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let (at, body) = lines[i];
+        let end = lines[i + 1..]
+            .iter()
+            .position(|line| line.0 == 0)
+            .map_or(lines.len(), |p| i + 1 + p);
+        if at == 0 {
+            if let Some((key, rest)) = key_of(body) {
+                let block = &lines[i + 1..end];
+                match key.as_str() {
+                    "on" | "true" => {
+                        events = parse_on(rest, block).ok_or_else(|| file.to_string())?;
+                    }
+                    "jobs" => jobs = parse_jobs(rest, block).ok_or_else(|| file.to_string())?,
+                    _ => {}
+                }
             }
         }
+        i = end;
     }
-    jobs.extend(current.take());
-    jobs
+    Ok(Workflow {
+        file: file.to_string(),
+        events,
+        jobs,
+    })
 }
 
 pub fn reports(job: &Job, wanted: &str) -> bool {
@@ -139,10 +259,23 @@ pub fn reports(job: &Job, wanted: &str) -> bool {
         let stem = shown[..at].trim_end();
         return !stem.is_empty() && wanted.starts_with(stem);
     }
+    let rest = wanted.strip_prefix(shown);
+    if job.uses {
+        return rest.is_some_and(|rest| rest.len() > 3 && rest.starts_with(" / "));
+    }
+    if job.matrix {
+        return rest.is_some_and(|rest| rest.starts_with(" (") && rest.ends_with(')'));
+    }
     wanted == shown
-        || wanted
-            .strip_prefix(shown)
-            .is_some_and(|rest| rest.starts_with(" (") || rest.starts_with(" / "))
+}
+
+fn fires(events: &[String], field: &str) -> bool {
+    let wanted: &[&str] = if field == TRAIN {
+        &["merge_group", "pull_request"]
+    } else {
+        &["pull_request", "pull_request_target"]
+    };
+    events.iter().any(|event| wanted.contains(&event.as_str()))
 }
 
 fn workflow_file(path: &Path) -> bool {
@@ -151,12 +284,17 @@ fn workflow_file(path: &Path) -> bool {
         .is_some_and(|ext| ext == "yml" || ext == "yaml")
 }
 
-pub fn reported_in(root: &Path) -> Option<Vec<Job>> {
-    let folder = root.join(".github").join("workflows");
-    let entries = match std::fs::read_dir(&folder) {
+fn folder_of(root: &Path) -> PathBuf {
+    root.join(".github").join("workflows")
+}
+
+fn listed(root: &Path) -> Result<Vec<PathBuf>, Scan> {
+    let entries = match std::fs::read_dir(folder_of(root)) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
-        Err(_) => return None,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(Scan::Read(Vec::new()))
+        }
+        Err(_) => return Err(Scan::Unreadable),
     };
     let mut paths: Vec<PathBuf> = entries
         .filter_map(Result::ok)
@@ -164,35 +302,173 @@ pub fn reported_in(root: &Path) -> Option<Vec<Job>> {
         .filter(|path| workflow_file(path))
         .collect();
     paths.sort();
-    let mut jobs = Vec::new();
-    for path in paths.into_iter().take(MAX_FILES) {
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
-            continue;
-        }
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            jobs.extend(jobs_in(&text));
-        }
-    }
-    Some(jobs)
+    paths.truncate(MAX_FILES);
+    Ok(paths)
 }
 
-pub fn unknown(config: &Config, jobs: &[Job]) -> Vec<Unknown> {
-    let fields: [(&'static str, &[String]); 3] = [
-        (PR, config.checks.pr.as_slice()),
-        (TRAIN, config.checks.train.as_slice()),
-        (REPRO, std::slice::from_ref(&config.bug_repro.check)),
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+pub fn scan(root: &Path) -> Scan {
+    let paths = match listed(root) {
+        Ok(paths) => paths,
+        Err(scan) => return scan,
+    };
+    let mut workflows = Vec::new();
+    for path in paths {
+        let file = format!(".github/workflows/{}", file_name(&path));
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            return Scan::Unparsable(file);
+        };
+        if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+            return Scan::Unparsable(file);
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Scan::Unparsable(file);
+        };
+        match parse(&file, &text) {
+            Ok(workflow) => workflows.push(workflow),
+            Err(file) => return Scan::Unparsable(file),
+        }
+    }
+    Scan::Read(workflows)
+}
+
+fn nanos(time: std::io::Result<SystemTime>) -> u128 {
+    time.ok()
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos())
+}
+
+type Stamp = Vec<(String, u64, u128)>;
+
+fn stamp(root: &Path) -> Result<Stamp, Scan> {
+    let folder = std::fs::symlink_metadata(folder_of(root)).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            Scan::Read(Vec::new())
+        } else {
+            Scan::Unreadable
+        }
+    })?;
+    let mut out = vec![(String::new(), folder.len(), nanos(folder.modified()))];
+    for path in listed(root)? {
+        let meta = std::fs::symlink_metadata(&path).ok();
+        out.push((
+            file_name(&path),
+            meta.as_ref().map_or(0, |m| m.len()),
+            meta.map_or(0, |m| nanos(m.modified())),
+        ));
+    }
+    Ok(out)
+}
+
+#[derive(Default)]
+pub struct Cache {
+    kept: Mutex<HashMap<PathBuf, (Stamp, Scan)>>,
+}
+
+impl Cache {
+    pub fn new() -> Cache {
+        Cache::default()
+    }
+
+    pub fn scan(&self, root: &Path) -> Scan {
+        let now = match stamp(root) {
+            Ok(now) => now,
+            Err(scan) => return scan,
+        };
+        {
+            let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((was, scan)) = kept.get(root) {
+                if *was == now {
+                    return scan.clone();
+                }
+            }
+        }
+        let fresh = scan(root);
+        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        kept.insert(root.to_path_buf(), (now, fresh.clone()));
+        fresh
+    }
+}
+
+fn head_branch(root: &Path) -> String {
+    std::fs::read_to_string(root.join(".git").join("HEAD"))
+        .ok()
+        .and_then(|text| {
+            text.trim()
+                .strip_prefix("ref: refs/heads/")
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "HEAD".to_string())
+}
+
+pub fn checkout_state(root: &Path, default: &str) -> Result<(), Unverifiable> {
+    let branch = head_branch(root);
+    if branch != default {
+        return Err(Unverifiable::NotDefaultBranch {
+            branch,
+            default: default.to_string(),
+        });
+    }
+    let Ok(index) = std::fs::metadata(root.join(".git").join("index")) else {
+        return Ok(());
+    };
+    let since = nanos(index.modified());
+    let mut files = vec![(
+        DELIVERY_FILE.to_string(),
+        root.join(".notchling").join("delivery.json"),
+    )];
+    if let Ok(paths) = listed(root) {
+        files.extend(
+            paths
+                .into_iter()
+                .map(|path| (format!(".github/workflows/{}", file_name(&path)), path)),
+        );
+    }
+    for (file, path) in files {
+        let changed = std::fs::symlink_metadata(&path)
+            .map(|meta| nanos(meta.modified()) > since)
+            .unwrap_or(false);
+        if changed {
+            return Err(Unverifiable::LocalChanges { file });
+        }
+    }
+    Ok(())
+}
+
+pub fn unknown(
+    config: &Config,
+    workflows: &[Workflow],
+    from_checks_pr: &[String],
+    from_checks_train: &[String],
+) -> Vec<Unknown> {
+    let fields: [(&'static str, &[String], &[String]); 3] = [
+        (PR, config.checks.pr.as_slice(), from_checks_pr),
+        (TRAIN, config.checks.train.as_slice(), from_checks_train),
+        (REPRO, std::slice::from_ref(&config.bug_repro.check), &[]),
     ];
     let mut out = Vec::new();
-    for (field, names) in fields {
+    for (field, names, added) in fields {
         for name in names {
-            let known = name.as_str() == GATE_CHECK || jobs.iter().any(|job| reports(job, name));
+            let known = name.as_str() == GATE_CHECK
+                || workflows.iter().any(|workflow| {
+                    fires(&workflow.events, field)
+                        && workflow.jobs.iter().any(|job| reports(job, name))
+                });
             if !known {
+                let from = if added.contains(name) {
+                    Origin::Checks
+                } else {
+                    Origin::Delivery
+                };
                 out.push(Unknown {
                     name: name.clone(),
                     field,
+                    from,
                 });
             }
         }
