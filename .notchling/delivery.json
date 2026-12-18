@@ -22,7 +22,7 @@
   "size": { "t0Lines": 300, "t1Lines": 400, "t1Files": 20, "t1Commits": 3 },
   "bugRepro": { "issueLabel": "bug", "check": "repro" },
   "checks": {
-    "pr": ["guard", "rust-affected", "phone-affected"],
+    "pr": ["guard", "rust-test", "rust-clippy", "phone-test"],
     "train": ["guard", "rust-test", "rust-clippy", "rust-deny", "phone-analyze", "phone-test", "node-builds"]
   },
   "train": { "batch": 1, "maxBatch": 1, "timeoutMinutes": 90, "afterLand": null },

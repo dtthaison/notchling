@@ -1,4 +1,6 @@
 use crate::contract::{self, Failure};
+use ask_card::DaemonCards;
+use notchling_agent::ask_card::Cards;
 use notchling_agent::mcp::vault::{wait_cancellable, Used, Vault};
 use notchling_engine::vault::{Kind, VaultEntry};
 use notchling_local_api::ops;
@@ -55,6 +57,10 @@ impl Vault for DaemonVault {
             DaemonVault { socket }.call(ops::VAULT_USE, args, limit)
         })??;
         Ok(used_of(&reply))
+    }
+
+    fn cards(&self) -> Option<Arc<dyn Cards>> {
+        Some(Arc::new(DaemonCards::over_socket(self.socket.clone())))
     }
 }
 
@@ -136,6 +142,10 @@ impl Vault for HeldKey {
             socket: self.inner.socket.clone(),
         }))
     }
+
+    fn cards(&self) -> Option<Arc<dyn Cards>> {
+        self.inner.cards()
+    }
 }
 
 pub fn named(reply: &Value, name: &str) -> Option<VaultEntry> {
@@ -173,3 +183,6 @@ pub fn used_of(reply: &Value) -> Used {
 #[cfg(test)]
 #[path = "agent_vault_tests.rs"]
 mod tests;
+
+#[path = "agent_ask_card.rs"]
+pub(crate) mod ask_card;

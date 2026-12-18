@@ -240,6 +240,7 @@ pub fn status(reply: &Value, now: u64) -> String {
         let last = row.get("last").filter(|v| !v.is_null());
         let Some(last) = last else {
             lines.push(format!("{project}: nothing kept yet"));
+            lines.extend(crate::delivery_text_sources::unknown_lines(row));
             continue;
         };
         let partial = if last.get("complete").and_then(Value::as_bool) == Some(false) {
@@ -267,6 +268,7 @@ pub fn status(reply: &Value, now: u64) -> String {
             _ => lines.push("  nothing before it to compare with".to_string()),
         }
         lines.extend(crate::delivery_text_sources::lines(row));
+        lines.extend(crate::delivery_text_sources::unknown_lines(row));
     }
     if let Some(hint) = reply.get("hint").and_then(Value::as_str) {
         lines.push(hint.to_string());

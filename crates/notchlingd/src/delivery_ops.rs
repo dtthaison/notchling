@@ -1,4 +1,6 @@
 use crate::op_group::OpGroup;
+use notchling_engine::delivery::check_names::{Origin, Unverifiable, Verdict};
+use notchling_engine::delivery::checkout_git::{Git, RealGit, StateCache};
 use notchling_engine::delivery::config::{self, parse_lenient, Config, Quarantine, State, FILE};
 use notchling_engine::delivery::date::iso_week;
 use notchling_engine::delivery::edit::{self, EditError};
@@ -11,8 +13,9 @@ use notchling_engine::github::{Error, Repo};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_DAYS: u32 = 30;
@@ -33,6 +36,9 @@ pub struct DeliveryOps {
     projects: Projects,
     now: Clock,
     budget: Duration,
+    git: Arc<dyn Git>,
+    states: StateCache,
+    branches: Mutex<Vec<(Repo, String)>>,
 }
 
 pub(crate) struct Planned {
@@ -292,7 +298,29 @@ impl DeliveryOps {
             projects,
             now: Arc::new(system_now),
             budget: BUDGET,
+            git: Arc::new(RealGit::default()),
+            states: StateCache::new(),
+            branches: Mutex::new(Vec::new()),
         }
+    }
+
+    pub fn with_git(mut self, git: Arc<dyn Git>) -> DeliveryOps {
+        self.git = git;
+        self
+    }
+
+    fn remember_branch(&self, repo: &Repo, branch: &str) {
+        let mut known = self.branches.lock().unwrap_or_else(|e| e.into_inner());
+        known.retain(|(was, _)| was != repo);
+        known.push((repo.clone(), branch.to_string()));
+    }
+
+    pub(crate) fn check_branch(&self, repo: &Repo, config: &Config) -> String {
+        let known = self.branches.lock().unwrap_or_else(|e| e.into_inner());
+        known
+            .iter()
+            .find(|(was, _)| was == repo)
+            .map_or_else(|| config.branch.clone(), |(_, branch)| branch.clone())
     }
 
     pub fn new(source: Arc<dyn Source>, data_dir: PathBuf, projects: Projects) -> Arc<DeliveryOps> {
@@ -358,6 +386,7 @@ impl DeliveryOps {
             .source
             .default_branch(repo)
             .map_err(|e| github_error(&e))?;
+        self.remember_branch(repo, &branch);
         let text = self
             .source
             .config_text(repo, &branch)
@@ -548,20 +577,49 @@ impl DeliveryOps {
                 (Some(last), Some(previous)) => trend(last, previous),
                 _ => Value::Null,
             };
-            let sources = match Repo::parse(&name) {
-                Ok(repo) => crate::delivery_checks::status_value(&crate::delivery_checks::resolve(
-                    &self.data_dir,
-                    &repo,
-                )),
-                Err(_) => Value::Null,
+            let (sources, unknown) = match Repo::parse(&name) {
+                Ok(repo) => {
+                    let (folder, resolved) = crate::delivery_checks::local(&self.data_dir, &repo);
+                    let config = folder
+                        .as_deref()
+                        .map(|folder| crate::delivery_checks::local_config(Path::new(folder)));
+                    let (verdict, remote_at) = match config {
+                        Some(None) => (Verdict::Unverifiable(Unverifiable::ConfigUnreadable), None),
+                        Some(Some(config)) => {
+                            let branch = self.check_branch(&repo, &config);
+                            let now = (self.now)();
+                            let look = |root: &Path| {
+                                self.states.look(self.git.as_ref(), root, &branch, now)
+                            };
+                            crate::delivery_checks::verdict(
+                                &look,
+                                folder.as_deref(),
+                                &config,
+                                &resolved,
+                                &branch,
+                            )
+                        }
+                        None => (Verdict::Unverifiable(Unverifiable::NoCheckout), None),
+                    };
+                    let mut values = crate::delivery_checks::verdict_values(&verdict);
+                    if let Some(at) = remote_at {
+                        values.push(("remoteRefAt", json!(at)));
+                    }
+                    (crate::delivery_checks::status_value(&resolved), values)
+                }
+                Err(_) => (Value::Null, Vec::new()),
             };
-            rows.push(json!({
+            let mut row = json!({
                 "project": name,
                 "last": last_value,
                 "previous": previous.map(summary),
                 "trend": trend_value,
                 "sources": sources,
-            }));
+            });
+            for (key, value) in unknown {
+                row[key] = value;
+            }
+            rows.push(row);
         }
         let mut reply = json!({"projects": rows});
         if !any {
@@ -646,8 +704,71 @@ impl DeliveryOps {
             .map(|(name, _)| name)
     }
 
+    pub(crate) fn phase_guard(&self, plan: &Planned) -> Result<(), ApiError> {
+        let Ok(next) = parse_lenient(&plan.edit.content) else {
+            return Ok(());
+        };
+        if next.phase == 0 {
+            return Ok(());
+        }
+        let (folder, resolved) = crate::delivery_checks::local(&self.data_dir, &plan.repo);
+        let branch = self.check_branch(&plan.repo, &next);
+        let look = crate::delivery_checks::fresh_look(self.git.as_ref(), &branch);
+        let (verdict, _) =
+            crate::delivery_checks::verdict(&look, folder.as_deref(), &next, &resolved, &branch);
+        let found = match verdict {
+            Verdict::Checked(found) => found,
+            Verdict::Unverifiable(why) => {
+                let why = serde_json::to_value(&why).unwrap_or(Value::Null);
+                let text = crate::delivery_text_sources::unverifiable_text(&why);
+                let message = notchling_locale::delivery::unverifiable_refused(&text);
+                return Err(ApiError::bad_request(message).with_reason("unverifiable"));
+            }
+        };
+        let mut message = Vec::new();
+        for origin in [Origin::Delivery, Origin::Checks] {
+            let mut names: Vec<&str> = Vec::new();
+            for item in found.unknown.iter().filter(|item| item.from == origin) {
+                if !names.contains(&item.name.as_str()) {
+                    names.push(&item.name);
+                }
+            }
+            if names.is_empty() {
+                continue;
+            }
+            let names = names.join(", ");
+            message.push(match origin {
+                Origin::Delivery => notchling_locale::delivery::unknown_checks_refused(&names),
+                Origin::Checks => notchling_locale::delivery::unknown_checks_refused_checks(&names),
+            });
+        }
+        let reason = if message.is_empty() {
+            "unverifiable"
+        } else {
+            "unknown_checks"
+        };
+        let mut causes: Vec<String> = Vec::new();
+        for item in &found.unsure {
+            let why = serde_json::to_value(&item.why).unwrap_or(Value::Null);
+            let text = crate::delivery_text_sources::unverifiable_text(&why);
+            if !causes.contains(&text) {
+                causes.push(text);
+            }
+        }
+        if !causes.is_empty() {
+            message.push(notchling_locale::delivery::unverifiable_refused(
+                &causes.join(" "),
+            ));
+        }
+        if message.is_empty() {
+            return Ok(());
+        }
+        Err(ApiError::bad_request(message.join(" ")).with_reason(reason))
+    }
+
     pub fn config_set(&self, args: &Value) -> Result<Value, ApiError> {
         let plan = self.planned(args)?;
+        self.phase_guard(&plan)?;
         Ok(json!({
             "project": plan.repo.full(),
             "branch": plan.branch,
@@ -716,3 +837,7 @@ mod delivery_ops_tests;
 #[cfg(test)]
 #[path = "delivery_preview_tests.rs"]
 mod delivery_preview_tests;
+
+#[cfg(test)]
+#[path = "delivery_names_tests.rs"]
+mod delivery_names_tests;

@@ -1,3 +1,5 @@
+pub mod check_names;
+pub mod checkout_git;
 pub mod config;
 pub mod date;
 pub mod edit;
@@ -12,6 +14,10 @@ pub mod tier;
 pub mod train;
 mod wire;
 
+#[cfg(test)]
+mod check_names_tests;
+#[cfg(test)]
+mod checkout_git_tests;
 #[cfg(test)]
 mod config_tests;
 #[cfg(test)]

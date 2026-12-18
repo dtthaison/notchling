@@ -1,10 +1,13 @@
 use notchling_engine::checks::approvals::{Approval, Approvals};
 use notchling_engine::checks::config as checks_config;
 use notchling_engine::checks::repo::{main_root, repo_of};
-use notchling_engine::delivery::config::Config;
+use notchling_engine::delivery::check_names::{self, Cache, Scan, Unverifiable, Verdict};
+use notchling_engine::delivery::checkout_git::{self, Git, Seen};
+use notchling_engine::delivery::config::{self as delivery_config, Config};
 use notchling_engine::delivery::from_checks::{self, folder_key, Inputs, Resolved, Why};
 use notchling_engine::github::Repo;
 use std::path::Path;
+use std::sync::OnceLock;
 
 pub(crate) fn absolute(folder: &str) -> bool {
     let key = folder_key(folder);
@@ -107,6 +110,87 @@ pub(crate) fn status_value(resolved: &Resolved) -> serde_json::Value {
         }
     }
     value
+}
+
+pub(crate) fn local(data_dir: &Path, repo: &Repo) -> (Option<String>, Resolved) {
+    let approvals = Approvals::new(data_dir).all();
+    let (found, resolved) = resolve_with(&approvals, &repo.full());
+    (found.ok(), resolved)
+}
+
+pub(crate) fn local_config(folder: &Path) -> Option<Config> {
+    let path = folder.join(".notchling").join("delivery.json");
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > delivery_config::MAX_BYTES as u64 {
+        return None;
+    }
+    let text = std::fs::read_to_string(&path).ok()?;
+    delivery_config::parse_lenient(&text).ok()
+}
+
+fn workflow_cache() -> &'static Cache {
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    CACHE.get_or_init(Cache::new)
+}
+
+pub(crate) fn fresh_look<'a>(
+    git: &'a dyn Git,
+    default_branch: &'a str,
+) -> impl Fn(&Path) -> Seen + 'a {
+    move |root: &Path| checkout_git::look(git, root, default_branch)
+}
+
+pub(crate) fn verdict(
+    look: &dyn Fn(&Path) -> Seen,
+    folder: Option<&str>,
+    config: &Config,
+    resolved: &Resolved,
+    default_branch: &str,
+) -> (Verdict, Option<String>) {
+    let Some(folder) = folder else {
+        return (Verdict::Unverifiable(Unverifiable::NoCheckout), None);
+    };
+    let root = Path::new(folder);
+    let seen = look(root);
+    if let Err(why) = seen.state {
+        return (Verdict::Unverifiable(why), seen.remote_at);
+    }
+    let workflows = match workflow_cache().scan(root) {
+        Scan::Read(workflows) => workflows,
+        Scan::Unreadable => {
+            return (
+                Verdict::Unverifiable(Unverifiable::WorkflowsUnreadable),
+                seen.remote_at,
+            )
+        }
+        Scan::Unparsable(file) => {
+            return (
+                Verdict::Unverifiable(Unverifiable::WorkflowUnparsable { file }),
+                seen.remote_at,
+            )
+        }
+    };
+    let found = check_names::unknown(
+        config,
+        &workflows,
+        resolved.pr.as_deref().unwrap_or_default(),
+        resolved.train.as_deref().unwrap_or_default(),
+        default_branch,
+    );
+    (Verdict::Checked(found), seen.remote_at)
+}
+
+pub(crate) fn verdict_values(verdict: &Verdict) -> Vec<(&'static str, serde_json::Value)> {
+    match verdict {
+        Verdict::Checked(found) => {
+            let mut out = vec![("unknownChecks", serde_json::json!(found.unknown))];
+            if !found.unsure.is_empty() {
+                out.push(("unsureChecks", serde_json::json!(found.unsure)));
+            }
+            out
+        }
+        Verdict::Unverifiable(why) => vec![("checksUnverifiable", serde_json::json!(why))],
+    }
 }
 
 pub(crate) fn applied(data_dir: &Path, repo: &Repo, mut config: Config) -> (Config, Resolved) {

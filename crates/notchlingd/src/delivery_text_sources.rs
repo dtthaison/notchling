@@ -68,6 +68,78 @@ pub fn lines(row: &Value) -> Vec<String> {
     out
 }
 
+pub fn unverifiable_text(why: &Value) -> String {
+    let field = |key: &str| {
+        why.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    match why.get("why").and_then(Value::as_str).unwrap_or_default() {
+        "config_unreadable" => t::delivery::unverifiable_config_unreadable().to_string(),
+        "workflows_unreadable" => t::delivery::unverifiable_workflows_unreadable().to_string(),
+        "workflow_unparsable" => t::delivery::unverifiable_workflow_unparsable(&field("file")),
+        "not_default_branch" => {
+            t::delivery::unverifiable_not_default_branch(&field("branch"), &field("default"))
+        }
+        "local_changes" => t::delivery::unverifiable_local_changes(&field("file")),
+        "git_failed" => t::delivery::unverifiable_git_failed().to_string(),
+        "no_remote_branch" => t::delivery::unverifiable_no_remote_branch(&field("default")),
+        "not_pushed" => t::delivery::unverifiable_not_pushed(&field("default")),
+        "filtered_trigger" => {
+            t::delivery::unverifiable_filtered_trigger(&field("file"), &field("filter"))
+        }
+        _ => t::delivery::unverifiable_no_checkout().to_string(),
+    }
+}
+
+pub fn unknown_lines(row: &Value) -> Vec<String> {
+    if let Some(why) = row.get("checksUnverifiable") {
+        return vec![format!(
+            "  {}",
+            t::delivery::unverifiable_status(&unverifiable_text(why))
+        )];
+    }
+    let mut out = Vec::new();
+    let unsure = row
+        .get("unsureChecks")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for item in &unsure {
+        let name = item.get("name").and_then(Value::as_str).unwrap_or_default();
+        let field = item
+            .get("field")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        out.push(format!(
+            "  {}",
+            t::delivery::unsure_check_row(name, field, &unverifiable_text(item))
+        ));
+    }
+    let Some(list) = row
+        .get("unknownChecks")
+        .and_then(Value::as_array)
+        .filter(|list| !list.is_empty())
+    else {
+        return out;
+    };
+    out.push(format!("  {}", t::delivery::unknown_checks_heading()));
+    for item in list {
+        let name = item.get("name").and_then(Value::as_str).unwrap_or_default();
+        let field = item
+            .get("field")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let line = match item.get("from").and_then(Value::as_str) {
+            Some("checks") => t::delivery::unknown_checks_row_checks(name, field),
+            _ => t::delivery::unknown_checks_row(name, field),
+        };
+        out.push(format!("    {line}"));
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "delivery_text_sources_tests.rs"]
 mod delivery_text_sources_tests;

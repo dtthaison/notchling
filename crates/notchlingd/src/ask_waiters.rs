@@ -169,7 +169,7 @@ fn handed(row: &Row) -> Value {
 }
 
 impl AskOps {
-    fn is_asker(&self, caller: &Caller, row: &Row) -> bool {
+    pub(crate) fn is_asker(&self, caller: &Caller, row: &Row) -> bool {
         let Some(pid) = caller.pid.filter(|pid| *pid > 0) else {
             return false;
         };

@@ -845,6 +845,12 @@ impl<'a> Session<'a> {
                     *failed = true;
                 }
             }
+            if let ("waiting", crate::ask_card::BY_CARD, Some(id)) = (state, by, reason) {
+                on(Event::Note {
+                    kind: crate::ask_card::CARD_NOTE,
+                    text: id,
+                });
+            }
         };
         let verdict = self
             .permissions

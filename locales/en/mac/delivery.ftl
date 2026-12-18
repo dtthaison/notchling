@@ -53,6 +53,43 @@ delivery-sources-why-changed = set { $set } changed since it was approved
 # Why the delivery file is used. $set is a Checks set name.
 delivery-sources-why-set-broken = set { $set } can't be read
 
+# Heading in notchling delivery status above the required checks that no workflow of the project reports. Pull requests would wait for them forever.
+delivery-unknown-checks-heading = Required checks no workflow reports:
+# One such check named in the delivery file. $name is the check, like rust-affected; $field is where .notchling/delivery.json names it, like checks.pr.
+delivery-unknown-checks-row = { $name } (in { $field } of .notchling/delivery.json)
+# One such check added by an approved Checks set. $name is the check; $field is the role it is required for, like checks.pr.
+delivery-unknown-checks-row-checks = { $name } (from the ci part of .notchling/checks.json, for { $field })
+# Why a write of .notchling/delivery.json with a phase above 0 was refused. $names is the checks no workflow reports on the right event, like "rust-affected, repro".
+delivery-unknown-checks-refused = With a phase above 0, pull requests would wait forever for checks no workflow reports: { $names }. Fix these names in .notchling/delivery.json, or keep the phase at 0.
+# The same, for checks an approved Checks set adds. $names is the checks.
+delivery-unknown-checks-refused-checks = With a phase above 0, pull requests would wait forever for checks no workflow reports: { $names }. They come from an approved Checks set: fix them in the ci part of .notchling/checks.json.
+# Why a write with a phase above 0 was refused when the check names can't be checked. $why is one of the reasons below.
+delivery-unverifiable-refused = The phase can't be above 0 until Notchling can check the required check names: { $why }
+# Heading in notchling delivery status when the required check names can't be checked. $why is one of the reasons below.
+delivery-unverifiable-status = Required check names can't be checked: { $why }
+# Reason: Notchling knows no main checkout of the project.
+delivery-unverifiable-no-checkout = Notchling knows no main checkout of this project. Add the project's main checkout as a Checks folder.
+# Reason: the delivery file in the main checkout can't be read.
+delivery-unverifiable-config-unreadable = .notchling/delivery.json in the main checkout can't be read. Fix it or switch the checkout to the default branch.
+# Reason: the workflows folder can't be read.
+delivery-unverifiable-workflows-unreadable = the .github/workflows folder of the main checkout can't be read.
+# Reason: one workflow file can't be read. $file is its path, like .github/workflows/ci.yml.
+delivery-unverifiable-workflow-unparsable = can't read workflow { $file }. Write its trigger, jobs and job names in plain block style, without flow maps, block scalars or escaped quotes.
+# Reason: the main checkout is on another branch. $branch is the checkout's branch, $default the default branch.
+delivery-unverifiable-not-default-branch = the main checkout is on { $branch }, not { $default }. Switch it to the default branch.
+# Reason: a file the check reads was changed in the checkout and not committed. $file is its path.
+delivery-unverifiable-local-changes = { $file } in the main checkout has changes that are not committed. Commit or undo them.
+# Reason: git could not read the main checkout, or took too long.
+delivery-unverifiable-git-failed = git couldn't read the main checkout. Check that it is a git checkout and try again.
+# Reason: the checkout has no copy of the default branch from GitHub. $default is the default branch, like main.
+delivery-unverifiable-no-remote-branch = the main checkout has no origin/{ $default }. Fetch it from GitHub first.
+# Reason: the checkout's default branch differs from GitHub's. $default is the default branch.
+delivery-unverifiable-not-pushed = the main checkout's { $default } differs from origin/{ $default }. Pull or push it first.
+# A required check that can't be checked, in notchling delivery status. $name is the check, $field where it is required, like checks.pr; $why is one of the reasons below.
+delivery-unsure-check-row = { $name } (in { $field }) can't be checked: { $why }
+# Reason: a workflow that reports a required check runs only for some pull requests. $file is the workflow, $filter the filter, like paths.
+delivery-unverifiable-filtered-trigger = { $file } reports a required check but its { $filter } filter can skip pull requests, and a skipped check waits forever. Remove the filter or require another check.
+
 # In notchling checks ci, the role of CI checks required on a pull request.
 delivery-ci-role-pr = pull request
 # In notchling checks ci, the role of CI checks required on a train batch.

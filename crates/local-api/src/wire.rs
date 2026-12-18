@@ -340,6 +340,7 @@ mod tests {
         assert_eq!(ops::ASK_ANSWER, "ask.answer");
         assert_eq!(ops::ASK_DISMISS, "ask.dismiss");
         assert_eq!(ops::ASK_LIST, "ask.list");
+        assert_eq!(ops::ASK_WITHDRAW, "ask.withdraw");
         assert_eq!(topics::ASKS, "asks");
         assert_eq!(topics::ASK_CHANGED, "ask.changed");
         assert_eq!(topics::ASK_REMOVED, "ask.removed");

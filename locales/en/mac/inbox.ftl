@@ -8,6 +8,17 @@ inbox-worker-switch-gone = That machine is no longer in the cluster.
 # Title of a request from another machine in the cluster to turn on one of its switches. $switch is what it asks, such as "Turn on Act on Sessions"; $machine is the start of that machine's id.
 inbox-worker-switch-title = { $switch } on machine { $machine }
 
+## Notchling Agent's card for one tool call
+
+# First line of a question card from Notchling Agent running without a terminal: it needs approval for one tool call. $tool is the tool, such as Bash. The next line shows the call, with secrets hidden.
+inbox-agent-card-title = Notchling Agent wants to use { $tool }
+# Line of the same card. $folder is the folder the agent works in.
+inbox-agent-card-folder = Folder: { $folder }
+# Line of the same card: why the call needs you. $reason is the rule's reason.
+inbox-agent-card-why = Why: { $reason }
+# Line of the same card when the reason comes from the reviewer model, whose words can be steered by what the agent read. $reason is what it said.
+inbox-agent-card-reviewer = Reviewer says: { $reason }
+
 ## Banners for requests that wait on the user
 
 # Body of a banner posted again while a request still waits. $waited is how long it has waited, such as 1m.

@@ -27,6 +27,10 @@ pub trait Vault: Send + Sync {
     fn for_mcp(&self) -> Option<Arc<dyn Vault>> {
         None
     }
+
+    fn cards(&self) -> Option<Arc<dyn crate::ask_card::Cards>> {
+        None
+    }
 }
 
 pub fn for_mcp(vault: &Option<Arc<dyn Vault>>) -> Option<Arc<dyn Vault>> {

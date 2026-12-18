@@ -1,7 +1,16 @@
+use crate::ask_card::{waiting_line, CARD_NOTE};
 use crate::provider::Usage;
 use crate::run::{Event, Outcome};
 use serde_json::{json, Value};
 use std::io::Write;
+
+fn note_line(kind: &str, text: &str) -> String {
+    if kind == CARD_NOTE {
+        waiting_line(text)
+    } else {
+        text.to_string()
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -99,8 +108,8 @@ impl<'a> Printer<'a> {
             Format::Text => self.text_event(event),
             Format::StreamJson => self.stream_event(event),
             Format::Json => {
-                if let Event::Note { text, .. } = event {
-                    let _ = writeln!(self.err, "{text}");
+                if let Event::Note { kind, text } = event {
+                    let _ = writeln!(self.err, "{}", note_line(kind, text));
                 }
             }
         }
@@ -125,8 +134,8 @@ impl<'a> Printer<'a> {
                 let first = content.lines().next().unwrap_or("");
                 let _ = writeln!(self.err, "  failed: {first}");
             }
-            Event::Note { text, .. } => {
-                let _ = writeln!(self.err, "{text}");
+            Event::Note { kind, text } => {
+                let _ = writeln!(self.err, "{}", note_line(kind, text));
             }
             _ => {}
         }
@@ -141,6 +150,9 @@ impl<'a> Printer<'a> {
             }
             Event::ToolResult { id, content, error } => {
                 json!({"type": "tool_result", "id": id, "content": content, "error": error})
+            }
+            Event::Note { kind, text } if *kind == CARD_NOTE => {
+                json!({"type": "note", "kind": kind, "text": waiting_line(text), "card": text})
             }
             Event::Note { kind, text } => json!({"type": "note", "kind": kind, "text": text}),
             Event::Usage(u) => json!({"type": "usage", "usage": usage_value(u)}),
