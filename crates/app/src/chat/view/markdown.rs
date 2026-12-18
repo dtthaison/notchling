@@ -470,7 +470,7 @@ fn image(key: &str, path: &str, a: Appearance) -> impl IntoElement {
             super::page_panel::right_click_path(&copy, event.position, window, cx)
         })
         .child(
-            img(std::path::PathBuf::from(path))
+            crate::mac::images::bounded(img(std::path::PathBuf::from(path)))
                 .size_full()
                 .rounded(px(RADIUS_MD))
                 .object_fit(ObjectFit::Contain),
