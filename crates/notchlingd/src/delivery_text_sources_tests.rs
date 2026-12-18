@@ -98,6 +98,24 @@ fn warns_of_required_checks_no_workflow_reports() {
 }
 
 #[test]
+fn shows_unknown_and_unsure_names_together() {
+    let row = json!({
+        "unknownChecks": [{"name": "rust-affected", "field": "checks.pr", "from": "delivery"}],
+        "unsureChecks": [{"name": "rust-test", "field": "checks.pr", "from": "delivery",
+            "why": "filtered_trigger", "file": ".github/workflows/rust.yml", "filter": "paths"}]
+    });
+    let text = unknown_lines(&row).join("\n");
+    assert!(
+        text.contains("rust-test (in checks.pr) can't be checked: .github/workflows/rust.yml reports a required check but its paths filter"),
+        "{text}"
+    );
+    assert!(
+        text.contains("rust-affected (in checks.pr of .notchling/delivery.json)"),
+        "{text}"
+    );
+}
+
+#[test]
 fn says_why_check_names_cannot_be_checked_and_how_to_fix_it() {
     let cases = [
         (

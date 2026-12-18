@@ -2,7 +2,7 @@ use notchling_engine::checks::approvals::{Approval, Approvals};
 use notchling_engine::checks::config as checks_config;
 use notchling_engine::checks::repo::{main_root, repo_of};
 use notchling_engine::delivery::check_names::{self, Cache, Scan, Unverifiable, Verdict};
-use notchling_engine::delivery::checkout_git::{self, Git};
+use notchling_engine::delivery::checkout_git::{self, Git, Seen};
 use notchling_engine::delivery::config::{self as delivery_config, Config};
 use notchling_engine::delivery::from_checks::{self, folder_key, Inputs, Resolved, Why};
 use notchling_engine::github::Repo;
@@ -133,42 +133,63 @@ fn workflow_cache() -> &'static Cache {
     CACHE.get_or_init(Cache::new)
 }
 
+pub(crate) fn fresh_look<'a>(
+    git: &'a dyn Git,
+    default_branch: &'a str,
+) -> impl Fn(&Path) -> Seen + 'a {
+    move |root: &Path| checkout_git::look(git, root, default_branch)
+}
+
 pub(crate) fn verdict(
-    git: &dyn Git,
+    look: &dyn Fn(&Path) -> Seen,
     folder: Option<&str>,
     config: &Config,
     resolved: &Resolved,
     default_branch: &str,
-) -> Verdict {
+) -> (Verdict, Option<String>) {
     let Some(folder) = folder else {
-        return Verdict::Unverifiable(Unverifiable::NoCheckout);
+        return (Verdict::Unverifiable(Unverifiable::NoCheckout), None);
     };
     let root = Path::new(folder);
-    if let Err(why) = checkout_git::checkout_state(git, root, default_branch) {
-        return Verdict::Unverifiable(why);
+    let seen = look(root);
+    if let Err(why) = seen.state {
+        return (Verdict::Unverifiable(why), seen.remote_at);
     }
     let workflows = match workflow_cache().scan(root) {
         Scan::Read(workflows) => workflows,
-        Scan::Unreadable => return Verdict::Unverifiable(Unverifiable::WorkflowsUnreadable),
+        Scan::Unreadable => {
+            return (
+                Verdict::Unverifiable(Unverifiable::WorkflowsUnreadable),
+                seen.remote_at,
+            )
+        }
         Scan::Unparsable(file) => {
-            return Verdict::Unverifiable(Unverifiable::WorkflowUnparsable { file })
+            return (
+                Verdict::Unverifiable(Unverifiable::WorkflowUnparsable { file }),
+                seen.remote_at,
+            )
         }
     };
-    match check_names::unknown(
+    let found = check_names::unknown(
         config,
         &workflows,
         resolved.pr.as_deref().unwrap_or_default(),
         resolved.train.as_deref().unwrap_or_default(),
-    ) {
-        Ok(list) => Verdict::Checked(list),
-        Err(why) => Verdict::Unverifiable(why),
-    }
+        default_branch,
+    );
+    (Verdict::Checked(found), seen.remote_at)
 }
 
-pub(crate) fn verdict_value(verdict: &Verdict) -> (&'static str, serde_json::Value) {
+pub(crate) fn verdict_values(verdict: &Verdict) -> Vec<(&'static str, serde_json::Value)> {
     match verdict {
-        Verdict::Checked(list) => ("unknownChecks", serde_json::json!(list)),
-        Verdict::Unverifiable(why) => ("checksUnverifiable", serde_json::json!(why)),
+        Verdict::Checked(found) => {
+            let mut out = vec![("unknownChecks", serde_json::json!(found.unknown))];
+            if !found.unsure.is_empty() {
+                out.push(("unsureChecks", serde_json::json!(found.unsure)));
+            }
+            out
+        }
+        Verdict::Unverifiable(why) => vec![("checksUnverifiable", serde_json::json!(why))],
     }
 }
 

@@ -100,14 +100,31 @@ pub fn unknown_lines(row: &Value) -> Vec<String> {
             t::delivery::unverifiable_status(&unverifiable_text(why))
         )];
     }
+    let mut out = Vec::new();
+    let unsure = row
+        .get("unsureChecks")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for item in &unsure {
+        let name = item.get("name").and_then(Value::as_str).unwrap_or_default();
+        let field = item
+            .get("field")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        out.push(format!(
+            "  {}",
+            t::delivery::unsure_check_row(name, field, &unverifiable_text(item))
+        ));
+    }
     let Some(list) = row
         .get("unknownChecks")
         .and_then(Value::as_array)
         .filter(|list| !list.is_empty())
     else {
-        return Vec::new();
+        return out;
     };
-    let mut out = vec![format!("  {}", t::delivery::unknown_checks_heading())];
+    out.push(format!("  {}", t::delivery::unknown_checks_heading()));
     for item in list {
         let name = item.get("name").and_then(Value::as_str).unwrap_or_default();
         let field = item

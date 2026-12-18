@@ -36,6 +36,7 @@ struct Setup {
     git: FakeGit,
     local: String,
     remote: String,
+    extra: &'static str,
 }
 
 impl Setup {
@@ -45,6 +46,7 @@ impl Setup {
             git: FakeGit::clean("main"),
             local: CONFIG.to_string(),
             remote: CONFIG.to_string(),
+            extra: "",
         }
     }
 }
@@ -74,6 +76,12 @@ fn checkout_with(tag: &str, setup: Setup) -> (DeliveryOps, Tmp) {
         PHONE,
     );
     write(&work.join(".notchling").join("delivery.json"), &setup.local);
+    if !setup.extra.is_empty() {
+        write(
+            &work.join(".github").join("workflows").join("extra.yml"),
+            setup.extra,
+        );
+    }
     if setup.approve {
         Approvals::new(&data)
             .put(Approval {
@@ -123,6 +131,52 @@ fn status_lists_required_checks_no_workflow_reports() {
             {"name": "repro", "field": "bugRepro.check", "from": "delivery"},
         ])
     );
+}
+
+#[test]
+fn status_shows_when_the_remote_branch_was_last_fetched() {
+    let (ops, _tmp) = checkout("remote-at");
+    let reply = ops
+        .status(&json!({"project": "octo/hello"}))
+        .expect("status");
+    assert_eq!(
+        reply["projects"][0]["remoteRefAt"],
+        json!("2026-12-17T10:00:00+00:00")
+    );
+}
+
+#[test]
+fn a_refusal_names_unknown_and_unsure_checks_together() {
+    let setup = Setup {
+        extra: "on:\n  pull_request:\n    paths: [crates/**]\njobs:\n  rust-affected:\n    runs-on: x\n",
+        ..Setup::plain()
+    };
+    let (ops, _tmp) = checkout_with("both", setup);
+    let error = ops
+        .config_set(&json!({
+            "project": "octo/hello",
+            "changes": [{"key": "phase", "value": "1"}],
+        }))
+        .expect_err("refused");
+    assert_eq!(reason(&error), "unknown_checks");
+    assert!(
+        error.message.contains("phone-affected"),
+        "{}",
+        error.message
+    );
+    assert!(
+        error
+            .message
+            .contains(".github/workflows/extra.yml reports a required check but its paths filter"),
+        "{}",
+        error.message
+    );
+    let reply = ops
+        .status(&json!({"project": "octo/hello"}))
+        .expect("status");
+    let row = &reply["projects"][0];
+    assert_eq!(row["unsureChecks"][0]["name"], json!("rust-affected"));
+    assert_eq!(row["unsureChecks"][0]["why"], json!("filtered_trigger"));
 }
 
 #[test]

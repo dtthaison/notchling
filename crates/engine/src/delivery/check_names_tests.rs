@@ -63,7 +63,7 @@ fn reads_jobs_names_matrices_calls_and_triggers() {
     assert_eq!(workflow.events, vec!["pull_request", "push"]);
     assert_eq!(
         workflow.filters,
-        vec![("push".to_string(), "branches".to_string())]
+        vec![filter("push", "branches", &["main"])]
     );
     assert_eq!(
         workflow.jobs,
@@ -145,9 +145,10 @@ fn lists_names_no_workflow_reports_on_the_right_trigger_with_their_origin() {
         "repro",
     );
     let sets = ["fast-check".to_string(), "shared".to_string()];
-    let list = unknown(&config, &workflows, &sets, &[]).expect("checked");
+    let found = unknown(&config, &workflows, &sets, &[], "main");
+    assert!(found.unsure.is_empty(), "{found:?}");
     assert_eq!(
-        names(&list),
+        names(&found.unknown),
         vec![
             ("rust-affected", PR, Origin::Delivery),
             ("lint", PR, Origin::Delivery),
@@ -216,33 +217,125 @@ fn a_strategy_from_an_expression_is_a_matrix() {
 
 const FILTERED: &str = "on:\n  pull_request:\n    paths:\n      - crates/**\n  merge_group:\n  push:\njobs:\n  only-rust:\n    runs-on: x\n";
 
+fn filter(event: &str, key: &str, values: &[&str]) -> Filter {
+    Filter {
+        event: event.to_string(),
+        key: key.to_string(),
+        values: values.iter().map(|v| v.to_string()).collect(),
+    }
+}
+
+fn found_for(text: &str, pr: &[&str]) -> Found {
+    let workflow = parse(".github/workflows/f.yml", text).expect("parsed");
+    let config = config_with(pr, &[], "delivery-gate");
+    unknown(&config, std::slice::from_ref(&workflow), &[], &[], "main")
+}
+
+fn filtered(key: &str) -> Unverifiable {
+    Unverifiable::FilteredTrigger {
+        file: ".github/workflows/f.yml".into(),
+        filter: key.into(),
+    }
+}
+
 #[test]
 fn a_filtered_trigger_makes_its_names_unverifiable() {
     let workflow = parse(".github/workflows/f.yml", FILTERED).expect("parsed");
     assert_eq!(workflow.events, vec!["pull_request", "merge_group", "push"]);
     assert_eq!(
         workflow.filters,
-        vec![("pull_request".to_string(), "paths".to_string())]
+        vec![filter("pull_request", "paths", &["crates/**"])]
     );
-    let pr = config_with(&["only-rust"], &[], "delivery-gate");
+    let found = found_for(FILTERED, &["only-rust"]);
+    assert!(found.unknown.is_empty(), "{found:?}");
     assert_eq!(
-        unknown(&pr, std::slice::from_ref(&workflow), &[], &[]),
-        Err(Unverifiable::FilteredTrigger {
-            file: ".github/workflows/f.yml".into(),
-            filter: "paths".into()
-        })
+        found.unsure,
+        vec![Unsure {
+            name: "only-rust".into(),
+            field: PR,
+            from: Origin::Delivery,
+            why: filtered("paths"),
+        }]
     );
     let train = config_with(&[], &["only-rust"], "delivery-gate");
     assert_eq!(
-        unknown(&train, std::slice::from_ref(&workflow), &[], &[]),
-        Ok(Vec::new())
+        unknown(&train, std::slice::from_ref(&workflow), &[], &[], "main"),
+        Found::default()
     );
-    let ignored = FILTERED.replace("paths:", "branches-ignore:");
-    let ignored = parse("g.yml", &ignored).expect("parsed");
+}
+
+#[test]
+fn branch_filters_that_keep_the_default_branch_are_fine() {
+    let with = |key: &str, values: &str| {
+        let text = format!(
+            "on:\n  pull_request:\n    {key}: {values}\njobs:\n  only-rust:\n    runs-on: x\n"
+        );
+        found_for(&text, &["only-rust"])
+    };
+    assert_eq!(with("branches", "[main]"), Found::default());
+    assert_eq!(with("branches", "['ma*', release/**]"), Found::default());
+    assert_eq!(with("branches-ignore", "[release/*]"), Found::default());
     assert_eq!(
-        ignored.filters,
-        vec![("pull_request".to_string(), "branches-ignore".to_string())]
+        with("branches", "[release/*]").unsure[0].why,
+        filtered("branches")
     );
+    assert_eq!(
+        with("branches", "[main, '!main']").unsure[0].why,
+        filtered("branches")
+    );
+    assert_eq!(
+        with("branches-ignore", "['*']").unsure[0].why,
+        filtered("branches-ignore")
+    );
+    assert_eq!(
+        with("paths-ignore", "[docs/**]").unsure[0].why,
+        filtered("paths-ignore")
+    );
+    let block = "on:\n  pull_request:\n    branches:\n    - main\n    - dev\njobs:\n  only-rust:\n    runs-on: x\n";
+    assert_eq!(
+        parse("b.yml", block).expect("parsed").filters,
+        vec![filter("pull_request", "branches", &["main", "dev"])]
+    );
+    assert_eq!(found_for(block, &["only-rust"]), Found::default());
+    assert!(glob("release/**", "release/a/b"));
+    assert!(!glob("release/*", "release/a/b"));
+    assert!(glob("ma?n", "main"));
+}
+
+#[test]
+fn activity_types_skip_runs_unless_they_keep_every_push() {
+    let with = |event: &str, types: &str| {
+        let text =
+            format!("on:\n  {event}:\n    types: {types}\njobs:\n  only-rust:\n    runs-on: x\n");
+        let workflow = parse(".github/workflows/f.yml", &text).expect("parsed");
+        let config = config_with(&["only-rust"], &["only-rust"], "delivery-gate");
+        unknown(&config, std::slice::from_ref(&workflow), &[], &[], "main")
+    };
+    assert_eq!(
+        with("pull_request", "[opened, synchronize, reopened, labeled]"),
+        Found::default()
+    );
+    let narrow = with("pull_request", "[opened]");
+    assert_eq!(narrow.unsure.len(), 2, "{narrow:?}");
+    assert_eq!(narrow.unsure[0].why, filtered("types"));
+    let group = with("merge_group", "[checks_requested]");
+    assert_eq!(group.unknown.len(), 1, "{group:?}");
+    assert_eq!(group.unknown[0].field, PR);
+    assert!(group.unsure.is_empty(), "{group:?}");
+    let odd_group = with("merge_group", "[destroyed]");
+    assert_eq!(odd_group.unsure[0].field, TRAIN);
+    assert_eq!(odd_group.unsure[0].why, filtered("types"));
+}
+
+#[test]
+fn one_filtered_name_does_not_hide_the_unknown_ones() {
+    let found = found_for(FILTERED, &["only-rust", "rust-affected"]);
+    assert_eq!(
+        names(&found.unknown),
+        vec![("rust-affected", PR, Origin::Delivery)]
+    );
+    assert_eq!(found.unsure.len(), 1, "{found:?}");
+    assert_eq!(found.unsure[0].name, "only-rust");
 }
 
 #[test]
@@ -254,8 +347,10 @@ fn this_repository_lacks_only_the_repro_check() {
     let Scan::Read(workflows) = scan(&root) else {
         panic!("the repository's workflows read");
     };
+    let found = unknown(&config, &workflows, &[], &[], "main");
+    assert!(found.unsure.is_empty(), "{found:?}");
     assert_eq!(
-        names(&unknown(&config, &workflows, &[], &[]).expect("checked")),
+        names(&found.unknown),
         vec![("repro", REPRO, Origin::Delivery)]
     );
 }

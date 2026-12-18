@@ -84,14 +84,44 @@ fn a_git_error_is_unverifiable() {
     assert_eq!(state(&broken), Err(Unverifiable::GitFailed));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_git_that_never_answers_is_stopped_at_the_deadline() {
-    let dir = TempDir::new("checkout-git-none");
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("checkout-git-slow");
+    let script = dir.write("slow-git", "#!/bin/sh\nexec sleep 30\n");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
     let git = RealGit {
-        deadline: Duration::from_millis(1),
+        deadline: Duration::from_millis(300),
+        program: script,
     };
-    let state = checkout_state(&git, &dir.root().join("missing"), "main");
-    assert!(state.is_err(), "{state:?}");
+    let start = std::time::Instant::now();
+    let state = checkout_state(&git, dir.root(), "main");
+    let took = start.elapsed();
+    assert_eq!(state, Err(Unverifiable::GitFailed));
+    assert!(took >= Duration::from_millis(300), "{took:?}");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+}
+
+#[test]
+fn status_reads_a_folder_once_per_ten_seconds() {
+    let git = FakeGit::clean("main");
+    let cache = StateCache::new();
+    let root = Path::new("/nowhere");
+    let first = cache.look(&git, root, "main", 100);
+    assert_eq!(first.state, Ok(()));
+    assert_eq!(
+        first.remote_at.as_deref(),
+        Some("2026-12-17T10:00:00+00:00")
+    );
+    let calls = git.calls.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(cache.look(&git, root, "main", 109), first);
+    assert_eq!(git.calls.load(std::sync::atomic::Ordering::SeqCst), calls);
+    cache.look(&git, root, "main", 110);
+    assert!(git.calls.load(std::sync::atomic::Ordering::SeqCst) > calls);
+    let before = git.calls.load(std::sync::atomic::Ordering::SeqCst);
+    cache.look(&git, root, "trunk", 110);
+    assert!(git.calls.load(std::sync::atomic::Ordering::SeqCst) > before);
 }
 
 fn git(folder: &Path, args: &[&str]) -> bool {

@@ -1,7 +1,10 @@
 use super::check_names::Unverifiable;
+use std::collections::HashMap;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const WATCHED: [&str; 3] = [
@@ -17,17 +20,21 @@ pub trait Git: Send + Sync {
 
 pub struct RealGit {
     pub deadline: Duration,
+    pub program: PathBuf,
 }
 
 impl Default for RealGit {
     fn default() -> Self {
-        RealGit { deadline: DEADLINE }
+        RealGit {
+            deadline: DEADLINE,
+            program: PathBuf::from("git"),
+        }
     }
 }
 
 impl Git for RealGit {
     fn run(&self, folder: &Path, args: &[&str]) -> Option<String> {
-        let mut child = Command::new("git")
+        let mut child = Command::new(&self.program)
             .arg("-C")
             .arg(folder)
             .args(args)
@@ -76,6 +83,8 @@ pub struct FakeGit {
     pub branch: Option<String>,
     pub remote: Option<String>,
     pub head: Option<String>,
+    pub remote_at: Option<String>,
+    pub calls: Arc<AtomicUsize>,
 }
 
 impl FakeGit {
@@ -85,13 +94,17 @@ impl FakeGit {
             branch: Some(format!("{branch}\n")),
             remote: Some("0123abcd\n".to_string()),
             head: Some("0123abcd\n".to_string()),
+            remote_at: Some("2026-12-17T10:00:00+00:00\n".to_string()),
+            calls: Arc::new(AtomicUsize::new(0)),
         }
     }
 }
 
 impl Git for FakeGit {
     fn run(&self, _folder: &Path, args: &[&str]) -> Option<String> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
         match args.first().copied() {
+            Some("log") => self.remote_at.clone(),
             Some("status") => self.status.clone(),
             Some("symbolic-ref") => self.branch.clone(),
             Some("rev-parse") if args.last() == Some(&"HEAD") => self.head.clone(),
@@ -138,4 +151,55 @@ pub fn checkout_state(git: &dyn Git, root: &Path, default: &str) -> Result<(), U
         });
     }
     Ok(())
+}
+
+pub const KEEP_SECS: u64 = 10;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub state: Result<(), Unverifiable>,
+    pub remote_at: Option<String>,
+}
+
+pub fn remote_ref_at(git: &dyn Git, root: &Path, default: &str) -> Option<String> {
+    let remote_ref = format!("refs/remotes/origin/{default}");
+    line(git.run(root, &["log", "-1", "--format=%cI", &remote_ref, "--"]))
+}
+
+pub fn look(git: &dyn Git, root: &Path, default: &str) -> Seen {
+    let state = checkout_state(git, root, default);
+    let remote_at = match &state {
+        Err(Unverifiable::GitFailed | Unverifiable::NoRemoteBranch { .. }) => None,
+        _ => remote_ref_at(git, root, default),
+    };
+    Seen { state, remote_at }
+}
+
+type Kept = HashMap<(PathBuf, String), (u64, Seen)>;
+
+#[derive(Default)]
+pub struct StateCache {
+    kept: Mutex<Kept>,
+}
+
+impl StateCache {
+    pub fn new() -> StateCache {
+        StateCache::default()
+    }
+
+    pub fn look(&self, git: &dyn Git, root: &Path, default: &str, now: u64) -> Seen {
+        let key = (root.to_path_buf(), default.to_string());
+        {
+            let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((at, seen)) = kept.get(&key) {
+                if now >= *at && now - *at < KEEP_SECS {
+                    return seen.clone();
+                }
+            }
+        }
+        let fresh = look(git, root, default);
+        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        kept.insert(key, (now, fresh.clone()));
+        fresh
+    }
 }

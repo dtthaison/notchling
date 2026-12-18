@@ -85,6 +85,8 @@ delivery-unverifiable-git-failed = git couldn't read the main checkout. Check th
 delivery-unverifiable-no-remote-branch = the main checkout has no origin/{ $default }. Fetch it from GitHub first.
 # Reason: the checkout's default branch differs from GitHub's. $default is the default branch.
 delivery-unverifiable-not-pushed = the main checkout's { $default } differs from origin/{ $default }. Pull or push it first.
+# A required check that can't be checked, in notchling delivery status. $name is the check, $field where it is required, like checks.pr; $why is one of the reasons below.
+delivery-unsure-check-row = { $name } (in { $field }) can't be checked: { $why }
 # Reason: a workflow that reports a required check runs only for some pull requests. $file is the workflow, $filter the filter, like paths.
 delivery-unverifiable-filtered-trigger = { $file } reports a required check but its { $filter } filter can skip pull requests, and a skipped check waits forever. Remove the filter or require another check.
 

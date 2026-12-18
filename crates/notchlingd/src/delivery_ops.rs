@@ -1,6 +1,6 @@
 use crate::op_group::OpGroup;
 use notchling_engine::delivery::check_names::{Origin, Unverifiable, Verdict};
-use notchling_engine::delivery::checkout_git::{Git, RealGit};
+use notchling_engine::delivery::checkout_git::{Git, RealGit, StateCache};
 use notchling_engine::delivery::config::{self, parse_lenient, Config, Quarantine, State, FILE};
 use notchling_engine::delivery::date::iso_week;
 use notchling_engine::delivery::edit::{self, EditError};
@@ -37,6 +37,7 @@ pub struct DeliveryOps {
     now: Clock,
     budget: Duration,
     git: Arc<dyn Git>,
+    states: StateCache,
     branches: Mutex<Vec<(Repo, String)>>,
 }
 
@@ -298,6 +299,7 @@ impl DeliveryOps {
             now: Arc::new(system_now),
             budget: BUDGET,
             git: Arc::new(RealGit::default()),
+            states: StateCache::new(),
             branches: Mutex::new(Vec::new()),
         }
     }
@@ -581,23 +583,31 @@ impl DeliveryOps {
                     let config = folder
                         .as_deref()
                         .map(|folder| crate::delivery_checks::local_config(Path::new(folder)));
-                    let verdict = match config {
-                        Some(None) => Verdict::Unverifiable(Unverifiable::ConfigUnreadable),
-                        Some(Some(config)) => crate::delivery_checks::verdict(
-                            self.git.as_ref(),
-                            folder.as_deref(),
-                            &config,
-                            &resolved,
-                            &self.check_branch(&repo, &config),
-                        ),
-                        None => Verdict::Unverifiable(Unverifiable::NoCheckout),
+                    let (verdict, remote_at) = match config {
+                        Some(None) => (Verdict::Unverifiable(Unverifiable::ConfigUnreadable), None),
+                        Some(Some(config)) => {
+                            let branch = self.check_branch(&repo, &config);
+                            let now = (self.now)();
+                            let look = |root: &Path| {
+                                self.states.look(self.git.as_ref(), root, &branch, now)
+                            };
+                            crate::delivery_checks::verdict(
+                                &look,
+                                folder.as_deref(),
+                                &config,
+                                &resolved,
+                                &branch,
+                            )
+                        }
+                        None => (Verdict::Unverifiable(Unverifiable::NoCheckout), None),
                     };
-                    (
-                        crate::delivery_checks::status_value(&resolved),
-                        Some(crate::delivery_checks::verdict_value(&verdict)),
-                    )
+                    let mut values = crate::delivery_checks::verdict_values(&verdict);
+                    if let Some(at) = remote_at {
+                        values.push(("remoteRefAt", json!(at)));
+                    }
+                    (crate::delivery_checks::status_value(&resolved), values)
                 }
-                Err(_) => (Value::Null, None),
+                Err(_) => (Value::Null, Vec::new()),
             };
             let mut row = json!({
                 "project": name,
@@ -606,7 +616,7 @@ impl DeliveryOps {
                 "trend": trend_value,
                 "sources": sources,
             });
-            if let Some((key, value)) = unknown {
+            for (key, value) in unknown {
                 row[key] = value;
             }
             rows.push(row);
@@ -703,15 +713,11 @@ impl DeliveryOps {
         }
         let (folder, resolved) = crate::delivery_checks::local(&self.data_dir, &plan.repo);
         let branch = self.check_branch(&plan.repo, &next);
-        let verdict = crate::delivery_checks::verdict(
-            self.git.as_ref(),
-            folder.as_deref(),
-            &next,
-            &resolved,
-            &branch,
-        );
-        let unknown = match verdict {
-            Verdict::Checked(unknown) => unknown,
+        let look = crate::delivery_checks::fresh_look(self.git.as_ref(), &branch);
+        let (verdict, _) =
+            crate::delivery_checks::verdict(&look, folder.as_deref(), &next, &resolved, &branch);
+        let found = match verdict {
+            Verdict::Checked(found) => found,
             Verdict::Unverifiable(why) => {
                 let why = serde_json::to_value(&why).unwrap_or(Value::Null);
                 let text = crate::delivery_text_sources::unverifiable_text(&why);
@@ -722,7 +728,7 @@ impl DeliveryOps {
         let mut message = Vec::new();
         for origin in [Origin::Delivery, Origin::Checks] {
             let mut names: Vec<&str> = Vec::new();
-            for item in unknown.iter().filter(|item| item.from == origin) {
+            for item in found.unknown.iter().filter(|item| item.from == origin) {
                 if !names.contains(&item.name.as_str()) {
                     names.push(&item.name);
                 }
@@ -736,10 +742,28 @@ impl DeliveryOps {
                 Origin::Checks => notchling_locale::delivery::unknown_checks_refused_checks(&names),
             });
         }
+        let reason = if message.is_empty() {
+            "unverifiable"
+        } else {
+            "unknown_checks"
+        };
+        let mut causes: Vec<String> = Vec::new();
+        for item in &found.unsure {
+            let why = serde_json::to_value(&item.why).unwrap_or(Value::Null);
+            let text = crate::delivery_text_sources::unverifiable_text(&why);
+            if !causes.contains(&text) {
+                causes.push(text);
+            }
+        }
+        if !causes.is_empty() {
+            message.push(notchling_locale::delivery::unverifiable_refused(
+                &causes.join(" "),
+            ));
+        }
         if message.is_empty() {
             return Ok(());
         }
-        Err(ApiError::bad_request(message.join(" ")).with_reason("unknown_checks"))
+        Err(ApiError::bad_request(message.join(" ")).with_reason(reason))
     }
 
     pub fn config_set(&self, args: &Value) -> Result<Value, ApiError> {

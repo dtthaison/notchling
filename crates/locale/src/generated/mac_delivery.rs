@@ -181,57 +181,61 @@ pub mod words {
             crate::format(Text(907, 34), &[Arg::Str(name), Arg::Str(field)])
         }
 
-        pub const UNVERIFIABLE_CONFIG_UNREADABLE: Text = Text(907, 35);
+        pub fn unsure_check_row(name: &str, field: &str, why: &str) -> String {
+            crate::format(Text(907, 35), &[Arg::Str(name), Arg::Str(field), Arg::Str(why)])
+        }
+
+        pub const UNVERIFIABLE_CONFIG_UNREADABLE: Text = Text(907, 36);
 
         pub fn unverifiable_config_unreadable() -> &'static str {
             UNVERIFIABLE_CONFIG_UNREADABLE.get()
         }
 
         pub fn unverifiable_filtered_trigger(file: &str, filter: &str) -> String {
-            crate::format(Text(907, 36), &[Arg::Str(file), Arg::Str(filter)])
+            crate::format(Text(907, 37), &[Arg::Str(file), Arg::Str(filter)])
         }
 
-        pub const UNVERIFIABLE_GIT_FAILED: Text = Text(907, 37);
+        pub const UNVERIFIABLE_GIT_FAILED: Text = Text(907, 38);
 
         pub fn unverifiable_git_failed() -> &'static str {
             UNVERIFIABLE_GIT_FAILED.get()
         }
 
         pub fn unverifiable_local_changes(file: &str) -> String {
-            crate::format(Text(907, 38), &[Arg::Str(file)])
+            crate::format(Text(907, 39), &[Arg::Str(file)])
         }
 
-        pub const UNVERIFIABLE_NO_CHECKOUT: Text = Text(907, 39);
+        pub const UNVERIFIABLE_NO_CHECKOUT: Text = Text(907, 40);
 
         pub fn unverifiable_no_checkout() -> &'static str {
             UNVERIFIABLE_NO_CHECKOUT.get()
         }
 
         pub fn unverifiable_no_remote_branch(default: &str) -> String {
-            crate::format(Text(907, 40), &[Arg::Str(default)])
+            crate::format(Text(907, 41), &[Arg::Str(default)])
         }
 
         pub fn unverifiable_not_default_branch(branch: &str, default: &str) -> String {
-            crate::format(Text(907, 41), &[Arg::Str(branch), Arg::Str(default)])
+            crate::format(Text(907, 42), &[Arg::Str(branch), Arg::Str(default)])
         }
 
         pub fn unverifiable_not_pushed(default: &str) -> String {
-            crate::format(Text(907, 42), &[Arg::Str(default)])
+            crate::format(Text(907, 43), &[Arg::Str(default)])
         }
 
         pub fn unverifiable_refused(why: &str) -> String {
-            crate::format(Text(907, 43), &[Arg::Str(why)])
-        }
-
-        pub fn unverifiable_status(why: &str) -> String {
             crate::format(Text(907, 44), &[Arg::Str(why)])
         }
 
-        pub fn unverifiable_workflow_unparsable(file: &str) -> String {
-            crate::format(Text(907, 45), &[Arg::Str(file)])
+        pub fn unverifiable_status(why: &str) -> String {
+            crate::format(Text(907, 45), &[Arg::Str(why)])
         }
 
-        pub const UNVERIFIABLE_WORKFLOWS_UNREADABLE: Text = Text(907, 46);
+        pub fn unverifiable_workflow_unparsable(file: &str) -> String {
+            crate::format(Text(907, 46), &[Arg::Str(file)])
+        }
+
+        pub const UNVERIFIABLE_WORKFLOWS_UNREADABLE: Text = Text(907, 47);
 
         pub fn unverifiable_workflows_unreadable() -> &'static str {
             UNVERIFIABLE_WORKFLOWS_UNREADABLE.get()
@@ -277,6 +281,7 @@ pub(super) const MODULE: Module = Module {
         "delivery-unknown-checks-refused-checks",
         "delivery-unknown-checks-row",
         "delivery-unknown-checks-row-checks",
+        "delivery-unsure-check-row",
         "delivery-unverifiable-config-unreadable",
         "delivery-unverifiable-filtered-trigger",
         "delivery-unverifiable-git-failed",
@@ -327,6 +332,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("With a phase above 0, pull requests would wait forever for checks no workflow reports: "), Part::Str(0), Part::Lit(". They come from an approved Checks set: fix them in the ci part of .notchling/checks.json.")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" (in "), Part::Str(1), Part::Lit(" of .notchling/delivery.json)")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" (from the ci part of .notchling/checks.json, for "), Part::Str(1), Part::Lit(")")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" (in "), Part::Str(1), Part::Lit(") can't be checked: "), Part::Str(2)]),
             Body::Plain(".notchling/delivery.json in the main checkout can't be read. Fix it or switch the checkout to the default branch."),
             Body::Parts(&[Part::Str(0), Part::Lit(" reports a required check but its "), Part::Str(1), Part::Lit(" filter can skip pull requests, and a skipped check waits forever. Remove the filter or require another check.")]),
             Body::Plain("git couldn't read the main checkout. Check that it is a git checkout and try again."),
