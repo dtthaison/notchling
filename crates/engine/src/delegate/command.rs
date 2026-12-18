@@ -194,7 +194,7 @@ pub fn run(
 }
 
 pub fn takes_default_commands(tool: Tool, write: bool, given: bool) -> bool {
-    write && !given && matches!(tool, Tool::Claude | Tool::Agy)
+    write && !given && crate::contract::takes_command_list(tool.raw())
 }
 
 pub(super) fn trust_folder(folder: &str, deps: &Deps, err: &mut dyn Write) {
