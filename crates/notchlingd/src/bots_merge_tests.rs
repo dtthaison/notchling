@@ -2,8 +2,8 @@ use super::*;
 use crate::bots_ops::tests::{rig as ops_rig, Rig as OpsRig};
 use crate::inbox_ops_tests::{rig as inbox_rig, Rig as InboxRig};
 use notchling_engine::bots::review_state::ProjectRepo;
+use notchling_engine::forge::{FakeForge as FakeWrites, ForgeCall};
 use notchling_engine::github::Untrusted;
-use notchling_engine::machines::runner::ScriptedRunner;
 
 pub(crate) const APP: &str = "notchling-agents[bot]";
 pub(crate) const REPO: &str = "acme/app";
@@ -92,7 +92,7 @@ pub(crate) struct Rig {
     pub ops: OpsRig,
     pub inbox: InboxRig,
     pub forge: Arc<FakeForge>,
-    pub runner: Arc<ScriptedRunner>,
+    pub writes: Arc<FakeWrites>,
     pub jobs: Arc<Mutex<Vec<Job>>>,
     pub cards: Arc<MergeCards>,
 }
@@ -110,16 +110,15 @@ pub(crate) fn rig(tag: &str) -> Rig {
         .expect("repo");
     let inbox = inbox_rig();
     let forge = Arc::new(FakeForge::default());
-    let runner = Arc::new(ScriptedRunner::new());
+    let writes = Arc::new(FakeWrites::new());
     let jobs: Arc<Mutex<Vec<Job>>> = Arc::new(Mutex::new(Vec::new()));
     let queue = jobs.clone();
     let spawn: Spawn = Arc::new(move |job| lock(&queue).push(job));
-    let cards = MergeCards::with_folders(
+    let cards = MergeCards::new(
         ops.store.clone(),
         inbox.ops.clone(),
         forge.clone(),
-        runner.clone(),
-        &[],
+        writes.clone(),
         spawn,
         {
             let tick = std::sync::atomic::AtomicI64::new(5_000);
@@ -130,9 +129,24 @@ pub(crate) fn rig(tag: &str) -> Rig {
         ops,
         inbox,
         forge,
-        runner,
+        writes,
         jobs,
         cards,
+    }
+}
+
+fn approve(number: u64) -> ForgeCall {
+    ForgeCall::Approve {
+        repo: REPO.into(),
+        number,
+    }
+}
+
+fn merge(number: u64, auto: bool) -> ForgeCall {
+    ForgeCall::Merge {
+        repo: REPO.into(),
+        number,
+        auto,
     }
 }
 
@@ -161,8 +175,8 @@ impl Rig {
         }
     }
 
-    pub fn gh_calls(&self) -> Vec<Vec<String>> {
-        self.runner.calls().into_iter().map(|c| c.argv).collect()
+    pub fn gh_calls(&self) -> Vec<ForgeCall> {
+        self.writes.calls()
     }
 }
 
@@ -231,7 +245,7 @@ fn a_merged_or_closed_pull_takes_its_card_away() {
 }
 
 #[test]
-fn approve_and_merge_runs_the_two_commands_in_order_with_the_full_gh_path() {
+fn approve_and_merge_asks_the_forge_to_approve_then_auto_merge() {
     let r = rig("merge-click");
     r.forge.put(pull(7, APP, false), green());
     r.cards.refresh();
@@ -240,31 +254,7 @@ fn approve_and_merge_runs_the_two_commands_in_order_with_the_full_gh_path() {
     assert!(done.answered);
     assert!(r.gh_calls().is_empty());
     r.run_jobs();
-    let calls = r.gh_calls();
-    assert_eq!(calls.len(), 2);
-    for call in &calls {
-        assert!(
-            call[0].starts_with('/') && call[0].ends_with("/gh"),
-            "{call:?}"
-        );
-    }
-    assert_eq!(
-        calls[0][1..],
-        ["pr", "review", "7", "--approve", "--repo", REPO]
-    );
-    assert_eq!(
-        calls[1][1..],
-        [
-            "pr",
-            "merge",
-            "7",
-            "--squash",
-            "--delete-branch",
-            "--auto",
-            "--repo",
-            REPO
-        ]
-    );
+    assert_eq!(r.gh_calls(), vec![approve(7), merge(7, true)]);
     let after = r.card_of(7);
     assert_eq!(after.state, State::Answered);
     assert_eq!(after.outcome.unwrap().state, OutcomeState::Applied);
@@ -275,35 +265,23 @@ fn approve_and_merge_runs_the_two_commands_in_order_with_the_full_gh_path() {
 
 #[test]
 fn auto_merge_off_merges_plainly_only_when_the_checks_passed() {
+    let auto_off =
+        || ForgeError::invalid("Pull request Auto merge is not allowed for this repository");
     let r = rig("merge-plain");
-    r.runner.on(
-        |a| a.iter().any(|s| s == "--auto"),
-        CommandResult::new(
-            1,
-            "",
-            "Pull request Auto merge is not allowed for this repository",
-        ),
-    );
+    r.writes.fail("merge_pull_auto", "7", auto_off());
     r.forge.put(pull(7, APP, false), green());
     r.cards.refresh();
     let card = r.card_of(7);
     r.inbox.ops.decide(&card.id, ActionId::Done, "mac").unwrap();
     r.run_jobs();
-    let calls = r.gh_calls();
-    assert_eq!(calls.len(), 3);
-    assert!(!calls[2].contains(&"--auto".to_string()));
-    assert_eq!(calls[2][1..4], ["pr", "merge", "7"]);
+    assert_eq!(
+        r.gh_calls(),
+        vec![approve(7), merge(7, true), merge(7, false)]
+    );
     assert_eq!(r.card_of(7).outcome.unwrap().state, OutcomeState::Applied);
 
     let r = rig("merge-plain-running");
-    r.runner.on(
-        |a| a.iter().any(|s| s == "--auto"),
-        CommandResult::new(
-            1,
-            "",
-            "Pull request Auto merge is not allowed for this repository",
-        ),
-    );
+    r.writes.fail("merge_pull_auto", "8", auto_off());
     r.forge.put(pull(8, APP, false), running());
     r.cards.refresh();
     let card = r.card_of(8);
@@ -319,9 +297,10 @@ fn auto_merge_off_merges_plainly_only_when_the_checks_passed() {
 #[test]
 fn a_failed_approve_keeps_the_card_with_the_reason_and_does_not_merge() {
     let r = rig("merge-fail");
-    r.runner.on(
-        |a| a.iter().any(|s| s == "review"),
-        CommandResult::new(1, "", "GraphQL: could not approve\nmore"),
+    r.writes.fail(
+        "approve_pull",
+        "7",
+        ForgeError::invalid("GraphQL: could not approve\nmore"),
     );
     r.forge.put(pull(7, APP, false), green());
     r.cards.refresh();
@@ -359,15 +338,9 @@ fn approve_all_runs_each_pull_once() {
     r.run_jobs();
     let calls = r.gh_calls();
     assert_eq!(calls.len(), 4);
-    for n in ["1", "2"] {
-        let reviews = calls
-            .iter()
-            .filter(|c| c[2] == "review" && c[3] == n)
-            .count();
-        let merges = calls
-            .iter()
-            .filter(|c| c[2] == "merge" && c[3] == n)
-            .count();
+    for n in [1, 2] {
+        let reviews = calls.iter().filter(|c| **c == approve(n)).count();
+        let merges = calls.iter().filter(|c| **c == merge(n, true)).count();
         assert_eq!((reviews, merges), (1, 1));
     }
 }
@@ -389,12 +362,11 @@ fn a_card_raised_before_a_restart_answers_again() {
     r.forge.put(pull(7, APP, false), green());
     r.cards.refresh();
     let before = r.card_of(7).id;
-    let again = MergeCards::with_folders(
+    let again = MergeCards::new(
         r.ops.store.clone(),
         r.inbox.ops.clone(),
         r.forge.clone(),
-        r.runner.clone(),
-        &[],
+        r.writes.clone(),
         {
             let queue = r.jobs.clone();
             Arc::new(move |job| lock(&queue).push(job))

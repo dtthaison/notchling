@@ -210,3 +210,68 @@ fn the_default_forge_finds_its_cli_like_every_other_tool() {
     forge.comment_issue(&repo(), 1, "x").expect("comment");
     assert_eq!(argvs(&runner)[0][0], shell::tool_path("gh"));
 }
+
+#[test]
+fn cli_forge_pull_writes_build_these_gh_argvs_quietly_without_gh_host() {
+    let runner = std::sync::Arc::new(ScriptedRunner::new());
+    let forge = super::github::CliForge::shared(runner.clone(), CLI, 120).quiet();
+    forge.approve_pull(&repo(), 7).expect("approve");
+    forge.merge_pull(&repo(), 7, true).expect("auto merge");
+    forge.merge_pull(&repo(), 7, false).expect("merge");
+    assert_eq!(
+        argvs(&runner),
+        [
+            vec![CLI, "pr", "review", "7", "--approve", "--repo", "acme/app"],
+            vec![
+                CLI,
+                "pr",
+                "merge",
+                "7",
+                "--squash",
+                "--delete-branch",
+                "--auto",
+                "--repo",
+                "acme/app"
+            ],
+            vec![
+                CLI,
+                "pr",
+                "merge",
+                "7",
+                "--squash",
+                "--delete-branch",
+                "--repo",
+                "acme/app"
+            ],
+        ]
+    );
+    for call in runner.calls() {
+        assert_eq!(call.env_remove, ["GH_HOST"]);
+        let names: Vec<&str> = call.env.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(
+            names,
+            ["GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER", "NO_COLOR"]
+        );
+    }
+}
+
+#[test]
+fn a_failed_merge_carries_what_gh_said() {
+    let runner = std::sync::Arc::new(ScriptedRunner::new());
+    runner.on(
+        has("--auto"),
+        CommandResult::new(1, "", "Auto merge is not allowed for this repository"),
+    );
+    let forge = super::github::CliForge::shared(runner.clone(), CLI, 120);
+    let error = forge.merge_pull(&repo(), 7, true).expect_err("refused");
+    assert!(error.message.contains("Auto merge is not allowed"));
+    forge.merge_pull(&repo(), 7, false).expect("plain merge");
+}
+
+#[test]
+fn pull_url_builds_the_web_address_of_a_pull() {
+    assert_eq!(
+        super::github::pull_url("acme/app", 7),
+        "https://github.com/acme/app/pull/7"
+    );
+}

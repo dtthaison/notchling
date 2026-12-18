@@ -716,7 +716,13 @@ pub fn wire(
         store.clone(),
         wired.inbox.clone(),
         Arc::new(GhForge::new(Arc::new(GhCli::gh()))),
-        Arc::new(ProcessRunner),
+        Arc::new(
+            notchling_engine::forge::shared_over_runner(
+                Arc::new(ProcessRunner),
+                crate::bots_merge::WRITE_SECS,
+            )
+            .quiet(),
+        ),
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );
