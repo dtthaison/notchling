@@ -122,6 +122,7 @@ pub mod bots_reviews;
 pub mod bots_secret_notices;
 pub mod bots_session_stop;
 pub mod bots_verify;
+pub mod bots_verify_heads;
 pub mod bots_verify_ops;
 pub mod bots_verify_repro;
 pub mod bots_work_status;

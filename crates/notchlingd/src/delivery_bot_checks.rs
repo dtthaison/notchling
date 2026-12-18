@@ -1,4 +1,6 @@
 use super::{Config, Repo};
+use notchling_engine::bots::templates::VERIFY_HEADS_RECIPE;
+use notchling_engine::bots::Trigger;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -6,6 +8,12 @@ pub const VERIFIER: &str = "verifier";
 pub const NO_TRIGGER: &str = "no_trigger";
 
 pub type BotTriggers = Arc<dyn Fn(&str, &str) -> Option<bool> + Send + Sync>;
+
+pub fn posts_checks(bot: &str, triggers: &[Trigger]) -> bool {
+    triggers
+        .iter()
+        .any(|t| t.on && (bot != VERIFIER || t.recipe == VERIFY_HEADS_RECIPE))
+}
 
 pub fn untriggered(
     triggers: Option<&BotTriggers>,

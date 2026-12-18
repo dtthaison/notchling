@@ -1,0 +1,59 @@
+use super::verdict_state::VerdictRow;
+use super::verify::Outcome;
+use crate::forge::{CheckRun, Conclusion};
+
+const WORDS: &str = include_str!("../../../../locales/en/mac/github-comments.ftl");
+
+fn word(key: &str) -> &'static str {
+    WORDS
+        .lines()
+        .filter_map(|line| line.split_once(" = "))
+        .find_map(|(name, text)| {
+            (name.strip_prefix("github-comments-") == Some(key)).then_some(text)
+        })
+        .unwrap_or_default()
+}
+
+pub fn issue_link(repo: &str, number: u64) -> String {
+    format!("https://github.com/{repo}/issues/{number}")
+}
+
+pub fn reproduced(rows: &[VerdictRow]) -> bool {
+    !rows.is_empty()
+        && rows
+            .iter()
+            .all(|row| row.outcome == Outcome::Reproduced.as_str())
+}
+
+fn details_url(row: &VerdictRow) -> String {
+    row.posting
+        .comment_url
+        .clone()
+        .filter(|url| url.starts_with("https://"))
+        .unwrap_or_else(|| issue_link(&row.repo, row.number))
+}
+
+pub fn repro_check(check: &str, head_sha: &str, rows: &[VerdictRow], run: &str) -> CheckRun {
+    let passed = reproduced(rows);
+    let mut lines: Vec<String> = rows
+        .iter()
+        .map(|row| {
+            word("repro-item")
+                .replace("{ $number }", &row.number.to_string())
+                .replace("{ $outcome }", &row.outcome.replace('_', " "))
+        })
+        .collect();
+    lines.push(word("repro-run").replace("{ $run }", run));
+    CheckRun {
+        name: check.to_string(),
+        head_sha: head_sha.to_string(),
+        conclusion: if passed {
+            Conclusion::Success
+        } else {
+            Conclusion::Failure
+        },
+        title: word(if passed { "repro-pass" } else { "repro-fail" }).to_string(),
+        summary: lines.join("\n"),
+        details_url: rows.first().map(details_url).unwrap_or_default(),
+    }
+}

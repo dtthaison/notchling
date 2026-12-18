@@ -2,7 +2,7 @@ use super::{bad, ChecksAsks, KEY_REUSED};
 use crate::checks_ops::{project_path, ChecksOps};
 use crate::consent_ops::{options, retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
-use notchling_engine::bots::{BotStore, Level};
+use notchling_engine::bots::{templates, BotStore, Level};
 use notchling_engine::checks::gate::ProjectGate;
 use notchling_engine::checks::rules::{
     self, Inputs, ProjectRules, Replay, Rule, RulesStore, BOT_OFF_LEVEL, BOT_ON_LEVEL, HARD_RULE,
@@ -46,6 +46,9 @@ pub trait RulesBots: Send + Sync {
     fn set_level(&self, project: &str, bot: &str, level: &str) -> Result<usize, String>;
     fn install(&self, project: &str, bot: &str) -> Result<(), String>;
     fn grant_live(&self, project: &str, bot: &str) -> bool;
+    fn set_triggers(&self, _project: &str, _bot: &str, _on: bool) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 pub struct StoreBots {
@@ -129,6 +132,37 @@ impl RulesBots for StoreBots {
             .live_grants(bot, project, crate::acting_ops::now_ms())
             .map(|grants| !grants.is_empty())
             .unwrap_or(true)
+    }
+
+    fn set_triggers(&self, project: &str, bot: &str, on: bool) -> Result<(), String> {
+        let Some(spec) = templates::TEMPLATES
+            .iter()
+            .flat_map(|t| t.bots.iter())
+            .find(|b| b.bot == bot)
+        else {
+            return Ok(());
+        };
+        let have = self
+            .store
+            .list_triggers(bot, project)
+            .map_err(|e| format!("{e:?}"))?;
+        for trigger in spec.triggers(project, crate::acting_ops::now_ms()) {
+            let same: Vec<_> = have
+                .iter()
+                .filter(|t| t.recipe == trigger.recipe)
+                .collect();
+            if same.is_empty() && on {
+                self.store
+                    .add_trigger(&trigger)
+                    .map_err(|e| format!("{e:?}"))?;
+            }
+            for found in same.into_iter().filter(|t| t.on != on) {
+                self.store
+                    .set_trigger_on(&found.id, on)
+                    .map_err(|e| format!("{e:?}"))?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -402,10 +436,14 @@ impl ChecksOps {
                         .set_level(&project, bot, level)
                         .map_err(ApiError::internal)?;
                 }
-                match changed {
-                    0 => Err(bad(NO_BOT).with_reason("no_bot")),
-                    _ => Ok(()),
+                if changed == 0 {
+                    return Err(bad(NO_BOT).with_reason("no_bot"));
                 }
+                if rule == Rule::Grader {
+                    bots.set_triggers(&project, bot, on)
+                        .map_err(ApiError::internal)?;
+                }
+                Ok(())
             }
             Rule::Doors => Err(bad(DOORS).with_reason("not_settable")),
         }

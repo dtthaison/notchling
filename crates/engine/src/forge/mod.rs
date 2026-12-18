@@ -1,8 +1,11 @@
+pub mod check_run;
 pub mod error;
 pub mod fake;
 pub mod github;
 pub mod repo_id;
 
+#[cfg(test)]
+mod tests_check_run;
 #[cfg(test)]
 mod tests_error;
 #[cfg(test)]
@@ -12,6 +15,7 @@ mod tests_github;
 #[cfg(test)]
 mod tests_repo_id;
 
+pub use check_run::{CheckRun, Conclusion};
 pub use error::{ForgeError, ForgeErrorKind};
 pub use fake::{FakeForge, ForgeCall};
 pub use repo_id::RepoId;
@@ -32,6 +36,7 @@ pub trait Forge: Send + Sync {
         remove: &[&str],
     ) -> Result<(), ForgeError>;
     fn close_issue(&self, repo: &RepoId, number: i64, comment: &str) -> Result<(), ForgeError>;
+    fn post_check_run(&self, repo: &RepoId, run: &CheckRun) -> Result<(), ForgeError>;
 }
 
 pub fn over_runner<'a>(runner: &'a dyn Runner, cli: &str, secs: u64) -> github::CliForge<'a> {

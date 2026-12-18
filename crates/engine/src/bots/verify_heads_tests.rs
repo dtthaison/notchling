@@ -1,0 +1,64 @@
+use super::verdict_state::VerdictRow;
+use super::verify_heads::{issue_link, repro_check, reproduced};
+use super::verify_post::Posting;
+use crate::forge::Conclusion;
+
+fn row(number: u64, outcome: &str, comment_url: Option<&str>) -> VerdictRow {
+    VerdictRow {
+        project: "p1".to_string(),
+        repo: "octo/hello".to_string(),
+        number,
+        class: "bug".to_string(),
+        outcome: outcome.to_string(),
+        detail: String::new(),
+        duplicate_of: None,
+        missing: Vec::new(),
+        test: None,
+        issue_hash: String::new(),
+        trust: None,
+        confidence: None,
+        posting: Posting {
+            comment_url: comment_url.map(str::to_string),
+            ..Posting::default()
+        },
+        ran_on: None,
+        created_ms: 0,
+    }
+}
+
+#[test]
+fn a_reproduced_bug_passes_the_check_and_links_the_verdict_comment() {
+    let url = "https://github.com/octo/hello/issues/7#issuecomment-1";
+    let check = repro_check("repro", "abc", &[row(7, "reproduced", Some(url))], "r-1");
+    assert_eq!(check.name, "repro");
+    assert_eq!(check.head_sha, "abc");
+    assert_eq!(check.conclusion, Conclusion::Success);
+    assert_eq!(check.title, "Bug reproduced");
+    assert_eq!(
+        check.summary,
+        "Issue #7: reproduced\nChecked by the Verifier in run r-1."
+    );
+    assert_eq!(check.details_url, url);
+}
+
+#[test]
+fn one_bug_not_reproduced_fails_the_check_and_links_the_issue() {
+    let rows = [
+        row(7, "reproduced", None),
+        row(8, "not_reproduced", None),
+    ];
+    let check = repro_check("repro", "abc", &rows, "r-2");
+    assert_eq!(check.conclusion, Conclusion::Failure);
+    assert_eq!(check.title, "Bug not reproduced");
+    assert!(check.summary.contains("Issue #8: not reproduced"));
+    assert_eq!(check.details_url, issue_link("octo/hello", 7));
+}
+
+#[test]
+fn no_verdicts_never_pass() {
+    assert!(!reproduced(&[]));
+    assert_eq!(
+        repro_check("repro", "abc", &[], "r-3").conclusion,
+        Conclusion::Failure
+    );
+}

@@ -2,7 +2,7 @@ pub mod http_get;
 pub mod push_probe;
 
 use super::error::{ForgeError, ForgeErrorKind};
-use super::{Forge, RepoId, ISSUE_LIST_LIMIT};
+use super::{CheckRun, Forge, RepoId, ISSUE_LIST_LIMIT};
 use crate::code_host::{self, Github, HostKind, HostRules, RemoteUrl};
 use crate::github::{Error as ApiError, GH_SIGNED_OUT};
 use crate::machines::merge::tail;
@@ -213,5 +213,11 @@ impl Forge for CliForge<'_> {
             &["issue", "close", &number, "-R", &slug, "--comment", comment],
         )
         .map(|_| ())
+    }
+
+    fn post_check_run(&self, repo: &RepoId, run: &CheckRun) -> Result<(), ForgeError> {
+        let words = run.api_words(&repo.slug());
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        self.run(repo, &words).map(|_| ())
     }
 }
