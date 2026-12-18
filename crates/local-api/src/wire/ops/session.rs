@@ -19,6 +19,7 @@ pub const SESSION_QUESTION: &str = "session.question";
 pub const SESSION_RELOAD: &str = "session.reload";
 pub const SESSION_RELOAD_STATE: &str = "session.reload.state";
 pub const SESSION_REMOVE: &str = "session.remove";
+pub const SESSION_RENAME: &str = "session.rename";
 pub const SESSION_REPLY: &str = "session.reply";
 pub const SESSION_RESUME: &str = "session.resume";
 pub const SESSION_RUN: &str = "session.run";

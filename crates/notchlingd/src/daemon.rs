@@ -14,7 +14,7 @@ use notchling_engine::bridge::net::ports as bridge_ports;
 use notchling_engine::logs::KeyStore;
 use notchling_engine::machines::roots::MachineRoots;
 use notchling_engine::organizations::Organizations;
-use notchling_engine::sessions::{config_dirs, ExitedStore, Monitor, Probes};
+use notchling_engine::sessions::{config_dirs, names, ExitedStore, Monitor, Probes};
 use notchling_engine::settings::KeepFinished;
 use notchling_events::kinds::choices::SwitchName;
 use notchling_events::kinds::diagnostics::OrganizationsChecked;
@@ -178,9 +178,11 @@ impl Lister {
                 self.monitor.completed_window_ms = keep.window_ms();
             }
         }
-        let agents = self
+        let mut agents = self
             .monitor
             .poll(&self.layout.roots(), &Probes::from_proc(), now_ms());
+        let file = crate::session_asks::names::file(&self.layout.data_dir);
+        names::apply(&names::NameStore::new(file).load(), &mut agents);
         serde_json::to_value(agents).unwrap_or(Value::Array(Vec::new()))
     }
 

@@ -1,5 +1,5 @@
 use super::subagents::Subagents;
-use super::{Capability, Provider, Support, Tool};
+use super::{Capability, Provider, SessionAction, Support, Tool};
 
 pub mod subagents;
 pub mod support;
@@ -47,5 +47,9 @@ impl Provider for ClaudeProvider {
 
     fn subagents(&self) -> &dyn Subagents {
         &subagents::ClaudeSubagents
+    }
+
+    fn slash_command(&self, action: SessionAction) -> Option<&'static str> {
+        (action == SessionAction::Rename).then_some("/rename")
     }
 }

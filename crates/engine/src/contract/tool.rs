@@ -79,6 +79,20 @@ impl Tool {
             Tool::Notchling => "notchling:",
         }
     }
+
+    pub fn session_row_ids(tool: &str, session_id: &str) -> Vec<String> {
+        let prefix = match Tool::parse(tool) {
+            Some(Tool::Codex) => "codex:",
+            Some(Tool::Antigravity) => "agy:",
+            Some(Tool::Notchling) => "notchling:",
+            Some(Tool::Claude) | None => "",
+        };
+        let mut ids = vec![session_id.to_string()];
+        if !prefix.is_empty() && !session_id.contains(':') {
+            ids.insert(0, format!("{prefix}{session_id}"));
+        }
+        ids
+    }
 }
 
 fn is_claude_id(row_id: &str) -> bool {
