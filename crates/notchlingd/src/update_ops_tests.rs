@@ -400,10 +400,30 @@ fn an_older_ready_download_does_not_block_a_newer_release() {
 fn only_one_download_holds_the_lock_at_a_time() {
     let root = scratch();
     let lock = root.join("updates").join(".download.lock");
-    assert!(take_lock(&lock).is_ok());
-    assert!(take_lock(&lock).is_err());
+    let alive = |_: u32| true;
+    assert!(take_lock(&lock, 4242, &alive).is_ok());
+    assert!(take_lock(&lock, 4243, &alive).is_err());
     std::fs::remove_file(&lock).unwrap();
-    assert!(take_lock(&lock).is_ok());
+    assert!(take_lock(&lock, 4242, &alive).is_ok());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_lock_whose_owner_is_gone_is_free() {
+    let root = scratch();
+    let lock = root.join("updates").join(".download.lock");
+    let alive = |pid: u32| pid != 4242;
+    assert!(take_lock(&lock, 4242, &alive).is_ok());
+    assert_eq!(std::fs::read_to_string(&lock).unwrap(), "4242");
+    assert!(take_lock(&lock, 5000, &alive).is_ok());
+    assert_eq!(std::fs::read_to_string(&lock).unwrap(), "5000");
+    assert!(take_lock(&lock, 6000, &alive).is_err());
+    let fresh = Some(Duration::from_secs(5));
+    let old = Some(Duration::from_secs(7200));
+    assert!(lock_abandoned("4242", fresh, &alive));
+    assert!(!lock_abandoned("5000", fresh, &alive));
+    assert!(!lock_abandoned("", fresh, &alive));
+    assert!(lock_abandoned("", old, &alive));
     let _ = std::fs::remove_dir_all(&root);
 }
 

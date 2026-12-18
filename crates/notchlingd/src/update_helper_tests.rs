@@ -209,3 +209,16 @@ fn a_folder_that_cannot_be_written_stops_nothing() {
     assert!(writable(&std::env::temp_dir()));
     assert!(!writable(&root().join("missing").join("deeper")));
 }
+
+#[test]
+fn a_pid_that_already_exited_counts_as_stopped() {
+    let plan = sample(Some(555), Some(666));
+    let runner = gone(&plan);
+    let host = LiveHost::with_runner(runner.clone(), None, &plan);
+    host.stop_app().unwrap();
+    host.stop_daemon().unwrap();
+    assert!(kills(&runner).is_empty());
+    assert!(running(&listing(&plan), 333));
+    assert!(!running(&listing(&plan), 33));
+    assert!(!running("garbage\n", 555));
+}

@@ -324,3 +324,19 @@ fn only_a_plan_in_the_updates_folder_for_the_canonical_app_is_valid() {
     bad.to = "..".into();
     assert!(!ok(&bad, &file));
 }
+
+#[test]
+fn the_release_team_from_the_plan_decides_once_the_installed_app_was_signed_locally() {
+    let local = Some("LOCAL12345");
+    let release = Some("RELEASE123");
+    let unnamed = sample(None);
+    assert!(unnamed.team_check(local, release).is_err());
+    let named = sample(None).released_by(release.map(str::to_string));
+    assert!(named.team_check(local, release).is_ok());
+    assert!(named.team_check(None, release).is_ok());
+    assert!(named.team_check(local, Some("OTHER12345")).is_err());
+    assert!(named.team_check(local, None).is_ok());
+    let text = serde_json::to_string(&named).unwrap();
+    let back: SwapPlan = serde_json::from_str(&text).unwrap();
+    assert_eq!(back.release_team.as_deref(), release);
+}

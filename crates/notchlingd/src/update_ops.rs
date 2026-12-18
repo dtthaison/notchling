@@ -12,6 +12,7 @@ use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::release_download::{CurlDownloads, ReleaseDownloads};
 use notchling_engine::machines::runner::{Call, Runner};
 use notchling_engine::outbox::State;
+use notchling_engine::sessions::fresh::Process;
 use notchling_events::kinds::choices::Answerer;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use serde_json::{json, Value};
@@ -56,24 +57,39 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-pub fn take_lock(lock: &Path) -> Result<(), String> {
+pub fn lock_abandoned(owner: &str, age: Option<Duration>, alive: &dyn Fn(u32) -> bool) -> bool {
+    if age.is_some_and(|age| age > LOCK_STALE) {
+        return true;
+    }
+    owner
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .is_some_and(|pid| !alive(pid))
+}
+
+pub fn take_lock(lock: &Path, me: u32, alive: &dyn Fn(u32) -> bool) -> Result<(), String> {
     if let Some(dir) = lock.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let stale = std::fs::metadata(lock)
+    let age = std::fs::metadata(lock)
         .and_then(|m| m.modified())
         .ok()
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age > LOCK_STALE);
-    if stale {
+        .and_then(|t| t.elapsed().ok());
+    let owner = std::fs::read_to_string(lock).unwrap_or_default();
+    if lock.exists() && lock_abandoned(&owner, age, alive) {
         let _ = std::fs::remove_file(lock);
     }
     let made = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(lock);
-    made.map(|_| ())
-        .map_err(|_| "another download is already running".to_string())
+    let mut file = made.map_err(|_| "another download is already running".to_string())?;
+    std::io::Write::write_all(&mut file, me.to_string().as_bytes()).map_err(|e| e.to_string())
+}
+
+pub fn pid_alive(pid: u32) -> bool {
+    !matches!(crate::process_facts::process(pid), Process::Gone)
 }
 
 pub fn pending(states: impl IntoIterator<Item = State>) -> usize {
@@ -322,7 +338,7 @@ impl UpdateOps {
 
     fn fetch(&self, version: &str) {
         let lock = self.updates.join(LOCK);
-        let got = take_lock(&lock).and_then(|_| {
+        let got = take_lock(&lock, std::process::id(), &pid_alive).and_then(|_| {
             let got = app_update::download(
                 self.downloads.as_ref(),
                 self.unzip.as_ref(),
@@ -446,9 +462,11 @@ impl UpdateOps {
         let runner = self.runner.as_ref();
         let app_started = app.and_then(|pid| update_helper::started_of(runner, pid));
         let me_started = update_helper::started_of(runner, me);
+        let release = self.team(staged);
         let mut plan = swap::plan(&self.current, to, installed, staged, identity)
             .stopping(app, Some(me))
-            .started(app_started, me_started);
+            .started(app_started, me_started)
+            .released_by(release);
         plan.token = token;
         let file = self.updates.join(to).join(PLAN);
         let _ = std::fs::remove_file(file.with_file_name(crate::update_helper::OUTCOME));
@@ -472,6 +490,15 @@ impl UpdateOps {
             .run(&Call::secs(sign::identities_argv(), SIGN_SECS));
         let text = format!("{}\n{}", describe.out, describe.err);
         sign::pick(&text, &listing.out).map(|id| id.hash)
+    }
+
+    fn team(&self, app: &Path) -> Option<String> {
+        let describe = self
+            .runner
+            .run(&Call::secs(sign::describe_argv(app), SIGN_SECS));
+        (describe.code == 0)
+            .then(|| sign::team_of(&format!("{}\n{}", describe.out, describe.err)))
+            .flatten()
     }
 }
 

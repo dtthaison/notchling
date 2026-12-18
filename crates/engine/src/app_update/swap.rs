@@ -31,6 +31,8 @@ pub struct SwapPlan {
     pub app_started: Option<String>,
     #[serde(default)]
     pub daemon_started: Option<String>,
+    #[serde(default)]
+    pub release_team: Option<String>,
 }
 
 pub const INSTALLED: &str = "/Applications/Notchling.app";
@@ -99,6 +101,7 @@ pub fn plan(
         token: String::new(),
         app_started: None,
         daemon_started: None,
+        release_team: None,
     }
 }
 
@@ -160,6 +163,15 @@ impl SwapPlan {
         self.app_started = app;
         self.daemon_started = daemon;
         self
+    }
+
+    pub fn released_by(mut self, team: Option<String>) -> SwapPlan {
+        self.release_team = team;
+        self
+    }
+
+    pub fn team_check(&self, installed: Option<&str>, staged: Option<&str>) -> Result<(), String> {
+        sign::same_team(installed, staged, self.release_team.as_deref())
     }
 
     pub fn sign_steps(&self) -> Vec<Step> {

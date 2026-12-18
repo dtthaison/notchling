@@ -101,7 +101,7 @@ fn sign_argv(identity: &str, identifier: Option<&str>, path: &Path) -> Vec<Strin
         "--options",
         "runtime",
         "--timestamp=none",
-        "--preserve-metadata=entitlements,requirements,flags",
+        "--preserve-metadata=entitlements,flags",
         "--sign",
         identity,
     ]

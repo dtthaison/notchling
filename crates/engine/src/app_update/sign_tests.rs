@@ -85,8 +85,9 @@ fn signing_covers_the_daemon_the_helpers_then_the_app() {
         assert_eq!(call[0], "/usr/bin/codesign");
         assert!(call.windows(2).any(|w| w == ["--options", "runtime"]));
         assert!(call.iter().any(|a| a == "--timestamp=none"));
-        let keep = "--preserve-metadata=entitlements,requirements,flags";
+        let keep = "--preserve-metadata=entitlements,flags";
         assert!(call.iter().any(|a| a == keep));
+        assert!(!call.iter().any(|a| a.contains("requirements")));
         assert!(call.windows(2).any(|w| w == ["--sign", "HASH"]));
     }
     let ids: Vec<Option<&str>> = calls.iter().map(|c| identifier(c)).collect();

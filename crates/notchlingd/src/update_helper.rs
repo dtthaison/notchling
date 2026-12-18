@@ -90,6 +90,15 @@ pub fn owned(listing: &str, installed: &Path) -> Vec<u32> {
         .collect()
 }
 
+pub fn running(listing: &str, pid: u32) -> bool {
+    listing.lines().any(|line| {
+        line.split_whitespace()
+            .next()
+            .and_then(|p| p.parse::<u32>().ok())
+            == Some(pid)
+    })
+}
+
 pub struct LiveHost {
     runner: Arc<dyn Runner>,
     socket: Option<PathBuf>,
@@ -134,9 +143,13 @@ impl LiveHost {
 
     fn ours(&self) -> Result<Vec<u32>, String> {
         let listing = self.output(ps_argv())?;
+        Ok(self.ours_in(&listing))
+    }
+
+    fn ours_in(&self, listing: &str) -> Vec<u32> {
         let me = std::process::id();
-        let pids = owned(&listing, &self.installed);
-        Ok(pids.into_iter().filter(|p| *p != me).collect())
+        let pids = owned(listing, &self.installed);
+        pids.into_iter().filter(|p| *p != me).collect()
     }
 
     fn alive(&self, pid: u32) -> bool {
@@ -148,7 +161,11 @@ impl LiveHost {
         let Some(pid) = pid else {
             return Ok(());
         };
-        if !self.ours()?.contains(&pid) {
+        let listing = self.output(ps_argv())?;
+        if !running(&listing, pid) {
+            return Ok(());
+        }
+        if !self.ours_in(&listing).contains(&pid) {
             return Err(format!("process {pid} isn't part of Notchling"));
         }
         let now = started_of(self.runner.as_ref(), pid);
@@ -235,7 +252,7 @@ impl SwapHost for LiveHost {
         self.output(sign::verify_argv(&plan.staged))?;
         let installed = self.team(&plan.installed);
         let staged = self.team(&plan.staged);
-        sign::same_team(installed.as_deref(), staged.as_deref(), None)
+        plan.team_check(installed.as_deref(), staged.as_deref())
     }
 
     fn quiet(&self) -> Result<(), String> {
