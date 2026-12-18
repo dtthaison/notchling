@@ -136,3 +136,28 @@ fn a_project_with_a_gate_setting_is_scanned_on_its_own() {
     assert_eq!(all["scorecards"][0]["project"], json!(path));
     assert_eq!(all["scorecards"][0]["stacks"], json!(["go"]));
 }
+
+#[test]
+fn a_project_with_only_an_approved_set_is_scanned_on_its_own() {
+    let tmp = crate::limits_ops_tests::TempDir::new("checks-ops-approved-cards");
+    let data = tmp.path("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let path = fixture("go");
+    let checks = ChecksOps::with_data(Arc::new(|| 0), Some(&data), None);
+    let approvals = checks.sets.approvals_ref().expect("approvals");
+    approvals
+        .put(notchling_engine::checks::approvals::Approval {
+            project: path.clone(),
+            set: "fast".to_string(),
+            hash: "0".repeat(64),
+            by: "user".to_string(),
+            at: "2026-12-18T00:00:00Z".to_string(),
+        })
+        .unwrap();
+    let all = checks
+        .call(&agent(), ops::CHECKS_SCORECARD, &json!({}))
+        .expect("all");
+    assert_eq!(all["scorecards"].as_array().map(Vec::len), Some(1));
+    assert_eq!(all["scorecards"][0]["project"], json!(path));
+    assert_eq!(all["scorecards"][0]["stacks"], json!(["go"]));
+}
