@@ -295,6 +295,38 @@ fn auto_merge_off_merges_plainly_only_when_the_checks_passed() {
 }
 
 #[test]
+fn a_missing_gh_says_gh_not_found_on_the_card() {
+    use notchling_engine::forge::github::CliForge;
+    use notchling_engine::machines::runner::{CommandResult, ScriptedRunner, NOT_FOUND};
+    let r = rig("merge-no-gh");
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(
+        |_| true,
+        CommandResult::new(NOT_FOUND, "", "No such file or directory (os error 2)"),
+    );
+    let cards = MergeCards::new(
+        r.ops.store.clone(),
+        r.inbox.ops.clone(),
+        r.forge.clone(),
+        Arc::new(CliForge::shared(runner.clone(), FORGE_CLI, WRITE_SECS).quiet()),
+        {
+            let queue = r.jobs.clone();
+            Arc::new(move |job| lock(&queue).push(job))
+        },
+        Arc::new(|| 9_000),
+    );
+    r.forge.put(pull(7, APP, false), green());
+    cards.refresh();
+    let card = r.card_of(7);
+    r.inbox.ops.decide(&card.id, ActionId::Done, "mac").unwrap();
+    r.run_jobs();
+    assert_eq!(runner.calls().len(), 1);
+    let outcome = r.card_of(7).outcome.unwrap();
+    assert_eq!(outcome.state, OutcomeState::Failed);
+    assert_eq!(outcome.reason.as_deref(), Some("gh not found"));
+}
+
+#[test]
 fn a_failed_approve_keeps_the_card_with_the_reason_and_does_not_merge() {
     let r = rig("merge-fail");
     r.writes.fail(

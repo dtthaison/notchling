@@ -269,6 +269,23 @@ fn a_failed_merge_carries_what_gh_said() {
 }
 
 #[test]
+fn a_missing_cli_says_gh_not_found() {
+    let runner = ScriptedRunner::new();
+    runner.on(
+        has("review"),
+        CommandResult::new(
+            crate::machines::runner::NOT_FOUND,
+            "",
+            "No such file or directory (os error 2)",
+        ),
+    );
+    let forge = over_runner(&runner, CLI, 60);
+    let error = forge.approve_pull(&repo(), 7).expect_err("missing");
+    assert_eq!(error.kind, ForgeErrorKind::Unavailable);
+    assert_eq!(error.message, "gh not found");
+}
+
+#[test]
 fn pull_url_builds_the_web_address_of_a_pull() {
     assert_eq!(
         super::github::pull_url("acme/app", 7),
