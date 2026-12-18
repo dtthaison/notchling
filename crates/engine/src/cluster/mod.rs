@@ -1,4 +1,6 @@
 pub mod ack_book;
+pub mod adapters;
+pub mod agent_job;
 pub mod blob;
 pub mod build_id;
 pub mod claims;
@@ -48,6 +50,8 @@ pub use members::{Desired, Member, MemberState, Term};
 pub use state::{role_of, ClusterState, Command, JournalEntry};
 pub use versions::{compat, Compat, Purpose, Versions};
 
+#[cfg(test)]
+mod adapters_tests;
 #[cfg(test)]
 mod blob_tests;
 #[cfg(test)]

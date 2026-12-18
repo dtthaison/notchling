@@ -682,12 +682,10 @@ impl ClusterParts {
         });
         let local: Arc<dyn LocalCalls> = Arc::new(MoveCalls::new(
             Arc::new(NodeCalls {
-                inner: Arc::new(DispatchCalls::new(
-                    granting,
-                    shells.clone(),
-                    delegate.clone(),
-                    takes,
-                )),
+                inner: Arc::new(
+                    DispatchCalls::new(granting, shells.clone(), delegate.clone(), takes)
+                        .with_agent(crate::cluster_dispatch::agent_runner(&layout.data_dir)),
+                ),
                 switches: switches.clone(),
             }),
             mover.clone(),

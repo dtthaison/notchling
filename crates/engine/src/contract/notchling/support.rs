@@ -94,5 +94,8 @@ pub fn support(c: Capability) -> Support {
         Capability::TurnSuggestedReply => {
             Support::gap("phase 6: #476, suggested replies come from Claude Code job files only")
         }
+        Capability::ClusterLogin => Support::not_applicable(
+            "Not sent; the endpoint and its key stay in the worker's vault",
+        ),
     }
 }

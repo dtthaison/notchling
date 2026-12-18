@@ -11,7 +11,7 @@ const POLL_MS: u64 = 25_000;
 const JOB_POLL: Duration = Duration::from_secs(2);
 const TERMINAL: [&str; 4] = ["done", "failed", "interrupted", "lost"];
 
-pub const DISPATCH_USAGE: &str = "Usage: notchling dispatch <machine> --tool <claude|codex|agy|shell> [--folder <path>] [--code <send|folder>] [--model <name>] [--effort <level>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]";
+pub const DISPATCH_USAGE: &str = "Usage: notchling dispatch <machine> --tool <claude|codex|agy|agent|shell> [--folder <path>] [--code <send|folder>] [--model <name>] [--effort <level>] [--endpoint <name>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]";
 pub const JOBS_USAGE: &str = "Usage: notchling jobs [--json] [--socket <path>]";
 pub const JOB_USAGE: &str = "Usage: notchling job <id> [--wait] [--timeout <seconds>] [--json] [--socket <path>]\n       notchling job tail|return|stop <id> [--from <offset>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]";
 
@@ -134,7 +134,7 @@ pub fn dispatch_body(scanned: &Scanned, folder: &str, fresh: &str) -> Result<Val
         "key": scanned.flags.key.clone().unwrap_or_else(|| fresh.to_string()),
         "consent": consent_of(scanned),
     });
-    for name in ["model", "effort", "text", "command"] {
+    for name in ["model", "effort", "text", "command", "endpoint"] {
         if let Some(v) = scanned.one(name) {
             body[name] = json!(v);
         }
@@ -274,6 +274,7 @@ pub fn dispatch(raw: &[String]) -> i32 {
             "--text",
             "--command",
             "--secret",
+            "--endpoint",
         ],
     ) {
         Ok(s) => s,

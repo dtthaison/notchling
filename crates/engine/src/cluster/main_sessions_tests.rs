@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::id::Tool;
 use super::main_sessions::{
-    is_main, may_be_main, reconcile, valid_id, DAY_MS, EXITED, HEADLESS, NOT_YET,
+    is_main, may_be_main, reconcile, tool_of_row, valid_id, DAY_MS, EXITED, HEADLESS, NOT_YET,
 };
 use super::state::{apply, start, Change, ClusterState, Command};
 use super::testkit::member;
@@ -71,6 +71,25 @@ fn agy_may_not() {
         let a = agent(id);
         assert_eq!(may_be_main(&a), Err(why.clone()), "{id}");
         assert!(!is_main(&a, &BTreeSet::new()), "{id}");
+    }
+}
+
+#[test]
+fn an_id_without_a_known_prefix_is_claude_code_as_before() {
+    for id in [
+        "0b5c1d2e-1111-4222-8333-944455556666",
+        "1234abcd",
+        "job:abcd1234",
+        "0123456789abcdef/0b5c1d2e-1111-4222-8333-944455556666",
+        "gemini:g1",
+    ] {
+        assert_eq!(tool_of_row(id), Some(Tool::Claude), "{id}");
+    }
+    for id in ["0b5c1d2e-1111-4222-8333-944455556666", "1234abcd"] {
+        assert_eq!(may_be_main(&agent(id)), Ok(()), "{id}");
+    }
+    for id in ["notchling:n1", "agy-new:a1", "shell:j1"] {
+        assert!(may_be_main(&agent(id)).is_err(), "{id}");
     }
 }
 

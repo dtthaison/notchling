@@ -1,5 +1,7 @@
 use super::*;
-use notchling_engine::cluster::versions::{CLUSTER_SCHEMA, FEATURE_DISPATCH, NODE_PROTO};
+use notchling_engine::cluster::versions::{
+    CLUSTER_SCHEMA, FEATURE_AGENT_RUN, FEATURE_DISPATCH, NODE_PROTO,
+};
 use std::path::{Path, PathBuf};
 
 struct Home(PathBuf);
@@ -68,6 +70,7 @@ fn probe_uses_detect_and_adds_node_fields() {
     assert_eq!(got.os, std::env::consts::OS);
     assert_eq!(got.arch, std::env::consts::ARCH);
     assert!(got.features.iter().any(|f| f == FEATURE_DISPATCH));
+    assert!(got.features.iter().any(|f| f == FEATURE_AGENT_RUN));
     assert!(got.logins.is_empty());
     assert!(!ran.exists(), "the probe starts nothing");
 }

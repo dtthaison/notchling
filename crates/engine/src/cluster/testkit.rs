@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use super::grants::SecretAllow;
 use super::id::{fingerprint, NodeId};
 use super::members::{Desired, Member, MemberState};
-use super::versions::{Versions, CLUSTER_SCHEMA, FEATURE_DISPATCH, NODE_PROTO};
+use super::versions::{Versions, CLUSTER_SCHEMA, FEATURE_AGENT_RUN, FEATURE_DISPATCH, NODE_PROTO};
 use crate::versions::{Tool, Version};
 
 pub fn fp(name: &str) -> String {
@@ -22,7 +22,7 @@ pub fn versions(os: &str) -> Versions {
     Versions {
         notchling: "0.1.0".to_string(),
         proto: NODE_PROTO,
-        features: vec![FEATURE_DISPATCH.to_string()],
+        features: vec![FEATURE_DISPATCH.to_string(), FEATURE_AGENT_RUN.to_string()],
         schema: CLUSTER_SCHEMA,
         os: os.to_string(),
         arch: "arm64".to_string(),

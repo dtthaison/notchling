@@ -31,7 +31,7 @@ pub fn mode(session: &Session) -> Option<Mode> {
 }
 
 pub fn mode_of(agent: &Agent) -> Option<Mode> {
-    if !matches!(tool_of_row(&agent.id), ClusterTool::Claude)
+    if !matches!(tool_of_row(&agent.id), Some(ClusterTool::Claude))
         || agent.node.is_some()
         || agent.headless
         || agent.command.is_some()

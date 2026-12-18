@@ -178,7 +178,7 @@ pub fn shaped(
                 _ => false,
             }
         }
-        Tool::Agy | Tool::Shell => false,
+        Tool::Agy | Tool::Shell | Tool::Agent => false,
     }
 }
 
@@ -186,7 +186,7 @@ pub fn resume_set(m: &MainSession, home: &Path) -> ResumeSet {
     match m.tool {
         Tool::Claude => claude(m, home),
         Tool::Codex => codex(m, home),
-        Tool::Agy | Tool::Shell => ResumeSet {
+        Tool::Agy | Tool::Shell | Tool::Agent => ResumeSet {
             session: m.id.clone(),
             tool: m.tool,
             transcripts: Vec::new(),
