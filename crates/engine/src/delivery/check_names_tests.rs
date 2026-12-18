@@ -99,6 +99,7 @@ fn what_it_cannot_read_is_refused_not_guessed() {
         "on: pull_request\njobs:\n  guard:\n    name: \"say \\\"hi\\\"\"\n",
         "on: pull_request\njobs:\n  guard:\n    name: 'it''s'\n",
         "on: {pull_request: {}}\njobs:\n  guard:\n    runs-on: x\n",
+        "on:\n  pull_request: { paths: [x] }\njobs:\n  guard:\n    runs-on: x\n",
     ];
     for text in cases {
         assert_eq!(parse("odd.yml", text), Err("odd.yml".to_string()), "{text}");
@@ -277,6 +278,10 @@ fn branch_filters_that_keep_the_default_branch_are_fine() {
     assert_eq!(with("branches-ignore", "[release/*]"), Found::default());
     assert_eq!(
         with("branches", "[release/*]").unsure[0].why,
+        filtered("branches")
+    );
+    assert_eq!(
+        with("branches", "['ma?n']").unsure[0].why,
         filtered("branches")
     );
     assert_eq!(

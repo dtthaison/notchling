@@ -216,7 +216,11 @@ fn parse_on(rest: &str, block: &[Line<'_>]) -> Option<Triggers> {
             if let Some(item) = body.strip_prefix("- ") {
                 events.push(scalar(item).ok()?);
             } else {
-                events.push(key_of(body)?.0);
+                let (event, value) = key_of(body)?;
+                if !scalar(&value).ok()?.is_empty() {
+                    return None;
+                }
+                events.push(event);
             }
             continue;
         }
@@ -512,7 +516,7 @@ pub fn glob(pattern: &str, text: &str) -> bool {
 }
 
 fn plain_pattern(pattern: &str) -> bool {
-    !pattern.starts_with('!') && !pattern.contains(['[', ']', '+', '\\'])
+    !pattern.starts_with('!') && !pattern.contains(['[', ']', '+', '?', '\\'])
 }
 
 pub fn skips(filter: &Filter, default: &str) -> bool {
