@@ -1,3 +1,4 @@
+use super::paused::Paused;
 use super::renew::RenewState;
 use super::report::UsageReport;
 use super::usage::AccountUsage;
@@ -43,6 +44,9 @@ pub trait ClaudeSource: Send + Sync {
         None
     }
     fn renewal(&self, _id: &str) -> Option<RenewState> {
+        None
+    }
+    fn paused(&self, _id: &str) -> Option<Paused> {
         None
     }
     fn lanes(&self) -> Vec<LaneInfo>;

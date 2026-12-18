@@ -139,6 +139,50 @@ fn a_place_with_a_running_session_is_skipped_and_a_renewal_that_fails_says_so() 
 }
 
 #[test]
+fn an_expired_lane_login_pauses_its_stats_keeps_the_last_read_and_a_fresh_one_clears_it() {
+    let (w, chain, http) = expired_world("lim-paused");
+    let lane = service_for(LANE).unwrap();
+    chain.put(&lane, "me", FRESH);
+    http.answer(USAGE_URL, 200, USAGE);
+    let source = Arc::new(
+        ClaudeLimits::new(w.flag.clone(), w.ops.store()).with_clock(Arc::new(|| 1_800_000_000.0)),
+    );
+
+    source.sync_usage_now();
+    let read = source.usage(ID2).expect("the lane's limits were read");
+    assert_eq!(source.paused(ID2), None);
+    assert_eq!(source.paused(ID1), Some(Paused::login_expired(None)));
+
+    chain.put(&lane, "me", EXPIRED);
+    source.sync_usage_now();
+    assert_eq!(
+        source.paused(ID2),
+        Some(Paused::login_expired(Some(read.fetched)))
+    );
+    assert_eq!(
+        source.usage(ID2),
+        Some(read.clone()),
+        "the last values stay"
+    );
+
+    let usage = crate::limits_usage::ClaudeUsage::default();
+    usage.set_source(source.clone());
+    let reply = usage.call(true, &serde_json::json!({})).unwrap();
+    assert_eq!(
+        reply["paused"][ID2],
+        serde_json::json!({"reason": "login_expired", "fetched": read.fetched})
+    );
+    assert!(reply["reports"][ID2].is_object());
+
+    chain.put(&lane, "me", FRESH);
+    http.answer(USAGE_URL, 200, USAGE);
+    source.sync_usage_now();
+    assert_eq!(source.paused(ID2), None);
+    let reply = usage.call(true, &serde_json::json!({})).unwrap();
+    assert!(reply["paused"].get(ID2).is_none());
+}
+
+#[test]
 fn nothing_is_renewed_while_accounts_is_off() {
     let (w, _chain, _http) = expired_world("lim-renew-off");
     let renewer = FakeRenewer::new(|_| {});
