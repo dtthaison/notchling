@@ -79,7 +79,7 @@ Hard requirements. The merge switch can't be turned on, and `delivery-gate` is n
 6. **Shadow first.** For at least a week, and up to two, Notchling logs "would have merged" for each pull request and compares it with what the maintainer did. The card that turns merge on shows that comparison, every disagreement included.
 7. Automatic releases go to Beta and pass the smoke run before Stable.
 8. Caps: merges per day and a token budget per project, set in `.notchling/delivery.json`. Past a cap the train lands nothing more without a person until the next day.
-9. Only pull requests authored by the user's own App (`authorApps` in `.notchling/delivery.json`) and made by Notchling's own delegate jobs may merge on their own. A pull request from anyone else, a fork, or another agent or bot is T2 at every level, Full included, whatever it touches: the Reviewer, the Verifier, guard's capability scan and CI (on GitHub's runners, never a machine of the user's) still run and report, and the maintainer approves.
+9. Only pull requests authored by the user's own App (`authorApps` in `.notchling/delivery.json`) or by the maintainer's own account (`approvers`) may merge on their own, and only on the same full evidence: for one with no delegate record, the Reviewer bot's review stands as the review by another model. A pull request from anyone else, a fork, or another agent's or bot's account is T2 at every level, Full included, whatever it touches: the Reviewer, the Verifier, guard's capability scan and CI (on GitHub's runners, never a machine of the user's) still run and report, and the maintainer approves.
 
 ### 6. Paths that wait at every level
 
