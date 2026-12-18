@@ -341,7 +341,10 @@ fn only_messages_still_to_send_hold_an_install() {
 #[test]
 fn only_a_release_build_at_the_canonical_path_installs() {
     let canonical = PathBuf::from(swap::INSTALLED);
-    assert_eq!(installable(Some(canonical.clone()), false), Some(canonical.clone()));
+    assert_eq!(
+        installable(Some(canonical.clone()), false),
+        Some(canonical.clone())
+    );
     assert_eq!(installable(Some(canonical), true), None);
     let elsewhere = std::env::temp_dir().join("Notchling.app");
     assert_eq!(installable(Some(elsewhere), false), None);

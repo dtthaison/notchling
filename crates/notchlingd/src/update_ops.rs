@@ -7,10 +7,10 @@ use notchling_engine::app_update::{
 };
 use notchling_engine::bridge::net::crypto::random_token;
 use notchling_engine::consent::{Consent, APP_UPDATE};
-use notchling_engine::outbox::State;
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::release_download::{CurlDownloads, ReleaseDownloads};
 use notchling_engine::machines::runner::{Call, Runner};
+use notchling_engine::outbox::State;
 use notchling_events::kinds::choices::Answerer;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use serde_json::{json, Value};
@@ -95,7 +95,10 @@ pub fn outcome_of(file: &Path) -> Option<Result<String, String>> {
     let value: Value = serde_json::from_str(&text).ok()?;
     let why = value["why"].as_str().unwrap_or_default().to_string();
     match value["result"].as_str()? {
-        "installed" => Some(Ok(value["version"].as_str().unwrap_or_default().to_string())),
+        "installed" => Some(Ok(value["version"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string())),
         _ => Some(Err(why)),
     }
 }
@@ -150,10 +153,18 @@ impl UpdateOps {
     }
 
     fn redeem(&self, args: &Value) -> Result<Value, ApiError> {
-        let given = args.get("token").and_then(Value::as_str).unwrap_or_default();
-        let mut token = self.token.lock().map_err(|_| ApiError::internal(NO_APPROVAL))?;
+        let given = args
+            .get("token")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let mut token = self
+            .token
+            .lock()
+            .map_err(|_| ApiError::internal(NO_APPROVAL))?;
         let installing = matches!(self.phase(), Phase::Installing { .. });
-        let matches = token.as_deref().is_some_and(|t| !given.is_empty() && t == given);
+        let matches = token
+            .as_deref()
+            .is_some_and(|t| !given.is_empty() && t == given);
         if !installing || !matches {
             return Err(ApiError::internal(NO_APPROVAL));
         }
@@ -415,7 +426,11 @@ fn recovered(updates: &Path) -> Option<Phase> {
         if let Err(why) = result {
             let version = dir.file_name().to_string_lossy().into_owned();
             let stage = Stage::Install;
-            found = Some(Phase::Failed { version, stage, why });
+            found = Some(Phase::Failed {
+                version,
+                stage,
+                why,
+            });
         }
     }
     found

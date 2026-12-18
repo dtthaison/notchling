@@ -67,7 +67,10 @@ pub fn owned(listing: &str, installed: &Path) -> Vec<u32> {
     let inside = installed.join("Contents");
     let rows = listing.lines().filter_map(|line| {
         let (pid, path) = line.trim().split_once(char::is_whitespace)?;
-        Some((pid.parse::<u32>().ok()?, Path::new(path.trim()).to_path_buf()))
+        Some((
+            pid.parse::<u32>().ok()?,
+            Path::new(path.trim()).to_path_buf(),
+        ))
     });
     rows.filter(|(pid, path)| *pid > 1 && path.starts_with(&inside))
         .map(|(pid, _)| pid)
@@ -158,13 +161,15 @@ impl LiveHost {
         let layout = crate::layout::Layout::from_env(self.socket.as_deref());
         let layout = layout.ok_or("Notchling's folder wasn't found")?;
         let version = env!("CARGO_PKG_VERSION");
-        let mut client = Client::connect(&layout.socket, ClientKind::Cli, version)
-            .map_err(|e| e.to_string())?;
+        let mut client =
+            Client::connect(&layout.socket, ClientKind::Cli, version).map_err(|e| e.to_string())?;
         client.call(op, args).map_err(|e| e.to_string())
     }
 
     fn team(&self, app: &Path) -> Option<String> {
-        let done = self.runner.run(&Call::secs(sign::describe_argv(app), RUN_SECS));
+        let done = self
+            .runner
+            .run(&Call::secs(sign::describe_argv(app), RUN_SECS));
         (done.code == 0).then(|| sign::team_of(&done.err)).flatten()
     }
 }
@@ -197,7 +202,8 @@ impl SwapHost for LiveHost {
     }
 
     fn redeem(&self, token: &str) -> Result<(), String> {
-        self.ask(UPDATE_REDEEM, json!({ "token": token })).map(|_| ())
+        self.ask(UPDATE_REDEEM, json!({ "token": token }))
+            .map(|_| ())
     }
 
     fn verify(&self, plan: &SwapPlan) -> Result<(), String> {
@@ -260,7 +266,9 @@ impl SwapHost for LiveHost {
 }
 
 pub fn reports(status: Option<&Value>, want: &str) -> bool {
-    let current = status.and_then(|s| s.get("current")).and_then(Value::as_str);
+    let current = status
+        .and_then(|s| s.get("current"))
+        .and_then(Value::as_str);
     current == Some(want)
 }
 

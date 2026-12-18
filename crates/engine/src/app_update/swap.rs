@@ -98,7 +98,9 @@ pub fn plan(
 
 fn plain_version(v: &str) -> bool {
     let first = v.starts_with(|c: char| c.is_ascii_digit());
-    first && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    first
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
 }
 
 pub fn validate(

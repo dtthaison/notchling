@@ -25,7 +25,10 @@ fn the_daemon_status_drives_the_button_and_installing_keeps_progress() {
         stage: Stage::Install,
         why: "no answer".into(),
     };
-    assert_eq!(button_of(&serde_json::json!({ "phase": failed })), Button::Hidden);
+    assert_eq!(
+        button_of(&serde_json::json!({ "phase": failed })),
+        Button::Hidden
+    );
     assert_eq!(button_of(&serde_json::json!({})), Button::Hidden);
 }
 
