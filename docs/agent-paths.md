@@ -391,6 +391,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `cluster.job.files` | node |
 | `workspace.remove` | node |
 | `ask.list` | app_ui |
+| `ask.withdraw` | protocol |
 | `consent.list` | app_ui |
 | `consent.opened` | app_ui |
 | `file.edit_done` | app_ui |

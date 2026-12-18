@@ -1,5 +1,5 @@
-use crate::agent_ask_card::DaemonCards;
 use crate::contract::{self, Failure};
+use ask_card::DaemonCards;
 use notchling_agent::ask_card::Cards;
 use notchling_agent::mcp::vault::{wait_cancellable, Used, Vault};
 use notchling_engine::vault::{Kind, VaultEntry};
@@ -60,9 +60,7 @@ impl Vault for DaemonVault {
     }
 
     fn cards(&self) -> Option<Arc<dyn Cards>> {
-        Some(Arc::new(DaemonCards {
-            socket: self.socket.clone(),
-        }))
+        Some(Arc::new(DaemonCards::over_socket(self.socket.clone())))
     }
 }
 
@@ -185,3 +183,6 @@ pub fn used_of(reply: &Value) -> Used {
 #[cfg(test)]
 #[path = "agent_vault_tests.rs"]
 mod tests;
+
+#[path = "agent_ask_card.rs"]
+pub(crate) mod ask_card;

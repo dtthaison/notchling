@@ -47,6 +47,7 @@ const ANSWER_TOO_LONG: &str = "That answer is over 10 KB.";
 const NO_CHOICE: &str = "No such choice.";
 const KEY_NEEDED: &str = "key is needed";
 const ID_NEEDED: &str = "id is needed";
+const NOT_ASKER: &str = "Only the process that asked can withdraw this question.";
 const KEY_MAX: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -531,6 +532,41 @@ impl AskOps {
         }
     }
 
+    fn withdraw_op(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let id = id_arg(args)?;
+        let row = self.row(id)?;
+        if !self.is_asker(caller, &row) {
+            return Err(forbidden(NOT_ASKER));
+        }
+        if row.state != AskState::Open {
+            return Ok(json!({"withdrawn": false, "state": row.state.as_str()}));
+        }
+        let mark = Mark {
+            state: AskState::Gone,
+            by: None,
+        };
+        if let Some(taken) = self.take(id, mark) {
+            return Ok(json!({"withdrawn": false, "state": taken.state.as_str()}));
+        }
+        let closed = self
+            .store
+            .close(id, &[AskState::Open], AskState::Gone, self.now());
+        self.drop_mark(id);
+        match closed {
+            Err(_) => Err(failed(SAVE_ANSWER_FAILED)),
+            Ok(false) => {
+                let row = self.row(id)?;
+                Ok(json!({"withdrawn": false, "state": row.state.as_str()}))
+            }
+            Ok(true) => {
+                if let Ok(Some(changed)) = self.store.get(id) {
+                    self.moved(&changed, AskThen::Gone);
+                }
+                Ok(json!({"withdrawn": true}))
+            }
+        }
+    }
+
     fn dismiss_op(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         if caller.tier == Tier::Agent {
             return Err(forbidden(PERSON_ONLY));
@@ -571,7 +607,7 @@ impl AskOps {
 impl OpGroup for AskOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::ASK_WAIT | ops::ASK_MINE => Some(OpSpec::AGENT_READ),
+            ops::ASK_WAIT | ops::ASK_MINE | ops::ASK_WITHDRAW => Some(OpSpec::AGENT_READ),
             ops::ASK_OPEN | ops::ASK_ANSWER => Some(OpSpec::AGENT_ACTS),
             ops::ASK_DISMISS | ops::ASK_LIST => Some(OpSpec::APP),
             _ => None,
@@ -587,6 +623,9 @@ impl OpGroup for AskOps {
         }
         if op == ops::ASK_MINE {
             return self.mine_op(caller, args);
+        }
+        if op == ops::ASK_WITHDRAW {
+            return self.withdraw_op(caller, args);
         }
         if !self.acting.is_on() {
             return Err(forbidden(ACTING_OFF));

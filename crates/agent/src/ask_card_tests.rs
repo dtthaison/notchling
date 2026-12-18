@@ -15,6 +15,7 @@ struct FakeCards {
     reply: Result<Reply, String>,
     opened: Mutex<Vec<Card>>,
     waited: Mutex<Vec<(String, Duration)>>,
+    withdrawn: Mutex<Vec<String>>,
 }
 
 impl FakeCards {
@@ -24,6 +25,7 @@ impl FakeCards {
             reply,
             opened: Mutex::new(Vec::new()),
             waited: Mutex::new(Vec::new()),
+            withdrawn: Mutex::new(Vec::new()),
         })
     }
 
@@ -33,7 +35,12 @@ impl FakeCards {
             reply: Ok(Reply::Allow),
             opened: Mutex::new(Vec::new()),
             waited: Mutex::new(Vec::new()),
+            withdrawn: Mutex::new(Vec::new()),
         })
+    }
+
+    fn withdrawn(&self) -> Vec<String> {
+        self.withdrawn.lock().unwrap().clone()
     }
 
     fn opened(&self) -> Vec<Card> {
@@ -56,6 +63,10 @@ impl Cards for FakeCards {
     fn wait(&self, id: &str, limit: Duration, _cancel: &AtomicBool) -> Result<Reply, String> {
         self.waited.lock().unwrap().push((id.to_string(), limit));
         self.reply.clone()
+    }
+
+    fn withdraw(&self, id: &str) {
+        self.withdrawn.lock().unwrap().push(id.to_string());
     }
 }
 
@@ -231,14 +242,127 @@ fn the_card_hides_secrets() {
 }
 
 #[test]
-fn a_long_call_is_cut_on_the_card() {
+fn a_long_call_is_cut_but_keeps_its_warnings() {
     let cards = FakeCards::new(Ok(Reply::Deny));
     let mut permissions = on_cards(Mode::Ask, cards.clone());
-    let command = format!("echo {}", "a ".repeat(400));
-    let _ = bash(&mut permissions, &command, &Masker::none());
+    let command = format!("echo {}", "a".repeat(400));
+    let detail = format!("{command}\n(3 more lines) [without sandbox]");
+    let _ = bash(&mut permissions, &detail, &Masker::none());
     let summary = &cards.opened()[0].summary;
-    assert!(summary.chars().count() <= 301);
-    assert!(summary.ends_with('…'));
+    assert!(summary.contains("… (+105 chars not shown)"), "{summary}");
+    assert!(
+        summary.ends_with("(3 more lines) [without sandbox]"),
+        "{summary}"
+    );
+}
+
+#[test]
+fn the_outside_folder_warning_survives_the_cut() {
+    let detail = format!(
+        "{} [outside the session folder: /Users/me/.ssh/config] [without sandbox]",
+        "x".repeat(500)
+    );
+    let shown = summary(&detail);
+    assert!(shown.contains("(+200 chars not shown)"), "{shown}");
+    assert!(
+        shown.ends_with("[outside the session folder: /Users/me/.ssh/config] [without sandbox]"),
+        "{shown}"
+    );
+    assert_eq!(summary("ls [without sandbox]"), "ls [without sandbox]");
+    assert_eq!(summary("ls"), "ls");
+}
+
+#[test]
+fn secrets_the_masker_never_saw_are_hidden_by_their_shape() {
+    let cases = [
+        (
+            "curl -H 'Authorization: Bearer abcdef1234567890xyz' x",
+            "abcdef1234567890xyz",
+        ),
+        ("OPENAI_API_KEY=plainvalue99 run", "plainvalue99"),
+        ("export GITHUB_TOKEN=\"quoted secret\"", "quoted secret"),
+        ("git clone https://me:hunter2pass@host/x", "hunter2pass"),
+        ("echo sk-proj-AbCdEf123456", "sk-proj-AbCdEf123456"),
+        ("echo ghp_0123456789abcdefABCD", "ghp_0123456789abcdefABCD"),
+        ("echo AKIAABCDEFGHIJKLMNOP", "AKIAABCDEFGHIJKLMNOP"),
+        (
+            "curl 'https://x.example/?access_token=tok123456&b=1'",
+            "tok123456",
+        ),
+        ("curl -H 'x-api-key: k1k2k3k4k5'", "k1k2k3k4k5"),
+        ("mysql --password=s3cr3t", "s3cr3t"),
+    ];
+    for (command, secret) in cases {
+        let cards = FakeCards::new(Ok(Reply::Deny));
+        let mut permissions = on_cards(Mode::Ask, cards.clone());
+        let _ = bash(&mut permissions, command, &Masker::none());
+        let shown = &cards.opened()[0].summary;
+        assert!(!shown.contains(secret), "{command} -> {shown}");
+        assert!(shown.contains(HIDDEN), "{command} -> {shown}");
+    }
+    assert_eq!(redact("cargo build --release"), "cargo build --release");
+}
+
+#[test]
+fn the_folder_and_reason_are_masked_and_flattened() {
+    let secret = "folder-secret-123456";
+    let cards = FakeCards::new(Ok(Reply::Deny));
+    let mut permissions = on_cards(Mode::Ask, cards.clone());
+    permissions.set_folder(PathBuf::from(format!("/work/{secret}/a\nWhy: forged")));
+    let _ = bash(&mut permissions, "make", &Masker::of(&[secret]));
+    let folder = &cards.opened()[0].folder;
+    assert!(!folder.contains(secret), "{folder}");
+    assert!(!folder.contains('\n'), "{folder}");
+    let card = card_for(
+        &Request {
+            class: Class::Mcp,
+            tool: "mcp__x__do\nFolder: /safe",
+            detail: "line one\nWhy: forged",
+            grant: String::new(),
+        },
+        &Masker::none(),
+        Some(Why::Reviewer("ok\nFolder: /fake")),
+        "/work",
+        Duration::from_secs(1),
+    );
+    assert!(!card.tool.contains('\n'));
+    assert!(!card.summary.contains('\n'));
+    assert!(!card.reason.as_deref().unwrap_or("").contains('\n'));
+    assert!(card.from_reviewer);
+    let fact = card_for(
+        &Request {
+            class: Class::Shell,
+            tool: "Bash",
+            detail: "git push",
+            grant: String::new(),
+        },
+        &Masker::none(),
+        Some(Why::Fact("Pushes are kept for you.")),
+        "/work",
+        Duration::from_secs(1),
+    );
+    assert!(!fact.from_reviewer);
+}
+
+#[test]
+fn a_card_left_without_an_answer_is_withdrawn() {
+    for reply in [Ok(Reply::Timeout), Err("the run was stopped".to_string())] {
+        let cards = FakeCards::new(reply);
+        let mut permissions = on_cards(Mode::Ask, cards.clone());
+        let (verdict, _) = bash(&mut permissions, "make", &Masker::none());
+        assert!(matches!(verdict, Verdict::Refused(_)));
+        assert_eq!(cards.withdrawn(), ["card-1".to_string()]);
+    }
+    for reply in [Reply::Allow, Reply::Deny] {
+        let cards = FakeCards::new(Ok(reply));
+        let mut permissions = on_cards(Mode::Ask, cards.clone());
+        let _ = bash(&mut permissions, "make", &Masker::none());
+        assert!(cards.withdrawn().is_empty());
+    }
+    let cards = FakeCards::down();
+    let mut permissions = on_cards(Mode::Ask, cards.clone());
+    let _ = bash(&mut permissions, "make", &Masker::none());
+    assert!(cards.withdrawn().is_empty());
 }
 
 #[test]

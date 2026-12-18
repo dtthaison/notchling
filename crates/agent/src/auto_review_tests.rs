@@ -471,6 +471,8 @@ impl crate::ask_card::Cards for OneCard {
     ) -> Result<crate::ask_card::Reply, String> {
         Ok(crate::ask_card::Reply::Allow)
     }
+
+    fn withdraw(&self, _id: &str) {}
 }
 
 fn with_card(permissions: Permissions, cards: Arc<OneCard>) -> Permissions {
@@ -494,6 +496,7 @@ fn a_hard_ask_in_a_headless_run_goes_to_a_card() {
     assert_eq!(opened.len(), 1);
     assert_eq!(opened[0].tool, "Bash");
     assert!(opened[0].reason.is_some());
+    assert!(!opened[0].from_reviewer);
     let states: Vec<_> = log.iter().map(|l| (l.0.as_str(), l.1.as_str())).collect();
     assert_eq!(
         states,
@@ -520,6 +523,7 @@ fn a_reviewer_ask_in_a_headless_run_goes_to_a_card_with_its_reason() {
     assert_eq!(opened.len(), 1);
     let asked = log.iter().find(|l| l.0 == "ask").and_then(|l| l.2.clone());
     assert_eq!(opened[0].reason, asked);
+    assert!(opened[0].from_reviewer);
     assert_eq!(log.last().unwrap().1, "card");
 }
 

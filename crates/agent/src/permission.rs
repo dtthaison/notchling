@@ -1,4 +1,4 @@
-use crate::ask_card::{self, CardAsk};
+use crate::ask_card::{self, CardAsk, Why};
 use crate::auto_review::{Auto, Reviewer, BY};
 use crate::display::plain;
 use crate::rules::{self, Decision, Rules};
@@ -466,7 +466,7 @@ impl Permissions {
                 req,
                 &grant,
                 input,
-                (masker, Some(reason.as_str())),
+                (masker, Some(Why::Fact(reason.as_str()))),
                 note,
                 true,
                 None,
@@ -503,7 +503,7 @@ impl Permissions {
             req,
             &grant,
             input,
-            (masker, why.as_deref()),
+            (masker, why.as_deref().map(Why::Reviewer)),
             note,
             forced,
             always,
@@ -545,7 +545,7 @@ impl Permissions {
         req: &Request,
         grant: &str,
         input: &Value,
-        (masker, why): (&Masker, Option<&str>),
+        (masker, why): (&Masker, Option<Why>),
         note: &mut dyn FnMut(&str, &str, Option<&str>),
         force: bool,
         always: Option<String>,

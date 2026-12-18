@@ -14,8 +14,10 @@ inbox-worker-switch-title = { $switch } on machine { $machine }
 inbox-agent-card-title = Notchling Agent wants to use { $tool }
 # Line of the same card. $folder is the folder the agent works in.
 inbox-agent-card-folder = Folder: { $folder }
-# Line of the same card: why the call needs you. $reason is the reviewer's or the rule's reason.
+# Line of the same card: why the call needs you. $reason is the rule's reason.
 inbox-agent-card-why = Why: { $reason }
+# Line of the same card when the reason comes from the reviewer model, whose words can be steered by what the agent read. $reason is what it said.
+inbox-agent-card-reviewer = Reviewer says: { $reason }
 
 ## Banners for requests that wait on the user
 

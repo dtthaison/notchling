@@ -12,7 +12,6 @@ mod acting_events;
 pub mod acting_ops;
 mod acting_permission;
 pub mod activity_ops;
-pub mod agent_ask_card;
 pub mod agent_cards;
 pub mod agent_cli;
 pub mod agent_endpoint_asks;
