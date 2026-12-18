@@ -27,6 +27,8 @@ From the design: [GitHub setup](https://github.com/dtthaison/notchling/blob/d285
 
 Accepted. The rulesets as code came from the reviews and are part of revision 2 of the design, which the maintainer approved on 2026-11-07. The GitHub App and TrietKun's access are the maintainer's decisions *(decided)*.
 
+Superseded in part by [XXXX](XXXX-agents-merge-on-evidence.md): `main` requires `delivery-gate`, pinned to the user's App, instead of an approval; the App is one per user and may merge and release behind switches.
+
 ## Date
 
 2026-11-07

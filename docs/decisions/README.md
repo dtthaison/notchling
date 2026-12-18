@@ -9,15 +9,15 @@ Most of them come from the design, [revision 2](https://github.com/dtthaison/not
 | # | Decision | Status |
 | --- | --- | --- |
 | [0001](0001-gpui-spike.md) | GPUI spike: the rebuild goes ahead | Accepted |
-| [0002](0002-the-line.md) | The line: agents merge only in named safe areas; everything else waits for `maintainer-gate` | Accepted |
+| [0002](0002-the-line.md) | The line: agents merge only in named safe areas; everything else waits for `maintainer-gate` | Accepted, superseded in part by XXXX |
 | [0003](0003-agent-instructions-in-agents-md.md) | Agent instructions live in `AGENTS.md`; `CLAUDE.md` is one line, `@AGENTS.md` | Accepted, amended by 0017 |
 | [0004](0004-notchlingd-engine-service.md) | The Rust engine runs as the always-on `notchlingd` service | Accepted |
 | [0005](0005-gpui-desktop-app.md) | GPUI for every desktop app, web content in `wry` windows | Accepted |
 | [0006](0006-flutter-phone-generated-types.md) | Flutter phone with generated protocol types and no Rust | Proposed |
 | [0007](0007-local-api-tiers.md) | Local API with an app tier and an agent tier, callers known by executable path | Accepted, amended by 0020 |
 | [0008](0008-mit-permissive-crates.md) | Stay MIT; only MIT, Apache and BSD crates, enforced by `cargo-deny` | Accepted, noted by XXXX |
-| [0009](0009-rulesets-as-code.md) | Rulesets as code in `.github/rulesets/`, applied by the maintainer | Accepted |
-| [0010](0010-build-then-sign-beta-then-stable.md) | Build, then sign apart; Beta daily, Stable by one click | Accepted |
+| [0009](0009-rulesets-as-code.md) | Rulesets as code in `.github/rulesets/`, applied by the maintainer | Accepted, superseded in part by XXXX |
+| [0010](0010-build-then-sign-beta-then-stable.md) | Build, then sign apart; Beta daily, Stable by one click | Accepted, superseded in part by XXXX |
 | [0011](0011-one-owner-per-resource.md) | One owner per resource while the Swift app and the daemon run side by side | Accepted |
 | [0012](0012-remote-computers.md) | Remote computers: identity by certificate, host-qualified session ids, nothing replicated | Proposed |
 | [0013](0013-page-panel-web-view.md) | A web view in Chat's page panel, and the live claude.ai page | Proposed |
@@ -52,6 +52,7 @@ Most of them come from the design, [revision 2](https://github.com/dtthaison/not
 | [XXXX](XXXX-ssh-join.md) | Add Machine over SSH: machines added from the Cluster sheet run only the headless daemon as a service and join through an app-tier invite bound to one node id | Accepted |
 | [XXXX](XXXX-agents-first.md) | Agents first: an agent path for every feature, the user's yes by a consent request the app applies, a switch requested but turned on only by the app, every acting agent call recorded; amends 0007 and 0020 | Accepted |
 | [XXXX](XXXX-bot-foundation.md) | Bot foundation: bots for everyone on the Delegation pool, one gateway for every tool call, secrets only in broker children, pinned soul and skills, taint, replay from protocol state, permission ceilings | Accepted |
+| [XXXX](XXXX-agents-merge-on-evidence.md) | Agents merge on evidence: Autonomy levels Ask, Tiered and Full per project; decision tiers D0 to D2; one GitHub App per user that also merges; `delivery-gate` pinned to that App instead of an approval; shadow first; amends 0002, 0009 and 0010 | Proposed |
 
 0001 was written before records had a Status section. Its status is Accepted.
 
