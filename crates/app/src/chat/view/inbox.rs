@@ -1,7 +1,9 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{div, prelude::*, px, Context, Div, Entity};
+use gpui::{
+    canvas, div, prelude::*, px, App, Context, DispatchPhase, Div, Entity, FileDropEvent, Stateful,
+};
 use notchling_kit::metric::{SIDE_PADDING, SPACE};
 
 use super::sidebar::HEADER_ROW;
@@ -65,20 +67,41 @@ impl ChatView {
     }
 }
 
+pub fn drags_pass(cx: &App) -> bool {
+    cx.has_active_drag()
+}
+
+pub fn click_away(passes: bool) -> Stateful<Div> {
+    div()
+        .id("inbox-click-away")
+        .absolute()
+        .size_full()
+        .when(!passes, |layer| layer.occlude())
+        .when(passes, |layer| layer.child(redraw_when_drag_leaves()))
+}
+
+fn redraw_when_drag_leaves() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |_, _, window, _| {
+            window.on_mouse_event(|event: &FileDropEvent, phase, window, _| {
+                if phase == DispatchPhase::Bubble && matches!(event, FileDropEvent::Exited) {
+                    window.refresh();
+                }
+            })
+        },
+    )
+    .absolute()
+}
+
 pub fn render(panel: Option<&Entity<InboxPanelView>>, cx: &mut Context<ChatView>) -> Option<Div> {
     let panel = panel?;
+    let passes = drags_pass(cx);
     Some(
         div()
             .absolute()
             .size_full()
-            .child(
-                div()
-                    .id("inbox-click-away")
-                    .absolute()
-                    .size_full()
-                    .occlude()
-                    .on_click(cx.listener(|this, _, _, cx| this.close_inbox(cx))),
-            )
+            .child(click_away(passes).on_click(cx.listener(|this, _, _, cx| this.close_inbox(cx))))
             .child(
                 div()
                     .absolute()
@@ -91,7 +114,7 @@ pub fn render(panel: Option<&Entity<InboxPanelView>>, cx: &mut Context<ChatView>
                     .justify_start()
                     .child(
                         div()
-                            .occlude()
+                            .when(!passes, |held| held.occlude())
                             .min_h(px(0.0))
                             .flex()
                             .flex_col()
@@ -100,3 +123,7 @@ pub fn render(panel: Option<&Entity<InboxPanelView>>, cx: &mut Context<ChatView>
             ),
     )
 }
+
+#[cfg(test)]
+#[path = "inbox_drop_tests.rs"]
+mod inbox_drop_tests;
