@@ -5,9 +5,13 @@ use notchling_kit::ui::{hsla, icon, label, tool_icon, KitStyled, ToolMark};
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 
 use super::marks;
-use super::model::{layout, Section};
+use super::model::{layout, middle_elide, Section};
 use super::wire::{Page, SessionRow};
 use crate::chat::format::short_path;
+
+const PATH_CHARS: usize = 72;
+const MARK_SIZE: f32 = 16.0;
+const SIDE_WIDTH: f32 = 150.0;
 
 pub(super) fn hairline(a: Appearance) -> Div {
     div()
@@ -19,7 +23,7 @@ pub(super) fn hairline(a: Appearance) -> Div {
 
 fn icon_box(selected: bool, a: Appearance) -> Div {
     div()
-        .size(px(30.0))
+        .size(px(28.0))
         .flex_shrink_0()
         .rounded(px(RADIUS_SM))
         .flex()
@@ -35,20 +39,30 @@ fn icon_box(selected: bool, a: Appearance) -> Div {
         )
 }
 
-fn tool_mark(tool: SessionTool, selected: bool, a: Appearance) -> Div {
-    match tool {
-        SessionTool::Claude => icon_box(selected, a).child(tool_icon(ToolMark::Claude, 20.0, a)),
-        SessionTool::Codex => icon_box(selected, a).child(tool_icon(ToolMark::Codex, 20.0, a)),
-        SessionTool::Antigravity => {
-            icon_box(selected, a).child(tool_icon(ToolMark::Antigravity, 20.0, a))
-        }
-        SessionTool::Notchling => {
-            icon_box(selected, a).child(tool_icon(ToolMark::Notchling, 20.0, a))
-        }
-    }
+fn glyph(which: Icon, selected: bool, a: Appearance) -> Div {
+    icon_box(selected, a).child(icon(
+        which,
+        TypeRole::Body.spec().size,
+        if selected {
+            Ink::AccentText
+        } else {
+            Ink::TextMuted
+        },
+        a,
+    ))
 }
 
-pub(super) fn section_header(section: Section, a: Appearance) -> Div {
+fn tool_mark(tool: SessionTool, selected: bool, a: Appearance) -> Div {
+    let mark = match tool {
+        SessionTool::Claude => ToolMark::Claude,
+        SessionTool::Codex => ToolMark::Codex,
+        SessionTool::Antigravity => ToolMark::Antigravity,
+        SessionTool::Notchling => ToolMark::Notchling,
+    };
+    icon_box(selected, a).child(tool_icon(mark, MARK_SIZE, a))
+}
+
+pub(super) fn section_header(section: Section, count: usize, a: Appearance) -> Div {
     div()
         .h(px(layout::HEADER))
         .flex_shrink_0()
@@ -56,7 +70,9 @@ pub(super) fn section_header(section: Section, a: Appearance) -> Div {
         .pb(px(4.0))
         .flex()
         .items_end()
+        .gap(px(6.0))
         .child(label(section.title(), TypeRole::Section, Ink::TextFaint, a))
+        .child(label(&count.to_string(), TypeRole::Meta, Ink::TextFaint, a))
 }
 
 fn row_frame(height: f32, selected: bool, a: Appearance) -> Div {
@@ -67,7 +83,7 @@ fn row_frame(height: f32, selected: bool, a: Appearance) -> Div {
         .px(px(10.0))
         .flex()
         .items_center()
-        .gap(px(12.0))
+        .gap(px(10.0))
         .rounded(px(RADIUS_MD))
         .when(selected, |r| r.fill(Ink::Selection, a))
 }
@@ -84,92 +100,122 @@ fn related_tag(related: bool, a: Appearance) -> Option<gpui::AnyElement> {
     })
 }
 
-pub(super) fn page_row(page: &Page, selected: bool, now_secs: f64, a: Appearance) -> Div {
+fn marked(text: &str, ranges: Vec<std::ops::Range<usize>>, a: Appearance) -> StyledText {
+    let mark = HighlightStyle {
+        font_weight: Some(FontWeight::BOLD),
+        color: Some(hsla(Ink::AccentText.color(a))),
+        ..Default::default()
+    };
+    StyledText::new(SharedString::from(text.to_owned()))
+        .with_highlights(ranges.into_iter().map(move |range| (range, mark)))
+}
+
+fn title(text: &str, query: &str, related: bool, a: Appearance) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .kit_type(TypeRole::Body)
+                .font_weight(FontWeight::MEDIUM)
+                .ink(Ink::Text, a)
+                .elide()
+                .child(marked(text, marks::words(text, query), a)),
+        )
+        .children(related_tag(related, a))
+}
+
+fn detail(text: &str, a: Appearance) -> Div {
+    div()
+        .kit_type(TypeRole::Meta)
+        .ink(Ink::TextMuted, a)
+        .elide()
+        .child(SharedString::from(text.to_owned()))
+}
+
+fn texts(top: Div, bottom: Div) -> Div {
+    div()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex()
+        .flex_col()
+        .gap(px(1.0))
+        .child(top)
+        .child(bottom)
+}
+
+fn side(top: Option<String>, age: String, a: Appearance) -> Div {
+    div()
+        .flex_shrink_0()
+        .max_w(px(SIDE_WIDTH))
+        .flex()
+        .flex_col()
+        .items_end()
+        .gap(px(1.0))
+        .children(
+            top.filter(|t| !t.is_empty())
+                .map(|t| label(&t, TypeRole::Meta, Ink::TextMuted, a).elide()),
+        )
+        .child(label(&age, TypeRole::Meta, Ink::TextFaint, a))
+}
+
+pub(super) fn page_row(
+    page: &Page,
+    selected: bool,
+    now_secs: f64,
+    query: &str,
+    a: Appearance,
+) -> Div {
     let subtitle: Vec<&str> = [page.project.as_str(), page.account.as_str()]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect();
     row_frame(layout::PAGE_ROW, selected, a)
-        .child(icon_box(selected, a).child(icon(
-            Icon::Page,
-            TypeRole::Heading.spec().size,
-            if selected {
-                Ink::AccentText
-            } else {
-                Ink::TextMuted
-            },
-            a,
-        )))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.0))
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .child(label(&page.title, TypeRole::Heading, Ink::Text, a).elide())
-                .child(label(&subtitle.join(" · "), TypeRole::Meta, Ink::TextMuted, a).elide()),
-        )
-        .children(related_tag(page.related, a))
-        .child(label(
-            &age_text(page.updated_secs, now_secs),
-            TypeRole::Meta,
-            Ink::TextFaint,
-            a,
+        .child(glyph(Icon::Page, selected, a))
+        .child(texts(
+            title(&page.title, query, page.related, a),
+            detail(&subtitle.join(" · "), a),
         ))
+        .child(side(None, age_text(page.updated_secs, now_secs), a))
 }
 
 pub(super) fn secret_row(
     entry: &notchling_engine::vault::VaultEntry,
     selected: bool,
+    query: &str,
     a: Appearance,
 ) -> Div {
     let note = entry.note.lines().next().unwrap_or("").trim();
-    let detail: Vec<&str> = [entry.url.as_deref().unwrap_or(""), note]
+    let more: Vec<&str> = [entry.url.as_deref().unwrap_or(""), note]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect();
     row_frame(layout::PAGE_ROW, selected, a)
-        .child(icon_box(selected, a).child(icon(
-            Icon::Key,
-            TypeRole::Heading.spec().size,
-            if selected {
-                Ink::AccentText
-            } else {
-                Ink::TextMuted
-            },
-            a,
-        )))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.0))
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .child(label(&entry.name, TypeRole::Heading, Ink::Text, a).elide())
-                .child(label(&detail.join(" · "), TypeRole::Meta, Ink::TextMuted, a).elide()),
-        )
+        .child(glyph(Icon::Key, selected, a))
+        .child(texts(
+            title(&entry.name, query, false, a),
+            detail(&more.join(" · "), a),
+        ))
 }
 
 fn session_detail(session: &SessionRow, home: &std::path::Path, a: Appearance) -> Div {
-    let line = div()
-        .kit_type(TypeRole::Meta)
-        .ink(Ink::TextMuted, a)
-        .elide();
     match &session.snippet {
-        Some(snippet) => {
-            let bold = HighlightStyle {
-                font_weight: Some(FontWeight::BOLD),
-                color: Some(hsla(Ink::Text.color(a))),
-                ..Default::default()
-            };
-            let ranges = marks::clean(snippet, &session.highlights)
-                .into_iter()
-                .map(|range| (range, bold));
-            line.child(StyledText::new(SharedString::from(snippet.clone())).with_highlights(ranges))
-        }
-        None => line.child(short_path(&session.folder, home)),
+        Some(snippet) => div()
+            .kit_type(TypeRole::Meta)
+            .ink(Ink::TextMuted, a)
+            .elide()
+            .child(marked(
+                snippet,
+                marks::clean(snippet, &session.highlights),
+                a,
+            )),
+        None => detail(
+            &middle_elide(&short_path(&session.folder, home), PATH_CHARS),
+            a,
+        ),
     }
 }
 
@@ -178,6 +224,7 @@ pub(super) fn session_row(
     selected: bool,
     now_secs: f64,
     home: &std::path::Path,
+    query: &str,
     a: Appearance,
 ) -> Div {
     let place = std::path::Path::new(&session.folder)
@@ -187,33 +234,13 @@ pub(super) fn session_row(
         .to_owned();
     row_frame(layout::SESSION_ROW, selected, a)
         .child(tool_mark(session.tool, selected, a))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.0))
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            label(&session.title, TypeRole::Heading, Ink::Text, a)
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .elide(),
-                        )
-                        .children(related_tag(session.related, a))
-                        .child(label(&place, TypeRole::Meta, Ink::TextMuted, a).elide())
-                        .child(label(
-                            &age_text(session.updated_secs, now_secs),
-                            TypeRole::Meta,
-                            Ink::TextFaint,
-                            a,
-                        )),
-                )
-                .child(session_detail(session, home, a)),
-        )
+        .child(texts(
+            title(&session.title, query, session.related, a),
+            session_detail(session, home, a),
+        ))
+        .child(side(
+            Some(place),
+            age_text(session.updated_secs, now_secs),
+            a,
+        ))
 }

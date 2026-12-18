@@ -20,6 +20,24 @@ pub fn clean(snippet: &str, raw: &[(usize, usize)]) -> Vec<Range<usize>> {
     out
 }
 
+pub fn words(text: &str, query: &str) -> Vec<Range<usize>> {
+    let lower = text.to_ascii_lowercase();
+    let mut raw = Vec::new();
+    for word in query.split_whitespace() {
+        if word.contains(':') || word.starts_with('>') {
+            continue;
+        }
+        let word = word.to_ascii_lowercase();
+        let mut from = 0;
+        while let Some(at) = lower[from..].find(&word) {
+            let start = from + at;
+            raw.push((start, start + word.len()));
+            from = start + word.len();
+        }
+    }
+    clean(text, &raw)
+}
+
 fn floor(text: &str, mut at: usize) -> usize {
     while !text.is_char_boundary(at) {
         at -= 1;
@@ -71,6 +89,17 @@ mod tests {
         for r in clean(text, &[(1, 11), (12, 20), (9, 14)]) {
             assert!(text.is_char_boundary(r.start) && text.is_char_boundary(r.end));
         }
+    }
+
+    #[test]
+    fn typed_words_are_marked_in_a_title_whatever_their_case() {
+        let title = "Fix the Bridge handshake: bridge deadline";
+        let ranges = words(title, "bridge DEAD tool:codex sessions:");
+        assert_eq!(slices(title, &ranges), ["Bridge", "bridge", "dead"]);
+        assert!(words(title, "").is_empty());
+        assert!(words(title, "tool:bridge").is_empty());
+        let accented = "Caf\u{e9} bridge";
+        assert_eq!(slices(accented, &words(accented, "bridge")), ["bridge"]);
     }
 
     #[test]

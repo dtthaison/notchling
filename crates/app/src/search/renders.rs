@@ -11,10 +11,10 @@ use crate::views::ViewSpec;
 
 pub const NOW_SECS: f64 = 1_800_000_000.0;
 
-pub const VIEWS: [ViewSpec; 3] = [
+pub const VIEWS: [ViewSpec; 4] = [
     ViewSpec {
         name: "search-panel",
-        size: (680.0, 458.0),
+        size: (680.0, 440.0),
         about: "the Search panel just opened: the newest pages and conversations (made-up data)",
     },
     ViewSpec {
@@ -25,8 +25,13 @@ pub const VIEWS: [ViewSpec; 3] = [
     },
     ViewSpec {
         name: "search-panel-facets",
-        size: (680.0, 268.0),
+        size: (680.0, 240.0),
         about: "the Search panel with chips: a tool, a time range and a project that does not exist, in red (made-up data)",
+    },
+    ViewSpec {
+        name: "search-panel-empty",
+        size: (680.0, 212.0),
+        about: "the Search panel with words that match nothing, and a tip (made-up data)",
     },
 ];
 
@@ -35,6 +40,7 @@ pub enum Shown {
     Opened,
     Results,
     Facets,
+    Empty,
 }
 
 pub fn shown(name: &str) -> Option<Shown> {
@@ -42,6 +48,7 @@ pub fn shown(name: &str) -> Option<Shown> {
         "search-panel" => Shown::Opened,
         "search-panel-results" => Shown::Results,
         "search-panel-facets" => Shown::Facets,
+        "search-panel-empty" => Shown::Empty,
         _ => return None,
     })
 }
@@ -104,8 +111,11 @@ fn known() -> Known {
     known
 }
 
+pub const EMPTY_QUERY: &str = "zebra crossing";
+
 pub fn results(shown: Shown) -> Results {
     match shown {
+        Shown::Empty => Results::default(),
         Shown::Facets => Results {
             pages: Vec::new(),
             sessions: vec![
@@ -218,6 +228,9 @@ pub fn model(shown: Shown) -> SearchModel {
     if shown == Shown::Results {
         m.query = QUERY.to_owned();
     }
+    if shown == Shown::Empty {
+        m.query = EMPTY_QUERY.to_owned();
+    }
     if shown == Shown::Facets {
         m.query = FACET_QUERY.to_owned();
         m.chips = chips(&parse(FACET_QUERY), &known());
@@ -295,5 +308,11 @@ mod tests {
         assert_eq!(facets.height(), VIEWS[2].size.1);
         assert_eq!(opened.height(), VIEWS[0].size.1);
         assert_eq!(results.height(), VIEWS[1].size.1);
+        let empty = model(Shown::Empty);
+        assert!(empty.items().is_empty());
+        assert_eq!(empty.empty_text(), "No Matches");
+        let tip = empty.empty_tip().unwrap_or_default();
+        assert!(tip.contains(EMPTY_QUERY), "{tip}");
+        assert_eq!(empty.height(), VIEWS[3].size.1);
     }
 }

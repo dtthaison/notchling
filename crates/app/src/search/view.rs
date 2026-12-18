@@ -5,7 +5,7 @@ use gpui::{
     div, prelude::*, px, AnyView, ClipboardItem, Context, Div, Entity, FocusHandle, FontWeight,
     KeyDownEvent, Render, ScrollHandle, SharedString, Subscription, Window,
 };
-use notchling_kit::metric::RADIUS_CARD;
+use notchling_kit::metric::{RADIUS_CARD, RADIUS_SM};
 use notchling_kit::scrollbar::GUTTER;
 use notchling_kit::ui::{
     hsla, icon, label, scrollable, window_appearance, KitStyled, Scrollable, TextEditor,
@@ -16,7 +16,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::NSWindow;
 
 use super::library::Library;
-use super::model::{layout, Item, Outcome, Press, SearchModel, Section};
+use super::model::{layout, with_scope, Item, Outcome, Press, SearchModel, Section, SCOPES};
 use super::pacer::{Pacer, Settled, DEBOUNCE};
 use super::panel;
 use super::renders::{model, results, shown};
@@ -240,6 +240,7 @@ impl SearchPanelView {
                         Err(e) => view.model.error = Some(e),
                     }
                     view.scroll_to_selected();
+                    view.place();
                     if again {
                         view.search_later(generation, cx);
                     }
@@ -347,17 +348,47 @@ impl SearchPanelView {
 }
 
 impl SearchPanelView {
-    fn field(&self, a: Appearance) -> Div {
+    fn set_query(&mut self, text: String, cx: &mut Context<Self>) {
+        self.query
+            .update(cx, |editor, cx| editor.set_text(&text, cx));
+        self.model.query = text;
+        self.search(Duration::ZERO, cx);
+        cx.notify();
+    }
+
+    fn field(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let clear = (!self.model.query.is_empty()).then(|| {
+            div()
+                .id("search-clear")
+                .size(px(22.0))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .hover(|s| s.bg(hsla(Ink::Raised.color(a))))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.model.chips.clear();
+                    this.set_query(String::new(), cx);
+                }))
+                .child(icon(
+                    Icon::Close,
+                    TypeRole::Meta.spec().size,
+                    Ink::TextFaint,
+                    a,
+                ))
+        });
         div()
             .h(px(layout::FIELD))
             .flex_shrink_0()
-            .px(px(18.0))
+            .px(px(16.0))
             .flex()
             .items_center()
-            .gap(px(12.0))
+            .gap(px(10.0))
             .child(icon(
                 Icon::Search,
-                TypeRole::Title.spec().size,
+                TypeRole::Heading.spec().size,
                 Ink::TextMuted,
                 a,
             ))
@@ -366,22 +397,61 @@ impl SearchPanelView {
                     div()
                         .flex_1()
                         .min_w(px(0.0))
-                        .kit_type(TypeRole::Title)
+                        .kit_type(TypeRole::Heading)
                         .ink(Ink::Text, a)
                         .font_weight(FontWeight::NORMAL)
                         .child(self.query.clone()),
                 ),
             )
+            .children(clear)
     }
 
-    fn chip_row(&self, a: Appearance) -> Div {
+    fn scope_row(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let current = self.model.scope();
         let mut row = div()
-            .h(px(layout::CHIPS))
+            .h(px(layout::SCOPES))
             .flex_shrink_0()
-            .px(px(18.0))
+            .px(px(12.0))
+            .pb(px(6.0))
             .flex()
             .items_center()
-            .gap(px(6.0));
+            .gap(px(4.0))
+            .overflow_hidden();
+        for scope in SCOPES {
+            let on = scope == current;
+            let (fill, ink) = if on {
+                (Ink::AccentWash, Ink::AccentText)
+            } else {
+                (Ink::Window, Ink::TextMuted)
+            };
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!("search-scope-{scope:?}")))
+                    .h(px(24.0))
+                    .px(px(10.0))
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .fill(fill, a)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let text = with_scope(&this.model.query, scope);
+                        this.set_query(text, cx);
+                    }))
+                    .child(label(scope.title(), TypeRole::Meta, ink, a)),
+            );
+        }
+        if !self.model.chips.is_empty() {
+            row = row.child(
+                div()
+                    .mx(px(6.0))
+                    .w(px(1.0))
+                    .h(px(14.0))
+                    .flex_shrink_0()
+                    .fill(Ink::Hairline, a),
+            );
+        }
         for chip in &self.model.chips {
             let (fill, ink) = if chip.known {
                 (Ink::AccentWash, Ink::AccentText)
@@ -393,6 +463,7 @@ impl SearchPanelView {
                     .h(px(24.0))
                     .px(px(10.0))
                     .flex()
+                    .flex_shrink_0()
                     .items_center()
                     .rounded_full()
                     .fill(fill, a)
@@ -413,6 +484,7 @@ impl SearchPanelView {
     fn results(&self, a: Appearance, cx: &mut Context<Self>) -> Scrollable {
         let now_secs = self.now_secs();
         let home = notchling_platform::paths::home().unwrap_or_default();
+        let query = self.model.query.as_str();
         let mut list = div()
             .id("search-results")
             .h(px(self.model.list_height() + 2.0 * layout::LIST_PADDING))
@@ -424,13 +496,18 @@ impl SearchPanelView {
             .flex_col();
         for (index, item) in self.model.items().iter().enumerate() {
             if self.model.starts_section(index) {
-                list = list.child(section_header(item.section(), a));
+                let section = item.section();
+                list = list.child(section_header(
+                    section,
+                    self.model.section_count(section),
+                    a,
+                ));
             }
             let selected = index == self.model.selected;
             let row = match item {
-                Item::Page(page) => page_row(page, selected, now_secs, a),
-                Item::Secret(entry) => secret_row(entry, selected, a),
-                Item::Session(session) => session_row(session, selected, now_secs, &home, a),
+                Item::Page(page) => page_row(page, selected, now_secs, query, a),
+                Item::Secret(entry) => secret_row(entry, selected, query, a),
+                Item::Session(session) => session_row(session, selected, now_secs, &home, query, a),
             };
             let opened = item.clone();
             list =
@@ -480,17 +557,64 @@ impl SearchPanelView {
                 label(&text, TypeRole::Meta, Ink::TextFaint, a).elide()
             })
             .child(div().flex_1());
-        for (key, what) in self.model.hints() {
+        let mut hints = self.model.hints();
+        if self.model.items().len() > 1 {
+            hints.insert(0, ("↑↓", notchling_locale::search::hint_move()));
+        }
+        for (key, what) in hints {
             footer = footer.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(5.0))
-                    .child(label(key, TypeRole::Meta, Ink::TextMuted, a))
+                    .child(
+                        div()
+                            .h(px(18.0))
+                            .min_w(px(18.0))
+                            .px(px(4.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(RADIUS_SM))
+                            .fill(Ink::Raised, a)
+                            .child(label(key, TypeRole::Meta, Ink::TextMuted, a)),
+                    )
                     .child(label(what, TypeRole::Meta, Ink::TextFaint, a)),
             );
         }
         footer
+    }
+
+    fn empty(&self, a: Appearance) -> Div {
+        let busy = self.model.busy();
+        let (mark, ink) = if self.model.error.is_some() {
+            (Icon::Warning, Ink::Expired)
+        } else if busy {
+            (Icon::Spinner, Ink::TextFaint)
+        } else {
+            (Icon::Search, Ink::TextFaint)
+        };
+        div()
+            .h(px(layout::EMPTY))
+            .flex_shrink_0()
+            .px(px(32.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(6.0))
+            .child(icon(mark, TypeRole::Title.spec().size, ink, a))
+            .child(label(
+                self.model.empty_text(),
+                TypeRole::Body,
+                Ink::TextMuted,
+                a,
+            ))
+            .children(
+                self.model
+                    .empty_tip()
+                    .map(|tip| label(&tip, TypeRole::Meta, Ink::TextFaint, a).elide()),
+            )
     }
 }
 
@@ -500,22 +624,9 @@ impl Render for SearchPanelView {
         if !self.fixed && !self.query.read(cx).is_focused(window) {
             self.query.read(cx).focus(window);
         }
-        self.place();
         let now = now_ms();
         let body = if self.model.items().is_empty() {
-            div()
-                .h(px(layout::EMPTY))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(label(
-                    self.model.empty_text(),
-                    TypeRole::Body,
-                    Ink::TextMuted,
-                    a,
-                ))
-                .into_any_element()
+            self.empty(a).into_any_element()
         } else {
             self.results(a, cx).into_any_element()
         };
@@ -533,8 +644,8 @@ impl Render for SearchPanelView {
             .border(px(1.0))
             .border_color(hsla(Ink::Hairline.color(a)))
             .fill(Ink::Window, a)
-            .child(self.field(a))
-            .children((!self.model.chips.is_empty()).then(|| self.chip_row(a)))
+            .child(self.field(a, cx))
+            .child(self.scope_row(a, cx))
             .child(hairline(a))
             .child(body)
             .child(hairline(a))
