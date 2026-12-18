@@ -1,0 +1,244 @@
+use super::sign;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const SERVICES: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks";
+pub const OPEN: &str = "/usr/bin/open";
+
+pub fn lsregister_bin() -> String {
+    format!("{SERVICES}/LaunchServices.framework/Support/lsregister")
+}
+pub const DAEMON_DEADLINE: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SwapPlan {
+    pub from: String,
+    pub to: String,
+    pub installed: PathBuf,
+    pub staged: PathBuf,
+    pub aside: PathBuf,
+    pub identity: Option<String>,
+    pub deadline_secs: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    Run(Vec<String>),
+    StopApp,
+    StopDaemon,
+    Rename { from: PathBuf, to: PathBuf },
+    WaitDaemon(Duration),
+    Remove(PathBuf),
+}
+
+pub trait SwapHost {
+    fn run(&self, argv: &[String]) -> Result<(), String>;
+    fn stop_app(&self) -> Result<(), String>;
+    fn stop_daemon(&self) -> Result<(), String>;
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), String>;
+    fn exists(&self, path: &Path) -> bool;
+    fn daemon_answers(&self, within: Duration) -> bool;
+    fn remove(&self, path: &Path) -> Result<(), String>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "result", rename_all = "camelCase")]
+pub enum Outcome {
+    Installed { version: String },
+    Refused { why: String },
+    RolledBack { why: String },
+    Broken { why: String, undo: String },
+}
+
+pub fn aside_path(installed: &Path, from: &str) -> PathBuf {
+    let name = installed
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Notchling.app".to_string());
+    installed.with_file_name(format!(".{name}.{from}.old"))
+}
+
+pub fn plan(
+    from: &str,
+    to: &str,
+    installed: &Path,
+    staged: &Path,
+    identity: Option<String>,
+) -> SwapPlan {
+    SwapPlan {
+        from: from.to_string(),
+        to: to.to_string(),
+        installed: installed.to_path_buf(),
+        staged: staged.to_path_buf(),
+        aside: aside_path(installed, from),
+        identity,
+        deadline_secs: DAEMON_DEADLINE.as_secs(),
+    }
+}
+
+fn lsregister(flag: &str, path: &Path) -> Step {
+    Step::Run(vec![
+        lsregister_bin(),
+        flag.to_string(),
+        path.to_string_lossy().into_owned(),
+    ])
+}
+
+fn launch(path: &Path) -> Step {
+    Step::Run(vec![OPEN.to_string(), path.to_string_lossy().into_owned()])
+}
+
+impl SwapPlan {
+    pub fn sign_steps(&self) -> Vec<Step> {
+        self.identity
+            .iter()
+            .flat_map(|id| sign::sign_calls(&self.staged, id))
+            .map(Step::Run)
+            .collect()
+    }
+
+    pub fn steps(&self) -> Vec<Step> {
+        let mut steps = self.sign_steps();
+        steps.extend([
+            Step::StopApp,
+            Step::StopDaemon,
+            Step::Rename {
+                from: self.installed.clone(),
+                to: self.aside.clone(),
+            },
+            Step::Rename {
+                from: self.staged.clone(),
+                to: self.installed.clone(),
+            },
+            lsregister("-f", &self.installed),
+            lsregister("-u", &self.aside),
+            launch(&self.installed),
+            Step::WaitDaemon(Duration::from_secs(self.deadline_secs)),
+            Step::Remove(self.aside.clone()),
+        ]);
+        steps
+    }
+
+    pub fn rollback(&self, moved_aside: bool, moved_in: bool) -> Vec<Step> {
+        let mut steps = Vec::new();
+        if moved_in {
+            steps.extend([
+                Step::StopApp,
+                Step::StopDaemon,
+                Step::Rename {
+                    from: self.installed.clone(),
+                    to: self.staged.clone(),
+                },
+            ]);
+        }
+        if moved_aside {
+            steps.push(Step::Rename {
+                from: self.aside.clone(),
+                to: self.installed.clone(),
+            });
+            steps.push(lsregister("-f", &self.installed));
+        }
+        steps.push(launch(&self.installed));
+        steps
+    }
+}
+
+fn run_step(host: &dyn SwapHost, step: &Step) -> Result<(), String> {
+    match step {
+        Step::Run(argv) => host.run(argv),
+        Step::StopApp => host.stop_app(),
+        Step::StopDaemon => host.stop_daemon(),
+        Step::Rename { from, to } => host.rename(from, to),
+        Step::WaitDaemon(within) => {
+            let secs = within.as_secs();
+            if host.daemon_answers(*within) {
+                Ok(())
+            } else {
+                Err(format!("the new Notchling didn't answer within {secs} s"))
+            }
+        }
+        Step::Remove(path) => host.remove(path),
+    }
+}
+
+pub fn check(plan: &SwapPlan, host: &dyn SwapHost) -> Result<(), String> {
+    if !plan.installed.is_absolute() || !plan.staged.is_absolute() {
+        return Err("the update paths must be absolute".into());
+    }
+    if !host.exists(&plan.installed) {
+        return Err("the installed Notchling wasn't found".into());
+    }
+    if !host.exists(&plan.staged) {
+        return Err("the downloaded update wasn't found".into());
+    }
+    if host.exists(&plan.aside) {
+        return Err("an earlier update's old copy is still there".into());
+    }
+    Ok(())
+}
+
+pub fn apply(plan: &SwapPlan, host: &dyn SwapHost) -> Outcome {
+    if let Err(why) = check(plan, host) {
+        return Outcome::Refused { why };
+    }
+    for step in plan.sign_steps() {
+        if let Err(why) = run_step(host, &step) {
+            return Outcome::Refused { why };
+        }
+    }
+    let swap: Vec<Step> = plan.steps().split_off(plan.sign_steps().len());
+    let mut stopped = false;
+    let mut moved_aside = false;
+    let mut moved_in = false;
+    for step in &swap {
+        if let Step::Remove(_) = step {
+            let _ = run_step(host, step);
+            return Outcome::Installed {
+                version: plan.to.clone(),
+            };
+        }
+        if let Err(why) = run_step(host, step) {
+            if !stopped {
+                return Outcome::Refused { why };
+            }
+            return roll_back(plan, host, moved_aside, moved_in, why);
+        }
+        match step {
+            Step::StopApp => stopped = true,
+            Step::Rename { to, .. } if *to == plan.aside => moved_aside = true,
+            Step::Rename { to, .. } if *to == plan.installed => moved_in = true,
+            _ => {}
+        }
+    }
+    Outcome::Installed {
+        version: plan.to.clone(),
+    }
+}
+
+fn roll_back(
+    plan: &SwapPlan,
+    host: &dyn SwapHost,
+    moved_aside: bool,
+    moved_in: bool,
+    why: String,
+) -> Outcome {
+    let mut failed = None;
+    for step in plan.rollback(moved_aside, moved_in) {
+        let needed = matches!(step, Step::Rename { .. });
+        if let Err(e) = run_step(host, &step) {
+            if needed {
+                failed = Some(e);
+                break;
+            }
+        }
+    }
+    match failed {
+        None => Outcome::RolledBack { why },
+        Some(e) => Outcome::Broken {
+            why: format!("{why}; putting the old one back failed: {e}"),
+            undo: plan.aside.to_string_lossy().into_owned(),
+        },
+    }
+}
