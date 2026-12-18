@@ -44,6 +44,7 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         Capability::TurnOptions => conformance_notchling_options::check(tool, c, root),
         Capability::PhoneReply => conformance_surfaces::phone_reply(registry, tool),
         Capability::DelegateTarget => conformance_delegate::check(tool, root),
+        Capability::DelegateCaller => conformance_delegate::caller(registry, tool),
         _ => Checked::NotWritten,
     }
 }
