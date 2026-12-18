@@ -69,6 +69,7 @@ pub struct Parsed {
     pub reason: Option<String>,
     pub no_checks: bool,
     pub clean: bool,
+    pub stall: Option<Duration>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,7 +89,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--reason <text>] [--no-checks] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c>] [--session <id>] [--timeout <seconds>] [--stall <minutes>] [--account <id|email|auto>] [--reason <text>] [--no-checks] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -141,6 +142,11 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     };
     list.push("--timeout".to_string());
     list.push(secs);
+    if parsed.stall != super::watchdog::default_stall() {
+        let minutes = parsed.stall.map_or(0.0, |s| s.as_secs_f64() / 60.0);
+        list.push("--stall".to_string());
+        list.push(minutes.to_string());
+    }
     if o.write {
         list.push("--write".to_string());
     }
@@ -240,6 +246,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
     let mut clean = false;
     let mut account: Option<String> = None;
     let mut reason: Option<String> = None;
+    let mut stall = super::watchdog::default_stall();
     let mut words: Vec<String> = Vec::new();
     let mut i = 1;
     while i < args.len() {
@@ -255,7 +262,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             "--no-checks" => no_checks = true,
             "--clean" => clean = true,
             "--model" | "--effort" | "--folder" | "--out" | "--session" | "--timeout"
-            | "--prompt-file" | "--account" | "--commands" | "--reason" => {
+            | "--prompt-file" | "--account" | "--commands" | "--reason" | "--stall" => {
                 let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
                     return fail(format!("{a} needs a value."));
                 };
@@ -287,6 +294,13 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
                             options.timeout = Duration::from_secs_f64(t.min(MAX_TIMEOUT_SECS));
                         }
                         _ => return fail("--timeout takes seconds."),
+                    },
+                    "--stall" => match v.trim().parse::<f64>() {
+                        Ok(m) if m.is_finite() && m == 0.0 => stall = None,
+                        Ok(m) if m.is_finite() && m > 0.0 => {
+                            stall = Some(Duration::from_secs_f64((m * 60.0).min(MAX_TIMEOUT_SECS)));
+                        }
+                        _ => return fail("--stall takes minutes (0 turns it off)."),
                     },
                     _ => match std::fs::read_to_string(absolute(v, cwd, home)) {
                         Ok(text) => words.push(text),
@@ -323,6 +337,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         reason,
         no_checks,
         clean,
+        stall,
     })
 }
 

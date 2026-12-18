@@ -1,9 +1,11 @@
 use super::super::deps::Deps;
 use super::super::options::{Options, Tool};
 use super::super::outcome::Outcome;
+use super::super::pool::{self, PoolAccount};
 use super::super::quota::{self, Verdict};
-use super::super::quota_switch::{try_gate, AccountQuota, Progress, Report};
+use super::super::quota_switch::{seat_dir, try_gate, AccountQuota, Progress, Report};
 use super::super::target;
+use super::super::watchdog::{self, Watch};
 use super::private_seat;
 use crate::transcript::util::now_secs;
 use std::fs::{File, TryLockError};
@@ -99,8 +101,8 @@ pub(super) fn run(
     mut options: Options,
     deps: &Deps,
     mut prepared: Prepared,
-    started: Instant,
-    deadline: Instant,
+    (started, deadline): (Instant, Instant),
+    (watch, misses): (&Watch, &mut Vec<Outcome>),
     err: &mut dyn Write,
 ) -> Outcome {
     let mut tried = Vec::new();
@@ -110,7 +112,14 @@ pub(super) fn run(
     let mut resumed = false;
     let mut restart: Option<Options> = None;
     let mut moving: Option<(String, String)> = None;
+    let mut first_stall: Option<(String, Duration)> = None;
+    let outer = deps;
     loop {
+        let dog = watch.dog();
+        let watched = dog
+            .as_ref()
+            .map(|dog| watchdog::watched(outer, dog, watch.tick));
+        let deps = watched.as_ref().map_or(outer, |(scoped, _)| scoped);
         options.timeout = deadline.saturating_duration_since(Instant::now());
         let account_id = prepared.account_id();
         if let Some(id) = &account_id {
@@ -179,6 +188,15 @@ pub(super) fn run(
                 target.run(&options, deps, err)
             }
         };
+        drop(watched);
+        let deps = outer;
+        let stalled = dog
+            .as_ref()
+            .and_then(|dog| dog.stalled())
+            .filter(|_| !deps.stop.load(Ordering::SeqCst));
+        if let Some(quiet) = stalled {
+            watchdog::mark(&mut outcome, quiet);
+        }
         let Prepared { account, gate, .. } = prepared;
         drop(gate);
         let prior_account = account.clone();
@@ -198,6 +216,20 @@ pub(super) fn run(
                 if account.blocked(options.tool, model, now).is_some() {
                     switch.cleared(options.tool, &account.account, model, deadline);
                 }
+            }
+        }
+        if let Some(quiet) = stalled.filter(|_| first_stall.is_none()) {
+            if let Some(next) = other_seat(&options, deps, &attempts, deadline) {
+                let mut missed = outcome.clone();
+                missed.account.clone_from(&account_id);
+                missed.attempt_accounts.clone_from(&attempts);
+                misses.push(missed);
+                first_stall = Some((account_id.clone().unwrap_or_default(), quiet));
+                retried_on = next.account_id();
+                restart = None;
+                resumed = false;
+                prepared = next;
+                continue;
             }
         }
         if let Some(restart) = restart.take() {
@@ -300,8 +332,71 @@ pub(super) fn run(
         outcome.retried_on = retried_on;
         outcome.resumed = resumed && outcome.retried_on.is_some();
         outcome.seconds = started.elapsed().as_secs_f64();
+        if let (Some((first, quiet)), Some(next)) = (&first_stall, &outcome.retried_on) {
+            outcome
+                .warnings
+                .push(notchling_locale::delegate::stalled_retried(
+                    first,
+                    &(quiet.as_secs() / 60).to_string(),
+                    next,
+                ));
+            if outcome.quiet_secs.is_none() {
+                outcome.quiet_secs = Some(quiet.as_secs());
+            }
+        }
         return outcome;
     }
+}
+
+fn other_seat(
+    options: &Options,
+    deps: &Deps,
+    avoid: &[String],
+    deadline: Instant,
+) -> Option<Prepared> {
+    let pool = deps.pool.as_ref()?;
+    if !target::of(options.tool).uses_seats()
+        || deps.stop.load(Ordering::SeqCst)
+        || Instant::now() >= deadline
+    {
+        return None;
+    }
+    let tool = options.tool;
+    let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+    let model = options.model.as_deref().unwrap_or_default();
+    let free: Vec<PoolAccount> = pool
+        .accounts(tool, deadline)
+        .into_iter()
+        .filter(|row| !avoid.contains(&row.id))
+        .map(|mut row| {
+            row.label.clone_from(&row.id);
+            row
+        })
+        .filter(|row| private_seat::skipped(tool, row, model, true, now).is_none())
+        .collect();
+    let best = pool::rank(tool, model, &free, None, true, now).best?;
+    let row = free.into_iter().find(|row| row.id == best.id)?;
+    let seat = if best.active {
+        None
+    } else {
+        let dir = deps
+            .quota
+            .as_ref()
+            .and_then(|s| seat_dir(&s.dir, tool, &best.id))?;
+        Some(try_gate(&dir, tool, true).ok()?)
+    };
+    Some(Prepared {
+        account: Some(AccountQuota {
+            account: row.id,
+            hits: row.hits,
+        }),
+        choice: private_seat::Choice {
+            private: !best.active,
+            seat,
+            ..Default::default()
+        },
+        gate: None,
+    })
 }
 
 fn report_hit(

@@ -31,6 +31,7 @@ pub struct Outcome {
     pub resumed: bool,
     pub checks: Option<String>,
     pub needs_checks: bool,
+    pub quiet_secs: Option<u64>,
 }
 
 impl Outcome {
@@ -62,6 +63,7 @@ impl Outcome {
             resumed: false,
             checks: None,
             needs_checks: false,
+            quiet_secs: None,
         }
     }
 
@@ -222,6 +224,7 @@ pub fn from_json(text: &str) -> Option<Outcome> {
         .and_then(|v| v.as_f64())
         .unwrap_or(0.0);
     o.tokens = object.get("tokens").and_then(|v| v.as_u64());
+    o.quiet_secs = object.get("quietSeconds").and_then(|v| v.as_u64());
     o.cost_usd = object.get("costUsd").and_then(|v| v.as_f64());
     o.timed_out = flag("timedOut");
     o.wrapped_up = flag("wrappedUp");
@@ -263,6 +266,9 @@ pub fn to_json(o: &Outcome) -> String {
     }
     if let Some(account) = &o.retried_on {
         d.insert("retriedOn", json!(account));
+    }
+    if let Some(quiet) = o.quiet_secs {
+        d.insert("quietSeconds", json!(quiet));
     }
     if let Some(account) = &o.account {
         d.insert("account", json!(account));

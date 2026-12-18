@@ -4,8 +4,10 @@ use super::deps::{Deps, Ended};
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
+use super::watchdog::Watch;
 use super::{
-    agent_command, agent_roles, agent_target, agy_pick, map, media, role_models, switches, target,
+    agent_command, agent_roles, agent_target, agy_pick, map, media, mistakes, role_models,
+    switches, target,
 };
 use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
@@ -46,7 +48,18 @@ pub struct RecordTo<'a> {
 pub fn run(
     args: &[String],
     ctx: &Context<'_>,
+    deps: Deps,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    run_with(args, ctx, deps, &Watch::real(None), out, err)
+}
+
+pub fn run_with(
+    args: &[String],
+    ctx: &Context<'_>,
     mut deps: Deps,
+    clock: &Watch,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
@@ -138,7 +151,19 @@ pub fn run(
     });
     deps.recorder = recorder.clone();
     let stop = deps.stop.clone();
-    let mut outcome = quota_run::run(options.clone(), &deps, prepared, started, deadline, err);
+    let watch = Watch {
+        stall: parsed.stall,
+        ..clock.clone()
+    };
+    let mut misses: Vec<Outcome> = Vec::new();
+    let mut outcome = quota_run::run(
+        options.clone(),
+        &deps,
+        prepared,
+        (started, deadline),
+        (&watch, &mut misses),
+        err,
+    );
     outcome.reason = reason;
     if let (Some(dir), false) = (&options.out, outcome.media.is_empty()) {
         let files: Vec<PathBuf> = outcome.media.iter().map(PathBuf::from).collect();
@@ -185,10 +210,26 @@ pub fn run(
     if let Some(recorder) = &recorder {
         recorder.finish(&outcome, stop.load(Ordering::SeqCst), now_secs());
     }
+    if !stop.load(Ordering::SeqCst) {
+        if let Some(to) = &ctx.record {
+            note_misses(to, &options.folder, &misses, &outcome);
+        }
+    }
     if let Some(seen) = &deps.outcome_seen {
         seen(&outcome);
     }
     finish(&outcome, parsed.json, out)
+}
+
+fn note_misses(to: &RecordTo<'_>, folder: &str, misses: &[Outcome], last: &Outcome) {
+    let Some(data) = to.dir.parent() else {
+        return;
+    };
+    let at_ms = (now_secs() * 1000.0) as i64;
+    for (n, outcome) in misses.iter().chain(std::iter::once(last)).enumerate() {
+        let job = format!("{}-{}-{at_ms}-{n}", outcome.tool.raw(), to.pid);
+        mistakes::note(data, outcome, folder, &job, at_ms);
+    }
 }
 
 pub(super) fn trust_folder(folder: &str, deps: &Deps, err: &mut dyn Write) {

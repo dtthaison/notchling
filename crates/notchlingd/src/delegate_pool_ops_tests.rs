@@ -240,6 +240,7 @@ fn record_of(tool: &str, model: &str, account: &str, ended: bool, pid: u32) -> r
         machine: None,
         dispatch: None,
         needs_checks: false,
+        quiet_secs: None,
     }
 }
 

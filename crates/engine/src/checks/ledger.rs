@@ -29,6 +29,7 @@ pub enum Source {
     Eval,
     Nightly,
     Correction,
+    Delegate,
 }
 
 impl Source {
@@ -41,6 +42,7 @@ impl Source {
             Source::Eval => "eval",
             Source::Nightly => "nightly",
             Source::Correction => "correction",
+            Source::Delegate => "delegate",
         }
     }
 
@@ -53,6 +55,7 @@ impl Source {
             "eval" => Some(Source::Eval),
             "nightly" => Some(Source::Nightly),
             "correction" => Some(Source::Correction),
+            "delegate" => Some(Source::Delegate),
             _ => None,
         }
     }

@@ -155,6 +155,15 @@ delegate-continue-task = Continue the task.
 # The reason a delegated job that was allowed to edit files failed: it asked for a shell command, was refused, and ended with no file changed.
 delegate-declined-no-edits = ended without changes after a declined command
 
+# The reason a delegated job was stopped early: the tool printed nothing (no text, tool use or tokens) for that long. { $minutes } is a whole number of minutes.
+delegate-stalled = Stopped after { $minutes } min with no new output.
+
+# Added to the result of a delegated job that went quiet on one account and was run again on another. { $first } is the first account's email or name; { $minutes } is how many minutes it was quiet; { $account } is the account the job ran on next.
+delegate-stalled-retried = { $first } went quiet for { $minutes } min, so the job ran again on { $account }.
+
+# What the mistake log says about a delegated job that ended badly. { $what } is a short code like stalled or expired; { $tool } is the tool; { $model } is the model; { $account } is the account; { $why } is the reason the job gave.
+delegate-mistake-example = { $what }: { $tool }, { $model }, { $account }: { $why }
+
 # Last line of the result of a delegated job that ended with a reply, when the project's checks failed after it. The job still counts as done; the caller runs and fixes the checks.
 delegate-needs-checks = Done. The checks are left to you.
 
