@@ -351,6 +351,7 @@ pub struct ClaudeUsage {
     pub reports: BTreeMap<String, UsageReport>,
     pub errors: BTreeMap<String, String>,
     pub renewals: BTreeMap<String, Renewal>,
+    pub paused: BTreeMap<String, notchling_engine::limits::paused::Paused>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -380,6 +381,17 @@ pub fn parse_claude_usage(v: &Value) -> ClaudeUsage {
                         "renewing" => Some((id.clone(), Renewal::Renewing)),
                         "failed" => Some((id.clone(), Renewal::Failed)),
                         _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        paused: v
+            .get("paused")
+            .and_then(Value::as_object)
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(id, p)| {
+                        Some((id.clone(), serde_json::from_value(p.clone()).ok()?))
                     })
                     .collect()
             })

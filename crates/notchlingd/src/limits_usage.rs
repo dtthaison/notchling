@@ -1,3 +1,4 @@
+use notchling_engine::limits::paused::Paused;
 use notchling_engine::limits::report::UsageReport;
 use notchling_engine::limits::sources::ClaudeSource;
 use notchling_local_api::ApiError;
@@ -45,6 +46,15 @@ impl ClaudeUsage {
         self
     }
 
+    pub fn paused(&self, id: &str) -> Option<Paused> {
+        let source = self
+            .source
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()?;
+        source.paused(id)
+    }
+
     pub fn call(&self, accounts_on: bool, args: &Value) -> Result<Value, ApiError> {
         let source = self
             .source
@@ -72,7 +82,14 @@ impl ClaudeUsage {
             }
         }
         let (mut reports, mut errors, mut renewals) = (Map::new(), Map::new(), Map::new());
+        let mut paused = Map::new();
         for account in source.accounts() {
+            if let Some(value) = source
+                .paused(&account.id)
+                .and_then(|p| serde_json::to_value(p).ok())
+            {
+                paused.insert(account.id.clone(), value);
+            }
             if let Some(usage) = source.usage(&account.id) {
                 let report = UsageReport::from_account(&usage);
                 if let Ok(value) = serde_json::to_value(report) {
@@ -89,6 +106,9 @@ impl ClaudeUsage {
         let mut reply = json!({"accounts_on": true, "reports": reports, "errors": errors});
         if !renewals.is_empty() {
             reply["renewals"] = Value::Object(renewals);
+        }
+        if !paused.is_empty() {
+            reply["paused"] = Value::Object(paused);
         }
         if self.syncing.load(Ordering::SeqCst) {
             reply["refreshing"] = json!(true);

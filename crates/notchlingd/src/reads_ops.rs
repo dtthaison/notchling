@@ -220,7 +220,7 @@ impl ReadsOps {
                     .find(|l| l.account_id == a.id)
                     .map(|l| self.ids.lane(&l.name))
                     .map_or(Some(None), |id| id.map(Some))?;
-                Some(json!({
+                let mut row = json!({
                     "id": self.opaque_account_id(ProviderId::CLAUDE_CODE, &a.id)?,
                     "name": mask_email(&a.email),
                     "organization": org,
@@ -228,7 +228,11 @@ impl ReadsOps {
                     "plan": a.plan,
                     "needsLogin": a.needs_login,
                     "lane": lane,
-                }))
+                });
+                if let Some(paused) = self.limits.claude_paused(&a.id) {
+                    row["limitsPaused"] = json!(paused);
+                }
+                Some(row)
             })
             .collect()
     }
@@ -362,6 +366,9 @@ impl ReadsOps {
                     }));
                 }
                 let mut value = ready_value(&ready);
+                if let Some(paused) = self.limits.claude_paused(&id) {
+                    value["paused"] = json!(paused);
+                }
                 if raw {
                     value["raw"] = json!(seen.usage.as_ref().map_or(&[][..], |u| u.raw.as_slice()));
                     value["rawFetched"] = json!(seen.usage.as_ref().map(|u| u.fetched));
