@@ -25,13 +25,20 @@ pub struct SwapPlan {
     pub app_pid: Option<u32>,
     #[serde(default)]
     pub daemon_pid: Option<u32>,
+    #[serde(default)]
+    pub token: String,
 }
+
+pub const INSTALLED: &str = "/Applications/Notchling.app";
+pub const BUNDLE: &str = "Notchling.app";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     Run(Vec<String>),
+    Quiet,
     StopApp,
     StopDaemon,
+    StopNew(PathBuf),
     Rename { from: PathBuf, to: PathBuf },
     WaitDaemon(Duration),
     Remove(PathBuf),
@@ -39,8 +46,12 @@ pub enum Step {
 
 pub trait SwapHost {
     fn run(&self, argv: &[String]) -> Result<(), String>;
+    fn redeem(&self, token: &str) -> Result<(), String>;
+    fn verify(&self, plan: &SwapPlan) -> Result<(), String>;
+    fn quiet(&self) -> Result<(), String>;
     fn stop_app(&self) -> Result<(), String>;
     fn stop_daemon(&self) -> Result<(), String>;
+    fn stop_new(&self, installed: &Path) -> Result<(), String>;
     fn rename(&self, from: &Path, to: &Path) -> Result<(), String>;
     fn exists(&self, path: &Path) -> bool;
     fn daemon_answers(&self, within: Duration) -> bool;
@@ -81,7 +92,41 @@ pub fn plan(
         deadline_secs: DAEMON_DEADLINE.as_secs(),
         app_pid: None,
         daemon_pid: None,
+        token: String::new(),
     }
+}
+
+fn plain_version(v: &str) -> bool {
+    let first = v.starts_with(|c: char| c.is_ascii_digit());
+    first && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+pub fn validate(
+    plan: &SwapPlan,
+    plan_file: &Path,
+    updates: &Path,
+    canonical: &Path,
+) -> Result<(), String> {
+    if plan.token.is_empty() {
+        return Err("the update plan has no approval".into());
+    }
+    if !plain_version(&plan.from) || !plain_version(&plan.to) {
+        return Err("the update plan names an odd version".into());
+    }
+    let inside = plan_file.parent() == Some(updates.join(&plan.to).as_path());
+    if !inside || plan_file.file_name() != Some(std::ffi::OsStr::new("plan.json")) {
+        return Err("the update plan isn't in Notchling's updates folder".into());
+    }
+    if plan.installed != canonical {
+        return Err(format!("only {} can be updated", canonical.display()));
+    }
+    if plan.staged != updates.join(&plan.to).join(BUNDLE) {
+        return Err("the update plan names an odd download".into());
+    }
+    if plan.aside != aside_path(canonical, &plan.from) {
+        return Err("the update plan names an odd old copy".into());
+    }
+    Ok(())
 }
 
 fn lsregister(flag: &str, path: &Path) -> Step {
@@ -114,6 +159,7 @@ impl SwapPlan {
     pub fn steps(&self) -> Vec<Step> {
         let mut steps = self.sign_steps();
         steps.extend([
+            Step::Quiet,
             Step::StopApp,
             Step::StopDaemon,
             Step::Rename {
@@ -137,8 +183,7 @@ impl SwapPlan {
         let mut steps = Vec::new();
         if moved_in {
             steps.extend([
-                Step::StopApp,
-                Step::StopDaemon,
+                Step::StopNew(self.installed.clone()),
                 Step::Rename {
                     from: self.installed.clone(),
                     to: self.staged.clone(),
@@ -160,8 +205,10 @@ impl SwapPlan {
 fn run_step(host: &dyn SwapHost, step: &Step) -> Result<(), String> {
     match step {
         Step::Run(argv) => host.run(argv),
+        Step::Quiet => host.quiet(),
         Step::StopApp => host.stop_app(),
         Step::StopDaemon => host.stop_daemon(),
+        Step::StopNew(installed) => host.stop_new(installed),
         Step::Rename { from, to } => host.rename(from, to),
         Step::WaitDaemon(within) => {
             let secs = within.as_secs();
@@ -195,6 +242,12 @@ pub fn apply(plan: &SwapPlan, host: &dyn SwapHost) -> Outcome {
     if let Err(why) = check(plan, host) {
         return Outcome::Refused { why };
     }
+    if let Err(why) = host.redeem(&plan.token) {
+        return Outcome::Refused { why };
+    }
+    if let Err(why) = host.verify(plan) {
+        return Outcome::Refused { why };
+    }
     for step in plan.sign_steps() {
         if let Err(why) = run_step(host, &step) {
             return Outcome::Refused { why };
@@ -211,6 +264,9 @@ pub fn apply(plan: &SwapPlan, host: &dyn SwapHost) -> Outcome {
                 version: plan.to.clone(),
             };
         }
+        if matches!(step, Step::StopApp | Step::StopDaemon) {
+            stopped = true;
+        }
         if let Err(why) = run_step(host, step) {
             if !stopped {
                 return Outcome::Refused { why };
@@ -218,7 +274,6 @@ pub fn apply(plan: &SwapPlan, host: &dyn SwapHost) -> Outcome {
             return roll_back(plan, host, moved_aside, moved_in, why);
         }
         match step {
-            Step::StopApp => stopped = true,
             Step::Rename { to, .. } if *to == plan.aside => moved_aside = true,
             Step::Rename { to, .. } if *to == plan.installed => moved_in = true,
             _ => {}

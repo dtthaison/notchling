@@ -175,6 +175,18 @@ pub enum Gate {
     WaitForHeld(usize),
 }
 
+pub fn button_of(status: &serde_json::Value) -> Button {
+    let phase = &status["phase"];
+    let version = phase["version"].as_str().or(phase["to"].as_str());
+    match (phase["state"].as_str(), version) {
+        (Some("ready"), Some(v)) => Button::Update {
+            version: v.to_string(),
+        },
+        (Some("downloading" | "installing"), Some(v)) => progress(v),
+        _ => Button::Hidden,
+    }
+}
+
 pub fn install_gate(held_messages: usize) -> Gate {
     match held_messages {
         0 => Gate::Go,

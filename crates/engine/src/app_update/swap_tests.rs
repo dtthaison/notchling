@@ -1,4 +1,6 @@
-use super::swap::{apply, aside_path, lsregister_bin, plan, Outcome, Step, SwapHost, SwapPlan};
+use super::swap::{
+    apply, aside_path, lsregister_bin, plan, validate, Outcome, Step, SwapHost, SwapPlan,
+};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -51,12 +53,28 @@ impl SwapHost for FakeHost {
         self.note(format!("{name} {rest}"))
     }
 
+    fn redeem(&self, token: &str) -> Result<(), String> {
+        self.note(format!("redeem {token}"))
+    }
+
+    fn verify(&self, _plan: &SwapPlan) -> Result<(), String> {
+        self.note("verify".into())
+    }
+
+    fn quiet(&self) -> Result<(), String> {
+        self.note("quiet".into())
+    }
+
     fn stop_app(&self) -> Result<(), String> {
         self.note("stop app".into())
     }
 
     fn stop_daemon(&self) -> Result<(), String> {
         self.note("stop daemon".into())
+    }
+
+    fn stop_new(&self, installed: &Path) -> Result<(), String> {
+        self.note(format!("stop new {}", installed.display()))
     }
 
     fn rename(&self, from: &Path, to: &Path) -> Result<(), String> {
@@ -121,20 +139,21 @@ fn the_plan_stops_swaps_registers_launches_waits_then_deletes_the_old_one() {
     let apps = root().join("Applications");
     assert_eq!(p.aside, apps.join(".Notchling.app.2.9.0.old"));
     let steps = p.steps();
-    assert_eq!(steps[0], Step::StopApp);
-    assert_eq!(steps[1], Step::StopDaemon);
-    assert_eq!(steps[2], renamed(&p.installed, &p.aside));
-    assert_eq!(steps[3], renamed(&p.staged, &p.installed));
-    let Step::Run(reg) = &steps[4] else {
+    assert_eq!(steps[0], Step::Quiet);
+    assert_eq!(steps[1], Step::StopApp);
+    assert_eq!(steps[2], Step::StopDaemon);
+    assert_eq!(steps[3], renamed(&p.installed, &p.aside));
+    assert_eq!(steps[4], renamed(&p.staged, &p.installed));
+    let Step::Run(reg) = &steps[5] else {
         panic!("lsregister -f");
     };
     assert_eq!(reg[0], lsregister_bin());
     assert_eq!(reg[1], "-f");
-    let Step::Run(unreg) = &steps[5] else {
+    let Step::Run(unreg) = &steps[6] else {
         panic!("lsregister -u");
     };
     assert_eq!(unreg[1], "-u");
-    assert!(matches!(steps[7], Step::WaitDaemon(_)));
+    assert!(matches!(steps[8], Step::WaitDaemon(_)));
     assert_eq!(steps.last(), Some(&Step::Remove(p.aside.clone())));
 }
 
@@ -150,7 +169,7 @@ fn a_signed_plan_signs_the_staged_copy_before_anything_stops() {
         assert_eq!(argv[0], "/usr/bin/codesign");
         assert!(argv.iter().any(|a| a.contains("updates")));
     }
-    assert_eq!(steps[4], Step::StopApp);
+    assert_eq!(steps[4], Step::Quiet);
 }
 
 #[test]
@@ -225,4 +244,83 @@ fn a_rollback_that_cannot_rename_says_where_the_old_one_is() {
     };
     let old = aside_path(&p.installed, "2.9.0");
     assert_eq!(undo, old.to_string_lossy());
+}
+
+fn stops(log: &[String]) -> Vec<&str> {
+    let lines = log.iter().map(String::as_str);
+    lines.filter(|l| l.starts_with("stop")).collect()
+}
+
+#[test]
+fn a_rollback_stops_the_new_processes_by_path_not_the_old_pids() {
+    let p = sample(None);
+    let host = FakeHost::new(&[&p.installed, &p.staged], false);
+    assert!(rolled_back(&apply(&p, &host)));
+    let log = host.log();
+    let want = format!("stop new {}", p.installed.display());
+    assert_eq!(stops(&log), ["stop app", "stop daemon", want.as_str()]);
+}
+
+#[test]
+fn a_failed_stop_after_the_signal_rolls_back_instead_of_refusing() {
+    let p = sample(None);
+    let mut host = FakeHost::new(&[&p.installed, &p.staged], true);
+    host.fail_on = Some("stop app".into());
+    let outcome = apply(&p, &host);
+    assert!(rolled_back(&outcome), "{outcome:?}");
+    assert!(host.log().last().is_some_and(|l| l.starts_with("open ")));
+}
+
+#[test]
+fn held_messages_or_a_refused_approval_or_check_stop_nothing() {
+    for fail in ["quiet", "redeem", "verify"] {
+        let p = sample(Some("HASH"));
+        let mut host = FakeHost::new(&[&p.installed, &p.staged], true);
+        host.fail_on = Some(fail.into());
+        assert!(refused(&apply(&p, &host)), "{fail}");
+        let log = host.log();
+        assert!(stops(&log).is_empty(), "{fail}: {log:?}");
+        if fail != "quiet" {
+            assert!(!log.iter().any(|l| l.starts_with("codesign")), "{log:?}");
+        }
+    }
+}
+
+#[test]
+fn the_approval_is_presented_before_anything_else() {
+    let mut p = sample(Some("HASH"));
+    p.token = "one-use".into();
+    let host = FakeHost::new(&[&p.installed, &p.staged], true);
+    assert_eq!(apply(&p, &host), installed());
+    let log = host.log();
+    assert_eq!(log[0], "redeem one-use");
+    assert_eq!(log[1], "verify");
+}
+
+#[test]
+fn only_a_plan_in_the_updates_folder_for_the_canonical_app_is_valid() {
+    let updates = root().join("updates");
+    let canonical = root().join("Applications").join("Notchling.app");
+    let staged = updates.join("2.10.0").join("Notchling.app");
+    let mut p = plan("2.9.0", "2.10.0", &canonical, &staged, None);
+    p.token = "one-use".into();
+    let file = updates.join("2.10.0").join("plan.json");
+    let ok = |p: &SwapPlan, f: &Path| validate(p, f, &updates, &canonical).is_ok();
+    assert!(ok(&p, &file));
+    let mut bad = p.clone();
+    bad.token.clear();
+    assert!(!ok(&bad, &file));
+    assert!(!ok(&p, &root().join("tmp").join("plan.json")));
+    let mut bad = p.clone();
+    bad.installed = root().join("Users").join("Notchling.app");
+    assert!(!ok(&bad, &file));
+    let mut bad = p.clone();
+    bad.staged = root().join("Downloads").join("Notchling.app");
+    assert!(!ok(&bad, &file));
+    let mut bad = p.clone();
+    bad.aside = root().join("Applications").join("Other.app");
+    assert!(!ok(&bad, &file));
+    let mut bad = p;
+    bad.to = "..".into();
+    assert!(!ok(&bad, &file));
 }

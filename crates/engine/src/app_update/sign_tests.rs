@@ -1,4 +1,4 @@
-use super::sign::{authority_of, identities, pick, sign_calls, team_of};
+use super::sign::{authority_of, identities, pick, same_team, sign_calls, team_of, verify_argv};
 use std::path::Path;
 
 const ME: &str = "Apple Development: Test Person (AB12CD34EF)";
@@ -63,6 +63,19 @@ fn the_installed_identity_is_picked_only_when_it_is_in_the_keychain() {
 }
 
 #[test]
+fn the_update_must_carry_the_installed_or_the_release_team() {
+    assert!(same_team(Some("ABCDE12345"), Some("ABCDE12345"), None).is_ok());
+    assert!(same_team(Some("ABCDE12345"), Some("ZZZZZ99999"), None).is_err());
+    assert!(same_team(Some("ABCDE12345"), None, None).is_err());
+    assert!(same_team(None, Some("ABCDE12345"), None).is_err());
+    assert!(same_team(None, Some("ABCDE12345"), Some("ABCDE12345")).is_ok());
+    assert!(same_team(Some("ABCDE12345"), Some("ABCDE12345"), Some("OTHER")).is_err());
+    let app = Path::new("Applications").join("Notchling.app");
+    let verify = verify_argv(&app);
+    assert_eq!(verify[1..4], ["--verify", "--deep", "--strict"]);
+}
+
+#[test]
 fn signing_covers_the_daemon_the_helpers_then_the_app() {
     let app = Path::new("Applications").join("Notchling.app");
     let calls = sign_calls(&app, "HASH");
@@ -71,6 +84,8 @@ fn signing_covers_the_daemon_the_helpers_then_the_app() {
         assert_eq!(call[0], "/usr/bin/codesign");
         assert!(call.windows(2).any(|w| w == ["--options", "runtime"]));
         assert!(call.iter().any(|a| a == "--timestamp=none"));
+        let keep = "--preserve-metadata=entitlements,requirements,flags";
+        assert!(call.iter().any(|a| a == keep));
         assert!(call.windows(2).any(|w| w == ["--sign", "HASH"]));
     }
     let ids: Vec<Option<&str>> = calls.iter().map(|c| identifier(c)).collect();

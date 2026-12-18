@@ -17,6 +17,31 @@ pub fn describe_argv(app: &Path) -> Vec<String> {
     ]
 }
 
+pub fn verify_argv(app: &Path) -> Vec<String> {
+    vec![
+        CODESIGN.to_string(),
+        "--verify".to_string(),
+        "--deep".to_string(),
+        "--strict".to_string(),
+        app.to_string_lossy().into_owned(),
+    ]
+}
+
+pub fn same_team(
+    installed: Option<&str>,
+    staged: Option<&str>,
+    release: Option<&str>,
+) -> Result<(), String> {
+    let Some(want) = release.or(installed) else {
+        return Err("the installed Notchling has no team signature to match".into());
+    };
+    match staged {
+        Some(team) if team == want => Ok(()),
+        Some(_) => Err("the update is signed by another team".into()),
+        None => Err("the update has no team signature".into()),
+    }
+}
+
 pub fn identities_argv() -> Vec<String> {
     [SECURITY, "find-identity", "-v", "-p", "codesigning"]
         .map(str::to_string)
@@ -73,6 +98,7 @@ fn sign_argv(identity: &str, identifier: Option<&str>, path: &Path) -> Vec<Strin
         "--options",
         "runtime",
         "--timestamp=none",
+        "--preserve-metadata=entitlements,requirements,flags",
         "--sign",
         identity,
     ]

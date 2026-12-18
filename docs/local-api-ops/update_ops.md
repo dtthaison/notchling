@@ -12,6 +12,21 @@ these as unknown ops.
 | `update.check` | agent acts | `{}` | the same as `update.status` |
 | `update.download` | agent acts | `{wait?: bool}` | the same as `update.status`; without `wait` the download runs in the background |
 | `update.install` | agent acts | `{consent?: {reason, expiresInMs, key, retryOf}, dryRun?}` | agent: the card (`{state, request}`); app: `{state: "installing", held, status}` |
+| `update.redeem` | agent acts (internal) | `{token}` | the same as `update.status`; refused unless an install is running and the token is the one it issued, which it burns |
+
+Only a release build running from `/Applications/Notchling.app` can install (`canInstall`). An approved install
+issues a one-use random token and writes it only into the plan; the helper presents it with `update.redeem` before
+it touches anything, and reads plans only from `<data>/updates/<v>/plan.json` naming the canonical paths. Before
+stopping anything it checks that `/Applications` is writable and on the download's volume, that the download
+passes `codesign --verify --deep --strict` and carries the installed app's Team ID, and that `held` is still 0
+(`null` when the outbox can't be read, which never counts as 0). Only queued, waiting, sending, in-queue and
+unsure messages count. Pids are signalled only while `ps` shows them running from inside the installed bundle; a
+failed signal to a live process is an error. A rollback stops the new bundle's processes by path. The new daemon
+counts as up only when `update.status` reports the new version. The daemon watches `outcome.json` and leaves
+`installing` with the reason; at start it shows a failed outcome left behind. One download at a time:
+`<data>/updates/.download.lock`; the app asks the daemon to download and shows the daemon's phase. A zip is
+listed with `zipinfo` first (no `..` or absolute names), unpacked into an empty folder, and refused when a link
+leaves it, the unpacked size passes 2 GiB, or `Notchling.app` isn't a real folder.
 
 `phase` is `engine::app_update::Phase` with tag `state`: `idle`, `available {version}`, `downloading {version}`,
 `ready {version, path}`, `installing {from, to}`, `failed {version, stage, why}`. `held` counts the queued

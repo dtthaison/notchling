@@ -1,7 +1,9 @@
-use notchling_engine::app_update::{swap, SwapHost, SwapPlan};
+use notchling_engine::app_update::{sign, swap, updates_dir, SwapHost, SwapPlan};
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::runner::{Call, Runner};
+use notchling_local_api::ops::{UPDATE_REDEEM, UPDATE_STATUS};
 use notchling_local_api::{Client, ClientKind};
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -9,6 +11,7 @@ use std::time::{Duration, Instant};
 
 const HELPER_NAME: &str = "notchling-updater";
 const KILL: &str = "/bin/kill";
+const PS: &str = "/bin/ps";
 const RUN_SECS: u64 = 120;
 const STOP_WAIT: Duration = Duration::from_secs(15);
 const POLL: Duration = Duration::from_millis(200);
@@ -56,9 +59,26 @@ pub fn kill_argv(signal: &str, pid: u32) -> Vec<String> {
     vec![KILL.to_string(), signal.to_string(), pid.to_string()]
 }
 
+pub fn ps_argv() -> Vec<String> {
+    [PS, "-axo", "pid=,comm="].map(str::to_string).to_vec()
+}
+
+pub fn owned(listing: &str, installed: &Path) -> Vec<u32> {
+    let inside = installed.join("Contents");
+    let rows = listing.lines().filter_map(|line| {
+        let (pid, path) = line.trim().split_once(char::is_whitespace)?;
+        Some((pid.parse::<u32>().ok()?, Path::new(path.trim()).to_path_buf()))
+    });
+    rows.filter(|(pid, path)| *pid > 1 && path.starts_with(&inside))
+        .map(|(pid, _)| pid)
+        .collect()
+}
+
 pub struct LiveHost {
     runner: Arc<dyn Runner>,
     socket: Option<PathBuf>,
+    installed: PathBuf,
+    want: String,
     app_pid: Option<u32>,
     daemon_pid: Option<u32>,
 }
@@ -77,39 +97,125 @@ impl LiveHost {
         LiveHost {
             runner,
             socket,
+            installed: plan.installed.clone(),
+            want: plan.to.clone(),
             app_pid: plan.app_pid.filter(|p| stops.contains(p)),
             daemon_pid: plan.daemon_pid.filter(|p| stops.contains(p)),
         }
+    }
+
+    fn output(&self, argv: Vec<String>) -> Result<String, String> {
+        let done = self.runner.run(&Call::secs(argv, RUN_SECS));
+        match done.code {
+            0 => Ok(done.out),
+            _ => Err(done.err),
+        }
+    }
+
+    fn ours(&self) -> Result<Vec<u32>, String> {
+        let listing = self.output(ps_argv())?;
+        let me = std::process::id();
+        let pids = owned(&listing, &self.installed);
+        Ok(pids.into_iter().filter(|p| *p != me).collect())
+    }
+
+    fn alive(&self, pid: u32) -> bool {
+        let probe = self.runner.run(&Call::secs(kill_argv("-0", pid), RUN_SECS));
+        probe.code == 0
     }
 
     fn stop(&self, pid: Option<u32>) -> Result<(), String> {
         let Some(pid) = pid else {
             return Ok(());
         };
+        if !self.ours()?.contains(&pid) {
+            return Err(format!("process {pid} isn't part of Notchling"));
+        }
+        self.end(pid)
+    }
+
+    fn end(&self, pid: u32) -> Result<(), String> {
         let sent = self
             .runner
             .run(&Call::secs(kill_argv("-TERM", pid), RUN_SECS));
         if sent.code != 0 {
+            if self.alive(pid) {
+                return Err(format!("process {pid} couldn't be stopped"));
+            }
             return Ok(());
         }
         let deadline = Instant::now() + STOP_WAIT;
         while Instant::now() < deadline {
-            let alive = self.runner.run(&Call::secs(kill_argv("-0", pid), RUN_SECS));
-            if alive.code != 0 {
+            if !self.alive(pid) {
                 return Ok(());
             }
             std::thread::sleep(POLL);
         }
         Err(format!("process {pid} did not stop"))
     }
+
+    fn ask(&self, op: &str, args: Value) -> Result<Value, String> {
+        let layout = crate::layout::Layout::from_env(self.socket.as_deref());
+        let layout = layout.ok_or("Notchling's folder wasn't found")?;
+        let version = env!("CARGO_PKG_VERSION");
+        let mut client = Client::connect(&layout.socket, ClientKind::Cli, version)
+            .map_err(|e| e.to_string())?;
+        client.call(op, args).map_err(|e| e.to_string())
+    }
+
+    fn team(&self, app: &Path) -> Option<String> {
+        let done = self.runner.run(&Call::secs(sign::describe_argv(app), RUN_SECS));
+        (done.code == 0).then(|| sign::team_of(&done.err)).flatten()
+    }
+}
+
+pub fn same_volume(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (std::fs::metadata(a), std::fs::metadata(b)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        a.exists() && b.exists()
+    }
+}
+
+pub fn writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".notchling-update-{}", std::process::id()));
+    let made = std::fs::File::create(&probe).is_ok();
+    let _ = std::fs::remove_file(&probe);
+    made
 }
 
 impl SwapHost for LiveHost {
     fn run(&self, argv: &[String]) -> Result<(), String> {
-        let done = self.runner.run(&Call::secs(argv.to_vec(), RUN_SECS));
-        match done.code {
-            0 => Ok(()),
-            _ => Err(done.err),
+        self.output(argv.to_vec()).map(|_| ())
+    }
+
+    fn redeem(&self, token: &str) -> Result<(), String> {
+        self.ask(UPDATE_REDEEM, json!({ "token": token })).map(|_| ())
+    }
+
+    fn verify(&self, plan: &SwapPlan) -> Result<(), String> {
+        let folder = plan.installed.parent().ok_or("no Applications folder")?;
+        if !writable(folder) || !same_volume(folder, &plan.staged) {
+            return Err(format!("Notchling can't write to {}", folder.display()));
+        }
+        self.output(sign::verify_argv(&plan.staged))?;
+        let installed = self.team(&plan.installed);
+        let staged = self.team(&plan.staged);
+        sign::same_team(installed.as_deref(), staged.as_deref(), None)
+    }
+
+    fn quiet(&self) -> Result<(), String> {
+        let status = self.ask(UPDATE_STATUS, json!({}))?;
+        match status.get("held").and_then(Value::as_u64) {
+            Some(0) => Ok(()),
+            _ => Err("messages are still waiting to be sent".into()),
         }
     }
 
@@ -119,6 +225,13 @@ impl SwapHost for LiveHost {
 
     fn stop_daemon(&self) -> Result<(), String> {
         self.stop(self.daemon_pid)
+    }
+
+    fn stop_new(&self, installed: &Path) -> Result<(), String> {
+        if installed != self.installed {
+            return Err("only the installed Notchling can be stopped".into());
+        }
+        self.ours()?.into_iter().try_for_each(|pid| self.end(pid))
     }
 
     fn rename(&self, from: &Path, to: &Path) -> Result<(), String> {
@@ -131,13 +244,9 @@ impl SwapHost for LiveHost {
 
     fn daemon_answers(&self, within: Duration) -> bool {
         let deadline = Instant::now() + within;
-        let version = env!("CARGO_PKG_VERSION");
         while Instant::now() < deadline {
-            let layout = crate::layout::Layout::from_env(self.socket.as_deref());
-            let answered = layout
-                .map(|l| Client::connect(&l.socket, ClientKind::Cli, version).is_ok())
-                .unwrap_or(false);
-            if answered {
+            let status = self.ask(UPDATE_STATUS, json!({}));
+            if reports(status.ok().as_ref(), &self.want) {
                 return true;
             }
             std::thread::sleep(POLL);
@@ -150,14 +259,46 @@ impl SwapHost for LiveHost {
     }
 }
 
+pub fn reports(status: Option<&Value>, want: &str) -> bool {
+    let current = status.and_then(|s| s.get("current")).and_then(Value::as_str);
+    current == Some(want)
+}
+
 pub fn apply(plan_file: &Path, socket: Option<PathBuf>) -> Result<swap::Outcome, String> {
-    let text = std::fs::read_to_string(plan_file).map_err(|e| e.to_string())?;
-    let plan: SwapPlan = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let outcome = swap::apply(&plan, &LiveHost::new(socket, &plan));
+    let plan = checked(plan_file, socket.as_deref());
+    let outcome = plan.map(|plan| swap::apply(&plan, &LiveHost::new(socket, &plan)));
+    forget_copy();
+    let outcome = outcome?;
     let out = plan_file.with_file_name(OUTCOME);
     let bytes = serde_json::to_vec_pretty(&outcome).map_err(|e| e.to_string())?;
     std::fs::write(out, bytes).map_err(|e| e.to_string())?;
     Ok(outcome)
+}
+
+fn checked(plan_file: &Path, socket: Option<&Path>) -> Result<SwapPlan, String> {
+    let layout = crate::layout::Layout::from_env(socket);
+    let layout = layout.ok_or("Notchling's folder wasn't found")?;
+    let text = std::fs::read_to_string(plan_file).map_err(|e| e.to_string())?;
+    let plan: SwapPlan = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let updates = updates_dir(&layout.data_dir);
+    swap::validate(&plan, plan_file, &updates, Path::new(swap::INSTALLED))?;
+    Ok(plan)
+}
+
+pub fn helper_dir(exe: &Path) -> Option<&Path> {
+    let named = exe.file_name()? == HELPER_NAME;
+    let dir = exe.parent()?;
+    let ours = dir.file_name()?.to_string_lossy().starts_with(HELPER_NAME);
+    (named && ours).then_some(dir)
+}
+
+fn forget_copy() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    if let Some(dir) = helper_dir(&exe) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 #[cfg(test)]

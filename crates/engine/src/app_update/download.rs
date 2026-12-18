@@ -1,4 +1,4 @@
-use super::sums;
+use super::{sums, unpack};
 use crate::machines::dist_manifest;
 use crate::machines::release_download::{release_url, ReleaseDownloads};
 use crate::machines::runner::{Call, Runner};
@@ -11,6 +11,7 @@ pub const MAX_ZIP: u64 = 512 * 1024 * 1024;
 pub const APP_NAME: &str = "Notchling.app";
 pub const MARKER: &str = "ready.json";
 const UNZIP_SECS: u64 = 300;
+const UNPACKED: &str = "unpacked";
 
 pub fn zip_name(version: &str) -> String {
     format!("Notchling-{version}.zip")
@@ -22,6 +23,9 @@ pub fn updates_dir(data_root: &Path) -> PathBuf {
 
 pub trait Unzip: Send + Sync {
     fn unzip(&self, zip: &Path, into: &Path) -> Result<(), String>;
+    fn names(&self, _zip: &Path) -> Result<String, String> {
+        Ok(String::new())
+    }
 }
 
 pub struct DittoUnzip {
@@ -53,6 +57,18 @@ impl Unzip for DittoUnzip {
             0 => Ok(()),
             code => Err(format!(
                 "the update couldn't be unpacked (ditto exit {code})"
+            )),
+        }
+    }
+
+    fn names(&self, zip: &Path) -> Result<String, String> {
+        let done = self
+            .runner
+            .run(&Call::secs(unpack::names_argv(zip), UNZIP_SECS));
+        match done.code {
+            0 => Ok(done.out),
+            code => Err(format!(
+                "the update couldn't be listed (zipinfo exit {code})"
             )),
         }
     }
@@ -155,9 +171,15 @@ fn fetch_and_check(
     if sums::sha256_file(&zip_path).as_deref() != Some(want.as_str()) {
         return Err(format!("{zip} doesn't match its SHA-256"));
     }
-    unzip.unzip(&zip_path, dir)?;
+    unpack::entries_ok(&unzip.names(&zip_path)?)?;
+    let unpacked = dir.join(UNPACKED);
+    std::fs::create_dir(&unpacked).map_err(|e| e.to_string())?;
+    unzip.unzip(&zip_path, &unpacked)?;
     let _ = std::fs::remove_file(&zip_path);
+    unpack::inspect(&unpacked, APP_NAME, unpack::MAX_UNPACKED)?;
     let app = dir.join(APP_NAME);
+    std::fs::rename(unpacked.join(APP_NAME), &app).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&unpacked);
     match app_version(&app) {
         Some(found) if found == version => {}
         Some(found) => return Err(format!("the download is Notchling {found}, not {version}")),

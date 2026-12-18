@@ -114,6 +114,10 @@ struct Rig {
 }
 
 fn rig() -> Rig {
+    rig_with(Arc::new(|| Ok(0)))
+}
+
+fn rig_with(held: Held) -> Rig {
     let root = scratch();
     let installed = root.join("Applications").join("Notchling.app");
     std::fs::create_dir_all(&installed).unwrap();
@@ -130,7 +134,7 @@ fn rig() -> Rig {
         Arc::new(Release::new()),
         Arc::new(FakeUnzip),
         Arc::new(Unsigned),
-        Arc::new(|| 0),
+        held,
         launch,
     );
     Rig {
@@ -158,11 +162,27 @@ impl SwapHost for NeverAnswers {
         Ok(())
     }
 
+    fn redeem(&self, _token: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn verify(&self, _plan: &SwapPlan) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn quiet(&self) -> Result<(), String> {
+        Ok(())
+    }
+
     fn stop_app(&self) -> Result<(), String> {
         Ok(())
     }
 
     fn stop_daemon(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn stop_new(&self, _installed: &Path) -> Result<(), String> {
         Ok(())
     }
 
@@ -244,4 +264,112 @@ fn install_with_nothing_downloaded_is_refused() {
     assert!(reply.is_err());
     assert!(rig.launched.lock().unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&rig.root);
+}
+
+#[test]
+fn the_plan_carries_a_one_use_approval_the_daemon_burns() {
+    let rig = rig();
+    call(&rig, ops::UPDATE_DOWNLOAD, json!({"wait": true})).unwrap();
+    call(&rig, ops::UPDATE_INSTALL, json!({})).unwrap();
+    let file = launched_plan(&rig).expect("the helper was launched");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let plan: SwapPlan = serde_json::from_str(&text).unwrap();
+    assert!(plan.token.len() >= 32, "{}", plan.token);
+    let wrong = json!({"token": "guess"});
+    assert!(call(&rig, ops::UPDATE_REDEEM, wrong).is_err());
+    let empty = json!({"token": ""});
+    assert!(call(&rig, ops::UPDATE_REDEEM, empty).is_err());
+    let right = json!({"token": plan.token});
+    assert!(call(&rig, ops::UPDATE_REDEEM, right.clone()).is_ok());
+    assert!(call(&rig, ops::UPDATE_REDEEM, right).is_err(), "used once");
+    let _ = std::fs::remove_dir_all(&rig.root);
+}
+
+#[test]
+fn a_second_install_while_installing_is_refused() {
+    let rig = rig();
+    call(&rig, ops::UPDATE_DOWNLOAD, json!({"wait": true})).unwrap();
+    call(&rig, ops::UPDATE_INSTALL, json!({})).unwrap();
+    assert!(call(&rig, ops::UPDATE_INSTALL, json!({})).is_err());
+    let _ = std::fs::remove_dir_all(&rig.root);
+}
+
+#[test]
+fn a_store_error_is_never_quiet() {
+    let rig = rig_with(Arc::new(|| Err("store".to_string())));
+    assert!(!rig.group.0.quiet());
+    let status = call(&rig, ops::UPDATE_STATUS, json!({})).unwrap();
+    assert!(status["held"].is_null(), "{status}");
+    let rig = rig_with(Arc::new(|| Ok(2)));
+    assert!(!rig.group.0.quiet());
+    let rig = rig_with(Arc::new(|| Ok(0)));
+    assert!(rig.group.0.quiet());
+}
+
+#[test]
+fn an_older_ready_download_does_not_block_a_newer_release() {
+    let rig = rig();
+    let stale = Phase::Ready {
+        version: "2.9.5".to_string(),
+        path: rig.root.join("updates").join("2.9.5").join("Notchling.app"),
+    };
+    *rig.group.0.phase.lock().unwrap() = stale;
+    let status = call(&rig, ops::UPDATE_DOWNLOAD, json!({"wait": true})).unwrap();
+    assert_eq!(status["phase"]["state"], "ready", "{status}");
+    assert_eq!(status["phase"]["version"], TO, "{status}");
+    let _ = std::fs::remove_dir_all(&rig.root);
+}
+
+#[test]
+fn only_one_download_holds_the_lock_at_a_time() {
+    let root = scratch();
+    let lock = root.join("updates").join(".download.lock");
+    assert!(take_lock(&lock).is_ok());
+    assert!(take_lock(&lock).is_err());
+    std::fs::remove_file(&lock).unwrap();
+    assert!(take_lock(&lock).is_ok());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn only_messages_still_to_send_hold_an_install() {
+    let parked = [State::Box, State::Stopped, State::Gone];
+    assert_eq!(pending(parked), 0);
+    assert_eq!(pending([State::Queued, State::Sending, State::Gone]), 2);
+}
+
+#[test]
+fn only_a_release_build_at_the_canonical_path_installs() {
+    let canonical = PathBuf::from(swap::INSTALLED);
+    assert_eq!(installable(Some(canonical.clone()), false), Some(canonical.clone()));
+    assert_eq!(installable(Some(canonical), true), None);
+    let elsewhere = std::env::temp_dir().join("Notchling.app");
+    assert_eq!(installable(Some(elsewhere), false), None);
+    assert_eq!(installable(None, false), None);
+}
+
+#[test]
+fn a_failed_install_left_behind_shows_its_reason_at_start() {
+    let root = scratch();
+    let updates = root.join("updates");
+    let dir = updates.join(TO);
+    std::fs::create_dir_all(&dir).unwrap();
+    let outcome = dir.join(crate::update_helper::OUTCOME);
+    let body = json!({"result": "rolledBack", "why": "no answer"});
+    std::fs::write(&outcome, body.to_string()).unwrap();
+    let ops = UpdateOps::new(
+        updates,
+        FROM.to_string(),
+        None,
+        Arc::new(Release::new()),
+        Arc::new(FakeUnzip),
+        Arc::new(Unsigned),
+        Arc::new(|| Ok(0)),
+        Arc::new(|_: &Path| Ok(())),
+    );
+    let status = ops.status();
+    assert_eq!(status["phase"]["state"], "failed", "{status}");
+    assert_eq!(status["phase"]["why"], "no answer", "{status}");
+    assert!(!outcome.exists());
+    let _ = std::fs::remove_dir_all(&root);
 }

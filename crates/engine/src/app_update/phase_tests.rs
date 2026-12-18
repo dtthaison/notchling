@@ -1,5 +1,33 @@
-use super::phase::{install_gate, Button, Event, Gate, Phase, Stage};
+use super::phase::{button_of, install_gate, Button, Event, Gate, Phase, Stage};
 use std::path::PathBuf;
+
+#[test]
+fn the_daemon_status_drives_the_button_and_installing_keeps_progress() {
+    let installing = Phase::Installing {
+        from: "2.9.0".into(),
+        to: "2.10.0".into(),
+    };
+    let status = serde_json::json!({ "phase": installing });
+    let progress = Button::Progress {
+        version: "2.10.0".into(),
+    };
+    assert_eq!(button_of(&status), progress);
+    let ready = Phase::Ready {
+        version: "2.10.0".into(),
+        path: PathBuf::from("Notchling.app"),
+    };
+    let update = Button::Update {
+        version: "2.10.0".into(),
+    };
+    assert_eq!(button_of(&serde_json::json!({ "phase": ready })), update);
+    let failed = Phase::Failed {
+        version: "2.10.0".into(),
+        stage: Stage::Install,
+        why: "no answer".into(),
+    };
+    assert_eq!(button_of(&serde_json::json!({ "phase": failed })), Button::Hidden);
+    assert_eq!(button_of(&serde_json::json!({})), Button::Hidden);
+}
 
 const V: &str = "2.10.0";
 

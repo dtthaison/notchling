@@ -3,17 +3,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{App, Global};
-use notchling_engine::app_update::{self, Button, DittoUnzip};
+use notchling_engine::app_update::{self, Button};
 use notchling_engine::control::RealLauncher;
-use notchling_engine::machines::process::ProcessRunner;
-use notchling_engine::machines::release_download::CurlDownloads;
-use notchling_engine::machines::runner::Runner;
 use notchling_engine::settings::Settings;
 use notchling_local_api::ops;
 use serde_json::json;
 
 use super::shell::{self, AppActions};
 use crate::acting::Request;
+use crate::actions::Actions;
 use crate::chat::data::DataRoot;
 use crate::welcome::about::{build_id, current};
 use crate::welcome::updates::{
@@ -128,24 +126,25 @@ pub fn install(cx: &mut App) {
     .detach();
 }
 
-fn ready_version(updates: &Path, current: &str) -> Option<String> {
-    let (version, _) = app_update::newest_ready(updates)?;
-    let key = app_update::download::version_key;
-    (key(&version) > key(current)).then_some(version)
+fn wanted(file: &Path, outcome: Option<&Outcome>) -> bool {
+    matches!(outcome, Some(Outcome::Available(_))) && download_on(file)
 }
 
-fn wanted_version(file: &Path, outcome: Option<&Outcome>) -> Option<String> {
-    let Some(Outcome::Available(release)) = outcome else {
-        return None;
+fn daemon_button(actions: Option<Arc<Actions>>, download: bool) -> Option<Button> {
+    let actions = actions?;
+    if download {
+        let request = Request {
+            op: ops::UPDATE_DOWNLOAD,
+            args: json!({}),
+        };
+        let _ = actions.read(&request);
+    }
+    let request = Request {
+        op: ops::UPDATE_STATUS,
+        args: json!({}),
     };
-    download_on(file).then(|| release.version.to_string())
-}
-
-fn fetch(updates: &Path, version: &str) -> Result<(), String> {
-    let runner: Arc<dyn Runner> = Arc::new(ProcessRunner);
-    let downloads = CurlDownloads::new(runner.clone());
-    let unzip = DittoUnzip::new(runner);
-    app_update::download(&downloads, &unzip, updates, version).map(|_| ())
+    let status = actions.read(&request).ok()?;
+    Some(app_update::button_of(&status))
 }
 
 pub fn fetcher_for(root: &DataRoot) -> Arc<dyn FeedFetcher> {
@@ -154,7 +153,6 @@ pub fn fetcher_for(root: &DataRoot) -> Arc<dyn FeedFetcher> {
 
 pub fn watch(cx: &mut App, root: &DataRoot) {
     let file = root.data_dir.join("settings.json");
-    let updates_at = app_update::updates_dir(&root.data_dir);
     let fetcher = fetcher_for(root);
     let switch = std::env::var(KILL_SWITCH).ok();
     let started = Instant::now();
@@ -162,9 +160,12 @@ pub fn watch(cx: &mut App, root: &DataRoot) {
         let mut last: Option<Attempt> = None;
         loop {
             let (file, fetcher, switch) = (file.clone(), fetcher.clone(), switch.clone());
-            let dir = updates_at.clone();
             let now = started.elapsed().as_secs();
-            let (outcome, next, ready, wanted) = cx
+            let found = cx.update(|cx| cx.try_global::<AppActions>().map(|g| g.0.clone()));
+            let Ok(actions) = found else {
+                return;
+            };
+            let (outcome, next, shown) = cx
                 .background_executor()
                 .spawn(async move {
                     let version = current().version;
@@ -176,9 +177,9 @@ pub fn watch(cx: &mut App, root: &DataRoot) {
                     };
                     let mut next = last;
                     let outcome = updates::tick(&mut next, now, &inputs, fetcher.as_ref());
-                    let ready = ready_version(&dir, &version);
-                    let wanted = wanted_version(&file, outcome.as_ref());
-                    (outcome, next, ready, wanted)
+                    let download = wanted(&file, outcome.as_ref());
+                    let shown = daemon_button(actions, download);
+                    (outcome, next, shown)
                 })
                 .await;
             last = next;
@@ -187,30 +188,8 @@ pub fn watch(cx: &mut App, root: &DataRoot) {
                     return;
                 }
             }
-            if let Some(version) = ready {
-                if cx
-                    .update(|cx| show(cx, Button::Update { version }))
-                    .is_err()
-                {
-                    return;
-                }
-            } else if let Some(version) = wanted {
-                let busy = Button::Progress {
-                    version: version.clone(),
-                };
-                if cx.update(|cx| show(cx, busy)).is_err() {
-                    return;
-                }
-                let dir = updates_at.clone();
-                let got = cx
-                    .background_executor()
-                    .spawn(async move { fetch(&dir, &version).map(|_| version) })
-                    .await;
-                let after = match got {
-                    Ok(version) => Button::Update { version },
-                    Err(_) => Button::Hidden,
-                };
-                if cx.update(|cx| show(cx, after)).is_err() {
+            if let Some(button) = shown {
+                if cx.update(|cx| show(cx, button)).is_err() {
                     return;
                 }
             }

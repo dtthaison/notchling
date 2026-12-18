@@ -3,9 +3,11 @@ use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, shown};
 use notchling_engine::app_update::{
-    self, feed, install_gate, sign, swap, DittoUnzip, Event, Gate, Phase, Unzip,
+    self, feed, install_gate, sign, swap, DittoUnzip, Event, Gate, Phase, Stage, Unzip,
 };
+use notchling_engine::bridge::net::crypto::random_token;
 use notchling_engine::consent::{Consent, APP_UPDATE};
+use notchling_engine::outbox::State;
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::release_download::{CurlDownloads, ReleaseDownloads};
 use notchling_engine::machines::runner::{Call, Runner};
@@ -24,7 +26,12 @@ const NO_BUNDLE: &str = "This Notchling doesn't run from an app bundle, so it ca
 const NO_CARDS: &str = "Updates can't be asked about here.";
 const BUSY: &str = "An update is already being installed.";
 
-pub type Held = Arc<dyn Fn() -> usize + Send + Sync>;
+const NO_APPROVAL: &str = "This update wasn't approved.";
+const PLAN: &str = "plan.json";
+const LOCK: &str = ".download.lock";
+const LOCK_STALE: Duration = Duration::from_secs(3600);
+
+pub type Held = Arc<dyn Fn() -> Result<usize, String> + Send + Sync>;
 pub type Launch = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
 pub struct UpdateOps {
@@ -39,6 +46,7 @@ pub struct UpdateOps {
     launch: Launch,
     consent: OnceLock<Weak<ConsentOps>>,
     app_pid: Mutex<Option<u32>>,
+    token: Mutex<Option<String>>,
 }
 
 pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
@@ -47,10 +55,56 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+pub fn take_lock(lock: &Path) -> Result<(), String> {
+    if let Some(dir) = lock.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let stale = std::fs::metadata(lock)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age > LOCK_STALE);
+    if stale {
+        let _ = std::fs::remove_file(lock);
+    }
+    let made = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(lock);
+    made.map(|_| ())
+        .map_err(|_| "another download is already running".to_string())
+}
+
+pub fn pending(states: impl IntoIterator<Item = State>) -> usize {
+    let waiting = [
+        State::Queued,
+        State::Waiting,
+        State::Sending,
+        State::InQueue,
+        State::Unsure,
+    ];
+    states.into_iter().filter(|s| waiting.contains(s)).count()
+}
+
+pub fn installable(bundle: Option<PathBuf>, dev: bool) -> Option<PathBuf> {
+    bundle.filter(|b| !dev && b == Path::new(swap::INSTALLED))
+}
+
+pub fn outcome_of(file: &Path) -> Option<Result<String, String>> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    let why = value["why"].as_str().unwrap_or_default().to_string();
+    match value["result"].as_str()? {
+        "installed" => Some(Ok(value["version"].as_str().unwrap_or_default().to_string())),
+        _ => Some(Err(why)),
+    }
+}
+
 impl UpdateOps {
     pub fn for_daemon(data_dir: &Path, held: Held) -> Arc<UpdateOps> {
         let runner: Arc<dyn Runner> = Arc::new(ProcessRunner);
-        let installed = std::env::current_exe().ok().and_then(|exe| bundle_of(&exe));
+        let bundle = std::env::current_exe().ok().and_then(|exe| bundle_of(&exe));
+        let installed = installable(bundle, cfg!(debug_assertions));
         Arc::new(UpdateOps::new(
             app_update::updates_dir(data_dir),
             env!("CARGO_PKG_VERSION").to_string(),
@@ -78,6 +132,7 @@ impl UpdateOps {
             Some((version, path)) if newer(&version, &current) => Phase::Ready { version, path },
             _ => Phase::Idle,
         };
+        let phase = recovered(&updates).unwrap_or(phase);
         UpdateOps {
             phase: Mutex::new(phase),
             updates,
@@ -90,7 +145,38 @@ impl UpdateOps {
             launch,
             consent: OnceLock::new(),
             app_pid: Mutex::new(None),
+            token: Mutex::new(None),
         }
+    }
+
+    fn redeem(&self, args: &Value) -> Result<Value, ApiError> {
+        let given = args.get("token").and_then(Value::as_str).unwrap_or_default();
+        let mut token = self.token.lock().map_err(|_| ApiError::internal(NO_APPROVAL))?;
+        let installing = matches!(self.phase(), Phase::Installing { .. });
+        let matches = token.as_deref().is_some_and(|t| !given.is_empty() && t == given);
+        if !installing || !matches {
+            return Err(ApiError::internal(NO_APPROVAL));
+        }
+        *token = None;
+        Ok(self.status())
+    }
+
+    fn watch(&self, plan: &Path) {
+        let file = plan.with_file_name(crate::update_helper::OUTCOME);
+        let deadline = Instant::now() + HELD_WAIT;
+        while Instant::now() < deadline {
+            match outcome_of(&file) {
+                Some(Err(why)) => {
+                    self.step(Event::InstallFailed { why });
+                    return;
+                }
+                Some(Ok(_)) => return,
+                None => std::thread::sleep(HELD_POLL),
+            }
+        }
+        self.step(Event::InstallFailed {
+            why: "the updater didn't finish".to_string(),
+        });
     }
 
     pub fn set_consent(self: &Arc<Self>, consent: &Arc<ConsentOps>) {
@@ -129,7 +215,7 @@ impl UpdateOps {
         json!({
             "current": self.current,
             "phase": phase,
-            "held": (self.held)(),
+            "held": (self.held)().ok(),
             "canInstall": self.installed.is_some(),
         })
     }
@@ -145,14 +231,18 @@ impl UpdateOps {
     }
 
     fn download(self: &Arc<Self>, args: &Value) -> Result<Value, ApiError> {
-        if matches!(self.phase(), Phase::Idle) {
+        if matches!(self.phase(), Phase::Idle | Phase::Ready { .. }) {
             self.check()?;
         }
-        let phase = self.phase();
-        let Some(version) = phase.wants_download(true).map(str::to_string) else {
-            return Ok(self.status());
+        let version = {
+            let mut phase = self.phase.lock().map_err(|_| ApiError::internal(BUSY))?;
+            let Some(version) = phase.wants_download(true).map(str::to_string) else {
+                drop(phase);
+                return Ok(self.status());
+            };
+            *phase = phase.step(Event::DownloadStarted);
+            version
         };
-        self.step(Event::DownloadStarted);
         let wait = args.get("wait").and_then(Value::as_bool) == Some(true);
         let me = self.clone();
         let run = move || me.fetch(&version);
@@ -165,12 +255,17 @@ impl UpdateOps {
     }
 
     fn fetch(&self, version: &str) {
-        let got = app_update::download(
-            self.downloads.as_ref(),
-            self.unzip.as_ref(),
-            &self.updates,
-            version,
-        );
+        let lock = self.updates.join(LOCK);
+        let got = take_lock(&lock).and_then(|_| {
+            let got = app_update::download(
+                self.downloads.as_ref(),
+                self.unzip.as_ref(),
+                &self.updates,
+                version,
+            );
+            let _ = std::fs::remove_file(&lock);
+            got
+        });
         match got {
             Ok(path) => self.step(Event::Downloaded {
                 version: version.to_string(),
@@ -243,24 +338,34 @@ impl UpdateOps {
         let Some(installed) = self.installed.clone() else {
             return Err(ApiError::internal(NO_BUNDLE));
         };
-        let held = (self.held)();
-        self.step(Event::InstallStarted {
-            from: self.current.clone(),
-        });
+        let token = random_token(32).map_err(|_| ApiError::internal(NO_APPROVAL))?;
+        {
+            let mut phase = self.phase.lock().map_err(|_| ApiError::internal(BUSY))?;
+            if matches!(*phase, Phase::Installing { .. } | Phase::Downloading { .. }) {
+                return Err(ApiError::internal(BUSY));
+            }
+            *phase = Phase::Installing {
+                from: self.current.clone(),
+                to: to.to_string(),
+            };
+        }
+        if let Ok(mut slot) = self.token.lock() {
+            *slot = Some(token.clone());
+        }
+        let held = (self.held)().ok();
         let me = self.clone();
         let to = to.to_string();
-        std::thread::spawn(move || me.swap(&to, &installed, &staged));
-        let gate = install_gate(held);
-        let waiting = match gate {
-            Gate::Go => 0,
-            Gate::WaitForHeld(n) => n,
-        };
-        Ok(json!({"state": "installing", "held": waiting, "status": self.status()}))
+        std::thread::spawn(move || me.swap(&to, &installed, &staged, token));
+        Ok(json!({"state": "installing", "held": held, "status": self.status()}))
     }
 
-    fn swap(&self, to: &str, installed: &Path, staged: &Path) {
+    fn quiet(&self) -> bool {
+        matches!((self.held)().map(install_gate), Ok(Gate::Go))
+    }
+
+    fn swap(&self, to: &str, installed: &Path, staged: &Path, token: String) {
         let deadline = Instant::now() + HELD_WAIT;
-        while install_gate((self.held)()) != Gate::Go {
+        while !self.quiet() {
             if Instant::now() >= deadline {
                 self.step(Event::InstallFailed {
                     why: "queued messages were still waiting to send".to_string(),
@@ -270,14 +375,19 @@ impl UpdateOps {
             std::thread::sleep(HELD_POLL);
         }
         let identity = self.identity(installed);
-        let plan = swap::plan(&self.current, to, installed, staged, identity)
+        let mut plan = swap::plan(&self.current, to, installed, staged, identity)
             .stopping(self.app_pid(), Some(std::process::id()));
-        let file = self.updates.join(to).join("plan.json");
+        plan.token = token;
+        let file = self.updates.join(to).join(PLAN);
+        let _ = std::fs::remove_file(file.with_file_name(crate::update_helper::OUTCOME));
         let written = serde_json::to_vec_pretty(&plan)
             .map_err(|e| e.to_string())
             .and_then(|bytes| std::fs::write(&file, bytes).map_err(|e| e.to_string()));
-        if let Err(why) = written.and_then(|_| (self.launch)(&file)) {
-            self.step(Event::InstallFailed { why });
+        match written.and_then(|_| (self.launch)(&file)) {
+            Ok(()) => self.watch(&file),
+            Err(why) => {
+                self.step(Event::InstallFailed { why });
+            }
         }
     }
 
@@ -291,6 +401,24 @@ impl UpdateOps {
         let text = format!("{}\n{}", describe.out, describe.err);
         sign::pick(&text, &listing.out).map(|id| id.hash)
     }
+}
+
+fn recovered(updates: &Path) -> Option<Phase> {
+    let mut found = None;
+    for dir in std::fs::read_dir(updates).ok()?.flatten() {
+        let outcome = dir.path().join(crate::update_helper::OUTCOME);
+        let Some(result) = outcome_of(&outcome) else {
+            continue;
+        };
+        let _ = std::fs::remove_file(&outcome);
+        let _ = std::fs::remove_file(dir.path().join(PLAN));
+        if let Err(why) = result {
+            let version = dir.file_name().to_string_lossy().into_owned();
+            let stage = Stage::Install;
+            found = Some(Phase::Failed { version, stage, why });
+        }
+    }
+    found
 }
 
 pub fn newer(version: &str, current: &str) -> bool {
@@ -331,6 +459,7 @@ impl OpGroup for Shared {
             ops::UPDATE_CHECK | ops::UPDATE_DOWNLOAD | ops::UPDATE_INSTALL => {
                 Some(OpSpec::AGENT_ACTS)
             }
+            ops::UPDATE_REDEEM => Some(OpSpec::AGENT_ACTS),
             _ => None,
         }
     }
@@ -339,6 +468,7 @@ impl OpGroup for Shared {
         self.0.saw(caller);
         match op {
             ops::UPDATE_STATUS => Ok(self.0.status()),
+            ops::UPDATE_REDEEM => self.0.redeem(args),
             ops::UPDATE_CHECK => self.0.check(),
             ops::UPDATE_DOWNLOAD => self.0.download(args),
             ops::UPDATE_INSTALL => self.0.install(caller, args),
