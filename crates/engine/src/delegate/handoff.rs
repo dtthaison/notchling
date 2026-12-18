@@ -42,13 +42,13 @@ fn civil(days: i64) -> (i64, i64, i64) {
 pub fn notice(timeout: Duration, now: SystemTime) -> Option<String> {
     let reminder = reminder_after(timeout)?;
     Some(format!(
-        "Notchling deadline: this job is stopped at {}. From {}, stop starting new work: commit what passes, write a handoff as your final reply (goal, state, decisions, next step, files, checks) and stop.",
+        "Notchling deadline: this job is stopped at {}. From {}, stop starting new work: write a handoff as your final reply (goal, state, decisions, next step, files, checks) and stop.",
         clock(now + timeout),
         clock(now + reminder)
     ))
 }
 
-pub const RULES: &str = "How to work on this job: read the task map or index named above first, if there is one; read narrowly (search first, then about 150 lines at a time); change only what the task needs (no tidying of nearby code; name dead code in the handoff instead of deleting it); where the task is unclear, pick the likeliest reading, keep going and list each assumption in the handoff; build and test only what you touched, each command under a time limit; near the time or tool-call limit, commit what passes and write a handoff (goal, state, decisions, next step, files, checks).";
+pub const RULES: &str = "How to work on this job: read the task map or index named above first, if there is one; read narrowly (search first, then about 150 lines at a time); change only what the task needs (no tidying of nearby code; name dead code in the handoff instead of deleting it); where the task is unclear, pick the likeliest reading, keep going and list each assumption in the handoff; build and test what you touched and run the project's checks before you end, each command under a time limit; near the time or tool-call limit, stop and write a handoff as your final reply (goal, state, decisions, next step, files, checks); the caller commits.";
 
 pub const RULES_NO_COMMANDS: &str = "How to work on this job: read the task map or index named above first, if there is one; read narrowly (search first, then about 150 lines at a time); change only what the task needs (no tidying of nearby code; name dead code in the handoff instead of deleting it); where the task is unclear, pick the likeliest reading, keep going and list each assumption in the handoff; near the time or tool-call limit, stop and write a handoff as your final reply (goal, state, decisions, next step, files); the caller builds, tests and commits.";
 

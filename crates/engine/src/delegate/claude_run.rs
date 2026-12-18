@@ -1,3 +1,4 @@
+use super::builder_checks;
 use super::claude_jobs::JOB_VARIABLE;
 use super::codex_run::watch;
 use super::deps::Deps;
@@ -27,14 +28,16 @@ pub const NOTE_READ_ONLY: &str =
     "Notchling note: this job is read-only: don't edit files or run commands.";
 pub const REFUSED_PREFIX: &str = "Needs a command it may not run: ";
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+pub const CARGO_TARGET_DIR: &str = "CARGO_TARGET_DIR";
 const PLAN: &str = "plan";
 const ACCEPT_EDITS: &str = "acceptEdits";
 const MAX_ASKED: usize = 256;
 
-fn note_with_commands(commands: &[String]) -> String {
+pub fn note_with_commands(commands: &[String], fast: &[String]) -> String {
     format!(
-        "Notchling note: you may read and edit files, and run only these commands: {}. Any other command is refused; leave it to the caller.",
-        commands.join(", ")
+        "Notchling note: you may read and edit files, and run only these commands: {}. Any other command is refused; leave it to the caller. {}",
+        commands.join(", "),
+        builder_checks::note(fast)
     )
 }
 
@@ -44,7 +47,10 @@ pub fn footer(options: &Options) -> String {
     } else if options.commands.is_empty() {
         NOTE_NO_COMMANDS.to_string()
     } else {
-        note_with_commands(&options.commands)
+        note_with_commands(
+            &options.commands,
+            &builder_checks::fast_of(Path::new(&options.folder), &options.commands),
+        )
     }
 }
 
@@ -184,6 +190,9 @@ pub fn spec_with(
         (JOB_VARIABLE.into(), job),
     ];
     env.extend(scrubbed_names(present).into_iter().map(|name| (name, None)));
+    if options.write {
+        env.push((CARGO_TARGET_DIR.into(), None));
+    }
     let mut args = arguments(options);
     if deps.clean {
         args.extend(CLEAN_ARGS.iter().map(|a| a.to_string()));
@@ -378,7 +387,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     }
     let mut options = options.clone();
     options.prompt = handoff::brief(
-        &handoff::with_rules(&options.prompt, options.write, false),
+        &handoff::with_rules(&options.prompt, options.write, !options.commands.is_empty()),
         options.timeout,
         SystemTime::now(),
     );

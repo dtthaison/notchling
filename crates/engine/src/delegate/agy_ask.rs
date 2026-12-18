@@ -66,6 +66,30 @@ pub fn allows(request: &Value, binary: &Path) -> bool {
     program == binary && ask == "ask" && wait == "--wait"
 }
 
+pub fn runs_listed(request: &Value, listed: &[String]) -> bool {
+    if listed.is_empty() {
+        return false;
+    }
+    let Some(command) = command_line(request) else {
+        return false;
+    };
+    if !plain_words(command) {
+        return false;
+    }
+    let Some(commands) = simple_commands(command) else {
+        return false;
+    };
+    let [words] = commands.as_slice() else {
+        return false;
+    };
+    listed.iter().any(|entry| {
+        let wanted: Vec<&str> = entry.split_whitespace().collect();
+        !wanted.is_empty()
+            && words.len() >= wanted.len()
+            && words.iter().zip(&wanted).all(|(w, p)| w == p)
+    })
+}
+
 #[cfg(test)]
 #[path = "agy_ask_tests.rs"]
 mod tests;

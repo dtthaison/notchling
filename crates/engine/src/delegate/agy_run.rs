@@ -65,6 +65,7 @@ struct Listener {
     root: PathBuf,
     auto: AtomicBool,
     notchling: PathBuf,
+    commands: Vec<String>,
     state: Mutex<State>,
     conn: OnceLock<Connection>,
 }
@@ -107,7 +108,8 @@ impl Listener {
         if !self.tools_off
             && self.confine.is_none()
             && kind == "execute"
-            && agy_ask::allows(&json!({"params": params}), &self.notchling)
+            && (agy_ask::allows(&json!({"params": params}), &self.notchling)
+                || agy_ask::runs_listed(&json!({"params": params}), &self.commands))
         {
             let once = options
                 .iter()
@@ -357,6 +359,11 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
         root: agy_confine::root_of(&options.folder),
         auto: AtomicBool::new(false),
         notchling: deps.notchling_binary.clone(),
+        commands: if options.write && !deps.tools_off {
+            options.commands.clone()
+        } else {
+            Vec::new()
+        },
         state: Mutex::new(State::default()),
         conn: OnceLock::new(),
     });
@@ -507,6 +514,12 @@ fn drive(
 
     let rules = if auto {
         handoff::with_sandbox_rules(&options.prompt)
+    } else if options.write && !deps.tools_off && !options.commands.is_empty() {
+        format!(
+            "{}\n\n{}",
+            handoff::with_rules(&options.prompt, true, true),
+            super::claude_run::footer(options)
+        )
     } else {
         handoff::with_rules(&options.prompt, options.write, false)
     };

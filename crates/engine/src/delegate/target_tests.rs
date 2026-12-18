@@ -175,6 +175,9 @@ fn claude_builds_the_same_argv_as_today() {
     ] {
         expected.push(env(scrubbed, None));
     }
+    if options.write {
+        expected.push(env("CARGO_TARGET_DIR", None));
+    }
     assert_eq!(pinned(&spec.env, options.timeout), expected);
     assert!(spec.own_group);
     assert!(spec.stdin.as_deref().is_some_and(|p| p.contains("fix it")));
