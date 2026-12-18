@@ -50,14 +50,14 @@ fn the_command_line_takes_endpoint_model_write_folder_and_timeout() {
     assert!(agent.json);
     assert_eq!(agent.job.model.as_deref(), Some("qwen3"));
     assert!(agent.job.write);
-    assert_eq!(agent.job.folder, "/work/sub");
+    assert_eq!(agent.job.folder, cwd.join("sub").to_string_lossy());
     assert_eq!(agent.job.timeout, Duration::from_secs(90));
     assert_eq!(agent.job.prompt, "fix the bug");
 
     let plain =
         parse(&args(&["--endpoint", "l", "--model", "m", "--", "-x"]), cwd).expect("parses");
     assert!(!plain.job.write);
-    assert_eq!(plain.job.folder, "/work");
+    assert_eq!(plain.job.folder, cwd.to_string_lossy());
     assert_eq!(plain.job.prompt, "-x");
     assert_eq!(plain.job.timeout, Duration::from_secs(DEFAULT_TIMEOUT_SECS));
 }

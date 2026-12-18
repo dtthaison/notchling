@@ -18,7 +18,7 @@ fn field<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 impl<'a> AgentJob<'a> {
     pub fn of(args: &'a Value) -> Result<AgentJob<'a>, String> {
         let folder = field(args, "folder")
-            .filter(|f| f.starts_with('/'))
+            .filter(|f| std::path::Path::new(f).is_absolute())
             .ok_or("folder is an absolute path")?;
         let text = field(args, "text").ok_or("text is needed")?;
         let endpoint = field(args, "endpoint").ok_or("endpoint is needed")?;
