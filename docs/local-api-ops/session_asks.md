@@ -23,6 +23,7 @@ A `session` request is answered on the Mac only (a phone may Deny, never Allow);
 | `session.start` | agent, acts | `{folder, tool?, model?, endpoint?, mode?, message?, dryRun?, consent?: {reason?, expiresInMs?, key?}}` | `{state: "waiting", request}`; a dry run replies `{dryRun: true, op, would: "ask", change, request, error: null}` |
 | `session.say` | agent, acts | `{id, text, delivery?: "queue" \| "steer", dryRun?, consent?}` | `{free: true, action: "say", session, result}` or `{state, request}` |
 | `session.unsay` | agent, acts | `{id, outbox}` | `{"unsaid": true}`; no card |
+| `session.rename` | agent, acts | `{id, name}` | `{free: true, session, name}`, `name` null when an empty name cleared it; no card, any tool. Kept in `daemon/session-names.json` (`session_names.rs`); the name wins over the tool's own title in `sessions.list`, Chat, the notch, search and the phone, and follows a row resumed from that session id. `bad_request` for no id, no name or over 200 characters |
 | `session.halt` | agent, acts | `{id, how: "stop" \| "interrupt", dryRun?, consent?}` | `{free: true, action, session, result}` or `{state, request}` |
 | `session.discard` | agent, acts | `{id, dryRun?, consent?}` | `{free: true, action: "remove", session, result}` or `{state, request}` |
 | `session.resume` | agent, acts | `{id, dryRun?, consent?}` | `{free: true, action: "resume", session, result}` or `{state, request}`; `{action: "resume", session, result}` for the app tier |

@@ -923,6 +923,7 @@ impl Wired {
                     .clone(),
             )
             .with_group(job_asks(self, layout, &sessions))
+            .with_group(crate::session_asks::names::ops(layout))
             .with_cluster_asks(self.cluster_asks_for(layout))
             .with_account_asks(self.account_asks_for(layout))
             .with_group(Arc::new(AwakeOps::new(self.awake.clone())))

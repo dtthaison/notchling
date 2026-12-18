@@ -68,6 +68,7 @@ mod repo_section;
 mod resume;
 mod root;
 mod row_blocks;
+mod rename;
 mod row_menu;
 mod row_select;
 pub mod scroll_probe;

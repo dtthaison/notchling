@@ -65,6 +65,8 @@ pub mod search_rows;
 #[cfg(target_os = "macos")]
 pub mod search_rows_view;
 #[cfg(target_os = "macos")]
+pub mod rename_view;
+#[cfg(target_os = "macos")]
 pub mod second_opinion_view;
 pub mod semantic;
 #[cfg(target_os = "macos")]

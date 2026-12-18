@@ -8,13 +8,14 @@ use std::time::Duration;
 const CALL_WAIT: Duration = Duration::from_secs(15);
 const POLL_MS: u64 = 25_000;
 
-pub const USAGE: &str = "Usage: notchling session new <folder> [--tool claude|agent|notchling] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--terminal] [--message <text>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reply <id> <text> [--steer] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session unsay <id> <outbox> [--json] [--socket <path>]\n       notchling session stop <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session interrupt <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session remove <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session resume <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session answer <id> --answers <json> [--question <json>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session command <id> <command> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session dialog <id> --pick <1-9>|--dismiss [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session chrome <id> on|off [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session options <id> (<option> <value> | --model <name> | --mode <mode> | --effort <level>) [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reload <id|self> [--after-turn] [--json]";
+pub const USAGE: &str = "Usage: notchling session new <folder> [--tool claude|agent|notchling] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--terminal] [--message <text>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reply <id> <text> [--steer] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session unsay <id> <outbox> [--json] [--socket <path>]\n       notchling session rename <id> <name> [--json] [--socket <path>]\n       notchling session stop <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session interrupt <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session remove <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session resume <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session answer <id> --answers <json> [--question <json>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session command <id> <command> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session dialog <id> --pick <1-9>|--dismiss [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session chrome <id> on|off [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session options <id> (<option> <value> | --model <name> | --mode <mode> | --effort <level>) [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reload <id|self> [--after-turn] [--json]";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verb {
     New,
     Reply,
     Unsay,
+    Rename,
     Stop,
     Interrupt,
     Remove,
@@ -33,6 +34,7 @@ impl Verb {
             "new" => Some(Verb::New),
             "reply" => Some(Verb::Reply),
             "unsay" => Some(Verb::Unsay),
+            "rename" => Some(Verb::Rename),
             "stop" => Some(Verb::Stop),
             "interrupt" => Some(Verb::Interrupt),
             "remove" => Some(Verb::Remove),
@@ -52,6 +54,7 @@ impl Verb {
             Verb::New => ops::SESSION_START,
             Verb::Reply => ops::SESSION_SAY,
             Verb::Unsay => ops::SESSION_UNSAY,
+            Verb::Rename => ops::SESSION_RENAME,
             Verb::Stop | Verb::Interrupt => ops::SESSION_HALT,
             Verb::Remove => ops::SESSION_DISCARD,
             Verb::Resume => ops::SESSION_RESUME,
@@ -161,6 +164,8 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         (Verb::Reply, [_, id]) if tail.is_some() => (id.clone(), tail.clone()),
         (Verb::New, [_, folder]) if tail.is_some() => (folder.clone(), tail.clone()),
         (Verb::Command, [_, id]) if tail.is_some() => (id.clone(), tail.clone()),
+        (Verb::Rename, [_, id]) if tail.is_some() => (id.clone(), tail.clone()),
+        (Verb::Rename, [_, id, name]) => (id.clone(), Some(name.clone())),
         _ if tail.is_some() => return Err(USAGE.to_string()),
         (Verb::Reply, [_, id, text]) => (id.clone(), Some(text.clone())),
         (Verb::Unsay, [_, id, outbox]) => (id.clone(), Some(outbox.clone())),
@@ -344,6 +349,7 @@ pub fn request_body(args: &Args) -> Value {
             body
         }
         Verb::Unsay => return json!({"id": args.target, "outbox": args.text}),
+        Verb::Rename => return json!({"id": args.target, "name": args.text}),
         Verb::Stop => json!({"id": args.target, "how": "stop"}),
         Verb::Interrupt => json!({"id": args.target, "how": "interrupt"}),
         Verb::Remove | Verb::Resume => json!({"id": args.target}),
@@ -379,6 +385,7 @@ pub fn done_line(verb: Verb, free: bool, session: &str) -> String {
         Verb::New => "Started the session",
         Verb::Reply => "Sent the message",
         Verb::Unsay => "Took back the message",
+        Verb::Rename => "Renamed the session",
         Verb::Stop => "Stopped the session",
         Verb::Interrupt => "Interrupted the session",
         Verb::Remove => "Removed the session",
@@ -421,7 +428,7 @@ pub fn run(raw: &[String]) -> i32 {
         Ok(reply) => reply,
         Err(failure) => return failure.report(json),
     };
-    if args.verb == Verb::Unsay {
+    if matches!(args.verb, Verb::Unsay | Verb::Rename) {
         if json {
             println!("{}", contract::pretty(&first));
         } else {

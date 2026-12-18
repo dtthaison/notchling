@@ -47,10 +47,9 @@ impl ChatTool for Claude {
                 t::chat::session_reload_inactive()
             }
             Chrome if !crate::chat::chrome::offered(session) => t::chat::session_job_required(),
-            Stop | Remove | Rename if !job => t::chat::session_job_required(),
+            Stop | Remove if !job => t::chat::session_job_required(),
             Stop if !state.open => t::chat::session_already_stopped(),
             Resume if !agent.can_resume() => t::chat::session_resume_ended(),
-            Rename if state.working => t::chat::session_action_busy(),
             Fork | Continue if agent.session_id().is_none() => t::chat::session_resume_ended(),
             _ => return Ok(()),
         })
