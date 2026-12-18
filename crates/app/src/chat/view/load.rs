@@ -1,6 +1,6 @@
 use super::*;
 use crate::chat::branches_state::selection_moved;
-use crate::chat::sidebar::{is_claude_job, PendingTarget};
+use crate::chat::sidebar::{is_claude_job, is_unstarted_draft, PendingTarget};
 use crate::tools::requests::NOTCHLING_DRAFT_PREFIX;
 use notchling_engine::search::SessionTool;
 
@@ -58,6 +58,7 @@ impl ChatView {
             return;
         }
         let Some(target) = ref_of(row) else {
+            self.new_drafts.retain(|d| d.agent.id != draft);
             self.rekey_draft(draft, row, cx);
             self.mark_used(row);
             if self.selected.as_deref() == Some(draft) {
@@ -269,7 +270,7 @@ impl ChatView {
             .map(|p| p.draft.clone())
             .collect();
         self.new_drafts.retain(|d| {
-            if waiting.contains(&d.agent.id) {
+            if waiting.contains(&d.agent.id) || is_unstarted_draft(&d.agent.id) {
                 return true;
             }
             if d.agent.id.starts_with(NOTCHLING_DRAFT_PREFIX) {
@@ -566,3 +567,7 @@ impl ChatView {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "draft_row_tests.rs"]
+mod draft_row_tests;

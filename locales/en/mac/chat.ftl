@@ -1057,6 +1057,8 @@ chat-sheet-switches = Switches { $tool }
 # $host is the tool's name.
 chat-sheet-draft-name = New { $host } Session
 chat-sheet-draft-label = New
+# The Sidebar row of a New Session draft whose first message hasn't been sent yet.
+chat-sheet-draft-not-started = Not started
 chat-sheet-untrusted = { -brand-claude-code } hasn't trusted this folder yet.
 chat-sheet-starting = Starting…
 chat-sheet-trusting = Trusting the folder…
