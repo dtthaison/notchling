@@ -1,4 +1,6 @@
+use crate::agent_ask_card::DaemonCards;
 use crate::contract::{self, Failure};
+use notchling_agent::ask_card::Cards;
 use notchling_agent::mcp::vault::{wait_cancellable, Used, Vault};
 use notchling_engine::vault::{Kind, VaultEntry};
 use notchling_local_api::ops;
@@ -55,6 +57,12 @@ impl Vault for DaemonVault {
             DaemonVault { socket }.call(ops::VAULT_USE, args, limit)
         })??;
         Ok(used_of(&reply))
+    }
+
+    fn cards(&self) -> Option<Arc<dyn Cards>> {
+        Some(Arc::new(DaemonCards {
+            socket: self.socket.clone(),
+        }))
     }
 }
 
@@ -135,6 +143,10 @@ impl Vault for HeldKey {
         Some(Arc::new(DaemonVault {
             socket: self.inner.socket.clone(),
         }))
+    }
+
+    fn cards(&self) -> Option<Arc<dyn Cards>> {
+        self.inner.cards()
     }
 }
 

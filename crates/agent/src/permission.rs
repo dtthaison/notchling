@@ -1,3 +1,4 @@
+use crate::ask_card::{self, CardAsk};
 use crate::auto_review::{Auto, Reviewer, BY};
 use crate::display::plain;
 use crate::rules::{self, Decision, Rules};
@@ -253,6 +254,8 @@ pub struct Permissions {
     granted: HashSet<String>,
     rules: Option<Rules>,
     auto: Auto,
+    card: Option<CardAsk>,
+    folder: String,
 }
 
 impl Permissions {
@@ -263,11 +266,18 @@ impl Permissions {
             granted: HashSet::new(),
             rules: None,
             auto: Auto::default(),
+            card: None,
+            folder: String::new(),
         }
     }
 
     pub fn with_reviewer(mut self, reviewer: Arc<dyn Reviewer>) -> Permissions {
         self.auto.set_reviewer(reviewer);
+        self
+    }
+
+    pub fn with_cards(mut self, card: CardAsk) -> Permissions {
+        self.card = Some(card);
         self
     }
 
@@ -292,6 +302,7 @@ impl Permissions {
     }
 
     pub(crate) fn set_folder(&mut self, folder: std::path::PathBuf) {
+        self.folder = folder.display().to_string();
         self.auto.set_folder(folder);
     }
 
@@ -412,7 +423,7 @@ impl Permissions {
                     note("allow", "rule", Some("allowed for this session"));
                     return Verdict::Run;
                 }
-                self.gated(req, &grant, input, note, forced, always)
+                self.gated(req, &grant, input, (masker, None), note, forced, always)
             }
         }
     }
@@ -451,7 +462,15 @@ impl Permissions {
         let grant = prompt_grant(&req.grant, &gate);
         if let Some(reason) = self.auto.held(req, input, named, secret_read, check_quotes) {
             note("ask", BY, Some(&reason));
-            return self.gated(req, &grant, input, note, true, None);
+            return self.gated(
+                req,
+                &grant,
+                input,
+                (masker, Some(reason.as_str())),
+                note,
+                true,
+                None,
+            );
         }
         if rule_allows {
             note("allow", "rule", None);
@@ -467,10 +486,28 @@ impl Permissions {
             return Verdict::Run;
         }
         let quoted = folder_edit && self.auto.quotes(input);
-        if let Some(verdict) = self.auto.review(req, input, quoted, masker, note) {
+        let mut why: Option<String> = None;
+        let reviewed = {
+            let mut keep = |state: &str, by: &str, reason: Option<&str>| {
+                if state == "ask" {
+                    why = reason.map(str::to_string);
+                }
+                note(state, by, reason);
+            };
+            self.auto.review(req, input, quoted, masker, &mut keep)
+        };
+        if let Some(verdict) = reviewed {
             return verdict;
         }
-        self.gated(req, &grant, input, note, forced, always)
+        self.gated(
+            req,
+            &grant,
+            input,
+            (masker, why.as_deref()),
+            note,
+            forced,
+            always,
+        )
     }
 
     pub(crate) fn decide_typed(
@@ -502,11 +539,13 @@ impl Permissions {
         Verdict::Run
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn gated(
         &mut self,
         req: &Request,
         grant: &str,
         input: &Value,
+        (masker, why): (&Masker, Option<&str>),
         note: &mut dyn FnMut(&str, &str, Option<&str>),
         force: bool,
         always: Option<String>,
@@ -516,6 +555,10 @@ impl Permissions {
             return Verdict::Run;
         }
         let Some(prompter) = self.prompter.clone() else {
+            if let Some(ask) = self.card.as_ref().filter(|_| req.class != Class::Question) {
+                let card = ask_card::card_for(req, masker, why, &self.folder, ask.limit);
+                return ask_card::decide(ask, &card, note);
+            }
             let reason = format!(
                 "{} needs the user's approval and this run has no one to ask (-p). Skipped; go on without it.",
                 req.tool

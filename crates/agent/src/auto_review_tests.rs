@@ -454,6 +454,75 @@ fn a_hard_ask_in_a_headless_run_is_refused() {
     assert_eq!(reviewer.calls(), 0);
 }
 
+#[derive(Default)]
+struct OneCard(Mutex<Vec<crate::ask_card::Card>>);
+
+impl crate::ask_card::Cards for OneCard {
+    fn open(&self, card: &crate::ask_card::Card) -> Result<String, String> {
+        self.0.lock().unwrap().push(card.clone());
+        Ok("card-1".into())
+    }
+
+    fn wait(
+        &self,
+        _id: &str,
+        _limit: std::time::Duration,
+        _cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<crate::ask_card::Reply, String> {
+        Ok(crate::ask_card::Reply::Allow)
+    }
+}
+
+fn with_card(permissions: Permissions, cards: Arc<OneCard>) -> Permissions {
+    permissions.with_cards(crate::ask_card::CardAsk {
+        cards,
+        limit: std::time::Duration::from_secs(30),
+        cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    })
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hard_ask_in_a_headless_run_goes_to_a_card() {
+    let reviewer = FakeReviewer::allowing();
+    let cards = Arc::new(OneCard::default());
+    let mut permissions = with_card(auto(reviewer.clone(), None), cards.clone());
+    let (verdict, log) = run(&mut permissions, unsandboxed("git push"));
+    assert_eq!(verdict, Verdict::Run);
+    assert_eq!(reviewer.calls(), 0);
+    let opened = cards.0.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].tool, "Bash");
+    assert!(opened[0].reason.is_some());
+    let states: Vec<_> = log.iter().map(|l| (l.0.as_str(), l.1.as_str())).collect();
+    assert_eq!(
+        states,
+        [("ask", BY), ("waiting", "card"), ("allow", "card")]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reviewer_ask_in_a_headless_run_goes_to_a_card_with_its_reason() {
+    let reviewer = FakeReviewer::new(Ok(Ruling::Ask("Needs a person.".into())));
+    let cards = Arc::new(OneCard::default());
+    let mut permissions = with_card(auto(reviewer.clone(), None), cards.clone());
+    let (verdict, log) = decide(
+        &mut permissions,
+        Access::Shell { sandboxed: true },
+        Class::Shell,
+        "Bash",
+        json!({"command": "cargo test"}),
+    );
+    assert_eq!(verdict, Verdict::Run);
+    assert_eq!(reviewer.calls(), 1);
+    let opened = cards.0.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1);
+    let asked = log.iter().find(|l| l.0 == "ask").and_then(|l| l.2.clone());
+    assert_eq!(opened[0].reason, asked);
+    assert_eq!(log.last().unwrap().1, "card");
+}
+
 #[test]
 fn a_call_quoting_tool_output_is_never_auto_allowed() {
     let reviewer = FakeReviewer::allowing();
