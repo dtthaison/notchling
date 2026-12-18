@@ -24,11 +24,7 @@ pub fn posts_checks(bot: &str, triggers: &[Trigger]) -> bool {
         .any(|t| t.on && (bot != VERIFIER || t.recipe == VERIFY_HEADS_RECIPE))
 }
 
-pub fn untriggered(
-    triggers: Option<&BotTriggers>,
-    repo: &Repo,
-    config: &Config,
-) -> Option<Value> {
+pub fn untriggered(triggers: Option<&BotTriggers>, repo: &Repo, config: &Config) -> Option<Value> {
     let check = config.bug_repro.check.trim();
     if check.is_empty() {
         return None;

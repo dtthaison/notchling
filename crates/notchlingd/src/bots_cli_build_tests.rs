@@ -73,7 +73,9 @@ fn renew_asks_on_a_card_for_one_bot_of_a_project() {
     assert_eq!(body["bot"], "verifier");
     assert_eq!(body["project"], "p");
     assert!(body["consent"].is_object());
-    assert!(card(&["renew", "verifier"]).unwrap_err().contains("--project"));
+    assert!(card(&["renew", "verifier"])
+        .unwrap_err()
+        .contains("--project"));
     let renew = json!({"request": {"op": ops::BOTS_RENEW_REQUEST}});
     assert!(done_line(&renew).unwrap().contains("renewed"));
 }

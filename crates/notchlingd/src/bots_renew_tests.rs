@@ -19,7 +19,11 @@ fn verifier_expired(r: &Rig) {
         .expect("grant");
     grant.expires_at = 1;
     r.store.upsert_grant(&grant).unwrap();
-    assert!(r.store.live_grants("verifier", "p", NOW).unwrap().is_empty());
+    assert!(r
+        .store
+        .live_grants("verifier", "p", NOW)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -37,7 +41,11 @@ fn renewing_asks_on_a_card_and_yes_gives_the_bot_a_live_grant_again() {
     assert_eq!(row.kind, BOT_CHANGE);
     assert_eq!(row.change["action"], "renew");
     assert_eq!(row.facts[0]["line"], "consent-bots-renew");
-    assert!(r.store.live_grants("verifier", "p", NOW).unwrap().is_empty());
+    assert!(r
+        .store
+        .live_grants("verifier", "p", NOW)
+        .unwrap()
+        .is_empty());
     run_apply(&r, &id, |_| {}).unwrap();
     assert_eq!(r.store.live_grants("verifier", "p", NOW).unwrap().len(), 1);
 }
@@ -53,7 +61,11 @@ fn the_app_can_ask_on_a_card_too_and_unknown_bots_are_refused() {
         )
         .unwrap();
     assert!(opened["request"]["id"].is_string(), "{opened}");
-    assert!(r.store.live_grants("verifier", "p", NOW).unwrap().is_empty());
+    assert!(r
+        .store
+        .live_grants("verifier", "p", NOW)
+        .unwrap()
+        .is_empty());
     let e = r
         .agent(
             ops::BOTS_RENEW_REQUEST,

@@ -355,7 +355,10 @@ fn turning_the_grader_on_without_a_verifier_adds_it_on_the_one_card() {
         ["consent-checks-rule-on", "consent-checks-rule-adds-bot"]
     );
     r.cite(&id).expect("yes");
-    assert_eq!(*r.bots.installed.lock().unwrap(), vec![VERIFIER.to_string()]);
+    assert_eq!(
+        *r.bots.installed.lock().unwrap(),
+        vec![VERIFIER.to_string()]
+    );
     assert_eq!(
         r.bots.level("site", VERIFIER).as_deref(),
         Some(BOT_ON_LEVEL)
