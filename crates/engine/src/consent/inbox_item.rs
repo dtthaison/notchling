@@ -1,9 +1,9 @@
 use super::alerts::alert_actions;
 use super::kinds::{
     spec, ACCOUNT, AGENT_MCP, APP_UPDATE, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP, CLUSTER,
-    COST_PROFILE, DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP, INSTALL, JOB, JOB_STOP,
-    MACHINE, MODEL, OUTBOX, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING,
-    SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
+    COST_PROFILE, DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP, INSTALL, JOB,
+    JOB_STOP, MACHINE, MODEL, OUTBOX, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP,
+    SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use super::model::{AnswerOn, Consent};
 use crate::inbox::{Action, ActionId, Item, Kind, Place, Source, State};
@@ -270,7 +270,11 @@ fn outbox_title(row: &Consent, who: &str) -> String {
 
 fn app_update_title(row: &Consent, who: &str) -> String {
     let from = row.change.get("from").and_then(Value::as_str).unwrap_or("");
-    let to = row.change.get("to").and_then(Value::as_str).unwrap_or(&row.target);
+    let to = row
+        .change
+        .get("to")
+        .and_then(Value::as_str)
+        .unwrap_or(&row.target);
     notchling_locale::consent::update_app_title(who, from, to)
 }
 

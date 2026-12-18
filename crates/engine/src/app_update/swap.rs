@@ -21,6 +21,10 @@ pub struct SwapPlan {
     pub aside: PathBuf,
     pub identity: Option<String>,
     pub deadline_secs: u64,
+    #[serde(default)]
+    pub app_pid: Option<u32>,
+    #[serde(default)]
+    pub daemon_pid: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,6 +79,8 @@ pub fn plan(
         aside: aside_path(installed, from),
         identity,
         deadline_secs: DAEMON_DEADLINE.as_secs(),
+        app_pid: None,
+        daemon_pid: None,
     }
 }
 
@@ -91,6 +97,12 @@ fn launch(path: &Path) -> Step {
 }
 
 impl SwapPlan {
+    pub fn stopping(mut self, app: Option<u32>, daemon: Option<u32>) -> SwapPlan {
+        self.app_pid = app;
+        self.daemon_pid = daemon;
+        self
+    }
+
     pub fn sign_steps(&self) -> Vec<Step> {
         self.identity
             .iter()

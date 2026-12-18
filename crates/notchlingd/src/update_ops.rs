@@ -38,6 +38,7 @@ pub struct UpdateOps {
     held: Held,
     launch: Launch,
     consent: OnceLock<Weak<ConsentOps>>,
+    app_pid: Mutex<Option<u32>>,
 }
 
 pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
@@ -49,9 +50,7 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
 impl UpdateOps {
     pub fn for_daemon(data_dir: &Path, held: Held) -> Arc<UpdateOps> {
         let runner: Arc<dyn Runner> = Arc::new(ProcessRunner);
-        let installed = std::env::current_exe()
-            .ok()
-            .and_then(|exe| bundle_of(&exe));
+        let installed = std::env::current_exe().ok().and_then(|exe| bundle_of(&exe));
         Arc::new(UpdateOps::new(
             app_update::updates_dir(data_dir),
             env!("CARGO_PKG_VERSION").to_string(),
@@ -76,10 +75,7 @@ impl UpdateOps {
         launch: Launch,
     ) -> UpdateOps {
         let phase = match app_update::newest_ready(&updates) {
-            Some((version, path)) if newer(&version, &current) => Phase::Ready {
-                version,
-                path,
-            },
+            Some((version, path)) if newer(&version, &current) => Phase::Ready { version, path },
             _ => Phase::Idle,
         };
         UpdateOps {
@@ -93,6 +89,7 @@ impl UpdateOps {
             held,
             launch,
             consent: OnceLock::new(),
+            app_pid: Mutex::new(None),
         }
     }
 
@@ -104,6 +101,19 @@ impl UpdateOps {
 
     fn phase(&self) -> Phase {
         self.phase.lock().map(|p| p.clone()).unwrap_or(Phase::Idle)
+    }
+
+    pub fn saw(&self, caller: &Caller) {
+        if caller.tier != Tier::App || caller.pid.is_none() {
+            return;
+        }
+        if let Ok(mut pid) = self.app_pid.lock() {
+            *pid = caller.pid;
+        }
+    }
+
+    fn app_pid(&self) -> Option<u32> {
+        self.app_pid.lock().ok().and_then(|p| *p)
     }
 
     fn step(&self, event: Event) -> Phase {
@@ -216,8 +226,10 @@ impl UpdateOps {
         };
         if dry_run(args) {
             let would = consent.would(&opening)?;
-            return Ok(json!({"dryRun": true, "op": ops::UPDATE_INSTALL, "would": "ask",
-                "request": would, "error": null}));
+            return Ok(
+                json!({"dryRun": true, "op": ops::UPDATE_INSTALL, "would": "ask",
+                "request": would, "error": null}),
+            );
         }
         let opened = consent.open(caller, opening)?;
         Ok(shown(&consent, opened.row()))
@@ -258,7 +270,8 @@ impl UpdateOps {
             std::thread::sleep(HELD_POLL);
         }
         let identity = self.identity(installed);
-        let plan = swap::plan(&self.current, to, installed, staged, identity);
+        let plan = swap::plan(&self.current, to, installed, staged, identity)
+            .stopping(self.app_pid(), Some(std::process::id()));
         let file = self.updates.join(to).join("plan.json");
         let written = serde_json::to_vec_pretty(&plan)
             .map_err(|e| e.to_string())
@@ -323,6 +336,7 @@ impl OpGroup for Shared {
     }
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        self.0.saw(caller);
         match op {
             ops::UPDATE_STATUS => Ok(self.0.status()),
             ops::UPDATE_CHECK => self.0.check(),

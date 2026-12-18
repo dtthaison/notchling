@@ -12,10 +12,20 @@ pub enum Stage {
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum Phase {
     Idle,
-    Available { version: String },
-    Downloading { version: String },
-    Ready { version: String, path: PathBuf },
-    Installing { from: String, to: String },
+    Available {
+        version: String,
+    },
+    Downloading {
+        version: String,
+    },
+    Ready {
+        version: String,
+        path: PathBuf,
+    },
+    Installing {
+        from: String,
+        to: String,
+    },
     Failed {
         version: String,
         stage: Stage,

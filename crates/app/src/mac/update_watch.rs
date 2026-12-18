@@ -3,14 +3,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{App, Global};
-use notchling_engine::app_update::{self, DittoUnzip};
+use notchling_engine::app_update::{self, Button, DittoUnzip};
 use notchling_engine::control::RealLauncher;
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::release_download::CurlDownloads;
 use notchling_engine::machines::runner::Runner;
 use notchling_engine::settings::Settings;
+use notchling_local_api::ops;
+use serde_json::json;
 
-use super::shell;
+use super::shell::{self, AppActions};
+use crate::acting::Request;
 use crate::chat::data::DataRoot;
 use crate::welcome::about::{build_id, current};
 use crate::welcome::updates::{
@@ -58,22 +61,91 @@ fn download_on(file: &Path) -> bool {
         .unwrap_or(true)
 }
 
-fn fetch_if_wanted(file: &Path, data_dir: &Path, outcome: Option<&Outcome>) {
-    let Some(Outcome::Available(release)) = outcome else {
+#[derive(Default)]
+struct Shown(Option<Button>);
+
+impl Global for Shown {}
+
+pub fn button(cx: &App) -> Button {
+    cx.try_global::<Shown>()
+        .and_then(|s| s.0.clone())
+        .unwrap_or(Button::Hidden)
+}
+
+fn show(cx: &mut App, next: Button) {
+    if button(cx) == next {
+        return;
+    }
+    let ready = match &next {
+        Button::Update { version } => Some(version.clone()),
+        _ => None,
+    };
+    if ready.is_some() {
+        introduce(cx);
+    }
+    cx.set_global(Shown(Some(next)));
+    shell::on_update_ready(cx, ready);
+    cx.refresh_windows();
+}
+
+fn introduce(cx: &mut App) {
+    let Some(actions) = cx.try_global::<AppActions>().map(|g| g.0.clone()) else {
         return;
     };
-    if !download_on(file) {
+    let request = Request {
+        op: ops::UPDATE_STATUS,
+        args: json!({}),
+    };
+    cx.background_executor()
+        .spawn(async move { actions.read(&request) })
+        .detach();
+}
+
+pub fn install(cx: &mut App) {
+    let Button::Update { version } = button(cx) else {
         return;
-    }
-    let dir = app_update::updates_dir(data_dir);
-    let version = release.version.to_string();
-    if app_update::ready(&dir, &version).is_some() {
+    };
+    let Some(actions) = cx.try_global::<AppActions>().map(|g| g.0.clone()) else {
         return;
-    }
+    };
+    let busy = Button::Progress {
+        version: version.clone(),
+    };
+    show(cx, busy);
+    let request = Request {
+        op: ops::UPDATE_INSTALL,
+        args: json!({}),
+    };
+    cx.spawn(async move |cx| {
+        let sent = cx
+            .background_executor()
+            .spawn(async move { actions.read(&request) })
+            .await;
+        if sent.is_err() {
+            cx.update(|cx| show(cx, Button::Update { version })).ok();
+        }
+    })
+    .detach();
+}
+
+fn ready_version(updates: &Path, current: &str) -> Option<String> {
+    let (version, _) = app_update::newest_ready(updates)?;
+    let key = app_update::download::version_key;
+    (key(&version) > key(current)).then_some(version)
+}
+
+fn wanted_version(file: &Path, outcome: Option<&Outcome>) -> Option<String> {
+    let Some(Outcome::Available(release)) = outcome else {
+        return None;
+    };
+    download_on(file).then(|| release.version.to_string())
+}
+
+fn fetch(updates: &Path, version: &str) -> Result<(), String> {
     let runner: Arc<dyn Runner> = Arc::new(ProcessRunner);
     let downloads = CurlDownloads::new(runner.clone());
     let unzip = DittoUnzip::new(runner);
-    let _ = app_update::download(&downloads, &unzip, &dir, &version);
+    app_update::download(&downloads, &unzip, updates, version).map(|_| ())
 }
 
 pub fn fetcher_for(root: &DataRoot) -> Arc<dyn FeedFetcher> {
@@ -82,7 +154,7 @@ pub fn fetcher_for(root: &DataRoot) -> Arc<dyn FeedFetcher> {
 
 pub fn watch(cx: &mut App, root: &DataRoot) {
     let file = root.data_dir.join("settings.json");
-    let data_dir = root.data_dir.clone();
+    let updates_at = app_update::updates_dir(&root.data_dir);
     let fetcher = fetcher_for(root);
     let switch = std::env::var(KILL_SWITCH).ok();
     let started = Instant::now();
@@ -90,9 +162,9 @@ pub fn watch(cx: &mut App, root: &DataRoot) {
         let mut last: Option<Attempt> = None;
         loop {
             let (file, fetcher, switch) = (file.clone(), fetcher.clone(), switch.clone());
-            let data_dir = data_dir.clone();
+            let dir = updates_at.clone();
             let now = started.elapsed().as_secs();
-            let (outcome, next) = cx
+            let (outcome, next, ready, wanted) = cx
                 .background_executor()
                 .spawn(async move {
                     let version = current().version;
@@ -104,13 +176,41 @@ pub fn watch(cx: &mut App, root: &DataRoot) {
                     };
                     let mut next = last;
                     let outcome = updates::tick(&mut next, now, &inputs, fetcher.as_ref());
-                    fetch_if_wanted(&file, &data_dir, outcome.as_ref());
-                    (outcome, next)
+                    let ready = ready_version(&dir, &version);
+                    let wanted = wanted_version(&file, outcome.as_ref());
+                    (outcome, next, ready, wanted)
                 })
                 .await;
             last = next;
             if let Some(outcome) = outcome {
                 if cx.update(|cx| publish(cx, &outcome)).is_err() {
+                    return;
+                }
+            }
+            if let Some(version) = ready {
+                if cx
+                    .update(|cx| show(cx, Button::Update { version }))
+                    .is_err()
+                {
+                    return;
+                }
+            } else if let Some(version) = wanted {
+                let busy = Button::Progress {
+                    version: version.clone(),
+                };
+                if cx.update(|cx| show(cx, busy)).is_err() {
+                    return;
+                }
+                let dir = updates_at.clone();
+                let got = cx
+                    .background_executor()
+                    .spawn(async move { fetch(&dir, &version).map(|_| version) })
+                    .await;
+                let after = match got {
+                    Ok(version) => Button::Update { version },
+                    Err(_) => Button::Hidden,
+                };
+                if cx.update(|cx| show(cx, after)).is_err() {
                     return;
                 }
             }

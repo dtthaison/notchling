@@ -370,6 +370,7 @@ fn handle(command: Command, cx: &mut App) {
         Command::About => welcome_window::open(cx, Which::About),
         Command::Welcome => welcome_window::open(cx, Which::FirstRun),
         Command::OpenUpdate => super::update_watch::open_release_page(cx),
+        Command::InstallUpdate => super::update_watch::install(cx),
         Command::SetAwake(_) | Command::ToggleDisplay => change_awake(command, cx),
         Command::Quit => cx.quit(),
         Command::Blocking(act, id) => blocking_act(act, &id, cx).detach(),
@@ -532,6 +533,17 @@ pub fn on_update(cx: &mut App, version: Option<String>) {
     let shell = cx.global_mut::<Shell>();
     if shell.state.update != version {
         shell.state.update = version;
+        refresh_tray(shell);
+    }
+}
+
+pub fn on_update_ready(cx: &mut App, version: Option<String>) {
+    if !cx.has_global::<Shell>() {
+        return;
+    }
+    let shell = cx.global_mut::<Shell>();
+    if shell.state.update_ready != version {
+        shell.state.update_ready = version;
         refresh_tray(shell);
     }
 }

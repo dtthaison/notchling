@@ -51,7 +51,9 @@ impl Unzip for DittoUnzip {
             .run(&Call::secs(Self::argv(zip, into), UNZIP_SECS));
         match done.code {
             0 => Ok(()),
-            code => Err(format!("the update couldn't be unpacked (ditto exit {code})")),
+            code => Err(format!(
+                "the update couldn't be unpacked (ditto exit {code})"
+            )),
         }
     }
 }

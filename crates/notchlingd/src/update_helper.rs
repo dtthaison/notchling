@@ -4,15 +4,14 @@ use notchling_engine::machines::runner::{Call, Runner};
 use notchling_local_api::{Client, ClientKind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const HELPER_NAME: &str = "notchling-updater";
-const PKILL: &str = "/usr/bin/pkill";
-const APP_PROCESS: &str = "Notchling";
-const DAEMON_PROCESS: &str = "notchling";
+const KILL: &str = "/bin/kill";
 const RUN_SECS: u64 = 120;
-const STOP_PAUSE: Duration = Duration::from_secs(2);
-const POLL: Duration = Duration::from_secs(1);
+const STOP_WAIT: Duration = Duration::from_secs(15);
+const POLL: Duration = Duration::from_millis(200);
 pub const OUTCOME: &str = "outcome.json";
 
 pub fn launch(plan: &Path) -> Result<(), String> {
@@ -45,27 +44,63 @@ fn detach(command: &mut Command) -> &mut Command {
     command
 }
 
+pub fn stop_list(plan: &SwapPlan) -> Vec<u32> {
+    [plan.app_pid, plan.daemon_pid]
+        .into_iter()
+        .flatten()
+        .filter(|pid| *pid > 1)
+        .collect()
+}
+
+pub fn kill_argv(signal: &str, pid: u32) -> Vec<String> {
+    vec![KILL.to_string(), signal.to_string(), pid.to_string()]
+}
+
 pub struct LiveHost {
-    runner: ProcessRunner,
+    runner: Arc<dyn Runner>,
     socket: Option<PathBuf>,
+    app_pid: Option<u32>,
+    daemon_pid: Option<u32>,
 }
 
 impl LiveHost {
-    pub fn new(socket: Option<PathBuf>) -> LiveHost {
+    pub fn new(socket: Option<PathBuf>, plan: &SwapPlan) -> LiveHost {
+        LiveHost::with_runner(Arc::new(ProcessRunner), socket, plan)
+    }
+
+    pub fn with_runner(
+        runner: Arc<dyn Runner>,
+        socket: Option<PathBuf>,
+        plan: &SwapPlan,
+    ) -> LiveHost {
+        let stops = stop_list(plan);
         LiveHost {
-            runner: ProcessRunner,
+            runner,
             socket,
+            app_pid: plan.app_pid.filter(|p| stops.contains(p)),
+            daemon_pid: plan.daemon_pid.filter(|p| stops.contains(p)),
         }
     }
 
-    fn pkill(&self, name: &str) -> Result<(), String> {
-        let argv = vec![PKILL.to_string(), "-x".to_string(), name.to_string()];
-        let done = self.runner.run(&Call::secs(argv, RUN_SECS));
-        std::thread::sleep(STOP_PAUSE);
-        match done.code {
-            0 | 1 => Ok(()),
-            _ => Err(done.err),
+    fn stop(&self, pid: Option<u32>) -> Result<(), String> {
+        let Some(pid) = pid else {
+            return Ok(());
+        };
+        let sent = self
+            .runner
+            .run(&Call::secs(kill_argv("-TERM", pid), RUN_SECS));
+        if sent.code != 0 {
+            return Ok(());
         }
+        let deadline = Instant::now() + STOP_WAIT;
+        while Instant::now() < deadline {
+            let alive = self.runner.run(&Call::secs(kill_argv("-0", pid), RUN_SECS));
+            if alive.code != 0 {
+                return Ok(());
+            }
+            std::thread::sleep(POLL);
+        }
+        Err(format!("process {pid} did not stop"))
     }
 }
 
@@ -79,11 +114,11 @@ impl SwapHost for LiveHost {
     }
 
     fn stop_app(&self) -> Result<(), String> {
-        self.pkill(APP_PROCESS)
+        self.stop(self.app_pid)
     }
 
     fn stop_daemon(&self) -> Result<(), String> {
-        self.pkill(DAEMON_PROCESS)
+        self.stop(self.daemon_pid)
     }
 
     fn rename(&self, from: &Path, to: &Path) -> Result<(), String> {
@@ -118,9 +153,13 @@ impl SwapHost for LiveHost {
 pub fn apply(plan_file: &Path, socket: Option<PathBuf>) -> Result<swap::Outcome, String> {
     let text = std::fs::read_to_string(plan_file).map_err(|e| e.to_string())?;
     let plan: SwapPlan = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let outcome = swap::apply(&plan, &LiveHost::new(socket));
+    let outcome = swap::apply(&plan, &LiveHost::new(socket, &plan));
     let out = plan_file.with_file_name(OUTCOME);
     let bytes = serde_json::to_vec_pretty(&outcome).map_err(|e| e.to_string())?;
     std::fs::write(out, bytes).map_err(|e| e.to_string())?;
     Ok(outcome)
 }
+
+#[cfg(test)]
+#[path = "update_helper_tests.rs"]
+mod tests;

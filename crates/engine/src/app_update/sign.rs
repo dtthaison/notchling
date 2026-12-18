@@ -31,9 +31,8 @@ fn field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
 
 pub fn team_of(describe: &str) -> Option<String> {
     let team = field(describe, "TeamIdentifier")?;
-    let real = !team.is_empty()
-        && team != "not set"
-        && team.bytes().all(|b| b.is_ascii_alphanumeric());
+    let real =
+        !team.is_empty() && team != "not set" && team.bytes().all(|b| b.is_ascii_alphanumeric());
     real.then(|| team.to_string())
 }
 

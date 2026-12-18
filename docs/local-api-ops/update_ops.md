@@ -21,7 +21,9 @@ A download fetches `SHA256SUMS`, `manifest.json` and `Notchling-<v>.zip` from th
 manifest against `SHA256SUMS`, unzips into `<data>/updates/<v>/` and checks `Info.plist`'s version; a bad
 download is deleted. The install writes the swap plan to `<data>/updates/<v>/plan.json` and starts
 `notchling update apply --plan <file>` from a copy of the binary in a temp folder (never from inside the bundle
-it replaces). The helper re-signs with the installed app's developer identity when it has one, stops the app and
+it replaces). The plan names the pids to stop: the daemon's own and the last app-tier caller's of an `update.*`
+op; the helper signals only those pids (`/bin/kill`), never a process by name, so `notchling` commands, hooks and
+delegate jobs keep running. The helper re-signs with the installed app's developer identity when it has one, stops the app and
 the daemon, moves the old bundle aside, moves the new one in, registers it with Launch Services, opens it and
 waits up to 60 s for the new daemon; if it doesn't answer, it puts the old bundle back. It writes the outcome to
 `outcome.json` beside the plan.

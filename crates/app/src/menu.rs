@@ -37,6 +37,7 @@ pub struct MenuState {
     pub keep_display_on: bool,
     pub holding: bool,
     pub update: Option<String>,
+    pub update_ready: Option<String>,
     pub blocking: Vec<BlockingRow>,
     pub waiting_count: usize,
     pub working: bool,
@@ -61,6 +62,7 @@ pub enum Command {
     About,
     Welcome,
     OpenUpdate,
+    InstallUpdate,
     Quit,
 }
 
@@ -164,7 +166,17 @@ pub fn tray_menu(state: &MenuState) -> Vec<Entry> {
         Entry::Separator,
         action("Quit Notchling", Command::Quit, Some('q'), false),
     ]);
-    if let Some(version) = &state.update {
+    if let Some(version) = &state.update_ready {
+        entries.insert(
+            entries.len() - 2,
+            action(
+                &t::update::menu_ready(version),
+                Command::InstallUpdate,
+                None,
+                false,
+            ),
+        );
+    } else if let Some(version) = &state.update {
         entries.insert(
             entries.len() - 2,
             action(
