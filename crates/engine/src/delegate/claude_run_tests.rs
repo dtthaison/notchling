@@ -304,8 +304,47 @@ fn the_prompt_ends_with_a_note_for_each_mode() {
     options.commands = vec!["cargo".into(), "rg".into(), "git status".into()];
     assert_eq!(
         last_prompt(&options),
-        "change it\n\nNotchling note: you may read and edit files, and run only these commands: cargo, rg, git status. Any other command is refused; leave it to the caller."
+        format!(
+            "change it\n\nNotchling note: you may read and edit files, and run only these commands: cargo, rg, git status. Any other command is refused; leave it to the caller. {}",
+            builder_checks::note(&[])
+        )
     );
+}
+
+#[test]
+fn the_footer_with_commands_names_the_fast_checks_and_forbids_stash_commit_and_push() {
+    let text = note_with_commands(
+        &["cargo fmt".to_string(), "git diff".to_string()],
+        &["cargo fmt --all --check".to_string()],
+    );
+    assert!(text.starts_with(
+        "Notchling note: you may read and edit files, and run only these commands: cargo fmt, git diff."
+    ));
+    assert!(text.contains("cargo fmt --all --check"));
+    assert!(text.contains("one build or test command at a time"));
+    assert!(text.ends_with("Never git stash, commit or push."));
+}
+
+#[test]
+fn a_writing_job_drops_the_callers_cargo_target_folder() {
+    let rig = rig(AcpFake::new());
+    let mut options = rig.options(Tool::Claude, "x");
+    let unset = (CARGO_TARGET_DIR.to_string(), None);
+    let read = spec_with(
+        &options,
+        &rig.deps,
+        PathBuf::from("/bin/claude"),
+        Vec::new(),
+    );
+    assert!(!read.env.contains(&unset));
+    options.write = true;
+    let write = spec_with(
+        &options,
+        &rig.deps,
+        PathBuf::from("/bin/claude"),
+        Vec::new(),
+    );
+    assert!(write.env.contains(&unset));
 }
 
 #[test]

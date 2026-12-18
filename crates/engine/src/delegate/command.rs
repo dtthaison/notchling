@@ -74,7 +74,10 @@ pub fn run(
         deps.pool = None;
         deps.quota_switch = None;
     }
-    let options = parsed.options;
+    let mut options = parsed.options;
+    if takes_default_commands(options.tool, options.write, parsed.commands_given) {
+        options.commands = super::builder_checks::defaults(Path::new(&options.folder)).commands;
+    }
     let reason = parsed
         .reason
         .clone()
@@ -103,7 +106,6 @@ pub fn run(
         outcome.reason = reason.clone();
         return finish(&outcome, parsed.json, out);
     }
-    let mut options = options;
     let described = options.map.then(|| options.clone());
     if options.map {
         let built = map::build(
@@ -189,6 +191,10 @@ pub fn run(
         seen(&outcome);
     }
     finish(&outcome, parsed.json, out)
+}
+
+pub fn takes_default_commands(tool: Tool, write: bool, given: bool) -> bool {
+    write && !given && matches!(tool, Tool::Claude | Tool::Agy)
 }
 
 pub(super) fn trust_folder(folder: &str, deps: &Deps, err: &mut dyn Write) {

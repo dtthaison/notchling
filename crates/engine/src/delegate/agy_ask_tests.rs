@@ -158,6 +158,27 @@ fn quotes_keep_what_they_may_and_double_quotes_keep_less() {
 }
 
 #[test]
+fn runs_listed_allows_one_plain_command_that_starts_with_a_listed_one() {
+    let listed = vec!["cargo test".to_string(), "git status".to_string()];
+    assert!(runs_listed(&request("cargo test --locked -p x"), &listed));
+    assert!(runs_listed(&request("git status"), &listed));
+    for bad in [
+        "cargo testing",
+        "cargo",
+        "cargo test; rm -rf /",
+        "cargo test && git push",
+        "cargo test | tee x",
+        "cargo test $(id)",
+        "git push",
+    ] {
+        assert!(!runs_listed(&request(bad), &listed), "{bad}");
+    }
+    assert!(!runs_listed(&request("cargo test"), &[]));
+    let no_command = json!({"params": {"toolCall": {"kind": "execute"}}});
+    assert!(!runs_listed(&no_command, &listed));
+}
+
+#[test]
 fn reads_raw_input_not_title() {
     let title_only = json!({"params": {"toolCall": {"title": ask(" -- x")}}});
     assert!(!allows(&title_only, &binary()));
