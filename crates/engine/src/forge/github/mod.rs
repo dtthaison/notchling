@@ -11,6 +11,7 @@ use crate::machines::runner::{
     Call, CommandResult, Runner, CANCELLED, NOT_FOUND, REFUSED, TIMED_OUT,
 };
 use crate::machines::shell;
+use std::sync::Arc;
 
 pub const HOST: &str = "github.com";
 pub const CLI: &str = "gh";
@@ -119,19 +120,68 @@ pub fn from_api(error: &ApiError) -> ForgeError {
     }
 }
 
+pub fn web_url(slug: &str, suffix: &str) -> String {
+    format!("https://{HOST}/{slug}{suffix}")
+}
+
+pub fn pull_url(slug: &str, number: u64) -> String {
+    web_url(slug, &format!("/pull/{number}"))
+}
+
+const QUIET_ENV: [(&str, &str); 3] = [
+    ("GH_PROMPT_DISABLED", "1"),
+    ("GH_NO_UPDATE_NOTIFIER", "1"),
+    ("NO_COLOR", "1"),
+];
+
+enum Held<'a> {
+    Borrowed(&'a dyn Runner),
+    Shared(Arc<dyn Runner>),
+}
+
+impl Held<'_> {
+    fn get(&self) -> &dyn Runner {
+        match self {
+            Held::Borrowed(runner) => *runner,
+            Held::Shared(runner) => runner.as_ref(),
+        }
+    }
+}
+
 pub struct CliForge<'a> {
-    runner: &'a dyn Runner,
+    runner: Held<'a>,
     cli: String,
     secs: u64,
+    env: Vec<(String, String)>,
+}
+
+impl CliForge<'static> {
+    pub fn shared(runner: Arc<dyn Runner>, cli: &str, secs: u64) -> CliForge<'static> {
+        CliForge {
+            runner: Held::Shared(runner),
+            cli: cli.to_string(),
+            secs,
+            env: Vec::new(),
+        }
+    }
 }
 
 impl<'a> CliForge<'a> {
     pub fn new(runner: &'a dyn Runner, cli: &str, secs: u64) -> CliForge<'a> {
         CliForge {
-            runner,
+            runner: Held::Borrowed(runner),
             cli: cli.to_string(),
             secs,
+            env: Vec::new(),
         }
+    }
+
+    pub fn quiet(mut self) -> CliForge<'a> {
+        self.env = QUIET_ENV
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        self
     }
 
     pub fn argv(&self, words: &[&str]) -> Vec<String> {
@@ -142,8 +192,10 @@ impl<'a> CliForge<'a> {
 
     fn run(&self, repo: &RepoId, words: &[&str]) -> Result<CommandResult, ForgeError> {
         served(repo)?;
-        let call = Call::secs(self.argv(words), self.secs).without_env(HOST_ENV);
-        let result = self.runner.run(&call);
+        let mut call = Call::secs(self.argv(words), self.secs);
+        call.env = self.env.clone();
+        let call = call.without_env(HOST_ENV);
+        let result = self.runner.get().run(&call);
         if result.code == 0 {
             Ok(result)
         } else {
@@ -213,5 +265,32 @@ impl Forge for CliForge<'_> {
             &["issue", "close", &number, "-R", &slug, "--comment", comment],
         )
         .map(|_| ())
+    }
+
+    fn approve_pull(&self, repo: &RepoId, number: u64) -> Result<(), ForgeError> {
+        let slug = repo.slug();
+        let number = number.to_string();
+        self.run(
+            repo,
+            &["pr", "review", &number, "--approve", "--repo", &slug],
+        )
+        .map(|_| ())
+    }
+
+    fn merge_pull(&self, repo: &RepoId, number: u64, auto: bool) -> Result<(), ForgeError> {
+        let slug = repo.slug();
+        let number = number.to_string();
+        let mut words: Vec<&str> = vec![
+            "pr",
+            "merge",
+            number.as_str(),
+            "--squash",
+            "--delete-branch",
+        ];
+        if auto {
+            words.push("--auto");
+        }
+        words.extend(["--repo", slug.as_str()]);
+        self.run(repo, &words).map(|_| ())
     }
 }

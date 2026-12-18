@@ -25,6 +25,15 @@ pub enum ForgeCall {
         number: i64,
         comment: String,
     },
+    Approve {
+        repo: String,
+        number: u64,
+    },
+    Merge {
+        repo: String,
+        number: u64,
+        auto: bool,
+    },
 }
 
 impl ForgeCall {
@@ -34,6 +43,9 @@ impl ForgeCall {
             ForgeCall::Comment { .. } => "comment_issue",
             ForgeCall::Relabel { .. } => "relabel_issue",
             ForgeCall::Close { .. } => "close_issue",
+            ForgeCall::Approve { .. } => "approve_pull",
+            ForgeCall::Merge { auto: true, .. } => "merge_pull_auto",
+            ForgeCall::Merge { auto: false, .. } => "merge_pull",
         }
     }
 
@@ -43,6 +55,9 @@ impl ForgeCall {
             ForgeCall::Comment { number, .. }
             | ForgeCall::Relabel { number, .. }
             | ForgeCall::Close { number, .. } => number.to_string(),
+            ForgeCall::Approve { number, .. } | ForgeCall::Merge { number, .. } => {
+                number.to_string()
+            }
         }
     }
 }
@@ -131,6 +146,21 @@ impl Forge for FakeForge {
             repo: repo.slug(),
             number,
             comment: comment.to_string(),
+        })
+    }
+
+    fn approve_pull(&self, repo: &RepoId, number: u64) -> Result<(), ForgeError> {
+        self.record(ForgeCall::Approve {
+            repo: repo.slug(),
+            number,
+        })
+    }
+
+    fn merge_pull(&self, repo: &RepoId, number: u64, auto: bool) -> Result<(), ForgeError> {
+        self.record(ForgeCall::Merge {
+            repo: repo.slug(),
+            number,
+            auto,
         })
     }
 }

@@ -252,7 +252,7 @@ const CURL_ARG_FLAGS: &str = "oHuAebcmwxyYzECDrQ";
 pub fn outward(name: &str, args: &[String]) -> bool {
     match name {
         "git" => git(args),
-        "gh" => gh(args),
+        crate::forge::github::CLI => gh(args),
         "npm" | "pnpm" | "yarn" | "bun" => package(args),
         "cargo" => positionals(args, &CARGO_ARGS)
             .into_iter()
