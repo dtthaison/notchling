@@ -204,9 +204,11 @@ impl DeliveryPropose {
     }
 
     pub fn propose(&self, args: &Value) -> Result<Value, ApiError> {
+        let plan = self.ops.planned(args)?;
+        self.ops.phase_guard(&plan)?;
         let Planned {
             repo, state, edit, ..
-        } = self.ops.planned(args)?;
+        } = plan;
         let project = self.ops.project_name(&repo);
         let opened = self
             .proposer

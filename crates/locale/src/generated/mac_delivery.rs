@@ -158,6 +158,20 @@ pub mod words {
         pub fn train_resume() -> &'static str {
             TRAIN_RESUME.get()
         }
+
+        pub const UNKNOWN_CHECKS_HEADING: Text = Text(907, 30);
+
+        pub fn unknown_checks_heading() -> &'static str {
+            UNKNOWN_CHECKS_HEADING.get()
+        }
+
+        pub fn unknown_checks_refused(names: &str) -> String {
+            crate::format(Text(907, 31), &[Arg::Str(names)])
+        }
+
+        pub fn unknown_checks_row(name: &str, field: &str) -> String {
+            crate::format(Text(907, 32), &[Arg::Str(name), Arg::Str(field)])
+        }
     }
 }
 
@@ -194,6 +208,9 @@ pub(super) const MODULE: Module = Module {
         "delivery-train-landed-detail",
         "delivery-train-landed-title",
         "delivery-train-resume",
+        "delivery-unknown-checks-heading",
+        "delivery-unknown-checks-refused",
+        "delivery-unknown-checks-row",
     ],
     tables: &[
         Table::Full(&[
@@ -227,6 +244,9 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Now on main at "), Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(".")]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("The train landed 1 pull request in "), Part::Str(1)]), (Cat::Other, &[Part::Lit("The train landed "), Part::Int(0), Part::Lit(" pull requests in "), Part::Str(1)])]),
             Body::Plain("Resume"),
+            Body::Plain("Required checks no workflow reports:"),
+            Body::Parts(&[Part::Lit("The phase can't be raised yet: no workflow reports "), Part::Str(0), Part::Lit(", so pull requests would wait for them forever. Fix these names in .notchling/delivery.json first.")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" (in "), Part::Str(1), Part::Lit(")")]),
         ]),
     ],
 };

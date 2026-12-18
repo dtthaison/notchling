@@ -11,7 +11,7 @@ use notchling_engine::github::{Error, Repo};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -548,20 +548,28 @@ impl DeliveryOps {
                 (Some(last), Some(previous)) => trend(last, previous),
                 _ => Value::Null,
             };
-            let sources = match Repo::parse(&name) {
-                Ok(repo) => crate::delivery_checks::status_value(&crate::delivery_checks::resolve(
-                    &self.data_dir,
-                    &repo,
-                )),
-                Err(_) => Value::Null,
+            let (sources, unknown) = match Repo::parse(&name) {
+                Ok(repo) => {
+                    let (folder, resolved) = crate::delivery_checks::local(&self.data_dir, &repo);
+                    let unknown = folder.as_deref().map(Path::new).and_then(|folder| {
+                        let config = crate::delivery_checks::local_config(folder)?;
+                        crate::delivery_checks::unknown_checks(folder, &config, &resolved)
+                    });
+                    (crate::delivery_checks::status_value(&resolved), unknown)
+                }
+                Err(_) => (Value::Null, None),
             };
-            rows.push(json!({
+            let mut row = json!({
                 "project": name,
                 "last": last_value,
                 "previous": previous.map(summary),
                 "trend": trend_value,
                 "sources": sources,
-            }));
+            });
+            if let Some(unknown) = unknown {
+                row["unknownChecks"] = json!(unknown);
+            }
+            rows.push(row);
         }
         let mut reply = json!({"projects": rows});
         if !any {
@@ -646,8 +654,40 @@ impl DeliveryOps {
             .map(|(name, _)| name)
     }
 
+    pub(crate) fn phase_guard(&self, plan: &Planned) -> Result<(), ApiError> {
+        let Ok(next) = parse_lenient(&plan.edit.content) else {
+            return Ok(());
+        };
+        let was = plan
+            .text
+            .as_deref()
+            .and_then(|text| parse_lenient(text).ok())
+            .map_or(0, |config| config.phase);
+        if next.phase <= was {
+            return Ok(());
+        }
+        let (folder, resolved) = crate::delivery_checks::local(&self.data_dir, &plan.repo);
+        let Some(folder) = folder else {
+            return Ok(());
+        };
+        let unknown = crate::delivery_checks::unknown_checks(Path::new(&folder), &next, &resolved)
+            .unwrap_or_default();
+        let mut names: Vec<&str> = Vec::new();
+        for item in &unknown {
+            if !names.contains(&item.name.as_str()) {
+                names.push(&item.name);
+            }
+        }
+        if names.is_empty() {
+            return Ok(());
+        }
+        let message = notchling_locale::delivery::unknown_checks_refused(&names.join(", "));
+        Err(ApiError::bad_request(message).with_reason("unknown_checks"))
+    }
+
     pub fn config_set(&self, args: &Value) -> Result<Value, ApiError> {
         let plan = self.planned(args)?;
+        self.phase_guard(&plan)?;
         Ok(json!({
             "project": plan.repo.full(),
             "branch": plan.branch,
@@ -716,3 +756,7 @@ mod delivery_ops_tests;
 #[cfg(test)]
 #[path = "delivery_preview_tests.rs"]
 mod delivery_preview_tests;
+
+#[cfg(test)]
+#[path = "delivery_names_tests.rs"]
+mod delivery_names_tests;

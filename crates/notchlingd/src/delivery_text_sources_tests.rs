@@ -64,4 +64,24 @@ fn says_when_approved_under_another_path() {
 fn an_older_daemon_shows_nothing_extra() {
     assert!(lines(&json!({"project": "owner/app"})).is_empty());
     assert!(lines(&json!({"project": "owner/app", "sources": null})).is_empty());
+    assert!(unknown_lines(&json!({"project": "owner/app"})).is_empty());
+    assert!(unknown_lines(&json!({"unknownChecks": []})).is_empty());
+}
+
+#[test]
+fn warns_of_required_checks_no_workflow_reports() {
+    let row = json!({
+        "project": "owner/app",
+        "unknownChecks": [
+            {"name": "rust-affected", "field": "checks.pr"},
+            {"name": "repro", "field": "bugRepro.check"}
+        ]
+    });
+    let text = unknown_lines(&row).join("\n");
+    assert!(
+        text.contains("Required checks no workflow reports:"),
+        "{text}"
+    );
+    assert!(text.contains("rust-affected (in checks.pr)"), "{text}");
+    assert!(text.contains("repro (in bugRepro.check)"), "{text}");
 }

@@ -53,6 +53,13 @@ delivery-sources-why-changed = set { $set } changed since it was approved
 # Why the delivery file is used. $set is a Checks set name.
 delivery-sources-why-set-broken = set { $set } can't be read
 
+# Heading in notchling delivery status above the required checks that no workflow of the project reports. Pull requests would wait for them forever.
+delivery-unknown-checks-heading = Required checks no workflow reports:
+# One such check. $name is the check, like rust-affected; $field is where .notchling/delivery.json names it, like checks.pr.
+delivery-unknown-checks-row = { $name } (in { $field })
+# Why a phase change was refused. $names is the checks no workflow reports, like "rust-affected, repro".
+delivery-unknown-checks-refused = The phase can't be raised yet: no workflow reports { $names }, so pull requests would wait for them forever. Fix these names in .notchling/delivery.json first.
+
 # In notchling checks ci, the role of CI checks required on a pull request.
 delivery-ci-role-pr = pull request
 # In notchling checks ci, the role of CI checks required on a train batch.

@@ -68,6 +68,29 @@ pub fn lines(row: &Value) -> Vec<String> {
     out
 }
 
+pub fn unknown_lines(row: &Value) -> Vec<String> {
+    let Some(list) = row
+        .get("unknownChecks")
+        .and_then(Value::as_array)
+        .filter(|list| !list.is_empty())
+    else {
+        return Vec::new();
+    };
+    let mut out = vec![format!("  {}", t::delivery::unknown_checks_heading())];
+    for item in list {
+        let name = item.get("name").and_then(Value::as_str).unwrap_or_default();
+        let field = item
+            .get("field")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        out.push(format!(
+            "    {}",
+            t::delivery::unknown_checks_row(name, field)
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "delivery_text_sources_tests.rs"]
 mod delivery_text_sources_tests;

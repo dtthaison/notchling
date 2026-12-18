@@ -1,7 +1,8 @@
 use notchling_engine::checks::approvals::{Approval, Approvals};
 use notchling_engine::checks::config as checks_config;
 use notchling_engine::checks::repo::{main_root, repo_of};
-use notchling_engine::delivery::config::Config;
+use notchling_engine::delivery::check_names::{self, Unknown};
+use notchling_engine::delivery::config::{self as delivery_config, Config};
 use notchling_engine::delivery::from_checks::{self, folder_key, Inputs, Resolved, Why};
 use notchling_engine::github::Repo;
 use std::path::Path;
@@ -107,6 +108,34 @@ pub(crate) fn status_value(resolved: &Resolved) -> serde_json::Value {
         }
     }
     value
+}
+
+pub(crate) fn local(data_dir: &Path, repo: &Repo) -> (Option<String>, Resolved) {
+    let approvals = Approvals::new(data_dir).all();
+    let (found, resolved) = resolve_with(&approvals, &repo.full());
+    (found.ok(), resolved)
+}
+
+pub(crate) fn local_config(folder: &Path) -> Option<Config> {
+    let path = folder.join(".notchling").join("delivery.json");
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > delivery_config::MAX_BYTES as u64 {
+        return None;
+    }
+    let text = std::fs::read_to_string(&path).ok()?;
+    delivery_config::parse_lenient(&text).ok()
+}
+
+pub(crate) fn unknown_checks(
+    folder: &Path,
+    config: &Config,
+    resolved: &Resolved,
+) -> Option<Vec<Unknown>> {
+    let jobs = check_names::reported_in(folder)?;
+    let mut config = config.clone();
+    let mut resolved = resolved.clone();
+    from_checks::apply(&mut config, &mut resolved);
+    Some(check_names::unknown(&config, &jobs))
 }
 
 pub(crate) fn applied(data_dir: &Path, repo: &Repo, mut config: Config) -> (Config, Resolved) {
