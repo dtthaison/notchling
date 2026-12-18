@@ -3,9 +3,11 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::poller::LastReport;
-use super::runner::{Call, Runner};
-use super::shell;
+use super::runner::Runner;
 use super::status::{parse_status_date, NeedsYouEntry, ReadyEntry, StuckEntry};
+use crate::forge::{Forge, RepoId};
+
+const FETCH_SECS: u64 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MorningKind {
@@ -251,35 +253,34 @@ pub fn fetch_issues_checked(
     repos: &[String],
     runner: &dyn Runner,
 ) -> (BTreeMap<String, Vec<GhIssue>>, BTreeSet<String>) {
+    fetch_issues_from(
+        repos,
+        &crate::forge::default_over_runner(runner, FETCH_SECS),
+    )
+}
+
+pub fn fetch_issues_from(
+    repos: &[String],
+    forge: &dyn Forge,
+) -> (BTreeMap<String, Vec<GhIssue>>, BTreeSet<String>) {
     let mut all = BTreeMap::new();
     let mut failed = BTreeSet::new();
     let unique: BTreeSet<&String> = repos.iter().collect();
     for repo in unique {
-        if !is_repo_slug(repo) {
-            failed.insert(repo.clone());
-            continue;
-        }
-        let mut by_number: BTreeMap<i64, GhIssue> = BTreeMap::new();
-        for label in LABELS {
-            let argv = vec![
-                shell::tool_path("gh"),
-                "issue".into(),
-                "list".into(),
-                "-R".into(),
-                repo.clone(),
-                "--label".into(),
-                label.into(),
-                "--json".into(),
-                "number,title,labels,comments".into(),
-                "--limit".into(),
-                "100".into(),
-            ];
-            let result = runner.run(&Call::secs(argv, 30));
-            if result.code != 0 {
+        let id = match RepoId::from_slug(repo) {
+            Ok(id) if is_repo_slug(repo) => id,
+            _ => {
                 failed.insert(repo.clone());
                 continue;
             }
-            for issue in GhIssue::decode_list(&result.out) {
+        };
+        let mut by_number: BTreeMap<i64, GhIssue> = BTreeMap::new();
+        for label in LABELS {
+            let Ok(list) = forge.issues_with_label(&id, label) else {
+                failed.insert(repo.clone());
+                continue;
+            };
+            for issue in list {
                 by_number.insert(issue.number, issue);
             }
         }

@@ -8,6 +8,7 @@ use super::step::{
     SetupStep, StepContext, StepFix, StepId, SubRow,
 };
 use super::steps_xcode::{parse_xcode, XCODE_SCRIPT};
+use crate::forge::github::{CLI as FORGE_CLI, LINUX_CLI_INSTALL};
 use std::collections::BTreeMap;
 
 pub fn all(m: &Machine) -> Vec<SetupStep> {
@@ -354,7 +355,7 @@ fn parse_file_vault(out: &RemoteOutput, ctx: &StepContext) -> CheckResult {
     })
 }
 
-const BASE_TOOL_NAMES: [&str; 4] = ["git", "python3", "jq", "gh"];
+const BASE_TOOL_NAMES: [&str; 4] = ["git", "python3", "jq", FORGE_CLI];
 
 const BASE_TOOLS_SCRIPT: &str = r#"echo "git=$(command -v git)"
 echo "python3=$(command -v python3)"
@@ -393,7 +394,7 @@ fn base_tool_rows(kv: &BTreeMap<String, String>, ctx: &StepContext) -> Vec<SubRo
 fn parse_base_tools(out: &RemoteOutput, ctx: &StepContext) -> CheckResult {
     let kv = keyed(
         &out.text,
-        &["git", "python3", "jq", "gh", "pyver", "brew", "clt"],
+        &["git", "python3", "jq", FORGE_CLI, "pyver", "brew", "clt"],
     );
     let has = |name: &str| kv.get(name).is_some_and(|v| !v.is_empty());
     if kv.get("clt").map(String::as_str) == Some("missing") {
@@ -447,13 +448,11 @@ const MAC_BASE_TOOLS_SCRIPT: &str = r##"xcode-select -p >/dev/null 2>&1 || { ech
 const LINUX_BASE_TOOLS_SCRIPT: &str = r#"set -e
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l
 apt-get update
-apt-get install -y git python3 jq wget --no-upgrade
-mkdir -p -m 755 /etc/apt/keyrings
-wget -nv -O /etc/apt/keyrings/githubcli-archive-keyring.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg
-chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list
-apt-get update
-apt-get install -y gh --no-upgrade"#;
+apt-get install -y git python3 jq wget --no-upgrade"#;
+
+fn linux_base_tools_script() -> String {
+    format!("{LINUX_BASE_TOOLS_SCRIPT}\n{LINUX_CLI_INSTALL}")
+}
 
 pub(super) const NOT_DETECTED: &str = "OS not detected yet; run Reachable first";
 
@@ -468,13 +467,13 @@ fn not_settled(now: Option<MachineOs>) -> String {
 fn base_tools_fix(os: Option<MachineOs>) -> FixPlan {
     match os {
         Some(MachineOs::Linux) => FixPlan::new(
-            format!("as admin:\n{LINUX_BASE_TOOLS_SCRIPT}"),
+            format!("as admin:\n{}", linux_base_tools_script()),
             true,
             |ctx| {
                 if ctx.step.machine.os != Some(MachineOs::Linux) {
                     return FixOutcome::fail(not_settled(ctx.step.machine.os));
                 }
-                let r = run::admin(ctx, LINUX_BASE_TOOLS_SCRIPT, 900);
+                let r = run::admin(ctx, &linux_base_tools_script(), 900);
                 outcome(&r, "git, python3, jq, wget and gh installed", ctx)
             },
         ),

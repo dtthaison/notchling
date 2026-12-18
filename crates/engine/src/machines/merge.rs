@@ -5,6 +5,7 @@ use super::registry::{Machine, MachineRepo};
 use super::runner::{argv, Call, CommandResult, Runner};
 use super::shell;
 use super::status::ReadyEntry;
+use crate::forge::{Forge, RepoId};
 
 pub(super) const FETCH_TIMEOUT: u64 = 300;
 pub(super) const GIT_TIMEOUT: u64 = 60;
@@ -70,7 +71,7 @@ impl MergePlan {
             merge_root: merge_root.to_string_lossy().into_owned(),
             environment: std::env::vars().collect(),
             git: shell::tool_path("git"),
-            gh: shell::tool_path("gh"),
+            gh: crate::forge::github::cli_path(),
         }
     }
 
@@ -197,7 +198,6 @@ impl MergePlan {
         };
         let git = |args: &[&str]| runner.run(&self.git_call(&path, args, GIT_TIMEOUT));
         let fetch = |args: &[&str]| runner.run(&self.git_call(&path, args, FETCH_TIMEOUT));
-        let issue = e.issue.to_string();
         let reference = format!("refs/machines/{}/{}", machine.name, e.issue);
 
         if let Some(why) = self.git_refuses_branch(&e.branch, &path, runner) {
@@ -327,31 +327,16 @@ impl MergePlan {
                 "notchling: merging {} into main conflicts in {list}. Needs you.",
                 e.branch
             );
-            let comment = runner.run(&self.gh_call(&[
-                "issue",
-                "comment",
-                &issue,
-                "-R",
-                &repo.github,
-                "--body",
-                &note,
-            ]));
-            let label = runner.run(&self.gh_call(&[
-                "issue",
-                "edit",
-                &issue,
-                "-R",
-                &repo.github,
-                "--remove-label",
-                "sd:ready",
-                "--add-label",
-                "sd:needs-you",
-            ]));
-            if comment.code != 0 || label.code != 0 {
-                let which = if comment.code != 0 { &comment } else { &label };
+            let forge = crate::forge::over_runner(runner, &self.gh, GIT_TIMEOUT);
+            let updated = RepoId::from_slug(&repo.github).and_then(|id| {
+                let comment = forge.comment_issue(&id, e.issue, &note);
+                let label = forge.relabel_issue(&id, e.issue, &["sd:needs-you"], &["sd:ready"]);
+                comment.and(label)
+            });
+            if let Err(why) = updated {
                 error.push_str(&format!(
                     " (the issue could not be updated: {})",
-                    tail(which)
+                    why.message
                 ));
             }
             o.error = Some(error);
@@ -422,7 +407,7 @@ pub(super) fn trimmed(r: &CommandResult) -> String {
     r.out.trim().to_string()
 }
 
-pub(super) fn tail(r: &CommandResult) -> String {
+pub(crate) fn tail(r: &CommandResult) -> String {
     if r.code == 124 {
         return "timed out".into();
     }

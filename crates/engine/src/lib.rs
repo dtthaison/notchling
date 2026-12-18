@@ -19,6 +19,7 @@ pub mod delegate;
 pub mod delivery;
 pub mod docfile;
 pub mod file_edit;
+pub mod forge;
 pub mod git;
 pub mod github;
 pub mod guard;

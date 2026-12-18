@@ -113,7 +113,7 @@ pub(super) fn resolve(http: &dyn HttpClient, repo: &str) -> Result<Pin, &'static
         let response = http
             .send(&HttpRequest {
                 method: "GET",
-                url: format!("https://api.github.com/repos/{repo}{suffix}"),
+                url: notchling_engine::forge::github::repo_api_url(repo, suffix),
                 headers: vec![("User-Agent".into(), "Notchling".into())],
                 body: None,
                 timeout: Duration::from_secs(6),

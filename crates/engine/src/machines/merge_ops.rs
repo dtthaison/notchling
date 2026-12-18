@@ -7,6 +7,7 @@ use super::merge::{
 use super::registry::{Machine, MachineRepo};
 use super::runner::{CommandResult, Runner};
 use super::status::ReadyEntry;
+use crate::forge::{Forge, RepoId};
 
 const CHANGED: &str = "main changed during the check; nothing pushed";
 const DIRTY: &str = "main has local changes made during the check; nothing pushed";
@@ -168,38 +169,25 @@ impl MergePlan {
             return o;
         }
         o.pushed = true;
-        let issue = e.issue.to_string();
+        let forge = crate::forge::over_runner(runner, &self.gh, GIT_TIMEOUT);
         let comment = format!("notchling: merged in {sha}");
-        let close = runner.run(&self.gh_call(&[
-            "issue",
-            "close",
-            &issue,
-            "-R",
-            &repo.github,
-            "--comment",
-            &comment,
-        ]));
-        if close.code != 0 {
-            o.error = Some(format!(
-                "pushed, but the issue could not be closed: {}",
-                tail(&close)
-            ));
-            return o;
-        }
+        let closed = RepoId::from_slug(&repo.github)
+            .and_then(|id| forge.close_issue(&id, e.issue, &comment).map(|_| id));
+        let id = match closed {
+            Ok(id) => id,
+            Err(why) => {
+                o.error = Some(format!(
+                    "pushed, but the issue could not be closed: {}",
+                    why.message
+                ));
+                return o;
+            }
+        };
         o.closed = true;
-        let label = runner.run(&self.gh_call(&[
-            "issue",
-            "edit",
-            &issue,
-            "-R",
-            &repo.github,
-            "--remove-label",
-            "sd:ready",
-        ]));
-        if label.code != 0 {
+        if let Err(why) = forge.relabel_issue(&id, e.issue, &[], &["sd:ready"]) {
             o.error = Some(format!(
                 "closed, but sd:ready could not be removed: {}",
-                tail(&label)
+                why.message
             ));
         }
         o

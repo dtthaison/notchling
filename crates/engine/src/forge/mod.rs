@@ -1,0 +1,43 @@
+pub mod error;
+pub mod fake;
+pub mod github;
+pub mod repo_id;
+
+#[cfg(test)]
+mod tests_error;
+#[cfg(test)]
+mod tests_fake;
+#[cfg(test)]
+mod tests_github;
+#[cfg(test)]
+mod tests_repo_id;
+
+pub use error::{ForgeError, ForgeErrorKind};
+pub use fake::{FakeForge, ForgeCall};
+pub use repo_id::RepoId;
+
+use crate::machines::morning::GhIssue;
+use crate::machines::runner::Runner;
+
+pub const ISSUE_LIST_LIMIT: u32 = 100;
+
+pub trait Forge: Send + Sync {
+    fn issues_with_label(&self, repo: &RepoId, label: &str) -> Result<Vec<GhIssue>, ForgeError>;
+    fn comment_issue(&self, repo: &RepoId, number: i64, body: &str) -> Result<(), ForgeError>;
+    fn relabel_issue(
+        &self,
+        repo: &RepoId,
+        number: i64,
+        add: &[&str],
+        remove: &[&str],
+    ) -> Result<(), ForgeError>;
+    fn close_issue(&self, repo: &RepoId, number: i64, comment: &str) -> Result<(), ForgeError>;
+}
+
+pub fn over_runner<'a>(runner: &'a dyn Runner, cli: &str, secs: u64) -> github::CliForge<'a> {
+    github::CliForge::new(runner, cli, secs)
+}
+
+pub fn default_over_runner(runner: &dyn Runner, secs: u64) -> github::CliForge<'_> {
+    github::CliForge::new(runner, &github::cli_path(), secs)
+}
