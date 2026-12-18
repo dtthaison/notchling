@@ -291,6 +291,10 @@ fn secrets_the_masker_never_saw_are_hidden_by_their_shape() {
         ),
         ("curl -H 'x-api-key: k1k2k3k4k5'", "k1k2k3k4k5"),
         ("mysql --password=s3cr3t", "s3cr3t"),
+        ("mysql --password hunter2xyz db", "hunter2xyz"),
+        ("mysql -u root -pS3cretPw db", "S3cretPw"),
+        ("curl -u admin:hunter2xyz https://x", "hunter2xyz"),
+        ("tool --token 'tok en value'", "tok en value"),
     ];
     for (command, secret) in cases {
         let cards = FakeCards::new(Ok(Reply::Deny));

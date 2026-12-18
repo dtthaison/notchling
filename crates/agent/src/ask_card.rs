@@ -102,6 +102,15 @@ fn patterns() -> &'static [(Regex, &'static str)] {
                 r"(?i)\b(x-api-key|api[-_]?key|cookie|private[-_]?token)(\s*:\s*)[^\s'\x22]+",
                 "${1}${2}***",
             ),
+            (
+                r"(?i)(--?(?:password|passwd|pass|pwd|token|secret|api-key|apikey|key)(?:\s+|=))(\x22[^\x22]*\x22|'[^']*'|[^\s'\x22]+)",
+                "${1}***",
+            ),
+            (
+                r"(\s-(?:u|-user)\s+)(\x22[^\x22:]*:[^\x22]*\x22|'[^':]*:[^']*'|[^\s:'\x22]+:[^\s'\x22]+)",
+                "${1}***",
+            ),
+            (r"(\s-p)([^\s-][^\s]*)", "${1}***"),
             (r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}", HIDDEN),
             (r"\bgh[pousr]_[A-Za-z0-9]{16,}", HIDDEN),
             (r"\bgithub_pat_[A-Za-z0-9_]{20,}", HIDDEN),
