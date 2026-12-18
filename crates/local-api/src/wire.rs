@@ -245,6 +245,14 @@ pub struct DaemonStatus {
     pub clients: ClientCounts,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acting: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<OpenFiles>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenFiles {
+    pub open: u64,
+    pub limit: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -540,6 +540,47 @@ mod tests {
         assert!(matches!(watcher.stop, Some(Stop::Native(_))));
     }
 
+    #[cfg(target_os = "macos")]
+    fn handles_inside(dir: &Path) -> Vec<PathBuf> {
+        use std::os::unix::ffi::OsStrExt;
+        let real = fs::canonicalize(dir).unwrap();
+        let top = unsafe { libc::getdtablesize() }.clamp(0, 1 << 16);
+        (0..top)
+            .filter_map(|fd| {
+                let mut buf = [0u8; libc::PATH_MAX as usize];
+                if unsafe { libc::fcntl(fd, libc::F_GETPATH, buf.as_mut_ptr()) } == -1 {
+                    return None;
+                }
+                let len = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+                let path = PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..len]));
+                path.starts_with(&real).then_some(path)
+            })
+            .collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn many_watchers_hold_no_handle_on_a_watched_folders_parents_and_none_once_dropped() {
+        let dir = TempDir::new();
+        let deep = dir.path().join("a/b/c/d/e/f");
+        fs::create_dir_all(&deep).unwrap();
+        let watchers: Vec<_> = (0..10)
+            .map(|_| Watcher::start(vec![deep.clone()], FAST).unwrap())
+            .collect();
+        std::thread::sleep(Duration::from_millis(300));
+        let real = fs::canonicalize(&deep).unwrap();
+        let held = handles_inside(dir.path());
+        let parents: Vec<_> = held.iter().filter(|p| **p != real).collect();
+        assert!(parents.is_empty(), "handles on parents: {parents:?}");
+        assert!(held.len() <= watchers.len(), "{held:?}");
+        drop(watchers);
+        let deadline = Instant::now() + WAIT;
+        while !handles_inside(dir.path()).is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(handles_inside(dir.path()), Vec::<PathBuf>::new());
+    }
+
     #[test]
     fn a_burst_is_coalesced_into_one_batch() {
         let dir = TempDir::new();

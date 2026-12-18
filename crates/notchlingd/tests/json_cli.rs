@@ -144,12 +144,17 @@ fn status_json_is_the_daemons_status_and_the_text_is_unchanged() {
     assert!(v["clients"]["cli"].as_u64().unwrap() >= 1, "{v}");
     assert!(v["clients"]["app"].is_u64() && v["clients"]["hook"].is_u64());
     assert_eq!(v["acting"], false);
+    let open = v["files"]["open"].as_u64().unwrap_or(0);
+    assert!(
+        open > 0 && v["files"]["limit"].as_u64().unwrap_or(0) >= open,
+        "{v}"
+    );
 
     let (code, text, _) = run(&root, &["status"]);
     assert_eq!(code, 0);
     assert!(
         text.starts_with(&format!("notchlingd {}, pid ", env!("CARGO_PKG_VERSION")))
-            && text.trim_end().ends_with("; acting off"),
+            && text.contains("; acting off; files "),
         "{text}"
     );
     assert!(serde_json::from_str::<Value>(&text).is_err());
