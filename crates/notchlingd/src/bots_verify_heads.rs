@@ -320,6 +320,14 @@ impl Forge for PosterForge {
         Err(ForgeError::invalid(UNSUPPORTED))
     }
 
+    fn approve_pull(&self, _repo: &RepoId, _number: u64) -> Result<(), ForgeError> {
+        Err(ForgeError::invalid(UNSUPPORTED))
+    }
+
+    fn merge_pull(&self, _repo: &RepoId, _number: u64, _auto: bool) -> Result<(), ForgeError> {
+        Err(ForgeError::invalid(UNSUPPORTED))
+    }
+
     fn post_check_run(&self, repo: &RepoId, run: &CheckRun) -> Result<(), ForgeError> {
         let poster = self
             .poster
