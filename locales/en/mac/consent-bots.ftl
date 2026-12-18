@@ -50,6 +50,8 @@ consent-bots-plan = A plan for issue #{ $issue } in { $project }
 
 # What a request does: grant or renew permission for a Builder to work. $project is the project's name; $days is how many days the permission lasts.
 consent-bots-build-grant = Allow the Builder to work in { $project } for { $days } days
+# What a request does: give a bot its permissions again after they ran out or before they do, with the same tools as when it was added. $bot is the bot's short name, like verifier; $project is the project's name. The permission lasts 14 days.
+consent-bots-renew = Renew the bot { $bot } in { $project } for 14 days
 # What a request does: change the work a node is marked to take.
 consent-bots-mark = Change what work this machine can take
 # What a request does: change whether small plans can skip approval. $project is the project's name.

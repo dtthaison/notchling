@@ -85,3 +85,5 @@ consent-checks-features-targets = { $count ->
 consent-checks-rule-on = Turn the rule { $rule } on for { $project }.
 # The card that asks you to turn one of a project's five rules off. $rule is the rule's name, like Done Means Proven; $project is the project's name or folder. Agents then work without that rule.
 consent-checks-rule-off = Turn the rule { $rule } off for { $project }. Agents then work without it.
+# A second line on the card that turns a rule on, when the project doesn't have the bot that rule needs. $bot is the bot's short name, like verifier; $project is the project's name or folder.
+consent-checks-rule-adds-bot = The bot { $bot } will be added to { $project } for this rule.

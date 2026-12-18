@@ -272,6 +272,35 @@ impl BotsOps {
         )
     }
 
+    pub(crate) fn install_for_rule(
+        &self,
+        caller: &Caller,
+        project: &str,
+        bot: &str,
+    ) -> Result<Value, ApiError> {
+        let _hold = self.hold();
+        let found = self
+            .store
+            .list_instances(Some(project), None)
+            .map_err(store_error)?;
+        let organization = found
+            .first()
+            .map(|i| i.organization.clone())
+            .unwrap_or_else(|| PERSONAL_ID.to_string());
+        let has = |t: &templates::Template| t.bots.iter().any(|b| b.bot == bot);
+        let template = found
+            .iter()
+            .filter_map(|i| templates::find(&i.template.id))
+            .find(|t| has(t))
+            .or_else(|| templates::TEMPLATES.iter().find(|t| has(t)))
+            .ok_or_else(|| bad("There is no template with that bot.").with_reason("no_bot"))?;
+        self.install_held(
+            caller,
+            &json!({"template": template.id, "project": project, "only": [bot],
+                "organization": organization, "cardId": "rule"}),
+        )
+    }
+
     fn known_bot(&self, bot: &str, project: &str) -> Result<(), ApiError> {
         let found = self
             .store

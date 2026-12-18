@@ -39,6 +39,7 @@ pub struct DeliveryOps {
     git: Arc<dyn Git>,
     states: StateCache,
     branches: Mutex<Vec<(Repo, String)>>,
+    bot_triggers: std::sync::OnceLock<bot_checks::BotTriggers>,
 }
 
 pub(crate) struct Planned {
@@ -301,7 +302,12 @@ impl DeliveryOps {
             git: Arc::new(RealGit::default()),
             states: StateCache::new(),
             branches: Mutex::new(Vec::new()),
+            bot_triggers: std::sync::OnceLock::new(),
         }
+    }
+
+    pub fn bind_bot_triggers(&self, triggers: bot_checks::BotTriggers) {
+        let _ = self.bot_triggers.set(triggers);
     }
 
     pub fn with_git(mut self, git: Arc<dyn Git>) -> DeliveryOps {
@@ -583,6 +589,9 @@ impl DeliveryOps {
                     let config = folder
                         .as_deref()
                         .map(|folder| crate::delivery_checks::local_config(Path::new(folder)));
+                    let waiting = config.as_ref().and_then(Option::as_ref).and_then(|config| {
+                        bot_checks::untriggered(self.bot_triggers.get(), &repo, config)
+                    });
                     let (verdict, remote_at) = match config {
                         Some(None) => (Verdict::Unverifiable(Unverifiable::ConfigUnreadable), None),
                         Some(Some(config)) => {
@@ -604,6 +613,9 @@ impl DeliveryOps {
                     let mut values = crate::delivery_checks::verdict_values(&verdict);
                     if let Some(at) = remote_at {
                         values.push(("remoteRefAt", json!(at)));
+                    }
+                    if let Some(waiting) = waiting {
+                        values.push(("botChecksWaiting", waiting));
                     }
                     (crate::delivery_checks::status_value(&resolved), values)
                 }
@@ -841,3 +853,6 @@ mod delivery_preview_tests;
 #[cfg(test)]
 #[path = "delivery_names_tests.rs"]
 mod delivery_names_tests;
+
+#[path = "delivery_bot_checks.rs"]
+pub mod bot_checks;

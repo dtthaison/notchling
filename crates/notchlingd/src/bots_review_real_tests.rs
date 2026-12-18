@@ -105,11 +105,11 @@ fn the_delegate_arguments_name_an_empty_folder_a_prompt_file_and_no_write() {
 }
 
 #[test]
-fn the_gate_tool_is_agy_and_resolving_it_starts_nothing() {
+fn the_gate_tool_is_agy_when_no_tool_is_usable_and_the_picks_are_kept() {
     let root = temp_dir();
     let r = reviewer(&root);
     assert_eq!(r.tool().as_deref(), Some("agy"));
-    assert!(r.pick.lock().unwrap().is_none());
+    assert!(r.picks.lock().unwrap().is_some());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -118,15 +118,15 @@ fn the_review_pick_is_kept_for_the_ttl_and_resolved_again_after() {
     let root = temp_dir();
     let r = reviewer(&root);
     let stop = Arc::new(AtomicBool::new(false));
-    *r.pick.lock().unwrap() = Some((Instant::now(), Some(agy_pick())));
+    *r.picks.lock().unwrap() = Some((Instant::now(), vec![agy_pick()]));
     assert_eq!(r.pick(&stop), Some(agy_pick()));
     let old = Instant::now()
         .checked_sub(PICK_TTL + Duration::from_secs(1))
         .expect("an old instant");
-    *r.pick.lock().unwrap() = Some((old, Some(agy_pick())));
+    *r.picks.lock().unwrap() = Some((old, vec![agy_pick()]));
     assert_eq!(r.pick(&stop), None);
     assert!(r
-        .pick
+        .picks
         .lock()
         .unwrap()
         .as_ref()
@@ -213,7 +213,7 @@ fn a_base_folder_that_is_a_link_is_refused_and_one_too_open_is_closed() {
 fn a_finished_run_leaves_nothing_behind() {
     let root = temp_dir();
     let r = reviewer(&root);
-    *r.pick.lock().unwrap() = Some((Instant::now(), Some(agy_pick())));
+    *r.picks.lock().unwrap() = Some((Instant::now(), vec![agy_pick()]));
     let cancel = CancelToken::new();
     assert_eq!(r.review(&request(), &cancel), Err(ReviewError::Failed));
     assert!(std::fs::read_dir(root.join("work"))

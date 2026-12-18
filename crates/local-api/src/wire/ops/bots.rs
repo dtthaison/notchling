@@ -34,6 +34,7 @@ pub const BOTS_PUBLISHES: &str = "bots.publishes";
 pub const BOTS_REMINDER_ADD: &str = "bots.reminder.add";
 pub const BOTS_REMINDER_CANCEL: &str = "bots.reminder.cancel";
 pub const BOTS_REMINDERS: &str = "bots.reminders";
+pub const BOTS_RENEW_REQUEST: &str = "bots.renew.request";
 pub const BOTS_REPLAY: &str = "bots.replay";
 pub const BOTS_REPLAYS: &str = "bots.replays";
 pub const BOTS_REVIEWS: &str = "bots.reviews";
