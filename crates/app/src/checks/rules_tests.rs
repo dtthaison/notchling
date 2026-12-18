@@ -1,4 +1,6 @@
-use super::rules::{detail, feature_line, parse, title, tool_line, ToolLine};
+use super::rules::{
+    detail, feature_line, parse, refusal_for, title, tool_line, Refusal, ToolLine,
+};
 use notchling_locale as t;
 use serde_json::json;
 
@@ -61,6 +63,40 @@ fn a_broken_row_has_no_switch_and_says_why() {
     assert!(rules.rows[1].broken);
     assert!(!rules.rows[1].switchable());
     assert!(!t::settings::checks_rules_broken().is_empty());
+}
+
+#[test]
+fn a_rule_whose_grant_expired_keeps_its_switch_and_offers_renew() {
+    let reply = json!({
+        "rules": [
+            {"rule": "grader", "on": true, "feature": "verifier", "settable": true,
+             "broken": true, "why": "grant_expired", "renew": "verifier"},
+            {"rule": "corrections", "on": false, "feature": "mistake_log", "settable": true, "broken": true}
+        ]
+    });
+    let rules = parse(&reply).expect("rules");
+    let grader = &rules.rows[0];
+    assert_eq!(grader.renew.as_deref(), Some("verifier"));
+    assert!(grader.switchable());
+    assert_eq!(
+        grader.broken_line(),
+        Some(t::settings::checks_rules_grant_expired())
+    );
+    assert_eq!(
+        rules.rows[1].broken_line(),
+        Some(t::settings::checks_rules_broken())
+    );
+}
+
+#[test]
+fn a_refusal_shows_under_its_own_rule_only() {
+    let refusal = Refusal {
+        rule: "grader".to_string(),
+        message: "no".to_string(),
+    };
+    assert_eq!(refusal_for(Some(&refusal), "grader"), Some("no"));
+    assert_eq!(refusal_for(Some(&refusal), "person"), None);
+    assert_eq!(refusal_for(None, "grader"), None);
 }
 
 #[test]

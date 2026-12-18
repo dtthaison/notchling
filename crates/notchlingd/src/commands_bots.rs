@@ -224,6 +224,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     )),
     waits(row(
+        "bot renew",
+        "notchling bot renew <bot> --project <p> [--wait] [--dry-run] [--json] [--socket <path>]",
+        "Ask to renew a bot's grant on a project so its runs stop being skipped: the user says yes on a card.",
+        &[with_switch(acts("bots.renew.request"), "bots")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    )),
+    waits(row(
         "bot shortcut",
         "notchling bot shortcut --project <p> on|off [--wait] [--dry-run] [--json] [--socket <path>]",
         "Ask to let small plans of the maintainer's own issues skip the plan card: the user says yes on a card.",

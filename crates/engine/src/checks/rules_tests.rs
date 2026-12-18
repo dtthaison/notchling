@@ -41,8 +41,34 @@ fn every_rule_reads_its_feature() {
         doors: true,
         mistakes: None,
         mistakes_broken: false,
+        reviewer_expired: false,
+        verifier_expired: false,
     };
     assert!(Rule::ALL.iter().all(|r| on.on(*r)));
+}
+
+#[test]
+fn a_bot_rule_whose_grant_expired_is_broken_with_renew() {
+    let registry = Registry::standard();
+    let inputs = Inputs {
+        verifier: Some(BOT_ON_LEVEL.into()),
+        verifier_expired: true,
+        reviewer: Some(BOT_OFF_LEVEL.into()),
+        reviewer_expired: true,
+        ..Inputs::default()
+    };
+    let grader = row(Rule::Grader, &inputs, &registry);
+    assert!(grader.on);
+    assert!(grader.broken);
+    assert_eq!(grader.why, Some(GRANT_EXPIRED));
+    assert_eq!(grader.renew, Some("verifier"));
+    assert!(!inputs.broken(Rule::Grader));
+    let person = row(Rule::Person, &inputs, &registry);
+    assert!(!person.broken);
+    assert_eq!(person.why, None);
+    let value = serde_json::to_value(&grader).expect("json");
+    assert_eq!(value["why"], GRANT_EXPIRED);
+    assert_eq!(value["renew"], "verifier");
 }
 
 #[test]

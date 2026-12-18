@@ -67,6 +67,18 @@ fn the_shortcut_turns_on_and_off_through_projects_set() {
 }
 
 #[test]
+fn renew_asks_on_a_card_for_one_bot_of_a_project() {
+    let (op, body) = card(&["renew", "verifier", "--project", "p"]).unwrap();
+    assert_eq!(op, ops::BOTS_RENEW_REQUEST);
+    assert_eq!(body["bot"], "verifier");
+    assert_eq!(body["project"], "p");
+    assert!(body["consent"].is_object());
+    assert!(card(&["renew", "verifier"]).unwrap_err().contains("--project"));
+    let renew = json!({"request": {"op": ops::BOTS_RENEW_REQUEST}});
+    assert!(done_line(&renew).unwrap().contains("renewed"));
+}
+
+#[test]
 fn the_done_line_names_what_the_user_allowed() {
     let grant = json!({"request": {"op": ops::BOTS_GRANT_REQUEST}});
     assert!(done_line(&grant).unwrap().contains("Builder"));

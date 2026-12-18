@@ -16,6 +16,8 @@ use std::sync::Mutex;
 struct FakeBots {
     levels: Mutex<BTreeMap<String, String>>,
     root: String,
+    installed: Mutex<Vec<String>>,
+    expired: Mutex<Vec<String>>,
 }
 
 impl RulesBots for FakeBots {
@@ -43,6 +45,19 @@ impl RulesBots for FakeBots {
             }
             None => Ok(0),
         }
+    }
+
+    fn install(&self, _project: &str, bot: &str) -> Result<(), String> {
+        self.installed.lock().unwrap().push(bot.to_string());
+        self.levels
+            .lock()
+            .unwrap()
+            .insert(bot.to_string(), "watch".to_string());
+        Ok(())
+    }
+
+    fn grant_live(&self, _project: &str, bot: &str) -> bool {
+        !self.expired.lock().unwrap().iter().any(|b| b == bot)
     }
 }
 
@@ -83,6 +98,8 @@ fn rig(tag: &str) -> Rig {
             (VERIFIER.to_string(), "watch".to_string()),
         ])),
         root: project.display().to_string(),
+        installed: Mutex::new(Vec::new()),
+        expired: Mutex::new(Vec::new()),
     });
     checks.link_rules_bots(bots.clone());
     Rig {
@@ -306,6 +323,54 @@ fn turning_a_bot_rule_on_asks_even_in_its_own_project() {
         Some(BOT_ON_LEVEL)
     );
     assert!(r.on(Rule::Person));
+}
+
+#[test]
+fn turning_the_grader_on_without_a_verifier_adds_it_on_the_one_card() {
+    let r = rig("adds-bot");
+    r.bots.levels.lock().unwrap().remove(VERIFIER);
+    let _me = r.me();
+    let reply = r.ask(json!({"rule": "grader", "on": true})).expect("asks");
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    assert_eq!(r.open_cards(), 1);
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["installs"], json!([VERIFIER]));
+    let lines: Vec<&str> = row
+        .facts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["line"].as_str())
+        .collect();
+    assert_eq!(
+        lines,
+        ["consent-checks-rule-on", "consent-checks-rule-adds-bot"]
+    );
+    r.cite(&id).expect("yes");
+    assert_eq!(*r.bots.installed.lock().unwrap(), vec![VERIFIER.to_string()]);
+    assert_eq!(
+        r.bots.level("site", VERIFIER).as_deref(),
+        Some(BOT_ON_LEVEL)
+    );
+    assert!(r.on(Rule::Grader));
+}
+
+#[test]
+fn a_bot_rule_whose_grant_expired_reads_broken_with_renew() {
+    let r = rig("expired");
+    r.bots.set_level("site", VERIFIER, BOT_ON_LEVEL).unwrap();
+    assert_eq!(r.read()["rules"][2]["broken"], false);
+    r.bots.expired.lock().unwrap().push(VERIFIER.to_string());
+    let reply = r.read();
+    let row = &reply["rules"][2];
+    assert_eq!(row["on"], true, "{reply}");
+    assert_eq!(row["broken"], true, "{reply}");
+    assert_eq!(row["why"], rules::GRANT_EXPIRED);
+    assert_eq!(row["renew"], VERIFIER);
+    let _me = r.me();
+    let off = r.ask(json!({"rule": "grader", "on": false})).expect("asks");
+    assert_eq!(off["state"], "waiting", "{off}");
 }
 
 #[test]

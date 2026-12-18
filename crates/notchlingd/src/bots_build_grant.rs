@@ -255,7 +255,12 @@ impl BotsOps {
     }
 
     pub fn renew_grant(&self, bot: &str, project: &str, expires_at: i64) {
-        if bot != BUILDER || self.gate().is_err() {
+        if self.gate().is_err() {
+            return;
+        }
+        if bot != BUILDER {
+            let ask = json!({"bot": bot, "project": project, "ask": true});
+            let _ = self.renew_request(&daemon_caller(), &ask);
             return;
         }
         let now = self.now();
@@ -336,6 +341,9 @@ impl BotsOps {
         Ok(json!({"project": project, "planShortcut": on}))
     }
 }
+
+#[path = "bots_renew.rs"]
+mod renew;
 
 #[cfg(test)]
 #[path = "bots_build_grant_tests.rs"]

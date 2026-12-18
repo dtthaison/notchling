@@ -7,7 +7,7 @@ use notchling_locale as t;
 
 use super::ChecksView;
 use crate::checks::model::Dot;
-use crate::checks::rules::{self as model, RuleRow, Rules};
+use crate::checks::rules::{self as model, Refusal, RuleRow, Rules};
 use crate::checks::wire;
 
 #[derive(Default)]
@@ -16,6 +16,7 @@ pub struct RulesPane {
     pub rules: Option<Rules>,
     pub busy: bool,
     pub error: Option<String>,
+    pub refusal: Option<Refusal>,
 }
 
 impl ChecksView {
@@ -54,15 +55,35 @@ impl ChecksView {
     }
 
     fn flip_rule(&mut self, id: String, on: bool, cx: &mut Context<Self>) {
-        let (Some(actions), Some(project)) = (self.actions.clone(), self.rules.for_project.clone())
+        let Some(project) = self.rules.for_project.clone() else {
+            return;
+        };
+        let request = wire::rule_set(&project, &id, !on, on);
+        self.send_rule(id, request, cx);
+    }
+
+    fn renew_rule(&mut self, id: String, bot: String, cx: &mut Context<Self>) {
+        let Some(project) = self
+            .rules
+            .rules
+            .as_ref()
+            .and_then(|r| r.bot_project.clone())
         else {
+            return;
+        };
+        let request = wire::bot_renew(&project, &bot);
+        self.send_rule(id, request, cx);
+    }
+
+    fn send_rule(&mut self, id: String, request: crate::acting::Request, cx: &mut Context<Self>) {
+        let Some(actions) = self.actions.clone() else {
             return;
         };
         self.rules.busy = true;
         self.rules.error = None;
+        self.rules.refusal = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let request = wire::rule_set(&project, &id, !on, on);
             let sent = cx
                 .background_executor()
                 .spawn(async move { actions.send_full(&request) })
@@ -70,7 +91,10 @@ impl ChecksView {
             this.update(cx, |view, cx| {
                 view.rules.busy = false;
                 if let Err(e) = sent {
-                    view.rules.error = Some(e.message);
+                    view.rules.refusal = Some(Refusal {
+                        rule: id,
+                        message: e.message,
+                    });
                 }
                 view.refresh(cx);
                 cx.notify();
@@ -116,13 +140,8 @@ impl ChecksView {
         if let Some(line) = model::feature_line(&row.feature) {
             words = words.child(label(&line, TypeRole::Meta, Ink::TextFaint, a));
         }
-        if row.broken {
-            words = words.child(label(
-                t::settings::checks_rules_broken(),
-                TypeRole::Meta,
-                Ink::Needs,
-                a,
-            ));
+        if let Some(broken) = row.broken_line() {
+            words = words.child(label(broken, TypeRole::Meta, Ink::Needs, a));
         }
         for tool in &row.tools {
             words = words.child(label(
@@ -132,6 +151,9 @@ impl ChecksView {
                 a,
             ));
         }
+        if let Some(refused) = model::refusal_for(self.rules.refusal.as_ref(), &row.id) {
+            words = words.child(label(refused, TypeRole::Meta, Ink::Needs, a));
+        }
         let mut line = div()
             .flex()
             .items_start()
@@ -139,12 +161,28 @@ impl ChecksView {
             .gap(px(8.0))
             .pt(px(6.0))
             .child(words);
+        let state = if self.rules.busy || self.actions.is_none() {
+            PartState::Disabled
+        } else {
+            PartState::Rest
+        };
+        if let Some(bot) = row.renew.clone() {
+            let mut renew = button(
+                ("checks-rule-renew", i),
+                t::settings::checks_rules_renew(),
+                ButtonKind::Secondary,
+                state,
+                a,
+            );
+            if state == PartState::Rest {
+                let id = row.id.clone();
+                renew = renew.on_click(cx.listener(move |this, _, _, cx| {
+                    this.renew_rule(id.clone(), bot.clone(), cx)
+                }));
+            }
+            line = line.child(renew.flex_shrink_0());
+        }
         if row.switchable() {
-            let state = if self.rules.busy || self.actions.is_none() {
-                PartState::Disabled
-            } else {
-                PartState::Rest
-            };
             let text = if row.on {
                 t::settings::checks_gate_turn_off()
             } else {

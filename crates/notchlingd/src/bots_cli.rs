@@ -680,6 +680,7 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             Ok(Plan::Call(ops::BOTS_CHECKS_PROBE, json!({"node": node})))
         }
         ["grant", bot] => crate::bots_cli_build::grant(scanned, bot),
+        ["renew", bot] => crate::bots_cli_build::renew(scanned, bot),
         ["work-status", on @ ("on" | "off")] => Ok(build_card(
             scanned,
             ops::BOTS_WORK_STATUS_SET,

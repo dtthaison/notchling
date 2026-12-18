@@ -594,9 +594,8 @@ pub fn wire(
         return ops;
     }
     let store = Arc::new(store);
-    upgrades.link_rules_bots(Arc::new(crate::checks_asks::rules::StoreBots {
-        store: store.clone(),
-    }));
+    let rules_bots = Arc::new(crate::checks_asks::rules::StoreBots::new(store.clone()));
+    upgrades.link_rules_bots(rules_bots.clone());
     let bots_switch = wired.switches.bots.clone();
     upgrades.link_reviewer(crate::checks_reviewer::from_store(
         store.clone(),
@@ -605,6 +604,21 @@ pub fn wire(
     let gh = Arc::new(GhCli::gh());
     let projects = bot_project_repos(&store);
     let delivery = DeliveryOps::new(gh.clone(), layout.data_dir.clone(), projects.clone());
+    {
+        let (store, projects) = (store.clone(), projects.clone());
+        delivery.bind_bot_triggers(Arc::new(move |repo, bot| {
+            let project = projects()
+                .into_iter()
+                .find(|(_, r)| r.eq_ignore_ascii_case(repo))
+                .map(|(name, _)| name)?;
+            let installed = store.list_instances(Some(&project), None).ok()?;
+            if !installed.iter().any(|i| i.bot == bot) {
+                return None;
+            }
+            let triggers = store.list_triggers(bot, &project).ok()?;
+            Some(triggers.iter().any(|t| t.on))
+        }));
+    }
     let ops = ops.with_group(delivery.clone());
     let github_app = crate::github_app_vault::wire(&store, wired, layout);
     {
@@ -748,6 +762,16 @@ pub fn wire(
         wired.switches.bots.clone(),
         Arc::new(crate::acting_ops::now_ms),
     );
+    {
+        let installs = Arc::downgrade(&group);
+        rules_bots.bind_installer(Arc::new(move |project, bot| {
+            let group = installs.upgrade().ok_or("Notchling is stopping.")?;
+            group
+                .install_for_rule(&crate::checks_asks::rules::inside_app(), project, bot)
+                .map(|_| ())
+                .map_err(|e| e.message)
+        }));
+    }
     group.bind_inbox(wired.inbox.clone());
     group.bind_room(wired.ask.room.clone());
     group.bind_outputs(outputs.clone());

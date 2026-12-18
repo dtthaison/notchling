@@ -606,7 +606,11 @@ impl Recipe for ReviewHeads {
                 persist(&state, saved.etag.clone());
                 return RecipeOutcome::Failed;
             }
-            match pass.step(pull) {
+            let step = pass.step(pull);
+            if let Some(note) = self.reviewer.take_note() {
+                let _ = ctx.store.set_run_note(&ctx.run.id, &note);
+            }
+            match step {
                 Step::Saved { findings } => {
                     found += findings;
                     saved_any = true;

@@ -47,6 +47,10 @@ pub trait Reviewer: Send + Sync {
     fn ready(&self) -> bool {
         true
     }
+
+    fn take_note(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -89,6 +93,7 @@ pub struct FakeReviewer {
     seen: Mutex<Vec<(u64, String)>>,
     requests: Mutex<Vec<ReviewRequest>>,
     ready: AtomicBool,
+    note: Mutex<Option<String>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -102,11 +107,16 @@ impl FakeReviewer {
             seen: Mutex::new(Vec::new()),
             requests: Mutex::new(Vec::new()),
             ready: AtomicBool::new(true),
+            note: Mutex::new(None),
         }
     }
 
     pub fn set_ready(&self, ready: bool) {
         self.ready.store(ready, Ordering::SeqCst);
+    }
+
+    pub fn set_note(&self, note: &str) {
+        *lock(&self.note) = Some(note.to_string());
     }
 
     pub fn requests(&self) -> Vec<ReviewRequest> {
@@ -121,6 +131,10 @@ impl FakeReviewer {
 impl Reviewer for FakeReviewer {
     fn ready(&self) -> bool {
         self.ready.load(Ordering::SeqCst)
+    }
+
+    fn take_note(&self) -> Option<String> {
+        lock(&self.note).take()
     }
 
     fn review(

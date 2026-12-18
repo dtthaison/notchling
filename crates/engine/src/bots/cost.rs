@@ -255,6 +255,21 @@ impl BotStore {
         Ok(())
     }
 
+    pub fn set_run_note(&self, run: &str, note: &str) -> Result<(), StoreError> {
+        self.lock().execute(
+            "UPDATE bot_runs SET note = ?2 WHERE id = ?1",
+            params![run, note],
+        )?;
+        Ok(())
+    }
+
+    pub fn run_note(&self, run: &str) -> Result<Option<String>, StoreError> {
+        let db = self.lock();
+        let mut statement = db.prepare("SELECT note FROM bot_runs WHERE id = ?1")?;
+        let mut rows = statement.query_map(params![run], |r| r.get::<_, Option<String>>(0))?;
+        Ok(rows.next().transpose()?.flatten())
+    }
+
     pub fn set_item_units(&self, item: &str, units: f64) -> Result<(), StoreError> {
         self.lock().execute(
             "UPDATE work_items SET units = ?2 WHERE id = ?1",
