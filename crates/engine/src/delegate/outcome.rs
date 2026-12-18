@@ -30,6 +30,7 @@ pub struct Outcome {
     pub wrapped_up: bool,
     pub resumed: bool,
     pub checks: Option<String>,
+    pub needs_checks: bool,
 }
 
 impl Outcome {
@@ -60,6 +61,16 @@ impl Outcome {
             wrapped_up: false,
             resumed: false,
             checks: None,
+            needs_checks: false,
+        }
+    }
+
+    pub fn leave_checks(&mut self, summary: String) {
+        if self.reply.trim().is_empty() {
+            self.error = Some(summary);
+        } else {
+            self.checks = Some(summary);
+            self.needs_checks = true;
         }
     }
 
@@ -126,6 +137,14 @@ pub fn render(o: &Outcome) -> String {
             lines.push(notchling_locale::delegate::error_code(code));
         }
     }
+    if o.needs_checks {
+        if let Some(checks) = &o.checks {
+            lines.push(checks.clone());
+        }
+        if let Some(code) = &o.code {
+            lines.push(notchling_locale::delegate::error_code(code));
+        }
+    }
     if !o.tried_accounts.is_empty() {
         lines.push(notchling_locale::delegate::quota_tried(
             &o.tried_accounts.join(", "),
@@ -153,6 +172,10 @@ pub fn render(o: &Outcome) -> String {
     if !o.reply.is_empty() {
         lines.push(String::new());
         lines.push(o.reply.clone());
+    }
+    if o.needs_checks {
+        lines.push(String::new());
+        lines.push(notchling_locale::delegate::needs_checks().to_string());
     }
     lines.join("\n")
 }
@@ -203,6 +226,7 @@ pub fn from_json(text: &str) -> Option<Outcome> {
     o.timed_out = flag("timedOut");
     o.wrapped_up = flag("wrappedUp");
     o.resumed = flag("resumed");
+    o.needs_checks = flag("needsChecks");
     Some(o)
 }
 
@@ -269,6 +293,9 @@ pub fn to_json(o: &Outcome) -> String {
     }
     if o.resumed {
         d.insert("resumed", json!(true));
+    }
+    if o.needs_checks {
+        d.insert("needsChecks", json!(true));
     }
     serde_json::to_string(&d).unwrap_or_default()
 }
@@ -372,6 +399,43 @@ mod tests {
         assert_eq!(v["ok"], false);
         o.code = None;
         assert!(!to_json(&o).contains("code"));
+    }
+
+    #[test]
+    fn a_job_with_a_reply_whose_checks_failed_is_done_and_leaves_them_to_the_caller() {
+        let mut o = done();
+        o.code = Some("checks_failed".into());
+        o.leave_checks("Checks failed: unit failed: 2 failed".into());
+        assert!(o.needs_checks);
+        assert_eq!(o.error, None);
+        assert_eq!(o.exit_code(), 0);
+        let text = render(&o);
+        assert!(text.starts_with("Codex (m, high): done in 42s"), "{text}");
+        assert!(text.contains("Checks failed: unit failed: 2 failed\nCode: checks_failed"));
+        assert!(text.ends_with(&format!(
+            "\n\nDone.\n\n{}",
+            notchling_locale::delegate::needs_checks()
+        )));
+        let v: Value = serde_json::from_str(&to_json(&o)).unwrap();
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["needsChecks"], true);
+        assert_eq!(v["code"], "checks_failed");
+        assert_eq!(v["checks"], "Checks failed: unit failed: 2 failed");
+        assert!(v.get("error").is_none());
+        let back = from_json(&to_json(&o)).unwrap();
+        assert_eq!(render(&back), text);
+    }
+
+    #[test]
+    fn a_job_without_a_reply_whose_checks_failed_stays_failed() {
+        let mut o = Outcome::new(Tool::Claude);
+        o.leave_checks("Checks failed: unit failed".into());
+        assert!(!o.needs_checks);
+        assert_eq!(o.error.as_deref(), Some("Checks failed: unit failed"));
+        assert_eq!(o.exit_code(), 1);
+        assert!(render(&o).contains(": failed in "));
+        assert!(!render(&o).contains(notchling_locale::delegate::needs_checks()));
+        assert!(!to_json(&o).contains("needsChecks"));
     }
 
     #[test]

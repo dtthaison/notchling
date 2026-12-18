@@ -729,6 +729,8 @@ chat-status-running = Running
 chat-status-failed = Failed
 chat-status-stopped = Stopped
 chat-status-not-running = Not running
+# Status of a delegated job in the Details Panel that finished with a reply, but the project's checks failed after it, so the caller still has to run and fix them.
+chat-status-done-needs-checks = Done · needs checks
 # A running background shell command, with how long it has run. $n is whole minutes, $hours and $days are whole hours and days.
 chat-shell-running-minutes = Running { NUMBER($n) } min
 chat-shell-running-hours = Running { NUMBER($hours) } h { NUMBER($minutes) } min

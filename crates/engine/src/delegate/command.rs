@@ -172,7 +172,7 @@ pub fn run(
         });
         match ended {
             Some(Ended::Failed(summary)) => {
-                outcome.error = Some(summary);
+                outcome.leave_checks(summary);
                 outcome.code = Some(CHECKS_FAILED.into());
             }
             Some(Ended::Skipped(why)) => {

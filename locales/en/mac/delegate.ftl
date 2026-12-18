@@ -155,6 +155,9 @@ delegate-continue-task = Continue the task.
 # The reason a delegated job that was allowed to edit files failed: it asked for a shell command, was refused, and ended with no file changed.
 delegate-declined-no-edits = ended without changes after a declined command
 
+# Last line of the result of a delegated job that ended with a reply, when the project's checks failed after it. The job still counts as done; the caller runs and fixes the checks.
+delegate-needs-checks = Done. The checks are left to you.
+
 # Shown below the error message. { $code } is the machine-readable error code.
 delegate-error-code = Code: { $code }
 

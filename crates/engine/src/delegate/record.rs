@@ -71,6 +71,8 @@ pub struct Delegation {
     pub machine: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dispatch: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub needs_checks: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -119,6 +121,7 @@ impl Delegation {
             reason: None,
             machine: None,
             dispatch: None,
+            needs_checks: false,
         }
     }
 
@@ -386,6 +389,7 @@ impl Recorder {
             if outcome.tool != super::options::Tool::Claude && outcome.account.is_some() {
                 r.account.clone_from(&outcome.account);
             }
+            r.needs_checks = end == End::Ok && outcome.needs_checks;
             r.ended = Some(now);
             r.outcome = Some(end);
         });
