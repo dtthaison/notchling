@@ -29,6 +29,7 @@ impl ClaudeProvider {
         Capability::SubagentOpen,
         Capability::PhoneReply,
         Capability::ClusterLogin,
+        Capability::DelegateCaller,
     ];
 }
 

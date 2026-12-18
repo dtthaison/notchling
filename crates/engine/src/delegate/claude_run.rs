@@ -122,7 +122,7 @@ fn stop_within(process: &Arc<dyn ToolProcess>, wait: Duration) {
     let _ = stopped_rx.recv_timeout(wait);
 }
 
-const SCRUBBED: [&str; 12] = [
+const SCRUBBED: [&str; 13] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "CLAUDE_CODE_OAUTH_TOKEN",
@@ -134,7 +134,8 @@ const SCRUBBED: [&str; 12] = [
     "ANTHROPIC_FOUNDRY_API_KEY",
     "CLAUDECODE",
     "CLAUDE_CODE_ENTRYPOINT",
-    super::record::PARENT_VARIABLE,
+    crate::contract::caller::CLAUDE,
+    crate::contract::caller::CODEX,
 ];
 
 pub fn scrubbed_names(present: impl IntoIterator<Item = String>) -> Vec<String> {

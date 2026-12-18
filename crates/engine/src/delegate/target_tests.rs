@@ -171,6 +171,7 @@ fn claude_builds_the_same_argv_as_today() {
         "CLAUDECODE",
         "CLAUDE_CODE_ENTRYPOINT",
         "CLAUDE_CODE_SESSION_ID",
+        "CODEX_THREAD_ID",
     ] {
         expected.push(env(scrubbed, None));
     }
