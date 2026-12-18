@@ -5,7 +5,7 @@ use notchling_locale as t;
 use super::outbox_rows::send_request;
 use super::ChatView;
 use crate::acting::Request;
-use crate::chat::data::{Session, Tool};
+use crate::chat::data::Session;
 use crate::chat::rename::native_command;
 use crate::sheets::rename_view::{RenameView, Renamed, WIDTH};
 
@@ -26,12 +26,8 @@ impl ChatView {
             .sessions
             .iter()
             .find(|s| s.agent.id == id)
-            .filter(|s| {
-                s.tool == Tool::Claude
-                    && matches!(s.agent.target, AgentTarget::Job(_))
-                    && !s.agent.turn_running()
-            })
-            .and_then(|_| native_command(name));
+            .filter(|s| matches!(s.agent.target, AgentTarget::Job(_)) && !s.agent.turn_running())
+            .and_then(|s| native_command(s.tool.contract(), name));
         let row = id.to_owned();
         self.spawn_send(
             Request::rename(id, name),

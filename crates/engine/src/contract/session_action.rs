@@ -1,4 +1,4 @@
-use super::Capability;
+use super::{Capability, Registry, Tool};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionAction {
@@ -57,4 +57,12 @@ impl SessionAction {
             Self::McpAdd => Capability::SessionMcpAdd,
         }
     }
+
+    pub fn slash_command(self, tool: Tool) -> Option<&'static str> {
+        Registry::standard().of(tool).slash_command(self)
+    }
 }
+
+#[cfg(test)]
+#[path = "session_action_tests.rs"]
+mod tests;

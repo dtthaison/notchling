@@ -29,10 +29,17 @@ fn agent(id: &str, name: &str) -> Agent {
 #[test]
 fn the_native_rename_is_a_slash_command_with_the_cleaned_name() {
     assert_eq!(
-        native_command("  Fix\nlogin "),
+        native_command(Tool::Claude, "  Fix\nlogin "),
         Some("/rename Fix login".into())
     );
-    assert_eq!(native_command("   "), None);
+    assert_eq!(native_command(Tool::Claude, "   "), None);
+}
+
+#[test]
+fn tools_without_a_rename_command_get_no_native_rename() {
+    for tool in [Tool::Codex, Tool::Antigravity, Tool::Notchling] {
+        assert_eq!(native_command(tool, "Docs pass"), None, "{tool:?}");
+    }
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use crate::layout::Layout;
 use crate::op_group::OpGroup;
+use notchling_engine::contract::Tool;
 use notchling_engine::sessions::names::{NameError, NameStore};
 use notchling_engine::sessions::Roots;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
@@ -9,14 +10,6 @@ use std::sync::{Arc, Mutex};
 
 pub fn file(data_dir: &Path) -> PathBuf {
     data_dir.join("daemon").join("session-names.json")
-}
-
-pub fn row_ids(tool: &str, session_id: &str) -> Vec<String> {
-    let mut ids = vec![session_id.to_string()];
-    if matches!(tool, "codex" | "agy" | "notchling") && !session_id.contains(':') {
-        ids.insert(0, format!("{tool}:{session_id}"));
-    }
-    ids
 }
 
 pub fn titles(roots: &Roots, rows: &mut [Value]) {
@@ -32,7 +25,7 @@ pub fn titles(roots: &Roots, rows: &mut [Value]) {
         let Some(id) = row.get("session_id").and_then(Value::as_str) else {
             continue;
         };
-        let ids = row_ids(tool, id);
+        let ids = Tool::session_row_ids(tool, id);
         if let Some(name) = ids.iter().find_map(|id| names.get(id)) {
             row["title"] = json!(name);
         }
