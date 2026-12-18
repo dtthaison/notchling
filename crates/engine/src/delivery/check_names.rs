@@ -217,7 +217,7 @@ fn parse_on(rest: &str, block: &[Line<'_>]) -> Option<Triggers> {
                 events.push(scalar(item).ok()?);
             } else {
                 let (event, value) = key_of(body)?;
-                if !scalar(&value).ok()?.is_empty() {
+                if !scalar(value).ok()?.is_empty() {
                     return None;
                 }
                 events.push(event);
