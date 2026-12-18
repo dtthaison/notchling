@@ -117,6 +117,14 @@ fn says_why_check_names_cannot_be_checked_and_how_to_fix_it() {
             ".notchling/delivery.json in the main checkout has changes",
         ),
         (
+            json!({"why": "filtered_trigger", "file": ".github/workflows/rust.yml", "filter": "paths"}),
+            ".github/workflows/rust.yml reports a required check but its paths filter",
+        ),
+        (
+            json!({"why": "not_pushed", "default": "main"}),
+            "differs from origin/main",
+        ),
+        (
             json!({"why": "workflows_unreadable"}),
             ".github/workflows folder of the main checkout can't be read",
         ),

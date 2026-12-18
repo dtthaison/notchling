@@ -83,6 +83,12 @@ pub fn unverifiable_text(why: &Value) -> String {
             t::delivery::unverifiable_not_default_branch(&field("branch"), &field("default"))
         }
         "local_changes" => t::delivery::unverifiable_local_changes(&field("file")),
+        "git_failed" => t::delivery::unverifiable_git_failed().to_string(),
+        "no_remote_branch" => t::delivery::unverifiable_no_remote_branch(&field("default")),
+        "not_pushed" => t::delivery::unverifiable_not_pushed(&field("default")),
+        "filtered_trigger" => {
+            t::delivery::unverifiable_filtered_trigger(&field("file"), &field("filter"))
+        }
         _ => t::delivery::unverifiable_no_checkout().to_string(),
     }
 }

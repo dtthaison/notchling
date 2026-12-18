@@ -2,6 +2,7 @@ use notchling_engine::checks::approvals::{Approval, Approvals};
 use notchling_engine::checks::config as checks_config;
 use notchling_engine::checks::repo::{main_root, repo_of};
 use notchling_engine::delivery::check_names::{self, Cache, Scan, Unverifiable, Verdict};
+use notchling_engine::delivery::checkout_git::{self, Git};
 use notchling_engine::delivery::config::{self as delivery_config, Config};
 use notchling_engine::delivery::from_checks::{self, folder_key, Inputs, Resolved, Why};
 use notchling_engine::github::Repo;
@@ -133,6 +134,7 @@ fn workflow_cache() -> &'static Cache {
 }
 
 pub(crate) fn verdict(
+    git: &dyn Git,
     folder: Option<&str>,
     config: &Config,
     resolved: &Resolved,
@@ -142,7 +144,7 @@ pub(crate) fn verdict(
         return Verdict::Unverifiable(Unverifiable::NoCheckout);
     };
     let root = Path::new(folder);
-    if let Err(why) = check_names::checkout_state(root, default_branch) {
+    if let Err(why) = checkout_git::checkout_state(git, root, default_branch) {
         return Verdict::Unverifiable(why);
     }
     let workflows = match workflow_cache().scan(root) {
@@ -152,15 +154,15 @@ pub(crate) fn verdict(
             return Verdict::Unverifiable(Unverifiable::WorkflowUnparsable { file })
         }
     };
-    let mut config = config.clone();
-    let mut resolved = resolved.clone();
-    from_checks::apply(&mut config, &mut resolved);
-    Verdict::Checked(check_names::unknown(
-        &config,
+    match check_names::unknown(
+        config,
         &workflows,
-        &resolved.sources.checks_pr.added,
-        &resolved.sources.checks_train.added,
-    ))
+        resolved.pr.as_deref().unwrap_or_default(),
+        resolved.train.as_deref().unwrap_or_default(),
+    ) {
+        Ok(list) => Verdict::Checked(list),
+        Err(why) => Verdict::Unverifiable(why),
+    }
 }
 
 pub(crate) fn verdict_value(verdict: &Verdict) -> (&'static str, serde_json::Value) {

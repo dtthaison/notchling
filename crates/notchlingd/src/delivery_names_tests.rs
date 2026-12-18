@@ -1,5 +1,6 @@
 use crate::delivery_ops::DeliveryOps;
 use notchling_engine::checks::approvals::{Approval, Approvals};
+use notchling_engine::delivery::checkout_git::FakeGit;
 use notchling_engine::delivery::config::parse_lenient;
 use notchling_engine::delivery::source::Source;
 use notchling_engine::github::FakeGitHub;
@@ -32,7 +33,8 @@ fn write(path: &Path, text: &str) {
 
 struct Setup {
     approve: bool,
-    head: &'static str,
+    git: FakeGit,
+    local: String,
     remote: String,
 }
 
@@ -40,7 +42,8 @@ impl Setup {
     fn plain() -> Self {
         Setup {
             approve: true,
-            head: "ref: refs/heads/main\n",
+            git: FakeGit::clean("main"),
+            local: CONFIG.to_string(),
             remote: CONFIG.to_string(),
         }
     }
@@ -61,7 +64,7 @@ fn checkout_with(tag: &str, setup: Setup) -> (DeliveryOps, Tmp) {
         &work.join(".git").join("config"),
         "[remote \"origin\"]\n\turl = https://github.com/octo/hello.git\n",
     );
-    write(&work.join(".git").join("HEAD"), setup.head);
+    write(&work.join(".git").join("HEAD"), "ref: refs/heads/main\n");
     write(
         &work.join(".github").join("workflows").join("rust.yml"),
         WORKFLOW,
@@ -70,7 +73,7 @@ fn checkout_with(tag: &str, setup: Setup) -> (DeliveryOps, Tmp) {
         &work.join(".github").join("workflows").join("phone.yml"),
         PHONE,
     );
-    write(&work.join(".notchling").join("delivery.json"), CONFIG);
+    write(&work.join(".notchling").join("delivery.json"), &setup.local);
     if setup.approve {
         Approvals::new(&data)
             .put(Approval {
@@ -92,7 +95,7 @@ fn checkout_with(tag: &str, setup: Setup) -> (DeliveryOps, Tmp) {
         None,
     );
     let source: Arc<dyn Source> = gh;
-    let ops = DeliveryOps::build(source, data, Arc::new(Vec::new));
+    let ops = DeliveryOps::build(source, data, Arc::new(Vec::new)).with_git(Arc::new(setup.git));
     (ops, Tmp(base))
 }
 
@@ -165,7 +168,7 @@ fn a_phase_above_0_is_refused_without_a_known_main_checkout() {
 #[test]
 fn a_phase_above_0_is_refused_while_the_checkout_is_off_the_default_branch() {
     let setup = Setup {
-        head: "ref: refs/heads/topic\n",
+        git: FakeGit::clean("topic"),
         ..Setup::plain()
     };
     let (ops, _tmp) = checkout_with("topic", setup);
@@ -182,6 +185,61 @@ fn a_phase_above_0_is_refused_while_the_checkout_is_off_the_default_branch() {
     assert_eq!(reason(&error), "unverifiable");
     assert!(
         error.message.contains("Switch it to the default branch"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn status_and_the_guard_check_against_the_same_default_branch() {
+    let setup = Setup {
+        local: CONFIG.replacen("\"branch\": \"main\"", "\"branch\": \"release\"", 1),
+        ..Setup::plain()
+    };
+    let (ops, _tmp) = checkout_with("one-branch", setup);
+    let before = ops
+        .status(&json!({"project": "octo/hello"}))
+        .expect("status");
+    assert_eq!(
+        before["projects"][0]["checksUnverifiable"]["default"],
+        json!("release")
+    );
+    ops.config_set(&json!({
+        "project": "octo/hello",
+        "changes": [{"key": "size.t0Lines", "value": "200"}],
+    }))
+    .expect("phase 0 is not checked");
+    let after = ops
+        .status(&json!({"project": "octo/hello"}))
+        .expect("status");
+    let row = &after["projects"][0];
+    assert!(row.get("checksUnverifiable").is_none(), "{row}");
+    assert!(row["unknownChecks"].is_array(), "{row}");
+}
+
+#[test]
+fn a_staged_change_to_a_workflow_is_refused_as_unverifiable() {
+    let setup = Setup {
+        git: FakeGit {
+            status: Some("M  .github/workflows/rust.yml\n".to_string()),
+            ..FakeGit::clean("main")
+        },
+        ..Setup::plain()
+    };
+    let (ops, _tmp) = checkout_with("staged", setup);
+    let error = ops
+        .config_set(&json!({
+            "project": "octo/hello",
+            "changes": [
+                {"key": "phase", "value": "1"},
+                {"key": "checks.pr", "value": ["guard"]},
+                {"key": "bugRepro.check", "value": "guard"},
+            ],
+        }))
+        .expect_err("refused");
+    assert_eq!(reason(&error), "unverifiable");
+    assert!(
+        error.message.contains(".github/workflows/rust.yml"),
         "{}",
         error.message
     );

@@ -78,7 +78,15 @@ delivery-unverifiable-workflow-unparsable = can't read workflow { $file }. Write
 # Reason: the main checkout is on another branch. $branch is the checkout's branch, $default the default branch.
 delivery-unverifiable-not-default-branch = the main checkout is on { $branch }, not { $default }. Switch it to the default branch.
 # Reason: a file the check reads was changed in the checkout and not committed. $file is its path.
-delivery-unverifiable-local-changes = { $file } in the main checkout has changes newer than the last commit or checkout. Commit or undo them.
+delivery-unverifiable-local-changes = { $file } in the main checkout has changes that are not committed. Commit or undo them.
+# Reason: git could not read the main checkout, or took too long.
+delivery-unverifiable-git-failed = git couldn't read the main checkout. Check that it is a git checkout and try again.
+# Reason: the checkout has no copy of the default branch from GitHub. $default is the default branch, like main.
+delivery-unverifiable-no-remote-branch = the main checkout has no origin/{ $default }. Fetch it from GitHub first.
+# Reason: the checkout's default branch differs from GitHub's. $default is the default branch.
+delivery-unverifiable-not-pushed = the main checkout's { $default } differs from origin/{ $default }. Pull or push it first.
+# Reason: a workflow that reports a required check runs only for some pull requests. $file is the workflow, $filter the filter, like paths.
+delivery-unverifiable-filtered-trigger = { $file } reports a required check but its { $filter } filter can skip pull requests, and a skipped check waits forever. Remove the filter or require another check.
 
 # In notchling checks ci, the role of CI checks required on a pull request.
 delivery-ci-role-pr = pull request

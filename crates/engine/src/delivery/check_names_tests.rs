@@ -2,7 +2,6 @@ use super::check_names::*;
 use super::config::{self, Config};
 use crate::sessions::testutil::TempDir;
 use std::path::Path;
-use std::time::{Duration, SystemTime};
 
 const CI: &str = r#"name: ci
 on:
@@ -62,6 +61,10 @@ fn names(list: &[Unknown]) -> Vec<(&str, &str, Origin)> {
 fn reads_jobs_names_matrices_calls_and_triggers() {
     let workflow = parse("ci.yml", CI).expect("parsed");
     assert_eq!(workflow.events, vec!["pull_request", "push"]);
+    assert_eq!(
+        workflow.filters,
+        vec![("push".to_string(), "branches".to_string())]
+    );
     assert_eq!(
         workflow.jobs,
         vec![
@@ -137,21 +140,20 @@ fn lists_names_no_workflow_reports_on_the_right_trigger_with_their_origin() {
         panic!("workflows read");
     };
     let config = config_with(
-        &["guard", "rust-affected", "lint", "deploy", "fast-check"],
+        &["guard", "rust-affected", "lint", "deploy", "shared"],
         &["tests (mac)", "lint", "delivery-gate", "hidden"],
         "repro",
     );
+    let sets = ["fast-check".to_string(), "shared".to_string()];
+    let list = unknown(&config, &workflows, &sets, &[]).expect("checked");
     assert_eq!(
-        names(&unknown(
-            &config,
-            &workflows,
-            &["fast-check".to_string()],
-            &[]
-        )),
+        names(&list),
         vec![
             ("rust-affected", PR, Origin::Delivery),
             ("lint", PR, Origin::Delivery),
             ("deploy", PR, Origin::Delivery),
+            ("shared", PR, Origin::Delivery),
+            ("shared", PR, Origin::Checks),
             ("fast-check", PR, Origin::Checks),
             ("hidden", TRAIN, Origin::Delivery),
             ("repro", REPRO, Origin::Delivery),
@@ -194,35 +196,52 @@ fn the_cache_rereads_only_when_a_file_changes() {
 }
 
 #[test]
-fn a_checkout_off_the_default_branch_or_with_local_changes_is_unverifiable() {
-    let dir = TempDir::new("check-names-state");
-    dir.write(".git/HEAD", "ref: refs/heads/feature\n");
+fn a_dynamic_name_needs_its_prefix_suffix_and_a_middle() {
+    let both = job("b", Some("build (${{ matrix.os }}) fast"), false, false);
+    assert!(reports(&both, "build (linux) fast"));
+    assert!(!reports(&both, "build (linux) slow"));
+    assert!(!reports(&both, "build () fast"));
+    assert!(!reports(&both, "build (linux)"));
+    let suffix_only = job("s", Some("${{ matrix.os }}-tests"), false, false);
+    assert!(reports(&suffix_only, "linux-tests"));
+    assert!(!reports(&suffix_only, "-tests"));
+}
+
+#[test]
+fn a_strategy_from_an_expression_is_a_matrix() {
+    let text = "on: pull_request\njobs:\n  tests:\n    strategy: ${{ fromJSON(needs.plan.outputs.matrix) }}\n";
+    let workflow = parse("m.yml", text).expect("parsed");
+    assert_eq!(workflow.jobs, vec![job("tests", None, true, false)]);
+}
+
+const FILTERED: &str = "on:\n  pull_request:\n    paths:\n      - crates/**\n  merge_group:\n  push:\njobs:\n  only-rust:\n    runs-on: x\n";
+
+#[test]
+fn a_filtered_trigger_makes_its_names_unverifiable() {
+    let workflow = parse(".github/workflows/f.yml", FILTERED).expect("parsed");
+    assert_eq!(workflow.events, vec!["pull_request", "merge_group", "push"]);
     assert_eq!(
-        checkout_state(dir.root(), "main"),
-        Err(Unverifiable::NotDefaultBranch {
-            branch: "feature".into(),
-            default: "main".into()
+        workflow.filters,
+        vec![("pull_request".to_string(), "paths".to_string())]
+    );
+    let pr = config_with(&["only-rust"], &[], "delivery-gate");
+    assert_eq!(
+        unknown(&pr, std::slice::from_ref(&workflow), &[], &[]),
+        Err(Unverifiable::FilteredTrigger {
+            file: ".github/workflows/f.yml".into(),
+            filter: "paths".into()
         })
     );
-    dir.write(".git/HEAD", "ref: refs/heads/main\n");
-    assert_eq!(checkout_state(dir.root(), "main"), Ok(()));
-    let index = dir.write(".git/index", "x");
-    let path = dir.write(".github/workflows/ci.yml", CI);
-    let old = SystemTime::now() - Duration::from_secs(3600);
-    let index_file = std::fs::OpenOptions::new()
-        .write(true)
-        .open(&index)
-        .unwrap();
-    index_file.set_modified(old).unwrap();
-    drop(index_file);
-    let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-    file.set_modified(SystemTime::now()).unwrap();
-    drop(file);
+    let train = config_with(&[], &["only-rust"], "delivery-gate");
     assert_eq!(
-        checkout_state(dir.root(), "main"),
-        Err(Unverifiable::LocalChanges {
-            file: ".github/workflows/ci.yml".into()
-        })
+        unknown(&train, std::slice::from_ref(&workflow), &[], &[]),
+        Ok(Vec::new())
+    );
+    let ignored = FILTERED.replace("paths:", "branches-ignore:");
+    let ignored = parse("g.yml", &ignored).expect("parsed");
+    assert_eq!(
+        ignored.filters,
+        vec![("pull_request".to_string(), "branches-ignore".to_string())]
     );
 }
 
@@ -236,7 +255,7 @@ fn this_repository_lacks_only_the_repro_check() {
         panic!("the repository's workflows read");
     };
     assert_eq!(
-        names(&unknown(&config, &workflows, &[], &[])),
+        names(&unknown(&config, &workflows, &[], &[]).expect("checked")),
         vec![("repro", REPRO, Origin::Delivery)]
     );
 }

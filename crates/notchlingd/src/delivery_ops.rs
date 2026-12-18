@@ -1,5 +1,6 @@
 use crate::op_group::OpGroup;
 use notchling_engine::delivery::check_names::{Origin, Unverifiable, Verdict};
+use notchling_engine::delivery::checkout_git::{Git, RealGit};
 use notchling_engine::delivery::config::{self, parse_lenient, Config, Quarantine, State, FILE};
 use notchling_engine::delivery::date::iso_week;
 use notchling_engine::delivery::edit::{self, EditError};
@@ -14,6 +15,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_DAYS: u32 = 30;
@@ -34,6 +36,8 @@ pub struct DeliveryOps {
     projects: Projects,
     now: Clock,
     budget: Duration,
+    git: Arc<dyn Git>,
+    branches: Mutex<Vec<(Repo, String)>>,
 }
 
 pub(crate) struct Planned {
@@ -293,7 +297,28 @@ impl DeliveryOps {
             projects,
             now: Arc::new(system_now),
             budget: BUDGET,
+            git: Arc::new(RealGit::default()),
+            branches: Mutex::new(Vec::new()),
         }
+    }
+
+    pub fn with_git(mut self, git: Arc<dyn Git>) -> DeliveryOps {
+        self.git = git;
+        self
+    }
+
+    fn remember_branch(&self, repo: &Repo, branch: &str) {
+        let mut known = self.branches.lock().unwrap_or_else(|e| e.into_inner());
+        known.retain(|(was, _)| was != repo);
+        known.push((repo.clone(), branch.to_string()));
+    }
+
+    pub(crate) fn check_branch(&self, repo: &Repo, config: &Config) -> String {
+        let known = self.branches.lock().unwrap_or_else(|e| e.into_inner());
+        known
+            .iter()
+            .find(|(was, _)| was == repo)
+            .map_or_else(|| config.branch.clone(), |(_, branch)| branch.clone())
     }
 
     pub fn new(source: Arc<dyn Source>, data_dir: PathBuf, projects: Projects) -> Arc<DeliveryOps> {
@@ -359,6 +384,7 @@ impl DeliveryOps {
             .source
             .default_branch(repo)
             .map_err(|e| github_error(&e))?;
+        self.remember_branch(repo, &branch);
         let text = self
             .source
             .config_text(repo, &branch)
@@ -558,10 +584,11 @@ impl DeliveryOps {
                     let verdict = match config {
                         Some(None) => Verdict::Unverifiable(Unverifiable::ConfigUnreadable),
                         Some(Some(config)) => crate::delivery_checks::verdict(
+                            self.git.as_ref(),
                             folder.as_deref(),
                             &config,
                             &resolved,
-                            &config.branch,
+                            &self.check_branch(&repo, &config),
                         ),
                         None => Verdict::Unverifiable(Unverifiable::NoCheckout),
                     };
@@ -675,8 +702,14 @@ impl DeliveryOps {
             return Ok(());
         }
         let (folder, resolved) = crate::delivery_checks::local(&self.data_dir, &plan.repo);
-        let verdict =
-            crate::delivery_checks::verdict(folder.as_deref(), &next, &resolved, &plan.branch);
+        let branch = self.check_branch(&plan.repo, &next);
+        let verdict = crate::delivery_checks::verdict(
+            self.git.as_ref(),
+            folder.as_deref(),
+            &next,
+            &resolved,
+            &branch,
+        );
         let unknown = match verdict {
             Verdict::Checked(unknown) => unknown,
             Verdict::Unverifiable(why) => {
