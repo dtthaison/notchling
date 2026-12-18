@@ -1,6 +1,6 @@
 use super::error::ForgeError;
 use super::github;
-use crate::code_host::RemoteUrl;
+use crate::code_host::{HostRules, RemoteUrl};
 use std::fmt;
 
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -41,21 +41,21 @@ impl RepoId {
     }
 
     pub fn parse(remote: &str) -> Result<RepoId, ForgeError> {
+        RepoId::parse_with(remote, &HostRules::default())
+    }
+
+    pub fn parse_with(remote: &str, rules: &HostRules) -> Result<RepoId, ForgeError> {
         let url = RemoteUrl::parse(remote).map_err(|p| ForgeError::invalid(p.to_string()))?;
         if !url.reaches_over_network() {
             return Err(ForgeError::invalid(
                 "a local path is not a forge repository",
             ));
         }
-        let host = github::canonical_host(&url.host)?;
         let path = url.path.trim_matches('/');
         let path = path.strip_suffix(".git").unwrap_or(path);
         let (owner, name) = split_slug(path.trim_end_matches('/'))?;
-        Ok(RepoId {
-            host: host.to_string(),
-            owner,
-            name,
-        })
+        let host = github::host_for(&url, rules, &format!("{owner}/{name}"))?;
+        Ok(RepoId { host, owner, name })
     }
 
     pub fn host(&self) -> &str {

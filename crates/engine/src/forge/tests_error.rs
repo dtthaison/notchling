@@ -14,6 +14,23 @@ fn exit_codes_decide_before_the_words() {
 }
 
 #[test]
+fn a_missing_gh_is_unavailable_not_a_missing_issue() {
+    for (code, text) in [
+        (NOT_FOUND, "zsh: command not found: gh"),
+        (NOT_FOUND, "gh: not found"),
+        (1, "zsh: command not found: gh"),
+        (1, "bash: line 1: gh: command not found"),
+        (2, "sh: gh: Command Not Found"),
+    ] {
+        assert_eq!(kind_of(code, text), Unavailable, "{code} {text}");
+    }
+    assert_eq!(
+        from_command(&CommandResult::new(1, "", "zsh: command not found: gh")).kind,
+        Unavailable
+    );
+}
+
+#[test]
 fn stderr_shapes_map_to_one_kind_each() {
     for (text, kind) in [
         ("HTTP 404: Not Found (repos/acme/app/issues/7)", NotFound),

@@ -36,12 +36,21 @@ impl ForgeCall {
             ForgeCall::Close { .. } => "close_issue",
         }
     }
+
+    pub fn target(&self) -> String {
+        match self {
+            ForgeCall::IssuesWithLabel { label, .. } => label.clone(),
+            ForgeCall::Comment { number, .. }
+            | ForgeCall::Relabel { number, .. }
+            | ForgeCall::Close { number, .. } => number.to_string(),
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct FakeForge {
     issues: Mutex<BTreeMap<(String, String), Vec<GhIssue>>>,
-    failures: Mutex<BTreeMap<String, ForgeError>>,
+    failures: Mutex<BTreeMap<(String, String), ForgeError>>,
     calls: Mutex<Vec<ForgeCall>>,
 }
 
@@ -63,8 +72,8 @@ impl FakeForge {
         self
     }
 
-    pub fn fail(&self, op: &str, error: ForgeError) -> &Self {
-        lock(&self.failures).insert(op.to_string(), error);
+    pub fn fail(&self, op: &str, target: &str, error: ForgeError) -> &Self {
+        lock(&self.failures).insert((op.to_string(), target.to_string()), error);
         self
     }
 
@@ -73,9 +82,9 @@ impl FakeForge {
     }
 
     fn record(&self, call: ForgeCall) -> Result<(), ForgeError> {
-        let op = call.op();
+        let key = (call.op().to_string(), call.target());
         lock(&self.calls).push(call);
-        match lock(&self.failures).get(op) {
+        match lock(&self.failures).get(&key) {
             Some(error) => Err(error.clone()),
             None => Ok(()),
         }

@@ -1,4 +1,5 @@
 use super::{ForgeErrorKind, RepoId};
+use crate::code_host::{Github, HostRules};
 
 fn parts(id: &RepoId) -> (&str, &str, &str) {
     (id.host(), id.owner(), id.name())
@@ -30,10 +31,39 @@ fn a_name_keeps_its_dots_and_case() {
 }
 
 #[test]
-fn an_enterprise_host_is_refused_and_says_so() {
-    let error = RepoId::parse("https://acme.ghe.com/team/app.git").expect_err("refused");
+fn the_deploy_key_alias_notchling_writes_is_the_default_host() {
+    let remote = Github::clone_remote("acme/app");
+    assert!(remote.starts_with("git@github-agents-"), "{remote}");
+    let id = RepoId::parse(&remote).expect("alias parses");
+    assert_eq!(parts(&id), ("github.com", "acme", "app"));
+    let id = RepoId::parse(&Github::clone_remote("Acme-Co/my.app")).expect("alias parses");
+    assert_eq!(parts(&id), ("github.com", "Acme-Co", "my.app"));
+}
+
+#[test]
+fn an_alias_for_another_repo_is_not_github() {
+    let error = RepoId::parse("git@github-agents-acme-other:acme/app.git").expect_err("refused");
     assert_eq!(error.kind, ForgeErrorKind::Invalid);
-    assert!(error.message.contains("Enterprise"), "{}", error.message);
+}
+
+#[test]
+fn a_configured_github_host_keeps_its_own_host() {
+    let rules = HostRules {
+        github: vec!["git.corp.example".into(), "code.corp.example:8443".into()],
+    };
+    let id = RepoId::parse_with("git@git.corp.example:acme/app.git", &rules).expect("configured");
+    assert_eq!(parts(&id), ("git.corp.example", "acme", "app"));
+    let id = RepoId::parse_with("https://code.corp.example:8443/acme/app.git", &rules)
+        .expect("configured with a port");
+    assert_eq!(parts(&id), ("code.corp.example", "acme", "app"));
+    let error = RepoId::parse("git@git.corp.example:acme/app.git").expect_err("not configured");
+    assert_eq!(error.kind, ForgeErrorKind::Invalid);
+}
+
+#[test]
+fn an_enterprise_host_parses_with_its_own_host() {
+    let id = RepoId::parse("https://acme.ghe.com/team/app.git").expect("enterprise parses");
+    assert_eq!(parts(&id), ("acme.ghe.com", "team", "app"));
 }
 
 #[test]
@@ -44,7 +74,7 @@ fn another_forge_host_is_refused_for_now() {
     ] {
         let error = RepoId::parse(remote).expect_err(remote);
         assert_eq!(error.kind, ForgeErrorKind::Invalid, "{remote}");
-        assert!(!error.message.contains("Enterprise"), "{remote}");
+        assert!(error.message.contains("not a forge"), "{remote}");
     }
 }
 

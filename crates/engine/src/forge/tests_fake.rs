@@ -32,13 +32,24 @@ fn the_morning_fetch_asks_every_label_once_per_repo() {
 }
 
 #[test]
-fn a_failed_label_marks_the_repo_failed_and_keeps_its_old_issues() {
+fn one_failed_label_marks_the_repo_failed_while_the_others_still_answer() {
     let forge = FakeForge::new();
     forge
-        .issues(REPO, "sd:ready", vec![GhIssue::new(1, "New")])
-        .fail("issues_with_label", ForgeError::unavailable("network"));
+        .issues(REPO, "sd:ready", vec![GhIssue::new(1, "Ready")])
+        .issues(REPO, "sd:needs-you", vec![GhIssue::new(2, "Needs you")])
+        .issues(REPO, "sd:stuck", vec![GhIssue::new(3, "Stuck")])
+        .fail(
+            "issues_with_label",
+            "sd:needs-you",
+            ForgeError::unavailable("network"),
+        );
     let (fetched, failed) = fetch_issues_from(&[REPO.to_string()], &forge);
     assert_eq!(failed, BTreeSet::from([REPO.to_string()]));
+    assert_eq!(
+        fetched[REPO].iter().map(|i| i.number).collect::<Vec<_>>(),
+        [1, 3]
+    );
+    assert_eq!(forge.calls().len(), LABELS.len());
     let old = BTreeMap::from([(REPO.to_string(), vec![GhIssue::new(9, "Old")])]);
     assert_eq!(merged(&old, &fetched, &failed)[REPO][0].title, "Old");
 }
@@ -54,9 +65,10 @@ fn a_repo_that_is_not_owner_slash_name_never_reaches_the_forge() {
 }
 
 #[test]
-fn the_fake_records_writes_and_fails_only_the_op_it_was_told_to() {
+fn the_fake_records_writes_and_fails_only_the_target_it_was_told_to() {
     let forge = FakeForge::new();
-    forge.fail("close_issue", ForgeError::denied("no"));
+    forge.fail("close_issue", "7", ForgeError::denied("no"));
+    assert_eq!(forge.close_issue(&repo(), 8, "other"), Ok(()));
     assert_eq!(forge.comment_issue(&repo(), 7, "hi"), Ok(()));
     assert_eq!(
         forge.relabel_issue(&repo(), 7, &["sd:needs-you"], &["sd:ready"]),
@@ -69,6 +81,11 @@ fn the_fake_records_writes_and_fails_only_the_op_it_was_told_to() {
     assert_eq!(
         forge.calls(),
         [
+            ForgeCall::Close {
+                repo: REPO.into(),
+                number: 8,
+                comment: "other".into(),
+            },
             ForgeCall::Comment {
                 repo: REPO.into(),
                 number: 7,

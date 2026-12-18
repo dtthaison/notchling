@@ -3,6 +3,7 @@ pub mod push_probe;
 
 use super::error::{ForgeError, ForgeErrorKind};
 use super::{Forge, RepoId, ISSUE_LIST_LIMIT};
+use crate::code_host::{self, Github, HostKind, HostRules, RemoteUrl};
 use crate::github::{Error as ApiError, GH_SIGNED_OUT};
 use crate::machines::merge::tail;
 use crate::machines::morning::GhIssue;
@@ -14,8 +15,8 @@ use crate::machines::shell;
 pub const HOST: &str = "github.com";
 pub const CLI: &str = "gh";
 pub const AUTH_EXIT: i32 = 4;
+pub const HOST_ENV: &str = "GH_HOST";
 const SSH_HOST: &str = "ssh.github.com";
-const ENTERPRISE_SUFFIX: &str = ".ghe.com";
 
 pub const LINUX_CLI_INSTALL: &str = r#"mkdir -p -m 755 /etc/apt/keyrings
 wget -nv -O /etc/apt/keyrings/githubcli-archive-keyring.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg
@@ -32,18 +33,27 @@ pub fn repo_api_url(slug: &str, suffix: &str) -> String {
     format!("https://{}/repos/{slug}{suffix}", http_get::API_HOST)
 }
 
-pub fn canonical_host(host: &str) -> Result<&'static str, ForgeError> {
-    let host = host.to_ascii_lowercase();
-    if host == HOST || host == SSH_HOST {
-        return Ok(HOST);
+pub fn host_for(url: &RemoteUrl, rules: &HostRules, slug: &str) -> Result<String, ForgeError> {
+    let host = url.host.to_ascii_lowercase();
+    if host == Github::alias_name(slug) {
+        return Ok(HOST.to_string());
     }
-    if host.ends_with(ENTERPRISE_SUFFIX) {
-        return Err(ForgeError::invalid(format!(
-            "{host} is a GitHub Enterprise host, which Notchling does not support yet"
-        )));
+    match code_host::kind_of(Some(url), rules) {
+        HostKind::Github if host == SSH_HOST => Ok(HOST.to_string()),
+        HostKind::Github => Ok(host),
+        _ => Err(ForgeError::invalid(format!(
+            "{host} is not a forge Notchling supports yet"
+        ))),
+    }
+}
+
+fn served(repo: &RepoId) -> Result<(), ForgeError> {
+    if repo.host() == HOST {
+        return Ok(());
     }
     Err(ForgeError::invalid(format!(
-        "{host} is not a forge Notchling supports yet"
+        "{} is not {HOST}: Notchling reaches only {HOST} through {CLI} for now",
+        repo.host()
     )))
 }
 
@@ -55,7 +65,9 @@ pub fn kind_of(code: i32, text: &str) -> ForgeErrorKind {
     }
     let text = text.to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
-    if has(&["rate limit", "http 429"]) {
+    if has(&["command not found"]) {
+        ForgeErrorKind::Unavailable
+    } else if has(&["rate limit", "http 429"]) {
         ForgeErrorKind::RateLimited
     } else if has(&["http 404", "could not resolve to", "not found"]) {
         ForgeErrorKind::NotFound
@@ -128,8 +140,10 @@ impl<'a> CliForge<'a> {
             .collect()
     }
 
-    fn run(&self, words: &[&str]) -> Result<CommandResult, ForgeError> {
-        let result = self.runner.run(&Call::secs(self.argv(words), self.secs));
+    fn run(&self, repo: &RepoId, words: &[&str]) -> Result<CommandResult, ForgeError> {
+        served(repo)?;
+        let call = Call::secs(self.argv(words), self.secs).without_env(HOST_ENV);
+        let result = self.runner.run(&call);
         if result.code == 0 {
             Ok(result)
         } else {
@@ -142,26 +156,32 @@ impl Forge for CliForge<'_> {
     fn issues_with_label(&self, repo: &RepoId, label: &str) -> Result<Vec<GhIssue>, ForgeError> {
         let slug = repo.slug();
         let limit = ISSUE_LIST_LIMIT.to_string();
-        let result = self.run(&[
-            "issue",
-            "list",
-            "-R",
-            &slug,
-            "--label",
-            label,
-            "--json",
-            "number,title,labels,comments",
-            "--limit",
-            &limit,
-        ])?;
+        let result = self.run(
+            repo,
+            &[
+                "issue",
+                "list",
+                "-R",
+                &slug,
+                "--label",
+                label,
+                "--json",
+                "number,title,labels,comments",
+                "--limit",
+                &limit,
+            ],
+        )?;
         Ok(GhIssue::decode_list(&result.out))
     }
 
     fn comment_issue(&self, repo: &RepoId, number: i64, body: &str) -> Result<(), ForgeError> {
         let slug = repo.slug();
         let number = number.to_string();
-        self.run(&["issue", "comment", &number, "-R", &slug, "--body", body])
-            .map(|_| ())
+        self.run(
+            repo,
+            &["issue", "comment", &number, "-R", &slug, "--body", body],
+        )
+        .map(|_| ())
     }
 
     fn relabel_issue(
@@ -182,13 +202,16 @@ impl Forge for CliForge<'_> {
             words.push("--add-label");
             words.push(*label);
         }
-        self.run(&words).map(|_| ())
+        self.run(repo, &words).map(|_| ())
     }
 
     fn close_issue(&self, repo: &RepoId, number: i64, comment: &str) -> Result<(), ForgeError> {
         let slug = repo.slug();
         let number = number.to_string();
-        self.run(&["issue", "close", &number, "-R", &slug, "--comment", comment])
-            .map(|_| ())
+        self.run(
+            repo,
+            &["issue", "close", &number, "-R", &slug, "--comment", comment],
+        )
+        .map(|_| ())
     }
 }
