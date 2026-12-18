@@ -67,6 +67,23 @@ pub fn repro_check(check: &str, head_sha: &str, rows: &[VerdictRow], run: &str) 
         },
         title: word(if passed { "repro-pass" } else { "repro-fail" }).to_string(),
         summary: lines.join("\n"),
-        details_url: rows.first().map(details_url).unwrap_or_default(),
+        details_url: rows
+            .iter()
+            .find(|row| row.outcome != Outcome::Reproduced.as_str())
+            .or(rows.first())
+            .map(details_url)
+            .unwrap_or_default(),
+    }
+}
+
+pub fn too_many_check(check: &str, head_sha: &str, run: &str) -> CheckRun {
+    let title = word("repro-too-many").to_string();
+    CheckRun {
+        name: check.to_string(),
+        head_sha: head_sha.to_string(),
+        conclusion: Conclusion::Neutral,
+        summary: format!("{title}\n{}", word("repro-run").replace("{ $run }", run)),
+        title,
+        details_url: String::new(),
     }
 }

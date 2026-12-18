@@ -60,5 +60,7 @@ github-comments-repro-item = Issue #{ $number }: { $outcome }
 github-comments-repro-none = No linked issue
 # Title of the check when the issues the pull request closes are not bugs.
 github-comments-repro-no-bug = No linked bug issue
+# Title of the check when the pull request closes more bug issues than the Verifier checks at once.
+github-comments-repro-too-many = Too many linked issues to check
 # Last line of the check summary. $run is the Notchling run id that checked it.
 github-comments-repro-run = Checked by the Verifier in run { $run }.
