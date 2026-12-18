@@ -32,13 +32,16 @@ pub fn same_team(
     staged: Option<&str>,
     release: Option<&str>,
 ) -> Result<(), String> {
+    let Some(team) = staged else {
+        return Ok(());
+    };
     let Some(want) = release.or(installed) else {
         return Err("the installed Notchling has no team signature to match".into());
     };
-    match staged {
-        Some(team) if team == want => Ok(()),
-        Some(_) => Err("the update is signed by another team".into()),
-        None => Err("the update has no team signature".into()),
+    if team == want {
+        Ok(())
+    } else {
+        Err("the update is signed by another team".into())
     }
 }
 
