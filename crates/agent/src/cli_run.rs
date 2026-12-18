@@ -23,6 +23,22 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub(crate) fn card_ask(
+    a: &Args,
+    vault: Option<&Arc<dyn crate::mcp::vault::Vault>>,
+    cancel: &Arc<std::sync::atomic::AtomicBool>,
+) -> Option<crate::ask_card::CardAsk> {
+    if a.fail_on_deny {
+        return None;
+    }
+    let cards = vault?.cards()?;
+    Some(crate::ask_card::CardAsk {
+        cards,
+        limit: std::time::Duration::from_secs(a.ask_timeout),
+        cancel: cancel.clone(),
+    })
+}
+
 pub(crate) fn run_sessions(a: &Args, home: &std::path::Path, out: &mut dyn Write) -> i32 {
     let folder = match &a.folder {
         Some(f) => f.clone(),
@@ -585,11 +601,13 @@ pub(crate) fn run_prompt(
         ));
         return code;
     };
-    let mut session = session.with_permissions(
-        Permissions::headless(a.mode)
-            .with_rules(rules)
-            .with_reviewer(reviewer),
-    );
+    let mut permissions = Permissions::headless(a.mode)
+        .with_rules(rules)
+        .with_reviewer(reviewer);
+    if let Some(card) = card_ask(a, deps.vault.as_ref(), &deps.cancel) {
+        permissions = permissions.with_cards(card);
+    }
+    let mut session = session.with_permissions(permissions);
     printer.init(&id, &model);
     let outcome = session.run(&prompt, &deps.cancel, &mut |e| printer.event(&e));
     if let Some(host) = &mcp_host {

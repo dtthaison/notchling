@@ -29,7 +29,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <name> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full|auto] [--reviewer-endpoint <name>] [--reviewer-model <model>] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--isolated] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>] [--trust]\n  notchling agent [<folder>] (--endpoint <name> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>] [--trust]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust]\n  notchling agent trust [<folder>] [--json] [--home <folder>]\n  notchling agent probe (--endpoint <name> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent endpoint add|update|remove|list|test ...   (see: notchling agent endpoint)\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent acp [--home <folder>] [--endpoint <name> | --base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]   (the Agent Client Protocol on stdin and stdout, for Notchling)\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <name> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--ask-timeout <seconds>] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full|auto] [--reviewer-endpoint <name>] [--reviewer-model <model>] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--isolated] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>] [--trust]\n  notchling agent [<folder>] (--endpoint <name> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>] [--trust]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust]\n  notchling agent trust [<folder>] [--json] [--home <folder>]\n  notchling agent probe (--endpoint <name> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent endpoint add|update|remove|list|test ...   (see: notchling agent endpoint)\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent acp [--home <folder>] [--endpoint <name> | --base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]   (the Agent Client Protocol on stdin and stdout, for Notchling)\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -56,6 +56,7 @@ pub struct Args {
     pub budget: Option<u64>,
     pub timeout: u64,
     pub fail_on_deny: bool,
+    pub ask_timeout: u64,
     pub tools: ToolsMode,
     pub profile: Option<ToolProfile>,
     pub effort: Option<Effort>,
@@ -109,6 +110,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         budget: None,
         timeout: 1800,
         fail_on_deny: false,
+        ask_timeout: crate::ask_card::TIMEOUT_DEFAULT,
         tools: ToolsMode::Auto,
         profile: None,
         effort: None,
@@ -224,6 +226,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--timeout" => a.timeout = number("--timeout", value("--timeout")?)?,
             "--fail-on-deny" => a.fail_on_deny = true,
+            "--ask-timeout" => {
+                a.ask_timeout = crate::ask_card::parse_timeout(&value("--ask-timeout")?)?
+            }
             "--tools" => {
                 let v = value("--tools")?;
                 if let Some(profile) = ToolProfile::parse(&v) {

@@ -9,6 +9,7 @@ pub const FAMILY: Family = Family {
         (ops::ASK_MINE, Home::Called),
         (ops::ASK_OPEN, Home::Kind("session.ask")),
         (ops::ASK_WAIT, Home::Called),
+        (ops::ASK_WITHDRAW, Home::Kind("session.ask")),
     ],
     never_quiet: &[
         ops::ASK_ANSWER,
@@ -17,10 +18,12 @@ pub const FAMILY: Family = Family {
         ops::ASK_MINE,
         ops::ASK_OPEN,
         ops::ASK_WAIT,
+        ops::ASK_WITHDRAW,
     ],
     reads: &[
         ops::ASK_MINE,
         ops::ASK_WAIT,
+        ops::ASK_WITHDRAW,
     ],
     acts: &[
         ops::ASK_ANSWER,
