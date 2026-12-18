@@ -47,3 +47,18 @@ github-comments-review-item = `{ $file }:{ $line }` ({ $severity }): { $claim }
 github-comments-review-comment = { $severity }: { $claim }
 # Last line of every review. $login is the GitHub App login.
 github-comments-review-footer = Automated review by `{ $login }`. It never approves or requests changes.
+
+## The Verifier's repro check on a bug pull request
+
+# Title of the check when every linked bug issue was reproduced.
+github-comments-repro-pass = Bug reproduced
+# Title of the check when a linked bug issue was not reproduced.
+github-comments-repro-fail = Bug not reproduced
+# One linked issue in the check summary. $number is the issue number, $outcome what the Verifier found.
+github-comments-repro-item = Issue #{ $number }: { $outcome }
+# Title of the check when the pull request closes no issue, so there is no bug to reproduce.
+github-comments-repro-none = No linked issue
+# Title of the check when the issues the pull request closes are not bugs.
+github-comments-repro-no-bug = No linked bug issue
+# Last line of the check summary. $run is the Notchling run id that checked it.
+github-comments-repro-run = Checked by the Verifier in run { $run }.

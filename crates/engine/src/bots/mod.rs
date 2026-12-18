@@ -54,6 +54,7 @@ pub mod title_code;
 pub mod trigger;
 pub mod verdict_state;
 pub mod verify;
+pub mod verify_heads;
 pub mod verify_post;
 pub mod verify_settings;
 pub mod verify_trust;
@@ -80,6 +81,8 @@ mod preflight_tests;
 mod review_tests;
 #[cfg(test)]
 mod spec_tests;
+#[cfg(test)]
+mod verify_heads_tests;
 #[cfg(test)]
 mod verify_settings_tests;
 #[cfg(test)]

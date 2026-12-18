@@ -1,4 +1,4 @@
-use super::{Forge, ForgeError, RepoId};
+use super::{CheckRun, Forge, ForgeError, RepoId};
 use crate::machines::morning::GhIssue;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
@@ -34,6 +34,10 @@ pub enum ForgeCall {
         number: u64,
         auto: bool,
     },
+    CheckRun {
+        repo: String,
+        run: CheckRun,
+    },
 }
 
 impl ForgeCall {
@@ -46,12 +50,15 @@ impl ForgeCall {
             ForgeCall::Approve { .. } => "approve_pull",
             ForgeCall::Merge { auto: true, .. } => "merge_pull_auto",
             ForgeCall::Merge { auto: false, .. } => "merge_pull",
+    },
+            ForgeCall::CheckRun { .. } => "post_check_run",
         }
     }
 
     pub fn target(&self) -> String {
         match self {
             ForgeCall::IssuesWithLabel { label, .. } => label.clone(),
+            ForgeCall::CheckRun { run, .. } => run.head_sha.clone(),
             ForgeCall::Comment { number, .. }
             | ForgeCall::Relabel { number, .. }
             | ForgeCall::Close { number, .. } => number.to_string(),
@@ -162,5 +169,24 @@ impl Forge for FakeForge {
             number,
             auto,
         })
+    }
+
+    fn post_check_run(&self, repo: &RepoId, run: &CheckRun) -> Result<(), ForgeError> {
+        self.record(ForgeCall::CheckRun {
+            repo: repo.slug(),
+            run: run.clone(),
+        })
+    }
+}
+
+impl FakeForge {
+    pub fn check_runs(&self) -> Vec<(String, CheckRun)> {
+        lock(&self.calls)
+            .iter()
+            .filter_map(|call| match call {
+                ForgeCall::CheckRun { repo, run } => Some((repo.clone(), run.clone())),
+                _ => None,
+            })
+            .collect()
     }
 }

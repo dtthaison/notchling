@@ -18,9 +18,15 @@ struct FakeBots {
     root: String,
     installed: Mutex<Vec<String>>,
     expired: Mutex<Vec<String>>,
+    triggers: Mutex<Vec<(String, bool)>>,
 }
 
 impl RulesBots for FakeBots {
+    fn set_triggers(&self, _project: &str, bot: &str, on: bool) -> Result<(), String> {
+        self.triggers.lock().unwrap().push((bot.to_string(), on));
+        Ok(())
+    }
+
     fn find(&self, project: &str, folder: Option<&str>) -> Option<(String, Option<String>)> {
         if folder.is_none() && project == "lonely" {
             return Some(("lonely".to_string(), None));
@@ -100,6 +106,7 @@ fn rig(tag: &str) -> Rig {
         root: project.display().to_string(),
         installed: Mutex::new(Vec::new()),
         expired: Mutex::new(Vec::new()),
+        triggers: Mutex::new(Vec::new()),
     });
     checks.link_rules_bots(bots.clone());
     Rig {
@@ -674,4 +681,41 @@ fn the_card_carries_the_folder_and_an_unlinked_project_is_refused() {
         .expect_err("no folder");
     assert_eq!(reason(&err), "not_linked");
     assert_eq!(r.open_cards(), 0);
+}
+
+#[test]
+fn turning_the_grader_on_and_off_turns_the_verifier_trigger_on_and_off() {
+    let r = rig("grader-trigger");
+    r.user_sets("grader", true);
+    assert!(r.on(Rule::Grader));
+    r.user_sets("person", true);
+    r.user_sets("grader", false);
+    assert_eq!(
+        *r.bots.triggers.lock().unwrap(),
+        vec![(VERIFIER.to_string(), true), (VERIFIER.to_string(), false)]
+    );
+}
+
+fn verify_heads_triggers(store: &BotStore) -> Vec<bool> {
+    store
+        .list_triggers(VERIFIER, "site")
+        .unwrap()
+        .into_iter()
+        .filter(|t| t.recipe == templates::VERIFY_HEADS_RECIPE)
+        .map(|t| t.on)
+        .collect()
+}
+
+#[test]
+fn the_store_adds_the_verify_heads_trigger_once_and_turns_it_off_and_on() {
+    let store = Arc::new(BotStore::in_memory_for_tests());
+    let bots = StoreBots::new(store.clone());
+    bots.set_triggers("site", VERIFIER, false).unwrap();
+    assert!(verify_heads_triggers(&store).is_empty());
+    bots.set_triggers("site", VERIFIER, true).unwrap();
+    assert_eq!(verify_heads_triggers(&store), vec![true]);
+    bots.set_triggers("site", VERIFIER, false).unwrap();
+    assert_eq!(verify_heads_triggers(&store), vec![false]);
+    bots.set_triggers("site", VERIFIER, true).unwrap();
+    assert_eq!(verify_heads_triggers(&store), vec![true]);
 }

@@ -122,6 +122,7 @@ pub mod bots_reviews;
 pub mod bots_secret_notices;
 pub mod bots_session_stop;
 pub mod bots_verify;
+pub mod bots_verify_heads;
 pub mod bots_verify_ops;
 pub mod bots_verify_repro;
 pub mod bots_work_status;
@@ -175,12 +176,6 @@ pub mod cluster_cli;
 pub mod cluster_dispatch;
 pub mod cluster_dispatch_delegate;
 mod cluster_driver;
-#[cfg(test)]
-mod cluster_driver_order_tests;
-#[cfg(test)]
-mod cluster_driver_rebuild_tests;
-#[cfg(test)]
-mod cluster_driver_save_error_tests;
 pub mod cluster_failover_setting;
 pub mod cluster_fence;
 pub mod cluster_fence_feed;

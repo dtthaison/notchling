@@ -34,6 +34,7 @@ use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
 use crate::bots_verify::post::{Ports, Poster};
 use crate::bots_verify::{thread_spawn as verify_spawn, Verifier};
+use crate::bots_verify_heads::{bug_repro_of_folder, PosterForge, VerifyHeads};
 use crate::bots_verify_ops::VerifyOps;
 use crate::bots_work_status::WorkStatus;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
@@ -607,16 +608,31 @@ pub fn wire(
     {
         let (store, projects) = (store.clone(), projects.clone());
         delivery.bind_bot_triggers(Arc::new(move |repo, bot| {
-            let project = projects()
+            use crate::delivery_ops::bot_checks::{posts_checks, BotState};
+            let Some(project) = projects()
                 .into_iter()
                 .find(|(_, r)| r.eq_ignore_ascii_case(repo))
-                .map(|(name, _)| name)?;
-            let installed = store.list_instances(Some(&project), None).ok()?;
+                .map(|(name, _)| name)
+            else {
+                return BotState::Missing;
+            };
+            let installed = store
+                .list_instances(Some(&project), None)
+                .unwrap_or_default();
             if !installed.iter().any(|i| i.bot == bot) {
-                return None;
+                return BotState::Missing;
             }
-            let triggers = store.list_triggers(bot, &project).ok()?;
-            Some(triggers.iter().any(|t| t.on))
+            let Ok(triggers) = store.list_triggers(bot, &project) else {
+                return BotState::Missing;
+            };
+            if !posts_checks(bot, &triggers) {
+                return BotState::Off;
+            }
+            let now = crate::acting_ops::now_ms();
+            match crate::bots_verify_heads::waiting(&store, &project, now) {
+                Some(why) if bot == crate::bots_verify::BOT => BotState::Waiting(why),
+                _ => BotState::Running,
+            }
         }));
     }
     let ops = ops.with_group(delivery.clone());
@@ -690,6 +706,7 @@ pub fn wire(
     let reads = app_reads(&store, wired, layout);
     let review_poster = review_poster(&store, wired, layout);
     let heads_slot = OnceLock::new();
+    let verify_heads = Arc::new(VerifyHeads::new(reads.clone(), bug_repro_of_folder()));
     let made = BotsLoop::for_daemon(
         layout,
         store.clone(),
@@ -708,7 +725,8 @@ pub fn wire(
             reads.clone(),
             review_poster.clone(),
             &heads_slot,
-        ),
+        )
+        .with(verify_heads.clone()),
         plan_cards,
     );
     let dispatcher = made.as_ref().map(|b| b.dispatcher().clone());
@@ -728,6 +746,7 @@ pub fn wire(
     );
     let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref());
     let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
+    verify_heads.bind(verifier.clone(), Arc::new(PosterForge::new(&poster)));
     let review_leaks = broker.clone();
     review_poster.bind_leaks(Arc::new(move |organization, text| {
         review_leaks.leaks_in(organization, crate::bots_review::BOT, text)
