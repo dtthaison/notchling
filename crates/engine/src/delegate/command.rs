@@ -4,7 +4,7 @@ use super::deps::{Deps, Ended};
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
-use super::{agent_target, agy_pick, map, media, role_models, switches, target};
+use super::{agent_roles, agent_target, agy_pick, map, media, role_models, switches, target};
 use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
 use crate::tools::codex::process::RealSpawner;
@@ -216,7 +216,20 @@ fn usage_error(err: &mut dyn Write, message: &str) -> i32 {
     2
 }
 
+fn agent_pick(args: &[String], json: bool, deps: &Deps, out: &mut dyn Write) -> i32 {
+    agent_roles::run(
+        args,
+        json,
+        deps.catalog_file.as_deref(),
+        agent_target::endpoints_file(deps).as_deref(),
+        out,
+    )
+}
+
 pub fn models_listing(args: &[String], deps: &Deps, out: &mut dyn Write) -> i32 {
+    if agent_roles::wants(args) {
+        return agent_pick(args, false, deps, out);
+    }
     if role_models::wants_for(args) {
         return role_models::run_for(args, false, deps, out);
     }
@@ -274,6 +287,9 @@ pub fn models_listing(args: &[String], deps: &Deps, out: &mut dyn Write) -> i32 
 }
 
 pub fn models_listing_json(args: &[String], deps: &Deps, out: &mut dyn Write) -> i32 {
+    if agent_roles::wants(args) {
+        return agent_pick(args, true, deps, out);
+    }
     if role_models::wants_for(args) {
         return role_models::run_for(args, true, deps, out);
     }

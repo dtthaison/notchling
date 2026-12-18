@@ -33,6 +33,7 @@ impl NotchlingProvider {
         Capability::UsageCost,
         Capability::CatalogModels,
         Capability::SearchText,
+        Capability::DelegateTarget,
     ];
 }
 

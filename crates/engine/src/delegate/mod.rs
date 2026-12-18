@@ -1,3 +1,4 @@
+pub mod agent_roles;
 pub mod agent_target;
 pub mod agy_ask;
 pub mod agy_confine;

@@ -1,8 +1,9 @@
 use std::path::Path;
 
 use super::{
-    conformance_notchling, conformance_notchling_drive, conformance_notchling_options,
-    conformance_session_actions, conformance_subagents, conformance_surfaces,
+    conformance_delegate, conformance_notchling, conformance_notchling_drive,
+    conformance_notchling_options, conformance_session_actions, conformance_subagents,
+    conformance_surfaces,
 };
 use super::{Capability, Registry, Tool};
 
@@ -42,6 +43,7 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         | Capability::SignalNeedsYou => conformance_notchling_drive::check(tool, c, root),
         Capability::TurnOptions => conformance_notchling_options::check(tool, c, root),
         Capability::PhoneReply => conformance_surfaces::phone_reply(registry, tool),
+        Capability::DelegateTarget => conformance_delegate::check(tool, root),
         _ => Checked::NotWritten,
     }
 }

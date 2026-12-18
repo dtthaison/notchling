@@ -1,9 +1,8 @@
 use notchling_engine::contract::{Kind, Registry, Tool};
 
-const OPEN: [&str; 7] = [
+const OPEN: [&str; 6] = [
     "command.slash",
     "conversation.visualize",
-    "delegate.target",
     "phone.reply",
     "session.history",
     "session.new.app",

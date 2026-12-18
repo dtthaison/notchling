@@ -209,7 +209,10 @@ pub fn reply_of(output: &str) -> Reply {
     let mut error = text("error").filter(|e| !e.is_empty());
     let any_denied = !denied.is_empty()
         || root.get("denied").and_then(Value::as_bool) == Some(true)
-        || root.get("denied").and_then(Value::as_u64).is_some_and(|n| n > 0);
+        || root
+            .get("denied")
+            .and_then(Value::as_u64)
+            .is_some_and(|n| n > 0);
     if error.is_none() && any_denied {
         error = Some(words::agent_denied(&denied.join(", ")));
     }
@@ -439,8 +442,8 @@ pub fn execute(agent: &AgentJob, deps: &Deps, spawner: &dyn ToolSpawner) -> Ran 
     ran.timed_out = timed_out.load(Ordering::SeqCst) || exit.code == Some(124);
     ran.reply = target.parse(&output, job, deps);
     let failed = exit.signaled || exit.code.is_some_and(|c| c != 0);
-    let unexplained = ran.reply.error.is_none()
-        || ran.reply.error.as_deref() == Some(words::agent_no_result());
+    let unexplained =
+        ran.reply.error.is_none() || ran.reply.error.as_deref() == Some(words::agent_no_result());
     if failed && unexplained && !ran.timed_out {
         ran.reply.error = Some(last_error.unwrap_or_else(|| {
             words::agent_exited(&exit.code.map_or_else(|| "-".into(), |c| c.to_string()))

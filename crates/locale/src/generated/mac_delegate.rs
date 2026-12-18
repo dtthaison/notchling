@@ -5,369 +5,449 @@ pub mod words {
     pub mod delegate {
         use crate::{Arg, Text};
 
-        pub fn agy_account_used(email: &str) -> String {
-            crate::format(Text(60543, 0), &[Arg::Str(email)])
+        pub const AGENT_BAD_TIMEOUT: Text = Text(60543, 0);
+
+        pub fn agent_bad_timeout() -> &'static str {
+            AGENT_BAD_TIMEOUT.get()
         }
 
-        pub const AGY_ACTIVE: Text = Text(60543, 1);
+        pub fn agent_denied(what: &str) -> String {
+            crate::format(Text(60543, 1), &[Arg::Str(what)])
+        }
+
+        pub fn agent_endpoint_gone(endpoint: &str) -> String {
+            crate::format(Text(60543, 2), &[Arg::Str(endpoint)])
+        }
+
+        pub fn agent_exited(code: &str) -> String {
+            crate::format(Text(60543, 3), &[Arg::Str(code)])
+        }
+
+        pub const AGENT_NEEDS_ENDPOINT: Text = Text(60543, 4);
+
+        pub fn agent_needs_endpoint() -> &'static str {
+            AGENT_NEEDS_ENDPOINT.get()
+        }
+
+        pub const AGENT_NEEDS_MODEL: Text = Text(60543, 5);
+
+        pub fn agent_needs_model() -> &'static str {
+            AGENT_NEEDS_MODEL.get()
+        }
+
+        pub const AGENT_NEEDS_PROMPT: Text = Text(60543, 6);
+
+        pub fn agent_needs_prompt() -> &'static str {
+            AGENT_NEEDS_PROMPT.get()
+        }
+
+        pub fn agent_needs_value(flag: &str) -> String {
+            crate::format(Text(60543, 7), &[Arg::Str(flag)])
+        }
+
+        pub fn agent_no_endpoint(endpoint: &str) -> String {
+            crate::format(Text(60543, 8), &[Arg::Str(endpoint)])
+        }
+
+        pub fn agent_no_folder(folder: &str) -> String {
+            crate::format(Text(60543, 9), &[Arg::Str(folder)])
+        }
+
+        pub const AGENT_NO_RESULT: Text = Text(60543, 10);
+
+        pub fn agent_no_result() -> &'static str {
+            AGENT_NO_RESULT.get()
+        }
+
+        pub fn agent_pick_bad_file(file: &str) -> String {
+            crate::format(Text(60543, 11), &[Arg::Str(file)])
+        }
+
+        pub fn agent_pick_bad_role(role: &str) -> String {
+            crate::format(Text(60543, 12), &[Arg::Str(role)])
+        }
+
+        pub fn agent_picked(pick: &str) -> String {
+            crate::format(Text(60543, 13), &[Arg::Str(pick)])
+        }
+
+        pub const AGENT_TITLE: Text = Text(60543, 14);
+
+        pub fn agent_title() -> &'static str {
+            AGENT_TITLE.get()
+        }
+
+        pub fn agent_unknown_flag(flag: &str) -> String {
+            crate::format(Text(60543, 15), &[Arg::Str(flag)])
+        }
+
+        pub fn agent_unpicked(role: &str) -> String {
+            crate::format(Text(60543, 16), &[Arg::Str(role)])
+        }
+
+        pub fn agy_account_used(email: &str) -> String {
+            crate::format(Text(60543, 17), &[Arg::Str(email)])
+        }
+
+        pub const AGY_ACTIVE: Text = Text(60543, 18);
 
         pub fn agy_active() -> &'static str {
             AGY_ACTIVE.get()
         }
 
-        pub const AGY_BUSY: Text = Text(60543, 2);
+        pub const AGY_BUSY: Text = Text(60543, 19);
 
         pub fn agy_busy() -> &'static str {
             AGY_BUSY.get()
         }
 
         pub fn agy_files_not_kept(error: &str) -> String {
-            crate::format(Text(60543, 3), &[Arg::Str(error)])
+            crate::format(Text(60543, 20), &[Arg::Str(error)])
         }
 
-        pub const AGY_GONE: Text = Text(60543, 4);
+        pub const AGY_GONE: Text = Text(60543, 21);
 
         pub fn agy_gone() -> &'static str {
             AGY_GONE.get()
         }
 
-        pub const AGY_IN_USE: Text = Text(60543, 5);
+        pub const AGY_IN_USE: Text = Text(60543, 22);
 
         pub fn agy_in_use() -> &'static str {
             AGY_IN_USE.get()
         }
 
         pub fn agy_limit_hit(email: &str) -> String {
-            crate::format(Text(60543, 6), &[Arg::Str(email)])
+            crate::format(Text(60543, 23), &[Arg::Str(email)])
         }
 
-        pub const AGY_NO_AGY: Text = Text(60543, 7);
+        pub const AGY_NO_AGY: Text = Text(60543, 24);
 
         pub fn agy_no_agy() -> &'static str {
             AGY_NO_AGY.get()
         }
 
-        pub const AGY_NO_ROOM: Text = Text(60543, 8);
+        pub const AGY_NO_ROOM: Text = Text(60543, 25);
 
         pub fn agy_no_room() -> &'static str {
             AGY_NO_ROOM.get()
         }
 
-        pub const AGY_NOT_ISOLATED: Text = Text(60543, 9);
+        pub const AGY_NOT_ISOLATED: Text = Text(60543, 26);
 
         pub fn agy_not_isolated() -> &'static str {
             AGY_NOT_ISOLATED.get()
         }
 
-        pub const AGY_NOT_PREPARED: Text = Text(60543, 10);
+        pub const AGY_NOT_PREPARED: Text = Text(60543, 27);
 
         pub fn agy_not_prepared() -> &'static str {
             AGY_NOT_PREPARED.get()
         }
 
-        pub const AGY_NOT_TRACKED: Text = Text(60543, 11);
+        pub const AGY_NOT_TRACKED: Text = Text(60543, 28);
 
         pub fn agy_not_tracked() -> &'static str {
             AGY_NOT_TRACKED.get()
         }
 
         pub fn agy_off(who: &str) -> String {
-            crate::format(Text(60543, 12), &[Arg::Str(who)])
+            crate::format(Text(60543, 29), &[Arg::Str(who)])
         }
 
         pub fn agy_retried(from: &str, to: &str) -> String {
-            crate::format(Text(60543, 13), &[Arg::Str(from), Arg::Str(to)])
+            crate::format(Text(60543, 30), &[Arg::Str(from), Arg::Str(to)])
         }
 
-        pub const AGY_SAVE_FAILED: Text = Text(60543, 14);
+        pub const AGY_SAVE_FAILED: Text = Text(60543, 31);
 
         pub fn agy_save_failed() -> &'static str {
             AGY_SAVE_FAILED.get()
         }
 
-        pub const AGY_SIGN_IN: Text = Text(60543, 15);
+        pub const AGY_SIGN_IN: Text = Text(60543, 32);
 
         pub fn agy_sign_in() -> &'static str {
             AGY_SIGN_IN.get()
         }
 
         pub fn agy_signed_out(who: &str) -> String {
-            crate::format(Text(60543, 16), &[Arg::Str(who)])
+            crate::format(Text(60543, 33), &[Arg::Str(who)])
         }
 
         pub fn agy_unknown(name: &str) -> String {
-            crate::format(Text(60543, 17), &[Arg::Str(name)])
+            crate::format(Text(60543, 34), &[Arg::Str(name)])
         }
 
         pub fn claude_account_ask(account: &str) -> String {
-            crate::format(Text(60543, 18), &[Arg::Str(account)])
+            crate::format(Text(60543, 35), &[Arg::Str(account)])
         }
 
         pub fn claude_account_off(account: &str) -> String {
-            crate::format(Text(60543, 19), &[Arg::Str(account)])
+            crate::format(Text(60543, 36), &[Arg::Str(account)])
         }
 
         pub fn claude_account_signed_out(account: &str) -> String {
-            crate::format(Text(60543, 20), &[Arg::Str(account)])
+            crate::format(Text(60543, 37), &[Arg::Str(account)])
         }
 
         pub fn claude_account_signed_out_ask(account: &str) -> String {
-            crate::format(Text(60543, 21), &[Arg::Str(account)])
+            crate::format(Text(60543, 38), &[Arg::Str(account)])
         }
 
         pub fn claude_account_unknown(account: &str) -> String {
-            crate::format(Text(60543, 22), &[Arg::Str(account)])
+            crate::format(Text(60543, 39), &[Arg::Str(account)])
         }
 
-        pub const CLAUDE_ALL_OUT: Text = Text(60543, 23);
+        pub const CLAUDE_ALL_OUT: Text = Text(60543, 40);
 
         pub fn claude_all_out() -> &'static str {
             CLAUDE_ALL_OUT.get()
         }
 
-        pub const CLAUDE_ALL_OUT_ASK: Text = Text(60543, 24);
+        pub const CLAUDE_ALL_OUT_ASK: Text = Text(60543, 41);
 
         pub fn claude_all_out_ask() -> &'static str {
             CLAUDE_ALL_OUT_ASK.get()
         }
 
         pub fn claude_all_out_at(when: &str) -> String {
-            crate::format(Text(60543, 25), &[Arg::Str(when)])
+            crate::format(Text(60543, 42), &[Arg::Str(when)])
         }
 
-        pub const CLAUDE_MORE: Text = Text(60543, 26);
+        pub const CLAUDE_MORE: Text = Text(60543, 43);
 
         pub fn claude_more() -> &'static str {
             CLAUDE_MORE.get()
         }
 
-        pub const CLAUDE_NONE_ON: Text = Text(60543, 27);
+        pub const CLAUDE_NONE_ON: Text = Text(60543, 44);
 
         pub fn claude_none_on() -> &'static str {
             CLAUDE_NONE_ON.get()
         }
 
-        pub const CLAUDE_NONE_ON_ASK: Text = Text(60543, 28);
+        pub const CLAUDE_NONE_ON_ASK: Text = Text(60543, 45);
 
         pub fn claude_none_on_ask() -> &'static str {
             CLAUDE_NONE_ON_ASK.get()
         }
 
         pub fn claude_notice(account: &str) -> String {
-            crate::format(Text(60543, 29), &[Arg::Str(account)])
+            crate::format(Text(60543, 46), &[Arg::Str(account)])
         }
 
         pub fn claude_retried(from: &str, to: &str) -> String {
-            crate::format(Text(60543, 30), &[Arg::Str(from), Arg::Str(to)])
+            crate::format(Text(60543, 47), &[Arg::Str(from), Arg::Str(to)])
         }
 
         pub fn codex_home_failed(account: &str) -> String {
-            crate::format(Text(60543, 31), &[Arg::Str(account)])
+            crate::format(Text(60543, 48), &[Arg::Str(account)])
         }
 
         pub fn codex_save_failed(account: &str) -> String {
-            crate::format(Text(60543, 32), &[Arg::Str(account)])
+            crate::format(Text(60543, 49), &[Arg::Str(account)])
         }
 
         pub fn codex_seat_unsupervised(why: &str) -> String {
-            crate::format(Text(60543, 33), &[Arg::Str(why)])
+            crate::format(Text(60543, 50), &[Arg::Str(why)])
         }
 
-        pub const CODEX_SEAT_UNSUPPORTED: Text = Text(60543, 34);
+        pub const CODEX_SEAT_UNSUPPORTED: Text = Text(60543, 51);
 
         pub fn codex_seat_unsupported() -> &'static str {
             CODEX_SEAT_UNSUPPORTED.get()
         }
 
-        pub const CODEX_SEAT_UNWATCHED: Text = Text(60543, 35);
+        pub const CODEX_SEAT_UNWATCHED: Text = Text(60543, 52);
 
         pub fn codex_seat_unwatched() -> &'static str {
             CODEX_SEAT_UNWATCHED.get()
         }
 
-        pub const CODEX_SESSION_NOT_COPIED: Text = Text(60543, 36);
+        pub const CODEX_SESSION_NOT_COPIED: Text = Text(60543, 53);
 
         pub fn codex_session_not_copied() -> &'static str {
             CODEX_SESSION_NOT_COPIED.get()
         }
 
-        pub const CONTINUE_HANDOFF: Text = Text(60543, 37);
+        pub const CONTINUE_HANDOFF: Text = Text(60543, 54);
 
         pub fn continue_handoff() -> &'static str {
             CONTINUE_HANDOFF.get()
         }
 
-        pub const CONTINUE_RESTART: Text = Text(60543, 38);
+        pub const CONTINUE_RESTART: Text = Text(60543, 55);
 
         pub fn continue_restart() -> &'static str {
             CONTINUE_RESTART.get()
         }
 
-        pub const CONTINUE_RESUME: Text = Text(60543, 39);
+        pub const CONTINUE_RESUME: Text = Text(60543, 56);
 
         pub fn continue_resume() -> &'static str {
             CONTINUE_RESUME.get()
         }
 
         pub fn continue_said(text: &str) -> String {
-            crate::format(Text(60543, 40), &[Arg::Str(text)])
+            crate::format(Text(60543, 57), &[Arg::Str(text)])
         }
 
-        pub const CONTINUE_TASK: Text = Text(60543, 41);
+        pub const CONTINUE_TASK: Text = Text(60543, 58);
 
         pub fn continue_task() -> &'static str {
             CONTINUE_TASK.get()
         }
 
-        pub const DECLINED_NO_EDITS: Text = Text(60543, 42);
+        pub const DECLINED_NO_EDITS: Text = Text(60543, 59);
 
         pub fn declined_no_edits() -> &'static str {
             DECLINED_NO_EDITS.get()
         }
 
         pub fn error_code(code: &str) -> String {
-            crate::format(Text(60543, 43), &[Arg::Str(code)])
+            crate::format(Text(60543, 60), &[Arg::Str(code)])
         }
 
         pub fn followup(command: &str) -> String {
-            crate::format(Text(60543, 44), &[Arg::Str(command)])
+            crate::format(Text(60543, 61), &[Arg::Str(command)])
         }
 
         pub fn map_saved(path: &str) -> String {
-            crate::format(Text(60543, 45), &[Arg::Str(path)])
+            crate::format(Text(60543, 62), &[Arg::Str(path)])
         }
 
-        pub const POOL_ALL_BUSY: Text = Text(60543, 46);
+        pub const POOL_ALL_BUSY: Text = Text(60543, 63);
 
         pub fn pool_all_busy() -> &'static str {
             POOL_ALL_BUSY.get()
         }
 
-        pub const POOL_ALL_OFF: Text = Text(60543, 47);
+        pub const POOL_ALL_OFF: Text = Text(60543, 64);
 
         pub fn pool_all_off() -> &'static str {
             POOL_ALL_OFF.get()
         }
 
         pub fn pool_capped_busy(account: &str, used: &str, jobs: &str) -> String {
-            crate::format(Text(60543, 48), &[Arg::Str(account), Arg::Str(used), Arg::Str(jobs)])
+            crate::format(Text(60543, 65), &[Arg::Str(account), Arg::Str(used), Arg::Str(jobs)])
         }
 
         pub fn pool_capped_gemini(account: &str, jobs: &str) -> String {
-            crate::format(Text(60543, 49), &[Arg::Str(account), Arg::Str(jobs)])
+            crate::format(Text(60543, 66), &[Arg::Str(account), Arg::Str(jobs)])
         }
 
-        pub const POOL_NONE_HAS_ROOM: Text = Text(60543, 50);
+        pub const POOL_NONE_HAS_ROOM: Text = Text(60543, 67);
 
         pub fn pool_none_has_room() -> &'static str {
             POOL_NONE_HAS_ROOM.get()
         }
 
         pub fn pool_off(account: &str) -> String {
-            crate::format(Text(60543, 51), &[Arg::Str(account)])
+            crate::format(Text(60543, 68), &[Arg::Str(account)])
         }
 
         pub fn pool_reason_jobs(reason: &str, jobs: &str) -> String {
-            crate::format(Text(60543, 52), &[Arg::Str(reason), Arg::Str(jobs)])
+            crate::format(Text(60543, 69), &[Arg::Str(reason), Arg::Str(jobs)])
         }
 
         pub fn pool_usage_both(account: &str, session: &str, week: &str) -> String {
-            crate::format(Text(60543, 53), &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
+            crate::format(Text(60543, 70), &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
         }
 
         pub fn pool_usage_session(account: &str, session: &str) -> String {
-            crate::format(Text(60543, 54), &[Arg::Str(account), Arg::Str(session)])
+            crate::format(Text(60543, 71), &[Arg::Str(account), Arg::Str(session)])
         }
 
         pub fn pool_usage_unknown(account: &str) -> String {
-            crate::format(Text(60543, 55), &[Arg::Str(account)])
+            crate::format(Text(60543, 72), &[Arg::Str(account)])
         }
 
         pub fn pool_usage_week(account: &str, week: &str) -> String {
-            crate::format(Text(60543, 56), &[Arg::Str(account), Arg::Str(week)])
+            crate::format(Text(60543, 73), &[Arg::Str(account), Arg::Str(week)])
         }
 
-        pub const QUOTA_INVALID: Text = Text(60543, 57);
+        pub const QUOTA_INVALID: Text = Text(60543, 74);
 
         pub fn quota_invalid() -> &'static str {
             QUOTA_INVALID.get()
         }
 
         pub fn quota_resumed(account: &str) -> String {
-            crate::format(Text(60543, 58), &[Arg::Str(account)])
+            crate::format(Text(60543, 75), &[Arg::Str(account)])
         }
 
         pub fn quota_retried(account: &str) -> String {
-            crate::format(Text(60543, 59), &[Arg::Str(account)])
+            crate::format(Text(60543, 76), &[Arg::Str(account)])
         }
 
         pub fn quota_tried(accounts: &str) -> String {
-            crate::format(Text(60543, 60), &[Arg::Str(accounts)])
+            crate::format(Text(60543, 77), &[Arg::Str(accounts)])
         }
 
         pub fn seat_attempts(accounts: &str) -> String {
-            crate::format(Text(60543, 61), &[Arg::Str(accounts)])
+            crate::format(Text(60543, 78), &[Arg::Str(accounts)])
         }
 
         pub fn seat_full(account: &str) -> String {
-            crate::format(Text(60543, 62), &[Arg::Str(account)])
+            crate::format(Text(60543, 79), &[Arg::Str(account)])
         }
 
         pub fn seat_signed_out(account: &str) -> String {
-            crate::format(Text(60543, 63), &[Arg::Str(account)])
+            crate::format(Text(60543, 80), &[Arg::Str(account)])
         }
 
         pub fn seat_skipped(reason: &str) -> String {
-            crate::format(Text(60543, 64), &[Arg::Str(reason)])
+            crate::format(Text(60543, 81), &[Arg::Str(reason)])
         }
 
         pub fn seat_unavailable(account: &str) -> String {
-            crate::format(Text(60543, 65), &[Arg::Str(account)])
+            crate::format(Text(60543, 82), &[Arg::Str(account)])
         }
 
-        pub const SHELL_DECLINED_READ: Text = Text(60543, 66);
+        pub const SHELL_DECLINED_READ: Text = Text(60543, 83);
 
         pub fn shell_declined_read() -> &'static str {
             SHELL_DECLINED_READ.get()
         }
 
-        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 67);
+        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 84);
 
         pub fn shell_declined_write() -> &'static str {
             SHELL_DECLINED_WRITE.get()
         }
 
-        pub const TOOL_AGY: Text = Text(60543, 68);
+        pub const TOOL_AGY: Text = Text(60543, 85);
 
         pub fn tool_agy() -> &'static str {
             TOOL_AGY.get()
         }
 
-        pub const TOOL_CLAUDE: Text = Text(60543, 69);
+        pub const TOOL_CLAUDE: Text = Text(60543, 86);
 
         pub fn tool_claude() -> &'static str {
             TOOL_CLAUDE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(60543, 70);
+        pub const TOOL_CODEX: Text = Text(60543, 87);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
         pub fn tool_off(tool: &str) -> String {
-            crate::format(Text(60543, 71), &[Arg::Str(tool)])
+            crate::format(Text(60543, 88), &[Arg::Str(tool)])
         }
 
         pub fn tool_off_ask(tool: &str, command: &str) -> String {
-            crate::format(Text(60543, 72), &[Arg::Str(tool), Arg::Str(command)])
+            crate::format(Text(60543, 89), &[Arg::Str(tool), Arg::Str(command)])
         }
 
         pub fn tool_off_note(tool: &str) -> String {
-            crate::format(Text(60543, 73), &[Arg::Str(tool)])
+            crate::format(Text(60543, 90), &[Arg::Str(tool)])
         }
 
-        pub const WRAPPED_UP: Text = Text(60543, 74);
+        pub const WRAPPED_UP: Text = Text(60543, 91);
 
         pub fn wrapped_up() -> &'static str {
             WRAPPED_UP.get()
@@ -378,6 +458,23 @@ pub mod words {
 pub(super) const MODULE: Module = Module {
     id: 60543,
     keys: &[
+        "delegate-agent-bad-timeout",
+        "delegate-agent-denied",
+        "delegate-agent-endpoint-gone",
+        "delegate-agent-exited",
+        "delegate-agent-needs-endpoint",
+        "delegate-agent-needs-model",
+        "delegate-agent-needs-prompt",
+        "delegate-agent-needs-value",
+        "delegate-agent-no-endpoint",
+        "delegate-agent-no-folder",
+        "delegate-agent-no-result",
+        "delegate-agent-pick-bad-file",
+        "delegate-agent-pick-bad-role",
+        "delegate-agent-picked",
+        "delegate-agent-title",
+        "delegate-agent-unknown-flag",
+        "delegate-agent-unpicked",
         "delegate-agy-account-used",
         "delegate-agy-active",
         "delegate-agy-busy",
@@ -456,6 +553,23 @@ pub(super) const MODULE: Module = Module {
     ],
     tables: &[
         Table::Full(&[
+            Body::Plain("--timeout needs a whole number of seconds above 0."),
+            Body::Parts(&[Part::Lit("It needed something it may not do in this job: "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("The Cost Profile names the Agent endpoint "), Part::Str(0), Part::Lit(", which is not saved, so it is not picked.")]),
+            Body::Parts(&[Part::Lit("Notchling Agent exited with status "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("Name the Agent endpoint with --endpoint <name>."),
+            Body::Plain("Name the model with --model <model>."),
+            Body::Plain("Put the prompt after --."),
+            Body::Parts(&[Part::Str(0), Part::Lit(" needs a value.")]),
+            Body::Parts(&[Part::Lit("No saved Agent endpoint is named "), Part::Str(0), Part::Lit(". See `notchling agent endpoint list`, or add one with `notchling agent endpoint add`.")]),
+            Body::Parts(&[Part::Lit("No folder at "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("Notchling Agent ended without a result."),
+            Body::Parts(&[Part::Str(0), Part::Lit(" isn't valid JSON; fix or remove it first.")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" isn't a role. Roles: read, code, fix, judge, hardest, review, image.")]),
+            Body::Parts(&[Part::Lit("Picked "), Part::Str(0)]),
+            Body::Plain("Notchling Agent"),
+            Body::Parts(&[Part::Lit("notchling delegate agent doesn't take "), Part::Str(0), Part::Lit(".")]),
+            Body::Parts(&[Part::Lit("Removed the Agent pick for "), Part::Str(0), Part::Lit(".")]),
             Body::Parts(&[Part::Lit("Running on the Antigravity login "), Part::Str(0), Part::Lit(".")]),
             Body::Plain("That login is the active one."),
             Body::Plain("That login is busy with another job or a limits check."),

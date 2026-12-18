@@ -262,3 +262,15 @@ delegate-agent-denied = It needed something it may not do in this job: { $what }
 
 # Note printed with a model pick when the Cost Profile names an Agent endpoint that is no longer saved. { $endpoint } is the endpoint's name.
 delegate-agent-endpoint-gone = The Cost Profile names the Agent endpoint { $endpoint }, which is not saved, so it is not picked.
+
+# Error when the model override file can't be read as JSON, so an Agent pick can't be saved in it. { $file } is a path.
+delegate-agent-pick-bad-file = { $file } isn't valid JSON; fix or remove it first.
+
+# Error when an Agent pick names a role that doesn't exist. { $role } is what was typed.
+delegate-agent-pick-bad-role = { $role } isn't a role. Roles: read, code, fix, judge, hardest, review, image.
+
+# Printed after an Agent endpoint and model were picked for a role. { $pick } is the role and the command it picks, keep it as it is.
+delegate-agent-picked = Picked { $pick }
+
+# Printed after the Agent pick for a role was removed. { $role } is the role's name.
+delegate-agent-unpicked = Removed the Agent pick for { $role }.
