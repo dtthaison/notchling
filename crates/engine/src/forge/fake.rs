@@ -50,7 +50,6 @@ impl ForgeCall {
             ForgeCall::Approve { .. } => "approve_pull",
             ForgeCall::Merge { auto: true, .. } => "merge_pull_auto",
             ForgeCall::Merge { auto: false, .. } => "merge_pull",
-    },
             ForgeCall::CheckRun { .. } => "post_check_run",
         }
     }
