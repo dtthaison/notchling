@@ -252,8 +252,35 @@ impl PendingSession {
     }
 }
 
+pub fn is_unstarted_draft(id: &str) -> bool {
+    id.starts_with(crate::tools::requests::CODEX_DRAFT_PREFIX)
+        || id.starts_with(crate::tools::requests::AGY_DRAFT_PREFIX)
+}
+
+fn draft_row(session: &Session, now_ms: i64) -> SidebarRow {
+    let agent = &session.agent;
+    let mut row = row(session, now_ms);
+    row.name = if agent.project.is_empty() {
+        agent.cwd.clone()
+    } else {
+        agent.project.clone()
+    };
+    row.status_line = t::chat::sheet_draft_not_started().to_owned();
+    row
+}
+
+fn draft_section(sessions: &[Session], now_ms: i64) -> Option<Section> {
+    let mut drafts: Vec<&Session> = sessions
+        .iter()
+        .filter(|s| is_unstarted_draft(&s.agent.id))
+        .collect();
+    drafts.sort_by_key(|s| std::cmp::Reverse(s.agent.since_ms));
+    let rows: Vec<SidebarRow> = drafts.into_iter().map(|s| draft_row(s, now_ms)).collect();
+    (!rows.is_empty()).then_some(Section { title: "", rows })
+}
+
 pub fn sections(sessions: &[Session], now_ms: i64) -> Vec<Section> {
-    [
+    let groups = [
         AgentGroup::NeedsInput,
         AgentGroup::Working,
         AgentGroup::Completed,
@@ -264,15 +291,19 @@ pub fn sections(sessions: &[Session], now_ms: i64) -> Vec<Section> {
             .iter()
             .filter(|s| s.agent.group == group && !exited(s))
             .filter(|s| !super::bot_list::is_row(&s.agent.id))
+            .filter(|s| !is_unstarted_draft(&s.agent.id))
             .map(|s| row(s, now_ms))
             .collect();
         (!rows.is_empty()).then(|| Section {
             title: section_title(group),
             rows,
         })
-    })
-    .chain(bot_section(sessions, now_ms))
-    .collect()
+    });
+    draft_section(sessions, now_ms)
+        .into_iter()
+        .chain(groups)
+        .chain(bot_section(sessions, now_ms))
+        .collect()
 }
 
 fn bot_section(sessions: &[Session], now_ms: i64) -> Option<Section> {
@@ -606,6 +637,45 @@ pub(crate) mod tests {
             sections[0].rows[0].config_dir.as_deref(),
             Some("/lanes/night")
         );
+    }
+
+    #[test]
+    fn an_open_draft_is_the_first_row_until_its_session_starts() {
+        let now = 1_000_000_000_000;
+        for (draft_id, real_id, tool) in [
+            ("codex-new:7", "codex:019a-new", Tool::Codex),
+            ("agy-new:8", "agy:new-1", Tool::Antigravity),
+        ] {
+            let mut draft = session(draft_id, AgentGroup::Completed, None, tool);
+            draft.agent.project = "api".into();
+            let open = vec![
+                session("a", AgentGroup::Working, None, Tool::Claude),
+                session("b", AgentGroup::Completed, None, Tool::Codex),
+                draft,
+            ];
+            let rows: Vec<SidebarRow> = sections(&open, now)
+                .into_iter()
+                .flat_map(|s| s.rows)
+                .collect();
+            assert_eq!(rows.len(), 3, "{draft_id}");
+            assert_eq!(rows[0].id, draft_id);
+            assert_eq!(rows[0].name, "api");
+            assert_eq!(rows[0].tool, tool);
+            assert_eq!(rows[0].status_line, t::chat::sheet_draft_not_started());
+            assert_eq!(sections(&open, now)[0].title, "");
+            let started = vec![
+                session("a", AgentGroup::Working, None, Tool::Claude),
+                session("b", AgentGroup::Completed, None, Tool::Codex),
+                session(real_id, AgentGroup::Working, None, tool),
+            ];
+            let ids: Vec<String> = sections(&started, now)
+                .into_iter()
+                .flat_map(|s| s.rows)
+                .map(|r| r.id)
+                .filter(|id| id == draft_id || id == real_id)
+                .collect();
+            assert_eq!(ids, [real_id], "{draft_id}");
+        }
     }
 
     #[test]
