@@ -1,5 +1,7 @@
 use notchling_engine::search::query::category::Category;
-use notchling_engine::settings::keys::{DELEGATE_AGY, DELEGATE_CLAUDE, DELEGATE_CODEX};
+use notchling_engine::settings::keys::{
+    DELEGATE_AGENT, DELEGATE_AGY, DELEGATE_CLAUDE, DELEGATE_CODEX,
+};
 use notchling_engine::settings::spec;
 use notchling_locale::{self as t, Text};
 use serde_json::{json, Value};
@@ -282,6 +284,7 @@ fn delegation_section(read: &dyn Fn(&str) -> Option<Value>) -> Section {
             toggle(read, DELEGATE_CODEX, t::settings::delegate_codex()),
             toggle(read, DELEGATE_AGY, t::settings::delegate_agy()),
             toggle(read, DELEGATE_CLAUDE, t::settings::delegate_claude()),
+            toggle(read, DELEGATE_AGENT, t::settings::delegate_agent()),
         ],
         footer: Some(t::settings::footer_delegation()),
     }
@@ -590,15 +593,16 @@ mod tests {
             [
                 "Delegate to Codex",
                 "Delegate to Antigravity",
-                "Delegate to Claude"
+                "Delegate to Claude",
+                "Delegate to Notchling Agent"
             ]
         );
-        for (row, key) in
-            section
-                .rows
-                .iter()
-                .zip(["delegateCodex", "delegateAgy", "delegateClaude"])
-        {
+        for (row, key) in section.rows.iter().zip([
+            "delegateCodex",
+            "delegateAgy",
+            "delegateClaude",
+            "delegateAgent",
+        ]) {
             assert_eq!(row.key, key);
             assert_eq!(
                 row.field,

@@ -194,6 +194,7 @@ pub const SKILLS_AUTO_UPDATE: &str = "skillsAutoUpdate";
 pub const DELEGATE_CODEX: &str = "delegateCodex";
 pub const DELEGATE_AGY: &str = "delegateAgy";
 pub const DELEGATE_CLAUDE: &str = "delegateClaude";
+pub const DELEGATE_AGENT: &str = "delegateAgent";
 pub const DELEGATE_CLAUDE_ACCOUNTS: &str = "delegateClaudeAccounts";
 pub const DELEGATE_CODEX_ACCOUNTS: &str = "delegateCodexAccounts";
 pub const DELEGATE_AGY_ACCOUNTS: &str = "delegateAgyAccounts";
@@ -300,6 +301,8 @@ pub const KEYS: &[KeySpec] = &[
         .ask("Delegate to Codex", "Let agents hand jobs to Codex; off keeps Codex free for your own work", "it lets agents start Codex jobs on your plan"),
     key("delegateAgy", K::Bool, D::Bool(true), false, "Let agents hand jobs to Antigravity CLI with notchling delegate; off refuses new jobs and never stops one already running")
         .ask("Delegate to Antigravity", "Let agents hand jobs to Antigravity CLI; off keeps it free for your own work", "it lets agents start Antigravity jobs on your plan"),
+    key("delegateAgent", K::Bool, D::Bool(true), false, "Let agents hand jobs to Notchling Agent with notchling delegate agent; off refuses new jobs and never stops one already running")
+        .ask("Delegate to Notchling Agent", "Let agents hand jobs to Notchling Agent; off keeps your endpoints free for your own work", "it lets agents start jobs on your Agent endpoints"),
     key("delegateClaude", K::Bool, D::Bool(true), false, "Let agents hand jobs to Claude Code; off refuses new jobs and never stops one already running")
         .ask("Delegate to Claude", "Let agents hand jobs to Claude Code; off keeps it free for your own work", "it lets agents start Claude Code jobs on your plan"),
     key("delegateClaudeAccounts", K::StringList, D::Empty, false, "Claude accounts agents may use for delegated work with notchling delegate claude, by account id; the list is also the order auto tries them in")

@@ -4,9 +4,12 @@ use super::deps::{Deps, Ended};
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
-use super::{agy_pick, map, media, role_models, switches};
+use super::{
+    agent_command, agent_roles, agent_target, agy_pick, map, media, role_models, switches, target,
+};
 use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
+use crate::tools::codex::process::RealSpawner;
 use crate::transcript::util::now_secs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -47,6 +50,13 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
+    if args.first().is_some_and(|a| target::is_agent(a)) {
+        deps.depth = match options::enter_depth(ctx.depth) {
+            Ok(depth) => depth,
+            Err(message) => return usage_error(err, &message),
+        };
+        return agent_command::run(&args[1..], ctx, &deps, &RealSpawner, out, err);
+    }
     let parsed = match options::parse(args, ctx.cwd, ctx.home) {
         Ok(p) => p,
         Err(e) => return usage_error(err, &e.message),
@@ -181,7 +191,7 @@ pub fn run(
     finish(&outcome, parsed.json, out)
 }
 
-fn trust_folder(folder: &str, deps: &Deps, err: &mut dyn Write) {
+pub(super) fn trust_folder(folder: &str, deps: &Deps, err: &mut dyn Write) {
     let Some(files) = &deps.agy_trust else {
         return;
     };
@@ -208,7 +218,20 @@ fn usage_error(err: &mut dyn Write, message: &str) -> i32 {
     2
 }
 
+fn agent_pick(args: &[String], json: bool, deps: &Deps, out: &mut dyn Write) -> i32 {
+    agent_roles::run(
+        args,
+        json,
+        deps.catalog_file.as_deref(),
+        agent_target::endpoints_file(deps).as_deref(),
+        out,
+    )
+}
+
 pub fn models_listing(args: &[String], deps: &Deps, out: &mut dyn Write) -> i32 {
+    if agent_roles::wants(args) {
+        return agent_pick(args, false, deps, out);
+    }
     if role_models::wants_for(args) {
         return role_models::run_for(args, false, deps, out);
     }
@@ -266,6 +289,9 @@ pub fn models_listing(args: &[String], deps: &Deps, out: &mut dyn Write) -> i32 
 }
 
 pub fn models_listing_json(args: &[String], deps: &Deps, out: &mut dyn Write) -> i32 {
+    if agent_roles::wants(args) {
+        return agent_pick(args, true, deps, out);
+    }
     if role_models::wants_for(args) {
         return role_models::run_for(args, true, deps, out);
     }

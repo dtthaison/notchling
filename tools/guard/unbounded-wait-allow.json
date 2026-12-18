@@ -32,6 +32,11 @@
    "reason": "A thread the test started to run one bounded call; the test joins it to read the result."
   },
   {
+   "path": "crates/engine/src/delegate/agent_target.rs",
+   "text": "let _ = watcher.join();",
+   "reason": "The watcher waits on done_rx with recv_timeout(TICK); done_tx is sent just before the join, so it returns within one tick."
+  },
+  {
    "path": "crates/engine/src/delegate/codex_run.rs",
    "text": "let _ = watcher.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."

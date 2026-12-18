@@ -1,0 +1,76 @@
+use super::claude_run::{self, Seen};
+use super::deps::Deps;
+use super::options::{Options, Tool};
+use super::outcome::Outcome;
+use super::target::{Availability, DelegateTarget, Job, Reply, ToolTarget};
+use crate::catalog::Tool as CatalogTool;
+use crate::tools::codex::plan::TurnSpec;
+use std::io::Write;
+
+pub struct ClaudeCli;
+
+impl DelegateTarget for ClaudeCli {
+    fn name(&self) -> &'static str {
+        Tool::Claude.raw()
+    }
+
+    fn title(&self) -> &'static str {
+        Tool::Claude.title()
+    }
+
+    fn catalog_tool(&self) -> CatalogTool {
+        CatalogTool::Claude
+    }
+
+    fn availability(&self, deps: &Deps) -> Availability {
+        if deps.claude_binary.is_none() {
+            return Availability::NotInstalled(claude_run::NO_BINARY.into());
+        }
+        if deps.tools_off {
+            return Availability::Unusable(claude_run::HAS_SHELL.into());
+        }
+        if deps.claude_target.is_none() {
+            return Availability::Unusable(claude_run::NO_ACCOUNT.into());
+        }
+        Availability::Ready
+    }
+
+    fn launch(&self, job: &Job, deps: &Deps) -> Option<TurnSpec> {
+        let claude = deps.claude_binary.clone()?;
+        Some(claude_run::spec_with(
+            &job.options(self.tool()),
+            deps,
+            claude,
+            std::iter::empty::<String>(),
+        ))
+    }
+
+    fn parse(&self, output: &str, _job: &Job, _deps: &Deps) -> Reply {
+        let mut seen = Seen::default();
+        for line in output.lines() {
+            claude_run::read_event(line, &mut seen);
+        }
+        Reply {
+            session: seen.session,
+            text: seen.reply,
+            tokens: seen.tokens,
+            cost_usd: seen.cost_usd,
+            error: seen.failed,
+            denied: seen.refused.into_iter().collect(),
+        }
+    }
+}
+
+impl ToolTarget for ClaudeCli {
+    fn tool(&self) -> Tool {
+        Tool::Claude
+    }
+
+    fn uses_seats(&self) -> bool {
+        false
+    }
+
+    fn run(&self, options: &Options, deps: &Deps, _err: &mut dyn Write) -> Outcome {
+        claude_run::run(options, deps)
+    }
+}

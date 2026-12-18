@@ -17,6 +17,7 @@ fn the_delegation_keys_are_listed_on_and_asked_for() {
         ("delegateCodex", "Delegate to Codex"),
         ("delegateAgy", "Delegate to Antigravity"),
         ("delegateClaude", "Delegate to Claude"),
+        ("delegateAgent", "Delegate to Notchling Agent"),
     ] {
         let item = list["settings"]
             .as_array()
