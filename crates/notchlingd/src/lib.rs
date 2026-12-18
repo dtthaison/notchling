@@ -397,6 +397,7 @@ pub mod network_cli;
 pub mod not_built;
 pub mod op_group;
 pub mod op_kinds;
+pub mod open_files;
 pub mod organizations_ops;
 pub mod outbox_anchor;
 pub mod outbox_cli;

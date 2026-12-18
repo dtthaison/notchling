@@ -1,6 +1,7 @@
 mod bound;
 pub mod client;
 mod conn;
+pub mod descriptors;
 pub mod framing;
 mod hub;
 pub mod lock;
@@ -34,6 +35,8 @@ mod wire_ops_tests;
 #[cfg(test)]
 mod agent_called_tests;
 #[cfg(test)]
+mod server_fd_tests;
+#[cfg(test)]
 mod server_tests;
 #[cfg(test)]
 pub(crate) mod testutil;
@@ -49,7 +52,7 @@ pub use spawn::{ensure_daemon, ensure_daemon_with, spawn_allowed, SpawnOptions, 
 pub use still_there::{caller_still_there, watch as watch_caller, Watched};
 pub use tier::{Allowlist, APP_TIER_PATHS_ENV};
 pub use wire::{
-    ops, topics, ApiError, ClientKind, DaemonStatus, ErrorCode, Event, HelloReply, Tier,
+    ops, topics, ApiError, ClientKind, DaemonStatus, ErrorCode, Event, HelloReply, OpenFiles, Tier,
     API_VERSION,
 };
 

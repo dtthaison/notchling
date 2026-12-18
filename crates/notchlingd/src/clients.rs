@@ -12,8 +12,12 @@ pub fn status_line(s: &DaemonStatus) -> String {
         Some(false) => "; acting off",
         None => "",
     };
+    let files = s
+        .files
+        .map(|f| format!("; files {} of {}", f.open, f.limit))
+        .unwrap_or_default();
     format!(
-        "notchlingd {}, pid {}, up {}s; clients: app {}, cli {}, hook {}{acting}",
+        "notchlingd {}, pid {}, up {}s; clients: app {}, cli {}, hook {}{acting}{files}",
         s.version, s.pid, s.uptime_secs, s.clients.app, s.clients.cli, s.clients.hook
     )
 }
@@ -183,6 +187,7 @@ mod tests {
                 hook: 0,
             },
             acting: None,
+            files: None,
         };
         assert_eq!(
             status_line(&s),
@@ -195,6 +200,11 @@ mod tests {
         );
         s.acting = Some(true);
         assert!(status_line(&s).ends_with("; acting on"));
+        s.files = Some(notchling_local_api::OpenFiles {
+            open: 40,
+            limit: 4096,
+        });
+        assert!(status_line(&s).ends_with("; acting on; files 40 of 4096"));
     }
 
     #[test]

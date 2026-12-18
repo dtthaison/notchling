@@ -9,6 +9,7 @@ use crate::log_checks::InboxWarnings;
 use crate::log_ops::LogOps;
 use crate::log_rotate::{StderrLog, CHECK_EVERY};
 use crate::log_start;
+use crate::open_files;
 use crate::signals;
 use notchling_engine::bridge::net::ports as bridge_ports;
 use notchling_engine::logs::KeyStore;
@@ -21,6 +22,7 @@ use notchling_events::kinds::diagnostics::OrganizationsChecked;
 use notchling_events::kinds::security::{DaemonStopped, StopCause, SwitchCause, SwitchChanged};
 use notchling_events::spec::Outcome;
 use notchling_events::{Count, Emit, Event, Millis};
+use notchling_local_api::descriptors;
 use notchling_local_api::lock::InstanceLock;
 use notchling_local_api::tier::installed_app_paths;
 use notchling_local_api::{
@@ -307,6 +309,7 @@ pub fn run(
     options: DaemonOptions,
     stop: &dyn Fn() -> bool,
 ) -> Result<(), DaemonError> {
+    open_files::raise_limit();
     if !layout.socket_given {
         notchling_platform::files::ensure_private_dir(&layout.state_dir())
             .map_err(|e| DaemonError::Io(io::Error::other(e)))?;
@@ -352,10 +355,8 @@ pub fn run(
         let rescan = rescan.clone();
         Arc::new(move || rescan.store(true, Ordering::Relaxed))
     });
-    let checker = logs.checker(
-        Arc::new(InboxWarnings::new(wired.inbox.clone(), Arc::new(wall_ms))),
-        publish,
-    );
+    let warnings = Arc::new(InboxWarnings::new(wired.inbox.clone(), Arc::new(wall_ms)));
+    let checker = logs.checker(warnings.clone(), publish);
     wired.set_log(
         logs.db.clone(),
         Arc::new(LogOps::new(logs.audit.clone(), checker.clone())),
@@ -415,6 +416,8 @@ pub fn run(
     first_scan.finish();
     wired.cluster.recover_moves();
     let mut last_poll = Instant::now();
+    let mut gauge = open_files::Gauge::default();
+    let mut last_files_check = Instant::now();
     while !stop() {
         if let Some(log) = log
             .as_ref()
@@ -422,6 +425,10 @@ pub fn run(
         {
             last_log_check = Instant::now();
             rotate_log(log);
+        }
+        if last_files_check.elapsed() >= open_files::CHECK_EVERY {
+            last_files_check = Instant::now();
+            gauge.check(descriptors::open_files(), warnings.as_ref());
         }
         let changed = match &watch {
             Some((_, rx)) => wait_batch(rx, Duration::from_millis(100)),
