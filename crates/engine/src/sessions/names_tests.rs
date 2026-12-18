@@ -4,7 +4,10 @@ use crate::sessions::testutil::TempDir;
 
 #[test]
 fn a_name_is_trimmed_to_one_line_and_empty_clears() {
-    assert_eq!(clean("  Fix\nthe   login \t"), Ok(Some("Fix the login".into())));
+    assert_eq!(
+        clean("  Fix\nthe   login \t"),
+        Ok(Some("Fix the login".into()))
+    );
     assert_eq!(clean("   "), Ok(None));
     assert_eq!(clean(&"x".repeat(MAX_CHARS + 1)), Err(NameError::TooLong));
     assert_eq!(clean(&"é".repeat(MAX_CHARS)).map(|n| n.is_some()), Ok(true));
@@ -59,7 +62,10 @@ fn the_store_keeps_names_across_loads() {
     let tmp = TempDir::new("session-names");
     let store = NameStore::new(tmp.path("daemon/session-names.json"));
     assert_eq!(store.load(), Names::default());
-    assert_eq!(store.rename("agy:9", "Docs pass"), Ok(Some("Docs pass".into())));
+    assert_eq!(
+        store.rename("agy:9", "Docs pass"),
+        Ok(Some("Docs pass".into()))
+    );
     assert_eq!(store.load().get("agy:9"), Some("Docs pass"));
     assert_eq!(store.rename("agy:9", ""), Ok(None));
     assert_eq!(store.load().get("agy:9"), None);

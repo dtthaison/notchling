@@ -350,11 +350,17 @@ fn rename_names_a_session_and_a_name_and_an_empty_name_clears() {
         json!({"id": "codex:019a", "name": "Docs pass"})
     );
     let tail = parse(&words(&["rename", "agy:1", "--", "Two", "words"])).unwrap();
-    assert_eq!(request_body(&tail), json!({"id": "agy:1", "name": "Two words"}));
+    assert_eq!(
+        request_body(&tail),
+        json!({"id": "agy:1", "name": "Two words"})
+    );
     let clear = parse(&words(&["rename", "agy:1", ""])).unwrap();
     assert_eq!(request_body(&clear), json!({"id": "agy:1", "name": ""}));
     assert!(parse(&words(&["rename", "agy:1"])).is_err());
-    assert_eq!(done_line(Verb::Rename, true, "agy:1"), "Renamed the session agy:1.");
+    assert_eq!(
+        done_line(Verb::Rename, true, "agy:1"),
+        "Renamed the session agy:1."
+    );
     assert!(USAGE.contains("session rename <id> <name>"));
 }
 

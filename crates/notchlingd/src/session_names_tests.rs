@@ -47,7 +47,10 @@ fn search_rows_take_the_name_by_their_row_id() {
     assert_eq!(rows[0]["title"], json!("Docs pass"));
     assert_eq!(rows[1]["title"], json!("Release"));
     assert_eq!(rows[2]["title"], json!("Plan"));
-    assert_eq!(row_ids("agy", "9"), vec!["agy:9".to_string(), "9".to_string()]);
+    assert_eq!(
+        row_ids("agy", "9"),
+        vec!["agy:9".to_string(), "9".to_string()]
+    );
 }
 
 #[test]

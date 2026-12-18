@@ -131,7 +131,6 @@ pub mod reload;
 pub mod reload_feed;
 pub mod remote;
 pub mod remote_control;
-pub mod rename;
 #[cfg(test)]
 mod remote_control_tests;
 pub mod remote_follow;
@@ -141,6 +140,7 @@ mod remote_follow_tests;
 mod remote_prompt_tests;
 #[cfg(test)]
 mod remote_tests;
+pub mod rename;
 pub mod renders;
 #[cfg(test)]
 mod reply_words_tests;

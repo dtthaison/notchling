@@ -1,5 +1,5 @@
-use notchling_platform::files::{ensure_private_dir, write_private_no_follow};
 use super::agent::Agent;
+use notchling_platform::files::{ensure_private_dir, write_private_no_follow};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
