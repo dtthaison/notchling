@@ -110,6 +110,7 @@ fn the_gate_tool_is_agy_when_no_tool_is_usable_and_the_picks_are_kept() {
     let r = reviewer(&root);
     assert_eq!(r.tool().as_deref(), Some("agy"));
     assert!(r.picks.lock().unwrap().is_some());
+    assert!(!r.ready());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -256,13 +257,14 @@ fn an_antigravity_quota_wall_in_the_reply_parks_the_run_for_an_hour_and_saves_no
 }
 
 #[test]
-fn review_tools_are_off_for_antigravity_and_a_codex_run_stays_read_only() {
+fn review_tools_are_off_for_every_tool_and_a_codex_run_stays_read_only() {
     let root = temp_dir();
     let stop = Arc::new(AtomicBool::new(false));
-    let agy = confine_for("agy", real::deps(&folders(&root), stop.clone()));
-    assert!(agy.tools_off && !agy.reply_limits && agy.agy_trust.is_none());
-    let codex = confine_for("codex", real::deps(&folders(&root), stop));
-    assert!(!codex.tools_off && !codex.reply_limits);
+    for tool in ["agy", "agent", "codex", "claude"] {
+        let deps = confine_for(tool, real::deps(&folders(&root), stop.clone()));
+        assert!(deps.tools_off, "{tool}");
+        assert!(!deps.reply_limits && deps.agy_trust.is_none(), "{tool}");
+    }
     let args = delegate_args(
         &("codex".into(), "gpt-x".into(), "high".into()),
         Path::new("/tmp/w/empty"),

@@ -104,10 +104,12 @@ pub fn confine(mut deps: Deps) -> Deps {
     deps
 }
 
-pub fn confine_for(tool: &str, mut deps: Deps) -> Deps {
-    deps = confine(deps);
-    deps.tools_off = tool == TOOL;
-    deps
+pub fn confine_for(_tool: &str, deps: Deps) -> Deps {
+    confine(deps)
+}
+
+pub fn keeps_tools_off(tool: &str) -> bool {
+    tool == TOOL || crate::bots_verify_repro::real::enforces_tools_off(tool)
 }
 
 pub fn without_writer(picks: &[Pick], writer_model: &str) -> Option<Pick> {
@@ -124,11 +126,25 @@ pub fn only_agy(picks: &[Pick]) -> Option<Pick> {
 pub fn review_order(picks: &[Pick]) -> Vec<Pick> {
     let mut order: Vec<Pick> = only_agy(picks).into_iter().collect();
     for pick in picks {
-        if !order.iter().any(|(tool, _, _)| tool == &pick.0) {
+        if keeps_tools_off(&pick.0) && !order.iter().any(|(tool, _, _)| tool == &pick.0) {
             order.push(pick.clone());
         }
     }
     order
+}
+
+pub fn final_error(errors: &[ReviewError]) -> ReviewError {
+    errors
+        .iter()
+        .filter_map(|e| match e {
+            ReviewError::Limit { resets_at } | ReviewError::ReplyLimit { resets_at } => {
+                Some((*resets_at, e))
+            }
+            _ => None,
+        })
+        .min_by_key(|(resets_at, _)| *resets_at)
+        .map(|(_, e)| e.clone())
+        .unwrap_or(ReviewError::Failed)
 }
 
 pub fn falls_back(error: &ReviewError) -> bool {
@@ -401,7 +417,7 @@ impl Reviewer for RealReviewer {
             return Err(ReviewError::Failed);
         };
         let mut tried: Vec<String> = Vec::new();
-        let mut last = ReviewError::Failed;
+        let mut failed: Vec<ReviewError> = Vec::new();
         for pick in &picks {
             let result = match self.run_model(pick, &text, cancel) {
                 Ok(out) => {
@@ -416,7 +432,7 @@ impl Reviewer for RealReviewer {
                 }
                 Err((e, why)) if falls_back(&e) => {
                     tried.push(format!("{} {} failed: {why}", pick.0, pick.1));
-                    last = e;
+                    failed.push(e);
                 }
                 Err((e, _)) => {
                     self.keep_note(fallback_note(&tried, None));
@@ -425,7 +441,7 @@ impl Reviewer for RealReviewer {
             }
         }
         self.keep_note(fallback_note(&tried, None));
-        Err(last)
+        Err(final_error(&failed))
     }
 }
 
