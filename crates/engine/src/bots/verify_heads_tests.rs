@@ -43,10 +43,7 @@ fn a_reproduced_bug_passes_the_check_and_links_the_verdict_comment() {
 
 #[test]
 fn one_bug_not_reproduced_fails_the_check_and_links_the_issue() {
-    let rows = [
-        row(7, "reproduced", None),
-        row(8, "not_reproduced", None),
-    ];
+    let rows = [row(7, "reproduced", None), row(8, "not_reproduced", None)];
     let check = repro_check("repro", "abc", &rows, "r-2");
     assert_eq!(check.conclusion, Conclusion::Failure);
     assert_eq!(check.title, "Bug not reproduced");

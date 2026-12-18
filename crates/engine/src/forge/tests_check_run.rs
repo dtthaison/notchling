@@ -25,12 +25,7 @@ fn cli_forge_posts_a_completed_check_run_through_the_api() {
     forge
         .post_check_run(&repo(), &run("https://github.com/acme/app/issues/7"))
         .expect("posted");
-    let argv: Vec<String> = runner
-        .calls()
-        .into_iter()
-        .map(|c| c.argv)
-        .next()
-        .unwrap();
+    let argv: Vec<String> = runner.calls().into_iter().map(|c| c.argv).next().unwrap();
     assert_eq!(
         argv,
         [

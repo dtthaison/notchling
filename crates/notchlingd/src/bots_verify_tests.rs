@@ -814,7 +814,7 @@ fn a_new_head_reuses_the_verdict_of_an_unchanged_issue() {
     let row = r.stored(12).unwrap();
     assert_eq!(
         r.verifier.verify_head(&r.target(), 12),
-        HeadVerdict::Row(row)
+        HeadVerdict::Row(Box::new(row))
     );
     assert!(r.judge.asked().is_empty());
 }

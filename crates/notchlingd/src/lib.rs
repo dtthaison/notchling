@@ -176,12 +176,6 @@ pub mod cluster_cli;
 pub mod cluster_dispatch;
 pub mod cluster_dispatch_delegate;
 mod cluster_driver;
-#[cfg(test)]
-mod cluster_driver_order_tests;
-#[cfg(test)]
-mod cluster_driver_rebuild_tests;
-#[cfg(test)]
-mod cluster_driver_save_error_tests;
 pub mod cluster_failover_setting;
 pub mod cluster_fence;
 pub mod cluster_fence_feed;

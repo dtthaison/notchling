@@ -29,6 +29,10 @@ pub fn cli_path() -> String {
     shell::tool_path(CLI)
 }
 
+pub fn issue_url(slug: &str, number: u64) -> String {
+    format!("https://github.com/{slug}/issues/{number}")
+}
+
 pub fn repo_api_url(slug: &str, suffix: &str) -> String {
     format!("https://{}/repos/{slug}{suffix}", http_get::API_HOST)
 }

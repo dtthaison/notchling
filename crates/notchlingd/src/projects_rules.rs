@@ -147,10 +147,7 @@ impl RulesBots for StoreBots {
             .list_triggers(bot, project)
             .map_err(|e| format!("{e:?}"))?;
         for trigger in spec.triggers(project, crate::acting_ops::now_ms()) {
-            let same: Vec<_> = have
-                .iter()
-                .filter(|t| t.recipe == trigger.recipe)
-                .collect();
+            let same: Vec<_> = have.iter().filter(|t| t.recipe == trigger.recipe).collect();
             if same.is_empty() && on {
                 self.store
                     .add_trigger(&trigger)

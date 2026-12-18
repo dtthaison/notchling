@@ -66,8 +66,6 @@ pub mod zone;
 #[cfg(test)]
 mod evals_tests;
 #[cfg(test)]
-mod verify_heads_tests;
-#[cfg(test)]
 mod outputs_media_tests;
 #[cfg(test)]
 mod outputs_tests;
@@ -83,6 +81,8 @@ mod preflight_tests;
 mod review_tests;
 #[cfg(test)]
 mod spec_tests;
+#[cfg(test)]
+mod verify_heads_tests;
 #[cfg(test)]
 mod verify_settings_tests;
 #[cfg(test)]

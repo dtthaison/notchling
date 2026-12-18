@@ -153,7 +153,7 @@ impl VerifyHeads {
                 return Step::Again;
             };
             let row = match verifier.verify(target, number) {
-                HeadVerdict::Row(row) => row,
+                HeadVerdict::Row(row) => *row,
                 HeadVerdict::Gone => continue,
                 HeadVerdict::Busy | HeadVerdict::Failed => return Step::Again,
             };
@@ -325,8 +325,7 @@ impl Forge for PosterForge {
             .poster
             .upgrade()
             .ok_or_else(|| ForgeError::unavailable("Notchling is stopping"))?;
-        let repo =
-            Repo::parse(&repo.slug()).map_err(|e| ForgeError::invalid(e.to_string()))?;
+        let repo = Repo::parse(&repo.slug()).map_err(|e| ForgeError::invalid(e.to_string()))?;
         poster.post_check_run(&repo, run).map_err(|failure| {
             let reason = failure.reason().to_string();
             if failure == MISSING || reason.starts_with("no_") {

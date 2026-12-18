@@ -11,8 +11,8 @@ use notchling_engine::bots::verify_post::{draft, plan, Card, Draft, Plan, Postin
 use notchling_engine::bots::verify_settings::VerifySettings;
 use notchling_engine::bots::verify_trust::{Confidence, Trust};
 use notchling_engine::bots::BotStore;
-use notchling_engine::github::issues::PlanningStatus;
 use notchling_engine::forge::CheckRun;
+use notchling_engine::github::issues::PlanningStatus;
 use notchling_engine::github::write::{repo_path, AppClient};
 use notchling_engine::github::{GitHub, Repo};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};

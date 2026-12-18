@@ -68,7 +68,7 @@ impl FakeVerifier {
 impl HeadVerifier for FakeVerifier {
     fn verify(&self, target: &Target, number: u64) -> HeadVerdict {
         self.calls.lock().unwrap().push(number);
-        HeadVerdict::Row(VerdictRow {
+        HeadVerdict::Row(Box::new(VerdictRow {
             project: target.project.clone(),
             repo: target.repo.full(),
             number,
@@ -84,7 +84,7 @@ impl HeadVerifier for FakeVerifier {
             posting: Posting::default(),
             ran_on: None,
             created_ms: 0,
-        })
+        }))
     }
 }
 
@@ -111,7 +111,9 @@ impl Rig {
         github
             .transport()
             .ok(PULLS, &pulls_json(7, SHA_A), Some("W/\"e1\""));
-        github.transport().ok("graphql", &closing_json(linked), None);
+        github
+            .transport()
+            .ok("graphql", &closing_json(linked), None);
         github.transport().ok(
             &format!("repos/octo/hello/issues/{issue}"),
             &issue_json(issue, labels),
@@ -249,7 +251,8 @@ fn a_pull_with_no_linked_issue_still_gets_a_passing_repro_check() {
 #[test]
 fn a_refused_check_backs_off_and_says_why() {
     let rig = Rig::new(&[42], 42, &["bug"]);
-    rig.forge.fail("post_check_run", SHA_A, ForgeError::denied("no_app"));
+    rig.forge
+        .fail("post_check_run", SHA_A, ForgeError::denied("no_app"));
     let verifier = FakeVerifier::new("reproduced");
     let recipe = rig.recipe(Some(verifier.clone()));
     assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Blocked);

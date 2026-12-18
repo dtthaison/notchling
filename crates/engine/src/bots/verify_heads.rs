@@ -15,7 +15,7 @@ fn word(key: &str) -> &'static str {
 }
 
 pub fn issue_link(repo: &str, number: u64) -> String {
-    format!("https://github.com/{repo}/issues/{number}")
+    crate::forge::github::issue_url(repo, number)
 }
 
 pub fn reproduced(rows: &[VerdictRow]) -> bool {
@@ -34,11 +34,7 @@ fn details_url(row: &VerdictRow) -> String {
 }
 
 pub fn no_bug_check(check: &str, head_sha: &str, linked: bool, run: &str) -> CheckRun {
-    let key = if linked {
-        "repro-no-bug"
-    } else {
-        "repro-none"
-    };
+    let key = if linked { "repro-no-bug" } else { "repro-none" };
     let title = word(key).to_string();
     CheckRun {
         name: check.to_string(),

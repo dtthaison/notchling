@@ -4,7 +4,7 @@ use notchling_engine::bots::verify::{issue_hash, Outcome};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HeadVerdict {
-    Row(VerdictRow),
+    Row(Box<VerdictRow>),
     Gone,
     Busy,
     Failed,
@@ -19,13 +19,15 @@ impl Verifier {
             .flatten();
         let issue = match self.fetch(target, number) {
             Ok(issue) => issue,
-            Err(Refusal::NotOpen) => return stored.map_or(HeadVerdict::Gone, HeadVerdict::Row),
+            Err(Refusal::NotOpen) => {
+                return stored.map_or(HeadVerdict::Gone, |row| HeadVerdict::Row(Box::new(row)))
+            }
             Err(_) => return HeadVerdict::Failed,
         };
         let hash = issue_hash(&issue.title_hash, &issue.body_hash);
         if let Some(row) = stored {
             if row.issue_hash == hash && row.outcome != Outcome::Failed.as_str() {
-                return HeadVerdict::Row(row);
+                return HeadVerdict::Row(Box::new(row));
             }
         }
         if !self.claim(target, number) {
@@ -35,6 +37,6 @@ impl Verifier {
         if self.admit(target, &issue, None, None).is_err() {
             return HeadVerdict::Busy;
         }
-        HeadVerdict::Row(self.judge_and_store(target, &issue))
+        HeadVerdict::Row(Box::new(self.judge_and_store(target, &issue)))
     }
 }

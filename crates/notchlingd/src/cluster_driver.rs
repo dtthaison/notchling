@@ -704,3 +704,15 @@ mod invite;
 mod links;
 #[path = "cluster_driver_status.rs"]
 mod status;
+
+#[cfg(test)]
+#[path = "cluster_driver_order_tests.rs"]
+mod cluster_driver_order_tests;
+
+#[cfg(test)]
+#[path = "cluster_driver_rebuild_tests.rs"]
+mod cluster_driver_rebuild_tests;
+
+#[cfg(test)]
+#[path = "cluster_driver_save_error_tests.rs"]
+mod cluster_driver_save_error_tests;
