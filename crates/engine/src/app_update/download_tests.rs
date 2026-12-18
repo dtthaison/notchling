@@ -1,4 +1,6 @@
-use super::download::{download, newest_ready, prune, ready, zip_name, DittoUnzip, Unzip, MARKER};
+use super::download::{
+    download, newest_ready, prune, ready, release_team, zip_name, DittoUnzip, Unzip, MARKER,
+};
 use super::feed::{self, feed_url, newest};
 use super::sums;
 use crate::machines::release_download::ReleaseDownloads;
@@ -45,7 +47,10 @@ struct Release {
 
 impl Release {
     fn new(version: &str, zip: &[u8]) -> Release {
-        let manifest = manifest();
+        Release::with_manifest(version, zip, manifest())
+    }
+
+    fn with_manifest(version: &str, zip: &[u8], manifest: String) -> Release {
         let sums = sums_for(version, zip, &manifest);
         let mut files = BTreeMap::new();
         files.insert("manifest.json".to_string(), manifest.into_bytes());
@@ -119,6 +124,52 @@ fn a_zip_that_does_not_match_its_sum_is_deleted() {
     assert!(err.contains("SHA-256"), "{err}");
     assert!(!root.join(V).exists());
     assert_eq!(ready(&root, V), None);
+}
+
+fn teamed(team: &str) -> String {
+    let plain = manifest();
+    let head = plain.strip_suffix('}').unwrap();
+    format!("{head}, \"team\": \"{team}\"}}")
+}
+
+fn release_plan(root: &Path) -> super::swap::SwapPlan {
+    let installed = root.join("Applications").join("Notchling.app");
+    let staged = root.join(V).join("Notchling.app");
+    let team = release_team(root, V);
+    super::swap::plan("2.9.0", V, &installed, &staged, None).released_by(team)
+}
+
+#[test]
+fn a_team_named_by_the_manifest_must_sign_the_staged_app() {
+    let root = scratch("teamed");
+    let release = Release::with_manifest(V, b"zip bytes", teamed("RELEASE123"));
+    download(&release, &FakeUnzip(V), &root, V).unwrap();
+    assert_eq!(release_team(&root, V).as_deref(), Some("RELEASE123"));
+    let plan = release_plan(&root);
+    assert!(plan.team_check(Some("RELEASE123")).is_ok());
+    assert!(plan.team_check(Some("OTHER12345")).is_err());
+    assert!(plan.team_check(None).is_err());
+}
+
+#[test]
+fn without_a_team_in_the_manifest_any_staged_signature_passes() {
+    let root = scratch("unteamed");
+    let release = Release::new(V, b"zip bytes");
+    download(&release, &FakeUnzip(V), &root, V).unwrap();
+    assert_eq!(release_team(&root, V), None);
+    let plan = release_plan(&root);
+    assert!(plan.team_check(Some("OTHER12345")).is_ok());
+    assert!(plan.team_check(Some("RELEASE123")).is_ok());
+    assert!(plan.team_check(None).is_ok());
+}
+
+#[test]
+fn a_manifest_with_an_odd_team_is_refused() {
+    let root = scratch("oddteam");
+    let release = Release::with_manifest(V, b"zip bytes", teamed("not a team"));
+    let err = download(&release, &FakeUnzip(V), &root, V).unwrap_err();
+    assert!(err.contains("manifest"), "{err}");
+    assert_eq!(release_team(&root, V), None);
 }
 
 #[test]

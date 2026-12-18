@@ -78,6 +78,17 @@ impl Unzip for DittoUnzip {
 pub struct Marker {
     pub version: String,
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
+}
+
+pub fn release_team(updates: &Path, version: &str) -> Option<String> {
+    ready(updates, version)?;
+    let bytes = std::fs::read(updates.join(version).join(MARKER)).ok()?;
+    let marker: Marker = serde_json::from_slice(&bytes).ok()?;
+    marker
+        .team
+        .filter(|t| crate::machines::dist_manifest::plain_team(t))
 }
 
 pub fn ready(updates: &Path, version: &str) -> Option<PathBuf> {
@@ -160,7 +171,9 @@ fn fetch_and_check(
     if listed.get("manifest.json") != Some(&digest) {
         return Err("manifest.json doesn't match SHA256SUMS".into());
     }
-    dist_manifest::parse(&manifest).ok_or("the release manifest isn't readable")?;
+    let team = dist_manifest::parse(&manifest)
+        .ok_or("the release manifest isn't readable")?
+        .team;
     let zip = zip_name(version);
     let want = listed
         .get(&zip)
@@ -188,6 +201,7 @@ fn fetch_and_check(
     let marker = Marker {
         version: version.to_string(),
         sha256: want,
+        team,
     };
     let bytes = serde_json::to_vec(&marker).map_err(|e| e.to_string())?;
     std::fs::write(dir.join(MARKER), bytes).map_err(|e| e.to_string())?;

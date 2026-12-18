@@ -63,14 +63,12 @@ fn the_installed_identity_is_picked_only_when_it_is_in_the_keychain() {
 }
 
 #[test]
-fn a_signed_update_must_carry_the_installed_or_the_release_team_and_an_unsigned_one_passes() {
-    assert!(same_team(Some("ABCDE12345"), Some("ABCDE12345"), None).is_ok());
-    assert!(same_team(Some("ABCDE12345"), Some("ZZZZZ99999"), None).is_err());
-    assert!(same_team(Some("ABCDE12345"), None, None).is_ok());
-    assert!(same_team(None, None, None).is_ok());
-    assert!(same_team(None, Some("ABCDE12345"), None).is_err());
-    assert!(same_team(None, Some("ABCDE12345"), Some("ABCDE12345")).is_ok());
-    assert!(same_team(Some("ABCDE12345"), Some("ABCDE12345"), Some("OTHER")).is_err());
+fn only_a_team_the_release_names_is_checked() {
+    assert!(same_team(Some("ABCDE12345"), Some("ABCDE12345")).is_ok());
+    assert!(same_team(Some("ABCDE12345"), Some("ZZZZZ99999")).is_err());
+    assert!(same_team(Some("ABCDE12345"), None).is_err());
+    assert!(same_team(None, Some("ZZZZZ99999")).is_ok());
+    assert!(same_team(None, None).is_ok());
     let app = Path::new("Applications").join("Notchling.app");
     let verify = verify_argv(&app);
     assert_eq!(verify[1..4], ["--verify", "--deep", "--strict"]);

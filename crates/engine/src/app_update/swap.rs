@@ -170,8 +170,8 @@ impl SwapPlan {
         self
     }
 
-    pub fn team_check(&self, installed: Option<&str>, staged: Option<&str>) -> Result<(), String> {
-        sign::same_team(installed, staged, self.release_team.as_deref())
+    pub fn team_check(&self, staged: Option<&str>) -> Result<(), String> {
+        sign::same_team(self.release_team.as_deref(), staged)
     }
 
     pub fn sign_steps(&self) -> Vec<Step> {

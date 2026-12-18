@@ -250,9 +250,11 @@ impl SwapHost for LiveHost {
             return Err(format!("Notchling can't write to {}", folder.display()));
         }
         self.output(sign::verify_argv(&plan.staged))?;
-        let installed = self.team(&plan.installed);
+        if plan.release_team.is_none() {
+            return Ok(());
+        }
         let staged = self.team(&plan.staged);
-        plan.team_check(installed.as_deref(), staged.as_deref())
+        plan.team_check(staged.as_deref())
     }
 
     fn quiet(&self) -> Result<(), String> {

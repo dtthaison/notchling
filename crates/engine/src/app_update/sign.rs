@@ -27,18 +27,11 @@ pub fn verify_argv(app: &Path) -> Vec<String> {
     ]
 }
 
-pub fn same_team(
-    installed: Option<&str>,
-    staged: Option<&str>,
-    release: Option<&str>,
-) -> Result<(), String> {
-    let Some(team) = staged else {
+pub fn same_team(release: Option<&str>, staged: Option<&str>) -> Result<(), String> {
+    let Some(want) = release else {
         return Ok(());
     };
-    let Some(want) = release.or(installed) else {
-        return Err("the installed Notchling has no team signature to match".into());
-    };
-    if team == want {
+    if staged == Some(want) {
         Ok(())
     } else {
         Err("the update is signed by another team".into())

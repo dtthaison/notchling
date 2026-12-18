@@ -462,7 +462,7 @@ impl UpdateOps {
         let runner = self.runner.as_ref();
         let app_started = app.and_then(|pid| update_helper::started_of(runner, pid));
         let me_started = update_helper::started_of(runner, me);
-        let release = self.team(staged);
+        let release = app_update::download::release_team(&self.updates, to);
         let mut plan = swap::plan(&self.current, to, installed, staged, identity)
             .stopping(app, Some(me))
             .started(app_started, me_started)
@@ -490,15 +490,6 @@ impl UpdateOps {
             .run(&Call::secs(sign::identities_argv(), SIGN_SECS));
         let text = format!("{}\n{}", describe.out, describe.err);
         sign::pick(&text, &listing.out).map(|id| id.hash)
-    }
-
-    fn team(&self, app: &Path) -> Option<String> {
-        let describe = self
-            .runner
-            .run(&Call::secs(sign::describe_argv(app), SIGN_SECS));
-        (describe.code == 0)
-            .then(|| sign::team_of(&format!("{}\n{}", describe.out, describe.err)))
-            .flatten()
     }
 }
 
