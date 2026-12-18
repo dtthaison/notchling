@@ -178,13 +178,24 @@ pub enum Gate {
 pub fn button_of(status: &serde_json::Value) -> Button {
     let phase = &status["phase"];
     let version = phase["version"].as_str().or(phase["to"].as_str());
+    let retry = failure_of(status).is_some();
     match (phase["state"].as_str(), version) {
         (Some("ready"), Some(v)) => Button::Update {
+            version: v.to_string(),
+        },
+        (Some("failed"), Some(v)) if retry => Button::Update {
             version: v.to_string(),
         },
         (Some("downloading" | "installing"), Some(v)) => progress(v),
         _ => Button::Hidden,
     }
+}
+
+pub fn failure_of(status: &serde_json::Value) -> Option<String> {
+    let phase = &status["phase"];
+    let failed = phase["state"] == "failed" && phase["stage"] == "install";
+    let why = phase["why"].as_str().filter(|w| !w.is_empty())?;
+    failed.then(|| why.to_string())
 }
 
 pub fn install_gate(held_messages: usize) -> Gate {

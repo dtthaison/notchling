@@ -20,8 +20,12 @@ it touches anything, and reads plans only from `<data>/updates/<v>/plan.json` na
 stopping anything it checks that `/Applications` is writable and on the download's volume, that the download
 passes `codesign --verify --deep --strict` and carries the installed app's Team ID, and that `held` is still 0
 (`null` when the outbox can't be read, which never counts as 0). Only queued, waiting, sending, in-queue and
-unsure messages count. Pids are signalled only while `ps` shows them running from inside the installed bundle; a
-failed signal to a live process is an error. A rollback stops the new bundle's processes by path. The new daemon
+unsure messages count. Pids are signalled only while `ps` shows them running from inside the installed bundle with the start
+time (`ps -o lstart=`) the plan recorded; a failed signal to a live process is an error. At start a release
+daemon recovers a left-over old copy (`/Applications/.Notchling.app.<v>.old`) unless an updater is still
+running (a plan under an hour old with no outcome): it moves back when the installed app is missing and is
+deleted beside a healthy one. A failed or refused install shows its reason in the Update button's tooltip
+and in About, and the button tries again. A rollback stops the new bundle's processes by path. The new daemon
 counts as up only when `update.status` reports the new version. The daemon watches `outcome.json` and leaves
 `installing` with the reason; at start it shows a failed outcome left behind. One download at a time:
 `<data>/updates/.download.lock`; the app asks the daemon to download and shows the daemon's phase. A zip is

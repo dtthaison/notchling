@@ -63,6 +63,19 @@ pub fn ps_argv() -> Vec<String> {
     [PS, "-axo", "pid=,comm="].map(str::to_string).to_vec()
 }
 
+pub fn started_argv(pid: u32) -> Vec<String> {
+    let pid = pid.to_string();
+    [PS, "-o", "lstart=", "-p", pid.as_str()]
+        .map(str::to_string)
+        .to_vec()
+}
+
+pub fn started_of(runner: &dyn Runner, pid: u32) -> Option<String> {
+    let done = runner.run(&Call::secs(started_argv(pid), RUN_SECS));
+    let text = done.out.trim();
+    (done.code == 0 && !text.is_empty()).then(|| text.to_string())
+}
+
 pub fn owned(listing: &str, installed: &Path) -> Vec<u32> {
     let inside = installed.join("Contents");
     let rows = listing.lines().filter_map(|line| {
@@ -84,6 +97,8 @@ pub struct LiveHost {
     want: String,
     app_pid: Option<u32>,
     daemon_pid: Option<u32>,
+    app_started: Option<String>,
+    daemon_started: Option<String>,
 }
 
 impl LiveHost {
@@ -104,6 +119,8 @@ impl LiveHost {
             want: plan.to.clone(),
             app_pid: plan.app_pid.filter(|p| stops.contains(p)),
             daemon_pid: plan.daemon_pid.filter(|p| stops.contains(p)),
+            app_started: plan.app_started.clone(),
+            daemon_started: plan.daemon_started.clone(),
         }
     }
 
@@ -127,12 +144,16 @@ impl LiveHost {
         probe.code == 0
     }
 
-    fn stop(&self, pid: Option<u32>) -> Result<(), String> {
+    fn stop(&self, pid: Option<u32>, started: Option<&str>) -> Result<(), String> {
         let Some(pid) = pid else {
             return Ok(());
         };
         if !self.ours()?.contains(&pid) {
             return Err(format!("process {pid} isn't part of Notchling"));
+        }
+        let now = started_of(self.runner.as_ref(), pid);
+        if started.is_none() || now.as_deref() != started {
+            return Err(format!("process {pid} isn't the one the plan named"));
         }
         self.end(pid)
     }
@@ -226,11 +247,11 @@ impl SwapHost for LiveHost {
     }
 
     fn stop_app(&self) -> Result<(), String> {
-        self.stop(self.app_pid)
+        self.stop(self.app_pid, self.app_started.as_deref())
     }
 
     fn stop_daemon(&self) -> Result<(), String> {
-        self.stop(self.daemon_pid)
+        self.stop(self.daemon_pid, self.daemon_started.as_deref())
     }
 
     fn stop_new(&self, installed: &Path) -> Result<(), String> {

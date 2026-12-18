@@ -27,6 +27,10 @@ pub struct SwapPlan {
     pub daemon_pid: Option<u32>,
     #[serde(default)]
     pub token: String,
+    #[serde(default)]
+    pub app_started: Option<String>,
+    #[serde(default)]
+    pub daemon_started: Option<String>,
 }
 
 pub const INSTALLED: &str = "/Applications/Notchling.app";
@@ -93,6 +97,8 @@ pub fn plan(
         app_pid: None,
         daemon_pid: None,
         token: String::new(),
+        app_started: None,
+        daemon_started: None,
     }
 }
 
@@ -147,6 +153,12 @@ impl SwapPlan {
     pub fn stopping(mut self, app: Option<u32>, daemon: Option<u32>) -> SwapPlan {
         self.app_pid = app;
         self.daemon_pid = daemon;
+        self
+    }
+
+    pub fn started(mut self, app: Option<String>, daemon: Option<String>) -> SwapPlan {
+        self.app_started = app;
+        self.daemon_started = daemon;
         self
     }
 

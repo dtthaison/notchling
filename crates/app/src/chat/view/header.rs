@@ -1,10 +1,9 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, Div, MouseButton, MouseDownEvent};
-use notchling_engine::app_update::Button as UpdateButton;
 use notchling_kit::labels::Corner;
 use notchling_kit::metric::{SIDE_PADDING, SPACE};
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
-    button_with, hsla, icon_button, label, parts_button, parts_on, parts_tip, phone_mark,
+    button, button_with, hsla, icon_button, label, parts_button, parts_on, parts_tip, phone_mark,
     toggle_parts, KitPart, KitStyled,
 };
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
@@ -15,7 +14,8 @@ use super::render_map::WindowRegion;
 use super::sidebar::{HEADER_BUTTON, HEADER_ROW, HIDDEN_HEADER_START};
 use super::ChatView;
 use crate::chat::header::header;
-use crate::mac::{gate, update_watch};
+use crate::mac::gate;
+use crate::mac::update_watch::{self, Look};
 
 pub(super) fn chip(text: &str, a: Appearance) -> Div {
     div()
@@ -160,9 +160,9 @@ fn header_parts_toggle(
 }
 
 fn update_button(a: Appearance, cx: &mut Context<ChatView>) -> Option<AnyElement> {
-    let (shown, tip) = match update_watch::button(cx) {
-        UpdateButton::Hidden => return None,
-        UpdateButton::Progress { version } => {
+    let (shown, tip) = match update_watch::shown_look(cx) {
+        Look::Hidden => return None,
+        Look::Dot { tip } => {
             let dot = div().size(px(SPACE[1])).rounded_full().fill(Ink::Accent, a);
             let holder = div()
                 .id("update-progress")
@@ -171,13 +171,13 @@ fn update_button(a: Appearance, cx: &mut Context<ChatView>) -> Option<AnyElement
                 .items_center()
                 .justify_center()
                 .child(dot);
-            (holder, t::update::downloading_tip(&version))
+            (holder, tip)
         }
-        UpdateButton::Update { version } => {
-            let text = label(t::update::button(), TypeRole::Meta, Ink::Text, a);
-            let button = button_with("update", text, ButtonKind::Ghost, PartState::Rest, a)
+        Look::Pill { label: text, tip } => {
+            let pill = button("update", &text, ButtonKind::Primary, PartState::Rest, a)
+                .rounded_full()
                 .on_click(cx.listener(|_, _, _, cx| update_watch::install(cx)));
-            (button, t::update::button_tip(&version))
+            (pill, tip)
         }
     };
     let element = gate::tip_text(shown, tip.into(), a)

@@ -92,8 +92,13 @@ impl Unzip for FakeUnzip {
 
 struct Unsigned;
 
+const STARTED: &str = "Fri Dec 18 10:00:00 2026";
+
 impl Runner for Unsigned {
-    fn run(&self, _call: &Call) -> CommandResult {
+    fn run(&self, call: &Call) -> CommandResult {
+        if call.argv.iter().any(|a| a == "lstart=") {
+            return CommandResult::ok(&format!("{STARTED}\n"));
+        }
         CommandResult::new(1, "", "")
     }
 }
@@ -229,6 +234,8 @@ fn ready_then_install_writes_a_plan_that_stops_only_this_app_and_daemon() {
     assert_eq!((plan.from.as_str(), plan.to.as_str()), (FROM, TO));
     assert_eq!(plan.app_pid, Some(APP_PID));
     assert_eq!(plan.daemon_pid, Some(std::process::id()));
+    assert_eq!(plan.app_started.as_deref(), Some(STARTED));
+    assert_eq!(plan.daemon_started.as_deref(), Some(STARTED));
     assert_eq!(
         crate::update_helper::stop_list(&plan),
         vec![APP_PID, std::process::id()]
@@ -304,6 +311,69 @@ fn a_store_error_is_never_quiet() {
     assert!(!rig.group.0.quiet());
     let rig = rig_with(Arc::new(|| Ok(0)));
     assert!(rig.group.0.quiet());
+}
+
+fn fake_app(app: &Path, version: &str) {
+    let contents = app.join("Contents");
+    std::fs::create_dir_all(&contents).unwrap();
+    let key = "<key>CFBundleShortVersionString</key>";
+    let plist = format!("<plist><dict>\n{key}<string>{version}</string>\n</dict></plist>");
+    std::fs::write(contents.join("Info.plist"), plist).unwrap();
+}
+
+#[test]
+fn an_old_copy_moves_back_when_the_installed_app_is_missing() {
+    let root = scratch();
+    let installed = root.join("Applications").join("Notchling.app");
+    let aside = swap::aside_path(&installed, FROM);
+    fake_app(&aside, FROM);
+    recover(&installed, &root.join("updates"));
+    assert_eq!(app_update::download::app_version(&installed).as_deref(), Some(FROM));
+    assert!(!aside.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_old_copy_beside_a_healthy_app_is_deleted() {
+    let root = scratch();
+    let installed = root.join("Applications").join("Notchling.app");
+    fake_app(&installed, TO);
+    let aside = swap::aside_path(&installed, FROM);
+    fake_app(&aside, FROM);
+    recover(&installed, &root.join("updates"));
+    assert!(!aside.exists());
+    assert_eq!(app_update::download::app_version(&installed).as_deref(), Some(TO));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn nothing_is_recovered_while_the_updater_runs() {
+    let root = scratch();
+    let updates = root.join("updates");
+    std::fs::create_dir_all(updates.join(TO)).unwrap();
+    std::fs::write(updates.join(TO).join("plan.json"), "{}").unwrap();
+    let installed = root.join("Applications").join("Notchling.app");
+    fake_app(&installed, TO);
+    let aside = swap::aside_path(&installed, FROM);
+    fake_app(&aside, FROM);
+    recover(&installed, &updates);
+    assert!(aside.exists(), "a rollback may still need it");
+    let outcome = updates.join(TO).join(crate::update_helper::OUTCOME);
+    std::fs::write(outcome, "{}").unwrap();
+    recover(&installed, &updates);
+    assert!(!aside.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_newest_old_copy_comes_first() {
+    let root = scratch();
+    let installed = root.join("Applications").join("Notchling.app");
+    fake_app(&swap::aside_path(&installed, "2.8.0"), "2.8.0");
+    fake_app(&swap::aside_path(&installed, FROM), FROM);
+    let found: Vec<String> = asides(&installed).into_iter().map(|(v, _)| v).collect();
+    assert_eq!(found, [FROM, "2.8.0"]);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

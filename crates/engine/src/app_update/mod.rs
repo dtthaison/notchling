@@ -20,5 +20,5 @@ mod unpack_tests;
 pub const SETTING_DOWNLOAD: &str = "downloadUpdatesAutomatically";
 
 pub use download::{download, newest_ready, ready, updates_dir, DittoUnzip, Unzip};
-pub use phase::{button_of, install_gate, Button, Event, Gate, Phase, Stage};
+pub use phase::{button_of, failure_of, install_gate, Button, Event, Gate, Phase, Stage};
 pub use swap::{apply, plan, Outcome, Step, SwapHost, SwapPlan};

@@ -7,6 +7,7 @@ use notchling_engine::app_update::{self, Button};
 use notchling_engine::control::RealLauncher;
 use notchling_engine::settings::Settings;
 use notchling_local_api::ops;
+use notchling_locale as t;
 use serde_json::json;
 
 use super::shell::{self, AppActions};
@@ -17,6 +18,9 @@ use crate::welcome::about::{build_id, current};
 use crate::welcome::updates::{
     self, Attempt, CurlFetcher, FeedFetcher, Inputs, Outcome, KILL_SWITCH, SETTING_KEY, TICK_SECS,
 };
+
+const INSTALL_WATCH: Duration = Duration::from_secs(900);
+const INSTALL_POLL: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 struct Latest(Option<Outcome>);
@@ -60,9 +64,32 @@ fn download_on(file: &Path) -> bool {
 }
 
 #[derive(Default)]
-struct Shown(Option<Button>);
+struct Shown(Option<Button>, Option<String>);
 
 impl Global for Shown {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Look {
+    Hidden,
+    Dot { tip: String },
+    Pill { label: String, tip: String },
+}
+
+pub fn look(button: &Button, failure: Option<&str>) -> Look {
+    match button {
+        Button::Hidden => Look::Hidden,
+        Button::Progress { version } => Look::Dot {
+            tip: t::update::downloading_tip(version),
+        },
+        Button::Update { version } => Look::Pill {
+            label: t::update::button(),
+            tip: match failure {
+                Some(why) => t::update::failed(why),
+                None => t::update::button_tip(version),
+            },
+        },
+    }
+}
 
 pub fn button(cx: &App) -> Button {
     cx.try_global::<Shown>()
@@ -70,8 +97,16 @@ pub fn button(cx: &App) -> Button {
         .unwrap_or(Button::Hidden)
 }
 
-fn show(cx: &mut App, next: Button) {
-    if button(cx) == next {
+pub fn failure(cx: &App) -> Option<String> {
+    cx.try_global::<Shown>().and_then(|s| s.1.clone())
+}
+
+pub fn shown_look(cx: &App) -> Look {
+    look(&button(cx), failure(cx).as_deref())
+}
+
+fn show(cx: &mut App, next: Button, why: Option<String>) {
+    if button(cx) == next && failure(cx) == why {
         return;
     }
     let ready = match &next {
@@ -81,7 +116,7 @@ fn show(cx: &mut App, next: Button) {
     if ready.is_some() {
         introduce(cx);
     }
-    cx.set_global(Shown(Some(next)));
+    cx.set_global(Shown(Some(next), why));
     shell::on_update_ready(cx, ready);
     cx.refresh_windows();
 }
@@ -109,18 +144,37 @@ pub fn install(cx: &mut App) {
     let busy = Button::Progress {
         version: version.clone(),
     };
-    show(cx, busy);
+    show(cx, busy, None);
     let request = Request {
         op: ops::UPDATE_INSTALL,
         args: json!({}),
     };
     cx.spawn(async move |cx| {
+        let polling = actions.clone();
         let sent = cx
             .background_executor()
             .spawn(async move { actions.read(&request) })
             .await;
-        if sent.is_err() {
-            cx.update(|cx| show(cx, Button::Update { version })).ok();
+        if let Err(why) = sent {
+            let back = Button::Update { version };
+            cx.update(|cx| show(cx, back, Some(why))).ok();
+            return;
+        }
+        let deadline = Instant::now() + INSTALL_WATCH;
+        while Instant::now() < deadline {
+            cx.background_executor().timer(INSTALL_POLL).await;
+            let actions = Some(polling.clone());
+            let state = cx
+                .background_executor()
+                .spawn(async move { daemon_state(actions, false) })
+                .await;
+            let Some((button, why)) = state else {
+                continue;
+            };
+            let settled = !matches!(button, Button::Progress { .. });
+            if cx.update(|cx| show(cx, button, why)).is_err() || settled {
+                return;
+            }
         }
     })
     .detach();
@@ -130,7 +184,10 @@ fn wanted(file: &Path, outcome: Option<&Outcome>) -> bool {
     matches!(outcome, Some(Outcome::Available(_))) && download_on(file)
 }
 
-fn daemon_button(actions: Option<Arc<Actions>>, download: bool) -> Option<Button> {
+fn daemon_state(
+    actions: Option<Arc<Actions>>,
+    download: bool,
+) -> Option<(Button, Option<String>)> {
     let actions = actions?;
     if download {
         let request = Request {
@@ -144,7 +201,8 @@ fn daemon_button(actions: Option<Arc<Actions>>, download: bool) -> Option<Button
         args: json!({}),
     };
     let status = actions.read(&request).ok()?;
-    Some(app_update::button_of(&status))
+    let why = app_update::failure_of(&status);
+    Some((app_update::button_of(&status), why))
 }
 
 pub fn fetcher_for(root: &DataRoot) -> Arc<dyn FeedFetcher> {
@@ -178,7 +236,7 @@ pub fn watch(cx: &mut App, root: &DataRoot) {
                     let mut next = last;
                     let outcome = updates::tick(&mut next, now, &inputs, fetcher.as_ref());
                     let download = wanted(&file, outcome.as_ref());
-                    let shown = daemon_button(actions, download);
+                    let shown = daemon_state(actions, download);
                     (outcome, next, shown)
                 })
                 .await;
@@ -188,8 +246,8 @@ pub fn watch(cx: &mut App, root: &DataRoot) {
                     return;
                 }
             }
-            if let Some(button) = shown {
-                if cx.update(|cx| show(cx, button)).is_err() {
+            if let Some((button, why)) = shown {
+                if cx.update(|cx| show(cx, button, why)).is_err() {
                     return;
                 }
             }
@@ -200,3 +258,7 @@ pub fn watch(cx: &mut App, root: &DataRoot) {
     })
     .detach();
 }
+
+#[cfg(test)]
+#[path = "update_watch_tests.rs"]
+mod tests;

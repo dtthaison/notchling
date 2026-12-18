@@ -442,6 +442,7 @@ impl Render for AboutView {
             UpdateButton::Progress { version } => Some(t::update::downloading_tip(version)),
             _ => None,
         };
+        let failed = update_watch::failure(cx).map(|why| t::update::failed(&why));
         let release_page = match &self.outcome {
             Some(Outcome::Available(release)) if ready.is_none() => Some(release.page()),
             _ => None,
@@ -504,6 +505,9 @@ impl Render for AboutView {
                     .child(label(&line, TypeRole::Body, Ink::TextMuted, a))
                     .children(
                         downloading.map(|text| label(&text, TypeRole::Meta, Ink::TextMuted, a)),
+                    )
+                    .children(
+                        failed.map(|text| label(&text, TypeRole::Meta, Ink::Needs, a)),
                     )
                     .child(label(
                         "Nothing installs until you click Install Update.",

@@ -8,11 +8,19 @@ struct Gone {
     listing: String,
     term_fails: bool,
     alive: bool,
+    restarted: bool,
 }
+
+const STARTED: &str = "Fri Dec 18 10:00:00 2026";
+const LATER: &str = "Fri Dec 18 11:00:00 2026";
 
 impl Runner for Gone {
     fn run(&self, call: &Call) -> CommandResult {
         self.calls.lock().unwrap().push(call.argv.clone());
+        if call.argv[0] == PS && call.argv[1] == "-o" {
+            let when = if self.restarted { LATER } else { STARTED };
+            return CommandResult::ok(&format!("{when}\n"));
+        }
         if call.argv[0] == PS {
             return CommandResult::ok(&self.listing);
         }
@@ -32,7 +40,10 @@ fn root() -> PathBuf {
 fn sample(app: Option<u32>, daemon: Option<u32>) -> SwapPlan {
     let installed = root().join("Applications").join("Notchling.app");
     let staged = root().join("updates").join("2.10.0").join("Notchling.app");
-    swap::plan("2.9.0", "2.10.0", &installed, &staged, None).stopping(app, daemon)
+    let started = Some(STARTED.to_string());
+    swap::plan("2.9.0", "2.10.0", &installed, &staged, None)
+        .stopping(app, daemon)
+        .started(started.clone(), started)
 }
 
 fn listing(plan: &SwapPlan) -> String {
@@ -62,6 +73,33 @@ fn gone(plan: &SwapPlan) -> Arc<Gone> {
 fn kills(runner: &Gone) -> Vec<Vec<String>> {
     let calls = runner.calls.lock().unwrap().clone();
     calls.into_iter().filter(|argv| argv[0] == KILL).collect()
+}
+
+#[test]
+fn a_pid_that_started_again_since_the_plan_is_never_signalled() {
+    let plan = sample(Some(111), Some(222));
+    let runner = Arc::new(Gone {
+        listing: listing(&plan),
+        restarted: true,
+        ..Gone::default()
+    });
+    let host = LiveHost::with_runner(runner.clone(), None, &plan);
+    assert!(host.stop_app().is_err());
+    assert!(host.stop_daemon().is_err());
+    assert!(kills(&runner).is_empty());
+    let unknown = sample(Some(111), None).started(None, None);
+    let runner = gone(&unknown);
+    let host = LiveHost::with_runner(runner.clone(), None, &unknown);
+    assert!(host.stop_app().is_err());
+    assert!(kills(&runner).is_empty());
+}
+
+#[test]
+fn the_start_time_is_read_with_ps() {
+    let argv = started_argv(4242);
+    assert_eq!(argv, [PS, "-o", "lstart=", "-p", "4242"]);
+    let runner = gone(&sample(None, None));
+    assert_eq!(started_of(runner.as_ref(), 4242).as_deref(), Some(STARTED));
 }
 
 #[test]

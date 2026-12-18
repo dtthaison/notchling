@@ -2,6 +2,7 @@ use crate::consent_failure::Failure;
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, shown};
+use crate::update_helper;
 use notchling_engine::app_update::{
     self, feed, install_gate, sign, swap, DittoUnzip, Event, Gate, Phase, Stage, Unzip,
 };
@@ -103,11 +104,62 @@ pub fn outcome_of(file: &Path) -> Option<Result<String, String>> {
     }
 }
 
+pub fn asides(installed: &Path) -> Vec<(String, PathBuf)> {
+    let (Some(folder), Some(name)) = (installed.parent(), installed.file_name()) else {
+        return Vec::new();
+    };
+    let prefix = format!(".{}.", name.to_string_lossy());
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let file = e.file_name().to_string_lossy().into_owned();
+            let rest = file.strip_prefix(&prefix)?;
+            Some((rest.strip_suffix(".old")?.to_string(), e.path()))
+        })
+        .collect();
+    let key = app_update::download::version_key;
+    found.sort_by_key(|(v, _)| std::cmp::Reverse(key(v)));
+    found
+}
+
+pub fn helper_busy(updates: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(updates) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        let age = std::fs::metadata(e.path().join(PLAN))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok());
+        let fresh = age.is_some_and(|age| age < LOCK_STALE);
+        fresh && !e.path().join(update_helper::OUTCOME).exists()
+    })
+}
+
+pub fn recover(installed: &Path, updates: &Path) {
+    if helper_busy(updates) {
+        return;
+    }
+    for (_, aside) in asides(installed) {
+        if !installed.exists() {
+            let _ = std::fs::rename(&aside, installed);
+        } else if app_update::download::app_version(installed).is_some() {
+            let _ = std::fs::remove_dir_all(&aside);
+        }
+    }
+}
+
 impl UpdateOps {
     pub fn for_daemon(data_dir: &Path, held: Held) -> Arc<UpdateOps> {
         let runner: Arc<dyn Runner> = Arc::new(ProcessRunner);
         let bundle = std::env::current_exe().ok().and_then(|exe| bundle_of(&exe));
         let installed = installable(bundle, cfg!(debug_assertions));
+        if !cfg!(debug_assertions) {
+            recover(Path::new(swap::INSTALLED), &app_update::updates_dir(data_dir));
+        }
         Arc::new(UpdateOps::new(
             app_update::updates_dir(data_dir),
             env!("CARGO_PKG_VERSION").to_string(),
@@ -386,8 +438,14 @@ impl UpdateOps {
             std::thread::sleep(HELD_POLL);
         }
         let identity = self.identity(installed);
+        let app = self.app_pid();
+        let me = std::process::id();
+        let runner = self.runner.as_ref();
+        let app_started = app.and_then(|pid| update_helper::started_of(runner, pid));
+        let me_started = update_helper::started_of(runner, me);
         let mut plan = swap::plan(&self.current, to, installed, staged, identity)
-            .stopping(self.app_pid(), Some(std::process::id()));
+            .stopping(app, Some(me))
+            .started(app_started, me_started);
         plan.token = token;
         let file = self.updates.join(to).join(PLAN);
         let _ = std::fs::remove_file(file.with_file_name(crate::update_helper::OUTCOME));
