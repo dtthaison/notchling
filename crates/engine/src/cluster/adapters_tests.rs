@@ -1,7 +1,4 @@
-use super::adapters::{
-    adapter, login_lines, of_row, parse, row_tool, sends_login, Fence, LoginHandOff, ADAPTERS,
-    AGENT_RUN, ENDPOINT_ON_WORKER, LOGIN_ON_WORKER,
-};
+use super::adapters::{adapter, of_row, parse, row_tool, Fence, ADAPTERS, AGENT_RUN};
 use super::agent_job::{agent_argv, agent_command, endpoint_missing, quote, AgentJob};
 use super::core::{start_wait, CALL_MS, START_CALL_MS};
 use super::id::{tool_of, Tool};
@@ -38,22 +35,34 @@ fn names_parse_to_their_tool_and_nothing_else_does() {
 }
 
 #[test]
-fn a_row_id_names_its_tool_and_an_unknown_one_names_none() {
+fn a_row_id_names_its_tool_and_any_other_id_is_claude_code() {
     for (id, tool) in [
-        ("0b5c1d2e-1111-4222-8333-944455556666", Some(Tool::Claude)),
-        ("1234abcd", Some(Tool::Claude)),
-        ("s1", Some(Tool::Claude)),
-        ("codex:t1", Some(Tool::Codex)),
-        ("codex-new:t1", Some(Tool::Codex)),
-        ("agy:a1", Some(Tool::Agy)),
-        ("antigravity-new:a1", Some(Tool::Agy)),
-        ("notchling:n1", Some(Tool::Agent)),
-        ("shell:j1", Some(Tool::Shell)),
-        ("gemini:g1", None),
-        ("node/s1", None),
-        ("", None),
+        ("codex:t1", Tool::Codex),
+        ("codex-new:t1", Tool::Codex),
+        ("agy:a1", Tool::Agy),
+        ("agy-new:a1", Tool::Agy),
+        ("antigravity:a1", Tool::Agy),
+        ("antigravity-new:a1", Tool::Agy),
+        ("notchling:n1", Tool::Agent),
+        ("notchling-new:n1", Tool::Agent),
+        ("shell:j1", Tool::Shell),
     ] {
-        assert_eq!(of_row(id), tool, "{id}");
+        assert_eq!(of_row(id), Some(tool), "{id}");
+    }
+    for id in [
+        "0b5c1d2e-1111-4222-8333-944455556666",
+        "1234abcd",
+        "s1",
+        "job:abcd1234",
+        "job:0b5c1d2e-1111-4222-8333-944455556666",
+        "0123456789abcdef/0b5c1d2e-1111-4222-8333-944455556666",
+        "m1/1234abcd",
+        "node/s1",
+        "gemini:g1",
+        "",
+    ] {
+        assert_eq!(of_row(id), Some(Tool::Claude), "{id}");
+        assert_eq!(row_tool(None, id), Some(Tool::Claude), "{id}");
     }
 }
 
@@ -100,26 +109,6 @@ fn notchling_agent_needs_no_installed_tool_check() {
     assert_eq!(tool_of(Tool::Agent), None);
     assert_eq!(tool_of(Tool::Agy), Some(versions::Tool::Agy));
     assert_eq!(Tool::Agent.title(), "Notchling Agent");
-}
-
-#[test]
-fn only_claude_sends_a_login_and_the_others_say_so() {
-    assert!(sends_login(Tool::Claude));
-    for tool in [Tool::Codex, Tool::Agy, Tool::Agent, Tool::Shell] {
-        assert!(!sends_login(tool), "{tool:?}");
-    }
-    let lines = login_lines();
-    let got: Vec<(&str, LoginHandOff, &str)> =
-        lines.iter().map(|l| (l.tool, l.hand_off, l.note)).collect();
-    assert_eq!(got.len(), 4, "a shell job has no login");
-    assert_eq!(got[0].1, LoginHandOff::Sent);
-    assert_eq!(got[1], ("codex", LoginHandOff::NotSent, LOGIN_ON_WORKER));
-    assert_eq!(got[2], ("agy", LoginHandOff::NotSent, LOGIN_ON_WORKER));
-    assert_eq!(got[3], ("agent", LoginHandOff::NotSent, ENDPOINT_ON_WORKER));
-    assert_eq!(
-        serde_json::to_value(&lines[1]).unwrap()["hand_off"],
-        json!("not_sent")
-    );
 }
 
 #[test]

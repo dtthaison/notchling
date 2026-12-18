@@ -90,7 +90,7 @@ fn name_in(state: &ClusterState, node: &NodeId) -> String {
 }
 
 pub fn fence_of(session: &str) -> ToolFence {
-    tool_of_row(session).map_or(ToolFence::NotMain, |tool| adapter(tool).fence)
+    tool_of_row(session).map_or(ToolFence::Hook, |tool| adapter(tool).fence)
 }
 
 fn compute(
@@ -243,17 +243,16 @@ impl Keeper {
             if lock(&self.memory).stops.get(&key).copied().unwrap_or(0) >= STOP_TRIES {
                 continue;
             }
-            if !self.is_live(&claim.session) {
+            let fence = fence_of(&claim.session);
+            if fence == ToolFence::NotMain || !self.is_live(&claim.session) {
                 continue;
             }
             *lock(&self.memory).stops.entry(key.clone()).or_default() += 1;
-            let stopped = match fence_of(&claim.session) {
-                ToolFence::Interrupt => {
-                    self.p.acts.stop_codex(&claim.session);
-                    Ok(())
-                }
-                ToolFence::Hook => self.p.acts.stop_claude(&claim.session),
-                ToolFence::NotMain => Ok(()),
+            let stopped = if fence == ToolFence::Interrupt {
+                self.p.acts.stop_codex(&claim.session);
+                Ok(())
+            } else {
+                self.p.acts.stop_claude(&claim.session)
             };
             match stopped {
                 Ok(()) => {

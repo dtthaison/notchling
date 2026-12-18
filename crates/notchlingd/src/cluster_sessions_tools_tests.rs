@@ -85,16 +85,37 @@ fn a_row_without_a_tool_gets_the_tool_of_its_id_and_never_falls_back_to_claude()
 }
 
 #[test]
-fn an_unknown_tool_is_dropped() {
+fn an_unknown_named_tool_is_dropped() {
     let dir = Dir::new("rows-unknown");
     let sessions = synced(
         &dir,
         json!([
             row("gemini:g1", Some("gemini")),
-            row("other:o1", None),
             row("codex:t3", Some("codex")),
         ]),
     );
     let got = tools_of(&sessions.rows());
     assert_eq!(got, vec![("codex:t3".to_string(), "codex".to_string())]);
+}
+
+#[test]
+fn a_row_without_a_tool_and_without_a_known_prefix_is_claude_code() {
+    let dir = Dir::new("rows-claude-shapes");
+    let ids = [
+        "0b5c1d2e-1111-4222-8333-944455556666",
+        "1234abcd",
+        "job:abcd1234",
+        "other:o1",
+    ];
+    let sessions = synced(
+        &dir,
+        Value::Array(ids.iter().map(|id| row(id, None)).collect()),
+    );
+    let got = tools_of(&sessions.rows());
+    let want: Vec<(String, String)> = ids
+        .iter()
+        .map(|id| (id.to_string(), "claude".to_string()))
+        .collect();
+    assert_eq!(got, want);
+    assert_eq!(sessions.claude_rows().len(), ids.len());
 }

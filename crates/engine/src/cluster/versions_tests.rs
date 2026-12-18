@@ -1,6 +1,6 @@
 use super::id::Tool;
 use super::testkit::versions;
-use super::versions::{compat, compat_with, Compat, Purpose};
+use super::versions::{compat, compat_with, Compat, Purpose, FEATURE_AGENT_RUN};
 use crate::versions::{self as vs, Version};
 
 fn v(s: &str) -> Version {
@@ -18,6 +18,28 @@ fn link_refuses_other_proto() {
     );
     assert_eq!(
         compat(&mac, &versions("linux"), "m1", Purpose::Link),
+        Compat::Ok
+    );
+}
+
+#[test]
+fn an_agent_job_needs_a_worker_that_runs_agent_jobs() {
+    let mac = versions("macos");
+    let mut node = versions("macos");
+    node.features.retain(|f| f != FEATURE_AGENT_RUN);
+    assert_eq!(
+        compat(&mac, &node, "m1", Purpose::Dispatch(Tool::Agent)),
+        Compat::Refuse(
+            "m1 doesn't run Notchling Agent jobs yet; update Notchling there".to_string()
+        )
+    );
+    assert_eq!(
+        compat(&mac, &node, "m1", Purpose::Dispatch(Tool::Shell)),
+        Compat::Ok
+    );
+    node.features.push(FEATURE_AGENT_RUN.to_string());
+    assert_eq!(
+        compat(&mac, &node, "m1", Purpose::Dispatch(Tool::Agent)),
         Compat::Ok
     );
 }

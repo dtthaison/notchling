@@ -1,5 +1,6 @@
 use super::{
-    build, AgentRunner, DispatchCalls, NodeReporter, NODE_AGENT_RUN, NODE_OPS, NO_AGENT, TOOL_USAGE,
+    build, AgentRunner, DispatchCalls, NodeReporter, AGENT_TOO_LONG, EXE_RESERVE, NODE_AGENT_RUN,
+    NODE_OPS, NO_AGENT, TOOL_USAGE,
 };
 use crate::cluster_dispatch_delegate::DelegateRunner;
 use crate::cluster_node::LocalCalls;
@@ -7,6 +8,7 @@ use crate::cluster_testkit::{Dir, FakeCalls};
 use crate::shell_jobs::ShellJobs;
 use notchling_engine::cluster::adapters::AGENT_SECRETS;
 use notchling_engine::cluster::agent_job::endpoint_missing;
+use notchling_engine::cluster::shell_job::MAX_COMMAND;
 use notchling_engine::cluster::wire::{Origin, OriginTier};
 use notchling_engine::cluster::{NodeId, Tool};
 use serde_json::{json, Value};
@@ -80,9 +82,33 @@ fn a_job_names_each_tool_and_the_agent_one_carries_its_endpoint() {
         let (_, spec) = build(&args, OriginTier::App).unwrap();
         assert_eq!(spec.tool, tool, "{name}");
     }
-    let args = json!({"node": node(2), "key": "k", "tool": "agent", "cwd": "/w", "text": "hi", "endpoint": "local"});
+    let args = json!({"node": node(2), "key": "k", "tool": "agent", "cwd": "/w", "text": "hi", "endpoint": " local ", "model": "m1"});
     let (_, spec) = build(&args, OriginTier::App).unwrap();
-    assert_eq!(spec.args, json!({"text": "hi", "endpoint": "local"}));
+    assert_eq!(
+        spec.args,
+        json!({"text": "hi", "endpoint": "local", "model": "m1"})
+    );
+}
+
+#[test]
+fn an_agent_job_without_a_model_is_refused_before_approval() {
+    let args = json!({"node": node(2), "key": "k", "tool": "agent", "cwd": "/w", "text": "hi", "endpoint": "local"});
+    assert!(shown(build(&args, OriginTier::App).unwrap_err()).contains("model is needed"));
+    let mut blank = args;
+    blank["model"] = json!("  ");
+    assert!(shown(build(&blank, OriginTier::App).unwrap_err()).contains("model is needed"));
+}
+
+#[test]
+fn an_agent_job_whose_command_would_not_fit_is_refused_before_approval() {
+    let fits = MAX_COMMAND - EXE_RESERVE - 200;
+    let mut args = json!({"node": node(2), "key": "k", "tool": "agent", "cwd": "/w", "endpoint": "local", "model": "m1"});
+    args["text"] = json!("a".repeat(fits));
+    assert!(build(&args, OriginTier::App).is_ok());
+    args["text"] = json!("'".repeat(fits / 2));
+    assert!(shown(build(&args, OriginTier::App).unwrap_err()).contains(AGENT_TOO_LONG));
+    args["text"] = json!("a".repeat(MAX_COMMAND - EXE_RESERVE));
+    assert!(shown(build(&args, OriginTier::App).unwrap_err()).contains(AGENT_TOO_LONG));
 }
 
 #[test]
@@ -91,6 +117,7 @@ fn an_agent_job_without_an_endpoint_or_with_secrets_is_refused() {
     assert!(shown(build(&base, OriginTier::App).unwrap_err()).contains("endpoint is needed"));
     let mut secret = base.clone();
     secret["endpoint"] = json!("local");
+    secret["model"] = json!("m1");
     secret["secrets"] = json!(["k"]);
     assert!(shown(build(&secret, OriginTier::App).unwrap_err()).contains(AGENT_SECRETS));
     let mut unknown = base;

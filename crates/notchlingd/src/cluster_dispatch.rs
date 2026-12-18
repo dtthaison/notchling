@@ -33,6 +33,9 @@ const KEY_MAX: usize = 128;
 const CWD_MAX: usize = 4096;
 const TEXT_MAX: usize = 64 * 1024;
 const ENDPOINT_MAX: usize = 128;
+const MODEL_MAX: usize = 256;
+pub const EXE_RESERVE: usize = 4096;
+pub const AGENT_TOO_LONG: &str = "The Notchling Agent job is too long to run; shorten the text";
 pub const TOOL_USAGE: &str = "tool is claude, codex, agy, agent or shell";
 pub const NODE_AGENT_RUN: &str = AGENT_RUN;
 pub const NO_AGENT: &str = "This machine doesn't run Notchling Agent jobs";
@@ -110,14 +113,19 @@ fn plain_spec(node: NodeId, args: &Value) -> Result<JobSpec, ApiError> {
         }
         Tool::Agent => {
             nothing_else(args, &["command", "effort"], "a Notchling Agent job")?;
-            let endpoint = nonblank(opt_text(args, "endpoint")?, "endpoint", ENDPOINT_MAX)?;
-            let mut fields = serde_json::Map::new();
-            fields.insert("text".into(), json!(nonblank(text, "text", TEXT_MAX)?));
-            fields.insert("endpoint".into(), json!(endpoint.trim()));
-            if let Some(m) = model.filter(|m| !m.trim().is_empty()) {
-                fields.insert("model".into(), json!(m));
+            let endpoint = nonblank(opt_text(args, "endpoint")?, "endpoint", ENDPOINT_MAX)?.trim();
+            let text = nonblank(text, "text", TEXT_MAX)?;
+            let model = nonblank(model, "model", MODEL_MAX)?.trim();
+            let job = AgentJob {
+                folder: cwd,
+                text,
+                endpoint,
+                model: Some(model),
+            };
+            if agent_command("", &job).len() + EXE_RESERVE > MAX_COMMAND {
+                return Err(bad(AGENT_TOO_LONG));
             }
-            Value::Object(fields)
+            json!({"text": text, "endpoint": endpoint, "model": model})
         }
     };
     Ok(JobSpec {

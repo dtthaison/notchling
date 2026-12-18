@@ -5,9 +5,9 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Tool | Native | Fallback | Not applicable | Gap | Unwired |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | 55 | 2 | 1 | 3 | 36 |
-| Codex | 37 | 1 | 9 | 14 | 21 |
-| Antigravity | 36 | 0 | 11 | 14 | 22 |
-| Notchling Agent | 33 | 0 | 21 | 7 | 6 |
+| Codex | 37 | 1 | 8 | 15 | 21 |
+| Antigravity | 36 | 0 | 10 | 15 | 22 |
+| Notchling Agent | 33 | 0 | 20 | 8 | 6 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -94,7 +94,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `usage.limits` | N: Plan limits from the provider's usage source · unwired | N: Plan limits from the provider's usage source · unwired | N: The local language server · unwired | NA: No plan to limit; a 429 is an error |
 | `usage.cost` | N: Transcript usage priced from the catalog · unwired | N: Rollout token counts priced from the catalog · unwired | N: Log token counts priced from the catalog · unwired | N: Usage lines priced from the catalog |
 | `catalog.models` | N: Anthropic's list in data/catalog.json · unwired | N: models_cache.json · unwired | GAP: phase 5: context windows in catalog.json | N: Each endpoint's model list over the catalog |
-| `cluster.login` | N: Vault entry claude-worker, sent as CLAUDE_CODE_OAUTH_TOKEN | NA: Not sent; log in on the worker with codex login | NA: Not sent; log in on the worker with agy | NA: Not sent; the endpoint and its key stay in the worker's vault |
+| `cluster.login` | N: Vault entry claude-worker, sent as CLAUDE_CODE_OAUTH_TOKEN | GAP: phase 6: #476, the login isn't sent; log in on the worker with codex login | GAP: phase 6: #476, the login isn't sent; log in on the worker with agy | GAP: phase 6: #476, the endpoint isn't sent; add it with its key on the worker |
 
 ## Delegation
 
