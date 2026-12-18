@@ -265,9 +265,8 @@ fn approve_and_merge_asks_the_forge_to_approve_then_auto_merge() {
 
 #[test]
 fn auto_merge_off_merges_plainly_only_when_the_checks_passed() {
-    let auto_off = || {
-        ForgeError::invalid("Pull request Auto merge is not allowed for this repository")
-    };
+    let auto_off =
+        || ForgeError::invalid("Pull request Auto merge is not allowed for this repository");
     let r = rig("merge-plain");
     r.writes.fail("merge_pull_auto", "7", auto_off());
     r.forge.put(pull(7, APP, false), green());
