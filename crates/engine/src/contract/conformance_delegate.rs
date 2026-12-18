@@ -1,8 +1,12 @@
+use super::caller::{self, Caller};
 use super::conformance::Checked;
-use super::Tool;
+use super::flows::delegate_jobs;
+use super::subagents::SessionRef;
+use super::{Capability, Registry, Tool};
 use crate::delegate::agent_target::{self, AgentCli, MODE_EDITS, MODE_PLAN};
 use crate::delegate::target::Job;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 fn job(folder: &Path, write: bool) -> Job {
@@ -78,9 +82,58 @@ pub fn check(tool: Tool, root: &Path) -> Checked {
     Checked::Passed
 }
 
+pub fn caller(registry: &Registry, tool: Tool) -> Checked {
+    let Some(name) = caller::variable(tool) else {
+        return Checked::NotWritten;
+    };
+    let line = registry.support(tool, Capability::DelegateCaller).line();
+    assert!(line.contains(name), "{} names {name}: {line}", tool.name());
+    let session = "conformance-session";
+    let alone = |key: &str| (key == name).then(|| format!(" {session} "));
+    assert_eq!(
+        caller::from_env(&alone),
+        Some(Caller {
+            tool,
+            session: session.into(),
+        }),
+        "{}",
+        tool.name()
+    );
+    assert_eq!(
+        caller::parent_session(&alone, &|| Some("process-tree".into())).as_deref(),
+        Some(session),
+        "{}: the variable wins over the process tree",
+        tool.name()
+    );
+    let id = format!("{}:{session}", tool.name());
+    let top = SessionRef {
+        id: id.clone(),
+        tool,
+        transcript: None,
+        name: String::new(),
+        finished: Arc::default(),
+        session: id,
+    };
+    assert!(
+        delegate_jobs::parents_of(&top).iter().any(|p| p == session),
+        "{}: a job recorded under {session} lists under {}",
+        tool.name(),
+        top.id
+    );
+    Checked::Passed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_tool_with_a_variable_passes_and_others_are_not_written() {
+        let registry = Registry::standard();
+        assert_eq!(caller(&registry, Tool::Claude), Checked::Passed);
+        assert_eq!(caller(&registry, Tool::Codex), Checked::Passed);
+        assert_eq!(caller(&registry, Tool::Antigravity), Checked::NotWritten);
+    }
 
     #[test]
     fn a_dropped_fail_on_deny_is_a_failure() {
