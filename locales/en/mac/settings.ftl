@@ -36,6 +36,51 @@ settings-checks-approval = Approval
 # Row on the Checks page: the last run of each set.
 settings-checks-last-run = Last Run
 
+# Page in the Settings Sidebar: how much agents may do on their own in each project.
+settings-page-autonomy = Autonomy
+
+# Line at the top of the Autonomy page.
+settings-autonomy-intro = How much agents may do on their own in each project. You raise it; anyone, agents included, can lower it.
+
+# Label over the row of project buttons on the Autonomy page.
+settings-autonomy-project = Project
+
+# Autonomy level: every change waits for the user. The default.
+settings-autonomy-ask = Ask
+
+# Autonomy level: small and medium changes merge on evidence, the rest waits.
+settings-autonomy-tiered = Tiered
+
+# Autonomy level: every change merges on evidence, except the paths that always wait.
+settings-autonomy-full = Full
+
+# Row on the Autonomy page: the paths that wait for the user at every level.
+settings-autonomy-always-wait = Always Wait
+
+# Line on the Autonomy page: the level that counts now. $level is Ask, Tiered or Full.
+settings-autonomy-effective = In effect: { $level }
+
+# Line on the Autonomy page: where the level in effect comes from. $local and $repo are level names, or the not-read word.
+settings-autonomy-sources = This Mac: { $local }. The project's .notchling/delivery.json: { $repo }. The lower one counts.
+
+# Stands in for a level when the project's .notchling/delivery.json could not be read.
+settings-autonomy-not-read = not read
+
+# Line on the Autonomy page while nothing merges on its own yet.
+settings-autonomy-shadow = For now Notchling only reads the level: nothing merges on its own yet.
+
+# Line on the Autonomy page under the level buttons.
+settings-autonomy-raise-note = Lowering counts at once. Raising also needs the project's .notchling/delivery.json to allow it.
+
+# Shown while the Autonomy page reads a project.
+settings-autonomy-loading = Reading…
+
+# Shown on the Autonomy page when Notchling knows no project with a repository.
+settings-autonomy-no-projects = No project with a GitHub repository yet.
+
+# Shown on the Autonomy page when a read or a change failed. $why is the reason.
+settings-autonomy-failed = That didn't work: { $why }
+
 # Page in the Settings Sidebar: every setting that is no longer at its default value. Its count is how many.
 settings-page-changed = Changed
 
@@ -1572,6 +1617,18 @@ settings-about-claude-use-chrome = Starts new { -brand-claude-code } sessions wi
 
 # Under Scorecard on the Checks page.
 settings-about-checks-scorecard = Shows which of the seven layers of checks each project has, and what is missing.
+
+# Description of the Ask level on the Autonomy page.
+settings-about-autonomy-ask = Every pull request and every decision record waits for you, and you cut each release.
+
+# Description of the Tiered level on the Autonomy page. T0, T1 and T2 are the delivery tiers; D0, D1 and D2 the decision record tiers.
+settings-about-autonomy-tiered = T0 and T1 changes merge on full evidence; T2 waits. Agents decide D0 and D1 records (D1 with a 24-hour veto card); D2 waits. Agents cut the release; you install it with Restart to Update.
+
+# Description of the Full level on the Autonomy page.
+settings-about-autonomy-full = Every tier merges on full evidence, except the paths that always wait. Records go ahead with a veto card, except those that change the rules themselves. Agents cut the release.
+
+# Description of the Always Wait row on the Autonomy page: the paths that wait for the maintainer at every level.
+settings-about-autonomy-always-wait = At every level: .notchling/delivery.json, .notchling/checks.json, tools/guard, the delivery and gate code, .github, tools/github, every AGENTS.md and CLAUDE.md, .claude, docs/goals.md, GOVERNANCE.md, docs/policies, docs/rules.md, tools/release and the signing keys.
 
 # Under Check Sets on the Checks page.
 settings-about-checks-sets = Lists each project's check sets from .notchling/checks.json and the steps they run.

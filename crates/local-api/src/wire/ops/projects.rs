@@ -1,3 +1,6 @@
+pub const PROJECTS_AUTONOMY: &str = "projects.autonomy";
+pub const PROJECTS_AUTONOMY_REQUEST_SET: &str = "projects.autonomy.request_set";
+pub const PROJECTS_AUTONOMY_SET: &str = "projects.autonomy.set";
 pub const PROJECTS_GET: &str = "projects.get";
 pub const PROJECTS_LIST: &str = "projects.list";
 pub const PROJECTS_RULES: &str = "projects.rules";

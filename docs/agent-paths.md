@@ -305,6 +305,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling file edit-request <path> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `file.edit_request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling project rules <project> [--json] [--socket <path>]` | `projects.rules` (agent) | none | 0 1 2 3 4 |
 | `notchling project rules set <project> <proven|person|grader|doors|corrections|1-5> on|off [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `projects.rules.request_set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling project autonomy [ask|tiered|full] [--project owner/repo] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `projects.autonomy` (agent), `projects.autonomy.request_set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 
 ## Planned
 
@@ -402,6 +403,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `checks.corrections.set` | app_ui |
 | `checks.features.set` | app_ui |
 | `projects.rules.set` | app_ui |
+| `projects.autonomy.set` | app_ui |
 | `session.question` | hook |
 | `agy.sidecar.take` | hook |
 | `agy.sidecar.report` | hook |

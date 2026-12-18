@@ -636,6 +636,14 @@ pub fn wire(
         }));
     }
     let ops = ops.with_group(delivery.clone());
+    let autonomy = crate::autonomy_ops::AutonomyOps::new(
+        wired.consent.clone(),
+        layout.data_dir.clone(),
+        crate::autonomy_ops::from_delivery(delivery.clone()),
+        projects.clone(),
+        Arc::new(|| crate::acting_ops::now_ms() as u64),
+    );
+    let ops = ops.with_group(autonomy.clone()).with_cited(autonomy);
     let github_app = crate::github_app_vault::wire(&store, wired, layout);
     {
         let consent = wired.consent.clone();

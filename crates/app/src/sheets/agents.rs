@@ -18,6 +18,7 @@ pub enum Page {
     Permissions,
     Organizations,
     Delivery,
+    Autonomy,
     Checks,
     Activity,
 }
@@ -31,7 +32,7 @@ pub enum Group {
 }
 
 impl Page {
-    pub const ALL: [Page; 18] = [
+    pub const ALL: [Page; 19] = [
         Page::Changed,
         Page::General,
         Page::Notch,
@@ -48,6 +49,7 @@ impl Page {
         Page::Permissions,
         Page::Organizations,
         Page::Delivery,
+        Page::Autonomy,
         Page::Checks,
         Page::Activity,
     ];
@@ -67,6 +69,7 @@ impl Page {
             Page::Permissions => t::settings::section_daemon(),
             Page::Organizations => t::organizations::page(),
             Page::Delivery => t::settings::page_delivery(),
+            Page::Autonomy => t::settings::page_autonomy(),
             Page::Checks => t::settings::page_checks(),
             Page::Activity => t::settings::page_activity(),
         }
@@ -87,6 +90,7 @@ impl Page {
             Page::Permissions => "permissions",
             Page::Organizations => "organizations",
             Page::Delivery => "delivery",
+            Page::Autonomy => "autonomy",
             Page::Checks => "checks",
             Page::Activity => "activity",
         }
@@ -106,6 +110,7 @@ impl Page {
             Page::Permissions
             | Page::Organizations
             | Page::Delivery
+            | Page::Autonomy
             | Page::Checks
             | Page::Activity => Group::Notchling,
         }
