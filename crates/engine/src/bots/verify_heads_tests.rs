@@ -1,5 +1,5 @@
 use super::verdict_state::VerdictRow;
-use super::verify_heads::{issue_link, no_bug_check, repro_check, reproduced};
+use super::verify_heads::{issue_link, no_bug_check, repro_check, reproduced, too_many_check};
 use super::verify_post::Posting;
 use crate::forge::Conclusion;
 
@@ -48,7 +48,7 @@ fn one_bug_not_reproduced_fails_the_check_and_links_the_issue() {
     assert_eq!(check.conclusion, Conclusion::Failure);
     assert_eq!(check.title, "Bug not reproduced");
     assert!(check.summary.contains("Issue #8: not reproduced"));
-    assert_eq!(check.details_url, issue_link("octo/hello", 7));
+    assert_eq!(check.details_url, issue_link("octo/hello", 8));
 }
 
 #[test]
@@ -72,4 +72,12 @@ fn no_verdicts_never_pass() {
         repro_check("repro", "abc", &[], "r-3").conclusion,
         Conclusion::Failure
     );
+}
+
+#[test]
+fn too_many_linked_issues_is_neutral_not_a_pass() {
+    let check = too_many_check("repro", "abc", "r-5");
+    assert_eq!(check.conclusion, Conclusion::Neutral);
+    assert_eq!(check.title, "Too many linked issues to check");
+    assert_eq!(check.head_sha, "abc");
 }

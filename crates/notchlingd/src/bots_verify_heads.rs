@@ -6,10 +6,11 @@ use notchling_engine::bots::publish_verdict::MISSING;
 use notchling_engine::bots::review_state::Poll;
 use notchling_engine::bots::templates::VERIFY_HEADS_RECIPE;
 use notchling_engine::bots::verdict_state::VerdictRow;
-use notchling_engine::bots::verify_heads::{no_bug_check, repro_check};
+use notchling_engine::bots::verify::Outcome;
+use notchling_engine::bots::verify_heads::{no_bug_check, repro_check, too_many_check};
 use notchling_engine::bots::BotStore;
 use notchling_engine::delivery::config::BugRepro;
-use notchling_engine::forge::{CheckRun, Forge, ForgeError, RepoId};
+use notchling_engine::forge::{CheckRun, Forge, ForgeError, ForgeErrorKind, RepoId};
 use notchling_engine::github::{Etag, GitHub, Page, PollState, Pull, Repo};
 use notchling_engine::machines::morning::GhIssue;
 use serde_json::{json, Value};
@@ -144,8 +145,10 @@ impl VerifyHeads {
         let label = bug.issue_label.trim();
         let check = bug.check.trim();
         let any_linked = !linked.is_empty();
+        let too_many = linked.len() > MAX_LINKED;
         let mut bugs: Vec<VerdictRow> = Vec::new();
-        for number in linked.into_iter().take(MAX_LINKED) {
+        let limit = if too_many { 0 } else { MAX_LINKED };
+        for number in linked.into_iter().take(limit) {
             let Ok(page) = self.github.issue(&target.repo, number, None) else {
                 return Step::Again;
             };
@@ -153,6 +156,9 @@ impl VerifyHeads {
                 return Step::Again;
             };
             let row = match verifier.verify(target, number) {
+                HeadVerdict::Row(row) if row.outcome == Outcome::Failed.as_str() => {
+                    return Step::Again;
+                }
                 HeadVerdict::Row(row) => *row,
                 HeadVerdict::Gone => continue,
                 HeadVerdict::Busy | HeadVerdict::Failed => return Step::Again,
@@ -164,7 +170,9 @@ impl VerifyHeads {
         if check.is_empty() {
             return Step::Done;
         }
-        let run = if bugs.is_empty() {
+        let run = if too_many {
+            too_many_check(check, &pull.head_sha, &ctx.run.id)
+        } else if bugs.is_empty() {
             no_bug_check(check, &pull.head_sha, any_linked, &ctx.run.id)
         } else {
             repro_check(check, &pull.head_sha, &bugs, &ctx.run.id)
@@ -174,7 +182,8 @@ impl VerifyHeads {
         };
         match forge.post_check_run(&id, &run) {
             Ok(()) => Step::Done,
-            Err(error) => Step::Refused(error.message),
+            Err(error) if error.kind == ForgeErrorKind::Denied => Step::Refused(error.message),
+            Err(_) => Step::Again,
         }
     }
 }

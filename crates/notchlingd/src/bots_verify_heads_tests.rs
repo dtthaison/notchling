@@ -1,4 +1,4 @@
-use super::{waiting, HeadVerifier, VerifyHeads, Wait, FIRST_WAIT_MS, POLL_KEY};
+use super::{waiting, HeadVerifier, VerifyHeads, Wait, FIRST_WAIT_MS, MAX_LINKED, POLL_KEY};
 use crate::bots_ports::FakeClock;
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_verify::head::HeadVerdict;
@@ -273,4 +273,44 @@ fn without_a_verifier_the_run_is_blocked() {
     let rig = Rig::new(&[42], 42, &["bug"]);
     assert_eq!(rig.tick(&rig.recipe(None), "r1"), RecipeOutcome::Blocked);
     assert!(rig.forge.calls().is_empty());
+}
+
+#[test]
+fn a_failed_verdict_posts_no_check_and_is_tried_again() {
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    let verifier = FakeVerifier::new("failed");
+    let recipe = rig.recipe(Some(verifier.clone()));
+    rig.tick(&recipe, "r1");
+    rig.tick(&recipe, "r2");
+    assert!(rig.forge.check_runs().is_empty());
+    assert_eq!(verifier.calls(), vec![42, 42]);
+    assert_eq!(Wait::read(&rig.store, "p1").fails, 0);
+}
+
+#[test]
+fn a_check_that_fails_for_one_pull_skips_it_without_backing_off() {
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    rig.forge.fail(
+        "post_check_run",
+        SHA_A,
+        ForgeError::unavailable("head moved"),
+    );
+    let verifier = FakeVerifier::new("reproduced");
+    let recipe = rig.recipe(Some(verifier.clone()));
+    assert_ne!(rig.tick(&recipe, "r1"), RecipeOutcome::Blocked);
+    assert_eq!(Wait::read(&rig.store, "p1").fails, 0);
+    assert_eq!(waiting(&rig.store, "p1", 1_000), None);
+}
+
+#[test]
+fn a_pull_closing_more_bugs_than_checked_gets_a_neutral_check() {
+    let linked: Vec<u64> = (40..40 + MAX_LINKED as u64 + 1).collect();
+    let rig = Rig::new(&linked, 42, &["bug"]);
+    let verifier = FakeVerifier::new("reproduced");
+    let recipe = rig.recipe(Some(verifier.clone()));
+    rig.tick(&recipe, "r1");
+    assert!(verifier.calls().is_empty());
+    let runs = rig.forge.check_runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].1.conclusion, Conclusion::Neutral);
 }

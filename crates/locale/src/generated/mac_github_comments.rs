@@ -55,88 +55,94 @@ pub mod words {
             crate::format(Text(27733, 9), &[Arg::Str(run)])
         }
 
+        pub const COMMENTS_REPRO_TOO_MANY: Text = Text(27733, 10);
+
+        pub fn comments_repro_too_many() -> &'static str {
+            COMMENTS_REPRO_TOO_MANY.get()
+        }
+
         pub fn comments_reproduced(sha: &str, test: &str) -> String {
-            crate::format(Text(27733, 10), &[Arg::Str(sha), Arg::Str(test)])
+            crate::format(Text(27733, 11), &[Arg::Str(sha), Arg::Str(test)])
         }
 
         pub fn comments_review_comment(severity: &str, claim: &str) -> String {
-            crate::format(Text(27733, 11), &[Arg::Str(severity), Arg::Str(claim)])
+            crate::format(Text(27733, 12), &[Arg::Str(severity), Arg::Str(claim)])
         }
 
         pub fn comments_review_counts(high: &str, medium: &str, low: &str) -> String {
-            crate::format(Text(27733, 12), &[Arg::Str(high), Arg::Str(medium), Arg::Str(low)])
+            crate::format(Text(27733, 13), &[Arg::Str(high), Arg::Str(medium), Arg::Str(low)])
         }
 
         pub fn comments_review_fixed(sha: &str, count: &str) -> String {
-            crate::format(Text(27733, 13), &[Arg::Str(sha), Arg::Str(count)])
+            crate::format(Text(27733, 14), &[Arg::Str(sha), Arg::Str(count)])
         }
 
         pub fn comments_review_fixed_item(file: &str, line: &str, claim: &str) -> String {
-            crate::format(Text(27733, 14), &[Arg::Str(file), Arg::Str(line), Arg::Str(claim)])
+            crate::format(Text(27733, 15), &[Arg::Str(file), Arg::Str(line), Arg::Str(claim)])
         }
 
         pub fn comments_review_footer(login: &str) -> String {
-            crate::format(Text(27733, 15), &[Arg::Str(login)])
+            crate::format(Text(27733, 16), &[Arg::Str(login)])
         }
 
-        pub const COMMENTS_REVIEW_GOOD: Text = Text(27733, 16);
+        pub const COMMENTS_REVIEW_GOOD: Text = Text(27733, 17);
 
         pub fn comments_review_good() -> &'static str {
             COMMENTS_REVIEW_GOOD.get()
         }
 
-        pub const COMMENTS_REVIEW_HAS: Text = Text(27733, 17);
+        pub const COMMENTS_REVIEW_HAS: Text = Text(27733, 18);
 
         pub fn comments_review_has() -> &'static str {
             COMMENTS_REVIEW_HAS.get()
         }
 
         pub fn comments_review_head(sha: &str, model: &str) -> String {
-            crate::format(Text(27733, 18), &[Arg::Str(sha), Arg::Str(model)])
+            crate::format(Text(27733, 19), &[Arg::Str(sha), Arg::Str(model)])
         }
 
-        pub const COMMENTS_REVIEW_INLINE: Text = Text(27733, 19);
+        pub const COMMENTS_REVIEW_INLINE: Text = Text(27733, 20);
 
         pub fn comments_review_inline() -> &'static str {
             COMMENTS_REVIEW_INLINE.get()
         }
 
         pub fn comments_review_item(file: &str, line: &str, severity: &str, claim: &str) -> String {
-            crate::format(Text(27733, 20), &[Arg::Str(file), Arg::Str(line), Arg::Str(severity), Arg::Str(claim)])
+            crate::format(Text(27733, 21), &[Arg::Str(file), Arg::Str(line), Arg::Str(severity), Arg::Str(claim)])
         }
 
-        pub const COMMENTS_REVIEW_MORE: Text = Text(27733, 21);
+        pub const COMMENTS_REVIEW_MORE: Text = Text(27733, 22);
 
         pub fn comments_review_more() -> &'static str {
             COMMENTS_REVIEW_MORE.get()
         }
 
         pub fn comments_review_no_rules(file: &str) -> String {
-            crate::format(Text(27733, 22), &[Arg::Str(file)])
+            crate::format(Text(27733, 23), &[Arg::Str(file)])
         }
 
-        pub const COMMENTS_REVIEW_OTHER: Text = Text(27733, 23);
+        pub const COMMENTS_REVIEW_OTHER: Text = Text(27733, 24);
 
         pub fn comments_review_other() -> &'static str {
             COMMENTS_REVIEW_OTHER.get()
         }
 
         pub fn comments_review_rules_unreadable(file: &str) -> String {
-            crate::format(Text(27733, 24), &[Arg::Str(file)])
+            crate::format(Text(27733, 25), &[Arg::Str(file)])
         }
 
         pub fn comments_signature(login: &str, owner: &str) -> String {
-            crate::format(Text(27733, 25), &[Arg::Str(login), Arg::Str(owner)])
+            crate::format(Text(27733, 26), &[Arg::Str(login), Arg::Str(owner)])
         }
 
-        pub const COMMENTS_STEPS: Text = Text(27733, 26);
+        pub const COMMENTS_STEPS: Text = Text(27733, 27);
 
         pub fn comments_steps() -> &'static str {
             COMMENTS_STEPS.get()
         }
 
         pub fn comments_unconfirmed(sha: &str, items: &str) -> String {
-            crate::format(Text(27733, 27), &[Arg::Str(sha), Arg::Str(items)])
+            crate::format(Text(27733, 28), &[Arg::Str(sha), Arg::Str(items)])
         }
     }
 }
@@ -154,6 +160,7 @@ pub(super) const MODULE: Module = Module {
         "github-comments-repro-none",
         "github-comments-repro-pass",
         "github-comments-repro-run",
+        "github-comments-repro-too-many",
         "github-comments-reproduced",
         "github-comments-review-comment",
         "github-comments-review-counts",
@@ -185,6 +192,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("No linked issue"),
             Body::Plain("Bug reproduced"),
             Body::Parts(&[Part::Lit("Checked by the Verifier in run "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("Too many linked issues to check"),
             Body::Parts(&[Part::Lit("Reproduced on `"), Part::Str(0), Part::Lit("` with `"), Part::Str(1), Part::Lit("`.")]),
             Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1)]),
             Body::Parts(&[Part::Str(0), Part::Lit(" high, "), Part::Str(1), Part::Lit(" medium, "), Part::Str(2), Part::Lit(" low.")]),
