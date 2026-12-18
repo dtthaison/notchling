@@ -22,12 +22,31 @@ fn pair(args: &[String], flag: &str, value: &str) -> bool {
     args.windows(2).any(|w| w[0] == flag && w[1] == value)
 }
 
-fn headless(args: &[String]) -> bool {
-    args.first().map(String::as_str) == Some(AgentCli::NAME)
-        && pair(args, "--endpoint", "conformance")
-        && pair(args, "--model", "model")
-        && pair(args, "--output-format", "json")
-        && args.iter().any(|a| a == "--fail-on-deny")
+pub fn headless_failures(args: &[String]) -> Vec<&'static str> {
+    let wanted: [(&'static str, bool); 5] = [
+        (
+            "runs notchling agent",
+            args.first().map(String::as_str) == Some(AgentCli::NAME),
+        ),
+        (
+            "names the endpoint",
+            pair(args, "--endpoint", "conformance"),
+        ),
+        ("names the model", pair(args, "--model", "model")),
+        (
+            "asks for a JSON result",
+            pair(args, "--output-format", "json"),
+        ),
+        (
+            "fails on a denied step",
+            args.iter().any(|a| a == "--fail-on-deny"),
+        ),
+    ];
+    wanted
+        .into_iter()
+        .filter(|(_, held)| !held)
+        .map(|(what, _)| what)
+        .collect()
 }
 
 pub fn check(tool: Tool, root: &Path) -> Checked {
@@ -36,21 +55,56 @@ pub fn check(tool: Tool, root: &Path) -> Checked {
     }
     let read = agent_target::arguments("conformance", &job(root, false));
     let write = agent_target::arguments("conformance", &job(root, true));
+    assert_eq!(
+        headless_failures(&read),
+        Vec::<&str>::new(),
+        "read-only: {read:?}"
+    );
+    assert_eq!(
+        headless_failures(&write),
+        Vec::<&str>::new(),
+        "write: {write:?}"
+    );
+    assert!(pair(&read, "--mode", MODE_PLAN), "{read:?}");
+    assert!(pair(&write, "--mode", MODE_EDITS), "{write:?}");
     let reply =
         agent_target::reply_of(r#"{"session":"s","text":"ok","usage":{"input":1,"output":2}}"#);
+    assert_eq!(reply.text, "ok");
+    assert_eq!(reply.tokens, Some(3));
+    assert_eq!(reply.error, None);
     let refused =
         agent_target::reply_of(r#"{"session":"s","text":"","denied":1,"denials":["Bash(rm)"]}"#);
-    let fine = headless(&read)
-        && headless(&write)
-        && pair(&read, "--mode", MODE_PLAN)
-        && pair(&write, "--mode", MODE_EDITS)
-        && reply.text == "ok"
-        && reply.tokens == Some(3)
-        && reply.error.is_none()
-        && refused.error.is_some();
-    if fine {
-        Checked::Passed
-    } else {
-        Checked::NotWritten
+    assert!(refused.error.is_some(), "a denial must fail the job");
+    Checked::Passed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dropped_fail_on_deny_is_a_failure() {
+        let args: Vec<String> = [
+            "agent",
+            "/w",
+            "-p",
+            "x",
+            "--endpoint",
+            "conformance",
+            "--model",
+            "model",
+            "--output-format",
+            "json",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(headless_failures(&args), vec!["fails on a denied step"]);
+    }
+
+    #[test]
+    fn the_notchling_agent_passes() {
+        let root = std::env::temp_dir();
+        assert_eq!(check(Tool::Notchling, &root), Checked::Passed);
     }
 }

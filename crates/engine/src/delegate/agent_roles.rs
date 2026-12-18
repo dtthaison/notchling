@@ -1,4 +1,6 @@
 use super::agent_target;
+#[path = "agent_roles_text.rs"]
+mod agent_roles_text;
 use crate::cost_profile::Role;
 use notchling_locale::delegate as words;
 use serde_json::{json, Map, Value};
@@ -56,42 +58,77 @@ pub fn for_role(override_file: Option<&Path>, role: &str) -> Option<AgentPick> {
     load(override_file).remove(&role.trim().to_lowercase())
 }
 
-fn write_root(file: &Path, root: &Value) -> Result<(), String> {
-    let body = serde_json::to_string_pretty(root).map_err(|e| e.to_string())?;
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+const MAX_LINK_HOPS: usize = 40;
+
+fn resolve_links(path: &Path) -> Result<std::path::PathBuf, String> {
+    let mut current = path.to_path_buf();
+    for _ in 0..MAX_LINK_HOPS {
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let link = std::fs::read_link(&current).map_err(|e| e.to_string())?;
+                current = match current.parent() {
+                    Some(parent) if link.is_relative() => parent.join(link),
+                    _ => link,
+                };
+            }
+            _ => return Ok(current),
+        }
     }
-    let tmp = file.with_extension(format!("json.tmp{}", std::process::id()));
-    std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, file).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })
+    Err(words::agent_pick_bad_file(&path.to_string_lossy()))
 }
 
-fn edit_roles(file: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), String> {
-    let mut root = match std::fs::read_to_string(file) {
-        Ok(text) => serde_json::from_str::<Value>(&text)
-            .ok()
-            .filter(Value::is_object)
-            .ok_or_else(|| words::agent_pick_bad_file(&file.to_string_lossy()))?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
+fn edit_roles(
+    file: &Path,
+    create: bool,
+    change: impl FnOnce(&mut Map<String, Value>),
+) -> Result<(), String> {
+    let target = resolve_links(file)?;
+    let bad = || words::agent_pick_bad_file(&file.to_string_lossy());
+    if !create && std::fs::symlink_metadata(&target).is_err() {
+        return Ok(());
+    }
+    let _lock = agent_roles_text::lock(&target)?;
+    let text = match std::fs::read_to_string(&target) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !create => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e.to_string()),
     };
-    let section = root
-        .as_object_mut()
-        .map(|o| o.entry(SECTION).or_insert_with(|| json!({})));
-    let Some(section) = section.and_then(Value::as_object_mut) else {
-        return Err(words::agent_pick_bad_file(&file.to_string_lossy()));
+    let root = if text.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str::<Value>(&text)
+            .ok()
+            .filter(Value::is_object)
+            .ok_or_else(bad)?
     };
-    let roles = section.entry("roles").or_insert_with(|| json!({}));
-    if !roles.is_object() {
-        *roles = json!({});
+    let section = root.get(SECTION);
+    if section.is_some_and(|s| !s.is_object()) {
+        return Err(bad());
     }
-    if let Some(roles) = roles.as_object_mut() {
-        change(roles);
+    let current = section.and_then(|s| s.get("roles"));
+    if current.is_some_and(|r| !r.is_object()) {
+        return Err(bad());
     }
-    write_root(file, &root)
+    if current.is_none() && !create {
+        return Ok(());
+    }
+    let mut roles = current
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let before = roles.clone();
+    change(&mut roles);
+    if roles == before && current.is_some() {
+        return Ok(());
+    }
+    let roles_text = serde_json::to_string(&roles).map_err(|e| e.to_string())?;
+    let body = agent_roles_text::with_roles(&text, SECTION, &roles_text).ok_or_else(bad)?;
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    notchling_platform::files::write_private_no_follow(&target, body.as_bytes())
+        .map_err(|e| e.to_string())
 }
 
 pub fn pick(
@@ -117,7 +154,7 @@ pub fn pick(
     if !pick.effort.trim().is_empty() {
         entry["effort"] = json!(pick.effort.trim());
     }
-    edit_roles(override_file, |roles| {
+    edit_roles(override_file, true, |roles| {
         roles.insert(role, entry);
     })
 }
@@ -127,7 +164,7 @@ pub fn unpick(override_file: &Path, role: &str) -> Result<(), String> {
     if Role::parse(&role).is_none() {
         return Err(words::agent_pick_bad_role(&role));
     }
-    edit_roles(override_file, |roles| {
+    edit_roles(override_file, false, |roles| {
         roles.remove(&role);
     })
 }

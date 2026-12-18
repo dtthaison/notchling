@@ -18,8 +18,7 @@ pub const ENDPOINTS_FILE: &str = "agent-endpoints.json";
 pub const MODE_EDITS: &str = "edits";
 pub const MODE_PLAN: &str = "plan";
 pub const USAGE: &str = "Usage: notchling delegate agent --endpoint <name> --model <model> [--effort <level>] [--write] [--folder <dir>] [--timeout <seconds>] [--json] -- <prompt>";
-const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
-const GRACE: Duration = Duration::from_secs(30);
+pub const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 const TICK: Duration = Duration::from_millis(50);
 
 pub struct AgentCli {
@@ -35,6 +34,7 @@ pub struct AgentJob {
     pub endpoint: String,
     pub job: Job,
     pub json: bool,
+    pub no_checks: bool,
 }
 
 pub fn endpoints_file(deps: &Deps) -> Option<PathBuf> {
@@ -73,6 +73,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<AgentJob, String> {
     let mut timeout = Duration::from_secs(DEFAULT_TIMEOUT_SECS);
     let mut write = false;
     let mut json = false;
+    let mut no_checks = false;
     let mut prompt: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
@@ -84,6 +85,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<AgentJob, String> {
         match arg {
             "--write" => write = true,
             "--json" => json = true,
+            "--no-checks" => no_checks = true,
             "--endpoint" | "--model" | "--effort" | "--folder" | "--timeout" => {
                 let Some(value) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
                     return Err(words::agent_needs_value(arg));
@@ -125,6 +127,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<AgentJob, String> {
     Ok(AgentJob {
         endpoint,
         json,
+        no_checks,
         job: Job {
             prompt,
             model: Some(model),
@@ -280,10 +283,11 @@ pub struct Ran {
     pub code: Option<String>,
     pub timed_out: bool,
     pub seconds: f64,
+    pub checks: Option<String>,
 }
 
 impl Ran {
-    fn new(endpoint: &str, job: &Job) -> Ran {
+    pub fn new(endpoint: &str, job: &Job) -> Ran {
         Ran {
             endpoint: endpoint.to_string(),
             model: job.model.clone(),
@@ -291,6 +295,7 @@ impl Ran {
             code: None,
             timed_out: false,
             seconds: 0.0,
+            checks: None,
         }
     }
 
@@ -353,6 +358,7 @@ pub fn to_json(ran: &Ran) -> String {
         ("session", ran.reply.session.as_ref()),
         ("error", ran.reply.error.as_ref()),
         ("code", ran.code.as_ref()),
+        ("checks", ran.checks.as_ref()),
     ];
     for (key, value) in fields {
         if let Some(value) = value {
@@ -369,6 +375,27 @@ pub fn to_json(ran: &Ran) -> String {
         v["timedOut"] = json!(true);
     }
     v.to_string()
+}
+
+pub fn keep_tail(output: &mut String, cap: usize) {
+    if output.len() <= cap {
+        return;
+    }
+    let mut cut = output.len() - cap / 2;
+    while !output.is_char_boundary(cut) {
+        cut += 1;
+    }
+    let at_line_start = output.as_bytes()[cut - 1] == b'\n';
+    let start = if at_line_start {
+        cut
+    } else {
+        output[cut..]
+            .find('\n')
+            .map(|at| cut + at + 1)
+            .filter(|start| *start < output.len())
+            .unwrap_or(cut)
+    };
+    output.drain(..start);
 }
 
 pub fn execute(agent: &AgentJob, deps: &Deps, spawner: &dyn ToolSpawner) -> Ran {
@@ -402,7 +429,7 @@ pub fn execute(agent: &AgentJob, deps: &Deps, spawner: &dyn ToolSpawner) -> Ran 
     let (done_tx, done_rx) = channel::<()>();
     let watcher = {
         let (process, timed_out, stop) = (process.clone(), timed_out.clone(), deps.stop.clone());
-        let limit = Instant::now() + job.timeout + GRACE;
+        let limit = started + job.timeout;
         std::thread::spawn(move || loop {
             match done_rx.recv_timeout(TICK) {
                 Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
@@ -422,10 +449,9 @@ pub fn execute(agent: &AgentJob, deps: &Deps, spawner: &dyn ToolSpawner) -> Ran 
         match process.next() {
             Next::Line(line) => match line.stream {
                 Stream::Out => {
-                    if output.len() + line.text.len() < MAX_OUTPUT_BYTES {
-                        output.push_str(&line.text);
-                        output.push('\n');
-                    }
+                    output.push_str(&line.text);
+                    output.push('\n');
+                    keep_tail(&mut output, MAX_OUTPUT_BYTES);
                 }
                 Stream::Err => {
                     if !line.text.trim().is_empty() {

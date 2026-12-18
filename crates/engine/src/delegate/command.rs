@@ -4,7 +4,9 @@ use super::deps::{Deps, Ended};
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
-use super::{agent_roles, agent_target, agy_pick, map, media, role_models, switches, target};
+use super::{
+    agent_command, agent_roles, agent_target, agy_pick, map, media, role_models, switches, target,
+};
 use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
 use crate::tools::codex::process::RealSpawner;
@@ -53,7 +55,7 @@ pub fn run(
             Ok(depth) => depth,
             Err(message) => return usage_error(err, &message),
         };
-        return agent_target::command(&args[1..], ctx.cwd, &deps, &RealSpawner, out, err);
+        return agent_command::run(&args[1..], ctx, &deps, &RealSpawner, out, err);
     }
     let parsed = match options::parse(args, ctx.cwd, ctx.home) {
         Ok(p) => p,

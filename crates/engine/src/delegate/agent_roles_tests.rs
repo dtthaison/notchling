@@ -174,6 +174,78 @@ fn bots_reading_the_picks_never_get_an_agent_pick() {
     assert_eq!(found.endpoint, None);
 }
 
+fn local_pick() -> AgentPick {
+    AgentPick {
+        endpoint: "local".into(),
+        model: "m".into(),
+        effort: String::new(),
+    }
+}
+
+#[test]
+fn a_roles_value_that_is_not_an_object_is_refused_not_replaced() {
+    let rig = rig(AcpFake::new());
+    saved(&rig, &["local"]);
+    let file = override_file(&rig);
+    let endpoints = rig.root.join(ENDPOINTS_FILE);
+    let text = r#"{"agent": {"roles": [1, 2]}}"#;
+    std::fs::write(&file, text).expect("override");
+    let refused = pick(&file, Some(&endpoints), "code", &local_pick()).expect_err("refused");
+    assert_eq!(refused, words::agent_pick_bad_file(&file.to_string_lossy()));
+    assert_eq!(unpick(&file, "code"), Err(refused));
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), text);
+}
+
+#[test]
+fn unpick_without_a_file_or_a_pick_writes_nothing() {
+    let rig = rig(AcpFake::new());
+    let file = override_file(&rig);
+    assert_eq!(unpick(&file, "code"), Ok(()));
+    assert!(!file.exists());
+    let text = "{\"codex\": {\"picks\": []}}";
+    std::fs::write(&file, text).expect("override");
+    assert_eq!(unpick(&file, "code"), Ok(()));
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), text);
+}
+
+#[test]
+fn a_pick_keeps_the_rest_of_the_file_and_its_order() {
+    let rig = rig(AcpFake::new());
+    saved(&rig, &["local"]);
+    let file = override_file(&rig);
+    let endpoints = rig.root.join(ENDPOINTS_FILE);
+    let text = "{\n  \"zeta\": {\"b\": 1, \"a\": 2},\n  \"codex\": {\"picks\": []}\n}\n";
+    std::fs::write(&file, text).expect("override");
+    pick(&file, Some(&endpoints), "code", &local_pick()).expect("picked");
+    let made = std::fs::read_to_string(&file).expect("read");
+    assert!(made.starts_with("{\n  \"zeta\": {\"b\": 1, \"a\": 2},\n  \"codex\": {\"picks\": []},"));
+    assert_eq!(for_role(Some(&file), "code"), Some(local_pick()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file).expect("meta").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_override_file_is_written_at_its_target() {
+    let rig = rig(AcpFake::new());
+    saved(&rig, &["local"]);
+    let file = override_file(&rig);
+    let endpoints = rig.root.join(ENDPOINTS_FILE);
+    let real = rig.root.join("dotfiles-catalog.json");
+    std::fs::write(&real, "{\"codex\": {}}").expect("real");
+    std::os::unix::fs::symlink(&real, &file).expect("link");
+    pick(&file, Some(&endpoints), "code", &local_pick()).expect("picked");
+    assert!(std::fs::symlink_metadata(&file)
+        .expect("link meta")
+        .file_type()
+        .is_symlink());
+    assert_eq!(for_role(Some(&real), "code"), Some(local_pick()));
+}
+
 #[test]
 fn unpick_removes_the_role() {
     let rig = rig(AcpFake::new());

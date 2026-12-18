@@ -54,6 +54,7 @@ log_choice! {
         DelegateCodex = "delegateCodex",
         DelegateAgy = "delegateAgy",
         DelegateClaude = "delegateClaude",
+        DelegateAgent = "delegateAgent",
         DelegateClaudeAccounts = "delegateClaudeAccounts",
         DelegateCodexAccounts = "delegateCodexAccounts",
         DelegateAgyAccounts = "delegateAgyAccounts",

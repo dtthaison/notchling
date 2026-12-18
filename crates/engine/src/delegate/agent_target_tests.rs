@@ -338,6 +338,83 @@ fn a_run_with_no_result_says_why() {
 }
 
 #[test]
+fn output_over_the_cap_keeps_the_final_result_line() {
+    let mut small = String::from("aaaa\nbbbb\ncccc\n");
+    keep_tail(&mut small, 10);
+    assert_eq!(small, "cccc\n");
+
+    let rig = rig(AcpFake::new());
+    saved(&rig, &["local"]);
+    let noise = "x".repeat(1024 * 1024);
+    let result = r#"{"session":"big","text":"kept","usage":{"input":1,"output":1}}"#;
+    let mut lines: Vec<&str> = vec![noise.as_str(); MAX_OUTPUT_BYTES / noise.len() + 2];
+    lines.push(result);
+    let spawner = FakeSpawner::new();
+    spawner.push(FakeRun::ok(&lines));
+    let agent = parse(
+        &args(&["--endpoint", "local", "--model", "m", "--", "x"]),
+        &rig.folder,
+    )
+    .expect("parses");
+    let ran = execute(&agent, &rig.deps, &spawner);
+    assert_eq!(ran.reply.error, None);
+    assert_eq!(ran.reply.session.as_deref(), Some("big"));
+    assert_eq!(ran.reply.text, "kept");
+    assert_eq!(ran.exit_code(), 0);
+}
+
+#[test]
+fn the_watcher_kills_the_agent_at_the_callers_timeout() {
+    let rig = rig(AcpFake::new());
+    saved(&rig, &["local"]);
+    let spawner = FakeSpawner::new();
+    spawner.push(FakeRun::held(&[]));
+    let agent = parse(
+        &args(&[
+            "--endpoint",
+            "local",
+            "--model",
+            "m",
+            "--timeout",
+            "1",
+            "--",
+            "x",
+        ]),
+        &rig.folder,
+    )
+    .expect("parses");
+    let started = std::time::Instant::now();
+    let ran = execute(&agent, &rig.deps, &spawner);
+    let took = started.elapsed();
+    assert!(ran.timed_out);
+    assert_eq!(ran.exit_code(), 124);
+    assert_eq!(spawner.processes()[0].kills(), 1);
+    assert!(took >= Duration::from_secs(1), "{took:?}");
+    assert!(took < Duration::from_secs(10), "{took:?}");
+    let spec = spawner.specs().remove(0);
+    assert!(spec.args.windows(2).any(|w| w == ["--timeout", "1"]));
+}
+
+#[test]
+fn a_stop_kills_the_agent_without_calling_it_a_timeout() {
+    let rig = rig(AcpFake::new());
+    saved(&rig, &["local"]);
+    rig.deps.stop.store(true, Ordering::SeqCst);
+    let spawner = FakeSpawner::new();
+    spawner.push(FakeRun::held(&[]));
+    let agent = parse(
+        &args(&["--endpoint", "local", "--model", "m", "--", "x"]),
+        &rig.folder,
+    )
+    .expect("parses");
+    let ran = execute(&agent, &rig.deps, &spawner);
+    assert!(!ran.timed_out);
+    assert_eq!(spawner.processes()[0].kills(), 1);
+    assert_eq!(ran.exit_code(), 1);
+    assert!(ran.reply.error.is_some());
+}
+
+#[test]
 fn a_pretty_printed_result_is_read_whole() {
     let reply = reply_of("{\n  \"session\": \"p\",\n  \"text\": \"hi\"\n}\n");
     assert_eq!(reply.session.as_deref(), Some("p"));

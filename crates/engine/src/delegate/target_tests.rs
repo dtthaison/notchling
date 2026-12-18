@@ -1,12 +1,42 @@
 use super::*;
-use crate::delegate::claude_run;
-use crate::delegate::codex_run;
 use crate::delegate::test_support::rig;
 use crate::tools::acp::fake::FakeSpawner as AcpFake;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const DEADLINE: &str = "<deadline>";
+const SLACK_MS: u128 = 60_000;
 
 fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
+}
+
+fn env(key: &str, value: Option<&str>) -> (String, Option<String>) {
+    (key.to_string(), value.map(str::to_string))
+}
+
+fn pinned(list: &[(String, Option<String>)], timeout: Duration) -> Vec<(String, Option<String>)> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    list.iter()
+        .map(|(key, value)| {
+            if key != "NOTCHLING_DELEGATE_DEADLINE_MS" {
+                return (key.clone(), value.clone());
+            }
+            let at: u128 = value
+                .as_deref()
+                .and_then(|v| v.parse().ok())
+                .expect("a deadline in milliseconds");
+            let latest = now + timeout.as_millis();
+            assert!(
+                at + SLACK_MS >= latest && at <= latest + SLACK_MS,
+                "{at} vs {latest}"
+            );
+            (key.clone(), Some(DEADLINE.to_string()))
+        })
+        .collect()
 }
 
 #[test]
@@ -52,13 +82,19 @@ fn codex_builds_the_same_argv_as_today() {
             "review this",
         ])
     );
-    let today = codex_run::spec(
-        &options,
-        &rig.deps,
-        Path::new("/fake/codex"),
-        &rig.deps.codex_home,
+    let home = rig.root.join("codex-home").to_string_lossy().into_owned();
+    assert_eq!(
+        pinned(&spec.env, options.timeout),
+        vec![
+            env("NO_COLOR", None),
+            env("PATH", Some("/fake/bin")),
+            env("NOTCHLING_DELEGATE_DEPTH", Some("1")),
+            env("NOTCHLING_DELEGATE_DEADLINE_MS", Some(DEADLINE)),
+            env("CODEX_HOME", Some(&home)),
+        ]
     );
-    assert_eq!(spec, today);
+    assert!(!spec.own_group);
+    assert_eq!(spec.stdin, None);
 }
 
 #[test]
@@ -114,8 +150,33 @@ fn claude_builds_the_same_argv_as_today() {
             "Bash(cargo test:*)",
         ])
     );
-    assert_eq!(spec.args, claude_run::arguments(&options));
-    assert_eq!(spec.stdin, Some(claude_run::prompt_of(&options)));
+    let mut expected = vec![
+        env("NO_COLOR", None),
+        env("PATH", Some("/fake/bin")),
+        env("NOTCHLING_DELEGATE_DEPTH", Some("1")),
+        env("NOTCHLING_DELEGATE_DEADLINE_MS", Some(DEADLINE)),
+        env("CLAUDE_CONFIG_DIR", None),
+        env("NOTCHLING_DELEGATE_JOB", None),
+    ];
+    for scrubbed in [
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "ANTHROPIC_FOUNDRY_API_KEY",
+        "CLAUDECODE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_SESSION_ID",
+    ] {
+        expected.push(env(scrubbed, None));
+    }
+    assert_eq!(pinned(&spec.env, options.timeout), expected);
+    assert!(spec.own_group);
+    assert!(spec.stdin.as_deref().is_some_and(|p| p.contains("fix it")));
 }
 
 #[test]
@@ -148,10 +209,42 @@ fn antigravity_starts_agy_acp_in_the_folder() {
     assert_eq!(spec.program, PathBuf::from("/fake/agy"));
     assert_eq!(spec.args, strings(&["acp"]));
     assert_eq!(spec.cwd, options.folder);
-    assert!(spec
-        .env
-        .iter()
-        .any(|(k, _)| k == crate::ask::DEADLINE_VARIABLE));
+    assert_eq!(
+        pinned(&spec.env, options.timeout),
+        vec![env("NOTCHLING_DELEGATE_DEADLINE_MS", Some(DEADLINE))]
+    );
+}
+
+#[test]
+fn antigravity_with_its_own_home_gets_that_home_and_its_tools() {
+    let mut rig = rig(AcpFake::new());
+    let root = rig.root.join("agy");
+    let home = root.join("home");
+    rig.deps.agy_home = Some(home.clone());
+    let options = rig.options(Tool::Agy, "look");
+    let spec = of(Tool::Agy)
+        .launch(&Job::of(&options), &rig.deps)
+        .expect("agy is installed");
+    let text = |p: PathBuf| p.to_string_lossy().into_owned();
+    let without_rustup: Vec<(String, Option<String>)> = pinned(&spec.env, options.timeout)
+        .into_iter()
+        .filter(|(k, _)| k != "RUSTUP_HOME")
+        .collect();
+    assert_eq!(
+        without_rustup,
+        vec![
+            env("NOTCHLING_DELEGATE_DEADLINE_MS", Some(DEADLINE)),
+            env("CARGO_HOME", Some(&text(home.join(".cargo")))),
+            env("GIT_CONFIG_GLOBAL", Some(&text(home.join(".gitconfig")))),
+            env("GH_CONFIG_DIR", Some(&text(home.join(".config/gh")))),
+            env("SSH_TTY", Some("notchling-refresh")),
+            env("BROWSER", Some(&text(root.join("bin/open")))),
+            env("AGY_CLI_DISABLE_AUTO_UPDATE", Some("true")),
+            env("ANTIGRAVITY_DISABLE_EMBEDDED_RIPGREP", Some("true")),
+            env("TMPDIR", Some(&text(root.join("tmp")))),
+            env("HOME", Some(&text(home.clone()))),
+        ]
+    );
 }
 
 #[test]
