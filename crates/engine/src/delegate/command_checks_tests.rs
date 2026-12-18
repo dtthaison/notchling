@@ -3,8 +3,12 @@ use crate::delegate::deps::Ended;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 fn with_checks(answer: Option<Ended>) -> (Rig, Arc<AtomicUsize>) {
+    with_run(answer, FakeRun::ok(&[STARTED, MESSAGE, DONE]))
+}
+
+fn with_run(answer: Option<Ended>, run: FakeRun) -> (Rig, Arc<AtomicUsize>) {
     let mut rig = rig(AcpFake::new());
-    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    rig.codex.push(run);
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = calls.clone();
     rig.deps.end_checks = Some(Arc::new(
@@ -18,7 +22,7 @@ fn with_checks(answer: Option<Ended>) -> (Rig, Arc<AtomicUsize>) {
 }
 
 #[test]
-fn a_write_job_whose_full_set_fails_exits_1_with_checks_failed() {
+fn a_write_job_with_a_reply_whose_full_set_fails_is_done_and_needs_checks() {
     let (rig, calls) = with_checks(Some(Ended::Failed(
         "Checks failed: unit failed: 2 failed".into(),
     )));
@@ -27,12 +31,65 @@ fn a_write_job_whose_full_set_fails_exits_1_with_checks_failed() {
         &["codex", "--write", "--json", "--", "fix", "it"],
         None,
     );
-    assert_eq!(ran.code, 1, "{}", ran.err);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let v: Value = serde_json::from_str(ran.out.trim()).unwrap();
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["needsChecks"], true);
+    assert_eq!(v["code"], CHECKS_FAILED);
+    assert_eq!(v["checks"], "Checks failed: unit failed: 2 failed");
+    assert_eq!(v["reply"], "Looks fine.");
+    assert!(v.get("error").is_none());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn the_text_of_a_job_that_needs_checks_ends_with_the_words_for_it() {
+    let (rig, _) = with_checks(Some(Ended::Failed("Checks failed: unit failed".into())));
+    let ran = delegate(&rig, &["codex", "--write", "--", "fix", "it"], None);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert!(ran.out.starts_with("Codex: done in "), "{}", ran.out);
+    assert!(ran
+        .out
+        .contains("Checks failed: unit failed\nCode: checks_failed"));
+    assert!(ran.out.trim_end().ends_with(&format!(
+        "Looks fine.\n\n{}",
+        notchling_locale::delegate::needs_checks()
+    )));
+}
+
+#[test]
+fn a_write_job_without_a_reply_whose_full_set_fails_exits_1_with_checks_failed() {
+    let (rig, _) = with_run(
+        Some(Ended::Failed("Checks failed: unit failed".into())),
+        FakeRun::ok(&[STARTED, DONE]),
+    );
+    let ran = delegate(
+        &rig,
+        &["codex", "--write", "--json", "--", "fix", "it"],
+        None,
+    );
+    assert_eq!(ran.code, 1, "{}", ran.out);
     let v: Value = serde_json::from_str(ran.out.trim()).unwrap();
     assert_eq!(v["ok"], false);
-    assert_eq!(v["code"], CHECKS_FAILED);
-    assert_eq!(v["error"], "Checks failed: unit failed: 2 failed");
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(v.get("needsChecks").is_none());
+}
+
+#[test]
+fn a_crashed_write_job_stays_failed_and_never_runs_the_set() {
+    let (rig, calls) = with_run(
+        Some(Ended::Failed("Checks failed: unit failed".into())),
+        FakeRun::ok(&[STARTED, r#"{"type":"error","message":"nope"}"#]).exiting(1),
+    );
+    let ran = delegate(
+        &rig,
+        &["codex", "--write", "--json", "--", "fix", "it"],
+        None,
+    );
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    let v: Value = serde_json::from_str(ran.out.trim()).unwrap();
+    assert_eq!(v["ok"], false);
+    assert!(v.get("needsChecks").is_none());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
 #[test]

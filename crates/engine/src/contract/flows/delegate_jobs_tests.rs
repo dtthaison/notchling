@@ -140,6 +140,25 @@ fn a_job_reads_as_a_subagent_with_the_tools_name_model_and_status() {
 }
 
 #[test]
+fn a_job_done_with_checks_left_reads_as_needs_checks_and_a_crash_as_failed() {
+    let dir = TempDir::new("jobs-needs-checks");
+    let at = |d: &Delegation| subagent(d, &parent("m"), &roots(&dir), 130.0, &alive);
+    let mut left = finished(job(DelegateTool::Claude, "m", None, 100.0, 1), End::Ok);
+    left.needs_checks = true;
+    assert_eq!(at(&left).status, Status::NeedsChecks);
+    let text = serde_json::to_string(&left).unwrap();
+    assert!(text.contains("\"needsChecks\":true"));
+    let back: Delegation = serde_json::from_str(&text).unwrap();
+    assert!(back.needs_checks);
+    let plain = finished(job(DelegateTool::Claude, "m", None, 100.0, 1), End::Ok);
+    assert!(!serde_json::to_string(&plain)
+        .unwrap()
+        .contains("needsChecks"));
+    let crashed = finished(job(DelegateTool::Claude, "m", None, 100.0, 1), End::Failed);
+    assert_eq!(at(&crashed).status, Status::Failed);
+}
+
+#[test]
 fn a_job_whose_command_died_without_saying_so_is_not_running() {
     let dir = TempDir::new("jobs-dead");
     let orphan = subagent(

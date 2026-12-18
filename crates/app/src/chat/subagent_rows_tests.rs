@@ -51,6 +51,43 @@ fn world(s: &Scratch, total: usize, running: &[usize]) -> Vec<Subagent> {
         .collect()
 }
 
+fn delegated_job(status: SubagentStatus) -> Subagent {
+    Subagent {
+        id: "job:codex-1-100000".into(),
+        path: String::new(),
+        description: "Build it".into(),
+        agent_type: "Codex".into(),
+        model: None,
+        effort: None,
+        background: false,
+        tool_use_id: None,
+        started: 1.0,
+        updated: 2.0,
+        status,
+        origin: Origin::delegated(Tool::Codex),
+        session: String::new(),
+        parent: String::new(),
+        depth: 1,
+    }
+}
+
+#[test]
+fn a_job_done_with_checks_left_says_so_and_a_failed_one_says_failed() {
+    let left = subagent_row(&delegated_job(SubagentStatus::NeedsChecks), None);
+    assert_eq!(left.status_word, t::chat::status_done_needs_checks());
+    assert_eq!(
+        left.detail,
+        format!("{} · Codex", t::chat::status_done_needs_checks())
+    );
+    assert!(!left.running);
+    let failed = subagent_row(&delegated_job(SubagentStatus::Failed), None);
+    assert_eq!(failed.status_word, t::chat::status_failed());
+    assert_eq!(
+        failed.detail,
+        format!("{} · Codex", t::chat::status_failed())
+    );
+}
+
 fn rows_of(
     rows: &mut SubagentRows<Recorder>,
     agents: &[Subagent],
