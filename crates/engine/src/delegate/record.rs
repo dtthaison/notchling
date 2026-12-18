@@ -73,6 +73,31 @@ pub struct Delegation {
     pub dispatch: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub needs_checks: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<KeptReview>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptReview {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    pub findings: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rounds: u32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exhausted: bool,
+}
+
+impl KeptReview {
+    pub fn of(note: &super::outcome::ReviewNote) -> KeptReview {
+        KeptReview {
+            by: note.by.clone(),
+            findings: note.findings.clone(),
+            rounds: note.rounds,
+            exhausted: note.exhausted,
+        }
+    }
 }
 
 fn is_false(value: &bool) -> bool {
@@ -122,6 +147,7 @@ impl Delegation {
             machine: None,
             dispatch: None,
             needs_checks: false,
+            review: None,
         }
     }
 
@@ -390,6 +416,7 @@ impl Recorder {
                 r.account.clone_from(&outcome.account);
             }
             r.needs_checks = end == End::Ok && outcome.needs_checks;
+            r.review = outcome.review.as_ref().map(KeptReview::of);
             r.ended = Some(now);
             r.outcome = Some(end);
         });

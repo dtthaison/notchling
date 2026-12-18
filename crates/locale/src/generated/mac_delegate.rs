@@ -401,69 +401,97 @@ pub mod words {
             crate::format(Text(60543, 80), &[Arg::Str(accounts)])
         }
 
+        pub const REVIEW_BY_AUTHOR: Text = Text(60543, 81);
+
+        pub fn review_by_author() -> &'static str {
+            REVIEW_BY_AUTHOR.get()
+        }
+
+        pub fn review_exhausted(rounds: &str) -> String {
+            crate::format(Text(60543, 82), &[Arg::Str(rounds)])
+        }
+
+        pub const REVIEW_FINDINGS: Text = Text(60543, 83);
+
+        pub fn review_findings() -> &'static str {
+            REVIEW_FINDINGS.get()
+        }
+
+        pub fn review_findings_by(by: &str) -> String {
+            crate::format(Text(60543, 84), &[Arg::Str(by)])
+        }
+
+        pub fn review_fix(round: &str, rounds: &str) -> String {
+            crate::format(Text(60543, 85), &[Arg::Str(round), Arg::Str(rounds)])
+        }
+
+        pub fn review_rounds(rounds: &str) -> String {
+            crate::format(Text(60543, 86), &[Arg::Str(rounds)])
+        }
+
         pub fn seat_attempts(accounts: &str) -> String {
-            crate::format(Text(60543, 81), &[Arg::Str(accounts)])
+            crate::format(Text(60543, 87), &[Arg::Str(accounts)])
         }
 
         pub fn seat_full(account: &str) -> String {
-            crate::format(Text(60543, 82), &[Arg::Str(account)])
+            crate::format(Text(60543, 88), &[Arg::Str(account)])
         }
 
         pub fn seat_signed_out(account: &str) -> String {
-            crate::format(Text(60543, 83), &[Arg::Str(account)])
+            crate::format(Text(60543, 89), &[Arg::Str(account)])
         }
 
         pub fn seat_skipped(reason: &str) -> String {
-            crate::format(Text(60543, 84), &[Arg::Str(reason)])
+            crate::format(Text(60543, 90), &[Arg::Str(reason)])
         }
 
         pub fn seat_unavailable(account: &str) -> String {
-            crate::format(Text(60543, 85), &[Arg::Str(account)])
+            crate::format(Text(60543, 91), &[Arg::Str(account)])
         }
 
-        pub const SHELL_DECLINED_READ: Text = Text(60543, 86);
+        pub const SHELL_DECLINED_READ: Text = Text(60543, 92);
 
         pub fn shell_declined_read() -> &'static str {
             SHELL_DECLINED_READ.get()
         }
 
-        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 87);
+        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 93);
 
         pub fn shell_declined_write() -> &'static str {
             SHELL_DECLINED_WRITE.get()
         }
 
-        pub const TOOL_AGY: Text = Text(60543, 88);
+        pub const TOOL_AGY: Text = Text(60543, 94);
 
         pub fn tool_agy() -> &'static str {
             TOOL_AGY.get()
         }
 
-        pub const TOOL_CLAUDE: Text = Text(60543, 89);
+        pub const TOOL_CLAUDE: Text = Text(60543, 95);
 
         pub fn tool_claude() -> &'static str {
             TOOL_CLAUDE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(60543, 90);
+        pub const TOOL_CODEX: Text = Text(60543, 96);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
         pub fn tool_off(tool: &str) -> String {
-            crate::format(Text(60543, 91), &[Arg::Str(tool)])
+            crate::format(Text(60543, 97), &[Arg::Str(tool)])
         }
 
         pub fn tool_off_ask(tool: &str, command: &str) -> String {
-            crate::format(Text(60543, 92), &[Arg::Str(tool), Arg::Str(command)])
+            crate::format(Text(60543, 98), &[Arg::Str(tool), Arg::Str(command)])
         }
 
         pub fn tool_off_note(tool: &str) -> String {
-            crate::format(Text(60543, 93), &[Arg::Str(tool)])
+            crate::format(Text(60543, 99), &[Arg::Str(tool)])
         }
 
-        pub const WRAPPED_UP: Text = Text(60543, 94);
+        pub const WRAPPED_UP: Text = Text(60543, 100);
 
         pub fn wrapped_up() -> &'static str {
             WRAPPED_UP.get()
@@ -555,6 +583,12 @@ pub(super) const MODULE: Module = Module {
         "delegate-quota-resumed",
         "delegate-quota-retried",
         "delegate-quota-tried",
+        "delegate-review-by-author",
+        "delegate-review-exhausted",
+        "delegate-review-findings",
+        "delegate-review-findings-by",
+        "delegate-review-fix",
+        "delegate-review-rounds",
         "delegate-seat-attempts",
         "delegate-seat-full",
         "delegate-seat-signed-out",
@@ -653,6 +687,12 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Continued the same conversation on account "), Part::Str(0), Part::Lit(" after hitting a quota limit.")]),
             Body::Parts(&[Part::Lit("Retried once on account "), Part::Str(0), Part::Lit(" after hitting a quota limit.")]),
             Body::Parts(&[Part::Lit("Tried accounts "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("the reviewer was the model that wrote the code"),
+            Body::Parts(&[Part::Lit("The reviewer still asks for changes after "), Part::Str(0), Part::Lit(" rounds. Next: hand it to a stronger model or a person.")]),
+            Body::Plain("Review findings:"),
+            Body::Parts(&[Part::Lit("Review findings from "), Part::Str(0), Part::Lit(":")]),
+            Body::Parts(&[Part::Lit("The reviewer asked for changes (round "), Part::Str(0), Part::Lit(" of "), Part::Str(1), Part::Lit("). Fix each finding below in this folder, run the fast checks again, and end with a short list of what you changed. Only the changes you make now are reviewed next.")]),
+            Body::Parts(&[Part::Lit("Review rounds: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Accounts used in order: "), Part::Str(0), Part::Lit(".")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" has reached its usage limit.")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" needs to sign in again.")]),

@@ -25,13 +25,38 @@ pub type ClaudeStarted = Arc<dyn Fn(&ClaudeTarget, u32) -> bool + Send + Sync>;
 pub type Capture = Arc<dyn Fn(&Path, &[&str]) -> Option<String> + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reviewed {
+    pub by: Option<String>,
+    pub findings: String,
+    pub summary: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ended {
     Green,
     Failed(String),
     Skipped(String),
+    Changes(Reviewed),
 }
 
 pub type EndChecks = Arc<dyn Fn(&Path, Duration, &AtomicBool) -> Option<Ended> + Send + Sync>;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GateAsk {
+    pub since: Option<String>,
+    pub not_by: Option<String>,
+}
+
+pub type ReviewGate =
+    Arc<dyn Fn(&Path, &GateAsk, Duration, &AtomicBool) -> Option<Ended> + Send + Sync>;
+
+pub type FolderState = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
+
+#[derive(Clone)]
+pub struct ReviewLoop {
+    pub gate: ReviewGate,
+    pub state: FolderState,
+}
 
 #[derive(Clone)]
 pub struct Deps {
@@ -72,6 +97,7 @@ pub struct Deps {
     pub confine: bool,
     pub clean: bool,
     pub end_checks: Option<EndChecks>,
+    pub review_loop: Option<ReviewLoop>,
     pub seat_shell: PathBuf,
 }
 
