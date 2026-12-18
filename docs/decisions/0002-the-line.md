@@ -36,6 +36,8 @@ Agents may merge on their own **only in named safe areas**. Everything else wait
 
 Accepted. The maintainer decided the line *(decided)*.
 
+Superseded in part by [XXXX](XXXX-agents-merge-on-evidence.md): agents merge by tier on full evidence at the project's Autonomy level; `maintainer-gate` covers the T2 list instead of the zone.
+
 The exact files in the zone are the designer's call ("Calls I made" in the design). Changing them is an edit to `zones.json`, which waits for the maintainer.
 
 ## Date
