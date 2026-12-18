@@ -3,7 +3,7 @@ use super::super::options::{Options, Tool};
 use super::super::outcome::Outcome;
 use super::super::quota::{self, Verdict};
 use super::super::quota_switch::{try_gate, AccountQuota, Progress, Report};
-use super::super::{agy_run, claude_run, codex_run};
+use super::super::target;
 use super::private_seat;
 use crate::transcript::util::now_secs;
 use std::fs::{File, TryLockError};
@@ -29,7 +29,7 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
         gate: None,
         choice: Default::default(),
     };
-    if !deps.reply_limits || options.tool == Tool::Claude {
+    if !deps.reply_limits || !target::of(options.tool).uses_seats() {
         return Some(prepared);
     }
     if let Some(source) = &deps.quota {
@@ -59,7 +59,8 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
 }
 
 pub(super) fn refusal(options: &Options, deps: &Deps, prepared: &Prepared) -> Option<String> {
-    if options.tool == Tool::Claude || prepared.choice.private || prepared.choice.no_room {
+    if !target::of(options.tool).uses_seats() || prepared.choice.private || prepared.choice.no_room
+    {
         return None;
     }
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
@@ -136,49 +137,46 @@ pub(super) fn run(
             outcome.timed_out = true;
             outcome
         } else {
-            match options.tool {
-                Tool::Codex | Tool::Agy => {
-                    if let Some(id) = &account_id {
-                        if let Some(recorder) = &deps.recorder {
-                            recorder.learned(Some(id), None, None);
-                        }
-                        if !tried.contains(id) {
-                            tried.push(id.clone());
-                        }
-                        attempts.push(id.clone());
+            let target = target::of(options.tool);
+            if target.uses_seats() {
+                if let Some(id) = &account_id {
+                    if let Some(recorder) = &deps.recorder {
+                        recorder.learned(Some(id), None, None);
                     }
-                    let moved_from = moving.take();
-                    let seat = prepared.choice.seat.take();
-                    if let Some(id) = account_id.as_deref().filter(|_| prepared.choice.private) {
-                        let out = private_seat::run_private(
-                            &options,
-                            deps,
-                            id,
-                            seat,
-                            deadline,
-                            &mut restart,
-                            err,
-                        );
-                        if out.code.as_deref() == Some("login_prepare_failed") {
-                            if let (Some(switch), Some((from, model))) =
-                                (&deps.quota_switch, moved_from)
-                            {
-                                switch.unmoved(options.tool, &from, &model, deadline);
-                            }
-                            attempts.pop();
-                            skipped.push(notchling_locale::delegate::seat_unavailable(id));
-                            retried_on = None;
-                        }
-                        resumed &= restart.is_some();
-                        out
-                    } else if options.tool == Tool::Agy {
-                        super::trust_folder(&options.folder, deps, err);
-                        agy_run::run(&options, deps, err)
-                    } else {
-                        codex_run::run(&options, deps)
+                    if !tried.contains(id) {
+                        tried.push(id.clone());
                     }
+                    attempts.push(id.clone());
                 }
-                Tool::Claude => claude_run::run(&options, deps),
+                let moved_from = moving.take();
+                let seat = prepared.choice.seat.take();
+                if let Some(id) = account_id.as_deref().filter(|_| prepared.choice.private) {
+                    let out = private_seat::run_private(
+                        &options,
+                        deps,
+                        id,
+                        seat,
+                        deadline,
+                        &mut restart,
+                        err,
+                    );
+                    if out.code.as_deref() == Some("login_prepare_failed") {
+                        if let (Some(switch), Some((from, model))) =
+                            (&deps.quota_switch, moved_from)
+                        {
+                            switch.unmoved(options.tool, &from, &model, deadline);
+                        }
+                        attempts.pop();
+                        skipped.push(notchling_locale::delegate::seat_unavailable(id));
+                        retried_on = None;
+                    }
+                    resumed &= restart.is_some();
+                    out
+                } else {
+                    target.run(&options, deps, err)
+                }
+            } else {
+                target.run(&options, deps, err)
             }
         };
         let Prepared { account, gate, .. } = prepared;
@@ -186,7 +184,7 @@ pub(super) fn run(
         let prior_account = account.clone();
         let progress = report_hit(&options, &mut outcome, deps, account, deadline);
         if progress == Progress::Ignored
-            && options.tool != Tool::Claude
+            && target::of(options.tool).uses_seats()
             && outcome.error.is_none()
             && !outcome.timed_out
         {
@@ -293,7 +291,7 @@ pub(super) fn run(
                 }
             }
         }
-        if options.tool != Tool::Claude {
+        if target::of(options.tool).uses_seats() {
             outcome.account = attempts.last().cloned();
             outcome.attempt_accounts = attempts;
             outcome.tried_accounts = tried;
@@ -314,7 +312,7 @@ fn report_hit(
     deadline: Instant,
 ) -> Progress {
     if !deps.reply_limits
-        || options.tool == Tool::Claude
+        || !target::of(options.tool).uses_seats()
         || outcome.timed_out
         || deps.stop.load(Ordering::SeqCst)
     {

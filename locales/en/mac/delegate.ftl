@@ -223,3 +223,42 @@ delegate-seat-attempts = Accounts used in order: { $accounts }.
 
 # Line in a delegated run's result for one account it skipped. { $reason } is one of the reasons above, as a full sentence.
 delegate-seat-skipped = Skipped account. { $reason }
+
+# Name of Notchling's own coding agent in the delegation messages.
+delegate-agent-title = Notchling Agent
+
+# Refusal of a job delegated to Notchling Agent when no saved endpoint has the name given. { $endpoint } is what was typed; the commands are commands, keep them as they are.
+delegate-agent-no-endpoint = No saved Agent endpoint is named { $endpoint }. See `notchling agent endpoint list`, or add one with `notchling agent endpoint add`.
+
+# Error when a job for Notchling Agent names no endpoint.
+delegate-agent-needs-endpoint = Name the Agent endpoint with --endpoint <name>.
+
+# Error when a job for Notchling Agent names no model.
+delegate-agent-needs-model = Name the model with --model <model>.
+
+# Error when a job for Notchling Agent has no prompt after the -- that ends the options.
+delegate-agent-needs-prompt = Put the prompt after --.
+
+# Error when an option of a job for Notchling Agent has no value. { $flag } is the option, keep it as it is.
+delegate-agent-needs-value = { $flag } needs a value.
+
+# Error when the time limit of a job for Notchling Agent is not a whole number of seconds above 0.
+delegate-agent-bad-timeout = --timeout needs a whole number of seconds above 0.
+
+# Error when a job for Notchling Agent gets an option it doesn't take. { $flag } is what was typed.
+delegate-agent-unknown-flag = notchling delegate agent doesn't take { $flag }.
+
+# Error when the folder of a job for Notchling Agent doesn't exist. { $folder } is a path.
+delegate-agent-no-folder = No folder at { $folder }.
+
+# Error when Notchling Agent ended without printing its result.
+delegate-agent-no-result = Notchling Agent ended without a result.
+
+# Error when Notchling Agent ended with an error and said nothing about it. { $code } is the exit status number.
+delegate-agent-exited = Notchling Agent exited with status { $code }.
+
+# Error when a job for Notchling Agent stopped because it needed something it may not do in this job. { $what } is a list of the commands or tools it was refused.
+delegate-agent-denied = It needed something it may not do in this job: { $what }
+
+# Note printed with a model pick when the Cost Profile names an Agent endpoint that is no longer saved. { $endpoint } is the endpoint's name.
+delegate-agent-endpoint-gone = The Cost Profile names the Agent endpoint { $endpoint }, which is not saved, so it is not picked.

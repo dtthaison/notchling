@@ -281,14 +281,9 @@ impl Run<'_> {
     }
 }
 
-pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outcome {
-    let started = Instant::now();
-    let since = SystemTime::now();
-    let mut o = Outcome::new(Tool::Agy);
-    let Some(binary) = &deps.agy_binary else {
-        o.error = Some(NO_BINARY.into());
-        return o;
-    };
+pub const ARGS: [&str; 1] = ["acp"];
+
+pub fn child_env(options: &Options, deps: &Deps) -> Vec<(String, String)> {
     let mut env = vec![(
         DEADLINE_VARIABLE.to_string(),
         deadline_ms(options.timeout).to_string(),
@@ -317,9 +312,22 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
         }
         env.push(("HOME".to_string(), home.to_string_lossy().into_owned()));
     }
+    env
+}
+
+pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outcome {
+    let started = Instant::now();
+    let since = SystemTime::now();
+    let mut o = Outcome::new(Tool::Agy);
+    let Some(binary) = &deps.agy_binary else {
+        o.error = Some(NO_BINARY.into());
+        return o;
+    };
+    let env = child_env(options, deps);
+    let args: Vec<String> = ARGS.iter().map(|a| a.to_string()).collect();
     let spawned = match deps
         .agy
-        .spawn_with_env(binary, &["acp".to_string()], &options.folder, &env)
+        .spawn_with_env(binary, &args, &options.folder, &env)
     {
         Ok(s) => s,
         Err(e) => {

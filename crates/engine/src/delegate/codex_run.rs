@@ -125,6 +125,66 @@ pub(super) fn watch(
     }
 }
 
+pub fn spec(
+    options: &Options,
+    deps: &Deps,
+    codex: &std::path::Path,
+    home: &std::path::Path,
+) -> TurnSpec {
+    let pick = Pick {
+        model: options.model.clone(),
+        effort: options.effort.clone(),
+    };
+    let sandbox = if options.write {
+        WORKSPACE_WRITE
+    } else {
+        READ_ONLY
+    };
+    TurnSpec {
+        program: codex.to_path_buf(),
+        args: arguments(
+            &options.prompt,
+            options.session.as_deref(),
+            &options.folder,
+            &pick,
+            sandbox,
+            options.write && deps.network,
+        ),
+        cwd: options.folder.clone(),
+        env: vec![
+            ("NO_COLOR".into(), None),
+            ("PATH".into(), Some(deps.path.clone())),
+            (DEPTH_VARIABLE.into(), Some(deps.depth.to_string())),
+            (
+                DEADLINE_VARIABLE.into(),
+                Some(deadline_ms(options.timeout).to_string()),
+            ),
+            (
+                "CODEX_HOME".into(),
+                Some(home.to_string_lossy().into_owned()),
+            ),
+        ],
+        own_group: false,
+        stdin: None,
+        keep_fd: None,
+    }
+}
+
+pub fn reply_of(output: &str, deps: &Deps, options: &Options) -> super::target::Reply {
+    let mut seen = Seen::default();
+    for line in output.lines() {
+        read_event(line, &mut seen, deps, options);
+    }
+    super::target::Reply {
+        session: seen.session,
+        text: seen.reply,
+        tokens: seen.tokens,
+        cost_usd: None,
+        error: seen.last_error,
+        denied: Vec::new(),
+    }
+}
+
 pub fn run(options: &Options, deps: &Deps) -> Outcome {
     run_in(options, deps, None)
 }
@@ -171,44 +231,8 @@ pub(super) fn run_in(
         ));
         return o;
     }
-    let pick = Pick {
-        model: options.model.clone(),
-        effort: options.effort.clone(),
-    };
-    let sandbox = if options.write {
-        WORKSPACE_WRITE
-    } else {
-        READ_ONLY
-    };
-    let mut spec = TurnSpec {
-        program: codex.clone(),
-        args: arguments(
-            &options.prompt,
-            options.session.as_deref(),
-            &options.folder,
-            &pick,
-            sandbox,
-            options.write && deps.network,
-        ),
-        cwd: options.folder.clone(),
-        env: vec![
-            ("NO_COLOR".into(), None),
-            ("PATH".into(), Some(deps.path.clone())),
-            (DEPTH_VARIABLE.into(), Some(deps.depth.to_string())),
-            (
-                DEADLINE_VARIABLE.into(),
-                Some(deadline_ms(options.timeout).to_string()),
-            ),
-        ],
-        own_group: false,
-        stdin: None,
-        keep_fd: None,
-    };
     let home = private.unwrap_or(&deps.codex_home);
-    spec.env.push((
-        "CODEX_HOME".into(),
-        Some(home.to_string_lossy().into_owned()),
-    ));
+    let mut spec = spec(options, deps, codex, home);
     if private.is_some() {
         let index = if options.session.is_some() { 2 } else { 1 };
         spec.args.splice(
