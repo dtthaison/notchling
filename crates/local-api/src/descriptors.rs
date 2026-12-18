@@ -124,11 +124,19 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_open_count_sees_a_new_file() {
-        let before = open_count().unwrap();
+        use std::os::fd::AsRawFd;
         let held: Vec<_> = (0..8)
             .map(|_| std::fs::File::open("/dev/null").unwrap())
             .collect();
-        assert!(open_count().unwrap() >= before + 8 - 2);
+        assert!(open_count().unwrap() >= 8);
+        let listed: Vec<String> = std::fs::read_dir(fd_dir())
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        for file in &held {
+            assert!(listed.contains(&file.as_raw_fd().to_string()));
+        }
         drop(held);
         assert!(soft_limit().unwrap() > 0);
     }

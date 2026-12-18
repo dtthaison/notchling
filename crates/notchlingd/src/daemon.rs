@@ -9,7 +9,6 @@ use crate::log_checks::InboxWarnings;
 use crate::log_ops::LogOps;
 use crate::log_rotate::{StderrLog, CHECK_EVERY};
 use crate::log_start;
-use crate::open_files;
 use crate::signals;
 use notchling_engine::bridge::net::ports as bridge_ports;
 use notchling_engine::logs::KeyStore;
@@ -36,6 +35,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
+
+#[path = "open_files.rs"]
+mod open_files;
 
 pub const RESCAN_EVERY: Duration = Duration::from_secs(5);
 
