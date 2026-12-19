@@ -317,6 +317,7 @@ fn the_footer_with_commands_names_the_fast_checks_and_forbids_stash_commit_and_p
     let text = note_with_commands(
         &["cargo fmt".to_string(), "git diff".to_string()],
         &["cargo fmt --all --check".to_string()],
+        None,
     );
     assert!(text.starts_with(
         "Notchling note: you may read and edit files, and run only these commands: cargo fmt, git diff."
@@ -360,6 +361,39 @@ fn each_allowed_command_is_one_allowed_tools_flag() {
     assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 2);
     options.commands.clear();
     assert!(!arguments(&options).iter().any(|a| a == "--allowedTools"));
+}
+
+#[test]
+fn a_job_with_commands_is_denied_arguments_that_leave_the_folder() {
+    let rig = rig(AcpFake::new());
+    let mut options = rig.options(Tool::Claude, "x");
+    options.write = true;
+    options.commands = vec!["git diff".into()];
+    let args = arguments(&options);
+    for pattern in super::super::command_scope::CLAUDE_DENIED {
+        assert!(
+            contains(&args, &["--disallowedTools", pattern]),
+            "{pattern}"
+        );
+    }
+    options.commands.clear();
+    assert!(!arguments(&options).iter().any(|a| a == "--disallowedTools"));
+    options.write = false;
+    options.commands = vec!["git diff".into()];
+    assert!(!arguments(&options).iter().any(|a| a == "--disallowedTools"));
+}
+
+#[test]
+fn the_footer_says_when_the_commands_came_from_the_checks_file() {
+    let text = note_with_commands(
+        &["cargo fmt".to_string()],
+        &[],
+        Some(".notchling/checks.json"),
+    );
+    assert!(text.contains(
+        "run only these commands: cargo fmt. These commands come from .notchling/checks.json in this folder."
+    ));
+    assert!(!note_with_commands(&["cargo fmt".to_string()], &[], None).contains("come from"));
 }
 
 #[test]

@@ -109,7 +109,7 @@ impl Listener {
             && self.confine.is_none()
             && kind == "execute"
             && (agy_ask::allows(&json!({"params": params}), &self.notchling)
-                || agy_ask::runs_listed(&json!({"params": params}), &self.commands))
+                || agy_ask::runs_listed(&json!({"params": params}), &self.commands, &self.root))
         {
             let once = options
                 .iter()
@@ -290,11 +290,16 @@ pub fn child_env(options: &Options, deps: &Deps) -> Vec<(String, String)> {
         DEADLINE_VARIABLE.to_string(),
         deadline_ms(options.timeout).to_string(),
     )];
-    if options.write && !deps.tools_off && !deps.confine {
-        env.extend(agy_confine::sandbox_env(
-            std::env::var_os("PATH").as_deref(),
-            std::env::var_os("HOME").map(PathBuf::from).as_deref(),
-            std::env::var_os("CARGO_TARGET_DIR").as_deref(),
+    if options.write && !deps.tools_off {
+        if !deps.confine {
+            env.extend(agy_confine::sandbox_env(
+                std::env::var_os("PATH").as_deref(),
+                std::env::var_os("HOME").map(PathBuf::from).as_deref(),
+            ));
+        }
+        env.push((
+            super::claude_run::CARGO_TARGET_DIR.to_string(),
+            String::new(),
         ));
     }
     if let Some(home) = &deps.agy_home {

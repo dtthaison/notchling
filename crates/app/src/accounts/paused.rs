@@ -3,6 +3,7 @@ use notchling_locale as t;
 
 use super::limits::{LimitGroup, LimitNote};
 use super::model::RowContent;
+#[cfg(target_os = "macos")]
 use super::store::Snapshot;
 #[cfg(target_os = "macos")]
 use crate::sheets::new_session::{NewSession, Pick};

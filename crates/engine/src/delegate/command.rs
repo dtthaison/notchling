@@ -75,8 +75,11 @@ pub fn run(
         deps.quota_switch = None;
     }
     let mut options = parsed.options;
+    let mut commands_from = None;
     if takes_default_commands(options.tool, options.write, parsed.commands_given) {
-        options.commands = super::builder_checks::defaults(Path::new(&options.folder)).commands;
+        let defaults = super::builder_checks::defaults(Path::new(&options.folder));
+        options.commands = defaults.commands;
+        commands_from = defaults.from.map(String::from);
     }
     let reason = parsed
         .reason
@@ -136,6 +139,7 @@ pub fn run(
             .map(|t| t.email.clone())
             .or_else(|| prepared.account_id());
         record.reason = reason.clone();
+        record.commands_from = commands_from.clone();
         Arc::new(Recorder::start(to.dir, record, now_secs()))
     });
     deps.recorder = recorder.clone();

@@ -6,10 +6,47 @@ pub const FAST_SET: &str = "fast";
 pub const FULL_SET: &str = "full";
 pub const GIT_COMMANDS: [&str; 2] = ["git status", "git diff"];
 
+const RUNNERS: [&str; 4] = ["npm", "yarn", "pnpm", "bun"];
+const RUNNER_RUNS: [&str; 5] = ["run", "run-script", "exec", "x", "dlx"];
+const RUNNER_WIDE: [&str; 2] = ["workspace", "workspaces"];
+const COMPOSE_WIDE: [&str; 2] = ["run", "exec"];
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Defaults {
     pub commands: Vec<String>,
     pub fast: Vec<String>,
+    pub from: Option<&'static str>,
+}
+
+fn is_flag(word: &str) -> bool {
+    word.starts_with('-') || word.starts_with('+')
+}
+
+fn prefix_end(run: &[String], program: usize) -> Option<usize> {
+    let name = run[program].rsplit('/').next().unwrap_or(&run[program]);
+    let word = |i: usize| run.get(i).map(String::as_str).filter(|w| !is_flag(w));
+    let sub = program + 1;
+    if run.get(sub).is_none() {
+        return Some(program);
+    }
+    let first = word(sub)?;
+    if RUNNERS.contains(&name) {
+        if RUNNER_WIDE.contains(&first) {
+            return None;
+        }
+        if RUNNER_RUNS.contains(&first) {
+            return word(sub + 1).map(|_| sub + 1);
+        }
+        return Some(sub);
+    }
+    if name == "docker" {
+        if first != "compose" {
+            return None;
+        }
+        let inner = word(sub + 1)?;
+        return (!COMPOSE_WIDE.contains(&inner)).then_some(sub + 1);
+    }
+    Some(sub)
 }
 
 pub fn prefix(run: &[String]) -> Option<String> {
@@ -18,12 +55,7 @@ pub fn prefix(run: &[String]) -> Option<String> {
     }
     let program = config::real_program(run).ok()?;
     run.get(program)?;
-    let end = run
-        .iter()
-        .enumerate()
-        .skip(program + 1)
-        .find(|(_, word)| !word.starts_with('-'))
-        .map_or(program, |(i, _)| i);
+    let end = prefix_end(run, program).unwrap_or(run.len() - 1);
     let words = &run[..=end];
     if words
         .iter()
@@ -65,11 +97,27 @@ pub fn from_loaded(loaded: &Loaded) -> Defaults {
                 .collect()
         })
         .unwrap_or_default();
-    Defaults { commands, fast }
+    let from = loaded.file.as_ref().map(|_| config::CONFIG_PATH);
+    Defaults {
+        commands,
+        fast,
+        from,
+    }
 }
 
 pub fn defaults(folder: &Path) -> Defaults {
+    if crate::checks::repo::main_root(folder).is_none() {
+        return Defaults::default();
+    }
     from_loaded(&config::load(folder))
+}
+
+pub fn source_of(folder: &Path, commands: &[String]) -> Option<&'static str> {
+    if commands.is_empty() {
+        return None;
+    }
+    let d = defaults(folder);
+    d.from.filter(|_| d.commands == commands)
 }
 
 pub fn fast_of(folder: &Path, commands: &[String]) -> Vec<String> {

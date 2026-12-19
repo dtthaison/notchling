@@ -17,6 +17,7 @@ pub mod claude_target;
 pub mod codex_run;
 pub mod codex_target;
 pub mod command;
+pub mod command_scope;
 mod continue_run;
 pub mod deps;
 pub mod family;

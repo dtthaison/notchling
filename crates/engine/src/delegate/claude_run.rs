@@ -33,9 +33,17 @@ const PLAN: &str = "plan";
 const ACCEPT_EDITS: &str = "acceptEdits";
 const MAX_ASKED: usize = 256;
 
-pub fn note_with_commands(commands: &[String], fast: &[String]) -> String {
+pub fn note_with_commands(commands: &[String], fast: &[String], from: Option<&str>) -> String {
+    let from = from
+        .map(|file| {
+            format!(
+                " {}",
+                notchling_locale::delegate::builder_commands_from(file)
+            )
+        })
+        .unwrap_or_default();
     format!(
-        "Notchling note: you may read and edit files, and run only these commands: {}. Any other command is refused; leave it to the caller. {}",
+        "Notchling note: you may read and edit files, and run only these commands: {}.{from} Any other command is refused; leave it to the caller. {}",
         commands.join(", "),
         builder_checks::note(fast)
     )
@@ -47,9 +55,11 @@ pub fn footer(options: &Options) -> String {
     } else if options.commands.is_empty() {
         NOTE_NO_COMMANDS.to_string()
     } else {
+        let folder = Path::new(&options.folder);
         note_with_commands(
             &options.commands,
-            &builder_checks::fast_of(Path::new(&options.folder), &options.commands),
+            &builder_checks::fast_of(folder, &options.commands),
+            builder_checks::source_of(folder, &options.commands),
         )
     }
 }
@@ -101,6 +111,11 @@ pub fn arguments(options: &Options) -> Vec<String> {
     if options.write {
         for command in &options.commands {
             flag("--allowedTools", &format!("Bash({command}:*)"));
+        }
+        if !options.commands.is_empty() {
+            for pattern in super::command_scope::CLAUDE_DENIED {
+                flag("--disallowedTools", pattern);
+            }
         }
     }
     args

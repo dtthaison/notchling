@@ -156,7 +156,10 @@ delegate-continue-task = Continue the task.
 delegate-builder-run-checks = Before you end, run the project's fast checks and fix what fails: { $checks }.
 
 # Sent to a delegated builder that may run commands, at the end of its instructions. Keep git stash as it is.
-delegate-builder-command-rules = Run one build or test command at a time, with cargo's default target folder in this folder. Never git stash, commit or push.
+delegate-builder-command-rules = Run one build or test command at a time, with cargo's default target folder in this folder. Keep every path in a command inside this folder and relative to it. Never git stash, commit or push.
+
+# Sent to a delegated builder that may run commands, right after the list of commands it may run, when that list is the project's own default. { $file } is the file the list came from, like .notchling/checks.json. Keep the file name as it is.
+delegate-builder-commands-from = These commands come from { $file } in this folder.
 
 # The reason a delegated job that was allowed to edit files failed: it asked for a shell command, was refused, and ended with no file changed.
 delegate-declined-no-edits = ended without changes after a declined command

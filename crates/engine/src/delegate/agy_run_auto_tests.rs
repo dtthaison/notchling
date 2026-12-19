@@ -144,16 +144,13 @@ fn a_refused_set_mode_fails_the_run_before_prompting() {
 }
 
 #[test]
-fn the_child_gets_cargo_on_its_path_and_a_target_under_tmp_only_for_a_write_run() {
+fn a_write_run_clears_the_cargo_target_folder_and_a_read_run_leaves_it() {
+    let cleared = ("CARGO_TARGET_DIR".to_string(), String::new());
     let rig = auto_rig(plain_text_turn());
     run_it(&rig, &write_options(&rig));
     let env = rig.agy.envs().remove(0);
-    let target = env
-        .iter()
-        .find(|(k, _)| k == "CARGO_TARGET_DIR")
-        .map(|(_, v)| v.clone())
-        .expect("a target folder");
-    assert!(target.starts_with("/tmp/") || target.starts_with("/private/tmp/"));
+    assert!(env.contains(&cleared));
+    assert!(env.iter().any(|(k, _)| k == "PATH"));
 
     let read = auto_rig(plain_text_turn());
     run_it(&read, &read.options(Tool::Agy, "look"));
@@ -162,35 +159,37 @@ fn the_child_gets_cargo_on_its_path_and_a_target_under_tmp_only_for_a_write_run(
         .all(|(k, _)| k != "CARGO_TARGET_DIR" && k != "PATH"));
 }
 
+#[test]
+fn a_confined_write_run_clears_the_cargo_target_folder_too() {
+    let cleared = ("CARGO_TARGET_DIR".to_string(), String::new());
+    let mut rig = auto_rig(plain_text_turn());
+    rig.deps.confine = true;
+    let options = write_options(&rig);
+    assert!(child_env(&options, &rig.deps).contains(&cleared));
+    rig.deps.tools_off = true;
+    assert!(!child_env(&options, &rig.deps).contains(&cleared));
+}
+
 #[cfg(unix)]
 #[test]
-fn the_sandbox_env_puts_cargo_first_and_keeps_only_a_tmp_target() {
+fn the_sandbox_env_puts_cargo_first() {
     use std::ffi::OsStr;
     let env = agy_confine::sandbox_env(
         Some(OsStr::new("/usr/bin:/bin")),
         Some(Path::new("/home/me")),
-        Some(OsStr::new("/home/me/.cache/cargo-target")),
     );
     assert_eq!(
         env,
-        [
-            (
-                "PATH".to_string(),
-                "/home/me/.cargo/bin:/usr/bin:/bin".to_string()
-            ),
-            (
-                "CARGO_TARGET_DIR".to_string(),
-                agy_confine::SANDBOX_TARGET.to_string()
-            ),
-        ]
+        [(
+            "PATH".to_string(),
+            "/home/me/.cargo/bin:/usr/bin:/bin".to_string()
+        )]
     );
     let kept = agy_confine::sandbox_env(
         Some(OsStr::new("/home/me/.cargo/bin:/bin")),
         Some(Path::new("/home/me")),
-        Some(OsStr::new("/tmp/nl-target-shared")),
     );
     assert_eq!(kept[0].1, "/home/me/.cargo/bin:/bin");
-    assert_eq!(kept[1].1, "/tmp/nl-target-shared");
 }
 
 fn permission_in_auto(kind: &'static str, call: Value, folder: &Path) -> (String, Vec<String>) {

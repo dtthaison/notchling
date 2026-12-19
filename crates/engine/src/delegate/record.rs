@@ -59,6 +59,8 @@ pub struct Delegation {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub followup_of: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub followups: u32,
@@ -114,6 +116,7 @@ impl Delegation {
             folder: Some(options.folder.clone()),
             write: options.write,
             commands: options.commands.clone(),
+            commands_from: None,
             followup_of: options.session.clone().filter(|s| plain_id(s)),
             followups: 0,
             last_started: None,

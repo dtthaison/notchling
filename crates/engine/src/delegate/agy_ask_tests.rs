@@ -160,6 +160,7 @@ fn quotes_keep_what_they_may_and_double_quotes_keep_less() {
 #[test]
 fn runs_listed_allows_one_plain_command_that_starts_with_a_listed_one() {
     let listed = vec!["cargo test".to_string(), "git status".to_string()];
+    let runs_listed = |r: &Value, l: &[String]| runs_listed(r, l, Path::new(FOLDER));
     assert!(runs_listed(&request("cargo test --locked -p x"), &listed));
     assert!(runs_listed(&request("git status"), &listed));
     for bad in [
@@ -176,6 +177,58 @@ fn runs_listed_allows_one_plain_command_that_starts_with_a_listed_one() {
     assert!(!runs_listed(&request("cargo test"), &[]));
     let no_command = json!({"params": {"toolCall": {"kind": "execute"}}});
     assert!(!runs_listed(&no_command, &listed));
+}
+
+const FOLDER: &str = "/work/app";
+
+#[test]
+fn runs_listed_refuses_arguments_that_leave_the_folder() {
+    let listed = vec![
+        "cargo test".to_string(),
+        "cargo build".to_string(),
+        "git diff".to_string(),
+    ];
+    let folder = Path::new(FOLDER);
+    for good in [
+        "cargo test --locked",
+        "cargo build --target-dir target",
+        "git diff main..HEAD",
+        "git diff /work/app/src/lib.rs",
+    ] {
+        assert!(runs_listed(&request(good), &listed, folder), "{good}");
+    }
+    for bad in [
+        "cargo test --manifest-path /work/app/Cargo.toml",
+        "git diff --output /tmp/x",
+        "git diff -o x",
+        "git diff --no-index /etc/passwd a",
+        "cargo test --manifest-path ../x/Cargo.toml",
+        "cargo build --target-dir /tmp/t",
+        "cargo test -p x /etc/hosts",
+        "git diff ../other",
+    ] {
+        assert!(!runs_listed(&request(bad), &listed, folder), "{bad}");
+    }
+}
+
+#[test]
+fn runs_listed_takes_a_leading_env_with_plain_values() {
+    let listed = vec!["env PYTHONPATH=tools/guard python3 -m guard lint".to_string()];
+    let folder = Path::new(FOLDER);
+    assert!(runs_listed(
+        &request("env PYTHONPATH=tools/guard python3 -m guard lint"),
+        &listed,
+        folder
+    ));
+    for bad in [
+        "env PYTHONPATH=../guard python3 -m guard lint",
+        "env PYTHONPATH=/etc python3 -m guard lint",
+        "env PYTHONPATH=tools/guard python3 -m guard lint --x=1",
+        "env PYTHONPATH=tools/guard python3 -m guard lint; true",
+        "python3 -m guard lint",
+    ] {
+        assert!(!runs_listed(&request(bad), &listed, folder), "{bad}");
+    }
 }
 
 #[test]
