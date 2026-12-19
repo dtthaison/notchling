@@ -34,7 +34,7 @@ fn escapes(path: &str, folder: &Path) -> bool {
     if path.components().any(|c| c == Component::ParentDir) {
         return true;
     }
-    path.is_absolute() && !(folder.is_absolute() && path.starts_with(folder))
+    (path.is_absolute() || path.has_root()) && !(folder.has_root() && path.starts_with(folder))
 }
 
 fn option_leaves(name: &str, git: bool) -> bool {
