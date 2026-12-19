@@ -15,11 +15,11 @@ pub(crate) fn run_daemon(socket: Option<&Path>) -> i32 {
         return 1;
     };
     signals::install();
-    match daemon::run(
-        layout,
-        daemon::DaemonOptions::default(),
-        &signals::stop_requested,
-    ) {
+    let options = daemon::DaemonOptions {
+        disk: crate::disk::daemon_probe(std::env::var_os(crate::disk::WATCH_ENV).as_deref()),
+        ..daemon::DaemonOptions::default()
+    };
+    match daemon::run(layout, options, &signals::stop_requested) {
         Ok(()) => 0,
         Err(e @ daemon::DaemonError::AlreadyRunning(_)) => {
             eprintln!("notchling: {e}");

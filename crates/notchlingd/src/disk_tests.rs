@@ -140,3 +140,11 @@ fn an_unknown_status_says_so() {
     assert!(value["warns"].is_null());
     assert_eq!(status_lines(&value)[0], words::status_unknown());
 }
+
+#[test]
+fn the_daemon_watches_the_disk_unless_the_environment_turns_it_off() {
+    use std::ffi::OsStr;
+    assert!(daemon_probe(None).is_some());
+    assert!(daemon_probe(Some(OsStr::new("on"))).is_some());
+    assert!(daemon_probe(Some(OsStr::new("off"))).is_none());
+}

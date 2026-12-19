@@ -10,6 +10,14 @@ pub const GB: u64 = 1_000_000_000;
 pub const DEFAULT_WRITE_GB: u64 = 40;
 pub const DEFAULT_WARN_GB: u64 = 30;
 pub const RETRY_AFTER_MS: u64 = 600_000;
+pub const WATCH_ENV: &str = "NOTCHLING_DISK_WATCH";
+
+pub fn daemon_probe(watch: Option<&std::ffi::OsStr>) -> Option<std::sync::Arc<dyn FreeSpace>> {
+    if watch.is_some_and(|value| value == "off") {
+        return None;
+    }
+    Some(std::sync::Arc::new(Statvfs))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Space {

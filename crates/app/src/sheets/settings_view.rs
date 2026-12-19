@@ -707,6 +707,7 @@ impl SettingsView {
                 let shown = match unit {
                     Unit::Percent => t::settings::stepper_percent(*value),
                     Unit::Minutes => t::settings::stepper_minutes(*value),
+                    Unit::Gigabytes => t::settings::stepper_gigabytes(*value),
                 };
                 let (down, up) = (row.clone(), row.clone());
                 div()

@@ -1375,6 +1375,15 @@ settings-stepper-percent = { NUMBER($value) }%
 # Number shown on a stepper that counts minutes. $value is the number.
 settings-stepper-minutes = { NUMBER($value) } min
 
+# Number shown on a stepper that counts gigabytes of disk space. $value is the number.
+settings-stepper-gigabytes = { NUMBER($value) } GB
+
+# Row in the Delegation section: the free disk space a delegated job that may edit files needs before it starts. A stepper shows gigabytes.
+settings-disk-min-free-for-write-gb = Free Space for Editing Jobs
+
+# Row in the Delegation section: under this much free space on the data disk, the Inbox shows a warning. A stepper shows gigabytes.
+settings-disk-warn-free-gb = Warn When Free Space Is Under
+
 # Section title on the Notchling Agent tab: the MCP servers the agent can use.
 settings-mcp-section = MCP Servers
 
@@ -1479,6 +1488,12 @@ settings-about-delegate-agent = Lets agents hand jobs to Notchling Agent on your
 
 # Under the Delegation switch for Claude Code.
 settings-about-delegate-claude = Lets agents hand jobs to { -brand-claude-code } on your other accounts.
+
+# Under Free Space for Editing Jobs.
+settings-about-disk-min-free-for-write-gb = A delegated job that may edit files starts only when its disk has this much free.
+
+# Under Warn When Free Space Is Under.
+settings-about-disk-warn-free-gb = The Inbox warns when the disk with { -brand-notchling }'s data has less free than this.
 
 # Under the list of Claude accounts that delegated jobs may use.
 settings-about-delegate-claude-accounts = Picks which { -brand-claude-code } accounts take delegated jobs.

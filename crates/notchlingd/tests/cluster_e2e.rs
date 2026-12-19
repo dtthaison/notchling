@@ -56,6 +56,7 @@ fn notchling(root: &Path) -> Command {
 fn start_daemon(root: &Path) -> Daemon {
     let mut cmd = notchling(root);
     cmd.arg("daemon")
+        .env("NOTCHLING_DISK_WATCH", "off")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -143,6 +144,7 @@ fn node_daemon(root: &Path, home: &Path) -> Daemon {
         )
         .env("NOTCHLING_CLUSTER_LOOPBACK", "1")
         .env("NOTCHLING_CLUSTER_PORT", "0")
+        .env("NOTCHLING_DISK_WATCH", "off")
         .arg("daemon")
         .stdin(Stdio::null())
         .stdout(Stdio::null())

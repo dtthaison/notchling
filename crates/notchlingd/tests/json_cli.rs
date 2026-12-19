@@ -58,6 +58,7 @@ fn notchling(root: &Path) -> Command {
 fn start_daemon(root: &Path) -> Daemon {
     let mut cmd = notchling(root);
     cmd.arg("daemon")
+        .env("NOTCHLING_DISK_WATCH", "off")
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let daemon = Daemon(cmd.spawn_retrying());
