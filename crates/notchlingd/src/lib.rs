@@ -984,7 +984,7 @@ fn run_daemon(socket: Option<&Path>) -> i32 {
     signals::install();
     match daemon::run(
         layout,
-        daemon::DaemonOptions::default(),
+        crate::disk::daemon_options(),
         &signals::stop_requested,
     ) {
         Ok(()) => 0,

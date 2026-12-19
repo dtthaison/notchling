@@ -131,6 +131,7 @@ fn the_ops_and_the_commands_work_with_and_without_a_daemon() {
 
     let mut cmd = notchling(&root);
     cmd.arg("daemon")
+        .env("NOTCHLING_DISK_WATCH", "off")
         .env(
             notchling_local_api::APP_TIER_PATHS_ENV,
             std::env::current_exe().unwrap(),
