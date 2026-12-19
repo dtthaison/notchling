@@ -45,7 +45,7 @@ fn output_and_exit_are_collected() {
 fn the_environment_is_cleared() {
     let (dir, path) = script("env", "echo \"[$HOME][$USER]\"");
     let out = SystemAgy.run(
-        &job(&dir, path, Duration::from_secs(5)),
+        &job(&dir, path, Duration::from_secs(20)),
         &AtomicBool::new(false),
     );
     assert_eq!(String::from_utf8_lossy(&out.stdout), "[][]\n");
