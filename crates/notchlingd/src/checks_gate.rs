@@ -276,7 +276,10 @@ impl ChecksOps {
             return Ok(self.quiet(session, "", event, PassReason::NoConfig));
         };
         let project = root.display().to_string();
-        let settings = self.gate.settings()?.get(&project);
+        let mut settings = self.gate.settings()?.get(&project);
+        if !settings.on && !self.inherit(&root).is_empty() {
+            settings = self.gate.settings()?.get(&project);
+        }
         if !settings.on {
             return Ok(self.quiet(session, &project, event, PassReason::Off));
         }
@@ -612,10 +615,14 @@ impl ChecksOps {
 
 pub(crate) fn edited(mut gate: ProjectGate, args: &Value) -> Result<ProjectGate, ApiError> {
     match args.get("on") {
-        Some(Value::Bool(on)) => gate.on = *on,
+        Some(Value::Bool(on)) => {
+            gate.on = *on;
+            gate.turned_off = !*on;
+        }
         None | Some(Value::Null) => {}
         Some(_) => return Err(ApiError::bad_request("on is true or false")),
     }
+    gate.from = None;
     match args.get("maxRetries") {
         None | Some(Value::Null) => {}
         Some(v) => match v.as_u64() {

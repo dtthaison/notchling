@@ -173,6 +173,7 @@ pub mod sidebar_completed;
 pub mod sidebar_node;
 #[cfg(test)]
 mod sidebar_node_tests;
+pub mod sidebar_running;
 #[cfg(test)]
 mod sidebar_surface_tests;
 #[cfg(test)]

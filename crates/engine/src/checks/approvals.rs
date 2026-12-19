@@ -13,6 +13,8 @@ pub struct Approval {
     pub hash: String,
     pub by: String,
     pub at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
 }
 
 pub struct Approvals {
@@ -67,6 +69,18 @@ impl Approvals {
             return Ok(false);
         }
         self.write(&rows).map(|_| true)
+    }
+
+    pub fn remove_where<F: Fn(&Approval) -> bool>(&self, drop: F) -> Result<usize, String> {
+        let _held = self.gate.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rows = self.read();
+        let before = rows.len();
+        rows.retain(|a| !drop(a));
+        let removed = before - rows.len();
+        if removed == 0 {
+            return Ok(0);
+        }
+        self.write(&rows).map(|_| removed)
     }
 
     fn write(&self, rows: &[Approval]) -> Result<(), String> {

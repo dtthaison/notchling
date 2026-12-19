@@ -156,7 +156,15 @@ pub(super) fn run(
         let mut outcome = if prepared.choice.no_room {
             let mut outcome = Outcome::new(options.tool);
             outcome.model.clone_from(&options.model);
-            outcome.error = Some(notchling_locale::delegate::pool_none_has_room().into());
+            outcome.error = Some(match &prepared.choice.out {
+                Some(out) => quota::refusal(
+                    options.tool,
+                    options.model.as_deref(),
+                    out,
+                    deps.quota.as_ref().map_or_else(now_secs, |s| s.now()),
+                ),
+                None => notchling_locale::delegate::pool_none_has_room().into(),
+            });
             outcome.code = Some("no_room".into());
             outcome
         } else if options.timeout.is_zero() {
@@ -223,10 +231,15 @@ pub(super) fn run(
             outcome.ended_unclean = !ended_clean;
         }
         let private = prepared.choice.private && account_id.is_some();
+        let launched = !prepared.choice.no_room;
         let Prepared { account, gate, .. } = prepared;
         drop(gate);
         let prior_account = account.clone();
-        let progress = report_hit(&options, &mut outcome, deps, account, deadline);
+        let progress = if launched {
+            report_hit(&options, &mut outcome, deps, account, deadline)
+        } else {
+            Progress::Ignored
+        };
         if progress == Progress::Ignored
             && target::of(options.tool).uses_seats()
             && outcome.error.is_none()

@@ -6,6 +6,8 @@
 chat-needs-input = Needs input
 chat-working = Working
 chat-done = Done
+# A Sidebar row's status line when its session finished its turn but subagents, delegated jobs or background shells it started still run; the row stays under Working.
+chat-background-running = Background work running
 # The Sidebar's section of conversations with your bots, such as the personal assistant; each row is one conversation.
 chat-bots = Bots
 # A bot conversation's row when it is the one new messages go to.

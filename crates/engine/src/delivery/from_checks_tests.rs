@@ -42,6 +42,7 @@ fn approve(loaded: &Loaded, project: &str, sets: &[&str]) -> Vec<Approval> {
             hash: hash_of(loaded, set),
             by: "maintainer".to_string(),
             at: "2026-12-17".to_string(),
+            from: None,
         })
         .collect()
 }
