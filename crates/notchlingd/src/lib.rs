@@ -278,6 +278,7 @@ pub mod cost_report_ops;
 pub mod cost_report_text;
 pub mod cost_setup_cli;
 pub mod daemon;
+mod daemon_start;
 pub mod daemon_wiring;
 pub mod daemon_wiring_bots;
 pub(crate) mod daemon_wiring_checks;
@@ -312,6 +313,7 @@ pub mod delivery_propose;
 pub mod delivery_quarantine;
 mod delivery_text_sources;
 pub mod delivery_train;
+pub mod disk;
 pub mod embed_asks;
 pub mod embed_fetch;
 mod embed_jobs;
@@ -853,8 +855,7 @@ mod whats_new_cli_tests;
 #[cfg(test)]
 mod work_acts_retry_tests;
 use cli::Command;
-use layout::{client_layout, with_env_layout, Layout};
-use std::path::Path;
+use layout::{client_layout, with_env_layout};
 pub const LOG_NAME: &str = "notchlingd.log";
 pub fn run(command: Command) -> i32 {
     match command {
@@ -864,7 +865,7 @@ pub fn run(command: Command) -> i32 {
         }
         Command::Help { json } => help_cli::help(json, &mut std::io::stdout()),
         Command::Capabilities { json, socket } => help_cli::capabilities(json, socket.as_deref()),
-        Command::Daemon { socket } => run_daemon(socket.as_deref()),
+        Command::Daemon { socket } => daemon_start::run_daemon(socket.as_deref()),
         Command::Status { json, socket } => match client_layout(socket.as_deref(), json) {
             Ok(l) => clients::status(&l.socket, &l.data_dir.join("app"), json),
             Err(code) => code,
@@ -895,6 +896,7 @@ pub fn run(command: Command) -> i32 {
         Command::DelegateModels { args } => delegate_cli::models(&args),
         Command::Models { args } => models_cli::run(&args),
         Command::WhatsNew { args } => whats_new_cli::run(&args, &mut std::io::stdout()),
+        Command::Disk { args } => disk::cli::run(&args),
         Command::Cost { args } => match args.first().map(String::as_str) {
             Some("profile") => install_cli::cost_profile(&args[1..]),
             Some("report") => cost_report_cli::run(&args),
@@ -965,35 +967,5 @@ pub fn run(command: Command) -> i32 {
         Command::HookGate => with_env_layout(None, hook_gate::run),
         Command::HookBot { run, fetch } => hook_bots::main(&run, fetch),
         Command::Hook { socket } => with_env_layout(socket.as_deref(), hook::run),
-    }
-}
-
-fn layout_for(socket: Option<&Path>) -> Option<Layout> {
-    let layout = Layout::from_env(socket);
-    if layout.is_none() {
-        eprintln!("notchling: no home folder in the environment, so no data folder");
-    }
-    layout
-}
-
-fn run_daemon(socket: Option<&Path>) -> i32 {
-    let Some(layout) = layout_for(socket) else {
-        return 1;
-    };
-    signals::install();
-    match daemon::run(
-        layout,
-        daemon::DaemonOptions::default(),
-        &signals::stop_requested,
-    ) {
-        Ok(()) => 0,
-        Err(e @ daemon::DaemonError::AlreadyRunning(_)) => {
-            eprintln!("notchling: {e}");
-            0
-        }
-        Err(e) => {
-            eprintln!("notchling: {e}");
-            1
-        }
     }
 }

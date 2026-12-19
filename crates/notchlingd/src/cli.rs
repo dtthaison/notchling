@@ -67,6 +67,9 @@ pub enum Command {
     WhatsNew {
         args: Vec<String>,
     },
+    Disk {
+        args: Vec<String>,
+    },
     Cost {
         args: Vec<String>,
     },
@@ -315,6 +318,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         }
         "whats-new" => {
             return Ok(Command::WhatsNew {
+                args: args.collect(),
+            })
+        }
+        "disk" => {
+            return Ok(Command::Disk {
                 args: args.collect(),
             })
         }

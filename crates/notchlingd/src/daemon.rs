@@ -403,6 +403,14 @@ pub fn run(
     let (handle, thread) = server.spawn().map_err(DaemonError::Io)?;
     room.set(handle.clone());
     wired.start();
+    if !cfg!(test) {
+        Arc::new(crate::disk::watch::DiskWatch::new(
+            layout.data_dir.clone(),
+            Arc::new(crate::disk::Statvfs),
+            wired.inbox.clone(),
+        ))
+        .spawn(Arc::new(wall_ms));
+    }
     eprintln!(
         "notchling daemon {} serving {}",
         env!("CARGO_PKG_VERSION"),

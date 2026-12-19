@@ -139,6 +139,16 @@ pub const BASE: &[Row] = &[
         "notchling",
     ),
     row(
+        "disk status",
+        "notchling disk status [--json] [--socket <path>]",
+        "free and total space on the data disk, the free space a delegated --write job needs to start, and the free space under which the Inbox warns",
+        &[read("disk.status")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
         "pages",
         "notchling pages [words] [--json] [--socket <path>]",
         "the saved Artifact pages of this session's organization (id, title, account), newest first",

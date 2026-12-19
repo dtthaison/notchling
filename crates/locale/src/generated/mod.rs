@@ -38,6 +38,7 @@ mod mac_cost_report;
 mod mac_costs;
 mod mac_delegate;
 mod mac_delivery;
+mod mac_disk;
 mod mac_github_app;
 mod mac_github_comments;
 mod mac_inbox;
@@ -96,6 +97,7 @@ pub mod words {
     pub use super::mac_costs::words::costs;
     pub use super::mac_delegate::words::delegate;
     pub use super::mac_delivery::words::delivery;
+    pub use super::mac_disk::words::disk;
     pub mod github {
         pub use super::super::mac_github_app::words::github::*;
         pub use super::super::mac_github_comments::words::github::*;
@@ -153,6 +155,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_costs::MODULE,
         mac_delegate::MODULE,
         mac_delivery::MODULE,
+        mac_disk::MODULE,
         mac_github_app::MODULE,
         mac_github_comments::MODULE,
         mac_inbox::MODULE,
