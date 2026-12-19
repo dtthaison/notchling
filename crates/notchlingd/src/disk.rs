@@ -25,6 +25,7 @@ pub struct Statvfs;
 
 impl FreeSpace for Statvfs {
     #[cfg(unix)]
+    #[allow(clippy::useless_conversion)]
     fn space(&self, path: &Path) -> Option<Space> {
         use std::os::unix::ffi::OsStrExt;
         let name = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
