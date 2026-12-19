@@ -210,10 +210,6 @@ impl ChecksOps {
         let _ = self.gate.busy.set(busy);
     }
 
-    fn machine_busy(&self) -> bool {
-        self.gate.busy.get().is_some_and(|busy| busy())
-    }
-
     pub fn link_inbox(&self, inbox: Arc<InboxOps>) {
         let _ = self.gate.inbox.set(inbox);
     }
@@ -324,7 +320,7 @@ impl ChecksOps {
             self.warm_stop(session, project, tree.as_deref());
         }
         let waited = match self.finished_run(project, tree.as_deref()) {
-            Some(Waited::Done(result)) => Waited::Done(result),
+            Some(Waited::Done(result, busy)) => Waited::Done(result, busy),
             Some(_) => self.gate_run(project, tree.clone(), wait),
             None => {
                 if let Some(tree) = tree.as_deref() {
@@ -344,18 +340,22 @@ impl ChecksOps {
                 self.book()
                     .timed_out(session, settings.on_timeout, wait.as_secs(), max)
             }
-            Waited::Done(Err(error)) => return Err(pass_for_error(&error)),
-            Waited::Done(Ok(reply)) => match parse_result(&reply) {
-                Some(result) if only_timed_out(&result) && self.machine_busy() => {
-                    self.gate.runs.finished(project);
-                    Outcome::Pass(PassReason::MachineBusy)
-                }
+            Waited::Done(Err(error), _) => return Err(pass_for_error(&error)),
+            Waited::Done(Ok(reply), busy) => match parse_result(&reply) {
                 Some(result) => {
-                    self.gate.runs.finished(project);
+                    let busy = busy && only_timed_out(&result);
+                    if !busy {
+                        self.gate.runs.finished(project);
+                    } else if self.gate.runs.timed_out(project) {
+                        self.raise_slow(project, wait.as_secs());
+                    }
                     self.warm_seen(project, tree.as_deref());
                     let mut book = self.book();
-                    let outcome = book.record(session, &result, max);
+                    let mut outcome = book.record(session, &result, max);
                     drop(book);
+                    if busy && matches!(outcome, Outcome::Block { .. }) {
+                        outcome = Outcome::Pass(PassReason::MachineBusy);
+                    }
                     self.feed_gate(project, session, &result);
                     self.measure(
                         project,

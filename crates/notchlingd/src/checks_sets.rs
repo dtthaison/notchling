@@ -287,13 +287,14 @@ impl ChecksOps {
     }
 
     pub(crate) fn run_op(&self, args: &Value) -> Result<Value, ApiError> {
-        self.run_op_until(args, &|| false, false)
+        self.run_op_until(args, &|| false, &|| {}, false)
     }
 
     pub(crate) fn run_op_until(
         &self,
         args: &Value,
         cancel: &dyn Fn() -> bool,
+        watch: &dyn Fn(),
         warm: bool,
     ) -> Result<Value, ApiError> {
         let main = required_path(args, "checks.run")?;
@@ -374,7 +375,10 @@ impl ChecksOps {
             &plan,
             &|n| std::env::var(n).ok(),
             &still_approved,
-            cancel,
+            &|| {
+                watch();
+                cancel()
+            },
         );
         let _ = std::fs::remove_dir_all(&temp);
         if cancel() {
