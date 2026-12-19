@@ -77,6 +77,15 @@ mod pipe {
         }
     }
 
+    impl io::Write for &Stream {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            match **self {}
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            match **self {}
+        }
+    }
+
     #[derive(Debug)]
     pub enum Listener {}
 

@@ -146,10 +146,17 @@ impl Spawner for RealSpawner {
             .current_dir(cwd)
             .env("PATH", path.join(":"))
             .env("NO_COLOR", "1")
-            .envs(env.iter().map(|(k, v)| (k, v)))
+            .envs(
+                env.iter()
+                    .filter(|(_, v)| !v.is_empty())
+                    .map(|(k, v)| (k, v)),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        for (key, _) in env.iter().filter(|(_, v)| v.is_empty()) {
+            command.env_remove(key);
+        }
         let group = cfg!(unix) && env.iter().any(|(key, _)| key == "HOME");
         #[cfg(unix)]
         if group {
@@ -414,6 +421,33 @@ mod tests {
             .recv_timeout(Duration::from_secs(10))
             .unwrap();
         assert_eq!(end, Output::Closed(Some("oops".into())));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_empty_value_removes_the_variable_from_the_child() {
+        let spawner = RealSpawner::new(&std::env::temp_dir());
+        let args = vec![
+            "-c".to_string(),
+            "echo \"${NO_COLOR-unset} ${NL_PROBE-unset}\"".to_string(),
+        ];
+        let env = vec![
+            ("NO_COLOR".to_string(), String::new()),
+            ("NL_PROBE".to_string(), "set".to_string()),
+        ];
+        let spawned = spawner
+            .spawn_with_env(
+                "/bin/sh",
+                &args,
+                &std::env::temp_dir().to_string_lossy(),
+                &env,
+            )
+            .unwrap();
+        let got = spawned
+            .output
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap();
+        assert_eq!(got, line("unset set"));
     }
 
     #[cfg(unix)]

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::net::Shutdown;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 struct Entry {
     kind: Option<ClientKind>,
@@ -12,7 +12,7 @@ struct Entry {
     topics: Vec<String>,
     owner: Option<String>,
     tx: SyncSender<Vec<u8>>,
-    stream: Stream,
+    stream: Arc<Stream>,
 }
 
 #[derive(Default)]
@@ -26,7 +26,7 @@ impl Hub {
         self.entries.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(crate) fn add(&self, tier: Tier, tx: SyncSender<Vec<u8>>, stream: Stream) -> u64 {
+    pub(crate) fn add(&self, tier: Tier, tx: SyncSender<Vec<u8>>, stream: Arc<Stream>) -> u64 {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         self.entries().insert(
             id,

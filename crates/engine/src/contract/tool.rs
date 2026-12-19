@@ -79,9 +79,27 @@ impl Tool {
             Tool::Notchling => "notchling:",
         }
     }
+
+    pub fn session_row_ids(tool: &str, session_id: &str) -> Vec<String> {
+        let prefix = match Tool::parse(tool) {
+            Some(Tool::Codex) => "codex:",
+            Some(Tool::Antigravity) => "agy:",
+            Some(Tool::Notchling) => "notchling:",
+            Some(Tool::Claude) | None => "",
+        };
+        let mut ids = vec![session_id.to_string()];
+        if !prefix.is_empty() && !session_id.contains(':') {
+            ids.insert(0, format!("{prefix}{session_id}"));
+        }
+        ids
+    }
 }
 
 fn is_claude_id(row_id: &str) -> bool {
     super::channel_remote::is_uuid(row_id)
         || (row_id.len() == 8 && row_id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+pub fn takes_command_list(tool: &str) -> bool {
+    matches!(tool, "claude" | "agy")
 }

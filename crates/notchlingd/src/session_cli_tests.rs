@@ -340,6 +340,31 @@ fn unsay_names_a_session_and_an_outbox_message() {
 }
 
 #[test]
+fn rename_names_a_session_and_a_name_and_an_empty_name_clears() {
+    let rename = parse(&words(&["rename", "codex:019a", "Docs pass", "--json"])).unwrap();
+    assert_eq!(rename.verb, Verb::Rename);
+    assert_eq!(rename.verb.op(), ops::SESSION_RENAME);
+    assert!(rename.json);
+    assert_eq!(
+        request_body(&rename),
+        json!({"id": "codex:019a", "name": "Docs pass"})
+    );
+    let tail = parse(&words(&["rename", "agy:1", "--", "Two", "words"])).unwrap();
+    assert_eq!(
+        request_body(&tail),
+        json!({"id": "agy:1", "name": "Two words"})
+    );
+    let clear = parse(&words(&["rename", "agy:1", ""])).unwrap();
+    assert_eq!(request_body(&clear), json!({"id": "agy:1", "name": ""}));
+    assert!(parse(&words(&["rename", "agy:1"])).is_err());
+    assert_eq!(
+        done_line(Verb::Rename, true, "agy:1"),
+        "Renamed the session agy:1."
+    );
+    assert!(USAGE.contains("session rename <id> <name>"));
+}
+
+#[test]
 fn the_usage_names_steer_and_unsay() {
     assert!(USAGE.contains("session reply <id> <text> [--steer]"));
     assert!(USAGE.contains("session unsay <id> <outbox>"));

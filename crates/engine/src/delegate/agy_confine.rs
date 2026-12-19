@@ -119,11 +119,7 @@ fn inside(root: &Path, raw: &str) -> bool {
         .is_ok_and(|inner| inner.components().all(|c| c.as_os_str() != ".git"))
 }
 
-pub fn sandbox_env(
-    path: Option<&std::ffi::OsStr>,
-    home: Option<&Path>,
-    target: Option<&std::ffi::OsStr>,
-) -> Vec<(String, String)> {
+pub fn sandbox_env(path: Option<&std::ffi::OsStr>, home: Option<&Path>) -> Vec<(String, String)> {
     let mut env = Vec::new();
     if let Some(home) = home {
         let cargo = home.join(".cargo/bin");
@@ -137,14 +133,6 @@ pub fn sandbox_env(
             env.push(("PATH".to_string(), joined.to_string_lossy().into_owned()));
         }
     }
-    let target = target
-        .map(Path::new)
-        .filter(|t| t.starts_with("/tmp") || t.starts_with("/private/tmp"))
-        .map_or_else(
-            || SANDBOX_TARGET.to_string(),
-            |t| t.to_string_lossy().into_owned(),
-        );
-    env.push(("CARGO_TARGET_DIR".to_string(), target));
     env
 }
 

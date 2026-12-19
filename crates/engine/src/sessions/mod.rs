@@ -10,6 +10,7 @@ pub mod job_fan;
 pub mod jobs;
 pub mod lanes;
 pub mod monitor;
+pub mod names;
 pub mod task_output;
 
 #[cfg(test)]

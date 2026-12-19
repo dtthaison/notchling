@@ -233,6 +233,7 @@ fn record_of(tool: &str, model: &str, account: &str, ended: bool, pid: u32) -> r
         folder: None,
         write: false,
         commands: Vec::new(),
+        commands_from: None,
         followup_of: None,
         followups: 0,
         last_started: None,

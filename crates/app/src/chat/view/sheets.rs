@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::ChatView;
 use crate::accounts::menu::targets;
 use crate::accounts::model::AGENT;
-use crate::accounts::view::{AccountsView, NewSessionFor};
+use crate::accounts::view::{AccountsView, NewSessionFor, NewSessionOn};
 use crate::acting::Acting;
 use crate::actions::Actions;
 use crate::chat::data::{Session, Tool};
@@ -89,6 +89,10 @@ impl ChatView {
         });
         cx.subscribe(&entity, |this, _, e: &NewSessionFor, cx| {
             this.open_new_session_for(Some(e.endpoint.clone()), cx)
+        })
+        .detach();
+        cx.subscribe(&entity, |this, _, e: &NewSessionOn, cx| {
+            this.open_new_session_on(&e.account, cx)
         })
         .detach();
         entity
@@ -224,6 +228,12 @@ impl ChatView {
         .detach();
     }
 
+    pub(super) fn open_new_session_on(&mut self, account: &str, cx: &mut Context<Self>) {
+        self.begin_new_session();
+        let pick = crate::accounts::paused::pick(&self.accounts.snapshot(), account);
+        self.build_new_session_with(None, Some(pick), cx);
+    }
+
     pub(super) fn begin_new_session(&mut self) -> u64 {
         self.new_session_seq += 1;
         self.new_session_seq
@@ -241,6 +251,15 @@ impl ChatView {
     }
 
     fn build_new_session(&mut self, endpoint: Option<String>, cx: &mut Context<Self>) {
+        self.build_new_session_with(endpoint, None, cx);
+    }
+
+    fn build_new_session_with(
+        &mut self,
+        endpoint: Option<String>,
+        pick: Option<crate::sheets::new_session::Pick>,
+        cx: &mut Context<Self>,
+    ) {
         let agents: Vec<_> = self
             .sessions
             .iter()
@@ -283,7 +302,8 @@ impl ChatView {
         let model = NewSession::new(choices, folders(&[], &agents), &home)
             .with_run_on(RunOn::from_cluster(&self.cluster.snapshot()))
             .with_chrome(chrome)
-            .with_agent(&snapshot.endpoints, &defaults, agent_home);
+            .with_agent(&snapshot.endpoints, &defaults, agent_home)
+            .with_pick(pick.as_ref());
         let acts = self.acts(cx);
         let handle = self.accounts.is_live().then(|| AccountsHandle {
             store: self.accounts.clone(),

@@ -140,7 +140,7 @@ pub fn spec(
     } else {
         READ_ONLY
     };
-    TurnSpec {
+    let mut spec = TurnSpec {
         program: codex.to_path_buf(),
         args: arguments(
             &options.prompt,
@@ -167,7 +167,12 @@ pub fn spec(
         own_group: false,
         stdin: None,
         keep_fd: None,
+    };
+    if options.write {
+        spec.env
+            .push((super::claude_run::CARGO_TARGET_DIR.into(), None));
     }
+    spec
 }
 
 pub fn reply_of(output: &str, deps: &Deps, options: &Options) -> super::target::Reply {

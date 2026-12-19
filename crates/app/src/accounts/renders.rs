@@ -446,6 +446,7 @@ pub fn snapshot(shown: Shown) -> Snapshot {
             },
             errors: BTreeMap::new(),
             renewals: BTreeMap::new(),
+            paused: BTreeMap::new(),
         },
         limits: LimitsStatus {
             accounts_on: on,

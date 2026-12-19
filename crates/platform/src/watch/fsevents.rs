@@ -13,7 +13,6 @@ pub(super) struct Event {
 }
 
 const CREATE_NO_DEFER: u32 = 0x02;
-const CREATE_WATCH_ROOT: u32 = 0x04;
 const CREATE_FILE_EVENTS: u32 = 0x10;
 
 const MUST_SCAN_SUB_DIRS: u32 = 0x01;
@@ -39,6 +38,7 @@ const RESCAN: u32 = MUST_SCAN_SUB_DIRS
     | UNMOUNT;
 const CHANGE: u32 =
     ITEM_CREATED | ITEM_REMOVED | ITEM_INODE_META_MOD | ITEM_RENAMED | ITEM_MODIFIED | ITEM_CLONED;
+const ROOT_GONE: u32 = ITEM_REMOVED | ITEM_RENAMED;
 
 const SINCE_NOW: u64 = u64::MAX;
 
@@ -52,10 +52,11 @@ pub(super) fn real_roots(given: &[PathBuf]) -> Roots {
 }
 
 pub(super) fn translate(path: &Path, flags: u32, roots: &Roots) -> (Vec<PathBuf>, bool) {
-    let rescan = flags & RESCAN != 0;
+    let mut rescan = flags & RESCAN != 0;
     if flags & CHANGE == 0 {
         return (Vec::new(), rescan);
     }
+    rescan |= flags & ROOT_GONE != 0 && roots.iter().any(|(real, _)| path == real);
     let paths = roots
         .iter()
         .filter_map(|(real, given)| {
@@ -204,7 +205,7 @@ impl Stream {
                 array,
                 SINCE_NOW,
                 latency.as_secs_f64(),
-                CREATE_FILE_EVENTS | CREATE_NO_DEFER | CREATE_WATCH_ROOT,
+                CREATE_FILE_EVENTS | CREATE_NO_DEFER,
             )
         };
         // SAFETY: the array came from a Create function and is released once.
@@ -317,6 +318,19 @@ mod tests {
         assert!(translate(Path::new("/elsewhere/f"), ITEM_CREATED, &r)
             .0
             .is_empty());
+    }
+
+    #[test]
+    fn a_root_removed_or_renamed_asks_for_a_rescan_and_a_change_inside_does_not() {
+        let r = roots();
+        for flag in [ITEM_REMOVED, ITEM_RENAMED] {
+            let (paths, rescan) = translate(Path::new("/private/var/t/w"), flag | 0x2_0000, &r);
+            assert!(paths.is_empty() && rescan, "{flag:#x}");
+        }
+        let (_, rescan) = translate(Path::new("/private/var/t/w"), ITEM_MODIFIED, &r);
+        assert!(!rescan);
+        let (_, rescan) = translate(Path::new("/private/var/t/w/f"), ITEM_REMOVED, &r);
+        assert!(!rescan);
     }
 
     #[test]

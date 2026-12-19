@@ -576,6 +576,13 @@ impl LimitsOps {
         lock(&self.board).seen.get(CLAUDE.id).cloned()
     }
 
+    pub fn claude_paused(&self, id: &str) -> Option<notchling_engine::limits::paused::Paused> {
+        if !self.accounts.is_on() {
+            return None;
+        }
+        self.claude_usage.paused(id)
+    }
+
     pub fn claude_call(
         &self,
         caller: Option<u32>,

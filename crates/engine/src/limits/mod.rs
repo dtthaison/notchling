@@ -3,6 +3,7 @@ pub mod delegate_quota;
 pub mod delegate_recheck;
 pub mod logic;
 pub mod mode;
+pub mod paused;
 pub mod provider;
 pub mod renew;
 pub mod report;

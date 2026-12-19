@@ -1,0 +1,92 @@
+use notchling_engine::limits::paused::Paused;
+use notchling_locale as t;
+
+use super::limits::{LimitGroup, LimitNote};
+use super::model::RowContent;
+#[cfg(target_os = "macos")]
+use super::store::Snapshot;
+#[cfg(target_os = "macos")]
+use crate::sheets::new_session::{NewSession, Pick};
+
+pub fn text(paused: &Paused, now: f64) -> String {
+    let Some(fetched) = paused.fetched else {
+        return t::accounts::stats_paused().to_owned();
+    };
+    let minutes = (((now - fetched) / 60.0) as i64).max(1);
+    if minutes < 60 {
+        t::accounts::stats_paused_minutes(minutes)
+    } else if minutes < 48 * 60 {
+        t::accounts::stats_paused_hours(minutes / 60)
+    } else {
+        t::accounts::stats_paused_days(minutes / (24 * 60))
+    }
+}
+
+pub fn with_note(content: RowContent, paused: Option<&str>) -> RowContent {
+    match (content, paused) {
+        (RowContent::Limits(mut groups), Some(text)) => {
+            groups.push(LimitGroup {
+                name: None,
+                lines: Vec::new(),
+                notes: vec![LimitNote {
+                    text: text.to_owned(),
+                    warning: true,
+                }],
+            });
+            RowContent::Limits(groups)
+        }
+        (content, _) => content,
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn of_place(s: &Snapshot, config_dir: Option<&str>) -> Option<(String, Paused)> {
+    let id = match config_dir {
+        Some(dir) => {
+            let lane = s.lanes.iter().find(|l| l.path == dir)?;
+            match lane.account_id.as_deref().filter(|id| !id.is_empty()) {
+                Some(id) => id.to_owned(),
+                None => s
+                    .claude
+                    .accounts
+                    .iter()
+                    .find(|a| a.lane.as_deref() == Some(lane.name.as_str()))?
+                    .id
+                    .clone(),
+            }
+        }
+        None => s.claude.active.clone()?,
+    };
+    let paused = *s.claude_usage.paused.get(&id)?;
+    Some((id, paused))
+}
+
+#[cfg(target_os = "macos")]
+pub fn pick(s: &Snapshot, account: &str) -> Pick {
+    if let Some(lane) = s
+        .lanes
+        .iter()
+        .find(|l| l.account_id.as_deref() == Some(account))
+    {
+        return Pick::Claude(Some(lane.path.clone()));
+    }
+    if s.claude.active.as_deref() == Some(account) {
+        return Pick::Claude(None);
+    }
+    Pick::ClaudeSaved(account.to_owned())
+}
+
+#[cfg(target_os = "macos")]
+impl NewSession {
+    pub fn with_pick(mut self, wanted: Option<&Pick>) -> NewSession {
+        let found = wanted.and_then(|w| self.accounts.iter().position(|a| &a.pick == w));
+        if let Some(i) = found {
+            self.pick_account(i);
+        }
+        self
+    }
+}
+
+#[cfg(test)]
+#[path = "paused_tests.rs"]
+mod tests;

@@ -76,7 +76,7 @@ pub fn support(c: Capability) -> Support {
         Capability::DelegateTarget => {
             Support::native("notchling delegate claude runs claude -p (delegate/claude_run.rs)")
         }
-        Capability::DelegateCaller => Support::native("CLAUDE_CODE_SESSION_ID"),
+        Capability::DelegateCaller => Support::native(crate::contract::caller::CLAUDE),
         Capability::SetupRules => Support::gap("design: 0019"),
         Capability::SetupSkills => Support::native("install::skills writes the notchling-* skills"),
         Capability::SetupHooks => Support::native("install::hooks writes Notchling's six hooks"),

@@ -154,6 +154,46 @@ fn continue_on_is_offered_for_claude_and_codex_only() {
 }
 
 #[test]
+fn rename_is_offered_for_every_started_session_of_every_tool() {
+    for tool in TOOLS {
+        for target in [AgentTarget::Job("j1".into()), resumable()] {
+            let s = session(tool, agent(target));
+            let idle = state(&s);
+            let busy = SessionState {
+                open: true,
+                working: true,
+                ..idle
+            };
+            for st in [idle, busy] {
+                assert_eq!(
+                    MenuAction::new(SessionAction::Rename, &st).availability(&st),
+                    Ok(()),
+                    "{tool:?}"
+                );
+            }
+        }
+        let mut draft = agent(AgentTarget::Job("j1".into()));
+        draft.id = "codex-new:draft".into();
+        let s = session(tool, draft);
+        let st = state(&s);
+        assert_eq!(
+            MenuAction::new(SessionAction::Rename, &st).availability(&st),
+            Err(t::chat::session_action_not_started()),
+            "{tool:?}"
+        );
+    }
+    let s = session(Tool::Codex, agent(AgentTarget::Job("j1".into())));
+    let elsewhere = SessionState {
+        elsewhere: true,
+        ..state(&s)
+    };
+    assert_eq!(
+        MenuAction::new(SessionAction::Rename, &elsewhere).availability(&elsewhere),
+        Ok(())
+    );
+}
+
+#[test]
 fn continue_on_has_its_menu_word_and_a_row_id() {
     let s = session(Tool::Claude, agent(AgentTarget::Job("j1".into())));
     let item = MenuAction::new(SessionAction::Continue, &state(&s));

@@ -1,6 +1,6 @@
 use crate::framing::{encode_line, FrameError, LineReader};
 use crate::peer::{same_user, PeerInfo};
-use crate::server::{AgentCall, AgentIdentity, Caller, OpHome, OpSpec, Shared, Slot};
+use crate::server::{AgentCall, AgentIdentity, Caller, Limits, OpHome, OpSpec, Shared, Slot};
 use crate::transport::{self, Stream};
 use crate::wire::{
     err_reply, ok_reply, ops, topics, ApiError, ClientKind, ErrorCode, Hello, HelloReply, Request,
@@ -17,7 +17,9 @@ use std::net::Shutdown;
 use std::path::Path;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+pub(crate) const HOOK_IDLE: Duration = Duration::from_secs(10);
 
 pub(crate) fn serve(stream: Stream, shared: Arc<Shared>, slot: Slot) {
     let peer = match transport::peer(&stream) {
@@ -40,25 +42,22 @@ pub(crate) fn serve(stream: Stream, shared: Arc<Shared>, slot: Slot) {
     {
         return;
     }
-    let (Ok(write_half), Ok(hub_half), Ok(probe)) =
-        (stream.try_clone(), stream.try_clone(), stream.try_clone())
-    else {
-        return;
-    };
+    let stream = Arc::new(stream);
     let (tx, rx) = sync_channel::<Vec<u8>>(limits.queue);
+    let write_half = stream.clone();
     let writer = std::thread::Builder::new()
         .name("notchling-api-write".into())
-        .spawn(move || write_loop(write_half, rx));
+        .spawn(move || write_loop(&write_half, rx));
     let Ok(writer) = writer else {
         return;
     };
-    let id = shared.hub.add(Tier::Agent, tx.clone(), hub_half);
+    let id = shared.hub.add(Tier::Agent, tx.clone(), stream.clone());
     let mut session = Session {
         id,
         tier: Tier::Agent,
         at_accept: peer,
         at_hello: None,
-        probe,
+        probe: stream.clone(),
         kind: None,
         tx,
         shared: shared.clone(),
@@ -68,13 +67,7 @@ pub(crate) fn serve(stream: Stream, shared: Arc<Shared>, slot: Slot) {
         last_request: Instant::now(),
         identity: None,
     };
-    let reader = match stream.try_clone() {
-        Ok(read_half) => Some(LineReader::new(read_half)),
-        Err(_) => None,
-    };
-    if let Some(reader) = reader {
-        session.read_loop(reader);
-    }
+    session.read_loop(LineReader::new(&*stream));
     drop(session);
     let _ = writer.join();
     let _ = stream.shutdown(Shutdown::Both);
@@ -92,9 +85,10 @@ impl Drop for Session {
     }
 }
 
-fn write_loop(mut stream: Stream, rx: Receiver<Vec<u8>>) {
+fn write_loop(stream: &Stream, rx: Receiver<Vec<u8>>) {
+    let mut out = stream;
     for line in rx {
-        if stream.write_all(&line).is_err() {
+        if out.write_all(&line).is_err() {
             let _ = stream.shutdown(Shutdown::Both);
             return;
         }
@@ -106,7 +100,7 @@ struct Session {
     tier: Tier,
     at_accept: PeerInfo,
     at_hello: Option<PeerInfo>,
-    probe: Stream,
+    probe: Arc<Stream>,
     kind: Option<ClientKind>,
     tx: SyncSender<Vec<u8>>,
     shared: Arc<Shared>,
@@ -118,7 +112,7 @@ struct Session {
 }
 
 impl Session {
-    fn read_loop(&mut self, mut reader: LineReader<Stream>) {
+    fn read_loop(&mut self, mut reader: LineReader<&Stream>) {
         let limits = self.shared.limits;
         loop {
             if self.shared.stopping() {
@@ -126,7 +120,9 @@ impl Session {
             }
             match reader.next_line() {
                 Ok(Some(line)) => {
-                    if !self.on_line(&line) {
+                    let going = self.on_line(&line);
+                    self.last_request = Instant::now();
+                    if !going {
                         return;
                     }
                 }
@@ -137,10 +133,7 @@ impl Session {
             if self.kind.is_none() && self.accepted.elapsed() > limits.hello_within {
                 return;
             }
-            if self.kind.is_some()
-                && !self.subscribed
-                && self.last_request.elapsed() > limits.idle_within
-            {
+            if self.idle_over(&limits) {
                 return;
             }
             if reader
@@ -150,6 +143,20 @@ impl Session {
                 return;
             }
         }
+    }
+
+    fn idle_over(&self, limits: &Limits) -> bool {
+        let Some(kind) = self.kind else {
+            return false;
+        };
+        if self.subscribed {
+            return false;
+        }
+        let within = match kind {
+            ClientKind::Hook => limits.idle_within.min(HOOK_IDLE),
+            _ => limits.idle_within,
+        };
+        self.last_request.elapsed() > within
     }
 
     fn send(&self, value: &Value) -> bool {

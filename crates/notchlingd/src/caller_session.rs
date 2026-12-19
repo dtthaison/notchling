@@ -65,6 +65,12 @@ pub fn trusted_in(
     })
 }
 
+pub fn delegate_parent(roots: &Roots) -> Option<String> {
+    notchling_engine::contract::caller::parent_session(&|name| std::env::var(name).ok(), &|| {
+        find_session(roots, &crate::hook::parent_pid, std::process::id()).map(|hit| hit.session_id)
+    })
+}
+
 pub(crate) fn find_session(
     roots: &Roots,
     parent_of: &dyn Fn(u32) -> Option<u32>,

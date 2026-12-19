@@ -206,6 +206,11 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
             .fill()
             .sub("{self}", "{other}")
             .setup(Setup::SwitchOn("acting")),
+        ex(SESSIONS, r#"session rename <id> "<name>" --json"#)
+            .fill()
+            .sub("<name>", "Docs pass"),
+        ex(SESSIONS, r#"session rename <id> <name> [--json] [--socket <path>]"#)
+            .run(r#"session rename {self} Docs --json"#),
         ex(SESSIONS, r#"session unsay <id> <outbox> [--json] [--socket <path>]"#)
             .fill()
             .sub("<outbox>", "o1")

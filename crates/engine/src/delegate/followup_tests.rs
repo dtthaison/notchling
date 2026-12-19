@@ -163,6 +163,25 @@ fn a_codex_record_leaves_out_what_only_claude_takes() {
 }
 
 #[test]
+fn a_writing_job_without_commands_keeps_none_and_agy_keeps_its_list() {
+    let mut claude = record(Tool::Claude, Some("c-2"), 5.0);
+    claude.commands.clear();
+    let list = rewrite(&args(&["c-2", "--", "again"]), &[claude], &no_files).unwrap();
+    let at = list.iter().position(|a| a == "--commands").unwrap();
+    assert_eq!(list[at + 1], NO_COMMANDS);
+    let mut agy = record(Tool::Agy, Some("g-5"), 5.0);
+    agy.commands = vec!["cargo test".into(), "git diff".into()];
+    let list = rewrite(&args(&["g-5", "--", "again"]), &[agy], &no_files).unwrap();
+    let at = list.iter().position(|a| a == "--commands").unwrap();
+    assert_eq!(list[at + 1], "cargo test,git diff");
+    let mut read = record(Tool::Claude, Some("c-3"), 5.0);
+    read.write = false;
+    let list = rewrite(&args(&["c-3", "--", "again"]), &[read], &no_files).unwrap();
+    assert!(!list.iter().any(|a| a == "--commands"));
+    assert_eq!(kept_commands(&[]), NO_COMMANDS);
+}
+
+#[test]
 fn flags_the_user_passes_win_and_pass_through() {
     let list = rewrite(
         &args(&[

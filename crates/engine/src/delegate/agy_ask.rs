@@ -1,3 +1,4 @@
+use super::command_scope::{env_rest, stays_inside};
 use crate::ask::simple_commands;
 use serde_json::Value;
 use std::path::Path;
@@ -64,6 +65,40 @@ pub fn allows(request: &Value, binary: &Path) -> bool {
         return false;
     };
     program == binary && ask == "ask" && wait == "--wait"
+}
+
+pub fn runs_listed(request: &Value, listed: &[String], folder: &Path) -> bool {
+    if listed.is_empty() {
+        return false;
+    }
+    let Some(command) = command_line(request) else {
+        return false;
+    };
+    let Some(rest) = env_rest(command) else {
+        return false;
+    };
+    if !plain_words(rest) {
+        return false;
+    }
+    let Some(commands) = simple_commands(command) else {
+        return false;
+    };
+    let [words] = commands.as_slice() else {
+        return false;
+    };
+    let Some(own) = simple_commands(rest) else {
+        return false;
+    };
+    let [own] = own.as_slice() else {
+        return false;
+    };
+    stays_inside(own, folder)
+        && listed.iter().any(|entry| {
+            let wanted: Vec<&str> = entry.split_whitespace().collect();
+            !wanted.is_empty()
+                && words.len() >= wanted.len()
+                && words.iter().zip(&wanted).all(|(w, p)| w == p)
+        })
 }
 
 #[cfg(test)]

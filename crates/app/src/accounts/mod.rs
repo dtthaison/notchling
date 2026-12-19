@@ -8,6 +8,7 @@ mod github_tests;
 pub mod limits;
 pub mod menu;
 pub mod model;
+pub mod paused;
 pub mod renders;
 #[cfg(test)]
 mod renew_tests;

@@ -39,6 +39,7 @@ impl CodexProvider {
         Capability::SubagentGlance,
         Capability::SubagentOpen,
         Capability::PhoneReply,
+        Capability::DelegateCaller,
     ];
 }
 

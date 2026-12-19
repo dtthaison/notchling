@@ -1,6 +1,6 @@
 use super::channel::{self, Channel};
 use super::subagents::{Subagents, UNPORTED};
-use super::{Capability, Support, Tool};
+use super::{Capability, SessionAction, Support, Tool};
 
 pub trait Provider: Send + Sync {
     fn tool(&self) -> Tool;
@@ -13,5 +13,9 @@ pub trait Provider: Send + Sync {
 
     fn subagents(&self) -> &dyn Subagents {
         &UNPORTED
+    }
+
+    fn slash_command(&self, _action: SessionAction) -> Option<&'static str> {
+        None
     }
 }

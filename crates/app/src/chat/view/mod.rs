@@ -62,6 +62,7 @@ mod panels;
 mod phone;
 mod prompts;
 mod reload;
+mod rename;
 mod render_map;
 mod repo;
 mod repo_section;

@@ -227,6 +227,7 @@ impl Shared {
             uptime_secs: self.started.elapsed().as_secs(),
             clients: self.hub.counts(),
             acting: self.handler.acting(),
+            files: crate::descriptors::open_files(),
         }
     }
 }

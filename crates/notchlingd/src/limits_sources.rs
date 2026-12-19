@@ -4,6 +4,7 @@ use crate::switches::SwitchFlag;
 use notchling_engine::accounts::claude::{ClaudeAccounts, SwitchWhy};
 use notchling_engine::accounts::http::{HttpRequest, USAGE_URL};
 use notchling_engine::control::job_state_path;
+use notchling_engine::limits::paused::Paused;
 use notchling_engine::limits::renew::{self, LoginRenewer, RenewState, Seat};
 use notchling_engine::limits::report::{Bar, BarKind, Group, UsageReport};
 use notchling_engine::limits::sources::{
@@ -254,6 +255,14 @@ impl ClaudeSource for ClaudeLimits {
 
     fn renewal(&self, id: &str) -> Option<RenewState> {
         lock(&self.renewal).get(id).copied()
+    }
+
+    fn paused(&self, id: &str) -> Option<Paused> {
+        if !lock(&self.expired).contains(id) {
+            return None;
+        }
+        let fetched = lock(&self.usage).get(id).map(|u| u.fetched);
+        Some(Paused::login_expired(fetched))
     }
 
     fn accounts(&self) -> Vec<AccountInfo> {

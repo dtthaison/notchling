@@ -153,3 +153,12 @@ fn no_checks_survives_the_round_trip_of_the_arguments() {
     assert!(parsed.no_checks);
     assert!(options::to_args(&parsed).contains(&"--no-checks".to_string()));
 }
+
+#[test]
+fn only_a_claude_or_agy_write_job_without_commands_takes_the_defaults() {
+    assert!(takes_default_commands(Tool::Claude, true, false));
+    assert!(takes_default_commands(Tool::Agy, true, false));
+    assert!(!takes_default_commands(Tool::Codex, true, false));
+    assert!(!takes_default_commands(Tool::Claude, false, false));
+    assert!(!takes_default_commands(Tool::Claude, true, true));
+}

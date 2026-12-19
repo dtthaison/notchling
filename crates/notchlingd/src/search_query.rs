@@ -399,6 +399,10 @@ impl PagesOps {
                 .collect()
             }
         };
+        let mut sessions = sessions;
+        if !masked {
+            crate::session_asks::names::titles(&self.roots, &mut sessions);
+        }
         let sessions = if meaning.is_some() {
             let (rows, over) = within(sessions, MEANING_REPLY_BYTES);
             cut = over;
