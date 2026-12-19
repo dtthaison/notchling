@@ -504,3 +504,6 @@ fn the_daemon_routes_the_groups_ops_and_keeps_their_topic_for_the_app() {
     assert_eq!(on, json!({"switch": "vault", "on": true}));
     assert!(switches.vault.is_on() && !switches.accounts.is_on());
 }
+
+#[path = "accounts_ops_log_tests.rs"]
+mod log_tests;
