@@ -203,6 +203,33 @@ fn a_stalled_job_whose_processes_cant_all_be_stopped_is_not_retried() {
     assert!(spawned[0].killed());
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_stall_without_a_pool_says_whether_every_process_ended() {
+    for grouped in [true, false] {
+        let clock = clock();
+        let fake = quiet_once(clock.clone());
+        if !grouped {
+            fake.without_group();
+        }
+        let rig = rig(fake);
+        let ran = go(
+            &rig,
+            &["agy", "--model", MODEL, "--json", "--", "review"],
+            &watch(&clock),
+            false,
+        );
+        let v = json_of(&ran);
+        assert_eq!(v["code"], "stalled", "{}", ran.out);
+        if grouped {
+            assert!(v.get("endedUnclean").is_none(), "{}", ran.out);
+        } else {
+            assert_eq!(v["endedUnclean"], true, "{}", ran.out);
+        }
+        assert_eq!(rig.agy.spawned().len(), 1);
+    }
+}
+
 struct Queue {
     clock: Arc<FakeClock>,
     runs: Mutex<VecDeque<Vec<Step>>>,

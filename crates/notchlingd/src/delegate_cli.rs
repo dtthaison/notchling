@@ -289,19 +289,23 @@ pub fn run(args: &[String]) -> i32 {
         let last = agy_last.clone();
         let last_seen = move || last.lock().unwrap_or_else(|e| e.into_inner()).take();
         let left = || job.timeout.saturating_sub(started_at.elapsed());
-        let mut rerun = |target: Option<&agy_delegate::AgyTarget>, remaining: Duration| {
-            let deps = agy_rerun_deps(
-                (&layout, &folders),
-                stop.clone(),
-                &agy_last,
-                target,
-                &places,
-            )?;
-            out.clear();
-            err.clear();
-            let retry = claude_delegate::retry_args(&job.base, remaining);
-            Ok(command::run(&retry, &ctx, deps, &mut out, &mut err))
-        };
+        let mut rerun =
+            |target: Option<&agy_delegate::AgyTarget>, remaining: Duration, stall: bool| {
+                let deps = agy_rerun_deps(
+                    (&layout, &folders),
+                    stop.clone(),
+                    &agy_last,
+                    target,
+                    &places,
+                )?;
+                out.clear();
+                err.clear();
+                let mut retry = claude_delegate::retry_args(&job.base, remaining);
+                if stall {
+                    retry = agy_delegate::without_session(&retry);
+                }
+                Ok(command::run(&retry, &ctx, deps, &mut out, &mut err))
+            };
         code = agy_delegate::follow_seat(
             &mut agy_call,
             job,

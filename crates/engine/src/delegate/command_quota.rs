@@ -220,6 +220,7 @@ pub(super) fn run(
         drop(dog);
         if let Some(quiet) = stalled {
             watchdog::mark(&mut outcome, quiet);
+            outcome.ended_unclean = !ended_clean;
         }
         let private = prepared.choice.private && account_id.is_some();
         let Prepared { account, gate, .. } = prepared;

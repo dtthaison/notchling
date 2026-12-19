@@ -130,6 +130,7 @@ struct Followed {
     code: i32,
     sent: Vec<(String, Value)>,
     runs: Vec<Option<String>>,
+    fresh: Vec<bool>,
     note: String,
 }
 
@@ -163,8 +164,10 @@ fn follow_failing(
     let queue = std::cell::RefCell::new(outcomes);
     let last = || queue.borrow_mut().remove(0);
     let mut runs: Vec<Option<String>> = Vec::new();
-    let mut run = |target: Option<&AgyTarget>, _left: Duration| {
+    let mut fresh: Vec<bool> = Vec::new();
+    let mut run = |target: Option<&AgyTarget>, _left: Duration, stall: bool| {
         runs.push(target.map(|t| t.id.clone()));
+        fresh.push(stall);
         if fail {
             Err(Failure::failed("not prepared"))
         } else {
@@ -190,6 +193,7 @@ fn follow_failing(
         code,
         sent,
         runs,
+        fresh,
         note: String::from_utf8(note).unwrap(),
     }
 }
@@ -213,6 +217,7 @@ fn auto_moves_to_the_next_login_with_room_and_says_so() {
     let ran = follow_with(&root, &job("auto"), vec![Some(limited()), None], next);
     assert_eq!(ran.code, 0);
     assert_eq!(ran.runs, vec![Some("c".to_string())]);
+    assert_eq!(ran.fresh, vec![false]);
     let ops: Vec<&str> = ran.sent.iter().map(|(op, _)| op.as_str()).collect();
     assert_eq!(
         ops,
@@ -245,6 +250,7 @@ fn auto_runs_a_stalled_job_once_more_on_the_next_login() {
         next,
     );
     assert_eq!(ran.runs, vec![Some("c".to_string())]);
+    assert_eq!(ran.fresh, vec![true]);
     assert_eq!(ran.code, 0);
     assert_eq!(ran.sent[1].1["skip"], json!(["b"]));
     assert!(ran
@@ -254,6 +260,41 @@ fn auto_runs_a_stalled_job_once_more_on_the_next_login() {
             "21",
             "c@example.com"
         )));
+}
+
+#[test]
+fn a_stall_whose_processes_did_not_all_end_is_not_run_again() {
+    let root = scratch("unclean-stall");
+    let mut unclean = stalled();
+    unclean.ended_unclean = true;
+    let ran = follow_with(&root, &job("auto"), vec![Some(unclean)], json!({}));
+    assert_eq!(ran.code, 1);
+    assert!(ran.runs.is_empty());
+    let ops: Vec<&str> = ran.sent.iter().map(|(op, _)| op.as_str()).collect();
+    assert_eq!(ops, vec![DELEGATE_AGY_DONE]);
+    assert_eq!(
+        ran.note.trim_end(),
+        notchling_locale::delegate::stalled_not_retried("b@example.com", "21")
+    );
+}
+
+#[test]
+fn a_stall_rerun_starts_a_new_conversation() {
+    let given = args(&[
+        "agy",
+        "--session",
+        "old",
+        "--timeout",
+        "60",
+        "--json",
+        "--",
+        "--session",
+        "x",
+    ]);
+    assert_eq!(
+        without_session(&given),
+        args(&["agy", "--timeout", "60", "--json", "--", "--session", "x"])
+    );
 }
 
 #[test]
@@ -832,7 +873,7 @@ fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off(
     let named_queue = std::cell::RefCell::new(vec![Some(limited())]);
     let named_last = || named_queue.borrow_mut().remove(0);
     let mut named_runs = 0;
-    let mut named_run = |_: Option<&AgyTarget>, _: Duration| {
+    let mut named_run = |_: Option<&AgyTarget>, _: Duration, _: bool| {
         named_runs += 1;
         Ok(0)
     };
@@ -874,7 +915,7 @@ fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off(
     let auto_queue = std::cell::RefCell::new(vec![Some(limited()), None]);
     let auto_last = || auto_queue.borrow_mut().remove(0);
     let mut auto_runs = Vec::new();
-    let mut auto_run = |target: Option<&AgyTarget>, _: Duration| {
+    let mut auto_run = |target: Option<&AgyTarget>, _: Duration, _: bool| {
         auto_runs.push(target.map(|t| t.id.clone()));
         Ok(0)
     };
