@@ -17,6 +17,7 @@ struct FakeInner {
     killed: Mutex<bool>,
     input_closed: Mutex<bool>,
     responder: Option<Responder>,
+    group: bool,
 }
 
 impl FakeHandle {
@@ -140,6 +141,10 @@ impl Killer for FakeKiller {
             self.handle.die(None);
         }
     }
+
+    fn group(&self) -> bool {
+        self.handle.inner.group
+    }
 }
 
 #[derive(Default)]
@@ -149,6 +154,7 @@ pub struct FakeSpawner {
     calls: Mutex<Vec<(String, Vec<String>, String)>>,
     envs: Mutex<Vec<Vec<(String, String)>>>,
     refuse: Mutex<Option<String>>,
+    ungrouped: Mutex<bool>,
 }
 
 impl FakeSpawner {
@@ -169,6 +175,10 @@ impl FakeSpawner {
             make: Some(Arc::new(move || replaying(&recording))),
             ..FakeSpawner::default()
         }
+    }
+
+    pub fn without_group(&self) {
+        *self.ungrouped.lock().unwrap_or_else(|e| e.into_inner()) = true;
     }
 
     pub fn refuse_with(&self, message: &str) {
@@ -228,6 +238,7 @@ impl Spawner for FakeSpawner {
                 killed: Mutex::new(false),
                 input_closed: Mutex::new(false),
                 responder: self.make.as_ref().map(|make| make()),
+                group: !*self.ungrouped.lock().unwrap_or_else(|e| e.into_inner()),
             }),
         };
         self.spawned

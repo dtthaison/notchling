@@ -5,15 +5,18 @@ use crate::delegate::deps::Deps;
 use crate::delegate::options::{Options, Tool};
 use crate::delegate::pool::{Pool, PoolAccount};
 use crate::delegate::quota::Source;
+use crate::delegate::quota_switch::try_gate;
 use crate::delegate::quota_switch::{AccountQuota, AgyFinish, Progress, QuotaSwitch, Report};
 use crate::delegate::record;
 use crate::delegate::test_support::{rig, Rig};
-use crate::delegate::watchdog::{Clock, Watch};
+use crate::delegate::watchdog::{Clock, Cpu, Watch};
 use crate::tools::acp::fake::{FakeHandle, FakeSpawner as AcpFake};
 use crate::tools::codex::plan::{ExitInfo, TurnSpec};
 use crate::tools::codex::process::{Next, SpawnError, Stream, ToolLine, ToolProcess, ToolSpawner};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
+use std::fs::TryLockError;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -39,28 +42,57 @@ fn clock() -> Arc<FakeClock> {
     Arc::new(FakeClock(Mutex::new(Duration::ZERO)))
 }
 
+struct FakeCpu(Mutex<Duration>, AtomicUsize);
+
+impl Cpu for FakeCpu {
+    fn used(&self, _: &[u32]) -> Option<Duration> {
+        self.1.fetch_add(1, Ordering::SeqCst);
+        Some(*self.0.lock().unwrap())
+    }
+}
+
+fn cpu() -> Arc<FakeCpu> {
+    Arc::new(FakeCpu(Mutex::new(Duration::ZERO), AtomicUsize::new(0)))
+}
+
 fn watch(clock: &Arc<FakeClock>) -> Watch {
+    watch_cpu(clock, &cpu())
+}
+
+fn watch_cpu(clock: &Arc<FakeClock>, cpu: &Arc<FakeCpu>) -> Watch {
     Watch {
         stall: None,
         clock: clock.clone(),
         tick: Duration::from_millis(2),
+        cpu: cpu.clone(),
     }
 }
+
+const CMD_STARTED: &str = r#"{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"cargo test"}}"#;
+const CMD_DONE: &str =
+    r#"{"type":"item.completed","item":{"id":"item_1","type":"command_execution","exit_code":0}}"#;
+const NOT_STOPPED: Duration = Duration::from_millis(300);
 
 #[derive(Clone)]
 enum Step {
     Say(&'static str),
     Pass(u32),
+    Burn(u64),
     Hang,
+    Linger,
+    AwaitStop,
 }
 
 struct Scripted {
     clock: Arc<FakeClock>,
+    cpu: Option<Arc<FakeCpu>>,
+    before: u32,
     steps: Vec<Step>,
 }
 
 struct ScriptedProcess {
     clock: Arc<FakeClock>,
+    cpu: Option<Arc<FakeCpu>>,
     steps: Mutex<VecDeque<Step>>,
     stopped: Mutex<bool>,
     changed: Condvar,
@@ -68,8 +100,10 @@ struct ScriptedProcess {
 
 impl ToolSpawner for Scripted {
     fn spawn(&self, _: &TurnSpec) -> Result<Arc<dyn ToolProcess>, SpawnError> {
+        self.clock.advance(MINUTE * self.before);
         Ok(Arc::new(ScriptedProcess {
             clock: self.clock.clone(),
+            cpu: self.cpu.clone(),
             steps: Mutex::new(self.steps.iter().cloned().collect()),
             stopped: Mutex::new(false),
             changed: Condvar::new(),
@@ -77,7 +111,22 @@ impl ToolSpawner for Scripted {
     }
 }
 
+impl ScriptedProcess {
+    fn wait_stop(&self, limit: Duration) -> bool {
+        let stopped = self.stopped.lock().unwrap();
+        let (stopped, _) = self
+            .changed
+            .wait_timeout_while(stopped, limit, |s| !*s)
+            .unwrap();
+        *stopped
+    }
+}
+
 impl ToolProcess for ScriptedProcess {
+    fn pid(&self) -> Option<u32> {
+        Some(4242)
+    }
+
     fn next(&self) -> Next {
         loop {
             let step = self.steps.lock().unwrap().pop_front();
@@ -89,13 +138,30 @@ impl ToolProcess for ScriptedProcess {
                     })
                 }
                 Some(Step::Pass(minutes)) => self.clock.advance(MINUTE * minutes),
+                Some(Step::Burn(secs)) => {
+                    if let Some(cpu) = &self.cpu {
+                        *cpu.0.lock().unwrap() += Duration::from_secs(secs);
+                    }
+                }
+                Some(Step::Linger) => {
+                    if self.wait_stop(NOT_STOPPED) {
+                        return Next::Exited(ExitInfo {
+                            code: None,
+                            signaled: true,
+                        });
+                    }
+                }
+                Some(Step::AwaitStop) => {
+                    assert!(
+                        self.wait_stop(Duration::from_secs(20)),
+                        "the quiet job was never stopped"
+                    );
+                }
                 Some(Step::Hang) => {
-                    let stopped = self.stopped.lock().unwrap();
-                    let (stopped, _) = self
-                        .changed
-                        .wait_timeout_while(stopped, Duration::from_secs(20), |s| !*s)
-                        .unwrap();
-                    assert!(*stopped, "the hung job was never stopped");
+                    assert!(
+                        self.wait_stop(Duration::from_secs(20)),
+                        "the hung job was never stopped"
+                    );
                     return Next::Exited(ExitInfo {
                         code: None,
                         signaled: true,
@@ -120,6 +186,8 @@ impl ToolProcess for ScriptedProcess {
 fn codex(rig: &mut Rig, clock: &Arc<FakeClock>, steps: Vec<Step>) {
     rig.deps.codex = Arc::new(Scripted {
         clock: clock.clone(),
+        cpu: None,
+        before: 0,
         steps,
     });
 }
@@ -164,7 +232,7 @@ fn a_job_quiet_for_the_stall_time_is_stopped_and_ends_stalled() {
     codex(
         &mut rig,
         &clock,
-        vec![Step::Say(STARTED), Step::Pass(11), Step::Hang],
+        vec![Step::Say(STARTED), Step::Pass(21), Step::Hang],
     );
     let started = Instant::now();
     let ran = go(
@@ -177,12 +245,12 @@ fn a_job_quiet_for_the_stall_time_is_stopped_and_ends_stalled() {
     let v = json_of(&ran);
     assert_eq!(ran.code, 1, "{}", ran.out);
     assert_eq!(v["code"], "stalled");
-    assert_eq!(v["quietSeconds"], 660);
-    assert_eq!(v["error"], notchling_locale::delegate::stalled("11"));
+    assert_eq!(v["quietSeconds"], 1260);
+    assert_eq!(v["error"], notchling_locale::delegate::stalled("21"));
     assert!(v.get("timedOut").is_none());
     let records = record::read_all(&rig.root.join("data").join(record::FOLDER));
     assert_eq!(records.len(), 1);
-    assert_eq!(records[0].quiet_secs, Some(660));
+    assert_eq!(records[0].quiet_secs, Some(1260));
     assert_eq!(records[0].outcome, Some(record::End::Failed));
     let rows = Ledger::new(&rig.root.join("data")).rows(None);
     assert_eq!(rows.len(), 1, "{rows:?}");
@@ -257,18 +325,130 @@ fn a_longer_stall_flag_waits_longer() {
         &clock,
         vec![
             Step::Say(STARTED),
-            Step::Pass(15),
+            Step::Pass(25),
             Step::Say(MESSAGE),
             Step::Say(DONE),
         ],
     );
     let ran = go(
         &rig,
-        &["codex", "--stall", "20", "--json", "--", "review"],
+        &["codex", "--stall", "30", "--json", "--", "review"],
         &watch(&clock),
         false,
     );
     assert_eq!(ran.code, 0, "{}", ran.out);
+}
+
+fn ends_well(ran: &Ran) {
+    let v = json_of(ran);
+    assert_eq!(ran.code, 0, "{} {}", ran.out, ran.err);
+    assert_eq!(v["reply"], "Looks fine.");
+    assert!(v.get("code").is_none(), "{}", ran.out);
+    assert!(v.get("quietSeconds").is_none(), "{}", ran.out);
+}
+
+#[test]
+fn an_open_tool_call_holds_the_stall_timer_until_its_result() {
+    let clock = clock();
+    let mut rig = rig(AcpFake::new());
+    codex(
+        &mut rig,
+        &clock,
+        vec![
+            Step::Say(STARTED),
+            Step::Say(CMD_STARTED),
+            Step::Pass(45),
+            Step::Linger,
+            Step::Say(CMD_DONE),
+            Step::Say(MESSAGE),
+            Step::Say(DONE),
+        ],
+    );
+    let ran = go(
+        &rig,
+        &["codex", "--json", "--", "review"],
+        &watch(&clock),
+        true,
+    );
+    ends_well(&ran);
+    assert!(Ledger::new(&rig.root.join("data")).rows(None).is_empty());
+}
+
+#[test]
+fn cpu_used_by_the_job_holds_the_stall_timer() {
+    let clock = clock();
+    let cpu = cpu();
+    let mut rig = rig(AcpFake::new());
+    rig.deps.codex = Arc::new(Scripted {
+        clock: clock.clone(),
+        cpu: Some(cpu.clone()),
+        before: 0,
+        steps: vec![
+            Step::Say(STARTED),
+            Step::Burn(30),
+            Step::Pass(25),
+            Step::Linger,
+            Step::Say(MESSAGE),
+            Step::Say(DONE),
+        ],
+    });
+    let ran = go(
+        &rig,
+        &["codex", "--json", "--", "review"],
+        &watch_cpu(&clock, &cpu),
+        false,
+    );
+    ends_well(&ran);
+    assert!(cpu.1.load(Ordering::SeqCst) >= 2);
+}
+
+#[test]
+fn time_before_the_tool_starts_is_not_quiet_time() {
+    let clock = clock();
+    let mut rig = rig(AcpFake::new());
+    rig.deps.codex = Arc::new(Scripted {
+        clock: clock.clone(),
+        cpu: None,
+        before: 45,
+        steps: vec![
+            Step::Say(STARTED),
+            Step::Linger,
+            Step::Say(MESSAGE),
+            Step::Say(DONE),
+        ],
+    });
+    let ran = go(
+        &rig,
+        &["codex", "--json", "--", "review"],
+        &watch(&clock),
+        false,
+    );
+    ends_well(&ran);
+}
+
+#[test]
+fn a_job_that_still_ends_with_its_result_after_the_stop_is_not_stalled() {
+    let clock = clock();
+    let mut rig = rig(AcpFake::new());
+    codex(
+        &mut rig,
+        &clock,
+        vec![
+            Step::Say(STARTED),
+            Step::Pass(25),
+            Step::AwaitStop,
+            Step::Say(MESSAGE),
+            Step::Say(DONE),
+        ],
+    );
+    let ran = go(
+        &rig,
+        &["codex", "--json", "--", "review"],
+        &watch(&clock),
+        true,
+    );
+    ends_well(&ran);
+    assert!(Ledger::new(&rig.root.join("data")).rows(None).is_empty());
 }
 
 struct Seats {
@@ -310,9 +490,40 @@ impl Pool for Seats {
     }
 }
 
+#[derive(Default)]
+struct Seen {
+    gate_dir: Mutex<Option<std::path::PathBuf>>,
+    first: Mutex<Option<FakeHandle>>,
+    first_killed_before_retry: AtomicBool,
+    gate_held_by_retry: AtomicBool,
+}
+
 fn quiet_once(clock: Arc<FakeClock>) -> AcpFake {
+    quiet_once_seen(clock, Arc::new(Seen::default()))
+}
+
+fn quiet_once_seen(clock: Arc<FakeClock>, seen: Arc<Seen>) -> AcpFake {
     let prompts = Arc::new(AtomicUsize::new(0));
     AcpFake::with_responder(Arc::new(move |message: &Value, handle: &FakeHandle| {
+        if message["method"] == "initialize" {
+            let mut first = seen.first.lock().unwrap();
+            if first.is_none() {
+                *first = Some(handle.clone());
+            } else {
+                let killed = first.as_ref().is_some_and(FakeHandle::killed);
+                seen.first_killed_before_retry
+                    .store(killed, Ordering::SeqCst);
+            }
+        }
+        if message["method"] == "session/prompt" && prompts.load(Ordering::SeqCst) > 0 {
+            if let Some(dir) = seen.gate_dir.lock().unwrap().as_ref() {
+                let blocked = matches!(
+                    try_gate(dir, Tool::Agy, true),
+                    Err(TryLockError::WouldBlock)
+                );
+                seen.gate_held_by_retry.store(blocked, Ordering::SeqCst);
+            }
+        }
         let id = &message["id"];
         let reply =
             |result: Value| handle.push(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
@@ -326,7 +537,7 @@ fn quiet_once(clock: Arc<FakeClock>) -> AcpFake {
             }
             Some("session/prompt") => {
                 if prompts.fetch_add(1, Ordering::SeqCst) == 0 {
-                    clock.advance(MINUTE * 11);
+                    clock.advance(MINUTE * 21);
                     return;
                 }
                 handle.push(&json!({"jsonrpc": "2.0", "method": "session/update", "params": {
@@ -343,7 +554,69 @@ fn quiet_once(clock: Arc<FakeClock>) -> AcpFake {
 #[test]
 fn a_stalled_job_runs_once_more_on_another_account_and_names_both() {
     let clock = clock();
-    let mut rig = rig(quiet_once(clock.clone()));
+    let seen = Arc::new(Seen::default());
+    let mut rig = rig(quiet_once_seen(clock.clone(), seen.clone()));
+    let dir = rig.root.join("quota");
+    *seen.gate_dir.lock().unwrap() = Some(dir.clone());
+    let seats = Arc::new(Seats { dir: dir.clone() });
+    rig.deps.quota = Some(Source {
+        dir,
+        clock: || 1_800_000_000.0,
+    });
+    rig.deps.quota_switch = Some(seats.clone());
+    rig.deps.pool = Some(seats);
+    let ran = go(
+        &rig,
+        &[
+            "agy",
+            "--model",
+            MODEL,
+            "--account",
+            "auto",
+            "--session",
+            "old-session",
+            "--json",
+            "--",
+            "review",
+        ],
+        &watch(&clock),
+        true,
+    );
+    let v = json_of(&ran);
+    assert_eq!(ran.code, 0, "{} {}", ran.out, ran.err);
+    assert_eq!(v["reply"], "Looks fine.");
+    assert_eq!(v["retriedOn"], "second");
+    assert_eq!(v["attemptAccounts"], json!(["first", "second"]));
+    assert_eq!(v["quietSeconds"], 1260);
+    assert_eq!(
+        v["warnings"],
+        json!([notchling_locale::delegate::stalled_retried(
+            "first", "21", "second"
+        )])
+    );
+    let spawned = rig.agy.spawned();
+    assert_eq!(spawned.len(), 2);
+    assert!(!spawned[0].requests("session/load").is_empty());
+    assert!(spawned[1].requests("session/load").is_empty());
+    assert_eq!(spawned[1].requests("session/new").len(), 1);
+    let prompt = &spawned[1].requests("session/prompt")[0];
+    assert!(prompt.to_string().contains("review"), "{prompt}");
+    assert!(seen.first_killed_before_retry.load(Ordering::SeqCst));
+    assert!(seen.gate_held_by_retry.load(Ordering::SeqCst));
+    let rows = Ledger::new(&rig.root.join("data")).rows(None);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].fingerprint, "delegate:stalled:agy");
+    let example = rows[0].hits[0].example.run.clone().unwrap();
+    assert!(example.contains("first"), "{example}");
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_stalled_job_whose_processes_cant_all_be_stopped_is_not_retried() {
+    let clock = clock();
+    let fake = quiet_once(clock.clone());
+    fake.without_group();
+    let mut rig = rig(fake);
     let dir = rig.root.join("quota");
     let seats = Arc::new(Seats { dir: dir.clone() });
     rig.deps.quota = Some(Source {
@@ -365,26 +638,20 @@ fn a_stalled_job_runs_once_more_on_another_account_and_names_both() {
             "review",
         ],
         &watch(&clock),
-        true,
+        false,
     );
     let v = json_of(&ran);
-    assert_eq!(ran.code, 0, "{} {}", ran.out, ran.err);
-    assert_eq!(v["reply"], "Looks fine.");
-    assert_eq!(v["retriedOn"], "second");
-    assert_eq!(v["attemptAccounts"], json!(["first", "second"]));
-    assert_eq!(v["quietSeconds"], 660);
+    assert_eq!(v["code"], "stalled", "{}", ran.out);
+    assert!(v.get("retriedOn").is_none());
     assert_eq!(
         v["warnings"],
-        json!([notchling_locale::delegate::stalled_retried(
-            "first", "11", "second"
+        json!([notchling_locale::delegate::stalled_not_retried(
+            "first", "21"
         )])
     );
-    assert_eq!(rig.agy.spawned().len(), 2);
-    let rows = Ledger::new(&rig.root.join("data")).rows(None);
-    assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0].fingerprint, "delegate:stalled:agy");
-    let example = rows[0].hits[0].example.run.clone().unwrap();
-    assert!(example.contains("first"), "{example}");
+    let spawned = rig.agy.spawned();
+    assert_eq!(spawned.len(), 1);
+    assert!(spawned[0].killed());
 }
 
 #[test]

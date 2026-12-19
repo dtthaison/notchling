@@ -18,6 +18,9 @@ pub enum Output {
 
 pub trait Killer: Send + Sync {
     fn kill(&self);
+    fn group(&self) -> bool {
+        false
+    }
 }
 
 pub trait ToolProcess: Send {
@@ -278,6 +281,10 @@ impl Killer for ChildKiller {
             kill_group(child.id());
         }
         let _ = child.kill();
+    }
+
+    fn group(&self) -> bool {
+        self.1 && cfg!(unix)
     }
 }
 

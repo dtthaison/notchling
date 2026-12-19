@@ -74,6 +74,61 @@ fn a_repeat_counts_toward_a_rule_the_way_the_log_does() {
 }
 
 #[test]
+fn the_log_keeps_fixed_reasons_and_account_ids_never_output_or_emails() {
+    let data = scratch("mistakes-plain");
+    let folder = data.to_string_lossy().into_owned();
+    let mut checks = Outcome::new(Tool::Claude);
+    checks.model = Some("opus".into());
+    checks.code = Some(CHECKS_FAILED.into());
+    checks.account = Some("someone@example.com".into());
+    checks.error = Some("error[E0425]: secret_token not found".into());
+    checks.checks = Some("test foo ... FAILED\npanicked at token=abc".into());
+    let mut expired = Outcome::new(Tool::Agy);
+    expired.timed_out = true;
+    expired.error = Some("stderr: login for someone@example.com failed".into());
+    expired.attempt_accounts = vec!["acct-2".into()];
+    assert!(note(&data, &checks, &folder, "c", 1));
+    assert!(note(&data, &expired, &folder, "e", 2));
+    let ledger = Ledger::new(&data);
+    let run = |print: &str| {
+        ledger.get(&folder, print).unwrap().hits[0]
+            .example
+            .run
+            .clone()
+            .unwrap()
+    };
+    let hidden = account_id("someone@example.com");
+    assert!(!hidden.contains('@'));
+    assert_eq!(hidden, account_id("Someone@Example.com"));
+    assert_eq!(
+        run("delegate:checks_failed:claude"),
+        notchling_locale::delegate::mistake_example(
+            CHECKS_FAILED,
+            "claude",
+            "opus",
+            &hidden,
+            notchling_locale::delegate::mistake_checks_failed(),
+        )
+    );
+    assert_eq!(
+        run("delegate:expired:agy"),
+        notchling_locale::delegate::mistake_example(
+            EXPIRED,
+            "agy",
+            "-",
+            "acct-2",
+            notchling_locale::delegate::mistake_expired(),
+        )
+    );
+    for row in ledger.rows(None) {
+        let text = format!("{row:?}");
+        for leaked in ["@", "secret", "FAILED", "token", "stderr"] {
+            assert!(!text.contains(leaked), "{leaked} in {text}");
+        }
+    }
+}
+
+#[test]
 fn a_job_that_ended_well_adds_nothing() {
     let data = scratch("mistakes-none");
     let folder = data.to_string_lossy().into_owned();

@@ -34,23 +34,10 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
     if !deps.reply_limits || !target::of(options.tool).uses_seats() {
         return Some(prepared);
     }
-    if let Some(source) = &deps.quota {
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() || deps.stop.load(Ordering::SeqCst) {
-                return None;
-            }
-            match try_gate(&source.dir, options.tool, false) {
-                Ok(file) => {
-                    prepared.gate = Some(file);
-                    break;
-                }
-                Err(TryLockError::WouldBlock) => {
-                    std::thread::park_timeout(remaining.min(Duration::from_millis(50)));
-                }
-                Err(TryLockError::Error(_)) => return Some(prepared),
-            }
-        }
+    match tool_gate(deps, options.tool, deadline)? {
+        Gate::Held(file) => prepared.gate = Some(file),
+        Gate::Unread => return Some(prepared),
+        Gate::None => {}
     }
     let Some(switch) = deps.quota_switch.as_ref() else {
         return Some(prepared);
@@ -58,6 +45,37 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
     prepared.account = switch.current(options.tool, deadline);
     private_seat::select(options, deps, &mut prepared, deadline);
     Some(prepared)
+}
+
+enum Gate {
+    Held(File),
+    Unread,
+    None,
+}
+
+fn tool_gate(deps: &Deps, tool: Tool, deadline: Instant) -> Option<Gate> {
+    let Some(source) = &deps.quota else {
+        return Some(Gate::None);
+    };
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() || deps.stop.load(Ordering::SeqCst) {
+            return None;
+        }
+        match try_gate(&source.dir, tool, false) {
+            Ok(file) => return Some(Gate::Held(file)),
+            Err(TryLockError::WouldBlock) => {
+                std::thread::park_timeout(remaining.min(Duration::from_millis(50)));
+            }
+            Err(TryLockError::Error(_)) => return Some(Gate::Unread),
+        }
+    }
+}
+
+enum Retry {
+    Seat(Prepared),
+    Unclean,
+    Never,
 }
 
 pub(super) fn refusal(options: &Options, deps: &Deps, prepared: &Prepared) -> Option<String> {
@@ -193,7 +211,13 @@ pub(super) fn run(
         let stalled = dog
             .as_ref()
             .and_then(|dog| dog.stalled())
-            .filter(|_| !deps.stop.load(Ordering::SeqCst));
+            .filter(|_| !deps.stop.load(Ordering::SeqCst))
+            .filter(|_| outcome.error.is_some() || outcome.timed_out);
+        let ended_clean = match (&dog, stalled) {
+            (Some(dog), Some(_)) => dog.end_all(),
+            _ => false,
+        };
+        drop(dog);
         if let Some(quiet) = stalled {
             watchdog::mark(&mut outcome, quiet);
         }
@@ -219,17 +243,30 @@ pub(super) fn run(
             }
         }
         if let Some(quiet) = stalled.filter(|_| first_stall.is_none()) {
-            if let Some(next) = other_seat(&options, deps, &attempts, deadline) {
-                let mut missed = outcome.clone();
-                missed.account.clone_from(&account_id);
-                missed.attempt_accounts.clone_from(&attempts);
-                misses.push(missed);
-                first_stall = Some((account_id.clone().unwrap_or_default(), quiet));
-                retried_on = next.account_id();
-                restart = None;
-                resumed = false;
-                prepared = next;
-                continue;
+            match other_seat(&options, deps, &attempts, deadline, ended_clean) {
+                Retry::Seat(next) => {
+                    let mut missed = outcome.clone();
+                    missed.account.clone_from(&account_id);
+                    missed.attempt_accounts.clone_from(&attempts);
+                    misses.push(missed);
+                    first_stall = Some((account_id.clone().unwrap_or_default(), quiet));
+                    retried_on = next.account_id();
+                    let mut fresh = restart.take().unwrap_or_else(|| options.clone());
+                    fresh.session = None;
+                    options = fresh;
+                    resumed = false;
+                    prepared = next;
+                    continue;
+                }
+                Retry::Unclean => {
+                    outcome
+                        .warnings
+                        .push(notchling_locale::delegate::stalled_not_retried(
+                            account_id.as_deref().unwrap_or("-"),
+                            &(quiet.as_secs() / 60).to_string(),
+                        ));
+                }
+                Retry::Never => {}
             }
         }
         if let Some(restart) = restart.take() {
@@ -353,13 +390,16 @@ fn other_seat(
     deps: &Deps,
     avoid: &[String],
     deadline: Instant,
-) -> Option<Prepared> {
-    let pool = deps.pool.as_ref()?;
+    clean: bool,
+) -> Retry {
+    let Some(pool) = deps.pool.as_ref() else {
+        return Retry::Never;
+    };
     if !target::of(options.tool).uses_seats()
         || deps.stop.load(Ordering::SeqCst)
         || Instant::now() >= deadline
     {
-        return None;
+        return Retry::Never;
     }
     let tool = options.tool;
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
@@ -374,18 +414,40 @@ fn other_seat(
         })
         .filter(|row| private_seat::skipped(tool, row, model, true, now).is_none())
         .collect();
-    let best = pool::rank(tool, model, &free, None, true, now).best?;
-    let row = free.into_iter().find(|row| row.id == best.id)?;
+    let Some(best) = pool::rank(tool, model, &free, None, true, now).best else {
+        return Retry::Never;
+    };
+    let Some(row) = free.into_iter().find(|row| row.id == best.id) else {
+        return Retry::Never;
+    };
+    if !clean {
+        return Retry::Unclean;
+    }
+    let gate = if deps.reply_limits {
+        match tool_gate(deps, tool, deadline) {
+            Some(Gate::Held(file)) => Some(file),
+            Some(Gate::Unread | Gate::None) => None,
+            None => return Retry::Unclean,
+        }
+    } else {
+        None
+    };
     let seat = if best.active {
         None
     } else {
-        let dir = deps
+        let Some(dir) = deps
             .quota
             .as_ref()
-            .and_then(|s| seat_dir(&s.dir, tool, &best.id))?;
-        Some(try_gate(&dir, tool, true).ok()?)
+            .and_then(|s| seat_dir(&s.dir, tool, &best.id))
+        else {
+            return Retry::Never;
+        };
+        match try_gate(&dir, tool, true) {
+            Ok(seat) => Some(seat),
+            Err(_) => return Retry::Unclean,
+        }
     };
-    Some(Prepared {
+    Retry::Seat(Prepared {
         account: Some(AccountQuota {
             account: row.id,
             hits: row.hits,
@@ -395,7 +457,7 @@ fn other_seat(
             seat,
             ..Default::default()
         },
-        gate: None,
+        gate,
     })
 }
 
