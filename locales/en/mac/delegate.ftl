@@ -155,8 +155,8 @@ delegate-continue-task = Continue the task.
 # Sent to a delegated builder that may run commands, after the list of commands it may run. { $checks } is the project's fast checks, each a command line, joined by "; ". Keep the commands as they are.
 delegate-builder-run-checks = Before you end, run the project's fast checks and fix what fails: { $checks }.
 
-# Sent to a delegated builder that may run commands, at the end of its instructions. Keep git stash as it is.
-delegate-builder-command-rules = Run one build or test command at a time, with cargo's default target folder in this folder. Keep every path in a command inside this folder and relative to it. Never git stash, commit or push.
+# Sent to a delegated builder that may run commands, at the end of its instructions. Keep git stash and CARGO_TARGET_DIR as they are.
+delegate-builder-command-rules = Run one build or test command at a time, and leave CARGO_TARGET_DIR as Notchling set it: a Cargo project builds in its own folder for this worktree. Keep every path in a command inside this folder and relative to it. Never git stash, commit or push.
 
 # Sent to a delegated builder that may run commands, right after the list of commands it may run, when that list is the project's own default. { $file } is the file the list came from, like .notchling/checks.json. Keep the file name as it is.
 delegate-builder-commands-from = These commands come from { $file } in this folder.

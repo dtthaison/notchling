@@ -690,7 +690,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("That login needs to sign in again."),
             Body::Parts(&[Part::Str(0), Part::Lit(" needs to sign in to Antigravity again.")]),
             Body::Parts(&[Part::Lit("No Antigravity login named "), Part::Str(0), Part::Lit(".")]),
-            Body::Plain("Run one build or test command at a time, with cargo's default target folder in this folder. Keep every path in a command inside this folder and relative to it. Never git stash, commit or push."),
+            Body::Plain("Run one build or test command at a time, and leave CARGO_TARGET_DIR as Notchling set it: a Cargo project builds in its own folder for this worktree. Keep every path in a command inside this folder and relative to it. Never git stash, commit or push."),
             Body::Parts(&[Part::Lit("These commands come from "), Part::Str(0), Part::Lit(" in this folder.")]),
             Body::Parts(&[Part::Lit("Before you end, run the project's fast checks and fix what fails: "), Part::Str(0), Part::Lit(".")]),
             Body::Parts(&[Part::Lit("To use "), Part::Str(0), Part::Lit(" for delegated work, ask the user to turn on Use for delegated work for it in Settings → Delegation; only the user can.")]),
