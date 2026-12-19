@@ -1,9 +1,9 @@
-use gpui::{div, prelude::*, px, Context, Div, MouseButton, MouseDownEvent};
+use gpui::{div, prelude::*, px, AnyElement, Context, Div, MouseButton, MouseDownEvent};
 use notchling_kit::labels::Corner;
 use notchling_kit::metric::{SIDE_PADDING, SPACE};
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
-    button_with, hsla, icon_button, label, parts_button, parts_on, parts_tip, phone_mark,
+    button, button_with, hsla, icon_button, label, parts_button, parts_on, parts_tip, phone_mark,
     toggle_parts, KitPart, KitStyled,
 };
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
@@ -15,6 +15,7 @@ use super::sidebar::{HEADER_BUTTON, HEADER_ROW, HIDDEN_HEADER_START};
 use super::ChatView;
 use crate::chat::header::header;
 use crate::mac::gate;
+use crate::mac::update_watch::{self, Look};
 
 pub(super) fn chip(text: &str, a: Appearance) -> Div {
     div()
@@ -158,6 +159,33 @@ fn header_parts_toggle(
     })
 }
 
+fn update_button(a: Appearance, cx: &mut Context<ChatView>) -> Option<AnyElement> {
+    let (shown, tip) = match update_watch::shown_look(cx) {
+        Look::Hidden => return None,
+        Look::Dot { tip } => {
+            let dot = div().size(px(SPACE[1])).rounded_full().fill(Ink::Accent, a);
+            let holder = div()
+                .id("update-progress")
+                .size(px(HEADER_BUTTON))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(dot);
+            (holder, tip)
+        }
+        Look::Pill { label: text, tip } => {
+            let pill = button("update", &text, ButtonKind::Primary, PartState::Rest, a)
+                .rounded_full()
+                .on_click(cx.listener(|_, _, _, cx| update_watch::install(cx)));
+            (pill, tip)
+        }
+    };
+    let element = gate::tip_text(shown, tip.into(), a)
+        .part_at("Update Button", Corner::BottomTrailing, a, cx)
+        .into_any_element();
+    Some(element)
+}
+
 fn inbox_button(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> impl IntoElement {
     let unread = view.inbox.unread();
     let kind = if view.inbox_panel.is_some() {
@@ -222,6 +250,7 @@ pub fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Div
             .child(super::simulator::button_in_header(view, a, cx))
             .child(phone_button(view, a, cx))
             .children(header_parts_toggle(view, a, cx))
+            .children(update_button(a, cx))
             .child(inbox_button(view, a, cx))
             .window_region_badge(a, cx)
             .part_at("Header", Corner::Bottom, a, cx);
@@ -245,6 +274,7 @@ pub fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Div
     .child(super::simulator::button_in_header(view, a, cx))
     .child(phone_button(view, a, cx))
     .children(header_parts_toggle(view, a, cx))
+    .children(update_button(a, cx))
     .child(inbox_button(view, a, cx))
     .window_region_badge(a, cx)
     .part_at("Header", Corner::Bottom, a, cx)

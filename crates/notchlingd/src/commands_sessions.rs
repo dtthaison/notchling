@@ -21,6 +21,16 @@ pub const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling-sessions",
     ),
+    row(
+        "session rename",
+        "notchling session rename <id> <name> [--json] [--socket <path>]",
+        "give any session a name Chat, the notch, search and the phone show, for every tool; an empty name goes back to the tool's own title",
+        &[acts("session.rename")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling-sessions",
+    ),
     waits(row(
         "session continue",
         "notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",

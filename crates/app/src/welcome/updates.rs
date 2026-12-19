@@ -10,6 +10,7 @@ pub const FEED_URL: &str =
 pub const RELEASES_URL: &str = "https://github.com/dtthaison/notchling/releases";
 pub const KILL_SWITCH: &str = "NOTCHLING_RELEASES";
 pub const SETTING_KEY: &str = "checkForUpdates";
+pub const DOWNLOAD_KEY: &str = "downloadUpdatesAutomatically";
 pub const INTERVAL_SECS: u64 = 24 * 60 * 60;
 pub const RETRY_SECS: u64 = 60 * 60;
 pub const TICK_SECS: u64 = 5 * 60;

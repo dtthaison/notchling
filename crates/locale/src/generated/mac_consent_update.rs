@@ -5,34 +5,44 @@ pub mod words {
     pub mod consent {
         use crate::{Arg, Text};
 
+        pub const UPDATE_APP_DETAIL: Text = Text(63374, 0);
+
+        pub fn update_app_detail() -> &'static str {
+            UPDATE_APP_DETAIL.get()
+        }
+
+        pub fn update_app_title(who: &str, from: &str, to: &str) -> String {
+            crate::format(Text(63374, 1), &[Arg::Str(who), Arg::Str(from), Arg::Str(to)])
+        }
+
         pub fn update_back(tool: &str, from: &str, to: &str) -> String {
-            crate::format(Text(63374, 0), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
+            crate::format(Text(63374, 2), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
         }
 
         pub fn update_machine(machine: &str, organization: &str) -> String {
-            crate::format(Text(63374, 1), &[Arg::Str(machine), Arg::Str(organization)])
+            crate::format(Text(63374, 3), &[Arg::Str(machine), Arg::Str(organization)])
         }
 
         pub fn update_notchling(sha: &str) -> String {
-            crate::format(Text(63374, 2), &[Arg::Str(sha)])
+            crate::format(Text(63374, 4), &[Arg::Str(sha)])
         }
 
-        pub const UPDATE_RUNNING: Text = Text(63374, 3);
+        pub const UPDATE_RUNNING: Text = Text(63374, 5);
 
         pub fn update_running() -> &'static str {
             UPDATE_RUNNING.get()
         }
 
         pub fn update_tool(tool: &str, method: &str, from: &str, to: &str) -> String {
-            crate::format(Text(63374, 4), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from), Arg::Str(to)])
+            crate::format(Text(63374, 6), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from), Arg::Str(to)])
         }
 
         pub fn update_tool_latest(tool: &str, method: &str, from: &str) -> String {
-            crate::format(Text(63374, 5), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from)])
+            crate::format(Text(63374, 7), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from)])
         }
 
         pub fn update_worker_tool(tool: &str, from: &str, to: &str) -> String {
-            crate::format(Text(63374, 6), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
+            crate::format(Text(63374, 8), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
         }
     }
 }
@@ -40,6 +50,8 @@ pub mod words {
 pub(super) const MODULE: Module = Module {
     id: 63374,
     keys: &[
+        "consent-update-app-detail",
+        "consent-update-app-title",
         "consent-update-back",
         "consent-update-machine",
         "consent-update-notchling",
@@ -50,6 +62,8 @@ pub(super) const MODULE: Module = Module {
     ],
     tables: &[
         Table::Full(&[
+            Body::Plain("Notchling quits and opens again on the new version, after queued messages are sent."),
+            Body::Parts(&[Part::Str(0), Part::Lit(" asks to update Notchling from "), Part::Str(1), Part::Lit(" to "), Part::Str(2)]),
             Body::Parts(&[Part::Lit("Go back "), Part::Str(0), Part::Lit(" from "), Part::Str(1), Part::Lit(" to "), Part::Str(2)]),
             Body::Parts(&[Part::Lit("Update the tools on "), Part::Str(0), Part::Lit(" in "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Copies Notchling (sha256 "), Part::Str(0), Part::Lit(")")]),

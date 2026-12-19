@@ -222,6 +222,46 @@ fn a_prompt_runs_a_turn_holds_the_permission_and_never_approves_it_itself() {
 }
 
 #[test]
+fn a_permission_is_resolved_before_its_answer_reaches_the_agent() {
+    let events = Arc::new(Events::default());
+    let seen = events.clone();
+    let resolved_when_written = Arc::new(Mutex::new(Vec::new()));
+    let log = resolved_when_written.clone();
+    let replay = crate::tools::acp::fake::replaying(RECORDING);
+    let responder: crate::tools::acp::fake::Responder = Arc::new(move |m, p| {
+        if m.get("method").is_none() {
+            log.lock()
+                .unwrap()
+                .push(seen.count(|c| matches!(c, Change::PermissionResolved { .. })));
+        }
+        replay(m, p);
+    });
+    let spawner = Arc::new(FakeSpawner::with_responder(responder));
+    let runner = Runner::new(
+        spawner.clone(),
+        Some("/fake/agy".into()),
+        events.clone(),
+        Arc::new(|| 1_000.0),
+        Timing::default(),
+    );
+    runner.open(SESSION, "/work", false).unwrap();
+    events.wait("Loaded", |c| *c == Change::Loaded);
+    let process = spawner.spawned().remove(0);
+    ask(&process, "a");
+    events.wait("a permission", |c| {
+        matches!(c, Change::PermissionPending(_))
+    });
+    runner.answer(SESSION, "a", Some("allow")).unwrap();
+    runner.prompt(SESSION, "edit", "/work").unwrap();
+    events.wait(
+        "the second permission",
+        |c| matches!(c, Change::PermissionPending(p) if p.rpc_text() == "1"),
+    );
+    runner.cancel(SESSION);
+    assert_eq!(*resolved_when_written.lock().unwrap(), [1, 2]);
+}
+
+#[test]
 fn stopping_answers_a_waiting_permission_as_cancelled_then_cancels_the_turn() {
     let rig = rig();
     let process = loaded(&rig);

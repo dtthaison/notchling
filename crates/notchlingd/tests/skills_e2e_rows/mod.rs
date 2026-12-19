@@ -206,6 +206,11 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
             .fill()
             .sub("{self}", "{other}")
             .setup(Setup::SwitchOn("acting")),
+        ex(SESSIONS, r#"session rename <id> "<name>" --json"#)
+            .fill()
+            .sub("<name>", "Docs pass"),
+        ex(SESSIONS, r#"session rename <id> <name> [--json] [--socket <path>]"#)
+            .run(r#"session rename {self} Docs --json"#),
         ex(SESSIONS, r#"session unsay <id> <outbox> [--json] [--socket <path>]"#)
             .fill()
             .sub("<outbox>", "o1")
@@ -742,6 +747,13 @@ pub(crate) fn general_rows() -> Vec<Example> {
             .sub("[--dry-run]", "")
             .setup(Setup::Allow),
         ex(GENERAL, "switches [--json] [--socket <path>]"),
+        ex(GENERAL, "update check [--json]")
+            .parse_only("it asks the release feed on the network"),
+        ex(GENERAL, "update download [--wait] [--json]")
+            .parse_only("it downloads a release from the network"),
+        ex(GENERAL, "update install [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]")
+            .parse_only("it needs a downloaded release and the user's card"),
+        ex(GENERAL, "update status [--json]"),
         ex(GENERAL, "versions [--latest] [--workers] [--json] [--socket <path>]")
             .sub("[--latest]", "")
             .sub("[--workers]", ""),

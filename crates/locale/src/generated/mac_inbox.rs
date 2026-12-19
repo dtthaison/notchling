@@ -775,274 +775,284 @@ pub mod words {
             OPEN_CARD.get()
         }
 
-        pub const PILL_APPLIED: Text = Text(196, 146);
+        pub fn open_files_detail(open: &str, limit: &str) -> String {
+            crate::format(Text(196, 146), &[Arg::Str(open), Arg::Str(limit)])
+        }
+
+        pub const OPEN_FILES_TITLE: Text = Text(196, 147);
+
+        pub fn open_files_title() -> &'static str {
+            OPEN_FILES_TITLE.get()
+        }
+
+        pub const PILL_APPLIED: Text = Text(196, 148);
 
         pub fn pill_applied() -> &'static str {
             PILL_APPLIED.get()
         }
 
-        pub const PILL_APPLYING: Text = Text(196, 147);
+        pub const PILL_APPLYING: Text = Text(196, 149);
 
         pub fn pill_applying() -> &'static str {
             PILL_APPLYING.get()
         }
 
         pub fn pill_ends_in(left: &str) -> String {
-            crate::format(Text(196, 148), &[Arg::Str(left)])
+            crate::format(Text(196, 150), &[Arg::Str(left)])
         }
 
-        pub const PILL_FAILED: Text = Text(196, 149);
+        pub const PILL_FAILED: Text = Text(196, 151);
 
         pub fn pill_failed() -> &'static str {
             PILL_FAILED.get()
         }
 
         pub fn pill_failed_why(why: &str) -> String {
-            crate::format(Text(196, 150), &[Arg::Str(why)])
+            crate::format(Text(196, 152), &[Arg::Str(why)])
         }
 
-        pub const PILL_NO_END: Text = Text(196, 151);
+        pub const PILL_NO_END: Text = Text(196, 153);
 
         pub fn pill_no_end() -> &'static str {
             PILL_NO_END.get()
         }
 
-        pub const PILL_SENT_BACK: Text = Text(196, 152);
+        pub const PILL_SENT_BACK: Text = Text(196, 154);
 
         pub fn pill_sent_back() -> &'static str {
             PILL_SENT_BACK.get()
         }
 
-        pub const PILL_WITHDRAWN: Text = Text(196, 153);
+        pub const PILL_WITHDRAWN: Text = Text(196, 155);
 
         pub fn pill_withdrawn() -> &'static str {
             PILL_WITHDRAWN.get()
         }
 
-        pub const QUESTION_ANSWERED_IN_CHAT: Text = Text(196, 154);
+        pub const QUESTION_ANSWERED_IN_CHAT: Text = Text(196, 156);
 
         pub fn question_answered_in_chat() -> &'static str {
             QUESTION_ANSWERED_IN_CHAT.get()
         }
 
         pub fn question_answered_with(by: &str, answer: &str) -> String {
-            crate::format(Text(196, 155), &[Arg::Str(by), Arg::Str(answer)])
+            crate::format(Text(196, 157), &[Arg::Str(by), Arg::Str(answer)])
         }
 
-        pub const QUESTION_BY_MAIN: Text = Text(196, 156);
+        pub const QUESTION_BY_MAIN: Text = Text(196, 158);
 
         pub fn question_by_main() -> &'static str {
             QUESTION_BY_MAIN.get()
         }
 
-        pub const QUESTION_DISMISSED: Text = Text(196, 157);
+        pub const QUESTION_DISMISSED: Text = Text(196, 159);
 
         pub fn question_dismissed() -> &'static str {
             QUESTION_DISMISSED.get()
         }
 
         pub fn sent_back_note(note: &str) -> String {
-            crate::format(Text(196, 158), &[Arg::Str(note)])
+            crate::format(Text(196, 160), &[Arg::Str(note)])
         }
 
         pub fn stopped_for(age: &str) -> String {
-            crate::format(Text(196, 159), &[Arg::Str(age)])
+            crate::format(Text(196, 161), &[Arg::Str(age)])
         }
 
-        pub const TAB_DIDNT_WORK: Text = Text(196, 160);
+        pub const TAB_DIDNT_WORK: Text = Text(196, 162);
 
         pub fn tab_didnt_work() -> &'static str {
             TAB_DIDNT_WORK.get()
         }
 
-        pub const TAB_DONE: Text = Text(196, 161);
+        pub const TAB_DONE: Text = Text(196, 163);
 
         pub fn tab_done() -> &'static str {
             TAB_DONE.get()
         }
 
-        pub const TAB_INFO: Text = Text(196, 162);
+        pub const TAB_INFO: Text = Text(196, 164);
 
         pub fn tab_info() -> &'static str {
             TAB_INFO.get()
         }
 
-        pub const TAB_RUNNING: Text = Text(196, 163);
+        pub const TAB_RUNNING: Text = Text(196, 165);
 
         pub fn tab_running() -> &'static str {
             TAB_RUNNING.get()
         }
 
-        pub const TAB_WAITING: Text = Text(196, 164);
+        pub const TAB_WAITING: Text = Text(196, 166);
 
         pub fn tab_waiting() -> &'static str {
             TAB_WAITING.get()
         }
 
-        pub const TITLE: Text = Text(196, 165);
+        pub const TITLE: Text = Text(196, 167);
 
         pub fn title() -> &'static str {
             TITLE.get()
         }
 
-        pub const UPGRADE_BRIEF_ACCEPT: Text = Text(196, 166);
+        pub const UPGRADE_BRIEF_ACCEPT: Text = Text(196, 168);
 
         pub fn upgrade_brief_accept() -> &'static str {
             UPGRADE_BRIEF_ACCEPT.get()
         }
 
-        pub const UPGRADE_BRIEF_COMMIT: Text = Text(196, 167);
+        pub const UPGRADE_BRIEF_COMMIT: Text = Text(196, 169);
 
         pub fn upgrade_brief_commit() -> &'static str {
             UPGRADE_BRIEF_COMMIT.get()
         }
 
         pub fn upgrade_brief_flip(item: &str) -> String {
-            crate::format(Text(196, 168), &[Arg::Str(item)])
+            crate::format(Text(196, 170), &[Arg::Str(item)])
         }
 
-        pub const UPGRADE_BRIEF_FULL: Text = Text(196, 169);
+        pub const UPGRADE_BRIEF_FULL: Text = Text(196, 171);
 
         pub fn upgrade_brief_full() -> &'static str {
             UPGRADE_BRIEF_FULL.get()
         }
 
         pub fn upgrade_brief_map(map: &str) -> String {
-            crate::format(Text(196, 170), &[Arg::Str(map)])
+            crate::format(Text(196, 172), &[Arg::Str(map)])
         }
 
         pub fn upgrade_brief_packages(packages: &str) -> String {
-            crate::format(Text(196, 171), &[Arg::Str(packages)])
+            crate::format(Text(196, 173), &[Arg::Str(packages)])
         }
 
         pub fn upgrade_detail(item: &str, project: &str, size: &str) -> String {
-            crate::format(Text(196, 172), &[Arg::Str(item), Arg::Str(project), Arg::Str(size)])
+            crate::format(Text(196, 174), &[Arg::Str(item), Arg::Str(project), Arg::Str(size)])
         }
 
-        pub const UPGRADE_NOT_NOW: Text = Text(196, 173);
+        pub const UPGRADE_NOT_NOW: Text = Text(196, 175);
 
         pub fn upgrade_not_now() -> &'static str {
             UPGRADE_NOT_NOW.get()
         }
 
-        pub const UPGRADE_PULL_BASE: Text = Text(196, 174);
+        pub const UPGRADE_PULL_BASE: Text = Text(196, 176);
 
         pub fn upgrade_pull_base() -> &'static str {
             UPGRADE_PULL_BASE.get()
         }
 
         pub fn upgrade_pull_body(job: &str, item: &str) -> String {
-            crate::format(Text(196, 175), &[Arg::Str(job), Arg::Str(item)])
+            crate::format(Text(196, 177), &[Arg::Str(job), Arg::Str(item)])
         }
 
-        pub const UPGRADE_PULL_CONFIG: Text = Text(196, 176);
+        pub const UPGRADE_PULL_CONFIG: Text = Text(196, 178);
 
         pub fn upgrade_pull_config() -> &'static str {
             UPGRADE_PULL_CONFIG.get()
         }
 
         pub fn upgrade_pull_detail(branch: &str, project: &str, files: &str) -> String {
-            crate::format(Text(196, 177), &[Arg::Str(branch), Arg::Str(project), Arg::Str(files)])
+            crate::format(Text(196, 179), &[Arg::Str(branch), Arg::Str(project), Arg::Str(files)])
         }
 
-        pub const UPGRADE_PULL_FORBIDDEN: Text = Text(196, 178);
+        pub const UPGRADE_PULL_FORBIDDEN: Text = Text(196, 180);
 
         pub fn upgrade_pull_forbidden() -> &'static str {
             UPGRADE_PULL_FORBIDDEN.get()
         }
 
-        pub const UPGRADE_PULL_GIT: Text = Text(196, 179);
+        pub const UPGRADE_PULL_GIT: Text = Text(196, 181);
 
         pub fn upgrade_pull_git() -> &'static str {
             UPGRADE_PULL_GIT.get()
         }
 
-        pub const UPGRADE_PULL_LARGE: Text = Text(196, 180);
+        pub const UPGRADE_PULL_LARGE: Text = Text(196, 182);
 
         pub fn upgrade_pull_large() -> &'static str {
             UPGRADE_PULL_LARGE.get()
         }
 
         pub fn upgrade_pull_name(job: &str) -> String {
-            crate::format(Text(196, 181), &[Arg::Str(job)])
+            crate::format(Text(196, 183), &[Arg::Str(job)])
         }
 
-        pub const UPGRADE_PULL_OPEN: Text = Text(196, 182);
+        pub const UPGRADE_PULL_OPEN: Text = Text(196, 184);
 
         pub fn upgrade_pull_open() -> &'static str {
             UPGRADE_PULL_OPEN.get()
         }
 
-        pub const UPGRADE_PULL_PATH: Text = Text(196, 183);
+        pub const UPGRADE_PULL_PATH: Text = Text(196, 185);
 
         pub fn upgrade_pull_path() -> &'static str {
             UPGRADE_PULL_PATH.get()
         }
 
         pub fn upgrade_pull_review(job: &str) -> String {
-            crate::format(Text(196, 184), &[Arg::Str(job)])
+            crate::format(Text(196, 186), &[Arg::Str(job)])
         }
 
-        pub const UPGRADE_PULL_SECRET: Text = Text(196, 185);
+        pub const UPGRADE_PULL_SECRET: Text = Text(196, 187);
 
         pub fn upgrade_pull_secret() -> &'static str {
             UPGRADE_PULL_SECRET.get()
         }
 
         pub fn upgrade_pull_sets(sets: &str) -> String {
-            crate::format(Text(196, 186), &[Arg::Str(sets)])
+            crate::format(Text(196, 188), &[Arg::Str(sets)])
         }
 
-        pub const UPGRADE_PULL_TAKEN: Text = Text(196, 187);
+        pub const UPGRADE_PULL_TAKEN: Text = Text(196, 189);
 
         pub fn upgrade_pull_taken() -> &'static str {
             UPGRADE_PULL_TAKEN.get()
         }
 
-        pub const UPGRADE_PULL_TARGET: Text = Text(196, 188);
+        pub const UPGRADE_PULL_TARGET: Text = Text(196, 190);
 
         pub fn upgrade_pull_target() -> &'static str {
             UPGRADE_PULL_TARGET.get()
         }
 
-        pub const UPGRADE_PULL_TIMEOUT: Text = Text(196, 189);
+        pub const UPGRADE_PULL_TIMEOUT: Text = Text(196, 191);
 
         pub fn upgrade_pull_timeout() -> &'static str {
             UPGRADE_PULL_TIMEOUT.get()
         }
 
         pub fn upgrade_pull_title(job: &str) -> String {
-            crate::format(Text(196, 190), &[Arg::Str(job)])
+            crate::format(Text(196, 192), &[Arg::Str(job)])
         }
 
         pub fn upgrade_pull_unshown(set: &str) -> String {
-            crate::format(Text(196, 191), &[Arg::Str(set)])
+            crate::format(Text(196, 193), &[Arg::Str(set)])
         }
 
-        pub const UPGRADE_PULL_VAULT: Text = Text(196, 192);
+        pub const UPGRADE_PULL_VAULT: Text = Text(196, 194);
 
         pub fn upgrade_pull_vault() -> &'static str {
             UPGRADE_PULL_VAULT.get()
         }
 
-        pub const UPGRADE_START: Text = Text(196, 193);
+        pub const UPGRADE_START: Text = Text(196, 195);
 
         pub fn upgrade_start() -> &'static str {
             UPGRADE_START.get()
         }
 
         pub fn upgrade_title(job: &str) -> String {
-            crate::format(Text(196, 194), &[Arg::Str(job)])
+            crate::format(Text(196, 196), &[Arg::Str(job)])
         }
 
-        pub const WORKER_SWITCH_GONE: Text = Text(196, 195);
+        pub const WORKER_SWITCH_GONE: Text = Text(196, 197);
 
         pub fn worker_switch_gone() -> &'static str {
             WORKER_SWITCH_GONE.get()
         }
 
         pub fn worker_switch_title(switch: &str, machine: &str) -> String {
-            crate::format(Text(196, 196), &[Arg::Str(switch), Arg::Str(machine)])
+            crate::format(Text(196, 198), &[Arg::Str(switch), Arg::Str(machine)])
         }
     }
 }
@@ -1196,6 +1206,8 @@ pub(super) const MODULE: Module = Module {
         "inbox-nightly-window-title",
         "inbox-no-channel",
         "inbox-open-card",
+        "inbox-open-files-detail",
+        "inbox-open-files-title",
         "inbox-pill-applied",
         "inbox-pill-applying",
         "inbox-pill-ends-in",
@@ -1396,6 +1408,8 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Change the Nightly Window?"),
             Body::Plain("Notifications are off and the notch is hidden. Nothing can tell you an agent is stopped."),
             Body::Plain("Open Card"),
+            Body::Parts(&[Part::Lit("The daemon holds "), Part::Str(0), Part::Lit(" of "), Part::Str(1), Part::Lit(" open files. If sessions drop out, quit and reopen Notchling.")]),
+            Body::Plain("Notchling is running out of open files"),
             Body::Plain("Applied"),
             Body::Plain("Applying"),
             Body::Parts(&[Part::Lit("ends in "), Part::Str(0)]),

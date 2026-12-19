@@ -13,6 +13,7 @@ families! {
     accounts,
     agent,
     agy,
+    app_update,
     ask,
     bots,
     bots_channel,

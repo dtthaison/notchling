@@ -81,8 +81,14 @@ pub struct NewSessionFor {
     pub endpoint: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewSessionOn {
+    pub account: String,
+}
+
 impl EventEmitter<Dismiss> for AccountsView {}
 impl EventEmitter<NewSessionFor> for AccountsView {}
+impl EventEmitter<NewSessionOn> for AccountsView {}
 
 fn now_secs() -> f64 {
     std::time::SystemTime::now()
@@ -354,6 +360,7 @@ impl AccountsView {
     ) {
         match event {
             RowEvent::SignIn => self.add_event(provider, AddEvent::Add, cx),
+            RowEvent::OpenSession => cx.emit(NewSessionOn { account: id }),
             RowEvent::Remove => {
                 let s = self.store.snapshot();
                 let (email, in_use) = super::view_tabs::row_identity(&s, &provider, &id);

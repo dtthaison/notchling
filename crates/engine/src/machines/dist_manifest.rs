@@ -13,6 +13,12 @@ pub struct DistFile {
 pub struct DistManifest {
     pub build: String,
     pub files: BTreeMap<String, DistFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
+}
+
+pub fn plain_team(team: &str) -> bool {
+    !team.is_empty() && team.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 pub fn read(dist: &Path) -> Option<DistManifest> {
@@ -26,7 +32,8 @@ pub fn parse(bytes: &[u8]) -> Option<DistManifest> {
     let sound = manifest
         .files
         .iter()
-        .all(|(name, file)| known_name(name) && is_sha256(&file.sha256));
+        .all(|(name, file)| known_name(name) && is_sha256(&file.sha256))
+        && manifest.team.as_deref().is_none_or(plain_team);
     sound.then_some(manifest)
 }
 

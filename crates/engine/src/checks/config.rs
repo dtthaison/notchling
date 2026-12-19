@@ -192,7 +192,7 @@ pub fn real_program(run: &[String]) -> Result<usize, String> {
     }
 }
 
-fn is_shell_string(run: &[String]) -> Result<bool, String> {
+pub(crate) fn is_shell_string(run: &[String]) -> Result<bool, String> {
     let i = real_program(run)?;
     let Some(program) = run.get(i) else {
         return Ok(false);

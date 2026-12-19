@@ -143,6 +143,7 @@ mod remote_follow_tests;
 mod remote_prompt_tests;
 #[cfg(test)]
 mod remote_tests;
+pub mod rename;
 pub mod renders;
 #[cfg(test)]
 mod reply_words_tests;

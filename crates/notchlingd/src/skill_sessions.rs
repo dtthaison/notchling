@@ -63,6 +63,14 @@ Then the same line with `--reason "<what and why>" --key <key> --no-wait --json`
 - On exit 124 the request is closed: ask again only if you still need it, with a new `--key`.
 - If you were denied with a note, change what it says and ask again with `--retry-of <id>`.
 
+## Name a session
+
+```sh
+'{binary}' session rename <id> "<name>" --json
+```
+
+Works for every tool's session and needs no card. Chat, the notch, search and the phone show the name; an empty name gives back the tool's own title.
+
 ## When it is refused
 
 Exit 4 with `error.reason` `switch_off` means Act on Sessions is off. Run the command in `error.ask` once: it opens a card for the user. Never run it in a loop. Exit 4 with `error.never` true is final: only the user may do that, such as skipping permission prompts.

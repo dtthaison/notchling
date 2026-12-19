@@ -152,6 +152,7 @@ impl Loader {
         );
         let mut agents: Vec<Agent> = listed.iter().map(|s| s.agent.clone()).collect();
         live.overlay(&mut agents);
+        super::rename::overlay(&self.root.data_dir, &mut agents);
         let mut sessions: Vec<Session> = agents
             .into_iter()
             .map(|agent| Session {

@@ -27,6 +27,7 @@ fn member(name: &str, os: &str, build: Option<&str>) -> MemberBuild {
 
 fn manifest(build: &str, files: &[&str]) -> DistManifest {
     DistManifest {
+        team: None,
         build: build.into(),
         files: files
             .iter()

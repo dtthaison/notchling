@@ -9,6 +9,23 @@ accounts-renewing = Renewing login…
 # Shown in a Claude Code account's Details Panel when Claude Code ran and could not renew its login. Add is the button in the Accounts header.
 accounts-renew-failed = { -brand-claude-code } couldn't renew this login. Use Add to sign in again.
 
+## Stats paused
+
+# On a Claude Code account whose login in use ran out, so its limits are not read any more and the bars show the last reading. Notchling never renews a login in use; a session on the account does.
+accounts-stats-paused = Stats paused: login expired
+
+# Same as accounts-stats-paused, with how long ago the limits were last read. $n is whole minutes.
+accounts-stats-paused-minutes = Stats paused: login expired · read { NUMBER($n) } min ago
+
+# Same as accounts-stats-paused, with how long ago the limits were last read. $n is whole hours.
+accounts-stats-paused-hours = Stats paused: login expired · read { NUMBER($n) } h ago
+
+# Same as accounts-stats-paused, with how long ago the limits were last read. $n is whole days.
+accounts-stats-paused-days = Stats paused: login expired · read { NUMBER($n) } d ago
+
+# Button beside "Stats paused": opens New Session on that account (in its lane), so Claude Code runs and renews the login. Nothing starts until the person starts it there.
+accounts-open-session = Open Session
+
 ## Notchling Agent endpoints
 
 # Title of the tab in the Accounts window that lists the model endpoints Notchling Agent runs on. Notchling Agent is a product name.

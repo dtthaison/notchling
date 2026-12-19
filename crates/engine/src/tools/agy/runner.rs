@@ -270,7 +270,6 @@ impl Runner {
             st.permission.take()
         };
         if let Some(p) = pending {
-            live.conn.respond(&p.rpc_id, cancelled());
             self.inner.emit(
                 &live,
                 Change::PermissionResolved {
@@ -278,6 +277,7 @@ impl Runner {
                     outcome: "cancelled".into(),
                 },
             );
+            live.conn.respond(&p.rpc_id, cancelled());
         }
         live.conn.notify("session/cancel", json!({"sessionId": id}));
     }
@@ -310,7 +310,6 @@ impl Runner {
             Some(o) => json!({"outcome": {"outcome": "selected", "optionId": o}}),
             None => cancelled(),
         };
-        live.conn.respond(&permission.rpc_id, result);
         self.inner.emit(
             &live,
             Change::PermissionResolved {
@@ -318,6 +317,7 @@ impl Runner {
                 outcome: outcome.clone(),
             },
         );
+        live.conn.respond(&permission.rpc_id, result);
         Ok(outcome)
     }
 

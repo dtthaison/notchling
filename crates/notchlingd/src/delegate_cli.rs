@@ -275,10 +275,7 @@ pub fn run(args: &[String]) -> i32 {
         );
     }
     let home: PathBuf = folders.home.clone();
-    let parent = std::env::var(record::PARENT_VARIABLE)
-        .ok()
-        .map(|id| id.trim().to_string())
-        .filter(|id| !id.is_empty());
+    let parent = crate::caller_session::delegate_parent(&layout.roots());
     let records = layout.data_dir.join(record::FOLDER);
     let parent_cwd = cwd.to_string_lossy();
     let ctx = Context {
