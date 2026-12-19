@@ -96,7 +96,13 @@ pub(super) fn select(options: &Options, deps: &Deps, prepared: &mut Prepared, de
         });
 }
 
-fn skipped(tool: Tool, row: &PoolAccount, model: &str, room: bool, now: f64) -> Option<String> {
+pub(super) fn skipped(
+    tool: Tool,
+    row: &PoolAccount,
+    model: &str,
+    room: bool,
+    now: f64,
+) -> Option<String> {
     if row.off {
         Some(words::pool_off(&row.id))
     } else if row.signed_out {

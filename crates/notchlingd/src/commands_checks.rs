@@ -344,4 +344,17 @@ pub const ROWS: &[Row] = &[
         ACT_EXITS,
         "notchling",
     )),
+    waits(row(
+        "project autonomy",
+        "notchling project autonomy [ask|tiered|full] [--project owner/repo] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        "how much agents may do on their own in a project (ask, tiered or full): with no level, the level in effect, the lower of this Mac's and the project's .notchling/delivery.json; with a lower level it changes at once, with a higher one it asks the user on a card; nothing merges on its own yet",
+        &[
+            read("projects.autonomy"),
+            acts("projects.autonomy.request_set"),
+        ],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    )),
 ];

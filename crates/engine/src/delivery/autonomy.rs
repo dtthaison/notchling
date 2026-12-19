@@ -1,0 +1,204 @@
+use super::config::Config;
+use crate::store;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+pub const DOC: &str = "daemon/autonomy";
+pub const KEEP: usize = 200;
+pub const TIERED_PHASE: u8 = 3;
+const VERSION: u32 = 1;
+
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    #[default]
+    Ask,
+    Tiered,
+    Full,
+}
+
+impl Level {
+    pub const ALL: [Level; 3] = [Level::Ask, Level::Tiered, Level::Full];
+
+    pub fn parse(text: &str) -> Option<Level> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "ask" => Some(Level::Ask),
+            "tiered" => Some(Level::Tiered),
+            "full" => Some(Level::Full),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Level::Ask => "ask",
+            Level::Tiered => "tiered",
+            Level::Full => "full",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        use notchling_locale::settings as words;
+        match self {
+            Level::Ask => words::autonomy_ask(),
+            Level::Tiered => words::autonomy_tiered(),
+            Level::Full => words::autonomy_full(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Same,
+    Lower,
+    Raise,
+}
+
+pub fn direction(from: Level, to: Level) -> Direction {
+    match to.cmp(&from) {
+        std::cmp::Ordering::Equal => Direction::Same,
+        std::cmp::Ordering::Less => Direction::Lower,
+        std::cmp::Ordering::Greater => Direction::Raise,
+    }
+}
+
+pub fn from_config(config: &Config) -> Level {
+    from_phase(config.phase)
+}
+
+pub fn from_phase(phase: u8) -> Level {
+    if phase >= TIERED_PHASE {
+        Level::Tiered
+    } else {
+        Level::Ask
+    }
+}
+
+pub fn effective(repo: Option<Level>, local: Level) -> Level {
+    repo.unwrap_or_default().min(local)
+}
+
+pub fn key(project: &str) -> String {
+    project.trim().to_ascii_lowercase()
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub level: Level,
+    pub at: u64,
+    pub by: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Change {
+    pub project: String,
+    pub from: Level,
+    pub to: Level,
+    pub by: String,
+    pub at: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Doc {
+    version: u32,
+    projects: BTreeMap<String, Entry>,
+    log: Vec<Change>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetError {
+    Stale(Level),
+    Store(String),
+}
+
+fn parse(text: Option<&str>) -> Result<Doc, String> {
+    let Some(text) = text else {
+        return Ok(Doc {
+            version: VERSION,
+            projects: BTreeMap::new(),
+            log: Vec::new(),
+        });
+    };
+    let doc: Doc = serde_json::from_str(text)
+        .map_err(|e| format!("the kept Autonomy levels can't be read: {e}"))?;
+    if doc.version != VERSION {
+        return Err(format!(
+            "the kept Autonomy levels are version {}, this Notchling reads {VERSION}",
+            doc.version
+        ));
+    }
+    Ok(doc)
+}
+
+pub fn local(data_dir: &Path, project: &str) -> Result<Option<Entry>, String> {
+    let text = store::doc(data_dir, DOC)?;
+    Ok(parse(text.as_deref())?.projects.remove(&key(project)))
+}
+
+pub fn local_level(data_dir: &Path, project: &str) -> Result<Level, String> {
+    Ok(local(data_dir, project)?
+        .map(|e| e.level)
+        .unwrap_or_default())
+}
+
+pub fn set_local(
+    data_dir: &Path,
+    project: &str,
+    to: Level,
+    expected: Option<Level>,
+    by: &str,
+    at: u64,
+) -> Result<Change, SetError> {
+    let name = key(project);
+    let mut made: Option<Change> = None;
+    let mut stale: Option<Level> = None;
+    store::update_doc(data_dir, DOC, |old| {
+        let mut doc = parse(old.as_deref())?;
+        let from = doc.projects.get(&name).map(|e| e.level).unwrap_or_default();
+        if expected.is_some_and(|want| want != from) {
+            stale = Some(from);
+            return Ok(old);
+        }
+        doc.projects.insert(
+            name.clone(),
+            Entry {
+                level: to,
+                at,
+                by: by.to_string(),
+            },
+        );
+        let change = Change {
+            project: name.clone(),
+            from,
+            to,
+            by: by.to_string(),
+            at,
+        };
+        doc.log.push(change.clone());
+        let extra = doc.log.len().saturating_sub(KEEP);
+        doc.log.drain(..extra);
+        made = Some(change);
+        serde_json::to_string(&doc)
+            .map(Some)
+            .map_err(|e| e.to_string())
+    })
+    .map_err(SetError::Store)?;
+    if let Some(now) = stale {
+        return Err(SetError::Stale(now));
+    }
+    made.ok_or_else(|| SetError::Store("nothing was kept".to_string()))
+}
+
+pub fn history(data_dir: &Path, project: Option<&str>) -> Result<Vec<Change>, String> {
+    let text = store::doc(data_dir, DOC)?;
+    let wanted = project.map(key);
+    let mut log = parse(text.as_deref())?.log;
+    log.retain(|c| wanted.as_deref().is_none_or(|p| c.project == p));
+    log.reverse();
+    Ok(log)
+}

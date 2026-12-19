@@ -4,6 +4,7 @@ use notchling_engine::delegate::agy_trust::Files;
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::outcome::Outcome;
+use notchling_engine::delegate::watchdog::STALLED;
 use notchling_local_api::wire::ops::{DELEGATE_AGY_ACCOUNT, DELEGATE_AGY_DONE};
 use notchling_local_api::{Client, ClientKind};
 use serde_json::{json, Value};
@@ -475,7 +476,44 @@ pub(crate) fn limit_hit(outcome: Option<&Outcome>) -> bool {
     outcome.is_some_and(crate::delegate_claude_cli::limit_hit)
 }
 
-pub(crate) type Rerun<'a> = dyn FnMut(Option<&AgyTarget>, Duration) -> Result<i32, Failure> + 'a;
+pub(crate) type Rerun<'a> =
+    dyn FnMut(Option<&AgyTarget>, Duration, bool) -> Result<i32, Failure> + 'a;
+
+const VALUE_FLAGS: [&str; 12] = [
+    "--model",
+    "--effort",
+    "--folder",
+    "--out",
+    "--session",
+    "--timeout",
+    "--prompt-file",
+    "--account",
+    "--commands",
+    "--reason",
+    "--review-rounds",
+    "--stall",
+];
+
+pub(crate) fn without_session(args: &[String]) -> Vec<String> {
+    let mut kept = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--" && i > 0 {
+            kept.extend(args[i..].iter().cloned());
+            break;
+        }
+        let takes_value = i > 0
+            && VALUE_FLAGS.contains(&a)
+            && args.get(i + 1).is_some_and(|v| !v.starts_with("--"));
+        let width = if takes_value { 2 } else { 1 };
+        if a != "--session" || i == 0 {
+            kept.extend(args[i..i + width].iter().cloned());
+        }
+        i += width;
+    }
+    kept
+}
 
 pub(crate) struct Runner<'a> {
     pub last: &'a dyn Fn() -> Option<Outcome>,
@@ -506,8 +544,14 @@ pub(crate) fn follow_seat(
     let mut code = code;
     let mut current = first;
     let mut tried: Vec<String> = Vec::new();
+    let mut stall_retried = false;
     loop {
-        let hit = limit_hit((runner.last)().as_ref());
+        let last = (runner.last)();
+        let hit = limit_hit(last.as_ref());
+        let quiet = last
+            .as_ref()
+            .filter(|o| !hit && !stall_retried && o.code.as_deref() == Some(STALLED))
+            .map(|o| o.quiet_secs.unwrap_or_default());
         let from = match &current {
             Seat::Login(target) => {
                 finish(call, target, places, note);
@@ -519,18 +563,31 @@ pub(crate) fn follow_seat(
                 email.clone()
             }
         };
-        if !hit {
+        if !hit && quiet.is_none() {
             return code;
         }
         let left = (runner.left)();
         let stop =
             !is_auto(&job.account) || tried.len() >= MAX_TRIES || left.as_secs() < MIN_RETRY_SECS;
+        if let Some(secs) =
+            quiet.filter(|_| !stop && last.as_ref().is_some_and(|o| o.ended_unclean))
+        {
+            let _ = writeln!(
+                note,
+                "{}",
+                notchling_locale::delegate::stalled_not_retried(&from, &(secs / 60).to_string())
+            );
+            return code;
+        }
         let next = if stop {
             None
         } else {
             seat(call, ("auto", job.model.as_deref()), &tried, left).ok()
         };
         let Some(next) = next else {
+            if !hit {
+                return code;
+            }
             let _ = writeln!(note, "{}", notchling_locale::delegate::agy_limit_hit(&from));
             return contract::BUSY;
         };
@@ -538,16 +595,19 @@ pub(crate) fn follow_seat(
             Seat::Login(target) => target.email.clone(),
             Seat::Active(email) => email.clone(),
         };
-        let _ = writeln!(
-            note,
-            "{}",
-            notchling_locale::delegate::agy_retried(&from, &to)
-        );
+        let said = match quiet {
+            Some(secs) => {
+                stall_retried = true;
+                notchling_locale::delegate::stalled_retried(&from, &(secs / 60).to_string(), &to)
+            }
+            None => notchling_locale::delegate::agy_retried(&from, &to),
+        };
+        let _ = writeln!(note, "{said}");
         let target = match &next {
             Seat::Login(target) => Some(target),
             Seat::Active(_) => None,
         };
-        match (runner.run)(target, left) {
+        match (runner.run)(target, left, quiet.is_some()) {
             Ok(rerun) => code = rerun,
             Err(failure) => {
                 if let Some(target) = target {

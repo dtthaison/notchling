@@ -191,7 +191,7 @@ pub fn run(args: &[String]) -> i32 {
     let quota = quota_switch(&layout, &folders);
     deps.pool = Some(quota.clone());
     deps.quota_switch = Some(quota);
-    deps.end_checks = Some(crate::delegate_checks::end_checks(layout.socket.clone()));
+    let mut deps = checked(deps, &layout.socket);
     let reported = Arc::new(AtomicBool::new(false));
     let claimed = Arc::new(std::sync::Mutex::new(None));
     let last = Arc::new(std::sync::Mutex::new(None));
@@ -289,19 +289,23 @@ pub fn run(args: &[String]) -> i32 {
         let last = agy_last.clone();
         let last_seen = move || last.lock().unwrap_or_else(|e| e.into_inner()).take();
         let left = || job.timeout.saturating_sub(started_at.elapsed());
-        let mut rerun = |target: Option<&agy_delegate::AgyTarget>, remaining: Duration| {
-            let deps = agy_delegate::rerun_deps(
-                real::deps(&folders, stop.clone()),
-                quota_switch(&layout, &folders),
-                agy_seen(&agy_last),
-                target,
-                &places,
-            )?;
-            out.clear();
-            err.clear();
-            let retry = claude_delegate::retry_args(&job.base, remaining);
-            Ok(command::run(&retry, &ctx, deps, &mut out, &mut err))
-        };
+        let mut rerun =
+            |target: Option<&agy_delegate::AgyTarget>, remaining: Duration, stall: bool| {
+                let deps = agy_rerun_deps(
+                    (&layout, &folders),
+                    stop.clone(),
+                    &agy_last,
+                    target,
+                    &places,
+                )?;
+                out.clear();
+                err.clear();
+                let mut retry = claude_delegate::retry_args(&job.base, remaining);
+                if stall {
+                    retry = agy_delegate::without_session(&retry);
+                }
+                Ok(command::run(&retry, &ctx, deps, &mut out, &mut err))
+            };
         code = agy_delegate::follow_seat(
             &mut agy_call,
             job,
@@ -365,9 +369,8 @@ pub fn run(args: &[String]) -> i32 {
             );
             *claimed.lock().unwrap_or_else(|e| e.into_inner()) = Some(target.clone());
             reported.store(false, Ordering::SeqCst);
-            let mut deps = real::deps(&folders, stop.clone());
+            let mut deps = checked(real::deps(&folders, stop.clone()), &layout.socket);
             deps.quota_switch = Some(quota_switch(&layout, &folders));
-            deps.end_checks = Some(crate::delegate_checks::end_checks(layout.socket.clone()));
             deps.claude_target = Some(target);
             let socket = layout.socket.clone();
             deps.claude_started = Some(Arc::new(move |target, pid| {
@@ -404,6 +407,32 @@ pub fn run(args: &[String]) -> i32 {
         json,
         (&mut std::io::stdout(), &mut std::io::stderr()),
     )
+}
+
+fn checked(
+    mut deps: notchling_engine::delegate::deps::Deps,
+    socket: &Path,
+) -> notchling_engine::delegate::deps::Deps {
+    deps.end_checks = Some(crate::delegate_checks::end_checks(socket.to_path_buf()));
+    deps.review_loop = Some(crate::delegate_checks::review_loop(socket.to_path_buf()));
+    deps
+}
+
+fn agy_rerun_deps(
+    (layout, folders): (&Layout, &Folders),
+    stop: Arc<AtomicBool>,
+    last: &Arc<std::sync::Mutex<Option<notchling_engine::delegate::outcome::Outcome>>>,
+    target: Option<&agy_delegate::AgyTarget>,
+    places: &agy_delegate::Places<'_>,
+) -> Result<notchling_engine::delegate::deps::Deps, Failure> {
+    let deps = agy_delegate::rerun_deps(
+        real::deps(folders, stop),
+        quota_switch(layout, folders),
+        agy_seen(last),
+        target,
+        places,
+    )?;
+    Ok(checked(deps, &layout.socket))
 }
 
 fn agy_seen(
@@ -676,6 +705,30 @@ mod tests {
             Path::new("/tmp/nl-root/.claude.json"),
             "a fixture never reads the real Claude state"
         );
+    }
+
+    #[test]
+    fn an_agy_rerun_after_a_failover_keeps_the_checks_and_the_review() {
+        let layout = layout(Some("/tmp/nl-root"));
+        let f = folders(&layout, Path::new("/home/me"), "/bin".into(), None);
+        let places = agy_delegate::Places {
+            real_home: &f.home,
+            agy_dir: &f.antigravity,
+            cargo_home: None,
+        };
+        let last = Arc::new(std::sync::Mutex::new(None));
+        let Ok(deps) = agy_rerun_deps(
+            (&layout, &f),
+            Arc::new(AtomicBool::new(false)),
+            &last,
+            None,
+            &places,
+        ) else {
+            panic!("the rerun deps were refused");
+        };
+        assert!(deps.end_checks.is_some());
+        assert!(deps.review_loop.is_some());
+        assert!(deps.pool.is_none());
     }
 
     #[test]

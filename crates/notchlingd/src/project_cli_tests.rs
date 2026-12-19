@@ -144,6 +144,50 @@ fn unknown_rules_bad_values_and_the_hard_rule_are_refused() {
 }
 
 #[test]
+fn the_autonomy_read_maps_to_its_op_with_or_without_a_project() {
+    assert_eq!(
+        call(&["autonomy"]).unwrap(),
+        (ops::PROJECTS_AUTONOMY, json!({}))
+    );
+    assert_eq!(
+        call(&["autonomy", "--project", "octo/hello", "--json"]).unwrap(),
+        (ops::PROJECTS_AUTONOMY, json!({"project": "octo/hello"}))
+    );
+}
+
+#[test]
+fn an_autonomy_level_is_set_through_a_request() {
+    let (op, body) = card(&[
+        "autonomy",
+        "Tiered",
+        "--project",
+        "octo/hello",
+        "--reason",
+        "the evidence is in",
+        "--key",
+        "k1",
+        "--dry-run",
+    ])
+    .unwrap();
+    assert_eq!(op, ops::PROJECTS_AUTONOMY_REQUEST_SET);
+    assert_eq!(body["project"], "octo/hello");
+    assert_eq!(body["level"], "tiered");
+    assert_eq!(body["consent"]["reason"], "the evidence is in");
+    assert_eq!(body["consent"]["key"], "k1");
+    assert_eq!(body["dryRun"], true);
+    let (_, body) = card(&["autonomy", "ask"]).unwrap();
+    assert_eq!(body["level"], "ask");
+    assert!(body.get("project").is_none());
+    assert!(body.get("dryRun").is_none());
+}
+
+#[test]
+fn an_unknown_autonomy_level_is_refused() {
+    let e = card(&["autonomy", "auto"]).unwrap_err();
+    assert!(e.contains("ask, tiered or full"), "{e}");
+}
+
+#[test]
 fn the_command_parses_to_the_project_command() {
     assert_eq!(
         crate::cli::parse(["project".to_string(), "list".to_string()]),

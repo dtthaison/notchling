@@ -74,6 +74,33 @@ pub struct Delegation {
     pub dispatch: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub needs_checks: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<KeptReview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet_secs: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptReview {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    pub findings: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rounds: u32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exhausted: bool,
+}
+
+impl KeptReview {
+    pub fn of(note: &super::outcome::ReviewNote) -> KeptReview {
+        KeptReview {
+            by: note.by.clone(),
+            findings: note.findings.clone(),
+            rounds: note.rounds,
+            exhausted: note.exhausted,
+        }
+    }
 }
 
 fn is_false(value: &bool) -> bool {
@@ -124,6 +151,8 @@ impl Delegation {
             machine: None,
             dispatch: None,
             needs_checks: false,
+            review: None,
+            quiet_secs: None,
         }
     }
 
@@ -233,6 +262,9 @@ pub fn fold_followups(records: &[Delegation]) -> Vec<Delegation> {
         target.skipped_accounts.clone_from(&r.skipped_accounts);
         target.retried_on.clone_from(&r.retried_on);
         target.timed_out = r.timed_out;
+        target.needs_checks = r.needs_checks;
+        target.review.clone_from(&r.review);
+        target.quiet_secs = r.quiet_secs;
         if r.model.is_some() {
             target.model = r.model.clone();
         }
@@ -388,10 +420,12 @@ impl Recorder {
             r.skipped_accounts.clone_from(&outcome.skipped_accounts);
             r.retried_on.clone_from(&outcome.retried_on);
             r.timed_out = outcome.timed_out;
+            r.quiet_secs = outcome.quiet_secs;
             if outcome.tool != super::options::Tool::Claude && outcome.account.is_some() {
                 r.account.clone_from(&outcome.account);
             }
             r.needs_checks = end == End::Ok && outcome.needs_checks;
+            r.review = outcome.review.as_ref().map(KeptReview::of);
             r.ended = Some(now);
             r.outcome = Some(end);
         });

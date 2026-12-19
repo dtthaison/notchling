@@ -1,13 +1,15 @@
 use super::PLAN_DAILY_CAP;
-use crate::bots_dispatch::{Dispatcher, Parts, Why};
+use crate::bots_dispatch::{Dispatcher, Parts, TickReport, Why};
 use crate::bots_plan_card_port::{FakePlanCards, NoPlanCards};
-use crate::bots_ports::{FakeClock, FixedJitter, LimitsGate, NoCards, NoNotices, Reading};
+use crate::bots_ports::{Clock, FakeClock, FixedJitter, LimitsGate, NoCards, NoNotices, Reading};
 use crate::bots_recipe::{FakeRecipe, RecipeOutcome, Recipes, Script};
 use crate::switches::Switches;
 use notchling_engine::bots::templates;
 use notchling_engine::bots::{
-    BotStore, Follow, Grant, Instance, Level, State, TemplateRef, Trigger, TriggerKind, WorkItem,
+    BotStore, Follow, Grant, Instance, ItemEvent, Level, Resume, State, TemplateRef, Trigger,
+    TriggerKind, WorkItem,
 };
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -146,6 +148,46 @@ fn a_planning_item_fires_too_and_a_waiting_one_does_not() {
         .unwrap();
     assert_eq!(tick(&r).fired, 1);
     assert_eq!(r.store.plan_attempts("w-2").unwrap().ended, 0);
+}
+
+#[test]
+fn an_item_parked_after_it_was_listed_does_not_fire_again() {
+    let r = rig(Level::Active, 3);
+    r.store
+        .insert_item(&item("w-1", State::Planning, "personal"))
+        .unwrap();
+    let listed = r.store.get_item("w-1").unwrap().unwrap();
+    let now = r.clock.now_ms();
+    r.store
+        .apply(
+            "w-1",
+            ItemEvent::LimitHit {
+                resets_at: 11 * HOUR,
+            },
+            now,
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        r.store.get_item("w-1").unwrap().unwrap().state,
+        State::Parked(Resume::Planning)
+    );
+    let planning = triggers()
+        .into_iter()
+        .find(|t| super::state_of(t) == Some(State::Planning))
+        .unwrap();
+    let generation = r.dispatcher.generation.load(Ordering::SeqCst);
+    let mut report = TickReport::default();
+    r.dispatcher.fire_item(
+        &instance(Level::Active),
+        &planning,
+        &listed,
+        (now, generation),
+        &mut report,
+    );
+    assert!(r.dispatcher.wait_idle(WAIT));
+    assert_eq!(report.fired, 0);
+    assert!(r.recipe.runs().is_empty());
 }
 
 #[test]

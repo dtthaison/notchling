@@ -2,12 +2,38 @@ use crate::bots_cli::{run_plan, Plan};
 use crate::checks_asks::rules::is_hard;
 use crate::jobs_cli::{consent_of, Scanned};
 use notchling_engine::checks::rules::Rule;
+use notchling_engine::delivery::autonomy::Level;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
-pub const USAGE: &str = "Usage: notchling project list\n       notchling project show <project>\n       notchling project set <project> [--priority high|normal|low] [--level active|review_only|watch|off] [--paused true|false] [--repo owner/name] [--root /absolute/path]\n       notchling project rules <project>\n       notchling project rules set <project> proven|person|grader|doors|corrections|1-5 on|off [--reason <text>] [--key <text>] [--no-wait] [--timeout <seconds>] [--dry-run]\n       set changes priority, level and pause in the app only; with only --repo and --root it asks on a card [--reason <text>] [--no-wait] [--timeout <seconds>] [--dry-run]\n       rules set turns Gate on Stop or the mistake log on in your own project at once; anything else asks on a card. Agents never merge, deploy or touch production: that rule has no switch. Every command takes [--json]";
+pub const USAGE: &str = "Usage: notchling project list\n       notchling project show <project>\n       notchling project set <project> [--priority high|normal|low] [--level active|review_only|watch|off] [--paused true|false] [--repo owner/name] [--root /absolute/path]\n       notchling project rules <project>\n       notchling project rules set <project> proven|person|grader|doors|corrections|1-5 on|off [--reason <text>] [--key <text>] [--no-wait] [--timeout <seconds>] [--dry-run]\n       notchling project autonomy [ask|tiered|full] [--project owner/repo] [--reason <text>] [--key <text>] [--no-wait] [--timeout <seconds>] [--dry-run]\n       set changes priority, level and pause in the app only; with only --repo and --root it asks on a card [--reason <text>] [--no-wait] [--timeout <seconds>] [--dry-run]\n       rules set turns Gate on Stop or the mistake log on in your own project at once; anything else asks on a card. Agents never merge, deploy or touch production: that rule has no switch.\n       autonomy reads the level; with a level it lowers it at once, or asks on a card to raise it. Every command takes [--json]";
 
-pub const OWN: [&str; 5] = ["--priority", "--level", "--paused", "--repo", "--root"];
+pub const OWN: [&str; 6] = [
+    "--priority",
+    "--level",
+    "--paused",
+    "--repo",
+    "--root",
+    "--project",
+];
+
+fn autonomy(scanned: &Scanned, level: Option<&str>) -> Result<Plan, String> {
+    let mut body = json!({});
+    if let Some(project) = scanned.one("project") {
+        body["project"] = json!(project);
+    }
+    let Some(level) = level else {
+        return Ok(Plan::Call(ops::PROJECTS_AUTONOMY, body));
+    };
+    let level =
+        Level::parse(level).ok_or_else(|| format!("A level is ask, tiered or full.\n{USAGE}"))?;
+    body["level"] = json!(level.as_str());
+    body["consent"] = consent_of(scanned);
+    if scanned.flags.dry_run {
+        body["dryRun"] = json!(true);
+    }
+    Ok(Plan::Card(ops::PROJECTS_AUTONOMY_REQUEST_SET, body))
+}
 
 fn rules_set(scanned: &Scanned, project: &str, rule: &str, on: &str) -> Result<Plan, String> {
     let on = match on {
@@ -42,6 +68,8 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
         ["show", project] => Ok(Plan::Call(ops::PROJECTS_GET, json!({"project": project}))),
         ["rules", project] => Ok(Plan::Call(ops::PROJECTS_RULES, json!({"project": project}))),
         ["rules", "set", project, rule, on] => rules_set(scanned, project, rule, on),
+        ["autonomy"] => autonomy(scanned, None),
+        ["autonomy", level] => autonomy(scanned, Some(level)),
         ["set", project] => {
             let only_repository = (scanned.one("repo").is_some() || scanned.one("root").is_some())
                 && ["priority", "level", "paused"]
