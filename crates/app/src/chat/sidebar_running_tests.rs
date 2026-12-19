@@ -40,6 +40,10 @@ fn dead(_: u32) -> bool {
     false
 }
 
+fn unchanged(_: &Delegation) -> Option<f64> {
+    None
+}
+
 fn now() -> f64 {
     NOW_MS as f64 / 1000.0
 }
@@ -59,7 +63,7 @@ fn titles(sessions: &[Session]) -> Vec<&'static str> {
 #[test]
 fn a_finished_session_with_a_running_delegate_job_stays_under_working() {
     let sessions = vec![idle_with_transcript("job-a", "t-a")];
-    let parents = job_parents(&[job("t-a", now() - 60.0, 7)], now(), &alive);
+    let parents = job_parents(&[job("t-a", now() - 60.0, 7)], now(), &alive, &unchanged);
     let busy = busy(&sessions, &parents, None, false);
     let shown = lifted(&sessions, &busy);
     assert_eq!(titles(&shown), [t::chat::working()]);
@@ -74,8 +78,8 @@ fn a_job_that_ended_or_whose_process_is_gone_leaves_the_session_done() {
     let records = [ended(job("t-a", now() - 60.0, 7))];
     let gone = [job("t-a", now() - 60.0, 8)];
     for parents in [
-        job_parents(&records, now(), &alive),
-        job_parents(&gone, now(), &dead),
+        job_parents(&records, now(), &alive, &unchanged),
+        job_parents(&gone, now(), &dead, &unchanged),
     ] {
         let busy = busy(&sessions, &parents, None, false);
         assert_eq!(titles(&lifted(&sessions, &busy)), [t::chat::done()]);
@@ -88,7 +92,7 @@ fn another_sessions_job_does_not_lift_this_one() {
         idle_with_transcript("job-a", "t-a"),
         idle_with_transcript("job-b", "t-b"),
     ];
-    let parents = job_parents(&[job("t-b", now() - 60.0, 7)], now(), &alive);
+    let parents = job_parents(&[job("t-b", now() - 60.0, 7)], now(), &alive, &unchanged);
     let busy = busy(&sessions, &parents, None, false);
     let shown = lifted(&sessions, &busy);
     let sections = sections(&shown, NOW_MS);
@@ -106,7 +110,7 @@ fn a_codex_session_matches_its_thread_id() {
         None,
         Row::Codex,
     )];
-    let parents = job_parents(&[job("th-1", now() - 60.0, 7)], now(), &alive);
+    let parents = job_parents(&[job("th-1", now() - 60.0, 7)], now(), &alive, &unchanged);
     let busy = busy(&sessions, &parents, None, false);
     assert_eq!(titles(&lifted(&sessions, &busy)), [t::chat::working()]);
 }
@@ -137,4 +141,39 @@ fn a_session_that_needs_input_keeps_its_group() {
     let sessions = vec![session("job-a", AgentGroup::NeedsInput, None, Row::Claude)];
     let busy = busy(&sessions, &HashSet::new(), Some("job-a"), true);
     assert_eq!(titles(&lifted(&sessions, &busy)), [t::chat::needs_input()]);
+}
+
+#[test]
+fn a_job_quiet_past_the_cutoff_leaves_the_session_done() {
+    let sessions = vec![idle_with_transcript("job-a", "t-a")];
+    let started = now() - QUIET_CUTOFF_SECS - 60.0;
+    let records = [job("t-a", started, 7)];
+    let quiet = job_parents(&records, now(), &alive, &unchanged);
+    assert!(quiet.is_empty());
+    let busy = busy(&sessions, &quiet, None, false);
+    assert_eq!(titles(&lifted(&sessions, &busy)), [t::chat::done()]);
+    let fresh = |_: &Delegation| Some(now() - 60.0);
+    let writing = job_parents(&records, now(), &alive, &fresh);
+    assert!(writing.contains("t-a"));
+}
+
+#[test]
+fn a_session_whose_process_ended_is_never_lifted() {
+    for label in [
+        "Exited",
+        "Stopped",
+        "Failed",
+        "killed",
+        "Crashed",
+        "Cancelled",
+    ] {
+        let mut s = idle_with_transcript("job-a", "t-a");
+        s.agent.label = label.into();
+        let sessions = vec![s];
+        let busy = busy(&sessions, &HashSet::new(), Some("job-a"), true);
+        assert!(
+            !titles(&lifted(&sessions, &busy)).contains(&t::chat::working()),
+            "{label}"
+        );
+    }
 }

@@ -72,12 +72,12 @@ pub fn delegate_parent(roots: &Roots) -> Option<String> {
             .map(|hit| hit.session_id)
             .or_else(|| {
                 let cwd = std::env::current_dir().ok()?;
-                orphan_parent(
-                    roots,
-                    crate::hook::parent_pid(me),
-                    &cwd,
-                    &notchling_engine::delegate::record::pid_alive,
-                )
+                let home = PathBuf::from(notchling_engine::control::session::home_of(roots));
+                let procs = crate::vault_caller::SystemProcesses;
+                orphan_parent(roots, crate::hook::parent_pid(me), &cwd, &|pid| {
+                    notchling_engine::delegate::record::pid_alive(pid)
+                        && is_claude_binary(&procs, pid, &home)
+                })
             })
     })
 }
@@ -86,11 +86,12 @@ pub(crate) fn orphan_parent(
     roots: &Roots,
     parent: Option<u32>,
     cwd: &Path,
-    alive: &dyn Fn(u32) -> bool,
+    live_claude: &dyn Fn(u32) -> bool,
 ) -> Option<String> {
-    if parent.is_some_and(|p| p > 1) {
+    if parent != Some(1) {
         return None;
     }
+    let home = PathBuf::from(notchling_engine::control::session::home_of(roots));
     let mut found: Vec<(usize, String)> = Vec::new();
     for lane in config_dirs(roots) {
         let Ok(entries) = std::fs::read_dir(lane.dir.join("sessions")) else {
@@ -104,13 +105,13 @@ pub(crate) fn orphan_parent(
             let Some(pid) = pid.filter(|p| *p > 1) else {
                 continue;
             };
-            if path.extension().is_none_or(|e| e != "json") || !alive(pid) {
+            if path.extension().is_none_or(|e| e != "json") || !live_claude(pid) {
                 continue;
             }
             let Some(folder) = session_extras_in(&path).0 else {
                 continue;
             };
-            if !cwd.starts_with(&folder) {
+            if home.starts_with(&folder) || !cwd.starts_with(&folder) {
                 continue;
             }
             if let Some(id) = session_id_in(&path) {

@@ -1,4 +1,18 @@
 pub const EXITED: &str = "Exited";
+pub const ENDED_LABELS: [&str; 12] = [
+    EXITED,
+    "Stopped",
+    "Failed",
+    "Killed",
+    "Crashed",
+    "Error",
+    "Errored",
+    "Ended",
+    "Cancelled",
+    "Canceled",
+    "Dead",
+    "Gone",
+];
 pub const CODEX_GROUP: &str = "Codex";
 
 pub const GONE: &str = "isn't showing that permission";

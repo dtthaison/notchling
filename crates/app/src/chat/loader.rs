@@ -186,11 +186,15 @@ impl Loader {
         };
         let delegations = self.root.delegations();
         let delegated = super::delegated::hidden(&delegations);
-        let job_parents = super::sidebar_running::job_parents(
-            &delegations,
-            now_ms as f64 / 1000.0,
-            &notchling_engine::delegate::record::pid_alive,
-        );
+        let job_parents = {
+            let now = now_ms as f64 / 1000.0;
+            let alive = &notchling_engine::delegate::record::pid_alive;
+            let roots = std::cell::OnceCell::new();
+            super::sidebar_running::job_parents(&delegations, now, alive, &|r| {
+                let roots = roots.get_or_init(|| self.root.subagent_roots());
+                super::sidebar_running::last_changed(r, roots, now, alive)
+            })
+        };
         let folders_gone = if self.root.fixture.is_some() {
             HashSet::new()
         } else {

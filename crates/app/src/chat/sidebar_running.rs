@@ -1,7 +1,9 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
+use notchling_engine::contract::subagents::Roots as SubagentRoots;
 use notchling_engine::delegate::record::{self, Delegation, State};
 use notchling_engine::sessions::AgentGroup;
 use notchling_locale as t;
@@ -9,10 +11,13 @@ use notchling_locale as t;
 use super::data::Session;
 use super::markers;
 
+pub const QUIET_CUTOFF_SECS: f64 = 30.0 * 60.0;
+
 pub fn job_parents(
     records: &[Delegation],
     now: f64,
     alive: &dyn Fn(u32) -> bool,
+    changed: &dyn Fn(&Delegation) -> Option<f64>,
 ) -> HashSet<String> {
     if records.iter().all(|r| r.ended.is_some()) {
         return HashSet::new();
@@ -20,9 +25,37 @@ pub fn job_parents(
     record::fold_followups(records)
         .into_iter()
         .filter(|r| matches!(r.state(now, alive), State::Running))
+        .filter(|r| {
+            let last = changed(r).map_or(r.began(), |t| t.max(r.began()));
+            now - last <= QUIET_CUTOFF_SECS
+        })
         .map(|r| r.parent_session)
         .filter(|parent| !parent.is_empty())
         .collect()
+}
+
+pub fn last_changed(
+    record: &Delegation,
+    roots: &SubagentRoots,
+    now: f64,
+    alive: &dyn Fn(u32) -> bool,
+) -> Option<f64> {
+    let places = super::delegated::Places {
+        codex_sessions: &roots.codex_sessions,
+        antigravity: &roots.antigravity,
+        claude_projects: &roots.claude_projects,
+    };
+    let output = super::delegated::subagent(record, &places, now, alive).path;
+    [
+        roots.delegations.join(record.file_name()),
+        PathBuf::from(output),
+    ]
+    .iter()
+    .filter(|p| !p.as_os_str().is_empty())
+    .filter_map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+    .filter_map(|t| t.duration_since(UNIX_EPOCH).ok())
+    .map(|d| d.as_secs_f64())
+    .reduce(f64::max)
 }
 
 fn started_jobs(session: &Session, parents: &HashSet<String>) -> bool {
@@ -59,7 +92,9 @@ pub fn busy(
 
 fn lifts(session: &Session, busy: &HashSet<String>) -> bool {
     session.agent.group == AgentGroup::Completed
-        && session.agent.label != markers::EXITED
+        && !markers::ENDED_LABELS
+            .iter()
+            .any(|l| session.agent.label.eq_ignore_ascii_case(l))
         && busy.contains(&session.agent.id)
 }
 

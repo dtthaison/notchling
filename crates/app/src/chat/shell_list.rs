@@ -15,6 +15,7 @@ pub struct Listing {
     pub waiting: bool,
     pub idle: Vec<String>,
     pub quiet: HashMap<String, u64>,
+    pub held: usize,
 }
 
 struct Entry<'a> {
@@ -48,6 +49,16 @@ fn unprobed(
 
 fn idle(shell: &BackgroundShell, writing: &dyn Fn(&str) -> Option<bool>) -> bool {
     writing(&shell.output_path) == Some(false)
+}
+
+fn holds(
+    conversation: &Conversation,
+    shell: &BackgroundShell,
+    writing: &dyn Fn(&str) -> Option<bool>,
+) -> bool {
+    !ended(conversation, shell)
+        && !shell.output_path.is_empty()
+        && writing(&shell.output_path) == Some(true)
 }
 
 #[derive(Default)]
@@ -105,6 +116,10 @@ impl ShellPage {
             },
             waiting,
             quiet: HashMap::new(),
+            held: all
+                .iter()
+                .filter(|(shell, _)| holds(conversation, shell, writing))
+                .count(),
             idle: all
                 .iter()
                 .filter(|(shell, from_fan)| *from_fan && idle(shell, writing))
