@@ -4,6 +4,27 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-19
+
+### Added
+
+- Notchling watches free disk space. Below Free Space for Editing Jobs (Settings > Delegation) it refuses to start a new writing delegate and says why, and below Warn When Free Space Is Under it shows a card in the Inbox. Agents read them with `notchling disk status --json`.
+- Two mistakes builders kept making are now checks in `guard lint`: writing a config file another tool owns without the private writer, which replaces a symlink and loses its private mode, and tests that cannot fail. Existing cases sit in the lint baseline, which only shrinks.
+- The Search panel is now a compact command palette: it sizes to its results with no black area below them, stays on screen, has a normal-sized field with a clear button, All, Sessions and Pages chips, group headers with counts, one-line rows that mark the words you typed and show the folder and time at the right, a plain empty state with a tip, and key hints in the footer.
+- Notchling downloads a new release in the background, checks it against the release's SHA256SUMS and manifest.json, and offers an Update button that swaps the app, relaunches it and puts the old one back if the new one doesn't start. A new setting, Download Updates Automatically, is on by default; agents use `notchling update status|check|download|install`, and an install asks on an Inbox card first. Only a release build in /Applications updates, only with a one-use approval, and only to a download signed by the same team.
+
+### Fixed
+
+- The app's memory no longer grows all day, and it uses less CPU while nothing changes. GPUI kept every picture Chat ever drew (Markdown images, sent pictures, reply box attachments), decoded and in the GPU atlas, for the life of the app; they now share a 192 MB, 256-picture budget and the least recently drawn are released. The parsed transcript caches were capped only by count (60 sessions and 30 subagents at up to 16 MB of tail each); they now also hold at most 32 and 16 full tails. Chat's copies of cleared sessions with their earlier model keep 16 instead of 200, and a bot's chat histories keep 16 instead of every file. The reply box's caret no longer blinks, and so no longer redraws the Chat window twice a second, while Chat isn't the active window. `notchling status --json` now has an `app` part with the app's footprint, resident and peak memory, its CPU and Chat's draws per second over the last minute, so an agent can measure it without Instruments.
+- Project rules 2 and 3 now do what they say. Turning on An Independent Grader or A Second Person in a project without that bot adds the bot, and the card says so; a refusal shows under the rule's button. A rule whose bot's grant expired reads "on but not running" with a Renew button, and `notchling bot renew` asks on a card. The Reviewer tries the next usable tool of the review role when the first one fails to start or is out of quota, and the run records why. It only ever uses a tool that can run with its tools off (Antigravity or the Notchling agent), never Codex or Claude, and a quota wall on one tool waits for the reset instead of failing the review. Rule 3 gives the Verifier a trigger on each open pull request head, and `notchling delivery status` says when a required check comes from a bot that has no trigger.
+- A writing delegate in a Rust project now builds in its own target folder, so builders working at once no longer overwrite each other's builds and fail with errors in code they didn't touch.
+- Checks no longer ask again for every worktree of the same project: a worktree whose checks are exactly the ones you approved in another worktree of that repository uses that approval with no card, while changed checks still ask. A gate you turned off stays off, and offers and cards for removed worktrees go away.
+- A review or job handed to another tool keeps its answer: when the tool's final message is empty or cut off, delegate reads the answer from the tool's own transcript, so a finished review no longer comes back blank.
+- Approving and merging a bot's pull request from its Inbox card, the bot publisher's links and the Cluster's check of outward `gh` commands now go through the GitHub forge adapter, so GitHub is reached from one place.
+- When every account of a tool is out of quota, its limits read 100% and `notchling delegate` refuses before launching instead of starting a job that fails at once. Antigravity's limits no longer show room that isn't there.
+- A session whose delegated jobs or background shells are still running now stays under Working in the Sidebar instead of showing Done. A job that has been quiet for 30 minutes, or has ended, no longer holds it there.
+- The Verifier now runs on every open pull request. Each hour it checks each new pull request head once and posts the required repro check with the project's GitHub App: it passes when every bug the pull request closes was reproduced, fails when one was not, and passes with "No linked issue" or "No linked bug issue" otherwise, so such pull requests can still merge. It verifies the issues a pull request closes and posts its usual note on each, reuses a verdict when the issue has not changed and keeps to its daily verdict limit. When the check can't be posted, the run says why and the Verifier waits longer each time before trying again, and `notchling delivery status` says so. Installing the Verifier gives it a live grant and its hourly trigger, rule 3 turns that trigger on and off, and `notchling delivery status` stops warning about the repro check once the trigger is on.
+
 ## [2.9.0] - 2026-12-18
 
 ### Added
@@ -476,7 +497,8 @@ First public release.
 
 - The menu bar menu no longer lags or skips items when moving between them.
 
-[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.9.0...HEAD
+[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.10.0...HEAD
+[2.10.0]: https://github.com/dtthaison/notchling/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/dtthaison/notchling/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/dtthaison/notchling/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/dtthaison/notchling/compare/v2.6.0...v2.7.0
