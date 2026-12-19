@@ -386,3 +386,18 @@ fn another_session_waits_for_its_own_probe() {
     );
     assert!(page.show(Some("other"), &c, 0, &unknown).waiting);
 }
+
+#[test]
+fn only_a_shell_the_probe_sees_writing_holds_the_session() {
+    let mut c = conversation(4, &[0, 1, 2, 3]);
+    c.shells[0].output_path = String::new();
+    let writing = |path: &str| match path {
+        "/tmp/s/b1.output" => None,
+        "/tmp/s/b2.output" => Some(false),
+        _ => Some(true),
+    };
+    let listing = ShellPage::default().show(Some("session"), &c, 0, &writing);
+    assert_eq!(listing.held, 1);
+    let unanswered = ShellPage::default().show(Some("session"), &c, 0, &|_: &str| None);
+    assert_eq!(unanswered.held, 0);
+}
