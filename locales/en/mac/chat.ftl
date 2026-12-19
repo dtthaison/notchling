@@ -463,6 +463,8 @@ chat-outbox-wake-elsewhere = Open somewhere else, so it can't wake. Close it the
 chat-outbox-wake = Couldn't wake the session: { $why }. Trying again
 # The session couldn't wake and gave no reason.
 chat-outbox-wake-unknown = Couldn't wake the session. Trying again
+# Shown as $why in chat-outbox-wake: a background session had ended, and Claude Code refused to start it again so it could take the message.
+chat-outbox-ended-unresumable = it had ended and Claude Code didn't start it again
 # The session's status could not be read yet (the Mac may be busy). Notchling keeps looking; nothing is wrong yet.
 chat-outbox-checking = Checking the session…
 # The session's status could not be read for a long while. The message stays queued and goes on when it can be read; the terminal shows the session itself.
