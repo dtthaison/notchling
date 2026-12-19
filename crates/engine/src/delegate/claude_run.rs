@@ -210,7 +210,10 @@ pub fn spec_with(
     ];
     env.extend(scrubbed_names(present).into_iter().map(|name| (name, None)));
     if options.write {
-        env.push((CARGO_TARGET_DIR.into(), None));
+        env.push((
+            CARGO_TARGET_DIR.into(),
+            super::build_target::dir_for(&options.folder),
+        ));
     }
     let mut args = arguments(options);
     if deps.clean {

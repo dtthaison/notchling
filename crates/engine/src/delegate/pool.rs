@@ -101,6 +101,33 @@ impl PoolAccount {
         }
     }
 
+    fn used_in(&self, pool: &str) -> Option<f64> {
+        self.pools
+            .iter()
+            .find(|p| super::quota::pool_matches(pool, &p.name))
+            .and_then(PoolUse::used)
+            .or_else(|| self.used())
+    }
+
+    fn out_in(&self, tool: Tool, pool: &str, now: f64) -> Option<Option<f64>> {
+        let hit = self
+            .hits
+            .iter()
+            .filter(|hit| {
+                hit.expires_at > now
+                    && (super::quota::pool_matches(&hit.out.pool, pool)
+                        || (hit.model.is_none() && hit.out.pool == tool.title()))
+            })
+            .map(|hit| hit.expires_at)
+            .max_by(f64::total_cmp);
+        if hit.is_some() {
+            return Some(hit);
+        }
+        self.used_in(pool)
+            .filter(|used| *used >= FULL_AT)
+            .map(|_| self.resets_at.filter(|at| *at > now))
+    }
+
     fn blocked_until(&self, tool: Tool, model: &str, now: f64) -> Option<f64> {
         self.hits
             .iter()
@@ -151,6 +178,100 @@ pub struct Ranking {
     pub only_off: bool,
 }
 
+pub const ALL_OUT_LABEL: &str = "accounts";
+
+pub fn every_seat_out(tool: Tool, pool: &str, accounts: &[PoolAccount], now: f64) -> Option<Out> {
+    let mut seats = accounts
+        .iter()
+        .filter(|a| a.reachable && !a.signed_out && !a.off)
+        .peekable();
+    seats.peek()?;
+    let mut soonest: Option<f64> = None;
+    for seat in seats {
+        if let Some(at) = seat.out_in(tool, pool, now)? {
+            soonest = Some(soonest.map_or(at, |s| s.min(at)));
+        }
+    }
+    Some(Out {
+        pool: pool.to_string(),
+        what: notchling_locale::delegate::pool_every_account_out().to_string(),
+        resets_at: soonest,
+    })
+}
+
+fn hit_pools(tool: Tool, accounts: &[PoolAccount], now: f64) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for hit in accounts.iter().flat_map(|a| &a.hits) {
+        if hit.expires_at > now
+            && hit.out.pool != tool.title()
+            && !names
+                .iter()
+                .any(|n| super::quota::pool_matches(&hit.out.pool, n))
+        {
+            names.push(hit.out.pool.clone());
+        }
+    }
+    names
+}
+
+pub fn all_out(tool: Tool, model: &str, accounts: &[PoolAccount], now: f64) -> Option<Out> {
+    let pools = match super::quota::pool_name(tool, model) {
+        Some(name) => vec![name.to_string()],
+        None => hit_pools(tool, accounts, now),
+    };
+    pools
+        .iter()
+        .find_map(|pool| every_seat_out(tool, pool, accounts, now))
+}
+
+pub fn mark_all_out(
+    reading: &mut Option<super::quota::Quota>,
+    tool: Tool,
+    accounts: &[PoolAccount],
+    now: f64,
+) {
+    use super::quota::{pool_matches, Pool as Reading, Quota, Window};
+    let mut names: Vec<String> = reading
+        .iter()
+        .flat_map(|q| &q.pools)
+        .map(|p| p.name.clone())
+        .collect();
+    for name in hit_pools(tool, accounts, now) {
+        if !names.iter().any(|n| pool_matches(&name, n)) {
+            names.push(name);
+        }
+    }
+    for name in names {
+        let Some(out) = every_seat_out(tool, &name, accounts, now) else {
+            continue;
+        };
+        let quota = reading.get_or_insert_with(|| Quota {
+            fetched: now,
+            signed_in: true,
+            reached: None,
+            pools: Vec::new(),
+        });
+        let index = quota
+            .pools
+            .iter()
+            .position(|p| pool_matches(&name, &p.name))
+            .unwrap_or_else(|| {
+                quota.pools.push(Reading {
+                    name: name.clone(),
+                    windows: Vec::new(),
+                });
+                quota.pools.len() - 1
+            });
+        quota.pools[index].windows.push(Window {
+            label: ALL_OUT_LABEL.to_string(),
+            percent: 100.0,
+            resets_at: out.resets_at,
+            projected: false,
+        });
+        quota.fetched = quota.fetched.max(now);
+    }
+}
+
 pub fn rank(
     tool: Tool,
     model: &str,
@@ -159,6 +280,14 @@ pub fn rank(
     base_room: bool,
     now: f64,
 ) -> Ranking {
+    if let Some(out) = all_out(tool, model, accounts, now) {
+        return Ranking {
+            best: None,
+            next_reset: out.resets_at,
+            capped: false,
+            only_off: false,
+        };
+    }
     let mut next_reset: Option<f64> = None;
     let mut skipped: Vec<String> = Vec::new();
     let mut capped = false;

@@ -8,6 +8,7 @@ pub mod agy_pick;
 pub mod agy_run;
 pub mod agy_target;
 pub mod agy_trust;
+pub mod build_target;
 pub mod builder_checks;
 pub mod claude_account;
 pub mod claude_jobs;

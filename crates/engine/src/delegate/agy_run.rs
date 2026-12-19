@@ -299,7 +299,7 @@ pub fn child_env(options: &Options, deps: &Deps) -> Vec<(String, String)> {
         }
         env.push((
             super::claude_run::CARGO_TARGET_DIR.to_string(),
-            String::new(),
+            super::build_target::dir_for(&options.folder).unwrap_or_default(),
         ));
     }
     if let Some(home) = &deps.agy_home {

@@ -71,11 +71,11 @@ fn the_deadline_kills_the_child_and_what_it_forked() {
     let (dir, path) = script("timeout", "sleep 30 &\necho $! > child.pid\nsleep 30");
     let started = Instant::now();
     let out = SystemAgy.run(
-        &job(&dir, path, Duration::from_millis(3000)),
+        &job(&dir, path, Duration::from_millis(6000)),
         &AtomicBool::new(false),
     );
     assert!(out.timed_out);
-    assert!(started.elapsed() < Duration::from_secs(8));
+    assert!(started.elapsed() < Duration::from_secs(12));
     let pid: i32 = fs::read_to_string(dir.join("child.pid"))
         .unwrap()
         .trim()

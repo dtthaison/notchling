@@ -301,6 +301,121 @@ fn an_account_without_its_pool_falls_back_to_its_overall_use() {
     assert_eq!(b.used_for(Tool::Agy, "gemini-4-argon"), Some(70.0));
 }
 
+fn individual(model: &str, until: f64) -> ModelQuota {
+    ModelQuota {
+        model: Some(model.into()),
+        out: Out {
+            pool: "Gemini Models".into(),
+            what: "individual quota used up".into(),
+            resets_at: Some(until),
+        },
+        expires_at: until,
+        recorded_at: Some(NOW - 60.0),
+    }
+}
+
+fn out_on_carbon(id: &str, until: f64) -> PoolAccount {
+    PoolAccount {
+        hits: vec![individual("gemini-4-carbon", until)],
+        ..agy_account(id, 4.0, 0.0)
+    }
+}
+
+#[test]
+fn every_antigravity_account_out_of_its_individual_quota_leaves_no_seat_in_that_pool() {
+    let accounts = [
+        PoolAccount {
+            active: true,
+            ..out_on_carbon("a", NOW + 7_200.0)
+        },
+        out_on_carbon("b", NOW + 3_600.0),
+        out_on_carbon("c", NOW + 9_000.0),
+    ];
+    for model in ["gemini-4-carbon", "gemini-3.8-flash", ""] {
+        let ranked = rank(Tool::Agy, model, &accounts, None, true, NOW);
+        assert!(ranked.best.is_none(), "{model} got a seat");
+        assert_eq!(ranked.next_reset, Some(NOW + 3_600.0), "{model}");
+    }
+    let (verdict, seat) = settle(Tool::Agy, "gemini-3.8-flash", &accounts, Verdict::Room, NOW);
+    assert!(seat.is_none());
+    assert!(matches!(verdict, Verdict::Out(_)));
+    let out = all_out(Tool::Agy, "gemini-3.8-flash", &accounts, NOW).unwrap();
+    assert_eq!(out.pool, "Gemini Models");
+    assert_eq!(out.resets_at, Some(NOW + 3_600.0));
+    let claude = rank(Tool::Agy, "claude-sonnet-5-5", &accounts, None, true, NOW);
+    assert!(claude.best.is_some());
+}
+
+#[test]
+fn one_antigravity_account_still_in_the_pool_keeps_it_open() {
+    let accounts = [
+        out_on_carbon("a", NOW + 3_600.0),
+        agy_account("b", 4.0, 0.0),
+    ];
+    assert!(all_out(Tool::Agy, "gemini-3.8-flash", &accounts, NOW).is_none());
+    let ranked = rank(Tool::Agy, "gemini-3.8-flash", &accounts, None, true, NOW);
+    assert!(ranked.best.is_some());
+    let expired = [out_on_carbon("a", NOW - 1.0), out_on_carbon("b", NOW - 1.0)];
+    assert!(all_out(Tool::Agy, "gemini-3.8-flash", &expired, NOW).is_none());
+    let signed_out = [
+        out_on_carbon("a", NOW + 3_600.0),
+        PoolAccount {
+            signed_out: true,
+            ..agy_account("b", 4.0, 0.0)
+        },
+    ];
+    assert!(all_out(Tool::Agy, "gemini-3.8-flash", &signed_out, NOW).is_some());
+    assert!(all_out(Tool::Codex, "gpt-6.2-sol", &accounts[..1], NOW).is_none());
+}
+
+#[test]
+fn the_reading_of_an_antigravity_pool_every_account_is_out_of_is_not_usable() {
+    use crate::delegate::quota::{readiness, Pool as Reading, Quota, Window};
+    let accounts = [
+        out_on_carbon("a", NOW + 7_200.0),
+        out_on_carbon("b", NOW + 3_600.0),
+    ];
+    let window = |percent: f64| Window {
+        label: "5h".into(),
+        percent,
+        resets_at: Some(NOW + 18_000.0),
+        projected: false,
+    };
+    let mut reading = Some(Quota {
+        fetched: NOW - 120.0,
+        signed_in: true,
+        reached: None,
+        pools: vec![
+            Reading {
+                name: "Gemini Models".into(),
+                windows: vec![window(4.0)],
+            },
+            Reading {
+                name: "Claude and GPT models".into(),
+                windows: vec![window(0.0)],
+            },
+        ],
+    });
+    assert!(readiness(reading.as_ref(), Tool::Agy, NOW).pools[0].usable);
+    mark_all_out(&mut reading, Tool::Agy, &accounts, NOW);
+    let ready = readiness(reading.as_ref(), Tool::Agy, NOW);
+    assert!(!ready.pools[0].usable);
+    assert_eq!(ready.pools[0].reason, Some("pool_full"));
+    let marked = ready.pools[0].windows.last().unwrap();
+    assert_eq!(marked.label, ALL_OUT_LABEL);
+    assert_eq!(marked.resets_at, Some(NOW + 3_600.0));
+    assert!(ready.pools[1].usable);
+    let mut none = None;
+    mark_all_out(&mut none, Tool::Agy, &accounts, NOW);
+    let pools = readiness(none.as_ref(), Tool::Agy, NOW).pools;
+    assert_eq!(pools.len(), 1);
+    assert_eq!(pools[0].name, "Gemini Models");
+    assert!(!pools[0].usable);
+    let mut open = None;
+    mark_all_out(&mut open, Tool::Agy, &accounts[..1], NOW + 7_300.0);
+    assert!(open.is_none());
+}
+
 #[test]
 fn an_account_whose_pool_has_no_reading_falls_back_to_its_overall_use() {
     let a = PoolAccount {

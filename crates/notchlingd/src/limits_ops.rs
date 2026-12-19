@@ -239,7 +239,7 @@ impl LimitsOps {
         }
         let rows = self
             .delegate_quota
-            .agy_rows(&self.accounts, &self.config, now);
+            .seat_rows(Tool::Agy, &self.accounts, &self.config, now);
         crate::delegate_agy_ops::account(store.as_deref(), &rows, args, now)
     }
 
@@ -337,6 +337,15 @@ impl LimitsOps {
             );
         }
         reports
+    }
+
+    pub(crate) fn seat_rows(
+        &self,
+        tool: Tool,
+        now: f64,
+    ) -> Vec<(String, notchling_engine::delegate::pool::PoolAccount)> {
+        self.delegate_quota
+            .seat_rows(tool, &self.accounts, &self.config, now)
     }
 
     pub(crate) fn delegate_active(&self, tool: Tool) -> Option<String> {

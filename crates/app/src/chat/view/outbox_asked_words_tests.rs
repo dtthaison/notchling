@@ -68,7 +68,7 @@ fn a_busy_session_says_what_the_message_waits_for() {
         }),
         "Waiting: 1 background command running"
     );
-    assert_eq!(said(Busy::Replying), "Waiting: Claude is replying");
+    assert_eq!(said(Busy::Replying), "Waiting: the session is replying");
     assert_eq!(
         said(Busy::Unconfirmed),
         "Waiting: an earlier message is unconfirmed"

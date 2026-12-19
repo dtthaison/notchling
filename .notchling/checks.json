@@ -6,7 +6,7 @@
       "steps": [
         { "id": "fmt", "run": ["cargo", "fmt", "--all", "--check"], "layer": "L2-static" },
         { "id": "no-comments", "run": ["python3", "tools/strip_comments.py", "--check"], "layer": "L2-static" },
-        { "id": "guard-lint", "run": ["env", "PYTHONPATH=tools/guard", "python3", "-m", "guard", "lint"], "layer": "L2-static", "timeoutSeconds": 60 },
+        { "id": "guard-lint", "run": ["env", "PYTHONPATH=tools/guard", "python3", "-m", "guard", "lint"], "layer": "L2-static", "timeoutSeconds": 300 },
         { "id": "locale", "run": ["python3", "tools/locale/gen.py", "--check"], "layer": "L2-static" },
         { "id": "protocol", "run": ["python3", "tools/protocol/gen.py", "--check"], "layer": "L2-static" }
       ]

@@ -295,3 +295,124 @@ fn limits_after_a_move_keep_the_full_login_full_until_reset_and_the_others_readi
     assert_eq!(other["pools"][0]["windows"][0]["percent"], json!(10.0));
     assert_eq!(other["pools"][1]["windows"][0]["percent"], json!(20.0));
 }
+
+struct LowAgy;
+
+impl notchling_engine::limits::sources::ProviderSource for LowAgy {
+    fn sync_usage(&self) {}
+
+    fn accounts(&self) -> Vec<notchling_engine::limits::sources::ProviderAccountInfo> {
+        ["agy-a", "agy-b"]
+            .into_iter()
+            .map(
+                |id| notchling_engine::limits::sources::ProviderAccountInfo {
+                    id: id.into(),
+                    email: format!("{id}@example.invalid"),
+                    needs_login: false,
+                    switchable: true,
+                },
+            )
+            .collect()
+    }
+
+    fn active_id(&self) -> Option<String> {
+        Some("agy-a".into())
+    }
+
+    fn usage_report(&self, _: &str) -> Option<notchling_engine::limits::report::UsageReport> {
+        use notchling_engine::limits::report::{Bar, BarKind, Group, UsageReport};
+        let group = |name: &str, percent: f64| Group {
+            name: Some(name.into()),
+            bars: vec![Bar {
+                label: "5h".into(),
+                kind: BarKind::Session,
+                percent,
+                resets_at: Some(NOW + 18_000.0),
+                projected: false,
+            }],
+        };
+        Some(UsageReport {
+            groups: vec![
+                group("Gemini Models", 4.0),
+                group("Claude and GPT models", 0.0),
+            ],
+            fetched: NOW - 60.0,
+        })
+    }
+
+    fn switch_to(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn limits_for_agy_show_a_pool_out_when_every_account_has_hit_its_individual_quota() {
+    let mut registry = ProviderRegistry::new();
+    registry.register(Arc::new(Planted {
+        id: ProviderId::ANTIGRAVITY,
+        state: ProviderState {
+            accounts: vec![
+                ProviderAccount::new("agy-a", "agy-a@example.invalid", None),
+                ProviderAccount::new("agy-b", "agy-b@example.invalid", None),
+            ],
+            active_id: Some("agy-a".into()),
+            ..ProviderState::default()
+        },
+    }));
+    let rig = rig_seen("agy-all-out", registry, Some(10.0));
+    notchling_engine::store::put_doc(
+        &rig.data,
+        Kind::Antigravity.doc(),
+        r#"{"accounts":[
+            {"id":"agy-a","email":"agy-a@example.invalid"},
+            {"id":"agy-b","email":"agy-b@example.invalid"}
+        ]}"#,
+    )
+    .unwrap();
+    let orgs = Organizations::new(&rig.data).with_home(&rig.home);
+    for id in ["agy-a", "agy-b"] {
+        orgs.set_organization(Kind::Antigravity, id, &rig.work)
+            .unwrap();
+    }
+    rig.ops
+        .limits
+        .set_antigravity(Arc::new(LowAgy), Box::new(|| true));
+    rig.ops
+        .limits
+        .call(
+            crate::limits_ops::LIMITS_SET_MODE,
+            &json!({"provider": "antigravity", "mode": "notifyAndSwitch"}),
+        )
+        .unwrap();
+    let hit = |account: &str| {
+        rig.ops
+            .limits
+            .call(
+                ops::DELEGATE_QUOTA,
+                &json!({"tool": "agy", "account": account, "model": "gemini-4-carbon",
+                        "hit": {"label": "individual", "resetsIn": 3600}}),
+            )
+            .unwrap();
+    };
+    let gemini = |reply: &Value| {
+        reply["tool"]["pools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|pool| pool["name"] == json!("Gemini Models"))
+            .cloned()
+    };
+    let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
+    hit("agy-a");
+    let reply = read(&rig, ops::LIMITS_SUMMARY, json!({"tool": "agy"}));
+    assert!(
+        gemini(&reply).is_none_or(|pool| pool["usable"] == json!(true)),
+        "{reply}"
+    );
+    hit("agy-b");
+    let reply = read(&rig, ops::LIMITS_SUMMARY, json!({"tool": "agy"}));
+    let pool = gemini(&reply).unwrap_or_else(|| panic!("no Gemini pool in {reply}"));
+    assert_eq!(pool["usable"], json!(false), "{reply}");
+    assert_eq!(pool["reason"], json!("pool_full"), "{reply}");
+}

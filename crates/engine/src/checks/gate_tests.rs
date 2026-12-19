@@ -409,6 +409,8 @@ fn holding_the_agent_longer_is_stricter_and_letting_it_go_is_looser() {
         headless: false,
         feedback: [TurnTool::Codex].into_iter().collect(),
         warm: false,
+        turned_off: false,
+        from: None,
     };
     assert!(changes(&before, &before).is_empty());
     let stricter = ProjectGate {

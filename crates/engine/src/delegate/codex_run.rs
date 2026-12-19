@@ -169,8 +169,10 @@ pub fn spec(
         keep_fd: None,
     };
     if options.write {
-        spec.env
-            .push((super::claude_run::CARGO_TARGET_DIR.into(), None));
+        spec.env.push((
+            super::claude_run::CARGO_TARGET_DIR.into(),
+            super::build_target::dir_for(&options.folder),
+        ));
     }
     spec
 }
