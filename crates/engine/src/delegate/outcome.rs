@@ -33,6 +33,7 @@ pub struct Outcome {
     pub needs_checks: bool,
     pub review: Option<ReviewNote>,
     pub quiet_secs: Option<u64>,
+    pub private_seat: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -131,6 +132,7 @@ impl Outcome {
             needs_checks: false,
             review: None,
             quiet_secs: None,
+            private_seat: false,
         }
     }
 

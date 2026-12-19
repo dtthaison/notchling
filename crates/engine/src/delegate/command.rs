@@ -250,7 +250,14 @@ fn gate_and_fix(
         return check(folder, left(), &deps.stop);
     };
     let moved_after_stall = outcome.quiet_secs.is_some() && outcome.retried_on.is_some();
-    let rounds = if outcome.session.is_some() && !moved_after_stall {
+    let held_on = outcome.private_seat.then(|| {
+        outcome
+            .account
+            .clone()
+            .or_else(|| outcome.attempt_accounts.last().cloned())
+            .unwrap_or_else(|| "-".into())
+    });
+    let rounds = if outcome.session.is_some() && !moved_after_stall && held_on.is_none() {
         review_rounds
     } else {
         0
@@ -301,8 +308,25 @@ fn gate_and_fix(
     for fixed in &looped.fixes {
         review_loop::merge_fix(outcome, fixed);
         if fixed.code.as_deref() == Some(super::watchdog::STALLED) {
-            misses.push(fixed.clone());
+            let mut missed = fixed.clone();
+            if missed.account.is_none() && missed.attempt_accounts.is_empty() {
+                missed.account = outcome
+                    .account
+                    .clone()
+                    .or_else(|| outcome.attempt_accounts.last().cloned());
+            }
+            if missed.model.is_none() {
+                missed.model = outcome.model.clone().or_else(|| options.model.clone());
+            }
+            misses.push(missed);
         }
+    }
+    if let (Some(account), Some(Ended::Changes(_)), true) =
+        (&held_on, &looped.ended, review_rounds > 0)
+    {
+        outcome
+            .warnings
+            .push(notchling_locale::delegate::review_not_fixed_seat(account));
     }
     outcome.review = looped.note;
     looped.ended

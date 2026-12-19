@@ -225,6 +225,55 @@ fn auto_moves_to_the_next_login_with_room_and_says_so() {
     assert!(ran.note.contains("c@example.com"), "{}", ran.note);
 }
 
+fn stalled() -> Outcome {
+    let mut outcome = Outcome::new(Tool::Agy);
+    outcome.error = Some("Stopped after 21 min with no new output.".to_string());
+    outcome.code = Some(notchling_engine::delegate::watchdog::STALLED.to_string());
+    outcome.quiet_secs = Some(1260);
+    outcome
+}
+
+#[test]
+fn auto_runs_a_stalled_job_once_more_on_the_next_login() {
+    let root = scratch("auto-stall");
+    let next = json!({"active": false, "id": "c", "email": "c@example.com",
+        "home": root.join("c/home").to_string_lossy(), "claim": "claim-c"});
+    let ran = follow_with(
+        &root,
+        &job("auto"),
+        vec![Some(stalled()), Some(stalled())],
+        next,
+    );
+    assert_eq!(ran.runs, vec![Some("c".to_string())]);
+    assert_eq!(ran.code, 0);
+    assert_eq!(ran.sent[1].1["skip"], json!(["b"]));
+    assert!(ran
+        .note
+        .contains(&notchling_locale::delegate::stalled_retried(
+            "b@example.com",
+            "21",
+            "c@example.com"
+        )));
+}
+
+#[test]
+fn a_stalled_job_on_a_named_login_or_with_no_login_left_keeps_its_code() {
+    let root = scratch("named-stall");
+    let ran = follow_with(
+        &root,
+        &job("b@example.com"),
+        vec![Some(stalled())],
+        json!({}),
+    );
+    assert_eq!(ran.code, 1);
+    assert!(ran.runs.is_empty());
+    assert!(ran.note.is_empty(), "{}", ran.note);
+    let refused = json!({"refused": {"code": "limit_reached", "message": "none"}});
+    let ran = follow_with(&root, &job("auto"), vec![Some(stalled())], refused);
+    assert_eq!(ran.code, 1);
+    assert!(ran.runs.is_empty());
+}
+
 #[test]
 fn a_named_login_that_hits_its_limit_stops_with_exit_7() {
     let root = scratch("named-limit");

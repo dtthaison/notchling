@@ -221,6 +221,7 @@ pub(super) fn run(
         if let Some(quiet) = stalled {
             watchdog::mark(&mut outcome, quiet);
         }
+        let private = prepared.choice.private && account_id.is_some();
         let Prepared { account, gate, .. } = prepared;
         drop(gate);
         let prior_account = account.clone();
@@ -369,14 +370,13 @@ pub(super) fn run(
         outcome.retried_on = retried_on;
         outcome.resumed = resumed && outcome.retried_on.is_some();
         outcome.seconds = started.elapsed().as_secs_f64();
-        if let (Some((first, quiet)), Some(next)) = (&first_stall, &outcome.retried_on) {
-            outcome
-                .warnings
-                .push(notchling_locale::delegate::stalled_retried(
-                    first,
-                    &(quiet.as_secs() / 60).to_string(),
-                    next,
-                ));
+        outcome.private_seat = private && target::of(options.tool).uses_seats();
+        if let Some((first, quiet)) = &first_stall {
+            let minutes = (quiet.as_secs() / 60).to_string();
+            outcome.warnings.push(match &outcome.retried_on {
+                Some(next) => notchling_locale::delegate::stalled_retried(first, &minutes, next),
+                None => notchling_locale::delegate::stalled_retry_failed(first, &minutes),
+            });
             if outcome.quiet_secs.is_none() {
                 outcome.quiet_secs = Some(quiet.as_secs());
             }
@@ -404,7 +404,7 @@ fn other_seat(
     let tool = options.tool;
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
     let model = options.model.as_deref().unwrap_or_default();
-    let free: Vec<PoolAccount> = pool
+    let rows: Vec<PoolAccount> = pool
         .accounts(tool, deadline)
         .into_iter()
         .filter(|row| !avoid.contains(&row.id))
@@ -412,9 +412,23 @@ fn other_seat(
             row.label.clone_from(&row.id);
             row
         })
-        .filter(|row| private_seat::skipped(tool, row, model, true, now).is_none())
         .collect();
-    let Some(best) = pool::rank(tool, model, &free, None, true, now).best else {
+    let room = rows.iter().filter(|row| row.active).all(|active| {
+        let on_active = Prepared {
+            account: Some(AccountQuota {
+                account: active.id.clone(),
+                hits: active.hits.clone(),
+            }),
+            choice: private_seat::Choice::default(),
+            gate: None,
+        };
+        refusal(options, deps, &on_active).is_none()
+    });
+    let free: Vec<PoolAccount> = rows
+        .into_iter()
+        .filter(|row| private_seat::skipped(tool, row, model, room, now).is_none())
+        .collect();
+    let Some(best) = pool::rank(tool, model, &free, None, room, now).best else {
         return Retry::Never;
     };
     let Some(row) = free.into_iter().find(|row| row.id == best.id) else {

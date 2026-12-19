@@ -262,6 +262,9 @@ pub fn fold_followups(records: &[Delegation]) -> Vec<Delegation> {
         target.skipped_accounts.clone_from(&r.skipped_accounts);
         target.retried_on.clone_from(&r.retried_on);
         target.timed_out = r.timed_out;
+        target.needs_checks = r.needs_checks;
+        target.review.clone_from(&r.review);
+        target.quiet_secs = r.quiet_secs;
         if r.model.is_some() {
             target.model = r.model.clone();
         }
