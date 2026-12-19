@@ -1,5 +1,6 @@
 use super::download::{
-    download, newest_ready, prune, ready, release_team, zip_name, DittoUnzip, Unzip, MARKER,
+    download, newest_ready, prune, ready, release_team, verified_team, zip_name, DittoUnzip, Unzip,
+    MARKER,
 };
 use super::feed::{self, feed_url, newest};
 use super::sums;
@@ -135,7 +136,7 @@ fn teamed(team: &str) -> String {
 fn release_plan(root: &Path) -> super::swap::SwapPlan {
     let installed = root.join("Applications").join("Notchling.app");
     let staged = root.join(V).join("Notchling.app");
-    let team = release_team(root, V);
+    let team = release_team(root, V).unwrap();
     super::swap::plan("2.9.0", V, &installed, &staged, None).released_by(team)
 }
 
@@ -144,7 +145,7 @@ fn a_team_named_by_the_manifest_must_sign_the_staged_app() {
     let root = scratch("teamed");
     let release = Release::with_manifest(V, b"zip bytes", teamed("RELEASE123"));
     download(&release, &FakeUnzip(V), &root, V).unwrap();
-    assert_eq!(release_team(&root, V).as_deref(), Some("RELEASE123"));
+    assert_eq!(release_team(&root, V), Ok(Some("RELEASE123".to_string())));
     let plan = release_plan(&root);
     assert!(plan.team_check(Some("RELEASE123")).is_ok());
     assert!(plan.team_check(Some("OTHER12345")).is_err());
@@ -156,7 +157,7 @@ fn without_a_team_in_the_manifest_any_staged_signature_passes() {
     let root = scratch("unteamed");
     let release = Release::new(V, b"zip bytes");
     download(&release, &FakeUnzip(V), &root, V).unwrap();
-    assert_eq!(release_team(&root, V), None);
+    assert_eq!(release_team(&root, V), Ok(None));
     let plan = release_plan(&root);
     assert!(plan.team_check(Some("OTHER12345")).is_ok());
     assert!(plan.team_check(Some("RELEASE123")).is_ok());
@@ -169,7 +170,72 @@ fn a_manifest_with_an_odd_team_is_refused() {
     let release = Release::with_manifest(V, b"zip bytes", teamed("not a team"));
     let err = download(&release, &FakeUnzip(V), &root, V).unwrap_err();
     assert!(err.contains("manifest"), "{err}");
-    assert_eq!(release_team(&root, V), None);
+    assert!(release_team(&root, V).is_err());
+}
+
+fn edit_marker(root: &Path, edit: impl FnOnce(&mut serde_json::Value)) {
+    let file = root.join(V).join(MARKER);
+    let mut marker: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    edit(&mut marker);
+    std::fs::write(&file, marker.to_string()).unwrap();
+}
+
+#[test]
+fn a_marker_that_is_missing_or_unreadable_or_odd_is_an_error_not_no_team() {
+    let root = scratch("badmarker");
+    let release = Release::with_manifest(V, b"zip bytes", teamed("RELEASE123"));
+    download(&release, &FakeUnzip(V), &root, V).unwrap();
+    edit_marker(&root, |m| m["team"] = "not a team".into());
+    assert!(release_team(&root, V).is_err());
+    std::fs::write(root.join(V).join(MARKER), b"{not json").unwrap();
+    assert!(release_team(&root, V).is_err());
+    std::fs::remove_file(root.join(V).join(MARKER)).unwrap();
+    assert!(release_team(&root, V).is_err());
+    assert!(release_team(&root, "2.11.0").is_err());
+}
+
+#[test]
+fn the_verified_team_comes_from_the_manifest_the_sums_list() {
+    let root = scratch("verified");
+    let release = Release::with_manifest(V, b"zip bytes", teamed("RELEASE123"));
+    download(&release, &FakeUnzip(V), &root, V).unwrap();
+    assert_eq!(verified_team(&root, V), Ok(Some("RELEASE123".to_string())));
+    let plain = scratch("verified-plain");
+    download(&Release::new(V, b"zip bytes"), &FakeUnzip(V), &plain, V).unwrap();
+    assert_eq!(verified_team(&plain, V), Ok(None));
+}
+
+#[test]
+fn an_edited_marker_team_fails_the_verified_team() {
+    let root = scratch("editedteam");
+    let release = Release::with_manifest(V, b"zip bytes", teamed("RELEASE123"));
+    download(&release, &FakeUnzip(V), &root, V).unwrap();
+    edit_marker(&root, |m| {
+        m.as_object_mut().unwrap().remove("team");
+    });
+    assert_eq!(release_team(&root, V), Ok(None));
+    assert!(verified_team(&root, V).is_err());
+    edit_marker(&root, |m| m["team"] = "OTHER12345".into());
+    assert!(verified_team(&root, V).is_err());
+}
+
+#[test]
+fn an_edited_or_missing_manifest_or_sums_fails_the_verified_team() {
+    let root = scratch("editedmanifest");
+    let release = Release::with_manifest(V, b"zip bytes", teamed("RELEASE123"));
+    download(&release, &FakeUnzip(V), &root, V).unwrap();
+    let dir = root.join(V);
+    std::fs::write(dir.join("manifest.json"), manifest()).unwrap();
+    assert!(verified_team(&root, V).is_err());
+    std::fs::remove_file(dir.join("manifest.json")).unwrap();
+    assert!(verified_team(&root, V).is_err());
+    let other = scratch("editedsums");
+    download(&release, &FakeUnzip(V), &other, V).unwrap();
+    edit_marker(&other, |m| m["sha256"] = "c".repeat(64).into());
+    assert!(verified_team(&other, V).is_err());
+    std::fs::remove_file(other.join(V).join("SHA256SUMS")).unwrap();
+    assert!(verified_team(&other, V).is_err());
 }
 
 #[test]

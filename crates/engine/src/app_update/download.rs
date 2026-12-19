@@ -82,13 +82,53 @@ pub struct Marker {
     pub team: Option<String>,
 }
 
-pub fn release_team(updates: &Path, version: &str) -> Option<String> {
-    ready(updates, version)?;
-    let bytes = std::fs::read(updates.join(version).join(MARKER)).ok()?;
-    let marker: Marker = serde_json::from_slice(&bytes).ok()?;
-    marker
-        .team
-        .filter(|t| crate::machines::dist_manifest::plain_team(t))
+fn read_small(file: &Path) -> Result<Vec<u8>, String> {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let len = std::fs::metadata(file)
+        .map_err(|_| format!("the update's {name} is missing"))?
+        .len();
+    if len > MAX_SMALL {
+        return Err(format!("the update's {name} is too large"));
+    }
+    std::fs::read(file).map_err(|_| format!("the update's {name} can't be read"))
+}
+
+fn marker_of(updates: &Path, version: &str) -> Result<Marker, String> {
+    ready(updates, version).ok_or("the update isn't downloaded")?;
+    let bytes = read_small(&updates.join(version).join(MARKER))?;
+    serde_json::from_slice(&bytes).map_err(|_| format!("the update's {MARKER} can't be read"))
+}
+
+pub fn release_team(updates: &Path, version: &str) -> Result<Option<String>, String> {
+    match marker_of(updates, version)?.team {
+        None => Ok(None),
+        Some(team) if dist_manifest::plain_team(&team) => Ok(Some(team)),
+        Some(_) => Err(format!("the update's {MARKER} names an odd team")),
+    }
+}
+
+pub fn verified_team(updates: &Path, version: &str) -> Result<Option<String>, String> {
+    let marked = release_team(updates, version)?;
+    let marker = marker_of(updates, version)?;
+    let dir = updates.join(version);
+    let sums_bytes = read_small(&dir.join("SHA256SUMS"))?;
+    let listed = sums::parse(&String::from_utf8_lossy(&sums_bytes));
+    let manifest = read_small(&dir.join("manifest.json"))?;
+    if listed.get("manifest.json") != Some(&sums::sha256_bytes(&manifest)) {
+        return Err("manifest.json doesn't match SHA256SUMS".into());
+    }
+    if listed.get(&zip_name(version)) != Some(&marker.sha256) {
+        return Err(format!("the update's {MARKER} doesn't match SHA256SUMS"));
+    }
+    let team = dist_manifest::parse(&manifest)
+        .ok_or("the release manifest isn't readable")?
+        .team;
+    if team != marked {
+        return Err(format!(
+            "the update's {MARKER} doesn't match the release manifest"
+        ));
+    }
+    Ok(team)
 }
 
 pub fn ready(updates: &Path, version: &str) -> Option<PathBuf> {

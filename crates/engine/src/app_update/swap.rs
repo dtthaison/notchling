@@ -52,7 +52,7 @@ pub enum Step {
 
 pub trait SwapHost {
     fn run(&self, argv: &[String]) -> Result<(), String>;
-    fn redeem(&self, token: &str) -> Result<(), String>;
+    fn redeem(&self, token: &str) -> Result<Option<String>, String>;
     fn verify(&self, plan: &SwapPlan) -> Result<(), String>;
     fn quiet(&self) -> Result<(), String>;
     fn stop_app(&self) -> Result<(), String>;
@@ -268,10 +268,11 @@ pub fn apply(plan: &SwapPlan, host: &dyn SwapHost) -> Outcome {
     if let Err(why) = check(plan, host) {
         return Outcome::Refused { why };
     }
-    if let Err(why) = host.redeem(&plan.token) {
-        return Outcome::Refused { why };
-    }
-    if let Err(why) = host.verify(plan) {
+    let team = match host.redeem(&plan.token) {
+        Ok(team) => team,
+        Err(why) => return Outcome::Refused { why },
+    };
+    if let Err(why) = host.verify(&plan.clone().released_by(team)) {
         return Outcome::Refused { why };
     }
     for step in plan.sign_steps() {

@@ -21,3 +21,5 @@ update-downloading-tip = Downloading Notchling { $version }…
 update-install = Install Update
 # Tooltip of the Chat header update button and a line in About when the last install failed or was refused; the button tries again. $why is the reason, such as "the update is signed by another team".
 update-failed = The last update didn't install: { $why }. Click to try again.
+# The reason ($why) in update-failed when the downloaded update's files can't confirm which developer team must have signed it, so Notchling refused to install it. Lowercase, no final period: it goes inside update-failed.
+update-release-unchecked = the release's signing team couldn't be checked

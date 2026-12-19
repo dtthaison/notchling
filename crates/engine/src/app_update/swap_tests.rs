@@ -12,6 +12,8 @@ struct FakeHost {
     log: RefCell<Vec<String>>,
     answers: bool,
     fail_on: Option<String>,
+    redeemed: Option<String>,
+    verified: RefCell<Option<Option<String>>>,
 }
 
 impl FakeHost {
@@ -53,11 +55,13 @@ impl SwapHost for FakeHost {
         self.note(format!("{name} {rest}"))
     }
 
-    fn redeem(&self, token: &str) -> Result<(), String> {
-        self.note(format!("redeem {token}"))
+    fn redeem(&self, token: &str) -> Result<Option<String>, String> {
+        self.note(format!("redeem {token}"))?;
+        Ok(self.redeemed.clone())
     }
 
-    fn verify(&self, _plan: &SwapPlan) -> Result<(), String> {
+    fn verify(&self, plan: &SwapPlan) -> Result<(), String> {
+        *self.verified.borrow_mut() = Some(plan.release_team.clone());
         self.note("verify".into())
     }
 
@@ -323,6 +327,21 @@ fn only_a_plan_in_the_updates_folder_for_the_canonical_app_is_valid() {
     let mut bad = p;
     bad.to = "..".into();
     assert!(!ok(&bad, &file));
+}
+
+#[test]
+fn the_team_the_daemon_confirms_is_checked_whatever_the_plan_file_says() {
+    let release = Some("RELEASE123".to_string());
+    let edited = sample(None);
+    let mut host = FakeHost::new(&[&edited.installed, &edited.staged], true);
+    host.redeemed = release.clone();
+    assert_eq!(apply(&edited, &host), installed());
+    assert_eq!(*host.verified.borrow(), Some(release.clone()));
+    let forged = sample(None).released_by(Some("OTHER12345".into()));
+    let mut host = FakeHost::new(&[&forged.installed, &forged.staged], true);
+    host.redeemed = None;
+    apply(&forged, &host);
+    assert_eq!(*host.verified.borrow(), Some(None));
 }
 
 #[test]

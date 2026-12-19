@@ -48,7 +48,7 @@ pub struct UpdateOps {
     launch: Launch,
     consent: OnceLock<Weak<ConsentOps>>,
     app_pid: Mutex<Option<u32>>,
-    token: Mutex<Option<String>>,
+    token: Mutex<Option<(String, Option<String>)>>,
 }
 
 pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
@@ -234,13 +234,15 @@ impl UpdateOps {
             .map_err(|_| ApiError::internal(NO_APPROVAL))?;
         let installing = matches!(self.phase(), Phase::Installing { .. });
         let matches = token
-            .as_deref()
-            .is_some_and(|t| !given.is_empty() && t == given);
+            .as_ref()
+            .is_some_and(|(t, _)| !given.is_empty() && t == given);
         if !installing || !matches {
             return Err(ApiError::internal(NO_APPROVAL));
         }
-        *token = None;
-        Ok(self.status())
+        let team = token.take().and_then(|(_, team)| team);
+        let mut reply = self.status();
+        reply[update_helper::RELEASE_TEAM] = json!(team);
+        Ok(reply)
     }
 
     fn watch(&self, plan: &Path) {
@@ -432,7 +434,7 @@ impl UpdateOps {
             };
         }
         if let Ok(mut slot) = self.token.lock() {
-            *slot = Some(token.clone());
+            *slot = None;
         }
         let held = (self.held)().ok();
         let me = self.clone();
@@ -446,6 +448,12 @@ impl UpdateOps {
     }
 
     fn swap(&self, to: &str, installed: &Path, staged: &Path, token: String) {
+        let Ok(release) = app_update::download::verified_team(&self.updates, to) else {
+            self.step(Event::InstallFailed {
+                why: notchling_locale::update::release_unchecked().to_string(),
+            });
+            return;
+        };
         let deadline = Instant::now() + HELD_WAIT;
         while !self.quiet() {
             if Instant::now() >= deadline {
@@ -462,12 +470,14 @@ impl UpdateOps {
         let runner = self.runner.as_ref();
         let app_started = app.and_then(|pid| update_helper::started_of(runner, pid));
         let me_started = update_helper::started_of(runner, me);
-        let release = app_update::download::release_team(&self.updates, to);
         let mut plan = swap::plan(&self.current, to, installed, staged, identity)
             .stopping(app, Some(me))
             .started(app_started, me_started)
-            .released_by(release);
-        plan.token = token;
+            .released_by(release.clone());
+        plan.token = token.clone();
+        if let Ok(mut slot) = self.token.lock() {
+            *slot = Some((token, release));
+        }
         let file = self.updates.join(to).join(PLAN);
         let _ = std::fs::remove_file(file.with_file_name(crate::update_helper::OUTCOME));
         let written = serde_json::to_vec_pretty(&plan)

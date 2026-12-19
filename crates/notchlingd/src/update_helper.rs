@@ -1,4 +1,5 @@
 use notchling_engine::app_update::{sign, swap, updates_dir, SwapHost, SwapPlan};
+use notchling_engine::machines::dist_manifest::plain_team;
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::runner::{Call, Runner};
 use notchling_local_api::ops::{UPDATE_REDEEM, UPDATE_STATUS};
@@ -239,9 +240,9 @@ impl SwapHost for LiveHost {
         self.output(argv.to_vec()).map(|_| ())
     }
 
-    fn redeem(&self, token: &str) -> Result<(), String> {
-        self.ask(UPDATE_REDEEM, json!({ "token": token }))
-            .map(|_| ())
+    fn redeem(&self, token: &str) -> Result<Option<String>, String> {
+        let reply = self.ask(UPDATE_REDEEM, json!({ "token": token }))?;
+        redeemed_team(&reply)
     }
 
     fn verify(&self, plan: &SwapPlan) -> Result<(), String> {
@@ -302,6 +303,17 @@ impl SwapHost for LiveHost {
 
     fn remove(&self, path: &Path) -> Result<(), String> {
         std::fs::remove_dir_all(path).map_err(|e| e.to_string())
+    }
+}
+
+pub const RELEASE_TEAM: &str = "releaseTeam";
+
+pub fn redeemed_team(reply: &Value) -> Result<Option<String>, String> {
+    let unconfirmed = || "Notchling didn't confirm the release's team".to_string();
+    match reply.get(RELEASE_TEAM).ok_or_else(unconfirmed)? {
+        Value::Null => Ok(None),
+        Value::String(team) if plain_team(team) => Ok(Some(team.clone())),
+        _ => Err(unconfirmed()),
     }
 }
 

@@ -42,6 +42,12 @@ pub mod words {
         pub fn open_release() -> &'static str {
             OPEN_RELEASE.get()
         }
+
+        pub const RELEASE_UNCHECKED: Text = Text(58465, 8);
+
+        pub fn release_unchecked() -> &'static str {
+            RELEASE_UNCHECKED.get()
+        }
     }
 }
 
@@ -56,6 +62,7 @@ pub(super) const MODULE: Module = Module {
         "update-menu-available",
         "update-menu-ready",
         "update-open-release",
+        "update-release-unchecked",
     ],
     tables: &[
         Table::Full(&[
@@ -67,6 +74,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Update Available: "), Part::Str(0), Part::Lit("…")]),
             Body::Parts(&[Part::Lit("Restart to Update "), Part::Str(0), Part::Lit(" →")]),
             Body::Plain("Open Release Page"),
+            Body::Plain("the release's signing team couldn't be checked"),
         ]),
     ],
 };

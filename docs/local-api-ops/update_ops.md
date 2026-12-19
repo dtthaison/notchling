@@ -12,11 +12,11 @@ these as unknown ops.
 | `update.check` | agent acts | `{}` | the same as `update.status` |
 | `update.download` | agent acts | `{wait?: bool}` | the same as `update.status`; without `wait` the download runs in the background |
 | `update.install` | agent acts | `{consent?: {reason, expiresInMs, key, retryOf}, dryRun?}` | agent: the card (`{state, request}`); app: `{state: "installing", held, status}` |
-| `update.redeem` | agent acts (internal) | `{token}` | the same as `update.status`; refused unless an install is running and the token is the one it issued, which it burns |
+| `update.redeem` | agent acts (internal) | `{token}` | `update.status` plus `releaseTeam` (the Team ID the release manifest names, or null); refused unless an install is running and the token is the one it issued, which it burns |
 
 Only a release build running from `/Applications/Notchling.app` can install (`canInstall`). An approved install
 issues a one-use random token and writes it only into the plan; the helper presents it with `update.redeem` before
-it touches anything, and reads plans only from `<data>/updates/<v>/plan.json` naming the canonical paths. Before
+it touches anything and checks the staged app against the `releaseTeam` the daemon returns, never the plan's copy. The daemon re-checks `manifest.json` against `SHA256SUMS` and `ready.json` before it writes the plan, and refuses the install if any of them can't be read or don't agree. The helper reads plans only from `<data>/updates/<v>/plan.json` naming the canonical paths. Before
 stopping anything it checks that `/Applications` is writable and on the download's volume, that the download
 passes `codesign --verify --deep --strict` and carries the installed app's Team ID, and that `held` is still 0
 (`null` when the outbox can't be read, which never counts as 0). Only queued, waiting, sending, in-queue and

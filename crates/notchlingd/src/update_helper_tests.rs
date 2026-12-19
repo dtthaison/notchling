@@ -222,3 +222,13 @@ fn a_pid_that_already_exited_counts_as_stopped() {
     assert!(!running(&listing(&plan), 33));
     assert!(!running("garbage\n", 555));
 }
+
+#[test]
+fn the_redeemed_team_must_be_confirmed_by_the_daemon() {
+    let team = json!({"releaseTeam": "RELEASE123"});
+    assert_eq!(redeemed_team(&team), Ok(Some("RELEASE123".to_string())));
+    assert_eq!(redeemed_team(&json!({"releaseTeam": null})), Ok(None));
+    assert!(redeemed_team(&json!({"current": "2.9.0"})).is_err());
+    assert!(redeemed_team(&json!({"releaseTeam": "not a team"})).is_err());
+    assert!(redeemed_team(&json!({"releaseTeam": 7})).is_err());
+}

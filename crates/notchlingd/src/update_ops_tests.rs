@@ -52,10 +52,21 @@ fn manifest() -> String {
 
 struct Release(BTreeMap<String, Vec<u8>>);
 
+fn teamed() -> String {
+    let plain = manifest();
+    let head = plain.strip_suffix('}').unwrap();
+    format!("{head}, \"team\": \"{TEAM}\"}}")
+}
+
+const TEAM: &str = "RELEASE123";
+
 impl Release {
     fn new() -> Release {
+        Release::with(manifest())
+    }
+
+    fn with(manifest: String) -> Release {
         let zip = b"zip bytes".to_vec();
-        let manifest = manifest();
         let m = sums::sha256_bytes(manifest.as_bytes());
         let z = sums::sha256_bytes(&zip);
         let sums = format!("{m}  manifest.json\n{z}  {}\n", zip_name(TO));
@@ -123,6 +134,10 @@ fn rig() -> Rig {
 }
 
 fn rig_with(held: Held) -> Rig {
+    rig_of(held, Release::new())
+}
+
+fn rig_of(held: Held, release: Release) -> Rig {
     let root = scratch();
     let installed = root.join("Applications").join("Notchling.app");
     std::fs::create_dir_all(&installed).unwrap();
@@ -136,7 +151,7 @@ fn rig_with(held: Held) -> Rig {
         root.join("updates"),
         FROM.to_string(),
         Some(installed),
-        Arc::new(Release::new()),
+        Arc::new(release),
         Arc::new(FakeUnzip),
         Arc::new(Unsigned),
         held,
@@ -167,8 +182,8 @@ impl SwapHost for NeverAnswers {
         Ok(())
     }
 
-    fn redeem(&self, _token: &str) -> Result<(), String> {
-        Ok(())
+    fn redeem(&self, _token: &str) -> Result<Option<String>, String> {
+        Ok(None)
     }
 
     fn verify(&self, _plan: &SwapPlan) -> Result<(), String> {
@@ -287,8 +302,79 @@ fn the_plan_carries_a_one_use_approval_the_daemon_burns() {
     let empty = json!({"token": ""});
     assert!(call(&rig, ops::UPDATE_REDEEM, empty).is_err());
     let right = json!({"token": plan.token});
-    assert!(call(&rig, ops::UPDATE_REDEEM, right.clone()).is_ok());
+    let reply = call(&rig, ops::UPDATE_REDEEM, right.clone()).unwrap();
+    assert_eq!(reply.get("releaseTeam"), Some(&Value::Null), "{reply}");
     assert!(call(&rig, ops::UPDATE_REDEEM, right).is_err(), "used once");
+    let _ = std::fs::remove_dir_all(&rig.root);
+}
+
+fn teamed_rig() -> Rig {
+    rig_of(Arc::new(|| Ok(0)), Release::with(teamed()))
+}
+
+fn failed_why(rig: &Rig) -> Option<String> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        let status = call(rig, ops::UPDATE_STATUS, json!({})).unwrap();
+        if status["phase"]["state"] == "failed" {
+            return status["phase"]["why"].as_str().map(str::to_string);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    None
+}
+
+fn edit_marker(rig: &Rig, edit: impl FnOnce(&mut Value)) {
+    let file = rig.root.join("updates").join(TO).join("ready.json");
+    let mut marker: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    edit(&mut marker);
+    std::fs::write(&file, marker.to_string()).unwrap();
+}
+
+type Edit = (&'static str, fn(&Rig));
+
+#[test]
+fn a_release_team_that_cant_be_checked_refuses_the_install() {
+    let edits: [Edit; 3] = [
+        ("team removed", |rig| {
+            edit_marker(rig, |m| {
+                m.as_object_mut().unwrap().remove("team");
+            })
+        }),
+        ("odd team", |rig| {
+            edit_marker(rig, |m| m["team"] = "not a team".into())
+        }),
+        ("sums gone", |rig| {
+            let sums = rig.root.join("updates").join(TO).join("SHA256SUMS");
+            std::fs::remove_file(sums).unwrap();
+        }),
+    ];
+    for (name, edit) in edits {
+        let rig = teamed_rig();
+        call(&rig, ops::UPDATE_DOWNLOAD, json!({"wait": true})).unwrap();
+        edit(&rig);
+        call(&rig, ops::UPDATE_INSTALL, json!({})).unwrap();
+        let why = failed_why(&rig);
+        let plain = notchling_locale::update::release_unchecked();
+        assert_eq!(why.as_deref(), Some(plain), "{name}");
+        assert!(rig.launched.lock().unwrap().is_empty(), "{name}");
+        let _ = std::fs::remove_dir_all(&rig.root);
+    }
+}
+
+#[test]
+fn redeem_answers_the_verified_team_not_the_one_in_the_plan_file() {
+    let rig = teamed_rig();
+    call(&rig, ops::UPDATE_DOWNLOAD, json!({"wait": true})).unwrap();
+    call(&rig, ops::UPDATE_INSTALL, json!({})).unwrap();
+    let file = launched_plan(&rig).expect("the helper was launched");
+    let mut plan: SwapPlan = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(plan.release_team.as_deref(), Some(TEAM));
+    plan.release_team = None;
+    std::fs::write(&file, serde_json::to_vec(&plan).unwrap()).unwrap();
+    let reply = call(&rig, ops::UPDATE_REDEEM, json!({"token": plan.token})).unwrap();
+    let team = crate::update_helper::redeemed_team(&reply);
+    assert_eq!(team, Ok(Some(TEAM.to_string())), "{reply}");
     let _ = std::fs::remove_dir_all(&rig.root);
 }
 
