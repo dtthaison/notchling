@@ -1619,16 +1619,16 @@ settings-about-claude-use-chrome = Starts new { -brand-claude-code } sessions wi
 settings-about-checks-scorecard = Shows which of the seven layers of checks each project has, and what is missing.
 
 # Description of the Ask level on the Autonomy page.
-settings-about-autonomy-ask = Every pull request and every decision record waits for you, and you cut each release.
+settings-about-autonomy-ask = Every pull request, decision record and release waits for you.
 
 # Description of the Tiered level on the Autonomy page. T0, T1 and T2 are the delivery tiers; D0, D1 and D2 the decision record tiers.
-settings-about-autonomy-tiered = T0 and T1 changes merge on full evidence; T2 waits. Agents decide D0 and D1 records (D1 with a 24-hour veto card); D2 waits. Agents cut the release; you install it with Restart to Update.
+settings-about-autonomy-tiered = T0 and T1 changes merge on evidence; T2 changes and D2 records wait. Agents cut releases.
 
 # Description of the Full level on the Autonomy page.
-settings-about-autonomy-full = Every tier merges on full evidence, except the paths that always wait. Records go ahead with a veto card, except those that change the rules themselves. Agents cut the release.
+settings-about-autonomy-full = Everything merges on evidence except the paths that always wait. Agents cut releases.
 
 # Description of the Always Wait row on the Autonomy page: the paths that wait for the maintainer at every level.
-settings-about-autonomy-always-wait = At every level: .notchling/delivery.json, .notchling/checks.json, tools/guard, the delivery and gate code, .github, tools/github, every AGENTS.md and CLAUDE.md, .claude, docs/goals.md, GOVERNANCE.md, docs/policies, docs/rules.md, tools/release and the signing keys.
+settings-about-autonomy-always-wait = The gate, rules, delivery config, .github, AGENTS.md and release keys wait at every level.
 
 # Under Check Sets on the Checks page.
 settings-about-checks-sets = Lists each project's check sets from .notchling/checks.json and the steps they run.

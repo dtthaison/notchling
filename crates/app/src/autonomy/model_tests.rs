@@ -51,7 +51,7 @@ fn the_lines_say_the_level_in_effect_and_where_it_comes_from() {
 fn each_level_has_its_own_description() {
     let texts: Vec<&str> = Level::ALL.iter().map(|l| description(*l)).collect();
     assert!(texts[0].contains("waits for you"));
-    assert!(texts[1].contains("T2 waits"));
+    assert!(texts[1].contains("T2 changes and D2 records wait"));
     assert!(texts[2].contains("always wait"));
 }
 

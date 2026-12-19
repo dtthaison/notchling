@@ -78,8 +78,8 @@ fn read_only_rows(keys: &[&'static str], titles: &[&'static str]) -> Vec<Row> {
     keys.iter()
         .zip(titles)
         .map(|(key, title)| Row {
-            key: *key,
-            title: *title,
+            key,
+            title,
             field: Field::ReadOnly {
                 value: String::new(),
                 note: None,
