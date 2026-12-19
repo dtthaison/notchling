@@ -19,6 +19,7 @@ fn options(socket: &Path, claude_dir: &Path, wait_ms: u64) -> GateOptions {
         slack: Duration::from_millis(300),
         connect_timeout: Duration::from_millis(300),
         check_server: true,
+        read_only: false,
     }
 }
 
@@ -83,6 +84,31 @@ fn a_stop_after_a_block_still_asks_the_daemon() {
     }
     let _ = daemon.join();
     assert!(asked);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_delegated_job_never_asks_the_daemon() {
+    use std::os::unix::net::UnixListener;
+    let dir = scratch("read-only");
+    let socket = dir.join("read-only.sock");
+    let Ok(listener) = UnixListener::bind(&socket) else {
+        return;
+    };
+    let mut opts = options(&socket, &dir, 300);
+    opts.read_only = true;
+    assert_eq!(decide(&stop_event(), &opts), None);
+    let _ = listener.set_nonblocking(true);
+    assert!(listener.accept().is_err());
+}
+
+#[test]
+fn only_the_delegates_read_only_mark_skips_the_gate() {
+    use crate::hook_gate::read_only_job;
+    assert!(read_only_job(Some("1")));
+    assert!(!read_only_job(Some("")));
+    assert!(!read_only_job(Some("0")));
+    assert!(!read_only_job(None));
 }
 
 #[test]

@@ -80,6 +80,7 @@ fn a_real_daemon_plans_but_with_the_switch_off_writes_nothing() {
     let _daemon = Daemon(
         Command::new(env!("CARGO_BIN_EXE_notchling"))
             .arg("daemon")
+            .env("NOTCHLING_DISK_WATCH", "off")
             .env("NOTCHLING_DATA_ROOT", &root)
             .env("HOME", &dir.0)
             .env(notchling_local_api::APP_TIER_PATHS_ENV, &me)

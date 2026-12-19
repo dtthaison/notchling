@@ -22,4 +22,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     ops.with_group(std::sync::Arc::new(
         crate::delegate_followup_ops::DelegateFollowup::for_daemon(layout),
     ))
+    .with_group(std::sync::Arc::new(crate::disk::serve::DiskOps::new(
+        layout.data_dir.clone(),
+        std::sync::Arc::new(crate::disk::Statvfs),
+    )))
 }

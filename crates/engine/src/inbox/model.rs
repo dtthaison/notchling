@@ -33,6 +33,12 @@ pub const INSTALL_AUTO_ID_PREFIX: &str = "install-auto:";
 
 pub const SHELL_STUCK_ID_PREFIX: &str = "shell-stuck:";
 
+pub const DISK_LOW_ID_PREFIX: &str = "disk-low:";
+
+pub fn id_stays_on_node(id: &str) -> bool {
+    id.starts_with(SHELL_STUCK_ID_PREFIX) || id.starts_with(DISK_LOW_ID_PREFIX)
+}
+
 impl Kind {
     pub fn stays_on_node(self) -> bool {
         matches!(self, Kind::ShellStuck)
@@ -50,6 +56,7 @@ impl Item {
 
     pub fn stays_on_node(&self) -> bool {
         self.kind.stays_on_node()
+            || (self.kind == Kind::Notice && self.id.starts_with(DISK_LOW_ID_PREFIX))
             || (self.kind == Kind::Question
                 && self
                     .source

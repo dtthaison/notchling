@@ -4,7 +4,7 @@ use crate::inbox_ops::InboxOps;
 use notchling_engine::cluster::versions::FEATURE_INBOX_CONSENT;
 use notchling_engine::cluster::wire::{Origin, OriginTier};
 use notchling_engine::cluster::{LocalCmd, NodeId};
-use notchling_engine::inbox::{ActionId, Change, Item, Kind, SHELL_STUCK_ID_PREFIX};
+use notchling_engine::inbox::{id_stays_on_node, ActionId, Change, Item, Kind};
 use notchling_local_api::{ops, ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -402,7 +402,7 @@ pub(crate) fn knows_consent(member: &Value) -> bool {
 fn for_peers(change: &Change) -> bool {
     match change {
         Change::Raised(item) | Change::Updated(item) => !item.stays_on_node(),
-        Change::Removed(id) => !id.starts_with(SHELL_STUCK_ID_PREFIX),
+        Change::Removed(id) => !id_stays_on_node(id),
     }
 }
 

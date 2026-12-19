@@ -147,6 +147,7 @@ impl Daemon {
         let mut command = Command::new(env!("CARGO_BIN_EXE_notchling"));
         command
             .arg("daemon")
+            .env("NOTCHLING_DISK_WATCH", "off")
             .env("NOTCHLING_DATA_ROOT", root)
             .env("HOME", home)
             .env(BRAIN_ENV, fake_brain(root))

@@ -66,6 +66,7 @@ pub enum Press {
 pub enum Unit {
     Percent,
     Minutes,
+    Gigabytes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,12 +281,16 @@ fn semantic_row(read: &dyn Fn(&str) -> Option<Value>) -> Row {
 fn delegation_section(read: &dyn Fn(&str) -> Option<Value>) -> Section {
     Section {
         title: t::settings::section_delegation(),
-        rows: vec![
-            toggle(read, DELEGATE_CODEX, t::settings::delegate_codex()),
-            toggle(read, DELEGATE_AGY, t::settings::delegate_agy()),
-            toggle(read, DELEGATE_CLAUDE, t::settings::delegate_claude()),
-            toggle(read, DELEGATE_AGENT, t::settings::delegate_agent()),
-        ],
+        rows: [
+            vec![
+                toggle(read, DELEGATE_CODEX, t::settings::delegate_codex()),
+                toggle(read, DELEGATE_AGY, t::settings::delegate_agy()),
+                toggle(read, DELEGATE_CLAUDE, t::settings::delegate_claude()),
+                toggle(read, DELEGATE_AGENT, t::settings::delegate_agent()),
+            ],
+            super::settings_disk::rows(read),
+        ]
+        .concat(),
         footer: Some(t::settings::footer_delegation()),
     }
 }
@@ -592,7 +597,7 @@ mod tests {
         let section = delegation_section(&|_| None);
         assert_eq!(section.title, "Delegation");
         assert!(section.footer.is_some());
-        let titles: Vec<&str> = section.rows.iter().map(|r| r.title).collect();
+        let titles: Vec<&str> = section.rows.iter().take(4).map(|r| r.title).collect();
         assert_eq!(
             titles,
             [

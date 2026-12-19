@@ -6,7 +6,8 @@ use crate::inbox_ops::{InboxOps, Responder};
 use notchling_engine::bridge::model::SessionGate;
 use notchling_engine::checks::config::CONFIG_PATH;
 use notchling_engine::checks::gate::{
-    GateBook, GateSettings, OnTimeout, Outcome, PassReason, ProjectGate, RETRIES_RANGE,
+    only_timed_out, GateBook, GateSettings, OnTimeout, Outcome, PassReason, ProjectGate,
+    RETRIES_RANGE,
 };
 use notchling_engine::checks::runner::RunResult;
 use notchling_engine::checks::saved::SavedStore;
@@ -64,6 +65,7 @@ pub struct Gate {
     pub(crate) warm: Option<WarmStore>,
     pub(crate) warm_trees: Mutex<std::collections::HashMap<String, String>>,
     pub(crate) install_hook: OnceLock<crate::checks_asks::setup::Installer>,
+    pub(crate) busy: OnceLock<Flag>,
 }
 
 impl Gate {
@@ -163,8 +165,21 @@ pub fn project_of(cwd: &Path) -> Option<PathBuf> {
     }
 }
 
+fn pass_fields(why: PassReason) -> Value {
+    match why {
+        PassReason::MachineBusy => {
+            json!({"why": why.as_str(), "note": t::inbox::checks_gate_machine_busy()})
+        }
+        _ => json!({"why": why.as_str()}),
+    }
+}
+
 fn pass(why: PassReason) -> Value {
-    json!({"gate": {"verdict": "pass", "why": why.as_str()}})
+    let mut gate = json!({"verdict": "pass"});
+    if let (Some(gate), Some(fields)) = (gate.as_object_mut(), pass_fields(why).as_object()) {
+        gate.extend(fields.clone());
+    }
+    json!({ "gate": gate })
 }
 
 fn reason_of(error: &ApiError) -> Option<String> {
@@ -189,6 +204,10 @@ fn pass_for_error(error: &ApiError) -> PassReason {
 impl ChecksOps {
     pub fn link_gate(&self, link: GateLink) {
         let _ = self.gate.link.set(link);
+    }
+
+    pub fn link_busy(&self, busy: Flag) {
+        let _ = self.gate.busy.set(busy);
     }
 
     pub fn link_inbox(&self, inbox: Arc<InboxOps>) {
@@ -301,7 +320,7 @@ impl ChecksOps {
             self.warm_stop(session, project, tree.as_deref());
         }
         let waited = match self.finished_run(project, tree.as_deref()) {
-            Some(Waited::Done(result)) => Waited::Done(result),
+            Some(Waited::Done(result, busy)) => Waited::Done(result, busy),
             Some(_) => self.gate_run(project, tree.clone(), wait),
             None => {
                 if let Some(tree) = tree.as_deref() {
@@ -321,14 +340,22 @@ impl ChecksOps {
                 self.book()
                     .timed_out(session, settings.on_timeout, wait.as_secs(), max)
             }
-            Waited::Done(Err(error)) => return Err(pass_for_error(&error)),
-            Waited::Done(Ok(reply)) => match parse_result(&reply) {
+            Waited::Done(Err(error), _) => return Err(pass_for_error(&error)),
+            Waited::Done(Ok(reply), busy) => match parse_result(&reply) {
                 Some(result) => {
-                    self.gate.runs.finished(project);
+                    let busy = busy && only_timed_out(&result);
+                    if !busy {
+                        self.gate.runs.finished(project);
+                    } else if self.gate.runs.timed_out(project) {
+                        self.raise_slow(project, wait.as_secs());
+                    }
                     self.warm_seen(project, tree.as_deref());
                     let mut book = self.book();
-                    let outcome = book.record(session, &result, max);
+                    let mut outcome = book.record(session, &result, max);
                     drop(book);
+                    if busy && matches!(outcome, Outcome::Block { .. }) {
+                        outcome = Outcome::Pass(PassReason::MachineBusy);
+                    }
                     self.feed_gate(project, session, &result);
                     self.measure(
                         project,
@@ -425,7 +452,7 @@ impl ChecksOps {
         }
         match outcome {
             Outcome::Pass(why) => {
-                self.note(row("pass", json!({"why": why.as_str()})));
+                self.note(row("pass", pass_fields(why)));
                 pass(why)
             }
             Outcome::Block {

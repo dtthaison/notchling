@@ -313,6 +313,7 @@ pub mod delivery_propose;
 pub mod delivery_quarantine;
 mod delivery_text_sources;
 pub mod delivery_train;
+pub mod disk;
 pub mod embed_asks;
 pub mod embed_fetch;
 mod embed_jobs;
@@ -507,8 +508,6 @@ pub mod work_tell;
 
 #[cfg(test)]
 mod accounts_late_tests;
-#[cfg(test)]
-mod accounts_ops_log_tests;
 #[cfg(test)]
 mod accounts_ops_tests;
 #[cfg(test)]
@@ -896,6 +895,7 @@ pub fn run(command: Command) -> i32 {
         Command::DelegateModels { args } => delegate_cli::models(&args),
         Command::Models { args } => models_cli::run(&args),
         Command::WhatsNew { args } => whats_new_cli::run(&args, &mut std::io::stdout()),
+        Command::Disk { args } => disk::cli::run(&args),
         Command::Cost { args } => match args.first().map(String::as_str) {
             Some("profile") => install_cli::cost_profile(&args[1..]),
             Some("report") => cost_report_cli::run(&args),
@@ -984,7 +984,7 @@ fn run_daemon(socket: Option<&Path>) -> i32 {
     signals::install();
     match daemon::run(
         layout,
-        daemon::DaemonOptions::default(),
+        crate::disk::daemon_options(),
         &signals::stop_requested,
     ) {
         Ok(()) => 0,

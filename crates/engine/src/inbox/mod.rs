@@ -9,8 +9,9 @@ pub use book::{
     AnswerError, Book, Change, DETAIL_MAX, DONE_KEEP_MS, MAX_DONE, MAX_OPEN, TITLE_MAX,
 };
 pub use model::{
-    Action, ActionId, AlertAction, Item, Kind, Live, Outcome, OutcomeState, Place, Source, State,
-    Waiter, INSTALL_AUTO_ID_PREFIX, NOTE_MAX, REASON_MAX, SHELL_STUCK_ID_PREFIX,
+    id_stays_on_node, Action, ActionId, AlertAction, Item, Kind, Live, Outcome, OutcomeState,
+    Place, Source, State, Waiter, DISK_LOW_ID_PREFIX, INSTALL_AUTO_ID_PREFIX, NOTE_MAX, REASON_MAX,
+    SHELL_STUCK_ID_PREFIX,
 };
 pub use outcome::{clean_label, clean_reason, outcome};
 pub use peer::peer_alert_actions;

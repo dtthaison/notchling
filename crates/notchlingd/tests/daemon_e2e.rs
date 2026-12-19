@@ -47,6 +47,7 @@ fn fixture_root(dir: &Path) -> PathBuf {
 fn daemon(root: &Path, home: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_notchling"));
     c.arg("daemon")
+        .env("NOTCHLING_DISK_WATCH", "off")
         .env("NOTCHLING_DATA_ROOT", root)
         .env("HOME", home)
         .env("TMPDIR", home)

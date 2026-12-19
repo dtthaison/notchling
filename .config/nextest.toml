@@ -1,5 +1,26 @@
+[test-groups]
+daemon-e2e = { max-threads = 4 }
+app-shared-scratch = { max-threads = 1 }
+
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+[[profile.default.overrides]]
+filter = "package(notchling-app) & kind(lib) & (test(/^cluster::/) | test(/^machines::/))"
+test-group = "app-shared-scratch"
+
+[[profile.default.overrides]]
+filter = "package(notchling-notchlingd) & kind(test)"
+test-group = "daemon-e2e"
+slow-timeout = { period = "60s", terminate-after = 8 }
+
 [profile.ci]
 fail-fast = false
 retries = 1
 slow-timeout = { period = "60s", terminate-after = 10 }
 failure-output = "immediate-final"
+
+[[profile.ci.overrides]]
+filter = "package(notchling-notchlingd) & kind(test)"
+test-group = "daemon-e2e"
+slow-timeout = { period = "60s", terminate-after = 10 }

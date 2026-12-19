@@ -4,7 +4,8 @@ name: rust
 # advisories, sources). No `paths:` filter: rust-test, rust-clippy and rust-deny are required checks
 # on main, and a filtered workflow never reports on a pull request that touches no Rust. The
 # toolchain comes from rust-toolchain.toml (rustup is on the runners); the only third-party action is
-# Swatinem/rust-cache, pinned.
+# Swatinem/rust-cache, pinned. cargo-nextest is the release asset for each system, checked against
+# its SHA256 in env.
 #
 # Where tests run: a push to main runs the whole workspace on all three systems. macOS runs on the
 # maintainer's own Mac (label m1-macos), whose queue is long. It has two runners; each keeps its own
@@ -12,7 +13,9 @@ name: rust
 # merge_group trigger is kept for a merge queue, but GitHub offers the queue only to
 # organization-owned repos (docs/decisions/0009-rulesets-as-code.md), so today it never fires: macOS
 # and Windows run on the push to main after the merge, except for the pull request rules below.
-# A pull request runs Linux (cargo nextest, a failed test retried once, then the doctests). It runs
+# Every system runs cargo nextest (.config/nextest.toml, profile ci): each test in its own process,
+# a failed test retried once, a hung one stopped after its slow-timeout. No crate builds doctests
+# (doctest = false: the code has no doc comments). A pull request runs Linux. It runs
 # macOS too (on the maintainer's Mac for this repository's branches, on GitHub's runner for a fork)
 # when it changes anything under crates/app/, locales/, assets/, this file, the build (Cargo.lock,
 # the toolchain, a Cargo.toml or build.rs, vendor/, .cargo/, crates/platform/), or a .rs file whose
@@ -49,6 +52,8 @@ env:
   ZIG_SHA256: "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
   NEXTEST_VERSION: "0.9.152"
   NEXTEST_SHA256: "d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a"
+  NEXTEST_MACOS_SHA256: "2fadf57df4243e691f088ee3bff4f4ab9af16da0c95a1db84b5cb1685e098a76"
+  NEXTEST_WINDOWS_SHA256: "cc6bf4b6a7ac18e462cd6c9bae67e26921b888249c2988c6acabf3df387ed9d6"
 
 jobs:
   scope:
@@ -103,19 +108,33 @@ jobs:
         run: |
           curl --proto '=https' --tlsv1.2 -fsSL -o "$RUNNER_TEMP/nextest.tar.gz" "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${NEXTEST_VERSION}/cargo-nextest-${NEXTEST_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
           echo "${NEXTEST_SHA256}  $RUNNER_TEMP/nextest.tar.gz" | sha256sum -c -
-          mkdir "$RUNNER_TEMP/nextest"
+          mkdir -p "$RUNNER_TEMP/nextest"
           tar -xzf "$RUNNER_TEMP/nextest.tar.gz" -C "$RUNNER_TEMP/nextest"
           echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
-      - if: matrix.os == 'ubuntu-latest'
-        run: cargo nextest run $SCOPE_ARGS --locked --profile ci
-      - if: matrix.os == 'ubuntu-latest'
-        run: cargo test --doc $SCOPE_ARGS --locked
+      - if: matrix.os == 'macos-latest'
+        name: Install cargo-nextest
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$RUNNER_TEMP/nextest.tar.gz" "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${NEXTEST_VERSION}/cargo-nextest-${NEXTEST_VERSION}-universal-apple-darwin.tar.gz"
+          echo "${NEXTEST_MACOS_SHA256}  $RUNNER_TEMP/nextest.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/nextest"
+          tar -xzf "$RUNNER_TEMP/nextest.tar.gz" -C "$RUNNER_TEMP/nextest"
+          echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
+      - if: matrix.os == 'windows-latest'
+        name: Install cargo-nextest
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "nextest.zip"
+          Invoke-WebRequest -Uri "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$env:NEXTEST_VERSION/cargo-nextest-$env:NEXTEST_VERSION-x86_64-pc-windows-msvc.zip" -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 -Path $zip).Hash -ne $env:NEXTEST_WINDOWS_SHA256) { throw "cargo-nextest: SHA256 mismatch" }
+          $dir = Join-Path $env:RUNNER_TEMP "nextest"
+          Expand-Archive -Path $zip -DestinationPath $dir
+          Add-Content -Path $env:GITHUB_PATH -Value $dir
       # GitHub's macOS and Windows runners are slow enough that a timing test can miss once. Each failed
-      # test runs once more on its own; a real failure fails twice. Retried tests are listed in the log.
-      - if: matrix.os != 'ubuntu-latest'
-        name: cargo test, failed tests retried once
+      # test runs once more on its own (profile ci); a real failure fails twice, and the log lists every
+      # retried test.
+      - name: cargo nextest, failed tests retried once
         shell: bash
-        run: bash tools/ci/cargo-test-retry.sh
+        run: cargo nextest run $SCOPE_ARGS --locked --profile ci
 
   rust-macos-retry:
     needs: [scope, rust-matrix]
@@ -145,9 +164,16 @@ jobs:
         with:
           shared-key: test
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: cargo test, failed tests retried once
+      - name: Install cargo-nextest
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$RUNNER_TEMP/nextest.tar.gz" "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${NEXTEST_VERSION}/cargo-nextest-${NEXTEST_VERSION}-universal-apple-darwin.tar.gz"
+          echo "${NEXTEST_MACOS_SHA256}  $RUNNER_TEMP/nextest.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/nextest"
+          tar -xzf "$RUNNER_TEMP/nextest.tar.gz" -C "$RUNNER_TEMP/nextest"
+          echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
+      - name: cargo nextest, failed tests retried once
         shell: bash
-        run: bash tools/ci/cargo-test-retry.sh
+        run: cargo nextest run $SCOPE_ARGS --locked --profile ci
 
   # A pull request or merge group can read the cache of main, not of another pull request, and main's
   # macOS tests run on the maintainer's Mac, which saves nothing to GitHub. This job builds the tests on
@@ -191,9 +217,17 @@ jobs:
           if [ "$RESULT" = "success" ]; then exit 0; fi
           test "$SCOPE" = "true" && test "$RESULT" = "cancelled" && test "$RETRY" = "success"
 
+  # A pull request lints the crates scope picked (the changed ones and those that depend on them), and
+  # skips clippy when no changed file can affect Rust; a push to main, a merge group, or a scope job
+  # that did not succeed lints the whole workspace. rustfmt always checks everything.
   rust-clippy:
+    needs: scope
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      CLIPPY_RUN: ${{ (github.event_name == 'pull_request' && needs.scope.result == 'success') && needs.scope.outputs.run || 'true' }}
+      CLIPPY_ARGS: ${{ (github.event_name == 'pull_request' && needs.scope.result == 'success') && needs.scope.outputs.args || '--workspace' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -203,7 +237,8 @@ jobs:
           shared-key: clippy
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - if: env.CLIPPY_RUN == 'true'
+        run: cargo clippy $CLIPPY_ARGS --all-targets --locked -- -D warnings
 
   # cargo-deny runs on oracle-sg for pushes to main, merge groups and pull requests from this repository (the binary is
   # installed there; a fork's pull request stays on GitHub's runners and builds it).
