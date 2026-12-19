@@ -67,8 +67,69 @@ pub fn trusted_in(
 
 pub fn delegate_parent(roots: &Roots) -> Option<String> {
     notchling_engine::contract::caller::parent_session(&|name| std::env::var(name).ok(), &|| {
-        find_session(roots, &crate::hook::parent_pid, std::process::id()).map(|hit| hit.session_id)
+        let me = std::process::id();
+        find_session(roots, &crate::hook::parent_pid, me)
+            .map(|hit| hit.session_id)
+            .or_else(|| {
+                let cwd = std::env::current_dir().ok()?;
+                orphan_parent(
+                    roots,
+                    crate::hook::parent_pid(me),
+                    &cwd,
+                    &notchling_engine::delegate::record::pid_alive,
+                )
+            })
     })
+}
+
+pub(crate) fn orphan_parent(
+    roots: &Roots,
+    parent: Option<u32>,
+    cwd: &Path,
+    alive: &dyn Fn(u32) -> bool,
+) -> Option<String> {
+    if parent.is_some_and(|p| p > 1) {
+        return None;
+    }
+    let mut found: Vec<(usize, String)> = Vec::new();
+    for lane in config_dirs(roots) {
+        let Ok(entries) = std::fs::read_dir(lane.dir.join("sessions")) else {
+            continue;
+        };
+        for path in entries.flatten().map(|e| e.path()) {
+            let pid = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.parse::<u32>().ok());
+            let Some(pid) = pid.filter(|p| *p > 1) else {
+                continue;
+            };
+            if path.extension().is_none_or(|e| e != "json") || !alive(pid) {
+                continue;
+            }
+            let Some(folder) = session_extras_in(&path).0 else {
+                continue;
+            };
+            if !cwd.starts_with(&folder) {
+                continue;
+            }
+            if let Some(id) = session_id_in(&path) {
+                found.push((Path::new(&folder).components().count(), id));
+            }
+        }
+    }
+    let deepest = found.iter().map(|(depth, _)| *depth).max()?;
+    let mut ids: Vec<String> = found
+        .into_iter()
+        .filter(|(depth, _)| *depth == deepest)
+        .map(|(_, id)| id)
+        .collect();
+    ids.sort();
+    ids.dedup();
+    match ids.as_slice() {
+        [only] => Some(only.clone()),
+        _ => None,
+    }
 }
 
 pub(crate) fn find_session(

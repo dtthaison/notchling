@@ -132,8 +132,16 @@ fn mark_of(tool: Tool) -> ToolMark {
 }
 
 pub(super) fn model(view: &ChatView, _: &App) -> SidebarModel {
-    sidebar_model(
+    let running = view.shells.counts.running + view.subagent_counts.running > 0;
+    let busy = crate::chat::sidebar_running::busy(
         &view.sessions,
+        &view.job_parents,
+        view.selected.as_deref(),
+        running,
+    );
+    let shown = crate::chat::sidebar_running::lifted(&view.sessions, &busy);
+    sidebar_model(
+        &shown,
         view.now_ms,
         view.selected.as_deref(),
         &view.accounts.snapshot(),

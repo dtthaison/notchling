@@ -39,6 +39,7 @@ pub struct Loaded {
     pub subagent_counts: Counts,
     pub fan_shells: Vec<BackgroundShell>,
     pub delegated: HashSet<String>,
+    pub job_parents: HashSet<String>,
     pub folders_gone: HashSet<String>,
     pub subagent: Option<(String, Arc<Conversation>)>,
     pub question: Option<PendingQuestion>,
@@ -185,6 +186,11 @@ impl Loader {
         };
         let delegations = self.root.delegations();
         let delegated = super::delegated::hidden(&delegations);
+        let job_parents = super::sidebar_running::job_parents(
+            &delegations,
+            now_ms as f64 / 1000.0,
+            &notchling_engine::delegate::record::pid_alive,
+        );
         let folders_gone = if self.root.fixture.is_some() {
             HashSet::new()
         } else {
@@ -245,6 +251,7 @@ impl Loader {
             subagent_counts,
             fan_shells,
             delegated,
+            job_parents,
             folders_gone,
             subagent,
             question,
