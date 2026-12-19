@@ -489,6 +489,26 @@ fn a_delivery_train_card_says_what_turns_on_and_why_it_was_held() {
 }
 
 #[test]
+fn an_autonomy_card_names_the_project_and_both_levels() {
+    assert_eq!(
+        fact_line_of(
+            "consent-autonomy-raise",
+            &json!({"project": "octo/hello", "from": "ask", "level": "tiered"})
+        ),
+        "Raise Autonomy for octo/hello from Ask to Tiered. It takes effect once .notchling/delivery.json on the default branch allows it too."
+    );
+    assert!(super::consent_family::fact_line(
+        "consent-autonomy-raise",
+        &json!({"project": "octo/hello", "from": "ask", "level": "everything"})
+    )
+    .is_none());
+    let view = json!({"kind": "autonomy", "change": {"apply": {"op": "projects.autonomy.set",
+        "args": {"project": "octo/hello", "level": "tiered", "was": "ask"}}}});
+    let apply = super::consent_family::family_apply(&view).expect("apply");
+    assert_eq!(apply.op, "projects.autonomy.set");
+}
+
+#[test]
 fn a_check_set_card_shows_the_steps_the_files_and_the_hash_it_is_bound_to() {
     let args = json!({
         "set": "fast",

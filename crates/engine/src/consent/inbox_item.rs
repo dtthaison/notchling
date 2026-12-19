@@ -1,9 +1,9 @@
 use super::alerts::alert_actions;
 use super::kinds::{
-    spec, ACCOUNT, AGENT_MCP, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP, CLUSTER, COST_PROFILE,
-    DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP, INSTALL, JOB, JOB_STOP, MACHINE,
-    MODEL, OUTBOX, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH,
-    UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
+    spec, ACCOUNT, AGENT_MCP, AUTONOMY, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP, CLUSTER,
+    COST_PROFILE, DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP, INSTALL, JOB,
+    JOB_STOP, MACHINE, MODEL, OUTBOX, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP,
+    SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use super::model::{AnswerOn, Consent};
 use crate::inbox::{Action, ActionId, Item, Kind, Place, Source, State};
@@ -239,6 +239,7 @@ pub fn title_of(row: &Consent) -> String {
         FILE_EDIT => format!("{who} asks you to edit {}", file_name(&row.target)),
         GITHUB_APP => github_title(row, who),
         OUTBOX => outbox_title(row, who),
+        AUTONOMY => autonomy_title(row, who),
         _ => format!("{who} asks for your yes"),
     };
     cut(&text, TITLE_CHARS)
@@ -265,6 +266,21 @@ fn outbox_title(row: &Consent, who: &str) -> String {
         Some("resend") => words::outbox_title_resend(who, &name),
         _ => words::outbox_title_discard(who, &name),
     }
+}
+
+fn autonomy_title(row: &Consent, who: &str) -> String {
+    let project = row
+        .change
+        .get("project")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let level = row
+        .change
+        .get("to")
+        .and_then(Value::as_str)
+        .and_then(crate::delivery::autonomy::Level::parse)
+        .unwrap_or_default();
+    notchling_locale::consent::autonomy_title(who, project, level.title())
 }
 
 fn github_title(row: &Consent, who: &str) -> String {
@@ -301,7 +317,9 @@ pub fn detail_of(row: &Consent) -> String {
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE
         | WORK_APPROVE | WORK_REJECT | WORK_RETRY | WORK_PRIORITY | WORK_STEER | PLAN
         | OUTPUT_CHANGE | ENDPOINT | AGENT_MCP | DELIVERY_TRAIN | CLAUDE_MCP | CHECKS_APPROVE
-        | GITHUB_APP | OUTBOX => "Open the card on your Mac to read what it would do.".to_string(),
+        | GITHUB_APP | OUTBOX | AUTONOMY => {
+            "Open the card on your Mac to read what it would do.".to_string()
+        }
         _ => String::new(),
     };
     cut(&text, DETAIL_CHARS)

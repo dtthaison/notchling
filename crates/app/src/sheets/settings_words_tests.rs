@@ -201,6 +201,7 @@ fn pages_and_hooks_use_messages() {
             "permissions",
             "organizations",
             "delivery",
+            "autonomy",
             "checks",
             "activity"
         ],

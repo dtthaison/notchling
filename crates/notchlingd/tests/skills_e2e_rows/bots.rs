@@ -12,6 +12,7 @@ const MEDIA: &str = "it needs a media item, which only the owner or a bot run ad
 const ACTION_FILE: &str = "it needs a payload file that a bot run writes";
 const CLUSTER: &str = "it needs a cluster machine of the organization that is marked to run models";
 const GRANT: &str = "it needs a standing grant, which only the owner gives on a card";
+const REPO: &str = "it reads the project's .notchling/delivery.json on GitHub";
 fn personal(row: Example) -> Example {
     row.sub("<bot>", "assistant")
         .sub("[--org <organization>]", "")
@@ -390,5 +391,9 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("<proven|person|grader|doors|corrections|1-5>", "proven")
             .sub("on|off", "on")
             .parse_only(APPS),
+        ex(GENERAL, "project autonomy [ask|tiered|full] [--project owner/repo] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]")
+            .sub("[ask|tiered|full]", "")
+            .sub("[--project owner/repo]", "--project octo/hello")
+            .parse_only(REPO),
     ]
 }
