@@ -356,7 +356,18 @@ impl ActingOps {
     }
 
     pub(crate) fn respawn(&self, job: &str) -> Result<Option<String>, ControlError> {
+        self.respawn_if(job, || true)
+    }
+
+    pub(crate) fn respawn_if(
+        &self,
+        job: &str,
+        still_ended: impl FnOnce() -> bool,
+    ) -> Result<Option<String>, ControlError> {
         self.respawn_guarded(job, || {
+            if !still_ended() {
+                return Ok(None);
+            }
             self.run_raw(&notchling_engine::control::plan_respawn(job, &self.roots))
         })
     }

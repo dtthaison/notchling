@@ -193,15 +193,20 @@ impl Verifier for Script {
 #[derive(Default)]
 pub(crate) struct Recorder {
     pub runs: Mutex<Vec<Vec<String>>>,
+    pub refuses: AtomicBool,
 }
 
 impl Launcher for Recorder {
     fn run(&self, command: &Command, _timeout: Duration) -> Result<LaunchOutput, LaunchError> {
         self.runs.lock().unwrap().push(command.argv.clone());
+        let refused = self.refuses.load(Ordering::SeqCst);
         Ok(LaunchOutput {
-            code: 0,
+            code: i32::from(refused),
             output: String::new(),
-            stderr: String::new(),
+            stderr: match refused {
+                true => "No job to respawn".to_string(),
+                false => String::new(),
+            },
         })
     }
     fn run_pty(&self, _script: &PtyScript) -> Result<bool, LaunchError> {

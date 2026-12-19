@@ -347,7 +347,9 @@ impl ClaudeCourier {
 
     pub fn resume(&self, row: &Row) -> Result<(), ApiError> {
         self.acting
-            .respawn(&row.session)
+            .respawn_if(&row.session, || {
+                self.files.ended(&row.session) == Ended::Done
+            })
             .map(|_| ())
             .map_err(|e| ApiError::new(ErrorCode::Failed, e.to_string()))
     }
@@ -626,6 +628,19 @@ impl Courier for ClaudeCourier {
         };
         let typing = self.acting.typing_locks().for_job(&row.session);
         let _held = lock(&typing);
+        let asked = (self.stopwatch)();
+        let read = self.files.ended(&row.session);
+        let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
+        let ended = read == Ended::Done && !late;
+        if ended {
+            self.close(&row.session);
+        }
+        if ended && self.resume(row).is_err() {
+            let why = notchling_locale::chat::outbox_ended_unresumable().to_string();
+            let failure = Failure::Wake(why.clone());
+            self.note(row, &agent, Some(why_of(&failure)));
+            return (TryEnd::Failed(failure), NOTHING, Some(why));
+        }
         self.try_once(row, &agent, guarded)
     }
 
@@ -687,3 +702,7 @@ mod stop_tests;
 #[cfg(test)]
 #[path = "outbox_wake_tests.rs"]
 mod wake_tests;
+
+#[cfg(test)]
+#[path = "outbox_ended_tests.rs"]
+mod ended_tests;
