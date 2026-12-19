@@ -126,6 +126,18 @@ fn config_text(reply: &Value) -> String {
         if let Some(error) = set["error"].as_str() {
             out.push_str(&format!("  error: {error}\n"));
         }
+        if let Some(from) = set["approvedFrom"].as_str() {
+            out.push_str(&format!(
+                "  {}\n",
+                notchling_locale::inbox::checks_approved_from(from)
+            ));
+        }
+        if let Some(from) = set["wouldReuseFrom"].as_str() {
+            out.push_str(&format!(
+                "  {}\n",
+                notchling_locale::inbox::checks_would_reuse_from(from)
+            ));
+        }
         for step in set["steps"].as_array().into_iter().flatten() {
             let argv: Vec<&str> = step["run"]
                 .as_array()

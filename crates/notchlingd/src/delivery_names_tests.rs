@@ -90,6 +90,7 @@ fn checkout_with(tag: &str, setup: Setup) -> (DeliveryOps, Tmp) {
                 hash: "h".to_string(),
                 by: "maintainer".to_string(),
                 at: "2026-12-18".to_string(),
+                from: None,
             })
             .expect("approval");
     } else {

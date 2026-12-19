@@ -40,6 +40,10 @@ pub struct ProjectGate {
     pub feedback: BTreeSet<TurnTool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub warm: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub turned_off: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
 }
 
 fn is_false(on: &bool) -> bool {
@@ -59,6 +63,8 @@ impl Default for ProjectGate {
             headless: false,
             feedback: BTreeSet::new(),
             warm: false,
+            turned_off: false,
+            from: None,
         }
     }
 }
@@ -175,6 +181,21 @@ impl GateSettings {
         self.put_held(project, gate)
     }
 
+    pub fn remove_where<F: Fn(&str, &ProjectGate) -> bool>(
+        &self,
+        drop: F,
+    ) -> Result<usize, String> {
+        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rows = self.read();
+        let before = rows.len();
+        rows.retain(|project, gate| !drop(project, gate));
+        let removed = before - rows.len();
+        if removed == 0 {
+            return Ok(0);
+        }
+        self.write_rows(&rows).map(|()| removed)
+    }
+
     pub fn restore_if(
         &self,
         project: &str,
@@ -198,12 +219,16 @@ impl GateSettings {
         if rows.len() > MAX_PROJECTS {
             return Err("too many projects with a gate".to_string());
         }
+        self.write_rows(&rows)
+    }
+
+    fn write_rows(&self, rows: &BTreeMap<String, ProjectGate>) -> Result<(), String> {
         let dir = self
             .path
             .parent()
             .ok_or_else(|| "no folder for the gate".to_string())?;
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        let text = serde_json::to_vec_pretty(&rows).map_err(|e| e.to_string())?;
+        let text = serde_json::to_vec_pretty(rows).map_err(|e| e.to_string())?;
         let tmp = self.path.with_extension("json.tmp");
         std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
@@ -217,6 +242,7 @@ fn is_plain(gate: &ProjectGate) -> bool {
         && gate.headless == plain.headless
         && gate.feedback.is_empty()
         && !gate.warm
+        && !gate.turned_off
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
