@@ -1,11 +1,12 @@
 use super::ChecksAsks;
 use crate::checks_gate::project_of;
+use crate::checks_inherit::gone;
 use crate::checks_ops::ChecksOps;
 use crate::inbox_ops::{InboxOps, Responder};
 use crate::setup_cards::shown;
 use notchling_engine::checks::config::{self, CONFIG_PATH};
 use notchling_engine::checks::files::{probe_under, Probe};
-use notchling_engine::consent::{Consent, CHECKS_APPROVE};
+use notchling_engine::consent::{Consent, State as ConsentState, CHECKS_APPROVE};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_events::kinds::choices::AgentTool;
@@ -236,6 +237,7 @@ impl ChecksAsks {
             .filter(|i| i.id.starts_with(ITEM_PREFIX))
             .map(|i| (i.id, i.state))
             .collect();
+        self.withdraw_gone(inbox, &states);
         roots
             .into_iter()
             .filter_map(|root| self.offer_one(inbox, &states, &root))
@@ -250,6 +252,7 @@ impl ChecksAsks {
     ) -> Option<String> {
         let project = root.display().to_string();
         let hash = file_hash(root)?;
+        self.checks.inherit(root);
         let book = self.checks.offers.book();
         if book.declined.get(&project).is_some_and(|m| m.hash == hash) {
             return None;
@@ -297,6 +300,45 @@ impl ChecksAsks {
             }
         });
         open.then_some(mark.item)
+    }
+
+    fn withdraw_gone(&self, inbox: &InboxOps, states: &HashMap<String, State>) {
+        let book = self.checks.offers.book();
+        let offered: Vec<(String, String)> = book
+            .offered
+            .iter()
+            .filter(|(project, _)| gone(project))
+            .map(|(project, mark)| (project.clone(), mark.item.clone()))
+            .collect();
+        let declined: Vec<String> = book
+            .declined
+            .keys()
+            .filter(|project| gone(project))
+            .cloned()
+            .collect();
+        for (_, item) in &offered {
+            if states.get(item) == Some(&State::Open) {
+                inbox.withdraw(item);
+            }
+        }
+        if !offered.is_empty() || !declined.is_empty() {
+            self.checks.offers.change(|b| {
+                for (project, _) in &offered {
+                    b.offered.remove(project);
+                }
+                for project in &declined {
+                    b.declined.remove(project);
+                }
+            });
+        }
+        let now = self.consent.now();
+        for row in self.consent.store().open_rows().unwrap_or_default() {
+            let waiting = matches!(row.state, ConsentState::Waiting | ConsentState::Opened);
+            let project = row.change["project"].as_str().unwrap_or_default();
+            if row.kind == CHECKS_APPROVE && waiting && row.expires_ms > now && gone(project) {
+                self.consent.withdraw_use(&row);
+            }
+        }
     }
 
     fn raise_offer(&self, inbox: &InboxOps, root: &Path, mark: &Mark) -> bool {

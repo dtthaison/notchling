@@ -100,6 +100,18 @@ pub fn main_root(path: &Path) -> Option<PathBuf> {
     }
 }
 
+pub fn repo_dir(path: &Path) -> Option<PathBuf> {
+    let mut at = path.to_path_buf();
+    loop {
+        if std::fs::symlink_metadata(at.join(".git")).is_ok() {
+            return std::fs::canonicalize(common_dir(&at)?).ok();
+        }
+        if !at.pop() {
+            return None;
+        }
+    }
+}
+
 pub fn repo_of(root: &Path) -> Option<String> {
     let config = read_small(&common_dir(root)?.join("config"))?;
     github_slug(&origin_in(&config)?)
@@ -138,6 +150,32 @@ mod tests {
         assert_eq!(found, Some(main.clone()));
         let found = main_root(&main.join("src")).map(|p| std::fs::canonicalize(p).unwrap());
         assert_eq!(found, Some(main));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_worktree_and_its_main_share_one_repo_dir() {
+        let base = std::env::temp_dir().join(format!("nl-repo-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let main = base.join("app");
+        let gitdir = main.join(".git").join("worktrees").join("w1");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+        let tree = base.join("w1");
+        std::fs::create_dir_all(tree.join("src")).unwrap();
+        std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+        let other = base.join("other");
+        std::fs::create_dir_all(other.join(".git")).unwrap();
+        let common = std::fs::canonicalize(main.join(".git")).unwrap();
+        assert_eq!(repo_dir(&main), Some(common.clone()));
+        assert_eq!(repo_dir(&tree.join("src")), Some(common));
+        assert_ne!(repo_dir(&other), repo_dir(&main));
+        std::fs::write(
+            tree.join(".git"),
+            format!("gitdir: {}\n", base.join("missing").display()),
+        )
+        .unwrap();
+        assert_eq!(repo_dir(&tree), None);
         let _ = std::fs::remove_dir_all(&base);
     }
 

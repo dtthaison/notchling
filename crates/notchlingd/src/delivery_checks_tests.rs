@@ -8,6 +8,7 @@ fn approval(project: &str, set: &str) -> Approval {
         hash: "h".to_string(),
         by: "maintainer".to_string(),
         at: "2026-12-17".to_string(),
+        from: None,
     }
 }
 

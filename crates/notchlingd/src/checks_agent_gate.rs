@@ -36,9 +36,14 @@ impl ChecksOps {
             return TurnVerdict::Pass;
         };
         let project = root.display().to_string();
-        let Some(settings) = self.gate.settings.as_ref().map(|s| s.get(&project)) else {
+        let Some(mut settings) = self.gate.settings.as_ref().map(|s| s.get(&project)) else {
             return TurnVerdict::Pass;
         };
+        if !settings.on && !self.inherit(&root).is_empty() {
+            if let Some(now) = self.gate.settings.as_ref().map(|s| s.get(&project)) {
+                settings = now;
+            }
+        }
         if !settings.on {
             return TurnVerdict::Pass;
         }

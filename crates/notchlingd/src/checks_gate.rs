@@ -257,7 +257,10 @@ impl ChecksOps {
             return Ok(self.quiet(session, "", event, PassReason::NoConfig));
         };
         let project = root.display().to_string();
-        let settings = self.gate.settings()?.get(&project);
+        let mut settings = self.gate.settings()?.get(&project);
+        if !settings.on && !self.inherit(&root).is_empty() {
+            settings = self.gate.settings()?.get(&project);
+        }
         if !settings.on {
             return Ok(self.quiet(session, &project, event, PassReason::Off));
         }

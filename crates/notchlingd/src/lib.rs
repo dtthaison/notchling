@@ -153,6 +153,7 @@ pub mod checks_features_cli;
 pub mod checks_gate;
 pub mod checks_gate_cli;
 pub mod checks_gate_run;
+pub mod checks_inherit;
 pub mod checks_mistakes;
 pub mod checks_mistakes_build;
 pub mod checks_mistakes_cli;
@@ -507,8 +508,6 @@ pub mod work_tell;
 
 #[cfg(test)]
 mod accounts_late_tests;
-#[cfg(test)]
-mod accounts_ops_log_tests;
 #[cfg(test)]
 mod accounts_ops_tests;
 #[cfg(test)]

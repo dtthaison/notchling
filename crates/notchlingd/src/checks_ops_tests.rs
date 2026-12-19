@@ -152,6 +152,7 @@ fn a_project_with_only_an_approved_set_is_scanned_on_its_own() {
             hash: "0".repeat(64),
             by: "user".to_string(),
             at: "2026-12-18T00:00:00Z".to_string(),
+            from: None,
         })
         .unwrap();
     let all = checks

@@ -13,6 +13,8 @@ pub struct Approval {
     pub hash: String,
     pub by: String,
     pub at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
 }
 
 pub struct Approvals {

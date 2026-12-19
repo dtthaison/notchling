@@ -179,6 +179,7 @@ impl ChecksAsks {
         let who = self.consent.who(caller);
         session_of(&who)?;
         let root = required_path(args, ops::CHECKS_APPROVAL_REQUEST)?;
+        self.checks.inherit(&root);
         let (loaded, scope) = self.checks.nightly.configuration(&root);
         self.request_for(caller, args, &root, &loaded, scope.as_ref())
     }
