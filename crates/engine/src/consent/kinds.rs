@@ -93,6 +93,7 @@ pub enum BotChangeAction {
     Enable,
     Disable,
     BotSettings,
+    Renew,
 }
 
 impl BotChangeAction {
@@ -127,6 +128,7 @@ impl BotChangeAction {
             Self::Enable => "consent-bots-enable",
             Self::Disable => "consent-bots-disable",
             Self::BotSettings => "consent-bots-bot-settings",
+            Self::Renew => "consent-bots-renew",
         }
     }
 }

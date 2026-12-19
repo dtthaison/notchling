@@ -14,19 +14,44 @@ pub struct RuleRow {
     pub feature: String,
     pub settable: bool,
     pub broken: bool,
+    pub why: Option<String>,
+    pub renew: Option<String>,
     pub tools: Vec<ToolLine>,
 }
 
 impl RuleRow {
     pub fn switchable(&self) -> bool {
-        self.settable && !self.broken
+        self.settable && (!self.broken || self.renew.is_some())
+    }
+
+    pub fn broken_line(&self) -> Option<&'static str> {
+        if !self.broken {
+            return None;
+        }
+        Some(match self.why.as_deref() {
+            Some("grant_expired") => t::settings::checks_rules_grant_expired(),
+            _ => t::settings::checks_rules_broken(),
+        })
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rules {
     pub project: String,
+    pub bot_project: Option<String>,
     pub rows: Vec<RuleRow>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Refusal {
+    pub rule: String,
+    pub message: String,
+}
+
+pub fn refusal_for<'a>(refusal: Option<&'a Refusal>, rule: &str) -> Option<&'a str> {
+    refusal
+        .filter(|r| r.rule == rule)
+        .map(|r| r.message.as_str())
 }
 
 pub fn title(id: &str) -> Option<&'static str> {
@@ -108,12 +133,15 @@ pub fn parse(reply: &Value) -> Option<Rules> {
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
                 broken: row.get("broken").and_then(Value::as_bool).unwrap_or(false),
+                why: text(row, "why"),
+                renew: text(row, "renew"),
                 tools,
             })
         })
         .collect();
     Some(Rules {
         project: text(reply, "project").unwrap_or_default(),
+        bot_project: text(reply, "botProject"),
         rows,
     })
 }

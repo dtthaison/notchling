@@ -239,6 +239,7 @@ fn record_of(tool: &str, model: &str, account: &str, ended: bool, pid: u32) -> r
         reason: None,
         machine: None,
         dispatch: None,
+        needs_checks: false,
     }
 }
 

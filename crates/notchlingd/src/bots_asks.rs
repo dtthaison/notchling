@@ -257,6 +257,7 @@ impl Cited for BotsOps {
         (op == ops::BOTS_INSTALL
             || op == ops::PROJECTS_SET
             || op == ops::BOTS_GRANT_REQUEST
+            || op == ops::BOTS_RENEW_REQUEST
             || op == ops::BOTS_MARK_SET
             || op == ops::BOTS_REPLAY
             || op == ops::BOTS_TRIGGER_ADD

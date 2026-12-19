@@ -9,6 +9,19 @@ search-group-vault = Vault
 # Heading above the sessions in the search panel's results. Title Case.
 search-group-sessions = Sessions
 
+## Scopes, empty list and keys
+
+# First scope chip under the search field: search pages, the Vault and sessions together. Title Case.
+search-scope-all = All
+# Line under "Searching…" or "Indexing sessions…" in the search panel while results are still coming.
+search-empty-busy-tip = Results show up here as soon as they are ready.
+# Line under "Nothing Saved Yet" in the search panel when nothing has been published or run yet.
+search-empty-nothing-tip = Pages you publish and sessions you run show up here.
+# Line under "No Matches" in the search panel. $query is what the user typed.
+search-empty-no-matches-tip = Nothing matched “{ $query }”. Try fewer words, or narrow with tool:codex or when:7d.
+# Footer key hint next to ↑↓ in the search panel: move the selection. Title Case.
+search-hint-move = Move
+
 ## Facet chips
 
 # Chip for the filter when:today in the search panel. Title Case.

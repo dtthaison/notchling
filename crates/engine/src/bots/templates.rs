@@ -20,6 +20,9 @@ pub const BUILD_FEATURE_RECIPE: &str = "build_feature";
 pub const BUILD_DOCS_RECIPE: &str = "build_docs";
 pub const BUILD_BUDGET_SHARE: u32 = 33;
 pub const ITEM_STATE_PREFIX: &str = "item.state:";
+pub const VERIFY_HEADS_RECIPE: &str = "verify_heads";
+pub const VERIFY_HEADS_CRON: &str = "0 * * * *";
+pub const VERIFY_HEADS_BUDGET_SHARE: u32 = 50;
 
 pub struct Schedule {
     pub recipe: &'static str,
@@ -148,12 +151,16 @@ const SCOUT: BotSpec = BotSpec {
 };
 const VERIFIER: BotSpec = BotSpec {
     bot: "verifier",
-    recipe: "verifier",
-    enabled: false,
+    recipe: VERIFY_HEADS_RECIPE,
+    enabled: true,
     tools: &[],
     commands: &[],
     project_paths: false,
-    schedules: &[],
+    schedules: &[Schedule {
+        recipe: VERIFY_HEADS_RECIPE,
+        cron: VERIFY_HEADS_CRON,
+        share: VERIFY_HEADS_BUDGET_SHARE,
+    }],
     items: &[],
 };
 
@@ -178,6 +185,10 @@ pub fn planner() -> &'static BotSpec {
 
 pub fn builder() -> &'static BotSpec {
     &BUILDER
+}
+
+pub fn verifier() -> &'static BotSpec {
+    &VERIFIER
 }
 
 pub fn bot_runs(bot: &str) -> bool {

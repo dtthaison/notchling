@@ -27,161 +27,189 @@ pub mod words {
             crate::format(Text(33434, 4), &[Arg::Str(name)])
         }
 
-        pub const FACET_ACCOUNT: Text = Text(33434, 5);
+        pub const EMPTY_BUSY_TIP: Text = Text(33434, 5);
+
+        pub fn empty_busy_tip() -> &'static str {
+            EMPTY_BUSY_TIP.get()
+        }
+
+        pub fn empty_no_matches_tip(query: &str) -> String {
+            crate::format(Text(33434, 6), &[Arg::Str(query)])
+        }
+
+        pub const EMPTY_NOTHING_TIP: Text = Text(33434, 7);
+
+        pub fn empty_nothing_tip() -> &'static str {
+            EMPTY_NOTHING_TIP.get()
+        }
+
+        pub const FACET_ACCOUNT: Text = Text(33434, 8);
 
         pub fn facet_account() -> &'static str {
             FACET_ACCOUNT.get()
         }
 
-        pub const FACET_KIND: Text = Text(33434, 6);
+        pub const FACET_KIND: Text = Text(33434, 9);
 
         pub fn facet_kind() -> &'static str {
             FACET_KIND.get()
         }
 
-        pub const FACET_OWNER: Text = Text(33434, 7);
+        pub const FACET_OWNER: Text = Text(33434, 10);
 
         pub fn facet_owner() -> &'static str {
             FACET_OWNER.get()
         }
 
-        pub const FACET_PROJECT: Text = Text(33434, 8);
+        pub const FACET_PROJECT: Text = Text(33434, 11);
 
         pub fn facet_project() -> &'static str {
             FACET_PROJECT.get()
         }
 
-        pub const FACET_SECTION: Text = Text(33434, 9);
+        pub const FACET_SECTION: Text = Text(33434, 12);
 
         pub fn facet_section() -> &'static str {
             FACET_SECTION.get()
         }
 
-        pub const FACET_STATE: Text = Text(33434, 10);
+        pub const FACET_STATE: Text = Text(33434, 13);
 
         pub fn facet_state() -> &'static str {
             FACET_STATE.get()
         }
 
-        pub const FACET_TOOL: Text = Text(33434, 11);
+        pub const FACET_TOOL: Text = Text(33434, 14);
 
         pub fn facet_tool() -> &'static str {
             FACET_TOOL.get()
         }
 
-        pub const GROUP_PAGES: Text = Text(33434, 12);
+        pub const GROUP_PAGES: Text = Text(33434, 15);
 
         pub fn group_pages() -> &'static str {
             GROUP_PAGES.get()
         }
 
-        pub const GROUP_SESSIONS: Text = Text(33434, 13);
+        pub const GROUP_SESSIONS: Text = Text(33434, 16);
 
         pub fn group_sessions() -> &'static str {
             GROUP_SESSIONS.get()
         }
 
-        pub const GROUP_VAULT: Text = Text(33434, 14);
+        pub const GROUP_VAULT: Text = Text(33434, 17);
 
         pub fn group_vault() -> &'static str {
             GROUP_VAULT.get()
         }
 
-        pub fn meaning_progress(done: impl Into<Num>, total: impl Into<Num>) -> String {
-            crate::format(Text(33434, 15), &[Arg::Num(done.into()), Arg::Num(total.into())])
+        pub const HINT_MOVE: Text = Text(33434, 18);
+
+        pub fn hint_move() -> &'static str {
+            HINT_MOVE.get()
         }
 
-        pub const MONTH_APRIL: Text = Text(33434, 16);
+        pub fn meaning_progress(done: impl Into<Num>, total: impl Into<Num>) -> String {
+            crate::format(Text(33434, 19), &[Arg::Num(done.into()), Arg::Num(total.into())])
+        }
+
+        pub const MONTH_APRIL: Text = Text(33434, 20);
 
         pub fn month_april() -> &'static str {
             MONTH_APRIL.get()
         }
 
-        pub const MONTH_AUGUST: Text = Text(33434, 17);
+        pub const MONTH_AUGUST: Text = Text(33434, 21);
 
         pub fn month_august() -> &'static str {
             MONTH_AUGUST.get()
         }
 
-        pub const MONTH_DECEMBER: Text = Text(33434, 18);
+        pub const MONTH_DECEMBER: Text = Text(33434, 22);
 
         pub fn month_december() -> &'static str {
             MONTH_DECEMBER.get()
         }
 
-        pub const MONTH_FEBRUARY: Text = Text(33434, 19);
+        pub const MONTH_FEBRUARY: Text = Text(33434, 23);
 
         pub fn month_february() -> &'static str {
             MONTH_FEBRUARY.get()
         }
 
-        pub const MONTH_JANUARY: Text = Text(33434, 20);
+        pub const MONTH_JANUARY: Text = Text(33434, 24);
 
         pub fn month_january() -> &'static str {
             MONTH_JANUARY.get()
         }
 
-        pub const MONTH_JULY: Text = Text(33434, 21);
+        pub const MONTH_JULY: Text = Text(33434, 25);
 
         pub fn month_july() -> &'static str {
             MONTH_JULY.get()
         }
 
-        pub const MONTH_JUNE: Text = Text(33434, 22);
+        pub const MONTH_JUNE: Text = Text(33434, 26);
 
         pub fn month_june() -> &'static str {
             MONTH_JUNE.get()
         }
 
-        pub const MONTH_MARCH: Text = Text(33434, 23);
+        pub const MONTH_MARCH: Text = Text(33434, 27);
 
         pub fn month_march() -> &'static str {
             MONTH_MARCH.get()
         }
 
-        pub const MONTH_MAY: Text = Text(33434, 24);
+        pub const MONTH_MAY: Text = Text(33434, 28);
 
         pub fn month_may() -> &'static str {
             MONTH_MAY.get()
         }
 
-        pub const MONTH_NOVEMBER: Text = Text(33434, 25);
+        pub const MONTH_NOVEMBER: Text = Text(33434, 29);
 
         pub fn month_november() -> &'static str {
             MONTH_NOVEMBER.get()
         }
 
-        pub const MONTH_OCTOBER: Text = Text(33434, 26);
+        pub const MONTH_OCTOBER: Text = Text(33434, 30);
 
         pub fn month_october() -> &'static str {
             MONTH_OCTOBER.get()
         }
 
-        pub const MONTH_SEPTEMBER: Text = Text(33434, 27);
+        pub const MONTH_SEPTEMBER: Text = Text(33434, 31);
 
         pub fn month_september() -> &'static str {
             MONTH_SEPTEMBER.get()
         }
 
-        pub const RELATED: Text = Text(33434, 28);
+        pub const RELATED: Text = Text(33434, 32);
 
         pub fn related() -> &'static str {
             RELATED.get()
         }
 
-        pub const TOOL_AGY: Text = Text(33434, 29);
+        pub const SCOPE_ALL: Text = Text(33434, 33);
+
+        pub fn scope_all() -> &'static str {
+            SCOPE_ALL.get()
+        }
+
+        pub const TOOL_AGY: Text = Text(33434, 34);
 
         pub fn tool_agy() -> &'static str {
             TOOL_AGY.get()
         }
 
-        pub const TOOL_CLAUDE: Text = Text(33434, 30);
+        pub const TOOL_CLAUDE: Text = Text(33434, 35);
 
         pub fn tool_claude() -> &'static str {
             TOOL_CLAUDE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(33434, 31);
+        pub const TOOL_CODEX: Text = Text(33434, 36);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
@@ -197,6 +225,9 @@ pub(super) const MODULE: Module = Module {
         "search-chip-not-searched",
         "search-chip-today",
         "search-chip-unknown",
+        "search-empty-busy-tip",
+        "search-empty-no-matches-tip",
+        "search-empty-nothing-tip",
         "search-facet-account",
         "search-facet-kind",
         "search-facet-owner",
@@ -207,6 +238,7 @@ pub(super) const MODULE: Module = Module {
         "search-group-pages",
         "search-group-sessions",
         "search-group-vault",
+        "search-hint-move",
         "search-meaning-progress",
         "search-month-april",
         "search-month-august",
@@ -221,6 +253,7 @@ pub(super) const MODULE: Module = Module {
         "search-month-october",
         "search-month-september",
         "search-related",
+        "search-scope-all",
         "search-tool-agy",
         "search-tool-claude",
         "search-tool-codex",
@@ -232,6 +265,9 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Not Searched: "), Part::Str(0)]),
             Body::Plain("Today"),
             Body::Parts(&[Part::Lit("No Such "), Part::Str(0)]),
+            Body::Plain("Results show up here as soon as they are ready."),
+            Body::Parts(&[Part::Lit("Nothing matched “"), Part::Str(0), Part::Lit("”. Try fewer words, or narrow with tool:codex or when:7d.")]),
+            Body::Plain("Pages you publish and sessions you run show up here."),
             Body::Plain("Account"),
             Body::Plain("Kind"),
             Body::Plain("Owner"),
@@ -242,6 +278,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Pages"),
             Body::Plain("Sessions"),
             Body::Plain("Vault"),
+            Body::Plain("Move"),
             Body::Parts(&[Part::Lit("Indexing "), Part::Int(0), Part::Lit(" of "), Part::Int(1), Part::Lit(" passages")]),
             Body::Plain("April"),
             Body::Plain("August"),
@@ -256,6 +293,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("October"),
             Body::Plain("September"),
             Body::Plain("Related"),
+            Body::Plain("All"),
             Body::Plain("Antigravity"),
             Body::Plain("Claude"),
             Body::Plain("Codex"),

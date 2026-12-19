@@ -3,6 +3,7 @@ use super::proof::ProofV1;
 use super::publish_text as text;
 use super::BotStore;
 use crate::bots::publish_ledger::{Intent, ResultRef, Row, Scope};
+use crate::forge::github::{repo_api_url, web_url};
 use crate::github::{
     write::{component, repo_path, AppClient, Token},
     Error, Repo,
@@ -380,7 +381,7 @@ impl Call<'_> {
 
     fn reference(&self, row: &Value, kind: &str) -> Result<ResultRef, Failure> {
         let number = number(row, "number")?;
-        let url = format!("https://github.com/{}/{kind}/{number}", self.publisher.repo);
+        let url = web_url(&self.publisher.repo.full(), &format!("/{kind}/{number}"));
         Ok(ResultRef {
             number: Some(number),
             url: Some(url),
@@ -530,10 +531,7 @@ impl Call<'_> {
             Ok(row)
                 if number(&row, "number")? == parent
                     && row["repository_url"].as_str()
-                        == Some(
-                            format!("https://api.github.com/repos/{}", self.publisher.repo)
-                                .as_str(),
-                        ) =>
+                        == Some(repo_api_url(&self.publisher.repo.full(), "").as_str()) =>
             {
                 return Ok(())
             }
@@ -608,9 +606,9 @@ impl Call<'_> {
         };
         Ok(ResultRef {
             number: Some(id),
-            url: Some(format!(
-                "https://github.com/{}/issues/{issue}#issuecomment-{id}",
-                self.publisher.repo
+            url: Some(web_url(
+                &self.publisher.repo.full(),
+                &format!("/issues/{issue}#issuecomment-{id}"),
             )),
         })
     }

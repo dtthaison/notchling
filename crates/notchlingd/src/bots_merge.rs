@@ -3,17 +3,16 @@ use crate::bots_publish_config::app_login;
 use crate::bots_reviews::shown;
 use crate::inbox_ops::{InboxOps, Responder};
 use notchling_engine::bots::BotStore;
+use notchling_engine::forge::github::{pull_url, CLI as FORGE_CLI};
+use notchling_engine::forge::{Forge as PullWrites, ForgeError, RepoId};
 use notchling_engine::github::{CheckSummary, Error, GitHub, Pull, Repo};
 use notchling_engine::inbox::{outcome, Action, ActionId, Item, Kind, OutcomeState, State};
-use notchling_engine::machines::runner::{Call, CommandResult, Runner, NOT_FOUND, TIMED_OUT};
-use notchling_engine::machines::shell::{tool_path_in, TOOL_FOLDERS};
 use notchling_locale as t;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use std::time::Duration;
 
 pub const ID_PREFIX: &str = "pr-merge:";
 pub const EVERY_MS: i64 = 120_000;
@@ -21,7 +20,7 @@ const SHOWN_MAX: usize = 10;
 const TITLE_CHARS: usize = 120;
 const FAILING_SHOWN: usize = 3;
 const WHY_CHARS: usize = 200;
-const GH_TIMEOUT: Duration = Duration::from_secs(120);
+pub const WRITE_SECS: u64 = 120;
 const OTHER_BOTS: [&str; 4] = ["dependabot", "renovate", "github-actions", "copilot"];
 const AUTO_OFF: [&str; 2] = ["auto merge is not allowed", "clean status"];
 
@@ -131,7 +130,7 @@ pub struct Card {
 
 impl Card {
     pub fn url(&self) -> String {
-        format!("https://github.com/{}/pull/{}", self.repo, self.number)
+        pull_url(&self.repo, self.number)
     }
 
     pub fn item(&self, id: &str, created_ms: i64) -> Item {
@@ -238,8 +237,7 @@ pub struct MergeCards {
     store: Arc<BotStore>,
     inbox: Arc<InboxOps>,
     forge: Arc<dyn Forge>,
-    runner: Arc<dyn Runner>,
-    folders: Vec<String>,
+    writes: Arc<dyn PullWrites>,
     spawn: Spawn,
     now: Clock,
     tracked: Mutex<HashMap<Key, Tracked>>,
@@ -269,19 +267,7 @@ impl MergeCards {
         store: Arc<BotStore>,
         inbox: Arc<InboxOps>,
         forge: Arc<dyn Forge>,
-        runner: Arc<dyn Runner>,
-        spawn: Spawn,
-        now: Clock,
-    ) -> Arc<MergeCards> {
-        MergeCards::with_folders(store, inbox, forge, runner, &TOOL_FOLDERS, spawn, now)
-    }
-
-    pub fn with_folders(
-        store: Arc<BotStore>,
-        inbox: Arc<InboxOps>,
-        forge: Arc<dyn Forge>,
-        runner: Arc<dyn Runner>,
-        folders: &[&str],
+        writes: Arc<dyn PullWrites>,
         spawn: Spawn,
         now: Clock,
     ) -> Arc<MergeCards> {
@@ -290,8 +276,7 @@ impl MergeCards {
             store,
             inbox,
             forge,
-            runner,
-            folders: folders.iter().map(|f| f.to_string()).collect(),
+            writes,
             spawn,
             now,
             tracked: Mutex::new(HashMap::new()),
@@ -548,39 +533,14 @@ impl MergeCards {
         self.inbox.set_outcome(id, done);
     }
 
-    fn gh(&self, args: &[&str]) -> CommandResult {
-        let folders: Vec<&str> = self.folders.iter().map(String::as_str).collect();
-        let mut argv = vec![tool_path_in("gh", &folders)];
-        argv.extend(args.iter().map(|a| a.to_string()));
-        let mut call = Call::new(argv, GH_TIMEOUT);
-        call.env = vec![
-            ("GH_PROMPT_DISABLED".into(), "1".into()),
-            ("GH_NO_UPDATE_NOTIFIER".into(), "1".into()),
-            ("NO_COLOR".into(), "1".into()),
-        ];
-        self.runner.run(&call)
-    }
-
     fn approve_and_merge(&self, repo: &str, number: u64, head: &str) -> Result<(), String> {
-        let n = number.to_string();
-        let approved = self.gh(&["pr", "review", &n, "--approve", "--repo", repo]);
-        if approved.code != 0 {
-            return Err(why(&approved));
-        }
-        let queued = self.gh(&[
-            "pr",
-            "merge",
-            &n,
-            "--squash",
-            "--delete-branch",
-            "--auto",
-            "--repo",
-            repo,
-        ]);
-        if queued.code == 0 {
-            return Ok(());
-        }
-        let said = queued.err.to_ascii_lowercase();
+        let id = RepoId::from_slug(repo).map_err(|e| why(&e))?;
+        self.writes.approve_pull(&id, number).map_err(|e| why(&e))?;
+        let queued = match self.writes.merge_pull(&id, number, true) {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        let said = queued.message.to_ascii_lowercase();
         if !AUTO_OFF.iter().any(|text| said.contains(text)) {
             return Err(why(&queued));
         }
@@ -591,35 +551,21 @@ impl MergeCards {
         if !green {
             return Err(why(&queued));
         }
-        let plain = self.gh(&[
-            "pr",
-            "merge",
-            &n,
-            "--squash",
-            "--delete-branch",
-            "--repo",
-            repo,
-        ]);
-        if plain.code == 0 {
-            Ok(())
-        } else {
-            Err(why(&plain))
-        }
+        self.writes
+            .merge_pull(&id, number, false)
+            .map_err(|e| why(&e))
     }
 }
 
-fn why(result: &CommandResult) -> String {
-    match result.code {
-        NOT_FOUND => "gh not found".to_string(),
-        TIMED_OUT => "gh timed out".to_string(),
-        _ => result
-            .err
+fn why(error: &ForgeError) -> String {
+    match error.message.trim() {
+        "timed out" => format!("{FORGE_CLI} timed out"),
+        message => message
             .lines()
-            .chain(result.out.lines())
             .map(str::trim)
             .find(|line| !line.is_empty())
             .map(|line| shown(line, WHY_CHARS))
-            .unwrap_or_else(|| "gh failed".to_string()),
+            .unwrap_or_else(|| format!("{FORGE_CLI} failed")),
     }
 }
 

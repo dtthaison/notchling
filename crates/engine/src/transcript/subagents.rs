@@ -24,6 +24,7 @@ pub enum Status {
     Failed,
     Stopped,
     Quiet,
+    NeedsChecks,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

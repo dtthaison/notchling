@@ -47,6 +47,11 @@ pub fn subagent_row_on(
             t::chat::done(),
             Mark::Icon(Icon::Done, Ink::Done),
         ),
+        SubagentStatus::NeedsChecks => (
+            Status::Done,
+            t::chat::status_done_needs_checks(),
+            Mark::Icon(Icon::Done, Ink::Done),
+        ),
         SubagentStatus::Failed => (
             Status::Needs,
             t::chat::status_failed(),

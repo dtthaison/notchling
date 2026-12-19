@@ -800,3 +800,34 @@ fn an_outsiders_title_is_never_put_to_the_duplicate_question() {
     assert_eq!(row.outcome, "duplicate");
     assert_eq!(r.judge.asked().len(), 1);
 }
+
+#[test]
+fn a_new_head_reuses_the_verdict_of_an_unchanged_issue() {
+    use super::head::HeadVerdict;
+    let r = rig("verify-head-reuse");
+    r.put(12, "Paste crashes");
+    let issue = r.verifier.fetch(&r.target(), 12).unwrap();
+    r.put_verdict(12, "reproduced", 5);
+    let mut row = r.stored(12).unwrap();
+    row.issue_hash = issue_hash(&issue.title_hash, &issue.body_hash);
+    r.ops.store.put_verdict(&row).unwrap();
+    let row = r.stored(12).unwrap();
+    assert_eq!(
+        r.verifier.verify_head(&r.target(), 12),
+        HeadVerdict::Row(Box::new(row))
+    );
+    assert!(r.judge.asked().is_empty());
+}
+
+#[test]
+fn a_changed_issue_on_a_new_head_still_obeys_the_verdict_cap() {
+    use super::head::HeadVerdict;
+    let r = rig("verify-head-cap");
+    let mut settings = r.ops.store.verify_settings(PROJECT).unwrap();
+    settings.caps.insert("verdicts".into(), 0);
+    r.ops.store.put_verify_settings(PROJECT, &settings).unwrap();
+    r.put(9, "Issue");
+    r.put_verdict(9, "reproduced", 5);
+    assert_eq!(r.verifier.verify_head(&r.target(), 9), HeadVerdict::Busy);
+    assert!(r.judge.asked().is_empty());
+}

@@ -34,6 +34,7 @@ use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
 use crate::bots_verify::post::{Ports, Poster};
 use crate::bots_verify::{thread_spawn as verify_spawn, Verifier};
+use crate::bots_verify_heads::{bug_repro_of_folder, PosterForge, VerifyHeads};
 use crate::bots_verify_ops::VerifyOps;
 use crate::bots_work_status::WorkStatus;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
@@ -594,9 +595,8 @@ pub fn wire(
         return ops;
     }
     let store = Arc::new(store);
-    upgrades.link_rules_bots(Arc::new(crate::checks_asks::rules::StoreBots {
-        store: store.clone(),
-    }));
+    let rules_bots = Arc::new(crate::checks_asks::rules::StoreBots::new(store.clone()));
+    upgrades.link_rules_bots(rules_bots.clone());
     let bots_switch = wired.switches.bots.clone();
     upgrades.link_reviewer(crate::checks_reviewer::from_store(
         store.clone(),
@@ -605,6 +605,36 @@ pub fn wire(
     let gh = Arc::new(GhCli::gh());
     let projects = bot_project_repos(&store);
     let delivery = DeliveryOps::new(gh.clone(), layout.data_dir.clone(), projects.clone());
+    {
+        let (store, projects) = (store.clone(), projects.clone());
+        delivery.bind_bot_triggers(Arc::new(move |repo, bot| {
+            use crate::delivery_ops::bot_checks::{posts_checks, BotState};
+            let Some(project) = projects()
+                .into_iter()
+                .find(|(_, r)| r.eq_ignore_ascii_case(repo))
+                .map(|(name, _)| name)
+            else {
+                return BotState::Missing;
+            };
+            let installed = store
+                .list_instances(Some(&project), None)
+                .unwrap_or_default();
+            if !installed.iter().any(|i| i.bot == bot) {
+                return BotState::Missing;
+            }
+            let Ok(triggers) = store.list_triggers(bot, &project) else {
+                return BotState::Missing;
+            };
+            if !posts_checks(bot, &triggers) {
+                return BotState::Off;
+            }
+            let now = crate::acting_ops::now_ms();
+            match crate::bots_verify_heads::waiting(&store, &project, now) {
+                Some(why) if bot == crate::bots_verify::BOT => BotState::Waiting(why),
+                _ => BotState::Running,
+            }
+        }));
+    }
     let ops = ops.with_group(delivery.clone());
     let github_app = crate::github_app_vault::wire(&store, wired, layout);
     {
@@ -676,6 +706,7 @@ pub fn wire(
     let reads = app_reads(&store, wired, layout);
     let review_poster = review_poster(&store, wired, layout);
     let heads_slot = OnceLock::new();
+    let verify_heads = Arc::new(VerifyHeads::new(reads.clone(), bug_repro_of_folder()));
     let made = BotsLoop::for_daemon(
         layout,
         store.clone(),
@@ -694,7 +725,8 @@ pub fn wire(
             reads.clone(),
             review_poster.clone(),
             &heads_slot,
-        ),
+        )
+        .with(verify_heads.clone()),
         plan_cards,
     );
     let dispatcher = made.as_ref().map(|b| b.dispatcher().clone());
@@ -702,12 +734,19 @@ pub fn wire(
         store.clone(),
         wired.inbox.clone(),
         Arc::new(GhForge::new(Arc::new(GhCli::gh()))),
-        Arc::new(ProcessRunner),
+        Arc::new(
+            notchling_engine::forge::shared_over_runner(
+                Arc::new(ProcessRunner),
+                crate::bots_merge::WRITE_SECS,
+            )
+            .quiet(),
+        ),
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );
     let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref());
     let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
+    verify_heads.bind(verifier.clone(), Arc::new(PosterForge::new(&poster)));
     let review_leaks = broker.clone();
     review_poster.bind_leaks(Arc::new(move |organization, text| {
         review_leaks.leaks_in(organization, crate::bots_review::BOT, text)
@@ -748,6 +787,16 @@ pub fn wire(
         wired.switches.bots.clone(),
         Arc::new(crate::acting_ops::now_ms),
     );
+    {
+        let installs = Arc::downgrade(&group);
+        rules_bots.bind_installer(Arc::new(move |project, bot| {
+            let group = installs.upgrade().ok_or("Notchling is stopping.")?;
+            group
+                .install_for_rule(&crate::checks_asks::rules::inside_app(), project, bot)
+                .map(|_| ())
+                .map_err(|e| e.message)
+        }));
+    }
     group.bind_inbox(wired.inbox.clone());
     group.bind_room(wired.ask.room.clone());
     group.bind_outputs(outputs.clone());

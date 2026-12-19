@@ -1,0 +1,316 @@
+use super::{waiting, HeadVerifier, VerifyHeads, Wait, FIRST_WAIT_MS, MAX_LINKED, POLL_KEY};
+use crate::bots_ports::FakeClock;
+use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
+use crate::bots_verify::head::HeadVerdict;
+use crate::bots_verify::Target;
+use notchling_engine::bots::review_state::ProjectRepo;
+use notchling_engine::bots::verdict_state::VerdictRow;
+use notchling_engine::bots::verify_post::Posting;
+use notchling_engine::bots::{
+    BotStore, CatchUp, Follow, Instance, Level, Overlap, Run, TemplateRef, Trigger, TriggerKind,
+};
+use notchling_engine::delivery::config::BugRepro;
+use notchling_engine::forge::{Conclusion, FakeForge, Forge, ForgeError};
+use notchling_engine::github::{FakeGitHub, GitHub};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+const SHA_A: &str = "1111111111111111111111111111111111111111";
+const SHA_C: &str = "3333333333333333333333333333333333333333";
+const PULLS: &str = "repos/octo/hello/pulls";
+
+fn pulls_json(number: u64, sha: &str) -> String {
+    format!(
+        "[{{\"number\":{number},\"title\":\"T\",\"body\":\"B\",\"draft\":false,\"updated_at\":\"2026-12-18T10:00:00Z\",\"head\":{{\"sha\":\"{sha}\",\"ref\":\"f\"}},\"base\":{{\"sha\":\"{SHA_C}\",\"ref\":\"main\"}},\"user\":{{\"login\":\"octo\"}},\"labels\":[]}}]"
+    )
+}
+
+fn closing_json(numbers: &[u64]) -> String {
+    let nodes: Vec<String> = numbers
+        .iter()
+        .map(|n| format!("{{\"number\":{n},\"repository\":{{\"nameWithOwner\":\"octo/hello\"}}}}"))
+        .collect();
+    format!(
+        "{{\"data\":{{\"repository\":{{\"pullRequest\":{{\"closingIssuesReferences\":{{\"nodes\":[{}]}}}}}}}}}}",
+        nodes.join(",")
+    )
+}
+
+fn issue_json(number: u64, labels: &[&str]) -> String {
+    let labels: Vec<String> = labels
+        .iter()
+        .map(|l| format!("{{\"name\":\"{l}\"}}"))
+        .collect();
+    format!(
+        "{{\"number\":{number},\"state\":\"open\",\"title\":\"I\",\"body\":\"B\",\"updated_at\":\"2026-12-18T10:00:00Z\",\"author_association\":\"MEMBER\",\"user\":{{\"login\":\"someone\"}},\"labels\":[{}]}}",
+        labels.join(",")
+    )
+}
+
+struct FakeVerifier {
+    outcome: &'static str,
+    calls: Mutex<Vec<u64>>,
+}
+
+impl FakeVerifier {
+    fn new(outcome: &'static str) -> Arc<FakeVerifier> {
+        Arc::new(FakeVerifier {
+            outcome,
+            calls: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn calls(&self) -> Vec<u64> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl HeadVerifier for FakeVerifier {
+    fn verify(&self, target: &Target, number: u64) -> HeadVerdict {
+        self.calls.lock().unwrap().push(number);
+        HeadVerdict::Row(Box::new(VerdictRow {
+            project: target.project.clone(),
+            repo: target.repo.full(),
+            number,
+            class: "bug".to_string(),
+            outcome: self.outcome.to_string(),
+            detail: String::new(),
+            duplicate_of: None,
+            missing: Vec::new(),
+            test: None,
+            issue_hash: String::new(),
+            trust: None,
+            confidence: None,
+            posting: Posting::default(),
+            ran_on: None,
+            created_ms: 0,
+        }))
+    }
+}
+
+struct Rig {
+    store: Arc<BotStore>,
+    github: Arc<FakeGitHub>,
+    forge: Arc<FakeForge>,
+    clock: Arc<FakeClock>,
+}
+
+impl Rig {
+    fn new(linked: &[u64], issue: u64, labels: &[&str]) -> Rig {
+        let store = Arc::new(BotStore::in_memory_for_tests());
+        let root = std::env::temp_dir().join("nl-verify-heads-no-folder");
+        store
+            .set_project_repo(&ProjectRepo {
+                project: "p1".into(),
+                repo: "octo/hello".into(),
+                root: root.to_string_lossy().into_owned(),
+                trusted: Vec::new(),
+            })
+            .unwrap();
+        let github = Arc::new(FakeGitHub::fake());
+        github
+            .transport()
+            .ok(PULLS, &pulls_json(7, SHA_A), Some("W/\"e1\""));
+        github
+            .transport()
+            .ok("graphql", &closing_json(linked), None);
+        github.transport().ok(
+            &format!("repos/octo/hello/issues/{issue}"),
+            &issue_json(issue, labels),
+            None,
+        );
+        Rig {
+            store,
+            github,
+            forge: Arc::new(FakeForge::new()),
+            clock: FakeClock::at(1_000),
+        }
+    }
+
+    fn recipe(&self, verifier: Option<Arc<FakeVerifier>>) -> VerifyHeads {
+        let github: Arc<dyn GitHub> = self.github.clone();
+        let forge: Arc<dyn Forge> = self.forge.clone();
+        let recipe = VerifyHeads::new(github, Arc::new(|_: &Path| BugRepro::default()));
+        if let Some(verifier) = verifier {
+            recipe.bind(verifier, forge);
+        }
+        recipe
+    }
+
+    fn ctx(&self, run: &str) -> RunCtx {
+        RunCtx {
+            run: Run {
+                id: run.into(),
+                item: None,
+                trigger: Some("t1".into()),
+                machine: "m".into(),
+                tool: "agy".into(),
+                model: String::new(),
+                idem_key: run.into(),
+                started: 0,
+                ended: None,
+                outcome: None,
+            },
+            trigger: Trigger {
+                id: "t1".into(),
+                bot: "verifier".into(),
+                project: "p1".into(),
+                kind: TriggerKind::Manual,
+                recipe: "verify_heads".into(),
+                active_hours: None,
+                overlap: Overlap::Skip,
+                catch_up: CatchUp::Merge,
+                budget_share: 0,
+                on: true,
+                since: 0,
+            },
+            instance: Instance {
+                bot: "verifier".into(),
+                project: "p1".into(),
+                organization: "Personal".into(),
+                level: Level::ReviewOnly,
+                follow: Follow::Follow,
+                template: TemplateRef {
+                    id: "maintainer".into(),
+                    version: 1,
+                    hash: "h".into(),
+                },
+            },
+            store: self.store.clone(),
+            clock: self.clock.clone(),
+            bound: Default::default(),
+            held: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn tick(&self, recipe: &VerifyHeads, run: &str) -> RecipeOutcome {
+        recipe.run(self.ctx(run), CancelToken::new())
+    }
+}
+
+#[test]
+fn one_head_is_verified_once_per_sha() {
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    let verifier = FakeVerifier::new("reproduced");
+    let recipe = rig.recipe(Some(verifier.clone()));
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
+    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Pass);
+    assert_eq!(verifier.calls(), vec![42]);
+    let runs = rig.forge.check_runs();
+    assert_eq!(runs.len(), 1);
+    let (repo, run) = &runs[0];
+    assert_eq!(repo, "octo/hello");
+    assert_eq!(run.name, "repro");
+    assert_eq!(run.head_sha, SHA_A);
+    assert_eq!(run.conclusion, Conclusion::Success);
+    assert!(run.summary.contains("r1"));
+    assert_eq!(run.details_url, "https://github.com/octo/hello/issues/42");
+    let state = rig.store.poll(POLL_KEY, "p1").unwrap().state;
+    assert!(state.contains(SHA_A));
+}
+
+#[test]
+fn a_bug_that_is_not_reproduced_fails_the_repro_check() {
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    let recipe = rig.recipe(Some(FakeVerifier::new("not_reproduced")));
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
+    let runs = rig.forge.check_runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].1.conclusion, Conclusion::Failure);
+}
+
+#[test]
+fn a_pull_whose_issue_is_not_a_bug_is_verified_and_passes_the_repro_check() {
+    let rig = Rig::new(&[43], 43, &["enhancement"]);
+    let verifier = FakeVerifier::new("fits");
+    let recipe = rig.recipe(Some(verifier.clone()));
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
+    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Pass);
+    assert_eq!(verifier.calls(), vec![43]);
+    let runs = rig.forge.check_runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].1.conclusion, Conclusion::Success);
+    assert_eq!(runs[0].1.title, "No linked bug issue");
+}
+
+#[test]
+fn a_pull_with_no_linked_issue_still_gets_a_passing_repro_check() {
+    let rig = Rig::new(&[], 42, &["bug"]);
+    let verifier = FakeVerifier::new("reproduced");
+    let recipe = rig.recipe(Some(verifier.clone()));
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
+    assert!(verifier.calls().is_empty());
+    let runs = rig.forge.check_runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].1.name, "repro");
+    assert_eq!(runs[0].1.head_sha, SHA_A);
+    assert_eq!(runs[0].1.conclusion, Conclusion::Success);
+    assert!(runs[0].1.summary.contains("No linked issue"));
+}
+
+#[test]
+fn a_refused_check_backs_off_and_says_why() {
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    rig.forge
+        .fail("post_check_run", SHA_A, ForgeError::denied("no_app"));
+    let verifier = FakeVerifier::new("reproduced");
+    let recipe = rig.recipe(Some(verifier.clone()));
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Blocked);
+    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Blocked);
+    assert_eq!(verifier.calls(), vec![42]);
+    let wait = Wait::read(&rig.store, "p1");
+    assert_eq!(wait.fails, 1);
+    assert_eq!(wait.until, 1_000 + FIRST_WAIT_MS);
+    assert_eq!(waiting(&rig.store, "p1", 1_000).as_deref(), Some("no_app"));
+    assert_eq!(waiting(&rig.store, "p1", wait.until), None);
+    let later = wait.after_failure("no_app", wait.until);
+    assert_eq!(later.fails, 2);
+    assert_eq!(later.until, wait.until + 2 * FIRST_WAIT_MS);
+}
+
+#[test]
+fn without_a_verifier_the_run_is_blocked() {
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    assert_eq!(rig.tick(&rig.recipe(None), "r1"), RecipeOutcome::Blocked);
+    assert!(rig.forge.calls().is_empty());
+}
+
+#[test]
+fn a_failed_verdict_posts_no_check_and_is_tried_again() {
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    let verifier = FakeVerifier::new("failed");
+    let recipe = rig.recipe(Some(verifier.clone()));
+    rig.tick(&recipe, "r1");
+    rig.tick(&recipe, "r2");
+    assert!(rig.forge.check_runs().is_empty());
+    assert_eq!(verifier.calls(), vec![42, 42]);
+    assert_eq!(Wait::read(&rig.store, "p1").fails, 0);
+}
+
+#[test]
+fn a_check_that_fails_for_one_pull_skips_it_without_backing_off() {
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    rig.forge.fail(
+        "post_check_run",
+        SHA_A,
+        ForgeError::unavailable("head moved"),
+    );
+    let verifier = FakeVerifier::new("reproduced");
+    let recipe = rig.recipe(Some(verifier.clone()));
+    assert_ne!(rig.tick(&recipe, "r1"), RecipeOutcome::Blocked);
+    assert_eq!(Wait::read(&rig.store, "p1").fails, 0);
+    assert_eq!(waiting(&rig.store, "p1", 1_000), None);
+}
+
+#[test]
+fn a_pull_closing_more_bugs_than_checked_gets_a_neutral_check() {
+    let linked: Vec<u64> = (40..40 + MAX_LINKED as u64 + 1).collect();
+    let rig = Rig::new(&linked, 42, &["bug"]);
+    let verifier = FakeVerifier::new("reproduced");
+    let recipe = rig.recipe(Some(verifier.clone()));
+    rig.tick(&recipe, "r1");
+    assert!(verifier.calls().is_empty());
+    let runs = rig.forge.check_runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].1.conclusion, Conclusion::Neutral);
+}

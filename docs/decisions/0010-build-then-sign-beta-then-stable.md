@@ -30,6 +30,8 @@ From the design: [Releases and updates](https://github.com/dtthaison/notchling/b
 
 Accepted. Stable by one click is the maintainer's decision *(decided)*. Building and signing apart, the kill switch as a variable, and the keys came from the reviews and are part of revision 2 of the design, which the maintainer approved on 2026-11-07.
 
+Superseded in part by [XXXX](XXXX-agents-merge-on-evidence.md): at the Tiered and Full Autonomy levels the agent cuts the release to Beta and promotes it to Stable after the smoke run passes.
+
 ## Date
 
 2026-11-07

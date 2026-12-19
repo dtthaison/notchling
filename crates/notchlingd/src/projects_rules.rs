@@ -2,7 +2,7 @@ use super::{bad, ChecksAsks, KEY_REUSED};
 use crate::checks_ops::{project_path, ChecksOps};
 use crate::consent_ops::{options, retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
-use notchling_engine::bots::{BotStore, Level};
+use notchling_engine::bots::{templates, BotStore, Level};
 use notchling_engine::checks::gate::ProjectGate;
 use notchling_engine::checks::rules::{
     self, Inputs, ProjectRules, Replay, Rule, RulesStore, BOT_OFF_LEVEL, BOT_ON_LEVEL, HARD_RULE,
@@ -14,7 +14,7 @@ use notchling_engine::delivery::config;
 use notchling_local_api::{ops, AgentIdentity, ApiError, Caller};
 use serde_json::{json, Value};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub const REVIEWER: &str = "reviewer";
 pub const VERIFIER: &str = "verifier";
@@ -36,17 +36,38 @@ const SETUP_GONE: &str =
 const NO_BOT: &str =
     "That bot isn't set up for this project. Add it with notchling bot install first.";
 
+const NO_INSTALL: &str = "Bots can't be added right now. Try again when Notchling has started.";
+
+pub type Installer = Arc<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
+
 pub trait RulesBots: Send + Sync {
     fn find(&self, project: &str, folder: Option<&str>) -> Option<(String, Option<String>)>;
     fn level(&self, project: &str, bot: &str) -> Option<String>;
     fn set_level(&self, project: &str, bot: &str, level: &str) -> Result<usize, String>;
+    fn install(&self, project: &str, bot: &str) -> Result<(), String>;
+    fn grant_live(&self, project: &str, bot: &str) -> bool;
+    fn set_triggers(&self, _project: &str, _bot: &str, _on: bool) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 pub struct StoreBots {
     pub store: Arc<BotStore>,
+    pub installer: OnceLock<Installer>,
 }
 
 impl StoreBots {
+    pub fn new(store: Arc<BotStore>) -> StoreBots {
+        StoreBots {
+            store,
+            installer: OnceLock::new(),
+        }
+    }
+
+    pub fn bind_installer(&self, installer: Installer) {
+        let _ = self.installer.set(installer);
+    }
+
     fn names(&self) -> Vec<String> {
         let mut names: Vec<String> = self
             .store
@@ -100,6 +121,64 @@ impl RulesBots for StoreBots {
             .set_level(Some(bot), project, level)
             .map_err(|e| format!("{e:?}"))
     }
+
+    fn install(&self, project: &str, bot: &str) -> Result<(), String> {
+        let installer = self.installer.get().ok_or_else(|| NO_INSTALL.to_string())?;
+        installer(project, bot)
+    }
+
+    fn grant_live(&self, project: &str, bot: &str) -> bool {
+        self.store
+            .live_grants(bot, project, crate::acting_ops::now_ms())
+            .map(|grants| !grants.is_empty())
+            .unwrap_or(true)
+    }
+
+    fn set_triggers(&self, project: &str, bot: &str, on: bool) -> Result<(), String> {
+        let Some(spec) = templates::TEMPLATES
+            .iter()
+            .flat_map(|t| t.bots.iter())
+            .find(|b| b.bot == bot)
+        else {
+            return Ok(());
+        };
+        let have = self
+            .store
+            .list_triggers(bot, project)
+            .map_err(|e| format!("{e:?}"))?;
+        for trigger in spec.triggers(project, crate::acting_ops::now_ms()) {
+            let same: Vec<_> = have.iter().filter(|t| t.recipe == trigger.recipe).collect();
+            if same.is_empty() && on {
+                self.store
+                    .add_trigger(&trigger)
+                    .map_err(|e| format!("{e:?}"))?;
+            }
+            for found in same.into_iter().filter(|t| t.on != on) {
+                self.store
+                    .set_trigger_on(&found.id, on)
+                    .map_err(|e| format!("{e:?}"))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn inside_app() -> Caller {
+    Caller {
+        tier: notchling_local_api::Tier::App,
+        client: notchling_local_api::ClientKind::App,
+        peer: None,
+        pid: Some(std::process::id()),
+    }
+}
+
+pub fn missing_bot(inputs: &Inputs, rule: Rule) -> Option<&'static str> {
+    let level = match rule {
+        Rule::Person => inputs.reviewer.as_ref(),
+        Rule::Grader => inputs.verifier.as_ref(),
+        _ => return None,
+    };
+    level.is_none().then(|| rules::bot_of(rule)).flatten()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -242,10 +321,20 @@ impl ChecksOps {
             let project = place.bots.as_deref()?;
             self.rules_bots.get()?.level(project, bot)
         };
+        let reviewer = level(REVIEWER);
+        let verifier = level(VERIFIER);
+        let expired = |bot: &str, level: &Option<String>| {
+            let (Some(project), Some(bots)) = (place.bots.as_deref(), self.rules_bots.get()) else {
+                return false;
+            };
+            rules::bot_on(level.as_deref()) && !bots.grant_live(project, bot)
+        };
         Ok(Inputs {
             gate_on: gate.on,
-            reviewer: level(REVIEWER),
-            verifier: level(VERIFIER),
+            reviewer_expired: expired(REVIEWER, &reviewer),
+            verifier_expired: expired(VERIFIER, &verifier),
+            reviewer,
+            verifier,
             doors: place.folder.as_deref().is_some_and(doors_on),
             mistakes,
             mistakes_broken,
@@ -334,13 +423,24 @@ impl ChecksOps {
                     VERIFIER
                 };
                 let level = if on { BOT_ON_LEVEL } else { BOT_OFF_LEVEL };
-                match bots
+                let mut changed = bots
                     .set_level(&project, bot, level)
-                    .map_err(ApiError::internal)?
-                {
-                    0 => Err(bad(NO_BOT).with_reason("no_bot")),
-                    _ => Ok(()),
+                    .map_err(ApiError::internal)?;
+                if changed == 0 && on {
+                    bots.install(&project, bot)
+                        .map_err(|e| bad(&e).with_reason("install_failed"))?;
+                    changed = bots
+                        .set_level(&project, bot, level)
+                        .map_err(ApiError::internal)?;
                 }
+                if changed == 0 {
+                    return Err(bad(NO_BOT).with_reason("no_bot"));
+                }
+                if rule == Rule::Grader {
+                    bots.set_triggers(&project, bot, on)
+                        .map_err(ApiError::internal)?;
+                }
+                Ok(())
             }
             Rule::Doors => Err(bad(DOORS).with_reason("not_settable")),
         }
@@ -455,6 +555,17 @@ impl ChecksAsks {
         } else {
             "consent-checks-rule-off"
         };
+        let adds = on.then(|| missing_bot(&inputs, rule)).flatten();
+        let mut facts = vec![fact(
+            line,
+            json!({"project": place.label, "rule": rule.id()}),
+        )];
+        if let Some(bot) = adds {
+            facts.push(fact(
+                "consent-checks-rule-adds-bot",
+                json!({"project": place.label, "bot": bot}),
+            ));
+        }
         self.open_card(
             caller,
             args,
@@ -473,12 +584,10 @@ impl ChecksAsks {
                     "on": on,
                     "before": before,
                     "changes": [row],
+                    "installs": adds.map(|bot| vec![bot]).unwrap_or_default(),
                     "apply": {"op": ops::PROJECTS_RULES_SET, "args": inner},
                 }),
-                facts: json!([fact(
-                    line,
-                    json!({"project": place.label, "rule": rule.id()})
-                )]),
+                facts: Value::Array(facts),
                 reason: None,
                 expires_in_ms: None,
                 key: None,

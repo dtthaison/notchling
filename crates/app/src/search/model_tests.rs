@@ -146,7 +146,7 @@ fn moving_stays_inside_the_list() {
 #[test]
 fn the_height_follows_the_rows_their_headers_and_the_cap() {
     let m = classic();
-    let chrome = layout::FIELD + 1.0 + layout::FOOTER;
+    let chrome = layout::FIELD + layout::SCOPES + 1.0 + layout::FOOTER;
     assert_eq!(m.list_height(), 0.0);
     assert_eq!(m.height(), chrome + layout::EMPTY + 1.0);
     let mut m = classic();
@@ -337,7 +337,7 @@ fn vault_entries_come_between_pages_and_sessions_and_return_edits_one() {
 }
 
 #[test]
-fn the_chip_row_adds_its_height_only_when_there_are_chips() {
+fn chips_share_the_scope_row_and_keep_the_height() {
     use crate::search::chips::ChipView;
     let mut m = classic();
     m.apply(results(1, 1), None);
@@ -346,9 +346,90 @@ fn the_chip_row_adds_its_height_only_when_there_are_chips() {
         label: "Tool: Codex".into(),
         known: true,
     }];
-    assert_eq!(m.height(), bare + layout::CHIPS);
+    assert_eq!(m.height(), bare);
     m.chips.clear();
     assert_eq!(m.height(), bare);
+}
+
+#[test]
+fn a_scope_is_read_from_the_query_and_written_back_in_front() {
+    assert_eq!(scope_of(""), Scope::All);
+    assert_eq!(scope_of("bridge"), Scope::All);
+    assert_eq!(scope_of("sessions: bridge"), Scope::Sessions);
+    assert_eq!(scope_of("bridge P:"), Scope::Pages);
+    assert_eq!(scope_of("c: fix"), Scope::Sessions);
+    assert_eq!(
+        with_scope("bridge tool:codex", Scope::Pages),
+        "pages: bridge tool:codex "
+    );
+    assert_eq!(
+        with_scope("pages: bridge", Scope::Sessions),
+        "sessions: bridge "
+    );
+    assert_eq!(with_scope("c: bridge", Scope::All), "bridge ");
+    assert_eq!(with_scope("", Scope::Sessions), "sessions: ");
+    assert_eq!(with_scope("p:", Scope::All), "");
+    for scope in SCOPES {
+        assert_eq!(scope_of(&with_scope("fix it", scope)), scope);
+        assert!(!scope.title().is_empty());
+    }
+}
+
+#[test]
+fn long_paths_keep_their_start_and_their_end() {
+    assert_eq!(middle_elide("~/go/src", 20), "~/go/src");
+    let long = "~/go/src/pp/notchling/.claude/worktrees/search-redesign";
+    let short = middle_elide(long, 21);
+    assert_eq!(short.chars().count(), 21);
+    assert!(short.starts_with("~/go/src/p"), "{short}");
+    assert!(short.ends_with("h-redesign"), "{short}");
+    assert!(short.contains('…'));
+    assert_eq!(middle_elide("ééééééé", 5), "éé…éé");
+}
+
+#[test]
+fn the_panel_stays_on_its_screen() {
+    let width = f64::from(layout::WIDTH);
+    assert_eq!(
+        layout::fit_left(0.0, 1440.0, 720.0, width),
+        720.0 - width / 2.0
+    );
+    assert_eq!(
+        layout::fit_left(1440.0, 1920.0, 1440.0, width),
+        1440.0 + layout::SCREEN_MARGIN
+    );
+    assert_eq!(
+        layout::fit_left(0.0, 1440.0, 1430.0, width),
+        1440.0 - width - layout::SCREEN_MARGIN
+    );
+    assert_eq!(
+        layout::fit_left(0.0, 600.0, 300.0, width),
+        (600.0 - width) / 2.0
+    );
+}
+
+#[test]
+fn headers_count_their_rows() {
+    let mut m = classic();
+    m.apply(results(2, 1), None);
+    assert_eq!(m.section_count(Section::Pages), 2);
+    assert_eq!(m.section_count(Section::Sessions), 1);
+    assert_eq!(m.section_count(Section::Vault), 0);
+}
+
+#[test]
+fn an_empty_list_gives_a_tip_that_names_the_words() {
+    let mut m = classic();
+    assert!(m.empty_tip().is_some());
+    m.query = "zebra".into();
+    let tip = m.empty_tip().unwrap_or_default();
+    assert!(tip.contains("zebra"), "{tip}");
+    m.searching = true;
+    assert!(m.busy());
+    assert!(!m.empty_tip().unwrap_or_default().contains("zebra"));
+    m.error = Some("the daemon isn't attached".into());
+    assert!(!m.busy());
+    assert_eq!(m.empty_tip(), None);
 }
 
 #[test]

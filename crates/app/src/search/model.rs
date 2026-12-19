@@ -7,15 +7,96 @@ use super::wire::{Page, Results, SessionRow};
 
 pub mod layout {
     pub const WIDTH: f32 = 680.0;
-    pub const FIELD: f32 = 56.0;
-    pub const PAGE_ROW: f32 = 48.0;
-    pub const SESSION_ROW: f32 = 54.0;
-    pub const HEADER: f32 = 26.0;
+    pub const FIELD: f32 = 48.0;
+    pub const PAGE_ROW: f32 = 44.0;
+    pub const SESSION_ROW: f32 = 44.0;
+    pub const HEADER: f32 = 24.0;
     pub const LIST_PADDING: f32 = 6.0;
-    pub const EMPTY: f32 = 52.0;
-    pub const FOOTER: f32 = 30.0;
-    pub const CHIPS: f32 = 34.0;
-    pub const MAX_LIST: f32 = 8.0 * 48.0;
+    pub const EMPTY: f32 = 96.0;
+    pub const FOOTER: f32 = 32.0;
+    pub const SCOPES: f32 = 34.0;
+    pub const MAX_LIST: f32 = 9.0 * 44.0;
+    pub const SCREEN_MARGIN: f64 = 12.0;
+
+    pub fn fit_left(screen_left: f64, screen_width: f64, centre: f64, width: f64) -> f64 {
+        let least = screen_left + SCREEN_MARGIN;
+        let most = screen_left + screen_width - width - SCREEN_MARGIN;
+        if most < least {
+            screen_left + (screen_width - width) / 2.0
+        } else {
+            (centre - width / 2.0).clamp(least, most)
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    All,
+    Sessions,
+    Pages,
+}
+
+pub const SCOPES: [Scope; 3] = [Scope::All, Scope::Sessions, Scope::Pages];
+
+impl Scope {
+    pub fn title(self) -> &'static str {
+        match self {
+            Scope::All => notchling_locale::search::scope_all(),
+            Scope::Sessions => notchling_locale::search::group_sessions(),
+            Scope::Pages => notchling_locale::search::group_pages(),
+        }
+    }
+
+    fn token(self) -> Option<&'static str> {
+        match self {
+            Scope::All => None,
+            Scope::Sessions => Some("sessions:"),
+            Scope::Pages => Some("pages:"),
+        }
+    }
+
+    fn of_token(token: &str) -> Option<Scope> {
+        match token.to_ascii_lowercase().as_str() {
+            "c:" | "sessions:" => Some(Scope::Sessions),
+            "p:" | "pages:" => Some(Scope::Pages),
+            _ => None,
+        }
+    }
+}
+
+pub fn scope_of(query: &str) -> Scope {
+    query
+        .split_whitespace()
+        .find_map(Scope::of_token)
+        .unwrap_or(Scope::All)
+}
+
+pub fn with_scope(query: &str, scope: Scope) -> String {
+    let rest: Vec<&str> = query
+        .split_whitespace()
+        .filter(|t| Scope::of_token(t).is_none())
+        .collect();
+    let mut words: Vec<&str> = scope.token().into_iter().collect();
+    words.extend(rest);
+    if words.is_empty() {
+        return String::new();
+    }
+    let mut out = words.join(" ");
+    out.push(' ');
+    out
+}
+
+pub fn middle_elide(text: &str, max: usize) -> String {
+    let count = text.chars().count();
+    if count <= max || max < 3 {
+        return text.to_owned();
+    }
+    let keep = max - 1;
+    let head = keep / 2;
+    let tail = keep - head;
+    let start: String = text.chars().take(head).collect();
+    let end: String = text.chars().skip(count - tail).collect();
+    format!("{start}…{end}")
 }
 
 pub const NOTE_MS: i64 = 1600;
@@ -220,13 +301,19 @@ impl SearchModel {
         full.min(layout::MAX_LIST)
     }
 
+    pub fn section_count(&self, section: Section) -> usize {
+        self.items
+            .iter()
+            .filter(|item| item.section() == section)
+            .count()
+    }
+
+    pub fn scope(&self) -> Scope {
+        scope_of(&self.query)
+    }
+
     pub fn height(&self) -> f32 {
-        let row = if self.chips.is_empty() {
-            0.0
-        } else {
-            layout::CHIPS
-        };
-        let chrome = layout::FIELD + 1.0 + layout::FOOTER + row;
+        let chrome = layout::FIELD + layout::SCOPES + 1.0 + layout::FOOTER;
         if self.items.is_empty() {
             chrome + layout::EMPTY + 1.0
         } else {
@@ -257,6 +344,24 @@ impl SearchModel {
         } else {
             "No Matches"
         }
+    }
+
+    pub fn busy(&self) -> bool {
+        self.error.is_none() && (self.searching || self.indexing)
+    }
+
+    pub fn empty_tip(&self) -> Option<String> {
+        if self.error.is_some() {
+            return None;
+        }
+        let typed = self.query.trim();
+        if self.busy() {
+            return Some(notchling_locale::search::empty_busy_tip().to_owned());
+        }
+        if typed.is_empty() {
+            return Some(notchling_locale::search::empty_nothing_tip().to_owned());
+        }
+        Some(notchling_locale::search::empty_no_matches_tip(typed))
     }
 
     pub fn flash(&mut self, text: &str, now_ms: i64) {

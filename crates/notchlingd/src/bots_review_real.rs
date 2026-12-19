@@ -21,6 +21,7 @@ pub const DEFAULT_WAIT_MS: i64 = 60 * 60_000;
 pub const MAX_WAIT_MS: i64 = 8 * 86_400_000;
 pub const PICK_TTL: Duration = Duration::from_secs(600);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
+const MAX_NOTE: usize = 200;
 const EMPTY_FOLDER: &str = "empty";
 const PROMPT_FILE: &str = "prompt.txt";
 
@@ -30,7 +31,8 @@ pub struct RealReviewer {
     folders: Folders,
     make: MakeDeps,
     work_root: PathBuf,
-    pick: Mutex<Option<(Instant, Option<Pick>)>>,
+    picks: Mutex<Option<(Instant, Vec<Pick>)>>,
+    note: Mutex<Option<String>>,
 }
 
 impl RealReviewer {
@@ -46,7 +48,8 @@ impl RealReviewer {
             folders,
             make,
             work_root,
-            pick: Mutex::new(None),
+            picks: Mutex::new(None),
+            note: Mutex::new(None),
         }
     }
 }
@@ -101,10 +104,12 @@ pub fn confine(mut deps: Deps) -> Deps {
     deps
 }
 
-pub fn confine_for(tool: &str, mut deps: Deps) -> Deps {
-    deps = confine(deps);
-    deps.tools_off = tool == TOOL;
-    deps
+pub fn confine_for(_tool: &str, deps: Deps) -> Deps {
+    confine(deps)
+}
+
+pub fn keeps_tools_off(tool: &str) -> bool {
+    tool == TOOL || crate::bots_verify_repro::real::enforces_tools_off(tool)
 }
 
 pub fn without_writer(picks: &[Pick], writer_model: &str) -> Option<Pick> {
@@ -116,6 +121,56 @@ pub fn without_writer(picks: &[Pick], writer_model: &str) -> Option<Pick> {
 
 pub fn only_agy(picks: &[Pick]) -> Option<Pick> {
     picks.iter().find(|(tool, _, _)| tool == TOOL).cloned()
+}
+
+pub fn review_order(picks: &[Pick]) -> Vec<Pick> {
+    let mut order: Vec<Pick> = only_agy(picks).into_iter().collect();
+    for pick in picks {
+        if keeps_tools_off(&pick.0) && !order.iter().any(|(tool, _, _)| tool == &pick.0) {
+            order.push(pick.clone());
+        }
+    }
+    order
+}
+
+pub fn final_error(errors: &[ReviewError]) -> ReviewError {
+    errors
+        .iter()
+        .filter_map(|e| match e {
+            ReviewError::Limit { resets_at } | ReviewError::ReplyLimit { resets_at } => {
+                Some((*resets_at, e))
+            }
+            _ => None,
+        })
+        .min_by_key(|(resets_at, _)| *resets_at)
+        .map(|(_, e)| e.clone())
+        .unwrap_or(ReviewError::Failed)
+}
+
+pub fn falls_back(error: &ReviewError) -> bool {
+    matches!(
+        error,
+        ReviewError::Failed | ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. }
+    )
+}
+
+pub fn failure_of(out: &str) -> String {
+    let why = match reply_of(out) {
+        Some((_, Some(error))) => error,
+        Some((_, None)) => "its reply could not be read".to_string(),
+        None => "it did not start or gave no reply".to_string(),
+    };
+    why.chars().take(MAX_NOTE).collect()
+}
+
+pub fn fallback_note(tried: &[String], used: Option<&Pick>) -> Option<String> {
+    if tried.is_empty() {
+        return None;
+    }
+    let used = used.map_or("no other tool worked".to_string(), |(tool, model, _)| {
+        format!("used {tool} {model}")
+    });
+    Some(format!("{}; {used}", tried.join("; ")))
 }
 
 pub fn delegate_args(pick: &Pick, folder: &Path, prompt_file: &Path) -> Vec<String> {
@@ -137,22 +192,30 @@ pub fn delegate_args(pick: &Pick, folder: &Path, prompt_file: &Path) -> Vec<Stri
 }
 
 impl RealReviewer {
-    fn resolve(&self, stop: &Arc<AtomicBool>) -> Option<Pick> {
+    fn resolve(&self, stop: &Arc<AtomicBool>) -> Vec<Pick> {
         let deps = (self.make)(stop.clone());
         let roles = Roles::load(deps.catalog_file.as_deref());
-        only_agy(&role_models::find(ROLE, &roles, &deps).picks)
+        review_order(&role_models::find(ROLE, &roles, &deps).picks)
+    }
+
+    fn picks_in_order(&self, stop: &Arc<AtomicBool>) -> Vec<Pick> {
+        let mut cached = self.picks.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, picks)) = cached.as_ref() {
+            if at.elapsed() < PICK_TTL {
+                return picks.clone();
+            }
+        }
+        let picks = self.resolve(stop);
+        *cached = Some((Instant::now(), picks.clone()));
+        picks
     }
 
     fn pick(&self, stop: &Arc<AtomicBool>) -> Option<Pick> {
-        let mut cached = self.pick.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, pick)) = cached.as_ref() {
-            if at.elapsed() < PICK_TTL {
-                return pick.clone();
-            }
-        }
-        let pick = self.resolve(stop);
-        *cached = Some((Instant::now(), pick.clone()));
-        pick
+        self.picks_in_order(stop).into_iter().next()
+    }
+
+    fn keep_note(&self, note: Option<String>) {
+        *self.note.lock().unwrap_or_else(|e| e.into_inner()) = note;
     }
 
     fn run_dir(&self) -> Option<RunDir> {
@@ -319,11 +382,16 @@ impl Delegate for RealReviewer {
 
 impl Reviewer for RealReviewer {
     fn tool(&self) -> Option<String> {
-        Some(TOOL.to_string())
+        let first = self.pick(&Arc::new(AtomicBool::new(false)));
+        Some(first.map_or_else(|| TOOL.to_string(), |(tool, _, _)| tool))
     }
 
     fn ready(&self) -> bool {
         self.pick(&Arc::new(AtomicBool::new(false))).is_some()
+    }
+
+    fn take_note(&self) -> Option<String> {
+        self.note.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     fn review(
@@ -332,10 +400,10 @@ impl Reviewer for RealReviewer {
         cancel: &CancelToken,
     ) -> Result<Reviewed, ReviewError> {
         let stop = Arc::new(AtomicBool::new(false));
-        let Some(pick) = self.pick(&stop) else {
+        let picks = self.picks_in_order(&stop);
+        if picks.is_empty() {
             return Err(ReviewError::NoPick);
-        };
-        let model = pick.1.clone();
+        }
         let meta = Meta {
             repo: &request.repo,
             number: request.number,
@@ -348,8 +416,32 @@ impl Reviewer for RealReviewer {
         else {
             return Err(ReviewError::Failed);
         };
-        let out = self.run_model(&pick, &text, cancel)?;
-        interpret(&out, model, now_ms())
+        let mut tried: Vec<String> = Vec::new();
+        let mut failed: Vec<ReviewError> = Vec::new();
+        for pick in &picks {
+            let result = match self.run_model(pick, &text, cancel) {
+                Ok(out) => {
+                    interpret(&out, pick.1.clone(), now_ms()).map_err(|e| (e, failure_of(&out)))
+                }
+                Err(e) => Err((e, "it did not start".to_string())),
+            };
+            match result {
+                Ok(done) => {
+                    self.keep_note(fallback_note(&tried, Some(pick)));
+                    return Ok(done);
+                }
+                Err((e, why)) if falls_back(&e) => {
+                    tried.push(format!("{} {} failed: {why}", pick.0, pick.1));
+                    failed.push(e);
+                }
+                Err((e, _)) => {
+                    self.keep_note(fallback_note(&tried, None));
+                    return Err(e);
+                }
+            }
+        }
+        self.keep_note(fallback_note(&tried, None));
+        Err(final_error(&failed))
     }
 }
 
@@ -382,3 +474,7 @@ pub fn interpret(text: &str, model: String, now: i64) -> Result<Reviewed, Review
 #[cfg(test)]
 #[path = "bots_review_real_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "bots_review_fallback_tests.rs"]
+mod fallback_tests;

@@ -124,6 +124,18 @@ pub struct Inputs {
     pub doors: bool,
     pub mistakes: Option<bool>,
     pub mistakes_broken: bool,
+    pub reviewer_expired: bool,
+    pub verifier_expired: bool,
+}
+
+pub const GRANT_EXPIRED: &str = "grant_expired";
+
+pub fn bot_of(rule: Rule) -> Option<&'static str> {
+    match rule {
+        Rule::Person => Some("reviewer"),
+        Rule::Grader => Some("verifier"),
+        _ => None,
+    }
 }
 
 pub fn bot_on(level: Option<&str>) -> bool {
@@ -148,6 +160,15 @@ impl Inputs {
     pub fn broken(&self, rule: Rule) -> bool {
         rule == Rule::Corrections && self.mistakes_broken
     }
+
+    pub fn expired(&self, rule: Rule) -> bool {
+        let expired = match rule {
+            Rule::Person => self.reviewer_expired,
+            Rule::Grader => self.verifier_expired,
+            _ => false,
+        };
+        expired && self.on(rule)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -168,6 +189,10 @@ pub struct RuleRow {
     pub settable: bool,
     pub agent_turns_on: bool,
     pub broken: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub renew: Option<&'static str>,
     pub coverage: Vec<Coverage>,
 }
 
@@ -195,6 +220,7 @@ pub fn coverage(rule: Rule, registry: &Registry) -> Vec<Coverage> {
 }
 
 pub fn row(rule: Rule, inputs: &Inputs, registry: &Registry) -> RuleRow {
+    let expired = inputs.expired(rule);
     RuleRow {
         rule,
         number: rule.number(),
@@ -202,7 +228,9 @@ pub fn row(rule: Rule, inputs: &Inputs, registry: &Registry) -> RuleRow {
         feature: rule.feature(),
         settable: rule.settable(),
         agent_turns_on: rule.agent_turns_on(),
-        broken: inputs.broken(rule),
+        broken: inputs.broken(rule) || expired,
+        why: expired.then_some(GRANT_EXPIRED),
+        renew: if expired { bot_of(rule) } else { None },
         coverage: coverage(rule, registry),
     }
 }

@@ -4,6 +4,10 @@ use super::session::{CutLine, IDLE_MS};
 use super::turns::{Turn, TurnState};
 use crate::transcript::model::{ChatItem, Conversation as Transcript, ItemKind};
 
+#[cfg(test)]
+#[path = "chat_view_keep_tests.rs"]
+mod keep_tests;
+
 pub const ROW_PREFIX: &str = "bot:";
 pub const NOTE_SYMBOL: &str = "info.circle";
 pub const CUT_SYMBOL: &str = "arrow.clockwise";
@@ -107,6 +111,8 @@ type Stamp = (u64, Option<std::time::SystemTime>);
 
 type Cache = std::collections::HashMap<PathBuf, (Stamp, History)>;
 
+pub const HISTORY_KEEP: usize = 16;
+
 fn cache() -> &'static std::sync::Mutex<Cache> {
     static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
     CACHE.get_or_init(Default::default)
@@ -133,6 +139,9 @@ pub fn read_file(path: &Path) -> Option<History> {
     let fresh: History = std::sync::Arc::new(read(&text));
     let mut cached = cache().lock().unwrap_or_else(|e| e.into_inner());
     cached.retain(|p, _| p.as_path() == path || p.exists());
+    if !cached.contains_key(path) && cached.len() >= HISTORY_KEEP {
+        cached.clear();
+    }
     cached.insert(path.to_path_buf(), (stamp, fresh.clone()));
     Some(fresh)
 }

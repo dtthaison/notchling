@@ -13,7 +13,7 @@ use notchling_locale as t;
 
 use super::ChatView;
 use crate::chat::data::Tool;
-use crate::chat::sidebar::{sidebar_model, SidebarModel};
+use crate::chat::sidebar::{sidebar_model, RowAccount, Section, SidebarModel};
 use crate::mac::gate;
 
 fn footer_button(
@@ -259,6 +259,11 @@ pub(super) fn render(m: &SidebarModel, a: Appearance, cx: &mut Context<ChatView>
     }
     let mut accounts = m.accounts.iter();
     for section in &m.sections {
+        if section.title.is_empty() {
+            list = list.child(div().h(px(8.0)).flex_shrink_0());
+            list = section_rows(list, section, &mut accounts, m, a, cx);
+            continue;
+        }
         let heading = label(section.title, TypeRole::Section, Ink::TextFaint, a);
         let heading = heading.part_at("Group Heading", Corner::Trailing, a, cx);
         list = list.child(
@@ -280,65 +285,7 @@ pub(super) fn render(m: &SidebarModel, a: Appearance, cx: &mut Context<ChatView>
                     .part_at("Group Count", Corner::Bottom, a, cx),
                 ),
         );
-        for row in &section.rows {
-            let id = row.id.clone();
-            let state = if m.selected.as_deref() == Some(row.id.as_str()) {
-                PartState::Selected
-            } else {
-                PartState::Rest
-            };
-            let tool = gate::tip_text(
-                tool_icon(mark_of(row.tool), TOOL_ICON, a)
-                    .id(SharedString::from(format!("tool-{}", row.id))),
-                mark_of(row.tool).name().into(),
-                a,
-            )
-            .part_at("Tool Icon", Corner::Leading, a, cx);
-            let account = accounts.next().and_then(Option::as_ref).map(|acc| {
-                let line = account_line(&acc.text, acc.lane, a);
-                line.part_at("Session Account", Corner::Trailing, a, cx)
-            });
-            let account = match &row.node {
-                Some(node) => {
-                    let line = node_line(&node.line(), a);
-                    Some(line.part_at("Session Node", Corner::Trailing, a, cx))
-                }
-                None => account,
-            };
-            let dimmed = row.node.as_ref().is_some_and(|node| !node.online);
-            let menu_id = row.id.clone();
-            let drop_id = row.id.clone();
-            let over = hsla(Ink::Selection.color(a));
-            let row_el = session_row_marked(
-                SharedString::from(format!("session-{}", row.id)),
-                &row.name,
-                tool,
-                account,
-                &row.status_line,
-                &row.age,
-                row.status,
-                state,
-                false,
-                a,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| this.select(&id, cx)));
-            let row_el = if row.takes_files {
-                row_el
-                    .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(over))
-                    .on_drop::<ExternalPaths>(cx.listener(
-                        move |this, paths: &ExternalPaths, w, cx| {
-                            this.select(&drop_id, cx);
-                            this.drop_paths(paths.paths(), w, cx);
-                            cx.stop_propagation();
-                        },
-                    ))
-            } else {
-                row_el
-            };
-            let row_el = super::row_menu::on_right_click(row_el, menu_id, cx)
-                .when(dimmed, |row| row.opacity(OFFLINE_OPACITY));
-            list = list.child(row_el.part_at("Session Row", Corner::Trailing, a, cx));
-        }
+        list = section_rows(list, section, &mut accounts, m, a, cx);
     }
     list = completed(list, m, a, cx);
     div()
@@ -353,6 +300,74 @@ pub(super) fn render(m: &SidebarModel, a: Appearance, cx: &mut Context<ChatView>
         .child(footer(a, m.daemon_note, cx))
         .part_inside("Sidebar", Corner::Trailing, a, cx)
         .into_any_element()
+}
+
+fn section_rows(
+    mut list: gpui::Stateful<Div>,
+    section: &Section,
+    accounts: &mut std::slice::Iter<'_, Option<RowAccount>>,
+    m: &SidebarModel,
+    a: Appearance,
+    cx: &mut Context<ChatView>,
+) -> gpui::Stateful<Div> {
+    for row in &section.rows {
+        let id = row.id.clone();
+        let state = if m.selected.as_deref() == Some(row.id.as_str()) {
+            PartState::Selected
+        } else {
+            PartState::Rest
+        };
+        let tool = gate::tip_text(
+            tool_icon(mark_of(row.tool), TOOL_ICON, a)
+                .id(SharedString::from(format!("tool-{}", row.id))),
+            mark_of(row.tool).name().into(),
+            a,
+        )
+        .part_at("Tool Icon", Corner::Leading, a, cx);
+        let account = accounts.next().and_then(Option::as_ref).map(|acc| {
+            let line = account_line(&acc.text, acc.lane, a);
+            line.part_at("Session Account", Corner::Trailing, a, cx)
+        });
+        let account = match &row.node {
+            Some(node) => {
+                let line = node_line(&node.line(), a);
+                Some(line.part_at("Session Node", Corner::Trailing, a, cx))
+            }
+            None => account,
+        };
+        let dimmed = row.node.as_ref().is_some_and(|node| !node.online);
+        let menu_id = row.id.clone();
+        let drop_id = row.id.clone();
+        let over = hsla(Ink::Selection.color(a));
+        let row_el = session_row_marked(
+            SharedString::from(format!("session-{}", row.id)),
+            &row.name,
+            tool,
+            account,
+            &row.status_line,
+            &row.age,
+            row.status,
+            state,
+            false,
+            a,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| this.select(&id, cx)));
+        let row_el = if row.takes_files {
+            row_el
+                .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(over))
+                .on_drop::<ExternalPaths>(cx.listener(move |this, paths: &ExternalPaths, w, cx| {
+                    this.select(&drop_id, cx);
+                    this.drop_paths(paths.paths(), w, cx);
+                    cx.stop_propagation();
+                }))
+        } else {
+            row_el
+        };
+        let row_el = super::row_menu::on_right_click(row_el, menu_id, cx)
+            .when(dimmed, |row| row.opacity(OFFLINE_OPACITY));
+        list = list.child(row_el.part_at("Session Row", Corner::Trailing, a, cx));
+    }
+    list
 }
 
 #[cfg(test)]

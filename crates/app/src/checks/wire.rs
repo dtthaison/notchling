@@ -38,6 +38,13 @@ pub fn rule_set(project: &str, rule: &str, on: bool, was: bool) -> Request {
     }
 }
 
+pub fn bot_renew(project: &str, bot: &str) -> Request {
+    Request {
+        op: ops::BOTS_RENEW_REQUEST,
+        args: json!({ "project": project, "bot": bot, "ask": true }),
+    }
+}
+
 pub fn warm_set(project: &str, on: bool) -> Request {
     Request {
         op: ops::CHECKS_GATE_SET,

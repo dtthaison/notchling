@@ -122,6 +122,7 @@ pub mod bots_reviews;
 pub mod bots_secret_notices;
 pub mod bots_session_stop;
 pub mod bots_verify;
+pub mod bots_verify_heads;
 pub mod bots_verify_ops;
 pub mod bots_verify_repro;
 pub mod bots_work_status;
@@ -865,7 +866,7 @@ pub fn run(command: Command) -> i32 {
         Command::Capabilities { json, socket } => help_cli::capabilities(json, socket.as_deref()),
         Command::Daemon { socket } => run_daemon(socket.as_deref()),
         Command::Status { json, socket } => match client_layout(socket.as_deref(), json) {
-            Ok(l) => clients::status(&l.socket, json),
+            Ok(l) => clients::status(&l.socket, &l.data_dir.join("app"), json),
             Err(code) => code,
         },
         Command::Sessions { json, socket } => match client_layout(socket.as_deref(), json) {

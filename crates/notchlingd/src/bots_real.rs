@@ -5,6 +5,7 @@ use crate::inbox_ops::InboxOps;
 use crate::limits_ops::LimitsOps;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::quota::{self, Ready, Window};
+use notchling_engine::forge::github::CLI as FORGE_CLI;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
 use std::path::{Path, PathBuf};
@@ -151,7 +152,7 @@ impl InboxSetup {
 pub fn setup_item(what: Setup, day: i64, created_ms: i64) -> Item {
     let (name, title, detail) = match what {
         Setup::NoGh => (
-            "gh",
+            FORGE_CLI,
             t::inbox::bots_no_gh_title(),
             t::inbox::bots_no_gh_detail(),
         ),

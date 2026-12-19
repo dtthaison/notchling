@@ -1,6 +1,14 @@
 use super::*;
 
 #[test]
+fn the_caret_blinks_only_in_the_active_window() {
+    assert!(blinks(true, true, false));
+    assert!(!blinks(true, false, false));
+    assert!(!blinks(false, true, false));
+    assert!(!blinks(true, true, true));
+}
+
+#[test]
 fn copy_and_cut_need_a_selection_and_the_rest_do_not() {
     assert_eq!(route(Command::Copy, true, false), Route::Pass);
     assert_eq!(route(Command::Cut, true, false), Route::Pass);

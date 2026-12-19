@@ -652,9 +652,10 @@ fn tile(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| text.clone());
     let body = if picture {
+        let shown = crate::mac::images::bounded(img(path.clone()));
         div()
             .size_full()
-            .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
+            .child(shown.size_full().object_fit(ObjectFit::Cover))
     } else {
         div()
             .size_full()

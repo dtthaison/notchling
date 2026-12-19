@@ -35,6 +35,14 @@ pub(crate) fn grant(scanned: &Scanned, bot: &str) -> Result<Plan, String> {
     ))
 }
 
+pub(crate) fn renew(scanned: &Scanned, bot: &str) -> Result<Plan, String> {
+    Ok(build_card(
+        scanned,
+        ops::BOTS_RENEW_REQUEST,
+        json!({"bot": bot, "project": project(scanned)?}),
+    ))
+}
+
 pub(crate) fn shortcut(scanned: &Scanned, on: &str) -> Result<Plan, String> {
     Ok(build_card(
         scanned,
@@ -50,6 +58,9 @@ pub(crate) fn done_line(request: &Value) -> Option<String> {
             Some("Done: the Builder may work on the project (the user said yes).".into())
         }
         ops::PROJECTS_SET => Some("Done: the plan shortcut is changed (the user said yes).".into()),
+        ops::BOTS_RENEW_REQUEST => {
+            Some("Done: the bot's grant is renewed (the user said yes).".into())
+        }
         _ => None,
     }
 }
