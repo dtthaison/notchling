@@ -481,6 +481,9 @@ pub mod tailscale_ops;
 mod turn_gate;
 pub mod typing_locks;
 pub mod update_asks;
+pub mod update_cli;
+pub mod update_helper;
+pub mod update_ops;
 pub mod vault_args;
 pub mod vault_caller;
 pub mod vault_cli;
@@ -933,6 +936,7 @@ pub fn run(command: Command) -> i32 {
         Command::Network { args } => network_cli::run(&args),
         Command::Install { args } => install_cli::run(&args),
         Command::CheckUpdates { args } => versions_cli::check_updates(&args),
+        Command::Update { args } => update_cli::run(&args),
         Command::Watch { args } => watch_cli::run(&args),
         Command::Mine { read, args } => mine_cli::run(read, &args),
         Command::Shells { args } => shells_cli::run(&args),

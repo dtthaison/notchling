@@ -126,6 +126,10 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling cost profile set|setup|undo [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `cost.request` (agent, acts), `cost.profile.get` (agent) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling versions update <tool> [--to <version>] [--worker <machine>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `versions.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling check-updates [on|off] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | none | by_key_class | 0 1 2 3 4 5 6 7 124 |
+| `notchling update status [--json]` | `update.status` (agent) | none | 0 1 2 3 4 |
+| `notchling update check [--json]` | `update.check` (agent, acts) | none | 0 1 2 3 4 |
+| `notchling update download [--wait] [--json]` | `update.download` (agent, acts) | none | 0 1 2 3 4 |
+| `notchling update install [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `update.install` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot list [--project <project>] [--json] [--socket <path>]` | `bots.list` (agent) | none | 0 1 2 3 4 |
 | `notchling bot show <bot> --project <project> [--json] [--socket <path>]` | `bots.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot triggers <bot> --project <project> [--json] [--socket <path>]` | `bots.triggers` (agent) | none | 0 1 2 3 4 |
@@ -394,6 +398,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `workspace.remove` | node |
 | `ask.list` | app_ui |
 | `ask.withdraw` | protocol |
+| `update.redeem` | protocol |
 | `consent.list` | app_ui |
 | `consent.opened` | app_ui |
 | `file.edit_done` | app_ui |
