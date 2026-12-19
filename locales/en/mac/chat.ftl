@@ -492,7 +492,7 @@ chat-outbox-busy-commands = { $count ->
     [one] Waiting: { $count } background command running
    *[other] Waiting: { $count } background commands running
 }
-chat-outbox-busy-replying = Waiting: { -brand-claude } is replying
+chat-outbox-busy-replying = Waiting: the session is replying
 chat-outbox-busy-unconfirmed = Waiting: an earlier message is unconfirmed
 # $tool is the tool's name (Claude Code, Codex or Antigravity).
 chat-outbox-wait-queue = Waiting for { $tool } to read the message before

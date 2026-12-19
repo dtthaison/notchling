@@ -6342,7 +6342,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Box has other text: "), Part::Str(0)]),
             Body::Plain("This message is already in the box"),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("Waiting: "), Part::Int(0), Part::Lit(" background command running")]), (Cat::Other, &[Part::Lit("Waiting: "), Part::Int(0), Part::Lit(" background commands running")])]),
-            Body::Plain("Waiting: Claude is replying"),
+            Body::Plain("Waiting: the session is replying"),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("Waiting: "), Part::Int(0), Part::Lit(" background task running")]), (Cat::Other, &[Part::Lit("Waiting: "), Part::Int(0), Part::Lit(" background tasks running")])]),
             Body::Plain("Waiting: an earlier message is unconfirmed"),
             Body::Plain("It changed while you edited it. Check the text, then press Return again."),
