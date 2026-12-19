@@ -445,6 +445,9 @@ if [[ "$MODE" == "changed" ]]; then
   run_step "cargo-fmt" "$FAST_TIMEOUT" cargo fmt --all --check
   run_step "strip-comments" "$FAST_TIMEOUT" python3 tools/strip_comments.py --check
   run_step "guard-lint" "$GUARD_TIMEOUT" env PYTHONPATH=tools/guard python3 -m guard lint
+  if [[ ${#CRATES[@]} -gt 0 ]]; then
+    run_step "check-windows" "$CLIPPY_TIMEOUT" sh tools/check-windows.sh
+  fi
 
   if [[ $LOCALE_CHANGED -eq 1 ]]; then
     run_step "locale-gen" "$FAST_TIMEOUT" python3 tools/locale/gen.py --check
@@ -463,6 +466,7 @@ else
   run_step "cargo-fmt" "$FAST_TIMEOUT" cargo fmt --all --check
   run_step "rust-clippy" "$CLIPPY_TIMEOUT" \
     cargo clippy --workspace --all-targets --locked -- -D warnings
+  run_step "check-windows" "$CLIPPY_TIMEOUT" sh tools/check-windows.sh
   run_step "rust-deny" "$FAST_TIMEOUT" cargo deny ${CARGO_DENY_FLAGS[@]+"${CARGO_DENY_FLAGS[@]}"} check
   run_cargo_test_step "rust-test" "$WORKSPACE_TEST_TIMEOUT" \
     --workspace --locked --no-fail-fast

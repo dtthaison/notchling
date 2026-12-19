@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from guard import apponly, locale_lint, mistakes, protocol_additive, quarantine
+from guard import apponly, locale_lint, mistakes, platform_lint, protocol_additive, quarantine
 from guard.source import strip_code, strip_comments
 from guard.tomldeps import lines_naming_outside_macos
 from guard.zones import glob_regex
@@ -482,6 +482,18 @@ RULES: List[Rule] = [
          ("crates/engine/src/x_tests.rs", "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, x);\n}\n"),
          ("crates/engine/src/x_tests.rs", "#[test]\nfn t() {\n    let x = parse(\"1\");\n    assert_eq!(x, 1);\n}\n"),
          exclude=EXCLUDE + ("crates/**/fixtures/**",)),
+    Rule("LINT-UNIX-ONLY", "A unix-only API (std::os::unix, std::os::fd, tokio's Unix sockets, nix, unix-only libc calls) "
+         "sits inside a cfg(unix) item, module or file: Windows CI finds it an hour later",
+         ("crates/**/*.rs",), platform_lint.unix_only,
+         ("crates/engine/src/x.rs", "use std::os::unix::fs::PermissionsExt;\n"),
+         ("crates/engine/src/x.rs", "#[cfg(unix)]\nuse std::os::unix::fs::PermissionsExt;\n"),
+         exclude=EXCLUDE + ("crates/**/fixtures/**",)),
+    Rule("LINT-TEST-ABS-PATH", "A test builds paths under a temp root, never from a literal starting with / "
+         "(Path::new(\"/x\"), PathBuf::from(\"/x\"), .join(\"/x\"), \"/tmp/...\"): on Windows it is not absolute",
+         TEST_ONLY_FILES, platform_lint.test_abs_path,
+         ("crates/engine/src/x_tests.rs", 'fn t() { let p = Path::new("/tmp/a"); }\n'),
+         ("crates/engine/src/x_tests.rs", 'fn t() { let p = dir.path().join("a"); let s = "/compact"; }\n'),
+         exclude=EXCLUDE + ("crates/**/fixtures/**", "**/testutil.rs", "**/test_support.rs")),
 ]
 
 GUARD_RULES: List[Rule] = [
