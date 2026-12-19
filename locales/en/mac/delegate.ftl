@@ -227,6 +227,9 @@ delegate-pool-usage-unknown = { $account }: limits not known
 # The reason a tool is skipped for a delegated job when every account in its pool is at its limit, signed out or not turned on.
 delegate-pool-none-has-room = no account has room
 
+# Why an Antigravity model pool can't take a delegated job: every account that could run it has used up that pool's quota, by an "Individual quota reached" reply or a full reading. Shown after the pool's name, like "Gemini Models: every account is out of quota".
+delegate-pool-every-account-out = every account is out of quota
+
 # Added to the reason an account is picked for a delegated job when it already has jobs running. { $reason } is the account and its limits; { $jobs } is a number of jobs.
 delegate-pool-reason-jobs = { $reason }, { $jobs } running
 
