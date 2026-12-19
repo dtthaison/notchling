@@ -25,7 +25,7 @@ def lane_files(base):
 def lane_args(files, metadata):
     if not [f for f in files if f]:
         return None
-    run, packages = scope.plan(files, metadata, dependents=False)
+    run, packages = scope.plan(files, metadata)
     if not run:
         return None
     return scope.cargo_args(packages)
@@ -36,7 +36,7 @@ def clippy_command(args, extra):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="cargo clippy on the crates this lane changed", allow_abbrev=False)
+    ap = argparse.ArgumentParser(description="cargo clippy on the crates this lane changed and the crates that use them", allow_abbrev=False)
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--files-from")
     ap.add_argument("--metadata")

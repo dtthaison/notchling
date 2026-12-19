@@ -14,17 +14,26 @@ class LaneArgsTests(unittest.TestCase):
     def args(self, *files):
         return lane_clippy.lane_args(list(files), metadata())
 
-    def test_a_crate_edit_checks_that_crate_only(self):
-        self.assertEqual(self.args("crates/engine/src/lib.rs"), "-p notchling-engine")
-
-    def test_two_crates_are_both_checked(self):
+    def test_a_crate_edit_checks_that_crate_and_its_users(self):
         self.assertEqual(
-            self.args("crates/kit/src/lib.rs", "crates/locale/src/lib.rs"),
-            "-p notchling-kit -p notchling-locale",
+            self.args("crates/engine/src/lib.rs"),
+            "-p notchling-app -p notchling-embed -p notchling-engine -p notchling-notchlingd",
         )
 
-    def test_owned_files_check_their_owners(self):
-        self.assertEqual(self.args("docs/log-kinds.md"), "-p notchling-events")
+    def test_a_crate_nothing_uses_checks_that_crate_only(self):
+        self.assertEqual(self.args("crates/embed/src/lib.rs"), "-p notchling-embed")
+
+    def test_two_crates_are_both_checked_with_their_users(self):
+        self.assertEqual(
+            self.args("crates/kit/src/lib.rs", "crates/locale/src/lib.rs"),
+            "-p notchling-app -p notchling-embed -p notchling-engine -p notchling-kit -p notchling-locale -p notchling-notchlingd",
+        )
+
+    def test_owned_files_check_their_owners_and_users(self):
+        self.assertEqual(
+            self.args("docs/log-kinds.md"),
+            "-p notchling-app -p notchling-embed -p notchling-engine -p notchling-events -p notchling-notchlingd",
+        )
 
     def test_build_files_check_the_workspace(self):
         for path in ("Cargo.lock", "crates/kit/Cargo.toml", ".config/nextest.toml", "locales/en/app.ftl"):
@@ -34,9 +43,9 @@ class LaneArgsTests(unittest.TestCase):
         self.assertIsNone(self.args("README.md", "docs/notes/ci.md"))
         self.assertIsNone(self.args())
 
-    def test_scope_still_adds_dependents(self):
+    def test_lane_matches_the_pull_request_scope(self):
         run, packages = scope.plan(["crates/kit/src/lib.rs"], metadata())
-        self.assertEqual(packages, ["notchling-app", "notchling-kit", "notchling-notchlingd"])
+        self.assertEqual(self.args("crates/kit/src/lib.rs"), scope.cargo_args(packages))
 
 
 class CommandTests(unittest.TestCase):
@@ -62,8 +71,8 @@ class CommandTests(unittest.TestCase):
     def test_print_shows_the_args_and_the_command(self):
         code, out, err = self.run_main(["crates/app/src/main.rs"], "--target-dir", "/tmp/t")
         self.assertEqual(code, 0)
-        self.assertEqual(out.strip(), "-p notchling-app")
-        self.assertIn("cargo clippy -p notchling-app --all-targets --locked --target-dir /tmp/t -- -D warnings", err)
+        self.assertEqual(out.strip(), "-p notchling-app -p notchling-notchlingd")
+        self.assertIn("cargo clippy -p notchling-app -p notchling-notchlingd --all-targets --locked --target-dir /tmp/t -- -D warnings", err)
 
     def test_print_with_nothing_to_check(self):
         code, out, err = self.run_main(["README.md"])

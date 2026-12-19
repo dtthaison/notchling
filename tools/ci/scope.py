@@ -105,7 +105,7 @@ def package_of(path, dirs):
     return best[1] if best else None
 
 
-def plan(files, metadata, dependents=True):
+def plan(files, metadata):
     files = [f for f in files if f]
     if not files:
         return True, FULL
@@ -132,8 +132,6 @@ def plan(files, metadata, dependents=True):
                 if any(n not in by_name for n in names):
                     return True, FULL
                 changed.update(names)
-    if not dependents:
-        return True, sorted(changed)
     return True, sorted(reverse_closure(by_name, changed))
 
 
