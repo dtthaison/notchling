@@ -72,6 +72,10 @@ fn end_checks(agent: &AgentJob, deps: &Deps, started: Instant, ran: &mut Ran) {
             ran.reply.error = Some(summary);
             ran.code = Some(CHECKS_FAILED.into());
         }
+        Some(Ended::Changes(review)) => {
+            ran.reply.error = Some(super::review_loop::summary_with_findings(&review));
+            ran.code = Some(CHECKS_FAILED.into());
+        }
         Some(Ended::Skipped(why)) => {
             ran.code = Some(CHECKS_SKIPPED.into());
             ran.checks = Some(why);

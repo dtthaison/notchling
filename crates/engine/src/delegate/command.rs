@@ -1,11 +1,12 @@
 use super::agy_evidence::EditEvidence;
 use super::agy_trust::{self, Trusted};
-use super::deps::{Deps, Ended};
+use super::deps::{Deps, Ended, GateAsk};
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
 use super::{
-    agent_command, agent_roles, agent_target, agy_pick, map, media, role_models, switches, target,
+    agent_command, agent_roles, agent_target, agy_pick, map, media, review_loop, role_models,
+    switches, target,
 };
 use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
@@ -172,13 +173,21 @@ pub fn run(
         outcome.wrapped_up = false;
     }
     if options.write && !parsed.no_checks && outcome.exit_code() == 0 {
-        let ended = deps.end_checks.as_ref().and_then(|check| {
-            let left = deadline.saturating_duration_since(Instant::now());
-            check(Path::new(&options.folder), left, &deps.stop)
-        });
+        let ended = gate_and_fix(
+            &options,
+            &deps,
+            parsed.review_rounds,
+            deadline,
+            &mut outcome,
+            err,
+        );
         match ended {
             Some(Ended::Failed(summary)) => {
                 outcome.leave_checks(summary);
+                outcome.code = Some(CHECKS_FAILED.into());
+            }
+            Some(Ended::Changes(review)) => {
+                outcome.leave_checks(review.summary);
                 outcome.code = Some(CHECKS_FAILED.into());
             }
             Some(Ended::Skipped(why)) => {
@@ -195,6 +204,67 @@ pub fn run(
         seen(&outcome);
     }
     finish(&outcome, parsed.json, out)
+}
+
+fn gate_and_fix(
+    options: &options::Options,
+    deps: &Deps,
+    review_rounds: u32,
+    deadline: Instant,
+    outcome: &mut Outcome,
+    err: &mut dyn Write,
+) -> Option<Ended> {
+    let folder = Path::new(&options.folder);
+    let left = || deadline.saturating_duration_since(Instant::now());
+    let Some(review) = deps.review_loop.clone() else {
+        let check = deps.end_checks.as_ref()?;
+        return check(folder, left(), &deps.stop);
+    };
+    let rounds = if outcome.session.is_some() {
+        review_rounds
+    } else {
+        0
+    };
+    let author = outcome.model.clone().or_else(|| options.model.clone());
+    let mut session = outcome.session.clone();
+    let mut pinned = deps.clone();
+    pinned.pool = None;
+    pinned.quota_switch = None;
+    let mut state = || (review.state)(folder);
+    let mut gate = |ask: &GateAsk| (review.gate)(folder, ask, left(), &deps.stop);
+    let mut fix = |prompt: String| {
+        let mut next = options.clone();
+        next.session.clone_from(&session);
+        next.prompt = prompt;
+        next.map = false;
+        let started = Instant::now();
+        let fixed = match quota_run::prepare(&next, &pinned, deadline) {
+            Some(prepared) => quota_run::run(next, &pinned, prepared, started, deadline, err),
+            None => {
+                let mut fixed = Outcome::new(options.tool);
+                fixed.timed_out = true;
+                fixed
+            }
+        };
+        if fixed.session.is_some() {
+            session.clone_from(&fixed.session);
+        }
+        fixed
+    };
+    let looped = review_loop::drive(
+        rounds,
+        author.as_deref(),
+        review_loop::Steps {
+            state: &mut state,
+            gate: &mut gate,
+            fix: &mut fix,
+        },
+    );
+    for fixed in &looped.fixes {
+        review_loop::merge_fix(outcome, fixed);
+    }
+    outcome.review = looped.note;
+    looped.ended
 }
 
 pub fn takes_default_commands(tool: Tool, write: bool, given: bool) -> bool {

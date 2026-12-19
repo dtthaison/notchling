@@ -2,7 +2,8 @@ use crate::checks_gate::project_of;
 use crate::checks_gate_run::git_lines;
 use notchling_engine::checks::gate::{could_not_run, summary};
 use notchling_engine::checks::runner::{RunResult, Verdict};
-use notchling_engine::delegate::deps::{EndChecks, Ended};
+use notchling_engine::delegate::deps::{EndChecks, Ended, GateAsk, ReviewLoop, Reviewed};
+use notchling_engine::delegate::review_loop::changes_in;
 use notchling_local_api::{ops, ApiError, Client, ClientKind};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -20,11 +21,45 @@ pub fn ended_of(reply: &Value) -> Option<Ended> {
     let result: RunResult = serde_json::from_value(result).ok()?;
     Some(match result.verdict {
         Verdict::Pass | Verdict::Skipped => Ended::Green,
-        _ => match could_not_run(&result) {
-            Some(notice) => Ended::Skipped(notice),
-            None => Ended::Failed(summary(&result)),
+        _ => match (could_not_run(&result), review_of(&result)) {
+            (Some(notice), _) => Ended::Skipped(notice),
+            (None, Some(review)) => Ended::Changes(review),
+            (None, None) => Ended::Failed(summary(&result)),
         },
     })
+}
+
+pub fn review_of(result: &RunResult) -> Option<Reviewed> {
+    result
+        .steps
+        .iter()
+        .filter(|s| s.verdict != Verdict::Pass && s.verdict != Verdict::Skipped)
+        .find_map(|step| {
+            let by = changes_in(&step.output)?;
+            Some(Reviewed {
+                by,
+                findings: step.output.trim().to_string(),
+                summary: summary(result),
+            })
+        })
+}
+
+pub fn folder_state(folder: &Path) -> Option<String> {
+    let root = project_of(folder)?;
+    git_lines(&root, &["stash", "create"])
+        .and_then(|lines| lines.into_iter().next())
+        .or_else(|| git_lines(&root, &["rev-parse", "HEAD"])?.into_iter().next())
+}
+
+pub fn review_loop(socket: PathBuf) -> ReviewLoop {
+    ReviewLoop {
+        gate: Arc::new(
+            move |folder: &Path, _ask: &GateAsk, left: Duration, stop: &AtomicBool| {
+                run_full(&socket, folder, left, stop)
+            },
+        ),
+        state: Arc::new(folder_state),
+    }
 }
 
 pub fn skipped_of(error: &ApiError) -> Ended {

@@ -167,6 +167,24 @@ delegate-declined-no-edits = ended without changes after a declined command
 # Last line of the result of a delegated job that ended with a reply, when the project's checks failed after it. The job still counts as done; the caller runs and fixes the checks.
 delegate-needs-checks = Done. The checks are left to you.
 
+# Sent to a delegated builder after the project's reviewer asked for changes to its work, followed by the reviewer's findings. { $round } and { $rounds } are numbers, like 1 and 3.
+delegate-review-fix = The reviewer asked for changes (round { $round } of { $rounds }). Fix each finding below in this folder, run the fast checks again, and end with a short list of what you changed. Only the changes you make now are reviewed next.
+
+# Heading line above the findings of the reviewer in a delegated job's result. { $by } is the reviewing model's name.
+delegate-review-findings-by = Review findings from { $by }:
+
+# Heading line above the findings of the reviewer in a delegated job's result, when the reviewing model is not known.
+delegate-review-findings = Review findings:
+
+# Line in a delegated job's result when the builder fixed the reviewer's findings. { $rounds } is a number of rounds, like 2.
+delegate-review-rounds = Review rounds: { $rounds }
+
+# Line in a delegated job's result when the reviewer still asks for changes after every round of fixes. { $rounds } is a number, like 3.
+delegate-review-exhausted = The reviewer still asks for changes after { $rounds } rounds. Next: hand it to a stronger model or a person.
+
+# Why a review was not used in a delegated job: the reviewing model is the model that wrote the code.
+delegate-review-by-author = the reviewer was the model that wrote the code
+
 # Shown below the error message. { $code } is the machine-readable error code.
 delegate-error-code = Code: { $code }
 

@@ -70,7 +70,10 @@ pub struct Parsed {
     pub no_checks: bool,
     pub clean: bool,
     pub commands_given: bool,
+    pub review_rounds: u32,
 }
+
+pub const MAX_REVIEW_ROUNDS: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
@@ -89,7 +92,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--reason <text>] [--no-checks] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--reason <text>] [--no-checks] [--review-rounds <0-3>] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -160,6 +163,10 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     }
     if parsed.no_checks {
         list.push("--no-checks".to_string());
+    }
+    if parsed.review_rounds != MAX_REVIEW_ROUNDS {
+        list.push("--review-rounds".to_string());
+        list.push(parsed.review_rounds.to_string());
     }
     if parsed.clean {
         list.push("--clean".to_string());
@@ -255,6 +262,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
     let mut no_checks = false;
     let mut clean = false;
     let mut commands_given = false;
+    let mut review_rounds = MAX_REVIEW_ROUNDS;
     let mut account: Option<String> = None;
     let mut reason: Option<String> = None;
     let mut words: Vec<String> = Vec::new();
@@ -272,7 +280,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             "--no-checks" => no_checks = true,
             "--clean" => clean = true,
             "--model" | "--effort" | "--folder" | "--out" | "--session" | "--timeout"
-            | "--prompt-file" | "--account" | "--commands" | "--reason" => {
+            | "--prompt-file" | "--account" | "--commands" | "--reason" | "--review-rounds" => {
                 let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
                     return fail(format!("{a} needs a value."));
                 };
@@ -300,6 +308,12 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
                         options.commands = parse_commands(v)?;
                         commands_given = true;
                     }
+                    "--review-rounds" => match v.trim().parse::<u32>() {
+                        Ok(n) if n <= MAX_REVIEW_ROUNDS => review_rounds = n,
+                        _ => {
+                            return fail(format!("--review-rounds takes 0 to {MAX_REVIEW_ROUNDS}."))
+                        }
+                    },
                     "--timeout" => match v.trim().parse::<f64>() {
                         Ok(t) if t.is_finite() && t > 0.0 => {
                             options.timeout = Duration::from_secs_f64(t.min(MAX_TIMEOUT_SECS));
@@ -342,6 +356,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         no_checks,
         clean,
         commands_given,
+        review_rounds,
     })
 }
 

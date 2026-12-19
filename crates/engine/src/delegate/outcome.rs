@@ -31,6 +31,72 @@ pub struct Outcome {
     pub resumed: bool,
     pub checks: Option<String>,
     pub needs_checks: bool,
+    pub review: Option<ReviewNote>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReviewNote {
+    pub by: Option<String>,
+    pub findings: String,
+    pub rounds: u32,
+    pub exhausted: bool,
+}
+
+impl ReviewNote {
+    fn lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        if self.rounds > 0 {
+            lines.push(notchling_locale::delegate::review_rounds(
+                &self.rounds.to_string(),
+            ));
+        }
+        if !self.findings.trim().is_empty() {
+            lines.push(match &self.by {
+                Some(by) => notchling_locale::delegate::review_findings_by(by),
+                None => notchling_locale::delegate::review_findings().to_string(),
+            });
+            lines.push(self.findings.trim_end().to_string());
+        }
+        if self.exhausted {
+            lines.push(notchling_locale::delegate::review_exhausted(
+                &self.rounds.to_string(),
+            ));
+        }
+        lines
+    }
+
+    fn to_json(&self) -> serde_json::Value {
+        let mut v = json!({
+            "findings": self.findings,
+            "rounds": self.rounds,
+            "exhausted": self.exhausted,
+        });
+        if let Some(by) = &self.by {
+            v["by"] = json!(by);
+        }
+        v
+    }
+
+    fn from_json(v: &serde_json::Value) -> Option<ReviewNote> {
+        let object = v.as_object()?;
+        Some(ReviewNote {
+            by: object.get("by").and_then(|b| b.as_str()).map(str::to_owned),
+            findings: object
+                .get("findings")
+                .and_then(|f| f.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            rounds: object
+                .get("rounds")
+                .and_then(|r| r.as_u64())
+                .and_then(|r| u32::try_from(r).ok())
+                .unwrap_or(0),
+            exhausted: object
+                .get("exhausted")
+                .and_then(|e| e.as_bool())
+                .unwrap_or(false),
+        })
+    }
 }
 
 impl Outcome {
@@ -62,6 +128,7 @@ impl Outcome {
             resumed: false,
             checks: None,
             needs_checks: false,
+            review: None,
         }
     }
 
@@ -169,6 +236,9 @@ pub fn render(o: &Outcome) -> String {
             lines.extend(list.iter().map(|p| format!("  {p}")));
         }
     }
+    if let Some(review) = &o.review {
+        lines.extend(review.lines());
+    }
     if !o.reply.is_empty() {
         lines.push(String::new());
         lines.push(o.reply.clone());
@@ -227,6 +297,7 @@ pub fn from_json(text: &str) -> Option<Outcome> {
     o.wrapped_up = flag("wrappedUp");
     o.resumed = flag("resumed");
     o.needs_checks = flag("needsChecks");
+    o.review = object.get("review").and_then(ReviewNote::from_json);
     Some(o)
 }
 
@@ -296,6 +367,9 @@ pub fn to_json(o: &Outcome) -> String {
     }
     if o.needs_checks {
         d.insert("needsChecks", json!(true));
+    }
+    if let Some(review) = &o.review {
+        d.insert("review", review.to_json());
     }
     serde_json::to_string(&d).unwrap_or_default()
 }
