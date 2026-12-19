@@ -981,3 +981,6 @@ mod agy_home;
 
 #[path = "command_seat_tests.rs"]
 mod seats;
+
+#[path = "command_all_out_tests.rs"]
+mod all_out;

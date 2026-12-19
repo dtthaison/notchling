@@ -446,6 +446,16 @@ impl ReadsOps {
                     });
                     usage.fetched = usage.fetched.max(entry.at);
                 }
+                {
+                    let seats: Vec<_> = self
+                        .limits
+                        .seat_rows(tool, now)
+                        .into_iter()
+                        .filter(|(id, _)| self.owner_of(kind, id).as_deref() == Some(org.as_str()))
+                        .map(|(_, row)| row)
+                        .collect();
+                    notchling_engine::delegate::pool::mark_all_out(&mut cached, tool, &seats, now);
+                }
                 quota::readiness(cached.as_ref(), tool, now)
             });
             let mut value = self.tool_value(ready);

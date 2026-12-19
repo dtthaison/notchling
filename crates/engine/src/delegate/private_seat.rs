@@ -3,6 +3,7 @@ use super::super::deps::Deps;
 use super::super::options::{Options, Tool};
 use super::super::outcome::Outcome;
 use super::super::pool::{self, PoolAccount};
+use super::super::quota::Out;
 use super::super::quota_switch::{seat_dir, try_gate, AccountQuota};
 use super::quota_run::Prepared;
 use crate::transcript::util::now_secs;
@@ -18,6 +19,7 @@ pub(super) struct Choice {
     pub no_room: bool,
     pub skipped: Vec<(String, String)>,
     pub seat: Option<File>,
+    pub out: Option<Out>,
 }
 
 pub(super) fn select(options: &Options, deps: &Deps, prepared: &mut Prepared, deadline: Instant) {
@@ -36,6 +38,17 @@ pub(super) fn select(options: &Options, deps: &Deps, prepared: &mut Prepared, de
     }
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
     let model = options.model.as_deref().unwrap_or_default();
+    if let Some(out) = pool::all_out(tool, model, &rows, now) {
+        for row in &rows {
+            let reason =
+                skipped(tool, row, model, false, now).unwrap_or_else(|| words::seat_full(&row.id));
+            prepared.choice.skipped.push((row.id.clone(), reason));
+        }
+        prepared.choice.no_room = true;
+        prepared.choice.out = Some(out);
+        prepared.account = None;
+        return;
+    }
     let room = super::quota_run::refusal(options, deps, prepared).is_none();
     let rows_can_move = rows.iter().any(|row| !row.active && row.reachable);
     for row in &mut rows {

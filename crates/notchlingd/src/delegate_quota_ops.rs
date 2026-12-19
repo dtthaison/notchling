@@ -227,13 +227,14 @@ impl QuotaOps {
             .collect()
     }
 
-    pub(crate) fn agy_rows(
+    pub(crate) fn seat_rows(
         &self,
+        tool: Tool,
         accounts: &SwitchFlag,
         config: &LimitConfig,
         now: f64,
     ) -> Vec<(String, PoolAccount)> {
-        self.rows(Tool::Agy, accounts, config, None, now)
+        self.rows(tool, accounts, config, None, now)
     }
 
     fn scope_matches(&self, tool: Tool, scope: Option<&str>) -> bool {
