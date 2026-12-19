@@ -149,6 +149,15 @@ impl Dispatcher {
         if self.leased(&item.id, now) {
             return;
         }
+        let item = match self.parts.store.get_item(&item.id) {
+            Ok(Some(fresh)) if !fresh.held && fresh.state == item.state => fresh,
+            Ok(_) => return,
+            Err(_) => {
+                report.skip(Why::Store);
+                return;
+            }
+        };
+        let item = &item;
         let Some(recipe) = self.parts.recipes.get(&trigger.recipe) else {
             return;
         };
