@@ -347,7 +347,9 @@ impl ClaudeCourier {
 
     pub fn resume(&self, row: &Row) -> Result<(), ApiError> {
         self.acting
-            .respawn(&row.session)
+            .respawn_if(&row.session, || {
+                self.files.ended(&row.session) == Ended::Done
+            })
             .map(|_| ())
             .map_err(|e| ApiError::new(ErrorCode::Failed, e.to_string()))
     }
@@ -626,7 +628,10 @@ impl Courier for ClaudeCourier {
         };
         let typing = self.acting.typing_locks().for_job(&row.session);
         let _held = lock(&typing);
-        let ended = self.files.ended(&row.session) == Ended::Done;
+        let asked = (self.stopwatch)();
+        let read = self.files.ended(&row.session);
+        let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
+        let ended = read == Ended::Done && !late;
         if ended {
             self.close(&row.session);
         }
