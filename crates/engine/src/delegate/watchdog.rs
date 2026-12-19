@@ -104,6 +104,9 @@ impl Watchdog {
     }
 }
 
+const RELAY_TICK: Duration = Duration::from_secs(60);
+const JOIN_LIMIT: Duration = Duration::from_secs(5);
+
 pub struct Guard {
     done: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
@@ -113,7 +116,10 @@ impl Drop for Guard {
     fn drop(&mut self) {
         drop(self.done.take());
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            let deadline = Instant::now() + JOIN_LIMIT;
+            while !thread.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
     }
 }
@@ -230,14 +236,17 @@ impl HeardAcp {
         let (tx, rx) = channel::<Output>();
         let dog = self.dog.clone();
         let from = spawned.output;
-        std::thread::spawn(move || {
-            while let Ok(out) = from.recv() {
-                if matches!(out, Output::Line(_)) {
-                    dog.heard();
-                }
-                if tx.send(out).is_err() {
-                    return;
-                }
+        std::thread::spawn(move || loop {
+            let out = match from.recv_timeout(RELAY_TICK) {
+                Ok(out) => out,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            if matches!(out, Output::Line(_)) {
+                dog.heard();
+            }
+            if tx.send(out).is_err() {
+                return;
             }
         });
         Spawned {
