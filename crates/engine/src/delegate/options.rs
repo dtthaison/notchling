@@ -69,6 +69,7 @@ pub struct Parsed {
     pub reason: Option<String>,
     pub no_checks: bool,
     pub clean: bool,
+    pub commands_given: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,7 +89,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--reason <text>] [--no-checks] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--reason <text>] [--no-checks] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -150,6 +151,9 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     if !o.commands.is_empty() {
         list.push("--commands".to_string());
         list.push(o.commands.join(","));
+    } else if parsed.commands_given {
+        list.push("--commands".to_string());
+        list.push(NO_COMMANDS.to_string());
     }
     if parsed.json {
         list.push("--json".to_string());
@@ -186,7 +190,19 @@ pub fn enter_depth(raw: Option<&str>) -> Result<u32, String> {
     Ok(depth + 1)
 }
 
+pub const NO_COMMANDS: &str = "none";
+
+pub fn command_ok(command: &str) -> bool {
+    !command.is_empty()
+        && command.chars().count() <= MAX_COMMAND_CHARS
+        && !command.contains(['\n', '\r', '`', '$', '*', '(', ')', ':', '\0'])
+        && !command.starts_with('-')
+}
+
 fn parse_commands(list: &str) -> Result<Vec<String>, ParseError> {
+    if list.trim() == NO_COMMANDS {
+        return Ok(Vec::new());
+    }
     let commands: Vec<String> = list
         .split(',')
         .map(str::trim)
@@ -239,6 +255,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
     let mut json = false;
     let mut no_checks = false;
     let mut clean = false;
+    let mut commands_given = false;
     let mut account: Option<String> = None;
     let mut reason: Option<String> = None;
     let mut words: Vec<String> = Vec::new();
@@ -278,10 +295,11 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
                             .filter(|r: &String| !r.is_empty());
                     }
                     "--commands" => {
-                        if options.tool != Tool::Claude {
-                            return fail("--commands only goes with delegate claude.");
+                        if options.tool == Tool::Codex {
+                            return fail("--commands only goes with delegate claude or agy.");
                         }
                         options.commands = parse_commands(v)?;
+                        commands_given = true;
                     }
                     "--timeout" => match v.trim().parse::<f64>() {
                         Ok(t) if t.is_finite() && t > 0.0 => {
@@ -324,6 +342,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         reason,
         no_checks,
         clean,
+        commands_given,
     })
 }
 

@@ -75,7 +75,7 @@ pub fn support(c: Capability) -> Support {
         Capability::UsageCost => Support::native("Rollout token counts priced from the catalog"),
         Capability::CatalogModels => Support::native("models_cache.json"),
         Capability::DelegateTarget => Support::native("codex exec"),
-        Capability::DelegateCaller => Support::gap("phase 3: CODEX_THREAD_ID"),
+        Capability::DelegateCaller => Support::native(crate::contract::caller::CODEX),
         Capability::SetupRules => Support::gap("design: 0019"),
         Capability::SetupSkills => Support::native("install::skills writes the notchling-* skills"),
         Capability::SetupHooks => Support::gap("design: 0019 (planned not applicable)"),

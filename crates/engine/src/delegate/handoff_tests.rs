@@ -34,7 +34,7 @@ fn the_notice_names_the_deadline_and_the_reminder() {
     let text = notice(secs(1800), at(36_000)).unwrap();
     assert!(text.starts_with("Notchling deadline: this job is stopped at 1970-01-01 10:30:00 UTC."));
     assert!(text.contains("From 1970-01-01 10:25:30 UTC, stop starting new work"));
-    assert!(text.contains("commit what passes"));
+    assert!(!text.contains("commit"));
     assert!(text.contains("goal, state, decisions, next step, files, checks"));
     assert_eq!(notice(secs(100), at(36_000)), None);
 }
@@ -54,7 +54,10 @@ fn a_job_that_writes_gets_the_working_rules_and_a_read_only_one_does_not() {
     assert!(text.contains("read the task map or index"));
     assert!(text.contains("search first, then about 150 lines at a time"));
     assert!(text.contains("each command under a time limit"));
-    assert!(text.contains("commit what passes and write a handoff"));
+    assert!(text.contains("run the project's checks before you end"));
+    assert!(text.ends_with("the caller commits."));
+    assert!(!text.contains("commit what passes"));
+    assert!(!text.contains("the caller builds"));
     assert_eq!(with_rules("Review it.", false, true), "Review it.");
     let quiet = with_rules("Fix the bug.", true, false);
     assert!(quiet.contains("the caller builds, tests and commits"));

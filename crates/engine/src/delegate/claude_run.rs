@@ -1,3 +1,4 @@
+use super::builder_checks;
 use super::claude_jobs::JOB_VARIABLE;
 use super::codex_run::watch;
 use super::deps::Deps;
@@ -27,14 +28,24 @@ pub const NOTE_READ_ONLY: &str =
     "Notchling note: this job is read-only: don't edit files or run commands.";
 pub const REFUSED_PREFIX: &str = "Needs a command it may not run: ";
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+pub const CARGO_TARGET_DIR: &str = "CARGO_TARGET_DIR";
 const PLAN: &str = "plan";
 const ACCEPT_EDITS: &str = "acceptEdits";
 const MAX_ASKED: usize = 256;
 
-fn note_with_commands(commands: &[String]) -> String {
+pub fn note_with_commands(commands: &[String], fast: &[String], from: Option<&str>) -> String {
+    let from = from
+        .map(|file| {
+            format!(
+                " {}",
+                notchling_locale::delegate::builder_commands_from(file)
+            )
+        })
+        .unwrap_or_default();
     format!(
-        "Notchling note: you may read and edit files, and run only these commands: {}. Any other command is refused; leave it to the caller.",
-        commands.join(", ")
+        "Notchling note: you may read and edit files, and run only these commands: {}.{from} Any other command is refused; leave it to the caller. {}",
+        commands.join(", "),
+        builder_checks::note(fast)
     )
 }
 
@@ -44,7 +55,12 @@ pub fn footer(options: &Options) -> String {
     } else if options.commands.is_empty() {
         NOTE_NO_COMMANDS.to_string()
     } else {
-        note_with_commands(&options.commands)
+        let folder = Path::new(&options.folder);
+        note_with_commands(
+            &options.commands,
+            &builder_checks::fast_of(folder, &options.commands),
+            builder_checks::source_of(folder, &options.commands),
+        )
     }
 }
 
@@ -96,6 +112,11 @@ pub fn arguments(options: &Options) -> Vec<String> {
         for command in &options.commands {
             flag("--allowedTools", &format!("Bash({command}:*)"));
         }
+        if !options.commands.is_empty() {
+            for pattern in super::command_scope::CLAUDE_DENIED {
+                flag("--disallowedTools", pattern);
+            }
+        }
     }
     args
 }
@@ -122,7 +143,7 @@ fn stop_within(process: &Arc<dyn ToolProcess>, wait: Duration) {
     let _ = stopped_rx.recv_timeout(wait);
 }
 
-const SCRUBBED: [&str; 12] = [
+const SCRUBBED: [&str; 13] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "CLAUDE_CODE_OAUTH_TOKEN",
@@ -134,7 +155,8 @@ const SCRUBBED: [&str; 12] = [
     "ANTHROPIC_FOUNDRY_API_KEY",
     "CLAUDECODE",
     "CLAUDE_CODE_ENTRYPOINT",
-    super::record::PARENT_VARIABLE,
+    crate::contract::caller::CLAUDE,
+    crate::contract::caller::CODEX,
 ];
 
 pub fn scrubbed_names(present: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -187,6 +209,9 @@ pub fn spec_with(
         ),
     ];
     env.extend(scrubbed_names(present).into_iter().map(|name| (name, None)));
+    if options.write {
+        env.push((CARGO_TARGET_DIR.into(), None));
+    }
     let mut args = arguments(options);
     if deps.clean {
         args.extend(CLEAN_ARGS.iter().map(|a| a.to_string()));
@@ -449,7 +474,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     }
     let mut options = options.clone();
     options.prompt = handoff::brief(
-        &handoff::with_rules(&options.prompt, options.write, false),
+        &handoff::with_rules(&options.prompt, options.write, !options.commands.is_empty()),
         options.timeout,
         SystemTime::now(),
     );

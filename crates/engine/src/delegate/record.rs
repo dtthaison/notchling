@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub const FOLDER: &str = "delegations";
-pub const PARENT_VARIABLE: &str = "CLAUDE_CODE_SESSION_ID";
 pub const DESCRIPTION_CHARS: usize = 80;
 pub const STALE_AFTER_SECS: f64 = 24.0 * 3600.0;
 pub const KEEP_SECS: f64 = 14.0 * 24.0 * 3600.0;
@@ -59,6 +58,8 @@ pub struct Delegation {
     pub write: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands_from: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub followup_of: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -115,6 +116,7 @@ impl Delegation {
             folder: Some(options.folder.clone()),
             write: options.write,
             commands: options.commands.clone(),
+            commands_from: None,
             followup_of: options.session.clone().filter(|s| plain_id(s)),
             followups: 0,
             last_started: None,

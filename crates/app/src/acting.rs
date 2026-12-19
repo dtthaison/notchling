@@ -369,6 +369,10 @@ impl Request {
         Request::new(ops::SESSION_REMOVE, json!({ "id": id }))
     }
 
+    pub fn rename(id: &str, name: &str) -> Request {
+        Request::new(api_ops::SESSION_RENAME, json!({ "id": id, "name": name }))
+    }
+
     pub fn resume(id: &str) -> Request {
         Request::new(ops::SESSION_RESUME, json!({ "id": id }))
     }

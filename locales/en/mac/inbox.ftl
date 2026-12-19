@@ -147,6 +147,10 @@ inbox-bots-stopped-title = A work item in { $project } was stopped
 inbox-bots-stopped-detail = The bots will not start it again until you resume it.
 # Button on that notice: let the bots work on the item again.
 inbox-bots-stopped-resume = Resume
+# Title of an Inbox notice: the Notchling daemon has used most of the files it may keep open at once (sockets, databases, folders it watches). Past the limit sessions drop out of Chat and the notch.
+inbox-open-files-title = Notchling is running out of open files
+# The line under that title. $open and $limit are numbers: how many files the daemon holds open and how many it may.
+inbox-open-files-detail = The daemon holds { $open } of { $limit } open files. If sessions drop out, quit and reopen Notchling.
 # Title of an Inbox card: Gate on Stop sent an agent back as many times as the project allows and its fast checks still fail. $project is the project's folder name.
 inbox-checks-gate-title = Checks still failing · { $project }
 # Button on that card: stop running the checks when this session's agent ends a turn.

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{div, prelude::*, px, AnyView, Context, Div, Render, SharedString, Window};
+use notchling_engine::app_update::Button as UpdateButton;
 use notchling_kit::metric::{RADIUS_SM, SIDE_PADDING};
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
@@ -17,6 +18,7 @@ use super::first_run::{FirstRun, HookBlock, OWNED_BY_SWIFT, OWNERSHIP, TITLE};
 use super::hooks::Hooks;
 use super::renders::{self, Shown};
 use super::updates::{self, FeedFetcher, Inputs, Outcome, Trigger};
+use crate::mac::update_watch;
 
 pub fn section(title: &str, a: Appearance) -> Div {
     div()
@@ -431,10 +433,30 @@ impl Render for AboutView {
             Some(outcome) => outcome.line(),
             None => "Not checked yet.".to_owned(),
         };
-        let release_page = match &self.outcome {
-            Some(Outcome::Available(release)) => Some(release.page()),
+        let shown = update_watch::button(cx);
+        let ready = match &shown {
+            UpdateButton::Update { .. } => Some(()),
             _ => None,
         };
+        let downloading = match &shown {
+            UpdateButton::Progress { version } => Some(t::update::downloading_tip(version)),
+            _ => None,
+        };
+        let failed = update_watch::failure(cx).map(|why| t::update::failed(&why));
+        let release_page = match &self.outcome {
+            Some(Outcome::Available(release)) if ready.is_none() => Some(release.page()),
+            _ => None,
+        };
+        let install = ready.map(|_| {
+            button(
+                "install-update",
+                t::update::install(),
+                ButtonKind::Primary,
+                PartState::Rest,
+                a,
+            )
+            .on_click(cx.listener(|_, _, _, cx| update_watch::install(cx)))
+        });
         let state = if self.checking || self.env.is_none() {
             PartState::Disabled
         } else {
@@ -481,8 +503,12 @@ impl Render for AboutView {
                     .gap(px(10.0))
                     .child(label("Updates", TypeRole::Section, Ink::TextFaint, a))
                     .child(label(&line, TypeRole::Body, Ink::TextMuted, a))
+                    .children(
+                        downloading.map(|text| label(&text, TypeRole::Meta, Ink::TextMuted, a)),
+                    )
+                    .children(failed.map(|text| label(&text, TypeRole::Meta, Ink::Needs, a)))
                     .child(label(
-                        "Checking never downloads or installs anything.",
+                        "Nothing installs until you click Install Update.",
                         TypeRole::Meta,
                         Ink::TextFaint,
                         a,
@@ -491,6 +517,7 @@ impl Render for AboutView {
                         div()
                             .flex()
                             .gap(px(8.0))
+                            .children(install)
                             .children(release_page.map(|page| {
                                 button(
                                     "open-release",

@@ -900,6 +900,9 @@ mod continuing;
 #[path = "session_asks_say.rs"]
 mod say;
 
+#[path = "session_names.rs"]
+pub mod names;
+
 #[cfg(test)]
 #[path = "session_asks_tests.rs"]
 mod tests;

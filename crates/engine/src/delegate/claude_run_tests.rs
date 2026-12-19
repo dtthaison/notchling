@@ -185,6 +185,7 @@ fn the_spawned_environment_drops_every_other_login_and_session_variable() {
         "CLAUDECODE",
         "CLAUDE_CODE_ENTRYPOINT",
         "CLAUDE_CODE_SESSION_ID",
+        "CODEX_THREAD_ID",
     ] {
         assert!(
             spec.env.contains(&(name.to_string(), None)),
@@ -304,8 +305,48 @@ fn the_prompt_ends_with_a_note_for_each_mode() {
     options.commands = vec!["cargo".into(), "rg".into(), "git status".into()];
     assert_eq!(
         last_prompt(&options),
-        "change it\n\nNotchling note: you may read and edit files, and run only these commands: cargo, rg, git status. Any other command is refused; leave it to the caller."
+        format!(
+            "change it\n\nNotchling note: you may read and edit files, and run only these commands: cargo, rg, git status. Any other command is refused; leave it to the caller. {}",
+            builder_checks::note(&[])
+        )
     );
+}
+
+#[test]
+fn the_footer_with_commands_names_the_fast_checks_and_forbids_stash_commit_and_push() {
+    let text = note_with_commands(
+        &["cargo fmt".to_string(), "git diff".to_string()],
+        &["cargo fmt --all --check".to_string()],
+        None,
+    );
+    assert!(text.starts_with(
+        "Notchling note: you may read and edit files, and run only these commands: cargo fmt, git diff."
+    ));
+    assert!(text.contains("cargo fmt --all --check"));
+    assert!(text.contains("one build or test command at a time"));
+    assert!(text.ends_with("Never git stash, commit or push."));
+}
+
+#[test]
+fn a_writing_job_drops_the_callers_cargo_target_folder() {
+    let rig = rig(AcpFake::new());
+    let mut options = rig.options(Tool::Claude, "x");
+    let unset = (CARGO_TARGET_DIR.to_string(), None);
+    let read = spec_with(
+        &options,
+        &rig.deps,
+        PathBuf::from("/bin/claude"),
+        Vec::new(),
+    );
+    assert!(!read.env.contains(&unset));
+    options.write = true;
+    let write = spec_with(
+        &options,
+        &rig.deps,
+        PathBuf::from("/bin/claude"),
+        Vec::new(),
+    );
+    assert!(write.env.contains(&unset));
 }
 
 #[test]
@@ -320,6 +361,39 @@ fn each_allowed_command_is_one_allowed_tools_flag() {
     assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 2);
     options.commands.clear();
     assert!(!arguments(&options).iter().any(|a| a == "--allowedTools"));
+}
+
+#[test]
+fn a_job_with_commands_is_denied_arguments_that_leave_the_folder() {
+    let rig = rig(AcpFake::new());
+    let mut options = rig.options(Tool::Claude, "x");
+    options.write = true;
+    options.commands = vec!["git diff".into()];
+    let args = arguments(&options);
+    for pattern in super::super::command_scope::CLAUDE_DENIED {
+        assert!(
+            contains(&args, &["--disallowedTools", pattern]),
+            "{pattern}"
+        );
+    }
+    options.commands.clear();
+    assert!(!arguments(&options).iter().any(|a| a == "--disallowedTools"));
+    options.write = false;
+    options.commands = vec!["git diff".into()];
+    assert!(!arguments(&options).iter().any(|a| a == "--disallowedTools"));
+}
+
+#[test]
+fn the_footer_says_when_the_commands_came_from_the_checks_file() {
+    let text = note_with_commands(
+        &["cargo fmt".to_string()],
+        &[],
+        Some(".notchling/checks.json"),
+    );
+    assert!(text.contains(
+        "run only these commands: cargo fmt. These commands come from .notchling/checks.json in this folder."
+    ));
+    assert!(!note_with_commands(&["cargo fmt".to_string()], &[], None).contains("come from"));
 }
 
 #[test]

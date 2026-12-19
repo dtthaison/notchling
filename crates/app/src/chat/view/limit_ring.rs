@@ -259,9 +259,25 @@ fn popover(
     card: &rules::Card,
     provider: &'static str,
     offer: Option<String>,
+    paused_account: Option<String>,
     a: Appearance,
     cx: &mut Context<ChatView>,
 ) -> Stateful<Div> {
+    let open_session = paused_account.map(|account| {
+        button_with(
+            "limit-open-session",
+            label(t::accounts::open_session(), TypeRole::Label, Ink::Text, a),
+            ButtonKind::Ghost,
+            PartState::Rest,
+            a,
+        )
+        .h(px(20.0))
+        .px(px(6.0))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.limit_ring.hover = Hover::default();
+            this.open_new_session_on(&account, cx);
+        }))
+    });
     let see_all = button_with(
         "limit-see-all",
         label(t::chat::limit_see_all(), TypeRole::Label, Ink::Text, a),
@@ -293,6 +309,7 @@ fn popover(
                 .iter()
                 .map(|text| label(text, TypeRole::Meta, Ink::TextMuted, a)),
         )
+        .children(open_session)
         .children(card.rows.iter().map(|r| row(r, a)))
         .children(offer.map(|session| continue_row(session, a, cx)));
     div()
@@ -312,6 +329,15 @@ pub(super) fn ring(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -
     let now = now_secs();
     let arc = rules::arc(&shown.pools, shown.fetched, now)?;
     let open = view.limit_ring.hover.open(view.limit_ring.preview);
+    let paused = (shown.provider == crate::accounts::model::CLAUDE_CODE)
+        .then(|| view.selected_session())
+        .flatten()
+        .and_then(|session| {
+            crate::accounts::paused::of_place(
+                &view.accounts.snapshot(),
+                session.agent.config_dir.as_deref(),
+            )
+        });
     let card = open
         .then(|| {
             rules::card(
@@ -322,7 +348,14 @@ pub(super) fn ring(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -
                 Zone::LOCAL,
             )
         })
-        .flatten();
+        .flatten()
+        .map(|mut card| {
+            if let Some((_, p)) = &paused {
+                card.updated = Some(crate::accounts::paused::text(p, now));
+            }
+            card
+        });
+    let paused_account = paused.map(|(id, _)| id);
     let offer = view
         .selected
         .clone()
@@ -349,6 +382,6 @@ pub(super) fn ring(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -
             .relative()
             .flex_shrink_0()
             .child(button)
-            .children(card.map(|c| popover(&c, shown.provider, offer, a, cx))),
+            .children(card.map(|c| popover(&c, shown.provider, offer, paused_account, a, cx))),
     )
 }

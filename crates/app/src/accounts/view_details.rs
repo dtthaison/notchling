@@ -234,6 +234,19 @@ impl AccountsView {
                 cx,
             ));
         }
+        if row.paused {
+            let control = Control {
+                enabled: true,
+                tooltip: None,
+            };
+            buttons = buttons.child(act(
+                "open-session",
+                t::accounts::open_session(),
+                control,
+                RowEvent::OpenSession,
+                cx,
+            ));
+        }
         if entry.signed_out {
             let control = browse::add_button(
                 false,

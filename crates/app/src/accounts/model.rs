@@ -100,6 +100,7 @@ pub struct AccountRow {
     pub menu: Vec<MenuItem>,
     pub content: RowContent,
     pub cost: Option<String>,
+    pub paused: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -160,6 +161,12 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
             }
             let report = s.claude_usage.reports.get(&a.id);
             let watched_is_newer = report.is_none_or(|r| checked.is_some_and(|at| at > r.fetched));
+            let paused = s
+                .claude_usage
+                .paused
+                .get(&a.id)
+                .filter(|_| on && !a.needs_login)
+                .map(|p| super::paused::text(p, now));
             let content = if a.needs_login {
                 RowContent::Text {
                     text: "Signed out. Add this account again to sign in.".into(),
@@ -187,6 +194,11 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                         Renewal::Failed => t::accounts::renew_failed().into(),
                     },
                     warning: *state == Renewal::Failed,
+                }
+            } else if let Some(text) = &paused {
+                RowContent::Text {
+                    text: text.clone(),
+                    warning: true,
                 }
             } else if let Some(why) = s.claude_usage.errors.get(&a.id) {
                 RowContent::Text {
@@ -216,8 +228,9 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                     action: RowAction::Remove,
                     control: gate(switches, busy),
                 }],
-                content,
+                content: super::paused::with_note(content, paused.as_deref()),
                 cost: cost_line(s, &a.id),
+                paused: paused.is_some(),
             }
         })
         .collect::<Vec<_>>();
@@ -333,6 +346,7 @@ fn provider_page(
                 }],
                 content,
                 cost: cost_line(s, &a.id),
+                paused: false,
             }
         })
         .collect::<Vec<_>>();

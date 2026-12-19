@@ -10,12 +10,12 @@ publish.workspace = true
 # the node's own certificate once per data folder.
 [dependencies]
 notchling-platform = { path = "../platform" }
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
+rustls = { workspace = true, features = ["ring", "std"] }
 rustls-pki-types = { version = "1.15.1", features = ["std"] }
 ring = "0.17.14"
-rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"] }
-sha2 = "0.10"
+rcgen = { workspace = true, features = ["ring", "pem", "crypto"] }
+sha2.workspace = true
 
 # A TLS 1.2 client for the test that the listener refuses it.
 [dev-dependencies]
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }

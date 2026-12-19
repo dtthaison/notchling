@@ -20,7 +20,6 @@
   "codex account.lanes",
   "codex command.slash",
   "codex conversation.visualize",
-  "codex delegate.caller",
   "codex session.history",
   "codex session.move",
   "codex session.new.agent",

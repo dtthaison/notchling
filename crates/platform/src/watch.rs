@@ -263,6 +263,27 @@ fn start_native(folders: &[PathBuf], config: WatchConfig) -> Option<(Watcher, Re
 }
 
 #[cfg(target_os = "macos")]
+const ROOT_CHECK: Duration = if cfg!(test) {
+    Duration::from_millis(200)
+} else {
+    Duration::from_secs(5)
+};
+
+#[cfg(target_os = "macos")]
+fn root_ids(folders: &[PathBuf]) -> Vec<Option<(u64, u64)>> {
+    use std::os::unix::fs::MetadataExt;
+    folders
+        .iter()
+        .map(|f| {
+            fs::metadata(f)
+                .ok()
+                .filter(|m| m.is_dir())
+                .map(|m| (m.dev(), m.ino()))
+        })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
 fn batch_events(
     folders: Vec<PathBuf>,
     first: Option<Snapshot>,
@@ -270,7 +291,8 @@ fn batch_events(
     events: Receiver<fsevents::Event>,
     out: Sender<Batch>,
 ) {
-    let mut roots_present = vec![true; folders.len()];
+    let mut roots_seen = root_ids(&folders);
+    let mut next_root_check = Instant::now() + ROOT_CHECK;
     let mut collector = Collector::new();
     let mut last = first.unwrap_or_default();
     let started = Instant::now();
@@ -281,13 +303,23 @@ fn batch_events(
     };
     let mut reported: BTreeMap<PathBuf, Option<(SystemTime, u64)>> = BTreeMap::new();
     loop {
-        let wake = [collector.due_at(&config), settles.front().copied()]
-            .into_iter()
-            .flatten()
-            .min();
+        let wake = [
+            collector.due_at(&config),
+            settles.front().copied(),
+            Some(next_root_check),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         let got = match wake {
             Some(at) => events.recv_timeout(at.saturating_duration_since(Instant::now())),
             None => events.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        let mut roots_changed = || {
+            let now = root_ids(&folders);
+            let changed = now != roots_seen;
+            roots_seen = now;
+            changed
         };
         match got {
             Ok(event) => {
@@ -296,12 +328,18 @@ fn batch_events(
                         reported.insert(path.clone(), file_stamp(path));
                     }
                 }
-                let now_present: Vec<bool> = folders.iter().map(|f| f.is_dir()).collect();
-                let roots_changed = now_present != roots_present;
-                roots_present = now_present;
-                collector.add(event.paths, event.rescan || roots_changed, Instant::now());
+                let changed = roots_changed();
+                collector.add(event.paths, event.rescan || changed, Instant::now());
+                next_root_check = Instant::now() + ROOT_CHECK;
             }
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                if Instant::now() >= next_root_check {
+                    if roots_changed() {
+                        collector.add(Vec::new(), true, Instant::now());
+                    }
+                    next_root_check = Instant::now() + ROOT_CHECK;
+                }
+            }
             Err(RecvTimeoutError::Disconnected) => return,
         }
         while settles.front().is_some_and(|at| Instant::now() >= *at) {
@@ -467,6 +505,22 @@ mod tests {
     }
 
     #[test]
+    fn moving_a_parent_of_the_watched_folder_asks_for_a_rescan() {
+        let dir = TempDir::new();
+        let watched = dir.path().join("a/b/w");
+        fs::create_dir_all(&watched).unwrap();
+        let (_watcher, rx) = Watcher::start(vec![watched.clone()], FAST).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        fs::rename(dir.path().join("a"), dir.path().join("moved")).unwrap();
+        let deadline = Instant::now() + WAIT;
+        let mut rescan = false;
+        while !rescan {
+            let left = deadline.saturating_duration_since(Instant::now());
+            rescan = rx.recv_timeout(left).expect("a rescan").rescan;
+        }
+    }
+
+    #[test]
     fn steady_writes_still_produce_a_batch_within_the_max_latency() {
         let dir = TempDir::new();
         let file = dir.path().join("busy.log");
@@ -538,6 +592,47 @@ mod tests {
         let dir = TempDir::new();
         let (watcher, _rx) = Watcher::start(vec![dir.path().to_path_buf()], FAST).unwrap();
         assert!(matches!(watcher.stop, Some(Stop::Native(_))));
+    }
+
+    #[cfg(target_os = "macos")]
+    fn handles_inside(dir: &Path) -> Vec<PathBuf> {
+        use std::os::unix::ffi::OsStrExt;
+        let real = fs::canonicalize(dir).unwrap();
+        let top = unsafe { libc::getdtablesize() }.clamp(0, 1 << 16);
+        (0..top)
+            .filter_map(|fd| {
+                let mut buf = [0u8; libc::PATH_MAX as usize];
+                if unsafe { libc::fcntl(fd, libc::F_GETPATH, buf.as_mut_ptr()) } == -1 {
+                    return None;
+                }
+                let len = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+                let path = PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..len]));
+                path.starts_with(&real).then_some(path)
+            })
+            .collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn many_watchers_hold_no_handle_on_a_watched_folders_parents_and_none_once_dropped() {
+        let dir = TempDir::new();
+        let deep = dir.path().join("a/b/c/d/e/f");
+        fs::create_dir_all(&deep).unwrap();
+        let watchers: Vec<_> = (0..10)
+            .map(|_| Watcher::start(vec![deep.clone()], FAST).unwrap())
+            .collect();
+        std::thread::sleep(Duration::from_millis(300));
+        let real = fs::canonicalize(&deep).unwrap();
+        let held = handles_inside(dir.path());
+        let parents: Vec<_> = held.iter().filter(|p| **p != real).collect();
+        assert!(parents.is_empty(), "handles on parents: {parents:?}");
+        assert!(held.len() <= watchers.len(), "{held:?}");
+        drop(watchers);
+        let deadline = Instant::now() + WAIT;
+        while !handles_inside(dir.path()).is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(handles_inside(dir.path()), Vec::<PathBuf>::new());
     }
 
     #[test]

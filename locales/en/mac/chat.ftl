@@ -1111,6 +1111,14 @@ chat-sheet-run = Run
 chat-sheet-close = Close
 chat-sheet-prompt = Prompt
 
+## Sheets: Rename Session
+
+chat-rename-sheet-title = Rename Session
+chat-rename-sheet-hint = Chat, the notch, search and the phone show this name. Leave it empty to use the tool's own title.
+chat-rename-placeholder = Session name
+chat-rename-save = Save
+chat-rename-failed = Couldn't rename the session: { $error }
+
 ## Ask cards
 
 # The line above an Ask card: who asks. A session's own question and one of its subagents' read differently.

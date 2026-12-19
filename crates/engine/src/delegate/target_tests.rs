@@ -133,23 +133,24 @@ fn claude_builds_the_same_argv_as_today() {
     let spec = of(Tool::Claude)
         .launch(&Job::of(&options), &rig.deps)
         .expect("claude is installed");
-    assert_eq!(
-        spec.args,
-        strings(&[
-            "-p",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--model",
-            "opus",
-            "--effort",
-            "high",
-            "--permission-mode",
-            "acceptEdits",
-            "--allowedTools",
-            "Bash(cargo test:*)",
-        ])
-    );
+    let mut args = strings(&[
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--permission-mode",
+        "acceptEdits",
+        "--allowedTools",
+        "Bash(cargo test:*)",
+    ]);
+    for pattern in super::super::command_scope::CLAUDE_DENIED {
+        args.extend(strings(&["--disallowedTools", pattern]));
+    }
+    assert_eq!(spec.args, args);
     let mut expected = vec![
         env("NO_COLOR", None),
         env("PATH", Some("/fake/bin")),
@@ -172,8 +173,12 @@ fn claude_builds_the_same_argv_as_today() {
         "CLAUDECODE",
         "CLAUDE_CODE_ENTRYPOINT",
         "CLAUDE_CODE_SESSION_ID",
+        "CODEX_THREAD_ID",
     ] {
         expected.push(env(scrubbed, None));
+    }
+    if options.write {
+        expected.push(env("CARGO_TARGET_DIR", None));
     }
     assert_eq!(pinned(&spec.env, options.timeout), expected);
     assert!(spec.own_group);

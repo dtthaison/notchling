@@ -112,6 +112,7 @@ fn every_row_there_was_is_in_exactly_one_place() {
     let before = [
         "appearance",
         "checkForUpdates",
+        "downloadUpdatesAutomatically",
         "showWhatsNew",
         "showInDock",
         "githubPollMinutes",

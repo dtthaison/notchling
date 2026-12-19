@@ -432,6 +432,11 @@ pub fn sections(read: &dyn Fn(&str) -> Option<Value>, daemon: &Daemon) -> Vec<Se
                     &appearance::CHOICES,
                 ),
                 toggle(read, updates::SETTING_KEY, t::settings::check_for_updates()),
+                toggle(
+                    read,
+                    updates::DOWNLOAD_KEY,
+                    t::settings::download_updates_automatically(),
+                ),
                 toggle(read, "showWhatsNew", t::settings::show_whats_new()),
                 toggle(read, dock::KEY, t::settings::show_in_dock()),
                 super::settings_github::poll_row(read),
@@ -787,7 +792,7 @@ mod tests {
     fn the_general_section_offers_appearance_with_system_the_default() {
         let general = sections(&|_| None, &with(Acting::Off)).remove(0);
         assert_eq!(general.title, "General");
-        assert_eq!(general.rows.len(), 5);
+        assert_eq!(general.rows.len(), 6);
         let row = &general.rows[0];
         assert_eq!(row.title, "Appearance");
         let Field::Choice { selected, options } = row.field.clone() else {
@@ -803,7 +808,7 @@ mod tests {
     #[test]
     fn check_github_every_is_a_general_stepper_from_two_to_sixty_starting_at_five() {
         let general = sections(&|_| None, &with(Acting::Off)).remove(0);
-        let row = &general.rows[4];
+        let row = &general.rows[5];
         assert_eq!(row.key, "githubPollMinutes");
         assert_eq!(row.title, "Check GitHub Every");
         assert!(matches!(
@@ -818,10 +823,10 @@ mod tests {
         ));
         assert_eq!(change(row, "+1"), Some(("githubPollMinutes", json!(6))));
         let low = |k: &str| (k == "githubPollMinutes").then_some(json!(2));
-        let bottom = sections(&low, &with(Acting::Off)).remove(0).rows.remove(4);
+        let bottom = sections(&low, &with(Acting::Off)).remove(0).rows.remove(5);
         assert_eq!(change(&bottom, "-1"), Some(("githubPollMinutes", json!(2))));
         let high = |k: &str| (k == "githubPollMinutes").then_some(json!(99));
-        let top = sections(&high, &with(Acting::Off)).remove(0).rows.remove(4);
+        let top = sections(&high, &with(Acting::Off)).remove(0).rows.remove(5);
         assert!(matches!(top.field, Field::Stepper { value: 60, .. }));
     }
 
@@ -850,7 +855,7 @@ mod tests {
     #[test]
     fn show_whats_new_is_a_general_toggle_that_starts_on() {
         let general = sections(&|_| None, &with(Acting::Off)).remove(0);
-        let row = &general.rows[2];
+        let row = &general.rows[3];
         assert_eq!(row.key, "showWhatsNew");
         assert_eq!(row.title, "Show What's New After Updates");
         assert!(matches!(
@@ -866,7 +871,7 @@ mod tests {
     #[test]
     fn show_in_dock_is_a_general_toggle_that_starts_on() {
         let general = sections(&|_| None, &with(Acting::Off)).remove(0);
-        let row = &general.rows[3];
+        let row = &general.rows[4];
         assert_eq!(row.key, "showInDock");
         assert_eq!(row.title, "Show in Dock");
         assert!(matches!(
@@ -882,7 +887,7 @@ mod tests {
             &with(Acting::Off),
         )
         .remove(0);
-        assert!(matches!(off.rows[3].field, Field::Toggle { on: false, .. }));
+        assert!(matches!(off.rows[4].field, Field::Toggle { on: false, .. }));
     }
 
     #[test]

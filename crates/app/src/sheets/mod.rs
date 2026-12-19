@@ -56,6 +56,8 @@ mod new_session_service_tests;
 mod new_session_surface_tests;
 #[cfg(target_os = "macos")]
 pub mod reload_view;
+#[cfg(target_os = "macos")]
+pub mod rename_view;
 pub mod renders;
 pub mod run_on;
 pub mod run_on_source;

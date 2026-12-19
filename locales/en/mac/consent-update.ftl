@@ -20,3 +20,10 @@ consent-update-machine = Update the tools on { $machine } in { $organization }
 consent-update-worker-tool = { $tool }: { $from } to { $to }
 # Names the Notchling program that would be copied to a machine. $sha is the start of its sha256 checksum.
 consent-update-notchling = Copies Notchling (sha256 { $sha })
+
+## Notchling on this Mac
+
+# Inbox card title: an agent asks to install a downloaded Notchling release. $who is the agent; $from is the version now; $to is the downloaded version.
+consent-update-app-title = { $who } asks to update Notchling from { $from } to { $to }
+# Inbox card detail for a Notchling update.
+consent-update-app-detail = Notchling quits and opens again on the new version, after queued messages are sent.

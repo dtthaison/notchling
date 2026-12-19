@@ -36,11 +36,11 @@ pub(super) fn session_defaults(action: SessionAction) -> Result<(), &'static str
     Err(match action {
         Reload => t::chat::session_reload_unavailable(),
         Chrome => t::chat::session_chrome_unavailable(),
-        Rename => t::chat::session_rename_unavailable(),
         Fork => t::chat::session_fork_unavailable(),
         Continue => t::chat::continue_unavailable(),
         McpAdd => t::chat::mcp_add_unavailable(),
-        CopyId | Close | CloseAll | Stop | Interrupt | Resume | Remove | OpenFolder | Reveal => {
+        CopyId | Close | CloseAll | Stop | Interrupt | Resume | Remove | OpenFolder | Reveal
+        | Rename => {
             return Ok(());
         }
     })
@@ -71,12 +71,8 @@ pub(super) trait ChatTool: Sync {
         view.resume_via_daemon(id, cx);
     }
 
-    fn rename_session(
-        &self,
-        _view: &mut ChatView,
-        _session: &Session,
-        _cx: &mut Context<ChatView>,
-    ) {
+    fn rename_session(&self, view: &mut ChatView, session: &Session, cx: &mut Context<ChatView>) {
+        view.rename_open(session, cx);
     }
 
     fn fork_session(&self, _view: &mut ChatView, _session: &Session, _cx: &mut Context<ChatView>) {}

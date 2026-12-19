@@ -288,7 +288,13 @@ fn commands_are_a_trimmed_list_that_needs_claude_and_write() {
         .commands
         .is_empty());
     let err = parse_in(&["codex", "--write", "--commands", "cargo", "x"]).unwrap_err();
-    assert_eq!(err.message, "--commands only goes with delegate claude.");
+    assert_eq!(
+        err.message,
+        "--commands only goes with delegate claude or agy."
+    );
+    let agy = parse_in(&["agy", "--write", "--commands", "cargo test", "x"]).unwrap();
+    assert_eq!(agy.options.commands, args(&["cargo test"]));
+    assert!(agy.commands_given);
     let err = parse_in(&["claude", "--commands", "cargo", "x"]).unwrap_err();
     assert_eq!(err.message, "--commands needs --write.");
     assert!(parse_in(&["claude", "--write", "--commands"]).is_err());
@@ -354,6 +360,33 @@ fn commands_survive_to_args() {
     assert!(!to_args(&parse_in(&["claude", "go"]).unwrap())
         .iter()
         .any(|a| a == "--commands"));
+}
+
+#[test]
+fn commands_none_gives_an_empty_list_that_was_given_and_survives_to_args() {
+    let p = parse_in(&["claude", "--write", "--commands", "none", "--", "go"]).unwrap();
+    assert!(p.options.commands.is_empty());
+    assert!(p.commands_given);
+    let list = to_args(&p);
+    let at = list.iter().position(|a| a == "--commands").unwrap();
+    assert_eq!(list[at + 1], NO_COMMANDS);
+    assert_eq!(
+        parse_in(&list.iter().map(String::as_str).collect::<Vec<_>>()).unwrap(),
+        p
+    );
+    let unset = parse_in(&["claude", "--write", "go"]).unwrap();
+    assert!(!unset.commands_given);
+    assert!(parse_in(&["claude", "--commands", "none", "go"]).is_ok());
+}
+
+#[test]
+fn command_ok_matches_the_commands_rules() {
+    assert!(command_ok("cargo test"));
+    assert!(command_ok("env PYTHONPATH=tools/guard python3 -m guard"));
+    for bad in ["", "-rf", "a:b", "echo $HOME", "a*", "(x)", "a`b`", "a\nb"] {
+        assert!(!command_ok(bad), "{bad:?}");
+    }
+    assert!(!command_ok(&"a".repeat(MAX_COMMAND_CHARS + 1)));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use super::options::Tool;
+use super::options::{Tool, NO_COMMANDS};
 use super::outcome::Outcome;
 use super::record::Delegation;
 
@@ -189,6 +189,14 @@ pub fn scan(args: &[String]) -> Result<Scan<'_>, String> {
     })
 }
 
+pub fn kept_commands(commands: &[String]) -> String {
+    if commands.is_empty() {
+        NO_COMMANDS.to_string()
+    } else {
+        commands.join(",")
+    }
+}
+
 pub fn rewrite(
     args: &[String],
     records: &[Delegation],
@@ -230,9 +238,8 @@ pub fn rewrite(
             if record.write && !has("--write") {
                 out.push("--write".into());
             }
-            let writes = record.write || has("--write");
-            if tool == Tool::Claude && writes && !record.commands.is_empty() && !has("--commands") {
-                out.extend(["--commands".to_string(), record.commands.join(",")]);
+            if tool != Tool::Codex && record.write && !has("--commands") {
+                out.extend(["--commands".to_string(), kept_commands(&record.commands)]);
             }
             let account = record.account.as_ref().filter(|_| !has("--account"));
             if let (Tool::Claude, Some(account)) = (tool, account) {
