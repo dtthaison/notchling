@@ -59,6 +59,7 @@ fn start_daemon(root: &Path) -> Daemon {
         std::env::current_exe().unwrap(),
     )
     .arg("daemon")
+    .env("NOTCHLING_DISK_WATCH", "off")
     .stdout(Stdio::null())
     .stderr(Stdio::null());
     let daemon = Daemon(cmd.spawn_retrying());

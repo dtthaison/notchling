@@ -78,6 +78,9 @@ pub mod settings_attention;
 pub mod settings_cluster;
 #[cfg(test)]
 mod settings_cluster_tests;
+pub mod settings_disk;
+#[cfg(test)]
+mod settings_disk_tests;
 pub mod settings_frame;
 pub mod settings_github;
 #[cfg(target_os = "macos")]

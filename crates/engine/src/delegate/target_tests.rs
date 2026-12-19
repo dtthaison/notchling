@@ -158,6 +158,7 @@ fn claude_builds_the_same_argv_as_today() {
         env("NOTCHLING_DELEGATE_DEADLINE_MS", Some(DEADLINE)),
         env("CLAUDE_CONFIG_DIR", None),
         env("NOTCHLING_DELEGATE_JOB", None),
+        env("NOTCHLING_DELEGATE_READ_ONLY", None),
     ];
     for scrubbed in [
         "ANTHROPIC_API_KEY",

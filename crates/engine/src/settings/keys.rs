@@ -198,6 +198,8 @@ pub const DELEGATE_AGENT: &str = "delegateAgent";
 pub const DELEGATE_CLAUDE_ACCOUNTS: &str = "delegateClaudeAccounts";
 pub const DELEGATE_CODEX_ACCOUNTS: &str = "delegateCodexAccounts";
 pub const DELEGATE_AGY_ACCOUNTS: &str = "delegateAgyAccounts";
+pub const DISK_MIN_FREE_FOR_WRITE: &str = "diskMinFreeForWriteGb";
+pub const DISK_WARN_FREE: &str = "diskWarnFreeGb";
 pub const DELEGATE_KEYS: [&str; 3] = [DELEGATE_CODEX, DELEGATE_AGY, DELEGATE_CLAUDE];
 
 pub fn frees_when_off(name: &str, value: &Value) -> bool {
@@ -325,6 +327,12 @@ pub const KEYS: &[KeySpec] = &[
     key("githubPollMinutes", K::Int, D::Int(5), false, "Minutes between checks of GitHub for new and changed issues of followed projects (2 to 60)")
         .ranged(2, 60)
         .free("Check GitHub Every", "Minutes between checks of GitHub for new and changed issues of followed projects, 2 to 60", "a rate preference inside GitHub's own limits"),
+    key("diskMinFreeForWriteGb", K::Int, D::Int(40), false, "Free space in GB a delegated job that may edit files needs on its folder's disk to start (1 to 1000); under it notchling delegate --write refuses with busy")
+        .ranged(1, 1000)
+        .ask("Free Space to Start Builders", "Free space in GB a delegated job that may edit files needs on its folder's disk before it starts, 1 to 1000", "a lower value lets agents start builds that can fill the disk"),
+    key("diskWarnFreeGb", K::Int, D::Int(30), false, "Free space in GB on the data disk under which the Inbox warns (1 to 1000); the warning clears above it")
+        .ranged(1, 1000)
+        .free("Warn When Free Space Is Under", "Free space in GB on the data disk under which the Inbox warns, 1 to 1000", "a notification preference"),
     key("showInDock", K::Bool, D::Bool(true), false, "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open")
         .free("Show in Dock", "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open", "a display preference"),
     key("searchShortcut", K::String, D::Str("ctrl+alt+p"), false, "The global key that opens Search from any app: modifiers and a key joined by +, such as ctrl+alt+p, or off")

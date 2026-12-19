@@ -3,7 +3,7 @@ use super::claude_jobs::JOB_VARIABLE;
 use super::codex_run::watch;
 use super::deps::Deps;
 use super::handoff;
-use super::options::{deadline_ms, Options, Tool, DEPTH_VARIABLE};
+use super::options::{deadline_ms, Options, Tool, DEPTH_VARIABLE, READ_ONLY_VARIABLE};
 use super::outcome::Outcome;
 use crate::ask::DEADLINE_VARIABLE;
 use crate::lanes::VARIABLE as CONFIG_DIR;
@@ -203,6 +203,10 @@ pub fn spec_with(
         ),
         (CONFIG_DIR.into(), config),
         (JOB_VARIABLE.into(), job),
+        (
+            READ_ONLY_VARIABLE.into(),
+            (!options.write).then(|| "1".to_string()),
+        ),
     ];
     env.extend(scrubbed_names(present).into_iter().map(|name| (name, None)));
     if options.write {
@@ -234,6 +238,82 @@ pub struct Seen {
     pub asked: HashMap<String, String>,
     pub asked_order: VecDeque<String>,
     pub refused: Option<String>,
+    pub before_hook: Option<String>,
+    pub hooked: bool,
+    pub said_after_hook: bool,
+}
+
+impl Seen {
+    fn stop_hook(&mut self, blocked: bool) {
+        if self.before_hook.is_none() && !self.reply.is_empty() {
+            self.before_hook = Some(self.reply.clone());
+        }
+        self.hooked = true;
+        if blocked {
+            self.said_after_hook = false;
+        }
+    }
+
+    fn said(&mut self, text: String) {
+        if self.hooked {
+            self.said_after_hook = true;
+        }
+        self.reply = text;
+    }
+
+    pub fn kept_reply(&self) -> String {
+        match &self.before_hook {
+            Some(answer) if self.said_after_hook && *answer != self.reply => {
+                format!("{answer}\n\n{}", self.reply)
+            }
+            _ => self.reply.clone(),
+        }
+    }
+}
+
+fn word<'a>(v: &'a Value, key: &str) -> &'a str {
+    v.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn is_stop_hook(root: &Value) -> bool {
+    let stop_event = |v: &Value| {
+        [
+            "hook_event",
+            "hook_event_name",
+            "hookEvent",
+            "hookEventName",
+        ]
+        .iter()
+        .any(|key| word(v, key) == "Stop")
+    };
+    match word(root, "type") {
+        "system" => {
+            let subtype = word(root, "subtype");
+            subtype.starts_with("stop_hook") || (subtype.contains("hook") && stop_event(root))
+        }
+        "attachment" => root.get("attachment").is_some_and(stop_event),
+        "user" => {
+            let content = root.get("message").and_then(|m| m.get("content"));
+            let feedback = |t: &str| t.trim_start().starts_with("Stop hook feedback");
+            match content {
+                Some(Value::String(text)) => feedback(text),
+                Some(Value::Array(parts)) => parts
+                    .iter()
+                    .any(|p| word(p, "type") == "text" && feedback(word(p, "text"))),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+fn hook_blocks(root: &Value) -> bool {
+    let block = |v: &Value| word(v, "decision") == "block" || word(v, "outcome") == "blocking";
+    match word(root, "type") {
+        "user" => true,
+        "attachment" => root.get("attachment").is_some_and(block),
+        _ => block(root),
+    }
 }
 
 fn is_refusal(text: &str) -> bool {
@@ -304,6 +384,9 @@ pub fn read_event(line: &str, seen: &mut Seen) {
     };
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(String::from);
     let id = text(&root, "session_id").filter(|id| !id.is_empty());
+    if is_stop_hook(&root) {
+        seen.stop_hook(hook_blocks(&root));
+    }
     match text(&root, "type").as_deref() {
         Some("system") => {
             if text(&root, "subtype").as_deref() == Some("init") {
@@ -326,7 +409,7 @@ pub fn read_event(line: &str, seen: &mut Seen) {
                 .collect::<Vec<_>>()
                 .join("\n");
             if !said.is_empty() {
-                seen.reply = said;
+                seen.said(said);
             }
             for part in parts.into_iter().flatten() {
                 if text(part, "type").as_deref() == Some("tool_use") {
@@ -483,9 +566,9 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     }
     let code = exit.as_ref().and_then(|e| e.code);
 
+    o.reply = seen.kept_reply();
     o.session = seen.session;
     o.model = o.model.or(seen.model);
-    o.reply = seen.reply;
     o.tokens = seen.tokens;
     o.cost_usd = seen.cost_usd;
     o.timed_out = if exit.is_none() {

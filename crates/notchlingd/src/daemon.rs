@@ -250,6 +250,7 @@ pub struct DaemonOptions {
     pub before_scan: Option<Arc<dyn Fn() + Send + Sync>>,
     pub bridge_ports: (u16, u16),
     pub keys: Option<Arc<dyn KeyStore>>,
+    pub disk: Option<Arc<dyn crate::disk::FreeSpace>>,
 }
 
 impl Default for DaemonOptions {
@@ -261,6 +262,7 @@ impl Default for DaemonOptions {
             before_scan: None,
             bridge_ports: (bridge_ports::LAN, bridge_ports::TUNNEL),
             keys: None,
+            disk: None,
         }
     }
 }
@@ -403,6 +405,14 @@ pub fn run(
     let (handle, thread) = server.spawn().map_err(DaemonError::Io)?;
     room.set(handle.clone());
     wired.start();
+    if let Some(probe) = options.disk.clone() {
+        Arc::new(crate::disk::watch::DiskWatch::new(
+            layout.data_dir.clone(),
+            probe,
+            wired.inbox.clone(),
+        ))
+        .spawn(Arc::new(wall_ms));
+    }
     eprintln!(
         "notchling daemon {} serving {}",
         env!("CARGO_PKG_VERSION"),

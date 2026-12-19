@@ -4,6 +4,7 @@ use crate::hook_guard::{bounded, read_stdin, write_stdout};
 use crate::hook_output::parse_event;
 use crate::layout::Layout;
 use notchling_engine::checks::gate::block_json;
+use notchling_engine::delegate::options::READ_ONLY_VARIABLE;
 use notchling_local_api::{ops, Client, ClientKind, ConnectOptions};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -20,6 +21,11 @@ pub struct GateOptions {
     pub slack: Duration,
     pub connect_timeout: Duration,
     pub check_server: bool,
+    pub read_only: bool,
+}
+
+pub fn read_only_job(mark: Option<&str>) -> bool {
+    mark == Some("1")
 }
 
 impl GateOptions {
@@ -32,6 +38,7 @@ impl GateOptions {
             slack: REPLY_SLACK,
             connect_timeout: CONNECT_TIMEOUT,
             check_server: true,
+            read_only: read_only_job(std::env::var(READ_ONLY_VARIABLE).ok().as_deref()),
         }
     }
 
@@ -45,7 +52,10 @@ pub fn is_stop(event: &Value) -> bool {
 }
 
 pub fn ask(event: Value, options: &GateOptions) -> Option<Value> {
-    if !is_stop(&event) || headless(&options.claude_dir.join("sessions"), &options.ancestors) {
+    if options.read_only
+        || !is_stop(&event)
+        || headless(&options.claude_dir.join("sessions"), &options.ancestors)
+    {
         return None;
     }
     let connect = ConnectOptions {

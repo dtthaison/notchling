@@ -6,6 +6,7 @@ pub const CATALOG_ROLES: &str = "catalog.roles";
 pub const CHAT_OPEN_FILE: &str = "chat.open_file";
 pub const DAEMON_CAPABILITIES: &str = "daemon.capabilities";
 pub const DAEMON_STATUS: &str = "daemon.status";
+pub const DISK_STATUS: &str = "disk.status";
 pub const EVENTS_SUBSCRIBE: &str = "events.subscribe";
 pub const FILE_EDIT_DONE: &str = "file.edit_done";
 pub const FILE_EDIT_REQUEST: &str = "file.edit_request";

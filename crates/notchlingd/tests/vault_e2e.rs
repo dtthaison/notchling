@@ -81,6 +81,7 @@ fn with_the_switch_off_every_vault_path_says_so() {
     let mut daemon = notchling(&root);
     daemon
         .arg("daemon")
+        .env("NOTCHLING_DISK_WATCH", "off")
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let _daemon = Daemon(daemon.spawn_retrying());

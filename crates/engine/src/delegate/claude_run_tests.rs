@@ -608,3 +608,91 @@ fn a_full_asked_map_forgets_only_its_oldest_call() {
     read_event(&answers_refused("n1"), &mut seen);
     assert_eq!(seen.refused.as_deref(), Some("Read"));
 }
+
+const REVIEW: &str = r#"{"type":"assistant","session_id":"5f1c-session","message":{"content":[{"type":"text","text":"Findings: line 3 drops the error."}]}}"#;
+const HOOK_FEEDBACK: &str = r#"{"type":"user","session_id":"5f1c-session","message":{"role":"user","content":"Stop hook feedback:\n- [notchling hook --gate]: Checks failed: guard-lint timed out"}}"#;
+const ANSWERS_HOOK: &str = r#"{"type":"assistant","session_id":"5f1c-session","message":{"content":[{"type":"text","text":"Nothing changed; my review stands as given."}]}}"#;
+const HOOK_RESULT: &str = r#"{"type":"result","subtype":"success","is_error":false,"session_id":"5f1c-session","result":"Nothing changed; my review stands as given."}"#;
+
+#[test]
+fn the_answer_before_a_stop_hook_continuation_is_kept() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(None));
+    rig.claude.push(FakeRun::ok(&[
+        INIT,
+        REVIEW,
+        HOOK_FEEDBACK,
+        ANSWERS_HOOK,
+        HOOK_RESULT,
+    ]));
+    let outcome = run(&rig.options(Tool::Claude, "review this"), &rig.deps);
+    assert_eq!(outcome.error, None);
+    assert!(outcome
+        .reply
+        .starts_with("Findings: line 3 drops the error."));
+    assert!(outcome.reply.ends_with("my review stands as given."));
+}
+
+const STOP_SUMMARY: &str =
+    r#"{"type":"system","subtype":"stop_hook_summary","session_id":"5f1c-session"}"#;
+
+#[test]
+fn a_stop_hook_marked_by_a_system_line_keeps_the_answer_too() {
+    let mut seen = Seen::default();
+    for line in [REVIEW, STOP_SUMMARY, ANSWERS_HOOK, HOOK_RESULT] {
+        read_event(line, &mut seen);
+    }
+    assert_eq!(
+        seen.kept_reply(),
+        "Findings: line 3 drops the error.\n\nNothing changed; my review stands as given."
+    );
+}
+
+#[test]
+fn a_second_stop_hook_marker_after_the_continuation_keeps_the_answer() {
+    let mut seen = Seen::default();
+    for line in [
+        REVIEW,
+        HOOK_FEEDBACK,
+        ANSWERS_HOOK,
+        STOP_SUMMARY,
+        HOOK_RESULT,
+    ] {
+        read_event(line, &mut seen);
+    }
+    assert_eq!(
+        seen.kept_reply(),
+        "Findings: line 3 drops the error.\n\nNothing changed; my review stands as given."
+    );
+}
+
+#[test]
+fn a_stop_hook_that_lets_the_turn_end_leaves_the_reply_alone() {
+    let mut seen = Seen::default();
+    for line in [SAID, STOP_SUMMARY, RESULT] {
+        read_event(line, &mut seen);
+    }
+    assert_eq!(seen.kept_reply(), "Line 3 looks off.");
+}
+
+#[test]
+fn a_read_only_job_tells_the_stop_hook_to_skip_the_gate() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(None));
+    rig.claude.push(FakeRun::ok(&[INIT, RESULT]));
+    run(&rig.options(Tool::Claude, "review this"), &rig.deps);
+    let mut options = rig.options(Tool::Claude, "change it");
+    options.write = true;
+    rig.claude.push(FakeRun::ok(&[INIT, RESULT]));
+    run(&options, &rig.deps);
+    let specs = rig.claude.specs();
+    let flag = |i: usize| {
+        specs[i]
+            .env
+            .iter()
+            .find(|(k, _)| k == "NOTCHLING_DELEGATE_READ_ONLY")
+            .map(|(_, v)| v.clone())
+    };
+    assert_eq!(flag(0), Some(Some("1".to_string())));
+    assert_eq!(flag(1), Some(None));
+}

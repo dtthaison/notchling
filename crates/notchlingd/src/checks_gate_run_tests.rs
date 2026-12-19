@@ -11,7 +11,7 @@ fn temp(name: &str) -> PathBuf {
 
 #[test]
 fn every_waiter_on_one_run_gets_its_result() {
-    let done: Done = Arc::new((Mutex::new(None), Condvar::new()));
+    let done: Done = Arc::new((Mutex::new(None), Condvar::new(), AtomicBool::new(false)));
     let waiters: Vec<_> = (0..2)
         .map(|_| {
             let done = done.clone();
@@ -24,7 +24,7 @@ fn every_waiter_on_one_run_gets_its_result() {
         .collect();
     std::thread::sleep(Duration::from_millis(100));
     {
-        let (slot, signal) = &*done;
+        let (slot, signal, _) = &*done;
         *lock(slot) = Some(Ok(json!({"run": 1})));
         signal.notify_all();
     }
@@ -67,7 +67,7 @@ fn editing_a_file_in_an_untracked_folder_changes_the_tree() {
 fn warm_run(result: Option<Result<Value, ApiError>>) -> Running {
     Running {
         tree: Some("t1".into()),
-        done: Arc::new((Mutex::new(result), Condvar::new())),
+        done: Arc::new((Mutex::new(result), Condvar::new(), AtomicBool::new(false))),
         warm: true,
         cancel: Arc::new(AtomicBool::new(false)),
     }
@@ -90,7 +90,7 @@ fn a_joined_run_survives_a_new_edit_and_delivers_its_failure() {
     *lock(&done.0) = Some(Ok(failure.clone()));
     assert!(matches!(
         checks.finished_run("project", Some("t1")),
-        Some(Waited::Done(Ok(reply))) if reply == failure
+        Some(Waited::Done(Ok(reply), _)) if reply == failure
     ));
 }
 
