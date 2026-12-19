@@ -588,10 +588,14 @@ impl ChecksOps {
 
 pub(crate) fn edited(mut gate: ProjectGate, args: &Value) -> Result<ProjectGate, ApiError> {
     match args.get("on") {
-        Some(Value::Bool(on)) => gate.on = *on,
+        Some(Value::Bool(on)) => {
+            gate.on = *on;
+            gate.turned_off = !*on;
+        }
         None | Some(Value::Null) => {}
         Some(_) => return Err(ApiError::bad_request("on is true or false")),
     }
+    gate.from = None;
     match args.get("maxRetries") {
         None | Some(Value::Null) => {}
         Some(v) => match v.as_u64() {

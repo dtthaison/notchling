@@ -100,16 +100,41 @@ pub fn main_root(path: &Path) -> Option<PathBuf> {
     }
 }
 
-pub fn repo_dir(path: &Path) -> Option<PathBuf> {
-    let mut at = path.to_path_buf();
+pub fn repo_dir(path: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let home = home.map(|h| std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
+    let mut at = std::fs::canonicalize(path).ok()?;
     loop {
-        if std::fs::symlink_metadata(at.join(".git")).is_ok() {
-            return std::fs::canonicalize(common_dir(&at)?).ok();
+        if home.as_ref().is_some_and(|h| h.starts_with(&at)) {
+            return None;
+        }
+        let dot = at.join(".git");
+        if let Ok(meta) = std::fs::symlink_metadata(&dot) {
+            if meta.is_dir() {
+                return Some(dot);
+            }
+            if !meta.is_file() {
+                return None;
+            }
+            return linked_common(&at, &dot);
         }
         if !at.pop() {
             return None;
         }
     }
+}
+
+fn linked_common(at: &Path, dot: &Path) -> Option<PathBuf> {
+    let text = read_small(dot)?;
+    let gitdir = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
+    let gitdir = std::fs::canonicalize(at.join(gitdir)).ok()?;
+    let list = gitdir.parent()?;
+    if list.file_name().and_then(|n| n.to_str()) != Some("worktrees") {
+        return None;
+    }
+    let common = list.parent()?.to_path_buf();
+    let back = read_small(&gitdir.join("gitdir"))?;
+    let back = std::fs::canonicalize(gitdir.join(back.trim())).ok()?;
+    (back == dot).then_some(common)
 }
 
 pub fn repo_of(root: &Path) -> Option<String> {
@@ -164,19 +189,49 @@ mod tests {
         let tree = base.join("w1");
         std::fs::create_dir_all(tree.join("src")).unwrap();
         std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+        std::fs::write(
+            gitdir.join("gitdir"),
+            format!("{}\n", tree.join(".git").display()),
+        )
+        .unwrap();
         let other = base.join("other");
         std::fs::create_dir_all(other.join(".git")).unwrap();
         let common = std::fs::canonicalize(main.join(".git")).unwrap();
-        assert_eq!(repo_dir(&main), Some(common.clone()));
-        assert_eq!(repo_dir(&tree.join("src")), Some(common));
-        assert_ne!(repo_dir(&other), repo_dir(&main));
+        assert_eq!(repo_dir(&main, None), Some(common.clone()));
+        assert_eq!(repo_dir(&tree.join("src"), None), Some(common.clone()));
+        assert_ne!(repo_dir(&other, None), repo_dir(&main, None));
+        assert_eq!(repo_dir(&tree.join("src"), Some(&tree)), None);
+        assert_eq!(repo_dir(&tree, Some(&tree.join("src"))), None);
+        assert_eq!(repo_dir(&tree, Some(&other)), Some(common));
+        let fake = base.join("fake");
+        std::fs::create_dir_all(&fake).unwrap();
+        std::fs::write(fake.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+        assert_eq!(repo_dir(&fake, None), None);
+        let own = fake.join("own").join("worktrees").join("w1");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("commondir"), format!("{}\n", common_of(&main))).unwrap();
+        std::fs::write(
+            own.join("gitdir"),
+            format!("{}\n", fake.join(".git").display()),
+        )
+        .unwrap();
+        std::fs::write(fake.join(".git"), format!("gitdir: {}\n", own.display())).unwrap();
+        assert_ne!(repo_dir(&fake, None), repo_dir(&main, None));
+        let linked = base.join("linked");
+        std::fs::create_dir_all(&linked).unwrap();
+        std::os::unix::fs::symlink(main.join(".git"), linked.join(".git")).unwrap();
+        assert_eq!(repo_dir(&linked, None), None);
         std::fs::write(
             tree.join(".git"),
             format!("gitdir: {}\n", base.join("missing").display()),
         )
         .unwrap();
-        assert_eq!(repo_dir(&tree), None);
+        assert_eq!(repo_dir(&tree, None), None);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    fn common_of(main: &Path) -> String {
+        main.join(".git").display().to_string()
     }
 
     #[test]

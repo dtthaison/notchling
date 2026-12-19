@@ -171,6 +171,8 @@ inbox-checks-offer-set-up = Set Up
 inbox-checks-offer-not-now = Not Now
 # A line under a check set in `notchling checks config`: the set is approved here because the same set, unchanged, was approved in another worktree of the same repository. $project is that worktree's folder.
 inbox-checks-approved-from = approved in { $project }
+# A line under a check set in `notchling checks config`: the set isn't approved here yet, but the same set, unchanged, was approved in another worktree of the same repository, and the next check or Stop will reuse that approval. $project is that worktree's folder.
+inbox-checks-would-reuse-from = would reuse the approval from { $project }
 # Gate on Stop: the reason given to the agent, and shown in Chat and on the card, when the fast checks fail. $steps lists the failing steps.
 inbox-checks-gate-failed = Checks failed: { $steps }
 # One failing step in that list. $step is its name and $verdict one of the five words below.

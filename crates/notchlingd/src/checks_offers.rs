@@ -339,6 +339,7 @@ impl ChecksAsks {
                 self.consent.withdraw_use(&row);
             }
         }
+        self.checks.forget_copies(gone);
     }
 
     fn raise_offer(&self, inbox: &InboxOps, root: &Path, mark: &Mark) -> bool {

@@ -38,6 +38,7 @@ pub struct Sets {
     runs: Option<LastRuns>,
     last: Mutex<BTreeMap<(String, String), LastRun>>,
     running: Mutex<BTreeSet<String>>,
+    pub(crate) home: Option<PathBuf>,
 }
 
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -60,6 +61,7 @@ impl Sets {
             sandbox: AtomicBool::new(sandbox_available()),
             last: Mutex::new(BTreeMap::new()),
             running: Mutex::new(BTreeSet::new()),
+            home: home.map(Path::to_path_buf),
         }
     }
 
@@ -193,7 +195,7 @@ impl ChecksOps {
     pub(crate) fn config_op(&self, args: &Value) -> Result<Value, ApiError> {
         let root = required_path(args, "checks.config.get")?;
         let project = root.display().to_string();
-        self.inherit(&root);
+        let reuse = self.reusable(&root);
         let (loaded, scope) = self.nightly.configuration(&root);
         let approvals = self.sets.approvals()?;
         let sets: Vec<Value> = loaded
@@ -231,6 +233,9 @@ impl ChecksOps {
                         if let Some(from) = a.from {
                             row["approvedFrom"] = json!(from);
                         }
+                    }
+                    if let Some(r) = reuse.iter().find(|r| r.set == set.name && r.hash == *hash) {
+                        row["wouldReuseFrom"] = json!(r.from.project);
                     }
                     if let Some(last) = self.sets.last_run(&project, &set.name) {
                         row["lastRun"] = json!(last);
