@@ -60,7 +60,8 @@ fn projects_without_a_repository_are_left_out_and_the_first_is_chosen() {
     let list = json!({"projects": [
         {"name": "b", "repo": "octo/b"},
         {"name": "none", "repo": ""},
-        {"name": "a", "repo": "octo/a"}
+        {"name": "a", "repo": "octo/a"},
+        {"name": "c", "repo": "octo/a"}
     ]});
     assert_eq!(
         projects_of(&list),

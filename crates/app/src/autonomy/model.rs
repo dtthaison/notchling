@@ -56,8 +56,9 @@ pub fn projects_of(reply: &Value) -> Vec<(String, String)> {
             Some((name.to_string(), repo.to_string()))
         })
         .collect();
-    out.sort();
+    out.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
     out.dedup_by(|a, b| a.1 == b.1);
+    out.sort();
     out
 }
 

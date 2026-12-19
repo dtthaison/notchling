@@ -99,8 +99,12 @@ impl AutonomyView {
         self.ask(
             wire::set(&project, level, was),
             cx,
-            move |view, reply, _| {
+            move |view, reply, cx| {
+                let failed = reply.is_err();
                 view.model.picked(&project, reply.map_err(|f| f.message));
+                if failed {
+                    view.reload(cx);
+                }
             },
         );
     }
