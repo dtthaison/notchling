@@ -217,10 +217,13 @@ mod tests {
         .unwrap();
         std::fs::write(fake.join(".git"), format!("gitdir: {}\n", own.display())).unwrap();
         assert_ne!(repo_dir(&fake, None), repo_dir(&main, None));
-        let linked = base.join("linked");
-        std::fs::create_dir_all(&linked).unwrap();
-        std::os::unix::fs::symlink(main.join(".git"), linked.join(".git")).unwrap();
-        assert_eq!(repo_dir(&linked, None), None);
+        #[cfg(unix)]
+        {
+            let linked = base.join("linked");
+            std::fs::create_dir_all(&linked).unwrap();
+            std::os::unix::fs::symlink(main.join(".git"), linked.join(".git")).unwrap();
+            assert_eq!(repo_dir(&linked, None), None);
+        }
         std::fs::write(
             tree.join(".git"),
             format!("gitdir: {}\n", base.join("missing").display()),
