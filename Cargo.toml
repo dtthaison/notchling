@@ -8,6 +8,21 @@ edition = "2021"
 license = "MIT"
 publish = false
 
+[workspace.dependencies]
+base64 = "0.22"
+libc = "0.2"
+p12 = "0.6.3"
+rcgen = { version = "0.14", default-features = false }
+regex = "1"
+rusqlite = { version = "0.41.1", features = ["bundled", "backup"] }
+rustls = { version = "0.23.46", default-features = false }
+serde = "1"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
+sha2 = "0.10"
+tempfile = "3"
+toml = { version = "0.8", default-features = false }
+zeroize = "1"
+
 # GPUI 0.2.2 with one fix (vendor/gpui/NOTCHLING.md): its text element re-truncated the runs it
 # had already truncated, and a window resize panicked slicing a string mid-character.
 [patch.crates-io]

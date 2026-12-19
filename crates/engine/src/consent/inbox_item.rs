@@ -1,7 +1,7 @@
 use super::alerts::alert_actions;
 use super::kinds::{
-    spec, ACCOUNT, AGENT_MCP, AUTONOMY, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP, CLUSTER,
-    COST_PROFILE, DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP, INSTALL, JOB,
+    spec, ACCOUNT, AGENT_MCP, APP_UPDATE, AUTONOMY, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP,
+    CLUSTER, COST_PROFILE, DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP, INSTALL, JOB,
     JOB_STOP, MACHINE, MODEL, OUTBOX, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP,
     SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
@@ -239,6 +239,7 @@ pub fn title_of(row: &Consent) -> String {
         FILE_EDIT => format!("{who} asks you to edit {}", file_name(&row.target)),
         GITHUB_APP => github_title(row, who),
         OUTBOX => outbox_title(row, who),
+        APP_UPDATE => app_update_title(row, who),
         AUTONOMY => autonomy_title(row, who),
         _ => format!("{who} asks for your yes"),
     };
@@ -266,6 +267,16 @@ fn outbox_title(row: &Consent, who: &str) -> String {
         Some("resend") => words::outbox_title_resend(who, &name),
         _ => words::outbox_title_discard(who, &name),
     }
+}
+
+fn app_update_title(row: &Consent, who: &str) -> String {
+    let from = row.change.get("from").and_then(Value::as_str).unwrap_or("");
+    let to = row
+        .change
+        .get("to")
+        .and_then(Value::as_str)
+        .unwrap_or(&row.target);
+    notchling_locale::consent::update_app_title(who, from, to)
 }
 
 fn autonomy_title(row: &Consent, who: &str) -> String {
@@ -312,6 +323,7 @@ pub fn detail_of(row: &Consent) -> String {
             "Open the form on your Mac to add it. Its value never reaches the agent.".to_string()
         }
         FILE_EDIT => file_edit_detail(row),
+        APP_UPDATE => notchling_locale::consent::update_app_detail().to_string(),
         SESSION | SESSION_STOP => session_detail(row),
         DISPATCH | JOB | JOB_STOP => job_detail(row),
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE

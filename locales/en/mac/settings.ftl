@@ -200,6 +200,9 @@ settings-maintainer-bots = Maintainer Bots
 # Row in the General section: look for a newer Notchling release when the app starts and once a day.
 settings-check-for-updates = Check for updates automatically
 
+# Row in the General section: download a newer Notchling release in the background as soon as a check finds it.
+settings-download-updates-automatically = Download updates automatically
+
 # Row in the General section: on opens the What's New sheet once in Chat after the app is updated. What's New is the sheet's name. Title Case.
 settings-show-whats-new = Show What's New After Updates
 
@@ -1467,6 +1470,9 @@ settings-about-appearance = Shows { -brand-notchling } light, dark or the same a
 
 # Under Check for updates automatically.
 settings-about-check-for-updates = Tells you when a newer { -brand-notchling } is out.
+
+# Under Download updates automatically.
+settings-about-download-updates-automatically = Downloads a newer { -brand-notchling } in the background, so Update installs it in one click.
 
 # Under Show What's New After Updates. What's New is the sheet's name.
 settings-about-show-whats-new = Shows what changed the first time you open Chat after an update.

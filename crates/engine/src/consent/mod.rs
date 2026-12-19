@@ -9,6 +9,7 @@ mod worker_switch;
 
 pub use alerts::alert_actions;
 pub use inbox_item::{consent_of, detail_of, item, item_id, title_of, DETAIL_CHARS, TITLE_CHARS};
+pub use kinds::APP_UPDATE;
 pub use kinds::{
     daemon_only, phone_may_allow, spec, BotChangeAction, BotGrantChange, BotModelPick, BotPowers,
     KindSpec, Opener, Outcome, ACCOUNT, AGENT_MCP, AUTONOMY, BOT_CHANGE, CHECKS_APPROVE,

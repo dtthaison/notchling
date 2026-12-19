@@ -350,6 +350,8 @@ fn curl_runs_quiet_https_only_with_caps_and_refuses_other_addresses() {
     assert!(argv.windows(2).any(|w| w == ["--proto-redir", "=https"]));
     assert!(argv.windows(2).any(|w| w == ["--max-filesize", "1234"]));
     assert!(argv.windows(2).any(|w| w == ["--max-time", "600"]));
+    assert!(argv.windows(2).any(|w| w == ["--speed-limit", "1024"]));
+    assert!(argv.windows(2).any(|w| w == ["--speed-time", "60"]));
     assert!(argv.windows(2).any(|w| w == ["-o", "/tmp/x.download"]));
     assert!(argv.contains(&"--fail".to_string()));
     assert_eq!(argv.last().unwrap(), &release_url(VERSION, FILE));

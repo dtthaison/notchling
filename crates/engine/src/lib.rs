@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod activity;
+pub mod app_update;
 pub mod ask;
 pub mod awake;
 pub mod bots;

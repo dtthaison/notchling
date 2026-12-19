@@ -4,6 +4,7 @@ pub const PAGES: &[(&str, &[&str])] = &[
         &[
             "appearance",
             "checkForUpdates",
+            "downloadUpdatesAutomatically",
             "showWhatsNew",
             "showInDock",
             "githubPollMinutes",

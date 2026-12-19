@@ -23,6 +23,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("workspace.remove", "node"),
     internal("ask.list", "app_ui"),
     internal("ask.withdraw", "protocol"),
+    internal("update.redeem", "protocol"),
     internal("consent.list", "app_ui"),
     internal("consent.opened", "app_ui"),
     internal("file.edit_done", "app_ui"),
