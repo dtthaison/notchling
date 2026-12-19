@@ -111,7 +111,10 @@ pub(crate) fn orphan_parent(
             let Some(folder) = session_extras_in(&path).0 else {
                 continue;
             };
-            if folder.parent().is_none() || home.starts_with(&folder) || !cwd.starts_with(&folder) {
+            if Path::new(&folder).parent().is_none()
+                || home.starts_with(&folder)
+                || !cwd.starts_with(&folder)
+            {
                 continue;
             }
             if let Some(id) = session_id_in(&path) {
