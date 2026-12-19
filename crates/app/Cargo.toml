@@ -21,7 +21,7 @@ notchling-locale = { path = "../locale" }
 notchling-local-api = { path = "../local-api" }
 notchling-platform = { path = "../platform" }
 qrcode = { version = "=0.14.1", default-features = false }
-serde_json = "1"
+serde_json.workspace = true
 
 # GPUI and AppKit are macOS only for now (LINT-GPUI-MACOS-ONLY); elsewhere `main` says so and exits 0.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -50,6 +50,6 @@ gpui = { version = "=0.2.2", features = ["runtime_shaders", "test-support"] }
 
 # The phone panel's readers are tested on the engine bridge's real replies, over a test certificate.
 [dev-dependencies]
-rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"] }
-p12 = "0.6.3"
-libc = "0.2"
+rcgen = { workspace = true, features = ["ring", "pem", "crypto"] }
+p12.workspace = true
+libc.workspace = true
