@@ -599,7 +599,49 @@ fn a_step_that_times_out_on_a_busy_machine_is_skipped_not_blocked() {
             &json!({"session": "s1"}),
         )
         .unwrap();
-    assert_eq!(status["chain"]["attempts"], 0, "{status}");
+    assert_eq!(status["chain"]["attempts"], 1, "{status}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn busy_timeouts_still_count_toward_the_slow_card() {
+    let r = rig("busy-slow", STEP_TIMES_OUT);
+    r.checks.link_busy(Arc::new(|| true));
+    r.turn_on();
+    approve(&r);
+    let slow = |r: &Rig| {
+        r.checks
+            .call(
+                &caller(Tier::Agent, ClientKind::Cli),
+                ops::CHECKS_GATE_STATUS,
+                &json!({}),
+            )
+            .unwrap()["cards"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c["kind"] == "checks_gate_slow")
+            .count()
+    };
+    assert_eq!(why(&r.stop(false)), "machine_busy");
+    assert_eq!(why(&r.stop(false)), "machine_busy");
+    assert_eq!(slow(&r), 0);
+    r.stop(false);
+    assert_eq!(slow(&r), 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn load_sampled_after_the_run_does_not_excuse_a_timeout() {
+    let r = rig("busy-after", STEP_TIMES_OUT);
+    r.checks.link_busy(Arc::new(|| {
+        std::thread::current().name() != Some("checks-gate")
+    }));
+    r.turn_on();
+    approve(&r);
+    let reply = r.stop(false);
+    assert_eq!(reply["gate"]["verdict"], "block", "{reply}");
 }
 
 #[cfg(target_os = "macos")]
@@ -616,12 +658,14 @@ fn a_step_that_times_out_on_an_idle_machine_still_blocks() {
 }
 
 #[test]
-fn the_machine_is_busy_when_load_reaches_the_cores() {
+fn the_machine_is_busy_when_load_reaches_one_and_a_half_times_the_cores() {
     use crate::checks_gate_run::busy_at;
-    assert!(busy_at(8.5, 8));
-    assert!(busy_at(8.0, 8));
-    assert!(!busy_at(3.2, 8));
-    assert!(!busy_at(0.5, 0));
+    assert!(busy_at(12.5, 8));
+    assert!(busy_at(12.0, 8));
+    assert!(!busy_at(11.9, 8));
+    assert!(!busy_at(8.0, 8));
+    assert!(busy_at(1.5, 0));
+    assert!(!busy_at(1.0, 0));
 }
 
 #[test]

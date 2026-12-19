@@ -37,8 +37,10 @@ impl TreeState {
     }
 }
 
+pub const BUSY_LOAD_PER_CORE: f64 = 1.5;
+
 pub fn busy_at(load: f64, cores: usize) -> bool {
-    load >= cores.max(1) as f64
+    load >= cores.max(1) as f64 * BUSY_LOAD_PER_CORE
 }
 
 #[cfg(unix)]
@@ -65,7 +67,7 @@ pub fn post(board: &GateBoard, session: &str, gate: SessionGate) {
     }
     rows.insert(session.to_string(), gate);
 }
-type Done = Arc<(Mutex<Option<Result<Value, ApiError>>>, Condvar)>;
+type Done = Arc<(Mutex<Option<Result<Value, ApiError>>>, Condvar, AtomicBool)>;
 
 pub(crate) struct Running {
     pub(crate) tree: Option<String>,
@@ -139,7 +141,7 @@ impl Runs {
 }
 
 pub(crate) enum Waited {
-    Done(Result<Value, ApiError>),
+    Done(Result<Value, ApiError>, bool),
     Running,
     Busy,
 }
@@ -153,7 +155,7 @@ fn finished(done: &Done) -> bool {
 }
 
 fn wait_on(done: &Done, wait: Duration) -> Option<Result<Value, ApiError>> {
-    let (slot, signal) = &**done;
+    let (slot, signal, _) = &**done;
     let guard = lock(slot);
     let (guard, _) = signal
         .wait_timeout_while(guard, wait, |r| r.is_none())
@@ -195,7 +197,8 @@ impl ChecksOps {
         {
             return None;
         }
-        (!stale).then_some(Waited::Done(result))
+        let busy = running.done.2.load(Ordering::SeqCst);
+        (!stale).then_some(Waited::Done(result, busy))
     }
 
     pub(crate) fn start_run(
@@ -209,15 +212,21 @@ impl ChecksOps {
             return None;
         }
         let me = self.me.upgrade()?;
-        let done: Done = Arc::new((Mutex::new(None), Condvar::new()));
+        let done: Done = Arc::new((Mutex::new(None), Condvar::new(), AtomicBool::new(false)));
+        let probe = self.gate.busy.get().cloned();
         let cancel = Arc::new(AtomicBool::new(false));
         let args = json!({"path": project, "set": GATE_SET});
         let (filled, stop) = (done.clone(), cancel.clone());
         std::thread::Builder::new()
             .name("checks-gate".into())
             .spawn(move || {
-                let result = me.run_op_until(&args, &|| stop.load(Ordering::SeqCst), warm);
-                let (slot, signal) = &*filled;
+                let watch = || {
+                    if let Some(probe) = &probe {
+                        filled.2.store(probe(), Ordering::SeqCst);
+                    }
+                };
+                let result = me.run_op_until(&args, &|| stop.load(Ordering::SeqCst), &watch, warm);
+                let (slot, signal, _) = &*filled;
                 *lock(slot) = Some(result);
                 signal.notify_all();
             })
@@ -291,7 +300,7 @@ impl ChecksOps {
             };
             self.remove_run(project, &done);
             if !discard {
-                return Waited::Done(result);
+                return Waited::Done(result, done.2.load(Ordering::SeqCst));
             }
             if started.elapsed() >= wait {
                 return Waited::Running;

@@ -649,6 +649,24 @@ fn a_stop_hook_marked_by_a_system_line_keeps_the_answer_too() {
 }
 
 #[test]
+fn a_second_stop_hook_marker_after_the_continuation_keeps_the_answer() {
+    let mut seen = Seen::default();
+    for line in [
+        REVIEW,
+        HOOK_FEEDBACK,
+        ANSWERS_HOOK,
+        STOP_SUMMARY,
+        HOOK_RESULT,
+    ] {
+        read_event(line, &mut seen);
+    }
+    assert_eq!(
+        seen.kept_reply(),
+        "Findings: line 3 drops the error.\n\nNothing changed; my review stands as given."
+    );
+}
+
+#[test]
 fn a_stop_hook_that_lets_the_turn_end_leaves_the_reply_alone() {
     let mut seen = Seen::default();
     for line in [SAID, STOP_SUMMARY, RESULT] {

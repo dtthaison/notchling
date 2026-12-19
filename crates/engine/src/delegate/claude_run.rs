@@ -244,12 +244,14 @@ pub struct Seen {
 }
 
 impl Seen {
-    fn stop_hook(&mut self) {
+    fn stop_hook(&mut self, blocked: bool) {
         if self.before_hook.is_none() && !self.reply.is_empty() {
             self.before_hook = Some(self.reply.clone());
         }
         self.hooked = true;
-        self.said_after_hook = false;
+        if blocked {
+            self.said_after_hook = false;
+        }
     }
 
     fn said(&mut self, text: String) {
@@ -302,6 +304,15 @@ fn is_stop_hook(root: &Value) -> bool {
             }
         }
         _ => false,
+    }
+}
+
+fn hook_blocks(root: &Value) -> bool {
+    let block = |v: &Value| word(v, "decision") == "block" || word(v, "outcome") == "blocking";
+    match word(root, "type") {
+        "user" => true,
+        "attachment" => root.get("attachment").is_some_and(block),
+        _ => block(root),
     }
 }
 
@@ -374,7 +385,7 @@ pub fn read_event(line: &str, seen: &mut Seen) {
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(String::from);
     let id = text(&root, "session_id").filter(|id| !id.is_empty());
     if is_stop_hook(&root) {
-        seen.stop_hook();
+        seen.stop_hook(hook_blocks(&root));
     }
     match text(&root, "type").as_deref() {
         Some("system") => {
