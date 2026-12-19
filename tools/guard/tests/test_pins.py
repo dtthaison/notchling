@@ -6,7 +6,7 @@ from guard.pins import check, load_allowlist, peeled_sha, pin
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 ALLOW = {"actions/cache", "actions/checkout", "actions/download-artifact", "actions/setup-python",
-         "actions/upload-artifact", "subosito/flutter-action", "Swatinem/rust-cache", "taiki-e/install-action"}
+         "actions/upload-artifact", "subosito/flutter-action", "Swatinem/rust-cache"}
 
 
 def wf(text):

@@ -7,7 +7,6 @@
   "actions/setup-python",
   "actions/upload-artifact",
   "subosito/flutter-action",
-  "Swatinem/rust-cache",
-  "taiki-e/install-action"
+  "Swatinem/rust-cache"
  ]
 }
