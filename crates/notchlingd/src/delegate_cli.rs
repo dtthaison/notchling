@@ -181,6 +181,15 @@ pub fn run(args: &[String]) -> i32 {
     let Ok(cwd) = std::env::current_dir() else {
         return Failure::failed("Can't tell which folder this runs in.").report(json);
     };
+    if let Some(refused) = crate::disk::write_refusal(
+        args,
+        &cwd,
+        &folders.home,
+        &layout.data_dir.join("settings.json"),
+        &crate::disk::Statvfs,
+    ) {
+        return refused.report(json);
+    }
     let raw_depth = std::env::var(DEPTH_VARIABLE).ok();
     if let Ok(deeper) = notchling_engine::delegate::options::enter_depth(raw_depth.as_deref()) {
         std::env::set_var(DEPTH_VARIABLE, deeper.to_string());

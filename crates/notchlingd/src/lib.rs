@@ -312,6 +312,7 @@ pub mod delivery_propose;
 pub mod delivery_quarantine;
 mod delivery_text_sources;
 pub mod delivery_train;
+pub mod disk;
 pub mod embed_asks;
 pub mod embed_fetch;
 mod embed_jobs;
@@ -892,6 +893,7 @@ pub fn run(command: Command) -> i32 {
         Command::DelegateModels { args } => delegate_cli::models(&args),
         Command::Models { args } => models_cli::run(&args),
         Command::WhatsNew { args } => whats_new_cli::run(&args, &mut std::io::stdout()),
+        Command::Disk { args } => disk::cli::run(&args),
         Command::Cost { args } => match args.first().map(String::as_str) {
             Some("profile") => install_cli::cost_profile(&args[1..]),
             Some("report") => cost_report_cli::run(&args),

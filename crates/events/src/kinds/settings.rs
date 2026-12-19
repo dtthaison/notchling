@@ -63,6 +63,8 @@ log_choice! {
         AgentDefaultMode = "agentDefaultMode",
         AgentIdleMinutes = "agentIdleMinutes",
         GithubPollMinutes = "githubPollMinutes",
+        DiskMinFreeForWriteGb = "diskMinFreeForWriteGb",
+        DiskWarnFreeGb = "diskWarnFreeGb",
         ShowInDock = "showInDock",
         SearchShortcut = "searchShortcut",
         ClusterFailover = "clusterFailover",
