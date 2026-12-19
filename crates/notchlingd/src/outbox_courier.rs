@@ -697,3 +697,7 @@ mod stop_tests;
 #[cfg(test)]
 #[path = "outbox_wake_tests.rs"]
 mod wake_tests;
+
+#[cfg(test)]
+#[path = "outbox_ended_tests.rs"]
+mod ended_tests;

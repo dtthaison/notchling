@@ -759,8 +759,6 @@ mod organizations_ops_tests;
 #[cfg(test)]
 mod outbox_cantwake_tests;
 #[cfg(test)]
-mod outbox_ended_tests;
-#[cfg(test)]
 mod outbox_login_tests;
 #[cfg(test)]
 mod outbox_restart_tests;
