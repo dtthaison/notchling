@@ -27,6 +27,7 @@ pub mod map;
 pub mod map_hits;
 pub mod map_project;
 pub mod media;
+pub mod mistakes;
 pub mod models_skill;
 pub mod models_update;
 pub mod options;
@@ -50,3 +51,4 @@ pub mod switches;
 pub mod target;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub mod watchdog;

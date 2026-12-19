@@ -164,6 +164,24 @@ delegate-builder-commands-from = These commands come from { $file } in this fold
 # The reason a delegated job that was allowed to edit files failed: it asked for a shell command, was refused, and ended with no file changed.
 delegate-declined-no-edits = ended without changes after a declined command
 
+# The reason a delegated job was stopped early: the tool printed nothing (no text, tool use or tokens) for that long. { $minutes } is a whole number of minutes.
+delegate-stalled = Stopped after { $minutes } min with no new output.
+
+# Added to the result of a delegated job that went quiet on one account and was run again on another. { $first } is the first account's email or name; { $minutes } is how many minutes it was quiet; { $account } is the account the job ran on next.
+delegate-stalled-retried = { $first } went quiet for { $minutes } min, so the job ran again on { $account }.
+
+# Added to the result of a delegated job that went quiet and was not run again on another account, because Notchling couldn't stop all of its processes or couldn't take a turn with the tool or the other account. { $first } is the account it went quiet on; { $minutes } is how many minutes it was quiet.
+delegate-stalled-not-retried = { $first } went quiet for { $minutes } min. The job was not run again on another account: Notchling couldn't stop all of its processes or take a turn with the tool.
+
+# What the mistake log says about a delegated job that ended badly. { $what } is a short code like stalled or expired; { $tool } is the tool; { $model } is the model; { $account } is the account's id; { $why } is a fixed reason from this file.
+delegate-mistake-example = { $what }: { $tool }, { $model }, { $account }: { $why }
+
+# The reason the mistake log gives for a delegated job that ran past its time limit.
+delegate-mistake-expired = Ran past its time limit.
+
+# The reason the mistake log gives for a delegated job whose project checks failed after it.
+delegate-mistake-checks-failed = The project's checks failed after it.
+
 # Last line of the result of a delegated job that ended with a reply, when the project's checks failed after it. The job still counts as done; the caller runs and fixes the checks.
 delegate-needs-checks = Done. The checks are left to you.
 

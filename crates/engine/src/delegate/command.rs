@@ -4,9 +4,10 @@ use super::deps::{Deps, Ended, GateAsk};
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
+use super::watchdog::Watch;
 use super::{
-    agent_command, agent_roles, agent_target, agy_pick, map, media, review_loop, role_models,
-    switches, target,
+    agent_command, agent_roles, agent_target, agy_pick, map, media, mistakes, review_loop,
+    role_models, switches, target,
 };
 use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
@@ -47,7 +48,18 @@ pub struct RecordTo<'a> {
 pub fn run(
     args: &[String],
     ctx: &Context<'_>,
+    deps: Deps,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    run_with(args, ctx, deps, &Watch::real(None), out, err)
+}
+
+pub fn run_with(
+    args: &[String],
+    ctx: &Context<'_>,
     mut deps: Deps,
+    clock: &Watch,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
@@ -145,7 +157,19 @@ pub fn run(
     });
     deps.recorder = recorder.clone();
     let stop = deps.stop.clone();
-    let mut outcome = quota_run::run(options.clone(), &deps, prepared, started, deadline, err);
+    let watch = Watch {
+        stall: parsed.stall,
+        ..clock.clone()
+    };
+    let mut misses: Vec<Outcome> = Vec::new();
+    let mut outcome = quota_run::run(
+        options.clone(),
+        &deps,
+        prepared,
+        (started, deadline),
+        (&watch, &mut misses),
+        err,
+    );
     outcome.reason = reason;
     if let (Some(dir), false) = (&options.out, outcome.media.is_empty()) {
         let files: Vec<PathBuf> = outcome.media.iter().map(PathBuf::from).collect();
@@ -177,8 +201,8 @@ pub fn run(
             &options,
             &deps,
             parsed.review_rounds,
-            deadline,
-            &mut outcome,
+            (deadline, &watch),
+            (&mut outcome, &mut misses),
             err,
         );
         match ended {
@@ -200,6 +224,11 @@ pub fn run(
     if let Some(recorder) = &recorder {
         recorder.finish(&outcome, stop.load(Ordering::SeqCst), now_secs());
     }
+    if !stop.load(Ordering::SeqCst) {
+        if let Some(to) = &ctx.record {
+            note_misses(to, &options.folder, &misses, &outcome);
+        }
+    }
     if let Some(seen) = &deps.outcome_seen {
         seen(&outcome);
     }
@@ -210,8 +239,8 @@ fn gate_and_fix(
     options: &options::Options,
     deps: &Deps,
     review_rounds: u32,
-    deadline: Instant,
-    outcome: &mut Outcome,
+    (deadline, watch): (Instant, &Watch),
+    (outcome, misses): (&mut Outcome, &mut Vec<Outcome>),
     err: &mut dyn Write,
 ) -> Option<Ended> {
     let folder = Path::new(&options.folder);
@@ -220,7 +249,8 @@ fn gate_and_fix(
         let check = deps.end_checks.as_ref()?;
         return check(folder, left(), &deps.stop);
     };
-    let rounds = if outcome.session.is_some() {
+    let moved_after_stall = outcome.quiet_secs.is_some() && outcome.retried_on.is_some();
+    let rounds = if outcome.session.is_some() && !moved_after_stall {
         review_rounds
     } else {
         0
@@ -238,8 +268,16 @@ fn gate_and_fix(
         next.prompt = prompt;
         next.map = false;
         let started = Instant::now();
+        let mut unused = Vec::new();
         let fixed = match quota_run::prepare(&next, &pinned, deadline) {
-            Some(prepared) => quota_run::run(next, &pinned, prepared, started, deadline, err),
+            Some(prepared) => quota_run::run(
+                next,
+                &pinned,
+                prepared,
+                (started, deadline),
+                (watch, &mut unused),
+                err,
+            ),
             None => {
                 let mut fixed = Outcome::new(options.tool);
                 fixed.timed_out = true;
@@ -262,6 +300,9 @@ fn gate_and_fix(
     );
     for fixed in &looped.fixes {
         review_loop::merge_fix(outcome, fixed);
+        if fixed.code.as_deref() == Some(super::watchdog::STALLED) {
+            misses.push(fixed.clone());
+        }
     }
     outcome.review = looped.note;
     looped.ended
@@ -269,6 +310,17 @@ fn gate_and_fix(
 
 pub fn takes_default_commands(tool: Tool, write: bool, given: bool) -> bool {
     write && !given && crate::contract::takes_command_list(tool.raw())
+}
+
+fn note_misses(to: &RecordTo<'_>, folder: &str, misses: &[Outcome], last: &Outcome) {
+    let Some(data) = to.dir.parent() else {
+        return;
+    };
+    let at_ms = (now_secs() * 1000.0) as i64;
+    for (n, outcome) in misses.iter().chain(std::iter::once(last)).enumerate() {
+        let job = format!("{}-{}-{at_ms}-{n}", outcome.tool.raw(), to.pid);
+        mistakes::note(data, outcome, folder, &job, at_ms);
+    }
 }
 
 pub(super) fn trust_folder(folder: &str, deps: &Deps, err: &mut dyn Write) {
