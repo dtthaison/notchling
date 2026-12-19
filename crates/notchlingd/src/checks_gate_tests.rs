@@ -578,6 +578,52 @@ fn three_timeouts_in_a_row_raise_one_slow_card() {
     assert_eq!(raised[0]["kind"], "checks_gate_slow");
 }
 
+#[cfg(target_os = "macos")]
+const STEP_TIMES_OUT: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"guard-lint","run":["/bin/sleep","5"],"timeoutSeconds":1}]}},"env":{"pass":["PATH"]}}"#;
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_step_that_times_out_on_a_busy_machine_is_skipped_not_blocked() {
+    let r = rig("busy-skip", STEP_TIMES_OUT);
+    r.checks.link_busy(Arc::new(|| true));
+    r.turn_on();
+    approve(&r);
+    let reply = r.stop(false);
+    assert_eq!(why(&reply), "machine_busy");
+    assert_eq!(reply["gate"]["note"], "Checks skipped: machine busy");
+    let status = r
+        .checks
+        .call(
+            &caller(Tier::Agent, ClientKind::Cli),
+            ops::CHECKS_GATE_STATUS,
+            &json!({"session": "s1"}),
+        )
+        .unwrap();
+    assert_eq!(status["chain"]["attempts"], 0, "{status}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_step_that_times_out_on_an_idle_machine_still_blocks() {
+    let r = rig("busy-idle", STEP_TIMES_OUT);
+    r.checks.link_busy(Arc::new(|| false));
+    r.turn_on();
+    approve(&r);
+    let reply = r.stop(false);
+    assert_eq!(reply["gate"]["verdict"], "block", "{reply}");
+    let reason = reply["gate"]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("guard-lint timed out"), "{reason}");
+}
+
+#[test]
+fn the_machine_is_busy_when_load_reaches_the_cores() {
+    use crate::checks_gate_run::busy_at;
+    assert!(busy_at(8.5, 8));
+    assert!(busy_at(8.0, 8));
+    assert!(!busy_at(3.2, 8));
+    assert!(!busy_at(0.5, 0));
+}
+
 #[test]
 fn the_slow_card_names_the_project_and_only_dismisses() {
     let item = crate::checks_gate_run::slow_item("checks-gate-slow:/p/app:1", "/p/app", 60, 1);

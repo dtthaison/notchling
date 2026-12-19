@@ -181,6 +181,8 @@ inbox-checks-gate-exit = (exit { $code })
 inbox-checks-gate-spawn-failed = couldn't run: { $reason }
 # The end-of-job check of `notchling delegate` when every step it ran could not be started, so the job is not counted as failing. $steps lists the steps.
 inbox-checks-gate-not-run = Checks couldn't run: { $steps }. Run them by hand.
+# Gate on Stop: the note shown in Chat and in `notchling checks gate` when every failing step only timed out while the Mac was busy, so the turn ends instead of being blocked.
+inbox-checks-gate-machine-busy = Checks skipped: machine busy
 # The reason given to the agent when the fast checks ran past their budget. $seconds is the budget.
 inbox-checks-gate-unfinished = Checks did not finish in { $seconds } s; run `notchling checks run fast` and fix what fails.
 # The reply Notchling queues to a Codex or Antigravity session when its turn ended with failing checks and the user turned on Send Failures to the Agent. $summary is the failure summary from the project's tools.

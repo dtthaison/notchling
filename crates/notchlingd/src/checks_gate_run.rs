@@ -37,6 +37,23 @@ impl TreeState {
     }
 }
 
+pub fn busy_at(load: f64, cores: usize) -> bool {
+    load >= cores.max(1) as f64
+}
+
+#[cfg(unix)]
+pub fn machine_busy() -> bool {
+    let mut loads = [0.0f64; 3];
+    let read = unsafe { libc::getloadavg(loads.as_mut_ptr(), 1) };
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    read == 1 && busy_at(loads[0], cores)
+}
+
+#[cfg(not(unix))]
+pub fn machine_busy() -> bool {
+    false
+}
+
 pub type Tree = Arc<dyn Fn(&Path) -> Option<TreeState> + Send + Sync>;
 pub type GateBoard = Arc<Mutex<HashMap<String, SessionGate>>>;
 pub const MAX_BOARD: usize = 512;

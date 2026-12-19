@@ -233,6 +233,7 @@ pub enum PassReason {
     RetriesSpent,
     Timeout,
     Busy,
+    MachineBusy,
     Green,
     GaveUp,
 }
@@ -251,6 +252,7 @@ impl PassReason {
             PassReason::RetriesSpent => "retries_spent",
             PassReason::Timeout => "timeout",
             PassReason::Busy => "busy",
+            PassReason::MachineBusy => "machine_busy",
             PassReason::Green => "green",
             PassReason::GaveUp => "gave_up",
         }
@@ -446,6 +448,11 @@ fn was_not_started(step: &StepResult) -> bool {
     step.verdict == Verdict::Error
         && step.exit.is_none()
         && step.output.starts_with(mark.trim_end())
+}
+
+pub fn only_timed_out(result: &RunResult) -> bool {
+    let mut steps = failing(result).peekable();
+    steps.peek().is_some() && steps.all(|s| s.verdict == Verdict::Timeout)
 }
 
 pub fn could_not_run(result: &RunResult) -> Option<String> {

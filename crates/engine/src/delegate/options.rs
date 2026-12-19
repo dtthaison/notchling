@@ -167,6 +167,7 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
 
 pub const MAX_DEPTH: u32 = 2;
 pub const DEPTH_VARIABLE: &str = "NOTCHLING_DELEGATE_DEPTH";
+pub const READ_ONLY_VARIABLE: &str = "NOTCHLING_DELEGATE_READ_ONLY";
 
 pub fn deadline_ms(timeout: std::time::Duration) -> u128 {
     std::time::SystemTime::now()

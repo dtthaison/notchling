@@ -42,6 +42,29 @@ fn failed(line: &str) -> RunResult {
 }
 
 #[test]
+fn only_a_run_whose_failures_all_timed_out_can_be_skipped_when_busy() {
+    let timed_out = run(
+        Verdict::Timeout,
+        vec![
+            step("fmt", Verdict::Pass, ""),
+            step("guard-lint", Verdict::Timeout, ""),
+        ],
+    );
+    assert!(only_timed_out(&timed_out));
+    let mixed = run(
+        Verdict::Fail,
+        vec![
+            step("guard-lint", Verdict::Timeout, ""),
+            step("test", Verdict::Fail, "boom"),
+        ],
+    );
+    assert!(!only_timed_out(&mixed));
+    assert!(!only_timed_out(&failed("error: x")));
+    assert!(!only_timed_out(&run(Verdict::Timeout, Vec::new())));
+    assert_eq!(PassReason::MachineBusy.as_str(), "machine_busy");
+}
+
+#[test]
 fn summary_names_failing_steps_and_their_last_line() {
     let text = summary(&failed("test result: FAILED. 2 failed"));
     assert_eq!(
