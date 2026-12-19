@@ -798,3 +798,6 @@ fn question_refuses_a_session_that_left_its_job_while_waiting() {
     let read = asked.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(code(read).0, ErrorCode::BadRequest);
 }
+
+#[path = "acting_dialog_tests.rs"]
+mod dialog_tests;
