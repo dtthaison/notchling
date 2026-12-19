@@ -35,6 +35,9 @@ pub trait ToolProcess: Send + Sync {
     fn pid(&self) -> Option<u32> {
         None
     }
+    fn own_group(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -305,6 +308,10 @@ pub fn start_of(_pid: u32) -> Option<u64> {
 impl ToolProcess for RealProcess {
     fn pid(&self) -> Option<u32> {
         Some(self.pid)
+    }
+
+    fn own_group(&self) -> bool {
+        self.group && cfg!(unix)
     }
 
     fn next(&self) -> Next {

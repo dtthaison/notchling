@@ -387,7 +387,7 @@ impl DeliveryOps {
         })
     }
 
-    fn read_config(&self, repo: &Repo) -> Result<(String, Option<String>), ApiError> {
+    pub(crate) fn read_config(&self, repo: &Repo) -> Result<(String, Option<String>), ApiError> {
         let branch = self
             .source
             .default_branch(repo)

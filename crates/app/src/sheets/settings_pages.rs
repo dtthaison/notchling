@@ -51,6 +51,7 @@ pub fn extras(read: &dyn Fn(&str) -> Option<Value>) -> Vec<(Page, Section)> {
             footer: None,
         },
     ));
+    all.push((Page::Autonomy, autonomy_section()));
     all.push((Page::Checks, checks_section()));
     let costs = costs_rows(read);
     if !costs.is_empty() {
@@ -73,6 +74,20 @@ pub const CHECKS_ROWS: [&str; 4] = [
     "checksLastRun",
 ];
 
+fn read_only_rows(keys: &[&'static str], titles: &[&'static str]) -> Vec<Row> {
+    keys.iter()
+        .zip(titles)
+        .map(|(key, title)| Row {
+            key,
+            title,
+            field: Field::ReadOnly {
+                value: String::new(),
+                note: None,
+            },
+        })
+        .collect()
+}
+
 pub fn checks_section() -> Section {
     let titles = [
         t::settings::checks_scorecard(),
@@ -82,18 +97,28 @@ pub fn checks_section() -> Section {
     ];
     Section {
         title: t::settings::page_checks(),
-        rows: CHECKS_ROWS
-            .into_iter()
-            .zip(titles)
-            .map(|(key, title)| Row {
-                key,
-                title,
-                field: Field::ReadOnly {
-                    value: String::new(),
-                    note: None,
-                },
-            })
-            .collect(),
+        rows: read_only_rows(&CHECKS_ROWS, &titles),
+        footer: None,
+    }
+}
+
+pub const AUTONOMY_ROWS: [&str; 4] = [
+    "autonomyAsk",
+    "autonomyTiered",
+    "autonomyFull",
+    "autonomyAlwaysWait",
+];
+
+pub fn autonomy_section() -> Section {
+    let titles = [
+        t::settings::autonomy_ask(),
+        t::settings::autonomy_tiered(),
+        t::settings::autonomy_full(),
+        t::settings::autonomy_always_wait(),
+    ];
+    Section {
+        title: t::settings::page_autonomy(),
+        rows: read_only_rows(&AUTONOMY_ROWS, &titles),
         footer: None,
     }
 }

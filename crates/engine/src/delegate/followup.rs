@@ -9,7 +9,8 @@ const TRIMMED_NOTE: &str = "(trimmed log)\n";
 const MARKERS: [&str; 7] = [
     "error", "warning:", "failed", "panicked", "fail:", "assert", "-->",
 ];
-const VALUE_FLAGS: [&str; 9] = [
+const VALUE_FLAGS: [&str; 10] = [
+    "--review-rounds",
     "--model",
     "--effort",
     "--folder",

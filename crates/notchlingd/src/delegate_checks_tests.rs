@@ -27,6 +27,24 @@ fn a_failing_set_carries_its_summary() {
 }
 
 #[test]
+fn a_review_that_requests_changes_keeps_its_findings_and_reviewer() {
+    let mut answer = reply("fail");
+    answer["run"]["result"]["steps"][0]["id"] = json!("review");
+    answer["run"]["result"]["steps"][0]["output"] =
+        json!("- a.rs:3 misses a test\nreview: failure: changes requested by gemini-4-carbon\n");
+    let Some(Ended::Changes(review)) = ended_of(&answer) else {
+        panic!("not changes: {:?}", ended_of(&answer));
+    };
+    assert_eq!(review.by.as_deref(), Some("gemini-4-carbon"));
+    assert!(review.findings.starts_with("- a.rs:3 misses a test"));
+    assert!(
+        review.summary.starts_with("Checks failed: review"),
+        "{}",
+        review.summary
+    );
+}
+
+#[test]
 fn a_set_whose_steps_all_could_not_run_is_skipped_not_failed() {
     let mut answer = reply("error");
     answer["run"]["result"]["steps"][0]["output"] = json!("couldn't run: No such file");

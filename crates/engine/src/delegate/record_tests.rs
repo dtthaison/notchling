@@ -333,6 +333,41 @@ fn a_followup_takes_the_latest_status_and_model() {
 }
 
 #[test]
+fn a_followup_brings_its_checks_review_and_quiet_time_into_the_fold() {
+    let mut first = started(Tool::Codex, 1.0, 1);
+    first.session = Some("a".into());
+    first.needs_checks = true;
+    first.quiet_secs = Some(1260);
+    first.review = Some(KeptReview {
+        by: Some("gpt-6.3-astra".into()),
+        findings: "- a.rs:3 misses a test".into(),
+        rounds: 1,
+        exhausted: false,
+    });
+    let mut follow = started(Tool::Codex, 5.0, 2);
+    follow.session = Some("a".into());
+    follow.followup_of = Some("a".into());
+    let folded = fold_followups(&[first, follow.clone()]);
+    assert!(!folded[0].needs_checks);
+    assert_eq!(folded[0].review, None);
+    assert_eq!(folded[0].quiet_secs, None);
+    let mut first = folded[0].clone();
+    first.followups = 0;
+    follow.needs_checks = true;
+    follow.quiet_secs = Some(300);
+    follow.review = Some(KeptReview {
+        by: None,
+        findings: "- b.rs:9".into(),
+        rounds: 2,
+        exhausted: true,
+    });
+    let folded = fold_followups(&[first, follow.clone()]);
+    assert!(folded[0].needs_checks);
+    assert_eq!(folded[0].quiet_secs, Some(300));
+    assert_eq!(folded[0].review, follow.review);
+}
+
+#[test]
 fn a_running_followup_to_an_old_job_is_not_stale_and_is_not_pruned() {
     let dir = scratch("rec-followup-old");
     let mut first = started(Tool::Codex, 1_000.0, 1);

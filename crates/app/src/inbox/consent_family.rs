@@ -33,7 +33,7 @@ impl Family {
             "model" => Some(Family::Model),
             "bot_change" => Some(Family::Bots),
             "endpoint" | "agent_mcp" | "claude_mcp" | "delivery_train" | "checks_approve"
-            | "github_app" => Some(Family::Endpoint),
+            | "github_app" | "autonomy" => Some(Family::Endpoint),
             other if super::consent_work::is_work(other) => Some(Family::Work),
             _ => None,
         }
@@ -492,6 +492,17 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &clean(args, "project", 80)?,
             &clean(args, "held", 200)?,
         ),
+        "consent-autonomy-raise" => {
+            let level = |name: &str| {
+                notchling_engine::delivery::autonomy::Level::parse(&arg(args, name)?)
+                    .map(|l| l.title())
+            };
+            t::consent::autonomy_raise(
+                &clean(args, "project", 80)?,
+                level("from")?,
+                level("level")?,
+            )
+        }
         "consent-github-create" => {
             github_line(t::consent::github_create(&clean(args, "org", 64)?), args)
         }

@@ -12,6 +12,12 @@ mod quota_switch;
 #[path = "command_checks_tests.rs"]
 mod end_checks;
 
+#[path = "command_review_tests.rs"]
+mod review_rounds;
+
+#[path = "command_stall_tests.rs"]
+mod stall;
+
 const STARTED: &str = r#"{"type":"thread.started","thread_id":"019e-s1"}"#;
 const MESSAGE: &str =
     r#"{"type":"item.completed","item":{"type":"agent_message","text":"Looks fine."}}"#;

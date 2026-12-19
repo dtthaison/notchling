@@ -51,6 +51,7 @@ mod ask_tick;
 mod ask_waiters;
 pub mod ask_wiring;
 pub mod attach;
+pub mod autonomy_ops;
 pub mod awake_loop;
 pub mod awake_ops;
 pub mod bots_action_sender;
