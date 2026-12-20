@@ -5,7 +5,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Tool | Native | Fallback | Not applicable | Gap | Unwired |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | 55 | 2 | 1 | 3 | 35 |
-| Codex | 38 | 1 | 9 | 13 | 21 |
+| Codex | 39 | 1 | 8 | 13 | 21 |
 | Antigravity | 36 | 0 | 11 | 14 | 22 |
 | Notchling Agent | 34 | 0 | 21 | 6 | 6 |
 

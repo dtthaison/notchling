@@ -143,7 +143,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "delivery merge status",
-        "notchling delivery merge status [--json] [--socket <path>]",
+        "notchling delivery merge status --project <owner/repo> [--json] [--socket <path>]",
         "show the merge switch, the shadow numbers and the conditions still missing before the user can turn it on",
         &[read("delivery.merge.status")],
         "none",
@@ -153,7 +153,7 @@ pub const ROWS: &[Row] = &[
     ),
     waits(row(
         "delivery merge ask",
-        "notchling delivery merge ask --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        "notchling delivery merge ask --project <owner/repo> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
         "ask the user, on a card that shows the shadow comparison, to turn the merge switch on; it is refused while a condition is missing, and an agent never turns the switch on itself",
         &[acts("delivery.merge.ask")],
         "request",
@@ -163,7 +163,7 @@ pub const ROWS: &[Row] = &[
     )),
     row(
         "delivery merge off",
-        "notchling delivery merge off [--json] [--socket <path>]",
+        "notchling delivery merge off --project <owner/repo> [--json] [--socket <path>]",
         "turn the merge switch off; any agent may",
         &[acts("delivery.merge.off")],
         "none",

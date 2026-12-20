@@ -276,9 +276,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]` | `delivery.train.run` (app, acts) | none | 0 1 2 3 4 |
 | `notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]` | `delivery.train.hold` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]` | `delivery.train.resume` (app, acts) | none | 0 1 2 3 4 |
-| `notchling delivery merge status [--json] [--socket <path>]` | `delivery.merge.status` (agent) | none | 0 1 2 3 4 |
-| `notchling delivery merge ask --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `delivery.merge.ask` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling delivery merge off [--json] [--socket <path>]` | `delivery.merge.off` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling delivery merge status --project <owner/repo> [--json] [--socket <path>]` | `delivery.merge.status` (agent) | none | 0 1 2 3 4 |
+| `notchling delivery merge ask --project <owner/repo> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `delivery.merge.ask` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling delivery merge off --project <owner/repo> [--json] [--socket <path>]` | `delivery.merge.off` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling delivery train ask --reason <text> [--project <owner/repo>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `delivery.train.ask` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]` | `delivery.train.log` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery autonomy revert <pr> --project <owner/repo> [--dry-run] [--json] [--socket <path>]` | `projects.autonomy.request_set` (agent, acts) | none | 0 1 2 3 4 |
