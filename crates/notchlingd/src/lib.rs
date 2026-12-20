@@ -187,9 +187,9 @@ pub(crate) mod slots_turn_tests;
 #[path = "snap/modules.rs"]
 mod snap_modules;
 pub use snap_modules::*;
-pub mod switch_asks;
-pub mod switch_cli;
-pub mod switch_worker;
+#[path = "switch/modules.rs"]
+mod switch_modules;
+pub use switch_modules::*;
 pub mod switches;
 pub mod tailscale_ops;
 mod turn_gate;

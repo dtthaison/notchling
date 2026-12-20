@@ -326,5 +326,5 @@ impl OpGroup for SwitchAsks {
 }
 
 #[cfg(test)]
-#[path = "switch_asks_tests.rs"]
+#[path = "asks_tests.rs"]
 mod tests;

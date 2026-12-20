@@ -71,9 +71,9 @@ pub fn forwarded(place: &Place, app: bool, switch: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "switch_worker_tests.rs"]
+#[path = "worker_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "switch_worker_cluster_tests.rs"]
+#[path = "worker_cluster_tests.rs"]
 mod cluster_tests;

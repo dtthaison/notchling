@@ -191,5 +191,5 @@ pub fn run(raw: &[String]) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "switch_cli_tests.rs"]
+#[path = "cli_tests.rs"]
 mod tests;
