@@ -292,5 +292,5 @@ impl DiskWatch {
 }
 
 #[cfg(test)]
-#[path = "disk_watch_tests.rs"]
+#[path = "watch_tests.rs"]
 mod tests;

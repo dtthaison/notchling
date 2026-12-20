@@ -265,5 +265,5 @@ impl Pause {
 }
 
 #[cfg(test)]
-#[path = "disk_pause_tests.rs"]
+#[path = "pause_tests.rs"]
 pub(crate) mod tests;

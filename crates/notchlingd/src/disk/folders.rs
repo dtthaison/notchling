@@ -368,5 +368,5 @@ pub fn running_jobs(dir: &Path, procs: &dyn Procs) -> Vec<u32> {
 }
 
 #[cfg(test)]
-#[path = "disk_folders_tests.rs"]
+#[path = "folders_tests.rs"]
 mod tests;

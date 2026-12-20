@@ -274,5 +274,5 @@ pub fn done_line(request: &Value) -> String {
 }
 
 #[cfg(test)]
-#[path = "disk_clean_tests.rs"]
+#[path = "clean_tests.rs"]
 mod tests;
