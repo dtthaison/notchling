@@ -2,10 +2,9 @@
 #[path = "account/modules.rs"]
 mod account_modules;
 pub use account_modules::*;
-pub mod accounts_cli;
-mod accounts_late;
-pub mod accounts_ops;
-mod accounts_signin;
+#[path = "accounts/modules.rs"]
+mod accounts_modules;
+pub use accounts_modules::*;
 pub mod acting;
 mod acting_events;
 pub mod acting_ops;
@@ -508,10 +507,6 @@ pub mod work_ops;
 pub mod work_stop;
 pub mod work_tell;
 
-#[cfg(test)]
-mod accounts_late_tests;
-#[cfg(test)]
-mod accounts_ops_tests;
 #[cfg(test)]
 mod acting_events_tests;
 #[cfg(test)]
