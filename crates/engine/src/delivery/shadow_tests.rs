@@ -20,7 +20,7 @@ fn full() -> Facts {
         queued: true,
         auto_revert: true,
         verified_issue: true,
-        outside_author: false,
+        trusted_author: true,
         beta_first: true,
         caps_ok: true,
     }

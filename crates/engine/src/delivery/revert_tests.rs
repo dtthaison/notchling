@@ -20,6 +20,23 @@ fn landed(at: u64, sha: &str) -> Event {
 }
 
 #[test]
+fn an_unreadable_revert_doc_is_refused_not_reset() {
+    let dir = TempDir::new("revert-unreadable");
+    crate::store::update_doc(dir.root(), super::revert::DOC, |_| {
+        Ok(Some("not json".into()))
+    })
+    .unwrap();
+    assert!(ready(dir.root(), "octo/hello").is_err());
+    assert!(arm(dir.root(), "octo/hello", "abc", "base", &[1], NOW).is_err());
+    assert!(!armed(
+        dir.root(),
+        "octo/hello",
+        &[landed(NOW - 10, "abc")],
+        NOW
+    ));
+}
+
+#[test]
 fn a_revert_job_is_kept_ready_for_a_merge_once() {
     let dir = TempDir::new("revert-ready");
     arm(dir.root(), "octo/hello", "abc", "base", &[1, 2], NOW).unwrap();

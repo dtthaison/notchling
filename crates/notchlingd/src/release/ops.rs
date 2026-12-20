@@ -6,7 +6,7 @@ use crate::switches::SwitchFlag;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_engine::release::landed;
 use notchling_engine::release::smoke::{self, Build, Outcome, Record, Refusal};
-use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use notchling_locale as t;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -168,6 +168,10 @@ impl Cards for InboxCards {
 }
 
 pub fn card(id: String, title: String, detail: String, now: i64) -> Item {
+    card_with(id, title, detail, now, t::delivery::release_cut())
+}
+
+pub fn card_with(id: String, title: String, detail: String, now: i64, label: &str) -> Item {
     Item {
         id,
         kind: Kind::Notice,
@@ -183,7 +187,7 @@ pub fn card(id: String, title: String, detail: String, now: i64) -> Item {
         actions: vec![
             Action {
                 id: ActionId::Continue,
-                label: t::delivery::release_cut().to_string(),
+                label: label.to_string(),
                 primary: true,
             },
             Action {
@@ -295,11 +299,17 @@ impl ReleaseOps {
         true
     }
 
-    fn record(&self, args: &Value) -> Result<Value, ApiError> {
+    fn record(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let version = version_of(args)?;
         let result = text(args, "result")
             .and_then(Outcome::parse)
             .ok_or_else(|| bad("--result is pass or fail.", "bad_value"))?;
+        if result == Outcome::Pass && caller.tier != Tier::App {
+            return Err(forbidden(
+                t::delivery::release_pass_needs_person(),
+                "needs_person",
+            ));
+        }
         let machine = text(args, "machine")
             .filter(|m| smoke::valid_machine(m))
             .ok_or_else(|| {
@@ -385,9 +395,35 @@ impl ReleaseOps {
         Ok(json!({"asked": true, "id": id, "version": version, "project": project}))
     }
 
-    fn promote(&self, args: &Value) -> Result<Value, ApiError> {
+    fn promoter(&self, version: &str) -> Cut {
+        let me = self.me.clone();
+        let version = version.to_string();
+        Arc::new(move || {
+            me.upgrade().is_some_and(|ops| {
+                ops.switch.is_on()
+                    && smoke::promotion(&ops.data_dir, &version).is_ok()
+                    && ops.runner.promote(&version).is_ok()
+            })
+        })
+    }
+
+    fn promote(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let version = version_of(args)?;
         self.need_switch()?;
+        if caller.tier != Tier::App {
+            smoke::promotion(&self.data_dir, &version)
+                .map_err(|why| forbidden(why.reason(), why.reason()))?;
+            let id = format!("{ID_PREFIX}promote:{version}");
+            let item = card_with(
+                id.clone(),
+                t::delivery::release_promote_title(&version),
+                t::delivery::release_promote_detail().to_string(),
+                (self.now)(),
+                t::delivery::release_promote(),
+            );
+            self.cards.offer(item, self.promoter(&version));
+            return Ok(json!({"asked": true, "id": id, "version": version}));
+        }
         let proof = smoke::promotion(&self.data_dir, &version).map_err(|why| {
             let words = match &why {
                 Refusal::NoRecord => format!(
@@ -456,11 +492,11 @@ impl OpGroup for ReleaseOps {
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
-            ops::RELEASE_SMOKE_RECORD => self.record(args),
+            ops::RELEASE_SMOKE_RECORD => self.record(caller, args),
             ops::RELEASE_SMOKE_RUN => self.smoke_run(caller, args),
             ops::RELEASE_SMOKE_STATUS => self.status(args),
             ops::RELEASE_CUT => self.cut(args),
-            ops::RELEASE_PROMOTE => self.promote(args),
+            ops::RELEASE_PROMOTE => self.promote(caller, args),
             ops::RELEASE_SWITCH_OFF => Ok(self.off()),
             ops::RELEASE_SWITCH_ON => Ok(self.on()),
             other => Err(ApiError::internal(format!("{other} has no handler"))),

@@ -2,6 +2,7 @@ use super::config::{Caps, Config};
 use super::evidence::Facts;
 use super::sources::{caps_ok, fill, floor_holds, review_of, sources_of, tests_hold};
 use super::tier::Rules;
+use super::train::gates::Reserved;
 use super::train::history::{Event, Kind};
 use crate::delegate::options::{Options, Tool};
 use crate::delegate::record::{Delegation, End, KeptReview};
@@ -122,7 +123,7 @@ fn caps(merges: u32, lines: u32) -> Caps {
 
 #[test]
 fn caps_that_are_not_set_are_not_a_source() {
-    assert!(!caps_ok(&Caps::default(), &[], NOW, 0));
+    assert!(!caps_ok(&Caps::default(), &[], NOW, 0, Reserved::default()));
 }
 
 #[test]
@@ -131,10 +132,10 @@ fn the_merge_cap_counts_the_pulls_landed_in_the_last_day() {
         landed(NOW - 2 * DAY, &[1, 2, 3], 0),
         landed(NOW - 100, &[4], 0),
     ];
-    assert!(caps_ok(&caps(2, 0), &events, NOW, 0));
-    assert!(!caps_ok(&caps(1, 0), &events, NOW, 0));
+    assert!(caps_ok(&caps(2, 0), &events, NOW, 0, Reserved::default()));
+    assert!(!caps_ok(&caps(1, 0), &events, NOW, 0, Reserved::default()));
     let more = vec![landed(NOW - 50, &[5, 6], 0), landed(NOW - 100, &[4], 0)];
-    assert!(!caps_ok(&caps(3, 0), &more, NOW, 0));
+    assert!(!caps_ok(&caps(3, 0), &more, NOW, 0, Reserved::default()));
 }
 
 #[test]
@@ -143,8 +144,20 @@ fn the_lines_cap_adds_this_pull_to_the_lines_landed_today() {
         landed(NOW - 100, &[4], 300),
         landed(NOW - 3 * DAY, &[1], 9_000),
     ];
-    assert!(caps_ok(&caps(0, 500), &events, NOW, 200));
-    assert!(!caps_ok(&caps(0, 500), &events, NOW, 201));
+    assert!(caps_ok(
+        &caps(0, 500),
+        &events,
+        NOW,
+        200,
+        Reserved::default()
+    ));
+    assert!(!caps_ok(
+        &caps(0, 500),
+        &events,
+        NOW,
+        201,
+        Reserved::default()
+    ));
 }
 
 #[test]

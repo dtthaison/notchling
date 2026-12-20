@@ -45,6 +45,6 @@ pub(crate) fn release_rows() -> Vec<Example> {
         ex(GENERAL, "release switch on [--json] [--socket <path>]")
             .parse_only("only the user turns the switch on"),
         ex(GENERAL, "release switch off [--json] [--socket <path>]")
-            .parse_only("it needs the release switch"),
+            .parse_only("it only turns the release switch off"),
     ]
 }

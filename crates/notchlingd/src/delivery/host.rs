@@ -6,7 +6,7 @@ use notchling_engine::delivery::shadow::End;
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::CheckRun;
 use notchling_engine::delivery::train::gates::{
-    Changes, GatePost, GatePull, Gates, Open, Standings,
+    Changes, GatePost, GatePull, Gates, Open, Reserved, Standings,
 };
 use notchling_engine::delivery::train::github::{GithubHost, Jwt};
 use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved, Reran};
@@ -315,7 +315,14 @@ impl Gates for ConfiguredHost {
         self.pick(repo)?.changes(repo, number)
     }
 
-    fn facts(&self, repo: &Repo, pull: &GatePull, main: &str, changes: &Changes) -> Facts {
+    fn facts(
+        &self,
+        repo: &Repo,
+        pull: &GatePull,
+        main: &str,
+        changes: &Changes,
+        reserved: Reserved,
+    ) -> Facts {
         let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
         let (Some(stores), Some(config)) = (&self.stores, self.config_of(repo)) else {
             return evidence::wired(&paths);
@@ -339,6 +346,7 @@ impl Gates for ConfiguredHost {
             &Runs {
                 checks: &runs,
                 repro,
+                reserved,
             },
         )
     }

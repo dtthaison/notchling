@@ -11,7 +11,7 @@ SCRIPT = ROOT / "tools" / "release" / "smoke.sh"
 FAKE_NOTCHLING = """#!/bin/sh
 case "$1" in
   daemon) sleep 30 ;;
-  status) [ -n "${FAKE_SILENT:-}" ] && exit 1; echo '{"version":"9.9.9","pid":1}' ;;
+  status) [ -n "${FAKE_SILENT:-}" ] && exit 1; echo "{\\"version\\": \\"${FAKE_VERSION:-2.1.0}\\", \\"pid\\":1}" ;;
 esac
 """
 
@@ -42,6 +42,16 @@ class SmokeScript(unittest.TestCase):
     def test_a_bad_version_or_no_arguments_is_a_usage_error(self):
         self.assertEqual(run([]).returncode, 2)
         self.assertEqual(run(["v2.1.0"]).returncode, 2)
+
+    def test_it_never_falls_back_to_the_installed_app(self):
+        self.assertEqual(run(["2.1.0"]).returncode, 2)
+        self.assertNotIn("/Applications", SCRIPT.read_text())
+
+    def test_it_fails_when_the_daemon_answers_with_another_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bundle = fake_bundle(folder)
+            done = run(["2.1.0", str(bundle)], {"FAKE_VERSION": "2.0.9"})
+            self.assertEqual(done.returncode, 5, done.stderr)
 
     def test_it_passes_when_the_daemon_answers_and_leaves_nothing_behind(self):
         with tempfile.TemporaryDirectory() as folder:

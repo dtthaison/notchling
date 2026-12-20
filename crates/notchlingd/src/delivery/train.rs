@@ -219,10 +219,10 @@ impl Train {
         let stores = self.stores.get();
         let verified = match (stores, self.host.ready(&repo, &config)) {
             (Some(stores), Ok(pulls)) => {
-                let trusted = crate::delivery_facts::trusted_of(&config);
-                pulls
-                    .iter()
-                    .all(|pull| stores.issues_verified(&repo, pull.number, &trusted))
+                !pulls.is_empty()
+                    && pulls
+                        .iter()
+                        .all(|pull| stores.issues_verified(&repo, pull.number, &config))
             }
             _ => false,
         };
@@ -393,8 +393,11 @@ impl Train {
                 let prs: Vec<u64> = members.iter().map(|(n, _)| *n).collect();
                 let lines: u64 = prs
                     .iter()
-                    .filter_map(|n| self.host.changed_lines(repo, *n))
-                    .sum();
+                    .map(|n| self.host.changed_lines(repo, *n))
+                    .collect::<Option<Vec<u64>>>()
+                    .map_or(u64::MAX, |all| {
+                        all.into_iter().fold(0u64, u64::saturating_add)
+                    });
                 let unattended = members.iter().any(|(number, head)| {
                     let member = Member {
                         number: *number,

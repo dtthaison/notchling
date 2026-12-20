@@ -73,7 +73,14 @@ pub trait Gates: Send + Sync {
 
     fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError>;
 
-    fn facts(&self, _repo: &Repo, _pull: &GatePull, _main: &str, changes: &Changes) -> Facts {
+    fn facts(
+        &self,
+        _repo: &Repo,
+        _pull: &GatePull,
+        _main: &str,
+        changes: &Changes,
+        _reserved: Reserved,
+    ) -> Facts {
         let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
         evidence::wired(&paths)
     }
@@ -236,6 +243,21 @@ pub fn missing(config: &Config, policy: &Policy, tier: Tier, facts: &Facts) -> V
     why
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reserved {
+    pub merges: u64,
+    pub lines: u64,
+}
+
+impl Reserved {
+    fn with(self, lines: u64) -> Reserved {
+        Reserved {
+            merges: self.merges.saturating_add(1),
+            lines: self.lines.saturating_add(lines),
+        }
+    }
+}
+
 struct Ctx<'a> {
     gates: &'a dyn Gates,
     repo: &'a Repo,
@@ -244,12 +266,22 @@ struct Ctx<'a> {
     policy: &'a Policy,
     main: &'a str,
     at: u64,
+    reserved: std::cell::Cell<Reserved>,
+}
+
+fn lines_of(changes: &Changes) -> u64 {
+    changes
+        .files
+        .iter()
+        .fold(0u64, |sum, f| sum.saturating_add(f.lines))
 }
 
 fn assess(ctx: &Ctx, pull: &GatePull) -> Result<(Changes, Tier, Vec<String>), HostError> {
     let changes = ctx.gates.changes(ctx.repo, pull.number)?;
-    let facts = ctx.gates.facts(ctx.repo, pull, ctx.main, &changes);
-    let tier = if facts.outside_author {
+    let facts = ctx
+        .gates
+        .facts(ctx.repo, pull, ctx.main, &changes, ctx.reserved.get());
+    let tier = if !facts.trusted_author {
         Tier::T2
     } else {
         judged(ctx.rules, &changes)
@@ -257,6 +289,10 @@ fn assess(ctx: &Ctx, pull: &GatePull) -> Result<(Changes, Tier, Vec<String>), Ho
     let mut why = missing(ctx.config, ctx.policy, tier, &facts);
     if changes.cut {
         why.push(words::gate_file_list_cut().to_string());
+    }
+    if why.is_empty() {
+        ctx.reserved
+            .set(ctx.reserved.get().with(lines_of(&changes)));
     }
     Ok((changes, tier, why))
 }
@@ -331,10 +367,17 @@ pub fn sweep(
         error: None,
     };
     let mut wanted: Vec<&GatePull> = Vec::new();
+    let mut reserved = Reserved::default();
     for pull in &open.pulls {
         if pull.draft {
             pass.rows.push(row(pull, None, false, "draft"));
         } else if let Some((tier, merge)) = memo.has(pull.number, &pull.head, &open.main, at) {
+            if merge {
+                let lines = gates
+                    .changes(repo, pull.number)
+                    .map_or(u64::MAX, |c| lines_of(&c));
+                reserved = reserved.with(lines);
+            }
             let seen = row(pull, Some(tier), true, "already_posted");
             pass.rows.push(merging(seen, merge));
         } else {
@@ -364,6 +407,7 @@ pub fn sweep(
         policy,
         main: &open.main,
         at,
+        reserved: std::cell::Cell::new(reserved),
     };
     let mut stopped = false;
     for pull in wanted {

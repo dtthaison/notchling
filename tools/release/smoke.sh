@@ -2,13 +2,13 @@
 set -eu
 
 usage() {
-  echo "usage: tools/release/smoke.sh <X.Y.Z> [<Notchling.app or folder holding it>]" >&2
+  echo "usage: tools/release/smoke.sh <X.Y.Z> <Notchling.app or folder holding it>" >&2
   exit 2
 }
 
-[ $# -ge 1 ] && [ $# -le 2 ] || usage
+[ $# -eq 2 ] || usage
 VERSION="$1"
-SOURCE="${2:-/Applications/Notchling.app}"
+SOURCE="$2"
 case "$VERSION" in
   *[!0-9.]* | .* | *. | *..*) usage ;;
 esac
@@ -62,9 +62,10 @@ until OUT="$("$BIN" status --json 2>/dev/null)"; do
   sleep "${SMOKE_WAIT:-1}"
 done
 
-case "$OUT" in
-  *'"version"'*) ;;
-  *) echo "smoke: status --json gave no version: $OUT" >&2; exit 5 ;;
+FLAT="$(printf '%s' "$OUT" | tr -d ' \n\t')"
+case "$FLAT" in
+  *"\"version\":\"$VERSION\""*) ;;
+  *) echo "smoke: status --json did not give version $VERSION: $OUT" >&2; exit 5 ;;
 esac
 
 echo "smoke: Notchling $VERSION answered status --json"

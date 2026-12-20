@@ -242,8 +242,8 @@ impl crate::delivery_facts::Stores for PerPull {
     fn records(&self) -> Vec<notchling_engine::delegate::record::Delegation> {
         Vec::new()
     }
-    fn events(&self, _: &str) -> Vec<notchling_engine::delivery::train::history::Event> {
-        Vec::new()
+    fn events(&self, _: &str) -> Option<Vec<notchling_engine::delivery::train::history::Event>> {
+        Some(Vec::new())
     }
     fn reverts_armed(
         &self,
@@ -255,7 +255,12 @@ impl crate::delivery_facts::Stores for PerPull {
     fn beta_ahead(&self) -> Option<bool> {
         self.beta
     }
-    fn issues_verified(&self, _: &notchling_engine::github::Repo, pull: u64, _: &[String]) -> bool {
+    fn issues_verified(
+        &self,
+        _: &notchling_engine::github::Repo,
+        pull: u64,
+        _: &notchling_engine::delivery::config::Config,
+    ) -> bool {
         self.verified.contains(&pull)
     }
 }

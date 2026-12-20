@@ -1,17 +1,19 @@
-use super::{gate_facts, is_trusted, repro_of, trusted_of, Runs, Stores};
+use super::{
+    gate_facts, is_trusted, repro_of, trusted_of, verified_by, Runs, Stores, VERIFIED_LABEL,
+};
 use notchling_engine::delegate::record::Delegation;
 use notchling_engine::delivery::config::{Caps, Config};
 use notchling_engine::delivery::evidence::Facts;
 use notchling_engine::delivery::model::FileChange;
 use notchling_engine::delivery::train::checks::{CheckRun, CheckState};
-use notchling_engine::delivery::train::gates::{Changes, GatePull};
+use notchling_engine::delivery::train::gates::{Changes, GatePull, Reserved};
 use notchling_engine::delivery::train::history::{Event, Kind};
-use notchling_engine::github::Repo;
+use notchling_engine::github::{Repo, TimelineEvent};
 
 const NOW: u64 = 1_000_000;
 
 struct Fake {
-    events: Vec<Event>,
+    events: Option<Vec<Event>>,
     armed: bool,
     beta: Option<bool>,
     verified: bool,
@@ -20,7 +22,7 @@ struct Fake {
 impl Fake {
     fn quiet() -> Fake {
         Fake {
-            events: Vec::new(),
+            events: Some(Vec::new()),
             armed: false,
             beta: None,
             verified: false,
@@ -35,7 +37,7 @@ impl Stores for Fake {
     fn records(&self) -> Vec<Delegation> {
         Vec::new()
     }
-    fn events(&self, _project: &str) -> Vec<Event> {
+    fn events(&self, _project: &str) -> Option<Vec<Event>> {
         self.events.clone()
     }
     fn reverts_armed(&self, _project: &str, _events: &[Event]) -> bool {
@@ -44,7 +46,7 @@ impl Stores for Fake {
     fn beta_ahead(&self) -> Option<bool> {
         self.beta
     }
-    fn issues_verified(&self, _repo: &Repo, _pull: u64, _trusted: &[String]) -> bool {
+    fn issues_verified(&self, _repo: &Repo, _pull: u64, _config: &Config) -> bool {
         self.verified
     }
 }
@@ -52,7 +54,7 @@ impl Stores for Fake {
 fn config() -> Config {
     let mut config = Config::defaults();
     config.approvers = vec!["maint".into()];
-    config.author_apps = vec!["notchling-agents".into()];
+    config.author_apps = vec!["notchling-agents[bot]".into()];
     config.checks.pr = vec!["guard".into()];
     config.bug_repro.check = "repro".into();
     config
@@ -106,6 +108,7 @@ fn facts_with(stores: &Fake, config: &Config, who: &str, runs: &[CheckRun]) -> F
         &Runs {
             checks: runs,
             repro: false,
+            reserved: Reserved::default(),
         },
     )
 }
@@ -152,20 +155,71 @@ fn the_repro_fact_is_the_hosts_answer_for_the_verifiers_app_only() {
 }
 
 #[test]
-fn an_author_outside_the_approvers_and_apps_is_an_outside_author() {
-    assert!(facts_with(&Fake::quiet(), &config(), "stranger", &[]).outside_author);
-    assert!(!facts_with(&Fake::quiet(), &config(), "maint", &[]).outside_author);
-    assert!(!facts_with(&Fake::quiet(), &config(), "Notchling-Agents[bot]", &[]).outside_author);
-    assert!(facts_with(&Fake::quiet(), &config(), "", &[]).outside_author);
+fn an_author_outside_the_approvers_and_apps_is_not_trusted() {
+    assert!(!facts_with(&Fake::quiet(), &config(), "stranger", &[]).trusted_author);
+    assert!(facts_with(&Fake::quiet(), &config(), "maint", &[]).trusted_author);
+    assert!(facts_with(&Fake::quiet(), &config(), "Notchling-Agents[bot]", &[]).trusted_author);
+    assert!(!facts_with(&Fake::quiet(), &config(), "", &[]).trusted_author);
 }
 
 #[test]
-fn trust_ignores_case_and_the_bot_suffix() {
+fn trust_ignores_case_but_never_the_bot_suffix() {
     let trusted = trusted_of(&config());
     assert!(is_trusted(&trusted, "MAINT"));
     assert!(is_trusted(&trusted, "notchling-agents[bot]"));
+    assert!(!is_trusted(&trusted, "notchling-agents"));
+    assert!(!is_trusted(&trusted, "maint[bot]"));
     assert!(!is_trusted(&trusted, "maint2"));
     assert!(!is_trusted(&trusted, "[bot]"));
+}
+
+fn label(event: &str, actor: &str, app: Option<u64>) -> TimelineEvent {
+    TimelineEvent {
+        event: event.into(),
+        label: Some(VERIFIED_LABEL.into()),
+        actor: Some(actor.into()),
+        created_at: None,
+        app_id: app,
+    }
+}
+
+#[test]
+fn only_the_verifier_apps_label_event_verifies_an_issue() {
+    let apps = vec!["notchling-agents[bot]".to_string()];
+    assert!(verified_by(
+        &[label("labeled", "v[bot]", Some(9))],
+        9,
+        &apps
+    ));
+    assert!(!verified_by(&[label("labeled", "maint", None)], 9, &apps));
+    assert!(!verified_by(
+        &[label("labeled", "w[bot]", Some(8))],
+        9,
+        &apps
+    ));
+    assert!(!verified_by(
+        &[label("labeled", "notchling-agents[bot]", Some(9))],
+        9,
+        &apps
+    ));
+    assert!(!verified_by(&[], 9, &apps));
+    let removed = [
+        label("labeled", "v[bot]", Some(9)),
+        label("unlabeled", "maint", None),
+    ];
+    assert!(!verified_by(&removed, 9, &apps));
+}
+
+#[test]
+fn an_unreadable_train_log_leaves_the_caps_and_the_revert_missing() {
+    let mut capped = config();
+    capped.caps.merges_per_day = 2;
+    let mut stores = Fake::quiet();
+    stores.armed = true;
+    stores.events = None;
+    let facts = facts_with(&stores, &capped, "maint", &[]);
+    assert!(!facts.caps_ok);
+    assert!(!facts.auto_revert);
 }
 
 #[test]
@@ -202,7 +256,7 @@ fn caps_hold_only_when_set_and_not_reached() {
         lines: 5,
         unattended: false,
     };
-    stores.events = vec![landed(1), landed(2)];
+    stores.events = Some(vec![landed(1), landed(2)]);
     assert!(!facts_with(&stores, &capped, "maint", &[]).caps_ok);
 }
 

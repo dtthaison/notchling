@@ -133,3 +133,11 @@ delivery-release-cut = Cut Beta
 delivery-release-ask-title = An agent asks to cut Beta { $version } for { $project }
 # The line under that title.
 delivery-release-ask-detail = Cutting opens the release pull request; Beta goes out when it merges.
+# Title of the Inbox card an agent asked for to promote a Beta to Stable. $version is the version, like 2.1.0.
+delivery-release-promote-title = An agent asks to promote { $version } to Stable
+# The line under that title.
+delivery-release-promote-detail = The smoke run passed on the Beta build. Promoting ships it to everyone on Stable.
+# Label of the button on that card that promotes the Beta to Stable.
+delivery-release-promote = Promote to Stable
+# The error an agent gets when it tries to record a passing smoke run by hand.
+delivery-release-pass-needs-person = Only the user or a smoke run Notchling started records a pass. Run notchling release smoke run instead.

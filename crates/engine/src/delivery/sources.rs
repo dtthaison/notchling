@@ -3,6 +3,7 @@ use super::evidence::Facts;
 use super::model::FileChange;
 use super::shadow::DAY;
 use super::tier::{Rules, Tier};
+use super::train::gates::Reserved;
 use super::train::history::{Event, Kind};
 use crate::delegate::record::{Delegation, End};
 
@@ -46,7 +47,7 @@ pub fn review_of(records: &[Delegation], branch: &str, head: &str) -> Review {
     }
 }
 
-pub fn caps_ok(caps: &Caps, events: &[Event], now: u64, lines: u64) -> bool {
+pub fn caps_ok(caps: &Caps, events: &[Event], now: u64, lines: u64, reserved: Reserved) -> bool {
     if caps.merges_per_day == 0 && caps.lines_per_day == 0 {
         return false;
     }
@@ -54,11 +55,15 @@ pub fn caps_ok(caps: &Caps, events: &[Event], now: u64, lines: u64) -> bool {
     let (merges, landed) = events
         .iter()
         .filter(|e| e.kind == Kind::Landed && e.at > since)
-        .fold((0u64, 0u64), |(m, l), e| {
-            (m + e.prs.len() as u64, l + e.lines)
+        .fold((reserved.merges, reserved.lines), |(m, l), e| {
+            (
+                m.saturating_add(e.prs.len() as u64),
+                l.saturating_add(e.lines),
+            )
         });
     let merges_ok = caps.merges_per_day == 0 || merges < u64::from(caps.merges_per_day);
-    let lines_ok = caps.lines_per_day == 0 || landed + lines <= u64::from(caps.lines_per_day);
+    let lines_ok =
+        caps.lines_per_day == 0 || landed.saturating_add(lines) <= u64::from(caps.lines_per_day);
     merges_ok && lines_ok
 }
 

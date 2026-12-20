@@ -14,6 +14,7 @@ use std::time::Duration;
 
 pub const FULL_SET: &str = "full";
 const MERGE_MARK: &str = "recommended by ";
+pub const REVIEW_STEP: &str = "review";
 pub const FULL_WAIT: Duration = Duration::from_secs(2 * 60 * 60 + 60);
 const STOP_POLL: Duration = Duration::from_millis(200);
 
@@ -37,7 +38,7 @@ pub fn approved_by(result: &RunResult) -> Option<String> {
     result
         .steps
         .iter()
-        .filter(|s| s.verdict == Verdict::Pass)
+        .filter(|s| s.id == REVIEW_STEP && s.verdict == Verdict::Pass)
         .find_map(|step| approved_in(&step.output))
 }
 

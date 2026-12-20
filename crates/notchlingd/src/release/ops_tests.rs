@@ -171,6 +171,58 @@ fn promotion_is_refused_without_a_passing_beta_smoke_record() {
     );
 }
 
+fn agent() -> Caller {
+    Caller {
+        tier: Tier::Agent,
+        client: notchling_local_api::ClientKind::Cli,
+        peer: None,
+        pid: None,
+    }
+}
+
+#[test]
+fn an_agent_cannot_record_a_passing_smoke_run_by_hand() {
+    let rig = rig("release-agent-pass");
+    let args = json!({"version": "2.1.0", "result": "pass", "machine": "m1", "build": "beta"});
+    let refused = rig
+        .ops
+        .call(&agent(), ops::RELEASE_SMOKE_RECORD, &args)
+        .unwrap_err();
+    assert_eq!(reason(&refused), Some("needs_person"));
+    let status = call(&rig, ops::RELEASE_SMOKE_STATUS, json!({"version": "2.1.0"})).unwrap();
+    assert_eq!(status["canPromote"], false);
+    let fail = json!({"version": "2.1.0", "result": "fail", "machine": "m1", "build": "beta"});
+    assert!(rig
+        .ops
+        .call(&agent(), ops::RELEASE_SMOKE_RECORD, &fail)
+        .is_ok());
+}
+
+#[test]
+fn an_agent_promote_asks_on_a_card_and_promotes_only_when_the_user_presses_it() {
+    let rig = rig("release-agent-promote");
+    call(&rig, ops::RELEASE_SWITCH_ON, json!({})).unwrap();
+    let none = rig
+        .ops
+        .call(&agent(), ops::RELEASE_PROMOTE, &json!({"version": "2.1.0"}))
+        .unwrap_err();
+    assert_eq!(reason(&none), Some("no_smoke_record"));
+    record(&rig, "2.1.0", "pass", "beta", None);
+    let asked = rig
+        .ops
+        .call(&agent(), ops::RELEASE_PROMOTE, &json!({"version": "2.1.0"}))
+        .unwrap();
+    assert_eq!(asked["asked"], true);
+    assert!(rig.runner.promoted.lock().unwrap().is_empty());
+    let offered = rig.cards.offered.lock().unwrap();
+    assert_eq!(offered.len(), 1);
+    assert!((offered[0].1)());
+    assert_eq!(
+        *rig.runner.promoted.lock().unwrap(),
+        vec!["2.1.0".to_string()]
+    );
+}
+
 #[test]
 fn cut_and_promote_need_the_release_switch() {
     let rig = rig("release-switch");

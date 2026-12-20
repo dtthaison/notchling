@@ -25,13 +25,18 @@ struct Doc {
     ready: Vec<Revert>,
 }
 
-fn parse(text: Option<&str>) -> Doc {
-    text.and_then(|t| serde_json::from_str::<Doc>(t).ok())
-        .filter(|doc| doc.version == VERSION)
-        .unwrap_or(Doc {
+fn parse(text: Option<&str>) -> Result<Doc, String> {
+    let Some(text) = text else {
+        return Ok(Doc {
             version: VERSION,
             ..Doc::default()
-        })
+        });
+    };
+    let doc: Doc = serde_json::from_str(text).map_err(|e| format!("{DOC} can't be read: {e}"))?;
+    if doc.version != VERSION {
+        return Err(format!("{DOC} has version {}, not {VERSION}", doc.version));
+    }
+    Ok(doc)
 }
 
 pub fn arm(
@@ -43,7 +48,7 @@ pub fn arm(
     at: u64,
 ) -> Result<(), String> {
     store::update_doc(data_dir, DOC, |old| {
-        let mut doc = parse(old.as_deref());
+        let mut doc = parse(old.as_deref())?;
         if doc
             .ready
             .iter()
@@ -69,7 +74,7 @@ pub fn arm(
 
 pub fn ready(data_dir: &Path, project: &str) -> Result<Vec<Revert>, String> {
     let text = store::doc(data_dir, DOC)?;
-    Ok(parse(text.as_deref())
+    Ok(parse(text.as_deref())?
         .ready
         .into_iter()
         .filter(|r| r.project == project)

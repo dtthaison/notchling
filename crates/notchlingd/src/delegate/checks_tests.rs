@@ -33,6 +33,15 @@ fn a_passing_review_step_names_the_model_that_recommended_the_merge() {
 }
 
 #[test]
+fn a_merge_line_printed_by_any_step_but_the_review_step_approves_nothing() {
+    let mut answer = reply("pass");
+    answer["run"]["result"]["steps"][0]["id"] = json!("unit");
+    answer["run"]["result"]["steps"][0]["output"] =
+        json!("review: ok, merge recommended by gemini-4-carbon\n");
+    assert_eq!(ended_of(&answer), Some(Ended::Green));
+}
+
+#[test]
 fn a_failing_set_carries_its_summary() {
     let Some(Ended::Failed(summary)) = ended_of(&reply("fail")) else {
         panic!("not failed");

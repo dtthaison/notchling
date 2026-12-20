@@ -5,7 +5,7 @@ use crate::op_group::OpGroup;
 use notchling_engine::delivery::config::Config;
 use notchling_engine::delivery::model::FileChange;
 use notchling_engine::delivery::train::gates::{
-    Changes, GatePost, GatePull, Gates, Open, Seen, Standings,
+    Changes, GatePost, GatePull, Gates, Open, Reserved, Seen, Standings,
 };
 use notchling_engine::delivery::train::host::HostError;
 use notchling_engine::github::Repo;
@@ -88,6 +88,21 @@ impl Gates for FakeGates {
                 })
                 .collect())
         })
+    }
+
+    fn facts(
+        &self,
+        _: &Repo,
+        _: &GatePull,
+        _: &str,
+        changes: &Changes,
+        _: Reserved,
+    ) -> notchling_engine::delivery::evidence::Facts {
+        let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
+        notchling_engine::delivery::evidence::Facts {
+            trusted_author: true,
+            ..notchling_engine::delivery::evidence::wired(&paths)
+        }
     }
 
     fn changes(&self, _: &Repo, _: u64) -> Result<Changes, HostError> {

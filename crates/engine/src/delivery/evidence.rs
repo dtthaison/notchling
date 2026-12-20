@@ -75,7 +75,7 @@ pub struct Facts {
     pub queued: bool,
     pub auto_revert: bool,
     pub verified_issue: bool,
-    pub outside_author: bool,
+    pub trusted_author: bool,
     pub beta_first: bool,
     pub caps_ok: bool,
 }

@@ -452,3 +452,17 @@ fn the_delivery_app_is_named_by_its_number_and_its_vault_entry_together() {
     );
     assert!(Config::defaults().delivery_app_id.is_none());
 }
+
+#[test]
+fn the_verifier_app_cannot_be_the_delivery_app() {
+    let same = r#"{"version":1,"approvers":["a"],"deliveryAppId":"123456","deliveryAppKey":"k","verifierAppId":"123456"}"#;
+    assert!(parse(same)
+        .unwrap_err()
+        .to_string()
+        .contains("verifierAppId"));
+    let apart = r#"{"version":1,"approvers":["a"],"deliveryAppId":"123456","deliveryAppKey":"k","verifierAppId":"654321"}"#;
+    assert_eq!(
+        parse(apart).unwrap().verifier_app_id.as_deref(),
+        Some("654321")
+    );
+}

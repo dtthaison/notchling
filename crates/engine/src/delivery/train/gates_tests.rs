@@ -1,5 +1,5 @@
 use super::gates::{
-    sweep, Changes, GatePost, GatePull, Gates, Memo, Open, Pass, Policy, Seen, Standings,
+    sweep, Changes, GatePost, GatePull, Gates, Memo, Open, Pass, Policy, Reserved, Seen, Standings,
     MAX_POSTS, RECHECK_SECS,
 };
 use super::host::HostError;
@@ -26,6 +26,7 @@ struct World {
     open_down: bool,
     post_down: bool,
     facts: Option<Facts>,
+    reserved: Vec<Reserved>,
 }
 
 struct Fake {
@@ -90,12 +91,23 @@ impl Gates for Fake {
         })
     }
 
-    fn facts(&self, _: &Repo, _: &GatePull, main: &str, changes: &Changes) -> Facts {
+    fn facts(
+        &self,
+        _: &Repo,
+        _: &GatePull,
+        main: &str,
+        changes: &Changes,
+        reserved: Reserved,
+    ) -> Facts {
         self.with(|w| {
+            w.reserved.push(reserved);
             w.facts.clone().map_or_else(
                 || {
                     let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
-                    crate::delivery::evidence::wired(&paths)
+                    Facts {
+                        trusted_author: true,
+                        ..crate::delivery::evidence::wired(&paths)
+                    }
                 },
                 |facts| Facts {
                     main: Some(main.to_string()),
@@ -206,7 +218,7 @@ fn full_facts() -> Facts {
         queued: true,
         auto_revert: true,
         verified_issue: true,
-        outside_author: false,
+        trusted_author: true,
         beta_first: true,
         caps_ok: true,
         ..Facts::default()
@@ -226,6 +238,41 @@ fn at_tiered(conditions: Conditions) -> Policy {
 
 fn first_post(fake: &Fake) -> GatePost {
     fake.with(|w| w.posts[0].clone())
+}
+
+#[test]
+fn each_pull_is_judged_with_the_mergeable_pulls_before_it_in_the_batch_reserved() {
+    let fake = Fake::new(vec![
+        pull(1, &head(1)),
+        pull(2, &head(2)),
+        pull(3, &head(3)),
+    ]);
+    fake.with(|w| {
+        w.files.insert(1, docs(2));
+        w.files.insert(2, docs(5));
+        w.files.insert(3, docs(7));
+        w.facts = Some(full_facts());
+    });
+    let full = Policy {
+        level: Level::Full,
+        conditions: met(),
+    };
+    judge_with(&fake, full, 3, AT, &mut Memo::default());
+    let seen = fake.with(|w| w.reserved.clone());
+    assert_eq!(
+        seen,
+        vec![
+            Reserved::default(),
+            Reserved {
+                merges: 1,
+                lines: 2
+            },
+            Reserved {
+                merges: 2,
+                lines: 7
+            },
+        ]
+    );
 }
 
 #[test]
@@ -612,7 +659,7 @@ fn a_pull_from_an_outside_author_takes_the_strict_path_at_t2() {
     fake.with(|w| {
         w.files.insert(1, docs(2));
         w.facts = Some(Facts {
-            outside_author: true,
+            trusted_author: false,
             ..full_facts()
         });
     });

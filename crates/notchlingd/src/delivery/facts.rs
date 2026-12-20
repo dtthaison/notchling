@@ -2,28 +2,28 @@ use notchling_engine::app_update::feed;
 use notchling_engine::delegate::record::{self, Delegation};
 use notchling_engine::delivery::config::Config;
 use notchling_engine::delivery::evidence::{self, Facts};
-use notchling_engine::delivery::revert;
 use notchling_engine::delivery::sources::{self, review_of};
 use notchling_engine::delivery::train::checks::{self, CheckRun, Checks};
-use notchling_engine::delivery::train::gates::{Changes, GatePull};
+use notchling_engine::delivery::train::gates::{Changes, GatePull, Reserved};
 use notchling_engine::delivery::train::github::verifier_app;
 use notchling_engine::delivery::train::history::{self, Event};
 use notchling_engine::delivery::train::host::Host;
-use notchling_engine::github::{GitHub, Repo};
+use notchling_engine::github::{GitHub, Repo, TimelineEvent};
 use notchling_engine::machines::release_download::ReleaseDownloads;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 pub const VERIFIED_LABEL: &str = "notchling:verified";
 pub const FEED_KEEP_SECS: u64 = 600;
+pub const REVERT_RUNNER: bool = false;
 
 pub trait Stores: Send + Sync {
     fn now(&self) -> u64;
     fn records(&self) -> Vec<Delegation>;
-    fn events(&self, project: &str) -> Vec<Event>;
+    fn events(&self, project: &str) -> Option<Vec<Event>>;
     fn reverts_armed(&self, project: &str, events: &[Event]) -> bool;
     fn beta_ahead(&self) -> Option<bool>;
-    fn issues_verified(&self, repo: &Repo, pull: u64, trusted: &[String]) -> bool;
+    fn issues_verified(&self, repo: &Repo, pull: u64, config: &Config) -> bool;
 }
 
 pub struct LiveStores {
@@ -72,12 +72,12 @@ impl Stores for LiveStores {
         record::read_all(&self.data_dir.join(record::FOLDER))
     }
 
-    fn events(&self, project: &str) -> Vec<Event> {
-        history::load(&self.data_dir, Some(project)).unwrap_or_default()
+    fn events(&self, project: &str) -> Option<Vec<Event>> {
+        history::load(&self.data_dir, Some(project)).ok()
     }
 
-    fn reverts_armed(&self, project: &str, events: &[Event]) -> bool {
-        revert::armed(&self.data_dir, project, events, self.now())
+    fn reverts_armed(&self, _project: &str, _events: &[Event]) -> bool {
+        REVERT_RUNNER
     }
 
     fn beta_ahead(&self) -> Option<bool> {
@@ -93,31 +93,59 @@ impl Stores for LiveStores {
         ahead
     }
 
-    fn issues_verified(&self, repo: &Repo, pull: u64, trusted: &[String]) -> bool {
+    fn issues_verified(&self, repo: &Repo, pull: u64, config: &Config) -> bool {
+        let Some(verifier) = verifier_app(config) else {
+            return false;
+        };
         let Ok(linked) = self.github.pull_closing(repo, pull) else {
             return false;
         };
         !linked.is_empty()
             && linked.into_iter().all(|number| {
-                self.github
-                    .issue(repo, number, None)
-                    .ok()
-                    .and_then(|page| page.fresh())
-                    .is_some_and(|issue| {
-                        issue.labels.iter().any(|l| l == VERIFIED_LABEL)
-                            || is_trusted(trusted, &issue.author)
-                    })
+                timeline_of(self.github.as_ref(), repo, number)
+                    .is_some_and(|events| verified_by(&events, verifier, &config.author_apps))
             })
     }
 }
 
+const TIMELINE_PAGES: u32 = 10;
+const TIMELINE_PAGE_SIZE: usize = 100;
+
+fn timeline_of(github: &dyn GitHub, repo: &Repo, number: u64) -> Option<Vec<TimelineEvent>> {
+    let mut events = Vec::new();
+    for page in 1..=TIMELINE_PAGES {
+        let got = github.issue_timeline(repo, number, page).ok()?.fresh()?;
+        let full = got.count >= TIMELINE_PAGE_SIZE;
+        events.extend(got.events);
+        if !full {
+            return Some(events);
+        }
+    }
+    None
+}
+
+pub fn verified_by(events: &[TimelineEvent], verifier: u64, author_apps: &[String]) -> bool {
+    let last = events.iter().rev().find(|e| {
+        (e.event == "labeled" || e.event == "unlabeled")
+            && e.label.as_deref() == Some(VERIFIED_LABEL)
+    });
+    last.is_some_and(|e| {
+        e.event == "labeled"
+            && e.app_id == Some(verifier)
+            && !e
+                .actor
+                .as_deref()
+                .is_some_and(|actor| is_trusted(author_apps, actor))
+    })
+}
+
 fn plain(login: &str) -> String {
-    login.trim().trim_end_matches("[bot]").to_ascii_lowercase()
+    login.trim().to_ascii_lowercase()
 }
 
 pub fn is_trusted(trusted: &[String], login: &str) -> bool {
     let login = plain(login);
-    !login.is_empty() && trusted.iter().any(|t| plain(t) == login)
+    !login.is_empty() && login != "[bot]" && trusted.iter().any(|t| plain(t) == login)
 }
 
 pub fn trusted_of(config: &Config) -> Vec<String> {
@@ -140,6 +168,7 @@ pub fn repro_of(host: &dyn Host, repo: &Repo, config: &Config, sha: &str) -> boo
 pub struct Runs<'a> {
     pub checks: &'a [CheckRun],
     pub repro: bool,
+    pub reserved: Reserved,
 }
 
 pub fn gate_facts(
@@ -164,14 +193,14 @@ pub fn gate_facts(
         &mut facts,
         &review_of(&stores.records(), &pull.branch, &pull.head),
     );
-    let trusted = trusted_of(config);
-    facts.outside_author = !is_trusted(&trusted, &pull.author);
-    facts.verified_issue = stores.issues_verified(repo, pull.number, &trusted);
+    facts.trusted_author = is_trusted(&trusted_of(config), &pull.author);
+    facts.verified_issue = stores.issues_verified(repo, pull.number, config);
     facts.beta_first = stores.beta_ahead() == Some(true);
-    let events = stores.events(&project);
     let lines: u64 = changes.files.iter().map(|f| f.lines).sum();
-    facts.caps_ok = sources::caps_ok(&config.caps, &events, now, lines);
-    facts.auto_revert = stores.reverts_armed(&project, &events);
+    if let Some(events) = stores.events(&project) {
+        facts.caps_ok = sources::caps_ok(&config.caps, &events, now, lines, runs.reserved);
+        facts.auto_revert = stores.reverts_armed(&project, &events);
+    }
     facts.queued = config.train.batch >= 1;
     facts
 }
