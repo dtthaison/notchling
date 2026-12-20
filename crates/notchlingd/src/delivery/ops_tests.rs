@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-const REPO: &str = include_str!("../../engine/tests/fixtures/github/delivery_repo.json");
-const CONFIG: &str = include_str!("../../engine/tests/fixtures/github/delivery_config.json");
-const PULLS: &str = include_str!("../../engine/tests/fixtures/github/delivery_pulls.json");
-const RUNS: &str = include_str!("../../engine/tests/fixtures/github/delivery_runs.json");
-const ISSUE: &str = include_str!("../../engine/tests/fixtures/github/delivery_issue.json");
+const REPO: &str = include_str!("../../../engine/tests/fixtures/github/delivery_repo.json");
+const CONFIG: &str = include_str!("../../../engine/tests/fixtures/github/delivery_config.json");
+const PULLS: &str = include_str!("../../../engine/tests/fixtures/github/delivery_pulls.json");
+const RUNS: &str = include_str!("../../../engine/tests/fixtures/github/delivery_runs.json");
+const ISSUE: &str = include_str!("../../../engine/tests/fixtures/github/delivery_issue.json");
 
 const NOW: u64 = 1_796_472_000;
 const WEEK: u64 = 7 * 86_400;

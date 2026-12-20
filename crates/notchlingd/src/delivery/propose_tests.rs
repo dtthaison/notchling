@@ -8,8 +8,8 @@ use notchling_local_api::{ClientKind, Tier};
 use std::sync::Mutex;
 use zeroize::Zeroizing;
 
-const REPO: &str = include_str!("../../engine/tests/fixtures/github/delivery_repo.json");
-const CONFIG: &str = include_str!("../../engine/tests/fixtures/github/delivery_config.json");
+const REPO: &str = include_str!("../../../engine/tests/fixtures/github/delivery_repo.json");
+const CONFIG: &str = include_str!("../../../engine/tests/fixtures/github/delivery_config.json");
 
 struct Records {
     seen: Mutex<Vec<(Option<String>, String, String)>>,
@@ -183,7 +183,7 @@ fn an_agent_may_call_it_and_the_call_is_recorded() {
 fn the_unset_proposer_says_so() {
     let repo = Repo::parse("octo/hello").unwrap();
     let edit = notchling_engine::delivery::edit::apply(
-        Some(include_str!("../../../.notchling/delivery.json")),
+        Some(include_str!("../../../../.notchling/delivery.json")),
         &[("size.t0Lines", "250")],
     )
     .unwrap();
@@ -351,7 +351,7 @@ fn bot(flip_after: usize, which: &'static str) -> Bot {
 
 fn new_edit() -> Edit {
     notchling_engine::delivery::edit::apply(
-        Some(include_str!("../../../.notchling/delivery.json")),
+        Some(include_str!("../../../../.notchling/delivery.json")),
         &[("size.t0Lines", "250")],
     )
     .unwrap()

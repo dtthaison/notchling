@@ -288,5 +288,5 @@ impl Gates for ConfiguredHost {
 }
 
 #[cfg(test)]
-#[path = "delivery_host_tests.rs"]
+#[path = "host_tests.rs"]
 mod tests;

@@ -849,23 +849,23 @@ impl OpGroup for DeliveryOps {
 }
 
 #[cfg(test)]
-#[path = "delivery_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod delivery_ops_tests;
 
 #[cfg(test)]
-#[path = "delivery_preview_tests.rs"]
+#[path = "preview_tests.rs"]
 mod delivery_preview_tests;
 
 #[cfg(test)]
-#[path = "delivery_names_tests.rs"]
+#[path = "names_tests.rs"]
 mod delivery_names_tests;
 
-#[path = "delivery_bot_checks.rs"]
+#[path = "bot_checks.rs"]
 pub mod bot_checks;
 
-#[path = "delivery_evidence.rs"]
+#[path = "evidence.rs"]
 pub mod evidence_view;
 
 #[cfg(test)]
-#[path = "delivery_evidence_tests.rs"]
+#[path = "evidence_tests.rs"]
 mod delivery_evidence_tests;

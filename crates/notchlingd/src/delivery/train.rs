@@ -565,44 +565,44 @@ impl Sweep for TrainSweep {
     }
 }
 
-#[path = "delivery_train_asks.rs"]
+#[path = "train_asks.rs"]
 pub mod asks;
-#[path = "delivery_merge_ops.rs"]
+#[path = "merge_ops.rs"]
 pub mod merge_ops;
-#[path = "delivery_train_notes.rs"]
+#[path = "train_notes.rs"]
 pub mod notes;
-#[path = "delivery_train_ops.rs"]
+#[path = "train_ops.rs"]
 pub mod ops;
-#[path = "delivery_shadow_ops.rs"]
+#[path = "shadow_ops.rs"]
 pub mod shadow_ops;
-#[path = "delivery_train_shadow.rs"]
+#[path = "train_shadow.rs"]
 pub mod shadow_pass;
 
 #[cfg(test)]
-#[path = "delivery_merge_ops_tests.rs"]
+#[path = "merge_ops_tests.rs"]
 mod merge_ops_tests;
 #[cfg(test)]
-#[path = "delivery_shadow_ops_tests.rs"]
+#[path = "shadow_ops_tests.rs"]
 mod shadow_ops_tests;
 #[cfg(test)]
-#[path = "delivery_train_shadow_tests.rs"]
+#[path = "train_shadow_tests.rs"]
 mod shadow_tests;
 
 #[cfg(test)]
-#[path = "delivery_train_asks_tests.rs"]
+#[path = "train_asks_tests.rs"]
 mod asks_tests;
 #[cfg(test)]
-#[path = "delivery_train_git_tests.rs"]
+#[path = "train_git_tests.rs"]
 mod git_tests;
 #[cfg(test)]
-#[path = "delivery_train_notes_tests.rs"]
+#[path = "train_notes_tests.rs"]
 mod notes_tests;
 #[cfg(test)]
-#[path = "delivery_train_recheck_tests.rs"]
+#[path = "train_recheck_tests.rs"]
 mod recheck_tests;
 #[cfg(test)]
-#[path = "delivery_train_rig_tests.rs"]
+#[path = "train_rig_tests.rs"]
 pub(crate) mod rig_tests;
 #[cfg(test)]
-#[path = "delivery_train_tests.rs"]
+#[path = "train_tests.rs"]
 mod tests;

@@ -449,15 +449,15 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-#[path = "commands/delivery.rs"]
+#[path = "../commands/delivery.rs"]
 pub mod commands;
-#[path = "delivery_text.rs"]
+#[path = "text.rs"]
 pub mod delivery_text;
 
 #[cfg(test)]
-#[path = "delivery_cli_tests.rs"]
+#[path = "cli_tests.rs"]
 mod delivery_cli_tests;
 
 #[cfg(test)]
-#[path = "delivery_preview_cli_tests.rs"]
+#[path = "preview_cli_tests.rs"]
 mod delivery_preview_cli_tests;

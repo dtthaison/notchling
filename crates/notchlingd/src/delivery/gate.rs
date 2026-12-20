@@ -160,5 +160,5 @@ impl OpGroup for DeliveryGateOps {
 }
 
 #[cfg(test)]
-#[path = "delivery_gate_tests.rs"]
+#[path = "gate_tests.rs"]
 mod tests;

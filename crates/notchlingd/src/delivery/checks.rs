@@ -200,5 +200,5 @@ pub(crate) fn applied(data_dir: &Path, repo: &Repo, mut config: Config) -> (Conf
 }
 
 #[cfg(test)]
-#[path = "delivery_checks_tests.rs"]
+#[path = "checks_tests.rs"]
 mod delivery_checks_tests;

@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const REPO: &str = include_str!("../../engine/tests/fixtures/github/delivery_repo.json");
-const CONFIG: &str = include_str!("../../engine/tests/fixtures/github/delivery_config.json");
+const REPO: &str = include_str!("../../../engine/tests/fixtures/github/delivery_repo.json");
+const CONFIG: &str = include_str!("../../../engine/tests/fixtures/github/delivery_config.json");
 
 const WORKFLOW: &str = "on: pull_request\njobs:\n  guard:\n    runs-on: ubuntu-latest\n  rust-test:\n    runs-on: ubuntu-latest\n  rust-clippy:\n    runs-on: ubuntu-latest\n  rust-deny:\n    runs-on: ubuntu-latest\n  node-builds:\n    runs-on: ubuntu-latest\n";
 

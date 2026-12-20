@@ -7,7 +7,7 @@ use notchling_engine::github::{FakeGitHub, Repo};
 use notchling_local_api::{ClientKind, Tier};
 use std::sync::Mutex;
 
-const REPO: &str = include_str!("../../engine/tests/fixtures/github/delivery_repo.json");
+const REPO: &str = include_str!("../../../engine/tests/fixtures/github/delivery_repo.json");
 const FILE: &str = "repos/octo/hello/contents/.notchling/quarantine.json";
 
 type Seen = (Option<String>, String, String, String);

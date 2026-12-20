@@ -141,5 +141,5 @@ pub fn unknown_lines(row: &Value) -> Vec<String> {
 }
 
 #[cfg(test)]
-#[path = "delivery_text_sources_tests.rs"]
+#[path = "text_sources_tests.rs"]
 mod delivery_text_sources_tests;

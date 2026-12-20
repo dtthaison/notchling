@@ -284,5 +284,5 @@ impl OpGroup for DeliveryPropose {
 }
 
 #[cfg(test)]
-#[path = "delivery_propose_tests.rs"]
+#[path = "propose_tests.rs"]
 mod delivery_propose_tests;

@@ -142,5 +142,5 @@ impl OpGroup for DeliveryQuarantine {
 }
 
 #[cfg(test)]
-#[path = "delivery_quarantine_tests.rs"]
+#[path = "quarantine_tests.rs"]
 mod delivery_quarantine_tests;

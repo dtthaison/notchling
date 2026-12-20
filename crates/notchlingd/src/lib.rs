@@ -70,15 +70,9 @@ pub use daemon_modules::*;
 #[path = "delegate/modules.rs"]
 mod delegate_modules;
 pub use delegate_modules::*;
-mod delivery_checks;
-pub mod delivery_cli;
-pub mod delivery_gate;
-pub mod delivery_host;
-pub mod delivery_ops;
-pub mod delivery_propose;
-pub mod delivery_quarantine;
-mod delivery_text_sources;
-pub mod delivery_train;
+#[path = "delivery/modules.rs"]
+mod delivery_modules;
+pub use delivery_modules::*;
 pub mod diagnostics;
 pub mod disk;
 pub mod embed_asks;

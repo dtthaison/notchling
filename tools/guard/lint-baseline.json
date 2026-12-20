@@ -1901,7 +1901,7 @@
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/delegate/agy_cli_tests.rs|staged_reply(Path::new(\"/d/home\"))",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/delegate/agy_ops_tests.rs|home: PathBuf::from(\"/data/agy-delegate/r/home\"),",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/delegate/agy_ops_tests.rs|root: PathBuf::from(\"/data/agy-delegate/r\"),",
-  "LINT-TEST-ABS-PATH|crates/notchlingd/src/delivery_cli_tests.rs|assert_eq!(got.socket, Some(PathBuf::from(\"/tmp/n.sock\")));",
+  "LINT-TEST-ABS-PATH|crates/notchlingd/src/delivery/cli_tests.rs|assert_eq!(got.socket, Some(PathBuf::from(\"/tmp/n.sock\")));",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/disk_tests.rs|let value = status(Path::new(\"/data\"), None, Thresholds::default());",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/disk_tests.rs|let value = status(Path::new(\"/data\"), Some(space(25)), Thresholds::default());",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/disk_watch_tests.rs|let watch = DiskWatch::new(PathBuf::from(\"/nowhere\"), Arc::new(Fake), book.clone());",

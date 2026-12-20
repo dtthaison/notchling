@@ -4,7 +4,7 @@ use notchling_engine::delivery::config::{self, Config};
 use serde_json::{json, Value};
 
 fn committed() -> Config {
-    config::load(Some(include_str!("../../../.notchling/delivery.json"))).config
+    config::load(Some(include_str!("../../../../.notchling/delivery.json"))).config
 }
 
 const MET: Conditions = Conditions {

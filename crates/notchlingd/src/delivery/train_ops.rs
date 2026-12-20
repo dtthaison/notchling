@@ -320,5 +320,5 @@ impl OpGroup for DeliveryTrainOps {
 }
 
 #[cfg(test)]
-#[path = "delivery_train_ops_tests.rs"]
+#[path = "train_ops_tests.rs"]
 mod tests;

@@ -53,5 +53,5 @@ pub fn untriggered(triggers: Option<&BotTriggers>, repo: &Repo, config: &Config)
 }
 
 #[cfg(test)]
-#[path = "delivery_bot_checks_tests.rs"]
+#[path = "bot_checks_tests.rs"]
 mod tests;
