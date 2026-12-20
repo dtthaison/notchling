@@ -221,5 +221,5 @@ pub(crate) fn run_to(args: &[String], out: &mut dyn Write) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "agent_mcp_cli_tests.rs"]
+#[path = "mcp_cli_tests.rs"]
 mod tests;

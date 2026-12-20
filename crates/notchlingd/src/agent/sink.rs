@@ -154,5 +154,5 @@ impl Sink for AgentSink {
 }
 
 #[cfg(test)]
-#[path = "agent_sink_tests.rs"]
+#[path = "sink_tests.rs"]
 mod tests;

@@ -10,22 +10,9 @@ pub mod acting;
 mod acting_modules;
 pub use acting_modules::*;
 pub mod activity_ops;
-pub mod agent_cards;
-pub mod agent_cli;
-pub mod agent_endpoint_asks;
-pub mod agent_endpoint_cli;
-pub mod agent_endpoints;
-pub mod agent_launch;
-pub mod agent_mcp_cli;
-pub mod agent_mcp_ops;
-pub mod agent_named;
-pub mod agent_ops;
-pub mod agent_options;
-pub mod agent_review_ops;
-pub mod agent_runner;
-pub mod agent_sink;
-pub mod agent_skills;
-pub mod agent_vault;
+#[path = "agent/modules.rs"]
+mod agent_modules;
+pub use agent_modules::*;
 pub mod agy_app;
 pub mod agy_elsewhere;
 pub mod agy_hook_run;
@@ -511,10 +498,6 @@ pub mod work_tell;
 mod activity_mine_tests;
 #[cfg(test)]
 mod activity_ops_tests;
-#[cfg(test)]
-mod agent_classes_tests;
-#[cfg(test)]
-mod agent_skills_tests;
 #[cfg(test)]
 mod agy_phone_tests;
 #[cfg(all(test, unix))]

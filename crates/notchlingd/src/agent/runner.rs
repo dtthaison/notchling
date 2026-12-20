@@ -552,13 +552,13 @@ impl AgentHosts {
 }
 
 #[cfg(test)]
-#[path = "agent_runner_tests.rs"]
+#[path = "runner_tests.rs"]
 pub(crate) mod tests;
 
 #[cfg(test)]
-#[path = "agent_runner_takeback_tests.rs"]
+#[path = "runner_takeback_tests.rs"]
 mod takeback_tests;
 
 #[cfg(test)]
-#[path = "agent_runner_races_tests.rs"]
+#[path = "runner_races_tests.rs"]
 mod races;

@@ -13,11 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const MAIN: &str = include_str!("../../engine/tests/fixtures/ask/main.jsonl");
-const A1: &str = include_str!("../../engine/tests/fixtures/ask/subagents/agent-a1.jsonl");
-const A1_META: &str = include_str!("../../engine/tests/fixtures/ask/subagents/agent-a1.meta.json");
-const A2: &str = include_str!("../../engine/tests/fixtures/ask/subagents/agent-a2.jsonl");
-const A2_META: &str = include_str!("../../engine/tests/fixtures/ask/subagents/agent-a2.meta.json");
+const MAIN: &str = include_str!("../../../engine/tests/fixtures/ask/main.jsonl");
+const A1: &str = include_str!("../../../engine/tests/fixtures/ask/subagents/agent-a1.jsonl");
+const A1_META: &str = include_str!("../../../engine/tests/fixtures/ask/subagents/agent-a1.meta.json");
+const A2: &str = include_str!("../../../engine/tests/fixtures/ask/subagents/agent-a2.jsonl");
+const A2_META: &str = include_str!("../../../engine/tests/fixtures/ask/subagents/agent-a2.meta.json");
 
 const SESSION: &str = "11111111-2222-4333-8444-555555555555";
 const TASKS: &str =

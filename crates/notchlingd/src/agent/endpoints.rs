@@ -400,7 +400,7 @@ impl Handler for Apply {
 }
 
 #[cfg(test)]
-#[path = "agent_endpoints_tests.rs"]
+#[path = "endpoints_tests.rs"]
 mod tests;
 
 impl OpGroup for Endpoints {

@@ -339,5 +339,5 @@ impl Cited for McpOps {
 }
 
 #[cfg(test)]
-#[path = "agent_mcp_ops_tests.rs"]
+#[path = "mcp_ops_tests.rs"]
 mod tests;

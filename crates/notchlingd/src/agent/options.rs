@@ -208,5 +208,5 @@ pub(crate) fn model_listed(row: &Listed, model: &str) -> Result<(), ApiError> {
 }
 
 #[cfg(test)]
-#[path = "agent_options_tests.rs"]
+#[path = "options_tests.rs"]
 mod tests;

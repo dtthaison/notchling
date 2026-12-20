@@ -42,5 +42,5 @@ impl ActingOps {
 }
 
 #[cfg(test)]
-#[path = "agent_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;

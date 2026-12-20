@@ -304,5 +304,5 @@ fn transcript_of(sessions: &Mutex<Value>, session: &str) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-#[path = "agent_named_tests.rs"]
+#[path = "named_tests.rs"]
 mod tests;

@@ -242,5 +242,5 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "agent_endpoint_cli_tests.rs"]
+#[path = "endpoint_cli_tests.rs"]
 mod tests;

@@ -82,5 +82,5 @@ impl OpGroup for ReviewOps {
 }
 
 #[cfg(test)]
-#[path = "agent_review_ops_tests.rs"]
+#[path = "review_ops_tests.rs"]
 mod tests;

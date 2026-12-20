@@ -211,8 +211,8 @@ pub fn used_of(reply: &Value) -> Used {
 }
 
 #[cfg(test)]
-#[path = "agent_vault_tests.rs"]
+#[path = "vault_tests.rs"]
 mod tests;
 
-#[path = "agent_ask_card.rs"]
+#[path = "ask_card.rs"]
 pub(crate) mod ask_card;

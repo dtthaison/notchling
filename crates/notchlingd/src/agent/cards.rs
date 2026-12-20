@@ -320,5 +320,5 @@ impl ActingOps {
 }
 
 #[cfg(test)]
-#[path = "agent_cards_tests.rs"]
+#[path = "cards_tests.rs"]
 pub(crate) mod tests;

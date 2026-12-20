@@ -154,9 +154,9 @@ impl Cards for DaemonCards {
 }
 
 #[cfg(test)]
-#[path = "agent_ask_card_tests.rs"]
+#[path = "ask_card_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "agent_ask_card_ops_tests.rs"]
+#[path = "ask_card_ops_tests.rs"]
 mod ops_tests;
