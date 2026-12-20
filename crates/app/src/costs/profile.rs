@@ -132,14 +132,16 @@ pub fn delegation_tools(choice: &str) -> Option<Vec<&str>> {
 }
 
 pub fn delegation_title(choice: &str) -> String {
-    let name = |tool: &str| match tool {
-        "agy" => t::settings::tool_antigravity(),
-        _ => t::settings::tool_codex(),
+    let name = |tool: &str| -> String {
+        match notchling_engine::contract::Tool::parse(tool) {
+            Some(known) => known.title().to_owned(),
+            None => tool.to_owned(),
+        }
     };
     match delegation_tools(choice).as_deref() {
         None => t::costs::delegation_default().to_owned(),
-        Some([one]) => t::costs::delegation_one(name(one)),
-        Some([first, second, ..]) => t::costs::delegation_two(name(first), name(second)),
+        Some([one]) => t::costs::delegation_one(&name(one)),
+        Some([first, second, ..]) => t::costs::delegation_two(&name(first), &name(second)),
         Some([]) => t::costs::delegation_default().to_owned(),
     }
 }
