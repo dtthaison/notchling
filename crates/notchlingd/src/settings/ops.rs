@@ -742,17 +742,17 @@ impl OpGroup for SettingsOps {
 }
 
 #[cfg(test)]
-#[path = "settings_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "settings_ops_scope_tests.rs"]
+#[path = "ops_scope_tests.rs"]
 mod scope_tests;
 
 #[cfg(test)]
-#[path = "settings_ops_search_tests.rs"]
+#[path = "ops_search_tests.rs"]
 mod search_tests;
 
 #[cfg(test)]
-#[path = "settings_ops_delegate_tests.rs"]
+#[path = "ops_delegate_tests.rs"]
 mod delegate_tests;

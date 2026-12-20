@@ -167,8 +167,9 @@ pub(crate) use service::current_uid;
 mod session_modules;
 pub use session_modules::*;
 mod sessions_args;
-pub mod settings_cli;
-pub mod settings_ops;
+#[path = "settings/modules.rs"]
+mod settings_modules;
+pub use settings_modules::*;
 pub mod setup_cards;
 pub mod shell_jobs;
 pub mod shells_cli;
