@@ -9,7 +9,7 @@ fn the_switch_is_off_and_a_sweep_does_nothing() {
     let rig = rig("off", vec![pull(1)], 3);
     assert!(!rig.train.switch().is_on());
     TrainSweep::new(rig.train.clone()).sweep(0);
-    assert_eq!(rig.host.with(|s| s.calls), 0);
+    assert!(rig.host.with(|s| s.built.is_empty() && s.landed.is_empty()));
 }
 
 #[test]

@@ -59,6 +59,13 @@ impl CodexOps {
         self.check_writer(session)
     }
 
+    pub(crate) fn check_known(&self, session: &str) -> Result<(), ApiError> {
+        if self.runs.is_running(session) || find_rollout(&self.sessions_dir(), session).is_some() {
+            return Ok(());
+        }
+        Err(bad("No such session."))
+    }
+
     pub(super) fn check_writer(&self, session: &str) -> Result<(), ApiError> {
         if self.writer_locked(session) && !self.runs.is_running(session) {
             return Err(ApiError::new(
@@ -145,7 +152,7 @@ impl CodexOps {
             session: Some(session.to_string()),
             folder,
             pick,
-            chrome: false,
+            chrome: None,
         };
         match self.runs.send_if_idle(request) {
             Ok(_) => Ok(()),

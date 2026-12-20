@@ -4,6 +4,7 @@ use super::super::types::{Member, ReadyPull, Standing};
 use super::gate::{gate, Rules};
 use super::{branch_checked, refs, runs, sha_ok, Api, TOO_MANY};
 use crate::delivery::config::Config;
+use crate::delivery::shadow::End;
 use crate::github::{timestamp, Error};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -191,6 +192,10 @@ fn judged(
     let t1 = gate.as_ref().is_ok_and(|g| g.t1);
     pull.approved_at_head = counts(config.phase, &review, t0, t1);
     pull.gate_ok = gate.is_ok();
+    let seen = runs::seen(api, &pull.head)?;
+    pull.checks_green = judge(&config.checks.pr, &seen.runs, 0, 1, &[]) == Checks::Green;
+    pull.base_resolvable = base_resolvable(api, rules.main(), &pull.head)?;
+    pull.alone = touches_floor(api, pull.number)?;
     let gate = match gate {
         Ok(gate) => gate,
         Err(why) => {
@@ -198,16 +203,7 @@ fn judged(
             return Ok(pull);
         }
     };
-    if !pull.approved_at_head {
-        return Ok(pull);
-    }
-    let seen = runs::seen(api, &pull.head)?;
-    pull.checks_green = judge(&config.checks.pr, &seen.runs, 0, 1, &[]) == Checks::Green;
-    if !pull.checks_green {
-        return Ok(pull);
-    }
-    pull.base_resolvable = base_resolvable(api, rules.main(), &pull.head)?;
-    if !pull.base_resolvable {
+    if !pull.approved_at_head || !pull.checks_green || !pull.base_resolvable {
         return Ok(pull);
     }
     pull.ready_at = review.at.max(gate.at).max(seen.last_done);
@@ -217,8 +213,25 @@ fn judged(
             Err(HostError::Unavailable(why)) if why == TOO_MANY => false,
             Err(error) => return Err(error),
         };
-    pull.alone = touches_floor(api, pull.number)?;
     Ok(pull)
+}
+
+pub(super) fn end(api: &Api<'_>, number: u64) -> Result<End, HostError> {
+    match api.get(&format!("/pulls/{number}")) {
+        Ok(row) => Ok(ended(&row)),
+        Err(Error::NotFound) => Ok(End::Closed),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(super) fn ended(row: &Value) -> End {
+    if text(row, "state") != "closed" {
+        End::Open
+    } else if row["merged"].as_bool() == Some(true) || !text(row, "merged_at").is_empty() {
+        End::Merged
+    } else {
+        End::Closed
+    }
 }
 
 fn gone(number: u64) -> Standing {

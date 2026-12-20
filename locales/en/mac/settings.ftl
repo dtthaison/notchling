@@ -102,6 +102,24 @@ settings-autonomy-condition-merge-switch-on = The merge switch is off.
 # A condition before merge is switched on, missing so far: the week or two of "would have merged" logging has not been compared with what the maintainer did.
 settings-autonomy-condition-shadow-compared = The shadow week has not been compared yet.
 
+# A condition before merge is switched on, missing so far: floor paths (workflows, AGENTS.md, lock files) are not T2 at the Full level.
+settings-autonomy-need-floor-t2 = Floor paths are not T2 at Full yet.
+
+# A condition before merge is switched on, missing so far: changes to tests are not T2.
+settings-autonomy-need-tests-t2 = Test changes are not T2 yet.
+
+# A condition before merge is switched on, missing so far: no verified issue stands behind the change.
+settings-autonomy-need-verified-issue = No verified issue stands behind the change yet.
+
+# A condition before merge is switched on, missing so far: the change has not shipped to Beta first.
+settings-autonomy-need-beta-first = Beta does not get the change first yet.
+
+# A condition before merge is switched on, missing so far: the caps on merges per day and per week are not set.
+settings-autonomy-need-caps = The merge caps are not set yet.
+
+# Shown after the name of a piece of evidence the shadow check could not read, because Notchling keeps no record of it yet. Follows "Name: ".
+settings-evidence-no-record = missing: no record
+
 # Why a change still waits for a person: T2 changes always do.
 settings-evidence-blocker-t2 = T2 changes always wait for a person.
 
@@ -2223,3 +2241,60 @@ settings-checks-corrections-not-read = Not read: chats in { $tools }
 
 # A line under a project in `notchling checks corrections` when the read role now picks another tool or model than the one the user said yes to. $approved is that tool and model, like agy gemini-flash.
 settings-checks-corrections-reader-changed = Paused: you said yes to { $approved }, and the read role picks another now. Turn it on again to say yes to the new one.
+
+# Title of the card on the Autonomy page that holds the merge switch.
+settings-autonomy-merge-title = Merge Switch
+
+# The merge switch is on: the train may merge on evidence. It is off at every start.
+settings-autonomy-merge-on = The merge switch is on.
+
+# The merge switch is off. It is off at every start and only you turn it on.
+settings-autonomy-merge-off = The merge switch is off. Only you turn it on, on a card.
+
+# Button on the Autonomy page: puts a card in the Inbox asking the user to turn the merge switch on.
+settings-autonomy-merge-ask = Ask
+
+# Button on the Autonomy page: turns the merge switch off at once.
+settings-autonomy-merge-turn-off = Turn Off
+
+# Reason sent with the card that asks to turn the merge switch on, from the Autonomy page.
+settings-autonomy-merge-reason = Asked from Settings > Autonomy.
+
+# Shown after Ask: the card is waiting in the Inbox.
+settings-autonomy-merge-asked = The card is in the Inbox. Nothing changes until you allow it.
+
+# Heading above the conditions still missing before the merge switch can be turned on.
+settings-autonomy-merge-missing = Still missing
+
+# Shown when no condition is missing and the merge switch can be asked for.
+settings-autonomy-merge-ready = No condition is missing: you can ask to turn it on.
+
+# Heading above the shadow numbers: what the evidence check would have done, compared with what the maintainer did.
+settings-autonomy-shadow-title = Shadow Record
+
+# Shadow numbers. $days is how many days it has been recorded, $seen how many pull requests, $merge how many it would have merged, $not how many it would not.
+settings-autonomy-shadow-numbers = { $days } days recorded: { $seen } pull requests seen, { $merge } would have merged, { $not } would not.
+
+# Shadow numbers, the maintainer's side. $merged and $closed are what the maintainer did, $open what is still open, $agree and $disagree how the check and the maintainer compare.
+settings-autonomy-shadow-maintainer = The maintainer merged { $merged }, closed { $closed } and has { $open } open: { $agree } agree, { $disagree } disagree.
+
+# Shown when the shadow record is long enough to compare. $min is the least number of days.
+settings-autonomy-shadow-long = Long enough to compare ({ $min } days at least).
+
+# Shown when the shadow record is too short to compare. $min is the least number of days.
+settings-autonomy-shadow-short = Not long enough to compare yet ({ $min } days at least).
+
+# Heading above the list of pull requests where the evidence check and the maintainer disagreed.
+settings-autonomy-shadow-disagreements = Disagreements
+
+# Shown when the check and the maintainer never disagreed.
+settings-autonomy-shadow-none = No disagreement so far.
+
+# One disagreement. $project is the repository, $pull the pull request number, $would what the check would have done, $end what the maintainer did.
+settings-autonomy-shadow-row = { $project } #{ $pull }: { $would }; the maintainer { $end }
+
+# What the evidence check would have done with a pull request.
+settings-autonomy-shadow-would-merge = would merge
+
+# What the evidence check would have done with a pull request. $because lists the missing evidence.
+settings-autonomy-shadow-would-not = would not, because: { $because }

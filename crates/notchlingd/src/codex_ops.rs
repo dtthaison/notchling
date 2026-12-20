@@ -7,6 +7,7 @@ use crate::layout::Layout;
 use crate::outbox_ops::OutboxOps;
 use notchling_engine::control::{Command, Launcher, RealLauncher};
 use notchling_engine::sessions::AgentGroup;
+use notchling_engine::tools::codex::chrome_store::{self, ChromeStore};
 use notchling_engine::tools::codex::list::{find_rollout, session as row_of};
 use notchling_engine::tools::codex::models;
 use notchling_engine::tools::codex::plan::{
@@ -25,7 +26,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-pub const CODEX_OPS: [&str; 3] = [ops::CODEX_SEND, ops::CODEX_STOP, ops::CODEX_DELETE];
+pub const CODEX_OPS: [&str; 4] = [
+    ops::CODEX_SEND,
+    ops::CODEX_STOP,
+    ops::CODEX_DELETE,
+    ops::CODEX_CHROME,
+];
 
 const ID_PREFIX: &str = "codex:";
 
@@ -79,6 +85,7 @@ impl CodexOps {
         let switch = acting.clone();
         runs.set_may_start(Arc::new(move || switch.is_on()));
         runs.set_codex_home(setup.codex_home.clone());
+        runs.attach_chrome_store(ChromeStore::new(chrome_store::file(&setup.data_dir)));
         CodexOps {
             acting,
             runs,
@@ -180,6 +187,7 @@ impl CodexOps {
             ops::CODEX_SEND => self.send(args),
             ops::CODEX_STOP => self.stop(args),
             ops::CODEX_DELETE => self.delete(args),
+            ops::CODEX_CHROME => self.chrome(args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
     }
@@ -244,12 +252,37 @@ impl CodexOps {
             session,
             folder,
             pick,
-            chrome: args.get("chrome").and_then(Value::as_bool).unwrap_or(false),
+            chrome: args.get("chrome").and_then(Value::as_bool),
         };
         if request.session.is_none() {
             return self.send_new(request, draft, Self::job_arg(args)?);
         }
         self.runs.send(request).map(sent_json).map_err(send_error)
+    }
+
+    pub(crate) fn chrome_report(&self, args: &Value) -> Option<Value> {
+        let session = Self::session_arg(args).ok()?;
+        self.check_known(&session).ok()?;
+        let on = self
+            .runs
+            .chrome_choice(&session)
+            .unwrap_or_else(|| self.chrome_default());
+        Some(json!({
+            "offered": true,
+            "task": null,
+            "detected": {"on": on, "basis": "session"},
+        }))
+    }
+
+    fn chrome(&self, args: &Value) -> Result<Value, ApiError> {
+        let session = Self::session_arg(args)?;
+        let on = args
+            .get("on")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| bad("on is true or false"))?;
+        self.check_known(&session)?;
+        self.runs.set_session_chrome(&session, on);
+        Ok(json!({"id": row_id(&session), "on": on, "applies": "next_turn"}))
     }
 
     fn stop(&self, args: &Value) -> Result<Value, ApiError> {
@@ -451,3 +484,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "codex_fence_tests.rs"]
 mod fence_tests;
+
+#[cfg(test)]
+#[path = "codex_chrome_tests.rs"]
+mod chrome_tests;

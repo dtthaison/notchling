@@ -2,6 +2,7 @@ use crate::bots_loop::Sweep;
 use crate::delivery_ops::{Clock, Projects};
 use crate::switches::SwitchFlag;
 use notchling_engine::delivery::config::{self, Config, State as ConfigState};
+use notchling_engine::delivery::shadow;
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::{judge, Checks};
 use notchling_engine::delivery::train::history;
@@ -13,13 +14,16 @@ use notchling_engine::delivery::train::recheck;
 use notchling_engine::delivery::train::store;
 use notchling_engine::github::Repo;
 use serde::Serialize;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const NAME: &str = "train";
 pub const OFF: &str =
     "the train is off: no pull request lands until the maintainer turns it on with notchling delivery train run";
+pub const MERGE_NAME: &str = "merge";
+pub const MERGE_OFF: &str =
+    "the merge switch is off: no pull request merges without the maintainer until the user turns it on";
 pub const EVERY_MS: i64 = 60_000;
 pub const STEPS: usize = 24;
 const NOTE_CHARS: usize = 300;
@@ -61,7 +65,12 @@ pub struct Train {
     projects: Projects,
     now: Clock,
     switch: Arc<SwitchFlag>,
+    merge: Mutex<BTreeMap<String, Arc<SwitchFlag>>>,
+    gate_pinned: Mutex<BTreeSet<String>>,
+    #[cfg(test)]
+    sourced: std::sync::atomic::AtomicBool,
     busy: Mutex<BTreeSet<String>>,
+    shadowed: Mutex<BTreeMap<String, u64>>,
     notices: OnceLock<Arc<dyn Notices>>,
     upgrades: OnceLock<std::sync::Weak<crate::checks_ops::ChecksOps>>,
 }
@@ -117,7 +126,12 @@ impl Train {
             projects,
             now,
             switch: SwitchFlag::off(NAME, OFF),
+            merge: Mutex::new(BTreeMap::new()),
+            gate_pinned: Mutex::new(BTreeSet::new()),
+            #[cfg(test)]
+            sourced: std::sync::atomic::AtomicBool::new(false),
             busy: Mutex::new(BTreeSet::new()),
+            shadowed: Mutex::new(BTreeMap::new()),
             notices: OnceLock::new(),
             upgrades: OnceLock::new(),
         })
@@ -139,6 +153,51 @@ impl Train {
 
     pub fn switch(&self) -> &Arc<SwitchFlag> {
         &self.switch
+    }
+
+    pub fn merge_switch(&self, project: &str) -> Arc<SwitchFlag> {
+        lock(&self.merge)
+            .entry(shadow::key(project))
+            .or_insert_with(|| SwitchFlag::off(MERGE_NAME, MERGE_OFF))
+            .clone()
+    }
+
+    pub fn gate_pinned(&self, project: &str) -> bool {
+        lock(&self.gate_pinned).contains(&shadow::key(project))
+    }
+
+    pub fn merge_state(
+        &self,
+        project: &str,
+    ) -> Result<(shadow::Report, Vec<shadow::Need>), String> {
+        let report = shadow::report(&self.data_dir, Some(project), self.now())?;
+        let missing = shadow::merge_missing(self.gate_pinned(project), report.compared);
+        #[cfg(test)]
+        let missing = if self.sourced.load(std::sync::atomic::Ordering::SeqCst) {
+            missing
+                .into_iter()
+                .filter(|need| {
+                    matches!(
+                        need,
+                        shadow::Need::GatePinned | shadow::Need::ShadowCompared
+                    )
+                })
+                .collect()
+        } else {
+            missing
+        };
+        Ok((report, missing))
+    }
+
+    #[cfg(test)]
+    pub fn assume_sourced(&self) {
+        self.sourced
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    pub fn pin_gate(&self, project: &str) {
+        lock(&self.gate_pinned).insert(shadow::key(project));
     }
 
     pub fn data_dir(&self) -> &PathBuf {
@@ -232,9 +291,10 @@ impl Train {
             }
             let now = (self.now)();
             let observed = self.observe(repo, &config, &state, now)?;
-            if let Observation::Ready { pulls, .. } = &observed {
+            if let Observation::Ready { main, pulls, .. } = &observed {
                 let seen: Vec<(u64, u64)> = pulls.iter().map(|p| (p.number, p.ready_at)).collect();
                 let _ = history::note_ready(&self.data_dir, &project, &seen);
+                let _ = self.shadow_with(repo, main, pulls);
             }
             let landing = match (&state.phase, &observed) {
                 (Phase::Landing(landing), Observation::Landed) => Some((
@@ -507,10 +567,26 @@ impl Sweep for TrainSweep {
 
 #[path = "delivery_train_asks.rs"]
 pub mod asks;
+#[path = "delivery_merge_ops.rs"]
+pub mod merge_ops;
 #[path = "delivery_train_notes.rs"]
 pub mod notes;
 #[path = "delivery_train_ops.rs"]
 pub mod ops;
+#[path = "delivery_shadow_ops.rs"]
+pub mod shadow_ops;
+#[path = "delivery_train_shadow.rs"]
+pub mod shadow_pass;
+
+#[cfg(test)]
+#[path = "delivery_merge_ops_tests.rs"]
+mod merge_ops_tests;
+#[cfg(test)]
+#[path = "delivery_shadow_ops_tests.rs"]
+mod shadow_ops_tests;
+#[cfg(test)]
+#[path = "delivery_train_shadow_tests.rs"]
+mod shadow_tests;
 
 #[cfg(test)]
 #[path = "delivery_train_asks_tests.rs"]

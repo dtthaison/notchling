@@ -1,6 +1,7 @@
 use super::checks::CheckRun;
 use super::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use crate::delivery::config::Config;
+use crate::delivery::shadow::End;
 use crate::github::Repo;
 use std::fmt;
 
@@ -71,6 +72,10 @@ pub trait Host: Send + Sync {
     fn main_tip(&self, repo: &Repo, branch: &str) -> Result<String, HostError>;
 
     fn ready(&self, repo: &Repo, config: &Config) -> Result<Vec<ReadyPull>, HostError>;
+
+    fn pull_end(&self, _repo: &Repo, _number: u64) -> Result<End, HostError> {
+        Ok(End::Open)
+    }
 
     fn build(
         &self,

@@ -1,5 +1,7 @@
 use super::*;
 
+use notchling_engine::contract::chrome::{Adapter, Apply};
+
 const CHOOSE_USAGE: &str = "session.choose takes {\"id\": text, \"answers\": [[option numbers] or text, one per question], \"question\": {\"items\": [{\"question\": text, \"options\": [text]}]}}";
 const RUN_USAGE: &str =
     "session.run takes {\"id\": text, \"command\": \"/command with its arguments\"}";
@@ -161,6 +163,23 @@ fn dialog_option(dialog: &Value, number: u64) -> Option<String> {
         .map(str::to_string)
 }
 
+pub(crate) fn next_turn_op(change: &Value) -> Option<&'static str> {
+    change["tool"]
+        .as_str()
+        .and_then(notchling_engine::contract::Tool::parse)
+        .and_then(notchling_engine::contract::chrome::adapter)
+        .filter(|a| a.apply == Apply::NextTurn)
+        .and_then(|a| a.next_turn_op)
+}
+
+fn browse_adapter(tool: &str) -> Result<Adapter, ApiError> {
+    let adapter = notchling_engine::contract::Tool::parse(tool)
+        .and_then(notchling_engine::contract::chrome::adapter)
+        .filter(|a| a.supported() && (a.apply != Apply::NextTurn || a.next_turn_op.is_some()))
+        .ok_or_else(|| bad("That kind of session can't use Chrome.").with_reason("not_yet"))?;
+    Ok(adapter)
+}
+
 impl SessionAsks {
     fn aimed(
         &self,
@@ -298,15 +317,26 @@ impl SessionAsks {
             .and_then(Value::as_bool)
             .ok_or_else(|| bad(BROWSE_USAGE))?;
         self.gate(args)?;
-        let aimed = self.aimed(caller, args, BROWSE_USAGE, "claude")?;
-        let command = if on { "/chrome" } else { "/chrome off" };
-        self.raise(
+        let id = text_of(args, "id", BROWSE_USAGE)?;
+        let adapter = browse_adapter(self.target_of(id, None)?.tool)?;
+        let aimed = self.aimed(caller, args, BROWSE_USAGE, adapter.tool.name())?;
+        let message = match (adapter.apply, on) {
+            (Apply::Restart, true) => "/chrome",
+            (Apply::Restart, false) => "/chrome off",
+            (Apply::NextTurn, true) => "Chrome on from the next turn",
+            (Apply::NextTurn, false) => "Chrome off from the next turn",
+        };
+        let mut reply = self.raise(
             caller,
             args,
             Action::Browse,
             aimed,
-            json!({"on": on, "message": command}),
-        )
+            json!({"on": on, "message": message}),
+        )?;
+        if adapter.apply == Apply::NextTurn {
+            reply["applies"] = json!(adapter.apply.word());
+        }
+        Ok(reply)
     }
 
     pub(super) fn tune(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -376,6 +406,9 @@ impl SessionAsks {
                 &json!({"id": id, "command": change["message"]}),
             ),
             Action::Browse => {
+                if let Some(op) = next_turn_op(change) {
+                    return (self.run)(op, &json!({"id": id, "on": change["on"]}));
+                }
                 let command = if change["on"] == json!(true) {
                     "/chrome"
                 } else {

@@ -7,7 +7,7 @@ over a generated 200-turn conversation (`chat::bench_fixture`); each mode prints
 `bench-json:` line. Run it with:
 
 ```sh
-cargo test --release --locked -p notchling-app --test bench_chat -- --ignored --nocapture --test-threads=1
+cargo test --release --locked -p notchling-app --test all -- bench_chat:: --ignored --nocapture --test-threads=1
 ```
 
 `NOTCHLING_BENCH_SECONDS` sets each mode's length (10 s here). Each row is the median of three
@@ -121,7 +121,7 @@ The probe is `--render chat-list-probe` (`chat/view/list_probe.rs`, its checks i
 `list_probe_run.rs`): a cached child view holding a bottom-aligned `ListState` (overdraw 600 pt)
 over 300 made-up rows of 1 to 12 wrapped lines (`pt(14)`, 16 pt side padding), a kit spinner in the
 last row, drawn through a spinner host and a `SpinLayer`, in a 600 x 600 pt column. Run it with
-`caffeinate -d -u cargo test --release --locked -p notchling-app --test render_list_probe -- --ignored --nocapture`
+`caffeinate -d -u cargo test --release --locked -p notchling-app --test all -- render_list_probe:: --ignored --nocapture`
 (`NOTCHLING_RENDER_BENCH=<s>` on `--render` makes the probe run its checks and print
 `list-probe: {...}`). Vendored gpui 0.2.2, a release build, 2026-11-12, two runs with identical
 numbers. Each step is one frame: change the list, notify, wait for the child to paint, read.

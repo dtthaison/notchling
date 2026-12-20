@@ -5,7 +5,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Tool | Native | Fallback | Not applicable | Gap | Unwired |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | 55 | 2 | 1 | 3 | 35 |
-| Codex | 38 | 1 | 9 | 13 | 21 |
+| Codex | 39 | 1 | 8 | 13 | 21 |
 | Antigravity | 36 | 0 | 11 | 14 | 22 |
 | Notchling Agent | 34 | 0 | 21 | 6 | 6 |
 
@@ -33,7 +33,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `session.close` | N: Hide the row in Chat until it is used again | N: Hide the row in Chat until it is used again | N: Hide the row in Chat until it is used again | N: Hide the row in Chat until it is used again |
 | `session.close_all` | N: Hide this tool’s rows in Chat | N: Hide this tool’s rows in Chat | N: Hide this tool’s rows in Chat | N: Hide this tool’s rows in Chat |
 | `session.reload` | N: Reload a background session or guide a terminal reload | NA: Each Codex turn already reloads the saved conversation | NA: Antigravity loads sessions through ACP | NA: The hosted session opens a fresh host on resume |
-| `session.chrome` | N: Restart a background session with Chrome | NA: Codex has no Claude Code Chrome flag | NA: Antigravity has no Claude Code Chrome flag | NA: The hosted agent has no Claude Code Chrome flag |
+| `session.chrome` | N: Restart a background session with Chrome | N: Chrome DevTools MCP server on the session's next turn | NA: Antigravity has no Claude Code Chrome flag | NA: The hosted agent has no Claude Code Chrome flag |
 | `session.open_folder` | N: Open the local workspace in Finder | N: Open the local workspace in Finder | N: Open the local workspace in Finder | N: Open the local workspace in Finder |
 | `session.reveal` | N: Select the local workspace in Finder | N: Select the local workspace in Finder | N: Select the local workspace in Finder | N: Select the local workspace in Finder |
 | `session.rename` | N: Claude Code /rename for a background job | N: Codex app-server thread/name/set | NA: The CLI and ACP integration expose no rename operation | NA: The hosted agent exposes no rename operation |

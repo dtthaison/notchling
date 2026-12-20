@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]\n       config preview shows how the last merged pull requests would be tiered with the change, and writes nothing\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery quarantine list --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery quarantine remove <test> --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       quarantine remove puts the change on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery gate status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery train ask --reason <text> [--project <owner/repo>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       train ask puts a card in front of the user: Allow turns the train on, or resumes it after a hold; an agent never does either itself\n       notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]\n       train log shows what the train landed, sent back, held and resumed, with counts and the median wait for 7 and 30 days\n       notchling delivery autonomy revert <pr> --project <owner/repo> [--dry-run] [--json] [--socket <path>]\n       autonomy revert records the revert of a change that merged without a person and drops the project one Autonomy level at once (Full to Tiered, Tiered to Ask); only the user raises it again";
+pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]\n       config preview shows how the last merged pull requests would be tiered with the change, and writes nothing\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery quarantine list --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery quarantine remove <test> --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       quarantine remove puts the change on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery gate status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery shadow [--project <owner/repo>] [--json] [--socket <path>]\n       shadow shows what the evidence check would have done with each pull request and what the maintainer did\n       notchling delivery merge status --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery merge ask --project <owner/repo> --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       notchling delivery merge off --project <owner/repo> [--json] [--socket <path>]\n       merge status shows one project's merge switch, the shadow numbers and the conditions still missing; merge ask puts a card with the shadow comparison in front of the user, and is refused while a condition is missing; merge off turns the switch off, which any agent may do; only the user turns it on\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery train ask --reason <text> [--project <owner/repo>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       train ask puts a card in front of the user: Allow turns the train on, or resumes it after a hold; an agent never does either itself\n       notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]\n       train log shows what the train landed, sent back, held and resumed, with counts and the median wait for 7 and 30 days\n       notchling delivery autonomy revert <pr> --project <owner/repo> [--dry-run] [--json] [--socket <path>]\n       autonomy revert records the revert of a change that merged without a person and drops the project one Autonomy level at once (Full to Tiered, Tiered to Ask); only the user raises it again";
 
 pub const WAIT: Duration = Duration::from_secs(150);
 
@@ -44,6 +44,12 @@ pub enum Action {
         pairs: Vec<(String, String)>,
     },
     GateStatus,
+    Shadow,
+    MergeStatus,
+    MergeAsk {
+        reason: String,
+    },
+    MergeOff,
     QuarantineList,
     QuarantineRemove {
         test: String,
@@ -151,6 +157,12 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             }
         }
         ["gate", "status"] => Action::GateStatus,
+        ["shadow"] => Action::Shadow,
+        ["merge", "status"] => Action::MergeStatus,
+        ["merge", "ask"] => Action::MergeAsk {
+            reason: scanned.flags.reason.clone().unwrap_or_default(),
+        },
+        ["merge", "off"] => Action::MergeOff,
         ["quarantine", "list"] => Action::QuarantineList,
         ["quarantine", "remove", test] => Action::QuarantineRemove {
             test: (*test).to_string(),
@@ -186,12 +198,27 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     if scanned.flags.reason.is_some()
         && !matches!(
             action,
-            Action::TrainHold { .. } | Action::TrainAsk { .. } | Action::QuarantineRemove { .. }
+            Action::TrainHold { .. }
+                | Action::TrainAsk { .. }
+                | Action::MergeAsk { .. }
+                | Action::QuarantineRemove { .. }
         )
     {
         return Err(format!(
-            "--reason goes only with train hold, train ask and quarantine remove.\n{USAGE}"
+            "--reason goes only with train hold, train ask, merge ask and quarantine remove.\n{USAGE}"
         ));
+    }
+    if matches!(
+        action,
+        Action::MergeStatus | Action::MergeAsk { .. } | Action::MergeOff
+    ) && project.is_none()
+    {
+        return Err(format!("merge commands need --project.\n{USAGE}"));
+    }
+    if let Action::MergeAsk { reason } = &action {
+        if reason.trim().is_empty() {
+            return Err(format!("merge ask needs --reason.\n{USAGE}"));
+        }
     }
     if let Action::TrainAsk { reason } = &action {
         if reason.trim().is_empty() {
@@ -278,6 +305,13 @@ pub fn request(args: &Args) -> (&'static str, Value) {
             (ops::DELIVERY_CONFIG_PROPOSE, body)
         }
         Action::GateStatus => (ops::DELIVERY_GATE_STATUS, body),
+        Action::Shadow => (ops::DELIVERY_SHADOW, body),
+        Action::MergeStatus => (ops::DELIVERY_MERGE_STATUS, body),
+        Action::MergeAsk { reason } => {
+            body["reason"] = json!(reason);
+            (ops::DELIVERY_MERGE_ASK, body)
+        }
+        Action::MergeOff => (ops::DELIVERY_MERGE_OFF, body),
         Action::QuarantineList => (ops::DELIVERY_QUARANTINE_LIST, body),
         Action::QuarantineRemove { test, reason } => {
             body["test"] = json!(test);
@@ -336,6 +370,10 @@ pub fn shown(args: &Args, reply: &Value, now: u64) -> String {
         Action::ConfigPreview { .. } => delivery_text::config_preview(reply),
         Action::ConfigPropose { .. } => delivery_text::config_propose(reply),
         Action::GateStatus => delivery_text::gate_status(reply),
+        Action::Shadow => delivery_text::shadow(reply),
+        Action::MergeStatus => delivery_text::merge_status(reply),
+        Action::MergeAsk { .. } => delivery_text::train_ask(reply),
+        Action::MergeOff => delivery_text::merge_off(reply),
         Action::QuarantineList => delivery_text::quarantine_list(reply),
         Action::QuarantineRemove { .. } => delivery_text::quarantine_remove(reply),
         Action::TrainStatus => delivery_text::train_status(reply),
@@ -368,7 +406,11 @@ fn ask(args: &[String], parsed: &Args) -> i32 {
     if scanned.flags.dry_run {
         body["dryRun"] = json!(true);
     }
-    through_card(op, body, &scanned, USAGE, |reply, _| {
+    let merge = matches!(parsed.action, Action::MergeAsk { .. });
+    through_card(op, body, &scanned, USAGE, move |reply, _| {
+        if merge {
+            return "Done: the merge switch is on (the user said yes).".to_string();
+        }
         let what = reply
             .pointer("/result/action")
             .and_then(Value::as_str)
@@ -386,7 +428,10 @@ pub fn run(args: &[String]) -> i32 {
         Ok(p) => p,
         Err(message) => return Failure::usage(message).report(json),
     };
-    if matches!(parsed.action, Action::TrainAsk { .. }) {
+    if matches!(
+        parsed.action,
+        Action::TrainAsk { .. } | Action::MergeAsk { .. }
+    ) {
         return ask(args, &parsed);
     }
     let mut client = match contract::connect(parsed.socket.as_deref()) {

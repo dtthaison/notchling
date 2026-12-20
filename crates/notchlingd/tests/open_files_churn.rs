@@ -53,7 +53,7 @@ fn connect(socket: &Path) -> Client {
 fn the_inbox_keeps_saving_while_clients_come_and_go_under_a_low_open_file_limit() {
     let deadline = Instant::now() + Duration::from_secs(60);
     assert!(descriptors::set_soft_limit(LIMIT));
-    let folder = PathBuf::from(format!("/tmp/nl-churn-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("nl-churn-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let data = folder.join("data");
     std::fs::create_dir_all(&data).unwrap();

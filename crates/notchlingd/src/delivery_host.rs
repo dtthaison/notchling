@@ -1,5 +1,6 @@
 use crate::vault_ops::{was_denied, ReleaseFor, VaultOps};
 use notchling_engine::delivery::config::{self, State};
+use notchling_engine::delivery::shadow::End;
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::CheckRun;
 use notchling_engine::delivery::train::gates::{
@@ -199,6 +200,10 @@ impl Host for ConfiguredHost {
 
     fn ready(&self, repo: &Repo, config: &config::Config) -> Result<Vec<ReadyPull>, HostError> {
         self.pick(repo)?.ready(repo, config)
+    }
+
+    fn pull_end(&self, repo: &Repo, number: u64) -> Result<End, HostError> {
+        self.pick(repo)?.pull_end(repo, number)
     }
 
     fn build(

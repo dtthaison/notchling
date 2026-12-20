@@ -31,6 +31,7 @@ pub mod ops {
     pub const SESSION_DIALOG_DISMISS: &str = "session.dialog_dismiss";
     pub const SESSION_SHELL_OUTPUT: &str = "session.shell_output";
     pub const SESSION_CHROME: &str = "session.chrome";
+    pub const CODEX_CHROME: &str = "codex.chrome";
     pub const SESSION_RELOAD: &str = "session.reload";
     pub const SESSION_RELOAD_STATE: &str = "session.reload.state";
     pub const CLUSTER_DISPATCH: &str = "cluster.dispatch";
@@ -476,6 +477,10 @@ impl Request {
             args["force"] = json!(true);
         }
         Request::new(ops::SESSION_COMMAND, args)
+    }
+
+    pub fn chrome_next_turn(id: &str, on: bool) -> Request {
+        Request::new(ops::CODEX_CHROME, json!({ "id": id, "on": on }))
     }
 
     pub fn chrome_state(id: &str, ack: bool) -> Request {

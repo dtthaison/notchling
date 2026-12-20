@@ -1,6 +1,6 @@
 # Notchling Agent transcript, `notchling-agent.v1`
 
-The file `notchling agent` writes for each session. Notchling writes it and reads it, so it never drifts under a tool update. The schema is [protocol/notchling-agent.v1.schema.json](../protocol/notchling-agent.v1.schema.json); the crate's writer and reader are `crates/agent/src/transcript.rs`; the tests check a fixture and every line the writer makes against the schema (`crates/agent/tests/transcript_tests.rs`). Why it is its own format: [decision 0026](decisions/0026-notchling-agent.md).
+The file `notchling agent` writes for each session. Notchling writes it and reads it, so it never drifts under a tool update. The schema is [protocol/notchling-agent.v1.schema.json](../protocol/notchling-agent.v1.schema.json); the crate's writer and reader are `crates/agent/src/transcript.rs`; the tests check a fixture and every line the writer makes against the schema (`crates/agent/tests/all/transcript_tests.rs`). Why it is its own format: [decision 0026](decisions/0026-notchling-agent.md).
 
 ## Where
 

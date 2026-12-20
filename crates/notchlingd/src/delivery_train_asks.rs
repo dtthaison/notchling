@@ -1,14 +1,16 @@
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::delivery_ops::{no_project, project_arg};
+use crate::delivery_train::merge_ops::{named, why};
 use crate::delivery_train::ops::DeliveryTrainOps;
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{Consent, DELIVERY_TRAIN};
+use notchling_engine::delivery::shadow::{self, Entry};
 use notchling_engine::delivery::train::store;
 use notchling_engine::github::Repo;
-use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 
@@ -17,6 +19,8 @@ pub const USAGE: &str =
 const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
 const NEEDS_REASON: &str = "Say why with --reason: the card shows it to the user.";
 const NOTHING: &str = "The train is on and nothing is held, so there is nothing to ask.";
+const MERGE_ON: &str = "The merge switch is on already.";
+const MAX_LISTED: usize = 20;
 const SEVERAL: &str = "More than one project is held. Say which with --project owner/repo.";
 
 pub struct DeliveryTrainAsks {
@@ -26,12 +30,27 @@ pub struct DeliveryTrainAsks {
 }
 
 pub fn cites(op: &str, args: &Value) -> bool {
-    matches!(op, ops::DELIVERY_TRAIN_RUN | ops::DELIVERY_TRAIN_RESUME)
-        && args.get("consentId").is_some_and(|id| !id.is_null())
+    matches!(
+        op,
+        ops::DELIVERY_TRAIN_RUN | ops::DELIVERY_TRAIN_RESUME | ops::DELIVERY_MERGE_ON
+    ) && args.get("consentId").is_some_and(|id| !id.is_null())
 }
 
 fn bad(text: &str) -> ApiError {
     ApiError::bad_request(text.to_string())
+}
+
+fn line_of(entry: &Entry) -> Value {
+    fact(
+        "consent-delivery-merge-disagreement",
+        json!({
+            "project": entry.project,
+            "pull": entry.pull,
+            "would": if entry.would_merge { "yes" } else { "no" },
+            "because": entry.because.join(", "),
+            "end": entry.end.key(),
+        }),
+    )
 }
 
 struct Plan {
@@ -173,9 +192,117 @@ impl DeliveryTrainAsks {
         Ok(shown(&self.consent, opened.row()))
     }
 
+    fn merge_facts(&self, project: &str, report: &shadow::Report) -> Vec<Value> {
+        let count = &report.counts;
+        let mut facts = vec![fact(
+            "consent-delivery-merge-on",
+            json!({
+                "project": project,
+                "days": report.days, "seen": count.seen, "agree": count.agree,
+                "disagree": count.disagree, "open": count.open,
+            }),
+        )];
+        facts.extend(report.disagreements.iter().take(MAX_LISTED).map(line_of));
+        if report.disagreements.len() > MAX_LISTED {
+            facts.push(fact(
+                "consent-delivery-merge-more",
+                json!({"count": report.disagreements.len() - MAX_LISTED}),
+            ));
+        }
+        facts
+    }
+
+    fn request_merge(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        if caller.tier != Tier::App {
+            session_of(&self.consent.who(caller))?;
+        }
+        let (reason, expires_in_ms, key) = options(args);
+        if reason
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            return Err(bad(NEEDS_REASON).with_reason("bad_value"));
+        }
+        let train = self.ops.train();
+        let project = project_arg(args)?.ok_or_else(no_project)?;
+        let repo = Repo::parse(&project)
+            .ok()
+            .filter(|repo| train.repos().contains(repo))
+            .ok_or_else(|| bad(&format!("{project} is not one of your projects")))?;
+        let project = repo.full();
+        if train.merge_switch(&project).is_on() {
+            return Err(bad(MERGE_ON).with_reason("already_on"));
+        }
+        let (report, missing) = train
+            .merge_state(&project)
+            .map_err(|e| ApiError::internal(format!("the shadow record can't be read: {e}")))?;
+        if !missing.is_empty() {
+            return Err(forbidden(
+                &format!("The merge switch can't be turned on yet. {}", why(&missing)),
+                "conditions_missing",
+            )
+            .with_field("missing", json!(named(&missing))));
+        }
+        let inner = json!({"project": project});
+        let digest = sha256_hex(inner.to_string().as_bytes());
+        let request = json!({"op": ops::DELIVERY_MERGE_ASK, "action": "merge", "project": project, "digest": digest});
+        if !dry_run(args) {
+            if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
+                match self.consent.earlier(caller, DELIVERY_TRAIN, key)? {
+                    Some(first) if first.request == request => {
+                        return Ok(shown(&self.consent, &first))
+                    }
+                    Some(_) => return Err(bad(KEY_REUSED).with_reason("key_reused")),
+                    None => {}
+                }
+            }
+        }
+        let opening = Opening {
+            parts: None,
+            kind: DELIVERY_TRAIN,
+            target: format!("merge:{project}"),
+            request,
+            change: json!({
+                "action": "merge",
+                "project": project,
+                "apply": {"op": ops::DELIVERY_MERGE_ON, "args": inner},
+            }),
+            facts: json!(self.merge_facts(&project, &report)),
+            reason,
+            expires_in_ms,
+            key,
+            retry_of: retry_of(args),
+        };
+        if dry_run(args) {
+            let would = self.consent.would(&opening)?;
+            return Ok(json!({"dryRun": true, "op": ops::DELIVERY_MERGE_ASK,
+                "would": "ask", "change": opening.change, "request": would, "error": null}));
+        }
+        let opened = self.consent.open(caller, opening)?;
+        Ok(shown(&self.consent, opened.row()))
+    }
+
     fn still_fits(&self, row: &Consent) -> Result<(), String> {
         let train = self.ops.train();
         match row.change["action"].as_str() {
+            Some("merge")
+                if train
+                    .merge_switch(row.change["project"].as_str().unwrap_or_default())
+                    .is_on() =>
+            {
+                Err("the merge switch is on already".to_string())
+            }
+            Some("merge") => {
+                let (_, missing) =
+                    train.merge_state(row.change["project"].as_str().unwrap_or_default())?;
+                if missing.is_empty() {
+                    Ok(())
+                } else {
+                    Err(why(&missing))
+                }
+            }
             Some("on") if train.switch().is_on() => Err("the train is on already".to_string()),
             Some("on") => Ok(()),
             Some("resume") => {
@@ -258,7 +385,7 @@ impl Handler for Apply {
 impl OpGroup for DeliveryTrainAsks {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::DELIVERY_TRAIN_ASK => Some(OpSpec::AGENT_ACTS),
+            ops::DELIVERY_TRAIN_ASK | ops::DELIVERY_MERGE_ASK => Some(OpSpec::AGENT_ACTS),
             _ => None,
         }
     }
@@ -266,6 +393,7 @@ impl OpGroup for DeliveryTrainAsks {
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::DELIVERY_TRAIN_ASK => self.request(caller, args),
+            ops::DELIVERY_MERGE_ASK => self.request_merge(caller, args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }
     }

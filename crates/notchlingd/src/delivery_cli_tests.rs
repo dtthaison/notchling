@@ -695,3 +695,31 @@ fn quarantine_replies_read_in_plain_words() {
     assert!(text.contains("takes a out of the quarantine"));
     assert!(text.contains("pull/9"));
 }
+
+#[test]
+fn shadow_and_merge_commands_parse_and_name_their_ops() {
+    assert_eq!(parsed("shadow").action, Action::Shadow);
+    assert_eq!(request(&parsed("shadow")).0, ops::DELIVERY_SHADOW);
+    assert_eq!(
+        request(&parsed("merge status --project octo/hello")).0,
+        ops::DELIVERY_MERGE_STATUS
+    );
+    assert_eq!(
+        request(&parsed("merge off --project octo/hello")).0,
+        ops::DELIVERY_MERGE_OFF
+    );
+    let ask = parsed("merge ask --project octo/hello --reason ready");
+    assert_eq!(
+        ask.action,
+        Action::MergeAsk {
+            reason: "ready".to_string()
+        }
+    );
+    let (op, body) = request(&ask);
+    assert_eq!(op, ops::DELIVERY_MERGE_ASK);
+    assert_eq!(body, json!({"project": "octo/hello", "reason": "ready"}));
+    assert!(refused("merge ask --project octo/hello").contains("needs --reason"));
+    assert!(refused("merge status").contains("need --project"));
+    assert!(refused("merge status --project octo/hello --reason x").contains("--reason goes only"));
+    assert!(refused("merge on").contains("Usage"));
+}

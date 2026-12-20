@@ -47,7 +47,7 @@ fn request(text: &str, session: Option<&str>) -> Request {
         session: session.map(String::from),
         folder: "/work".into(),
         pick: Pick::default(),
-        chrome: false,
+        chrome: None,
     }
 }
 
@@ -89,7 +89,7 @@ fn a_new_session_started_with_chrome_keeps_it_for_its_next_turn() {
     let (runs, spawner, sink) = setup();
     spawner.push(FakeRun::ok(&[STARTED, DONE]));
     let mut first = request("hi", None);
-    first.chrome = true;
+    first.chrome = Some(true);
     runs.send(first).expect("sends");
     sink.wait_for(2);
     idle(&runs);
@@ -101,6 +101,40 @@ fn a_new_session_started_with_chrome_keeps_it_for_its_next_turn() {
     sink.wait_for(4);
     idle(&runs);
     assert!(has_chrome(&spawner.specs()[1]));
+}
+
+#[test]
+fn no_saved_choice_reads_as_none_and_follows_the_setting_at_read_time() {
+    let (runs, _spawner, _sink) = setup();
+    assert_eq!(runs.chrome_choice("abc"), None);
+    assert!(!runs.chrome_on("abc"));
+    runs.set_chrome(true);
+    assert!(runs.chrome_on("abc"));
+    runs.set_session_chrome("abc", false);
+    assert_eq!(runs.chrome_choice("abc"), Some(false));
+    assert!(!runs.chrome_on("abc"));
+}
+
+#[test]
+fn a_session_continued_under_a_new_id_keeps_its_chrome_choice() {
+    let (runs, spawner, sink) = setup();
+    runs.set_session_chrome("old-1", true);
+    spawner.push(FakeRun::ok(&[STARTED, DONE]));
+    runs.send(request("go on", Some("old-1"))).expect("sends");
+    sink.wait_for(2);
+    idle(&runs);
+    assert_eq!(runs.chrome_choice("sess-1"), Some(true));
+    assert_eq!(runs.chrome_choice("old-1"), Some(true));
+}
+
+#[test]
+fn a_session_with_no_choice_carries_nothing_to_its_new_id() {
+    let (runs, _spawner, _sink) = setup();
+    runs.carry_chrome("old-1", "new-1");
+    assert_eq!(runs.chrome_choice("new-1"), None);
+    runs.set_session_chrome("old-1", false);
+    runs.carry_chrome("old-1", "new-1");
+    assert_eq!(runs.chrome_choice("new-1"), Some(false));
 }
 
 fn ended(session: &str, failure: Option<&str>) -> TurnEvent {

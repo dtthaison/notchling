@@ -931,3 +931,6 @@ mod notchling_agent;
 
 #[path = "session_asks_notchling_tests.rs"]
 mod notchling;
+
+#[path = "session_acts_chrome_tests.rs"]
+mod acts_chrome;
