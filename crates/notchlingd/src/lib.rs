@@ -64,18 +64,9 @@ pub use control_modules::*;
 mod cost_modules;
 pub use cost_modules::*;
 pub mod daemon;
-pub mod daemon_wiring;
-pub mod daemon_wiring_bots;
-pub(crate) mod daemon_wiring_checks;
-pub(crate) mod daemon_wiring_embed;
-pub mod daemon_wiring_endpoints;
-pub mod daemon_wiring_install;
-pub mod daemon_wiring_machines;
-pub mod daemon_wiring_phase8;
-mod daemon_wiring_release;
-mod daemon_wiring_search;
-mod daemon_wiring_setup;
-pub mod daemon_wiring_updates;
+#[path = "daemon/modules.rs"]
+mod daemon_modules;
+pub use daemon_modules::*;
 mod delegate_agy_cli;
 mod delegate_agy_ops;
 pub mod delegate_checks;
@@ -316,10 +307,6 @@ mod chat_cli_tests;
 mod chat_ops_tests;
 #[cfg(test)]
 mod chrome_ops_tests;
-#[cfg(test)]
-mod daemon_tests;
-#[cfg(test)]
-mod daemon_wiring_embed_tests;
 #[cfg(test)]
 mod embed_fetch_tests;
 #[cfg(test)]

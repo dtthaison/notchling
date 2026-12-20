@@ -986,15 +986,15 @@ impl Wired {
     }
 }
 
-#[path = "ops_dispatch.rs"]
+#[path = "../ops_dispatch.rs"]
 mod ops_dispatch;
 
 #[cfg(test)]
-#[path = "daemon_wiring_tests.rs"]
+#[path = "wiring_tests.rs"]
 mod tests;
 
-#[path = "daemon_wiring_accounts.rs"]
+#[path = "wiring_accounts.rs"]
 mod accounts;
 
-#[path = "daemon_wiring_with.rs"]
+#[path = "wiring_with.rs"]
 mod with;

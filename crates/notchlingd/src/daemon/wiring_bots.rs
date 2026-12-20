@@ -949,5 +949,5 @@ pub fn wire(
 }
 
 #[cfg(test)]
-#[path = "daemon_wiring_bots_tests.rs"]
+#[path = "wiring_bots_tests.rs"]
 mod tests;

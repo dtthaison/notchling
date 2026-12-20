@@ -1895,7 +1895,7 @@
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/cost/report_tests.rs|assert_eq!(full.socket, Some(PathBuf::from(\"/x\")));",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/cost/setup_cli_tests.rs|Some(PathBuf::from(\"/tmp/s\"))",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/cost/setup_cli_tests.rs|parse(&words(&[\"check\", \"--socket\", \"/tmp/s\"]))",
-  "LINT-TEST-ABS-PATH|crates/notchlingd/src/daemon_wiring_tests.rs|let args = json!({\"draft_folder\": \"/tmp\", \"text\": \"x\", \"job\": \"job-1\"});",
+  "LINT-TEST-ABS-PATH|crates/notchlingd/src/daemon/wiring_tests.rs|let args = json!({\"draft_folder\": \"/tmp\", \"text\": \"x\", \"job\": \"job-1\"});",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/delegate_agy_cli_tests.rs|assert_eq!(target.home, PathBuf::from(\"/d/home\"));",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/delegate_agy_cli_tests.rs|let target = target_of(&staged_reply(Path::new(\"/d/home\")))",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/delegate_agy_cli_tests.rs|staged_reply(Path::new(\"/d/home\"))",
