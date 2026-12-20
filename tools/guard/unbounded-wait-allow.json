@@ -177,12 +177,12 @@
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/log_bus.rs",
+   "path": "crates/notchlingd/src/log/bus.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/log_keys.rs",
+   "path": "crates/notchlingd/src/log/keys.rs",
    "text": ".wait(slot)",
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },

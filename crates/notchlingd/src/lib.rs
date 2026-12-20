@@ -114,18 +114,9 @@ pub mod layout;
 #[path = "limits/modules.rs"]
 mod limits_modules;
 pub use limits_modules::*;
-pub mod log_activity;
-pub mod log_audit;
-mod log_audit_key;
-pub mod log_bus;
-pub mod log_checks;
-pub mod log_fold;
-pub mod log_keys;
-pub mod log_ops;
-pub mod log_queue;
-pub mod log_retention;
-pub mod log_rotate;
-pub mod log_start;
+#[path = "log/modules.rs"]
+mod log_modules;
+pub use log_modules::*;
 pub mod machines_cli;
 pub mod mine_cli;
 pub mod model_asks;
@@ -281,20 +272,6 @@ mod every_session_notchling_tests;
 mod every_session_tests;
 #[cfg(all(test, unix))]
 mod fd_testkit;
-#[cfg(test)]
-mod log_activity_tests;
-#[cfg(test)]
-mod log_audit_keychain_tests;
-#[cfg(test)]
-pub(crate) mod log_audit_tests;
-#[cfg(test)]
-mod log_bus_tests;
-#[cfg(test)]
-pub(crate) mod log_checks_tests;
-#[cfg(test)]
-mod log_ops_tests;
-#[cfg(test)]
-mod log_retention_tests;
 #[cfg(test)]
 mod mine_cli_tests;
 #[cfg(test)]

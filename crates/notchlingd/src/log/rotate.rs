@@ -110,5 +110,5 @@ mod sys {
 }
 
 #[cfg(all(test, unix))]
-#[path = "log_rotate_tests.rs"]
+#[path = "rotate_tests.rs"]
 mod tests;
